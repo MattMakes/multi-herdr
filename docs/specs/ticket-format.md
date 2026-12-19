@@ -21,6 +21,7 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 <!-- horch-ticket: 1 -->
 **Persona:** primary `<teammate>`, fallback `<teammate>` · **Parallel:** yes|no
 **Kind:** feature|quality|refactor|security|docs|report
+**Category:** <category>           (optional, 1 of the 16 category words)
 **Review:** none|light|full
 **Check:** `<command>`            (or the word none, meaning "this ticket has no check")
 **Skills:** `<skill-id>`           (optional, 1 to 3 ids)
@@ -33,6 +34,12 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 - `Persona`: the primary is required. The fallback is optional. `Parallel` defaults to `yes`.
 - `Kind` sets the default `Review`: `feature`, `docs` and `report` give `none`. `quality`,
   `refactor` and `security` give `full`. An explicit `Review` wins.
+- `Category`: 1 of `godot`, `unreal`, `blender`, `apple`, `video`, `ddd`, `rust`, `backend`,
+  `web`, `design`, `art`, `game-design`, `audio`, `product`, `fleet`, `general`. `add-map` and
+  `add-map --dry-run` refuse any other word. When the line is absent, the task takes the category
+  that a strict majority of its `Skills` have, else the category of the first skill that has 1.
+  When no skill has a category, the task is `general`, and `add-map` prints a `WARN` line with
+  the category of the top search skill. `horch ledger show --json` shows it as `task.category`.
 - `Review`: `none` has no code review. `light` is 1 round with at most 2 reviewers. `full` is at
   most 3 rounds with at most 3 reviewers per round.
 - `Check`: the command that proves the ticket. horch runs it before it lands the work. When the
@@ -57,6 +64,7 @@ After the field block: `## Goal`, `## Requirements` (when the spec has requireme
 <!-- horch-ticket: 1 -->
 **Persona:** primary `backend-developer`, fallback `opus` · **Parallel:** yes
 **Kind:** feature
+**Category:** backend
 **Review:** light
 **Check:** `cargo test -p app-core -- retry_limit`
 **Skills:** `tdd`
@@ -95,6 +103,12 @@ The Check passes, and a negative value gives an error that names the key.
   An empty cell means no blocker.
 - The map has no `Areas` column. The persona, the check and the owned paths live in the ticket.
   A `Persona` or `Parallel` column, when present, wins over the ticket's line.
+- An optional `Gate` column makes a workflow gate. A cell with a question, with or without an
+  `operator:` prefix, queues the ticket held with `held_reason = gate: <question>`. When its
+  blockers are done, horch asks the orchestrator the question once, and
+  `horch ledger requeue T-<n> "<reason>"` opens the gate after the operator approves. An empty
+  cell or `none` is no gate. `horch workflow plan --out` writes this column
+  (`docs/specs/task-ledger.md` section 5.7).
 - Wave 1 is every ticket with no blockers. Wave N is every ticket whose blockers are all in
   earlier waves.
 - Below the table: `## Waves`, `## Critical path` and `## Open questions`.
@@ -139,3 +153,8 @@ fields, the snapshot and `--dry-run`. Until it lands, `add-map` reads `Persona`,
   `horch spawn` puts the skills of each task that the worker can claim in its skill bundle.
   `horch ledger add` and `horch ledger task` take `--skill <id>` (repeatable) for the same data.
 - `add-map --dry-run` parses the map and every ticket, and reports each error without a change.
+- It stores the `Category` on the task, and a `gate:` hold from the `Gate` cell.
+- `add-map` and `add-map --dry-run` print 1 shortlist line per ticket: its category, its persona
+  and the top 3 specialists of the category with a generic teammate.
+- `horch ledger refresh T-<n>` reads the edited ticket of a queued or held task again, with the
+  same format checks, and replaces the stored fields and the snapshot.

@@ -2,6 +2,7 @@ schema_version: 1
 skill: asc-id-resolver
 source_digest: "sha256:a23c28c0061a6ad3c3a0aed47989bb94364746ca09b11c46dd5df1294787b7ef"
 kind: reference
+category: apple
 intent: >-
   Reference for turning human-friendly names into the App Store Connect IDs
   that other asc commands require: app IDs by bundle ID or name, build IDs,

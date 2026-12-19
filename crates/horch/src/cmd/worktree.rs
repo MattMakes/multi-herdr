@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use anyhow::{anyhow, bail, Result};
@@ -153,6 +154,13 @@ fn triage_root(ctx: &RuntimeContext, git: &Git) -> Result<PathBuf> {
 }
 
 pub fn triage_rows(ctx: &RuntimeContext, measure: Measure) -> Result<Vec<triage::Row>> {
+    Ok(triage_rows_and_local_runs(ctx, measure)?.0)
+}
+
+fn triage_rows_and_local_runs(
+    ctx: &RuntimeContext,
+    measure: Measure,
+) -> Result<(Vec<triage::Row>, BTreeSet<String>)> {
     let git = Git::new(&ctx.bins.harness.git);
     let root = triage_root(ctx, &git)?;
     let store = match taskledger::open_existing(ctx) {
@@ -160,13 +168,29 @@ pub fn triage_rows(ctx: &RuntimeContext, measure: Measure) -> Result<Vec<triage:
         Err(_) => taskledger::open_existing_read_only(ctx)?,
     };
     match store {
-        Some(store) => triage::collect(store.conn(), &git, &root, measure),
-        None => triage::collect_without_ledger(&git, &root, measure),
+        Some(store) => {
+            let rows = triage::collect(store.conn(), &git, &root, measure)?;
+            let local = triage::apply::local_only_runs(store.conn(), &rows)?;
+            Ok((rows, local))
+        }
+        None => Ok((
+            triage::collect_without_ledger(&git, &root, measure)?,
+            BTreeSet::new(),
+        )),
     }
 }
 
+fn local_only_line(ids: &[&str]) -> Option<String> {
+    (!ids.is_empty()).then(|| {
+        format!(
+            "PR is not offered for {}: the run is local only (--no-push).",
+            ids.join(", ")
+        )
+    })
+}
+
 pub fn triage(ctx: &RuntimeContext, json: bool) -> Result<()> {
-    let rows = triage_rows(ctx, Measure::Full)?;
+    let (rows, local) = triage_rows_and_local_runs(ctx, Measure::Full)?;
     let git = Git::new(&ctx.bins.harness.git);
     let remote = triage::apply::pr_remote(&git, &triage_root(ctx, &git)?, &gh_bin());
     if json {
@@ -175,10 +199,18 @@ pub fn triage(ctx: &RuntimeContext, json: bool) -> Result<()> {
     }
     print!("{}", triage::render(&rows));
     if !rows.is_empty() {
-        match remote {
+        match &remote {
             Some(r) => println!("PR is offered: gh and the remote {r} exist."),
             None => println!("PR is not offered: gh or a git remote is missing."),
         }
+    }
+    let ids: Vec<&str> = rows
+        .iter()
+        .filter(|r| r.run_id.as_ref().is_some_and(|id| local.contains(id)))
+        .map(|r| r.id.as_str())
+        .collect();
+    if let (true, Some(line)) = (remote.is_some(), local_only_line(&ids)) {
+        println!("{line}");
     }
     Ok(())
 }
@@ -207,7 +239,8 @@ pub fn triage_apply(ctx: &RuntimeContext, file: &str, primary: &str) -> Result<(
     let rows = triage::collect(store.conn(), &git, &root, Measure::Ids)?;
     let gh = gh_bin();
     let remote = triage::apply::pr_remote(&git, &root, &gh);
-    let decided = triage::reply::parse(&text, &rows, remote.is_some())?;
+    let local = triage::apply::local_only_runs(store.conn(), &rows)?;
+    let decided = triage::reply::parse_with(&text, &rows, remote.is_some(), &local)?;
     let evidence = ctx
         .paths
         .ledger_db
@@ -291,5 +324,14 @@ mod tests {
         assert_eq!(state_label(ClaimState::Open), "open");
         assert_eq!(state_label(ClaimState::Landed), "landed");
         assert_eq!(state_label(ClaimState::Unlanded), "unlanded");
+    }
+
+    #[test]
+    fn fu_a10_triage_names_the_rows_of_a_local_only_run() {
+        assert_eq!(local_only_line(&[]), None);
+        assert_eq!(
+            local_only_line(&["W1", "W3"]).as_deref(),
+            Some("PR is not offered for W1, W3: the run is local only (--no-push).")
+        );
     }
 }

@@ -2,6 +2,7 @@ schema_version: 1
 skill: swiftui-accessibility-auditor
 source_digest: "sha256:5ed42007dc4bf34d821dc3529946eb19f4ac66e0f8fa5250d11ab73e20b08c7a"
 kind: procedure
+category: apple
 intent: >-
   Audit SwiftUI code on iOS, iPadOS and macOS for accessibility issues and
   return P0, P1 and P2 findings with patch-ready fixes, a manual test list and

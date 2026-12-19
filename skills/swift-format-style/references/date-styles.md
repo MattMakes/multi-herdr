@@ -227,16 +227,20 @@ twosday.formatted(
 
 **Always specify locale explicitly.** Omitting locale defaults to `nil`, producing broken output:
 
+Avoid: nil locale gives garbled output.
+
 ```swift
-// WRONG - nil locale gives garbled output
 Date.VerbatimFormatStyle(
     format: "\(year: .defaultDigits)-\(month: .abbreviated)-\(day: .twoDigits)",
     timeZone: .current,
     calendar: .current
 ).format(twosday)
 // "2022-M02-22" <- broken, not "2022-Feb-22"
+```
 
-// CORRECT - always provide locale
+Prefer: always provide locale.
+
+```swift
 Date.VerbatimFormatStyle(
     format: "\(year: .defaultDigits)-\(month: .abbreviated)-\(day: .twoDigits)",
     locale: Locale(identifier: "en_US"),

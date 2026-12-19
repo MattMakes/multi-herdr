@@ -1,7 +1,8 @@
 schema_version: 1
 skill: characterization-tests
-source_digest: "sha256:feaf06f354323481c6451d7a1a11be0e01c7e683d3b348957a66a3bb12c1bee4"
+source_digest: "sha256:b1b9f6ffda7380eced64e4b46dec30256cc5081ba2da910cc486a28638d0fa92"
 kind: procedure
+category: general
 intent: >-
   Pin the present behavior of code, bugs included, before a planned change:
   take the test points of impact-map.md, choose unit or golden-master level,

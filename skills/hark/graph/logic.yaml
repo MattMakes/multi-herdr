@@ -2,6 +2,7 @@ schema_version: 1
 skill: hark
 source_digest: "sha256:c440a32924b99be61858e355e419ca0598ee2197850fc91d5e3a376708e9fa69"
 kind: workflow
+category: audio
 intent: >-
   Give an agent ears: every statement about how audio sounds needs a hark
   reading (meter, z score, p_real) that the report quotes. Covers choosing

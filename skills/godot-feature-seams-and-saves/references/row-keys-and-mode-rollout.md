@@ -19,7 +19,7 @@ shared script.
 6. Make a repeated call safe. For example, the seam emits an end signal once per window. A
    leftover local copy then does no harm. Tell the units to remove their local copies.
 7. Add the matching term to the balance model, if you keep one, so model and game agree.
-8. List every shared key in 1 place, for example a comment block at the top of the base script.
+8. List every shared key and its default in 1 place: a typed constant table in the base script, or a schema table in `DESIGN.md`.
 9. Commit the seam alone, apart from the row commits.
 
 Tests for a seam:

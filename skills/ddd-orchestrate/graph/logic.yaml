@@ -2,6 +2,7 @@ schema_version: 1
 skill: ddd-orchestrate
 source_digest: "sha256:3faf4fc83d7344c063d56f7a49fc4b3cae653c76b5089ff0b4e45831d1160d61"
 kind: workflow
+category: ddd
 intent: >-
   The orchestrator's procedure for a DDD run: resolve the bundled ddd CLI and
   1 workspace, answer operator commands (status, next step, run from, skip,

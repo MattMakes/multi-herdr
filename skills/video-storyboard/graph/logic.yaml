@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-storyboard
 source_digest: "sha256:2545080aa105de5ac478190696bbeb51858e78c099f97f98088d30836db7c1f5"
 kind: workflow
+category: video
 intent: >-
   Turn BRIEF.md and DIRECTION.md of a video project into a beat-timed plan:
   STORYBOARD.md, the canonical timeline.json and qa/plan-check.json, proved by

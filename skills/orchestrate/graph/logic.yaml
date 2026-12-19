@@ -1,14 +1,18 @@
 schema_version: 1
 skill: orchestrate
-source_digest: "sha256:b949c0c6163dc12813321f0809231a6a30d422b123a1fbf5c742b59bc46e9807"
+source_digest: "sha256:00f122d6a87903c3ea82ceba537b7246bbe756225483138342ea6c22b3e042a9"
 kind: workflow
+category: fleet
 intent: >-
-  Direct a herdr fleet through the task ledger: vet ideas, decompose work into
-  units with disjoint file ownership, write tickets, choose teammates, keep the
-  fleet busy, verify each DONE with ledger evidence, and wrap up the run. It
-  also covers design work as a pipeline, the creative council for open
-  problems, the video production pipeline with 7 waves and operator gates, and
-  the rules for when the operator is absent.
+  Direct a herdr fleet through the task ledger: vet ideas, review specs and
+  maps on the review page, decompose work into units with disjoint file
+  ownership, write tickets, choose teammates from the category shortlist, plan
+  multi-phase journeys with horch workflow, keep the fleet busy, hold and
+  escalate stuck tasks, repair checks and tickets with set-check and refresh,
+  verify each DONE with ledger evidence, and wrap up the run. It also covers
+  local-only runs with --no-push, design work and launches as pipelines, the
+  creative council for open problems, the video production pipeline with 7
+  waves and operator gates, and the rules for when the operator is absent.
 triggers:
   - phrase: "directing a herdr fleet"
     when: "the task is to plan, delegate and verify work across several workers"
@@ -37,7 +41,27 @@ triggers:
   - phrase: "creative council for a problem with no settled direction"
     when: "the answer depends on ideas, not effort, or 2 ordinary attempts failed"
     depth: 1
-    source: {file: SKILL.md, section: 10. Creative work}
+    source: {file: references/creative-council.md}
+  - phrase: "launch a product, site or release with operator sign-off"
+    when: "the task is a launch: audience, positioning, site copy, discoverability and release readiness"
+    depth: 1
+    source: {file: SKILL.md, section: 13. Launch pipeline}
+  - phrase: "plan a multi-phase journey with horch workflow"
+    when: "the work is a multi-phase engineering, design, testing or release journey"
+    depth: 1
+    source: {file: references/run-controls.md, section: Workflows}
+  - phrase: "hold a stuck task and choose an escalation option"
+    when: "a task is attempt-held, operator-held, or repeats in the heartbeat"
+    depth: 1
+    source: {file: references/run-controls.md, section: Hold a task}
+  - phrase: "repair a task check or ticket, or keep a run local"
+    when: "a task check or ticket is wrong, or the run must not push"
+    depth: 1
+    source: {file: references/run-controls.md, section: Repair a task or a run}
+  - phrase: "review a spec or ticket map on the review page"
+    when: "a spec or a ticket map is ready for the operator"
+    depth: 1
+    source: {file: references/run-controls.md, section: Review page}
   - phrase: "operator is absent"
     when: "the operator is away and a PR merge, a go or a recommended decision is pending"
     depth: 1
@@ -151,6 +175,12 @@ scenes:
         check: "a spec and a ticket map exist and the operator approved the idea"
         needs: [review-open-work]
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
+      - id: run-review-page
+        when: "a spec or a ticket map is ready for the operator"
+        do: "Run horch review check <file> and fix each problem; print horch review <file> for the operator; answer page questions with horch review answer <id> \"<text>\"; act on Result:, Next: and ## Directions of ai_docs/plans/<slug>/review-<target>-<n>.md."
+        check: "horch review check exits 0 and every Directions item of the review file is applied"
+        needs: [vet-idea]
+        source: {file: references/run-controls.md, section: Review page}
       - id: decompose-units
         when: "the idea is vetted"
         do: "Survey only far enough to name units; give each unit disjoint files; serialize units that share a file with a Blocked by edge; give reviews, audits and research 1 unit per item."
@@ -165,7 +195,7 @@ scenes:
         source: {file: SKILL.md, section: 2. Write the ticket}
       - id: create-run
         when: "the tickets are ready and no run exists for the slug"
-        do: "Run horch ledger run new <slug> once, with --check or the stack check from references/stack-checks.md; keep decisions in ai_docs/plans/<run-slug>/decisions.md."
+        do: "Run horch ledger run new <slug> once, with --check or the stack check from references/stack-checks.md, and --no-push for a local-only run; a one-off horch ledger task solo run pushes to origin by default; keep decisions in ai_docs/plans/<run-slug>/decisions.md."
         check: "horch ledger run new exits 0 and the run branch exists"
         needs: [write-tickets]
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
@@ -183,6 +213,14 @@ scenes:
         check: "the dry run passes, the ledger lists the tasks and no plan holds git worktree add"
         needs: [create-run]
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
+      - id: plan-workflow
+        when: "the work is a multi-phase engineering, design, testing or release journey"
+        do: "Run horch workflow list, then horch workflow plan <id> to read the intake; answer it with the operator; write the map with horch workflow plan <id> [--scope <path>] --out <dir> and queue it; release a gate: hold with horch ledger requeue T-<n> only after the operator approves."
+        check: "the map came from horch workflow plan and no gate: task was requeued without operator approval"
+        needs: [create-run]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/run-controls.md, section: Workflows}
   - id: choose-teammates
     type: REASON
     goal: "Match each unit to the right teammate, model and effort."
@@ -191,8 +229,8 @@ scenes:
     steps:
       - id: read-roster
         when: "a persona must be chosen"
-        do: "Read the roster in the briefing or run horch teammates; choose a specialist when its brief_description fits, a generic otherwise; spawn database-dojo before a new data model, schema or save format; give Codex a writing ticket only in fleet_write mode, and plan mode only read-only work."
-        check: "each task names 1 persona from the roster"
+        do: "Give each ticket a **Category:** line; read the shortlist horch ledger add-map --dry-run prints for it (the top 3 in-category specialists and a generic) instead of picking from memory; choose a shortlisted specialist when its brief_description fits, the generic otherwise; spawn database-dojo before a new data model, schema or save format; give Codex a writing ticket only in fleet_write mode, and plan mode only read-only work."
+        check: "each ticket has a Category line and names 1 persona from its add-map --dry-run shortlist or its generic"
         source: {file: SKILL.md, section: 3. Choose the teammate}
       - id: pick-generic-ladder
         when: "no specialist fits"
@@ -254,6 +292,30 @@ scenes:
         needs: [spawn-workers]
         optional: true
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
+      - id: hold-task
+        when: "a task repeats in the heartbeat or must wait for a decision"
+        do: "Run horch ledger hold T-<n> \"<reason>\" instead of letting heartbeats repeat or cancelling early; release it later with horch ledger requeue."
+        check: "the task shows as held by the operator in horch ledger status"
+        needs: [spawn-workers]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/run-controls.md, section: Hold a task}
+      - id: escalate-held-task
+        when: "a task is attempt-held or operator-held"
+        do: "Choose 1 of 5 options: reassign (horch ledger fallback, or cancel and queue the ticket for another persona), decompose, revise approach (edit the ticket, horch ledger refresh, requeue), accept with documented limits, or defer; record the option, the reason and the rejected options in decisions.md."
+        check: "decisions.md names the chosen option for each held task"
+        needs: [spawn-workers]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/run-controls.md, section: Hold a task}
+      - id: repair-task
+        when: "a task check or ticket is wrong"
+        do: "Run horch ledger set-check T-<n> \"<cmd>\"|none --reason \"<why>\", or edit the ticket and run horch ledger refresh T-<n>; never edit ~/.horch/ledger.sqlite3 with sqlite3 or hand-edit .git/config remotes."
+        check: "the ledger events show the set-check or refresh and no ledger or git config file was edited by hand"
+        needs: [queue-map]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/run-controls.md, section: Repair a task or a run}
   - id: design-pipeline
     type: ACT
     goal: "Run visual work as a pipeline from direction to a critique with no high-cost finding."
@@ -301,21 +363,56 @@ scenes:
         needs: [vet-idea]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: 10. Creative work}
+        source: {file: references/creative-council.md}
       - id: spawn-seats
         when: "the seat tickets exist"
         do: "Give letters A, B and C to fable-creative, astra-creative and opus-creative in random order; queue each with --check none; run 3 spawn lines at once; keep the map in notes only; run with at least 2 seats if a pool blocks one."
         check: "3 seats run, or at least 2 when a pool blocks, and no other model sits in a seat"
         needs: [write-seat-tickets]
         optional: true
-        source: {file: SKILL.md, section: 10. Creative work}
+        source: {file: references/creative-council.md}
       - id: combine-designs
         when: "the designs are in"
         do: "Queue a fable-creative task with the job combine and the design paths by letter; read combined.md and take its operator choices to the human; then turn the chosen design into ordinary tickets. Run 1 council at a time; the council writes designs, not code."
         check: "ai_docs/designs/<slug>/combined.md exists"
         needs: [spawn-seats]
         optional: true
-        source: {file: SKILL.md, section: 10. Creative work}
+        source: {file: references/creative-council.md}
+  - id: launch-pipeline
+    type: ACT
+    goal: "Take a launch from audience and positioning to operator sign-off, with nothing public before approval."
+    entry_conditions: ["the task is a launch of a product, a site or a release"]
+    exit_conditions: ["the operator signed off, or the launch waits at sign-off"]
+    steps:
+      - id: write-positioning
+        when: "a launch starts"
+        do: "Queue product-lead for the audience, the problem, the claims and the proof."
+        check: "a positioning file names the audience, the claims and the proof"
+        needs: [queue-map]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 13. Launch pipeline}
+      - id: build-site-and-copy
+        when: "the positioning exists"
+        do: "Queue designer for the copy and landing-page-builder for the page with titles, descriptions, social cards and a sitemap; run the design pipeline for the look."
+        check: "the page has titles, descriptions, social cards and a sitemap that match the copy"
+        needs: [write-positioning]
+        optional: true
+        source: {file: SKILL.md, section: 13. Launch pipeline}
+      - id: check-release-readiness
+        when: "the site and copy exist"
+        do: "Queue app-release-preparer or godot-release-engineer to audit the build and the release notes."
+        check: "the readiness audit lists no blocking finding"
+        needs: [build-site-and-copy]
+        optional: true
+        source: {file: SKILL.md, section: 13. Launch pipeline}
+      - id: get-operator-sign-off
+        when: "the release is ready"
+        do: "Show the operator the page, the copy and the notes; no worker posts, publishes or submits; a public post waits for the operator."
+        check: "decisions.md records the operator sign-off before anything goes public"
+        needs: [check-release-readiness]
+        optional: true
+        source: {file: SKILL.md, section: 13. Launch pipeline}
   - id: video-pipeline
     type: ACT
     goal: "Produce a rendered video through 7 waves, each behind a numeric gate."
@@ -454,7 +551,7 @@ scenes:
         report_skip_reason: true
         source: {file: SKILL.md, section: 11. When the operator is absent}
       - id: stop-at-true-stop-point
-        when: "the next action is a credential, a paid run, a data delete, a direction with no recommendation or an install"
+        when: "the next action is a credential, a paid run, a data delete, a direction with no recommendation, an install, or a public post or a message to people outside the fleet"
         do: "Stop and ask the operator; for BLOCKED: hark-deps-missing ask with the fix command and answer with horch tell <role> --answers <id>."
         check: "the operator got 1 question with the fix command or recommendation"
         optional: true

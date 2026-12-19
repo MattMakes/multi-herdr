@@ -66,9 +66,15 @@ const PERSONAS: [Persona; 11] = [
     ),
     opus("ddd-discover", Phase::Research, "medium", &["ddd-discover"]),
     opus("ddd-decompose", Phase::Plan, "high", &["ddd-decompose"]),
-    opus("ddd-strategize", Phase::Plan, "high", &["ddd-strategize"]),
+    Persona {
+        available: &["book-team-topologies", "book-good-strategy-bad-strategy"],
+        ..opus("ddd-strategize", Phase::Plan, "high", &["ddd-strategize"])
+    },
     opus("ddd-connect", Phase::Plan, "high", &["ddd-connect"]),
-    opus("ddd-organise", Phase::Plan, "high", &["ddd-organise"]),
+    Persona {
+        available: &["book-team-topologies"],
+        ..opus("ddd-organise", Phase::Plan, "high", &["ddd-organise"])
+    },
     opus("ddd-balance", Phase::Validation, "high", &["ddd-balance"]),
     Persona {
         disallowed: &["Agent", "Edit", "NotebookEdit"],

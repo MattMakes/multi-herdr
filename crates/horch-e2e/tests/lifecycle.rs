@@ -1,7 +1,6 @@
 use std::process::Output;
-use std::time::{Duration, Instant};
 
-use horch_e2e::harness::{fixtures, repo_root, Harness};
+use horch_e2e::harness::{fixtures, repo_root, wait_for, wait_for_or, Harness};
 use serde_json::Value;
 
 const NOW: &str = "2026-09-28T18:00:00Z";
@@ -57,21 +56,6 @@ fn record(h: &Harness, id: &str) -> Value {
         .into_iter()
         .find(|r| r["record_id"] == id)
         .unwrap_or_else(|| panic!("no record {id}"))
-}
-
-fn wait_for<T>(what: &str, f: impl FnMut() -> Option<T>) -> T {
-    wait_for_or(what, f, String::new)
-}
-
-fn wait_for_or<T>(what: &str, mut f: impl FnMut() -> Option<T>, context: impl Fn() -> String) -> T {
-    let until = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < until {
-        if let Some(v) = f() {
-            return v;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    panic!("timed out waiting for {what}\n{}", context());
 }
 
 fn pane_context(h: &Harness, pane: &str, id: &str) -> String {

@@ -1,7 +1,8 @@
 schema_version: 1
 skill: ue-async-threading
-source_digest: "sha256:72a7d0f387f189bd2c5260665f0f812829bb2622249e6f16bce9a61b8600d427"
+source_digest: "sha256:007f834fd2da75823ba1f0ea5c2f198fa91f8f16b0106fc67e75d80eb12956fb"
 kind: reference
+category: unreal
 intent: >-
   Reference for moving work off the game thread in UE 5.8 C++ and bringing
   results back: UE::Tasks, FPipe, Async and TFuture, FAsyncTask, ParallelFor,

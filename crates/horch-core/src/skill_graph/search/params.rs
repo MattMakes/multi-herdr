@@ -1,4 +1,5 @@
 use super::super::graph::LinkType;
+use super::super::schema::Category;
 
 pub(super) const K1: f64 = 1.2;
 pub(super) const B: f64 = 0.75;
@@ -12,6 +13,13 @@ pub(super) const SYNONYM_DISCOUNT: f64 = 0.5;
 pub(super) const QUERY_SHARE_EXPONENT: f64 = 0.7;
 pub(super) const DOMAIN_MIN_SKILLS: usize = 4;
 pub(super) const UNNAMED_DOMAIN_FACTOR: f64 = 0.5;
+pub(super) const UNDAMPED_CATEGORIES: [Category; 5] = [
+    Category::General,
+    Category::Fleet,
+    Category::Backend,
+    Category::Web,
+    Category::Rust,
+];
 
 pub(super) const TEAMMATE_NAME_WEIGHT: f64 = 3.0;
 pub(super) const BRIEF_DESCRIPTION_WEIGHT: f64 = 2.0;

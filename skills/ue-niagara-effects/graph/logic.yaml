@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-niagara-effects
 source_digest: "sha256:7bbf801338ede9fef2e0de94b073fbb0e1bd9bc2eef2f2d75309fc7a503d0c55"
 kind: reference
+category: unreal
 intent: >-
   Reference for driving Niagara VFX from C++ in UE 5.8: spawning and owning
   UNiagaraComponent, overriding User parameters, binding data interfaces,

@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-pbr-materials
 source_digest: "sha256:266d04947108a76dc9782301038d487c914844176621eb1ec813e04ffc6517b2"
 kind: procedure
+category: blender
 intent: >-
   Build or fix a physically based material in Blender 5.2 from a texture set
   or a measured preset, using the metal/roughness rules, correct color

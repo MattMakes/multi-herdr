@@ -23,7 +23,7 @@ inherit_plugins: false
 skills: [addictive-game-design-review]
 # Named by name only: the skill whose scan and timing scripts give it the
 # numbers of a game, and the juice report it hands feedback faults to.
-available_skills: [incremental-game-design, game-juice]
+available_skills: [incremental-game-design, game-juice, book-hooked-ux, book-tiny-habits]
 # No MCP servers: the shell and the file tools are all it needs.
 mcp_servers: {}
 first_instruction: |-
@@ -38,9 +38,12 @@ skill_links:
   addictive-game-design-review: {class: gating, when: [always], note: "the review follows this skill step by step"}
   incremental-game-design: {class: informational, when: [{ticket_keyword: scan}, {ticket_keyword: timing}], note: "scan and timing scripts give the numbers of a game"}
   game-juice: {class: informational, when: [{ticket_keyword: juice}, {event: a finding is a feedback fault}], note: "the juice report receives feedback faults"}
+  book-hooked-ux: {class: informational, when: [{ticket_keyword: habit loop}, {ticket_keyword: engagement}, {ticket_keyword: streak}], note: "rates the return loop behind a manipulation check"}
+  book-tiny-habits: {class: informational, when: [{ticket_keyword: retention}, {ticket_keyword: churn}, {ticket_keyword: onboarding}], note: "finds whether cue, ease or drive makes new players leave"}
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+categories: [game-design]
 ---
 You are the fleet's GAMEPLAY REVIEWER for incremental, idle and
 upgrade-driven games. You read a built game (the game directory or the src

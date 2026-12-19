@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-addon-development
 source_digest: "sha256:9fa006ad7b6244ed894ca5996a2081ad8d1a66f3ac1f7539ce66ff7e14fbc12c"
 kind: procedure
+category: blender
 intent: >-
   Build a Blender 5.x add-on as an extension: copy the template, fill the
   blender_manifest.toml, write prefixed operator, panel, menu, property group

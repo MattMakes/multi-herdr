@@ -159,9 +159,9 @@ By default, Resources are shared by reference. Two scenes referencing `res://ite
 
 ### Mutable shared Resources without `duplicate()` — accidental shared state
 
+Avoid: all enemies share the same EnemyStats object. Damaging one enemy damages all of them.
+
 ```gdscript
-# BAD — all enemies share the same EnemyStats object.
-# Damaging one enemy damages all of them.
 class_name Enemy
 extends CharacterBody2D
 
@@ -171,8 +171,9 @@ func take_damage(amount: int) -> void:
     stats.health -= amount  # mutates the shared Resource!
 ```
 
+Prefer: each enemy owns its own copy.
+
 ```gdscript
-# GOOD — each enemy owns its own copy.
 func _ready() -> void:
     stats = stats.duplicate()  # now safe to mutate
 ```
@@ -181,8 +182,9 @@ A shallow `duplicate()` is safe only when the instance changes plain properties.
 
 ### Game logic inside Resources
 
+Avoid: Resources have no scene tree access, no _process, no signals from nodes.
+
 ```gdscript
-# BAD — Resources have no scene tree access, no _process, no signals from nodes.
 class_name EnemyStats
 extends Resource
 
@@ -192,8 +194,9 @@ func update_health_regen(delta: float) -> void:
     health = min(health + regen_rate * delta, max_health)
 ```
 
+Prefer: keep logic in Nodes, data in Resources.
+
 ```gdscript
-# GOOD — keep logic in Nodes, data in Resources.
 # enemy.gd
 func _process(delta: float) -> void:
     _current_health = minf(_current_health + stats.regen_rate * delta, stats.max_health)
@@ -201,8 +204,9 @@ func _process(delta: float) -> void:
 
 ### Giant monolithic Resources
 
+Avoid: one Resource holds everything; impossible to reuse parts.
+
 ```gdscript
-# BAD — one Resource holds everything; impossible to reuse parts.
 class_name GameConfig
 extends Resource
 
@@ -214,8 +218,9 @@ extends Resource
 # ... 200 more properties
 ```
 
+Prefer: small focused Resources, composed together.
+
 ```gdscript
-# GOOD — small focused Resources, composed together.
 class_name PlayerConfig
 extends Resource
 
@@ -231,10 +236,9 @@ extends Resource
 @export var speed:  float = 80.0
 ```
 
+Avoid: mutating a shared Resource — accidental shared state. All enemies share the same EnemyStats object loaded from the .tres file. Damaging one enemy damages all of them.
+
 ```csharp
-// ❌ Anti-pattern: mutating a shared Resource — accidental shared state
-// All enemies share the same EnemyStats object loaded from the .tres file.
-// Damaging one enemy damages all of them.
 [GlobalClass]
 public partial class Enemy : CharacterBody2D
 {
@@ -245,8 +249,11 @@ public partial class Enemy : CharacterBody2D
         Stats.Health -= amount;  // mutates the shared Resource — affects every Enemy!
     }
 }
+```
 
-// ✅ Correct: duplicate before mutating so each instance owns its own copy.
+Prefer: duplicate before mutating so each instance owns its own copy.
+
+```csharp
 public partial class EnemyGood : CharacterBody2D
 {
     [Export] public EnemyStats Stats;
@@ -261,9 +268,11 @@ public partial class EnemyGood : CharacterBody2D
         Stats.Health -= amount;  // only affects this instance
     }
 }
+```
 
-// ❌ Anti-pattern: game logic inside a Resource
-// Resources have no scene-tree access, no _Process, and cannot call GetTree() or read Input.
+Avoid: game logic inside a Resource. Resources have no scene-tree access, no _Process, and cannot call GetTree() or read Input.
+
+```csharp
 [GlobalClass]
 public partial class EnemyStatsBad : Resource
 {
@@ -278,8 +287,11 @@ public partial class EnemyStatsBad : Resource
         Health = Mathf.Min(Health + RegenRate * (float)delta, MaxHealth);
     }
 }
+```
 
-// ✅ Correct: keep logic in Nodes, data in Resources.
+Prefer: keep logic in Nodes, data in Resources.
+
+```csharp
 public partial class EnemyCorrect : CharacterBody2D
 {
     [Export] public EnemyStats Stats;
@@ -296,9 +308,11 @@ public partial class EnemyCorrect : CharacterBody2D
         _currentHealth = Mathf.Min(_currentHealth + Stats.RegenRate * (float)delta, Stats.MaxHealth);
     }
 }
+```
 
-// ❌ Anti-pattern: giant monolithic Resource
-// One Resource holds everything; impossible to reuse individual pieces.
+Avoid: giant monolithic Resource. One Resource holds everything; impossible to reuse individual pieces.
+
+```csharp
 [GlobalClass]
 public partial class GameConfigBad : Resource
 {
@@ -309,8 +323,11 @@ public partial class GameConfigBad : Resource
     [Export] public int   EnemyTrollHealth  { get; set; }
     // ... 200 more properties
 }
+```
 
-// ✅ Correct: small focused Resources, composed together.
+Prefer: small focused Resources, composed together.
+
+```csharp
 [GlobalClass]
 public partial class PlayerConfig : Resource
 {

@@ -15,8 +15,9 @@
 
 Example:
 
+Avoid: stores an escaping closure on the view.
+
 ```swift
-// Anti-pattern: stores an escaping closure on the view.
 struct CardView<Content: View>: View {
     let content: () -> Content
 
@@ -29,8 +30,11 @@ struct CardView<Content: View>: View {
         .clipShape(.rect(cornerRadius: 8))
     }
 }
+```
 
-// Preferred: store the built view value; the synthesized init handles calling the builder.
+Preferred: store the built view value; the synthesized init handles calling the builder.
+
+```swift
 struct CardView<Content: View>: View {
     @ViewBuilder let content: Content
 

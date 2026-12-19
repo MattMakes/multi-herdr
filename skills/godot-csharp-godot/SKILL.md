@@ -119,11 +119,15 @@ Or the class compiles but signals and `[Export]` properties silently fail to reg
 
 ### Rule
 
-```csharp
-// CORRECT
-public partial class Player : CharacterBody2D { }
+Prefer:
 
-// WRONG — will cause source generator errors
+```csharp
+public partial class Player : CharacterBody2D { }
+```
+
+Avoid: will cause source generator errors.
+
+```csharp
 public class Player : CharacterBody2D { }
 ```
 

@@ -2,6 +2,7 @@ schema_version: 1
 skill: game-highlight-reel
 source_digest: "sha256:fda7d7b3cb3b738d1a4624da0a3b7f628dbadcafad751fa9beb89d6428f0d4c2"
 kind: workflow
+category: video
 intent: >-
   Make 1 highlight reel of a Godot game in 3 cuts (external, steam,
   steam-optimized) that share 1 title clip and 1 gameplay edit. Record takes

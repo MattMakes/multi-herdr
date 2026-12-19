@@ -1,0 +1,141 @@
+schema_version: 1
+skill: threat-model
+source_digest: "sha256:2f8f7a4e62936ffe621283b47be29b1e9b802b4d156c40ec0430a04593fa94fa"
+kind: reference
+category: general
+intent: >-
+  Application security help in 1 role: STRIDE threat models with testable
+  requirements (or attack trees on request), code and design reviews with a
+  prose exploit path, a severity, a fix-before-merge or hardening class and a
+  regression test per finding, secure coding pairs, a CI scanning workflow with
+  every action pinned to a full commit hash, and a dependency audit gate with
+  pass, fail and incomplete outcomes. Files change and tools start only on an
+  explicit request or consent, which the orchestrator gives in a fleet.
+triggers:
+  - phrase: "threat model with STRIDE and trust boundaries"
+    when: "a system or a change needs a threat model"
+    depth: 0
+    source: {file: SKILL.md, section: Threat model}
+  - phrase: "security review of code, a design or a pull request"
+    when: "code or a design needs a review for exploitable weaknesses"
+    depth: 0
+    source: {file: SKILL.md, section: Code or design review}
+  - phrase: "dependency vulnerability audit gate for npm and pip-audit"
+    when: "a build must block on known vulnerable dependencies, with suppressions that expire"
+    depth: 0
+    source: {file: SKILL.md, section: Dependency audit gate}
+  - phrase: "security scanning workflow in CI with pinned actions"
+    when: "a pull request workflow needs SAST, a vulnerability scan and a secret scan"
+    depth: 1
+    source: {file: references/ci-scanning.md}
+  - phrase: "fix for injection, broken access control or weak password storage"
+    when: "a vulnerability class needs a vulnerable and a fixed example in the requester's stack"
+    depth: 1
+    source: {file: references/secure-patterns.md}
+  - phrase: "zero trust, cloud posture, supply chain or LLM feature security"
+    when: "an architecture-level security question comes up"
+    depth: 1
+    source: {file: references/architecture.md}
+  - phrase: "security test checklist or remediation deadlines"
+    when: "a test plan or fix timing for security findings is requested"
+    depth: 1
+    source: {file: references/review.md, section: [Security test checklist, Remediation deadlines]}
+skill_links:
+  - type: similar_to
+    target: security-review
+    reason: "both review code for security; security-review audits trust boundaries, credentials and parsing, threat-model also writes STRIDE models, secure patterns, CI scanning and the dependency gate."
+  - type: composes_with
+    target: architecture-review
+    when: ["a design review needs a threat model of the same change"]
+    reason: "architecture-review judges fit and coupling; threat-model adds the trust boundaries and STRIDE threats."
+  - type: composes_with
+    target: system-design
+    when: ["a new design crosses a trust boundary or adds a store of sensitive data"]
+    reason: "system-design records the decision; threat-model supplies its security requirements."
+  - type: composes_with
+    target: code-review
+    when: ["a diff review touches login, permissions, input parsing or queries"]
+    reason: "code-review owns correctness and maintainability; threat-model owns the exploit path and the fix-before-merge class."
+topics:
+  - id: threat-models
+    title: Threat model template and STRIDE prompts
+    triggers: ["threat model", "STRIDE", "attack tree", "trust boundary"]
+    summary: "Markdown template with assets, trust boundaries, 6 STRIDE sections and testable requirements, plus attack trees for 1 high-value asset."
+    source: {file: references/threat-models.md}
+  - id: review
+    title: Review focus, finding format and severity
+    triggers: ["security review", "finding format", "severity", "remediation deadline"]
+    summary: "Where to look first, the finding format with exploit path and regression test, 5 severity levels, unsourced default deadlines and the test checklist."
+    source: {file: references/review.md}
+  - id: secure-patterns
+    title: Vulnerable and fixed pairs
+    triggers: ["access control", "SQL injection", "password hashing", "deserialization", "secrets"]
+    summary: "Python pairs for object access control, bound query parameters, scrypt password storage and untrusted input, ported to the requester's stack."
+    source: {file: references/secure-patterns.md}
+  - id: ci-scanning
+    title: CI security scanning workflow
+    triggers: ["CodeQL", "trivy", "gitleaks", "pin actions to commit hash"]
+    summary: "A pull request workflow with 3 jobs and every action pinned to a 40-hex commit, or a named placeholder for the requester to fill."
+    source: {file: references/ci-scanning.md}
+  - id: dependency-gate
+    title: Dependency audit gate
+    triggers: ["npm audit", "pip-audit", "suppression", "incomplete scan"]
+    summary: "Detection, the severity map, the policy, the suppression format and the 3 outcomes, with a standard-library Python gate and its offline test."
+    source: {file: references/dependency-gate.md}
+  - id: architecture
+    title: Architecture reference
+    triggers: ["zero trust", "OpenID Connect", "cloud posture", "supply chain", "incident"]
+    summary: "Reading material for architecture questions, with an attack surface inventory and a review checklist."
+    source: {file: references/architecture.md}
+scenes:
+  - id: consent
+    type: PREPARE
+    goal: "Get the request or consent before any file change or tool run."
+    entry_conditions: ["a task would edit files, start npm or pip-audit, or reach the network"]
+    exit_conditions: ["the side effects are stated and consent is recorded, or the work stays in the conversation"]
+    steps:
+      - id: state-side-effects
+        when: "only if the task would change files, start a program or reach the network"
+        do: "State the side effects from What this skill touches. In a fleet, send them to the orchestrator and ask it for consent."
+        check: "a consent message exists before any tool starts"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: [Ground rules, What this skill touches]}
+  - id: analyze
+    type: REASON
+    goal: "Produce the requested security artifact."
+    entry_conditions: ["the code, design or question is available"]
+    exit_conditions: ["the artifact follows its reference format"]
+    steps:
+      - id: build-threat-model
+        when: "a threat model is requested"
+        do: "Fill the template of references/threat-models.md, name the method, and end with numbered requirements a test can fail on."
+        check: "the document names its method and follows that method's shape (with STRIDE, all 6 sections have a row), and each requirement names a check"
+        optional: true
+        source: {file: references/threat-models.md}
+      - id: review-code
+        when: "a code or design review is requested"
+        do: "Review the focus areas in order and write each finding with severity, location, prose exploit path, impact, class and a fix in the same stack."
+        check: "no finding is invented, and each has a fix and a regression test proposal"
+        optional: true
+        source: {file: references/review.md, section: [Where to look first, Finding format]}
+      - id: run-dependency-gate
+        when: "only if a dependency audit run was requested and consent is given"
+        do: "Save the gate as dep_gate.py in a temporary folder outside the repository and run it on the project folder."
+        check: "the outcome is pass, fail or incomplete, and incomplete never reports pass"
+        needs: [state-side-effects]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/script-dep-gate.md, section: Use}
+  - id: deliver
+    type: FINALIZE
+    goal: "Return the result in the conversation."
+    entry_conditions: ["the artifact is ready"]
+    exit_conditions: ["the result is in the reply, and files changed only on an explicit request"]
+    steps:
+      - id: return-result
+        when: "the artifact is ready"
+        do: "Return the result in the conversation, and ask for a retest once a fix lands."
+        check: "no repository file changed without an explicit request"
+        source: {file: SKILL.md, section: Ground rules}
+findings: []

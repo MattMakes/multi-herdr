@@ -52,36 +52,48 @@ Example output:
 
 **Line 12: Use `foregroundStyle()` instead of `foregroundColor()`.**
 
-```swift
-// Before
-Text("Hello").foregroundColor(.red)
+Before:
 
-// After
+```swift
+Text("Hello").foregroundColor(.red)
+```
+
+After:
+
+```swift
 Text("Hello").foregroundStyle(.red)
 ```
 
 **Line 24: Icon-only button is bad for VoiceOver - add a text label.**
 
+Before:
+
 ```swift
-// Before
 Button(action: addUser) {
     Image(systemName: "plus")
 }
+```
 
-// After
+After:
+
+```swift
 Button("Add User", systemImage: "plus", action: addUser)
 ```
 
 **Line 31: Avoid `Binding(get:set:)` in view body - use `@State` with `onChange()` instead.**
 
+Before:
+
 ```swift
-// Before
 TextField("Username", text: Binding(
     get: { model.username },
     set: { model.username = $0; model.save() }
 ))
+```
 
-// After
+After:
+
+```swift
 TextField("Username", text: $model.username)
     .onChange(of: model.username) {
         model.save()

@@ -53,8 +53,9 @@ Example output:
 
 **Line 18: Actor reentrancy – state may have changed across the `await`.**
 
+Before:
+
 ```swift
-// Before
 actor Cache {
     var items: [String: Data] = [:]
 
@@ -65,8 +66,11 @@ actor Cache {
         return items[key]!
     }
 }
+```
 
-// After
+After:
+
+```swift
 actor Cache {
     var items: [String: Data] = [:]
 
@@ -81,13 +85,17 @@ actor Cache {
 
 **Line 34: Use `withTaskGroup` instead of creating tasks in a loop.**
 
+Before:
+
 ```swift
-// Before
 for url in urls {
     Task { try await fetch(url) }
 }
+```
 
-// After
+After:
+
+```swift
 try await withThrowingTaskGroup(of: Data.self) { group in
     for url in urls {
         group.addTask { try await fetch(url) }

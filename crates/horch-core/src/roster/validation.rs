@@ -25,7 +25,9 @@ use crate::routing::eligible::trains_on_input;
 use crate::routing::quota;
 use crate::runtime::context::DEFAULT_ENV_YIELD;
 use crate::skill_graph::graph::TeammateNode;
-use crate::skill_graph::{assemble, Inputs, LinkType, SkillGraph, SkillsFrom, TeammatesFrom};
+use crate::skill_graph::{
+    assemble, Category, Inputs, LinkType, SkillGraph, SkillsFrom, TeammatesFrom,
+};
 use crate::skills::catalog::CatalogSource;
 use crate::skills::{harness_support, SkillCatalog, SkillResolution};
 
@@ -174,6 +176,7 @@ impl Roster {
         problems.extend(self.description_rules(t));
         problems.extend(self.skills_when_problems(t));
         problems.extend(skill_links_rules(t));
+        problems.extend(category_rules(t));
         problems.extend(self.seat_rules(t));
         problems.extend(self.model_effort_rules(t));
         problems.extend(self.plugin_skill_rules(t));
@@ -745,6 +748,7 @@ impl Roster {
             problems.extend(self.check_teammate(t));
         }
         problems.extend(fallback_problems(self));
+        problems.extend(category_coverage_problems(self));
         problems.extend(self.harness_default_problems());
         problems.extend(self.context_policy_problems());
         if let Some(worker) = self.bases.get("fleet-worker") {
@@ -830,8 +834,11 @@ impl Roster {
                 "r-1",
                 "",
                 &crate::execution::SessionMode::Fresh(None),
-                "",
-                "",
+                &crate::prompts::PromptContext {
+                    project_facts: "",
+                    host: "",
+                    handoff: crate::prompts::HANDOFF_ENV_TEXT,
+                },
             )
         } else {
             crate::prompts::agent_prompt(self, t, "orchestrator")
@@ -1218,6 +1225,55 @@ fn skill_links_rules(t: &Teammate) -> Vec<String> {
     problems
 }
 
+const MAX_CATEGORIES: usize = 2;
+
+fn category_rules(t: &Teammate) -> Vec<String> {
+    let who = &t.name;
+    if t.generic {
+        return match t.categories.is_empty() {
+            true => Vec::new(),
+            false => vec![format!(
+                "{who}: a generic teammate takes no categories; delete the categories line"
+            )],
+        };
+    }
+    let mut problems = Vec::new();
+    if t.categories.is_empty() {
+        problems.push(format!(
+            "{who}: categories is empty; a teammate that is not generic needs 1 or {MAX_CATEGORIES}"
+        ));
+    }
+    if t.categories.len() > MAX_CATEGORIES {
+        problems.push(format!(
+            "{who}: categories has {} values; a teammate holds at most {MAX_CATEGORIES}",
+            t.categories.len()
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for category in &t.categories {
+        if !seen.insert(*category) {
+            problems.push(format!("{who}: categories names {category} twice"));
+        }
+    }
+    problems
+}
+
+fn category_coverage_problems(roster: &Roster) -> Vec<String> {
+    let held: BTreeSet<Category> = roster
+        .teammates
+        .values()
+        .filter(|t| t.offered || !t.generic)
+        .flat_map(|t| t.categories.iter().copied())
+        .collect();
+    Category::ALL
+        .into_iter()
+        .filter(|c| *c != Category::General && !held.contains(c))
+        .map(|c| {
+            format!("category {c} has no offered or non-generic teammate; label 1 in teammates/")
+        })
+        .collect()
+}
+
 fn coverage_problems(graph: &SkillGraph, catalog: &SkillCatalog) -> Vec<String> {
     let linked: BTreeSet<&str> = graph
         .links
@@ -1539,7 +1595,14 @@ fn field_owner_problems(entry: &HarnessDefault) -> Vec<String> {
     out
 }
 
-fn args_problems(args: &[String]) -> Vec<String> {
+fn args_problems(kind: HarnessKind, args: &[String]) -> Vec<String> {
+    match kind {
+        HarnessKind::Codex => codex_args_problems(args),
+        _ => flag_value_problems(kind, args),
+    }
+}
+
+fn codex_args_problems(args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -1553,6 +1616,21 @@ fn args_problems(args: &[String]) -> Vec<String> {
                 "args: '{arg}' is neither a -c <key>=<value> pair nor a flag"
             ));
         }
+    }
+    out
+}
+
+fn flag_value_problems(kind: HarnessKind, args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut after_flag = false;
+    for arg in args {
+        let is_flag = arg.starts_with('-');
+        if !is_flag && !after_flag {
+            out.push(format!(
+                "args: '{arg}' is neither a flag nor the 1 value of the flag before it ({kind})"
+            ));
+        }
+        after_flag = is_flag;
     }
     out
 }
@@ -1578,7 +1656,7 @@ fn harness_default_entry_problems(entry: &HarnessDefault) -> Vec<String> {
     if entry.force.as_deref().is_some_and(|f| f.trim().is_empty()) {
         out.push("force must give the reason and the decision that allowed it".into());
     }
-    out.extend(args_problems(&entry.args));
+    out.extend(args_problems(kind, &entry.args));
     out.extend(env_problems(kind, &entry.env));
     let mut settings_paths = Vec::new();
     if let Some(settings) = &entry.settings {
@@ -1821,6 +1899,7 @@ w3-probe: plugin_dir '/no/such/plugin-dir' does not exist\n\
 w3-probe: mcp_config_files entry '/no/such/mcp.json' does not exist";
     const EXPECTED_W3_AGY: &str = "teammate 'w3-agy': selected skills cannot load with disabled skills or no agent\n\
 w3-agy: skill_links 'check' needs body_source, because antigravity loads no skills\n\
+w3-agy: skill_links 'code-standard' needs body_source, because antigravity loads no skills\n\
 w3-agy: skill_links 'codebase-design' needs body_source, because antigravity loads no skills\n\
 w3-agy: skill_links 'debug' needs body_source, because antigravity loads no skills\n\
 w3-agy: skill_links 'execute' needs body_source, because antigravity loads no skills\n\
@@ -2754,8 +2833,8 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
             .collect();
         assert_eq!(
             covered.len(),
-            106,
-            "the rule should cover 106 claude teammates"
+            107,
+            "the rule should cover 107 claude teammates"
         );
         assert!(covered.contains(&"sound-engineer"), "{covered:?}");
         assert!(!covered.contains(&"audio-reviewer"), "{covered:?}");
@@ -3192,6 +3271,157 @@ mod compact_at_tests {
                  see teammates/README.md)"
                     .to_string()
             ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod flag_value_tests {
+    use super::*;
+
+    fn args_of(harness: HarnessKind, args: &[&str]) -> Vec<String> {
+        let entry = HarnessDefault {
+            harness,
+            base: None,
+            env: BTreeMap::new(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            settings: None,
+            config: None,
+            agent_settings: None,
+            force: None,
+        };
+        harness_default_entry_problems(&entry)
+    }
+
+    #[test]
+    fn claude_flag_takes_one_value() {
+        assert_eq!(
+            args_of(
+                HarnessKind::Claude,
+                &["--mcp-config", r#"{"mcpServers":{}}"#]
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn claude_word_at_the_start_fails() {
+        assert_eq!(
+            args_of(HarnessKind::Claude, &["bare"]),
+            ["args: 'bare' is neither a flag nor the 1 value of the flag before it (claude)"]
+        );
+    }
+
+    #[test]
+    fn claude_second_value_fails() {
+        assert_eq!(
+            args_of(HarnessKind::Claude, &["--a", "v1", "v2"]),
+            ["args: 'v2' is neither a flag nor the 1 value of the flag before it (claude)"]
+        );
+    }
+
+    #[test]
+    fn codex_flag_value_keeps_the_pair_rule() {
+        assert_eq!(
+            args_of(HarnessKind::Codex, &["--enable", "x"]),
+            ["args: 'x' is neither a -c <key>=<value> pair nor a flag"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod category_tests {
+    use super::super::parser::parse_teammate;
+    use super::*;
+    use crate::skill_graph::Category;
+
+    fn category_lines(problems: Vec<String>) -> Vec<String> {
+        problems
+            .into_iter()
+            .filter(|p| p.contains("categor"))
+            .collect()
+    }
+
+    fn worker(categories: &[Category]) -> Teammate {
+        let mut t = Roster::builtin()
+            .unwrap()
+            .require("rust-developer")
+            .unwrap()
+            .clone();
+        t.name = "fu-b03".into();
+        t.categories = categories.to_vec();
+        t
+    }
+
+    fn rules_for(t: &Teammate) -> Vec<String> {
+        category_lines(Roster::builtin().unwrap().check_teammate(t))
+    }
+
+    #[test]
+    fn fu_b03_the_builtin_roster_has_no_category_problem() {
+        assert_eq!(
+            category_lines(Roster::builtin().unwrap().check()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn fu_b03_a_teammate_with_1_or_2_categories_passes() {
+        assert!(rules_for(&worker(&[Category::Rust])).is_empty());
+        assert!(rules_for(&worker(&[Category::Rust, Category::Backend])).is_empty());
+    }
+
+    #[test]
+    fn fu_b03_a_teammate_that_is_not_generic_without_categories_fails() {
+        assert_eq!(
+            rules_for(&worker(&[])),
+            ["fu-b03: categories is empty; a teammate that is not generic needs 1 or 2"]
+        );
+    }
+
+    #[test]
+    fn fu_b03_more_than_2_categories_fail() {
+        let t = worker(&[Category::Rust, Category::Backend, Category::Web]);
+        assert_eq!(
+            rules_for(&t),
+            ["fu-b03: categories has 3 values; a teammate holds at most 2"]
+        );
+    }
+
+    #[test]
+    fn fu_b03_a_duplicate_category_fails() {
+        assert_eq!(
+            rules_for(&worker(&[Category::Rust, Category::Rust])),
+            ["fu-b03: categories names rust twice"]
+        );
+    }
+
+    #[test]
+    fn fu_b03_categories_on_a_generic_teammate_fail() {
+        let mut t = worker(&[Category::General]);
+        t.generic = true;
+        assert_eq!(
+            rules_for(&t),
+            ["fu-b03: a generic teammate takes no categories; delete the categories line"]
+        );
+    }
+
+    #[test]
+    fn fu_b03_an_unknown_category_fails_parsing() {
+        let text =
+            "---\nname: a\nbrief_description: b\nagent: claude\ncategories: [cooking]\n---\nbody\n";
+        assert!(parse_teammate("a", text).is_err());
+    }
+
+    #[test]
+    fn fu_b03_a_category_no_teammate_holds_fails_except_general() {
+        let mut r = Roster::builtin().unwrap();
+        r.teammates.retain(|_, t| {
+            !t.categories.contains(&Category::Audio) && !t.categories.contains(&Category::General)
+        });
+        assert_eq!(
+            category_lines(r.check()),
+            ["category audio has no offered or non-generic teammate; label 1 in teammates/"]
         );
     }
 }

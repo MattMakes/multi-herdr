@@ -2,6 +2,7 @@ schema_version: 1
 skill: decision-options
 source_digest: "sha256:ab75169527b3279b2d66c567cee459972c98bf7905f7d7c4af35fc616c63e5eb"
 kind: procedure
+category: general
 intent: >-
   Advise at a decision point without changing anything. Read the project for
   evidence (code, data, issues, history), write numbered real options with 1

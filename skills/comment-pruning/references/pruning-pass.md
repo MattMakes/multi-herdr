@@ -29,23 +29,23 @@ A comment goes unless the keep list below covers it. These kinds always go:
 
 ## Keep list
 
-Keep a comment only when it is one of these 6:
+Rule 2 of `code-standard` is the authority: a comment stays only when a
+program reads it. Keep a comment only when it is one of these 6:
 
 1. A legal or licence header. These are never deleted.
-2. A note on behaviour that is not obvious and that an external party
-   forces: a vendor, a protocol, a platform, a third-party library. The
-   project has no means to alter it.
-3. A directive that tells the formatter to leave a region alone.
-4. A lint suppression for a rule that is defective, nitpicking or purely a
+2. A directive that tells the formatter to leave a region alone.
+3. A lint suppression for a rule that is defective, nitpicking or purely a
    matter of style.
-5. A doc comment that states the contract of a public interface. This
-   includes Rust `///` and `//!` doc comments on public items, and GDScript
-   `##` doc comments on classes, signals, properties and functions. Rust
-   `// SAFETY:` comments that say why an `unsafe` block or `unsafe impl`
-   upholds its invariants are always kept: `clippy::undocumented_unsafe_blocks`
-   requires them.
-6. A link to a ticket or design note about a constraint that code has no way
-   to state.
+4. A Rust `// SAFETY:` note that says why an `unsafe` block or `unsafe impl`
+   upholds its invariants. `clippy::undocumented_unsafe_blocks` requires it.
+5. A `--help` string or other text that the program prints.
+6. A doc comment on a public API (Rust `///` and `//!`, GDScript `##`), only
+   when the project requires public API docs (for example
+   `#![deny(missing_docs)]` or a rule in its `AGENTS.md`).
+
+The project's own rules can widen this list. A note on an external fact
+(a vendor, a protocol, a platform, a third-party library) is not on it:
+delete it, and name the fact under Skipped as a candidate for an ADR.
 
 Unsure whether one of the 6 fits? Delete.
 
@@ -66,7 +66,7 @@ For every lint or type-checker suppression in the scope:
    project's linter or type checker prints, or the rule list in the project
    configuration.
 2. The rule is about style, is known to misfire, or is pedantic: keep the
-   suppression (keep list, case 4).
+   suppression (keep list, case 3).
 3. The rule exposes genuine bugs, or shields safety or correctness (absent
    values, wrong types, unchecked results, unsafe calls, injection): remove
    the suppression and raise a **fix flag** on the exact symbol that breaks
@@ -83,8 +83,8 @@ as a lead. It is no evidence.
    definition and its users. Read the history of those lines to learn who
    added the comment, when and for what reason. Do both when one is not
    enough.
-3. Retain it solely if 3 things hold together: the keep list covers it as an
-   external fact; the claim is true today; the code path is still in use.
+3. Retain it solely if 3 things hold together: the keep list covers it; the
+   claim is true today; the code path is still in use.
 4. In every other case delete it and flag the symbol.
 
 Never trade a comment for a shorter comment with the same message.

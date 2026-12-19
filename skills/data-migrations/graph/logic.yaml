@@ -2,6 +2,7 @@ schema_version: 1
 skill: data-migrations
 source_digest: "sha256:45d7a19f41acd11ccc4789cde2f1ac71164c77f88c48bf147ce09f165eb0ac1d"
 kind: procedure
+category: backend
 intent: >-
   Change persisted data safely against existing rows and live traffic: split
   the change into expand/contract deploys, make each DDL statement online-safe,

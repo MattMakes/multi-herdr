@@ -165,7 +165,7 @@ fn assert_fresh_run(w: &World) {
     w.ok(&["ledger", "run", "new", "r1", "--steps", "check,land"]);
     assert_eq!(
         w.ok(&["ledger", "status"]),
-        "Run r1 (active). Branch: fleet/r1 -> main. PR: none.\nNo tasks.\n0 tasks: 0 done, 0 running, 0 landing, 0 queued, 0 cancelled. Complete.\n"
+        "Run r1 (active). Branch: fleet/r1 -> main. PR: none.\nRemote: none (local only).\nOrchestrator: none, because the run has no workspace. Its notices wait. Take the run: horch ledger run claim r1\nNo tasks.\n0 tasks: 0 done, 0 running, 0 landing, 0 queued, 0 cancelled. Complete.\n"
     );
     assert_eq!(
         w.ok(&["ledger", "plan-workers"]),
@@ -299,9 +299,17 @@ fn assert_show_output(w: &World) {
 
 fn assert_board_events(w: &World) {
     let events = untimed(&w.ok(&["ledger", "events"]));
+    let base = Command::new("git")
+        .args(["rev-parse", "main"])
+        .current_dir(w.proj())
+        .output()
+        .unwrap();
     assert_eq!(
         events[0],
-        "orchestrator run_created   Run r1 created. Run branch: fleet/r1."
+        format!(
+            "orchestrator run_created   Run r1 created. Run branch: fleet/r1. Base commit: {}.",
+            String::from_utf8_lossy(&base.stdout).trim()
+        )
     );
     assert_eq!(
         events[1],
@@ -317,7 +325,7 @@ fn assert_board_events(w: &World) {
     );
     assert!(
         events[5].ends_with(
-            "; it stays in the outbox: [horch] NOTE: Tasks can start: T-1, T-2. Spawn: dev x1, dev2 x1."
+            "; it stays in the outbox until an orchestrator runs horch ledger run claim r1: [horch] NOTE: Tasks can start: T-1, T-2. Spawn: dev x1, dev2 x1."
         ),
         "{events:?}"
     );
@@ -847,11 +855,11 @@ fn add_map_prints_each_task_and_the_path_of_the_map_it_read() {
         let tickets = [
             (
                 "m1.md",
-                "# 01: Store\n\n**Persona:** primary `dev`, fallback `dev2` · **Parallel:** yes\n",
+                "# 01: Store\n\n**Persona:** primary `rust-developer`, fallback `opus` · **Parallel:** yes\n",
             ),
             (
                 "m2.md",
-                "# 02: Claim\n\n**Persona:** primary `dev` · **Parallel:** no\n",
+                "# 02: Claim\n\n**Persona:** primary `rust-developer` · **Parallel:** no\n",
             ),
         ];
         for (name, body) in tickets {
@@ -869,7 +877,7 @@ fn add_map_prints_each_task_and_the_path_of_the_map_it_read() {
     assert_eq!(
         out,
         format!(
-            "T-1 queued for dev: Store.\nT-2 queued for dev: Claim.\n2 tasks queued from {}.\n",
+            "T-1 queued for rust-developer: Store.\nT-2 queued for rust-developer: Claim.\n2 tasks queued from {}.\n",
             cwd.join("MAP.md").display()
         )
     );

@@ -2,6 +2,7 @@ schema_version: 1
 skill: app-recreate
 source_digest: "sha256:f8fe35eda5aa3f63b2670de8f8d49dfc1bc938f946011453a944d012787626e6"
 kind: workflow
+category: fleet
 intent: >-
   The controller recreates an outside application clean-room with the
   recreate tool: acquire a source repository or a web origin into a read-only

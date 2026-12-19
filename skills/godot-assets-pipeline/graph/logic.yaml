@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-assets-pipeline
 source_digest: "sha256:97df75425cca5ab30c026d655368c19bc9545aa93691fc680812874460b43f60"
 kind: reference
+category: godot
 intent: >-
   Reference for the Godot 4.3+ import pipeline: how .import sidecar files and
   the .godot cache work, image compression modes, 3D scene import (glTF,

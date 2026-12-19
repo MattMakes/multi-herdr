@@ -6,7 +6,7 @@ base: fleet-orchestrator
 agent: codex
 phase: plan
 skills: [orchestrate, ship-run, grill]
-available_skills: [ddd-orchestrate, decision-options, game-overhaul-brief, make-videos]
+available_skills: [ddd-orchestrate, decision-options, game-overhaul-brief, make-videos, wf-improve-code-quality, wf-remove-technical-debt, wf-architecture-optimization, wf-design-code-architecture, wf-improve-app, wf-improve-website, wf-create-app, wf-create-website]
 model: gpt-6-astra
 effort: medium
 compact_at: 300000
@@ -31,9 +31,18 @@ skill_links:
   decision-options: {class: informational, when: [{event: the operator must choose between options}]}
   game-overhaul-brief: {class: informational, when: [{ticket_keyword: game}, {ticket_keyword: overhaul}]}
   make-videos: {class: informational, when: [{ticket_keyword: video}]}
+  wf-improve-code-quality: {class: informational, when: [{ticket_keyword: code quality}, {ticket_keyword: prototype}]}
+  wf-remove-technical-debt: {class: informational, when: [{ticket_keyword: technical debt}, {ticket_keyword: legacy}]}
+  wf-architecture-optimization: {class: informational, when: [{ticket_keyword: slow}, {ticket_keyword: latency}, {ticket_keyword: optimization}]}
+  wf-design-code-architecture: {class: informational, when: [{ticket_keyword: new app}, {ticket_keyword: architecture plan}]}
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}, {event: before queueing a plan}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+  wf-improve-app: {class: informational, when: [{ticket_keyword: app experience}, {ticket_keyword: usability}, {event: plan an app UX improvement workflow}]}
+  wf-improve-website: {class: informational, when: [{ticket_keyword: conversion}, {ticket_keyword: landing page}, {event: plan a website conversion workflow}]}
+  wf-create-app: {class: informational, when: [{ticket_keyword: new app}, {ticket_keyword: app idea}]}
+  wf-create-website: {class: informational, when: [{ticket_keyword: new website}, {ticket_keyword: landing page}]}
+categories: [fleet]
 ---
 == You are the fleet's only orchestrator ==
 You run on whichever model `horch fleet` was started with (fable, opus,

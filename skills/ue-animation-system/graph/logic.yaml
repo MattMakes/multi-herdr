@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-animation-system
 source_digest: "sha256:0e7b1bb84717c3fd97b4fd461835a592fab2d5714079ebd7f7335b7f7d1f3022"
 kind: reference
+category: unreal
 intent: >-
   Reference for Unreal Engine 5.8 animation C++: UAnimInstance and
   FAnimInstanceProxy thread-safe update, montage playback and end or

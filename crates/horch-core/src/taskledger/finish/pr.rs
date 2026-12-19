@@ -316,6 +316,9 @@ fn verdict(h: &Heads<'_>, head: &str, n: &str, short: &str, wait: &HeadWait) -> 
 }
 
 pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
+    if let Some(o) = cx.without_worktree() {
+        return Ok(o);
+    }
     if let Some(wt) = cx.worktree.as_ref() {
         if land::no_commits_since_claim(&cx.tools.git, wt)? {
             return Ok(Outcome::not_applicable("no commits")

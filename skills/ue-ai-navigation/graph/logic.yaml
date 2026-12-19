@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-ai-navigation
 source_digest: "sha256:a539df394cc0a73f5bfdd1678fc55ebd75610361b6964de6b68d0fb6f1e82b65"
 kind: reference
+category: unreal
 intent: >-
   Reference for Unreal Engine 5.8 C++ AI: AAIController, blackboards,
   behavior tree tasks, decorators and services with node memory, AI

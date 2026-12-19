@@ -2,6 +2,7 @@ schema_version: 1
 skill: one-page-design
 source_digest: "sha256:e375ff1769f4fbe3a5a0aba4d7a907e867fe14844431ae3c4a032a8b0cc1637a"
 kind: procedure
+category: design
 intent: >-
   Turn 1 design (game, level, mission, system, feature, building) into 1
   self-contained printable HTML sheet: write the point as the title, choose a

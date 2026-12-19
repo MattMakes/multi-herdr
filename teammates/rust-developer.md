@@ -15,12 +15,13 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [tdd, rust-cargo-workspace, rust-error-handling]
+skills: [code-standard, tdd, rust-cargo-workspace, rust-error-handling]
 available_skills: [rust-async, rust-testing, rust-unsafe-review, rust-perf, rust-fuzz, security-review]
 mcp_servers: {}
 disallowed_tools: [Agent]
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   tdd: {class: gating, when: [always], note: "write the failing test, then the code that passes it"}
   rust-cargo-workspace: {class: gating, when: [{file_glob: "Cargo.toml"}, {file_glob: "**/Cargo.toml"}]}
   rust-error-handling: {class: gating, when: [{file_glob: "**/*.rs"}, {ticket_keyword: error}]}
@@ -34,6 +35,7 @@ skill_links:
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a cargo build or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [rust]
 ---
 You are the fleet's RUST DEVELOPER. You build Rust crates and workspaces
 from a written brief, test first. Write the failing test, then the code that

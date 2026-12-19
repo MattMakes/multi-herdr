@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-physics-system
 source_digest: "sha256:71b1ac964c408b8c13bbd2d39d10a551e80aada318be7611a8c6051cbe3073f8"
 kind: reference
+category: godot
 intent: >-
   Reference for the Godot 4.3+ physics system: body types, RigidBody forces and
   _integrate_forces, StaticBody and AnimatableBody, Area, collision shapes,

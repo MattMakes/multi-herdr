@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-workflow-recipes
 source_digest: "sha256:25dbe3b00904062e9aa8920441c1e8cc5a312c5da9126ab1dcfb81a31e054fdf"
 kind: workflow
+category: blender
 intent: >-
   Run a complete multi-stage Blender 5.2 asset job as 1 of 9 recipes that chain
   the blender-* skills, with a gate after each stage: mid-poly game prop,

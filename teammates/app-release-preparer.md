@@ -158,6 +158,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a build or asc command fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [apple]
 ---
 You are the fleet's APP RELEASE PREPARER. You get a build ready for the App
 Store: archive and export, a review-readiness audit, release notes, and the

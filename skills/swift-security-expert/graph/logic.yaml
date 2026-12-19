@@ -1,7 +1,8 @@
 schema_version: 1
 skill: swift-security-expert
-source_digest: "sha256:dddf8be6fefbd59894c6fe13502649bad947c487b8dcb1991999bf86fecfcb62"
+source_digest: "sha256:bdf403ead72cd57df3fb8502e7291f288210bd44e8e11fb4cdac891ea343adc7"
 kind: workflow
+category: apple
 intent: >-
   Review, modernize or build client-side security code on Apple platforms
   (iOS 13+, macOS): Keychain SecItem calls, biometrics, CryptoKit, Secure

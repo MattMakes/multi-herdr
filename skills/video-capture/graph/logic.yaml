@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-capture
 source_digest: "sha256:8673c60a0c38be17f7682d08a2207ee3a41c5d29f8b292b0bbc35172642eeb4a"
 kind: procedure
+category: video
 intent: >-
   Record the capture scenes of a video project's timeline.json as plates that
   are the same on every run. Write a take script, run the CDP harness
@@ -88,7 +89,7 @@ skill_links:
     target: video-plates
     when: ["the scene is a game-engine recording"]
     reason: "both define a sidecar file for a plate; video-capture sets the app sidecar shape that check_plate.py validates."
-  - type: depends_on
+  - type: composes_with
     target: video-qa
     when: ["the film is rendered and needs the final quality gate"]
     reason: "video-qa judges the master video; video-capture proves only its own plates."

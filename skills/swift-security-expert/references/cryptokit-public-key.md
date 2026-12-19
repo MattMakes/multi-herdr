@@ -135,8 +135,9 @@ The `sharedInfo` parameter serves as protocol binding — it ensures keys derive
 
 ### ❌ Wrong: Using SharedSecret directly as an encryption key
 
+Never do this: `SharedSecret` is not uniformly distributed.
+
 ```swift
-// NEVER DO THIS — SharedSecret is not uniformly distributed
 let sharedSecret = try aliceKey.sharedSecretFromKeyAgreement(with: bobPublicKey)
 
 // SharedSecret is NOT a SymmetricKey and cannot be used as one directly.
@@ -146,8 +147,9 @@ let sharedSecret = try aliceKey.sharedSecretFromKeyAgreement(with: bobPublicKey)
 
 // This forced extraction is dangerous:
 let insecureKey = SymmetricKey(data: sharedSecret.withUnsafeBytes { Data($0) })
-// ⚠️ Non-uniform key material, no domain separation, no salt
 ```
+
+Warning: non-uniform key material, no domain separation, no salt:
 
 ---
 
@@ -405,8 +407,9 @@ let key = SecKeyCreateRandomKey(params as CFDictionary, &error)
 
 ### Preferred replacement: P256 signing in CryptoKit
 
+Prefer for new Apple-platform code:
+
 ```swift
-// ✅ CORRECT for new Apple-platform code
 let signingKey = P256.Signing.PrivateKey()
 let message = Data("message".utf8)
 let signature = try signingKey.signature(for: message)

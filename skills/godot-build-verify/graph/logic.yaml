@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-build-verify
 source_digest: "sha256:61a1591e3daaba0e18a76a3d52cb4713d9f44dac9b66d651d398bc071ae4f4a7"
 kind: procedure
+category: godot
 intent: >-
   The loop a Godot implementer runs before DONE: check for an open editor,
   find the engine, run every call through scripts/godot-run.sh with a private

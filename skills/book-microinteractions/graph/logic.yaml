@@ -1,0 +1,124 @@
+schema_version: 1
+skill: book-microinteractions
+source_digest: "sha256:4142e4811dd08774a17081882e8b4a1765bff176cd06a65e75f21fbc9f748ae2"
+kind: workflow
+category: design
+intent: >-
+  Design, critique or score 1 small interface moment, such as a switch, a send
+  button, a spinner, an inline error or a toast with undo. An audit answers 8
+  yes or no checks and gives a 0-10 score with 1 fix per failed check; a design
+  writes the moment as start, rules, feedback, and loops and modes, with a
+  state map, timing values, accessibility needs and an edge-case table. The
+  reference files hold the deep branches: feedback strength and wait bands,
+  visual state timing, repeat use and expert modes, brand moments, reduction
+  of heavy moments, and 5 worked patterns.
+triggers:
+  - phrase: "audit or score a small interface interaction"
+    when: "the task asks for a review or a score of 1 control, such as a toggle, a send button or a toast"
+    depth: 0
+    source: {file: SKILL.md, section: "2. Audit (when asked to review or score)"}
+  - phrase: "design a microinteraction"
+    when: "the task designs 1 contained interface moment and its states"
+    depth: 0
+    source: {file: SKILL.md, section: "3. Four-part breakdown"}
+  - phrase: "control feels slow, dead or noisy"
+    when: "the feedback of a control is late, missing or too loud"
+    depth: 1
+    source: {file: references/feedback.md}
+  - phrase: "state map and edge cases of a control"
+    when: "the task needs the states, transitions and edge-case handling of a control"
+    depth: 1
+    source: {file: references/start-and-rules.md}
+  - phrase: "repeat use, expert mode or delight moment"
+    when: "the interaction repeats often, has an alternate mode or must be memorable"
+    depth: 1
+    source: {file: references/loops-modes-delight.md}
+  - phrase: "how a form submit, toggle or progress indicator should work"
+    when: "the task asks for a worked pattern of a common control"
+    depth: 1
+    source: {file: references/patterns.md}
+  - phrase: "fake progress bar or pre-ticked consent box"
+    when: "a request asks for misleading feedback or a default that works against the person"
+    depth: 1
+    source: {file: SKILL.md, section: Hard limits}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["the task also decides the look of the screen"]
+    reason: "this skill judges how 1 moment behaves; ui-taste judges how the screen looks."
+  - type: composes_with
+    target: writing-for-interfaces
+    when: ["the moment needs labels, error text or status copy"]
+    reason: "this skill asks for exact labels; writing-for-interfaces owns the wording rules."
+  - type: composes_with
+    target: web-platform-guides
+    when: ["the moment is built for the web"]
+    reason: "this skill sets states and timing; web-platform-guides gives the native HTML, CSS and browser API to build them."
+  - type: similar_to
+    target: book-design-everyday-things
+    reason: "both review usability; this skill scores 1 small moment and book-design-everyday-things scores a whole design."
+scenes:
+  - id: choose-job
+    type: PREPARE
+    goal: "Match the request to an audit, a design job or a worked pattern."
+    entry_conditions: ["the task names 1 interface moment"]
+    exit_conditions: ["the job and its reference file are chosen"]
+    steps:
+      - id: pick-job
+        when: "the task starts"
+        do: "Match the request to a row of the job table and open its reference file."
+        check: "1 job and 1 reference file are named"
+        source: {file: SKILL.md, section: "1. Pick the job"}
+  - id: audit
+    type: REASON
+    goal: "Score the moment with the 8 checks."
+    entry_conditions: ["the task asks for a review or a score, or only says improve this"]
+    exit_conditions: ["the answer has the score, every failed check and 1 fix for each"]
+    steps:
+      - id: answer-checks
+        when: "the job is an audit"
+        do: "Answer the 8 checks with yes, no or unknown, and ask for each missing fact."
+        check: "every check has an answer and no unknown check counts as a pass"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/audit.md}
+      - id: score-and-fix
+        when: "the checks are answered"
+        do: "Compute the score out of 10, apply the blocker caps, name its band and give 1 fix per failed check."
+        check: "the answer holds the score, the failed checks and 1 fix for each"
+        needs: [answer-checks]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "2. Audit (when asked to review or score)"}
+  - id: design
+    type: ACT
+    goal: "Write the moment out in 4 parts."
+    entry_conditions: ["the task asks for a design or a critique"]
+    exit_conditions: ["start, rules, feedback, and loops and modes are written"]
+    steps:
+      - id: four-parts
+        when: "the job is a design or a critique"
+        do: "Write start, rules, feedback, and loops and modes, and add the state map, timing, accessibility and edge cases where they help."
+        check: "all 4 parts are present and the error, disabled and partial states are covered"
+        needs: [pick-job]
+        source: {file: SKILL.md, section: "3. Four-part breakdown"}
+      - id: testable-fixes
+        when: "the parts are written"
+        do: "State each fix with numbers and exact labels."
+        check: "no fix is a vague wish such as make it feel faster"
+        needs: [four-parts]
+        source: {file: SKILL.md, section: "4. Give fixes that can be tested"}
+  - id: check-limits
+    type: VERIFY
+    goal: "Check the answer against the hard limits."
+    entry_conditions: ["an audit or a design is written"]
+    exit_conditions: ["every hard limit holds, or the request was refused and redirected"]
+    steps:
+      - id: hard-limits
+        when: "the answer is written"
+        do: "Check that actions work by keyboard, feedback is visible, errors keep input, help stays reachable and nothing misleads the person."
+        check: "every hard limit holds, or the answer names it as failed or unknown"
+        needs: [pick-job]
+        source: {file: SKILL.md, section: Hard limits}
+findings: []

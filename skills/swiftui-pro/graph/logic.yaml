@@ -1,7 +1,8 @@
 schema_version: 1
 skill: swiftui-pro
-source_digest: "sha256:e65285318ce6f4784684f80587ca70b82d3acefa7b1f22c60932c004ae0d1efe"
+source_digest: "sha256:c50aac0ec96bc686e9d6f9d5ac9f1a0b35e4092c179623b37a3afb4f339f8dc9"
 kind: workflow
+category: apple
 intent: >-
   Review Swift and SwiftUI code in 9 ordered passes (deprecated API, views,
   data flow, navigation, design, accessibility, performance, Swift language,

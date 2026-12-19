@@ -177,11 +177,15 @@ Example output:
 
 **Line 31: `print` for a production failure path - invisible and unpersisted.**
 
-```swift
-// Before
-print("Payment failed for \(user.email): \(error)")
+Before:
 
-// After - persisted, categorized, PII kept private
+```swift
+print("Payment failed for \(user.email): \(error)")
+```
+
+After: persisted, categorized, PII kept private.
+
+```swift
 private static let logger = Logger(
     subsystem: Bundle.main.bundleIdentifier!, category: "checkout")
 
@@ -190,13 +194,17 @@ Self.logger.error("Payment failed for \(user.email, privacy: .private(mask: .has
 
 **Line 58: hand-rolled timing log - use a signpost interval.**
 
+Before:
+
 ```swift
-// Before
 let start = Date()
 let receipt = try await submit(order)
 logger.info("submit took \(Date().timeIntervalSince(start))s")
+```
 
-// After
+After:
+
+```swift
 private static let signposter = OSSignposter(
     subsystem: Bundle.main.bundleIdentifier!, category: "checkout")
 

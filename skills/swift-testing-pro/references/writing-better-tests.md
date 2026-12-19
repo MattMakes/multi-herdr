@@ -181,13 +181,17 @@ This approach gives fine-grained control: you can assert on the *specific* error
 
 An alternative is using `#expect(throws:)`. Here you should always name the specific error rather than using a broad `Error.self`:
 
+Avoid: passes for any error.
+
 ```swift
-// Bad – passes for any error
 #expect(throws: Error.self) {
     try game.play()
 }
+```
 
-// Good – asserts the exact error case
+Prefer: asserts the exact error case.
+
+```swift
 #expect(throws: GameError.notInstalled) {
     try game.play()
 }

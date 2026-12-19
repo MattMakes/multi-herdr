@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-hardsurface-modeling
 source_digest: "sha256:81f95dd170a25dd1b773a7aa8e6f158bcbe437eb9ab7ce54940e0a233db4d0a4"
 kind: procedure
+category: blender
 intent: >-
   Model hard-surface props in Blender 5.2: pick the mid-poly, high-to-low or
   subdivision workflow, block out at real scale, apply scale, add forms with

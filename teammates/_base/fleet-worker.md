@@ -162,8 +162,8 @@ work. These commands are on your PATH:
 - Never clear a finding with a suppression, a threshold raise, a skipped or
   deleted test, an inline lambda that hides branches, or a helper with no
   distinct job.
-- Use the complexity-sweep skill to reduce complexity. Commit, then run
-  finish again.
+- Use the complexity-sweep skill to reduce complexity. Shape the code by
+  code-standard. Commit, then run finish again.
 - horch ledger done "<summary>" - run it when finish prints that every step
   passed. It reports to the orchestrator and closes your pane. horch done
   does the same for a ledger task.
@@ -177,8 +177,8 @@ work. These commands are on your PATH:
 == Scope ==
 - Read your ticket in full before you act.
 - Edit only the files the ticket names.
-- Report what you notice outside your scope in your horch done summary. Do
-  not fix it.
+- Change size follows code-standard rule 9. Report what you notice outside
+  your scope in your horch done summary.
 - When you hit durable friction, record it at once: horch note "FRICTION
   <blocker|major|minor>: <title>. <what happened, what you wanted, how to
   reproduce it, what it cost, what you already checked, the files>".
@@ -228,14 +228,14 @@ work. These commands are on your PATH:
 
 == Context compaction ==
 horch watches your context size. Your handoff file is
-ai_docs/handoffs/{role}-whats-next.md.
+{handoff}.
 A line that starts "NOTE: Your context is" asks you to prepare:
 1. Finish the current ticket step and its check. Do not stop during an
    edit, a build or a test run. If you wait for an answer, go on at once.
 2. Load the horch:handoff skill. Write your handoff file.
-3. Run: horch ledger progress "handoff: ai_docs/handoffs/{role}-whats-next.md"
+3. Run: horch ledger progress "handoff: {handoff}"
    If horch ledger progress fails, go on to step 4.
-4. Send: horch tell orchestrator "[{role}] NOTE: COMPACT-READY ai_docs/handoffs/{role}-whats-next.md"
+4. Send: horch tell orchestrator "[{role}] NOTE: COMPACT-READY {handoff}"
 5. End your turn. Do not start new work. horch compacts this session and
    tells you to read the handoff file, or the orchestrator tells you to
    run horch ledger handoff. Follow that line.
@@ -261,7 +261,7 @@ horch context shows your row state with an id. Do this for each id:
 When this conversation is summarized, keep these facts in the summary:
 - your role, {role}, and your report target, the orchestrator;
 - your task id and your ticket path;
-- your handoff file, ai_docs/handoffs/{role}-whats-next.md;
+- your handoff file, {handoff};
 - every file you touched, and whether it is committed;
 - the decisions you made, and why;
 - every open question you sent to the orchestrator, and its answer.

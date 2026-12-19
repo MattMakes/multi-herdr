@@ -921,11 +921,20 @@ def _sweep(marks: tuple[str, str]) -> dict:
     return {"swept": 0, "survivors": 0, "error": None}
 
 
+def _signal_live_group(proc: subprocess.Popen, sig: signal.Signals) -> bool:
+    try:
+        os.killpg(proc.pid, sig)
+    except PermissionError:
+        if _group_gone(proc):
+            return False
+        raise
+    return True
+
+
 def _escalate(proc: subprocess.Popen, signals: list[str]) -> None:
     for sig in (signal.SIGTERM, signal.SIGKILL):
-        if _group_gone(proc):
+        if _group_gone(proc) or not _signal_live_group(proc, sig):
             return
-        os.killpg(proc.pid, sig)
         signals.append(sig.name)
         _until(lambda: _group_gone(proc), GRACE)
 

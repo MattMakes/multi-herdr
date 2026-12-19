@@ -69,7 +69,7 @@ Merge main into the run branch fleet/persona-skill-graph and resolve the conflic
 Gate steps green: the workspace tests	check debug rust-testing	rust-developer	tune
 Find and fix the cause of a flaky terminal driver test	debug	-	tune
 Find the horch-e2e tests that fail under load	debug rust-testing	-	tune
-Find and remove the 2 causes of the red gate and red CI after the merge of main	debug	root-cause-auditor	tune
+Find and remove the 2 causes of the red gate and red CI after the merge of main	debug ci-triage	root-cause-auditor	tune
 Run cargo mutants on the skill graph files and kill each real survivor	cargo-mutants mutation-testing	rust-qa-engineer	tune
 Confirm the 9 open mutant misses and remove the test skip of the mutants recipe	cargo-mutants mutation-testing	rust-qa-engineer	tune
 Find why the skill graph tests use 14 CPU cores for 3 minutes, and remove the waste	rust-perf debug rust-testing	rust-developer	tune

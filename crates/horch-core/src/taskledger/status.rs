@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::exeid::{exe_identity, ExeIdentity};
 
-use super::model::{SkillStepReport, TaskStatus, WorktreeStatus};
+use super::model::{HeldReason, SkillStepReport, TaskStatus, WorktreeStatus};
 use super::runs::Run;
 use super::sql_words;
 use super::store::optional;
@@ -60,6 +60,7 @@ pub struct Report {
     pub watchdog: Option<WatchdogLine>,
     pub parked: Parked,
     pub orchestrator: Option<String>,
+    pub seat: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -203,7 +204,18 @@ impl Counts {
 }
 
 fn task_wait(t: &Task, waits: &[(Task, tasks::Wait)]) -> Option<String> {
+    if let Some(question) = t.gate_question() {
+        return Some(format!(
+            "waits at an operator gate: {question}. Open it with horch ledger requeue {} \"<reason>\"",
+            t.short()
+        ));
+    }
     match &t.held_reason {
+        Some(r) if t.is_operator_hold() => Some(format!(
+            "held by the operator: {}. Release it with horch ledger requeue {} \"<reason>\"",
+            r.strip_prefix(HeldReason::OPERATOR_PREFIX).unwrap_or(r),
+            t.short()
+        )),
         Some(r) => Some(format!(
             "held: {r}. Ask the operator; release it with horch ledger requeue {} \"<reason>\"",
             t.short()
@@ -423,6 +435,7 @@ pub fn report_for(conn: &Connection, run: &Run, current: Option<&ExeIdentity>) -
         watchdog: WatchdogLine::of(run, current),
         parked: Parked::of(conn, &run.run_id, &now)?,
         orchestrator: super::orchestrator::status_line(conn, &run.run_id)?,
+        seat: None,
     })
 }
 
@@ -447,8 +460,13 @@ pub fn render(r: &Report) -> String {
         run.base_branch.as_deref().unwrap_or("(none)"),
         run.pr_url.as_deref().unwrap_or("none")
     );
+    let _ = writeln!(
+        out,
+        "Remote: {}.",
+        run.remote.as_deref().unwrap_or("none (local only)")
+    );
     render_watchdog(&mut out, r.watchdog.as_ref());
-    if let Some(line) = &r.orchestrator {
+    for line in r.orchestrator.iter().chain(&r.seat) {
         let _ = writeln!(out, "{line}");
     }
     for w in r.workers.iter().filter(|w| w.launch_pending) {

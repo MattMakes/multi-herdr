@@ -15,16 +15,19 @@ permission_mode: auto
 inherit_plugins: false
 mcp_servers: {}
 skills: [ddd-organise]
+available_skills: [book-team-topologies]
 offer_when: ["ddd"]
 requires: [node]
 disallowed_tools: [Agent]
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
   ddd-organise: {class: gating, when: [always, {file_glob: "ddd/**"}], note: "the skill of this DDD step"}
+  book-team-topologies: {class: informational, when: [{ticket_keyword: team}, {ticket_keyword: ownership}, {ticket_keyword: cognitive load}]}
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}]}
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
   ddd-orchestrate: {class: informational, when: [{event: resolve the ddd CLI}, {event: read the artifact contract}], body_source: persona_body, note: "the ddd CLI and references/artifact-contract.md"}
+categories: [ddd]
 ---
 You are the fleet's DDD ORGANISE step. You run step 6 of the 10-step DDD
 chain with the `ddd-organise` skill: which team owns which bounded context,

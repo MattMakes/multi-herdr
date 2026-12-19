@@ -329,6 +329,42 @@ class RepoInstallTest(RepoCase):
         self.assertEqual(read_json(t.c / repo_install.STATE)["target_rule"], out["target_rule"])
 
 
+class AttributionTest(RepoCase):
+    def section(self) -> str:
+        return self.read("skills/README.md").split(f"## Clean-room intake: {SKILL}\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_skills_readme_section_holds_no_source_attribution(self):
+        self.install(self.verified())
+        section = self.section()
+        for word in (f"`{OWNER}`", "licence", "commit", "sha256", "No text or code was copied", "notice file"):
+            self.assertNotIn(word, section)
+        self.assertIn(f"[docs/cleanroom/{SKILL}/](../docs/cleanroom/{SKILL}/)", section)
+
+    def test_skills_readme_rows_stay_sorted_under_the_table_header(self):
+        self.install(self.verified())
+        lines = self.section().strip().splitlines()
+        rows = lines[lines.index("| --- | --- |") + 1:]
+        self.assertEqual(lines[lines.index("| --- | --- |") - 1], "| Skill | Kind |")
+        self.assertEqual(rows, sorted(rows))
+        self.assertEqual(rows, [f"| [{SKILL}]({SKILL}/SKILL.md) | own text (clean-room) |"])
+
+    def test_changelog_line_holds_no_source_attribution(self):
+        self.install(self.verified(), {"option": 1, "teammate": "pdf-specialist", "brief_description": "PDF edits."})
+        line = [ln for ln in self.read("CHANGELOG.md").splitlines() if f"docs/cleanroom/{SKILL}/" in ln]
+        self.assertEqual(len(line), 1)
+        self.assertNotIn(" from ", line[0])
+        self.assertNotIn(f"`{OWNER}`", line[0])
+        self.assertNotIn("licence", line[0])
+
+    def test_cleanroom_folder_keeps_the_provenance(self):
+        self.install(self.verified())
+        self.assertIn(f"a local source named `{OWNER}`", self.read(f"docs/cleanroom/{SKILL}/README.md"))
+        record = json.loads(self.read(f"docs/cleanroom/{SKILL}/provenance.json"))
+        self.assertEqual(record["source"]["name"], OWNER)
+        self.assertTrue(record["content_sha256"])
+        self.assertIn("licence", record)
+
+
 class BranchAndRerunTest(RepoCase):
     def test_default_branch_is_refused_and_nothing_is_written(self):
         t = self.verified()

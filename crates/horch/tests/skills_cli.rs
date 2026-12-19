@@ -243,12 +243,42 @@ fn skills_show_prints_the_budget_exempt_reason() {
 }
 
 #[test]
+fn fu_b13_skills_show_prints_the_category_of_the_logic_graph() {
+    let w = World::new();
+    let src = w.root.join("src/graphed");
+    std::fs::create_dir_all(src.join("graph")).unwrap();
+    std::fs::write(
+        src.join("SKILL.md"),
+        "---\nname: graphed\ndescription: A skill with a category.\n---\nBody\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("graph/logic.yaml"),
+        "schema_version: 1\nskill: graphed\nsource_digest: x\nkind: procedure\nintent: Do it.\ncategory: rust\ntriggers: []\n",
+    )
+    .unwrap();
+    w.horch(&["skills", "install", src.to_str().unwrap()]);
+    let shown: Value =
+        serde_json::from_str(&w.horch(&["skills", "show", "graphed", "--json"])).unwrap();
+    assert_eq!(shown["category"], "rust");
+    let text = w.horch(&["skills", "show", "graphed"]);
+    assert!(text.contains("category:     rust\n"), "{text}");
+    let plain: Value =
+        serde_json::from_str(&w.horch(&["skills", "show", "tdd", "--json"])).unwrap();
+    assert_eq!(plain["category"], "general");
+    assert!(w
+        .horch(&["skills", "show", "tdd"])
+        .contains("category:     general\n"));
+}
+
+#[test]
 fn mkt_09_cli_list_show_json() {
     let w = World::new();
     let show: Value = serde_json::from_str(&w.horch(&["skills", "show", "tdd", "--json"])).unwrap();
     assert_eq!(
         keys(&show),
         [
+            "category",
             "content_digest",
             "copied",
             "description",
@@ -497,6 +527,7 @@ const GRAPH_LOGIC: &str = "schema_version: 1
 skill: alpha
 source_digest: DIGEST
 kind: procedure
+category: general
 intent: Do the alpha work.
 triggers:
   - phrase: alpha work
@@ -639,7 +670,7 @@ fn skills_graph_check_warns_on_an_unknown_section_and_exits_0() {
     f.write_logic(&GRAPH_LOGIC.replacen("section: Alpha}", "section: Nope}", 1));
     let out = f.run(&["check"]);
     assert!(out.status.success(), "{}", text(&out));
-    let want = format!("warning: {}:10: ", f.logic_path().display());
+    let want = format!("warning: {}:11: ", f.logic_path().display());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains(&want) && stderr.contains("'Nope'"),
@@ -651,7 +682,7 @@ fn skills_graph_check_warns_on_an_unknown_section_and_exits_0() {
     assert!(json.status.success(), "{}", text(&json));
     let v: Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(v["logic_warnings"][0]["kind"], "unknown_section");
-    assert_eq!(v["logic_warnings"][0]["line"], 10);
+    assert_eq!(v["logic_warnings"][0]["line"], 11);
 }
 
 #[test]
@@ -891,7 +922,7 @@ impl SearchFixture {
             .hex();
         std::fs::write(
             dir.join("graph/logic.yaml"),
-            format!("schema_version: 1\nskill: {id}\nsource_digest: {digest}\nkind: procedure\nintent: The {id} work.\n{body}"),
+            format!("schema_version: 1\nskill: {id}\nsource_digest: {digest}\nkind: procedure\ncategory: general\nintent: The {id} work.\n{body}"),
         )
         .unwrap();
     }

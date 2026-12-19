@@ -4,12 +4,16 @@ The `Text` view accepts a `format:` parameter directly. Never use string interpo
 
 ## Core rule
 
+Avoid:
+
 ```swift
-// WRONG
 Text("\(value.formatted(.number.precision(.fractionLength(2))))")
 Text("\(date.formatted(.dateTime.hour().minute()))")
+```
 
-// CORRECT
+Prefer:
+
+```swift
 Text(value, format: .number.precision(.fractionLength(2)))
 Text(date, format: .dateTime.hour().minute())
 ```

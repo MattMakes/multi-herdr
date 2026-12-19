@@ -53,6 +53,9 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
      `skill-creator` and `ddd-orchestrate` are orchestrator-only
      (`ORCHESTRATOR_ONLY_SKILLS`): no other teammate may name them. Check:
      `./target/debug/horch teammates --check`.
+   - As an offered skill: add `<id>` to a teammate's `available_skills:`.
+     It is in the bundle, and the worker loads it only when a step needs it.
+     A book skill attaches only this way (see [Code rules, book skills and workflows](#code-rules-book-skills-and-workflows)).
    - To a phase, for every teammate in that phase: add `<id>` to
      `phase_skills` in `crates/horch-core/src/skills/selection.rs`, and
      update the table in `docs/phase-skills.md`. Check:
@@ -64,6 +67,36 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
    `./target/debug/horch teammates --check`. The second fails on a skill that
    no built-in teammate links.
 7. Run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
+
+## Code rules, book skills and workflows
+
+- **Code rules.** `skills/code-standard/SKILL.md` is the single fleet
+  authority for code rules ([ADR 0228](../adr/0228-code-standard-is-the-single-code-authority.md)).
+  A skill that touches code names `code-standard` and adds only what is
+  specific to its subject. It never restates or contradicts a rule of
+  `code-standard`. The project's `AGENTS.md` and linters win over both.
+- **Book skills.** A `book-*` skill turns the method
+  of 1 book into steps, in our own text
+  ([ADR 0226](../adr/0226-book-skills-load-lazily-and-lose-conflicts.md)).
+  Its `SKILL.md` states, before the first `##` heading, that `code-standard`
+  (or our own skills) and the rules of the project win when the book says
+  something else. A teammate names it only in `available_skills`, with an
+  informational link, never in `skills` or `skills_when`. No bundled file
+  holds a shop, affiliate or referral link. Checks: `fu_c03_*`, `fu_c04_*`
+  and `fu_c05_*` in `crates/horch-core/tests/skills_catalog.rs`.
+- **Workflows.** A skill is a workflow when it ships
+  `references/workflow.md`, which starts with `<!-- horch-workflow: 1 -->`
+  and holds an intake, a table of phases and 1 brief for each phase
+  ([ADR 0227](../adr/0227-workflows-are-marked-by-references-workflow-md.md)).
+  Its id starts with `wf-` (`fu_c02_*`). It links to its phase skills only
+  with informational links. Check: `./target/debug/horch workflow plan <id>`
+  prints the intake and the phases, and `horch skills graph check --skill
+  <id>` validates the file.
+- **Gating links.** A `skill_links` entry with `class: gating` that is not
+  `conflicts_with` adds its target to every bundle that holds the skill, as
+  an offered skill, transitively
+  ([ADR 0224](../adr/0224-skill-bundles-close-over-explicit-gating-edges.md)).
+  Set it only when a step of the skill needs the target.
 
 ## The `graph/` folder
 

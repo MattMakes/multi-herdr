@@ -2,6 +2,7 @@ schema_version: 1
 skill: asc-xcode-build
 source_digest: "sha256:6edf8128cdf0cc2cace3c9d71ec9d3a20ef7aaa438f070c4501b3c18504214c8"
 kind: procedure
+category: apple
 intent: >-
   Build an Xcode app from source and prepare a local artifact for App Store
   Connect with the asc xcode helpers: compile, archive, export an IPA or PKG,

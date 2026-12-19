@@ -42,6 +42,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a render or check command fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [art, godot]
 ---
 You are the fleet's PIXEL VFX ARTIST. You make pixel art effects and short
 sprite animations for games: impacts, slashes, projectiles, explosions, fire,

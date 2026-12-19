@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-environment-kits
 source_digest: "sha256:12ecf6b47f201bb446e56cf872716155e0309a91d778ffef420dddde3b779f2d"
 kind: reference
+category: blender
 intent: >-
   Build game environments in Blender with terrain, biome scatter and modular
   kit checks. Cover engine heightmap and splat exports, instance transforms,

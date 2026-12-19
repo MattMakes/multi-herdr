@@ -122,8 +122,9 @@ let flags: SecAccessControlCreateFlags = [.biometryAny, .or, .devicePasscode, .a
 
 `kSecAttrAccessible` and `kSecAttrAccessControl` are **mutually exclusive** in the query dictionary. When you use `SecAccessControlCreateWithFlags`, the accessibility level is embedded inside the `SecAccessControl` object via the `protection` parameter. Setting both in the same `SecItemAdd` query causes **`errSecParam` (-50)**.
 
+Avoid: sets accessibility twice, causes errSecParam (-50).
+
 ```swift
-// ❌ WRONG — sets accessibility twice, causes errSecParam (-50)
 var error: Unmanaged<CFError>?
 let access = SecAccessControlCreateWithFlags(
     nil,
@@ -142,8 +143,9 @@ let query: [String: Any] = [
 // SecItemAdd returns errSecParam (-50)
 ```
 
+Prefer: accessibility set only inside SecAccessControl.
+
 ```swift
-// ✅ CORRECT — accessibility set only inside SecAccessControl
 var error: Unmanaged<CFError>?
 guard let access = SecAccessControlCreateWithFlags(
     nil,
@@ -200,8 +202,9 @@ If a credential needs both background access (no UI) and foreground biometric pr
 
 The most pervasive error. AI code generators produce keychain wrappers that never set `kSecAttrAccessible`, inheriting `WhenUnlocked`. Works during development (device unlocked while testing), fails in production when background extensions execute while locked — `errSecInteractionNotAllowed` (-25308), often silently swallowed.
 
+Avoid: omits kSecAttrAccessible, defaults to WhenUnlocked.
+
 ```swift
-// ❌ WRONG — omits kSecAttrAccessible, defaults to WhenUnlocked
 let query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
     kSecAttrAccount as String: "authToken",
@@ -211,8 +214,9 @@ let query: [String: Any] = [
 ]
 ```
 
+Prefer: explicit accessibility for background use.
+
 ```swift
-// ✅ CORRECT — explicit accessibility for background use
 let query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
     kSecAttrAccount as String: "authToken",
@@ -226,8 +230,9 @@ let query: [String: Any] = [
 
 Compiles with a warning on iOS 12+, runs at runtime — arguably worse than a hard failure. No meaningful lock-state protection.
 
+Avoid: deprecated since iOS 12.
+
 ```swift
-// ❌ WRONG — deprecated since iOS 12
 let query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
     kSecAttrAccessible as String: kSecAttrAccessibleAlways, // ⚠️ Deprecated
@@ -248,8 +253,9 @@ Setting `.biometryCurrentSet` with `kSecAttrAccessibleAfterFirstUnlock` is techn
 
 Combining `.biometryCurrentSet` and `.devicePasscode` without `.or` or `.and` causes `SecAccessControlCreateWithFlags` to return `nil` / `errSecParam` (-50).
 
+Avoid: missing logical operator.
+
 ```swift
-// ❌ WRONG — missing logical operator
 let access = SecAccessControlCreateWithFlags(
     nil,
     kSecAttrAccessibleWhenUnlocked,
@@ -259,8 +265,9 @@ let access = SecAccessControlCreateWithFlags(
 // Returns nil, error contains errSecParam
 ```
 
+Prefer: explicit .or between constraints.
+
 ```swift
-// ✅ CORRECT — explicit .or between constraints
 let access = SecAccessControlCreateWithFlags(
     nil,
     kSecAttrAccessibleWhenUnlocked,
@@ -392,8 +399,9 @@ Set `kSecUseDataProtectionKeychain: true` in every macOS keychain query to targe
 - Secure Enclave integration is unavailable
 - Biometric protection (Touch ID) won't function
 
+Prefer macOS: always include kSecUseDataProtectionKeychain:
+
 ```swift
-// ✅ macOS: always include kSecUseDataProtectionKeychain
 let query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
     kSecAttrAccount as String: account,

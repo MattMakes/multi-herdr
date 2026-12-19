@@ -169,6 +169,13 @@ skills_when: {}
 #     audio-review: {when: [always], body_source: persona_body}
 skill_links: {}
 
+# categories names the work areas of this teammate. Each value is 1 of:
+# godot, unreal, blender, apple, video, ddd, rust, backend, web, design, art,
+# game-design, audio, product, fleet, general. An unknown value fails parsing.
+# A teammate that is not generic needs 1 or 2 different values; a generic
+# teammate writes no categories line. horch teammates --check enforces both.
+categories: []
+
 # operator_skills copies skills from a directory on the operator's machine
 # into the launch bundle, on every harness that exposes skills. They are
 # never compiled in and never copied into this repo. Example, for skills that
@@ -456,3 +463,16 @@ Keep it to identity, scope, and standing constraints. Do not restate the
 communication protocol - the base already carries it, and a second copy that
 drifts is worse than no copy. Do not put the task here; the task arrives per
 spawn.
+
+Role-split test. Add a new teammate only when all 3 are true; otherwise
+sharpen the persona of the existing teammate that is closest:
+1. The work needs a different launch: another model, effort, tool set,
+   permission mode or phase.
+2. No existing persona can hold the new rules without contradicting the
+   rules it already has.
+3. The orchestrator can tell from 1 `brief_description` line when to pick
+   this teammate over the closest one.
+
+Every persona has 1 line that starts `Not responsible for:` and names the
+work that this teammate hands to another teammate, by name. Example:
+`Not responsible for: fixing the bugs it finds (backend-developer).`

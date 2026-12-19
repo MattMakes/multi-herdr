@@ -13,7 +13,7 @@ The skills in `skills/` are repo-owned. [skills/README.md](../skills/README.md) 
 
 `make-videos` is attached to the two orchestrators the same way. It plans a game's devblog video series from the git history, holds the operator's plan and script approvals, and hands each approved cut to the video pipeline.
 
-A teammate's `phase` selects its default catalog; `skills` adds specific bundled names, deduplicated. Additional names are available, not an instruction to load them eagerly. Unknown names and conflicting settings fail before a pane or working ledger entry is created.
+A teammate's `phase` selects its default catalog; `skills` adds specific bundled names, deduplicated. Additional names are available, not an instruction to load them eagerly. `available_skills` names offered skills: they are in the bundle, and the worker loads one only when a step needs it. A book skill (`book-*`) is only ever offered, and `code-standard` and the project's rules win over it ([ADR 0226](adr/0226-book-skills-load-lazily-and-lose-conflicts.md)). The bundle then closes over gating links: each `skill_links` entry of a staged skill's logic graph that sets `class: gating` explicitly and is not `conflicts_with` adds its target as an offered skill, transitively. An informational link, a link with no explicit class, a disabled skill and a plugin skill stop the closure ([ADR 0224](adr/0224-skill-bundles-close-over-explicit-gating-edges.md)). Unknown names and conflicting settings fail before a pane or working ledger entry is created.
 
 ```sh
 horch skills --phase implementation --json

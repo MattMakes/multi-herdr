@@ -2,6 +2,7 @@ schema_version: 1
 skill: rust-cargo-workspace
 source_digest: "sha256:c6a977132e3b4b9503849659f263645c3ae839f17e9a6ab6cfb184694c7ea91b"
 kind: procedure
+category: rust
 intent: >-
   Make each Cargo change on purpose, keep it small, and check the whole
   workspace after it. It also covers deep branches that the description

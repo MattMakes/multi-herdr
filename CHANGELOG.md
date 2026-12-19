@@ -4,6 +4,140 @@
 
 ## Unreleased
 
+- A restarted orchestrator gets its run and its notices back. A launch in a
+  new workspace takes the run of the session that it resumes, else the only
+  active run. When several are left it names them and takes none. The new
+  command `horch ledger run claim <slug>` takes a run whose orchestrator is
+  gone, and so does any ledger command or `horch spawn` that changes the run
+  from an orchestrator pane. A run never leaves a live orchestrator, and a
+  reused PID after a reboot does not count as alive. Before, such a run stayed
+  with the old workspace and its notices went to a mailbox that nobody read.
+- A run whose orchestrator horch cannot judge, for example after a change of
+  the host name, stays where it is. The operator takes it with
+  `horch ledger run claim <slug> --operator-says-gone`.
+- A launch refuses when a run of its workspace has an orchestrator in another
+  pane that still runs.
+- `horch ledger status` and `horch ledger plan-workers` no longer give a run
+  a workspace. A run made outside a pane gets one with
+  `horch ledger run claim <slug>`, and its notices wait until then.
+- A notice for a run whose orchestrator is gone stays in the outbox. The next
+  orchestrator gets 1 digest with the open questions and blocks in full, and
+  each question stays open in its inbox until it is answered.
+  `horch ledger run notices` lists every notice, and `horch ledger status`
+  says when the orchestrator is gone or in another workspace.
+- The watchdog respawns an orchestrator on the backend that it ran on. Before,
+  a watchdog on the other backend checked its own host, and all 3 respawns of
+  the run failed with "herdr server is not reachable".
+- A long question from the task ledger stays a QUESTION in the orchestrator's
+  mail. One over 600 characters became a NOTE, which the unread digest leaves
+  out.
+- A task ledger migration no longer deletes the backup it just wrote. Old
+  backups are ordered by their time stamp, not by file name, so a v12 backup
+  beside v7, v8 and v9 backups stays and the oldest goes. A backup is
+  written to a temporary file, checked and then renamed. The restore hint of
+  a newer ledger names the newest backup that opens and passes the check,
+  and says which newer backup it skipped.
+- skill-intake builds several skills in 1 task. `intake brief` and
+  `intake spawn` take `--spec <spec id>` (repeatable) for the writer and the
+  reviewer. Each writer writes `K/reports/<skill>.json` and each reviewer
+  `K/reviews/<skill>.json`, and GATE 2 judges all of them. GATE 2 also fails
+  a persona with 2 teammate bodies, and it accepts a sandboxed script pass
+  from the verify log on a host with no sandbox. `cr verify` replaces a
+  literal `$TMPDIR` in argv. `role-result` fails a review argv that cannot run.
+- skill-intake GATE 2 fails an output skill or `K/persona.md` that changed
+  after its review. `role-result` of a reviewer records a sha256 of what it
+  judged, and a writer or reviewer run with `--spec` may write only its own
+  `K/out/<skill>/`.
+- `horch teammates --check` accepts a flag with 1 value in the `args:` of a
+  harness default for every harness except codex, for example
+  `args: ["--mcp-config", "<json>"]` for claude. A 2nd value or a word at the
+  start of the list still fails. Codex keeps the `-c <key>=<value>` rule.
+- Code samples in bundled skills no longer mark good and bad code with
+  comments. The text before each sample says which one it is.
+- Every skill's `graph/logic.yaml` must set `category:`, and
+  `horch skills graph check` fails without it. Every teammate that is not
+  generic must set 1 or 2 `categories:`, a generic teammate sets none, and
+  each category except `general` needs a teammate. `horch teammates --check`
+  enforces this. All bundled skills and teammates carry their category.
+- `horch review <file>` opens the review on a local web page in place of the
+  terminal tool. It prints `http://127.0.0.1:<port>/` and opens the browser.
+  `--no-open` only prints the address, and `--port <PORT>` sets the port.
+- `horch review check <file>` checks the walkthrough sidecar
+  (`<spec>.walk.yaml`) that the spec and ticket writers now write, and the
+  review page walks through its steps. `horch review answer` answers an
+  operator question in an active review thread. The `ratatui` and
+  `crossterm` dependencies are gone.
+- `horch ledger run new --no-push` makes a local-only run: land never pushes,
+  the `pr` finish step is dropped, and `run close` needs no PR. `--remote`
+  must name a configured git remote. `horch ledger status` prints the
+  `Remote:` of a run, and `horch worktree triage` offers no PR action for a
+  local-only run.
+- A run whose tasks landed no commit closes without a run gate.
+- Compaction handoff files moved from `<project>/ai_docs/handoffs/` to
+  `<state root>/handoffs/<workspace>/<role>-whats-next.md`. A worker reads
+  the path from `HORCH_HANDOFF`, and `horch doctor` removes the folder of a
+  workspace that nothing holds. For 1 release horch still reads a newer file
+  at the old path. After that release you can delete the old
+  `ai_docs/handoffs/` folder of each project: horch no longer reads it.
+- `horch workflow list` lists the workflow skills, and `horch workflow plan
+  <id>` prints the intake and the phases of 1 workflow. `--out <dir>` writes
+  `MAP.md` and 1 ticket for each phase, `--include` and `--skip` choose the
+  optional phases, and `--next` prints the state of each phase of the active
+  run.
+- A `MAP.md` row can have a `Gate` cell with an operator question. Its task
+  waits at that gate until `horch ledger requeue` opens it, and the watchdog
+  asks the orchestrator when its blockers are done.
+- A ticket can set `**Category:**` after `**Kind:**`, and the task ledger
+  stores it (schema version 13). Without it, `add-map` takes the category
+  from the ticket's skills and warns when it falls back to `general`.
+- `horch ledger set-check T-n "<command>" --reason "<why>"` replaces the check
+  of a task, or sets it to `none`. `horch ledger refresh T-n` reads the
+  edited ticket of a queued or held task again. A ticket's `Check: none`
+  now wins over the run's default check, and a report task finishes without
+  a worktree.
+- A worker's skill bundle now also holds each skill that a bundled skill
+  links with `class: gating`, staged as offered.
+- New skill `code-standard`: the fleet's code rules and the order of
+  authority (the project's `AGENTS.md` and linters, then `code-standard`,
+  then the craft skills, then the books). The code teammates, reviewers and
+  platform builders link it, and the craft skills point to it in place of
+  their own copies of its rules.
+- New skill `ci-triage` for `qa-engineer` and `opus-hardening`, and new
+  teammate `technical-writer`.
+- 55 new clean-room skills: 33 book skills (engineering, design, product and
+  marketing), 10 workflow skills `wf-*`, and `agent-evaluation`,
+  `apple-hig-guide`, `dev-docs-style`, `drift-audit`, `finish-gate-review`,
+  `incident-runbooks`, `perf-triage`, `property-testing`,
+  `service-observability`, `threat-model`, `web-accessibility-audit` and
+  `web-discoverability`. Teammates offer them under `available_skills`.
+  `skills/README.md` lists them.
+- `horch ledger hold T-n "<reason>"` holds a queued or running task for the
+  operator. A running task's worker is stopped. The task leaves startable,
+  `plan-workers` and the heartbeat until `horch ledger requeue` releases it.
+- The heartbeat and the "Tasks can start" wake repeat an unchanged message
+  after 30 min, 1 h, 2 h, then every 4 h. "Tasks can start" now changes only
+  when the ready tasks or the spawn plan change.
+- `horch ledger stop` takes several workers (`horch ledger stop w1 w2
+  "<reason>"`) and sends 1 "Tasks can start" wake for the final state.
+- A `QUESTION T-11:` or `BLOCKED T-11:` line from a worker is an open
+  question, and `horch tell --answers` accepts a reply to it.
+- `horch tell <role> --answers <id>` closes the question of a worker that
+  the task ledger records as ended, and does not fail because its pane is
+  gone.
+- A worker that ran `horch ledger done` sends no `BLOCKED: My agent
+  exited ... before horch done` line when its agent exits.
+- Cleanup of a worktree whose folder is gone removes its stale
+  `.git/worktrees` entry before it deletes the branch. A locked entry fails
+  the cleanup, and the watchdog retries it. `horch ledger finish` completes
+  after the watchdog cleaned the worktree.
+- The watchdog sends the orchestrator 1 `NOTE:` when a worker waits at a
+  permission prompt. The note names the worker, its task and the command.
+- `skill-intake`: `intake cr scan --locate` writes `C/leaks/<draft>.txt`,
+  with each field of a rejected draft that copies a run of the source or a
+  source identifier. Its output shows only the count. A retry analyst brief
+  (`--retry <draft>`) names that file, so the analyst fixes the draft in 1
+  round.
+
 ## v0.7.10 - 2026-12-18
 
 - Fix: a release now ships the complexity analyser for TypeScript, JavaScript

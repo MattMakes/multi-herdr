@@ -2,6 +2,7 @@ schema_version: 1
 skill: writing-for-interfaces
 source_digest: "sha256:b2f02b44394e817c1ff44ff8d7b0acb131497029e640f58ecb71d6cb4001227f"
 kind: procedure
+category: design
 intent: >-
   Write, rewrite or review text shown inside software. First fix the voice
   (from project docs, inferred from existing copy, or asked from the

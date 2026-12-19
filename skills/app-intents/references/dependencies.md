@@ -138,16 +138,20 @@ Only `ModelContainer` is `Sendable`. `ModelContext` is not.
 - Pass `ModelContainer` across actors. Create a local `ModelContext(modelContainer)` inside each actor that needs one.
 - If you pin the intent's `perform()` (or the data controller) to `@MainActor`, you can use the `modelContainer.mainContext` directly.
 
+Acceptable: main-actor perform reads main context.
+
 ```swift
-// OK - main-actor perform reads main context
 @MainActor
 func perform() async throws -> some IntentResult {
     let recent = try store.articles(limit: 5)
     ...
     return .result()
 }
+```
 
-// OK - cross-actor access via fresh local context
+Acceptable: cross-actor access via fresh local context.
+
+```swift
 func perform() async throws -> some IntentResult {
     let container = try ModelContainer(for: Article.self)
     let context = ModelContext(container)

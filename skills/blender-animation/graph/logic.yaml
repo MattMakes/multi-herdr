@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-animation
 source_digest: "sha256:0a0355465c413ad4fb79480f48c0d6221d6e6e5baed61c906ccde8f179deb093"
 kind: reference
+category: blender
 intent: >-
   Animate in Blender 5.2 with slotted actions, studio keyframing, game clips,
   mocap retargeting, NLA and pose assets. The scripts also list actions,

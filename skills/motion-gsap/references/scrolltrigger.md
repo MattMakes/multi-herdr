@@ -10,10 +10,12 @@ Native CSS comes first. Read the guide of the effect before you use a pattern be
 | Row of slides or cards | `ui-components/carousel` | Vertical scroll must move a pinned horizontal track |
 | Reading progress bar | `ui-atoms/scroll-progress` | The progress also drives other tweens |
 
+Register the plugin once, at app level:
+
 ```javascript
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-gsap.registerPlugin(ScrollTrigger);   // once, at app level
+gsap.registerPlugin(ScrollTrigger);
 ```
 
 ## Attach to a timeline or a top-level tween
@@ -82,14 +84,14 @@ gsap.from(".section-title", {
 
 ### Batch reveals for many elements
 
-`ScrollTrigger.batch()` creates one trigger per element and groups callbacks that fire within a short interval. Use it instead of one tween per card, when the reveal needs GSAP (see the table above).
+`ScrollTrigger.batch()` creates one trigger per element and groups callbacks that fire within a short interval. Use it instead of one tween per card, when the reveal needs GSAP (see the table above). `interval` is the time in seconds to collect a batch. `batchMax` is a number, or a function that GSAP evaluates again on refresh:
 
 ```javascript
 gsap.set(".card", { autoAlpha: 0, y: 40 });
 ScrollTrigger.batch(".card", {
   start: "top 85%",
-  interval: 0.1,     // seconds to collect a batch
-  batchMax: 4,       // or a function, re-evaluated on refresh
+  interval: 0.1,
+  batchMax: 4,
   onEnter: (els) => gsap.to(els, { autoAlpha: 1, y: 0, stagger: 0.1, overwrite: true }),
   onLeaveBack: (els) => gsap.set(els, { autoAlpha: 0, y: 40, overwrite: true }),
 });
@@ -124,16 +126,16 @@ Keep parallax distances small (10% to 30%). Remove parallax in reduced-motion mo
 
 ### Fake horizontal scroll (containerAnimation)
 
-Pin a section and move an inner track sideways while the user scrolls down.
+Pin a section and move an inner track sideways while the user scrolls down. `.h-section` is the pinned, viewport-sized section, and `.h-track` is the wide row of panels. `ease: "none"` is required: it keeps scroll and position 1:1. The 2nd tween triggers when a panel moves into view horizontally:
 
 ```javascript
-const section = document.querySelector(".h-section");   // pinned, viewport-sized
-const track = section.querySelector(".h-track");        // wide row of panels
+const section = document.querySelector(".h-section");
+const track = section.querySelector(".h-track");
 const distance = () => track.scrollWidth - window.innerWidth;
 
 const scrollTween = gsap.to(track, {
   x: () => -distance(),
-  ease: "none",                      // required: keeps scroll and position 1:1
+  ease: "none",
   scrollTrigger: {
     trigger: section,
     pin: true,
@@ -144,7 +146,6 @@ const scrollTween = gsap.to(track, {
   },
 });
 
-// Trigger something when a panel moves into view horizontally:
 gsap.from(".h-track .panel-3 h2", {
   yPercent: 100,
   scrollTrigger: {
@@ -176,13 +177,12 @@ gsap.fromTo(".progress", { scaleX: 0 }, { scaleX: 1, ease: "none", transformOrig
 
 ## Third-party smooth scroll
 
-GSAP's own ScrollSmoother needs no adapter (see `plugins.md`). For another library, tell ScrollTrigger how to read the scroll position and update it on every scroll:
+GSAP's own ScrollSmoother needs no adapter (see `plugins.md`). For another library, tell ScrollTrigger how to read the scroll position and update it on every scroll. Optionally add `pinType: "transform"` if pins do not stick, or `pinType: "fixed"` if pins jitter:
 
 ```javascript
 ScrollTrigger.scrollerProxy(document.body, {
   scrollTop(value) { if (arguments.length) scroller.scrollTop = value; return scroller.scrollTop; },
   getBoundingClientRect() { return { top: 0, left: 0, width: innerWidth, height: innerHeight }; },
-  // optional: pinType: "transform" if pins do not stick, "fixed" if pins jitter
 });
 scroller.addListener(ScrollTrigger.update);
 ```
@@ -197,9 +197,11 @@ gsap.ticker.lagSmoothing(0);
 
 ## Cleanup
 
+Kill 1 trigger by id, or kill all of them, for example on a route change without a context:
+
 ```javascript
 ScrollTrigger.getById("hero")?.kill();
-ScrollTrigger.getAll().forEach((t) => t.kill());   // for example on a route change without a context
+ScrollTrigger.getAll().forEach((t) => t.kill());
 ```
 
 In components, create triggers inside `useGSAP` or `gsap.context()`; reverting the context kills them. See `react.md` and `frameworks.md`.

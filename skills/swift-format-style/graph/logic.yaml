@@ -1,7 +1,8 @@
 schema_version: 1
 skill: swift-format-style
-source_digest: "sha256:26516d5e08cc3b17ca25cd1f0258e3a886bd06f9966686f0ad7ccd146324936f"
+source_digest: "sha256:82e7dc46255db4b1fc314ec5d880db9b4281b2fe6f8bcdb4413b894ca33d4c6f"
 kind: reference
+category: apple
 intent: >-
   Write and review Swift code that formats values for display with FormatStyle
   and .formatted() instead of legacy Formatter subclasses or String(format:).

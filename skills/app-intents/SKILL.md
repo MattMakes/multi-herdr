@@ -297,11 +297,15 @@ Example output:
 
 **Line 18: SwiftData `@Model` cannot conform to `AppEntity` (not `Sendable`).**
 
-```swift
-// Before
-extension Article: AppEntity { ... }
+Before:
 
-// After
+```swift
+extension Article: AppEntity { ... }
+```
+
+After:
+
+```swift
 struct ArticleEntity: AppEntity {
     var id: UUID
     var title: String
@@ -315,11 +319,15 @@ struct ArticleEntity: AppEntity {
 
 **Line 42: Siri phrase missing `\(.applicationName)` - will fail to build.**
 
-```swift
-// Before
-AppShortcut(intent: OpenArticleIntent(), phrases: ["Open an article"], ...)
+Before:
 
-// After
+```swift
+AppShortcut(intent: OpenArticleIntent(), phrases: ["Open an article"], ...)
+```
+
+After:
+
+```swift
 AppShortcut(intent: OpenArticleIntent(), phrases: ["Open an article in \(.applicationName)"], ...)
 ```
 

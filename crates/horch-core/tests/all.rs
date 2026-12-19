@@ -146,6 +146,8 @@ mod w4_145_build_script_pins;
 mod w5_status_words_scan;
 #[path = "common/warm.rs"]
 mod warm;
+#[path = "workflow_gates.rs"]
+mod workflow_gates;
 
 #[test]
 fn every_test_file_is_built() {

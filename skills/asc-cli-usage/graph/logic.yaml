@@ -2,6 +2,7 @@ schema_version: 1
 skill: asc-cli-usage
 source_digest: "sha256:e88b78cd89516f032402a8c58ce744342be87a959eb0e720544841513fe9ce4b"
 kind: reference
+category: apple
 intent: >-
   Guide asc command discovery, canonical verbs, flags, output, authentication,
   pagination and timeouts. Explain availability bootstrap, public API limits,

@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-direction
 source_digest: "sha256:f951f32f26a220786232792823ac7d76113862c50408ad2404bbcce5cbca2adf"
 kind: workflow
+category: video
 intent: >-
   Fix the creative direction of a video project before storyboard, capture,
   animation or audio work starts. Write BRIEF.md (audience, 1 takeaway,
@@ -72,7 +73,7 @@ triggers:
     depth: 2
     source: {file: references/archetypes.md, section: "4. Short social hook cut (short, 15 s to 30 s)"}
 skill_links:
-  - type: depends_on
+  - type: composes_with
     target: video-storyboard
     reason: "video-storyboard reads BRIEF.md and DIRECTION.md, and its check_timeline.py gate reads the Directions section."
   - type: composes_with

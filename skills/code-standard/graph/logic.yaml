@@ -1,0 +1,108 @@
+schema_version: 1
+skill: code-standard
+source_digest: "sha256:b8df522cd92c891985b227cecaae69b99873ed25d59bdb3684b64264b88e1d13"
+kind: reference
+category: general
+intent: >-
+  State the 9 fleet code rules and the order of authority: the project's own
+  AGENTS.md and linters first, then code-standard, then the craft skills, then
+  the books. The rules cover file order, comments, names, function shape,
+  module depth, duplication, errors, tests and change size.
+triggers:
+  - phrase: "fleet code rules for writing or reviewing code"
+    when: "a worker writes, changes or reviews code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "house code standard and order of authority"
+    when: "a worker needs to know which code rule wins"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "project AGENTS.md or linter disagrees with a house rule"
+    when: "a project rule and a code-standard rule conflict"
+    depth: 1
+    source: {file: SKILL.md, section: Order of authority}
+  - phrase: "may I add a code comment"
+    when: "a worker wants to write a comment"
+    depth: 1
+    source: {file: SKILL.md, section: 2. No comments}
+  - phrase: "should I extract this function"
+    when: "a worker considers a split of a function"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Function shape}
+  - phrase: "what makes a test worth keeping"
+    when: "a worker writes or reviews a test"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Tests}
+skill_links:
+  - type: composes_with
+    target: complexity-sweep
+    class: informational
+    when: ["the project's analyzer flags a function"]
+    reason: "rule 4 defers numeric limits to the analyzer, and complexity-sweep clears its findings."
+  - type: composes_with
+    target: codebase-design
+    class: informational
+    when: ["a change adds a module or a public interface"]
+    reason: "rule 5 states deep modules, and codebase-design gives the method to design them."
+  - type: composes_with
+    target: comment-pruning
+    class: informational
+    when: ["the operator asks to prune comments"]
+    reason: "rule 2 forbids comments, and comment-pruning removes the comments that exist."
+  - type: composes_with
+    target: tdd
+    class: informational
+    when: ["a change adds or changes behavior"]
+    reason: "rule 8 states what a test must do, and tdd gives the red and green loop."
+topics:
+  - id: authority
+    title: Order of authority
+    triggers: ["project AGENTS.md wins", "linter wins", "craft skills", "books"]
+    summary: "The project's own AGENTS.md and linters win, then code-standard, then the craft skills, then the books."
+    source: {file: SKILL.md, section: Order of authority}
+  - id: newspaper-order
+    title: Newspaper order
+    triggers: ["file order", "public function first"]
+    summary: "The highest-level function comes first and the details below it; each function holds 1 level of abstraction."
+    source: {file: SKILL.md, section: 1. Newspaper order}
+  - id: no-comments
+    title: No comments
+    triggers: ["code comment", "lint directive", "SAFETY note", "public API docs"]
+    summary: "A name, a type, a test or an ADR says it. Text that a program reads is the exception; a project that requires API docs wins for them."
+    source: {file: SKILL.md, section: 2. No comments}
+  - id: names
+    title: Expressive names
+    triggers: ["naming", "abbreviation", "boolean name"]
+    summary: "A name says what the thing is for, uses only domain abbreviations, and a boolean reads as a fact."
+    source: {file: SKILL.md, section: 3. Expressive names}
+  - id: function-shape
+    title: Function shape
+    triggers: ["extract function", "line count", "pass-through function", "analyzer limits"]
+    summary: "Extract a piece with 1 nameable job whose name says more than the code; never extract for a line count or add a pass-through. Only the analyzer sets numeric limits."
+    source: {file: SKILL.md, section: 4. Function shape}
+  - id: deep-modules
+    title: Deep modules
+    triggers: ["module interface", "shallow module", "wide interface"]
+    summary: "A small interface hides much work; many small functions inside a module are good, many small modules with wide interfaces are not."
+    source: {file: SKILL.md, section: 5. Deep modules}
+  - id: duplication
+    title: Duplication
+    triggers: ["duplicate code", "repeated decision", "DRY"]
+    summary: "Remove a repeated decision; code that looks the same and changes for different reasons stays apart."
+    source: {file: SKILL.md, section: 6. Duplication}
+  - id: errors
+    title: Errors
+    triggers: ["error handling", "swallowed error", "impossible case"]
+    summary: "Handle an error where the code can act on it, never hide one, and write no handling for a case that cannot occur."
+    source: {file: SKILL.md, section: 7. Errors}
+  - id: tests
+    title: Tests
+    triggers: ["test that checks a mock", "test written for coverage"]
+    summary: "Each test fails on a nameable fault, runs real code and checks 1 behavior; no test repeats the implementation, checks a mock or exists for coverage."
+    source: {file: SKILL.md, section: 8. Tests}
+  - id: change-size
+    title: Change size
+    triggers: ["scope of change", "unrelated cleanup", "refactor adjacent code"]
+    summary: "Improve the code that the task changes; leave other code alone and report it."
+    source: {file: SKILL.md, section: 9. Change size}
+findings: []

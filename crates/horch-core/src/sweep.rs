@@ -33,6 +33,7 @@ pub enum Kind {
     Bundle,
     CodexHome,
     TempFile,
+    Handoff,
 }
 
 impl Kind {
@@ -46,6 +47,7 @@ impl Kind {
             Kind::Bundle => "skill bundles",
             Kind::CodexHome => "codex homes",
             Kind::TempFile => "temp files",
+            Kind::Handoff => "handoff dirs",
         }
     }
 }
@@ -190,6 +192,7 @@ pub fn scan_hosts(
         now,
         deadline,
         plan: Plan::default(),
+        task_ledger: crate::execution::store::session_files(scope.state_root).1,
     };
     scan.run();
     scan.plan
@@ -201,6 +204,7 @@ struct Scanner<'a> {
     now: SystemTime,
     deadline: Instant,
     plan: Plan,
+    task_ledger: Option<PathBuf>,
 }
 
 struct Records {
@@ -258,6 +262,7 @@ impl Scanner<'_> {
         let ending: BTreeSet<String> = self.plan.ends.iter().map(|e| e.record_id.clone()).collect();
         self.bundles(&records, &ending);
         self.codex_homes(&records, &ending);
+        self.handoffs(&records, &ending);
         let pending = PendingMail::read(self.scope.state_root);
         self.spool(&pending, &ws_backends);
         self.sockets();
@@ -350,6 +355,40 @@ impl Scanner<'_> {
             }
             self.plan.items.push(Item {
                 kind: Kind::CodexHome,
+                path,
+                after: after.clone(),
+            });
+        }
+    }
+
+    fn handoffs(&mut self, records: &Records, ending: &BTreeSet<String>) {
+        let root = self.scope.state_root;
+        let Some(held) = self.task_ledger.as_deref().and_then(held_handoffs) else {
+            return;
+        };
+        let mut owners: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+        for (_, r) in &records.rows {
+            let ws = r.workspace_id.as_deref().unwrap_or_default();
+            let unfinished = owners
+                .entry(crate::compaction::policy::handoff_dir(root, ws))
+                .or_default();
+            if !r.execution_status().is_terminal() {
+                unfinished.push(r.record_id.clone());
+            }
+        }
+        for entry in entries(&root.join("handoffs")) {
+            let path = entry.path();
+            let Some(after) = owners.get(&path) else {
+                continue;
+            };
+            if !after.iter().all(|id| ending.contains(id))
+                || held.iter().any(|h| h.starts_with(canonical(&path)))
+                || !self.settled(&path)
+            {
+                continue;
+            }
+            self.plan.items.push(Item {
+                kind: Kind::Handoff,
                 path,
                 after: after.clone(),
             });
@@ -529,6 +568,26 @@ impl PendingMail {
         let path = path.to_string_lossy();
         self.texts.iter().any(|t| t.contains(path.as_ref()))
     }
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn held_handoffs(ledger: &Path) -> Option<Vec<PathBuf>> {
+    use crate::taskledger::{model::WorkerStatus, sql_words::word, store::Store};
+    if !ledger.exists() {
+        return Some(Vec::new());
+    }
+    let store = Store::open_read_only(ledger).ok()?;
+    let sql = format!(
+        "SELECT handoff_path FROM workers WHERE status = {} AND handoff_path IS NOT NULL",
+        word(WorkerStatus::Incomplete)
+    );
+    let mut stmt = store.conn().prepare(&sql).ok()?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0)).ok()?;
+    rows.map(|r| r.ok().map(|p| canonical(Path::new(&p))))
+        .collect()
 }
 
 fn entries(dir: &Path) -> Vec<std::fs::DirEntry> {

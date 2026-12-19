@@ -3,6 +3,8 @@ use std::process::Command;
 
 use horch_core::roster::{ProjectFacts, Roster};
 
+use super::csharp_seats::domain_skill_count;
+
 const BENCH: &str = "skills/godot-hfr-hunt/scripts/hfr_bench.py";
 
 const COMMENTS_OF: &str = "import sys; sys.path.insert(0, sys.argv[1]); \
@@ -76,7 +78,7 @@ fn grs_43_performance_engineer_expects_hfr_hunt_within_the_skill_cap() {
         .available_skills
         .iter()
         .any(|s| s == "godot-assets-pipeline"));
-    assert_eq!(t.skills.len(), 3, "{:?}", t.skills);
+    assert_eq!(domain_skill_count(&t.skills), 3, "{:?}", t.skills);
 
     for (facts, expected) in [
         (vec!["project.godot", "player.gd"], 3),
@@ -87,7 +89,7 @@ fn grs_43_performance_engineer_expects_hfr_hunt_within_the_skill_cap() {
             .with_project_facts(ProjectFacts::from_names(facts.clone()))
             .for_launch(t.clone());
         assert_eq!(
-            launch.skills.len(),
+            domain_skill_count(&launch.skills),
             expected,
             "{facts:?}: {:?}",
             launch.skills

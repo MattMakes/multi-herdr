@@ -1,0 +1,36 @@
+{
+  "task_id": "20261216-005002-8bd337",
+  "fetched_at": "2026-12-16T00:50:02+00:00",
+  "source": {
+    "kind": "local",
+    "name": "eng-2",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "197aa6b54dbf010fb3cd494de49414069209605814b1a1db59b5ae9ed2275dd0",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-clean-architecture",
+      "renamed_from": null,
+      "sha256": "1855655a57578c733c9720a945193662a8a86cd6ea64679b355b995b802a9024"
+    },
+    {
+      "name": "book-clean-code",
+      "renamed_from": null,
+      "sha256": "795ab5253580cda1cc09378a5e26d0ddab09d95e67b85468372ac6f791e86abc"
+    },
+    {
+      "name": "book-software-design-philosophy",
+      "renamed_from": null,
+      "sha256": "11794741ee847a6f69a86d2d38b2a12ec04dda3831d856eb10861f827aed42bd"
+    }
+  ],
+  "gate2": "pass"
+}

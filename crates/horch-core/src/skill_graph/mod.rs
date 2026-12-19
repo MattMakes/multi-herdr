@@ -9,7 +9,7 @@ pub mod validate;
 pub use gaps::{build_gap_report, GapEntry, GapKind, GapReport, TelemetrySummary};
 pub use graph::{assemble, LinkType, Origin, SkillGraph, Strength};
 pub use loader::{Inputs, SkillsFrom, TeammatesFrom};
-pub use schema::{LinkClass, Severity};
+pub use schema::{Category, LinkClass, Severity, UnknownCategory};
 pub use validate::{check, CheckReport, Targets};
 
 #[derive(Debug, Clone)]
@@ -43,7 +43,7 @@ pub fn logic_of(
         return Ok(None);
     }
     let bytes = crate::skills::reading::read(catalog, id, schema::LOGIC_FILE)?;
-    let logic: schema::LogicGraph = serde_yaml::from_slice(&bytes).with_context(|| {
+    let logic = parse_logic(&bytes).with_context(|| {
         format!(
             "skill '{id}': {} is not a valid logic graph",
             schema::LOGIC_FILE
@@ -54,6 +54,27 @@ pub fn logic_of(
         actual: entry.content_digest.hex(),
         logic,
     }))
+}
+
+fn parse_logic(bytes: &[u8]) -> Result<schema::LogicGraph, serde_yaml::Error> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock, PoisonError};
+    static PARSED: OnceLock<Mutex<HashMap<Vec<u8>, schema::LogicGraph>>> = OnceLock::new();
+    let parsed = PARSED.get_or_init(Mutex::default);
+    let known = parsed
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(bytes)
+        .cloned();
+    if let Some(logic) = known {
+        return Ok(logic);
+    }
+    let logic: schema::LogicGraph = serde_yaml::from_slice(bytes)?;
+    parsed
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(bytes.to_vec(), logic.clone());
+    Ok(logic)
 }
 
 #[derive(Debug)]

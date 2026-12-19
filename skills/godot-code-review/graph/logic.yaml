@@ -1,7 +1,8 @@
 schema_version: 1
 skill: godot-code-review
-source_digest: "sha256:ac5248b3e77ef4a44762ef9b8290885907fd7f592587c52b8a5535ebcb314faa"
+source_digest: "sha256:c68629f31afc1ddfe2c163e78aafa13cb2c4ea3a4e804aeeea0ace5c4264ba1a"
 kind: workflow
+category: godot
 intent: >-
   Review GDScript or C# Godot 4.3+ code against an 8-section checklist (scene
   architecture, GDScript style, C# style, performance, input, signals, resources,

@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-release-and-store
 source_digest: "sha256:0302a4a04bfd2324f03d0e4881a80222f8b2365c775c8690c766ab2ccaa8df9a"
 kind: procedure
+category: godot
 intent: >-
   Ship a Godot 4.7 game as scripted release outputs, each with a check that
   proves it: release builds with matching export templates, a demo cut by an

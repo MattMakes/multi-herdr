@@ -2,6 +2,7 @@ schema_version: 1
 skill: check
 source_digest: "sha256:9410cf3ac2877aa50eec82dc55e61ceb73ce4d507a5384503c105cf3fd0b0c60"
 kind: procedure
+category: general
 intent: >-
   Establish with direct evidence whether delivered work meets its plan: map
   every requirement to source and test evidence, run the prescribed commands

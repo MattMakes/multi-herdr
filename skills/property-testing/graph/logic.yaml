@@ -1,0 +1,171 @@
+schema_version: 1
+skill: property-testing
+source_digest: "sha256:41a2b4770ad3b24922111949546f9e329a1fb66a068e3331df3fb72476219153"
+kind: procedure
+category: general
+intent: >-
+  Design property-based tests with the generative library the project already
+  has (Hypothesis, proptest or fast-check): pick rules that do not mirror the
+  code, build generators that make valid values over small ranges, keep each
+  case pure, set a fixed-seed profile for pull requests and a wide profile for
+  nightly runs, and pin every shrunk counterexample. It writes test code; it
+  installs no library, runs tests only as the project's rules ask and labels
+  unrun tests unverified, and it covers stateful model tests
+  and probe-point oracles for large domains.
+triggers:
+  - phrase: "write property-based or generative tests"
+    when: "the task asks for property, generative or fuzz-style tests of a function"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "parser, encoder, normalizer, interval merge or date arithmetic tests"
+    when: "the code turns text into structure, converts formats, merges ranges or works with calendars"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "randomized CI test fails now and then"
+    when: "a property test goes red and then green on the same code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "pin a counterexample found by random search"
+    when: "a shrunk failing input must stay in the suite"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "test asserts the same formula as the code"
+    when: "a proposed check recomputes the expected value with the production expression"
+    depth: 1
+    source: {file: references/rule-families.md, section: "The mirror test: reject it"}
+  - phrase: "generator filters out most inputs"
+    when: "assume, filter or pre calls discard most draws, or the library warns about rejects"
+    depth: 1
+    source: {file: references/generators.md, section: "Build valid values, do not filter for them"}
+  - phrase: "stateful model test of a cache, queue or store"
+    when: "the code under test is an object with a sequence of operations"
+    depth: 1
+    source: {file: references/rule-families.md, section: "5. Stateful model testing"}
+  - phrase: "coverage oracle for floats or 64-bit values"
+    when: "a point-set oracle is too large for the domain"
+    depth: 1
+    source: {file: references/generators.md, section: "Large domains: probe points instead of point sets"}
+  - phrase: "fixed seed for pull-request CI and wide nightly profile"
+    when: "the task sets up CI profiles for property tests"
+    depth: 1
+    source: {file: references/ci-and-regressions.md, section: Two profiles}
+skill_links:
+  - type: composes_with
+    target: tdd
+    class: informational
+    when: ["a shrunk counterexample becomes a named unit test"]
+    reason: "tdd gives the red, green order for the unit test that pins the shrunk case."
+  - type: composes_with
+    target: test-oracle-audit
+    class: informational
+    when: ["a proposed rule may mirror the implementation"]
+    reason: "test-oracle-audit checks whether an assertion can fail; a mirror rule cannot."
+  - type: composes_with
+    target: characterization-tests
+    class: informational
+    when: ["the function has no contract written down and its current behavior must be fixed first"]
+    reason: "characterization-tests records what the code does today, and the properties then state the rules it must keep."
+  - type: similar_to
+    target: rust-fuzz
+    reason: "both state a rule for every input; rust-fuzz adds cargo fuzz and a crate-free seed loop for Rust."
+  - type: similar_to
+    target: ui-prop-tester
+    reason: "ui-prop-tester runs property tests against web and terminal UIs; this skill tests functions and objects."
+  - type: similar_to
+    target: mutation-testing
+    reason: "both measure whether tests catch real faults; mutation testing varies the code and this skill varies the input."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Learn the function's contract and the test tools the project already has."
+    entry_conditions: ["a function or object needs property tests"]
+    exit_conditions: ["the language, runner, generative library, input domain, edge values and CI time budget are known"]
+    steps:
+      - id: survey-project
+        when: "before any test code"
+        do: "Find the language, the runner and the generative library the project already depends on. Get the input domain, edge values, ordering promises and the CI time budget from the code, its docs or a question to the orchestrator. With no library, say so and ask before recommending one."
+        check: "the library is one the project already has, or the orchestrator has the question"
+        source: {file: SKILL.md, section: Workflow}
+  - id: design
+    type: REASON
+    goal: "Choose rules and generators that can expose real defects."
+    entry_conditions: ["the contract and the library are known"]
+    exit_conditions: ["each rule has an independence reason and a bug it would catch, and each generator builds valid values directly"]
+    steps:
+      - id: choose-rules
+        when: "the survey is done"
+        do: "Pick rules from the families (inverse pairs, reference model, idempotence and shape, metamorphic relations, stateful model). Write 1 line per rule on why it does not depend on how the code computes its answer. Refuse a mirror check and offer independent rules."
+        check: "every rule names a plausible bug it would catch and none recomputes the production formula"
+        needs: [survey-project]
+        source: {file: references/rule-families.md}
+      - id: design-generators
+        when: "the rules are chosen"
+        do: "Build valid values by construction over small ranges, allow empty and size-1 collections, and mix in edge values the contract accepts. Treat a high rejection rate as a broken generator."
+        check: "no generator discards most of its draws"
+        needs: [choose-rules]
+        source: {file: references/generators.md}
+  - id: write
+    type: ACT
+    goal: "Write pure property tests in the project's own library and layout."
+    entry_conditions: ["rules and generators are designed"]
+    exit_conditions: ["the test files exist in the project's test layout"]
+    steps:
+      - id: write-tests
+        when: "the design is done"
+        do: "Write the tests with the project's library, in its test layout and naming style. Keep each case free of shared globals, the wall clock, outside randomness, the network and real files or databases."
+        check: "each property body builds fresh state and uses injected clocks and in-memory stores"
+        needs: [design-generators]
+        source: {file: SKILL.md, section: Workflow}
+      - id: set-ci-profiles
+        when: "the tests are written"
+        do: "Add a fixed-seed profile for pull requests and a wide random profile for local or nightly runs, chosen by an environment variable the CI job already sets."
+        check: "the same code gives the same property outcome on every pull-request run"
+        needs: [write-tests]
+        source: {file: references/ci-and-regressions.md, section: Two profiles}
+  - id: verify
+    type: VERIFY
+    goal: "Pin every failure the search found."
+    entry_conditions: ["a property broke and the library shrank the input"]
+    exit_conditions: ["each shrunk counterexample runs on every commit"]
+    steps:
+      - id: pin-failures
+        when: "a rule broke during the session"
+        do: "Keep each shrunk input as an example the library always tries first, or as a named unit test named after the bug."
+        check: "every break found in the session has a fixed example"
+        needs: [write-tests]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/ci-and-regressions.md, section: Pin every shrunk failure}
+  - id: recover
+    type: RECOVER
+    goal: "Repair a flaky or starved property test."
+    entry_conditions: ["a CI property test fails and passes on the same code, or the library warns about rejected draws"]
+    exit_conditions: ["a flaky failure is pinned and its cause is fixed, or a starved generator builds valid values"]
+    steps:
+      - id: replay-flaky-failure
+        when: "a CI property test fails and passes on the same code"
+        do: "Pin the shrunk input from the CI log and replay it several times on the same code. If only some replays fail, make the body pure; if every replay fails, switch pull-request CI to the fixed seed."
+        check: "the pinned case fails on every replay of the faulty code, and pull-request runs repeat"
+        needs: [set-ci-profiles]
+        optional: true
+        source: {file: SKILL.md, section: Diagnosing common failures}
+      - id: repair-starved-generator
+        when: "the library warns that a generator rejects most draws"
+        do: "Rebuild the generator so it builds valid values by construction, without filters or assume calls that discard most draws."
+        check: "the run no longer raises the library's rejection warning"
+        needs: [design-generators]
+        optional: true
+        source: {file: references/generators.md, section: "Build valid values, do not filter for them"}
+  - id: hand-over
+    type: FINALIZE
+    goal: "Hand the tests over without installing anything."
+    entry_conditions: ["the tests and settings are written"]
+    exit_conditions: ["the report names the library, version range, settings and file paths"]
+    steps:
+      - id: hand-over-report
+        when: "the work is finished"
+        do: "Name the library, a version range, the settings the tests need and where the files are. Run the tests only as the project's rules ask, label unrun tests unverified, and leave installing packages to the project's normal workflow."
+        check: "the report lists the rules with their independence reasons, the generators, the files, the CI settings and each pinned counterexample"
+        needs: [set-ci-profiles]
+        source: {file: SKILL.md, section: [Workflow, Result checklist]}
+findings: []

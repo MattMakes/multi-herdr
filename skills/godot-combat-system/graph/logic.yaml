@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-combat-system
 source_digest: "sha256:97bbf623df51657ae61e6376cc47be7805e54b7da5af989d00641aaf7e790ce2"
 kind: reference
+category: godot
 intent: >-
   Reference for combat in Godot 4.7 GDScript: the shared damage pipeline
   (DamageInfo, resolver, health), real-time combat (active frames, one hit

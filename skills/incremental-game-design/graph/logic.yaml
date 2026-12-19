@@ -2,6 +2,7 @@ schema_version: 1
 skill: incremental-game-design
 source_digest: "sha256:db7767c1b7a138cc9056b048fb30ba959c46899472ddba303dd92b27b184c4ef"
 kind: workflow
+category: game-design
 intent: >-
   Prove the math of an incremental, idle or upgrade-driven game before it is
   built, or read the math out of a built Godot game and rebalance it. The flow

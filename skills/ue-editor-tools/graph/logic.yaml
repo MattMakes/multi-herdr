@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-editor-tools
 source_digest: "sha256:cefea0177e640b74e1ec704391082b9244409d9219c3232a7f25099c6211c9d9"
 kind: reference
+category: unreal
 intent: >-
   Reference for extending the Unreal Editor 5.8 from C++: the editor module
   and its register/unregister lifecycle, detail and property-type

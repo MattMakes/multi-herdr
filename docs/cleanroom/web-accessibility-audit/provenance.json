@@ -1,0 +1,31 @@
+{
+  "task_id": "20261216-005110-55c650",
+  "fetched_at": "2026-12-16T00:51:10+00:00",
+  "source": {
+    "kind": "local",
+    "name": "skills-1",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "b474cda1692f1ca84f7d489814187426b1480975b6e87072bb68ccc2906d825d",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "web-accessibility-audit",
+      "renamed_from": null,
+      "sha256": "3a99c2c00cf83878af4fbbd743cadabf8a3bbc7b6fae673e4d59af72bec1b0a6"
+    },
+    {
+      "name": "web-discoverability",
+      "renamed_from": null,
+      "sha256": "d22097211edc76ffdd13fc15c4d09b48618f92507ffd2df17410624d91df1d2c"
+    }
+  ],
+  "gate2": "pass"
+}

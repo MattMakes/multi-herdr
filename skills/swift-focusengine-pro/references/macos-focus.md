@@ -333,8 +333,9 @@ A view can be first responder (receives events) without being a key view (not re
 
 ### becomeFirstResponder vs makeFirstResponder
 
+Do not call directly: use `window.makeFirstResponder` instead.
+
 ```swift
-// DO NOT call directly — use window.makeFirstResponder instead
 view.becomeFirstResponder()  // Only called by the system
 
 // Correct way to set focus

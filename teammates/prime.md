@@ -36,7 +36,9 @@ inherit_plugins: false
 # sets no window). horch writes it into this pane's own agent dir as a
 # models.json contextWindow override; ~/.prime/agent is never written.
 compact_window: 200000
+skills: [code-standard]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}

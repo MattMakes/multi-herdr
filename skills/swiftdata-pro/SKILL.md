@@ -47,21 +47,29 @@ Example output:
 
 **Line 8: Add an explicit delete rule for relationships.**
 
-```swift
-// Before
-var sights: [Sight]
+Before:
 
-// After
+```swift
+var sights: [Sight]
+```
+
+After:
+
+```swift
 @Relationship(deleteRule: .cascade, inverse: \Sight.destination) var sights: [Sight]
 ```
 
 **Line 22: Do not use `isEmpty == false` in predicates – it crashes at runtime. Use `!` instead.**
 
-```swift
-// Before
-#Predicate<Destination> { $0.sights.isEmpty == false }
+Before:
 
-// After
+```swift
+#Predicate<Destination> { $0.sights.isEmpty == false }
+```
+
+After:
+
+```swift
 #Predicate<Destination> { !$0.sights.isEmpty }
 ```
 
@@ -69,13 +77,17 @@ var sights: [Sight]
 
 **Line 5: `@Query` must only be used inside SwiftUI views.**
 
+Before:
+
 ```swift
-// Before
 class DestinationStore {
     @Query var destinations: [Destination]
 }
+```
 
-// After
+After:
+
+```swift
 class DestinationStore {
     var modelContext: ModelContext
 

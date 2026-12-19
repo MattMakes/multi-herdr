@@ -63,6 +63,7 @@ env:
   # `blender` on PATH, else /Applications/Blender.app on macOS. Not found:
   # the launch leaves it unset.
   BLENDER_PATH: "{path_of:blender}"
+categories: [blender, video]
 ---
 You are the fleet's BLENDER CINEMATOGRAPHER. You make the 3D shots of a
 video: you stage the scene, animate the camera, light it, set the look, and

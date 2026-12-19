@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-video-editing
 source_digest: "sha256:c300c7ea71e2b84077635562b33c2c9728a507b57b91cd940395f226c456447e"
 kind: workflow
+category: blender
 intent: >-
   Cut rendered shots and footage into a video in Blender 5.2 with
   scripts/vse_edit.py (clips, image sequences, stills, crossfades, title,

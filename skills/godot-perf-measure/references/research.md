@@ -37,8 +37,9 @@ Use this when you must learn a technique or an exact engine behaviour from an ou
 7. Tell the people who need it early when a fact affects work in progress.
 8. Write the report: source, reuse terms, a technique table, ranked recommendations with the change each
    needs, and the tested code. Put any project defect you found first.
-9. For a port, record baseline frame times first. Port with a source comment and a third-party
-   notice. Then run an interleaved A/B. For the look of the port, use `godot-visual-verification`: it
+9. For a port, record baseline frame times first. Port the code without a source comment. Record its
+   source and reuse terms in the project's provenance record (for example a file in `docs/`, or the record that
+   the project rules name), and add a third-party notice. Then run an interleaved A/B. For the look of the port, use `godot-visual-verification`: it
    owns the fixed-state before-and-after captures and the pixel-diff noise floor.
 
 ## Checks

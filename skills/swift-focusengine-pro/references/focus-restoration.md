@@ -119,11 +119,15 @@ func safeReload() {
 
 `reloadData()` destroys `remembersLastFocusedIndexPath` state when the collection view is offscreen. Prefer granular updates:
 
-```swift
-// BAD — destroys focus memory when offscreen
-collectionView.reloadData()
+Avoid: destroys focus memory when offscreen.
 
-// GOOD — preserves focus memory
+```swift
+collectionView.reloadData()
+```
+
+Prefer: preserves focus memory.
+
+```swift
 collectionView.reloadItems(at: changedIndexPaths)
 
 // Or use performBatchUpdates for insert/delete/move

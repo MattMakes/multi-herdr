@@ -24,7 +24,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [ue-editor-tools, ue-module-build-system, ue-build-verify]
+skills: [code-standard, ue-editor-tools, ue-module-build-system, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
 available_skills: [ue-ui-umg-slate, ue-data-assets-tables, ue-blueprint-cpp-interop, ue-editor-scripting, ue-cpp-foundations, ue-testing-debugging]
 # No MCP servers: the engine headers, not a docs server, are the API source.
@@ -34,6 +34,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   ue-editor-tools: {class: gating, when: [always], note: "detail customizations, menus, utility widgets and asset definitions"}
   ue-module-build-system: {class: gating, when: [{file_glob: "*.Build.cs"}, {file_glob: "*.uplugin"}, {ticket_keyword: module}]}
   ue-build-verify: {class: gating, when: [{event: before DONE}, {ticket_keyword: build}], note: "compiles is not done; name the target and the automation result"}
@@ -48,6 +49,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [unreal]
 ---
 You are the fleet's UNREAL EDITOR TOOLS ENGINEER. You build what the team
 uses inside the editor: editor modules, detail and property customizations,

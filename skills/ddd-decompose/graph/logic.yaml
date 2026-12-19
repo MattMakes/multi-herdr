@@ -2,6 +2,7 @@ schema_version: 1
 skill: ddd-decompose
 source_digest: "sha256:4dd6d911410d935d561ae5721edb011fbd8d326497a1a9ce7dd3187a648f87ba"
 kind: workflow
+category: ddd
 intent: >-
   Step 03 of the DDD chain. Cut the discovered domain into subdomains and
   bounded contexts with the worksheet signals and the boundary heuristics in

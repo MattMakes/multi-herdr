@@ -27,11 +27,11 @@ Set it only on elements that animate, and only while they animate if there are m
 
 ## Avoid layout thrash
 
-Reading layout (`offsetWidth`, `getBoundingClientRect()`, `scrollHeight`) after a style write forces a synchronous layout. In loops, read everything first, then write:
+Reading layout (`offsetWidth`, `getBoundingClientRect()`, `scrollHeight`) after a style write forces a synchronous layout. In loops, read everything first, then write. The 1st line does all reads, and the 2nd does all writes:
 
 ```javascript
-const widths = items.map((el) => el.offsetWidth);        // all reads
-items.forEach((el, i) => gsap.set(el, { x: -widths[i] })); // all writes
+const widths = items.map((el) => el.offsetWidth);
+items.forEach((el, i) => gsap.set(el, { x: -widths[i] }));
 ```
 
 Use function-based values with `invalidateOnRefresh` for measured ScrollTrigger distances, so GSAP measures on refresh instead of every frame.
@@ -77,12 +77,11 @@ Use a browser tool, if available:
 3. Check layout shift: Cumulative Layout Shift from the motion is 0. Entrances must not push other content.
 4. Check layers: the layers panel or paint flashing shows no full-page repaint per frame.
 
-Without a browser tool, a quick in-page check:
+Without a browser tool, a quick in-page check. Add the ticker, play the motion, then read `frames` and `long` and report both:
 
 ```javascript
 let frames = 0, long = 0, last = performance.now();
 gsap.ticker.add(() => { const now = performance.now(); if (now - last > 50) long++; frames++; last = now; });
-// play the motion, then read frames and long; report both
 ```
 
 Report the numbers. Do not claim "60 fps" without a measurement.

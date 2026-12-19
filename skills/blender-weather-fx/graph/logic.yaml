@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-weather-fx
 source_digest: "sha256:6a1e8f20c4caf4493c5757bc1c7cb98836f080206291e98a7e71f16ce4025d0c"
 kind: workflow
+category: blender
 intent: >-
   Add weather to a Blender 5.2 scene with 3 one-call scripts: looping
   Geometry Nodes precipitation (rain, snow, dust, ash, embers), surface

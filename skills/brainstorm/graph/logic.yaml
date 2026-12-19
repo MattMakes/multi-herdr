@@ -2,6 +2,7 @@ schema_version: 1
 skill: brainstorm
 source_digest: "sha256:14fdb8fb3850d694bbb372c875dfa1d50940fb9ce4099eda19ea5c805212ca15"
 kind: procedure
+category: general
 intent: >-
   Turn an assigned objective into a written design that another worker can
   plan from without guessing contracts. It picks a path (new feature,

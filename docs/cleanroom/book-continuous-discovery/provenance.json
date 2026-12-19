@@ -1,0 +1,36 @@
+{
+  "task_id": "20261216-005028-95f952",
+  "fetched_at": "2026-12-16T00:50:28+00:00",
+  "source": {
+    "kind": "local",
+    "name": "product-1",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "005004707ed1e2f4511905a07b2089d64962d3c9955f06341540393b35d815df",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-continuous-discovery",
+      "renamed_from": null,
+      "sha256": "7b0c87f8cacfddd9dab9deab6f494321eb78fc4f54de361482ba898a03d7bf60"
+    },
+    {
+      "name": "book-inspired-product",
+      "renamed_from": null,
+      "sha256": "9696c64460b26fce45123ce7ce795241d4e877eb424b80d013abfa9f70648d38"
+    },
+    {
+      "name": "book-jobs-to-be-done",
+      "renamed_from": null,
+      "sha256": "5601113389b1c4d006d85bd33e556058dc9739ab05039cf72392fea6c52b5246"
+    }
+  ],
+  "gate2": "pass"
+}

@@ -6,8 +6,9 @@
 
 `AppEntity` refines `AppValue` and requires `Sendable`. SwiftData `@Model` classes, Core Data `NSManagedObject`, and any other reference-type data model are **not** sendable. They cannot be `AppEntity`.
 
+Avoid: will not compile under Swift 6, produces sendability warnings earlier.
+
 ```swift
-// WRONG - will not compile under Swift 6, produces sendability warnings earlier
 @Model
 class Article { ... }
 extension Article: AppEntity { ... }   // conformance of 'Article' to 'Sendable' unavailable
@@ -567,11 +568,15 @@ Apps can adopt multiple conformances on the same query (Apple's `LandmarkEntityQ
 
 When filtering by the entity's id inside `#Predicate`, copy the id to a local constant first. The macro does not reach through property paths on entity types:
 
-```swift
-// WRONG - macro cannot reach entity.id in this position
-try store.articles(matching: #Predicate { $0.id == entity.id })
+Avoid: the macro cannot reach `entity.id` in this position.
 
-// CORRECT
+```swift
+try store.articles(matching: #Predicate { $0.id == entity.id })
+```
+
+Prefer:
+
+```swift
 let id = entity.id
 try store.articles(matching: #Predicate { $0.id == id })
 ```

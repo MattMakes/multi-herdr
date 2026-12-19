@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-bot-balance-loop
 source_digest: "sha256:5e24ac97ed751a2402cd7454cb5e3d777d011d692a6f5d34bdddec6a63b8df51"
 kind: workflow
+category: godot
 intent: >-
   Balance a Godot boss, encounter or rule with scripted bots that play the real
   game headless: write target bands first, build a fight tool with several

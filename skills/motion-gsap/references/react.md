@@ -4,16 +4,18 @@
 npm install gsap @gsap/react
 ```
 
+Register the plugins once, at module or app level, not in a component body:
+
 ```javascript
 import { gsap } from "gsap";
 import { useGSAP } from "@gsap/react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-gsap.registerPlugin(useGSAP, ScrollTrigger);   // once, at module or app level, not in a component body
+gsap.registerPlugin(useGSAP, ScrollTrigger);
 ```
 
 ## useGSAP()
 
-`useGSAP()` replaces `useEffect`/`useLayoutEffect` for GSAP. It runs the setup inside a `gsap.context()`, uses a layout effect on the client, and reverts everything (tweens, timelines, ScrollTriggers, SplitText, matchMedia, inline styles) on unmount.
+`useGSAP()` replaces `useEffect`/`useLayoutEffect` for GSAP. It runs the setup inside a `gsap.context()`, uses a layout effect on the client, and reverts everything (tweens, timelines, ScrollTriggers, SplitText, matchMedia, inline styles) on unmount. With `scope: root`, the selector `".hero-item"` matches only inside `root`:
 
 ```jsx
 function Hero() {
@@ -22,7 +24,7 @@ function Hero() {
 
   useGSAP(() => {
     gsap.from(title.current, { yPercent: 100, duration: 0.8, ease: "expo.out" });
-    gsap.from(".hero-item", { autoAlpha: 0, y: 20, stagger: 0.08 });  // scoped to root
+    gsap.from(".hero-item", { autoAlpha: 0, y: 20, stagger: 0.08 });
   }, { scope: root });
 
   return (
@@ -84,25 +86,27 @@ useGSAP(() => { open ? tl.current.play() : tl.current.reverse(); }, { dependenci
 
 ## Reduced motion and breakpoints
 
-Create the `gsap.matchMedia()` inside `useGSAP`; the context reverts it on unmount.
+Create the `gsap.matchMedia()` inside `useGSAP`; the context reverts it on unmount. In reduced mode the handler returns early and the page keeps its final state. The 3rd argument of `mm.add` is the scope for selector text in the handler:
 
 ```jsx
 useGSAP(() => {
   const mm = gsap.matchMedia();
   mm.add({ reduce: "(prefers-reduced-motion: reduce)", ok: "(prefers-reduced-motion: no-preference)" }, (ctx) => {
-    if (ctx.conditions.reduce) return;               // final state only
+    if (ctx.conditions.reduce) return;
     gsap.from(".card", { y: 40, autoAlpha: 0, stagger: 0.1, scrollTrigger: ".cards" });
-  }, root);                                          // scope for selector text in the handler
+  }, root);
 }, { scope: root });
 ```
 
 ## Without @gsap/react
 
+The 2nd argument of `gsap.context` is the scope:
+
 ```jsx
 useLayoutEffect(() => {
   const ctx = gsap.context(() => {
     gsap.from(".item", { autoAlpha: 0, stagger: 0.1 });
-  }, root);                // scope
+  }, root);
   return () => ctx.revert();
 }, []);
 ```

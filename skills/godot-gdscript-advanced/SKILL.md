@@ -142,9 +142,9 @@ func _notification(what: int) -> void:
 
 **Trap 1 — `await` in `_ready`** returns early, so the node reports ready before it is initialized:
 
+Avoid: the first await returns control, so `ready` is emitted and the parent's _ready() runs while `inventory` is still empty.
+
 ```gdscript
-# BAD: the first await returns control, so `ready` is emitted and the parent's
-# _ready() runs while `inventory` is still empty
 func _ready() -> void:
     await get_tree().create_timer(1.0).timeout
     inventory = load_inventory()
@@ -154,8 +154,9 @@ Fix: finish everything other nodes read at ready time before the first `await`. 
 
 **Trap 2 — Awaiting a signal that never fires** suspends the coroutine forever:
 
+Avoid this if `health_changed` never fires (e.g., entity already at full HP):
+
 ```gdscript
-# BAD if `health_changed` never fires (e.g., entity already at full HP)
 await health.health_changed
 ```
 

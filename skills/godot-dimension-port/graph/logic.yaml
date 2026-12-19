@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-dimension-port
 source_digest: "sha256:aefd42e767fb086e3d434fe3b30da4b3c76acd182e490b414aa9ff4922cd3016"
 kind: procedure
+category: godot
 intent: >-
   Port a Godot 4.7 project between 2D and 3D: choose the target (full 3D, 2.5D,
   top-down with height, side view, isometric), fix the unit and axis mapping,

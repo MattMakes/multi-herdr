@@ -53,6 +53,10 @@ Read these from the report:
 
 Where available, use more than one run. One run is an anecdote.
 
+When the runs also have evaluation records (per-attempt outcomes of a
+benchmark or a pilot), load the `agent-evaluation` skill to report and compare
+them before you decide.
+
 ## 3. Re-verify the model facts
 
 Model facts go stale faster than the roster. Before changing a level, check

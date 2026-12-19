@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-beehave
 source_digest: "sha256:55bce0663463fa60d11d5bce21a49d7d51ea69d2615ecddf028428a6bb70246b"
 kind: reference
+category: godot
 intent: >-
   Reference for the Beehave addon (v2.9.2, Godot 4.1+, GDScript only): when to
   pick it over a core FSM or LimboAI, install and autoloads, tree composition

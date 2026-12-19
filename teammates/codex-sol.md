@@ -16,8 +16,10 @@ compact_at: 160000
 permission_mode: auto
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
+skills: [code-standard]
 available_skills: [codebase-design]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   codebase-design: {class: informational, when: [{ticket_keyword: interface}, {ticket_keyword: module}], note: "shared vocabulary for deep modules and seams"}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}

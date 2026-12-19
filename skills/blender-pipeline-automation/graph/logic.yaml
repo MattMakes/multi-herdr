@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-pipeline-automation
 source_digest: "sha256:4aac530cde826e80d2360a63c285cc3ce8ca383e2cb3105e6cb65eedca4240c9"
 kind: reference
+category: blender
 intent: >-
   Automate Blender 5.2 at scale via headless CLI flags, sharded batch jobs
   (scripts/batch_process.py), the standalone bpy pip module, 5.2 library and

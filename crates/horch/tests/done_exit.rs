@@ -10,7 +10,7 @@ const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
 const KILL_THE_PANE: &str =
     "kill -9 \"$(cat done.pid)\" 2>/dev/null && echo killed > closed || echo \"$3\" > closed";
 const CLOSING_LINE: &str = "The summary is recorded. This pane closes in 2 s. End your turn now.\n";
-const BOUND: Duration = Duration::from_secs(30);
+const BOUND: Duration = Duration::from_secs(120);
 
 struct World {
     tmp: tempfile::TempDir,

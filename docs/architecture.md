@@ -63,7 +63,7 @@ open first.
 | `execution` | executions: model, the session record (`horch sessions`) and its store in the `session_records` table, spawn plan, the spawn service, lifecycle (`done`) | `crates/horch-core/src/execution/service.rs`, `crates/horch-core/src/execution/store.rs` |
 | `messaging` | the worker brief, the mailbox and message delivery | `crates/horch-core/src/messaging/brief.rs`, `crates/horch-core/src/messaging/mailbox.rs` |
 | `project_notes` | durable project facts (`horch note --fact`) and the host line of every brief | `crates/horch-core/src/project_notes.rs` |
-| `review` | the operator review: the notes file, the blob hash, the slug, target and round resolver, and the key state machine | `crates/horch-core/src/review/notes.rs`, `crates/horch-core/src/review/session/mod.rs` |
+| `review` | the operator review: the notes file, the blob hash, the slug, target and round resolver, the walkthrough sidecar, and the store of drafts and question threads | `crates/horch-core/src/review/notes.rs`, `crates/horch-core/src/review/walk.rs`, `crates/horch-core/src/review/store.rs` |
 | `taskledger` | the SQLite task ledger (`horch ledger`): runs, tasks, claims, workers, the watchdog, the finish steps, deterministic stop, the import of old JSON ledgers, the worktree triage of parked worktrees (`taskledger/triage/`) | `crates/horch-core/src/taskledger/mod.rs`, `crates/horch-core/src/taskledger/finish/mod.rs` |
 | `compaction` | context windows, thresholds, row states and the compaction job | `crates/horch-core/src/compaction/policy.rs`, `crates/horch-core/src/compaction/job.rs` |
 | `browser` | the shared headless `chrome-headless-shell` of each fleet: `<state root>/browser/`, `<state root>/browser-bin/`, the `BrowserRuntime` seam, binary install, start and verification, status | `crates/horch-core/src/browser/install.rs`, `crates/horch-core/src/browser/endpoint.rs`, `crates/horch-core/src/browser/mod.rs` |
@@ -107,7 +107,7 @@ in `harness/capabilities.rs`.
 | `quotacmd.rs` | `horch quota`, `quota set`, `quota clear` |
 | `recipes.rs` | `horch fleet`, `horch orchestration`, `horch pane-launch` (hidden) |
 | `restore.rs` | herdr's agent session restore: the restored pane's identity, and the warning in `fleet` and `doctor` |
-| `review/` | `horch review` |
+| `review/` | `horch review`, `review check`, `review answer`; `server.rs` serves the local review page on `127.0.0.1` (routes, the Host, Origin and token checks, drafts, questions, submit), `assets.rs` embeds `crates/horch/review-ui/` |
 | `route.rs` | `horch route` |
 | `selfupdate.rs` | `horch self-update`, and the stale-version warning at boot |
 | `skillscmd.rs` | `horch skills` |
@@ -115,6 +115,7 @@ in `harness/capabilities.rs`.
 | `spawn.rs` | `horch spawn` |
 | `taskledger.rs` | `horch ledger` (the SQLite task ledger): every subcommand except `legacy` |
 | `taskledger_broker.rs` | `horch ledger commit`, `rebase-continue`, `rebase-abort`, and `worktree new` and `drop` in a pane with a git broker |
+| `taskledger_claim.rs` | which orchestrator owns a run: the claim at a launch, `horch ledger run claim`, the claim by a command that changes a run, `horch ledger run notices` and the status line |
 | `taskledger_complexity.rs` | `horch ledger complexity`: every complexity-sweep finding of the change before finish, or of this worktree against main without a claimed task |
 | `taskledger_finish.rs` | `horch ledger finish`: the finish steps in the foreground or detached, and the mail with the result of a detached finish |
 | `taskledger_spawn.rs` | the task-ledger side of `horch spawn`: the worker row and its id in the brief |
@@ -126,6 +127,7 @@ in `harness/capabilities.rs`.
 | `update.rs` | `horch update`, and the update step of `fleet` and `orchestration` |
 | `usagecmd.rs` | `horch usage` |
 | `worker.rs` | `horch worker` (hidden; runs inside a spawned pane) |
+| `workflow.rs` | `horch workflow list`, `plan` (the plannable workflows of `references/workflow.md`; the parser and planner are in `horch-core/src/skills/workflow.rs`) |
 | `worktree.rs` | `horch worktree new`, `land`, `list` (outside a ledger run); `horch worktree triage`, `triage apply`, `restore` and `horch ledger gc` (#308) |
 
 Shared files: `crates/horch/src/bootstrap.rs` (the one read of the process
@@ -134,7 +136,8 @@ environment), `crates/horch/src/exit.rs` (exit codes), `crates/horch/src/output.
 
 `crates/horch/ui/` holds the telemetry web page: plain ES modules and CSS,
 with no build step. `cmd/telemetry/server/assets.rs` embeds them into the
-binary with `include_bytes!`.
+binary with `include_bytes!`. `crates/horch/review-ui/` holds the review page
+of `horch review` the same way, embedded by `cmd/review/assets.rs`.
 
 ## Where state lives
 
@@ -143,6 +146,8 @@ binary with `include_bytes!`.
 | state root | `$HORCH_STATE_DIR`, else `${XDG_STATE_HOME:-~/.local/state}/horch` | `runtime/paths.rs` `state_root` |
 | session records | the `session_records` table of the task ledger (`<state root>/ledger.sqlite3` when `HORCH_STATE_DIR` is set); an old `<state root>/<slug of the project path>.json` is read only | `execution/store.rs` `ExecutionStore::for_project` |
 | task ledger | `$HORCH_LEDGER_DB`, else `~/.horch/ledger.sqlite3`, 1 file per machine | `taskledger/store.rs` `default_path` |
+| review drafts, question threads and the sent notes | `<state root>/review/<repo key>/<slug>-<target>/` (`draft.json`, `thread.json`, `sent.json`) | `review/store.rs` `repo_dir` |
+| compaction handoffs | `<state root>/handoffs/<workspace>/<role>-whats-next.md` (`$HORCH_HANDOFF` in the pane) | `compaction/policy.rs` `handoff_path` |
 | skill bundles per launch | `<state root>/skill-bundles/<execution id>/` | `skills.rs`, `harness/launch.rs` |
 | telemetry: collector lock, snapshot, server address, invocation log, quota history, manual overrides | `<state root>/telemetry/` (`server.json`, `invocations-YYYY-MM.jsonl`, `quota-history-YYYY-MM.jsonl`, `quota-overrides.json`) | `telemetry/mod.rs` `dir`, `telemetry/invocations.rs`, `routing/snapshot.rs` |
 | marketplace skills (data root) | `$HORCH_DATA_DIR`, else `${XDG_DATA_HOME:-~/.local/share}/horch/` | `runtime/paths.rs` `data_root` |

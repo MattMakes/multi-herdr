@@ -42,8 +42,9 @@ Two operation families are supported: **signing** (`SecureEnclave.P256.Signing`)
 
 ### Creating signing keys
 
+Prefer: Robust availability check + key creation.
+
 ```swift
-// ✅ CORRECT: Robust availability check + key creation
 import CryptoKit
 
 func createSigningKey() throws -> SecureEnclave.P256.Signing.PrivateKey {
@@ -67,8 +68,9 @@ The `#if targetEnvironment(simulator)` compile-time guard is essential. The Simu
 
 > **Cross-validation note:** The two research sources disagreed: one reported `isAvailable` returning `true` on the Simulator, the other reported `false` always. Apple's documentation settles neither claim. Treat the Simulator value as undocumented. The defensive pattern above (compile-time guard + runtime check) is correct whichever value your environment returns.
 
+Avoid: No availability check — crashes on simulator and old devices.
+
 ```swift
-// ❌ INCORRECT: No availability check — crashes on simulator and old devices
 let key = try SecureEnclave.P256.Signing.PrivateKey()
 // Simulator: error -25293 or EXC_BAD_ACCESS depending on Xcode version
 ```
@@ -77,8 +79,9 @@ let key = try SecureEnclave.P256.Signing.PrivateKey()
 
 Once you have an SE key, signing is straightforward. The SE performs ECDSA internally and returns a standard `P256.Signing.ECDSASignature`. Verification uses the public key — a regular `P256.Signing.PublicKey` that can be freely exported and used anywhere:
 
+Prefer: Sign with SE key, verify with public key.
+
 ```swift
-// ✅ Sign with SE key, verify with public key
 let privateKey = try SecureEnclave.P256.Signing.PrivateKey()
 let message = "Transfer $500 to Alice".data(using: .utf8)!
 
@@ -98,8 +101,9 @@ let publicDER = publicKey.derRepresentation       // Register with backend
 
 `SecureEnclave.P256.KeyAgreement.PrivateKey` performs Elliptic Curve Diffie-Hellman inside the SE. The resulting `SharedSecret` is then derived into a usable symmetric key via HKDF — this is the **only correct path to symmetric encryption** when starting from an SE key:
 
+Prefer: ECDH key agreement → HKDF → AES-GCM.
+
 ```swift
-// ✅ CORRECT: ECDH key agreement → HKDF → AES-GCM
 let localKey = try SecureEnclave.P256.KeyAgreement.PrivateKey()
 let localPublicKey = localKey.publicKey // Send to peer
 
@@ -121,9 +125,9 @@ let symmetricKey = sharedSecret.hkdfDerivedSymmetricKey(
 let sealedBox = try AES.GCM.seal(plaintext, using: symmetricKey)
 ```
 
+Avoid: There is no SE symmetric API: `SecureEnclave.AES.GCM.seal(data, using: seKey)` does not exist.
+
 ```swift
-// ❌ WRONG: There is no SE symmetric API
-// SecureEnclave.AES.GCM.seal(data, using: seKey) — DOES NOT EXIST
 // AES.GCM.seal(data, using: seSigningKey) — TYPE MISMATCH (needs SymmetricKey)
 ```
 
@@ -135,8 +139,9 @@ let sealedBox = try AES.GCM.seal(plaintext, using: symmetricKey)
 
 CryptoKit SE keys are **ephemeral by default** — if you don't persist the `dataRepresentation`, the key reference is lost when the app terminates. The `dataRepresentation` property returns an opaque encrypted blob that only the same Secure Enclave on the same device can use to reconstruct the key. It is emphatically **not** the raw private key.
 
+Prefer: Persist SE key to keychain and retrieve later.
+
 ```swift
-// ✅ Persist SE key to keychain and retrieve later
 import CryptoKit
 import Security
 
@@ -187,8 +192,9 @@ On macOS, add `kSecUseDataProtectionKeychain: true` to target the modern data pr
 
 The most security-critical SE pattern combines hardware key isolation with biometric authentication. The SE evaluates access control policies internally, making them tamper-proof even against OS-level compromises.
 
+Prefer: Complete biometric-gated SE key creation (iOS 13+).
+
 ```swift
-// ✅ Complete biometric-gated SE key creation (iOS 13+)
 import CryptoKit
 import LocalAuthentication
 import Security
@@ -232,8 +238,9 @@ func signWithBiometricKey(storedBlob: Data, data: Data) throws -> Data {
 }
 ```
 
+Avoid: Omitting .privateKeyUsage causes signing to fail.
+
 ```swift
-// ❌ Omitting .privateKeyUsage causes signing to fail
 let badControl = SecAccessControlCreateWithFlags(
     nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
     .biometryCurrentSet, // Missing .privateKeyUsage!
@@ -341,8 +348,9 @@ These patterns appear routinely in LLM-generated code. Each reflects a misunders
 
 The minimal check is `SecureEnclave.isAvailable`, but this alone is insufficient on the simulator. The robust pattern combines compile-time and runtime checks:
 
+Prefer: Robust availability check — safe everywhere.
+
 ```swift
-// ✅ Robust availability check — safe everywhere
 var canUseSecureEnclave: Bool {
     #if targetEnvironment(simulator)
     return false
@@ -356,14 +364,18 @@ var canUseSecureEnclave: Bool {
 
 There is no `init(rawRepresentation:)` on SE key types. `init(dataRepresentation:)` accepts only the opaque blob from a previously created SE key:
 
+Avoid (impossible): Cannot import an existing key into the Secure Enclave.
+
 ```swift
-// ❌ IMPOSSIBLE: Cannot import an existing key into the Secure Enclave
 let externalKey = P256.Signing.PrivateKey()
 let rawBytes = externalKey.rawRepresentation
 // SecureEnclave.P256.Signing.PrivateKey(rawRepresentation:) DOES NOT EXIST
 // SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: rawBytes) WILL THROW
+```
 
-// ✅ Keys MUST be generated inside the SE
+Prefer: Keys MUST be generated inside the SE.
+
+```swift
 let seKey = try SecureEnclave.P256.Signing.PrivateKey()
 ```
 
@@ -391,8 +403,9 @@ SE keys created with `SecAccessControl` for biometric gating **must** include `.
 
 Since SE operations fail on simulators and most CI environments, abstract cryptographic operations behind a protocol with SE, software, and mock implementations:
 
+Prefer: Protocol abstraction for testable SE-dependent code.
+
 ```swift
-// ✅ Protocol abstraction for testable SE-dependent code
 import CryptoKit
 import Foundation
 
@@ -446,8 +459,9 @@ final class MockSigningKey: SigningKeyProvider {
 
 ### Factory with SE → software fallback
 
+Prefer: Runtime factory — SE when available, software otherwise.
+
 ```swift
-// ✅ Runtime factory — SE when available, software otherwise
 struct SigningKeyFactory {
     static func create() throws -> SigningKeyProvider {
         #if targetEnvironment(simulator)

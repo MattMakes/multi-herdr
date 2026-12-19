@@ -6,14 +6,18 @@ LLMs frequently generate legacy formatting code from pre-iOS 15 training data. T
 
 This is the single most common mistake. Never format numbers with `String(format:)`.
 
+Avoid: C-style formatting.
+
 ```swift
-// WRONG - C-style formatting
 String(format: "%.2f", value)
 String(format: "%02d:%02d", minutes, seconds)
 String(format: "%d%%", percentage)
 String(format: "$%.2f", price)
+```
 
-// CORRECT - FormatStyle
+Prefer: FormatStyle.
+
+```swift
 value.formatted(.number.precision(.fractionLength(2)))
 Duration.seconds(totalSeconds).formatted(.time(pattern: .minuteSecond))
 percentage.formatted(.percent)
@@ -39,50 +43,71 @@ Every `Formatter` subclass has a modern replacement:
 
 Agents frequently build manual duration formatting instead of using the built-in styles:
 
+Avoid: manual calculation.
+
 ```swift
-// WRONG - manual calculation
 let minutes = Int(seconds) / 60
 let secs = Int(seconds) % 60
 return String(format: "%02d:%02d", minutes, secs)
+```
 
-// CORRECT - Duration.TimeFormatStyle
+Prefer: Duration.TimeFormatStyle.
+
+```swift
 Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond))
 // Output: "16:40"
+```
 
-// WRONG - manual hours:minutes:seconds
+Avoid: manual hours:minutes:seconds.
+
+```swift
 let h = Int(seconds) / 3600
 let m = (Int(seconds) % 3600) / 60
 let s = Int(seconds) % 60
 return String(format: "%d:%02d:%02d", h, m, s)
+```
 
-// CORRECT
+Prefer:
+
+```swift
 Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))
 // Output: "0:16:40"
 ```
 
 ## Common date formatting mistakes
 
+Avoid: DateFormatter.
+
 ```swift
-// WRONG - DateFormatter
 let formatter = DateFormatter()
 formatter.dateStyle = .medium
 formatter.timeStyle = .short
 return formatter.string(from: date)
+```
 
-// CORRECT
+Prefer:
+
+```swift
 date.formatted(date: .abbreviated, time: .shortened)
+```
 
-// WRONG - custom date format string
+Avoid: custom date format string.
+
+```swift
 let formatter = DateFormatter()
 formatter.dateFormat = "yyyy-MM-dd"
 return formatter.string(from: date)
+```
 
-// CORRECT - ISO 8601 for a fixed wire format such as "2022-02-22"
+Prefer: ISO 8601 for a fixed wire format such as "2022-02-22".
+
+```swift
 date.formatted(.iso8601.year().month().day())
+```
 
-// CORRECT - verbatim for other fixed formats: pin a POSIX locale and the
-// Gregorian calendar. With `calendar: .current`, a user on the Buddhist,
-// Japanese, or Hebrew calendar gets a different year and breaks the format.
+Prefer: verbatim for other fixed formats: pin a POSIX locale and the Gregorian calendar. With `calendar: .current`, a user on the Buddhist, Japanese, or Hebrew calendar gets a different year and breaks the format.
+
+```swift
 date.formatted(
     .verbatim(
         "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits)",
@@ -95,13 +120,17 @@ date.formatted(
 
 ## SwiftUI-specific anti-patterns
 
+Avoid: formatting in string interpolation.
+
 ```swift
-// WRONG - formatting in string interpolation
 Text("\(price, specifier: "%.2f")")
 Text("\(Date(), formatter: dateFormatter)")
 Text(String(format: "%.1f%%", percentage * 100))
+```
 
-// CORRECT - use format: parameter
+Prefer: use format: parameter.
+
+```swift
 Text(price, format: .currency(code: "USD"))
 Text(Date(), format: .dateTime.hour().minute())
 Text(percentage, format: .percent)
@@ -121,8 +150,11 @@ let formatter = NumberFormatter()
 formatter.locale = Locale.current  // redundant
 formatter.numberStyle = .decimal
 return formatter.string(from: NSNumber(value: number))!
+```
 
-// CORRECT - locale is automatic
+Prefer: locale is automatic.
+
+```swift
 number.formatted(.number)
 
 // ONLY set locale when you need a specific one

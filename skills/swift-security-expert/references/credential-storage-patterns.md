@@ -16,9 +16,9 @@ AI coding assistants routinely generate insecure credential handling. Each anti-
 
 `UserDefaults` writes an unencrypted XML plist at `/var/mobile/Containers/Data/Application/{APP_ID}/Library/Preferences/{BUNDLE_ID}.plist`. This file is included in iTunes/Finder device backups, readable with iMazing or iExplorer on non-jailbroken devices, and trivially extractable on jailbroken devices via `objection`'s `ios nsuserdefaults get` command. Apple's documentation is explicit: the defaults system stores information on disk in an unencrypted format and must not be used for personal or sensitive information.
 
+Avoid: AI-generated token storage in UserDefaults. Tokens are written as plaintext XML plist, readable from device backups.
+
 ```swift
-// ❌ INCORRECT — AI-generated token storage in UserDefaults
-// Tokens are written as plaintext XML plist, readable from device backups
 func saveTokens(accessToken: String, refreshToken: String) {
     UserDefaults.standard.set(accessToken, forKey: "access_token")
     UserDefaults.standard.set(refreshToken, forKey: "refresh_token")
@@ -33,8 +33,9 @@ func saveTokens(accessToken: String, refreshToken: String) {
 
 CISA and the FBI classify hardcoded credentials as a formal "bad security practice" (CWE-798, ranked in 2024 CWE Top 25). The Cybernews research team found 815,000+ hardcoded secrets across 156,080 iOS apps simply by unzipping IPA files and scanning plaintext — no decompilation required.
 
+Avoid: Hardcoded API key discoverable via `strings` on the Mach-O binary.
+
 ```swift
-// ❌ INCORRECT — Hardcoded API key discoverable via `strings` on the Mach-O binary
 struct APIConfig {
     static let stripeSecretKey = "<STRIPE_LIVE_SECRET_KEY>"
     static let firebaseAPIKey = "<FIREBASE_API_KEY>"
@@ -48,8 +49,9 @@ struct APIConfig {
 
 The `.xcconfig` pattern solves only the git-commit problem. When you reference `$(MY_API_KEY)` in Info.plist, Xcode resolves the variable at build time and embeds the literal plaintext value in the compiled Info.plist inside the `.app` bundle. Extraction takes seconds: rename `.ipa` to `.zip`, unzip, open Info.plist.
 
+Avoid: .xcconfig value compiled into Info.plist as plaintext.
+
 ```swift
-// ❌ INCORRECT — .xcconfig value compiled into Info.plist as plaintext
 // In Secrets.xcconfig:  MAPS_API_KEY = gm_pk_a1b2c3d4e5f6g7h8i9
 // In Info.plist:         <key>MapsAPIKey</key><string>$(MAPS_API_KEY)</string>
 
@@ -69,8 +71,9 @@ When an access token expires, the app must delete the old token and store the ne
 
 The most common partial-cleanup bug is deleting the access token while leaving the refresh token in the Keychain. A refresh token is often longer-lived and more powerful — it can silently generate new access tokens.
 
+Avoid: Partial cleanup leaves refresh token behind.
+
 ```swift
-// ❌ INCORRECT — Partial cleanup leaves refresh token behind
 func logout() {
     let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
@@ -112,9 +115,9 @@ Choosing the correct `kSecAttrAccessible` value is the highest-ROI decision for 
 
 The `SecItemAdd`, `SecItemCopyMatching`, `SecItemUpdate`, and `SecItemDelete` functions (all iOS 2.0+) are synchronous C functions performing IPC to the `securityd` daemon. They are thread-safe for independent items, but concurrent modifications to the same item produce race conditions — notably `errSecDuplicateItem` (-25299) when two threads both try to add a missing item simultaneously. A Swift actor (iOS 13+, idiomatic from iOS 17+ with mature concurrency) provides a serial executor that eliminates these races.
 
+Prefer: Actor-based KeychainManager with proper kSecAttrAccessible. Requires: iOS 13+ (actors), recommended iOS 17+ for mature concurrency.
+
 ```swift
-// ✅ CORRECT — Actor-based KeychainManager with proper kSecAttrAccessible
-// Requires: iOS 13+ (actors), recommended iOS 17+ for mature concurrency
 import Foundation
 import Security
 
@@ -194,9 +197,9 @@ public actor KeychainManager {
 
 **Global actor alternative** — when Keychain serialization must span multiple modules:
 
+Prefer (pattern): Global actor for cross-module Keychain serialization. Requires: iOS 13.0+ (global actors via Swift 5.5+).
+
 ```swift
-// ✅ Pattern: Global actor for cross-module Keychain serialization
-// Requires: iOS 13.0+ (global actors via Swift 5.5+)
 @globalActor
 actor KeychainActor {
     static let shared = KeychainActor()
@@ -226,8 +229,9 @@ func saveCredential(_ data: Data, account: String) throws {
 
 ### Token Model
 
+Prefer: Codable token model with expiry tracking.
+
 ```swift
-// ✅ CORRECT — Codable token model with expiry tracking
 struct OAuthTokens: Codable {
     let accessToken: String
     let refreshToken: String
@@ -250,9 +254,9 @@ struct OAuthTokens: Codable {
 
 ### ASWebAuthenticationSession + PKCE Flow
 
+Prefer: ASWebAuthenticationSession + PKCE + Keychain storage. Requires: iOS 13.0+ (for prefersEphemeralWebBrowserSession).
+
 ```swift
-// ✅ CORRECT — ASWebAuthenticationSession + PKCE + Keychain storage
-// Requires: iOS 13.0+ (for prefersEphemeralWebBrowserSession)
 import AuthenticationServices
 import CryptoKit
 
@@ -344,9 +348,9 @@ When a server implements Refresh Token Rotation (RTR) — as Okta, Auth0, and ot
 
 Servers typically provide a short grace period (e.g., 30 seconds per Okta's configuration) during which the previous refresh token remains valid to handle network retries. If a previously invalidated token is reused outside the grace period, the server invalidates the entire token family — a strong signal of credential compromise.
 
+Prefer: Atomic token refresh with rotation support. Requires: iOS 13.0+ (actor serialization guarantees no interleaving).
+
 ```swift
-// ✅ CORRECT — Atomic token refresh with rotation support
-// Requires: iOS 13.0+ (actor serialization guarantees no interleaving)
 extension KeychainManager {
     func atomicTokenUpdate(oldAccount: String = "oauth_tokens", newTokens: OAuthTokens) throws {
         let newData = try JSONEncoder().encode(newTokens) // Encode BEFORE mutation
@@ -373,9 +377,9 @@ extension KeychainManager {
 
 If multiple concurrent callers detect an expired token, only one refresh request should fire and all callers share the result:
 
+Prefer: Single-flight refresh coordinator. Requires: iOS 13.0+.
+
 ```swift
-// ✅ CORRECT — Single-flight refresh coordinator
-// Requires: iOS 13.0+
 actor TokenRefreshCoordinator {
 
     private let keychain: KeychainManager
@@ -448,9 +452,9 @@ The most secure pattern for API keys is a backend proxy — the key never reache
 
 Use App Attest (`DCAppAttestService`, iOS 14.0+) to prove app integrity before the backend issues secrets. The app generates a hardware-backed key pair in the Secure Enclave and requests an attestation object from Apple. The backend validates this object, ensuring the app is untampered and running on a genuine device, before delivering short-lived API keys.
 
+Prefer: Runtime secret fetching with TTL-based Keychain cache. Requires: iOS 13.0+.
+
 ```swift
-// ✅ CORRECT — Runtime secret fetching with TTL-based Keychain cache
-// Requires: iOS 13.0+
 actor RuntimeSecretManager {
 
     private struct CachedSecret: Codable {
@@ -503,9 +507,9 @@ actor RuntimeSecretManager {
 
 A secure logout must clear every credential artifact: access token, refresh token, cached secrets, user profile data, and in-memory caches. It must also revoke tokens server-side when possible. Group all auth-related Keychain items under a single `kSecAttrService` value so `SecItemDelete` can wipe them in one call — no forgotten refresh tokens, no orphaned API keys.
 
+Prefer: Complete credential clearing on logout. OWASP MASVS-STORAGE-1, MASVS-STORAGE-2 compliant | iOS 13.0+.
+
 ```swift
-// ✅ CORRECT — Complete credential clearing on logout
-// OWASP MASVS-STORAGE-1, MASVS-STORAGE-2 compliant | iOS 13.0+
 actor SessionManager {
 
     private let keychain = KeychainManager(service: "com.myapp.auth",
@@ -553,9 +557,9 @@ actor SessionManager {
 
 Version Keychain items using the `kSecAttrAccount` key to enable backward-compatible migration during rotation:
 
+Prefer: Versioned Keychain migration during rotation. Requires: iOS 13.0+.
+
 ```swift
-// ✅ CORRECT — Versioned Keychain migration during rotation
-// Requires: iOS 13.0+
 actor TokenMigrationManager {
 
     private let keychain: KeychainManager
@@ -592,8 +596,9 @@ Four strategies: (1) **Token reuse detection** — server invalidates the entire
 
 Using `ThisDeviceOnly` variants prevents credential cloning but introduces friction during device upgrades. Because `ThisDeviceOnly` secrets are non-migratory, they will not transfer when a user restores an iCloud backup to a new device. The application must detect missing credentials on first launch and gracefully route the user through re-authentication.
 
+Prefer (pattern): Detect missing credentials after device restore.
+
 ```swift
-// ✅ Pattern: Detect missing credentials after device restore
 func handleAppLaunch() async {
     do {
         let _ = try await keychain.load(account: "oauth_tokens_v2")
@@ -618,9 +623,9 @@ func handleAppLaunch() async {
 
 For user-initiated, high-value operations (e.g., payment authorization, viewing sensitive data), add `SecAccessControl` with biometric gating. Avoid biometric protection for refresh tokens that require headless background renewal.
 
+Prefer: Maximum OWASP MASTG L2 compliance configuration. Requires: iOS 11.3+ (for .or compound constraint).
+
 ```swift
-// ✅ CORRECT — Maximum OWASP MASTG L2 compliance configuration
-// Requires: iOS 11.3+ (for .or compound constraint)
 func createHighSecurityKeychainItem(account: String, secret: Data) throws {
     var error: Unmanaged<CFError>?
     guard let accessControl = SecAccessControlCreateWithFlags(

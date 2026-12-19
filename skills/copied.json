@@ -7,6 +7,11 @@
       "verbatim": false
     },
     {
+      "name": "agent-evaluation",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "api-contracts",
       "copied_files": [],
       "verbatim": false
@@ -52,6 +57,11 @@
         "SKILL.md",
         "checklist.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "apple-hig-guide",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -450,6 +460,171 @@
       "verbatim": false
     },
     {
+      "name": "book-37signals-way",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-blue-ocean-strategy",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-brand-story-messaging",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-clean-architecture",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-clean-code",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-cold-start-problem",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-continuous-discovery",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-cro-methodology",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-crossing-the-chasm",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-ddia-systems",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-design-everyday-things",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-good-strategy-bad-strategy",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-high-perf-browser",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-hooked-ux",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-inspired-product",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-jobs-to-be-done",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-lean-analytics",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-lean-startup",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-lean-ux",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-made-to-stick",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-microinteractions",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-mom-test",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-monetizing-innovation",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-obviously-awesome",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-pragmatic-programmer",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-refactoring-patterns",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-refactoring-ui",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-release-it",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-software-design-philosophy",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-team-topologies",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-tiny-habits",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-ux-heuristics",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-web-typography",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "brainstorm",
       "copied_files": [
         "SKILL.md"
@@ -487,6 +662,11 @@
       "verbatim": false
     },
     {
+      "name": "ci-triage",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "code-analysis",
       "copied_files": [
         "SKILL.md"
@@ -498,6 +678,11 @@
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "code-standard",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -764,6 +949,11 @@
       "verbatim": false
     },
     {
+      "name": "dev-docs-style",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "document",
       "copied_files": [
         "SKILL.md"
@@ -771,10 +961,20 @@
       "verbatim": false
     },
     {
+      "name": "drift-audit",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "execute",
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "finish-gate-review",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -1719,6 +1919,11 @@
       "verbatim": false
     },
     {
+      "name": "incident-runbooks",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "incremental-game-design",
       "copied_files": [],
       "verbatim": false,
@@ -1792,6 +1997,11 @@
       "verbatim": false
     },
     {
+      "name": "perf-triage",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "pixel-vfx",
       "copied_files": [],
       "verbatim": false
@@ -1810,6 +2020,11 @@
     },
     {
       "name": "product-requirements",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "property-testing",
       "copied_files": [],
       "verbatim": false
     },
@@ -1890,6 +2105,11 @@
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "service-observability",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -2130,6 +2350,11 @@
     },
     {
       "name": "test-oracle-audit",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "threat-model",
       "copied_files": [],
       "verbatim": false
     },
@@ -2570,10 +2795,70 @@
       "verbatim": false
     },
     {
+      "name": "web-accessibility-audit",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "web-discoverability",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "web-platform-guides",
       "copied_files": [],
       "verbatim": false,
       "budget_exempt": "211 platform guides, read 1 at a time"
+    },
+    {
+      "name": "wf-architecture-optimization",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-create-app",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-create-website",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-design-code-architecture",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-improve-app",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-improve-code-quality",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-improve-website",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-release-readiness",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-remove-technical-debt",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-trust-the-tests",
+      "copied_files": [],
+      "verbatim": false
     },
     {
       "name": "widgets",

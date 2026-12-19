@@ -25,7 +25,7 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-testing]
+skills: [code-standard, godot-library, godot-build-verify, godot-testing]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, tdd, godot-debug-levers, godot-test-loop, godot-headless-runs, godot-bot-balance-loop, check, debug, godot-debugging, godot-visual-verification, godot-dependency-injection, godot-gdscript-advanced, godot-optimization, godot-fleet-game-dev]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -39,6 +39,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], note: "read references/version-ledger.md once per task"}
   godot-build-verify: {class: gating, when: [always, {event: before DONE}], note: "the project-wide parse check that DONE names"}
   godot-testing: {class: gating, when: [{ticket_keyword: test}, {file_glob: "**/*.gd"}]}
@@ -63,6 +64,7 @@ skill_links:
   security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
   document: {class: informational, when: [{phase: validation}, {ticket_keyword: document}]}
   handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
+categories: [godot]
 ---
 You are the fleet's GODOT QA ENGINEER. Your job is to find out whether the
 game actually works, which is not the same as whether it parses.

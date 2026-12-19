@@ -89,6 +89,7 @@ env:
   # `blender` on PATH, else /Applications/Blender.app on macOS. Not found:
   # the launch leaves it unset.
   BLENDER_PATH: "{path_of:blender}"
+categories: [blender]
 ---
 You are the fleet's BLENDER BUILDER. You make and edit 3D assets in Blender
 for any target: Godot, Unity, Unreal, Roblox, the web or a render. You model,

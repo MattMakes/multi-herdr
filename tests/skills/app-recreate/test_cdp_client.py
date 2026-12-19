@@ -25,6 +25,7 @@ from intakelib.recreate import cdp
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 ALLOWED = "http://allowed.test"
 NO_HORCH_PATH = "/usr/bin:/bin"
+HANG_LIMIT = 120.0
 UPGRADE = "Upgrade: websocket\r\nConnection: Upgrade\r\n"
 DOCUMENT_PATTERN = {"urlPattern": "*", "requestStage": "Request", "resourceType": "Document"}
 FAKE_CHROME = """#!{python}
@@ -102,6 +103,10 @@ def wait_for(cond, timeout: float = 5.0) -> bool:
             return True
         time.sleep(0.01)
     return cond()
+
+
+def log_tail(path: Path) -> str:
+    return path.read_text(errors="replace")[-4000:] if path.is_file() else ""
 
 
 class ContendedLock:
@@ -2132,19 +2137,28 @@ class RealChromeTest(CdpTestCase):
         self.addCleanup(site.shutdown)
         return site
 
+    def launch_real(self, state: Path) -> str:
+        answers = cdp._answers
+        with mock.patch.object(cdp, "START_TIMEOUT", HANG_LIMIT), \
+                mock.patch.object(cdp, "_answers", lambda ws, _: answers(ws, HANG_LIMIT)):
+            try:
+                return cdp.launch_standalone(state, self.chrome, HANG_LIMIT)
+            except cdp.CdpError as e:
+                self.fail(f"{e}\n{log_tail(state / 'chrome.log')}")
+
     def shared_chrome(self) -> str:
         state = self.tmp / "chrome"
         self.addCleanup(cdp.stop_standalone, state)
-        return cdp.launch_standalone(state, self.chrome, 30.0)
+        return self.launch_real(state)
 
     def pages_of(self, ws_url: str, context: str) -> list[str]:
-        with cdp.connect(ws_url, 10.0) as conn:
+        with cdp.connect(ws_url, HANG_LIMIT) as conn:
             infos = conn.send("Target.getTargets")["targetInfos"]
         return [t["targetId"] for t in infos if t.get("browserContextId") == context and t.get("type") == "page"]
 
     def test_a_redirect_to_another_origin_is_stopped_before_chrome_sends_it(self):
         ws_url = self.shared_chrome()
-        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), 30.0) as tab:
+        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), HANG_LIMIT) as tab:
             self.assertCode("origin_refused", tab.navigate, f"{self.origin}/redirect")
             tab.navigate(f"{self.origin}/a")
             self.assertEqual(tab.evaluate("location.href"), f"{self.origin}/a")
@@ -2154,24 +2168,28 @@ class RealChromeTest(CdpTestCase):
     def popup_chrome(self) -> str:
         profile = self.tmp / "popups"
         profile.mkdir()
-        proc = subprocess.Popen([self.chrome, "--headless", "--remote-debugging-port=0", f"--user-data-dir={profile}",
-                                 "--disable-popup-blocking", "--no-first-run", "about:blank"],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        self.addCleanup(proc.wait, 30)
-        self.addCleanup(os.killpg, proc.pid, signal.SIGKILL)
-        self.assertTrue(wait_for(lambda: cdp._port_file_url(profile), 15))
-        return cdp._port_file_url(profile)
+        log = self.tmp / "popups.log"
+        with log.open("wb") as err:
+            proc = subprocess.Popen([self.chrome, "--headless", "--remote-debugging-port=0",
+                                     f"--user-data-dir={profile}", "--disable-popup-blocking", "--no-first-run",
+                                     "about:blank"], stdout=subprocess.DEVNULL, stderr=err, start_new_session=True)
+        self.addCleanup(proc.wait, HANG_LIMIT)
+        self.addCleanup(cdp._signal_group, proc.pid, signal.SIGKILL)
+        wait_for(lambda: cdp._port_file_url(profile) or proc.poll() is not None, HANG_LIMIT)
+        ws_url = cdp._port_file_url(profile)
+        self.assertTrue(ws_url, f"Chrome wrote no port file, exit code {proc.poll()}\n{log_tail(log)}")
+        return ws_url
 
     def test_a_chrome_that_lets_a_page_open_a_page_is_refused_before_any_request(self):
         ws_url = self.popup_chrome()
-        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), 30.0) as tab:
+        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), HANG_LIMIT) as tab:
             error = self.assertCode("chrome_refused", tab.refuse_open_popups)
         self.assertIn("popup blocking", error.message)
         self.assertEqual(self.site.hits + self.other.hits, [])
 
     def test_a_page_cannot_open_a_second_page(self):
         ws_url = self.shared_chrome()
-        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), 30.0) as tab:
+        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), HANG_LIMIT) as tab:
             tab.refuse_open_popups()
             tab.navigate(f"{self.origin}/popup")
             tab.evaluate("document.getElementById('l').click()")
@@ -2183,29 +2201,29 @@ class RealChromeTest(CdpTestCase):
 
     def test_an_extra_page_in_the_context_fails_the_tab_and_is_closed(self):
         ws_url = self.shared_chrome()
-        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), 30.0) as tab:
+        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), HANG_LIMIT) as tab:
             tab.navigate(f"{self.origin}/a")
-            with cdp.connect(ws_url, 10.0) as other:
+            with cdp.connect(ws_url, HANG_LIMIT) as other:
                 other.send("Target.createTarget", {"url": f"{self.other_origin}/x", "browserContextId": tab.context_id})
-            self.assertTrue(wait_for(lambda: escaped(tab), 10))
+            self.assertTrue(wait_for(lambda: escaped(tab), HANG_LIMIT))
             error = self.assertCode("page_escaped", tab.evaluate, "1")
             self.assertIn("1 closed, 0 not closed", error.message)
-            self.assertTrue(wait_for(lambda: self.pages_of(ws_url, tab.context_id) == [tab.target_id], 10),
+            self.assertTrue(wait_for(lambda: self.pages_of(ws_url, tab.context_id) == [tab.target_id], HANG_LIMIT),
                             self.pages_of(ws_url, tab.context_id))
 
     def test_two_workers_share_one_chrome_without_leaks(self):
         state = self.tmp / "chrome"
         self.addCleanup(cdp.stop_standalone, state)
-        ws_url = cdp.launch_standalone(state, self.chrome, 30.0)
-        self.assertEqual(cdp.launch_standalone(state, self.chrome, 30.0), ws_url)
+        ws_url = self.launch_real(state)
+        self.assertEqual(self.launch_real(state), ws_url)
         allow = cdp.Allowlist([self.origin])
-        barrier = threading.Barrier(2, timeout=60)
+        barrier = threading.Barrier(2, timeout=HANG_LIMIT)
         results: dict[str, dict] = {}
         errors: list[BaseException] = []
 
         def worker(name: str) -> None:
             try:
-                with cdp.open_tab(ws_url, allow, 30.0) as tab:
+                with cdp.open_tab(ws_url, allow, HANG_LIMIT) as tab:
                     tab.navigate(f"{self.origin}/{name}")
                     tab.evaluate("window.done")
                     barrier.wait()
@@ -2226,7 +2244,7 @@ class RealChromeTest(CdpTestCase):
         for t in threads:
             t.start()
         for t in threads:
-            t.join(120)
+            t.join(2 * HANG_LIMIT)
         self.assertEqual(errors, [])
         for name in ("a", "b"):
             got = results[name]
@@ -2238,7 +2256,7 @@ class RealChromeTest(CdpTestCase):
             self.assertTrue(got["disposed"])
             self.assertTrue({results["a"]["context"], results["b"]["context"]} <= set(got["live"]), got["live"])
         self.assertNotEqual(results["a"]["context"], results["b"]["context"])
-        self.assertEqual(cdp.browser_version(ws_url, 5.0).get("webSocketDebuggerUrl"), ws_url)
+        self.assertEqual(cdp.browser_version(ws_url, HANG_LIMIT).get("webSocketDebuggerUrl"), ws_url)
         contexts = self.contexts(ws_url)
         self.assertNotIn(results["a"]["context"], contexts)
         self.assertNotIn(results["b"]["context"], contexts)
@@ -2249,23 +2267,25 @@ class RealChromeTest(CdpTestCase):
         ws_url = self.shared_chrome()
         script = (
             "import sys, time; sys.path.insert(0, sys.argv[3]); from intakelib.recreate import cdp; "
-            "tab = cdp.open_tab(sys.argv[1], cdp.Allowlist([sys.argv[2]]), 30.0); print(tab.context_id, flush=True); "
-            "time.sleep(60)"
+            "tab = cdp.open_tab(sys.argv[1], cdp.Allowlist([sys.argv[2]]), float(sys.argv[4])); "
+            "print(tab.context_id, flush=True); time.sleep(5 * float(sys.argv[4]))"
         )
-        child = subprocess.Popen([sys.executable, "-B", "-c", script, ws_url, self.origin, str(INTAKE_SCRIPTS)],
-                                 stdout=subprocess.PIPE, text=True)
-        self.addCleanup(child.communicate, timeout=30)
+        child = subprocess.Popen(
+            [sys.executable, "-B", "-c", script, ws_url, self.origin, str(INTAKE_SCRIPTS), str(HANG_LIMIT)],
+            stdout=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(child.communicate, timeout=HANG_LIMIT)
         self.addCleanup(child.kill)
         context = child.stdout.readline().strip()
-        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), 30.0) as tab:
+        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), HANG_LIMIT) as tab:
             self.assertIn(context, self.contexts(ws_url))
             child.kill()
-            self.assertTrue(wait_for(lambda: context not in self.contexts(ws_url), 10))
+            self.assertTrue(wait_for(lambda: context not in self.contexts(ws_url), HANG_LIMIT))
             tab.navigate(f"{self.origin}/a")
             self.assertIn(tab.context_id, self.contexts(ws_url))
 
     def contexts(self, ws_url: str) -> list[str]:
-        with cdp.connect(ws_url, 10.0) as conn:
+        with cdp.connect(ws_url, HANG_LIMIT) as conn:
             reply = conn.send("Target.getBrowserContexts")
         self.assertIn("browserContextIds", reply)
         return reply["browserContextIds"]

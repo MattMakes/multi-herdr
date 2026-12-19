@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-editor-scripting
 source_digest: "sha256:f1bd08df9fc05ac976ecbd1fe1f277a7a7df7217bc72164a3aae3bed7f898ccb"
 kind: procedure
+category: unreal
 intent: >-
   Change Unreal assets and Blueprints through editor Python run by a headless
   commandlet, then verify in a fresh process. Never edit .uasset or .umap

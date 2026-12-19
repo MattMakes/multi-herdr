@@ -1,0 +1,31 @@
+{
+  "task_id": "20261216-005014-ecc05e",
+  "fetched_at": "2026-12-16T00:50:14+00:00",
+  "source": {
+    "kind": "local",
+    "name": "design-3",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "64ee660d99270f6cc42e9e6152d7ef274017f33e977f702d25490b82adbe6fb1",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-hooked-ux",
+      "renamed_from": null,
+      "sha256": "60bd68f8444a3e2e7fee6b96b72967fdcccb1803eeba39115e35e366d6d32b0c"
+    },
+    {
+      "name": "book-tiny-habits",
+      "renamed_from": null,
+      "sha256": "cc9f9b3b6786d8d4e000b1abd974076b731cca56627692ff9915ae50638fae49"
+    }
+  ],
+  "gate2": "pass"
+}

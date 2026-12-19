@@ -2,6 +2,7 @@ schema_version: 1
 skill: system-design
 source_digest: "sha256:be38a8191c2c3bb0da942cb3585e4ec6fc64637d2f1ceb3130f4fd44e989fed0"
 kind: procedure
+category: general
 intent: >-
   Decide how a change should be built before any plan exists, and write the
   reasoning down: constraints with sources, at least 2 real options, a

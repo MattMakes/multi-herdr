@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-world-level-streaming
 source_digest: "sha256:b109b77571b34e9c6cb29801ec1df388b408c93b1bbaa5e55dc4934e65c7c080"
 kind: reference
+category: unreal
 intent: >-
   Reference for UE 5.8 world composition and swapping at runtime: choosing
   between World Partition, data layers, level instances, sub-level streaming

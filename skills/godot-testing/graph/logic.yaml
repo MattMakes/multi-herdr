@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-testing
 source_digest: "sha256:f0e8a94c772234de656a98ae1ddad35c28f07d35753e59bbe4c65dbad58e33e8"
 kind: reference
+category: godot
 intent: >-
   Reference for tests in Godot 4.3+ projects: choose GUT or gdUnit4, run the
   RED-GREEN-REFACTOR loop, lay out test files, run the suites from the CLI and

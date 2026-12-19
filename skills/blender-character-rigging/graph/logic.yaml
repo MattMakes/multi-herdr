@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-character-rigging
 source_digest: "sha256:787d5eae9e8d8f630c3923a5553f5c80e48ef600ed3ba7fbdb3b2afca1ed3eec"
 kind: workflow
+category: blender
 intent: >-
   Prepare, rig, skin and validate Blender characters, including manual joint
   placement, proxy weight transfer, corrective shapes, stress poses and

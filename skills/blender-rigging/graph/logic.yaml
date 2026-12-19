@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-rigging
 source_digest: "sha256:efafd7ff1e975c2bb203cd8011ded05743a6156f400f4ee51bc4d758d4724a8a"
 kind: workflow
+category: blender
 intent: >-
   Build a game-ready skeletal mesh in Blender for Unreal: prepare transforms and
   joint loops, build an Armature object with an unweighted root bone and

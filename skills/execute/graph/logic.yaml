@@ -2,6 +2,7 @@ schema_version: 1
 skill: execute
 source_digest: "sha256:9327285993a7fa63d21b99f7059963737210c8849779377fd1aa472e46691801"
 kind: procedure
+category: general
 intent: >-
   Deliver an assigned plan or ticket through verified increments: read the
   plan, check prerequisites against current code, implement and verify each

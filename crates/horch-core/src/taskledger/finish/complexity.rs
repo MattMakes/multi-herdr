@@ -957,6 +957,9 @@ pub fn finding_line(v: &Violation) -> String {
 }
 
 pub fn step(cx: &Ctx<'_>) -> Result<Outcome> {
+    if let Some(o) = cx.without_worktree() {
+        return Ok(o);
+    }
     let base = cx.diff_base()?;
     let scope = Scope {
         tools: cx.tools,
@@ -995,7 +998,7 @@ pub fn claimed_scope(
     let run = runs::get(conn, &task.run_id)?;
     let root = PathBuf::from(&run.project_root);
     let wt = worktree_of(conn, &task.task_id)?;
-    require_worktree(&task, wt.as_ref())?;
+    require_worktree(conn, &task, wt.as_ref())?;
     let dir = work_dir(wt.as_ref(), &root);
     let cx = Ctx {
         tools,

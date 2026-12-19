@@ -1,0 +1,36 @@
+{
+  "task_id": "20261216-005007-bb49b1",
+  "fetched_at": "2026-12-16T00:50:07+00:00",
+  "source": {
+    "kind": "local",
+    "name": "eng-3",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "97c2e59ae2c028b5ec6f3a9a2c09e27844a74da398acfdcd60cb1a895161063c",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-ddia-systems",
+      "renamed_from": null,
+      "sha256": "b664270c00855f2b92c9bdf5d41cfa0ff26961ae58da198fc4e5cad62a78385a"
+    },
+    {
+      "name": "book-high-perf-browser",
+      "renamed_from": null,
+      "sha256": "1c24716be546ee4ebd8cf1801d32987c6885060302c9c4d7b53736f753369d31"
+    },
+    {
+      "name": "book-team-topologies",
+      "renamed_from": null,
+      "sha256": "b8472672db639c475a3c934fae5feec8136131afec82a678ada39d908d0a5a1c"
+    }
+  ],
+  "gate2": "pass"
+}

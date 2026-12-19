@@ -181,13 +181,17 @@ Example output:
 
 **Line 22: `BGTaskScheduler` handler registered in `.onAppear` - never runs on a background launch.**
 
+Before:
+
 ```swift
-// Before
 .onAppear {
     BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { ... }
 }
+```
 
-// After - register in App.init() / didFinishLaunching
+After: register in App.init() / didFinishLaunching.
+
+```swift
 init() {
     BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { task in
         self.handleRefresh(task: task as! BGAppRefreshTask)
@@ -197,11 +201,15 @@ init() {
 
 **Line 48: missing expiration handler and `setTaskCompleted` - the app is killed at expiry.**
 
-```swift
-// Before
-func handleRefresh(task: BGAppRefreshTask) { refresh() }
+Before:
 
-// After
+```swift
+func handleRefresh(task: BGAppRefreshTask) { refresh() }
+```
+
+After:
+
+```swift
 func handleRefresh(task: BGAppRefreshTask) {
     scheduleNext()
     let op = RefreshOperation()

@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-plates
 source_digest: "sha256:dfec4eaf830ed5b448df2caae4ad81f494314f5625adc0ffa43f8073e07d5ca5"
 kind: procedure
+category: video
 intent: >-
   Make a frame-exact plate for a video scene that a renderer other than the
   HTML seek contract produces. Fit the plate to timeline.json (frame count,
@@ -65,7 +66,7 @@ triggers:
     depth: 2
     source: {file: SKILL.md, section: Renderers}
 skill_links:
-  - type: depends_on
+  - type: composes_with
     target: video-render
     when: ["the plate has not yet been placed in the timeline and rendered as a scene"]
     reason: "video-render renders the HTML scenes and assembles the film that the plate joins."

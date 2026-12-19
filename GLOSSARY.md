@@ -90,6 +90,29 @@ _Avoid_: merge
 A fact the import found about past work that did not finish as intended,
 such as a worktree that never landed.
 
+**Operator hold**:
+A queued task that waits for the operator because the orchestrator ran
+`horch ledger hold`. It records `held_reason` `operator: <reason>` and
+leaves the startable list until `horch ledger requeue` releases it.
+_Avoid_: pause, freeze, blocked task
+
+**Workflow gate**:
+A queued task that waits at an operator question from the `Gate` column of
+its `MAP.md` row. It records `held_reason` `gate: <question>`, and
+`horch ledger requeue` opens it.
+_Avoid_: gate (alone), approval step, DDD gate
+
+**Local-only run**:
+A run with no remote: land never pushes its run branch, and it has no `pr`
+finish step. `horch ledger run new --no-push` makes one when `origin`
+exists.
+_Avoid_: offline run, private run
+
+**Review page**:
+The local web page that `horch review <file>` serves on `127.0.0.1`, where
+the operator reviews a spec or a ticket map step by step.
+_Avoid_: review UI, review TUI
+
 ## Application recreation
 
 A unit here is 1 selected capability in a recreation run. It is not a
@@ -367,6 +390,30 @@ naming it, because it leads the next hit by a relative margin.
 Said of a skill or a teammate that search returns for its own cues, as
 `horch skills graph check` judges it: a skill for each of its depth-0
 triggers, a teammate as eligible for its `brief_description`.
+
+**Category**:
+1 of the 16 fixed values that name the field of a skill, a teammate or a
+task, such as `godot`, `web` or `general`. It never names the work kind,
+which is `phase` or `**Kind:**`. Code: `skill_graph::Category`.
+_Avoid_: domain, tag, area
+
+**Book skill**:
+A `book-*` skill that turns the method of 1 published book into steps and
+checks in our own text. A teammate offers it only in `available_skills`,
+and `code-standard`, our own skills and the project's rules win over it.
+_Avoid_: book summary, reading skill
+
+**Workflow**:
+A `wf-*` skill that ships `references/workflow.md`: an intake, a table of
+phases and 1 brief for each phase. `horch workflow plan` turns it into
+`MAP.md` and 1 ticket for each phase.
+_Avoid_: playbook, pipeline, recipe
+
+**Code standard**:
+The `code-standard` skill: the fleet's code rules and the order of
+authority. The project's `AGENTS.md` and linters come first, then
+`code-standard`, then the craft skills, then the books.
+_Avoid_: style guide, coding rules
 
 ## DDD runs
 

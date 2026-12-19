@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-3d-essentials
 source_digest: "sha256:c8185f947f916794adcff9cfff9c63a5e2263bc07258e59298675eb138ceef65"
 kind: reference
+category: godot
 intent: >-
   Reference for 3D systems in Godot 4.3+: materials and transparency, lights
   and shadows, environment and tonemap, global illumination, fog, decals,

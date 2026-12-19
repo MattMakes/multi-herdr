@@ -32,7 +32,7 @@ Do not use it:
 
 - `impact-map.md` from `change-impact-map`: change points, use cases, ranked effects, test points, pinch points. With no map, run `change-impact-map` first.
 - The planned change, as a list of edits.
-- The test command of the project, and its rules on dependencies, comments and dead code. Obey them in all test code.
+- The test command of the project, and its rules on dependencies, comments and dead code. Obey them and `code-standard` in all test code.
 
 ## Procedure
 

@@ -22,6 +22,7 @@ const ALPHA_LOGIC: &str = "schema_version: 1
 skill: alpha
 source_digest: DIGEST
 kind: procedure
+category: general
 intent: Do the alpha work.
 triggers:
   - phrase: alpha work
@@ -59,6 +60,7 @@ const BETA_LOGIC: &str = "schema_version: 1
 skill: beta
 source_digest: DIGEST
 kind: reference
+category: general
 intent: Facts about beta.
 triggers:
   - phrase: beta facts
@@ -213,7 +215,7 @@ impl Logic<'_> {
             "procedure"
         };
         let mut out = format!(
-            "schema_version: 1\nskill: {}\nsource_digest: DIGEST\nkind: {kind}\nintent: {}\ntriggers:\n",
+            "schema_version: 1\nskill: {}\nsource_digest: DIGEST\nkind: {kind}\ncategory: general\nintent: {}\ntriggers:\n",
             self.id, self.intent
         );
         for (phrase, when, depth) in self.triggers {

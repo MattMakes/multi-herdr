@@ -1,7 +1,8 @@
 schema_version: 1
 skill: godot-event-bus
-source_digest: "sha256:b07e22d9dc5157d0c33572e3f850fd7c77faf356ca995c05253b989351ec5122"
+source_digest: "sha256:d6e1e28e2d35dcd3cfd12c5ac5304d10f6cd1c775b64da8491783c5c203fc570"
 kind: reference
+category: godot
 intent: >-
   Reference for a global EventBus autoload with typed signals in Godot 4.3+:
   when to use the bus and when a direct signal is simpler, GDScript and C#

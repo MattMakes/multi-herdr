@@ -7,7 +7,6 @@ use super::model::{EventKind, OutboxEvent, TaskStatus, WorkerStatus};
 use super::outbox::{self, Wake};
 use super::runs::Run;
 use super::status::{self, Unsettled};
-use super::store::optional;
 use super::tasks::{self, Task};
 use super::util;
 use super::workers::{self, Worker};
@@ -16,7 +15,7 @@ pub const EVERY_S: i64 = 600;
 
 pub const STALLED_AFTER_S: i64 = 600;
 
-pub const REPEAT_AFTER_S: i64 = 1800;
+pub const REPEAT_AFTER_S: [i64; 4] = [1800, 3600, 7200, 14400];
 
 pub const MAX_CHARS: usize = 600;
 
@@ -206,7 +205,12 @@ fn landing(tasks: &[Task], now: &str) -> Vec<Aged> {
 fn operator(conn: &Connection, run: &Run, tasks: &[Task], live: &[Worker]) -> Result<Vec<String>> {
     let mut out: Vec<String> = tasks
         .iter()
-        .filter(|t| t.status == TaskStatus::Queued.as_str() && t.held_reason.is_some())
+        .filter(|t| {
+            t.status == TaskStatus::Queued.as_str()
+                && t.held_reason.is_some()
+                && !t.is_operator_hold()
+                && !t.is_gate_hold()
+        })
         .map(|t| format!("{} held", t.short()))
         .collect();
     out.extend(
@@ -244,30 +248,56 @@ pub fn decide(conn: &Connection, run: &Run, now: &str, lists: &Lists) -> Result<
     if lists.is_empty() {
         return Ok(None);
     }
-    let repeats = last_sent(conn, run)?.is_some_and(|(key, at)| {
-        key == outbox::key(&run.run_id, &lists.wake(&at)) && age_s(&at, now) < REPEAT_AFTER_S
-    });
-    Ok((!repeats).then(|| lists.wake(now)))
+    let wake = lists.wake(now);
+    let due = repeat_due(conn, run, &key_prefix(run), &wake, now, true)?;
+    Ok(due.then_some(wake))
+}
+
+pub fn repeat_due(
+    conn: &Connection,
+    run: &Run,
+    prefix: &str,
+    wake: &Wake,
+    now: &str,
+    delivered_only: bool,
+) -> Result<bool> {
+    let sent = trailing(conn, run, prefix, wake, delivered_only)?;
+    let Some(last) = sent.first() else {
+        return Ok(true);
+    };
+    let step = (sent.len() - 1).min(REPEAT_AFTER_S.len() - 1);
+    Ok(age_s(last, now) >= REPEAT_AFTER_S[step])
+}
+
+fn trailing(
+    conn: &Connection,
+    run: &Run,
+    prefix: &str,
+    wake: &Wake,
+    delivered_only: bool,
+) -> Result<Vec<String>> {
+    let key = outbox::key(&run.run_id, wake);
+    let hash = key.rsplit_once(':').map_or("", |(_, h)| h);
+    let mut stmt = conn.prepare(
+        "SELECT key FROM outbox
+          WHERE run_id = ?1 AND substr(key, 1, length(?2)) = ?2
+            AND (?3 = 0 OR delivered_at IS NOT NULL)
+          ORDER BY rowid DESC",
+    )?;
+    let mut rows = stmt.query(params![run.run_id, prefix, delivered_only])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let key: String = row.get(0)?;
+        match key.strip_prefix(prefix).and_then(|k| k.rsplit_once(':')) {
+            Some((at, h)) if h == hash => out.push(at.to_string()),
+            _ => break,
+        }
+    }
+    Ok(out)
 }
 
 fn key_prefix(run: &Run) -> String {
     format!("{}:{}:{SUBJECT}", run.run_id, OutboxEvent::Held.as_str())
-}
-
-fn last_sent(conn: &Connection, run: &Run) -> Result<Option<(String, String)>> {
-    let prefix = key_prefix(run);
-    let key: Option<String> = optional(conn.query_row(
-        "SELECT key FROM outbox
-          WHERE run_id = ?1 AND substr(key, 1, length(?2)) = ?2 AND delivered_at IS NOT NULL
-          ORDER BY rowid DESC LIMIT 1",
-        params![run.run_id, prefix],
-        |r| r.get(0),
-    ))?;
-    Ok(key.and_then(|key| {
-        let (at, _) = key.strip_prefix(&prefix)?.rsplit_once(':')?;
-        let at = at.to_string();
-        Some((key, at))
-    }))
 }
 
 pub fn drop_unsent(conn: &Connection, run: &Run) -> Result<()> {
@@ -540,6 +570,54 @@ mod tests {
         let other = only_startable(&["T-2"]);
         assert!(sent(&mut s, &run, &other, "2031-01-01T10:40:00Z"));
         assert!(!sent(&mut s, &run, &other, "2031-01-01T10:50:00Z"));
+    }
+
+    fn sends_at(s: &mut Store, run: &Run, lists: &Lists, minutes: &[i64]) -> Vec<i64> {
+        let t0 = crate::clock::parse(NOW).unwrap();
+        minutes
+            .iter()
+            .copied()
+            .filter(|m| {
+                let at = crate::clock::stamp(t0 + chrono::Duration::minutes(*m));
+                sent(s, run, lists, &at)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fu_a06_unchanged_lists_back_off_30_min_1_h_2_h_then_every_4_h() {
+        let (_dir, mut s, run) = world();
+        let lists = only_startable(&["T-1"]);
+        let ticks: Vec<i64> = (0..=1200).step_by(10).collect();
+        assert_eq!(
+            sends_at(&mut s, &run, &lists, &ticks),
+            [0, 30, 90, 210, 450, 690, 930, 1170]
+        );
+    }
+
+    #[test]
+    fn fu_a06_a_changed_list_resets_the_back_off_to_30_min() {
+        let (_dir, mut s, run) = world();
+        let one = only_startable(&["T-1"]);
+        let two = only_startable(&["T-1", "T-2"]);
+        assert_eq!(sends_at(&mut s, &run, &one, &[0, 30, 90, 150]), [0, 30, 90]);
+        assert_eq!(sends_at(&mut s, &run, &two, &[160, 180, 190]), [160, 190]);
+        assert_eq!(sends_at(&mut s, &run, &one, &[200, 220, 230]), [200, 230]);
+    }
+
+    #[test]
+    fn an_operator_held_task_sends_no_heartbeat_in_3_ticks_31_min_apart() {
+        let (_dir, mut s, run) = world();
+        let t = task(&s, &run, "dev");
+        tasks::hold(s.conn(), &t, "wait for the API").unwrap();
+        let t0 = crate::clock::parse(NOW).unwrap();
+        for tick in 0..3 {
+            let at = crate::clock::stamp(t0 + chrono::Duration::minutes(31 * tick));
+            let written_at = |_: &Worker| None;
+            let lists = Lists::read(s.conn(), &run, &at, &written_at).unwrap();
+            assert!(lists.is_empty(), "tick {tick}: {lists:?}");
+            assert!(!sent(&mut s, &run, &lists, &at), "tick {tick}");
+        }
     }
 
     #[test]

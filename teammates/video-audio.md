@@ -33,6 +33,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a gate or ffmpeg command fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [video]
 ---
 You are the fleet's VIDEO AUDIO SPECIALIST. You make the sound of a video.
 Use `video-audio`: per-scene voice-over from macOS `say` (or a local neural

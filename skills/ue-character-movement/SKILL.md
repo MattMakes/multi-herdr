@@ -465,10 +465,16 @@ Accessors: `GetCharacterMovement()`, `GetCapsuleComponent()` (`UCapsuleComponent
 **Calling `Super::PhysCustom` last, or not at all:** the base implementation forwards to `ACharacter::K2_UpdateCustomMovement`. Call it first, then run your mode.
 
 **Writing `Velocity` directly instead of `CalcVelocity`:** bypasses friction, braking and acceleration clamping.
+
+Avoid:
+
 ```cpp
-// WRONG
 Velocity = GetLastInputVector() * MaxWalkSpeed;
-// RIGHT
+```
+
+Prefer:
+
+```cpp
 CalcVelocity(DeltaTime, GroundFriction, false, BrakingDecelerationWalking);
 ```
 

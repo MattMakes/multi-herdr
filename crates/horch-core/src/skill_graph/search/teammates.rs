@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::graph::{LinkType, SkillGraph, TeammateLink, TeammateNode};
 use super::super::schema::teammate_node;
-use super::index::{domain_of, Corpus, Doc, Field};
+use super::index::{Corpus, Doc, Field};
 use super::params::{
     link_weight, ELIGIBLE_IDENTITY_WORDS, FALLBACKS, PERSONA_SCALE, PROJECT_BOOST,
     QUERY_SHARE_EXPONENT, START_TOGETHER_LIMIT, START_TOGETHER_SHARE, TEAMMATE_LINKS,
@@ -15,7 +15,48 @@ use super::{
     TeammateClass, TeammateHit,
 };
 use crate::roster::teammate::LinkWhenPredicate;
-use crate::roster::ProjectFacts;
+use crate::roster::{Phase, ProjectFacts};
+use crate::taskledger::model::WorkKind;
+
+pub fn ticket_query(text: &str) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    let mut in_goal = false;
+    for line in text.lines() {
+        if let Some(title) = line.strip_prefix("# ") {
+            kept.push(title.trim());
+            in_goal = false;
+        } else if let Some(heading) = line.strip_prefix("## ") {
+            in_goal = heading.trim().eq_ignore_ascii_case("goal");
+        } else if in_goal {
+            kept.push(line);
+        }
+    }
+    if kept.is_empty() {
+        return text.to_owned();
+    }
+    kept.join("\n").trim().to_owned()
+}
+
+fn phases_of(kind: WorkKind) -> &'static [Phase] {
+    match kind {
+        WorkKind::Feature | WorkKind::Refactor | WorkKind::Docs => &[Phase::Implementation],
+        WorkKind::Quality | WorkKind::Security => &[Phase::Implementation, Phase::Validation],
+        WorkKind::Report => &[Phase::Research, Phase::Plan],
+    }
+}
+
+fn fits_kind(kind: Option<WorkKind>, phase: Option<Phase>) -> bool {
+    match (kind, phase) {
+        (Some(kind), Some(phase)) => phases_of(kind).contains(&phase),
+        _ => true,
+    }
+}
+
+fn misses_project(node: &TeammateNode, facts: Option<&ProjectFacts>) -> bool {
+    facts.is_some_and(|facts| {
+        !node.offer_when.is_empty() && !node.offer_when.iter().any(|p| facts.has_match(p))
+    })
+}
 
 fn link_type_name(link_type: LinkType) -> &'static str {
     match link_type {
@@ -112,8 +153,7 @@ pub(super) fn seeds(
         .as_deref()
         .map(|name| (name, strongest_links(graph, name)));
     let touched = corpus.touched(query);
-    let mut unnamed = corpus.domains();
-    unnamed.retain(|domain| !query.sequence.iter().any(|w| w == domain));
+    let unnamed = corpus.unnamed_domains(query);
     let mut out = BTreeMap::new();
     for ((id, doc), touched) in corpus.docs.iter().zip(touched) {
         let mut s = Scored::default();
@@ -129,7 +169,7 @@ pub(super) fn seeds(
             .as_ref()
             .and_then(|(name, links)| links.get(id.as_str()).map(|l| (name, l)));
         let in_scope = project.is_some() || link.is_some();
-        if !in_scope && unnamed.contains(domain_of(id)) {
+        if !in_scope && unnamed.holds(graph, id, query) {
             factor *= UNNAMED_DOMAIN_FACTOR;
         }
         s.components.lexical = factor * s.text.words;
@@ -318,6 +358,10 @@ fn teammate_hit(r: &Ranking, c: &Candidate) -> Option<TeammateHit> {
     for u in &used {
         components.add_scaled(&u.components, 1.0);
     }
+    components.project = used
+        .iter()
+        .map(|u| u.components.project)
+        .fold(0.0, f64::max);
     let text = if c.touched {
         text_match(r.corpus, doc, r.query, r.detail)
     } else {
@@ -349,13 +393,20 @@ pub(super) struct Ranked {
 }
 
 enum Place {
+    Skipped,
     LeftOut,
     Fallback,
     Main,
 }
 
 fn place(request: &SearchRequest, node: &TeammateNode) -> Place {
+    if !fits_kind(request.work_kind, node.phase) {
+        return Place::Skipped;
+    }
     if !request.eligibility {
+        if misses_project(node, request.project.as_ref()) {
+            return Place::Skipped;
+        }
         return Place::Main;
     }
     if !node.offered_in(request.project.as_ref()) {
@@ -438,9 +489,13 @@ pub(super) fn teammate_hits(
     let touched = corpus.touched(query);
     for (at, ((name, doc), touched)) in corpus.docs.iter().zip(touched).enumerate() {
         let place = place(request, &graph.teammates[name]);
-        if let Place::LeftOut = place {
-            left_out += 1;
-            continue;
+        match place {
+            Place::Skipped => continue,
+            Place::LeftOut => {
+                left_out += 1;
+                continue;
+            }
+            Place::Fallback | Place::Main => {}
         }
         let candidate = Candidate {
             at,
@@ -457,7 +512,7 @@ pub(super) fn teammate_hits(
                 ranked.fallbacks.push(hit);
             }
             Place::Main => ranked.teammates.push(hit),
-            Place::LeftOut => {}
+            Place::Skipped | Place::LeftOut => {}
         }
     }
     ranked.teammates.sort_by(by_class_then_score);
@@ -470,4 +525,285 @@ pub(super) fn teammate_hits(
         reason: LeftOutReason::NotOffered,
     });
     ranked
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::super::params::{PROJECT_BOOST, UNNAMED_DOMAIN_FACTOR};
+    use super::super::{ticket_query, SearchRequest, SearchResponse, Searcher, WordListSource};
+    use crate::roster::ProjectFacts;
+    use crate::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
+    use crate::taskledger::model::WorkKind;
+
+    struct Fixture {
+        _tmp: tempfile::TempDir,
+        skills: PathBuf,
+        teammates: PathBuf,
+    }
+
+    impl Fixture {
+        fn new() -> Fixture {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().to_path_buf();
+            let fixture = Fixture {
+                _tmp: tmp,
+                skills: root.join("skills"),
+                teammates: root.join("teammates"),
+            };
+            std::fs::create_dir_all(&fixture.skills).unwrap();
+            std::fs::create_dir_all(&fixture.teammates).unwrap();
+            fixture
+        }
+
+        fn skill(&self, id: &str, description: &str, category: &str) {
+            let dir = self.skills.join(id);
+            std::fs::create_dir_all(dir.join("graph")).unwrap();
+            std::fs::write(
+                dir.join("SKILL.md"),
+                format!("---\nname: {id}\ndescription: {description}\n---\n# {id}\n"),
+            )
+            .unwrap();
+            std::fs::write(
+                dir.join("graph/logic.yaml"),
+                format!(
+                    "schema_version: 1\nskill: {id}\nsource_digest: x\nkind: procedure\nintent: {description}\ncategory: {category}\ntriggers: []\n"
+                ),
+            )
+            .unwrap();
+        }
+
+        fn teammate(&self, name: &str, brief: &str, front: &str) {
+            std::fs::write(
+                self.teammates.join(format!("{name}.md")),
+                format!("---\nname: {name}\nbrief_description: {brief}\nagent: claude\nmodel: opus\n{front}---\nbody\n"),
+            )
+            .unwrap();
+        }
+
+        fn searcher(&self) -> Searcher {
+            let mut inputs = Inputs::load(
+                SkillsFrom::Dir(&self.skills),
+                TeammatesFrom::Dir(&self.teammates),
+            )
+            .unwrap();
+            inputs.word_lists = WordListSource::new(
+                Path::new("fixture/synonyms.yaml"),
+                "schema_version: 1\nsynonyms: []\nfold_exceptions: []\n",
+            );
+            Searcher::new(&inputs)
+        }
+
+        fn search(&self, request: &SearchRequest) -> SearchResponse {
+            self.searcher().search(request).unwrap()
+        }
+    }
+
+    fn names(response: &SearchResponse) -> Vec<&str> {
+        response.teammates.iter().map(|t| t.name.as_str()).collect()
+    }
+
+    const TICKET: &str = "# 7: Tune the kiwi press\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `durian-dev`\n**Kind:** feature\n**Skills:** `durian-care`\n**Own:** `src/durian.rs`\n**Check:** `cargo test durian`\n\n## Goal\n\nMake the kiwi press faster.\n\n## Steps\n\n1. Read the durian notes.\n";
+
+    #[test]
+    fn fu_b08_a_ticket_query_keeps_only_the_title_and_the_goal() {
+        let query = ticket_query(TICKET);
+        assert!(query.contains("Tune the kiwi press"), "{query}");
+        assert!(query.contains("Make the kiwi press faster."), "{query}");
+        assert!(!query.contains("durian"), "{query}");
+        assert!(!query.contains("horch-ticket"), "{query}");
+    }
+
+    #[test]
+    fn fu_b08_a_text_with_no_title_and_no_goal_stays_whole() {
+        assert_eq!(ticket_query("kiwi press"), "kiwi press");
+    }
+
+    #[test]
+    fn fu_b08_a_persona_named_only_in_the_field_block_does_not_match() {
+        let f = Fixture::new();
+        f.skill("kiwi-press", "Press kiwi fruit.", "general");
+        f.teammate("kiwi-dev", "Kiwi presses.", "skills: [kiwi-press]\n");
+        f.teammate("durian-dev", "Durian orchards.", "skills: []\n");
+        let response = f.search(&SearchRequest::new(&ticket_query(TICKET)));
+        assert_eq!(names(&response), ["kiwi-dev"]);
+    }
+
+    fn stack_fixture() -> Fixture {
+        let f = Fixture::new();
+        for id in ["mango-a", "mango-b", "mango-c"] {
+            f.skill(id, "Mango work.", "general");
+        }
+        f.teammate(
+            "stack-dev",
+            "A stack teammate.",
+            "skills_when:\n  \"*.mango\": [mango-a, mango-b, mango-c]\n",
+        );
+        f
+    }
+
+    #[test]
+    fn fu_b09_the_project_boost_counts_once_per_teammate() {
+        let f = stack_fixture();
+        let mut request = SearchRequest::new("mango work");
+        request.project = Some(ProjectFacts::from_names(["game.mango"]));
+        let response = f.search(&request);
+        let hit = &response.teammates[0];
+        assert_eq!(hit.name, "stack-dev");
+        assert!(hit.components.project > 0.0, "{hit:?}");
+        assert!(hit.components.project <= PROJECT_BOOST, "{hit:?}");
+    }
+
+    fn phase_fixture() -> Fixture {
+        let f = Fixture::new();
+        f.skill("lime-juice", "Squeeze lime juice.", "general");
+        for (name, front) in [
+            ("builder", "phase: implementation\n"),
+            ("checker", "phase: validation\n"),
+            ("planner", "phase: plan\n"),
+            ("anyone", ""),
+        ] {
+            f.teammate(
+                name,
+                "Lime work.",
+                &format!("{front}skills: [lime-juice]\n"),
+            );
+        }
+        f
+    }
+
+    fn ranked_for(f: &Fixture, kind: Option<WorkKind>) -> Vec<String> {
+        let mut request = SearchRequest::new("squeeze lime juice");
+        request.work_kind = kind;
+        let mut names: Vec<String> = names(&f.search(&request))
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn fu_b10_a_teammate_node_carries_its_phase() {
+        let f = phase_fixture();
+        let searcher = f.searcher();
+        let phase = searcher.graph().teammates["checker"].phase;
+        assert_eq!(phase, Some(crate::roster::Phase::Validation));
+        assert_eq!(searcher.graph().teammates["anyone"].phase, None);
+    }
+
+    #[test]
+    fn fu_b10_the_work_kind_filters_teammates_by_phase() {
+        let f = phase_fixture();
+        assert_eq!(
+            ranked_for(&f, None),
+            ["anyone", "builder", "checker", "planner"]
+        );
+        for kind in [WorkKind::Feature, WorkKind::Refactor, WorkKind::Docs] {
+            assert_eq!(
+                ranked_for(&f, Some(kind)),
+                ["anyone", "builder"],
+                "{kind:?}"
+            );
+        }
+        for kind in [WorkKind::Quality, WorkKind::Security] {
+            assert_eq!(
+                ranked_for(&f, Some(kind)),
+                ["anyone", "builder", "checker"],
+                "{kind:?}"
+            );
+        }
+        assert_eq!(
+            ranked_for(&f, Some(WorkKind::Report)),
+            ["anyone", "planner"]
+        );
+    }
+
+    fn category_fixture() -> Fixture {
+        let f = Fixture::new();
+        f.skill("kumquat-x", "Slice papaya fruit.", "audio");
+        f.skill("guava-x", "Slice papaya fruit.", "general");
+        f.skill("loquat-x", "Slice papaya fruit.", "general");
+        f
+    }
+
+    #[test]
+    fn a_skill_of_a_software_topic_category_is_not_damped() {
+        let f = Fixture::new();
+        f.skill("guava-x", "Slice papaya fruit.", "general");
+        for category in ["fleet", "backend", "web", "rust"] {
+            f.skill(&format!("{category}-x"), "Slice papaya fruit.", category);
+        }
+        let response = f.search(&SearchRequest::new("slice papaya fruit"));
+        let plain = skill_score(&response, "guava-x");
+        assert!(plain > 0.0, "{response:?}");
+        for category in ["fleet", "backend", "web", "rust"] {
+            let score = skill_score(&response, &format!("{category}-x"));
+            assert!((score - plain).abs() < 1e-9, "{category}: {response:?}");
+        }
+    }
+
+    fn skill_score(response: &SearchResponse, id: &str) -> f64 {
+        response.skills.iter().find(|s| s.id == id).unwrap().score
+    }
+
+    #[test]
+    fn fu_b11_a_skill_of_an_unnamed_category_is_damped() {
+        let f = category_fixture();
+        let response = f.search(&SearchRequest::new("slice papaya fruit"));
+        let plain = skill_score(&response, "guava-x");
+        let damped = skill_score(&response, "kumquat-x");
+        assert!(plain > 0.0, "{response:?}");
+        assert!(
+            (damped - plain * UNNAMED_DOMAIN_FACTOR).abs() < 1e-9,
+            "{response:?}"
+        );
+        assert!((skill_score(&response, "loquat-x") - plain).abs() < 1e-9);
+    }
+
+    #[test]
+    fn fu_b11_a_skill_of_a_named_category_keeps_its_score() {
+        let f = category_fixture();
+        let response = f.search(&SearchRequest::new("slice papaya fruit audio"));
+        let plain = skill_score(&response, "guava-x");
+        let named = skill_score(&response, "kumquat-x");
+        assert!((named - plain).abs() < 1e-9, "{response:?}");
+    }
+
+    #[test]
+    fn fu_b11_an_explicit_category_wins_over_the_id_prefix() {
+        let f = Fixture::new();
+        f.skill("melon-a", "Cut the rind.", "general");
+        for id in ["melon-b", "melon-c", "melon-d"] {
+            f.skill(id, "Cut the rind.", "audio");
+        }
+        f.skill("grape-e", "Cut the rind.", "general");
+        let response = f.search(&SearchRequest::new("cut rind"));
+        let plain = skill_score(&response, "grape-e");
+        assert!(plain > 0.0, "{response:?}");
+        assert!((skill_score(&response, "melon-a") - plain).abs() < 1e-9);
+        let prefixed = skill_score(&response, "melon-b");
+        assert!((prefixed - plain * UNNAMED_DOMAIN_FACTOR).abs() < 1e-9);
+    }
+
+    #[test]
+    fn fu_b13_a_project_leaves_out_a_teammate_its_offer_globs_miss() {
+        let f = Fixture::new();
+        f.skill("plum-jam", "Cook plum jam.", "general");
+        f.teammate(
+            "engine-dev",
+            "Plum jam.",
+            "offer_when: [\"project.godot\"]\nskills: [plum-jam]\n",
+        );
+        f.teammate("jam-dev", "Plum jam.", "skills: [plum-jam]\n");
+        let mut request = SearchRequest::new("cook plum jam");
+        request.project = Some(ProjectFacts::from_names(["Cargo.toml"]));
+        assert_eq!(names(&f.search(&request)), ["jam-dev"]);
+        request.project = Some(ProjectFacts::from_names(["project.godot"]));
+        let response = f.search(&request);
+        let mut both = names(&response);
+        both.sort();
+        assert_eq!(both, ["engine-dev", "jam-dev"]);
+    }
 }

@@ -1,0 +1,153 @@
+schema_version: 1
+skill: book-team-topologies
+source_digest: "sha256:8d41261f3935a4b1874bf7334f9568f502f518f7a9d062165834638db9d02251"
+kind: reference
+category: ddd
+intent: >-
+  Review, rate and redesign how engineers are grouped into teams so that change
+  reaches production with few handoffs. Every team gets 1 of 4 kinds or a
+  misfit label, every dependent pair gets 1 of 3 interaction modes, team load
+  is checked against domain limits, and a rating out of 10 comes with the
+  ordered changes that reach 10. Deep branches are software seams, reorg
+  sequencing and team interface templates.
+triggers:
+  - phrase: "how to split engineers into teams"
+    when: "the task designs or changes team structure"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "plan a reorg or decide who owns a service"
+    when: "ownership of a service, repo or shared library is unclear"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Conway's law, cognitive load or too many handoffs"
+    when: "the user names team friction or the link between teams and architecture"
+    depth: 0
+    source: {file: SKILL.md, section: Rules that apply in every answer}
+  - phrase: "classify a team as stream-aligned, platform, enabling or complicated-subsystem"
+    when: "a team's kind is unclear"
+    depth: 1
+    source: {file: references/team-kinds.md, section: Classifying a team}
+  - phrase: "end a collaboration between 2 teams"
+    when: "a collaboration has no end date or runs past it"
+    depth: 1
+    source: {file: references/interaction-modes.md, section: Time limits for collaboration}
+  - phrase: "team overloaded or wants to hire"
+    when: "a team shows overload signs"
+    depth: 1
+    source: {file: references/cognitive-load.md, section: "Responses, in order"}
+  - phrase: "split a monolith along team seams"
+    when: "code is shared by several teams or too big for 1 team"
+    depth: 1
+    source: {file: references/software-seams.md, section: Choosing where to split}
+  - phrase: "team interface page or interaction agreement"
+    when: "the user asks for a written team page or pairwise agreement"
+    depth: 1
+    source: {file: references/templates.md}
+skill_links:
+  - type: composes_with
+    target: ddd-strategize
+    when: ["team boundaries follow business domains or subdomains"]
+    reason: "this skill shapes teams and their modes; ddd-strategize finds the domains that teams own."
+  - type: composes_with
+    target: ddd-organise
+    when: ["the work maps bounded contexts to owning teams"]
+    reason: "this skill rates the team design; ddd-organise records the context-to-team map."
+  - type: composes_with
+    target: ddd-contracts
+    when: ["2 teams agree an X-as-a-Service interface"]
+    reason: "this skill sets the mode; ddd-contracts writes the contract between the contexts."
+scenes:
+  - id: assess
+    type: REASON
+    goal: "Classify teams, declare modes and check load."
+    entry_conditions: ["the user describes teams or asks for a team design"]
+    exit_conditions: ["each team has 1 kind or misfit, each dependent pair has 1 mode, load is checked"]
+    steps:
+      - id: collect-teams
+        when: "the question arrives"
+        do: "Get each team's output, consumers, work intake route and head count."
+        check: "no team kind is guessed from a thin description"
+        source: {file: SKILL.md, section: Workflow}
+      - id: classify-teams
+        when: "the team list is in"
+        do: "Classify each team by its primary mission with the classification questions."
+        check: "each team has exactly 1 kind or the misfit label with a conversion plan"
+        needs: [collect-teams]
+        source: {file: references/team-kinds.md, section: Classifying a team}
+      - id: declare-modes
+        when: "teams are classified"
+        do: "Give each dependent pair 1 mode, with a stop or review date for collaboration and facilitating."
+        check: "no pair is left with 'sync' or 'stay aligned'"
+        needs: [classify-teams]
+        source: {file: references/interaction-modes.md, section: The 3 modes}
+      - id: check-load
+        when: "modes are declared"
+        do: "Count and tag owned domains and look for overload signs."
+        check: "a domain transfer rests on measured load, dependencies and the receiving team's capacity"
+        needs: [classify-teams]
+        source: {file: references/cognitive-load.md, section: [Domain limits, Signs of overload]}
+      - id: check-seams
+        when: "only if code is shared or too big for 1 team"
+        do: "Choose where to split the software."
+        check: "the split follows a verified bounded context, or has evidence for another reason and states its trade-off"
+        needs: [classify-teams]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/software-seams.md}
+  - id: rate
+    type: FINALIZE
+    goal: "Rate the design and list the changes that reach 10."
+    entry_conditions: ["the assessment is complete"]
+    exit_conditions: ["the answer has the number, the band, the reasons, the ordered changes, the kinds and the modes"]
+    steps:
+      - id: rate-design
+        when: "the assessment is complete"
+        do: "Pick the band and the number, then list the changes cheapest and most effective first."
+        check: "no score appears without the ordered changes, and no top band with unchecked load or an invalid mode"
+        needs: [declare-modes, check-load]
+        source: {file: references/scorecard.md, section: [Bands, Report format]}
+      - id: plan-reorg
+        when: "only if the user wants to restructure"
+        do: "Sequence the move with the reorg playbook."
+        check: "each handover has a temporary mode with a date"
+        needs: [rate-design]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/reorg-playbook.md, section: Sequence}
+topics:
+  - id: scorecard
+    title: "Rating bands"
+    triggers: ["rate team design", "score out of 10", "layer split"]
+    summary: "5 bands, the report format, a worked layer-split example and signals for ongoing review."
+    source: {file: references/scorecard.md}
+  - id: team-kinds
+    title: "Team kinds"
+    triggers: ["stream-aligned", "platform team", "enabling team", "complicated-subsystem", "misfit team"]
+    summary: "Classification questions, health checks per kind and how to convert a team."
+    source: {file: references/team-kinds.md}
+  - id: interaction-modes
+    title: "Interaction modes"
+    triggers: ["collaboration", "X-as-a-Service", "facilitating", "change mode"]
+    summary: "The 3 modes, time limits, a service interface checklist, coaching plans and mode changes."
+    source: {file: references/interaction-modes.md}
+  - id: cognitive-load
+    title: "Cognitive load"
+    triggers: ["team overload", "load survey", "domain limits", "hiring"]
+    summary: "3 load types, a survey, domain limits, overload signs and ordered responses."
+    source: {file: references/cognitive-load.md}
+  - id: software-seams
+    title: "Software seams"
+    triggers: ["split a monolith", "shared library ownership", "fracture plane"]
+    summary: "Where to split software, a monolith mapping workshop and shared code."
+    source: {file: references/software-seams.md}
+  - id: reorg-playbook
+    title: "Reorg playbook"
+    triggers: ["reorganization sequence", "handover between teams"]
+    summary: "Why team design comes first, the move sequence and warnings."
+    source: {file: references/reorg-playbook.md}
+  - id: templates
+    title: "Templates"
+    triggers: ["team interface page", "interaction agreement"]
+    summary: "Outlines for a team interface page and a pairwise interaction agreement."
+    source: {file: references/templates.md}
+findings: []

@@ -2,6 +2,7 @@ schema_version: 1
 skill: game-overhaul-brief
 source_digest: "sha256:f55066a705a899df7345d3591c92d35f3c5f6704a30035ba1715c2eac96e56dd"
 kind: workflow
+category: game-design
 intent: >-
   Run 1 overhaul of an existing game as an orchestrator: read the game, settle
   3 questions (what changes, what the player gets, the limits) with defaults,

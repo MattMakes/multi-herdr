@@ -112,12 +112,16 @@ Example output:
 
 **Line 49: `.disabled()` removes view from tvOS focus chain (anti-pattern #1).**
 
+Before:
+
 ```swift
-// Before
 TopicClipsGridView(...)
     .disabled(!wrapper.isGridFocusable)
+```
 
-// After — gate the action, not the view
+After: gate the action, not the view.
+
+```swift
 TopicClipsGridView(...)
     .opacity(wrapper.isGridFocusable ? 1.0 : 0.5)
 // Move the guard inside the button/action closures instead
@@ -125,13 +129,17 @@ TopicClipsGridView(...)
 
 **Line 72: Missing `.focusSection()` on horizontal ScrollView in vertical layout.**
 
+Before:
+
 ```swift
-// Before
 ScrollView(.horizontal) {
     HStack { /* row items */ }
 }
+```
 
-// After
+After:
+
+```swift
 ScrollView(.horizontal) {
     HStack { /* row items */ }
 }

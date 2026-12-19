@@ -6,8 +6,10 @@ use horch_core::harness::HarnessKind;
 use horch_core::roster::{model_takes_effort, ProjectFacts, Roster, Teammate, TEMPLATE};
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::search::{
-    skills_to_name, LeftOut, SearchRequest, SearchResponse, Searcher, SkillHit, TeammateHit,
+    skills_to_name, ticket_query, LeftOut, SearchRequest, SearchResponse, Searcher, SkillHit,
+    TeammateHit,
 };
+use horch_core::taskledger::map::ticket_facts;
 use horch_core::usage;
 use serde::Serialize;
 
@@ -123,6 +125,7 @@ pub struct MatrixRow {
     pub effort: String,
     pub effort_is_explicit: bool,
     pub phase: String,
+    pub categories: Vec<String>,
     pub skills: Vec<String>,
     pub plugin_skills: Vec<String>,
     pub available_skills: Vec<String>,
@@ -152,6 +155,7 @@ pub fn matrix_row(t: &Teammate) -> MatrixRow {
         effort_is_explicit: t.effort.is_some(),
         effort,
         phase: t.phase.map(|p| p.to_string()).unwrap_or_else(|| "-".into()),
+        categories: t.categories.iter().map(|c| c.as_str().to_owned()).collect(),
         skills: t.skills.clone(),
         plugin_skills: t
             .plugin_skills
@@ -204,20 +208,21 @@ fn matrix_table(rows: &[MatrixRow]) -> String {
         }
     };
     let mut out = String::from(
-        "| teammate | agent | model | effort | phase | expected skills | available skills | $/MTok in/out | notes |\n\
-         |---|---|---|---|---|---|---|---|---|\n",
+        "| teammate | agent | model | effort | phase | categories | expected skills | available skills | $/MTok in/out | notes |\n\
+         |---|---|---|---|---|---|---|---|---|---|\n",
     );
     for r in rows {
         let mut skills = r.skills.clone();
         skills.extend(r.plugin_skills.iter().cloned());
         skills.extend(r.operator_skills.iter().map(|s| format!("operator:{s}")));
         out.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
             r.name,
             r.agent,
             r.model,
             r.effort,
             r.phase,
+            list(&r.categories),
             list(&skills),
             list(&r.available_skills),
             price_cell(r),
@@ -318,6 +323,54 @@ pub fn new(ctx: &RuntimeContext, name: &str, dir: Option<&str>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use horch_core::roster::{Roster, Teammate, TEMPLATE};
+    use horch_core::skill_graph::Category;
+    use horch_core::taskledger::model::WorkKind;
+
+    const TICKET: &str = "# 3: Tune the kiwi press\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `durian-dev`\n**Kind:** report\n**Check:** `cargo test durian`\n\n## Goal\n\nMeasure the kiwi press.\n\n## Steps\n\n1. Read the durian notes.\n";
+
+    #[test]
+    fn fu_b08_a_ticket_file_adds_only_its_title_and_goal_to_the_query() {
+        let request = super::ticket_request("press speed", Some(TICKET));
+        assert_eq!(
+            request.query,
+            "press speed\n3: Tune the kiwi press\n\nMeasure the kiwi press."
+        );
+        assert_eq!(super::ticket_request("press", None).query, "press");
+    }
+
+    #[test]
+    fn fu_b10_a_ticket_file_gives_its_kind_to_the_search() {
+        let request = super::ticket_request("press", Some(TICKET));
+        assert_eq!(request.work_kind, Some(WorkKind::Report));
+        assert_eq!(super::ticket_request("press", None).work_kind, None);
+    }
+
+    #[test]
+    fn fu_b12_the_model_tier_teammates_are_generic() {
+        let roster = Roster::builtin().unwrap();
+        for name in ["opus-domain", "opus-hardening", "sonnet-feature"] {
+            assert!(
+                super::matrix_row(roster.require(name).unwrap()).generic,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn fu_b13_the_matrix_shows_the_categories() {
+        let t = Teammate {
+            name: "kiwi-dev".into(),
+            categories: vec![Category::Rust, Category::Backend],
+            ..Teammate::default()
+        };
+        let row = super::matrix_row(&t);
+        assert_eq!(row.categories, ["rust", "backend"]);
+        let table = super::matrix_table(&[row]);
+        let header = table.lines().next().unwrap();
+        assert!(header.contains("| phase | categories |"), "{header}");
+        let line = table.lines().nth(2).unwrap();
+        assert!(line.contains("| - | rust, backend |"), "{line}");
+    }
 
     #[test]
     fn the_template_documents_exactly_the_teammate_fields() {
@@ -337,6 +390,7 @@ mod tests {
             skills_when: [(String::new(), vec![])].into(),
             skill_links: [(String::new(), Default::default())].into(),
             requires: vec![horch_core::roster::Requirement::Xcode],
+            categories: vec![horch_core::skill_graph::Category::General],
             ..Teammate::default()
         })
         .unwrap();
@@ -439,6 +493,7 @@ mod tests {
             effort: "inherits config.toml".into(),
             effort_is_explicit: false,
             phase: "-".into(),
+            categories: vec![],
             skills: vec![],
             plugin_skills: vec![],
             available_skills: vec![],
@@ -456,11 +511,11 @@ mod tests {
         let notes = "not offered, generic, trains on input, effort unset, offer when a or b, requires xcode, git";
         assert_eq!(
             lines[0],
-            format!("| t | codex | m | inherits config.toml | - | - | - | 1.5 / 7 | {notes} |")
+            format!("| t | codex | m | inherits config.toml | - | - | - | - | 1.5 / 7 | {notes} |")
         );
         assert_eq!(
             lines[1],
-            format!("| t | codex | m | inherits config.toml | - | - | - | unknown | {notes} |")
+            format!("| t | codex | m | inherits config.toml | - | - | - | - | unknown | {notes} |")
         );
         let mut plain = row(None);
         plain.offered = true;
@@ -531,7 +586,8 @@ pub fn run(ctx: &RuntimeContext, command: TeammatesCommand) -> Result<()> {
 }
 
 fn search(ctx: &RuntimeContext, args: &SearchArgs) -> Result<()> {
-    let mut request = SearchRequest::new(&query_text(args)?);
+    let ticket = read_ticket(args)?;
+    let mut request = ticket_request(&args.text, ticket.as_deref());
     request.eligibility = true;
     request.project = project_facts(ctx, args.project.as_deref());
     if let Some(limit) = args.limit {
@@ -583,13 +639,22 @@ fn print_start_together(response: &SearchResponse) {
     }
 }
 
-fn query_text(args: &SearchArgs) -> Result<String> {
+fn read_ticket(args: &SearchArgs) -> Result<Option<String>> {
     let Some(file) = &args.file else {
-        return Ok(args.text.clone());
+        return Ok(None);
     };
     let ticket = std::fs::read_to_string(file)
         .with_context(|| format!("reading the ticket {}", file.display()))?;
-    Ok(format!("{}\n{ticket}", args.text))
+    Ok(Some(ticket))
+}
+
+fn ticket_request(text: &str, ticket: Option<&str>) -> SearchRequest {
+    let Some(ticket) = ticket else {
+        return SearchRequest::new(text);
+    };
+    let mut request = SearchRequest::new(&format!("{text}\n{}", ticket_query(ticket)));
+    request.work_kind = ticket_facts(ticket).kind;
+    request
 }
 
 fn project_facts(ctx: &RuntimeContext, given: Option<&Path>) -> Option<ProjectFacts> {

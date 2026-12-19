@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-tween-animation
 source_digest: "sha256:d9004989dc464a37e6198f435509b3f04ee7fed11e5186fab7603554a9b1ffe3"
 kind: reference
+category: godot
 intent: >-
   Reference for code-driven Godot 4.3+ Tween animation: create_tween, the four
   tweeners (property, callback, interval, method), sequential and parallel

@@ -13,11 +13,13 @@ Run by the controller through intake, because it compares against source fingerp
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from . import index
 from .index import shingles, source_root
 from .task import Task, read_json
 
@@ -135,3 +137,82 @@ def scan_file(path: Path, task: Task) -> list[Finding]:
 
 def passed(findings: list[Finding]) -> bool:
     return not any(f.severity == "block" for f in findings)
+
+
+def _children(data, path: str) -> list[tuple[str, object]]:
+    if isinstance(data, dict):
+        return [(f"{path}.{k}" if path else str(k), v) for k, v in data.items()]
+    if isinstance(data, list):
+        return [(f"{path}[{i}]", v) for i, v in enumerate(data)]
+    return []
+
+
+def fields_of(data, path: str = "") -> list[tuple[str, str]]:
+    if isinstance(data, str):
+        return [(path or "text", data)]
+    return [p for key, v in _children(data, path) for p in fields_of(v, key)]
+
+
+def _run_key(toks: list[str]) -> bytes:
+    return hashlib.blake2b(" ".join(toks).encode(), digest_size=8).digest()
+
+
+def _windows(toks: list[str]) -> list[bytes]:
+    return [_run_key(toks[i:i + index.SHINGLE_K]) for i in range(len(toks) - index.SHINGLE_K + 1)]
+
+
+def source_runs(task: Task) -> set[bytes]:
+    texts = (index.read_text(p) or "" for p in index.walk(index.source_root(task)))
+    return {key for text in texts for key in _windows(index.tokens(text))}
+
+
+def _starts_span(hits: list[int], n: int) -> bool:
+    return n == 0 or hits[n] > hits[n - 1] + index.SHINGLE_K
+
+
+def _spans(hits: list[int]) -> list[tuple[int, int]]:
+    starts = [n for n in range(len(hits)) if _starts_span(hits, n)]
+    return [(hits[b], hits[e - 1] + index.SHINGLE_K) for b, e in zip(starts, starts[1:] + [len(hits)])]
+
+
+def _run_line(words: list[tuple[str, str]], start: int, end: int) -> str:
+    first, last = words[start][1], words[end - 1][1]
+    where = first if first == last else f"{first} to {last}"
+    return f"{where}: run of {end - start} tokens: " + " ".join(w for w, _ in words[start:end])
+
+
+def shared_runs(pairs: list[tuple[str, str]], runs: set[bytes]) -> list[str]:
+    words = [(w, field) for field, text in pairs for w in index.TOKEN_RE.findall(text)]
+    keys = _windows([w.lower() for w, _ in words])
+    hits = [i for i, key in enumerate(keys) if key in runs]
+    return [_run_line(words, start, end) for start, end in _spans(hits)]
+
+
+def shared_identifiers(pairs: list[tuple[str, str]], task: Task, allowed: set[str]) -> list[str]:
+    fp_path = task.c / "contaminated" / "fingerprints.json"
+    if not fp_path.is_file():
+        return []
+    known = set(read_json(fp_path)["identifiers"]) - allowed
+    return [f"{field}: identifier: {name}" for field, text in pairs
+            for name in sorted(set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{5,}", text)) & known)]
+
+
+def _parsed(raw: str):
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return raw
+
+
+def locate(path: Path, task: Task) -> list[str]:
+    data = _parsed(path.read_text(encoding="utf-8"))
+    pairs = fields_of(data)
+    return shared_runs(pairs, source_runs(task)) + shared_identifiers(pairs, task, public_names(data))
+
+
+def write_leaks(path: Path, task: Task) -> tuple[Path, int]:
+    lines = locate(path, task)
+    out = task.c / "leaks" / f"{path.stem}.txt"
+    out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    out.write_text("".join(f"{ln}\n" for ln in lines), encoding="utf-8")
+    return out, len(lines)

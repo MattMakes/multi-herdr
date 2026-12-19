@@ -1,0 +1,36 @@
+{
+  "task_id": "20261216-040337-da22fd",
+  "fetched_at": "2026-12-16T04:03:38+00:00",
+  "source": {
+    "kind": "local",
+    "name": "design-1",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "3aa9b4ca887b793e68de74dc4fbf43e672d99d2b134f78857f9f1c8f14ef75eb",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-refactoring-ui",
+      "renamed_from": null,
+      "sha256": "5f238ac4e7c716a7bb49ab7f20be906b7d9916cdebc7029a4de50a1fa05ab76a"
+    },
+    {
+      "name": "book-ux-heuristics",
+      "renamed_from": null,
+      "sha256": "203fb08f10a8bfb78c26f41c55500b0b40a4d2365e0f9593d31af50c60e7dde2"
+    },
+    {
+      "name": "book-web-typography",
+      "renamed_from": null,
+      "sha256": "d37221e08c562c00baf1b6126aec00cf8aeaec98bc7b3e75c264ea3b87736f95"
+    }
+  ],
+  "gate2": "pass"
+}

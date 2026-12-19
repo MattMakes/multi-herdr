@@ -694,6 +694,7 @@ pub fn closing_event(verb: &str) -> Option<EventKind> {
     match verb {
         "requeue" => Some(EventKind::Requeued),
         "cancel" => Some(EventKind::Cancelled),
+        "hold" => Some(EventKind::Blocked),
         _ => None,
     }
 }
@@ -785,13 +786,23 @@ pub fn sync_questions(conn: &Connection, state: &std::path::Path, workspace: &st
     Ok(())
 }
 
-pub fn role_state(conn: &Connection, workspace: &str, role: &str) -> Result<String> {
-    let w = optional(conn.query_row(
+pub fn latest_of_role(conn: &Connection, workspace: &str, role: &str) -> Result<Option<Worker>> {
+    optional(conn.query_row(
         "SELECT * FROM workers WHERE workspace_id=?1 AND role=?2 ORDER BY rowid DESC LIMIT 1",
         params![workspace, role],
         Worker::from_row,
-    ))?;
-    let Some(w) = w else {
+    ))
+}
+
+pub fn role_ended(conn: &Connection, workspace: &str, role: &str) -> Result<bool> {
+    let Some(w) = latest_of_role(conn, workspace, role)? else {
+        return Ok(false);
+    };
+    Ok(!w.status()?.is_live())
+}
+
+pub fn role_state(conn: &Connection, workspace: &str, role: &str) -> Result<String> {
+    let Some(w) = latest_of_role(conn, workspace, role)? else {
         return Ok(String::new());
     };
     let verdict: Option<String> = optional(conn.query_row(
@@ -991,10 +1002,39 @@ mod tests {
     }
 
     #[test]
-    fn trf_26_only_requeue_and_cancel_close_a_question() {
+    fn trf_26_only_requeue_cancel_and_hold_close_a_question() {
         assert_eq!(closing_event("requeue"), Some(EventKind::Requeued));
         assert_eq!(closing_event("cancel"), Some(EventKind::Cancelled));
+        assert_eq!(closing_event("hold"), Some(EventKind::Blocked));
         assert_eq!(closing_event("status"), None);
+    }
+
+    #[test]
+    fn fu_a05_a_hold_closes_the_question_that_names_it() {
+        use crate::messaging::mail::Mail;
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run, _) = asker(&mut s);
+        let mail = Mail::under(dir.path(), "w1");
+        for task in ["T-1", "T-9"] {
+            mail.enqueue(
+                "horch",
+                &format!(
+                    "[horch] QUESTION: {task} waits for an API. Hold it \
+                     (horch ledger hold {task} \"<reason>\")?"
+                ),
+            )
+            .unwrap();
+        }
+        sync_questions(s.conn(), dir.path(), "w1").unwrap();
+        assert_eq!(mail.open_questions().unwrap().len(), 2);
+
+        let task = crate::taskledger::tasks::resolve(s.conn(), &run, "T-1").unwrap();
+        crate::taskledger::tasks::hold(s.conn(), &task, "the API is down").unwrap();
+        sync_questions(s.conn(), dir.path(), "w1").unwrap();
+        let open = mail.open_questions().unwrap();
+        assert_eq!(open.len(), 1, "only the T-1 question closes");
+        assert!(open[0].text.contains("T-9 waits"));
     }
 
     #[test]

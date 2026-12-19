@@ -2,6 +2,7 @@ schema_version: 1
 skill: brand-identity
 source_digest: "sha256:f631204230bb5d7e31073f506a1381d717bd9a87c70bd54aa93a92c2ea7d2f15"
 kind: workflow
+category: design
 intent: >-
   Define or audit a brand and write it down: audit existing assets, write the
   positioning, find 1 brand idea, set voice and tone, set the visual identity

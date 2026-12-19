@@ -1,0 +1,53 @@
+---
+name: code-standard
+description: Use when you write, change or review code in any language. States the fleet's 9 code rules and the order of authority between the project's own AGENTS.md and linters, these rules, the craft skills and the books.
+---
+
+# Code standard
+
+These are the fleet's house rules for code. Apply them to every line that you write, change or review.
+
+## Order of authority
+
+1. The project's own `AGENTS.md` and linters.
+2. `code-standard` (this skill).
+3. The craft skills.
+4. The books.
+
+A higher source wins over a lower one. When the project's `AGENTS.md` or a linter of the project disagrees with a rule here, do what the project says.
+
+## 1. Newspaper order
+
+A file tells its story from the top: the headline (the public or highest-level function) first, the details below it. 1 level of abstraction in each function. A reader can stop early and still know what the code does.
+
+## 2. No comments
+
+A name, a type, a test or an ADR says it. Exception: text that a program reads (a lint directive, a `SAFETY:` note, a licence header, `--help` text). A project that requires public API docs wins for its API docs.
+
+## 3. Expressive names
+
+A name says what the thing is for. No abbreviation that the domain does not use. A boolean reads as a fact.
+
+## 4. Function shape
+
+Extract a piece when it has 1 job that you can name, and the name tells the reader more than the code does. Never extract to reach a line count. Never add a function that only passes a call on. The limits of the project's analyzer are the only numeric limits.
+
+## 5. Deep modules
+
+A small interface hides much work. Many small functions inside a module are good. Many small modules with wide interfaces are not.
+
+## 6. Duplication
+
+Remove a repeated decision. Two pieces of code that look the same and change for different reasons stay apart.
+
+## 7. Errors
+
+Handle an error where the code can act on it. Never hide one. Write no handling for a case that cannot occur.
+
+## 8. Tests
+
+Each test fails on a fault that you can name. It runs real code, checks 1 behavior and reads as a statement of that behavior. No test that repeats the implementation, checks a mock, or exists for coverage.
+
+## 9. Change size
+
+Improve the code that the task changes. Leave other code alone and report it.

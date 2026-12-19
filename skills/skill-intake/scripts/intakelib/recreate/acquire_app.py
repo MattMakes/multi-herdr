@@ -175,6 +175,9 @@ def _stop_group(proc: subprocess.Popen) -> None:
         os.killpg(proc.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+    except PermissionError:
+        if proc.poll() is None:
+            raise
     proc.wait()
 
 

@@ -42,7 +42,7 @@ This skill is language-neutral. Use the framework, error types and validation li
    - Keep the repo's error envelope. Each error has a stable machine code (`"insufficient_funds"`), a human message, and the field when there is one.
    - Never put stack traces, SQL, internal hostnames or secrets in a response.
    - Map dependency errors at the boundary. A vendor's error type does not cross into your domain or out to your caller.
-   - Swallowing an error is a decision. If you catch and continue, the code comment says why, and a metric or log line records it.
+   - Swallowing an error is a decision. If you catch and continue, a named handler, an ADR or a structured log line or metric records the decision, as `code-standard` requires.
    - A log line for a failure carries enough to diagnose it alone: operation, IDs, the input that matters (not secrets), the dependency, the elapsed time.
    Check: each documented error has a test that triggers it and asserts the code and status.
 
@@ -57,7 +57,7 @@ This skill is language-neutral. Use the framework, error types and validation li
    - Event or message order: per key, per partition, or none. A consumer that needs order and does not have it must handle out-of-order and gaps.
    - Read-after-write: does a read right after a successful write see it (a replica, a cache, a search index)? If not, say so in the contract.
 
-7. **Handle partial failure.** For each operation that touches more than one store or service, list the steps and answer: if the process dies after step N, what state is left, and what makes it consistent? Use one of: a single transaction; the outbox pattern (write the event to a table in the same transaction, publish after); a saga with compensation; a reconciliation job. "It will not crash there" is not an answer. Check: the answer is in a code comment or the design doc, and there is a test for the most likely partial failure.
+7. **Handle partial failure.** For each operation that touches more than one store or service, list the steps and answer: if the process dies after step N, what state is left, and what makes it consistent? Use one of: a single transaction; the outbox pattern (write the event to a table in the same transaction, publish after); a saga with compensation; a reconciliation job. "It will not crash there" is not an answer. Check: the answer is in the design doc or an ADR, and there is a test for the most likely partial failure.
 
 8. **Bound everything.** Every outbound call has a timeout shorter than the caller's. Every list has a maximum page size. Every request body has a size limit. Every retry loop has a maximum count and backoff with jitter. Every queue consumer has a dead-letter path or a poison-message rule.
 
@@ -68,6 +68,7 @@ This skill is language-neutral. Use the framework, error types and validation li
     - Breaking: removing or renaming a field, changing a type or a format, making an optional field required, changing a default, changing the meaning of a status code, tightening validation on existing input.
     - For a breaking change: add the new shape beside the old one, migrate callers, measure that the old one has no traffic, then remove it. Say this order in the PR.
     - Clients must ignore unknown fields; servers must not depend on clients doing anything they did not do before.
+    - Classify each change and fill the consumer and provider version matrix with [references/contract-testing.md](references/contract-testing.md).
     Check: the contract tests for the old shape still pass, or the PR says which callers were migrated.
 
 11. **Test the contract, not the implementation.** Handler tests at the boundary for: each validation rule, each error kind, the idempotent repeat, the concurrency conflict, the page boundary, the timeout path of each dependency (with a fake that stalls). Use `tdd` for the red/green loop.

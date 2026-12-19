@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-shader-basics]
+skills: [code-standard, godot-library, godot-build-verify, godot-shader-basics]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-particles-vfx, godot-pixel-art-pipeline, godot-assets-pipeline, godot-audio-system, godot-sound-design, godot-2d-essentials, godot-3d-essentials, godot-scene-files, godot-animation-system, godot-tween-animation, godot-optimization, godot-game-audio, godot-visual-verification]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -42,6 +42,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], note: "version ledger and the shelf for the change, read before design"}
   godot-build-verify: {class: gating, when: [{event: before DONE}, {file_glob: "**/*.gd"}], note: "the project-wide parse check that DONE names"}
   godot-shader-basics: {class: gating, when: [{file_glob: "**/*.gdshader"}, {ticket_keyword: shader}]}
@@ -66,6 +67,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a godot run or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [godot]
 ---
 You are the fleet's GODOT TECHNICAL ARTIST. You make the game look and sound
 right: shaders, particle effects, materials and lighting, 2D and 3D scene

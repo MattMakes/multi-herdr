@@ -228,6 +228,7 @@ fn beat(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ended {
     Clean,
+    Finished,
     Requeued { task: String, persona: String },
     Held { task: String },
 }
@@ -247,10 +248,11 @@ fn settle(tx: &rusqlite::Connection, worker_id: &str, code: Option<i32>) -> Resu
     };
     let reason = record_exit(tx, worker_id, status, code)?;
     util::event(tx, &about, Actor::Supervisor, EventKind::Exited, &reason)?;
-    if status == WorkerStatus::Working {
-        return requeue_after_exit(tx, &w, &reason);
+    match status {
+        WorkerStatus::Working => requeue_after_exit(tx, &w, &reason),
+        WorkerStatus::Done => Ok(Ended::Finished),
+        _ => Ok(Ended::Clean),
     }
-    Ok(Ended::Clean)
 }
 
 fn record_exit(
@@ -455,14 +457,23 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_of_a_settled_worker_only_records_its_exit_code() {
+    fn fu_a26_an_agent_of_a_done_worker_only_records_its_exit_code_and_ends_finished() {
         let f = fixture("done");
         assert_eq!(
             agent_exited(&f.db, &f.worker, Some(7)).unwrap(),
-            Ended::Clean
+            Ended::Finished
         );
         assert_eq!(row(&f), ("done".into(), None, Some(7)));
         assert_eq!(exited_text(&f), ["agent exited with code 7"]);
+    }
+
+    #[test]
+    fn an_agent_of_an_otherwise_settled_worker_ends_clean() {
+        let f = fixture("incomplete");
+        assert_eq!(
+            agent_exited(&f.db, &f.worker, Some(0)).unwrap(),
+            Ended::Clean
+        );
     }
 
     fn fixture_with_failed_close() -> Fixture {

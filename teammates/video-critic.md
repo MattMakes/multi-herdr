@@ -37,6 +37,7 @@ skill_links:
   document: {class: gating, when: [{phase: validation}]}
   security-review: {class: gating, when: [{phase: validation}]}
   handoff: {class: gating, when: [{phase: validation}, {event: context handoff}]}
+categories: [video]
 ---
 You are the fleet's VIDEO CRITIC. You judge a rendered video. You do not fix
 it. Use `video-qa`: run `qa_video.py`, read the contact sheet and the hook

@@ -1,0 +1,117 @@
+schema_version: 1
+skill: wf-release-readiness
+source_digest: "sha256:f1fab620715eb5e0ddb96aee6192afe3608ab642f32f6b19fb224dbb857aae52"
+kind: workflow
+intent: >-
+  A 5-phase workflow that gives a release candidate a go/no-go verdict: a
+  spec-compliance audit, a security and threat review and an architecture,
+  migration and rollback review run in parallel from the verdict needs work;
+  then the docs, changelog and migration guide are checked; then pre-flight
+  runs and 1 verdict is written for the operator to approve. Review phases
+  change no production file; fixes become new tickets.
+category: general
+triggers:
+  - phrase: "release go/no-go verdict for a release candidate"
+    when: "a version is cut and someone must say if it can ship"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "release readiness review before shipping"
+    when: "a release candidate needs a review before it ships"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "release rollout and rollback plan review"
+    when: "the release needs a written rollout and rollback plan"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "data migration rollback limits before release"
+    when: "the release holds a data migration, a config change or a feature flag"
+    depth: 1
+    source: {file: references/workflow.md, section: "03: Architecture, migrations, and rollback review"}
+  - phrase: "blocker major minor release finding severity"
+    when: "a reviewer must rate a release finding"
+    depth: 1
+    source: {file: SKILL.md, section: "Rules for every phase"}
+skill_links:
+  - type: composes_with
+    target: security-review
+    class: informational
+    when: ["phase 02 reviews a changed trust boundary"]
+    reason: "security-review gives the audit method that phase 02 applies."
+  - type: composes_with
+    target: pre-flight
+    class: informational
+    when: ["phase 05 runs the checks before the verdict"]
+    reason: "pre-flight checks the candidate against the codebase before the verdict."
+scenes:
+  - id: intake
+    type: PREPARE
+    goal: "Answer the intake questions that gate the phases."
+    entry_conditions: ["the workflow is chosen for a release candidate"]
+    exit_conditions: ["each intake question has an answer or an open question to the operator"]
+    steps:
+      - id: answer-intake
+        when: "the workflow starts"
+        do: "Answer each question of ## Intake from the repository; send each question the repository cannot answer to the operator."
+        check: "each intake question has an answer, or an open question names the phases it gates"
+        source: {file: references/workflow.md, section: Intake}
+  - id: plan
+    type: REASON
+    goal: "Turn the phase table into 1 ticket per phase."
+    entry_conditions: ["the intake answers exist"]
+    exit_conditions: ["5 tickets exist with persona, skills, artifact, check, blocked-by ids and brief"]
+    steps:
+      - id: plan-phases
+        when: "the intake answers exist"
+        do: "Run horch workflow plan wf-release-readiness --dry-run and then with --out, both with --check set to the intake test command, where it exists; otherwise write 1 ticket per row of ## Phases with the brief of its phase and replace {repo_check} with that command."
+        check: "5 tickets exist, each names its persona, skills, artifact, check, blocked-by ids and brief, and no ticket holds {repo_check} or another test command than the intake one"
+        needs: [answer-intake]
+        source: {file: SKILL.md, section: "How the orchestrator runs it"}
+  - id: review
+    type: ACT
+    goal: "Run the 3 reviews in parallel, then the docs phase."
+    entry_conditions: ["the tickets exist"]
+    exit_conditions: ["phases 01 to 04 have written their artifacts"]
+    steps:
+      - id: run-reviews
+        when: "the tickets exist"
+        do: "Run phases 01, 02 and 03 in parallel; each starts at needs work, rates each finding blocker, major or minor, records a failed check as a blocker and changes no production file."
+        check: "docs/release/01-spec-audit.md, docs/release/02-security.md and docs/release/03-rollout.md exist, and 01 names the audited ref and the test command result"
+        needs: [plan-phases]
+        source: {file: SKILL.md, section: ["Phases", "Rules for every phase"]}
+      - id: run-docs
+        when: "phases 01, 02 and 03 have landed"
+        do: "Run phase 04: edit only docs, the changelog and the migration guide, and run each safe documented command."
+        check: "docs/release/04-docs-check.md exists and lists each command with its result or its reason"
+        needs: [run-reviews]
+        source: {file: references/workflow.md, section: "04: Docs, changelog, and migration guide"}
+  - id: verdict
+    type: VERIFY
+    goal: "Write 1 verdict and get the operator to approve it."
+    entry_conditions: ["phase 04 has landed"]
+    exit_conditions: ["the operator approved or rejected the verdict"]
+    steps:
+      - id: write-verdict
+        when: "phase 04 has landed"
+        do: "Run phase 05: fix the final candidate SHA, rerun the evidence that changed files affect, run the test command and each mandatory pre-flight check on it, and write docs/release/05-verdict.md; the verdict is no-go while a blocker is open, a mandatory check failed or did not finish, or a major finding lacks an owner and a date."
+        check: "docs/release/05-verdict.md holds Verdict: go or Verdict: no-go, Candidate ref: <SHA>, 1 Check: line per check with its result, the open findings by severity and the rollout plan; a go holds only pass lines"
+        needs: [run-docs]
+        source: {file: references/workflow.md, section: "05: Pre-flight and release go/no-go verdict"}
+      - id: operator-gate
+        when: "the verdict file is written"
+        do: "Ask the operator to approve the go/no-go verdict and the rollout plan, with the verdict file, the candidate SHA and the open blockers of phases 01 to 04, and record the answer in the verdict file."
+        check: "the verdict file holds Operator answer: approve <SHA> or Operator answer: reject <SHA> for the candidate SHA, and a rejected go is rewritten as no-go"
+        needs: [write-verdict]
+        source: {file: SKILL.md, section: "How the orchestrator runs it"}
+  - id: close
+    type: FINALIZE
+    goal: "Report the outputs of the workflow."
+    entry_conditions: ["the operator answered the gate"]
+    exit_conditions: ["the report names each output path and the verdict"]
+    steps:
+      - id: report-outputs
+        when: "the operator answered the gate"
+        do: "Report the 5 output files, the verdict, the candidate SHA, the operator answer and the new tickets for each fix the reviews asked for; report go only when the operator approved go for that SHA."
+        check: "the report names each output path, the verdict, the fix tickets, and says no-ship when the approval for the SHA is absent or a reject"
+        needs: [operator-gate]
+        source: {file: SKILL.md, section: Outputs}
+findings: []

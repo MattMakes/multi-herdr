@@ -332,12 +332,16 @@ The lock is contended only during the swap. For many producers use `TMpscQueue` 
 4. Keep critical sections short: compute outside, lock only to commit.
 5. Two locks that must be held simultaneously usually mean the design can be simplified to one.
 
+Avoid: inconsistent order deadlocks.
+
 ```cpp
-// WRONG — inconsistent order deadlocks
 // Thread 1: Lock(A) -> Lock(B)
 // Thread 2: Lock(B) -> Lock(A)
+```
 
-// RIGHT — same order everywhere
+Prefer: same order everywhere.
+
+```cpp
 // Thread 1: Lock(A) -> Lock(B)
 // Thread 2: Lock(A) -> Lock(B)
 ```

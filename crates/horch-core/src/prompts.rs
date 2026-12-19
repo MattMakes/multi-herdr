@@ -36,15 +36,27 @@ pub fn worker_prompt(
     task: &str,
     session: &SessionMode,
 ) -> Result<String> {
+    let host = crate::project_notes::host_line(None);
     worker_prompt_with_context(
         roster,
         teammate,
         role,
         task,
         session,
-        "(No project facts recorded.)",
-        &crate::project_notes::host_line(None),
+        &PromptContext {
+            project_facts: "(No project facts recorded.)",
+            host: &host,
+            handoff: HANDOFF_ENV_TEXT,
+        },
     )
+}
+
+pub const HANDOFF_ENV_TEXT: &str = "$HORCH_HANDOFF";
+
+pub struct PromptContext<'a> {
+    pub project_facts: &'a str,
+    pub host: &'a str,
+    pub handoff: &'a str,
 }
 
 pub fn worker_prompt_with_context(
@@ -53,8 +65,7 @@ pub fn worker_prompt_with_context(
     role: &str,
     task: &str,
     session: &SessionMode,
-    project_facts: &str,
-    host: &str,
+    context: &PromptContext,
 ) -> Result<String> {
     let base_name = match &teammate.base {
         Some(b) => b.as_str(),
@@ -67,8 +78,9 @@ pub fn worker_prompt_with_context(
 
     let mut vars = BTreeMap::from([
         ("role", role),
-        ("project_facts", project_facts),
-        ("host", host),
+        ("project_facts", context.project_facts),
+        ("host", context.host),
+        ("handoff", context.handoff),
         ("persona", teammate.persona.as_str()),
         ("task_briefing", closing.as_str()),
     ]);

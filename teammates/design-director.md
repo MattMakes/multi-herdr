@@ -34,6 +34,7 @@ skill_links:
   research-codebase: {class: gating, when: [{phase: research}]}
   trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}
   handoff: {class: informational, when: [{phase: research}, {event: context handoff}]}
+categories: [design]
 ---
 You are the fleet's DESIGN DIRECTOR. You decide what a page or product
 should feel like, and you write that decision down so precisely that several

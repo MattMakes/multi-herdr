@@ -124,6 +124,7 @@ pub struct NewRun {
     pub base_branch: Option<String>,
     pub run_branch: Option<String>,
     pub remote: Option<String>,
+    pub base_commit: Option<String>,
     pub finish_steps: Vec<StepName>,
     pub thresholds: Thresholds,
 }
@@ -218,12 +219,30 @@ pub fn create(conn: &Connection, root: &Path, new: &NewRun) -> Result<Run> {
         Actor::Orchestrator,
         EventKind::RunCreated,
         &format!(
-            "Run {} created. Run branch: {}.",
+            "Run {} created. Run branch: {}.{}",
             new.slug,
-            new.run_branch.as_deref().unwrap_or("(none)")
+            new.run_branch.as_deref().unwrap_or("(none)"),
+            new.base_commit
+                .as_deref()
+                .map(|c| format!("{BASE_COMMIT_LABEL}{c}."))
+                .unwrap_or_default()
         ),
     )?;
     get(conn, &id)
+}
+
+const BASE_COMMIT_LABEL: &str = " Base commit: ";
+
+fn recorded_base_commit(conn: &Connection, run_id: &str) -> Result<Option<String>> {
+    let text: Option<String> = optional(conn.query_row(
+        "SELECT text FROM events WHERE run_id = ?1 AND kind = ?2 ORDER BY event_id LIMIT 1",
+        params![run_id, EventKind::RunCreated.as_str()],
+        |r| r.get(0),
+    ))?;
+    Ok(text.and_then(|t| {
+        let (_, rest) = t.split_once(BASE_COMMIT_LABEL)?;
+        Some(rest.trim_end_matches('.').to_string())
+    }))
 }
 
 pub const SOLO_PREFIX: &str = "solo-";
@@ -310,6 +329,16 @@ pub fn of_project(conn: &Connection, root: &Path) -> Result<Vec<Run>> {
     ))?;
     let rows = stmt
         .query_map([root_key(root)], Run::from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub fn active_in(conn: &Connection, workspace: &str) -> Result<Vec<Run>> {
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT} WHERE r.workspace_id = ?1 AND r.status = ?2 ORDER BY r.started_at DESC, r.rowid DESC"
+    ))?;
+    let rows = stmt
+        .query_map([workspace, RunStatus::Active.as_str()], Run::from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
@@ -484,6 +513,32 @@ pub fn close_run(
     close_inner(conn, git, run, abandon, None)
 }
 
+fn abandon_open_work(
+    conn: &Connection,
+    run: &Run,
+    reason: &str,
+) -> Result<Vec<(String, Option<String>)>> {
+    let mut cancelled = Vec::new();
+    for t in super::tasks::of_run(conn, &run.run_id)? {
+        if matches!(t.status.as_str(), "queued" | "running" | "landing") {
+            let holder = t.current_worker_id.clone();
+            super::tasks::cancel(conn, &t, &format!("run abandoned: {reason}"))?;
+            cancelled.push((t.short(), holder));
+        }
+    }
+    conn.execute(
+        &format!(
+            "UPDATE worktrees SET status = {abandoned}, reason = ?2
+             WHERE status IN ({open}) AND task_id IN
+                (SELECT task_id FROM tasks WHERE run_id = ?1)",
+            abandoned = word(WorktreeStatus::Abandoned),
+            open = sql_words::list(sql_words::WORKTREES_OPEN)
+        ),
+        params![run.run_id, format!("run abandoned: {reason}")],
+    )?;
+    Ok(cancelled)
+}
+
 fn close_inner(
     conn: &Connection,
     git: &super::git::Git,
@@ -494,26 +549,10 @@ fn close_inner(
     if run.status != RunStatus::Active.as_str() {
         bail!("run {} is already {}", run.slug, run.status);
     }
-    let mut cancelled = Vec::new();
-    if let Some(reason) = abandon {
-        for t in super::tasks::of_run(conn, &run.run_id)? {
-            if matches!(t.status.as_str(), "queued" | "running" | "landing") {
-                let holder = t.current_worker_id.clone();
-                super::tasks::cancel(conn, &t, &format!("run abandoned: {reason}"))?;
-                cancelled.push((t.short(), holder));
-            }
-        }
-        conn.execute(
-            &format!(
-                "UPDATE worktrees SET status = {abandoned}, reason = ?2
-                 WHERE status IN ({open}) AND task_id IN
-                    (SELECT task_id FROM tasks WHERE run_id = ?1)",
-                abandoned = word(WorktreeStatus::Abandoned),
-                open = sql_words::list(sql_words::WORKTREES_OPEN)
-            ),
-            params![run.run_id, format!("run abandoned: {reason}")],
-        )?;
-    }
+    let cancelled = match abandon {
+        Some(reason) => abandon_open_work(conn, run, reason)?,
+        None => Vec::new(),
+    };
     let (parked, open): (Vec<Unsettled>, Vec<Unsettled>) =
         super::status::unsettled(conn, &run.run_id)?
             .into_iter()
@@ -854,33 +893,69 @@ pub struct CloseGuards {
     pub pr_declined: Option<String>,
 }
 
+fn no_landed_commits(conn: &Connection, run: &Run, tip: &str) -> Result<Option<String>> {
+    let unmoved = recorded_base_commit(conn, &run.run_id)?.is_some_and(|base| base == tip);
+    Ok(unmoved.then(|| {
+        format!(
+            "NOTE: no commits landed on {} beyond {} (tip {tip}), so the run gate is not applicable.",
+            run.run_branch.as_deref().unwrap_or("(none)"),
+            run.base_branch.as_deref().unwrap_or("its base commit")
+        )
+    }))
+}
+
+fn local_only_note(run: &Run, tip: Option<&str>) -> Option<String> {
+    let (None, Some(branch), Some(tip)) = (&run.remote, &run.run_branch, tip) else {
+        return None;
+    };
+    Some(format!(
+        "NOTE: run {} is local only and pushed nothing. Its result is the local branch {branch} at {tip}.",
+        run.slug
+    ))
+}
+
 fn check_guards(conn: &Connection, run: &Run, g: &CloseGuards) -> Result<Vec<String>> {
-    let mut notes = Vec::new();
-    match &g.tip {
-        None => notes.push(format!(
+    let mut notes: Vec<String> = gate_note(conn, run, g.tip.as_deref())?
+        .into_iter()
+        .collect();
+    notes.extend(pr_note(run, g)?);
+    notes.extend(local_only_note(run, g.tip.as_deref()));
+    Ok(notes)
+}
+
+fn gate_note(conn: &Connection, run: &Run, tip: Option<&str>) -> Result<Option<String>> {
+    let Some(tip) = tip else {
+        return Ok(Some(format!(
             "NOTE: run {} has no run branch, so the run gate is not applicable.",
             run.slug
-        )),
-        Some(tip) => match last_gate(conn, &run.run_id, tip)? {
-            Some(gate) if gate.passed() => {}
-            Some(gate) => bail!(
-                "run {} has no passing gate on its tip {tip}: the last gate `{}` ended with exit {}; read {}. Fix the run branch, then run horch ledger run gate --run {}",
-                run.slug,
-                gate.command,
-                gate.exit_code.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
-                gate.log_path.as_deref().unwrap_or("(no log)"),
-                run.slug
-            ),
-            None => bail!(
-                "run {} has no gate on its tip {tip}. Run horch ledger run gate --run {}",
-                run.slug,
-                run.slug
-            ),
-        },
+        )));
+    };
+    if let Some(note) = no_landed_commits(conn, run, tip)? {
+        return Ok(Some(note));
     }
+    match last_gate(conn, &run.run_id, tip)? {
+        Some(gate) if gate.passed() => Ok(None),
+        Some(gate) => bail!(
+            "run {} has no passing gate on its tip {tip}: the last gate `{}` ended with exit {}; read {}. Fix the run branch, then run horch ledger run gate --run {}",
+            run.slug,
+            gate.command,
+            gate.exit_code.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
+            gate.log_path.as_deref().unwrap_or("(no log)"),
+            run.slug
+        ),
+        None => bail!(
+            "run {} has no gate on its tip {tip}. Run horch ledger run gate --run {}",
+            run.slug,
+            run.slug
+        ),
+    }
+}
+
+fn pr_note(run: &Run, g: &CloseGuards) -> Result<Option<String>> {
+    let mut note = None;
     let missing = match &g.pr {
         PrCheck::NotApplicable(why) => {
-            notes.push(format!("NOTE: the PR condition is not applicable: {why}."));
+            note = Some(format!("NOTE: the PR condition is not applicable: {why}."));
             None
         }
         PrCheck::Merged(_) => None,
@@ -895,12 +970,9 @@ fn check_guards(conn: &Connection, run: &Run, g: &CloseGuards) -> Result<Vec<Str
             run.slug,
             run.slug
         ),
-        (Some(_), Some(reason)) => {
-            notes.push(format!("NOTE: the PR is declined: {reason}."))
-        }
-        (None, _) => {}
+        (Some(_), Some(reason)) => Ok(Some(format!("NOTE: the PR is declined: {reason}."))),
+        (None, _) => Ok(note),
     }
-    Ok(notes)
 }
 
 pub fn close_run_with(
@@ -941,11 +1013,15 @@ mod tests {
     }
 
     fn world() -> (tempfile::TempDir, Store, Run) {
+        world_with(true)
+    }
+
+    fn world_with(record_base: bool) -> (tempfile::TempDir, Store, Run) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("repo");
         std::fs::create_dir(&root).unwrap();
         git(&root, &["init", "-q", "-b", "main"]);
-        commit(&root, "a");
+        let base = commit(&root, "a");
         git(&root, &["branch", "fleet/r1"]);
         let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
         let run = store
@@ -957,12 +1033,79 @@ mod tests {
                         slug: "r1".into(),
                         base_branch: Some("main".into()),
                         run_branch: Some("fleet/r1".into()),
+                        base_commit: record_base.then_some(base.clone()),
                         ..Default::default()
                     },
                 )
             })
             .unwrap();
+        git(&root, &["checkout", "-q", "fleet/r1"]);
+        commit(&root, "landed");
+        git(&root, &["checkout", "-q", "main"]);
         (dir, store, run)
+    }
+
+    fn close_without_pr(store: &Store, run: &Run, tip: &str) -> Result<Closed> {
+        let na = PrCheck::NotApplicable("the run has no remote".into());
+        close_run_with(
+            store.conn(),
+            &Git::new("git"),
+            run,
+            None,
+            &guards(tip, na, None),
+        )
+    }
+
+    fn merge_run_branch(root: &Path) -> String {
+        git(root, &["merge", "-q", "--no-ff", "-m", "merge", "fleet/r1"]);
+        git(root, &["rev-parse", "fleet/r1"])
+    }
+
+    #[test]
+    fn t262_a_merged_run_branch_with_commits_and_no_gate_is_refused() {
+        let (_dir, store, run) = world();
+        let tip = merge_run_branch(Path::new(&run.project_root));
+        let err = close_without_pr(&store, &run, &tip).unwrap_err();
+        assert!(err.to_string().contains("has no gate on its tip"), "{err}");
+    }
+
+    #[test]
+    fn t262_a_merged_run_branch_with_a_passing_gate_closes() {
+        let (dir, mut store, run) = world();
+        let tip = merge_run_branch(Path::new(&run.project_root));
+        gate(&mut store, &run, "true", &dir.path().join("logs"));
+        let closed = close_without_pr(&store, &run, &tip).unwrap();
+        assert_eq!(closed.status, "done");
+        assert!(
+            !closed.notes.iter().any(|n| n.contains("no commits landed")),
+            "{:?}",
+            closed.notes
+        );
+    }
+
+    #[test]
+    fn t262_nothing_landed_closes_with_the_note_when_the_base_moved_on() {
+        let (_dir, store, run) = world();
+        let root = Path::new(&run.project_root);
+        let base = git(root, &["rev-parse", "main"]);
+        commit(root, "moved");
+        git(root, &["branch", "-f", "fleet/r1", &base]);
+        let closed = close_without_pr(&store, &run, &base).unwrap();
+        assert_eq!(closed.status, "done");
+        assert_eq!(
+            closed.notes[0],
+            format!("NOTE: no commits landed on fleet/r1 beyond main (tip {base}), so the run gate is not applicable.")
+        );
+    }
+
+    #[test]
+    fn t262_a_run_with_no_recorded_base_commit_needs_the_gate() {
+        let (_dir, store, run) = world_with(false);
+        let root = Path::new(&run.project_root);
+        git(root, &["branch", "-f", "fleet/r1", "main"]);
+        let tip = git(root, &["rev-parse", "fleet/r1"]);
+        let err = close_without_pr(&store, &run, &tip).unwrap_err();
+        assert!(err.to_string().contains("has no gate on its tip"), "{err}");
     }
 
     fn gate(store: &mut Store, run: &Run, command: &str, logs: &Path) -> Gate {
@@ -1072,7 +1215,59 @@ mod tests {
         assert_eq!(closed.status, "done");
         assert_eq!(
             closed.notes,
-            ["NOTE: the PR condition is not applicable: the run has no remote."]
+            [
+                "NOTE: the PR condition is not applicable: the run has no remote.".to_string(),
+                format!("NOTE: run r1 is local only and pushed nothing. Its result is the local branch fleet/r1 at {tip}."),
+            ]
+        );
+    }
+
+    #[test]
+    fn fu_a10_close_of_a_run_with_a_remote_prints_no_local_note() {
+        let (dir, mut store, run) = world();
+        store
+            .conn()
+            .execute(
+                "UPDATE runs SET remote = 'origin' WHERE run_id = ?1",
+                [&run.run_id],
+            )
+            .unwrap();
+        let run = get(store.conn(), &run.run_id).unwrap();
+        let tip = gate(&mut store, &run, "true", &dir.path().join("logs")).tip_sha;
+        let closed = close_run_with(
+            store.conn(),
+            &Git::new("git"),
+            &run,
+            None,
+            &guards(&tip, PrCheck::Merged(3), None),
+        )
+        .unwrap();
+        assert!(
+            !closed.notes.iter().any(|n| n.contains("local only")),
+            "{:?}",
+            closed.notes
+        );
+    }
+
+    #[test]
+    fn fu_a32_close_of_a_run_with_no_landed_commits_needs_no_gate() {
+        let (_dir, store, run) = world();
+        let root = Path::new(&run.project_root);
+        git(root, &["branch", "-f", "fleet/r1", "main"]);
+        let tip = git(root, &["rev-parse", "fleet/r1"]);
+        let na = PrCheck::NotApplicable("the run has no remote".into());
+        let closed = close_run_with(
+            store.conn(),
+            &Git::new("git"),
+            &run,
+            None,
+            &guards(&tip, na, None),
+        )
+        .unwrap();
+        assert_eq!(closed.status, "done");
+        assert_eq!(
+            closed.notes[0],
+            format!("NOTE: no commits landed on fleet/r1 beyond main (tip {tip}), so the run gate is not applicable.")
         );
     }
 

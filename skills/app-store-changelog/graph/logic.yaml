@@ -2,6 +2,7 @@ schema_version: 1
 skill: app-store-changelog
 source_digest: "sha256:df34080a3faff19affd71cfedbd34e4521700ce5eb9c6481a7c292b8e3b793a8"
 kind: procedure
+category: apple
 intent: >-
   Generate user-facing App Store "What's New" release notes by collecting
   read-only git history since the last tag (or a specified ref, or full

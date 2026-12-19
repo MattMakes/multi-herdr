@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-gdextension
 source_digest: "sha256:67f1ac75e64446508fd15e111468a4d333a36a8ae2111e1a40706476df87da82"
 kind: reference
+category: godot
 intent: >-
   Reference for native Godot extensions: when GDExtension is worth it over
   GDScript, C#, or a C++ module, the godot-cpp project and SCons build, binding

@@ -2,6 +2,7 @@ schema_version: 1
 skill: skill-creator
 source_digest: "sha256:d2de37689c737029cff8ac8dc083144b339163e21e327c37b6742bd3a0f2bebb"
 kind: workflow
+category: fleet
 intent: >-
   Create a new skill or improve an existing one through a loop: capture intent,
   write SKILL.md, run test prompts with and without the skill, grade and

@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-save-security
 source_digest: "sha256:803e42dadacfe0e63b884c8bbe29c2ea76c5ac183ea5cc69b50ca2425e386fb8"
 kind: procedure
+category: godot
 intent: >-
   Make Godot 4.7 saves, settings and shipped data tamper-evident, or review
   them. The skill builds a threat model first, picks 1 technique per asset

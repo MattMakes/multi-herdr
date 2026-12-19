@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-testing-debugging
 source_digest: "sha256:f2f1ee5c95427dbb95b2bf7393dc5277b88497a30f6ca1f260245d34a0617971"
 kind: reference
+category: unreal
 intent: >-
   Reference for Unreal Engine 5.8 logging, assertions, automation tests,
   CQTest, functional tests, profiling, debug visualization and console

@@ -20,10 +20,11 @@ Situation: 1 comment says the payment provider sends amounts in the
 smallest currency unit. A second remark admits our in-house retry routine
 quietly drops its first failure.
 
-Result: the provider note stays (keep list, external fact). The retry note
-goes away; that retry routine receives a reshape flag carrying 1 line of reason.
-The auditor leaves the flag open for fixing and does not bring the comment
-back.
+Result: both comments go. No program reads the provider note, so the keep
+list does not cover it. The pruner names the provider fact under Skipped as a
+candidate for an ADR. The retry routine receives a reshape flag carrying 1
+line of reason. The auditor leaves the flag open for fixing and brings back
+neither comment.
 
 ## t3: suppressions
 

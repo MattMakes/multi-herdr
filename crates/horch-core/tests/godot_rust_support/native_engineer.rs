@@ -2,6 +2,8 @@ use std::path::Path;
 
 use horch_core::roster::{ProjectFacts, Roster};
 
+use super::csharp_seats::domain_skill_count;
+
 const RUST_SKILLS: [&str; 3] = ["rust-cargo-workspace", "rust-unsafe-review", "rust-testing"];
 const CSHARP_SKILLS: [&str; 2] = ["godot-csharp-godot", "godot-csharp-signals"];
 
@@ -33,9 +35,9 @@ fn grs_10_godot_native_engineer_adds_rust_skills_on_cargo_toml_and_gdext_ref_is_
     };
     let gd = launch(&["project.godot", "player.gd"]);
     assert!(
-        (1..=3).contains(&gd.skills.len()),
-        "gdscript {}",
-        gd.skills.len()
+        (1..=3).contains(&domain_skill_count(&gd.skills)),
+        "gdscript {:?}",
+        gd.skills
     );
     for s in RUST_SKILLS {
         assert!(!gd.skills.iter().any(|x| x == s), "gdscript expects {s}");
@@ -46,9 +48,9 @@ fn grs_10_godot_native_engineer_adds_rust_skills_on_cargo_toml_and_gdext_ref_is_
     ] {
         let rs = launch(names);
         assert!(
-            (1..=8).contains(&rs.skills.len()),
-            "{names:?} {}",
-            rs.skills.len()
+            (1..=8).contains(&domain_skill_count(&rs.skills)),
+            "{names:?} {:?}",
+            rs.skills
         );
         for s in RUST_SKILLS {
             assert!(rs.skills.iter().any(|x| x == s), "{names:?} lacks {s}");

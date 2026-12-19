@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-csharp-signals
 source_digest: "sha256:e65bad99f7e8f6c87b80e63514e0091b2c5d1179489d2791fc94c54c9a1bb858"
 kind: reference
+category: godot
 intent: >-
   Reference for signals in C# on Godot 4.x: [Signal] delegates that end in
   EventHandler, EmitSignal with generated SignalName constants, += and -=

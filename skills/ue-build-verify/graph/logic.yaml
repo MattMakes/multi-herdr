@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-build-verify
 source_digest: "sha256:e6fd732d98877a209b6327616570b9bf5219e3838fb64e386eff3a5d23abe22a"
 kind: procedure
+category: unreal
 intent: >-
   Build the 1 Unreal Engine target that a C++, Build.cs, Target.cs, .uproject
   or .uplugin change touches, run the matching automation tests headless, read

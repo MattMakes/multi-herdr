@@ -2,6 +2,7 @@ schema_version: 1
 skill: pre-flight
 source_digest: "sha256:a833c971df6e1925b2b01887ab08f3815c9a9b552aeb5bd7e68784d48ab9b40e"
 kind: procedure
+category: general
 intent: >-
   Check an implementation plan against the real repository before dependent
   work starts. It reviews 6 categories (wiring, preservation, contracts,

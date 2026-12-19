@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-project-context
 source_digest: "sha256:7f53a840981a0188d08cc89866b3a71b836bd6abeb630d0b6b13506974fc8a1a"
 kind: procedure
+category: godot
 intent: >-
   Create, refresh or repair .agents/godot-project-context.md, the file that
   every other godot-* skill reads first. Scan project.godot, addons, the test

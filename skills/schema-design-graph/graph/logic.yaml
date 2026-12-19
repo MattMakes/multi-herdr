@@ -2,6 +2,7 @@ schema_version: 1
 skill: schema-design-graph
 source_digest: "sha256:9a7e1e6dde8457f681587f12b9da0a901f4902cebc195df78238d3f23563ff42"
 kind: procedure
+category: backend
 intent: >-
   Interview an engineer about requirements, then guide a graph database model
   (labeled property graph or RDF) that fits today's scale and is easy to extend

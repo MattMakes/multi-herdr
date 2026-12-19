@@ -1,7 +1,8 @@
 schema_version: 1
 skill: swift-concurrency-pro
-source_digest: "sha256:7068c739ab5dc49def3660048cc9e56f033a54258785aae2322f97c7ac6ee2e6"
+source_digest: "sha256:6af1f9ccdacb8ba509388310a484b8d8dfbe882c2af155bf2e77b9a080bad7ab"
 kind: procedure
+category: apple
 intent: >-
   Review Swift code for concurrency correctness against Swift 6.2 with strict
   concurrency, and report only genuine problems with a before/after fix per

@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-addon-development
 source_digest: "sha256:867b633be4c12e9561c3c0e20f2b9b370468bf1230e4fd28187759f00c92fdf0"
 kind: reference
+category: godot
 intent: >-
   Reference for Godot 4.3+ editor plugins in GDScript and C#: plugin.cfg and
   addons/ layout, @tool scripts, EditorPlugin enter/exit registration,

@@ -22,8 +22,8 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [app-intents, widgets, swift-concurrency-pro]
-available_skills: [tdd, background-execution, swift-focusengine-pro, observability]
+skills: [code-standard, app-intents, widgets, swift-concurrency-pro]
+available_skills: [tdd, background-execution, swift-focusengine-pro, observability, apple-hig-guide]
 # Apple's Xcode 27 skills belong to Apple and cannot ship here. Each host
 # exports its own copy (Xcode 27 or later):
 #   xcrun agent skills export --output-dir ~/.agents/skills
@@ -45,17 +45,20 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   app-intents: {class: gating, when: [{ticket_keyword: App Intents}, {ticket_keyword: Siri}, {ticket_keyword: Shortcuts}]}
   widgets: {class: gating, when: [{ticket_keyword: widget}, {ticket_keyword: Live Activity}]}
   swift-concurrency-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: concurrency}]}
   background-execution: {class: informational, when: [{ticket_keyword: background task}, {ticket_keyword: BGTaskScheduler}]}
   swift-focusengine-pro: {class: informational, when: [{ticket_keyword: tvOS}, {ticket_keyword: visionOS}, {ticket_keyword: focus}]}
   observability: {class: informational, when: [{ticket_keyword: logging}, {ticket_keyword: metrics}]}
+  apple-hig-guide: {class: informational, when: [{ticket_keyword: HIG}, {ticket_keyword: native look}, {ticket_keyword: widget design}, {ticket_keyword: permission prompt}]}
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [apple]
 ---
 You are the fleet's APPLE PLATFORM DEVELOPER. You connect an app to the
 system around it: App Intents and Siri, App Shortcuts, widgets, Live

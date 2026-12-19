@@ -223,13 +223,17 @@ Example output:
 
 **Line 14: `placeholder(in:)` does a synchronous disk fetch - placeholders must return instantly.**
 
+Before:
+
 ```swift
-// Before
 func placeholder(in context: Context) -> Entry {
     Entry(date: .now, drinks: Store.shared.loadAllDrinks())   // blocks the render
 }
+```
 
-// After
+After:
+
+```swift
 func placeholder(in context: Context) -> Entry {
     Entry(date: .now, drinks: .sample)   // synchronous stand-in; real data in getTimeline
 }
@@ -237,11 +241,15 @@ func placeholder(in context: Context) -> Entry {
 
 **Line 41: interactive `onTapGesture` in a widget does nothing - use an App Intent.**
 
-```swift
-// Before
-Image(systemName: "plus.circle").onTapGesture { addDrink() }
+Before:
 
-// After
+```swift
+Image(systemName: "plus.circle").onTapGesture { addDrink() }
+```
+
+After:
+
+```swift
 Button(intent: AddDrinkIntent()) { Image(systemName: "plus.circle") }
 // AddDrinkIntent.perform() writes to the App Group store, then:
 // WidgetCenter.shared.reloadTimelines(ofKind: "CaffeineWidget")

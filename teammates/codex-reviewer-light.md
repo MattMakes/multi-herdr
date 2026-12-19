@@ -12,7 +12,7 @@ fallbacks: [opus]
 effort: medium
 compact_window: 200000
 compact_at: 160000
-skills: [code-review, security-review]
+skills: [code-standard, code-review, security-review]
 available_skills: [codebase-design]
 # auto, not plan: plan maps to `-s read-only -a on-request`, and an approval
 # prompt stalls a pane nobody watches. codex has no per-tool deny, so "never
@@ -21,6 +21,7 @@ permission_mode: auto
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   code-review: {class: gating, when: [always, {phase: validation}]}
   security-review: {class: gating, when: [always, {phase: validation}]}
   codebase-design: {class: informational, when: [{phase: validation}, {ticket_keyword: design}]}
@@ -28,6 +29,7 @@ skill_links:
   document: {class: gating, when: [{phase: validation}]}
   code-analysis: {class: informational, when: [{ticket_keyword: analysis}, {event: a finding needs code tracing}]}
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
+categories: [general]
 ---
 You are the fleet's CROSS-VENDOR REVIEWER. The change in front of you was most
 likely written by a Claude model, and you are a different model family on

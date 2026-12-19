@@ -437,10 +437,15 @@ UGameFeaturesSubsystem::Get().AddObserver(MyObserver,
 
 **Never registering the receiver:** components are injected only into registered actors, and nothing is logged when you forget.
 
+Avoid: no components are ever added.
+
 ```cpp
-// WRONG — no components are ever added
 void AMyCharacter::BeginPlay() { Super::BeginPlay(); }
-// RIGHT
+```
+
+Prefer:
+
+```cpp
 void AMyCharacter::BeginPlay()
 {
     Super::BeginPlay();
@@ -450,10 +455,15 @@ void AMyCharacter::BeginPlay()
 
 **Dropping `FComponentRequestHandle`:** the handle is RAII, so discarding it removes the request immediately.
 
+Avoid: the temporary destructs at the end of the statement.
+
 ```cpp
-// WRONG — the temporary destructs at the end of the statement
 CompMgr->AddComponentRequest(ActorClass, UMyHealthComponent::StaticClass(), AdditionFlags);
-// RIGHT — store it for the lifetime of the injection
+```
+
+Prefer: store it for the lifetime of the injection.
+
+```cpp
 RequestHandle = CompMgr->AddComponentRequest(ActorClass, UMyHealthComponent::StaticClass(), AdditionFlags);
 ```
 
@@ -463,14 +473,19 @@ RequestHandle = CompMgr->AddComponentRequest(ActorClass, UMyHealthComponent::Sta
 
 **Cross-component setup in `BeginPlay`:** a component injected by another feature may not exist yet.
 
+Avoid: the other component may be added later.
+
 ```cpp
-// WRONG — the other component may be added later
 void UMyModularComponent::BeginPlay()
 {
     Super::BeginPlay();
     GetOwner()->FindComponentByClass<UMyOtherComponent>()->Configure();
 }
-// RIGHT — react once the shared state is reached
+```
+
+Prefer: react once the shared state is reached.
+
+```cpp
 void UMyModularComponent::HandleChangeInitState(UGameFrameworkComponentManager* Manager, FGameplayTag CurrentState, FGameplayTag DesiredState)
 {
     if (DesiredState == TAG_InitState_DataInitialized)

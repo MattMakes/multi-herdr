@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-pixel-art-pipeline
 source_digest: "sha256:21249349cae306987258cb64590db462d23dbbf6c8a20b0450fe8101bd4777ee"
 kind: procedure
+category: godot
 intent: >-
   Make palette-locked pixel art for a Godot 4.7 game from image-model source
   art or a drawing script, then prove the asset contract (cell size, palette,

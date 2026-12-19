@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-export-pipelines
 source_digest: "sha256:fc7f989466503e40aad0fd19ede1356a9f2fc518679c2ed63ad5e5a819f34c0a"
 kind: procedure
+category: blender
 intent: >-
   Export meshes, characters, animations and scenes from Blender 5.2 using
   verified engine presets via scripts/export_asset.py (Roblox, Unity, Unreal,

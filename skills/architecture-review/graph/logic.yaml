@@ -2,6 +2,7 @@ schema_version: 1
 skill: architecture-review
 source_digest: "sha256:d3ec22e5a40a1e17f9c25b54c8b04b6d67e92ebf89aeffc8100f0d46f44adb96"
 kind: workflow
+category: general
 intent: >-
   Judge whether a diff, branch, PR or design document fits the surrounding system
   by recording intended layering before reading the diff, mapping dependency edge

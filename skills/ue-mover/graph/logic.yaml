@@ -1,7 +1,8 @@
 schema_version: 1
 skill: ue-mover
-source_digest: "sha256:6e3b641f6aa691e31883cbbfd4633ddddbad2ec50e901a1b1a472e8a16597778"
+source_digest: "sha256:78b5ed998d1ff7075906b7a054177a16f31968feac4e4b9da0b53748816d5084"
 kind: reference
+category: unreal
 intent: >-
   Reference for the Unreal Engine 5.8 Mover plugin (Experimental): choosing
   Mover over UCharacterMovementComponent, plugin and Network Prediction setup,

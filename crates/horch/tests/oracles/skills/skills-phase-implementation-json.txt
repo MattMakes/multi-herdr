@@ -12,7 +12,7 @@
     {
       "description": "Use when adding or changing behavior that needs a regression test, before implementing the change.",
       "name": "tdd",
-      "skill_file_bytes": 3030
+      "skill_file_bytes": 2996
     },
     {
       "description": "Use when a test, build, command or run fails and you do not know why, a failure is intermittent, or your first fix did not work. Load before you edit code for it. Skip it and you patch a symptom.",
@@ -27,7 +27,7 @@
     {
       "description": "Use when work must transfer to another worker or continue after context loss.",
       "name": "handoff",
-      "skill_file_bytes": 3113
+      "skill_file_bytes": 3120
     }
   ]
 }

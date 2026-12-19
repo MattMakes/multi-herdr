@@ -42,7 +42,7 @@ For precedence between skills, see the Precedence paragraph in `ui-taste`. For p
 - **One primary action.** One primary CTA intent per page. You may repeat it (hero, after proof, final section, sticky bar), but with the same label every time. Secondary actions look secondary.
 - **The audience picks the aesthetic.** Do not pick a style at random or by habit. Regulated, public-sector and accessibility-first audiences override taste.
 - **Hero discipline.** Headline at most 2 lines at 1440 px. Subtext at most 20 words. At most 4 text elements: optional eyebrow, headline, subtext, CTAs (1 primary and at most 1 secondary). Logo walls, ratings and feature lists go in the section under the hero.
-- **No invented proof.** No fake testimonials, logos, counts, ratings, "limited seats" or countdowns. Show a number only when it comes from the brief or a dated, verified source. Placeholders carry a visible `TODO` in the code and a line in your report.
+- **No invented proof.** No fake testimonials, logos, counts, ratings, "limited seats" or countdowns. Every factual or numeric claim on the page ("2x faster", "used by 500 teams", "SOC 2 compliant") has a source: the brief, or a dated, verified source that your report names. A claim with no source is either cut, or shown and reported as an unverified goal ("Goal: setup in under 5 minutes"), never as a fact. Never invent a metric or a testimonial to fill a section. Placeholders carry a visible `TODO` in the code and a line in your report.
 - **No fake product UI.** Do not draw a product screenshot with styled `<div>` boxes. Use a real screenshot, a real live component, a generated image, or a labeled placeholder.
 - **One theme, one accent, one radius system.** The page does not flip light and dark between sections. The accent color is the same in every section. Corner radii follow one written rule.
 - **Copy is content first.** No filler verbs ("elevate", "seamless", "unleash", "revolutionize"), no em dash or en dash in visible copy, no cute wordplay you cannot explain.
@@ -56,7 +56,7 @@ For precedence between skills, see the Precedence paragraph in `ui-taste`. For p
 - [ ] The hero headline plus CTA explains the product and the action.
 - [ ] Every section has one job; at least 4 layout families; no 3 image-text splits in a row.
 - [ ] One CTA label per intent across nav, hero, body and footer; no CTA label wraps at 1440 px.
-- [ ] Zero invented proof; every placeholder is marked `TODO` and listed.
+- [ ] Zero invented proof; every factual or numeric claim has a named source or is marked as an unverified goal; every placeholder is marked `TODO` and listed.
 - [ ] Zero `—` and `–` characters in visible copy; zero banned filler verbs.
 - [ ] Screenshots at 390, 768 and 1440 px show no overflow, clipping, overlap or orphaned CTA.
 - [ ] Contrast, focus, target size, headings, alt text and keyboard checks pass.

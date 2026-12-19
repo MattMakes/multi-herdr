@@ -2,6 +2,7 @@ schema_version: 1
 skill: ddd-define
 source_digest: "sha256:ba94792d4c4e2fd32f91ce019b0d9d981bf68d9c5714a6189e8be6ac58520bf7"
 kind: workflow
+category: ddd
 intent: >-
   Step 08 of the DDD chain, after ddd-balance and DDD Gate 2. Write 1 Bounded
   Context Canvas per context (purpose, business model, domain roles, business

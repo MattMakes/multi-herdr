@@ -5,7 +5,7 @@ description: "Load before you add a module, trait or public interface, split a f
 
 # Codebase Design
 
-Design **deep modules**: a lot of behaviour behind a small interface, placed at a clean seam, testable through that interface. Use this language and these principles wherever code is being designed or restructured. The aim is leverage for callers, locality for maintainers, and testability for everyone.
+Design **deep modules**: a lot of behaviour behind a small interface, placed at a clean seam, testable through that interface. Use this language and these principles wherever code is being designed or restructured. The aim is leverage for callers, locality for maintainers, and testability for everyone. Rule 5 of `code-standard` (deep modules) is the house rule. This skill gives its vocabulary and design checks.
 
 ## Glossary
 
@@ -70,11 +70,15 @@ Good interfaces make testing natural. The examples are TypeScript; the rules app
 
 1. **Accept dependencies, don't create them.**
 
-   ```typescript
-   // Testable
-   function processOrder(order, paymentGateway) {}
+   Testable:
 
-   // Hard to test
+   ```typescript
+   function processOrder(order, paymentGateway) {}
+   ```
+
+   Hard to test:
+
+   ```typescript
    function processOrder(order) {
      const gateway = new StripeGateway();
    }
@@ -82,11 +86,15 @@ Good interfaces make testing natural. The examples are TypeScript; the rules app
 
 2. **Return results, don't produce side effects.**
 
-   ```typescript
-   // Testable
-   function calculateDiscount(cart): Discount {}
+   Testable:
 
-   // Hard to test
+   ```typescript
+   function calculateDiscount(cart): Discount {}
+   ```
+
+   Hard to test:
+
+   ```typescript
    function applyDiscount(cart): void {
      cart.total -= discount;
    }

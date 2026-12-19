@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-animation-system
 source_digest: "sha256:5415f009c814ea04d1891300ebd6a4baf58fccc6bc69c8636523ccf1c2c3627e"
 kind: reference
+category: godot
 intent: >-
   Reference for Godot animation (4.3+, with 4.4 to 4.7 notes): AnimationPlayer
   playback and signals, AnimationTree state machines and blend spaces,
