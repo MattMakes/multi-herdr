@@ -32,7 +32,7 @@ listen of 1 file in a clean context. This is the probe's best invocation:
 ```sh
 env -u ANTHROPIC_API_KEY agy -p "<prompt that names the absolute path of a WAV file>" \
   --add-dir <folder that holds the file> \
-  --model gemini-4-argon-high \
+  --model gemini-4-neon-high \
   --output-format json \
   --print-timeout 240s
 ```

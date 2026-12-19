@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+- Fix: `spec-writer`, `ticket-writer` and `audio-reviewer` run on Gemini Neon
+  (`gemini-4-neon-medium`, `gemini-4-neon-high`). They asked for
+  `gemini-4-argon`, which agy no longer lists, so agy ran its own default and
+  horch named the wrong model. horch now checks an agy model id against
+  `agy models` before the launch: an unlisted id runs on the teammate's
+  fallback (`SUBSTITUTED:`) or is `REFUSED:`. The orchestrator briefing takes
+  the writers' model, pool and fallback from the roster. `horch cost` prices
+  Neon.
+
 ## v0.7.10 - 2026-12-18
 
 - Fix: a release now ships the complexity analyser for TypeScript, JavaScript

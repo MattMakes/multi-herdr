@@ -1,6 +1,6 @@
 schema_version: 1
 skill: hark
-source_digest: "sha256:c440a32924b99be61858e355e419ca0598ee2197850fc91d5e3a376708e9fa69"
+source_digest: "sha256:f5615d3d317575b4aab34449f524ed02dd276ce0b2472a57a4cc95823def855d"
 kind: workflow
 intent: >-
   Give an agent ears: every statement about how audio sounds needs a hark

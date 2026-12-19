@@ -522,5 +522,9 @@ request.
 - `horch doctor` warns when an offered teammate runs on agy and `agy` is not
   installed, with the installer: `curl -fsSL
   https://antigravity.google/cli/install.sh | bash`.
+- The model id must be 1 that `agy models` lists. agy runs its own default
+  model for an unknown id. The quota probe keeps the list, and routing
+  substitutes or refuses a teammate whose id is not in it.
 - The shipped teammates are `antigravity` (Gemini 3.8 Flash), and
-  `spec-writer` and `ticket-writer` (Gemini 4 Argon, `fallbacks: [opus]`).
+  `spec-writer` and `ticket-writer` (`gemini-4-neon-medium`, `fallbacks:
+  [opus]`).

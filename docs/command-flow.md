@@ -213,7 +213,12 @@ command that runs no model turn. Each window is scoped to the model group
 `agy` reports it for (`argon`, `gemini`, the `3p` Claude and GPT models), so
 an empty Argon bucket moves only the Argon teammates to their fallback.
 Without `agy` the probe fails, the pool is `unknown`, and those teammates run
-on their fallback. `horch cost` cannot price an Antigravity session: `agy`
+on their fallback. The same probe keeps the ids that `agy models` lists. agy
+runs its own default model for an id it does not know, so `horch route` and
+`horch spawn` treat an unlisted id like a depleted pool: the teammate runs on
+its fallback (`SUBSTITUTED: ... agy has no model <id>`), or `REFUSED:` when it
+has none. When `agy models` fails, the spawn goes ahead with 1 `NOTE:` that
+the model was not checked. `horch cost` cannot price an Antigravity session: `agy`
 writes no local usage file.
 
 ## 2b. The task ledger
