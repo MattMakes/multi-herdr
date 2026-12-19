@@ -1087,7 +1087,10 @@ mod agy_model_gate {
         let (r, t) = on_model("spec-writer", "gemini-3.8-flash");
         for mode in [BalanceMode::Auto, BalanceMode::Off] {
             let d = decide(&t, &r, &view(Some(&LISTED)), mode, GateFlags::default());
-            assert!(matches!(&d, Decision::Substitute { via, .. } if via == "opus"), "{d:?}");
+            assert!(
+                matches!(&d, Decision::Substitute { via, .. } if via == "opus"),
+                "{d:?}"
+            );
             assert!(
                 line(&d).contains("agy has no model gemini-3.8-flash: agy models does not list it"),
                 "{}",
@@ -1099,16 +1102,36 @@ mod agy_model_gate {
     #[test]
     fn an_unlisted_model_without_a_fallback_is_refused() {
         let (r, t) = on_model("antigravity", "gemini-3.8-flash");
-        let d = decide(&t, &r, &view(Some(&LISTED)), BalanceMode::Auto, GateFlags::default());
+        let d = decide(
+            &t,
+            &r,
+            &view(Some(&LISTED)),
+            BalanceMode::Auto,
+            GateFlags::default(),
+        );
         assert!(matches!(d, Decision::Refuse { .. }), "{d:?}");
-        assert!(line(&d).starts_with("REFUSED: antigravity cannot start."), "{}", line(&d));
-        assert!(line(&d).contains("agy has no model gemini-3.8-flash"), "{}", line(&d));
+        assert!(
+            line(&d).starts_with("REFUSED: antigravity cannot start."),
+            "{}",
+            line(&d)
+        );
+        assert!(
+            line(&d).contains("agy has no model gemini-3.8-flash"),
+            "{}",
+            line(&d)
+        );
     }
 
     #[test]
     fn a_listed_model_spawns_without_a_line() {
         let (r, t) = on_model("spec-writer", "gemini-4-neon-medium");
-        let d = decide(&t, &r, &view(Some(&LISTED)), BalanceMode::Auto, GateFlags::default());
+        let d = decide(
+            &t,
+            &r,
+            &view(Some(&LISTED)),
+            BalanceMode::Auto,
+            GateFlags::default(),
+        );
         assert_eq!(line(&d), "", "{d:?}");
         assert!(matches!(d, Decision::Spawn { .. }));
     }

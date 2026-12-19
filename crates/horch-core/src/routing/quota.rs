@@ -413,7 +413,11 @@ impl QuotaView {
         if model.is_empty() || pool_for(agent, model) != POOL_GOOGLE {
             return None;
         }
-        let listed = self.file.pools.get(POOL_GOOGLE).and_then(|r| r.models.as_ref());
+        let listed = self
+            .file
+            .pools
+            .get(POOL_GOOGLE)
+            .and_then(|r| r.models.as_ref());
         Some(match listed {
             None => ModelCheck::Unchecked,
             Some(models) if models.iter().any(|m| m == model) => ModelCheck::Known,

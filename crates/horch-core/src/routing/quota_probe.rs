@@ -9,8 +9,9 @@ use serde_json::Value;
 
 use crate::clock;
 use crate::routing::quota::{
-    parse_agy_models, parse_agy_usage, parse_claude_usage, parse_codex_limits, HarnessHealth, PoolReading, Probed,
-    QuotaFile, Window, POOL_CLAUDE, POOL_CODEX, POOL_GOOGLE, POOL_LOCAL, POOL_ZEN,
+    parse_agy_models, parse_agy_usage, parse_claude_usage, parse_codex_limits, HarnessHealth,
+    PoolReading, Probed, QuotaFile, Window, POOL_CLAUDE, POOL_CODEX, POOL_GOOGLE, POOL_LOCAL,
+    POOL_ZEN,
 };
 
 struct Child {
@@ -1022,7 +1023,10 @@ echo '{"id":2,"result":{"rateLimits":{"primary":{"windowDurationMins":300,"usedP
         record_models(&mut google, probe_agy_models(&agy, UNTIL_THE_FAKE_ANSWERS));
         assert_eq!(google.models, Some(vec!["gemini-4-neon-high".to_string()]));
         let broken = fake(tmp.path(), "broken", "#!/bin/sh\nexit 1\n");
-        record_models(&mut google, probe_agy_models(&broken, UNTIL_THE_FAKE_ANSWERS));
+        record_models(
+            &mut google,
+            probe_agy_models(&broken, UNTIL_THE_FAKE_ANSWERS),
+        );
         assert_eq!(google.models, None);
     }
 

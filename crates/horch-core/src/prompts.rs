@@ -449,7 +449,14 @@ mod tests {
         let orchestrator = r.require("orchestrator").unwrap();
         for p in [
             agent_prompt(&r, orchestrator, "orchestrator").unwrap(),
-            worker_prompt(&r, orchestrator, "orchestrator", "t", &SessionMode::Fresh(None)).unwrap(),
+            worker_prompt(
+                &r,
+                orchestrator,
+                "orchestrator",
+                "t",
+                &SessionMode::Fresh(None),
+            )
+            .unwrap(),
         ] {
             assert!(
                 p.contains(
