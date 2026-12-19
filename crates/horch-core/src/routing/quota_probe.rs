@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::clock;
 use crate::routing::quota::{
-    parse_agy_usage, parse_claude_usage, parse_codex_limits, HarnessHealth, PoolReading, Probed,
+    parse_agy_models, parse_agy_usage, parse_claude_usage, parse_codex_limits, HarnessHealth, PoolReading, Probed,
     QuotaFile, Window, POOL_CLAUDE, POOL_CODEX, POOL_GOOGLE, POOL_LOCAL, POOL_ZEN,
 };
 
@@ -185,6 +185,20 @@ pub(crate) fn probe_google(
     let reply: Value =
         serde_json::from_str(out.trim()).map_err(|e| format!("{name}: not JSON: {e}"))?;
     parse_agy_usage(&reply)
+}
+
+pub(crate) fn probe_agy_models(bin: &Path, timeout: StdDuration) -> Result<Vec<String>, String> {
+    let mut cmd = Command::new(bin);
+    cmd.arg("models");
+    for key in crate::harness::antigravity::ANTIGRAVITY_FORBIDDEN_ENV {
+        cmd.env_remove(key);
+    }
+    let name = format!("{} models", bin.display());
+    parse_agy_models(&run_output(&name, cmd, timeout)?)
+}
+
+fn record_models(google: &mut PoolReading, found: Result<Vec<String>, String>) {
+    google.models = found.ok();
 }
 
 fn run_short(bin: &Path, args: &[&str], timeout: StdDuration) -> Result<String, String> {
@@ -434,7 +448,7 @@ impl ProbeBins {
 pub(crate) const PROBE_TIMEOUT: StdDuration = StdDuration::from_secs(10);
 
 pub(crate) fn probe_budget(bins: &ProbeBins, timeout: Option<StdDuration>) -> StdDuration {
-    VERSION_TIMEOUT + timeout.unwrap_or(PROBE_TIMEOUT) * 3 + bins.local_timeout * 2
+    VERSION_TIMEOUT + timeout.unwrap_or(PROBE_TIMEOUT) * 4 + bins.local_timeout * 2
 }
 
 pub(crate) fn probe_all(
@@ -476,6 +490,7 @@ pub(crate) fn probe_all(
     let google = file.pools.entry(POOL_GOOGLE.into()).or_default();
     let found = probe_google(&bins.antigravity, timeout, temp_root);
     record(google, &stamp, antigravity_version, "usage", found);
+    record_models(google, probe_agy_models(&bins.antigravity, timeout));
 
     let local = file.pools.entry(POOL_LOCAL.into()).or_default();
     record_local(
@@ -992,6 +1007,23 @@ echo '{"id":2,"result":{"rateLimits":{"primary":{"windowDurationMins":300,"usedP
             .unwrap();
         assert!(status.success());
         assert_eq!(out, "unset");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_google_reading_keeps_the_list_of_agy_models_or_drops_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let agy = fake(
+            tmp.path(),
+            "agy",
+            "#!/bin/sh\n[ \"$1\" = models ] || exit 3\nprintf 'Fetching...\\ngemini-4-neon-high\\tGemini Neon (High)\\n'\n",
+        );
+        let mut google = PoolReading::default();
+        record_models(&mut google, probe_agy_models(&agy, UNTIL_THE_FAKE_ANSWERS));
+        assert_eq!(google.models, Some(vec!["gemini-4-neon-high".to_string()]));
+        let broken = fake(tmp.path(), "broken", "#!/bin/sh\nexit 1\n");
+        record_models(&mut google, probe_agy_models(&broken, UNTIL_THE_FAKE_ANSWERS));
+        assert_eq!(google.models, None);
     }
 
     #[cfg(unix)]
