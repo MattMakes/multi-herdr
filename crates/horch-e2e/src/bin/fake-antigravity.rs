@@ -8,7 +8,7 @@ const MODELS: [&str; 5] = [
     "gemini-4-neon-medium",
     "gemini-4-neon-high",
     "gemini-4-neon-xhigh",
-    "gemini-3.8-flash",
+    "gemini-4-hydrogen-medium",
 ];
 
 const DEFAULT_MODEL: &str = "gemini-4-neon-high";

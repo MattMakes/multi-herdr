@@ -525,6 +525,6 @@ request.
 - The model id must be 1 that `agy models` lists. agy runs its own default
   model for an unknown id. The quota probe keeps the list, and routing
   substitutes or refuses a teammate whose id is not in it.
-- The shipped teammates are `antigravity` (Gemini 3.8 Flash), and
+- The shipped teammates are `antigravity` (`gemini-4-hydrogen-medium`), and
   `spec-writer` and `ticket-writer` (`gemini-4-neon-medium`, `fallbacks:
   [opus]`).

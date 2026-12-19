@@ -12,6 +12,8 @@
   fallback (`SUBSTITUTED:`) or is `REFUSED:`. The orchestrator briefing takes
   the writers' model, pool and fallback from the roster. `horch cost` prices
   Neon.
+- Fix: `antigravity` runs on Gemini Hydrogen (`gemini-4-hydrogen-medium`).
+  agy no longer lists `gemini-3.8-flash`, so horch refused the teammate.
 
 ## v0.7.11 - 2026-12-19
 

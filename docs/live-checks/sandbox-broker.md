@@ -17,7 +17,7 @@ scripts/live/sandbox-broker.sh
 It needs `claude` and `agy`, each with its login, `git`, `perl` and `python3`.
 A missing harness is `SKIP`. The 2 panes are paid: 1 short Claude session
 (`CLAUDE_MODEL`, default `sonnet`) and 1 short agy session (`AGY_MODEL`,
-default `gemini-3.8-flash`). Each session runs 1 shell script.
+default `gemini-4-hydrogen-medium`). Each session runs 1 shell script.
 
 The script uses the binaries of this worktree, not the installed `horch`. It
 starts them with `env -i`, its own state root (`~/.local/state/hlb`, removed at
