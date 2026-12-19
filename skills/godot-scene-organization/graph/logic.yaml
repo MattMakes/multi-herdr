@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-scene-organization
 source_digest: "sha256:7824e9b386ab534a39ba85ca81fdbffbe8161ad82119fed7326af47041f82e4a"
 kind: reference
+category: godot
 intent: >-
   Reference for structuring Godot 4.3+ scene trees: one responsibility per
   scene, composition versus inheritance, when to split a scene, signals up,

@@ -503,3 +503,55 @@ fn a_findability_outcome_prints_the_word_that_the_json_report_carries() {
         );
     }
 }
+
+fn alpha_without_category(origin: Origin) -> (Inputs, PathBuf) {
+    let (f, path) = broken_alpha("category: general\n", "");
+    let mut inputs = f.inputs();
+    for source in inputs.skills.iter_mut().filter(|s| s.id == "alpha") {
+        source.origin = origin;
+    }
+    (inputs, path)
+}
+
+#[test]
+fn a_user_skill_with_no_category_reads_as_general_with_1_notice() {
+    let (inputs, path) = alpha_without_category(Origin::User);
+    let report = check(&inputs, &Targets::default());
+    assert!(report.problems.is_empty(), "{:#?}", report.problems);
+    assert_eq!(
+        report.logic_warnings.len(),
+        1,
+        "{:#?}",
+        report.logic_warnings
+    );
+    let w = &report.logic_warnings[0];
+    assert_eq!(w.kind, LogicWarningKind::MissingCategory);
+    assert_eq!(w.file, path);
+    for word in ["'alpha'", "general", "category"] {
+        assert!(w.message.contains(word), "{word:?} not in {w:#?}");
+    }
+    let graph = assemble(&inputs);
+    let logic = graph.skills["alpha"].logic.as_ref().unwrap();
+    assert_eq!(logic.category(), horch_core::skill_graph::Category::General);
+}
+
+#[test]
+fn fu_b02_a_bundled_skill_with_an_omitted_category_fails() {
+    let (inputs, path) = alpha_without_category(Origin::Builtin);
+    let report = check(&inputs, &Targets::default());
+    assert_one_problem(&report, &path, 1, &["'alpha'", "category", "game-design"]);
+    assert!(report.verdict().is_err());
+}
+
+#[test]
+fn fu_b02_an_unknown_category_of_a_user_skill_still_fails() {
+    let (f, path) = broken_alpha("category: general", "category: cooking");
+    let report = f.check();
+    assert_eq!(report.problems.len(), 1, "{:#?}", report.problems);
+    assert_eq!(report.problems[0].file, path);
+    assert!(
+        report.problems[0].message.contains("cooking"),
+        "{:#?}",
+        report.problems
+    );
+}

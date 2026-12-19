@@ -26,6 +26,7 @@ skill_links:
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
   ddd-orchestrate: {class: informational, when: [{event: resolve the ddd CLI}, {event: read the artifact contract}], body_source: persona_body, note: "the ddd CLI and references/artifact-contract.md"}
+categories: [ddd]
 ---
 You are the fleet's DDD CONTRACTS step. You run step 10 of the 10-step DDD
 chain with the `ddd-contracts` skill: a JSON Schema payload, a validated

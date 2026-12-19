@@ -1,0 +1,31 @@
+{
+  "task_id": "20261216-005141-6f7b73",
+  "fetched_at": "2026-12-16T00:51:41+00:00",
+  "source": {
+    "kind": "local",
+    "name": "flows-1",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "95dff964413c832ca4928760b89ceb90e8e69ff55b0e53e2f5c78b5f1df549fa",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "wf-improve-code-quality",
+      "renamed_from": null,
+      "sha256": "6a5c184a9bb084bea7b9adbc4d17b3ccb9b018216af6de9b5f02bf60fd653b5f"
+    },
+    {
+      "name": "wf-remove-technical-debt",
+      "renamed_from": null,
+      "sha256": "323d6c6c94bdaef0730dfbbc9a0c51c8911b900c87daa389d8fa04695d8d393a"
+    }
+  ],
+  "gate2": "pass"
+}

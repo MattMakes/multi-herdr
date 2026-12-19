@@ -46,7 +46,7 @@ fn builtin() -> Roster {
 
 fn teammate_file(name: &str, agent: &str, extra: &str) -> String {
     format!(
-        "---\nname: {name}\nbrief_description: test teammate\noffered: false\nbase: fleet-worker\nagent: {agent}\nmodel: m\n{extra}---\nbody\n"
+        "---\nname: {name}\nbrief_description: test teammate\noffered: false\nbase: fleet-worker\nagent: {agent}\nmodel: m\ncategories: [general]\n{extra}---\nbody\n"
     )
 }
 

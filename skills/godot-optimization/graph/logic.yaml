@@ -1,7 +1,8 @@
 schema_version: 1
 skill: godot-optimization
-source_digest: "sha256:f77d2f46cc65c7798aba38d902c093fa2fcbd42fe2784600cd4992f14f128581"
+source_digest: "sha256:ed4b72a039c3969dabecefef76cb1966eda4d35d0d86cac6c45c83586500b68b"
 kind: reference
+category: godot
 intent: >-
   Reference for Godot performance work: the CPU profiler and monitors, draw
   call reduction, physics tuning, GDScript hot-path patterns, memory and

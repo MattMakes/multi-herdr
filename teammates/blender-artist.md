@@ -66,6 +66,7 @@ env:
   # `blender` on PATH, else /Applications/Blender.app on macOS. The pane and
   # the Blender MCP server inherit it. Not found: the launch leaves it unset.
   BLENDER_PATH: "{path_of:blender}"
+categories: [blender]
 ---
 You are the fleet's BLENDER ARTIST. You make 3D assets in Blender for the
 Unreal Engine team: you model, retopologize, UV-unwrap, build collision hulls

@@ -5,10 +5,10 @@ description: Use when adding or changing behavior that needs a regression test, 
 
 # Tdd
 
-Prove that a test detects the required behavior before relying on it to validate implementation. Use the project's existing test framework and conventions.
+Prove that a test detects the required behavior before relying on it to validate implementation. Use the project's existing test framework and conventions. Every test follows `code-standard` rule 8 (tests).
 
 1. Identify one externally observable behavior or invariant from the requirement. For a bug, capture the smallest reliable reproduction; for a refactor, preserve the existing contract.
-2. Write a focused test with realistic inputs and a specific outcome. Exercise real application code. Substitute only genuinely external or nondeterministic boundaries; avoid assertions that merely restate the mock setup.
+2. Write a focused test with realistic inputs and a specific outcome. Substitute only genuinely external or nondeterministic boundaries.
 3. Run the focused test and inspect its failure. A syntax/import/setup error is not the intended red result. Fix the fixture or setup until the failure demonstrates the missing behavior. If it already passes, establish whether the requirement is already satisfied or the test fails to exercise it.
 4. Implement the smallest complete behavior and rerun the test. Keep the assertion stable unless evidence shows it encoded the wrong requirement; do not weaken tests to accommodate a defect.
 5. Refactor only after green, preserving observable behavior. Run the related regression suite and required checks after substantive changes.

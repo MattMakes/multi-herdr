@@ -29,12 +29,16 @@ Small, mechanical removal of duplication gives a design where each behavior live
 
 Pseudo-code, step 5: make 2 similar methods identical.
 
+Before:
+
 ```text
-# before
 UsersExport.row(u)  = quote(u.name) + "," + quote(u.email) + "\n"
 OrdersExport.row(o) = quote(o.id)   + "," + quote(o.total) + "\n"
+```
 
-# after: each type gives its fields, and the identical row() moves to the shared place
+After: each type gives its fields, and the identical row() moves to the shared place.
+
+```text
 UsersExport.fields(u)  = [u.name, u.email]
 OrdersExport.fields(o) = [o.id, o.total]
 row(x) = join(map(quote, fields(x)), ",") + "\n"

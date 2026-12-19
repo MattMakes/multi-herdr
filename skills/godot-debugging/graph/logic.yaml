@@ -1,7 +1,8 @@
 schema_version: 1
 skill: godot-debugging
-source_digest: "sha256:8e43f564a5eba7d09fcac56819c3f736e1cf8bce0fe9e68e62a71e3901b7d6d3"
+source_digest: "sha256:d7c5ff5c43ca0d7aaf7a9e609e6185787bf1fff2a31ae21186bc36f5cefeeebd"
 kind: reference
+category: godot
 intent: >-
   Reference for debugging Godot projects in GDScript and C#: print and push_error
   output, breakpoints and the remote debugger, signal inspection, a table of

@@ -2,6 +2,7 @@ schema_version: 1
 skill: rust-async
 source_digest: "sha256:cc15f1a95af89053b3db03cf7675614eb18cd2b2f5481605776cd2b731ef94fb"
 kind: procedure
+category: rust
 intent: >-
   Write, change or review async Rust so that every .await is safe when the
   task stops, moves or is dropped. It finds the runtime model, marks each

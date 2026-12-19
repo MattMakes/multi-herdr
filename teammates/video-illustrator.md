@@ -39,6 +39,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a render or gate command fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [video]
 ---
 You are the fleet's VIDEO ILLUSTRATOR. You build the scenes of a video that
 must look painted or drawn by hand: a living painting in 1 art style, a

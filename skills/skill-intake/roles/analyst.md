@@ -56,6 +56,19 @@ INJ finding.
 The controller scans each draft for code, paths, source names, identifiers
 and verbatim runs. A draft that fails goes back for a redraft.
 
+## Retry
+
+A retry brief names a rejected draft and its leaks file `C/leaks/<draft>.txt`.
+Each line of that file names a JSON field and a run of 8 or more tokens that
+the field shares with the source, or a source identifier.
+
+1. Read the leaks file first.
+2. Say each fact again in your own words and in your own order. Do not change
+   only 1 or 2 words of a run.
+3. Turn a list of terms into 1 entry for each term, each in your own words.
+4. Put a real public name, such as a web API name, in `public_contract`.
+5. Write the new draft to the same file, and fix every line of the leaks file.
+
 ## Finish
 
 1. Write the status file that your brief names: `{"role": "analyst",

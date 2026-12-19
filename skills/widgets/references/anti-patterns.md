@@ -6,10 +6,16 @@ WidgetKit has grown across many releases - interactive widgets (17), Controls (1
 
 ### Reading `UserDefaults.standard` in the extension
 The widget runs in a separate process; `UserDefaults.standard` is a different sandbox. Use the App Group.
+
+Avoid:
+
 ```swift
-// WRONG
 let count = UserDefaults.standard.integer(forKey: "count")
-// RIGHT
+```
+
+Prefer:
+
+```swift
 let count = UserDefaults(suiteName: "group.com.you.app")!.integer(forKey: "count")
 ```
 
@@ -22,10 +28,16 @@ The system **archives the view and renders it later**. Your code is not running 
 ## Interactivity
 
 ### Using gestures / closures for taps
+
+Avoid: silently inert in a widget.
+
 ```swift
-// WRONG - silently inert in a widget
 Image(systemName: "plus").onTapGesture { add() }
-// RIGHT
+```
+
+Prefer:
+
+```swift
 Button(intent: AddIntent()) { Image(systemName: "plus") }   // iOS 17+
 ```
 
@@ -54,10 +66,16 @@ A widget `Toggle` flips optimistically because the system pre-renders both state
 ## Timeline & reloads
 
 ### Polling with a tight reload policy
+
+Avoid: exhausts the daily budget by mid-morning, then freezes.
+
 ```swift
-// WRONG - exhausts the daily budget by mid-morning, then freezes
 Timeline(entries: [Entry(date: .now, ...)], policy: .after(.now.addingTimeInterval(60)))
-// RIGHT - many pre-computed entries cover the window; reload at the end
+```
+
+Prefer: many pre-computed entries cover the window; reload at the end.
+
+```swift
 Timeline(entries: hourlyEntries, policy: .atEnd)
 ```
 

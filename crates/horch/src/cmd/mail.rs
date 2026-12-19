@@ -94,10 +94,16 @@ impl<'a> Courier<'a> {
 
     fn run(&mut self) -> Result<()> {
         loop {
-            super::taskledger_wake::drain_workspace(self.ctx, self.workspace);
+            let busy = super::taskledger_wake::drain_workspace(self.ctx, self.workspace);
             let pending = self.mail.pending()?;
             let role_mail = pending_role_mail(&self.mail);
-            match self.next_step(&pending, &role_mail)? {
+            let empty = pending.is_empty() && role_mail.is_empty();
+            let step = if busy && empty {
+                Step::Wait
+            } else {
+                self.next_step(&pending, &role_mail)?
+            };
+            match step {
                 Step::Stop => return Ok(()),
                 Step::Retry => {}
                 Step::Wait => std::thread::sleep(self.poll),
@@ -146,7 +152,9 @@ impl<'a> Courier<'a> {
 
     fn settle_empty(&self) -> Result<Step> {
         let _ = self.lock.unlock();
-        let still = !self.mail.pending()?.is_empty() || !pending_role_mail(&self.mail).is_empty();
+        let still = super::taskledger_wake::drain_workspace(self.ctx, self.workspace)
+            || !self.mail.pending()?.is_empty()
+            || !pending_role_mail(&self.mail).is_empty();
         if !still || self.lock.try_lock().is_err() {
             return Ok(Step::Stop);
         }

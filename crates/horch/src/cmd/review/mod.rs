@@ -1,42 +1,50 @@
-use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{bail, Context, Result};
-use clap::Args;
+use anyhow::{Context, Result};
+use clap::{Args, Subcommand};
 use horch_core::execution::lifecycle::ReportStatus;
 use horch_core::fsx;
-use horch_core::review::blob::blob_sha;
-use horch_core::review::resolve::{next_round, notes_path, resolve_slug, resolve_target};
-use horch_core::review::session::{ReviewAction, ReviewState};
-use horch_core::review::{
-    format_notes_file, ReviewDecision, ReviewDocument, ReviewNote, ReviewTarget,
-};
+use horch_core::review::resolve::{resolve_slug, resolve_target};
+use horch_core::review::{ReviewDecision, ReviewTarget};
 use horch_core::runtime::RuntimeContext;
 
-mod console;
-mod terminal;
-mod view;
-
-use console::{run_loop, Console, ScriptConsole};
-use terminal::LiveConsole;
-use view::Header;
+mod answer;
+mod assets;
+mod check;
+mod server;
 
 const NOTES_MODE: u32 = 0o644;
 const OPERATOR: &str = "operator";
 
+#[derive(Subcommand)]
+pub enum ReviewCommand {
+    /// Check the walkthrough sidecar of FILE: its schema, its ids, its
+    /// recommended options and its spec_refs. Exits 1 on any problem.
+    Check(check::CheckArgs),
+    /// Answer a question of the operator in an active review thread.
+    Answer(answer::AnswerArgs),
+}
+
 #[derive(Args)]
 pub struct ReviewArgs {
+    #[command(subcommand)]
+    command: Option<ReviewCommand>,
     /// The spec or the ticket map to review.
-    file: PathBuf,
+    #[arg(required = true)]
+    file: Option<PathBuf>,
     /// The plan slug. Default: from the path of FILE.
     #[arg(long, value_name = "SLUG")]
     slug: Option<String>,
     /// The review target. Default: from the path of FILE.
     #[arg(long, value_name = "spec|map", value_parser = parse_target)]
     target: Option<ReviewTarget>,
-    #[arg(long, hide = true)]
-    scripted_stdin: bool,
+    /// Print the page address and do not open a browser.
+    #[arg(long)]
+    no_open: bool,
+    /// The local port of the page. Default: a free port.
+    #[arg(long, value_name = "PORT")]
+    port: Option<u16>,
 }
 
 fn parse_target(text: &str) -> Result<ReviewTarget, String> {
@@ -48,72 +56,27 @@ fn parse_target(text: &str) -> Result<ReviewTarget, String> {
 }
 
 struct Review {
+    file: PathBuf,
     root: PathBuf,
     path: String,
     slug: String,
     target: ReviewTarget,
-    content: Vec<u8>,
 }
 
 impl Review {
     fn load(cwd: &Path, args: &ReviewArgs) -> Result<Review> {
-        let file = cwd.join(&args.file);
-        let content =
-            std::fs::read(&file).with_context(|| format!("reading {}", args.file.display()))?;
+        let given = args.file.as_deref().context("horch review needs a FILE")?;
+        let file = cwd.join(given);
+        std::fs::read(&file).with_context(|| format!("reading {}", given.display()))?;
         let root = repo_root(cwd);
-        let path = reviewed_path(&root, &file, &args.file);
+        let path = reviewed_path(&root, &file, given);
         Ok(Review {
             slug: resolve_slug(&path, args.slug.as_deref())?,
             target: resolve_target(&path, args.target)?,
+            file,
             root,
             path,
-            content,
         })
-    }
-
-    fn round(&self) -> Result<u32> {
-        let dir = self.root.join("ai_docs/plans").join(&self.slug);
-        Ok(next_round(&file_names(&dir)?, self.target))
-    }
-
-    fn header(&self) -> Result<Header> {
-        Ok(Header {
-            path: self.path.clone(),
-            slug: self.slug.clone(),
-            target: self.target,
-            round: self.round()?,
-        })
-    }
-
-    fn write(&self, decision: ReviewDecision, notes: Vec<ReviewNote>) -> Result<(u32, String)> {
-        self.write_from(self.round()?, decision, notes)
-    }
-
-    fn write_from(
-        &self,
-        mut round: u32,
-        decision: ReviewDecision,
-        notes: Vec<ReviewNote>,
-    ) -> Result<(u32, String)> {
-        loop {
-            let path = notes_path(&self.slug, self.target, round);
-            let text = format_notes_file(&ReviewDocument {
-                target: self.target,
-                round,
-                reviewed_path: self.path.clone(),
-                blob_sha: blob_sha(&self.content),
-                decision,
-                notes: notes.clone(),
-            });
-            match write_notes(&self.root.join(&path), &text) {
-                Ok(true) => return Ok((round, path)),
-                Ok(false) => round += 1,
-                Err(error) => {
-                    return Err(error)
-                        .with_context(|| format!("writing {path}. The notes are:\n{text}"))
-                }
-            }
-        }
     }
 }
 
@@ -164,30 +127,35 @@ fn file_names(dir: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
-fn open_console(scripted: bool) -> Result<Box<dyn Console>> {
-    if scripted {
-        return Ok(Box::new(ScriptConsole::new(std::io::stdin().lock())));
+pub fn review(ctx: &RuntimeContext, args: &ReviewArgs) -> Result<ExitCode> {
+    match &args.command {
+        Some(ReviewCommand::Check(check)) => check::check(ctx, check),
+        Some(ReviewCommand::Answer(answer)) => answer::answer(ctx, answer),
+        None => serve(ctx, args),
     }
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        bail!("horch review needs a terminal; run it in a herdr pane");
-    }
-    Ok(Box::new(LiveConsole::open()?))
 }
 
-pub fn review(ctx: &RuntimeContext, args: &ReviewArgs) -> Result<ExitCode> {
+fn serve(ctx: &RuntimeContext, args: &ReviewArgs) -> Result<ExitCode> {
     let review = Review::load(&ctx.paths.current_dir()?, args)?;
-    let header = review.header()?;
-    let mut state = ReviewState::new(&String::from_utf8_lossy(&review.content));
-    let mut console = open_console(args.scripted_stdin)?;
-    let action = run_loop(console.as_mut(), &header, &mut state);
-    drop(console);
-    let ReviewAction::Finish(decision) = action? else {
-        eprintln!("horch review: aborted; no notes file was written");
-        return Ok(ExitCode::FAILURE);
+    let doc = server::Doc {
+        file: review.file,
+        root: review.root,
+        path: review.path,
+        slug: review.slug,
+        target: review.target,
     };
-    let (round, path) = review.write(decision, state.notes)?;
-    println!("{path}");
-    notify(ctx, &notice(review.target, round, decision, &path));
+    let mail = ctx.clone();
+    let send: server::Notify = Box::new(move |line: &str| notify(&mail, line));
+    let running = server::start(doc, &ctx.paths.state_root, args.port.unwrap_or(0), send)?;
+    let url = running.url();
+    println!("{url}");
+    std::io::Write::flush(&mut std::io::stdout())?;
+    if !args.no_open {
+        if let Err(error) = super::telemetry::open_in_browser(ctx, &url) {
+            eprintln!("horch review: the browser did not open ({error:#}); open {url}");
+        }
+    }
+    running.wait();
     Ok(ExitCode::SUCCESS)
 }
 
@@ -195,11 +163,17 @@ fn notice(target: ReviewTarget, round: u32, decision: ReviewDecision, path: &str
     format!("[{OPERATOR}] NOTE: Review {target} round {round} is {decision}: {path}")
 }
 
-fn notify(ctx: &RuntimeContext, line: &str) {
+fn notify(ctx: &RuntimeContext, line: &str) -> bool {
     match super::messaging::tell_as(ctx, Some(OPERATOR.into()), "orchestrator", line) {
-        Ok(ReportStatus::Delivered) => {}
-        Ok(ReportStatus::Queued(cause)) => eprintln!("horch review: mail queued ({cause})"),
-        Err(error) => eprintln!("horch review: no mail was sent ({error:#})"),
+        Ok(ReportStatus::Delivered) => true,
+        Ok(ReportStatus::Queued(cause)) => {
+            eprintln!("horch review: mail queued ({cause})");
+            true
+        }
+        Err(error) => {
+            eprintln!("horch review: no mail was sent ({error:#})");
+            false
+        }
     }
 }
 
@@ -209,10 +183,12 @@ mod tests {
 
     fn args(file: &str, slug: Option<&str>, target: Option<ReviewTarget>) -> ReviewArgs {
         ReviewArgs {
-            file: file.into(),
+            command: None,
+            file: Some(file.into()),
             slug: slug.map(Into::into),
             target,
-            scripted_stdin: true,
+            no_open: true,
+            port: None,
         }
     }
 
@@ -260,41 +236,6 @@ mod tests {
         assert!(error("docs/specs/none.md").contains("reading docs/specs/none.md"));
         std::fs::write(repo.path().join("README.md"), "x").unwrap();
         assert!(error("README.md").contains("--slug <slug>"));
-    }
-
-    #[test]
-    fn story_6_a_later_round_does_not_replace_an_earlier_one() {
-        let repo = repo();
-        let review = Review::load(repo.path(), &args("docs/specs/retry.md", None, None)).unwrap();
-        for round in 1..=2 {
-            let (got, path) = review.write(ReviewDecision::Dismissed, vec![]).unwrap();
-            assert_eq!(got, round);
-            assert_eq!(path, format!("ai_docs/plans/retry/review-spec-{round}.md"));
-            assert!(repo.path().join(path).is_file());
-        }
-        assert_eq!(review.header().unwrap().round, 3);
-    }
-
-    #[test]
-    fn overlapping_writers_do_not_replace_review_notes() {
-        let repo = repo();
-        let review = Review::load(repo.path(), &args("docs/specs/retry.md", None, None)).unwrap();
-        let first_round = review.round().unwrap();
-        let second_round = review.round().unwrap();
-        assert_eq!(first_round, second_round);
-        let (_, first_path) = review
-            .write_from(first_round, ReviewDecision::Approved, vec![])
-            .unwrap();
-        let first = std::fs::read_to_string(repo.path().join(&first_path)).unwrap();
-        let (round, path) = review
-            .write_from(second_round, ReviewDecision::Dismissed, vec![])
-            .unwrap();
-        assert_eq!(round, second_round + 1);
-        assert!(repo.path().join(path).is_file());
-        assert_eq!(
-            std::fs::read_to_string(repo.path().join(first_path)).unwrap(),
-            first
-        );
     }
 
     #[test]

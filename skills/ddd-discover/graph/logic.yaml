@@ -2,6 +2,7 @@ schema_version: 1
 skill: ddd-discover
 source_digest: "sha256:50796dd1192abcf9f35358c9510abb6d51d266986938f9d2ce4e4a237eede17f"
 kind: workflow
+category: ddd
 intent: >-
   Step 02 of the DDD chain: big-picture EventStorming from understand.json and
   the project docs. Harvest past-tense domain events, enforce 1 timeline,

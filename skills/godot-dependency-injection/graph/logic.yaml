@@ -1,7 +1,8 @@
 schema_version: 1
 skill: godot-dependency-injection
-source_digest: "sha256:36a2e799fc37c4b5ff095adab6c97d9d2badf65552925dea21b3827fe99d876e"
+source_digest: "sha256:66db2572fefadf46e35f83bf6abf25605affb4477617980e920ae3995a71d015"
 kind: reference
+category: godot
 intent: >-
   Reference for wiring dependencies between Godot 4.3+ systems: when to use an
   autoload, @export injection, a service locator or scene injection, the

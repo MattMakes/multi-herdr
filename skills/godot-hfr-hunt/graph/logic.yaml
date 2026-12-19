@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-hfr-hunt
 source_digest: "sha256:c89aaa0be0ef2ede7d8edec4c6a4fc2ab041cf9f40aaeb90d513906f1ea7a531"
 kind: workflow
+category: godot
 intent: >-
   Find and remove what keeps a Godot 4.7 game from 200 to 300 fps by working on
   frame time in milliseconds, never on average FPS. Uncap the run, record 1 fixed

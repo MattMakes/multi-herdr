@@ -5,7 +5,7 @@ description: Use when horch ledger complexity or the complexity-sweep finish ste
 
 # Complexity sweep
 
-The complexity-sweep finish step runs the project's analyzer on every function that your diff changes. TypeScript, JavaScript and Python go to the static analyzer with the nearest config. Rust goes to Clippy. GDScript goes to `scripts/godot/gdcomplexity.py`. This skill gives the shapes that clear findings. Longer synthetic before/after examples are in `references/examples.md`.
+The complexity-sweep finish step runs the project's analyzer on every function that your diff changes. TypeScript, JavaScript and Python go to the static analyzer with the nearest config. Rust goes to Clippy. GDScript goes to `scripts/godot/gdcomplexity.py`. This skill gives the shapes that clear findings. `code-standard` rule 4 (function shape) and rule 8 (tests) govern every refactor here. Longer synthetic before/after examples are in `references/examples.md`.
 
 ## 1. Workflow
 
@@ -13,7 +13,7 @@ The complexity-sweep finish step runs the project's analyzer on every function t
 2. Read every finding. The finish note shows at most 10. Fix all of them, not only the 10 that finish displays.
 3. For each finding, confirm that its line is a function definition in your diff. If the line is a comment, a call or an expression, the parser is wrong. Report it to the orchestrator with the file, the line and the metric. Do not rewrite the code.
 4. Pick the matching shape in section 2. Use the threshold from the nearest config, not a remembered number.
-5. Refactor. Each extracted function must do 1 job that you can name, and take its inputs as parameters.
+5. Refactor by `code-standard` rule 4. Each extracted function takes its inputs as parameters.
 6. Run `horch ledger complexity` again. Repeat steps 2 to 5 until it exits 0.
 7. Run the project tests. A refactor that breaks a test is not done.
 8. Commit, then run `horch ledger finish`.

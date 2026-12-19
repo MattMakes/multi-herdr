@@ -1,0 +1,135 @@
+schema_version: 1
+skill: book-made-to-stick
+source_digest: "sha256:139e88c294b243994611b23f26b1ae3231df90b44cd8be43b490d1d3d0a33667"
+kind: procedure
+category: product
+intent: >-
+  Score a message on six traits from 1 to 10, name its band out of 60, flag
+  insider gaps, fix the weakest traits and rewrite it. When the format is
+  named, map each trait to a part of that format, and never invent a figure.
+triggers:
+  - phrase: "make a pitch, tagline or landing page message memorable"
+    when: "a message must be understood at once, remembered and acted on"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "readers shrug or lose the point"
+    when: "an audience forgets the message or trips over specialist words"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "insider words and skipped background"
+    when: "the author knows the subject too well to see what a newcomer misses"
+    depth: 1
+    source: {file: references/expert-blind-spot.md, section: Flags}
+  - phrase: "map the traits to a landing page, demo, email or help article"
+    when: "the task names the format the message appears in"
+    depth: 1
+    source: {file: references/formats.md}
+  - phrase: "credible claim with no data"
+    when: "the message needs proof and no figure was supplied"
+    depth: 1
+    source: {file: SKILL.md, section: Honesty rules}
+skill_links:
+  - type: composes_with
+    target: landing-page
+    class: informational
+    when: ["the message is the headline or the sections of a landing page"]
+    reason: "landing-page sets the page structure; this skill tests whether its message sticks."
+  - type: composes_with
+    target: writing-for-interfaces
+    class: informational
+    when: ["the message is an onboarding screen or other text inside software"]
+    reason: "writing-for-interfaces owns interface copy rules; this skill scores how memorable the copy is."
+  - type: composes_with
+    target: brand-identity
+    class: informational
+    when: ["the message must follow a defined voice and positioning"]
+    reason: "brand-identity sets voice and positioning, which the rewrite keeps."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Get the message and its core idea."
+    entry_conditions: ["a message is to be coached"]
+    exit_conditions: ["the draft and its core idea are known"]
+    steps:
+      - id: get-draft
+        when: "coaching starts"
+        do: "Take the draft from the task or ask the orchestrator for it; with no draft, agree a brief (audience, point, action, known facts) and write a first draft from it."
+        check: "a draft is in hand, given or written from the agreed brief"
+        source: {file: SKILL.md, section: Before you start}
+      - id: find-core
+        when: "the draft is in hand"
+        do: "State in one sentence what the audience must understand or do."
+        check: "the core idea is one sentence, or its absence is the first finding and the rewrite is marked conditional"
+        needs: [get-draft]
+        source: {file: SKILL.md, section: Workflow}
+  - id: score
+    type: REASON
+    goal: "Score the six traits and check for insider gaps."
+    entry_conditions: ["the core idea is stated"]
+    exit_conditions: ["six marks, a total, a band and the blind-spot flags are known"]
+    steps:
+      - id: score-traits
+        when: "the core idea is stated"
+        do: "Give each trait a whole mark from 1 to 10 against the anchors and add the six marks."
+        check: "the total is between 6 and 60 and matches its band"
+        needs: [find-core]
+        source: {file: references/scoring.md, section: [Anchors, Bands]}
+      - id: check-blind-spot
+        when: "the traits are scored"
+        do: "Flag insider words, skipped steps, abstraction, no reason to care and features without outcomes, quoting the exact words, or for a skipped step the place where the context belongs."
+        check: "each flag cites words or a place in the message, or the report says none"
+        needs: [score-traits]
+        source: {file: references/expert-blind-spot.md, section: Flags}
+  - id: fix
+    type: ACT
+    goal: "Fix the weakest traits and rewrite."
+    entry_conditions: ["the scores and flags are known"]
+    exit_conditions: ["each weak trait has one specific fix and a rewrite exists"]
+    steps:
+      - id: fix-weakest
+        when: "the scores are known"
+        do: "Among the traits the message needs, name the lowest, up to 3 on a tie, and give one specific fix for each with the words to change; a trait low on purpose gets no fix."
+        check: "every listed trait has a fix quoting the message"
+        needs: [score-traits]
+        source: {file: references/trait-fixes.md}
+      - id: map-format
+        when: "the task names the format of the message"
+        do: "Map each trait to a part of the format and use its template, with brackets for facts not supplied."
+        check: "no bracket holds an invented figure"
+        needs: [fix-weakest]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/formats.md}
+      - id: rewrite
+        when: "the fixes are chosen"
+        do: "Rewrite the whole text or its weak parts and show the old wording beside the new."
+        check: "the rewrite keeps the core idea and invents no fact"
+        needs: [fix-weakest]
+        source: {file: SKILL.md, section: [Workflow, Honesty rules]}
+  - id: verify
+    type: VERIFY
+    goal: "Rescore the rewrite."
+    entry_conditions: ["a rewrite is accepted"]
+    exit_conditions: ["the new total and band are shown"]
+    steps:
+      - id: rescore
+        when: "a rewrite or fix is applied"
+        do: "Score all six traits again from the anchors and show the old and new totals and bands."
+        check: "every trait is rescored, not only the fixed ones"
+        needs: [rewrite]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scoring.md, section: Rescore}
+  - id: finalize
+    type: FINALIZE
+    goal: "Deliver the report."
+    entry_conditions: ["the scores, fixes and rewrite exist"]
+    exit_conditions: ["the report follows the report shape"]
+    steps:
+      - id: report
+        when: "the rewrite is done"
+        do: "Report the core idea, the trait table, the total and band, the weakest traits, the blind-spot flags, the fixes and the before and after pair."
+        check: "the report holds every part of the report shape in order"
+        needs: [rewrite, check-blind-spot]
+        source: {file: SKILL.md, section: Report shape}
+findings: []

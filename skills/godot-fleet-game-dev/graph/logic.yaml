@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-fleet-game-dev
 source_digest: "sha256:89c81aca80cfc691474e6ebd1a875760df927fb30c2d315d591b08879b5c5345"
 kind: workflow
+category: godot
 intent: >-
   Fleet method for a Godot 4.7 game built by many agent sessions: 1 worktree
   per plan unit and a fixed loop of import, baseline, small steps, merge,

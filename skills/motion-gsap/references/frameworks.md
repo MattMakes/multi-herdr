@@ -54,10 +54,9 @@ onUnmounted(() => ctx?.revert());
 
 GSAP must run only on the client. `onMounted` runs only on the client, so the Vue pattern above is SSR-safe.
 
-Register plugins once in a client plugin, or in a composable that the components call. A composable can also lazy-load rarely used plugins:
+Register plugins once in a client plugin, or in a composable that the components call. A composable can also lazy-load rarely used plugins. In `composables/useGsap.ts`:
 
 ```typescript
-// composables/useGsap.ts
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
@@ -81,10 +80,12 @@ export function useGsap() {
 }
 ```
 
+In the component, `root` binds to `<main ref="root">` in the template. Revert the context in `onUnmounted`, not in a second `onMounted`:
+
 ```vue
 <script setup>
 const { gsap, loadPlugin } = useGsap();
-const root = ref(null);              // <main ref="root"> in the template
+const root = ref(null);
 let ctx;
 
 onMounted(async () => {
@@ -95,7 +96,7 @@ onMounted(async () => {
   }, root.value);
 });
 
-onUnmounted(() => ctx?.revert());      // unmount, not a second onMounted
+onUnmounted(() => ctx?.revert());
 </script>
 ```
 

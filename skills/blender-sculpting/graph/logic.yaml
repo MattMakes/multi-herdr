@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-sculpting
 source_digest: "sha256:a1f26369d943fef9dfee9e1186e908e3f34f2d6941606d92188538a9fb15b5ed"
 kind: workflow
+category: blender
 intent: >-
   Sculpt organic models, characters, creatures and rocks in Blender 5.2 from
   base mesh to detail, and hand the result to retopology and baking. An agent

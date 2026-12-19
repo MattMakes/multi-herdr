@@ -2,6 +2,7 @@ schema_version: 1
 skill: grill
 source_digest: "sha256:e2377a18121efce2341530e253bf412271d3c58eb9cfcddb201a9c34ee8f9b50"
 kind: procedure
+category: general
 intent: >-
   Reach a shared design with the operator before any spec is written: ask only
   decisions, 1 at a time with a recommended answer, look up facts instead of

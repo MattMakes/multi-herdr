@@ -100,6 +100,40 @@ pub struct ReviewNote {
     pub range: LineRange,
     pub quote: String,
     pub text: String,
+    pub step: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    Approve,
+    Revise,
+    Stop,
+}
+
+impl Verdict {
+    pub fn decision(self, has_notes: bool) -> ReviewDecision {
+        match self {
+            Verdict::Approve if has_notes => ReviewDecision::Annotated,
+            Verdict::Approve => ReviewDecision::Approved,
+            Verdict::Revise => ReviewDecision::Annotated,
+            Verdict::Stop => ReviewDecision::Dismissed,
+        }
+    }
+
+    pub fn next_line(self, target: ReviewTarget) -> String {
+        match self {
+            Verdict::Approve => "Apply the notes and the directions, then start the next step. No second review is needed.".into(),
+            Verdict::Revise => format!("Apply the notes and the directions, then show the revised {target} to the operator again."),
+            Verdict::Stop => "Do not start the next step. Ask the operator.".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Direction {
+    pub title: String,
+    pub answer: String,
+    pub picked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +144,9 @@ pub struct ReviewDocument {
     pub blob_sha: String,
     pub decision: ReviewDecision,
     pub notes: Vec<ReviewNote>,
+    pub verdict: Option<Verdict>,
+    pub directions: Vec<Direction>,
+    pub steps_read: Vec<String>,
 }
 
 pub fn split_lines(text: &str) -> Vec<String> {
@@ -143,10 +180,16 @@ pub fn note_body(text: &str) -> String {
 }
 
 pub fn format_notes_file(doc: &ReviewDocument) -> String {
+    let decision = doc.verdict.map_or(doc.decision, |verdict| {
+        verdict.decision(!doc.notes.is_empty())
+    });
     let mut out = format!(
         "# Review: {}, round {}\n\nReviewed: {}\nBlob: {}\nResult: {}\n",
-        doc.target, doc.round, doc.reviewed_path, doc.blob_sha, doc.decision
+        doc.target, doc.round, doc.reviewed_path, doc.blob_sha, decision
     );
+    if let Some(verdict) = doc.verdict {
+        out.push_str(&format!("Next: {}\n", verdict.next_line(doc.target)));
+    }
     let mut notes: Vec<&ReviewNote> = doc.notes.iter().collect();
     notes.sort_by_key(|note| note.range);
     for (i, note) in notes.into_iter().enumerate() {
@@ -156,10 +199,40 @@ pub fn format_notes_file(doc: &ReviewDocument) -> String {
             note.kind,
             note.range,
             note.quote,
-            note_body(&note.text)
+            tagged_body(note)
         ));
     }
+    let directions: Vec<String> = doc.directions.iter().map(direction_line).collect();
+    push_list(&mut out, "Directions", &directions);
+    push_list(&mut out, "Steps marked as read", &doc.steps_read);
     out
+}
+
+fn tagged_body(note: &ReviewNote) -> String {
+    let body = note_body(&note.text);
+    match &note.step {
+        Some(step) => format!("({step}) {body}"),
+        None => body,
+    }
+}
+
+fn direction_line(direction: &Direction) -> String {
+    let untouched = if direction.picked {
+        ""
+    } else {
+        " (not picked; recommendation)"
+    };
+    format!("{}: {}{untouched}", direction.title, direction.answer)
+}
+
+fn push_list(out: &mut String, heading: &str, items: &[String]) {
+    if items.is_empty() {
+        return;
+    }
+    out.push_str(&format!("\n## {heading}\n\n"));
+    for item in items {
+        out.push_str(&format!("- {item}\n"));
+    }
 }
 
 #[cfg(test)]
@@ -172,6 +245,7 @@ mod tests {
             range: LineRange::new(a, b),
             quote: quote.into(),
             text: text.into(),
+            step: None,
         }
     }
 
@@ -183,6 +257,9 @@ mod tests {
             blob_sha: "3f2a9c41d07e5b8a1c6e2f90d4b7a3c5e8f1d2a6".into(),
             decision,
             notes,
+            verdict: None,
+            directions: Vec::new(),
+            steps_read: Vec::new(),
         }
     }
 
@@ -282,6 +359,99 @@ mod tests {
         assert_eq!(split_lines("a\r\nb\n"), ["a", "b"]);
         assert_eq!(split_lines("a\n\nb"), ["a", "", "b"]);
         assert_eq!(split_lines(""), [""]);
+    }
+
+    fn walk_document(verdict: Verdict, notes: Vec<ReviewNote>) -> ReviewDocument {
+        ReviewDocument {
+            verdict: Some(verdict),
+            ..document(ReviewDecision::Approved, notes)
+        }
+    }
+
+    fn line_after<'a>(text: &'a str, prefix: &str) -> &'a str {
+        text.lines()
+            .find_map(|line| line.strip_prefix(prefix))
+            .unwrap_or_else(|| panic!("no {prefix} line in:\n{text}"))
+    }
+
+    #[test]
+    fn a_verdict_sets_the_result_and_the_next_line() {
+        let cases = [
+            (Verdict::Approve, false, "approved", "Apply the notes and the directions, then start the next step. No second review is needed."),
+            (Verdict::Approve, true, "annotated", "Apply the notes and the directions, then start the next step. No second review is needed."),
+            (Verdict::Revise, false, "annotated", "Apply the notes and the directions, then show the revised spec to the operator again."),
+            (Verdict::Stop, true, "dismissed", "Do not start the next step. Ask the operator."),
+        ];
+        for (verdict, with_notes, result, next) in cases {
+            let notes = if with_notes { example_notes() } else { vec![] };
+            let text = format_notes_file(&walk_document(verdict, notes));
+            assert_eq!(line_after(&text, "Result: "), result, "{text}");
+            assert_eq!(line_after(&text, "Next: "), next, "{text}");
+            assert!(
+                text.contains(&format!("Result: {result}\nNext: {next}\n")),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_revise_line_names_the_target() {
+        let doc = ReviewDocument {
+            target: ReviewTarget::Map,
+            ..walk_document(Verdict::Revise, vec![])
+        };
+        let text = format_notes_file(&doc);
+        assert!(
+            line_after(&text, "Next: ").contains("the revised map"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_note_from_a_step_carries_the_step_tag() {
+        let mut notes = example_notes();
+        notes[0].step = Some("overview".into());
+        let text = format_notes_file(&walk_document(Verdict::Revise, notes));
+        assert!(
+            text.contains("N1 change L12-L14 \"As an operator, I want the retry limit in the con\"\n(overview) Read the limit"),
+            "{text}"
+        );
+        assert!(text.contains("\"\nIs \"retry forever\""), "{text}");
+    }
+
+    #[test]
+    fn directions_and_read_steps_follow_the_notes() {
+        let doc = ReviewDocument {
+            directions: vec![
+                Direction {
+                    title: "Where does the limit live?".into(),
+                    answer: "Config file".into(),
+                    picked: true,
+                },
+                Direction {
+                    title: "Backoff".into(),
+                    answer: "Exponential".into(),
+                    picked: false,
+                },
+                Direction {
+                    title: "Cap".into(),
+                    answer: "none".into(),
+                    picked: true,
+                },
+            ],
+            steps_read: vec!["problem".into(), "solution".into()],
+            ..walk_document(Verdict::Approve, example_notes())
+        };
+        let text = format_notes_file(&doc);
+        let expected = "Remove this section. It repeats the Solution.\n\n## Directions\n\n- Where does the limit live?: Config file\n- Backoff: Exponential (not picked; recommendation)\n- Cap: none\n\n## Steps marked as read\n\n- problem\n- solution\n";
+        assert!(text.ends_with(expected), "{text}");
+    }
+
+    #[test]
+    fn empty_directions_and_read_steps_write_no_section() {
+        let text = format_notes_file(&walk_document(Verdict::Approve, vec![]));
+        assert!(!text.contains("##"), "{text}");
+        assert!(text.ends_with("No second review is needed.\n"), "{text}");
     }
 
     #[test]

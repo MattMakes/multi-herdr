@@ -6,6 +6,21 @@ You want the orchestrator to be able to spawn a new persona: a markdown file
 in `teammates/` with launch settings in its frontmatter and the prompt in its
 body.
 
+## Role-split test
+
+Add a new teammate only when all 3 are true. Otherwise sharpen the persona
+of the closest existing teammate, and stop here.
+
+1. The work needs a different launch: another model, effort, tool set,
+   permission mode or phase.
+2. No existing persona can hold the new rules without contradicting the
+   rules it already has.
+3. The orchestrator can tell from 1 `brief_description` line when to pick
+   the new teammate over the closest one.
+
+Each new teammate costs the orchestrator 1 roster line on every run, so a
+rule that fits an existing persona goes there.
+
 ## Before you start
 
 - `teammates/README.md`, sections "Rules" and "Adding a specialist".
@@ -24,7 +39,11 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
 2. Edit the frontmatter. Write `brief_description` first: 1 line, at most
    120 characters, "when would I reach for this?". It is the only field the
    orchestrator reads. Set `agent`, `model`, `effort`, `phase`, `skills`,
-   `permission_mode` and tools. Drop `generic:` for a specialist. Do not use
+   `permission_mode` and tools. Drop `generic:` for a specialist. A
+   specialist sets `categories:` to 1 or 2 different values (the words of
+   `teammates/_template.md`). A `generic: true` teammate writes no
+   `categories:`. `horch teammates --check` fails on either mistake, and on a
+   category other than `general` that no specialist holds. Do not use
    `fable` or `gpt-6-astra`: only the orchestrator and the 2 code-defined
    creative seats may use them, and adding a file cannot grant a seat.
    Optional skill fields (see [Skill fields](#skill-fields)):
@@ -46,7 +65,9 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
    under it.
 3. Write the body: the persona only. Do not restate the `horch tell` /
    `horch note` / `horch done` protocol; `teammates/_base/fleet-worker.md`
-   owns it.
+   owns it. Include 1 line that starts `Not responsible for:` and names the
+   work this teammate hands off, and the teammate that takes it. Check: the
+   body has that line.
 4. Do not register it in Rust. `crates/horch-core/build.rs` globs
    `teammates/`. Check: `cargo build --workspace --bins` and then
    `./target/debug/horch teammates --check` exits 0, and

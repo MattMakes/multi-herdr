@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-render
 source_digest: "sha256:f8109a4edf22f5f7c955e616dce492ed1ede85397042f158674652d29ab2f9de"
 kind: workflow
+category: video
 intent: >-
   Turn a video project pack (timeline.json, scene pages, capture plates and
   audio/mix.wav) into render/master.mp4 and the publish pack. The workflow

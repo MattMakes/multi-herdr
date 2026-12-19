@@ -5,7 +5,7 @@ use serde::Serialize;
 use super::idle_nudge;
 use super::model::{EventKind, OutboxEvent, ProgressSource, RunStatus, Verdict};
 use super::orchestrator_heartbeat::{self, Lists};
-use super::outbox::{self, Wake};
+use super::outbox::Wake;
 use super::runs::Run;
 use super::sql_words::{self, word};
 use super::store::{optional, Store};
@@ -73,6 +73,7 @@ pub struct Checked {
     pub first_stall: bool,
     pub pane_id: Option<String>,
     pub nudge: bool,
+    pub permission: Option<String>,
 }
 
 const HERDR_ONLY: &str = "herdr shows working";
@@ -230,6 +231,7 @@ fn check_worker(
     let nudge = record_check(store, &look, verdict, &note, source, round)?;
     let mut c = checked(w, p.as_ref(), task, verdict, note, round);
     c.nudge = nudge;
+    c.permission = o.screen.as_deref().and_then(permission_prompt);
     Ok(Some(c))
 }
 
@@ -252,7 +254,57 @@ fn checked(
         changed: p.is_none_or(|p| p.verdict != verdict.as_str()),
         pane_id: w.pane_id.clone(),
         nudge: false,
+        permission: None,
     }
+}
+
+const PERMISSION_QUESTIONS: [&str; 2] = [
+    "Do you want to proceed?",
+    "Would you like to run the following command?",
+];
+
+pub fn permission_prompt(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().map(bare).collect();
+    let asked = lines
+        .iter()
+        .rposition(|l| PERMISSION_QUESTIONS.iter().any(|q| l.contains(q)))?;
+    let after = &lines[asked + 1..];
+    if !after.iter().any(|l| is_first_choice(l)) {
+        return None;
+    }
+    let command = after
+        .iter()
+        .find_map(|l| l.strip_prefix("$ "))
+        .or_else(|| bash_command(&lines[..asked]))
+        .unwrap_or(lines[asked]);
+    Some(command.trim().to_string())
+}
+
+fn bare(line: &str) -> &str {
+    line.trim_matches(|c: char| c.is_whitespace() || "│┃╭╮╰╯─".contains(c))
+}
+
+fn is_first_choice(line: &str) -> bool {
+    line.trim_start_matches(['❯', '›', '>', ' '])
+        .starts_with("1. Yes")
+}
+
+fn bash_command<'a>(before: &[&'a str]) -> Option<&'a str> {
+    let header = before.iter().rposition(|l| *l == "Bash command")?;
+    before[header + 1..].iter().find(|l| !l.is_empty()).copied()
+}
+
+pub fn permission_wake(c: &Checked) -> Option<Wake> {
+    let command = c.permission.as_deref()?;
+    let who = c.role.as_deref().unwrap_or(&c.worker_id);
+    let text = format!(
+        "[horch] NOTE: {who} on {} waits at a permission prompt in pane {}: {command}. \
+         Answer it in the pane, or tell {who} what to do instead.",
+        c.task.as_deref().unwrap_or("its task"),
+        c.pane_id.as_deref().unwrap_or("(none)"),
+    );
+    let subject = format!("permission:{}", c.worker_id);
+    Some(Wake::new(OutboxEvent::Question, subject, text).on_board(command.to_string()))
 }
 
 fn since(w: &Worker, p: Option<&Prev>, now: &str) -> String {
@@ -761,65 +813,108 @@ pub fn startable_rewake(
     now: &str,
     seen: &mut Option<Sighting>,
 ) -> Result<Option<Wake>> {
-    let plan: Vec<tasks::PersonaPlan> = tasks::plan_workers(conn, &run.run_id)?
-        .into_iter()
-        .filter(|p| p.spawn > 0)
-        .collect();
-    if plan.is_empty() {
+    let Some(set) = ReadySet::read(conn, run)? else {
         *seen = seen
             .take()
             .filter(|s| s.heartbeat_checked.is_some())
             .map(|s| Sighting::of(String::new(), String::new(), Some(&s)));
         return Ok(None);
+    };
+    let wake = set.wake(
+        now,
+        format!(
+            "[horch] NOTE: Tasks can start, and no worker is on its way to them for {REWAKE_AFTER_S} s: {}. Spawn: {}.",
+            set.ready.join(", "),
+            set.spawn.join(", ")
+        ),
+    );
+    let state = set.fingerprint();
+    if seen.as_ref().is_none_or(|s| s.board != state) {
+        *seen = Some(Sighting::of(state, now.to_string(), seen.as_ref()));
     }
-    let board = outbox::board(conn, &run.run_id, true)?;
-    if seen.as_ref().is_none_or(|s| s.board != board) {
-        *seen = Some(Sighting::of(board.clone(), now.to_string(), seen.as_ref()));
-    }
-    let ready: Vec<String> = tasks::startable(conn, &run.run_id)?
-        .iter()
-        .map(|t| t.short())
-        .collect();
-    let ready = ready.join(",");
-    let mut since = seen.as_ref().map(|s| s.since.clone()).unwrap_or_default();
-    if let Some(first) = first_wake_at(conn, run, &ready, &board)? {
-        since = since.min(first);
-    }
-    if util::seconds_between(&since, now).is_none_or(|age| age < REWAKE_AFTER_S) {
+    let since = seen.as_ref().map(|s| s.since.as_str()).unwrap_or_default();
+    if util::seconds_between(since, now).is_none_or(|age| age < REWAKE_AFTER_S) {
         return Ok(None);
     }
-    let spawn: Vec<String> = plan
-        .iter()
-        .map(|p| {
-            if p.replaces.is_empty() {
-                format!("{} x{}", p.persona, p.spawn)
-            } else {
-                format!(
-                    "{} x{} (--replaces {})",
-                    p.persona,
-                    p.spawn,
-                    p.replaces.join(", ")
-                )
-            }
-        })
-        .collect();
-    let text = format!(
-        "[horch] NOTE: Tasks can start, and no worker is on its way to them for {REWAKE_AFTER_S} s: {}. Spawn: {}.",
-        ready.replace(',', ", "),
-        spawn.join(", ")
-    );
-    Ok(Some(
-        Wake::new(OutboxEvent::Startable, format!("rewake:{ready}"), text).on_board(board),
-    ))
+    let due =
+        orchestrator_heartbeat::repeat_due(conn, run, &can_start_prefix(run), &wake, now, false)?;
+    Ok(due.then_some(wake))
 }
 
-fn first_wake_at(conn: &Connection, run: &Run, ready: &str, board: &str) -> Result<Option<String>> {
-    let first = Wake::new(OutboxEvent::Startable, ready, "").on_board(board.to_string());
-    optional(conn.query_row(
-        "SELECT created_at FROM outbox WHERE key = ?1",
-        [outbox::key(&run.run_id, &first)],
-        |r| r.get(0),
-    ))
+pub fn startable_nudge(conn: &Connection, run: &Run, now: &str) -> Result<Option<Wake>> {
+    let Some(set) = ReadySet::read(conn, run)? else {
+        return Ok(None);
+    };
+    let wake = set.wake(now, format!("[horch] {}", set.line()));
+    let due =
+        orchestrator_heartbeat::repeat_due(conn, run, &can_start_prefix(run), &wake, now, false)?;
+    Ok(due.then_some(wake))
+}
+
+const CAN_START: &str = "can-start:";
+
+fn can_start_prefix(run: &Run) -> String {
+    format!(
+        "{}:{}:{CAN_START}",
+        run.run_id,
+        OutboxEvent::Startable.as_str()
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadySet {
+    pub ready: Vec<String>,
+    pub spawn: Vec<String>,
+}
+
+impl ReadySet {
+    pub fn read(conn: &Connection, run: &Run) -> Result<Option<ReadySet>> {
+        Ok(Some(ReadySet::now(conn, run)?).filter(|set| !set.spawn.is_empty()))
+    }
+
+    pub fn now(conn: &Connection, run: &Run) -> Result<ReadySet> {
+        Ok(ReadySet {
+            ready: tasks::startable(conn, &run.run_id)?
+                .iter()
+                .map(tasks::Task::short)
+                .collect(),
+            spawn: tasks::plan_workers(conn, &run.run_id)?
+                .iter()
+                .filter(|p| p.spawn > 0)
+                .map(spawn_line)
+                .collect(),
+        })
+    }
+
+    pub fn line(&self) -> String {
+        let mut line = format!("NOTE: Tasks can start: {}.", self.ready.join(", "));
+        if !self.spawn.is_empty() {
+            line.push_str(&format!(" Spawn: {}.", self.spawn.join(", ")));
+        }
+        line
+    }
+
+    fn fingerprint(&self) -> String {
+        format!("{:?}", (&self.ready, &self.spawn))
+    }
+
+    fn wake(&self, at: &str, text: String) -> Wake {
+        Wake::new(OutboxEvent::Startable, format!("{CAN_START}{at}"), text)
+            .on_board(self.fingerprint())
+    }
+}
+
+fn spawn_line(p: &tasks::PersonaPlan) -> String {
+    if p.replaces.is_empty() {
+        format!("{} x{}", p.persona, p.spawn)
+    } else {
+        format!(
+            "{} x{} (--replaces {})",
+            p.persona,
+            p.spawn,
+            p.replaces.join(", ")
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -920,8 +1015,37 @@ pub fn attempt_held(conn: &Connection, run: &Run) -> Result<Vec<tasks::Task>> {
             t.status == super::model::TaskStatus::Queued.as_str()
                 && t.held_reason.is_some()
                 && !t.is_parked()
+                && !t.is_operator_hold()
+                && !t.is_gate_hold()
         })
         .collect())
+}
+
+pub const GATE_READY: &str = "gate-ready";
+
+pub fn gate_wakes(conn: &Connection, run: &Run) -> Result<Vec<Wake>> {
+    let mut out = Vec::new();
+    for t in tasks::of_run(conn, &run.run_id)? {
+        let Some(question) = t.gate_question() else {
+            continue;
+        };
+        let done = super::model::TaskStatus::Done.as_str();
+        if tasks::blockers(conn, &t.task_id)?
+            .iter()
+            .any(|b| b.status != done)
+        {
+            continue;
+        }
+        let text = format!(
+            "[horch] QUESTION: {n} waits at an operator gate: {question}. Its blockers are done. Ask the operator, then open the gate with horch ledger requeue {n} \"<reason>\".",
+            n = t.short()
+        );
+        out.push(
+            Wake::new(OutboxEvent::Held, format!("gate:{}", t.task_id), text)
+                .on_board(GATE_READY.into()),
+        );
+    }
+    Ok(out)
 }
 
 pub fn held_state(t: &tasks::Task) -> String {
@@ -1460,6 +1584,90 @@ mod tests {
         check_run_at(s, run, &obs, false, now).unwrap().remove(0)
     }
 
+    const CLAUDE_PROMPT: &str = "\
+╭──────────────────────────────────────────────╮
+│ Bash command                                 │
+│                                              │
+│   cargo build --workspace                    │
+│   Build every crate                          │
+│                                              │
+│ Do you want to proceed?                      │
+│ ❯ 1. Yes                                     │
+│   2. No, and tell Claude what to do (esc)    │
+╰──────────────────────────────────────────────╯
+";
+
+    const CODEX_PROMPT: &str = "\
+Would you like to run the following command?
+
+  Reason: run the tests
+
+  $ cargo test -p horch-core
+
+› 1. Yes, proceed (y)
+  2. No, and tell Codex what to do differently (esc)
+";
+
+    #[test]
+    fn fu_a29_a_permission_prompt_names_its_command() {
+        assert_eq!(
+            permission_prompt(CLAUDE_PROMPT).as_deref(),
+            Some("cargo build --workspace")
+        );
+        assert_eq!(
+            permission_prompt(CODEX_PROMPT).as_deref(),
+            Some("cargo test -p horch-core")
+        );
+        let unnamed = "Reads outside the working directories are blocked. Do you want to proceed?\n❯ 1. Yes\n  2. No\n";
+        assert_eq!(
+            permission_prompt(unnamed).as_deref(),
+            Some("Reads outside the working directories are blocked. Do you want to proceed?")
+        );
+    }
+
+    #[test]
+    fn fu_a29_a_screen_without_a_choice_is_not_a_permission_prompt() {
+        for screen in [
+            "• Working (3m 00s • esc to interrupt)\n",
+            "The doc asks: Do you want to proceed?\n› \n",
+            "",
+        ] {
+            assert_eq!(permission_prompt(screen), None, "{screen}");
+        }
+    }
+
+    #[test]
+    fn fu_a29_the_permission_wake_names_the_worker_task_and_command_once() {
+        let (_d, mut s, run, w) = setup();
+        s.conn()
+            .execute(
+                "UPDATE workers SET role = 'builder', pane_id = 'p-7' WHERE worker_id = ?1",
+                [&w],
+            )
+            .unwrap();
+        let c = one_check(&mut s, &run, &w, pane("blocked", 1, CLAUDE_PROMPT));
+        assert_eq!(c.permission.as_deref(), Some("cargo build --workspace"));
+
+        let wake = permission_wake(&c).expect("a wake for the prompt");
+        assert_eq!(
+            wake.text,
+            "[horch] NOTE: builder on T-1 waits at a permission prompt in pane p-7: \
+             cargo build --workspace. Answer it in the pane, or tell builder what to do instead."
+        );
+        let written = |s: &mut Store, wake: &Wake| {
+            s.immediate(|tx| crate::taskledger::outbox::write(tx, &run.run_id, wake))
+                .unwrap()
+                .is_some()
+        };
+        assert!(written(&mut s, &wake));
+        assert!(!written(&mut s, &permission_wake(&c).unwrap()));
+        let mut other = c.clone();
+        other.permission = Some("cargo test".into());
+        assert!(written(&mut s, &permission_wake(&other).unwrap()));
+        other.permission = None;
+        assert_eq!(permission_wake(&other), None);
+    }
+
     #[test]
     fn a_check_names_the_workers_task_role_and_pane() {
         let (_d, mut s, run, w) = setup();
@@ -1748,6 +1956,7 @@ mod reconcile_tests {
 
     use super::*;
     use crate::taskledger::model::Actor;
+    use crate::taskledger::outbox;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::NewTask;
     use crate::taskledger::workers::NewWorker;
@@ -1819,7 +2028,7 @@ mod reconcile_tests {
     }
 
     #[test]
-    fn trf_22_a_task_startable_for_2_min_gets_1_rewake_per_board_state() {
+    fn trf_22_a_task_startable_for_2_min_gets_a_rewake_that_backs_off() {
         let (_dir, mut s, run) = world();
         let t0 = crate::clock::now();
         let mut seen = None;
@@ -1834,24 +2043,19 @@ mod reconcile_tests {
         assert!(first.text.contains("Spawn: dev x1."), "{}", first.text);
         assert!(
             outbox::key(&run.run_id, &first)
-                .starts_with(&format!("{}:startable:rewake:", run.run_id)),
+                .starts_with(&format!("{}:startable:can-start:", run.run_id)),
             "{first:?}"
         );
         assert!(write(&mut s, &run, &first).is_some());
 
-        for secs in [150, 180, 600] {
-            let again = rewake(&s, secs, &mut seen).expect("still startable");
-            assert_eq!(
-                outbox::key(&run.run_id, &again),
-                outbox::key(&run.run_id, &first)
-            );
-            assert_eq!(
-                write(&mut s, &run, &again),
-                None,
-                "1 re-wake per board state"
-            );
+        for secs in [150, 180, 600, 1919] {
+            assert_eq!(rewake(&s, secs, &mut seen), None, "{secs} s: back-off");
         }
-        assert_eq!(rows(&s, &run, "startable"), 1);
+        let again = rewake(&s, 1920, &mut seen).expect("30 min after the first");
+        assert!(write(&mut s, &run, &again).is_some());
+        assert_eq!(rewake(&s, 5519, &mut seen), None, "1 h after the second");
+        assert!(rewake(&s, 5520, &mut seen).is_some());
+        assert_eq!(rows(&s, &run, "startable"), 2);
 
         s.immediate(|tx| {
             tasks::add(
@@ -1862,11 +2066,47 @@ mod reconcile_tests {
             )
         })
         .unwrap();
-        assert_eq!(rewake(&s, 610, &mut seen), None, "the board changed");
-        let second = rewake(&s, 730, &mut seen).expect("2 min in the new board state");
+        assert_eq!(rewake(&s, 5530, &mut seen), None, "the ready set changed");
+        let second = rewake(&s, 5650, &mut seen).expect("2 min in the new ready set");
         assert!(second.text.contains("Spawn: dev x2."), "{}", second.text);
         assert!(write(&mut s, &run, &second).is_some());
-        assert_eq!(rows(&s, &run, "startable"), 2);
+        assert_eq!(rows(&s, &run, "startable"), 3);
+    }
+
+    #[test]
+    fn fu_a07_a_change_outside_the_ready_set_sends_no_new_startable_wake() {
+        let (_dir, mut s, run) = world();
+        let t0 = crate::clock::now();
+        let nudge = |s: &Store, secs| startable_nudge(s.conn(), &run, &at(&t0, secs)).unwrap();
+        let first = nudge(&s, 0).expect("T-1 can start");
+        assert_eq!(
+            first.text,
+            "[horch] NOTE: Tasks can start: T-1. Spawn: dev x1."
+        );
+        assert!(write(&mut s, &run, &first).is_some());
+        let other = s
+            .immediate(|tx| {
+                let mut b = NewTask::work("b", "b.md", "dev");
+                b.blocked_by = vec!["T-1".into()];
+                tasks::add(tx, &run, &b, Actor::Orchestrator)
+            })
+            .unwrap();
+        s.immediate(|tx| tasks::cancel(tx, &other, "not needed"))
+            .unwrap();
+        assert_eq!(nudge(&s, 60), None, "the ready set is the same");
+        assert_eq!(nudge(&s, 1799), None);
+        assert!(nudge(&s, 1800).is_some(), "30 min later");
+        s.immediate(|tx| {
+            tasks::add(
+                tx,
+                &run,
+                &NewTask::work("c", "c.md", "dev"),
+                Actor::Orchestrator,
+            )
+        })
+        .unwrap();
+        let changed = nudge(&s, 61).expect("a new ready set sends at once");
+        assert!(changed.text.contains("T-1, T-3"), "{}", changed.text);
     }
 
     #[test]
@@ -1898,7 +2138,10 @@ mod reconcile_tests {
         let wake = heartbeat(s.conn(), run, at, None, &pane_status, seen).unwrap()?;
         let text = wake.text.clone();
         outbox::write_now(s, &run.run_id, |_| Ok(Some(wake))).unwrap();
-        let sent = outbox::drain(s, outbox::Scope::Run(&run.run_id), |_| Ok(())).unwrap();
+        let sent = outbox::drain(s, outbox::Scope::Run(&run.run_id), |_| {
+            Ok(outbox::Sent::Delivered)
+        })
+        .unwrap();
         assert_eq!(sent.delivered.len(), 1);
         Some(text)
     }
@@ -1953,26 +2196,42 @@ mod reconcile_tests {
     }
 
     #[test]
-    fn trf_22_the_first_startable_wake_dates_the_board_state_after_a_restart() {
+    fn trf_22_the_sent_startable_wake_keeps_the_back_off_after_a_restart() {
         let (_dir, mut s, run) = world();
         let t0 = crate::clock::now();
-        let ready = tasks::startable(s.conn(), &run.run_id).unwrap()[0].short();
-        let board = outbox::board(s.conn(), &run.run_id, true).unwrap();
-        let first = Wake::new(OutboxEvent::Startable, ready, "first").on_board(board);
-        write(&mut s, &run, &first).unwrap();
-        s.conn()
-            .execute("UPDATE outbox SET created_at = ?1", [at(&t0, -100)])
+        let first = startable_nudge(s.conn(), &run, &at(&t0, -100))
+            .unwrap()
             .unwrap();
+        write(&mut s, &run, &first).unwrap();
 
         let mut seen = None;
-        assert_eq!(
-            startable_rewake(s.conn(), &run, &at(&t0, 0), &mut seen).unwrap(),
-            None,
-            "100 s"
-        );
-        assert!(startable_rewake(s.conn(), &run, &at(&t0, 20), &mut seen)
+        for secs in [0, 120, 1699] {
+            assert_eq!(
+                startable_rewake(s.conn(), &run, &at(&t0, secs), &mut seen).unwrap(),
+                None,
+                "{secs} s"
+            );
+        }
+        assert!(startable_rewake(s.conn(), &run, &at(&t0, 1700), &mut seen)
             .unwrap()
             .is_some());
+    }
+
+    #[test]
+    fn fu_a04_an_operator_hold_is_not_an_attempt_hold() {
+        let (_dir, s, run) = world();
+        let t = tasks::resolve(s.conn(), &run.run_id, "T-1").unwrap();
+        tasks::hold(s.conn(), &t, "wait").unwrap();
+        assert!(attempt_held(s.conn(), &run).unwrap().is_empty());
+        let mut seen = None;
+        assert_eq!(
+            startable_rewake(s.conn(), &run, &crate::clock::now_stamp(), &mut seen).unwrap(),
+            None
+        );
+        s.conn()
+            .execute("UPDATE tasks SET held_reason = '2 attempts failed'", [])
+            .unwrap();
+        assert_eq!(attempt_held(s.conn(), &run).unwrap().len(), 1);
     }
 
     fn spawned(

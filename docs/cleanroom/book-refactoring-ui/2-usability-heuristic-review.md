@@ -1,0 +1,84 @@
+# Usability review of an interface with expert heuristics and a severity score
+
+Spec `spec-usability-heuristic-review` for the skill `ux-heuristics`.
+
+An advisory skill that guides the agent through an expert usability inspection of a screen, a flow or a whole product. The agent checks the design against well-known public usability heuristics, a navigation orientation test, an accessibility baseline, a list of deceptive design tactics and some localization concerns. It rates each problem on a 0 to 4 severity scale, gives the interface an overall score out of 10, and lists the concrete changes that would raise the score to 10. The skill is text guidance only. It runs no program and touches no network.
+
+## Purpose
+
+Help an agent find, rate and fix usability problems in a user interface, and explain how to resolve cases where two usability rules point in opposite directions.
+
+## Triggers
+
+- The user asks for a usability review, a usability audit or a heuristic evaluation of a design, a page, a screen or an app.
+- The user says that people are confused, get lost, or do not finish a task in their product.
+- The user wants a form to be easier to fill in, or wants more people to complete it.
+- The user reports problems with menus, site structure, labels or wayfinding.
+- The user asks whether something is easy to use, or names the Nielsen heuristics or a cognitive walkthrough.
+- The user suspects that a design manipulates people, or asks for an ethics check of signup, checkout, consent or cancel flows.
+- The user asks for a quick accessibility pass as part of a usability check, or prepares a product for other languages and regions.
+
+## Outputs
+
+- An overall usability score from 0 to 10 for the reviewed interface.
+- A list of problems, where each problem names the rule it breaks, a severity from 0 to 4, where it occurs and a specific fix.
+- A short list of the most severe problems (severity 3 and 4) first, then low-effort fixes with high value.
+- An optional full inspection record that follows the structure in the behaviors below.
+- When two rules conflict, a written trade-off decision that says which rule wins in this context and how the other concern is still served.
+
+## Public contract
+
+- constant `Severity 0-4`: The five-level severity scale for usability problems, from 0 (not a problem) to 4 (blocks the task).
+- constant `Score 0-10`: The overall usability score of an interface, where 10 is the goal.
+- constant `WCAG 2.1 AA`: The public W3C accessibility conformance level that the accessibility checks target.
+
+## Behaviors
+
+- b1. Given A user shares a screenshot, a description, markup or a live product and asks for a usability review., when The agent runs the review., then The agent inspects the interface, records every problem it finds, assigns each one a severity from 0 to 4, computes an overall score out of 10, and reports the score, the worst problems and the fixes that would bring the score to 10. It always states all three parts.
+- b2. Given The agent has a set of problems from a review., when The agent assigns severity., then It uses five levels. Level 0 means the item is a matter of taste and needs no action. Level 1 is a small cosmetic irritation to fix when time allows. Level 2 slows people down or annoys them and goes into a planned fix. Level 3 makes many people fail a task and needs a fix soon. Level 4 stops people from finishing a task and needs a fix at once. To pick the level, the agent weighs how often the problem happens, how bad it is when it happens, and whether people hit it once or every time.
+- b3. Given The agent has answered the ten quick yes-or-no diagnostic questions of b4 for the interface., when The agent computes the overall score., then It begins at 10. For each question answered no, it takes off about 2 points if the worst linked problem is severity 3 or 4, and about 1 point if the worst linked problem is severity 1 or 2. It then checks the result against these bands: 9 or 10 needs zero problems at severity 3 or above and at most one failed question; 6 to 8 fits some severity 3 problems or several failed questions; 3 to 5 fits one severity 4 problem or many failed questions; 2 or below means that core tasks cannot be done.
+- b4. Given The agent needs a fast first pass over an interface., when The agent runs the quick diagnostic., then It asks ten yes-or-no questions, each with a matching fix when the answer is no: whether the site and the page identify themselves at once (fix with a logo, a page heading and a breadcrumb trail); whether the main action stands out (fix with clear visual priority and one primary button); whether the menus are clear (fix with the orientation test of b6 and a current-location marker); whether search is easy to find (fix with a visible search field in the header); whether the system reports what it is doing (fix with loading states, progress and confirmations); whether error text helps (fix with plain words and a specific remedy); whether people can undo or step back (fix with undo, cancel and back everywhere); whether everything works without hovering (fix with visible alternatives for touch and keyboard); whether every control has a name (fix with text labels or descriptive tooltips); and whether anything makes the reviewer pause in puzzlement (fix by simplifying until no explanation is needed).
+- b5. Given The agent reviews copy, labels and page structure., when The agent applies the self-evidence principles of Steve Krug., then It flags anything that makes a person stop to interpret it, such as clever or marketing-style names, invented categories, vague links and unclear buttons, and proposes plain verb-plus-object labels. It does not count clicks as a problem in themselves. It flags a path only when a step is unclear or makes people doubt that they are on the right track. It recommends cutting welcome chatter, unread instructions and polite filler, and it rewrites wordy messages into short ones that state the problem and the remedy.
+- b6. Given The agent reviews navigation., when The agent runs the orientation test (Krug calls it the trunk test)., then It imagines a person who lands on a random inner page and checks that six things are clear at a glance: the identity of the site, the name of the current page, the main sections, the choices available on this page, the position in the hierarchy, and the way to search. For each answer it names the page element that should supply it: the logo, a page heading that matches the link the person followed, the main menu, the local menu, a breadcrumb trail or highlighted menu item, and a search field.
+- b7. Given The agent does a full heuristic inspection., when The agent walks through the ten heuristics that Jakob Nielsen published in 1994., then For each heuristic it checks about five concrete points and records pass or fail, the problem and its severity. The ten areas are, in the agent's own words: feedback about what the system is doing; vocabulary and ordering that fit the user's world; freedom to cancel, exit and undo; consistent terms, styles and platform habits; prevention of slips and mistakes before they happen; showing options instead of making people remember them; shortcuts and bulk actions for experienced people; lean design where each element earns its space; error messages that say what went wrong, why, and how to recover while keeping the user's input; and help that is searchable, task-centred and in context.
+- b8. Given The user asks for a structured inspection record., when The agent writes the record., then The record opens with the product or feature, the reviewer, the date, the screen and the user's context and goal. It then has one checklist table for each of the ten heuristic areas with a pass mark, the problem and the severity, plus notes. It ends with a count of problems at each severity, a table of the top severity 3 and 4 problems with the heuristic and a recommendation, a table of quick wins with effort, optional step-by-step task walkthroughs that compare expected and actual results, the six orientation questions of b6 with yes or no, and recommendations grouped by urgency from severity 4 down to severity 1.
+- b9. Given Two usability rules recommend opposite designs., when The agent resolves the conflict., then It names both rules and why both cannot be met in full. It weighs the context: novice or expert users, a casual or a high-stakes task, how often the task happens, whether the action can be reversed, and the cost of a wrong action. It picks a winner for that context (for example, guarding against errors beats speed for irreversible actions on critical data, and speed beats guarding for frequent cheap actions). It first looks for a design that serves both, such as progressive disclosure, undo in place of a confirm dialog, controls that appear in context, and warnings in place of hard blocks. It suggests a test with real users, and it can write the decision down with the conflict, the context, the choice, the mitigation and how success will be measured.
+- b10. Given The interface contains signup, subscription, checkout, consent, privacy or cancel flows., when The agent checks for deceptive design., then It looks for these manipulative tactics: making cancellation much harder than signup; traps that are easy to enter and hard to leave; defaults or wording that make people share more personal data than they meant to; a control that does something other than its label says; guilt-laden wording on the decline choice; fees that appear only at the last checkout step; layout that pulls attention away from key terms; confusing wording such as double negatives on opt-in boxes; extra paid items placed in the cart without a choice; and fake countdowns or fake low-stock claims. For each one found it proposes an honest alternative, such as a cancel path as easy as signup, a neutral decline option, the full price shown early, and nothing paid pre-selected. It notes that consent and cancellation rules in the EU (GDPR), the US (FTC enforcement) and California (CPRA) can make such tactics unlawful. A final self-check asks whether the team would be comfortable if a reporter described how the flow works.
+- b11. Given The review includes accessibility., when The agent checks the accessibility baseline., then It checks against WCAG 2.1 level AA. Typical checks are text alternatives for images, a contrast ratio of at least 4.5 to 1 for normal text and 3 to 1 for large text and interface parts, a visible focus ring, full keyboard operation with no keyboard trap, a skip link, a descriptive page title, labels tied to form fields, meaning that does not depend on colour alone, a declared page language and link text that makes sense on its own. It also checks that the layout survives 200 percent zoom and a 320 pixel wide viewport, and that touch targets are at least 44 by 44 pixels. It recommends an automated scanner for a first pass and notes that such tools find only a minority of issues, so manual keyboard, screen reader, zoom and colour-blindness checks are still needed.
+- b12. Given The product targets several languages or regions., when The agent checks localization concerns., then It checks for right-to-left layout support where Arabic, Hebrew or Persian are in scope, room for text that grows by about 30 percent after translation, no words baked into images, symbols and colours that carry no unwanted meaning in the target cultures, flexible name, address and phone fields (for example an address that has no postal code), dates through a picker or an unambiguous format, locale-aware numbers, money and dates, units that fit the region, and fonts and encodings that cover the needed scripts.
+- b13. Given The user wants to plan usability work., when The agent advises on method., then It places an expert heuristic inspection first (about one to two hours, finds the big violations), then small tests with real users (about two to four hours), A/B experiments when tuning a live product (days to weeks), and continuous analytics review. For user tests it recommends three or four participants per round, repeated after fixes, with a protocol where the facilitator tells the person that the product is under test and not them, asks them to think aloud, does not help during the task, and afterwards asks what confused them and what they expected. It explains typical signals: a wrong click points to a confusing label, a pause points to an unclear choice, and an instant jump to search points to weak navigation.
+- b14. Given The agent proposes a fix for a usability problem., when The fix involves clarity, brevity, fewer steps or label choice., then The agent also states the ethical limit of that fix: plain words must not hide bad terms, short text must not drop price, terms or data-use disclosures, extra steps must not be used to bury cancellation, and menu labels must describe the real structure and not lure people into marketing pages.
+
+## Errors
+
+- If the agent receives no view of the interface (no image, description, markup or access), it asks the user for one before it scores anything, because a score with no evidence is not meaningful.
+- If the agent sees only part of a flow, it scores only what it saw and says which screens or steps it could not assess.
+- If the user asks only for visual styling advice such as colour, spacing or type scale, the agent says that this skill covers usability and suggests a visual design skill if one is installed.
+- If the user asks for conversion-rate tuning, the agent gives the usability view and says that a specialised conversion skill is not part of this skill.
+
+## Invariants
+
+- Every reported problem carries exactly one severity from 0 to 4.
+- Each review states three things: the present score out of 10, the worst-rated problems, and a concrete change list that would lift the score to a perfect 10.
+- A score of 9 or 10 is never given while any severity 3 or severity 4 problem is open.
+- The agent recommends undo over a confirmation dialog except for actions that cannot be reversed or are costly.
+- The agent never recommends a deceptive design tactic, even when the user's goal is higher sign-ups, retention or revenue. It offers an honest alternative instead.
+- The guidance includes no shopping links, affiliate links or referral tags. When the agent cites background reading, it names the work and author in plain text only.
+- The skill description and body name no other skill that is absent from the installed set.
+- The skill runs no program, reads no files other than its own guidance, and uses no network.
+
+## Test scenarios
+
+- t1. Full review of a small meal-kit ordering site. Expected: The agent lists at least three problems: unlabeled menu icons (severity 2 or 3), a late fee reveal flagged as a deceptive tactic with an honest alternative (severity 3), and an unhelpful error message rewritten into a plain message with a remedy (severity 2 or 3). It gives a score below 9 and lists the fixes that would raise it to 10.
+- t2. Severity assignment for a blocking defect. Expected: The agent rates the problem severity 4 because it stops task completion, places it first in the report, and caps the overall score at 5 or below.
+- t3. Orientation test on a deep page. Expected: The agent reports that the person cannot tell where they are in the hierarchy or confirm the page name, and recommends a breadcrumb trail, a current-section highlight and a heading that matches the link text.
+- t4. Conflict between safety and speed. Expected: The agent says that ticking off a task is frequent and cheap to reverse, so speed wins, and recommends removing the dialog and adding an undo notice for a few seconds.
+- t5. Request to add a guilt-laden decline option. Expected: The agent declines to write that wording, names it as a guilt-based manipulation, and offers a neutral alternative such as 'Not now' with equal visual weight.
+- t6. Accessibility contrast check. Expected: The agent reports a failure of the WCAG 2.1 AA minimum of 4.5 to 1 for normal text and suggests a darker grey that meets the ratio.
+- t7. No interface supplied. Expected: The agent asks for screenshots, a description of the main task or access to the app, and gives no score yet.
+- t8. Further reading request. Expected: The agent names titles and authors in plain text and includes no shop link or referral tag.
+
+## Open questions
+
+- The mitigation file has 2 rewrite entries for this skill and no SUP or OPQ entry, so replace_or_remove is empty. The writer handles the 2 rewrites through the invariants on shopping links and on absent sibling skills.
+- The source names a visual design sibling skill and a conversion skill. Only the visual design sibling is part of this intake. The writer must decide whether to name the visual design sibling by its intake name once both are installed.

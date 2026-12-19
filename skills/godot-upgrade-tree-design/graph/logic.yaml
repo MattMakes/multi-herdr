@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-upgrade-tree-design
 source_digest: "sha256:3f63ad0642cbed240fa39089d2315b556f173b0f17d766c0d846bea05ba112be"
 kind: workflow
+category: godot
 intent: >-
   Design, price and judge an incremental game's upgrade tree from bot and
   human playtests. A dev-only hub-and-spoke diag tree replaces the shipped

@@ -578,14 +578,19 @@ const bool bFocusable = MyPlainButton->GetIsFocusable();
 ## Common Mistakes
 
 **Not removing the delegate binding when deactivated**
+
+Avoid: leaks bindings, fires after the screen is gone.
+
 ```cpp
-// BAD: leaks bindings, fires after the screen is gone
 void UMyScreen::NativeOnActivated() {
     MyButton->OnClicked().AddUObject(this, &UMyScreen::HandleClick);
     // Never removed!
 }
+```
 
-// GOOD
+Prefer:
+
+```cpp
 void UMyScreen::NativeOnActivated() {
     MyButton->OnClicked().AddUObject(this, &UMyScreen::HandleClick);
 }
@@ -595,11 +600,16 @@ void UMyScreen::NativeOnDeactivated() {
 ```
 
 **Using AddDynamic with UCommonButtonBase::OnClicked()**
-```cpp
-// WRONG: OnClicked() returns FCommonButtonEvent, not a DYNAMIC delegate
-MyButton->OnClicked().AddDynamic(this, &UMyScreen::HandleClick); // Compile error
 
-// CORRECT
+Avoid: OnClicked() returns FCommonButtonEvent, not a DYNAMIC delegate.
+
+```cpp
+MyButton->OnClicked().AddDynamic(this, &UMyScreen::HandleClick); // Compile error
+```
+
+Prefer:
+
+```cpp
 MyButton->OnClicked().AddUObject(this, &UMyScreen::HandleClick);
 ```
 
@@ -611,11 +621,15 @@ Common UI's input routing requires `UCommonGameViewportClient`. Without it the r
 
 Once Common UI is active, avoid calling `GetOwningPlayer()->SetInputMode(FInputModeUIOnly())`. Common UI manages input mode internally through `FUIInputConfig`. Direct calls bypass the activation tree and cause conflicts.
 
-```cpp
-// BAD with Common UI
-GetOwningPlayer()->SetInputMode(FInputModeUIOnly());
+Avoid with Common UI:
 
-// GOOD: return the config from the activatable widget
+```cpp
+GetOwningPlayer()->SetInputMode(FInputModeUIOnly());
+```
+
+Prefer: return the config from the activatable widget.
+
+```cpp
 TOptional<FUIInputConfig> UMyScreen::GetDesiredInputConfig() const {
     return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture);
 }

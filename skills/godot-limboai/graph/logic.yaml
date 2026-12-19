@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-limboai
 source_digest: "sha256:69770459888171c75fde62722368d777389572926bcb43a71df252fa9f4eb8d0"
 kind: reference
+category: godot
 intent: >-
   Reference for the LimboAI addon (v1.8.0, Godot 4.6+): when to pick it over
   a core FSM or Beehave, GDExtension versus module install (C# needs the

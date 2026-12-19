@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-project-context
 source_digest: "sha256:8cafd5b396052486b39688bc9f18f7164c05026c2869cc97f8a23c04de616b71"
 kind: workflow
+category: unreal
 intent: >-
   Create, refresh or repair .agents/ue-project-context.md, the file that every
   other UE skill reads first. Scan the .uproject, Build.cs, Target.cs, Config

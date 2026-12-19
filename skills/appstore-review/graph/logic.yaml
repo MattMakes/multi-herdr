@@ -2,6 +2,7 @@ schema_version: 1
 skill: appstore-review
 source_digest: "sha256:b1c83670dbcc13af3989f04c045245f1a24aa6f9dc4c84d228d0910fd9cbef58"
 kind: workflow
+category: apple
 intent: >-
   Perform an explicitly requested, read-only iOS App Store review audit across
   code and submission metadata, including face data, permission priming,

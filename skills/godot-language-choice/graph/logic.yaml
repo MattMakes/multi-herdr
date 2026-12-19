@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-language-choice
 source_digest: "sha256:0e1ddb401aa5dc8796c13bc26f298d6c2319221429bbbe16baae8fb41549777a"
 kind: procedure
+category: godot
 intent: >-
   Pick GDScript or C# for a Godot 4.7.2 project or system. The default is
   GDScript only. Hard limits (no C# with Web export, experimental C# on

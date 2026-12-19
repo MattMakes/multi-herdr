@@ -1,0 +1,115 @@
+schema_version: 1
+skill: book-jobs-to-be-done
+source_digest: "sha256:201bb51b4c5372e00f3b5042944e5332304ff87e3f882df9adfdf4d149e6f437"
+kind: workflow
+category: product
+intent: >-
+  Find the progress a customer wants in a given circumstance, write it as a
+  solution-free job statement with functional, emotional and social rows, and
+  apply it to switching forces, competition, positioning, pricing, interviews,
+  churn, metrics and team adoption. It also scores a team's practice from 0 to
+  10 and marks each check without evidence as unknown.
+triggers:
+  - phrase: "why do customers buy, switch or cancel"
+    when: "someone asks why people adopt, switch away from or stop using a product"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "who are our real competitors"
+    when: "the request is about rivals outside the category or doing nothing"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "interview customers about a past purchase"
+    when: "the user wants a guide for a timeline or exit interview"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which metrics show customer progress"
+    when: "the user wants job-based metrics instead of feature counts"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "people buy it but never use it"
+    when: "buyers do not come back each time the need returns"
+    depth: 1
+    source: {file: references/forces-and-switching.md, section: Two separate decisions}
+  - phrase: "write a positioning statement from the customer job"
+    when: "the user wants positioning, pricing or copy built from the job"
+    depth: 1
+    source: {file: references/market.md, section: [Positioning template, Pricing, Marketing copy]}
+  - phrase: "customers leave after one success"
+    when: "the user describes a churn pattern"
+    depth: 1
+    source: {file: references/diagnosis.md, section: Churn patterns}
+  - phrase: "convince leadership to adopt the method"
+    when: "the user must win support for the method inside a company"
+    depth: 1
+    source: {file: references/adoption-in-teams.md, section: [Usual objections and replies, Pilot, Phased rollout]}
+  - phrase: "rate our jobs practice"
+    when: "the user wants a 0 to 10 maturity score"
+    depth: 1
+    source: {file: references/scoring.md, section: How to score}
+skill_links:
+  - type: composes_with
+    target: book-continuous-discovery
+    reason: "the job statement and the forces map feed the needs level of an opportunity solution tree."
+  - type: composes_with
+    target: book-inspired-product
+    reason: "a validated job gives an opportunity assessment its problem statement and its outcome metric."
+  - type: composes_with
+    target: product-requirements
+    reason: "product-requirements turns the job and its outcome metric into scoped requirements."
+scenes:
+  - id: frame
+    type: ACQUIRE
+    goal: "Know the customer's circumstance before any job statement exists."
+    entry_conditions: ["a question about why customers buy, use or leave"]
+    exit_conditions: ["the circumstance is stated or asked for"]
+    steps:
+      - id: get-circumstance
+        when: "a job statement is needed and the circumstance is not known"
+        do: "Ask what was going on in the customer's life when they started to look for a way forward. Replace demographic descriptions with a circumstance."
+        check: "the circumstance is a situation, not an age, income or other demographic"
+        source: {file: SKILL.md, section: Workflow}
+  - id: analyse
+    type: REASON
+    goal: "Write the job and its dimensions."
+    entry_conditions: ["the circumstance is known"]
+    exit_conditions: ["a checked job statement and a 3-row dimensions table exist"]
+    steps:
+      - id: write-job-statement
+        when: "the circumstance is known"
+        do: "Fill circumstance, progress and expected outcome. Check that it names no product, brand or solution and sits at the right level."
+        check: "the statement passes both checks of references/job-statements.md"
+        needs: [get-circumstance]
+        source: {file: references/job-statements.md, section: [The three slots, "Check 1: no solution inside the statement", "Check 2: the right level"]}
+      - id: split-dimensions
+        when: "the job statement is written"
+        do: "Write functional, emotional and social rows with evidence, or unknown and the interview that would fill the gap."
+        check: "all 3 rows exist and no row is invented"
+        needs: [write-job-statement]
+        source: {file: references/job-statements.md, section: The 3 dimensions}
+  - id: apply
+    type: ACT
+    goal: "Answer the question with the module that fits it."
+    entry_conditions: ["the job and its dimensions exist"]
+    exit_conditions: ["the answer has the output shape of the module"]
+    steps:
+      - id: apply-module
+        when: "the request needs a forces map, competition map, positioning, interview guide, diagnosis or adoption plan"
+        do: "Open only the reference for the request and produce its output shape."
+        check: "a forces map has 4 forces, a competition map has doing nothing, interview questions are about the past"
+        needs: [split-dimensions]
+        source: {file: SKILL.md, section: [Workflow, Rules that hold for every answer, Output shapes]}
+  - id: score
+    type: VERIFY
+    goal: "Rate the team's practice."
+    entry_conditions: ["a score is asked for or a full analysis is done"]
+    exit_conditions: ["the score, band, failed checks and fixes are reported"]
+    steps:
+      - id: score-practice
+        when: "the user asks for a score, or a full analysis is complete"
+        do: "Score the 7 checks and 3 depth points of references/scoring.md. Ask about each check the facts do not settle."
+        check: "the output reads Score: N/10 (band) and lists 1 fix per failed check"
+        needs: [apply-module]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scoring.md, section: [How to score, Output]}
+findings: []

@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-visual-verification
 source_digest: "sha256:c2c56ced3c3fa83fb0bf920391e6b97979a7450a7f606de13c5b5a8ae594bb11"
 kind: procedure
+category: godot
 intent: >-
   Prove the look of a Godot 4.7 change with real window frames, because headless
   Godot draws nothing: stage the exact state, fix the clock, capture before and

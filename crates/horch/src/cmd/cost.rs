@@ -640,6 +640,27 @@ mod tests {
     }
 
     #[test]
+    fn fu_a20_a_skill_the_gating_closure_offers_is_not_expected() {
+        use horch_core::roster::Teammate;
+        use horch_core::skills::{SkillCatalog, SkillResolution};
+        let teammate = Teammate {
+            name: "baker".into(),
+            skills: vec!["blender-baking".into()],
+            ..Teammate::default()
+        };
+        let resolution =
+            SkillResolution::read(SkillCatalog::bundled().unwrap(), None, None, |_| Ok(()))
+                .unwrap();
+        let plan = resolution.plan(&teammate).unwrap();
+        assert!(plan.activated.len() > 1, "{:?}", plan.activated_ids());
+        let r = Record {
+            skills: plan.activated,
+            ..record("r1", "claude", "baker", None, None)
+        };
+        assert_eq!(expected_of(None, &r), ["blender-baking"]);
+    }
+
+    #[test]
     fn a_run_is_priced_per_worker_and_the_rest_is_listed_not_zeroed() {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path();

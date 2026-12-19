@@ -1,0 +1,150 @@
+schema_version: 1
+skill: service-observability
+source_digest: "sha256:ce87da03e8047c4b7fafbab29031a3a19e045f4f9fc85d036da16a1c80591766"
+kind: procedure
+category: backend
+intent: >-
+  Instrument a backend service while it is built: write the on-call
+  questions first, pick a log, metric or trace for each, add JSON logs with a
+  request id, metrics with bounded labels, OpenTelemetry traces with context
+  propagation, and alerts on user-facing symptoms with 2 severities, then
+  prove every signal in an authorized staging environment. It is for
+  services; the Apple platform skill is observability.
+triggers:
+  - phrase: "add logging, metrics or tracing to a backend service"
+    when: "a service needs telemetry added, improved or reviewed"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "review alert rules or dashboards for a service"
+    when: "a team wants alerts or dashboards checked for a service"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "an incident took long to explain because telemetry was missing"
+    when: "a review shows that logs, metrics or traces could not answer the responder"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "metric label with unbounded values"
+    when: "a proposed label can take user ids, paths or other open-ended values"
+    depth: 1
+    source: {file: references/metrics.md, section: Labels}
+  - phrase: "propagate trace context through a queue"
+    when: "a trace breaks at an async boundary or a message queue"
+    depth: 1
+    source: {file: references/tracing.md, section: Propagation}
+  - phrase: "x-request-id header validation"
+    when: "a service reads or forwards a request id"
+    depth: 1
+    source: {file: references/logging.md, section: Request id}
+  - phrase: "page on CPU or memory"
+    when: "someone proposes a page on a cause signal instead of a user symptom"
+    depth: 2
+    source: {file: references/alerting.md, section: "Symptoms page, causes go to dashboards"}
+skill_links:
+  - type: similar_to
+    target: observability
+    reason: "observability covers Apple platform apps; service-observability covers backend services."
+  - type: composes_with
+    target: incident-runbooks
+    when: ["a new alert needs a runbook, or a review found missing telemetry"]
+    reason: "every alert links to a runbook, and incident-runbooks writes runbooks and reviews."
+  - type: composes_with
+    target: perf-triage
+    when: ["the request is to find the cause of a slow host now"]
+    reason: "live diagnosis is out of scope here; perf-triage owns measure-first triage."
+  - type: composes_with
+    target: api-contracts
+    when: ["the request id or trace headers become part of a public API"]
+    reason: "api-contracts owns header and response contracts that the request id flow adds."
+scenes:
+  - id: questions
+    type: PREPARE
+    goal: "Write the on-call questions before any code."
+    entry_conditions: ["a service or feature needs telemetry"]
+    exit_conditions: ["2 to 4 specific on-call questions are written"]
+    steps:
+      - id: write-questions
+        when: "telemetry work starts"
+        do: "Write 2 to 4 questions a responder would ask about the feature. If the goal is unclear, ask the orchestrator and do not instrument."
+        check: "each question names a quantity or an event"
+        source: {file: SKILL.md, section: "1. Write the on-call questions first"}
+      - id: pick-signals
+        when: "the questions are written"
+        do: "Pick a log, a metric or a trace for each question."
+        check: "each planned signal names the question it answers"
+        needs: [write-questions]
+        source: {file: SKILL.md, section: "2. Pick a signal type per question"}
+  - id: instrument
+    type: ACT
+    goal: "Add the signals."
+    entry_conditions: ["signals are picked"]
+    exit_conditions: ["every planned signal is in the code"]
+    steps:
+      - id: add-logs
+        when: "a question needs a log"
+        do: "Emit 1 JSON object per event with a fixed event name, 4 levels, the request id in request scope or a job id for jobs, and only the fields on the event's allowlist, which cannot overwrite event, level or ts."
+        check: "each log line in request scope has the request id and no secret or personal data"
+        needs: [pick-signals]
+        optional: true
+        source: {file: references/logging.md}
+      - id: correlate-requests
+        when: "the service receives requests"
+        do: "Generate a UUID at the public edge, accept a valid x-request-id only from authenticated internal infrastructure, attach the id to logs and spans, forward it only inside the approved boundary, and return it in the response."
+        check: "a public client's x-request-id is replaced by a new UUID in the response header"
+        needs: [pick-signals]
+        optional: true
+        source: {file: SKILL.md, section: "4. Request correlation"}
+      - id: add-metrics
+        when: "a question needs a metric"
+        do: "Add throughput, failures and a duration histogram per endpoint and dependency, and utilization, saturation and errors per resource, with bounded labels."
+        check: "every label comes from a small fixed set"
+        needs: [pick-signals]
+        optional: true
+        source: {file: references/metrics.md}
+      - id: add-traces
+        when: "a question needs a trace"
+        do: "Enable OpenTelemetry auto-instrumentation as the installed runtime says (before application imports where it uses import hooks), add manual spans for filterable steps, propagate context over async boundaries, and write down the sampling policy."
+        check: "context crosses every async boundary, including queue metadata"
+        needs: [pick-signals]
+        optional: true
+        source: {file: references/tracing.md}
+      - id: add-alerts
+        when: "a question needs a page or a ticket"
+        do: "Alert on user-facing symptoms with an action, a runbook link and a derived threshold, using only page and ticket."
+        check: "each alert has an action, a runbook link and 1 of the 2 severities"
+        needs: [pick-signals]
+        optional: true
+        source: {file: references/alerting.md}
+  - id: staging
+    type: VERIFY
+    goal: "Prove every signal in authorized staging."
+    entry_conditions: ["the signals are in the code"]
+    exit_conditions: ["each acceptance item has its result and evidence, and each failed or untested item is listed"]
+    steps:
+      - id: staging-check
+        when: "an authorized staging environment exists"
+        do: "Have the user or their tooling cause an error and find it by request id, send a valid client x-request-id and confirm the response replaces it, inspect new series and labels, trace 1 request end to end, fire each new alert once to an approved test target, and send each canary field with its own benign marker; collect the evidence the user authorizes."
+        check: "each step has observed evidence, each field's marker reached every sink and no canary appears in logs, spans or series, and lowered thresholds are restored"
+        needs: [pick-signals]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/staging-check.md}
+      - id: record-no-staging
+        when: "no authorized staging environment exists"
+        do: "Do not use production. Mark every acceptance item not done and list each as an untested gap."
+        check: "every acceptance item reads not done and the gap list names it"
+        needs: [pick-signals]
+        optional: true
+        source: {file: SKILL.md, section: "8. Prove it in staging"}
+  - id: report
+    type: FINALIZE
+    goal: "Report with evidence."
+    entry_conditions: ["the staging check ran or is recorded as not done"]
+    exit_conditions: ["every in-scope item passed with evidence, or the report says the work is incomplete and names each failed or untested item"]
+    steps:
+      - id: fill-checklist
+        when: "the staging check ran or was not possible"
+        do: "Fill the acceptance checklist with observed evidence, list every boundary that was not tested, and call the work done only when every in-scope item passed."
+        check: "the report does not use a compile as evidence and does not call work with a failed or untested item done"
+        needs: [staging-check, record-no-staging]
+        source: {file: SKILL.md, section: "9. Report"}
+findings: []

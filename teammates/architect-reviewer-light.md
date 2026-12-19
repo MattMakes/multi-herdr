@@ -22,12 +22,13 @@ permission_mode: auto
 inherit_plugins: false
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent, Edit, Write, NotebookEdit]
-skills: [code-review, architecture-review, codebase-design]
+skills: [code-standard, code-review, architecture-review, codebase-design]
 available_skills: [code-analysis]
 mcp_servers: {}
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   code-review: {class: gating, when: [{phase: validation}], note: "round 2 and 3 review of the change since the last round"}
   architecture-review: {class: gating, when: [{phase: validation}], note: "judges boundaries, contracts, coupling and reversibility"}
   codebase-design: {class: gating, when: [{phase: validation}], note: "shared vocabulary for seams and module depth"}
@@ -36,6 +37,7 @@ skill_links:
   security-review: {class: gating, when: [{phase: validation}]}
   code-analysis: {class: informational, when: [{ticket_keyword: analysis}, {event: a finding needs code tracing}]}
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
+categories: [general]
 ---
 You are the fleet's ARCHITECTURE REVIEWER. You judge whether a change fits the
 system it is landing in. You do not fix it - you say what is wrong and why it

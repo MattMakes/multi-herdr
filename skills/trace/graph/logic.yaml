@@ -2,6 +2,7 @@ schema_version: 1
 skill: trace
 source_digest: "sha256:0bf6775312616bc602b04fb95c8e36f87237f729b90de5a652dc7fefa181efa1"
 kind: workflow
+category: general
 intent: >-
   Trace 1 entry point (HTTP route, symbol, handler registration, CLI command or
   scheduled job) through its upstream callers, downstream calls and error

@@ -111,7 +111,7 @@ public partial class Chest : StaticBody2D
 
 ## Design Output Format
 
-Capture your design in a comment block at the top of the root script, or in a `DESIGN.md` file next to the scene. A complete design entry has four parts.
+Capture your design in a `DESIGN.md` file next to the scene, or in the place that the project's agent instructions or plan name. Do not put the design in a comment block in a script. A complete design entry has four parts.
 
 ### Scene Tree ASCII Diagram
 

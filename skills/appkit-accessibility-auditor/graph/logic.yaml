@@ -2,6 +2,7 @@ schema_version: 1
 skill: appkit-accessibility-auditor
 source_digest: "sha256:115912c5c1c91f01e673b1f61e3cc2a3c2b06d748b8a6f9abe37e5fc1c39f732"
 kind: procedure
+category: apple
 intent: >-
   Audit macOS AppKit code for accessibility and return P0/P1/P2 findings with
   patch-ready diffs and a manual test checklist. SKILL.md holds 11 audit areas

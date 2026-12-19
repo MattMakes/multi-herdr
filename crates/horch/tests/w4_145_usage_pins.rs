@@ -237,7 +237,11 @@ fn cost_falls_back_to_the_teammate_skills_for_a_record_without_resolved_skills()
     assert_eq!(row["skills_used"], serde_json::json!({"tdd": 1}), "{row}");
     assert_eq!(
         row["expected_unused"],
-        serde_json::json!(["rust-cargo-workspace", "rust-error-handling"]),
+        serde_json::json!([
+            "code-standard",
+            "rust-cargo-workspace",
+            "rust-error-handling"
+        ]),
         "{row}"
     );
 }

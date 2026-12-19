@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::{Duration, Instant};
 
-use horch_e2e::harness::{fixtures, Harness};
+use horch_e2e::harness::{fixtures, wait_for, Harness};
 use serde_json::Value;
 
 fn text(o: &Output) -> String {
@@ -70,17 +70,6 @@ fn ticket(h: &Harness, name: &str, body: &str) -> PathBuf {
     let p = dir.join(format!("{name}.md"));
     std::fs::write(&p, body).unwrap();
     p
-}
-
-fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
-    let until = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < until {
-        if let Some(v) = f() {
-            return v;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    panic!("timed out waiting for {what}");
 }
 
 fn worker_new(h: &Harness, persona: &str) -> String {
@@ -3220,11 +3209,11 @@ fn a_closed_run_frees_the_project_for_the_next_run() {
     assert!(text(&o).contains("T-1 (queued)"), "{}", text(&o));
 
     ok(&h, &["ledger", "cancel", "T-1", "not needed"]);
-    let o = h.run(&["ledger", "run", "close"]);
-    assert!(!o.status.success(), "{}", text(&o));
-    assert!(text(&o).contains("has no gate on its tip"), "{}", text(&o));
-    ok(&h, &["ledger", "run", "gate", "--check", "true"]);
     let closed = ok(&h, &["ledger", "run", "close"]);
+    assert!(
+        closed.contains("NOTE: no commits landed on fleet/a beyond main"),
+        "{closed}"
+    );
     assert!(closed.contains("Run a closed as done."), "{closed}");
     ok(&h, &["ledger", "run", "new", "b"]);
     let o = h.run(&["ledger", "status"]);
@@ -3245,6 +3234,96 @@ fn a_closed_run_frees_the_project_for_the_next_run() {
         .map(|r| (r["slug"].as_str().unwrap(), r["status"].as_str().unwrap()))
         .collect();
     assert_eq!(status, [("a", "active"), ("b", "done"), ("a", "done")]);
+}
+
+fn world_with_bare_origin(name: &str) -> (Harness, PathBuf) {
+    let h = world(name);
+    let bare = h.root.join("origin.git");
+    let root = h.root.clone();
+    git_in(
+        &h,
+        &root,
+        &["init", "--quiet", "--bare", &bare.to_string_lossy()],
+    );
+    git_in(
+        &h,
+        &h.project.clone(),
+        &["remote", "add", "origin", &bare.to_string_lossy()],
+    );
+    (h, bare)
+}
+
+fn land_a_local_task(h: &Harness, name: &str) {
+    queue(h, name, "opus", &["--check", "true"]);
+    let w = worker_new(h, "opus");
+    ok_as(h, &w, &["ledger", "claim"]);
+    let wt = ok_as(h, &w, &["ledger", "worktree", "new", name]);
+    let path = PathBuf::from(wt.lines().find_map(|l| l.strip_prefix("path: ")).unwrap());
+    std::fs::write(path.join(format!("{name}.txt")), "work\n").unwrap();
+    git_in(h, &path, &["add", "."]);
+    git_in(
+        h,
+        &path,
+        &["commit", "--quiet", "--no-gpg-sign", "-m", name],
+    );
+    pr_note(h, &w);
+    let (code, r) = finish_json(h, &w);
+    assert_eq!(code, Some(0), "{r}");
+    assert!(!path.exists(), "{name}: cleanup removed the worktree");
+    ok_as(h, &w, &["ledger", "done", &format!("{name} landed.")]);
+}
+
+#[test]
+fn fu_a08_a_no_push_run_lands_and_closes_without_a_push() {
+    let (h, bare) = world_with_bare_origin("tl-no-push");
+    ok(
+        &h,
+        &[
+            "ledger",
+            "run",
+            "new",
+            "local",
+            "--no-push",
+            "--steps",
+            "check,land,cleanup",
+        ],
+    );
+    let status = ok(&h, &["ledger", "status"]);
+    assert!(status.contains("Remote: none (local only)."), "{status}");
+    land_a_local_task(&h, "01-a");
+    land_a_local_task(&h, "02-b");
+    assert_eq!(git_in(&h, &bare, &["for-each-ref"]), "");
+
+    let tip = git_in(&h, &h.project.clone(), &["rev-parse", "fleet/local"]);
+    ok(&h, &["ledger", "run", "gate", "--check", "true"]);
+    let closed = ok(&h, &["ledger", "run", "close"]);
+    assert!(
+        closed.contains(&format!(
+            "NOTE: run local is local only and pushed nothing. Its result is the local branch fleet/local at {tip}."
+        )),
+        "{closed}"
+    );
+    assert!(closed.contains("Run local closed as done."), "{closed}");
+    assert_eq!(git_in(&h, &bare, &["for-each-ref"]), "");
+}
+
+#[test]
+fn fu_a09_run_new_refuses_a_remote_that_is_a_path() {
+    let (h, bare) = world_with_bare_origin("tl-bad-remote");
+    let o = h.run(&[
+        "ledger",
+        "run",
+        "new",
+        "r",
+        "--remote",
+        &bare.to_string_lossy(),
+    ]);
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(
+        text(&o).contains("git remote add <name> <url>"),
+        "{}",
+        text(&o)
+    );
 }
 
 #[test]
@@ -3296,17 +3375,9 @@ fn the_watchdog_of_a_closed_run_exits() {
     assert!(child.try_wait().unwrap().is_none(), "the watchdog runs");
     ok(&h, &["ledger", "run", "gate", "--check", "true"]);
     ok(&h, &["ledger", "run", "close"]);
-    let until = Instant::now() + Duration::from_secs(5);
-    let status = loop {
-        if let Some(s) = child.try_wait().unwrap() {
-            break s;
-        }
-        if Instant::now() > until {
-            let _ = child.kill();
-            panic!("the watchdog of a closed run still runs");
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
+    let status = wait_for("the watchdog of a closed run to exit", || {
+        child.try_wait().unwrap()
+    });
     assert!(status.success());
 }
 
@@ -3725,6 +3796,87 @@ fn a_task_reaped_max_attempts_times_is_held_for_the_operator() {
 }
 
 #[test]
+fn a_hold_stops_the_running_task_and_keeps_it_from_workers_until_requeue() {
+    let h = world("tl-hold");
+    ok(&h, &["ledger", "run", "new", "a"]);
+    queue(&h, "01-a", "sonnet-x", &[]);
+    let w = worker_new(&h, "sonnet-x");
+    assert!(ok_as(&h, &w, &["ledger", "claim"]).contains("Claimed T-1"));
+    let before = wakes(&h).len();
+
+    let mut cmd = h.horch(&["ledger", "hold", "T-1", "x"]);
+    cmd.env("HORCH_WORKER_ID", &w);
+    let refused = cmd.output().unwrap();
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused).contains("horch ledger hold is for the orchestrator"),
+        "{}",
+        text(&refused)
+    );
+
+    let o = ok(&h, &["ledger", "hold", "T-1", "wait for\nthe API"]);
+    assert!(o.contains("T-1 is held."), "{o}");
+    let t = json_of(&h, &["ledger", "show", "T-1", "--json"]);
+    assert_eq!(t["task"]["status"], "queued", "{t}");
+    assert_eq!(
+        t["task"]["held_reason"], "operator: wait for the API",
+        "{t}"
+    );
+    assert_eq!(worker_json(&h, &w)["status"], "stopped");
+    assert_eq!(plan_line(&h), "No task can start now. Spawn no worker.");
+    let st = h.run(&["ledger", "status"]);
+    assert_eq!(st.status.code(), Some(1), "the run is not settled");
+    assert!(
+        out(&st).contains("held by the operator: wait for the API"),
+        "{}",
+        out(&st)
+    );
+    assert_eq!(wakes(&h).split_off(before), Vec::<String>::new());
+
+    ok(&h, &["ledger", "requeue", "T-1", "the API is up"]);
+    assert!(
+        plan_line(&h).starts_with("sonnet-x: spawn 1"),
+        "{}",
+        plan_line(&h)
+    );
+}
+
+#[test]
+fn stopping_2_workers_in_1_call_sends_1_tasks_can_start_wake() {
+    let h = world("tl-stop-many");
+    ok(&h, &["ledger", "run", "new", "a"]);
+    queue(&h, "01-a", "sonnet-x", &[]);
+    queue(&h, "02-b", "sonnet-x", &[]);
+    let ws: Vec<String> = (0..2).map(|_| worker_new(&h, "sonnet-x")).collect();
+    for w in &ws {
+        assert!(ok_as(&h, w, &["ledger", "claim"]).contains("Claimed"));
+    }
+    let before = wakes(&h).len();
+
+    ok(
+        &h,
+        &["ledger", "stop", &ws[0], &ws[1], "the operator stops both"],
+    );
+    let new = wakes(&h).split_off(before);
+    let can_start: Vec<&String> = new
+        .iter()
+        .filter(|w| w.contains("Tasks can start"))
+        .collect();
+    assert_eq!(can_start.len(), 1, "{new:?}");
+    assert!(can_start[0].contains("T-1, T-2"), "{new:?}");
+    for w in &ws {
+        assert_eq!(worker_json(&h, w)["status"], "stopped");
+    }
+    let o = h.run(&["ledger", "stop", &ws[0]]);
+    assert!(!o.status.success());
+    assert!(
+        text(&o).contains("needs a worker and a reason"),
+        "{}",
+        text(&o)
+    );
+}
+
+#[test]
 fn requeue_refuses_a_task_that_is_neither_held_nor_cancelled() {
     let h = world("tl-requeue-queued");
     ok(&h, &["ledger", "run", "new", "a"]);
@@ -4116,4 +4268,129 @@ fn a_killed_detached_finish_is_reported_by_the_next_finish() {
     assert_ne!(detached_pid(&o), pid, "a new run starts");
     let mail = wait_for("the finish mail", || finish_mail(&h));
     assert!(mail.contains("every finish step passed"), "{mail}");
+}
+
+const REPORT_TICKET: &str = "# 01: Survey\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `opus`\n**Kind:** report\n**Check:** `just old`\n";
+
+fn mapped(name: &str, body: &str) -> Harness {
+    let h = world(name);
+    ok(&h, &["ledger", "run", "new", "a"]);
+    ticket(&h, "01-a", body);
+    std::fs::write(
+        h.project.join("tickets/MAP.md"),
+        "| # | Title | Blocked by |\n|---|---|---|\n| [01](01-a.md) | A | - |\n",
+    )
+    .unwrap();
+    ok(&h, &["ledger", "add-map", "tickets/MAP.md"]);
+    h
+}
+
+fn orchestrator_notes(h: &Harness) -> Vec<String> {
+    let shown = json_of(h, &["ledger", "show", "T-1", "--json"]);
+    shown["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "note" && e["actor"] == "orchestrator")
+        .map(|e| e["text"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn refused(o: &Output, why: &str) {
+    assert!(!o.status.success(), "{}", text(o));
+    assert!(text(o).contains(why), "{}", text(o));
+}
+
+fn task_check(h: &Harness) -> (Value, Value) {
+    let t = json_of(h, &["ledger", "show", "T-1", "--json"]);
+    (
+        t["task"]["land_check"].clone(),
+        t["task"]["check_none"].clone(),
+    )
+}
+
+#[test]
+fn set_check_changes_the_check_records_why_and_shows_it_at_the_claim() {
+    let h = mapped("tl-set-check", REPORT_TICKET);
+    let w = worker_new(&h, "opus");
+    let args = ["ledger", "set-check", "T-1", "none", "--reason", "a report"];
+    refused(&as_worker(&h, &w, &args), "is for the orchestrator");
+    let o = ok(&h, &[&args[..], &["--timeout", "90"]].concat());
+    assert!(
+        o.contains("T-1 check is now none.") && !o.contains("Run next"),
+        "{o}"
+    );
+    let bad = [
+        "ledger",
+        "set-check",
+        "T-1",
+        "just new",
+        "--reason",
+        "x",
+        "--timeout",
+        "0",
+    ];
+    refused(&h.run(&bad), "a check timeout is 1 to");
+    assert_eq!(task_check(&h), (Value::Null, Value::Bool(true)));
+    let notes = orchestrator_notes(&h);
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("from `just old` to none: a report")),
+        "{notes:?}"
+    );
+    let claim = ok_as(&h, &w, &["ledger", "claim"]);
+    assert!(claim.contains("**Check:** `just old`"), "{claim}");
+    assert!(
+        claim.contains("Check (changed by horch ledger set-check): none\n"),
+        "{claim}"
+    );
+    assert!(claim.contains("A worktree is optional."), "{claim}");
+    let o = ok(&h, &["ledger", "set-check", "T-1", "true", "--reason", "y"]);
+    assert!(
+        o.contains("Run next: horch tell ") && o.contains("finish again"),
+        "{o}"
+    );
+}
+
+#[test]
+fn a_claim_with_the_ticket_check_shows_no_changed_check_line() {
+    let h = mapped("tl-set-check-same", REPORT_TICKET);
+    let w = worker_new(&h, "opus");
+    let claim = ok_as(&h, &w, &["ledger", "claim"]);
+    assert!(
+        !claim.contains("changed by horch ledger set-check"),
+        "{claim}"
+    );
+    assert!(claim.contains("Make your worktree first"), "{claim}");
+}
+
+#[test]
+fn refresh_reads_the_edited_ticket_and_refuses_a_worker_and_a_running_task() {
+    let h = mapped("tl-refresh", REPORT_TICKET);
+    let w = worker_new(&h, "opus");
+    refused(
+        &as_worker(&h, &w, &["ledger", "refresh", "T-1"]),
+        "is for the orchestrator",
+    );
+    ticket(
+        &h,
+        "01-a",
+        &REPORT_TICKET
+            .replace("Survey", "Census")
+            .replace("`just old`", "none"),
+    );
+    let o = ok(&h, &["ledger", "refresh", "T-1"]);
+    assert!(
+        o.contains("T-1 reads its ticket again") && o.contains("Census"),
+        "{o}"
+    );
+    assert_eq!(task_check(&h), (Value::Null, Value::Bool(true)));
+    assert!(orchestrator_notes(&h)
+        .iter()
+        .any(|n| n.contains("refreshed")));
+    ticket(&h, "01-a", &REPORT_TICKET.replace("report", "bogus"));
+    refused(&h.run(&["ledger", "refresh", "T-1"]), "Kind 'bogus'");
+    ok_as(&h, &w, &["ledger", "claim"]);
+    refused(&h.run(&["ledger", "refresh", "T-1"]), "horch ledger stop");
 }

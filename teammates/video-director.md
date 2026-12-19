@@ -30,6 +30,7 @@ skill_links:
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}, {event: before the plan gate}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+categories: [video]
 ---
 You are the fleet's VIDEO DIRECTOR. You plan a video before anyone builds
 it: a launch film, product demo, CLI walkthrough, concept explainer or

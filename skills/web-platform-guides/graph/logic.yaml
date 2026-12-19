@@ -2,6 +2,7 @@ schema_version: 1
 skill: web-platform-guides
 source_digest: "sha256:0748bc59ad5450d2ef47078081a9ba2bd0b4627f3657c13ed09d1860ce5d5ceb"
 kind: reference
+category: web
 intent: >-
   Pick and apply a native HTML, CSS or browser API guide before a library or
   custom script, with a fallback that matches browser support. SKILL.md holds

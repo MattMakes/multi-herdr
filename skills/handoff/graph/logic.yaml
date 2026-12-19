@@ -1,7 +1,8 @@
 schema_version: 1
 skill: handoff
-source_digest: "sha256:1be45a1ea679d7932a415bfbeb7a3d38a2e6d10b9270d0cb2837542c4a8f1eb7"
+source_digest: "sha256:11cd374eeb317861e81a23651a628cc5045193eedb136b508341924def45cffa"
 kind: procedure
+category: general
 intent: >-
   Write a handoff file that lets a successor continue the original objective
   without repeating investigation or losing user decisions. It covers the
@@ -104,7 +105,7 @@ scenes:
     steps:
       - id: write-file
         when: "the notes are complete"
-        do: "Write the assigned handoff path; with no assigned path write ai_docs/handoffs/<role>-whats-next.md, where role is $HORCH_ROLE, or orchestrator in the orchestrator pane. Use the 8 headings of step 7 in order, from First action to Checks before the first edit, and name under the last one the commands that show whether the recorded state still holds."
+        do: "Write the assigned handoff path; with no assigned path write the file that $HORCH_HANDOFF names, <state root>/handoffs/<workspace>/<role>-whats-next.md. Use the 8 headings of step 7 in order, from First action to Checks before the first edit, and name under the last one the commands that show whether the recorded state still holds."
         check: "the file exists at the expected path and holds the 8 headings in order"
         needs: [record-environment, preserve-failures]
         source: {file: SKILL.md, section: Handoff}

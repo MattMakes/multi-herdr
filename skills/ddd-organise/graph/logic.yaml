@@ -2,6 +2,7 @@ schema_version: 1
 skill: ddd-organise
 source_digest: "sha256:13090f3aea8b2197dce70f0958ee3c13d1ff5fea4889cb3166feaee4c83853f4"
 kind: workflow
+category: ddd
 intent: >-
   Step 06 of the DDD chain. Assign every bounded context to exactly 1 team
   with Team Topologies types, size, cognitive load and interaction modes,

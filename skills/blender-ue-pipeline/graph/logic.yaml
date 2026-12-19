@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-ue-pipeline
 source_digest: "sha256:76c67cd88425845d25ae5808050bd5af69475997a74abf17eea24d37055c78f1"
 kind: procedure
+category: blender
 intent: >-
   Make a Blender asset that Unreal imports right the first time: real-size
   scale, applied transforms, correct facing, SM_/SK_/T_ names, UCX_ collision,

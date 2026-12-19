@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-audio
 source_digest: "sha256:79fc0f4ed53147226adf38a5e261892fc79cab10d92347775910c865cb28d50e"
 kind: workflow
+category: video
 intent: >-
   Phase 3 of the video pipeline. Turn timeline.json, DIRECTION.md and the
   captures into a gated -14 LUFS / -2 dBTP stereo master audio/mix.wav:

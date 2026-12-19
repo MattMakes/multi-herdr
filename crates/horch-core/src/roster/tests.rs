@@ -508,7 +508,7 @@ impl Coverage {
     fn with_teammate(self, extra: &str) -> Coverage {
         let text = format!(
             "---\nname: zeta-user\nbrief_description: Uses zeta.\noffered: false\n\
-             base: fleet-worker\nagent: claude\nmodel: sonnet\n{extra}---\nbody\n"
+             base: fleet-worker\nagent: claude\nmodel: sonnet\ncategories: [general]\n{extra}---\nbody\n"
         );
         std::fs::write(self.teammates.join("zeta-user.md"), text).unwrap();
         self

@@ -397,10 +397,16 @@ Full patterns, lock ordering, double buffering, `FScopedSlowTask` and sanitizer 
 ## Common Mistakes
 
 **Touching a UObject from a worker:** GC and other game-thread writes race with you.
+
+Avoid: Health is a UPROPERTY on this AMyActor.
+
 ```cpp
-// WRONG — Health is a UPROPERTY on this AMyActor
 Async(EAsyncExecution::ThreadPool, [this]() { Health = ComputeHealth(); });
-// RIGHT
+```
+
+Prefer:
+
+```cpp
 Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<AMyActor>(this)]()
 {
     const float NewHealth = ComputeHealth();
@@ -417,9 +423,17 @@ Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<AMyActor>(this)]()
 **Shared mutable state inside `ParallelFor`:**
 ```cpp
 TArray<int32> Data;
-// WRONG
+```
+
+Avoid:
+
+```cpp
 int32 Total = 0; ParallelFor(Data.Num(), [&](int32 i) { Total += Data[i]; });
-// RIGHT
+```
+
+Prefer:
+
+```cpp
 std::atomic<int32> Total{ 0 }; ParallelFor(Data.Num(), [&](int32 i) { Total.fetch_add(Data[i], std::memory_order_relaxed); });
 ```
 

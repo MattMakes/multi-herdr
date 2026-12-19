@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-ability-system
 source_digest: "sha256:b06a9d252cfd1f5916a767fcdc80613a2074e2c99772870f0b89e18ae345c3bb"
 kind: reference
+category: godot
 intent: >-
   Reference for a data-driven Godot ability system without an addon: Ability
   Resources, an AbilityComponent that owns cost, cooldown and activation,

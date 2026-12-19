@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-input-handling
 source_digest: "sha256:54e26f74455f559084fd6b6a49f2b462eb3f667d18dd83c8b47c841ac8ace3b6"
 kind: reference
+category: godot
 intent: >-
   Reference for input in Godot 4.3+: the InputEvent pipeline and which
   callback to use, Input Map actions, polling versus events, mouse, gamepad,

@@ -184,6 +184,7 @@ pub const PANE_IDENTITY_ENV: &[&str] = &[
     "HC_TERMINAL_ID",
     "HC_SCOPE",
     "HORCH_BACKEND",
+    "HORCH_HANDOFF",
     crate::messaging::broker::ENV,
 ];
 
@@ -386,7 +387,8 @@ mod tests {
             .collect()
     }
 
-    const PANE_KEYS: [&str; 9] = [
+    const PANE_KEYS: [&str; 10] = [
+        "HORCH_HANDOFF",
         "HORCH_ROLE",
         "HORCH_RECORD_ID",
         "HORCH_WORKER_ID",
@@ -441,6 +443,7 @@ mod tests {
             .env("HORCH_STATE_DIR", &state)
             .env("TMPDIR", &pane_tmp)
             .env("HORCH_ROLE", "sonnet-2")
+            .env("HORCH_HANDOFF", "/state/handoffs/W2/sonnet-2-whats-next.md")
             .env("HORCH_RECORD_ID", "r-1")
             .env("HORCH_WORKER_ID", "w-123")
             .env("HORCH_WORKSPACE_ID", "W2")
@@ -485,6 +488,7 @@ mod tests {
         inherited = inherited.with("HOME", "/home/a");
         inherited = inherited.with("HORCH_STATE_DIR", "/state");
         inherited = inherited.with("HORCH_ROLE", "sonnet-2");
+        inherited = inherited.with("HORCH_HANDOFF", "/state/h.md");
         inherited = inherited.with("HORCH_RECORD_ID", "r-1");
         inherited = inherited.with("HORCH_WORKER_ID", "w-123");
         inherited = inherited.with("HORCH_WORKSPACE_ID", "W2");

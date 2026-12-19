@@ -2,6 +2,7 @@ schema_version: 1
 skill: audio-review
 source_digest: "sha256:8f77c823790eadfa9a164ea714bb6df01e6c18ebda185f99e34a354657b20a90"
 kind: workflow
+category: audio
 intent: >-
   Write 1 blind review file for sound effects, a variation pool, a game SFX
   pack or a film mix: listen first through agy, then take every number from

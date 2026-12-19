@@ -2,6 +2,7 @@ schema_version: 1
 skill: product-requirements
 source_digest: "sha256:3ea99050b14359b218c479c626d08c4e943e727b5bee0d2a4afda7bca2515ee5"
 kind: procedure
+category: product
 intent: >-
   Turn a goal, feature request or idea into a scoped requirement set that a
   planner can design against and a tester can check: problem, goal versus

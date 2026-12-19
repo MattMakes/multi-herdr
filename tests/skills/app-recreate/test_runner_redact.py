@@ -767,6 +767,16 @@ class SweepTests(RecreateCase):
 
 @unittest.skipUnless(DIRECT, NEEDS_SANDBOX)
 class RunnerTests(RecreateCase):
+    def test_a_leader_that_exits_after_the_probe_is_not_a_cleanup_error(self) -> None:
+        proc = subprocess.Popen(["/usr/bin/true"], process_group=0)
+        self.addCleanup(proc.wait)
+        os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
+        real, stale = runner._group_gone, [False]
+        with mock.patch.object(runner, "_group_gone", lambda p: stale.pop() if stale else real(p)):
+            signals, error = runner._signal_group(proc)
+        self.assertIsNone(error)
+        self.assertLessEqual(len(signals), 1)
+
     def test_two_parallel_workers_use_separate_run_dirs(self) -> None:
         code = ("import os, time\nrid = os.environ['APP_RECREATE_RUN_ID']\n"
                 "open('mine.txt', 'w').write(rid)\ntime.sleep(1.5)\n"

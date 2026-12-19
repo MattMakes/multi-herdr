@@ -5,10 +5,10 @@ description: Run solely on an explicit request for comment pruning, whether aime
 
 # Comment pruning
 
-Code should explain itself. A comment that retells the code, draws a banner,
-keeps old code alive or apologises for a workaround is removed. The reason
-behind a removed comment does not become new prose: it becomes a code change
-or an enforced check, or it is reported as open work.
+Rule 2 of `code-standard` (no comments) is the single authority for which
+comments stay. This skill is the procedure that applies it to a scope. The
+reason behind a removed comment does not become new prose: it becomes a code
+change, an enforced check or an ADR, or it is reported as open work.
 
 Run this skill only when you were asked for it by name. Do not start it
 because you happen to see noisy comments.
@@ -77,12 +77,11 @@ back.
 Details and examples: `references/pruning-pass.md`.
 
 - Every comment in the scope goes, unless the keep list covers it.
-- Keep list: legal and licence headers; a note about odd behaviour that a
-  vendor, protocol, platform or third-party library imposes; formatter
-  on/off/skip directives; suppressions of a rule that is broken, nitpicking
-  or about style only; doc comments that state the contract of a public
-  interface; a link to a ticket or design note for a constraint that code has
-  no way to state.
+- Keep list: text that a program reads. That is licence headers, formatter
+  and lint directives (a suppression only for a rule that is broken,
+  nitpicking or about style only), `SAFETY:` notes and `--help` strings.
+  Public API doc comments stay only when the project requires them. Project
+  rules can widen this list.
 - Prose that accounts for odd conduct of project-owned code gets removed;
   a reshape flag then lands on the precise symbol involved.
 - For each suppression, the pruner looks up the rule. A rule that guards
@@ -125,7 +124,7 @@ trace the symbol or read its history before you accept it. Outcomes:
 | Deletion, still unclear after tracing | stays deleted |
 | Keep, claim disproved | delete it |
 | Keep, still unclear | delete it |
-| Keep, proven to be about an external fact | stays |
+| Keep, proven to be on the keep list | stays |
 
 Rejection handling:
 
@@ -163,7 +162,8 @@ Details: `references/audit-and-fixes.md`.
 A constraint comment forbids deleting or rewording something, or demands
 that a named person is asked before a change.
 
-- It is about an external fact that the project has no power over: leave it.
+- It is about an external fact that the project has no power over: delete
+  it, and report the fact as open work for an ADR.
 - Otherwise: work out the cheapest mechanical enforcement that fits in the
   scope. Candidates are a test, a type, a lint rule wired into CI, or a
   runtime assertion. Send the offer with `horch tell orchestrator "<offer>"`

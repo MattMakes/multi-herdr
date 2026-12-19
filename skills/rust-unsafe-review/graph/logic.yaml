@@ -2,6 +2,7 @@ schema_version: 1
 skill: rust-unsafe-review
 source_digest: "sha256:487864d39494d663ad0dca43539eeba83cca2e8aba4d323372a8762d6d6b0748"
 kind: procedure
+category: rust
 intent: >-
   Review Rust unsafe code as a list of promises: list every unsafe site, require
   a written contract at each, check each precondition against the code, shrink

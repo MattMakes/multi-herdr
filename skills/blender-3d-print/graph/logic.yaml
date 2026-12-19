@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-3d-print
 source_digest: "sha256:68b7baf22bb1f414f6c74b39b905db10616e9c08bde3cbc1fd5d2e69f370e020"
 kind: workflow
+category: blender
 intent: >-
   Check and repair any mesh for FDM or resin 3D printing using headless Blender
   scripts (`print_check.py`, `print_fix.py`) and a standard-library 3MF

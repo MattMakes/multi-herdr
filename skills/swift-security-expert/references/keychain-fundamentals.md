@@ -59,8 +59,9 @@ The most common AI-generated keychain bug is calling `SecItemAdd` without handli
 
 ❌ **Naive add that silently fails on duplicate:**
 
+Avoid: silently fails if item already exists.
+
 ```swift
-// ❌ WRONG — silently fails if item already exists
 func savePassword(_ password: String, account: String) {
     let query: [CFString: Any] = [
         kSecClass: kSecClassGenericPassword,
@@ -75,8 +76,9 @@ func savePassword(_ password: String, account: String) {
 
 ✅ **Correct add-or-update with exhaustive OSStatus handling:**
 
+Prefer: attempts add, falls back to update on duplicate.
+
 ```swift
-// ✅ CORRECT — attempts add, falls back to update on duplicate
 func savePassword(_ password: String, account: String) throws {
     let baseQuery: [CFString: Any] = [
         kSecClass: kSecClassGenericPassword,
@@ -129,8 +131,9 @@ The second most common bug is calling `SecItemCopyMatching` without `kSecReturn*
 
 ❌ **Query that returns no data because `kSecReturnData` is missing:**
 
+Avoid: no kSecReturn* flags, result is always nil.
+
 ```swift
-// ❌ WRONG — no kSecReturn* flags, result is always nil
 func loadPassword(account: String) -> Data? {
     let query: [CFString: Any] = [
         kSecClass: kSecClassGenericPassword,
@@ -147,8 +150,9 @@ func loadPassword(account: String) -> Data? {
 
 ✅ **Correct query with proper return flags and exhaustive error handling:**
 
+Prefer: explicitly requests data, handles all error states.
+
 ```swift
-// ✅ CORRECT — explicitly requests data, handles all error states
 func loadPassword(account: String) throws -> Data? {
     let query: [CFString: Any] = [
         kSecClass: kSecClassGenericPassword,
@@ -283,8 +287,9 @@ Every `SecItem*` function blocks the calling thread due to IPC to `securityd` an
 
 ❌ **@MainActor keychain access that blocks the UI:**
 
+Avoid: blocks main thread, freezes UI during securityd IPC.
+
 ```swift
-// ❌ WRONG — blocks main thread, freezes UI during securityd IPC
 @MainActor
 class SettingsViewModel: ObservableObject {
     @Published var token: String = ""
@@ -309,8 +314,9 @@ class SettingsViewModel: ObservableObject {
 
 ✅ **Actor-isolated keychain manager with full CRUD:**
 
+Prefer: dedicated actor keeps all SecItem calls off @MainActor.
+
 ```swift
-// ✅ CORRECT — dedicated actor keeps all SecItem calls off @MainActor
 actor KeychainManager {
     static let shared = KeychainManager()
 

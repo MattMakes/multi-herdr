@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-physics-collision
 source_digest: "sha256:c0aca2b550a175ff20dc725f25f49aab655856dac2bc04d7f0ca7f0e110b968c"
 kind: reference
+category: unreal
 intent: >-
   Reference for Unreal Engine 5.8 C++ collision and physics: collision
   channels and profiles (config-only custom channels), line, sweep and overlap

@@ -6,8 +6,9 @@ App Intents has evolved quickly across iOS 16, 17, and 18. Most LLM training dat
 
 This is the single most common mistake.
 
+Avoid: @Model is not Sendable, AppEntity requires Sendable.
+
 ```swift
-// WRONG - @Model is not Sendable, AppEntity requires Sendable
 @Model
 final class Article { ... }
 
@@ -20,8 +21,9 @@ extension Article: AppEntity {
 
 Fix: create a separate **shadow struct** that conforms to `AppEntity`, and map model → entity at the query boundary.
 
+Prefer:
+
 ```swift
-// CORRECT
 struct ArticleEntity: AppEntity {
     var id: UUID
     var title: String
@@ -43,8 +45,9 @@ final class Article {
 
 `@Query` is a property wrapper that only works inside `View`. It silently does nothing from an intent.
 
+Avoid: @Query has no effect here.
+
 ```swift
-// WRONG - @Query has no effect here
 struct CountArticlesIntent: AppIntent {
     @Query var articles: [Article]   // not populated
 
@@ -53,8 +56,11 @@ struct CountArticlesIntent: AppIntent {
         ...
     }
 }
+```
 
-// CORRECT - use FetchDescriptor or a centralised data controller
+Prefer: use FetchDescriptor or a centralised data controller.
+
+```swift
 struct CountArticlesIntent: AppIntent {
     @Dependency var store: DataStore
 
@@ -68,16 +74,20 @@ struct CountArticlesIntent: AppIntent {
 
 ## Siri phrase without `\(.applicationName)`
 
+Avoid: build error: "Every app shortcut phrase needs to contain the applicationName".
+
 ```swift
-// WRONG - build error: "Every app shortcut phrase needs to contain the applicationName"
 AppShortcut(
     intent: RefreshFeedIntent(),
     phrases: ["Refresh my feed"],
     shortTitle: "Refresh Feed",
     systemImageName: "arrow.clockwise"
 )
+```
 
-// CORRECT
+Prefer:
+
+```swift
 AppShortcut(
     intent: RefreshFeedIntent(),
     phrases: ["Refresh my feed in \(.applicationName)"],
@@ -115,8 +125,9 @@ There is exactly one `AppShortcutsProvider` per app. Intents meant purely for wi
 
 Works, but wasteful and leaks SwiftData concerns into every intent.
 
+Avoid (duplicative; hard to maintain):
+
 ```swift
-// WRONG (duplicative; hard to maintain)
 func perform() async throws -> some IntentResult & ReturnsValue<Int> {
     let container = try ModelContainer(for: Article.self)
     let context = ModelContext(container)
@@ -124,8 +135,11 @@ func perform() async throws -> some IntentResult & ReturnsValue<Int> {
     let count = try context.fetchCount(descriptor)
     return .result(value: count)
 }
+```
 
-// CORRECT - inject once in App.init(), use everywhere
+Prefer: inject once in App.init(), use everywhere.
+
+```swift
 struct CountArticlesIntent: AppIntent {
     @Dependency var store: DataStore
 
@@ -141,13 +155,17 @@ struct CountArticlesIntent: AppIntent {
 
 Only `ModelContainer` is `Sendable`. `ModelContext` is not.
 
+Avoid: will fail with Swift 6 strict concurrency.
+
 ```swift
-// WRONG - will fail with Swift 6 strict concurrency
 actor Indexer {
     func index(context: ModelContext) async { ... }
 }
+```
 
-// CORRECT - pass the container, make a local context inside the actor
+Prefer: pass the container, make a local context inside the actor.
+
+```swift
 actor Indexer {
     let container: ModelContainer
 
@@ -162,18 +180,25 @@ actor Indexer {
 
 The declared return type must match what `.result(...)` actually returns. Mismatches crash at runtime, not at compile time.
 
+Avoid: declares ProvidesDialog but returns an empty result.
+
 ```swift
-// WRONG - declares ProvidesDialog but returns an empty result
 func perform() async throws -> some IntentResult & ProvidesDialog {
     return .result()   // runtime: "missing dialog"
 }
+```
 
-// WRONG - declares ReturnsValue<Int> but returns a value: String
+Avoid: declares `ReturnsValue<Int>` but returns a value: String.
+
+```swift
 func perform() async throws -> some IntentResult & ReturnsValue<Int> {
     return .result(value: "five")   // runtime: type mismatch
 }
+```
 
-// CORRECT
+Prefer:
+
+```swift
 func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<Int> {
     return .result(value: 5, dialog: "You have 5 items.")
 }
@@ -183,15 +208,22 @@ Keep the type narrow until the call site forces you to widen it.
 
 ## `String(format:)` or manual plural logic for dialog
 
+Avoid:
+
 ```swift
-// WRONG
 let s = count == 1 ? "item" : "items"
 return .result(dialog: "You have \(count) \(s).")
+```
 
-// WRONG - misses locale
+Avoid: misses locale.
+
+```swift
 return .result(dialog: String(format: "%d items", count))
+```
 
-// CORRECT - Foundation grammar agreement
+Prefer: Foundation grammar agreement.
+
+```swift
 let message = AttributedString(localized: "You have ^[\(count) item](inflect: true).")
 return .result(dialog: "\(message)")
 ```
@@ -202,14 +234,18 @@ Grammar agreement works for English, French, German, Italian, Spanish, and Portu
 
 `entities(for identifiers:)` is mandatory. Without it, parameter resolution silently breaks - pickers show results, but Shortcuts fails to reload them on re-evaluation.
 
+Avoid: only half of EnumerableEntityQuery.
+
 ```swift
-// WRONG - only half of EnumerableEntityQuery
 struct FolderEntityQuery: EnumerableEntityQuery {
     func allEntities() async throws -> [FolderEntity] { ... }
     // missing entities(for:) - does not conform
 }
+```
 
-// CORRECT
+Prefer:
+
+```swift
 struct FolderEntityQuery: EnumerableEntityQuery {
     func allEntities() async throws -> [FolderEntity] { ... }
 
@@ -223,8 +259,9 @@ struct FolderEntityQuery: EnumerableEntityQuery {
 
 `App.init()` runs for intents; `.onAppear` and `.task` do not (no UI is created when an intent fires).
 
+Avoid: dependency not registered when intent runs without UI.
+
 ```swift
-// WRONG - dependency not registered when intent runs without UI
 var body: some Scene {
     WindowGroup {
         ContentView()
@@ -233,8 +270,11 @@ var body: some Scene {
             }
     }
 }
+```
 
-// CORRECT - register in init, before any intent can run
+Prefer: register in init, before any intent can run.
+
+```swift
 init() {
     let store = DataStore(...)
     self._store = .init(initialValue: store)
@@ -250,14 +290,18 @@ Use App Intents for anything new. `NSUserActivity` is still the way to handle ha
 
 ## Over-authenticating in `perform()`
 
+Avoid: blocks a Siri response on an auth sheet that can't display there.
+
 ```swift
-// WRONG - blocks a Siri response on an auth sheet that can't display there
 func perform() async throws -> some IntentResult {
     let token = try await showSignInSheet()
     ...
 }
+```
 
-// CORRECT - bail out with a friendly dialog; user signs in next time they open the app
+Prefer: bail out with a friendly dialog; user signs in next time they open the app.
+
+```swift
 func perform() async throws -> some IntentResult & ProvidesDialog {
     guard store.isAuthenticated else {
         return .result(dialog: "Please sign in first.")
@@ -270,8 +314,9 @@ func perform() async throws -> some IntentResult & ProvidesDialog {
 
 Mutating a SwiftData `@Model` object from inside `perform()` without main-actor guarantees produces sendability warnings (Swift 6) or data corruption (earlier modes).
 
+Prefer when the intent mutates model objects:
+
 ```swift
-// CORRECT when the intent mutates model objects
 @MainActor
 func perform() async throws -> some IntentResult & ProvidesDialog {
     let first = try store.articles(limit: 1).first
@@ -287,11 +332,15 @@ Alternatively, perform writes in a custom `ModelActor` and call it from the inte
 
 SwiftData's `#Predicate` macro doesn't reach through entity property paths; copy the id to a local first.
 
-```swift
-// WRONG - macro error or wrong results
-try store.articles(matching: #Predicate { $0.id == entity.id })
+Avoid: macro error or wrong results.
 
-// CORRECT
+```swift
+try store.articles(matching: #Predicate { $0.id == entity.id })
+```
+
+Prefer:
+
+```swift
 let id = entity.id
 try store.articles(matching: #Predicate { $0.id == id })
 ```
@@ -300,15 +349,19 @@ try store.articles(matching: #Predicate { $0.id == id })
 
 Snippet views are rendered like widgets. Anything that needs a live `UIViewController` (scroll views, lists, text fields, maps in many cases) either doesn't render or renders incorrectly.
 
+Avoid: ScrollView is a platform view inside a snippet.
+
 ```swift
-// WRONG - ScrollView is a platform view inside a snippet
 return .result(dialog: "\(entity.title)") {
     ScrollView {
         Text(entity.longSummary)
     }
 }
+```
 
-// CORRECT - static layout only
+Prefer: static layout only.
+
+```swift
 return .result(dialog: "\(entity.title)") {
     VStack(alignment: .leading) {
         Text(entity.title).font(.headline)
@@ -324,14 +377,18 @@ If you need interaction, use `OpenIntent` and open the app instead.
 
 `OpenIntent` matches `target` by exact name.
 
+Avoid: the protocol's default matching looks for `target`.
+
 ```swift
-// WRONG - the protocol's default matching looks for `target`
 struct OpenArticleIntent: OpenIntent {
     @Parameter var article: ArticleEntity   // wrong property name
     ...
 }
+```
 
-// CORRECT
+Prefer:
+
+```swift
 struct OpenArticleIntent: OpenIntent {
     @Parameter var target: ArticleEntity
     ...
@@ -342,15 +399,19 @@ struct OpenArticleIntent: OpenIntent {
 
 Intents that only exist to back a widget button, snippet button, or another intent should not show up in the user's Shortcuts library.
 
+Avoid: shows up in Shortcuts even though it's an implementation detail.
+
 ```swift
-// WRONG - shows up in Shortcuts even though it's an implementation detail
 struct LogAmountIntent: AppIntent {
     static let title: LocalizedStringResource = "Log caffeine amount"
     @Parameter var amount: Int
     ...
 }
+```
 
-// CORRECT
+Prefer:
+
+```swift
 struct LogAmountIntent: AppIntent {
     static let title: LocalizedStringResource = "Log caffeine amount"
     static let isDiscoverable: Bool = false
@@ -372,11 +433,17 @@ struct LogAmountIntent: AppIntent {
     @Parameter var amount: Int
     ...
 }
+```
 
-// WRONG - can't construct LogAmountIntent(amount:) without the extra init
+Avoid: can't construct LogAmountIntent(amount:) without the extra init.
+
+```swift
 Button(intent: LogAmountIntent(amount: 64)) { Text("Single") }   // won't compile
+```
 
-// Fix: add the init
+Fix: add the init.
+
+```swift
 extension LogAmountIntent {
     init(amount: Int) { self.amount = amount }
 }
@@ -388,13 +455,17 @@ Don't try to work around it by assigning to `@Parameter`-wrapped properties afte
 
 Inline `ShowsSnippetView` works, but it binds the snippet's UI to the business intent's `perform()`. If the snippet contains interactive buttons (`Button(intent:)`) that need to refresh the view after they fire, prefer the two-intent pattern:
 
+Acceptable: but rigid - fine for static summaries.
+
 ```swift
-// OK, but rigid - fine for static summaries
 func perform() async throws -> some IntentResult & ShowsSnippetView {
     .result { SummaryView(data: ...) }
 }
+```
 
-// BETTER when the snippet has Button(intent:) inside it
+Better when the snippet has Button(intent:) inside it:
+
+```swift
 func perform() async throws -> some IntentResult & ReturnsValue<Int> & ShowsSnippetIntent {
     .result(value: count, snippetIntent: DashboardSnippet())
 }
@@ -421,8 +492,9 @@ Also call it once in `App.init()` to seed the cache on first launch.
 
 `Button(intent:)` inside a widget fires an intent that runs in the *app's* process. The widget view lives in the *widget extension's* process. They share neither memory nor standard `UserDefaults`.
 
+Avoid: widget never sees the new value; TimelineProvider reads old data.
+
 ```swift
-// WRONG - widget never sees the new value; TimelineProvider reads old data
 struct IncrementIntent: AppIntent {
     static let title: LocalizedStringResource = "Increment"
     static let isDiscoverable: Bool = false
@@ -434,8 +506,11 @@ struct IncrementIntent: AppIntent {
         return .result()
     }
 }
+```
 
-// CORRECT - both processes read/write the same suite
+Prefer: both processes read/write the same suite.
+
+```swift
 enum SharedCounter {
     private static let defaults = UserDefaults(suiteName: "group.com.example.myapp")!
 
@@ -467,15 +542,19 @@ If the widget needs to display state the intent mutated, the state must be persi
 
 Widgets keep showing old data until the next scheduled refresh if the intent that wrote the data doesn't ask for a reload.
 
+Avoid: widget is stale until the next scheduled refresh.
+
 ```swift
-// WRONG - widget is stale until the next scheduled refresh
 @MainActor
 func perform() async throws -> some IntentResult {
     try store.log(amount)
     return .result()
 }
+```
 
-// CORRECT
+Prefer:
+
+```swift
 @MainActor
 func perform() async throws -> some IntentResult {
     try store.log(amount)
@@ -490,15 +569,19 @@ For apps with many widget kinds, use `reloadTimelines(ofKind:)` to avoid unneces
 
 Plain stored or computed properties on an `AppEntity` are visible to your code but invisible to Shortcuts, Find intents, and parameter summaries. If a user would reasonably want to filter or sort by the field, mark it `@Property` (or `@ComputedProperty` for derived values):
 
+Avoid: `trailLength` can never be used in Shortcuts, Find intents, or parameter summaries.
+
 ```swift
-// WRONG - `trailLength` can never be used in Shortcuts, Find intents, or parameter summaries
 struct TrailEntity: AppEntity {
     @Property var name: String
     var trailLength: Measurement<UnitLength>   // plain - invisible to the system
     ...
 }
+```
 
-// CORRECT
+Prefer:
+
+```swift
 struct TrailEntity: AppEntity {
     @Property var name: String
     @Property var trailLength: Measurement<UnitLength>
@@ -512,14 +595,18 @@ Ask: "Could a user want to build a shortcut that filters or sorts by this field?
 
 When an entity has several `@Property` fields users might filter on, conforming the query to `EntityPropertyQuery` automatically gives the user a "Find [Entity]" action in Shortcuts with full predicate building and sorting. You don't have to write that UI.
 
+Acceptable but leaves features on the table:
+
 ```swift
-// OK but leaves features on the table
 struct TrailEntityQuery: EntityQuery {
     func entities(for identifiers: [TrailEntity.ID]) async throws -> [TrailEntity] { ... }
     func suggestedEntities() async throws -> [TrailEntity] { ... }
 }
+```
 
-// BETTER - user gets a "Find Trail" action automatically
+Better: user gets a "Find Trail" action automatically.
+
+```swift
 extension TrailEntityQuery: EntityPropertyQuery {
     static let properties = QueryProperties {
         Property(\TrailEntity.$name) {
@@ -545,8 +632,9 @@ Skip `EntityPropertyQuery` only if the dataset is genuinely enumerable (small, f
 
 If the entity conforms to `URLRepresentableEntity` and the intent conforms to both `OpenIntent` and `URLRepresentableIntent`, the system opens the URL via the app's universal-link handler automatically. Writing a `perform()` body *replaces* that automation - you lose the URL routing path.
 
+Avoid: perform() runs instead of URL routing; duplicates universal-link logic.
+
 ```swift
-// WRONG - perform() runs instead of URL routing; duplicates universal-link logic
 struct OpenTrail: OpenIntent, URLRepresentableIntent {
     @Parameter var target: TrailEntity
 
@@ -556,8 +644,11 @@ struct OpenTrail: OpenIntent, URLRepresentableIntent {
         return .result()
     }
 }
+```
 
-// CORRECT - no perform(), system uses urlRepresentation
+Prefer: no perform(), system uses urlRepresentation.
+
+```swift
 struct OpenTrail: OpenIntent, URLRepresentableIntent {
     @Parameter var target: TrailEntity
     // no perform()
@@ -570,16 +661,20 @@ Pick one routing mechanism. If the app has mature universal-link handling, use t
 
 `AppEntity` requires a persistent identifier and a working `EntityQuery`. Computed summaries (total steps today, current weather, aggregated workout stats) have no id and can't be looked up by one - they're recomputed each request. Using `AppEntity` for them forces an awkward `EntityQuery` that can only return one "current" value.
 
+Avoid: no real id, EntityQuery makes no sense.
+
 ```swift
-// WRONG - no real id, EntityQuery makes no sense
 struct WorkoutSummary: AppEntity {
     var id: UUID   // always .init(), meaningless
     @Property var totalSteps: Int
     static let defaultQuery = DummyQuery()   // awkward
     ...
 }
+```
 
-// CORRECT
+Prefer:
+
+```swift
 struct WorkoutSummary: TransientAppEntity {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Workout Summary")
     @Property var totalSteps: Int
@@ -617,8 +712,9 @@ For schema-adopted entities (e.g., `.photos.asset`), `Transferable` conformance 
 
 iOS 26's snippet refresh cycle calls the snippet intent's `perform()` multiple times per user interaction - on first show, after each button tap, on dark-mode toggle, on `SnippetIntent.reload()`. If `perform()` has side effects, they run repeatedly.
 
+Avoid: logs an analytics event every time the snippet re-renders.
+
 ```swift
-// WRONG - logs an analytics event every time the snippet re-renders
 struct DashboardSnippetIntent: SnippetIntent {
     @Dependency var analytics: Analytics
     func perform() async throws -> some IntentResult & ShowsSnippetView {
@@ -626,8 +722,11 @@ struct DashboardSnippetIntent: SnippetIntent {
         return .result(view: DashboardView(data: store.current))
     }
 }
+```
 
-// CORRECT - pure view construction; side effects belong in the button's intent
+Prefer: pure view construction; side effects belong in the button's intent.
+
+```swift
 struct DashboardSnippetIntent: SnippetIntent {
     func perform() async throws -> some IntentResult & ShowsSnippetView {
         .result(view: DashboardView(data: store.current))
@@ -641,14 +740,18 @@ Snippet-intent `perform()` should read state, assemble the view, and return. Wri
 
 For the same reason, slow operations make the snippet feel unresponsive - users see a spinner instead of content. Defer network calls, model inference, and heavy database aggregates; surface cached values and trigger refresh off-path.
 
+Avoid: network call on every refresh stalls the overlay.
+
 ```swift
-// WRONG - network call on every refresh stalls the overlay
 func perform() async throws -> some IntentResult & ShowsSnippetView {
     let latest = try await api.fetchDashboard()
     return .result(view: DashboardView(data: latest))
 }
+```
 
-// CORRECT - read cache, kick off refresh in background
+Prefer: read cache, kick off refresh in background.
+
+```swift
 func perform() async throws -> some IntentResult & ShowsSnippetView {
     Task.detached { try await api.refreshDashboardCache() }
     return .result(view: DashboardView(data: store.cachedDashboard))
@@ -659,13 +762,17 @@ func perform() async throws -> some IntentResult & ShowsSnippetView {
 
 When actions differ only in a parameter value, don't split them into separate intents:
 
+Avoid:
+
 ```swift
-// WRONG
 struct CreateWorkReminderIntent: AppIntent { ... }
 struct CreatePersonalReminderIntent: AppIntent { ... }
 struct CreateShoppingReminderIntent: AppIntent { ... }
+```
 
-// CORRECT
+Prefer:
+
+```swift
 struct CreateReminderIntent: AppIntent {
     @Parameter var list: ReminderListEntity
     @Parameter var text: String
@@ -680,11 +787,15 @@ One flexible intent composes better in Shortcuts and covers more Siri phrasings.
 
 Intents should represent tasks the user cares about, not UI buttons they might tap:
 
-```swift
-// WRONG - tied to a specific UI layout
-struct TapCancelButtonIntent: AppIntent { ... }
+Avoid: tied to a specific UI layout.
 
-// CORRECT - represents the real task
+```swift
+struct TapCancelButtonIntent: AppIntent { ... }
+```
+
+Prefer: represents the real task.
+
+```swift
 struct DiscardDraftIntent: AppIntent { ... }
 ```
 
@@ -724,15 +835,19 @@ AppShortcut(
 
 Start from `defaultAttributeSet` - the system fills in type identifiers, display metadata, and a bunch of defaults you'd otherwise forget.
 
+Avoid: loses system defaults.
+
 ```swift
-// WRONG - loses system defaults
 var attributeSet: CSSearchableItemAttributeSet {
     let set = CSSearchableItemAttributeSet(contentType: .item)
     set.contentDescription = summary
     return set
 }
+```
 
-// CORRECT
+Prefer:
+
+```swift
 var attributeSet: CSSearchableItemAttributeSet {
     let set = defaultAttributeSet
     set.contentDescription = summary
@@ -745,8 +860,9 @@ var attributeSet: CSSearchableItemAttributeSet {
 
 A `[MyEntity]` parameter forces the system to fully resolve every entity (run the query, populate all properties) before `perform()` runs. For a parameter holding hundreds or thousands of entities where your code only needs the **ids**, that's a large, pointless cost. Use `EntityCollection` (iOS 27+).
 
+Avoid: the system resolves 1,000 PhotoEntity instances before perform() even starts.
+
 ```swift
-// WRONG - the system resolves 1,000 PhotoEntity instances before perform() even starts
 struct TagPhotosIntent: AppIntent {
     @Parameter var photos: [PhotoEntity]
     func perform() async throws -> some IntentResult {
@@ -754,8 +870,11 @@ struct TagPhotosIntent: AppIntent {
         return .result()
     }
 }
+```
 
-// CORRECT - identifiers only; no resolution during parameter handling
+Prefer: identifiers only; no resolution during parameter handling.
+
+```swift
 struct TagPhotosIntent: AppIntent {
     @Parameter var photos: EntityCollection<PhotoEntity>
     func perform() async throws -> some IntentResult {
@@ -771,16 +890,20 @@ Call `await photos.resolvedEntities()` when you genuinely need the full entities
 
 `LongRunningIntent` keeps its extended-runtime grant only while you **report progress**. If you do the work without updating `progress`, the system assumes the task stalled and cancels the extension - the intent dies as if it never adopted the protocol.
 
+Avoid: no progress updates; the runtime extension gets revoked mid-upload.
+
 ```swift
-// WRONG - no progress updates; the runtime extension gets revoked mid-upload
 func perform() async throws -> some IntentResult {
     try await performBackgroundTask {
         for chunk in chunks { await upload(chunk) }   // silent - system thinks it stalled
     }
     return .result()
 }
+```
 
-// CORRECT - report progress as the heartbeat that keeps the extension alive
+Prefer: report progress as the heartbeat that keeps the extension alive.
+
+```swift
 func perform() async throws -> some IntentResult {
     try await performBackgroundTask {
         progress.totalUnitCount = Int64(chunks.count)
@@ -800,12 +923,16 @@ Relatedly: don't try to beat the 30-second limit by spawning a detached `Task` -
 
 In an update intent, an optional parameter that's `nil` is ambiguous: "leave this field alone" or "clear it"? A `nil` check collapses both into one behavior - usually a bug where the user can never clear a field by voice.
 
+Avoid: can't distinguish "don't touch recurrence" from "remove recurrence".
+
 ```swift
-// WRONG - can't distinguish "don't touch recurrence" from "remove recurrence"
 if let recurrence { store.setRecurrence(recurrence, on: event.id) }
 // else: do nothing - so "make this not repeat" silently does nothing
+```
 
-// CORRECT - valueState distinguishes the three cases
+Prefer: valueState distinguishes the three cases.
+
+```swift
 switch $recurrence.valueState {
 case .set(let rule?): store.setRecurrence(rule, on: event.id)   // new value
 case .set(nil):       store.clearRecurrence(on: event.id)        // explicitly cleared
@@ -817,14 +944,18 @@ case .unset:          break                                      // not in the r
 
 When intents live in a shared package linked by both the app and a widget extension, the system may run a write-intent in *either* process. If only one process is supposed to own writes (e.g. the widget has read-only access to the store), letting the intent run in the widget extension causes conflicts.
 
+Avoid: "favorite" can run in the widget extension and write a store it shouldn't.
+
 ```swift
-// WRONG - "favorite" can run in the widget extension and write a store it shouldn't
 struct FavoritePhotoIntent: AppIntent {
     @Parameter var photo: PhotoEntity
     func perform() async throws -> some IntentResult { try await library.toggleFavorite(photo.id); return .result() }
 }
+```
 
-// CORRECT - pin write-intents to the process that owns the store (iOS 27+)
+Prefer: pin write-intents to the process that owns the store (iOS 27+).
+
+```swift
 struct FavoritePhotoIntent: AppIntent {
     static var allowedExecutionTargets: IntentExecutionTargets { [.app] }
     @Parameter var photo: PhotoEntity
@@ -836,11 +967,15 @@ struct FavoritePhotoIntent: AppIntent {
 
 Several iOS 27 integrations key off `EntityIdentifier`: on-screen view annotations and entity annotations on User Notifications, Now Playing, and AlarmKit. `TransientAppEntity` has **no** persistent identifier, so it can't be used in any of them.
 
-```swift
-// WRONG - transient entities have no EntityIdentifier to annotate with
-notificationContent.appEntityIdentifier = EntityIdentifier(for: summaryTransientEntity)   // no id
+Avoid: transient entities have no EntityIdentifier to annotate with.
 
-// CORRECT - annotate with a real AppEntity / IndexedEntity
+```swift
+notificationContent.appEntityIdentifier = EntityIdentifier(for: summaryTransientEntity)   // no id
+```
+
+Prefer: annotate with a real AppEntity / IndexedEntity.
+
+```swift
 notificationContent.appEntityIdentifier = EntityIdentifier(for: messageEntity)
 ```
 
@@ -850,11 +985,15 @@ Use `TransientAppEntity` for computed/returned values only. Anything the system 
 
 Interaction donations (`IntentDonationManager`) should reflect **real, completed** user actions, and only ones taken through your app's UI (the system already donates Siri/Shortcuts runs). Donating on every render, every tap, or re-donating system-run intents floods the system, which may then **ignore your donations** entirely.
 
-```swift
-// WRONG - donates on every view appearance, not on a completed action
-.onAppear { IntentDonationManager.shared.donate(intent: SendMessageIntent()) }
+Avoid: donates on every view appearance, not on a completed action.
 
-// CORRECT - donate once, after the user actually sends, from the UI path only
+```swift
+.onAppear { IntentDonationManager.shared.donate(intent: SendMessageIntent()) }
+```
+
+Prefer: donate once, after the user actually sends, from the UI path only.
+
+```swift
 func sendFromUI(_ body: String, to contact: ContactEntity) async throws {
     let message = try await messenger.send(body, to: contact)
     var intent = SendMessageIntent(); intent.recipient = contact; intent.content = body
@@ -868,11 +1007,15 @@ Delete stale donations with `deleteDonations(matching:)` when the data is remove
 
 `IndexedEntity` only declares that the type *may* be indexed by Spotlight and Siri - it writes nothing. Without an explicit `indexAppEntities(_:)` call the entity never appears in Spotlight, Siri can't resolve it by name, and nothing errors.
 
-```swift
-// WRONG - conformance alone, nothing is ever written to the index
-struct RouteEntity: IndexedEntity { ... }
+Avoid: conformance alone, nothing is ever written to the index.
 
-// CORRECT - write the index where the data changes (after save / delete / sync)
+```swift
+struct RouteEntity: IndexedEntity { ... }
+```
+
+Prefer: write the index where the data changes (after save / delete / sync).
+
+```swift
 func routesDidChange() async {
     let entities = RouteStore.load().compactMap(RouteEntity.init)   // failable init skips unusable rows
     let index = CSSearchableIndex.default()

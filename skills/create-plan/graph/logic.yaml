@@ -2,6 +2,7 @@ schema_version: 1
 skill: create-plan
 source_digest: "sha256:4ac13091b190842cc7ae7af7f89dc073c4a84de24678990098928aa449d939e0"
 kind: procedure
+category: general
 intent: >-
   Turn an accepted design into a written plan that another worker can execute
   without rebuilding the architecture: tasks with owned paths, dependencies,

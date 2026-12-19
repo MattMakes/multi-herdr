@@ -1,7 +1,8 @@
 schema_version: 1
 skill: codebase-design
-source_digest: "sha256:22809fc37da46aaf4f35a13df15ffee3513e3cfd7856d1fac1de0d53352ccf20"
+source_digest: "sha256:27db6d8fd4e045ea3530d4cec2fd13ba0838dfb32c73959388a063b36b34a384"
 kind: reference
+category: general
 intent: >-
   Design deep modules: a lot of behaviour behind a small interface, placed at a
   clean seam and tested through that interface. SKILL.md holds the glossary

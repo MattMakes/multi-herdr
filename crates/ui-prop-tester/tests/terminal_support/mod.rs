@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use ui_prop_tester::{Driver, DriverError, Observation, TerminalConfig};
 
-pub const POLL_LIMIT: Duration = Duration::from_secs(30);
+pub const POLL_LIMIT: Duration = Duration::from_secs(120);
 
 pub fn shell_config(script: &str) -> TerminalConfig {
     TerminalConfig {

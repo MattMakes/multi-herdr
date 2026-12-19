@@ -17,8 +17,8 @@ use super::collector::Live;
 mod agents;
 mod api;
 mod assets;
-mod http;
-mod security;
+pub(crate) mod http;
+pub(crate) mod security;
 mod snapshot;
 mod sse;
 mod writes;
@@ -26,8 +26,8 @@ mod writes;
 const SERVER_FILE: &str = "server.json";
 const FIRST_PORT: u16 = 4690;
 const LAST_PORT: u16 = 4699;
-const CONNECTIONS: usize = 64;
-const IDLE: Duration = Duration::from_secs(30);
+pub(crate) const CONNECTIONS: usize = 64;
+pub(crate) const IDLE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerInfo {
@@ -208,10 +208,10 @@ fn accept(listener: &TcpListener, ctx: &Arc<Ctx>, stop: &Arc<AtomicBool>, idle: 
     }
 }
 
-struct Slot(Arc<AtomicUsize>);
+pub(crate) struct Slot(Arc<AtomicUsize>);
 
 impl Slot {
-    fn take(open: &Arc<AtomicUsize>) -> Option<Slot> {
+    pub(crate) fn take(open: &Arc<AtomicUsize>) -> Option<Slot> {
         let slot = Slot(Arc::clone(open));
         (open.fetch_add(1, Ordering::SeqCst) < CONNECTIONS).then_some(slot)
     }

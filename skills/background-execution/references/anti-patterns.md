@@ -16,12 +16,16 @@ A user force-quitting the app disables `BGTaskScheduler`, silent push, and backg
 ## BGTaskScheduler
 
 ### Registering after launch, or twice
+
+Avoid: registering lazily / in a view; or registering the same id twice (crashes).
+
 ```swift
-// WRONG - registering lazily / in a view; or registering the same id twice (crashes)
 .onAppear { BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { ... } }
 ```
+
+Prefer: once, before launch finishes.
+
 ```swift
-// CORRECT - once, before launch finishes
 init() {   // App.init() or application(_:didFinishLaunchingWithOptions:)
     BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { task in ... }
 }
@@ -62,14 +66,18 @@ It must be **user-initiated** with measurable progress. Using it for automatic m
 ## Task assertions
 
 ### Unbalanced begin/end (guaranteed kill)
+
+Avoid: no end on the expiration path; app is terminated.
+
 ```swift
-// WRONG - no end on the expiration path; app is terminated
 let id = UIApplication.shared.beginBackgroundTask()
 doWork()
 UIApplication.shared.endBackgroundTask(id)   // never reached if time expires first
 ```
+
+Prefer: end on BOTH paths, idempotently.
+
 ```swift
-// CORRECT - end on BOTH paths, idempotently
 var id: UIBackgroundTaskIdentifier = .invalid
 func end() { guard id != .invalid else { return }
             UIApplication.shared.endBackgroundTask(id); id = .invalid }
@@ -95,8 +103,10 @@ It reads `DBL_MAX` in the foreground and is advisory in the background. Plan for
 Background sessions require a **delegate**; convenience completion-handler APIs and `dataTask` do not work. Use `downloadTask`/file `uploadTask` and delegate callbacks.
 
 ### More than one session per identifier
+
+Avoid: new session every download.
+
 ```swift
-// WRONG - new session every download
 func download(_ url: URL) {
     let s = URLSession(configuration: .background(withIdentifier: "bg"))  // duplicate id
     s.downloadTask(with: url).resume()
@@ -150,17 +160,20 @@ App Review rejects unjustified modes. Prefer the lighter alternative (significan
 The `audio` mode alone keeps nothing alive; you need an active `AVAudioSession` with a background-capable category. Use `.playback` for playback, `.playAndRecord` for recording while locked. `.record` silences nearly all other system output - prefer `.playAndRecord` unless you must.
 
 ### Installing an AVAudioEngine tap on the main actor (then "simplifying" the DispatchQueue away)
+
+Avoid: tap closure inherits @MainActor isolation, crashes on the audio thread.
+
 ```swift
-// WRONG - tap closure inherits @MainActor isolation, crashes on the audio thread
 @MainActor func start() {
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
         self.write(buffer)   // dispatch_assert_queue_fail on the realtime thread
     }
 }
 ```
+
+Prefer: install via a nonisolated free function dispatched off the main actor, bridging state through a lock-guarded @unchecked Sendable box.
+
 ```swift
-// CORRECT - install via a nonisolated free function dispatched off the main actor,
-// bridging state through a lock-guarded @unchecked Sendable box.
 await withCheckedContinuation { cont in
     DispatchQueue.global(qos: .userInitiated).async {
         installCaptureTap(on: input, format: format, into: box)  // nonisolated

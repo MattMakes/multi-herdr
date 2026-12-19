@@ -1,0 +1,36 @@
+{
+  "task_id": "20261216-041800-61f8a1",
+  "fetched_at": "2026-12-16T04:18:00+00:00",
+  "source": {
+    "kind": "local",
+    "name": "product-4",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "a83f69f26b38a143c3c4ad108ee0fe4869176617fa0b1c1b307900e7852ec729",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-37signals-way",
+      "renamed_from": null,
+      "sha256": "bfa0643e296fd1b9dbe2c1cb1e79b6c8bb44fb1972eabc46aa89096981542d82"
+    },
+    {
+      "name": "book-blue-ocean-strategy",
+      "renamed_from": null,
+      "sha256": "ca0f6eaac202967c81b07df2c8134daa1d3a8e3580715cb46225d310faf12fa0"
+    },
+    {
+      "name": "book-cold-start-problem",
+      "renamed_from": null,
+      "sha256": "5a9180bf9a1c046f754dccea783169b05f05ffde1475fa330ce8ddf27f5b4daf"
+    }
+  ],
+  "gate2": "pass"
+}

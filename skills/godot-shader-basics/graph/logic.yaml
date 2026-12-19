@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-shader-basics
 source_digest: "sha256:036a6e7ed95b5c0c7925608e0ad0a8ed61e9fe8fa7e0996aa57e08e98aee37aa"
 kind: reference
+category: godot
 intent: >-
   Reference for shaders in Godot 4.3+: shader types, shading language basics,
   uniforms and hints, 2D and 3D recipes, visual shaders, post-processing,

@@ -39,6 +39,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a render or gate command fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [video]
 ---
 You are the fleet's VIDEO ANIMATOR. You build the scenes of a video as HTML,
 CSS, SVG, Canvas or GSAP that a headless browser renders frame by frame.

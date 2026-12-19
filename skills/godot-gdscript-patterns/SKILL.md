@@ -166,8 +166,11 @@ get_tree().create_timer(2.0).timeout.connect(_on_delayed_action)
 func unsafe_coroutine(target: Node2D) -> void:
     await get_tree().create_timer(5.0).timeout
     target.position = Vector2.ZERO  # error: previously freed instance
+```
 
-# SAFE: re-check other objects after every await
+Safe: re-check other objects after every await.
+
+```gdscript
 func safe_coroutine(target: Node2D) -> void:
     await get_tree().create_timer(5.0).timeout
     if not is_instance_valid(target):

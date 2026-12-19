@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-dedicated-server
 source_digest: "sha256:de71aff090ed09dabaa6462968e467bf3de81f285275053c1a25c593968c35c4"
 kind: reference
+category: godot
 intent: >-
   Reference for a Godot 4.3+ dedicated server: headless export and feature
   tags, server architecture, lobby, match-flow state machine, CLI and config

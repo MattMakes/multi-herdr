@@ -1,6 +1,7 @@
 ---
 name: opus-domain
 brief_description: Opus/medium. Intricate algorithms, domain-heavy business rules, brownfield features with cross-cutting deps.
+generic: true
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.
@@ -17,7 +18,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [trace, tdd]
+skills: [trace, tdd, code-standard]
 available_skills: [codebase-design, schema-design-relational, schema-design-nosql, schema-design-graph]
 # context7 for current library and framework documentation.
 mcp_servers:
@@ -27,6 +28,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   trace: {class: gating, when: [always], note: "trace every caller and dependency that a brownfield change touches"}
   tdd: {class: gating, when: [always, {phase: implementation}], note: "one test per rule, plus the boundaries between rules"}
   codebase-design: {class: informational, when: [{ticket_keyword: interface}, {ticket_keyword: module}]}

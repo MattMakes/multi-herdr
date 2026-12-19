@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-version-migration]
+skills: [code-standard, godot-library, godot-build-verify, godot-version-migration]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-scene-files, godot-dimension-port, godot-mobile-development, godot-multiplayer-basics, godot-gdscript-advanced, godot-export-pipeline, godot-testing, godot-input-handling]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -42,6 +42,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [{file_glob: "project.godot"}, {ticket_keyword: port}], note: "version-ledger and shelves guide every port"}
   godot-build-verify: {class: gating, when: [{file_glob: "project.godot"}, {event: before DONE}], note: "the project-wide parse check that DONE names"}
   godot-version-migration: {class: gating, when: [{ticket_keyword: upgrade}, {ticket_keyword: "4.7"}, {ticket_keyword: migrate}]}
@@ -61,6 +62,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a parse or test run fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [godot]
 ---
 You are the fleet's GODOT PORTING ENGINEER. You move a project from one
 shape to another: an older Godot 4 version to 4.7, 2D to 3D or 3D to 2D,

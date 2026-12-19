@@ -42,7 +42,7 @@ Use the first source that exists:
 2. **Real product UI**: a real screenshot, or an actual small working component embedded in the page.
 3. **Generated image**: if the harness offers an image tool and the brief allows it. If the `design-imagery` skill is available, follow it. Keep text out of generated images; real copy stays in HTML.
 4. **CSS-built art**: type as image, geometric composition, a pattern or a gradient that follows the art direction (not the default purple-blue glow).
-5. **Placeholder slot**: a box at the exact aspect ratio, with visible text such as `Hero image 1600 x 1000: product in use` and a `TODO` comment. List it in the report.
+5. **Placeholder slot**: a box at the exact aspect ratio, with visible text such as `Hero image 1600 x 1000: product in use`. List it in the report or handoff. Write no `TODO` comment in the code.
 
 Do not build a fake dashboard, terminal or task list from styled boxes. Do not overlay tags, fake captions or "Plate 03" labels on images.
 

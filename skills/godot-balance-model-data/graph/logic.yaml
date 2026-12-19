@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-balance-model-data
 source_digest: "sha256:3ee728c3c8b5f44614987d082593b2207622bc2cdb9c261dbabf50023935a731"
 kind: procedure
+category: godot
 intent: >-
   Change game numbers through a scripted balance model that owns every number,
   prints numbered PASS or FAIL target lines and exports the JSON that Godot

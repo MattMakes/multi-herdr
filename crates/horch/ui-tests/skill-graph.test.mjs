@@ -264,6 +264,32 @@ test('skill mode renders the digest badge, kind and intent', async () => {
   assert.match(markup, /procedure/);
 });
 
+test('skill mode renders the category badge of the skill', async () => {
+  const { markup } = await shown('mode=skill&skill=tdd', replyingWith('graphSkill', { ...SKILL, category: 'rust' }));
+  assert.match(markup, /<span class="badge category">rust<\/span>/);
+});
+
+test('skill mode with no category renders no category badge', async () => {
+  const { markup } = await shown('mode=skill&skill=tdd', replyingWith('graphSkill', { ...SKILL, category: null }));
+  assert.doesNotMatch(markup, /class="badge category"/);
+  assertClean(markup);
+});
+
+test('teammate mode names the categories of the teammate', async () => {
+  const { markup } = await shown('teammate=rust-developer', replyingWith('graphTeammate', { ...TEAMMATE, categories: ['rust', 'backend'] }));
+  assert.match(markup, /<p>Categories: rust, backend<\/p>/);
+});
+
+test('teammate mode with no categories names none', async () => {
+  const { markup } = await shown('teammate=rust-developer', replyingWith('graphTeammate', { ...TEAMMATE, categories: [] }));
+  assert.doesNotMatch(markup, /Categories:/);
+});
+
+test('a hostile category is escaped', async () => {
+  const { markup } = await shown('teammate=rust-developer', replyingWith('graphTeammate', { ...TEAMMATE, categories: [HOSTILE] }));
+  assert.match(markup, /Categories: &lt;img src=x&gt;/);
+});
+
 test('skill mode marks the triggers of a deep branch', async () => {
   const { markup } = await shown('mode=skill&skill=tdd');
   assert.match(markup, /<li class="trigger deep">[\s\S]*?fix a bug[\s\S]*?depth 1[\s\S]*?SKILL\.md#Tdd/);

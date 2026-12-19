@@ -259,7 +259,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                code_standard_task_skills_block(state_root_handoff_worker_block(skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}{skills_path}"))
                     .replace(
                         lifecycle_end,
@@ -269,7 +269,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle")))))),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))))), name),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -515,6 +515,115 @@ The task ledger holds the work. You queue tasks. Workers claim them.
 
 "#;
 
+fn state_root_handoff_worker_block(was: String) -> String {
+    assert!(was.contains("ai_docs/handoffs/r-1-whats-next.md"));
+    was.replace(
+        "ai_docs/handoffs/r-1-whats-next.md",
+        prompts::HANDOFF_ENV_TEXT,
+    )
+}
+
+fn state_root_handoff_orchestrator_block(was: String) -> String {
+    let mut out = was;
+    for (old, new) in [
+        (
+            "1. Read ai_docs/handoffs/orchestrator-whats-next.md.",
+            "1. Read the handoff file that the first instruction names.",
+        ),
+        (
+            "   ai_docs/handoffs/<role>-whats-next.md and run horch ledger handoff",
+            "   its handoff file ($HORCH_HANDOFF in its pane) and run horch ledger handoff",
+        ),
+        (
+            "1. Load horch:handoff. Write ai_docs/handoffs/orchestrator-whats-next.md.",
+            "1. Load horch:handoff. Write the file that $HORCH_HANDOFF names.",
+        ),
+        (
+            "- your plan file and your handoff file,\n  ai_docs/handoffs/orchestrator-whats-next.md;",
+            "- your plan file and your handoff file, the path in $HORCH_HANDOFF;",
+        ),
+    ] {
+        assert_eq!(out.matches(old).count(), 1, "{old}");
+        out = out.replace(old, new);
+    }
+    out
+}
+
+const LAUNCH_CLAIM_OLD: &str =
+    "A new orchestrator launch in the workspace clears that stop and claims the
+run for its workspace. 1 orchestrator runs in each workspace.
+";
+
+const LAUNCH_CLAIM_NEW: &str =
+    "A new orchestrator launch claims the run of its workspace, else the run of
+the session it resumes, else the only active run, and clears that stop. When
+several runs are left it names them and takes none. Then take yours with
+horch ledger run claim <slug>. It refuses while another orchestrator has the
+run. After a claim you get 1 digest of the notices that nobody read.
+1 orchestrator runs in each workspace.
+";
+
+fn review_page_run_controls_orchestrator_block(was: String) -> String {
+    let mut out = was;
+    for (old, new) in [
+        (LAUNCH_CLAIM_OLD, LAUNCH_CLAIM_NEW),
+        (REVIEW_GATE_OLD, REVIEW_GATE_NEW),
+        ("== Spawning workers ==\n", RUN_CONTROLS),
+    ] {
+        assert_eq!(out.matches(old).count(), 1, "{old}");
+        out = out.replace(old, new);
+    }
+    out
+}
+
+const REVIEW_GATE_OLD: &str =
+    "Review gate: ask the operator to review the file. The operator's notes go
+to ai_docs/plans/<slug>/review-<spec|map>-<n>.md (format: section 5.5b of
+docs/specs/task-ledger.md). Print horch review <file> for the operator's pane:
+it writes the notes file. Its Result line sets the next action:
+- approved: start the next step.
+- annotated: queue a revision task for the same writer with the path of
+  the notes file.
+- dismissed: this is not an approval. Ask the operator again, or stop.
+";
+
+const REVIEW_GATE_NEW: &str =
+    "Review gate: ask the operator to review the file. First run horch review
+check <file> and fix each problem it prints. Then print horch review <file>
+for the operator's pane: it serves a local review page and writes the notes
+file ai_docs/plans/<slug>/review-<spec|map>-<n>.md (format: section 5.5b of
+docs/specs/task-ledger.md). Answer each question from the page at once with
+horch review answer <id> \"<text>\". The Result and Next lines set the next
+action:
+- approved: start the next step.
+- annotated, and Next says to start the next step: apply the notes and each
+  item of ## Directions, or queue a revision task for the same writer with
+  the path of the notes file. Then start the next step. No second review.
+- annotated, and Next says to show the file again, or there is no Next line:
+  queue a revision task for the same writer with the path of the notes
+  file. Then run the review gate again on the revised file.
+- dismissed: this is not an approval. Ask the operator again, or stop.
+";
+
+const RUN_CONTROLS: &str = "== Run controls ==
+- A multi-phase journey: run horch workflow list, then horch workflow plan
+  <id> [--scope <path>]... --out ai_docs/plans/<slug>/. It writes MAP.md and
+  1 ticket per phase. Queue them with add-map.
+- A phase with a Gate waits at an operator gate. horch ledger status prints
+  its question. Release it only after the operator approves:
+  horch ledger requeue T-<n> \"<approval>\".
+- horch ledger hold T-<n> \"<reason>\" parks a queued or running task and
+  stops its worker. Release it with horch ledger requeue T-<n> \"<reason>\".
+- horch ledger set-check T-<n> \"<cmd>\"|none --reason \"<why>\" replaces a
+  wrong check. After you edit the ticket of a queued or held task, run
+  horch ledger refresh T-<n>.
+- horch ledger run new <slug> --no-push makes a local-only run: no push and
+  no PR.
+- The horch:orchestrate skill (references/run-controls.md) has the details.
+
+== Spawning workers ==
+";
+
 #[test]
 fn the_orchestrator_briefing_differs_only_where_sanctioned() {
     let r = roster();
@@ -570,9 +679,13 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
             &format!("{USAGE_LIMITS}{ORCHESTRATOR_CONTEXT_WATCH}{CONTEXT}"),
         )
         .replace(OLD_BLOCKED_WAIT, NEW_BLOCKED_WAIT);
-    let expected = teammates_search_orchestrator_block(grill_retro_orchestrator_blocks(
-        telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(expected))),
-    ));
+    let expected = review_page_run_controls_orchestrator_block(
+        state_root_handoff_orchestrator_block(teammates_search_orchestrator_block(
+            grill_retro_orchestrator_blocks(telemetry_ui_orchestrator_block(heartbeat_blocks(
+                fleet18_orchestrator_blocks(expected),
+            ))),
+        )),
+    );
     assert_eq!(
         writer_models_from_the_roster_block(expected, &r),
         got,
@@ -777,7 +890,8 @@ fn ctx_09_orchestrator_briefing_names_the_checkpoints() {
 #[test]
 fn ctx_11_worker_briefing_explains_compact_ready() {
     let p = worker_briefing("sonnet", "sonnet-1");
-    assert!(p.contains("NOTE: COMPACT-READY ai_docs/handoffs/sonnet-1-whats-next.md"));
+    assert!(p.contains("NOTE: COMPACT-READY $HORCH_HANDOFF"));
+    assert!(!p.contains("ai_docs/handoffs"));
     assert!(p.contains("NOTE: Your context is"));
     assert!(p.contains("NOTE: Context warning"));
     assert!(p.contains("If horch ledger progress fails, go on to step 4."));
@@ -829,8 +943,9 @@ fn ctx_12_handoff_skill_names_the_role_path() {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/handoff/SKILL.md");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    assert!(text.contains("ai_docs/handoffs/<role>-whats-next.md"));
-    assert!(!text.contains("ai_docs/handoffs/whats-next.md"));
+    assert!(text.contains("`$HORCH_HANDOFF`"));
+    assert!(text.contains("<state root>/handoffs/<workspace>/<role>-whats-next.md"));
+    assert!(!text.contains("ai_docs/handoffs"));
 }
 
 #[test]
@@ -847,9 +962,10 @@ fn ctx_18_orchestrator_briefing_has_self_compaction() {
     for (name, p) in orchestrator_briefings() {
         assert!(p.contains("horch compact orchestrator"), "{name}");
         assert!(
-            p.contains("ai_docs/handoffs/orchestrator-whats-next.md"),
+            p.contains("Write the file that $HORCH_HANDOFF names."),
             "{name}"
         );
+        assert!(!p.contains("ai_docs/handoffs"), "{name}");
     }
 }
 
@@ -1308,8 +1424,8 @@ operator. An answer to your question arrives as
         r###"== Scope ==
 - Read your ticket in full before you act.
 - Edit only the files the ticket names.
-- Report what you notice outside your scope in your horch done summary. Do
-  not fix it.
+- Change size follows code-standard rule 9. Report what you notice outside
+  your scope in your horch done summary.
 - Never run horch spawn unless the ticket grants it.
 - Do not use subagents or the Agent tool. Do all work in this session.
 "###,
@@ -1411,8 +1527,8 @@ horch context shows your row state with an id. Do this for each id:
 - Never clear a finding with a suppression, a threshold raise, a skipped or
   deleted test, an inline lambda that hides branches, or a helper with no
   distinct job.
-- Use the complexity-sweep skill to reduce complexity. Commit, then run
-  finish again.
+- Use the complexity-sweep skill to reduce complexity. Shape the code by
+  code-standard. Commit, then run finish again.
 "###,
     ),
     (
@@ -2110,6 +2226,23 @@ fn the_brief_selects_the_writer_playbook(was: String) -> String {
     was.replace(HARVEST_ONLY_WRITER, BRIEF_SELECTS_THE_WRITER)
 }
 
+const REPORT_COMMANDS_HEADING: &str = "== The horch commands you can use ==\n";
+const UNCHECKED_READ_COMMANDS: &str = "\
+== Commands ==
+Your pane blocks a read that it cannot check, and then it waits for a person
+who is not there. So write every path in full, as literal text, in each
+command. Do not use cd, a shell variable, xargs or a relative path. Prefer
+Read, Grep and Glob over Bash. Name no path outside your folders, also not
+/dev/null. The controller validates your JSON files, so do not check them.
+Run 1 command in each call. Keep each horch message under 400 characters.
+
+";
+
+fn a_blocked_read_must_not_stall_an_intake_pane(was: String) -> String {
+    let with_commands = format!("{UNCHECKED_READ_COMMANDS}{REPORT_COMMANDS_HEADING}");
+    replace_sanctioned(was, REPORT_COMMANDS_HEADING, &with_commands)
+}
+
 #[test]
 fn the_report_worker_briefing_matches_its_golden() {
     let r = roster();
@@ -2120,16 +2253,17 @@ fn the_report_worker_briefing_matches_its_golden() {
         "intake-writer-1",
         "Read brief ~/.local/state/skill-intake/clean/x/brief.md",
         &SessionMode::Fresh(None),
-        "(No project facts recorded.)",
-        "test-host",
+        &prompts::PromptContext {
+            project_facts: "(No project facts recorded.)",
+            host: "test-host",
+            handoff: prompts::HANDOFF_ENV_TEXT,
+        },
     )
     .unwrap();
-    assert_eq!(
-        the_brief_selects_the_writer_playbook(intake_roles_also_serve_app_recreate(golden(
-            "worker-intake-writer-task"
-        ))),
-        got
-    );
+    let selected = the_brief_selects_the_writer_playbook(intake_roles_also_serve_app_recreate(
+        golden("worker-intake-writer-task"),
+    ));
+    assert_eq!(a_blocked_read_must_not_stall_an_intake_pane(selected), got);
 }
 
 const BROKER_BLOCK: &str = "\
@@ -2300,8 +2434,8 @@ const GRILL_NEW_CLOSE: &str = r###"After horch ledger run close, tell the operat
 this run is available: now on request, or from the first question of the
 next session (see "Retro").
 A closed run stops its watchdog and frees its slug."###;
-const FRICTION_SCOPE: &str = r###"- Report what you notice outside your scope in your horch done summary. Do
-  not fix it.
+const FRICTION_SCOPE: &str = r###"- Change size follows code-standard rule 9. Report what you notice outside
+  your scope in your horch done summary.
 "###;
 const FRICTION_RULE: &str = r###"- When you hit durable friction, record it at once: horch note "FRICTION
   <blocker|major|minor>: <title>. <what happened, what you wanted, how to
@@ -2358,6 +2492,17 @@ const SKILL_STEP_REPORT_RULE: &str = "  checks is stopped, and its task goes to 
 
 fn skill_step_report_worker_block(expected: String) -> String {
     replace_sanctioned(expected, SKILL_STEP_REPORT_ANCHOR, SKILL_STEP_REPORT_RULE)
+}
+
+const CODE_STANDARD_TASK_SKILLS: &str = "\n\nAvailable task skills: code-standard. Read only \
+    the matching SKILL.md when its\ndescription fits the current task; keep unrelated skill \
+    bodies out of context.\nA skill that LOAD FIRST names is a step of your task, not an option.";
+
+fn code_standard_task_skills_block(expected: String, name: &str) -> String {
+    if !["opus", "sonnet", "codex-sol", "codex-terra"].contains(&name) {
+        return expected;
+    }
+    format!("{expected}{CODE_STANDARD_TASK_SKILLS}")
 }
 
 const ROUTE_LINE: &str = "Use horch route <teammate> to see the decision before you spawn.\n";

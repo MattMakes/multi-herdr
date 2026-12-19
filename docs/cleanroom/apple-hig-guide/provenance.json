@@ -1,0 +1,31 @@
+{
+  "task_id": "20261216-005019-8729d5",
+  "fetched_at": "2026-12-16T00:50:19+00:00",
+  "source": {
+    "kind": "local",
+    "name": "design-4",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "f6af0c78a0af7a3736a05fd3ca30f1484e164c048298412b862aef8a976cc175",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "apple-hig-guide",
+      "renamed_from": null,
+      "sha256": "a8b4ae7846a8128f6d715d9e01c4140056ec46d64c12433465becac0b64a2364"
+    },
+    {
+      "name": "finish-gate-review",
+      "renamed_from": null,
+      "sha256": "b896b8d3e2039bb293ba6065ef9cc2b4f97d613996eb8fb16ae3de7f1046cc00"
+    }
+  ],
+  "gate2": "pass"
+}

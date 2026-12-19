@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-asset-qa
 source_digest: "sha256:5a5c588f239093c7d8d20be961acd5ee4d66536f653c1ac11ce3200d79093bde"
 kind: procedure
+category: blender
 intent: >-
   Run the mandatory automated and visual QA gate on any created or edited
   Blender mesh before export or delivery: evaluate geometry, transforms, UVs,

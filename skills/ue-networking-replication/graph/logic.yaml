@@ -1,7 +1,8 @@
 schema_version: 1
 skill: ue-networking-replication
-source_digest: "sha256:4deca199a812847b5cbb8979a7f2d1a3967a994639af5cfb1fdca8e830a0422d"
+source_digest: "sha256:327555646ec58c2c627db71c89750284e87815f765298892af0492eaca5eb419"
 kind: reference
+category: unreal
 intent: >-
   Reference for server-authoritative replication in UE 5.8 C++: property
   replication and OnRep, lifetime conditions, push model, fast arrays, RPC

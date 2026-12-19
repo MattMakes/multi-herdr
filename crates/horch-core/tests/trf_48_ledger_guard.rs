@@ -5,6 +5,7 @@ use horch_core::taskledger::store::{self, migrate_refusal, Store};
 use rusqlite::Connection;
 
 const DOWNGRADE_V7_TO_V6: &str = "
+ALTER TABLE tasks DROP COLUMN category;
 DROP TABLE skill_steps;
 ALTER TABLE runs DROP COLUMN title;
 ALTER TABLE tasks DROP COLUMN skills;
@@ -32,7 +33,7 @@ PRAGMA user_version = 6;";
 fn version_6_file(path: &Path) {
     assert_eq!(
         schema::VERSION,
-        12,
+        13,
         "update DOWNGRADE_V7_TO_V6 for the new version (version 8 needs no undo: it builds task_steps again from its rows)"
     );
     drop(Store::open(path).unwrap());
@@ -196,11 +197,13 @@ fn trf_48_newer_schema_error_names_the_backup() {
     assert!(!text.contains("backup"), "{text}");
     assert_eq!(text.lines().count(), 2, "{text}");
 
-    for name in [
-        "ledger.v6-backup-20261106T000200Z.sqlite3",
-        "ledger.v5-backup-20251106T000200Z.sqlite3",
+    for (name, version) in [
+        ("ledger.v6-backup-20261106T000200Z.sqlite3", 6),
+        ("ledger.v5-backup-20251106T000200Z.sqlite3", 5),
     ] {
-        std::fs::write(dir.path().join(name), b"x").unwrap();
+        let copy = Connection::open(dir.path().join(name)).unwrap();
+        copy.execute_batch("CREATE TABLE t (x)").unwrap();
+        copy.pragma_update(None, "user_version", version).unwrap();
     }
     let text = format!("{:#}", Store::open(&path).err().unwrap());
     let newest: PathBuf = dir.path().join("ledger.v6-backup-20261106T000200Z.sqlite3");

@@ -17,6 +17,7 @@ pub mod reading;
 pub mod resolution;
 pub(crate) mod selection;
 mod stable;
+pub mod workflow;
 
 pub use activation::{InvocationPolicy, ResolvedSkillRef, SkillActivationPlan};
 pub use briefing::BriefingContext;
@@ -347,7 +348,16 @@ mod tests {
                 "orchestrate",
                 "pre-flight",
                 "ship-run",
-                "skill-creator"
+                "skill-creator",
+                "wf-architecture-optimization",
+                "wf-create-app",
+                "wf-create-website",
+                "wf-design-code-architecture",
+                "wf-improve-app",
+                "wf-improve-code-quality",
+                "wf-improve-website",
+                "wf-remove-technical-debt",
+                "video-produce"
             ]
         );
         assert_eq!(
@@ -362,13 +372,26 @@ mod tests {
                 "make-videos",
                 "orchestrate",
                 "pre-flight",
-                "ship-run"
+                "ship-run",
+                "wf-architecture-optimization",
+                "wf-create-app",
+                "wf-create-website",
+                "wf-design-code-architecture",
+                "wf-improve-app",
+                "wf-improve-code-quality",
+                "wf-improve-website",
+                "wf-remove-technical-debt",
+                "video-produce"
             ]
         );
         assert_eq!(
             activated(roster.require("staff-engineer").unwrap()).unwrap(),
             [
                 "api-contracts",
+                "book-clean-code",
+                "book-ddia-systems",
+                "book-pragmatic-programmer",
+                "book-software-design-philosophy",
                 "codebase-design",
                 "create-plan",
                 "data-migrations",
@@ -380,7 +403,18 @@ mod tests {
                 "schema-design-graph",
                 "schema-design-nosql",
                 "schema-design-relational",
-                "system-design"
+                "system-design",
+                "threat-model",
+                "wf-architecture-optimization",
+                "wf-create-app",
+                "wf-create-website",
+                "wf-design-code-architecture",
+                "wf-improve-app",
+                "wf-improve-code-quality",
+                "wf-improve-website",
+                "wf-release-readiness",
+                "wf-remove-technical-debt",
+                "tdd"
             ]
         );
     }

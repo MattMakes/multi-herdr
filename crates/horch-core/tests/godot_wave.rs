@@ -433,7 +433,7 @@ fn gdw_08_every_godot_seat_expects_at_most_3_skills_from_the_catalog() {
     assert_eq!(seats.len(), 20);
     let catalog = SkillCatalog::bundled().unwrap();
     for t in seats {
-        let n = t.skills.len();
+        let n = t.skills.iter().filter(|s| *s != "code-standard").count();
         assert!((1..=3).contains(&n), "{} expects {n} skills", t.name);
         for s in t.skills.iter().chain(&t.available_skills) {
             assert!(

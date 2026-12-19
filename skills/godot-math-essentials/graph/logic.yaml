@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-math-essentials
 source_digest: "sha256:2c5a23bcce87db0e56464537021cc28878ab2d28bf77faf3089f9617035f22ef"
 kind: reference
+category: godot
 intent: >-
   Reference for Godot 4.3+ game math in GDScript and C#: vector methods,
   dot and cross products, Transform2D and Transform3D, interpolation

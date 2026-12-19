@@ -206,7 +206,7 @@ In code with no classes, "class" means a module or a group of functions that sha
 **Procedure.**
 
 1. Keep the test with the actual value. Do not change it to the "correct" value. Do not delete it.
-2. Mark it as suspicious in its name, for example the prefix `suspicious_`. The name is the mark that works in every project. Use a comment or an assertion message only if the comment rules of the project allow it. Check: a search for `suspicious` finds the test.
+2. Mark it as suspicious in its name, for example the prefix `suspicious_`. The name is the mark that works in every project. An assertion message can repeat the mark. Check: a search for `suspicious` finds the test.
 3. Do not skip it. `#[ignore]` in Rust, `it.skip` and `it.todo` in TypeScript stop the test from protecting the behavior.
 4. Report the behavior to the person who owns the decision, with the test name, the input and the actual output.
 5. Decide by deployment:

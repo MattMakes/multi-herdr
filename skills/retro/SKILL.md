@@ -41,7 +41,8 @@ evidence`, and report that the run has no recorded evidence.
   (`horch ledger show <worker> --run <slug>`);
 - the summary of each `DONE:` report;
 - `ai_docs/plans/<slug>/decisions.md` and the `review-*.md` files beside it;
-- `ai_docs/reports/<slug>/` and `ai_docs/handoffs/`.
+- `ai_docs/reports/<slug>/` and the handoff files in
+  `<state root>/handoffs/<workspace>/`, the folder of `$HORCH_HANDOFF`.
 
 A closed run keeps its ledger records. Its plan folder is local scratch and
 can be gone: say which files you did not find, and go on.

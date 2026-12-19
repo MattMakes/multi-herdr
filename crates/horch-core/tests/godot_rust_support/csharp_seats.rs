@@ -4,6 +4,10 @@ use horch_core::roster::{ProjectFacts, Roster};
 
 const CSHARP_SKILLS: [&str; 2] = ["godot-csharp-godot", "godot-csharp-signals"];
 
+pub(crate) fn domain_skill_count(skills: &[String]) -> usize {
+    skills.iter().filter(|s| *s != "code-standard").count()
+}
+
 #[test]
 fn grs_11_csharp_project_adds_csharp_skills_to_godot_reviewer_and_qa_seats() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates");
@@ -21,9 +25,9 @@ fn grs_11_csharp_project_adds_csharp_skills_to_godot_reviewer_and_qa_seats() {
             .with_project_facts(gdscript.clone())
             .for_launch(t.clone());
         assert!(
-            (1..=3).contains(&gd.skills.len()),
-            "{name} gdscript {}",
-            gd.skills.len()
+            (1..=3).contains(&domain_skill_count(&gd.skills)),
+            "{name} gdscript {:?}",
+            gd.skills
         );
 
         let cs = roster
@@ -31,9 +35,9 @@ fn grs_11_csharp_project_adds_csharp_skills_to_godot_reviewer_and_qa_seats() {
             .with_project_facts(csharp.clone())
             .for_launch(t.clone());
         assert!(
-            (1..=5).contains(&cs.skills.len()),
-            "{name} csharp {}",
-            cs.skills.len()
+            (1..=5).contains(&domain_skill_count(&cs.skills)),
+            "{name} csharp {:?}",
+            cs.skills
         );
         for s in CSHARP_SKILLS {
             assert!(cs.skills.iter().any(|x| x == s), "{name} lacks {s}");

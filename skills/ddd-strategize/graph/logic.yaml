@@ -2,6 +2,7 @@ schema_version: 1
 skill: ddd-strategize
 source_digest: "sha256:cfe034b78bcce072a4bda9fdfa1cadc10ea6f469dfe2c0aa9437911879a86be5"
 kind: workflow
+category: ddd
 intent: >-
   Step 04 of the DDD chain. Score each subdomain of decompose.json on business
   differentiation and model complexity (0 to 10), classify it core,

@@ -2,6 +2,7 @@ schema_version: 1
 skill: blender-retopology-uv
 source_digest: "sha256:6771dca99c832d2893ded74eb5876110e966c95af0b6804740780b09729c373a"
 kind: workflow
+category: blender
 intent: >-
   Turn a sculpt, scan or AI-generated mesh into a game mesh and prepare its UVs
   in Blender 5.2: pick an auto retopo method (quadriflow, decimate, planar) or

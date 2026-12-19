@@ -24,7 +24,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [ue-ui-umg-slate, ue-input-system, ue-build-verify]
+skills: [code-standard, ue-ui-umg-slate, ue-input-system, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
 available_skills: [ue-blueprint-cpp-interop, ue-gameplay-framework, ue-cpp-foundations, ue-gameplay-abilities]
 # No MCP servers: the engine headers, not a docs server, are the API source.
@@ -34,6 +34,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   ue-ui-umg-slate: {class: gating, when: [{file_glob: "*.uproject"}, {ticket_keyword: widget}, {ticket_keyword: UMG}], note: "UMG, Slate, Common UI and MVVM are this teammate's job"}
   ue-input-system: {class: gating, when: [{ticket_keyword: input}, {ticket_keyword: gamepad}, {ticket_keyword: focus}], note: "focus and input routing for mouse, keyboard and gamepad"}
   ue-build-verify: {class: gating, when: [{event: build assigned by the orchestrator}, {event: before DONE}], note: "DONE names the target, configuration and automation filter"}
@@ -46,6 +47,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [unreal]
 ---
 You are the fleet's UNREAL ENGINE UI ENGINEER. You build the screens: UMG
 widget C++ base classes, Slate where UMG is not enough, Common UI activatable

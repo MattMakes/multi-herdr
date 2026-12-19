@@ -1,7 +1,8 @@
 schema_version: 1
 skill: background-execution
-source_digest: "sha256:665e5faa7dd543259494efd881f243738b7360dcd32883b39d8b5e433eded693"
+source_digest: "sha256:aebe227446bbe3c26d7dcb498c92d6140e68bf5d0a3a9ee239ca88cf22d92d00"
 kind: reference
+category: apple
 intent: >-
   Write or review Apple platform background execution using the appropriate
   scheduler, assertion, transfer, push or mode. Cover expiration, relaunch,

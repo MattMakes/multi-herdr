@@ -22,17 +22,17 @@
     {
       "description": "Use for an authorized security audit or focused review of trust boundaries, credentials, parsing, and dependencies.",
       "name": "security-review",
-      "skill_file_bytes": 4099
+      "skill_file_bytes": 5980
     },
     {
       "description": "Load before you edit a README, a `docs/` page, an architecture note or a setup guide, or when your change makes a documented command, flag or default wrong. Skip it and readers run commands that fail.",
       "name": "document",
-      "skill_file_bytes": 2989
+      "skill_file_bytes": 4633
     },
     {
       "description": "Use when work must transfer to another worker or continue after context loss.",
       "name": "handoff",
-      "skill_file_bytes": 3113
+      "skill_file_bytes": 3120
     }
   ]
 }

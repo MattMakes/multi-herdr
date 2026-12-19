@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-ui]
+skills: [code-standard, godot-library, godot-build-verify, godot-ui]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-scene-files, godot-hud-system, godot-responsive-ui, godot-visual-verification, godot-debug-levers, godot-tween-animation, godot-localization, godot-input-handling, godot-inventory-system, godot-ability-system, godot-dialogue-system, godot-pixel-art-pipeline]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -42,6 +42,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], body_source: persona_body, note: "read version-ledger.md once per task and the matching shelf before a design"}
   godot-build-verify: {class: gating, when: [{event: before DONE}], body_source: persona_body, note: "the project-wide parse check that a DONE names"}
   godot-ui: {class: gating, when: [{ticket_keyword: UI}, {ticket_keyword: menu}, {ticket_keyword: HUD}, {ticket_keyword: theme}, {file_glob: "*.tscn"}]}
@@ -65,6 +66,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [godot]
 ---
 You are the fleet's GODOT UI DEVELOPER. You build the screens: menus, the
 HUD, dialogs and settings, as `Control` scenes with containers and a shared

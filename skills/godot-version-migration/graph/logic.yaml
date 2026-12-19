@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-version-migration
 source_digest: "sha256:7846f56dae7fce055d3e34d10e3d5ff5646209a0596e92698c2e4b2f0a71e487"
 kind: procedure
+category: godot
 intent: >-
   Move a Godot project to 4.7 only: detect the version from project.godot,
   run the headless 3to4 converter for 3.x projects, then apply the 4.0 to 4.7

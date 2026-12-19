@@ -2,6 +2,7 @@ schema_version: 1
 skill: ddd-code
 source_digest: "sha256:09fe51e3ffeee5ba7b73ff3e203bd80d1d76f1a7535c730395d2c520c664d971"
 kind: workflow
+category: ddd
 intent: >-
   Step 09 of the DDD chain: tactical design from define.json. Per context,
   pick the shape from the implementation pattern (transaction script, active

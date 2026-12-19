@@ -2,6 +2,7 @@ schema_version: 1
 skill: cargo-mutants
 source_digest: "sha256:193765049eb99190b52849bec0c0b4b22c60ac651ff21143e8b1009b8809cafb"
 kind: workflow
+category: rust
 intent: >-
   Run cargo-mutants on a Rust crate or workspace: list the mutants, scope the
   run to a file, a function set, a crate or a diff, choose which tests run,

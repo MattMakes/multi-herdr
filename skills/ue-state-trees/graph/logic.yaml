@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-state-trees
 source_digest: "sha256:8b1097ca42ca70272b1178f3c0846c134be1d9c7ae43f902ba3b90843d600972"
 kind: reference
+category: unreal
 intent: >-
   Reference for State Tree logic in Unreal Engine 5.8 C++: tasks, conditions,
   evaluators, considerations, schemas, transitions, events, delegates, external

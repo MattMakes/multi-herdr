@@ -233,7 +233,9 @@ fn orchestrator_at(
     probe: &dyn orchestrator::Probe,
     launch: &dyn Fn(&orchestrator::Respawn) -> Result<()>,
 ) {
-    let checked = match store.immediate(|tx| orchestrator::check(tx, &run.run_id, now, probe)) {
+    let checked = match store
+        .immediate(|tx| orchestrator::check(tx, &run.run_id, now, probe, &ctx.paths.state_root))
+    {
         Ok(c) => c,
         Err(e) => {
             eprintln!("horch ledger watch: the orchestrator check failed: {e:#}");
@@ -278,6 +280,9 @@ fn act_on(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Chec
     let on = c.task.as_deref().unwrap_or("its task");
     if c.nudge {
         taskledger_wake::nudge_idle(ctx, run, who);
+    }
+    if let Some(wake) = watchdog::permission_wake(c) {
+        taskledger_wake::wake_as(ctx, store, run, |_| Ok(Some(wake)));
     }
     match c.verdict.as_str() {
         "dead" => reap_dead(ctx, store, run, c),
@@ -852,6 +857,37 @@ mod reconcile_tests {
             .unwrap()
     }
 
+    fn waiting_at(command: &str) -> watchdog::Checked {
+        watchdog::Checked {
+            worker_id: "w-1".into(),
+            role: Some("rust-developer-3".into()),
+            task: Some("T-11".into()),
+            verdict: "progress".into(),
+            round: 0,
+            note: String::new(),
+            changed: false,
+            first_stall: false,
+            pane_id: Some("p-4".into()),
+            nudge: false,
+            permission: Some(command.into()),
+        }
+    }
+
+    #[test]
+    fn fu_a29_a_permission_prompt_wakes_the_orchestrator_once_per_prompt() {
+        let (_dir, ctx, mut store, run) = world();
+        for _ in 0..3 {
+            act_on(&ctx, &mut store, &run, &waiting_at("cargo build"));
+        }
+        let r = rows(&store, &run, "question");
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert!(r[0].contains("rust-developer-3 on T-11"), "{r:?}");
+        assert!(r[0].contains("cargo build"), "{r:?}");
+
+        act_on(&ctx, &mut store, &run, &waiting_at("cargo test"));
+        assert_eq!(rows(&store, &run, "question").len(), 2);
+    }
+
     #[test]
     fn trf_22_passes_every_30_s_write_1_rewake_per_board_state() {
         let (_dir, ctx, mut store, run) = world();
@@ -1206,6 +1242,7 @@ mod orchestrator_tests {
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::WorkerKind;
     use horch_core::taskledger::orchestrator::{Holder, Probe, Respawn};
+    use horch_core::taskledger::presence::Lock;
     use horch_core::taskledger::runs::NewRun;
     use horch_core::taskledger::workers::{self, NewWorker};
 
@@ -1214,8 +1251,8 @@ mod orchestrator_tests {
     struct Dead;
 
     impl Probe for Dead {
-        fn holder(&self, _: &str) -> Option<Holder> {
-            None
+        fn lock(&self, _: &str) -> Lock {
+            Lock::Free
         }
         fn alive(&self, _: u32, _: Option<u64>) -> bool {
             false
@@ -1228,8 +1265,8 @@ mod orchestrator_tests {
     struct Held;
 
     impl Probe for Held {
-        fn holder(&self, _: &str) -> Option<Holder> {
-            Some(Holder {
+        fn lock(&self, _: &str) -> Lock {
+            Lock::Held(Holder {
                 pid: 31,
                 started: Some(3),
             })
@@ -1383,7 +1420,7 @@ mod orchestrator_tests {
             )
             .unwrap();
         assert!(
-            wake.contains("ai_docs/handoffs/orchestrator-whats-next.md"),
+            wake.contains("/state/handoffs/w1/orchestrator-whats-next.md"),
             "{wake}"
         );
         assert!(wake.contains("ai_docs/plans/r1/decisions.md"), "{wake}");
@@ -1439,7 +1476,9 @@ mod orchestrator_tests {
         let (_dir, ctx, mut store, run) = world();
         let t0 = horch_core::clock::now();
         let checked = store
-            .immediate(|tx| orchestrator::check(tx, &run.run_id, &at(&t0, 0), &Dead))
+            .immediate(|tx| {
+                orchestrator::check(tx, &run.run_id, &at(&t0, 0), &Dead, &ctx.paths.state_root)
+            })
             .unwrap();
         let orchestrator::Outcome::Respawned(first) = checked.outcome else {
             panic!("{:?}", checked.outcome)

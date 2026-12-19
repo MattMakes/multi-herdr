@@ -33,8 +33,9 @@ func SecTrustEvaluateAsyncWithError(
 
 The callback receives a Boolean result and optional error. The callback may fire synchronously if the trust object has a cached result. Always dispatch on a **background queue** — evaluation may perform network access for intermediate certificate fetching or revocation checks.
 
+Prefer: Async trust evaluation with proper error handling.
+
 ```swift
-// ✅ CORRECT: Async trust evaluation with proper error handling
 func evaluateTrust(_ trust: SecTrust, completion: @escaping (Bool, Error?) -> Void) {
     let queue = DispatchQueue.global(qos: .userInitiated)
     queue.async {
@@ -50,8 +51,9 @@ func evaluateTrust(_ trust: SecTrust, completion: @escaping (Bool, Error?) -> Vo
 
 Apple has **not** added native async/await wrappers to the Security framework through iOS 18. Wrap manually:
 
+Prefer: Swift concurrency wrapper.
+
 ```swift
-// ✅ CORRECT: Swift concurrency wrapper
 func evaluateTrust(_ trust: SecTrust) async throws -> Bool {
     try await withCheckedThrowingContinuation { continuation in
         let queue = DispatchQueue.global(qos: .userInitiated)
@@ -82,8 +84,9 @@ func SecTrustEvaluateWithError(_ trust: SecTrust, _ error: UnsafeMutablePointer<
 
 ### SecTrustEvaluate — deprecated since iOS 13
 
+Avoid (deprecated): Returns opaque SecTrustResultType without error context.
+
 ```swift
-// ❌ DEPRECATED: Returns opaque SecTrustResultType without error context
 func SecTrustEvaluate(_ trust: SecTrust,
                       _ result: UnsafeMutablePointer<SecTrustResultType>) -> OSStatus
 ```
@@ -110,8 +113,9 @@ Modern `SecTrustEvaluateWithError` collapses this to a Boolean. Treat only `.uns
 
 ## Custom Trust Policy Configuration
 
+Prefer: SSL policy with hostname verification.
+
 ```swift
-// ✅ CORRECT: SSL policy with hostname verification
 let policy = SecPolicyCreateSSL(true, "api.example.com" as CFString)
 // true = server evaluation; hostname enables SNI matching
 
@@ -119,21 +123,24 @@ var trust: SecTrust?
 SecTrustCreateWithCertificates(certificateChain as CFTypeRef, policy, &trust)
 ```
 
+Prefer: Custom anchor while preserving system trust store.
+
 ```swift
-// ✅ CORRECT: Custom anchor while preserving system trust store
 SecTrustSetAnchorCertificates(trust, [customRootCA] as CFArray)
 SecTrustSetAnchorCertificatesOnly(trust, false)  // false = ALSO trust system anchors
 ```
 
+Avoid: Missing SecTrustSetAnchorCertificatesOnly.
+
 ```swift
-// ❌ INCORRECT: Missing SecTrustSetAnchorCertificatesOnly
 SecTrustSetAnchorCertificates(trust, [customRootCA] as CFArray)
 // Without SecTrustSetAnchorCertificatesOnly(trust, false), ALL system anchors
 // are silently disabled — only your custom CA is trusted!
 ```
 
+Avoid: nil hostname disables hostname verification entirely.
+
 ```swift
-// ❌ INCORRECT: nil hostname disables hostname verification entirely
 let policy = SecPolicyCreateSSL(true, nil)
 // Any valid certificate for ANY domain now passes — MITM vector
 ```
@@ -146,8 +153,9 @@ let policy = SecPolicyCreateSSL(true, nil)
 
 Commercial TLS certificates expire every 90 days (Let's Encrypt) to 398 days (CA/Browser Forum maximum). When the server renews, the certificate bytes change (new serial, validity dates, signature) and the pin breaks. Users are locked out until an App Store update ships.
 
+Avoid (dangerous): Leaf pinning that breaks on every certificate renewal.
+
 ```swift
-// ❌ DANGEROUS: Leaf pinning that breaks on every certificate renewal
 guard let chain = SecTrustCopyCertificateChain(serverTrust) as? [SecCertificate],
       let serverCert = chain.first else {
     completionHandler(.cancelAuthenticationChallenge, nil)
@@ -170,8 +178,9 @@ if serverCertData == localCertData {
 
 Pin an intermediate CA certificate. Any leaf issued by that CA passes the check. The server can freely renew its leaf certificate.
 
+Prefer: Intermediate CA pinning (resilient to leaf renewal).
+
 ```swift
-// ✅ CORRECT: Intermediate CA pinning (resilient to leaf renewal)
 guard let chain = SecTrustCopyCertificateChain(serverTrust) as? [SecCertificate] else {
     completionHandler(.cancelAuthenticationChallenge, nil)
     return
@@ -199,8 +208,9 @@ Hashes the SubjectPublicKeyInfo (SPKI) structure. When certificates renew **with
 
 > ⚠️ **Cross-validation note**: The parallel research source omits the ASN.1 header prepend step and uses deprecated `SecTrustGetCertificateAtIndex`. The code below uses the correct modern APIs with proper SPKI construction.
 
+Prefer: SPKI hash pinning with ASN.1 header and modern APIs.
+
 ```swift
-// ✅ CORRECT: SPKI hash pinning with ASN.1 header and modern APIs
 class SPKIPinningDelegate: NSObject, URLSessionDelegate {
 
     // ASN.1 headers for reconstructing SPKI from raw key data
@@ -302,8 +312,9 @@ openssl s_client -connect api.example.com:443 </dev/null 2>/dev/null | \
 
 Apple's recommended approach. Enforced automatically by `URLSession` via ATS. Uses SPKI hashes.
 
+Prefer: CA identity pinning with backup pin via NSPinnedDomains.
+
 ```xml
-<!-- ✅ CORRECT: CA identity pinning with backup pin via NSPinnedDomains -->
 <key>NSAppTransportSecurity</key>
 <dict>
     <key>NSPinnedDomains</key>
@@ -354,8 +365,9 @@ If **both** `NSPinnedCAIdentities` and `NSPinnedLeafIdentities` are specified, A
 
 ### Creating certificates from DER data
 
+Prefer: Load .cer from app bundle.
+
 ```swift
-// ✅ CORRECT: Load .cer from app bundle
 guard let certURL = Bundle.main.url(forResource: "server", withExtension: "cer"),
       let certData = try? Data(contentsOf: certURL),
       let certificate = SecCertificateCreateWithData(nil, certData as CFData) else {
@@ -371,8 +383,9 @@ let derBytes  = SecCertificateCopyData(certificate) as Data  // Round-trip to DE
 
 ### Importing PKCS#12 for client certificate authentication
 
+Prefer: Import .p12 and extract SecIdentity.
+
 ```swift
-// ✅ CORRECT: Import .p12 and extract SecIdentity
 func importIdentity(from p12Data: Data, password: String) throws -> SecIdentity {
     let options: [String: Any] = [kSecImportExportPassphrase as String: password]
     var rawItems: CFArray?
@@ -399,8 +412,9 @@ Result dictionary keys from `SecPKCS12Import`:
 
 ### Client certificate authentication in URLSession
 
+Prefer: Mutual TLS delegate handling both server trust and client cert.
+
 ```swift
-// ✅ CORRECT: Mutual TLS delegate handling both server trust and client cert
 class MutualTLSDelegate: NSObject, URLSessionDelegate {
     private let identity: SecIdentity
     private let certChain: [SecCertificate]?
@@ -442,8 +456,9 @@ Client certificate challenges are **session-wide** (`URLSessionDelegate`), not t
 
 ### Certificate chain inspection (backward-compatible)
 
+Prefer: backward-compatible chain inspection.
+
 ```swift
-// ✅ CORRECT: Backward-compatible chain inspection
 func certificateChain(from trust: SecTrust) -> [SecCertificate] {
     if #available(iOS 15.0, macOS 12.0, *) {
         return SecTrustCopyCertificateChain(trust) as? [SecCertificate] ?? []
@@ -471,15 +486,19 @@ func certificateChain(from trust: SecTrust) -> [SecCertificate] {
 | SPKI hashing without ASN.1 header                                             | Produces wrong hash, pins never match           | Prepend correct ASN.1 SPKI header before SHA-256                      |
 | Evaluating trust on `.main` queue                                             | UI freezes during network-dependent checks      | Always use background dispatch queue                                  |
 
+Avoid (dangerous): Never ship this.
+
 ```xml
-<!-- ❌ DANGEROUS: Never ship this -->
 <key>NSAppTransportSecurity</key>
 <dict>
     <key>NSAllowsArbitraryLoads</key>
     <true/>
 </dict>
+```
 
-<!-- ✅ CORRECT: Local networking only for development -->
+Prefer: Local networking only for development.
+
+```xml
 <key>NSAppTransportSecurity</key>
 <dict>
     <key>NSAllowsLocalNetworking</key>

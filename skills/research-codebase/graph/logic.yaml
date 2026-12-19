@@ -2,6 +2,7 @@ schema_version: 1
 skill: research-codebase
 source_digest: "sha256:308fc581430cdd4f0d93009b6201a3a8d6c2e8d4c85e5c43d4e0a980770a35e0"
 kind: procedure
+category: general
 intent: >-
   Explain how an existing codebase works and where its components connect,
   with current file:line evidence, and write the result to a research

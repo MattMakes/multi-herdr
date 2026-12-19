@@ -16,7 +16,9 @@ compact_at: 120000
 permission_mode: auto
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
+skills: [code-standard]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}

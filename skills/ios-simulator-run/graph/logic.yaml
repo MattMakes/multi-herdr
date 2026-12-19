@@ -2,6 +2,7 @@ schema_version: 1
 skill: ios-simulator-run
 source_digest: "sha256:c96f2577c2aed1cff5106fe9f12adc04bbbdd4d9fdd9094d026eccb007b25722"
 kind: procedure
+category: apple
 intent: >-
   Build, launch and inspect an iOS app on a booted simulator through the
   MobileBuildMCP server (formerly XcodeBuildMCP 2.7.1), and fall back to

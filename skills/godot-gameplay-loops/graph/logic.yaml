@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-gameplay-loops
 source_digest: "sha256:978ac549f2f4cbdb7075ed34ba68332294fd6c0cad54b9601e17f732ceb5b784"
 kind: reference
+category: godot
 intent: >-
   Router and reference for repeatable gameplay loops in Godot 4.7 GDScript:
   collection, harvest, time trial, waves, revival and secrets. Each loop has

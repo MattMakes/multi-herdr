@@ -445,6 +445,31 @@ class GitAcquisitionTest(RecreateTestCase):
             time.sleep(0.05)
         self.assertFalse(self.alive(child))
 
+    def test_stopping_a_group_whose_only_member_is_an_unreaped_zombie_is_not_a_failure(self):
+        from intakelib.recreate import acquire_app
+
+        proc = subprocess.Popen(["/usr/bin/true"], process_group=0)
+        os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
+        acquire_app._stop_group(proc)
+        self.assertEqual(proc.returncode, 0)
+
+    def test_stopping_a_live_group_ends_it(self):
+        from intakelib.recreate import acquire_app
+
+        proc = subprocess.Popen(["/bin/sleep", "60"], process_group=0)
+        acquire_app._stop_group(proc)
+        self.assertEqual(proc.returncode, -9)
+
+    def test_a_refused_signal_to_a_group_with_a_live_leader_is_raised(self):
+        from intakelib.recreate import acquire_app
+
+        proc = subprocess.Popen(["/bin/sleep", "60"], process_group=0)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        with mock.patch.object(acquire_app.os, "killpg", side_effect=PermissionError(1, "Operation not permitted")):
+            with self.assertRaises(PermissionError):
+                acquire_app._stop_group(proc)
+
     def test_a_git_temp_file_that_vanishes_during_the_size_poll_is_not_a_failure(self):
         from intakelib.recreate import acquire_app
 

@@ -2,6 +2,7 @@ schema_version: 1
 skill: swiftui-liquid-glass
 source_digest: "sha256:b885727efd742c6af83153b03bea809bf88e696131f48a4edb570ff4b0f41d0b"
 kind: workflow
+category: apple
 intent: >-
   Review, improve or newly build SwiftUI features with the iOS 26+ Liquid
   Glass API. SKILL.md holds 3 paths (review, improve, implement), a review

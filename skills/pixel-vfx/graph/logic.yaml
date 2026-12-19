@@ -2,6 +2,7 @@ schema_version: 1
 skill: pixel-vfx
 source_digest: "sha256:d0ad4d7cee6daa0aef495654c6e90292505da2a65879ebb756897e9f65e5c59f"
 kind: workflow
+category: art
 intent: >-
   Make a pixel-art effect as code: write a small JavaScript module (pure loop
   or simulated one-shot), render it with the bundled pxfx.mjs and pxact.mjs

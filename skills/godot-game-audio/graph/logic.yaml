@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-game-audio
 source_digest: "sha256:9faeec993cbe41be7c81e264bbcb5b70c77e0db082643dd2dc685846246bd254"
 kind: procedure
+category: godot
 intent: >-
   Make, wire and measure a Godot 4.7 game's audio by numbers: seeded sound
   effects and ambient loops that render the same bytes each time, a file

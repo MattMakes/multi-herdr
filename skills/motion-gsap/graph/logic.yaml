@@ -1,7 +1,8 @@
 schema_version: 1
 skill: motion-gsap
-source_digest: "sha256:8aa943c841ef0db92ab766867b4dd49a9c4ce1462c3b494090419d7a4a79281f"
+source_digest: "sha256:a2fc92459777eda3015906200a5e829f9face936c4d23a49a2e275db27af3440"
 kind: procedure
+category: web
 intent: >-
   Add web motion with GSAP that serves the content, runs at the display frame
   rate, respects reduced motion and cleans up on unmount. Choose native CSS

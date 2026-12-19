@@ -2,6 +2,7 @@ schema_version: 1
 skill: rust-fuzz
 source_digest: "sha256:1660c1ca88882404fa3e94fb77b3345324e9113dfecaac0f5097773e4290db7d"
 kind: procedure
+category: rust
 intent: >-
   State 1 rule that must hold for every input of Rust code (no panic, round
   trip, oracle, invariant, idempotence), pick a property test or cargo fuzz,

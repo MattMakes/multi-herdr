@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-cpp-foundations
 source_digest: "sha256:efcc0c5135b8af89d39ffef625c7060c92fa74e242fc72875f2917b0199ce689"
 kind: reference
+category: unreal
 intent: >-
   Write and review Unreal Engine 5.8 C++ for the reflection system and core
   types: reflection macros and specifiers, containers, delegates, string types,

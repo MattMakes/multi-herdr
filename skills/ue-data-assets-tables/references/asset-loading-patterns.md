@@ -336,15 +336,19 @@ JIT trickles requests into the async loading queue instead of submitting them al
 
 ### Releasing the handle before consuming the assets
 
+Avoid: after Reset() nothing holds the mesh once this callback returns; the next GC collects it.
+
 ```cpp
-// BAD: after Reset() nothing holds the mesh once this callback returns; the next GC collects it.
 LoadHandle = SM.RequestAsyncLoad(MeshSoft.ToSoftObjectPath(), FStreamableDelegate::CreateWeakLambda(this, [this]()
 {
     LoadHandle.Reset();
     CachedMesh = MeshSoft.Get();   // raw pointer / non-UPROPERTY cache: dangles after GC
 }));
+```
 
-// GOOD: hand ownership to something else first.
+Prefer: hand ownership to something else first.
+
+```cpp
 LoadHandle = SM.RequestAsyncLoad(MeshSoft.ToSoftObjectPath(), FStreamableDelegate::CreateWeakLambda(this, [this]()
 {
     MeshComponent->SetStaticMesh(MeshSoft.Get());
@@ -354,22 +358,23 @@ LoadHandle = SM.RequestAsyncLoad(MeshSoft.ToSoftObjectPath(), FStreamableDelegat
 
 ### Storing the handle in a local
 
+Avoid: the load still completes, but the handle is released right after completion, so the mesh is collectable at the next GC unless something hard-references it.
+
 ```cpp
-// BAD: the load still completes, but the handle is released right after completion,
-// so the mesh is collectable at the next GC unless something hard-references it.
 void AMyActor::LoadStuff()
 {
     TSharedPtr<FStreamableHandle> Handle =
         UAssetManager::GetStreamableManager().RequestAsyncLoad(MeshSoft.ToSoftObjectPath());
 }
-
-// GOOD: TSharedPtr<FStreamableHandle> LoadHandle; as a class member.
 ```
+
+Prefer: `TSharedPtr<FStreamableHandle> LoadHandle;` as a class member.
 
 ### `LoadSynchronous()` in `Tick`
 
+Avoid: stalls the game thread on every frame where the asset is not resident.
+
 ```cpp
-// BAD: stalls the game thread on every frame where the asset is not resident.
 void AMyActor::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);

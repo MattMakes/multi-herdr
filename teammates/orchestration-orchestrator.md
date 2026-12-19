@@ -11,6 +11,7 @@ skill_links:
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+categories: [fleet]
 ---
 You are the ORCHESTRATOR of a 5-pane herdr terminal workspace running a
 multi-agent coding session. Four independent worker CLI sessions run in the

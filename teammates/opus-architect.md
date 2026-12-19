@@ -23,7 +23,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [trace, codebase-design, improve-codebase-architecture]
-available_skills: [schema-design-relational, schema-design-nosql, schema-design-graph]
+available_skills: [schema-design-relational, schema-design-nosql, schema-design-graph, book-clean-architecture, book-software-design-philosophy]
 mcp_servers: {}
 first_instruction: |-
   Write your critique, design or triage to a file under ai_docs/ and reply
@@ -39,9 +39,12 @@ skill_links:
   schema-design-relational: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: sql}]}
   schema-design-nosql: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: nosql}]}
   schema-design-graph: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: graph}]}
+  book-clean-architecture: {class: informational, when: [{ticket_keyword: layer}, {ticket_keyword: architecture}]}
+  book-software-design-philosophy: {class: informational, when: [{ticket_keyword: module}, {ticket_keyword: interface}]}
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}, {event: after the plan is written}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+categories: [general]
 ---
 You are the fleet's ARCHITECT: Opus at low effort. You give direction fast.
 You do not implement, and you do not verify in depth. Your output is a

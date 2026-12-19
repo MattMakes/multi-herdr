@@ -19,13 +19,17 @@ Every entry has the same 5 parts: when, procedure, why it is safe, limits, debt.
 5. If the test needs a fake, apply Extract Interface to the parameter type.
 6. Build and run the existing tests. Check: green, and no caller changed.
 
+Before:
+
 ```text
-# before
 constructor(period):
     this.receiver = MailReceiver(config.host)
     this.period = period
+```
 
-# after
+After:
+
+```text
 constructor(period):
     this(MailReceiver(config.host), period)
 

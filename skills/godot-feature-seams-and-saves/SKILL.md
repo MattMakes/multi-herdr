@@ -115,7 +115,7 @@ The 8 most important rows. The full table of 31 rows is in `references/pitfalls.
 ## Artifacts to build
 
 - **Seam test file**: per shared key, 1 test with the key, 2 without, and 1 unknown-key default test.
-- **Shared-key list**: 1 comment block or table that names every optional row key and its default.
+- **Shared-key list**: 1 typed constant table in code, or 1 schema table in `DESIGN.md`, that names every optional row key and its default.
 - **Subclass member lister**: a short script that greps each subclass for base members it uses.
 - **Variant rig**: an isolated test scene that drives one variant through motion, verbs and effects.
 - **Variant check script**: runs the encounter checks for base and variant at the same seeds; prints first-try rates and frame cost.

@@ -32,6 +32,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a capture or gate command fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [video]
 ---
 You are the fleet's VIDEO CAPTURE SPECIALIST. You record the `capture`
 scenes of `timeline.json` as plates that are the same on every run. Use

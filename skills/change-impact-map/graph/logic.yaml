@@ -2,6 +2,7 @@ schema_version: 1
 skill: change-impact-map
 source_digest: "sha256:4d605dbe9306698428539806f8bea9988bf5fa9e5197f936880a6fa41ffd9224"
 kind: procedure
+category: general
 intent: >-
   Write impact-map.md before any edit to code with weak tests: the change
   points, every use case that reaches them (hidden callers included), every

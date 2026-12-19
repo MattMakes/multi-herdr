@@ -121,6 +121,7 @@ fn render_prints_each_section() {
     assert_eq!(
         text,
         "Run r1 (active). Branch: fleet/r1 -> main. PR: none.\n\
+         Remote: none (local only).\n\
          T-1   running   dev                dev-x                alpha\n\
          T-2   queued    dev                -                    beta  [held: two failures. Ask the operator; release it with horch ledger requeue T-2 \"<reason>\"]  [3 attempts]\n\
          T-3   landing   dev                -                    gamma\n\
@@ -142,9 +143,26 @@ fn an_empty_run_renders_no_tasks_and_is_complete() {
     assert_eq!(
         text,
         "Run r1 (active). Branch: fleet/r1 -> main. PR: none.\n\
+         Remote: none (local only).\n\
          No tasks.\n\
          0 tasks: 0 done, 0 running, 0 landing, 0 queued, 0 cancelled. Complete.\n"
     );
+}
+
+#[test]
+fn fu_a10_status_names_the_remote_of_a_run_that_has_one() {
+    let (_d, store, run) = ledger();
+    store
+        .conn()
+        .execute(
+            "UPDATE runs SET remote = 'upstream' WHERE run_id = ?1",
+            [&run.run_id],
+        )
+        .unwrap();
+    let run = runs::get(store.conn(), &run.run_id).unwrap();
+    let text = status::render(&status::report(store.conn(), &run).unwrap());
+    let second = text.lines().nth(1).unwrap();
+    assert_eq!(second, "Remote: upstream.");
 }
 
 #[test]
@@ -215,7 +233,7 @@ fn the_watchdog_version_and_binary_show_after_its_checkin() {
 
     let same = status::report_for(store.conn(), &run, Some(&mine)).unwrap();
     assert_eq!(
-        status::render(&same).lines().nth(1),
+        status::render(&same).lines().nth(2),
         Some("Watchdog: horch 0.4.0, last checkin 2000-01-01T00:00:00Z.")
     );
     let json = serde_json::to_value(&same).unwrap();
@@ -229,7 +247,7 @@ fn the_watchdog_version_and_binary_show_after_its_checkin() {
     let old = status::report_for(store.conn(), &run, Some(&newer)).unwrap();
     assert!(old.watchdog.as_ref().unwrap().other_binary);
     assert_eq!(
-        status::render(&old).lines().nth(1),
+        status::render(&old).lines().nth(2),
         Some("Watchdog: horch 0.4.0, last checkin 2000-01-01T00:00:00Z. OLD BINARY: it runs another binary than this horch. Restart it with horch install.")
     );
     assert_eq!(

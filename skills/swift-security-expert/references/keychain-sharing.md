@@ -122,8 +122,9 @@ The Team ID must be the **literal 10-character string** from the Apple Developer
 
 ### Access group without Team ID prefix (most common AI mistake)
 
+Avoid: Missing Team ID prefix.
+
 ```swift
-// ❌ WRONG — Missing Team ID prefix
 let accessGroup = "com.example.SharedItems"
 
 let addQuery: [String: Any] = [
@@ -166,12 +167,7 @@ if status == errSecSuccess, let data = result as? Data {
 
 ### Extension that fails because it lacks the entitlement
 
-```swift
-// ❌ This code is syntactically correct, but the extension target is
-// missing the Keychain Sharing capability in Xcode → Signing & Capabilities.
-// The main app has it, but extensions are SEPARATE executable targets.
-// Result: errSecMissingEntitlement (-34018)
-```
+Avoid: This code is syntactically correct, but the extension target is missing the Keychain Sharing capability in Xcode → Signing & Capabilities. The main app has it, but extensions are SEPARATE executable targets. Result: errSecMissingEntitlement (-34018).
 
 **Each executable target — main app, widget extension, share extension, notification extension — needs its own Keychain Sharing entitlement.** Frameworks do not have entitlements; only the targets linking them do. In Xcode: select the extension target → Signing & Capabilities → + Capability → Keychain Sharing → add the same group name.
 
@@ -197,8 +193,9 @@ let status = SecItemAdd(syncQuery as CFDictionary, nil)
 - The user must have iCloud Keychain enabled and be signed into the same Apple ID on all target devices.
 - Synchronization is orthogonal to on-device sharing: an item can be both in a shared access group and synchronizable across devices.
 
+Prefer: Query that finds both sync and non-sync items.
+
 ```swift
-// ✅ Query that finds both sync and non-sync items
 let findQuery: [String: Any] = [
     kSecClass as String:                kSecClassGenericPassword,
     kSecAttrService as String:          "com.example.authService",
@@ -209,9 +206,9 @@ let findQuery: [String: Any] = [
 
 ### Assuming items sync by default
 
+Avoid: This item will NOT sync to iCloud Keychain. kSecAttrSynchronizable defaults to false when omitted.
+
 ```swift
-// ❌ WRONG — This item will NOT sync to iCloud Keychain.
-// kSecAttrSynchronizable defaults to false when omitted.
 let addQuery: [String: Any] = [
     kSecClass as String:       kSecClassGenericPassword,
     kSecAttrService as String: "com.example.authService",

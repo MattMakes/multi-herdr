@@ -22,7 +22,9 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker,
                   "herdr:herdr-orchestrator", "herdr:herdr-worker"]
+skills: [code-standard]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   execute: {class: gating, when: [{phase: implementation}], note: "a ticket with numbered steps is a plan"}
   check: {class: gating, when: [{phase: implementation}, {event: before horch ledger finish}]}
   complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}

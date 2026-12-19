@@ -2,6 +2,7 @@ schema_version: 1
 skill: game-juice
 source_digest: "sha256:949757f2408bc2bb535634f592349fafa6c4e56bf22a006587bcaaa1646cde54"
 kind: procedure
+category: game-design
 intent: >-
   Study a game (code, build, captures or design document) and write a ranked
   report of juice ideas: audit each core action for input feel, hit-stop,

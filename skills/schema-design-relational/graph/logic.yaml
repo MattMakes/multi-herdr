@@ -2,6 +2,7 @@ schema_version: 1
 skill: schema-design-relational
 source_digest: "sha256:7103f094ff8cec161fcd6ad624ea3fca14a152ce34ad1424f7545e5a0df5b815"
 kind: workflow
+category: backend
 intent: >-
   Interview for the requirements of a relational data model, check that
   relational fits (statements F1 to F6), guide each decision with options,

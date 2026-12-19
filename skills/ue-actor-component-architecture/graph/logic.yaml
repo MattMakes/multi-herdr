@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-actor-component-architecture
 source_digest: "sha256:a11760fddac0b24f7f9ea13ad6b2985a5d09a9cb2ea950443234e14bef152268"
 kind: reference
+category: unreal
 intent: >-
   Reference for building Unreal Engine 5.8 actors out of components in C++:
   AActor and UActorComponent lifecycle order, constructor versus BeginPlay,

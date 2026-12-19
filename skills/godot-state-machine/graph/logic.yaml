@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-state-machine
 source_digest: "sha256:9b8b26684d55aff9f6f630f061c66b9ad85b16a3518660f7469f23a05496c3a0"
 kind: reference
+category: godot
 intent: >-
   Reference for state machines in Godot 4.3+ (fleet references checked on
   4.7 only): enum, node-based and

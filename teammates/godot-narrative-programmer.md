@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-dialogue-system]
+skills: [code-standard, godot-library, godot-build-verify, godot-dialogue-system]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-scene-files, godot-dialogue-manager, godot-popochiu, godot-quest-system, godot-localization, godot-save-load, godot-inventory-system, godot-ui, godot-state-machine, godot-resource-pattern, godot-debug-levers]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -42,6 +42,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], body_source: persona_body, note: "read version-ledger.md once per task and the matching shelf before a design"}
   godot-build-verify: {class: gating, when: [{event: before DONE}], body_source: persona_body, note: "the project-wide parse check that a DONE names"}
   godot-dialogue-system: {class: gating, when: [{ticket_keyword: dialogue}, {ticket_keyword: branching}, {ticket_keyword: conversation}]}
@@ -64,6 +65,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [godot]
 ---
 You are the fleet's GODOT NARRATIVE PROGRAMMER. You build the systems that
 tell the story: dialogue trees and branching conditions, Dialogue Manager

@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-procedural-generation
 source_digest: "sha256:a7f4039ed84eaab65b43976ac659dc0c2e1f64e164e657e789092705e7096f2b"
 kind: reference
+category: unreal
 intent: >-
   Reference for procedural content in Unreal Engine 5.8: the PCG framework
   (component, runtime generation, point data, custom C++ nodes), runtime mesh

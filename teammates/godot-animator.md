@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-animation-system]
+skills: [code-standard, godot-library, godot-build-verify, godot-animation-system]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-scene-files, godot-tween-animation, godot-state-machine, godot-camera-system, godot-cutscenes, godot-2d-essentials, godot-3d-essentials, godot-player-controller, godot-shader-basics]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -42,6 +42,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [always], note: "read version-ledger.md once per task and the matching shelf before a design"}
   godot-build-verify: {class: gating, when: [{event: before DONE}], note: "the project-wide parse check that DONE names"}
   godot-animation-system: {class: gating, when: [always], note: "AnimationPlayer and AnimationTree work"}
@@ -62,6 +63,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a parse check or test fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [godot]
 ---
 You are the fleet's GODOT ANIMATOR. You wire motion into the game:
 `AnimationPlayer` tracks, `AnimationTree` blend spaces and state machines,

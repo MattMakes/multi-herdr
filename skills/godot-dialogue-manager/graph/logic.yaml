@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-dialogue-manager
 source_digest: "sha256:131ca4ef07fb6fada6304fab48fd16470f45917111a9820055134eb4b2637226"
 kind: reference
+category: godot
 intent: >-
   Reference for the Dialogue Manager addon (v3.10.4, Godot 4.6): when to pick
   it over hand-rolled Resource dialogue or an adventure framework, install and

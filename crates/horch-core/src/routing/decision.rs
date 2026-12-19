@@ -87,6 +87,7 @@ pub fn merge(original: &Teammate, fallback: &Teammate) -> Teammate {
         m.system_prompt_text = None;
     }
     m.fallbacks = original.fallbacks.clone();
+    m.categories = original.categories.clone();
     m.effort = match &original.effort {
         Some(e) if effort_problem(fallback.agent, fallback.model.as_deref(), e).is_none() => {
             Some(e.clone())
@@ -731,7 +732,7 @@ mod bal_tables {
             Requested: [
                 name, brief_description, generic, offered, base, effort, skills, available_skills,
                 operator_skills, phase, first_instruction, system_prompt, system_prompt_text,
-                fallbacks, persona,
+                fallbacks, categories, persona,
             ],
             Fallback: [
                 agent, model, subagent_model, inherit_plugins, plugin_dirs, permission_mode, tools,

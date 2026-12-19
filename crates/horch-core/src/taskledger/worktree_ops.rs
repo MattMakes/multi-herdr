@@ -39,6 +39,16 @@ pub(crate) fn add_worktree(
     added.map(|_| ())
 }
 
+pub(crate) fn remove_stale_entry(git: &Git, root: &Path, path: &str) -> Result<Option<String>> {
+    let entry = format!("worktree {path}");
+    let listed = git.run(root, &["worktree", "list", "--porcelain"])?;
+    if !listed.lines().any(|line| line == entry) {
+        return Ok(None);
+    }
+    let out = git.try_run(root, &["worktree", "remove", path])?;
+    Ok((!out.ok).then(|| format!("git worktree remove: {}", out.stderr)))
+}
+
 pub(crate) fn folder(project: &Path, outside: Option<&Path>) -> PathBuf {
     outside.map_or_else(|| project.join(".worktrees"), Path::to_path_buf)
 }
@@ -271,6 +281,8 @@ pub fn drop_worktree(
             if !out.ok {
                 bail!("git worktree remove: {}", out.stderr);
             }
+        } else if let Some(why) = remove_stale_entry(git, &root, &wt.path)? {
+            bail!(why);
         }
         if !keep_branch && git.branch_exists(&root, &wt.branch) {
             let _ = git.try_run(&root, &["branch", "-d", &wt.branch]);
@@ -343,6 +355,57 @@ mod tests {
 
         assert!(added.is_err());
         assert!(git.branch_exists(&root, "fleet-T1-x"));
+    }
+
+    fn gone_worktree(git: &Git, root: &Path, commit: &str, name: &str) -> String {
+        let path = root.join(".worktrees").join(name);
+        let path = path.to_string_lossy().into_owned();
+        add_worktree(git, root, name, &path, commit).unwrap();
+        std::fs::remove_dir_all(&path).unwrap();
+        path
+    }
+
+    fn registered(git: &Git, root: &Path, path: &str) -> bool {
+        let entry = format!("worktree {path}");
+        let listed = git.run(root, &["worktree", "list", "--porcelain"]).unwrap();
+        listed.lines().any(|line| line == entry)
+    }
+
+    #[test]
+    fn fu_a25_remove_stale_entry_removes_only_the_named_entry() {
+        let (_tmp, root, git, commit) = repo();
+        let mine = gone_worktree(&git, &root, &commit, "T1-x");
+        let other = gone_worktree(&git, &root, &commit, "T2-y");
+
+        assert_eq!(remove_stale_entry(&git, &root, &mine).unwrap(), None);
+
+        assert!(!registered(&git, &root, &mine));
+        assert!(registered(&git, &root, &other));
+        git.run(&root, &["branch", "-d", "T1-x"]).unwrap();
+    }
+
+    #[test]
+    fn fu_a25_remove_stale_entry_keeps_a_locked_entry_and_reports_it() {
+        let (_tmp, root, git, commit) = repo();
+        let mine = gone_worktree(&git, &root, &commit, "T1-x");
+        git.run(&root, &["worktree", "lock", &mine]).unwrap();
+
+        let why = remove_stale_entry(&git, &root, &mine).unwrap();
+
+        assert!(why.is_some_and(|w| w.starts_with("git worktree remove: ")));
+        assert!(registered(&git, &root, &mine));
+    }
+
+    #[test]
+    fn fu_a25_remove_stale_entry_ignores_a_path_git_does_not_list() {
+        let (_tmp, root, git, _) = repo();
+        let path = root
+            .join(".worktrees")
+            .join("never")
+            .to_string_lossy()
+            .into_owned();
+
+        assert_eq!(remove_stale_entry(&git, &root, &path).unwrap(), None);
     }
 
     #[test]

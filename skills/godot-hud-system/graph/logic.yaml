@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-hud-system
 source_digest: "sha256:72516a31d243337a3b2edd8e4b138918f6809ca49be7ef92ac03a4a00f44b774"
 kind: reference
+category: godot
 intent: >-
   Reference for in-game HUDs in Godot 4.3+ with GDScript and C#: CanvasLayer
   architecture, health bar bound to a HealthComponent, score counter, and a

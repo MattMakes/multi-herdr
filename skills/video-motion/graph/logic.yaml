@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-motion
 source_digest: "sha256:f39665a35de2183497e93e70a5314a1342ddd86ef956818579bca280bd1fa318"
 kind: procedure
+category: video
 intent: >-
   Build a video scene as HTML, CSS, SVG or Canvas that a headless browser
   renders 1 frame at a time through window.__seekToFrame(frameIndex, fps), so

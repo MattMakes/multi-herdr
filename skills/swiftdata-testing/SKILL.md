@@ -41,15 +41,19 @@ If the task asks you to write or fix tests, follow the same rules above but make
 
 Applying a `SchemaMigrationPlan` to an in-memory-only `ModelConfiguration` causes `save()` to fail — sometimes silently, sometimes non-deterministically depending on device load, which makes it look flaky rather than broken. An in-memory store starts fresh on every launch, so there is nothing to migrate.
 
+Before: breaks intermittently under isStoredInMemoryOnly.
+
 ```swift
-// Before — breaks intermittently under isStoredInMemoryOnly
 let container = try ModelContainer(
     for: schema,
     migrationPlan: AppMigrationPlan.self,
     configurations: [config]
 )
+```
 
-// After — branch on isStoredInMemoryOnly before applying the migration plan
+After: branch on isStoredInMemoryOnly before applying the migration plan.
+
+```swift
 if config.isStoredInMemoryOnly {
     return try ModelContainer(for: schema, configurations: [config])
 }

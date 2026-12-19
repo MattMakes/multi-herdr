@@ -4,14 +4,18 @@
 
 The modern way to create an `AsyncStream` is the static factory method, which returns both the stream and its continuation as a tuple. This avoids capturing the continuation in a closure.
 
+Old: Closure-based, awkward to store the continuation.
+
 ```swift
-// OLD: Closure-based, awkward to store the continuation.
 var continuation: AsyncStream<Event>.Continuation?
 let stream = AsyncStream<Event> { cont in
     continuation = cont
 }
+```
 
-// NEW: Clean, no closure capture needed.
+New: Clean, no closure capture needed.
+
+```swift
 let (stream, continuation) = AsyncStream.makeStream(of: Event.self)
 ```
 

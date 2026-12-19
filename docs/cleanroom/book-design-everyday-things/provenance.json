@@ -1,0 +1,36 @@
+{
+  "task_id": "20261216-005011-84253f",
+  "fetched_at": "2026-12-16T00:50:11+00:00",
+  "source": {
+    "kind": "local",
+    "name": "design-2",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "fe3b2ee802606fa3f8ac17484d6186b4e0eff4dca3d8049737b8288580a3bdb6",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-design-everyday-things",
+      "renamed_from": null,
+      "sha256": "e0c2fc9c21bd685ce294052d42daa531b134a45a20826a37b9f67690c73e7d94"
+    },
+    {
+      "name": "book-lean-ux",
+      "renamed_from": null,
+      "sha256": "a6fe4e7f8ac1b52d7665a303f10c106e0d8f204fe2d2b13442162419cea72bf3"
+    },
+    {
+      "name": "book-microinteractions",
+      "renamed_from": null,
+      "sha256": "92edf13096c76a6a88126777ed408fd0a9ae7c509a4ed5af0363802f23097155"
+    }
+  ],
+  "gate2": "pass"
+}

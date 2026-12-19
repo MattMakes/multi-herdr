@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-library
 source_digest: "sha256:ec0019bcc450888b11f6c24c95d7c31fb6dbd53573e698d3dbc8065fb1e1da0e"
 kind: reference
+category: godot
 intent: >-
   Reference library of 35 shelves of advanced and less-common Godot 4.7
   techniques. Each shelf names when a technique pays, its cost and its traps.

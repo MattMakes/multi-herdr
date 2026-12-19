@@ -1,7 +1,8 @@
 schema_version: 1
 skill: test-oracle-audit
-source_digest: "sha256:3e460fb00aa5d223b9c423152bf64d438fbb70d3477dde5ce8a2759c48015582"
+source_digest: "sha256:4ee9ac77800e7448a9fdb5315526670cfc27a565b36789aa88d50c68b215cf46"
 kind: procedure
+category: general
 intent: >-
   Audit existing tests for a weak oracle: ask which fault in the production
   code would make each test fail. Classify each test against the 12 kinds of
@@ -57,6 +58,18 @@ triggers:
     when: "a test sets input values and no assertion would change if one had another value"
     depth: 2
     source: {file: references/taxonomy.md, section: "9. An input that nothing depends on"}
+  - phrase: "every test mocks the same boundary"
+    when: "the unit, integration and end-to-end harnesses all fake 1 boundary such as a database or an external service"
+    depth: 1
+    source: {file: SKILL.md, section: Harness truth}
+  - phrase: "coverage map from the spec, not from the lines"
+    when: "the audit must find behaviors that the spec states and no test checks"
+    depth: 2
+    source: {file: references/harness-truth.md, section: 1. The intent-derived coverage map}
+  - phrase: "check a fake or stub database against the real one"
+    when: "a fake stands in for a boundary that no harness makes real"
+    depth: 2
+    source: {file: references/harness-truth.md, section: 2. The boundary checklist}
   - phrase: "audit Python, JavaScript, TypeScript, Java or Go tests for vacuous assertions"
     when: "the tests under audit are not Rust and need language-specific find and mutation hints"
     depth: 2
@@ -89,6 +102,12 @@ scenes:
         do: "Take one module, one boundary or the tests of one change; list the production functions in scope and the tests that reach each one."
         check: "a table of function and tests exists"
         source: {file: SKILL.md, section: Workflow}
+      - id: harness-truth-matrix
+        when: "the scope table exists"
+        do: "List each harness that reaches the scope and mark each boundary real, fake or untouched; report each boundary that every harness fakes, and for it build the intent-derived coverage map and run the boundary checklist on its fake."
+        check: "the matrix exists, each column with no real harness is a finding, and each such column has its checklist results and a decision"
+        needs: [scope]
+        source: {file: SKILL.md, section: Harness truth}
   - id: classify
     type: REASON
     goal: "Mark each test sound, suspect or vacuous, with the kind."

@@ -52,6 +52,8 @@ mod marketplace;
 mod messaging;
 #[path = "model_family.rs"]
 mod model_family;
+#[path = "orchestrator_restart.rs"]
+mod orchestrator_restart;
 #[path = "pane_host_contract.rs"]
 mod pane_host_contract;
 #[path = "relay_first_delivery.rs"]
@@ -102,6 +104,8 @@ mod tell_grace;
 mod update;
 #[path = "watchdog_liveness.rs"]
 mod watchdog_liveness;
+#[path = "workflow_e2e.rs"]
+mod workflow_e2e;
 #[path = "worktree.rs"]
 mod worktree;
 

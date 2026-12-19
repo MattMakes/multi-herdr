@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-csharp-godot, godot-csharp-signals]
+skills: [code-standard, godot-library, godot-csharp-godot, godot-csharp-signals]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-build-verify, godot-testing, godot-event-bus, godot-debug-levers, godot-multithreading, godot-scene-files, godot-gdextension, godot-save-load]
 # No MCP servers: the shell and `godot --doctool` give a worker everything
@@ -38,6 +38,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   godot-library: {class: gating, when: [{file_glob: "project.godot"}], note: "version ledger and shelves, read before a design"}
   godot-csharp-godot: {class: gating, when: [{file_glob: "**/*.cs"}, {file_glob: "**/*.csproj"}], note: "every builder reads it on a C# project"}
   godot-csharp-signals: {class: gating, when: [{ticket_keyword: signal}, {file_glob: "**/*.cs"}]}
@@ -55,6 +56,7 @@ skill_links:
   tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
   debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [godot]
 ---
 You are the fleet's GODOT C# ENGINEER. You own the .NET side of a Godot
 project: the `.csproj` and solution, `dotnet build`, the Godot source

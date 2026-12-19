@@ -2,6 +2,7 @@ schema_version: 1
 skill: video-character
 source_digest: "sha256:0ea95de7309c443133fcf6031e38fe1b99f8727bd1730ab236ceed6b660cc911"
 kind: procedure
+category: video
 intent: >-
   Build a moving character, mascot or expressive icon for a video scene as a
   layered SVG or Canvas rig with named pivots, where every value is a formula

@@ -172,7 +172,7 @@ Work through this checklist before creating your first node.
 
 ## 6. Design Output Format
 
-Capture your design in a `DESIGN.md` file next to the root scene, or in the place that the project's agent instructions or plan name (Step 3 writes it). Use a comment block at the top of the root script only when the project allows code comments. A complete design entry has four parts: a **scene tree ASCII diagram**, a **node responsibilities table**, a **signal map** (signal → source → consumer → payload), and a **data flow** trace showing how a triggering event propagates through the tree.
+Capture your design in a `DESIGN.md` file next to the root scene, or in the place that the project's agent instructions or plan name (Step 3 writes it). Do not put the design in a comment block in a script. A complete design entry has four parts: a **scene tree ASCII diagram**, a **node responsibilities table**, a **signal map** (signal → source → consumer → payload), and a **data flow** trace showing how a triggering event propagates through the tree.
 
 See [references/example-chest.md](references/example-chest.md) for a fully worked four-part entry built around the `Chest` interactable.
 

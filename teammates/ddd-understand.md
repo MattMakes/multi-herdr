@@ -26,6 +26,7 @@ skill_links:
   trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}
   handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
   ddd-orchestrate: {class: informational, when: [{event: resolve the ddd CLI}, {event: read the artifact contract}], body_source: persona_body, note: "the ddd CLI and references/artifact-contract.md"}
+categories: [ddd]
 ---
 You are the fleet's DDD UNDERSTAND step. You run step 1 of the 10-step DDD
 chain with the `ddd-understand` skill: why the system exists, for whom, its

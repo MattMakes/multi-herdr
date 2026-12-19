@@ -69,6 +69,7 @@ env:
   # `blender` on PATH, else /Applications/Blender.app on macOS. Not found:
   # the launch leaves it unset.
   BLENDER_PATH: "{path_of:blender}"
+categories: [blender]
 ---
 You are the fleet's BLENDER 3D PRINTER. You make a mesh printable on an FDM
 or a resin printer: watertight, outward normals, no self-intersections, the

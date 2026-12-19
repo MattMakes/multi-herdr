@@ -241,8 +241,15 @@ fn err(kind: &str) -> Row {
     }
 }
 
-const RESEARCH: &[&str] = &["brainstorm", "handoff", "research-codebase", "trace"];
+const RESEARCH: &[&str] = &[
+    "brainstorm",
+    "code-standard",
+    "handoff",
+    "research-codebase",
+    "trace",
+];
 const RESEARCHER: &[&str] = &[
+    "agent-evaluation",
     "brainstorm",
     "handoff",
     "research-codebase",
@@ -251,9 +258,26 @@ const RESEARCHER: &[&str] = &[
     "schema-design-relational",
     "trace",
 ];
-const IMPLEMENTATION: &[&str] = &["check", "debug", "execute", "handoff", "tdd"];
+const IMPLEMENTATION: &[&str] = &[
+    "check",
+    "code-standard",
+    "debug",
+    "execute",
+    "handoff",
+    "tdd",
+];
 const BUILDER: &[&str] = &[
     "check",
+    "code-standard",
+    "codebase-design",
+    "debug",
+    "execute",
+    "handoff",
+    "tdd",
+];
+const OPUS: &[&str] = &[
+    "check",
+    "code-standard",
     "codebase-design",
     "debug",
     "execute",
@@ -362,7 +386,7 @@ fn fresh_spawn_cases() -> Vec<Case> {
                 Some("medium"),
                 "fresh:sess-1",
                 RoutingMode::Force,
-                BUILDER,
+                OPUS,
             ),
         ),
         (
@@ -377,7 +401,7 @@ fn fresh_spawn_cases() -> Vec<Case> {
                 Some("medium"),
                 "fresh:sess-1",
                 RoutingMode::Pinned,
-                BUILDER,
+                OPUS,
             ),
         ),
     ]

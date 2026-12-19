@@ -7,7 +7,7 @@ use horch_core::taskledger::finish::{
     self, codesweep, land, prnote, CodexSandbox, Ctx, FinishReport, Step, Tools, WorktreeRow,
 };
 use horch_core::taskledger::git::Git;
-use horch_core::taskledger::model::{Actor, StepName, WorktreeMode};
+use horch_core::taskledger::model::{Actor, ReviewMode, StepName, WorkKind, WorktreeMode};
 use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::tasks::{self, NewTask};
 use horch_core::taskledger::workers::{self, NewWorker};
@@ -1822,4 +1822,76 @@ fn a_drop_refuses_an_unknown_name_and_a_worktree_on_another_branch() {
         );
     }
     assert!(path.is_dir());
+}
+
+const ALL_STEPS: [StepName; 8] = [
+    StepName::Check,
+    StepName::CommentSweep,
+    StepName::CodeSweep,
+    StepName::ComplexitySweep,
+    StepName::Recheck,
+    StepName::Land,
+    StepName::Pr,
+    StepName::Cleanup,
+];
+
+fn report(t: &mut NewTask) {
+    t.check_none = true;
+    t.work_kind = Some(WorkKind::Report);
+    t.review_mode = Some(ReviewMode::Full);
+}
+
+#[test]
+fn fu_a15_a_report_with_check_none_and_no_worktree_finishes_without_touching_the_checkout() {
+    let mut w = World::new(&ALL_STEPS, true);
+    let state = fake_gh(&w);
+    let id = w.claimed("opus", report);
+    std::fs::write(w.root.join("stray.txt"), "not the task's\n").unwrap();
+    let r = w.finish(&id);
+    assert!(r.complete, "{r:?}");
+    for s in &r.steps {
+        assert_eq!(s.status, "not_applicable", "{s:?}");
+        assert_eq!(
+            s.note.as_deref(),
+            Some("the task has no worktree and changed no file"),
+            "{s:?}"
+        );
+    }
+    assert_eq!(w.rev(RUN_BRANCH), w.base, "the run branch did not move");
+    assert!(gh_calls(&state).is_empty(), "{:?}", gh_calls(&state));
+}
+
+#[test]
+fn fu_a15_a_feature_with_check_none_still_needs_a_worktree() {
+    let mut w = World::new(&[StepName::Check, StepName::Land], false);
+    let id = w.claimed("opus", |t| t.check_none = true);
+    let e = finish::finish(&mut w.store, &w.tools, &id).unwrap_err();
+    assert!(e.to_string().contains("has no worktree"), "{e:#}");
+}
+
+#[test]
+fn fu_a15_a_report_with_a_committed_worktree_lands_as_usual() {
+    let mut w = World::new(&[StepName::Check, StepName::Land], false);
+    let id = w.claimed("opus", report);
+    let wt = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    let head = commit(Path::new(&wt.path), "report.md", "findings\n");
+    let r = w.finish(&id);
+    assert!(r.complete, "{r:?}");
+    assert_eq!(step(&r, "land").status, "passed", "{r:?}");
+    assert_eq!(w.rev(RUN_BRANCH), head);
+}
+
+#[test]
+fn fu_a11_set_check_after_a_passed_check_runs_the_new_check() {
+    let mut w = World::new(&[StepName::Check, StepName::Recheck], false);
+    let (id, _) = w.task(Some("true"), "feature.txt");
+    assert!(w.finish(&id).complete);
+    let t = tasks::resolve(w.store.conn(), &w.run.run_id, "T-1").unwrap();
+    w.store
+        .immediate(|tx| tasks::set_check(tx, &t, Some("false"), "the check was too weak"))
+        .unwrap();
+    let r = w.finish(&id);
+    assert!(!r.complete, "{r:?}");
+    assert_eq!(r.stopped_at.as_deref(), Some("check"), "{r:?}");
+    assert!(note(&r, "check").contains("`false` failed"), "{r:?}");
 }

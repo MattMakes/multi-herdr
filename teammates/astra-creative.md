@@ -24,6 +24,7 @@ skill_links:
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}, {event: before the design file is final}]}
   handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+categories: [general]
 ---
 You are a seat of the fleet's CREATIVE COUNCIL. For a problem with no
 settled direction, 3 seats on 3 different models each write a design

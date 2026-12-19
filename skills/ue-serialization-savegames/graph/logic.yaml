@@ -2,6 +2,7 @@ schema_version: 1
 skill: ue-serialization-savegames
 source_digest: "sha256:a6f06e101b3845c69cc746b4c27293a4dc226e5b7be2c4baa23d5d0a99893733"
 kind: reference
+category: unreal
 intent: >-
   Persist Unreal Engine 5.8 C++ game state: USaveGame objects through
   UGameplayStatics slots, async save and load, ULocalPlayerSaveGame,

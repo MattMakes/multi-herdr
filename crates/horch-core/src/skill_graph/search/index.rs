@@ -6,7 +6,7 @@ use super::super::schema::LogicGraph;
 use super::params::{
     B, BRIEF_DESCRIPTION_WEIGHT, DOMAIN_MIN_SKILLS, PERSONA_TEXT_WEIGHT, SKILL_ID_WEIGHT,
     SKILL_TEXT_WEIGHT, TEAMMATE_LINK_TEXT_WEIGHT, TEAMMATE_NAME_WEIGHT, TOPIC_TRIGGER_WEIGHT,
-    TRIGGER_PHRASE_WEIGHT,
+    TRIGGER_PHRASE_WEIGHT, UNDAMPED_CATEGORIES,
 };
 use super::tokenize::{expanded, tokenize, Folder, Query};
 use crate::roster::teammate::LinkWhenPredicate;
@@ -359,8 +359,28 @@ pub(super) struct Corpus {
     mean_length: f64,
 }
 
-pub(super) fn domain_of(id: &str) -> &str {
+fn domain_of(id: &str) -> &str {
     id.split_once('-').map_or(id, |(domain, _)| domain)
+}
+
+pub(super) struct UnnamedDomains<'c> {
+    prefixes: BTreeSet<&'c str>,
+}
+
+impl UnnamedDomains<'_> {
+    pub(super) fn holds(&self, graph: &SkillGraph, id: &str, query: &Query) -> bool {
+        let category = graph
+            .skills
+            .get(id)
+            .and_then(|node| node.logic.as_ref())
+            .map(|logic| logic.category());
+        match category {
+            Some(category) => {
+                !UNDAMPED_CATEGORIES.contains(&category) && !query.holds_all(category.as_str())
+            }
+            None => self.prefixes.contains(domain_of(id)),
+        }
+    }
 }
 
 impl Corpus {
@@ -426,13 +446,17 @@ impl Corpus {
         (1.0 + (n - df + 0.5) / (df + 0.5)).ln()
     }
 
-    pub(super) fn domains(&self) -> BTreeSet<&str> {
+    pub(super) fn unnamed_domains(&self, query: &Query) -> UnnamedDomains<'_> {
         let mut skills: BTreeMap<&str, usize> = BTreeMap::new();
         for id in self.docs.keys() {
             *skills.entry(domain_of(id)).or_default() += 1;
         }
-        skills.retain(|_, count| *count >= DOMAIN_MIN_SKILLS);
-        skills.into_keys().collect()
+        skills.retain(|domain, count| {
+            *count >= DOMAIN_MIN_SKILLS && !query.sequence.iter().any(|w| w == domain)
+        });
+        UnnamedDomains {
+            prefixes: skills.into_keys().collect(),
+        }
     }
 
     pub(super) fn word_rarity(&self, id: Option<usize>) -> f64 {

@@ -2,6 +2,7 @@ schema_version: 1
 skill: ui-prop-tester
 source_digest: "sha256:81c7b5163003afc0e67c0c7c275907060cbf99fd846f9365a78543bd818ebaee"
 kind: procedure
+category: web
 intent: >-
   Walk a web page or a terminal program with seeded random actions and check
   temporal properties after every step, then replay and shrink each failure

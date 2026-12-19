@@ -1,6 +1,7 @@
 ---
 name: sonnet-feature
 brief_description: Sonnet/medium. Features to a clear spec - endpoints, UI components, CRUD, unit test updates. No race conditions.
+generic: true
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.
@@ -16,7 +17,7 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [tdd]
+skills: [tdd, code-standard]
 # context7 for current library and framework documentation.
 mcp_servers:
   context7: {"type":"stdio","command":"npx","args":["-y","@upstash/context7-mcp@4.1.1"]}
@@ -25,6 +26,7 @@ disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   tdd: {class: gating, when: [{phase: implementation}, {ticket_keyword: test}], note: "every change ships with its tests"}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}

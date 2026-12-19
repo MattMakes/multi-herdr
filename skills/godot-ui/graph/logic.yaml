@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-ui
 source_digest: "sha256:79b1e76e80619c14d03ae87502d185bafecfd5efb1ed4be25c01151b9d00697b"
 kind: reference
+category: godot
 intent: >-
   Reference for Godot 4.3+ user interfaces built from Control nodes: anchors,
   containers, themes, focus, signals, menu patterns, FoldableContainer and

@@ -15,7 +15,9 @@ trains_on_input: true
 # 200k context. The default free worker: enough for ordinary, well-scoped
 # implementation work on public code without reaching for the big context.
 inherit_plugins: false
+skills: [code-standard]
 skill_links:
+  code-standard: {class: gating, when: [always]}
   execute: {class: gating, when: [{phase: implementation}, {ticket_keyword: numbered steps}]}
   check: {class: gating, when: [{phase: implementation}, {event: before horch ledger finish}]}
   complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}

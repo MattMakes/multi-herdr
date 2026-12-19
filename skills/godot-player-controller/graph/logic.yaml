@@ -2,6 +2,7 @@ schema_version: 1
 skill: godot-player-controller
 source_digest: "sha256:48917fb0fc492695d10f3f2db6716a75e23c770121e9ce775367b10ffb2c0871"
 kind: reference
+category: godot
 intent: >-
   Reference for Godot 4.3+ player movement on CharacterBody2D and
   CharacterBody3D: the movement loop, top-down, platformer and first-person

@@ -255,7 +255,7 @@ Check: each extraction has its coupling count in your notes, and the 3-error che
 
 **Why safe:** a low count means few places for a parameter or type error.
 
-**Limits:** "small" means 2 to 5 lines. A 0-count method that writes global state is safe to extract, but it hides the global write behind a name.
+**Limits:** "small" means 2 to 5 lines. This size is a temporary foothold in legacy code that has no tests yet, not a general function-length target; for function shape, follow `code-standard` rule 4. A 0-count method that writes global state is safe to extract, but it hides the global write behind a name.
 
 **Debt:** a hidden global write, if any. Record it.
 

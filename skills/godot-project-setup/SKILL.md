@@ -193,31 +193,45 @@ Define actions in `Project > Project Settings > Input Map` rather than hard-codi
 
 **GDScript — reading input actions:**
 
+Prefer: action-based (rebindable).
+
 ```gdscript
-# Good: action-based (rebindable)
 func _process(delta: float) -> void:
     var direction := Input.get_axis("move_left", "move_right")
     if Input.is_action_just_pressed("jump"):
         _jump()
 
-# Avoid: hard-coded key checks
+func _jump() -> void:
+    pass
+```
+
+Avoid: hard-coded key checks.
+
+```gdscript
 func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.keycode == KEY_SPACE:
         _jump()
+
+func _jump() -> void:
+    pass
 ```
 
 **C# — reading input actions:**
 
+Prefer: action-based (rebindable).
+
 ```csharp
-// Good: action-based (rebindable)
 public override void _Process(double delta)
 {
     float direction = Input.GetAxis("move_left", "move_right");
     if (Input.IsActionJustPressed("jump"))
         Jump();
 }
+```
 
-// Avoid: hard-coded key checks
+Avoid: hard-coded key checks.
+
+```csharp
 public override void _Input(InputEvent @event)
 {
     if (@event is InputEventKey key && key.Keycode == Key.Space)
@@ -407,11 +421,15 @@ Replace `MyGame` with your project name. The namespace must match across all C# 
 
 Every C# class that extends a Godot type **must** be declared `partial`. Godot's source generator adds the registration code in a companion partial file.
 
-```csharp
-// Correct
-public partial class Player : CharacterBody2D { }
+Prefer:
 
-// Wrong — will not register with Godot
+```csharp
+public partial class Player : CharacterBody2D { }
+```
+
+Avoid: will not register with Godot.
+
+```csharp
 public class Player : CharacterBody2D { }
 ```
 

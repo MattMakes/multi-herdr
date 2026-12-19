@@ -50,23 +50,31 @@ Example output:
 
 **Line 42: Use Duration.formatted() instead of String(format:) for time display.**
 
+Before:
+
 ```swift
-// Before
 let minutes = Int(duration) / 60
 let seconds = Int(duration) % 60
 return String(format: "%02d:%02d", minutes, seconds)
+```
 
-// After
+After:
+
+```swift
 Duration.seconds(duration).formatted(.time(pattern: .minuteSecond))
 ```
 
 **Line 78: Use Text(_:format:) instead of string interpolation.**
 
-```swift
-// Before
-Text("\(fileSize.formatted(.byteCount(style: .file)))")
+Before:
 
-// After
+```swift
+Text("\(fileSize.formatted(.byteCount(style: .file)))")
+```
+
+After:
+
+```swift
 Text(fileSize, format: .byteCount(style: .file))
 ```
 

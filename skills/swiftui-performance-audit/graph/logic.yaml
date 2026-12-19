@@ -2,6 +2,7 @@ schema_version: 1
 skill: swiftui-performance-audit
 source_digest: "sha256:32bb88dd220bb4e544eb5bd0a251644ee9a1414ec69a23ffe953861d526adf9a"
 kind: workflow
+category: apple
 intent: >-
   Diagnose SwiftUI runtime performance problems (slow rendering, janky
   scrolling, high CPU or memory, hangs, excessive view updates) with a
