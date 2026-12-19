@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.11 - 2026-12-19
+
 - A restarted orchestrator gets its run and its notices back. A launch in a
   new workspace takes the run of the session that it resumes, else the only
   active run. When several are left it names them and takes none. The new
