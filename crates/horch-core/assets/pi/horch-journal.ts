@@ -43,24 +43,14 @@ const SHUTDOWN: Rule = {
   fields: (e) => ({ type: "session_shutdown", reason: e?.reason }),
 };
 
-function safe<T>(get: () => T): T | undefined {
-  try {
-    return get();
-  } catch {
-    return undefined;
-  }
-}
-
 function body(ctx: any, fields: Fields): string {
-  return JSON.stringify({
-    ...fields,
-    session_id: safe(() => ctx.sessionManager.getSessionId()),
-    cwd: safe(() => ctx.cwd),
-    model: safe(() => ctx.model.id),
-  });
+  const session = { session_id: ctx?.sessionManager?.getSessionId?.(), cwd: ctx?.cwd, model: ctx?.model?.id };
+  return JSON.stringify({ ...fields, ...session });
 }
 
-function launch(kind: string, input: string, done: () => void): boolean {
+function ignore(): void {}
+
+function launch(kind: string, input: string, done: () => void): void {
   const args = ["hook", "--harness", "pi", "--event", kind, ...EXTRA];
   const child = spawn(HORCH, args, { detached: true, stdio: ["pipe", "ignore", "ignore"] });
   child.on("error", done);
@@ -68,32 +58,40 @@ function launch(kind: string, input: string, done: () => void): boolean {
   child.stdin?.on("error", done);
   child.stdin?.end(input);
   child.unref();
-  return true;
 }
 
 function send(rule: Rule, event: any, ctx: any): Promise<void> {
-  if (safe(() => rule.skip?.(event) === true) !== false) return Promise.resolve();
-  const fields = safe(() => rule.fields(event)) ?? {};
-  return new Promise((resolve) => {
-    if (!safe(() => launch(rule.kind, body(ctx, fields), () => resolve()))) resolve();
-  });
+  const skipped = rule.skip?.(event) === true;
+  return skipped ? Promise.resolve() : new Promise(launch.bind(null, rule.kind, body(ctx, rule.fields(event))));
+}
+
+function guarded(rule: Rule, event: any, ctx: any): Promise<void> {
+  return Promise.resolve().then(send.bind(null, rule, event, ctx)).catch(ignore);
+}
+
+function arm(timer: { id?: ReturnType<typeof setTimeout> }, resolve: () => void): void {
+  timer.id = setTimeout(resolve, SHUTDOWN_CAP_MS);
 }
 
 function capped(work: Promise<void>): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const cap = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, SHUTDOWN_CAP_MS);
-  });
-  return Promise.race([work, cap])
-    .catch(() => undefined)
-    .finally(() => clearTimeout(timer));
+  const timer: { id?: ReturnType<typeof setTimeout> } = {};
+  const cap = new Promise<void>(arm.bind(null, timer));
+  return Promise.race([work, cap]).finally(clearTimeout.bind(null, timer.id));
+}
+
+function fire(rule: Rule, event: any, ctx: any): void {
+  guarded(rule, event, ctx);
+}
+
+function shutdown(event: any, ctx: any): Promise<void> {
+  return capped(guarded(SHUTDOWN, event, ctx));
 }
 
 export default function horchJournal(pi: any): void {
-  for (const [name, rule] of Object.entries(RULES)) {
-    pi.on(name, (event: any, ctx: any) => {
-      send(rule, event, ctx).catch(() => undefined);
-    });
-  }
-  pi.on("session_shutdown", (event: any, ctx: any) => capped(send(SHUTDOWN, event, ctx)));
+  pi.on("session_start", fire.bind(null, RULES.session_start));
+  pi.on("input", fire.bind(null, RULES.input));
+  pi.on("tool_execution_start", fire.bind(null, RULES.tool_execution_start));
+  pi.on("tool_execution_end", fire.bind(null, RULES.tool_execution_end));
+  pi.on("agent_settled", fire.bind(null, RULES.agent_settled));
+  pi.on("session_shutdown", shutdown);
 }
