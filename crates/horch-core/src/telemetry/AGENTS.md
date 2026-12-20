@@ -10,6 +10,7 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 - `context.rs`: the current context of a pane
 - `invocations.rs`, `store.rs`: the invocation log and the store
 - `query.rs`, `query/`: the queries behind the HTTP API
+- `query/run_board/`: the Run Board query engine. It reads the task ledger, the git log of the run branch and the plan folder read-only, with a fixed clock. `GET /api/runs` and `horch ledger facts` call the same query
 - The server and the page live in `crates/horch/src/cmd/telemetry/` and `crates/horch/ui/`
 - The specs are `docs/specs/telemetry.md` and `docs/specs/telemetry-ui.md`. State lives in `<state root>/telemetry/`
 
@@ -35,6 +36,7 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 
 - `cargo test -p horch-core --test all -- telemetry_collect:: telemetry_readers:: telemetry_invocations:: telemetry_shared::`
 - `cargo test -p horch-core --test all -- telemetry_query_events:: telemetry_query_invocations:: telemetry_query_sessions::`
+- `cargo test -p horch-core --test all run_board::` after you change `query/run_board/`
 - `scripts/check-req-coverage.sh` and `scripts/verify-telemetry-e2e.sh`
 - Slow, outside the gate: `just verify-perf` (the collector budgets over a 1 GB corpus)
 

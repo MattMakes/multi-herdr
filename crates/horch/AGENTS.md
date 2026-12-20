@@ -9,6 +9,8 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `src/main.rs`, `src/bootstrap.rs` (the one read of the process environment), `src/exit.rs` (exit codes), `src/output.rs` (stdout without a panic on a closed pipe)
 - `src/cmd/`: 1 file or folder per command group. `docs/architecture.md` has the table
 - `src/cmd/telemetry/`: `horch telemetry`, the collector loop and the HTTP/1.1 server on `127.0.0.1` (`server/http.rs`: 1 thread per connection, at most 64 connections, 30 s for each request head and body, a strict parser; the rules are in ADR 0201)
+- `src/cmd/telemetry/server/runs.rs`: the read-only `GET /api/runs` routes of the Run Board. `server/runs_file.rs` serves a file that the run names over `GET /api/runs/<slug>/file`, and refuses transcripts, prompts and pane screens
+- `ui/views/runs/` and `ui/runs.css`: the `Runs` view of the page
 - `src/cmd/review/server.rs`: the review page HTTP server on `127.0.0.1`. It reuses `server/http.rs` and `server/security.rs` of the telemetry server, and adds the `X-Horch-Review: 1` header check on every `POST`
 - `ui/`: the telemetry web page, in plain ES modules and CSS with no build step
 - `review-ui/`: the review page, in plain ES modules and CSS with no build step
@@ -52,7 +54,8 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `cargo test -p horch --bin horch cmd::review::` after you change `src/cmd/review/` or `review-ui/`. The `cmd` modules are in the bin target, so `--lib` runs none of their tests
 - Web page end to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test all -- telemetry_ui_api:: telemetry_ui_security::`
 - `cargo clippy -p horch --bins --release -- -D warnings`: `just install` builds release
-- `node --test crates/horch/ui-tests/*.test.mjs` after you change `ui/`. The gate runs it through `scripts/script-tests.sh`
+- `node --test crates/horch/ui-tests/*.test.mjs` after you change `ui/`. The gate runs it through `scripts/script-tests.sh`. The `Runs` view has `ui-tests/runs-*.test.mjs`
+- Run Board API end to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test all run_board_api::`
 
 ## Child KEYS Index
 

@@ -4,6 +4,32 @@
 
 ## Unreleased
 
+- The telemetry web page has a new `Runs` view next to `Agents`: the Run
+  Board of each run, built read-only from the task ledger. Check-in opens with
+  1 headline line (done by work time, tasks and worker-hours left, a 3-part
+  time to land as a range, waits on you) and the stage line of the whole idea,
+  from brief to merged. Triage shows where the hours went, the 5 costliest
+  problems, how each task ended and a timeline per lane. Plan shows resource
+  causes and remedies, serial chains and a folded treemap. Each mode also has
+  a Map tab with the full treemap. A record the ledger does not keep yet shows
+  as `not recorded yet`.
+- 4 deep dives open from the board: a task, a file or folder, a chain and a
+  fan-out group, each with a breadcrumb trail. A ticket, handoff or report
+  that the run names opens in a read-only file viewer. Transcripts, prompts
+  and pane screens are always refused.
+- Every board state is in the URL, so a link opens the same screen. A task in
+  the `Agents` view links to its Task deep dive, and a running task on `Runs`
+  has the `Jump` and `Copy` buttons of its pane.
+- `horch ledger facts` prints the Run Board as text, headline line first.
+  `--json` prints the same JSON as the web page. `--task T-<n>` prints 1 task,
+  `--as-of` replays a past time and `--scope project` compares with the past
+  runs of the project.
+- `horch telemetry open --run <slug>` opens the Run Board of a run.
+  `--mode checkin|triage|plan` and `--board verdict|map` pick the screen.
+- The `retro` skill reads its evidence from `horch ledger facts` and links each
+  finding to its Run Board screen. The orchestrator gives the operator the
+  Triage URL of the run.
+
 ## v0.7.11 - 2026-12-19
 
 - A restarted orchestrator gets its run and its notices back. A launch in a
