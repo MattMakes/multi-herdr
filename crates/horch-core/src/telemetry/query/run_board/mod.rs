@@ -1,0 +1,481 @@
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::Path;
+
+use anyhow::Result;
+use chrono::{DateTime, Utc};
+use rusqlite::Connection;
+
+use self::replay::{Column, StateAt};
+use self::types::{
+    BoardParams, BoardTask, ChainDive, EventRow, OrchestratorRef, ProjectHistory, QueueBatch,
+    ResourceDive, RunBoard, RunHeader, RunList, RunListItem, RunRow, RunSnapshot, TaskDive,
+    TaskRow, Verdicts, WorkspaceGroup, SCHEMA_VERSION,
+};
+
+mod checkin;
+mod dives;
+mod facts;
+mod git;
+mod headline;
+mod loader;
+mod plan;
+mod plan_folder;
+mod replay;
+mod triage;
+pub mod types;
+
+const SUMMARY_PREVIEW_CHARS: usize = 120;
+const NO_WORKSPACE: &str = "(no workspace)";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunBoardMiss {
+    NoRun { run: String },
+    NoTask { run: String, task: String },
+    NoChain { run: String, chain: String },
+}
+
+impl fmt::Display for RunBoardMiss {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RunBoardMiss::NoRun { run } => write!(f, "no run `{run}`"),
+            RunBoardMiss::NoTask { run, task } => write!(f, "no task `{task}` in run `{run}`"),
+            RunBoardMiss::NoChain { run, chain } => write!(f, "no chain `{chain}` in run `{run}`"),
+        }
+    }
+}
+
+impl std::error::Error for RunBoardMiss {}
+
+pub fn query_run_list(
+    conn: &Connection,
+    project: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<RunList> {
+    let runs: Vec<RunRow> = loader::list_runs(conn)?
+        .into_iter()
+        .filter(|r| project.is_none_or(|p| r.project_root == p))
+        .collect();
+    let active: Vec<RunSnapshot> = loader::load_runs(
+        conn,
+        runs.iter().filter(|r| r.is_active()).cloned().collect(),
+    )?;
+    let params = BoardParams::live(now);
+    let mut groups: BTreeMap<String, WorkspaceGroup> = BTreeMap::new();
+    for run in &runs {
+        let snapshot = active.iter().find(|s| s.run.run_id == run.run_id);
+        let label = run
+            .workspace_id
+            .clone()
+            .unwrap_or_else(|| NO_WORKSPACE.to_string());
+        let group = groups
+            .entry(label.clone())
+            .or_insert_with(|| WorkspaceGroup {
+                workspace_id: run.workspace_id.clone(),
+                label,
+                orchestrator: None,
+                workspace_total_headline: None,
+                runs: Vec::new(),
+            });
+        if group.orchestrator.is_none() {
+            group.orchestrator = snapshot.and_then(orchestrator);
+        }
+        group.runs.push(list_item(run, snapshot, &params));
+    }
+    let mut workspaces: Vec<WorkspaceGroup> = groups.into_values().map(finish_group).collect();
+    workspaces.sort_by_key(|g| {
+        let newest = g.runs.first().map(|r| r.started_at);
+        (
+            !g.runs.iter().any(|r| r.status == "active"),
+            std::cmp::Reverse(newest),
+            g.label.clone(),
+        )
+    });
+    let default_run = default_run(&runs);
+    let has_active = runs.iter().any(RunRow::is_active);
+    Ok(RunList {
+        schema_version: SCHEMA_VERSION,
+        generated_at: now,
+        default_run,
+        default_mode: if has_active { "checkin" } else { "plan" },
+        workspaces,
+        pre_run_ideas: plan_folder::pre_run_ideas(&runs),
+    })
+}
+
+pub fn query_run_board(conn: &Connection, run: &str, params: &BoardParams) -> Result<RunBoard> {
+    let (snapshot, history) = load(conn, run, params)?;
+    Ok(board(&snapshot, &history, params))
+}
+
+pub fn query_task_dive(
+    conn: &Connection,
+    run: &str,
+    task: &str,
+    params: &BoardParams,
+) -> Result<TaskDive> {
+    let (snapshot, _) = load(
+        conn,
+        run,
+        &BoardParams {
+            project_runs: 0,
+            ..params.clone()
+        },
+    )?;
+    let index = Index::new(&snapshot, params);
+    let row = find_task(&snapshot, task).ok_or_else(|| RunBoardMiss::NoTask {
+        run: run.to_string(),
+        task: task.to_string(),
+    })?;
+    Ok(dives::task_dive(&index, row, params))
+}
+
+pub fn query_resource_dive(
+    conn: &Connection,
+    run: &str,
+    path: &str,
+    params: &BoardParams,
+) -> Result<ResourceDive> {
+    let (snapshot, _) = load(
+        conn,
+        run,
+        &BoardParams {
+            project_runs: 0,
+            ..params.clone()
+        },
+    )?;
+    Ok(dives::resource_dive(
+        &Index::new(&snapshot, params),
+        path,
+        params,
+    ))
+}
+
+pub fn query_chain_dive(
+    conn: &Connection,
+    run: &str,
+    chain: &str,
+    params: &BoardParams,
+) -> Result<ChainDive> {
+    let (snapshot, _) = load(
+        conn,
+        run,
+        &BoardParams {
+            project_runs: 0,
+            ..params.clone()
+        },
+    )?;
+    let dive = dives::chain_dive(&Index::new(&snapshot, params), chain, params);
+    Ok(dive.ok_or_else(|| RunBoardMiss::NoChain {
+        run: run.to_string(),
+        chain: chain.to_string(),
+    })?)
+}
+
+fn load(
+    conn: &Connection,
+    run: &str,
+    params: &BoardParams,
+) -> Result<(RunSnapshot, ProjectHistory)> {
+    let row = loader::find_run(conn, run)?.ok_or_else(|| RunBoardMiss::NoRun {
+        run: run.to_string(),
+    })?;
+    let history = match params.project_runs {
+        0 => ProjectHistory::default(),
+        limit => loader::load_history(conn, &row, limit)?,
+    };
+    Ok((loader::load_run(conn, row)?, history))
+}
+
+fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams) -> RunBoard {
+    let index = Index::new(snapshot, params);
+    let tasks = board_tasks(&index);
+    let plan_folder = facts::fact_plan_folder(snapshot, Path::new(&snapshot.run.project_root));
+    let milestones = facts::fact_milestones_lifecycle(&index);
+    let (milestones, milestones_not_recorded) = match milestones {
+        types::Fact::Recorded { value } => (value.recorded, value.not_recorded),
+        types::Fact::NotRecorded { reason } => (Vec::new(), vec![reason]),
+    };
+    RunBoard {
+        schema_version: SCHEMA_VERSION,
+        generated_at: params.now,
+        as_of: params.as_of,
+        scope: params.scope,
+        run: header(&snapshot.run),
+        headline: headline::headline(&tasks),
+        time_to_land: headline::time_to_land(history, &index),
+        stage_line: plan_folder::stage_line(&snapshot.run),
+        plan_folder,
+        milestones,
+        milestones_not_recorded,
+        batches: index.batches.clone(),
+        groups: index.groups.clone(),
+        run_files: facts::fact_run_allowed_files(snapshot),
+        auto_spawns: types::Fact::not_recorded(
+            "auto spawns are not recorded in the task ledger yet",
+        ),
+        auto_merge: types::Fact::not_recorded("auto merge is not recorded in the task ledger yet"),
+        pr_merge_state: facts::fact_pr_merge_state(&index),
+        verdicts: Verdicts {
+            checkin: checkin::verdict(&index),
+            triage: triage::verdict(&index),
+            plan: plan::verdict(&index),
+        },
+        tasks,
+    }
+}
+
+fn list_item(run: &RunRow, snapshot: Option<&RunSnapshot>, params: &BoardParams) -> RunListItem {
+    let headline = snapshot.map(|s| {
+        let index = Index::new(s, params);
+        headline::headline(&board_tasks(&index))
+    });
+    RunListItem {
+        run_id: run.run_id.clone(),
+        slug: run.slug.clone(),
+        title: run.title.clone(),
+        status: run.status.clone(),
+        branch: run.run_branch.clone(),
+        started_at: run.started_at,
+        ended_at: run.ended_at,
+        stage_line: snapshot.map(|s| plan_folder::stage_line(&s.run)),
+        headline,
+    }
+}
+
+fn finish_group(mut group: WorkspaceGroup) -> WorkspaceGroup {
+    group.runs.sort_by_key(|r| {
+        (
+            r.status != "active",
+            std::cmp::Reverse(r.started_at),
+            r.run_id.clone(),
+        )
+    });
+    let active: Vec<_> = group
+        .runs
+        .iter()
+        .filter_map(|r| r.headline.as_ref())
+        .collect();
+    group.workspace_total_headline = (active.len() > 1).then(|| headline::total(&active));
+    group
+}
+
+fn orchestrator(snapshot: &RunSnapshot) -> Option<OrchestratorRef> {
+    let id = snapshot.run.orchestrator_worker_id.as_deref()?;
+    let worker = snapshot.workers.iter().find(|w| w.worker_id == id)?;
+    Some(OrchestratorRef {
+        role: worker.role.clone(),
+        record_id: worker.legacy_record_id.clone(),
+    })
+}
+
+fn default_run(runs: &[RunRow]) -> Option<String> {
+    let newest = |active: bool| {
+        runs.iter()
+            .filter(|r| r.is_active() == active)
+            .max_by_key(|r| (r.started_at, r.run_id.clone()))
+    };
+    newest(true)
+        .or_else(|| newest(false))
+        .map(|r| r.slug.clone())
+}
+
+fn header(run: &RunRow) -> RunHeader {
+    RunHeader {
+        run_id: run.run_id.clone(),
+        slug: run.slug.clone(),
+        title: run.title.clone(),
+        status: run.status.clone(),
+        branch: run.run_branch.clone(),
+        workspace_id: run.workspace_id.clone(),
+        started_at: run.started_at,
+        ended_at: run.ended_at,
+    }
+}
+
+fn find_task<'a>(snapshot: &'a RunSnapshot, key: &str) -> Option<&'a TaskRow> {
+    let seq = key.strip_prefix("T-").and_then(|n| n.parse::<i64>().ok());
+    snapshot
+        .tasks
+        .iter()
+        .find(|t| t.task_id == key || Some(t.seq) == seq)
+}
+
+fn board_tasks(index: &Index<'_>) -> Vec<BoardTask> {
+    index
+        .visible
+        .iter()
+        .map(|task| board_task(index, task))
+        .collect()
+}
+
+fn board_task(index: &Index<'_>, task: &TaskRow) -> BoardTask {
+    let id = task.task_id.as_str();
+    let place = task
+        .parent_task_id
+        .as_deref()
+        .filter(|_| !index.columns.contains_key(id));
+    let place = place.unwrap_or(id);
+    let state = index.states.get(id).copied();
+    BoardTask {
+        id: task.task_id.clone(),
+        seq: task.seq,
+        title: task.title.clone(),
+        kind: task.kind.clone(),
+        state: state.map_or(types::TaskState::Queued, |s| s.state),
+        held_kind: state.and_then(|s| s.held_kind),
+        persona: task.primary_persona.clone(),
+        wave: task.wave,
+        batch: index.batch_of.get(place).copied().unwrap_or(0),
+        column: index
+            .columns
+            .get(place)
+            .map_or_else(|| "d0".to_string(), |c| c.label.clone()),
+        group: index.group_of.get(id).cloned(),
+        reviews: index.folded.get(id).cloned().unwrap_or_default(),
+        blocked_by: index
+            .blockers_of(id)
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        own: index
+            .own
+            .get(id)
+            .map(|o| o.iter().map(|p| p.to_string()).collect())
+            .unwrap_or_default(),
+        attempts: task.attempts,
+        summary_preview: task.summary.as_deref().map(preview),
+        record_id: index
+            .snapshot
+            .workers
+            .iter()
+            .find(|w| w.task_id.as_deref() == Some(id) && w.status == "working")
+            .and_then(|w| w.legacy_record_id.clone()),
+    }
+}
+
+fn preview(text: &str) -> String {
+    text.chars().take(SUMMARY_PREVIEW_CHARS).collect()
+}
+
+struct Index<'a> {
+    snapshot: &'a RunSnapshot,
+    tasks: BTreeMap<&'a str, &'a TaskRow>,
+    blockers: BTreeMap<&'a str, Vec<&'a str>>,
+    own: BTreeMap<&'a str, Vec<&'a str>>,
+    events: BTreeMap<&'a str, Vec<&'a EventRow>>,
+    folded: BTreeMap<String, Vec<String>>,
+    visible: Vec<&'a TaskRow>,
+    batches: Vec<QueueBatch>,
+    batch_of: BTreeMap<String, usize>,
+    columns: BTreeMap<String, Column>,
+    groups: Vec<types::FanOutGroup>,
+    group_of: BTreeMap<String, String>,
+    states: BTreeMap<&'a str, StateAt>,
+    at: DateTime<Utc>,
+}
+
+impl<'a> Index<'a> {
+    fn new(snapshot: &'a RunSnapshot, params: &BoardParams) -> Index<'a> {
+        let at = params.as_of.unwrap_or(params.now);
+        let live = replay::is_live(&snapshot.run, params.as_of, params.now);
+        let tasks: BTreeMap<&str, &TaskRow> = snapshot
+            .tasks
+            .iter()
+            .map(|t| (t.task_id.as_str(), t))
+            .collect();
+        let mut blockers: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for dep in &snapshot.deps {
+            blockers
+                .entry(dep.task_id.as_str())
+                .or_default()
+                .push(dep.blocked_by.as_str());
+        }
+        let mut own: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for file in snapshot.files.iter().filter(|f| f.mode == "own") {
+            own.entry(file.task_id.as_str())
+                .or_default()
+                .push(file.path.as_str());
+        }
+        let events = replay::events_by_task(snapshot);
+        let states = snapshot
+            .tasks
+            .iter()
+            .map(|t| {
+                let trail = events
+                    .get(t.task_id.as_str())
+                    .map_or(&[][..], Vec::as_slice);
+                (t.task_id.as_str(), replay::task_state(t, trail, at, live))
+            })
+            .collect();
+        let folded = replay::fold_reviews(&snapshot.tasks);
+        let visible = replay::visible_tasks(&snapshot.tasks, &folded);
+        let batches = replay::queue_batches(&visible);
+        let mut index = Index {
+            snapshot,
+            tasks,
+            blockers,
+            own,
+            events,
+            folded,
+            visible,
+            batches,
+            batch_of: BTreeMap::new(),
+            columns: BTreeMap::new(),
+            groups: Vec::new(),
+            group_of: BTreeMap::new(),
+            states,
+            at,
+        };
+        index.place();
+        index
+    }
+
+    fn place(&mut self) {
+        for batch in &self.batches {
+            for id in &batch.tasks {
+                self.batch_of.insert(id.clone(), batch.index);
+            }
+            let columns = replay::columns(batch, &self.tasks, &self.blockers);
+            self.columns.extend(columns);
+        }
+        let inputs: Vec<replay::GroupInput<'_>> = self
+            .visible
+            .iter()
+            .filter_map(|task| {
+                Some(replay::GroupInput {
+                    task,
+                    blockers: self
+                        .blockers_of(&task.task_id)
+                        .into_iter()
+                        .map(String::from)
+                        .collect(),
+                    column: self.columns.get(&task.task_id)?.clone(),
+                })
+            })
+            .collect();
+        self.groups = replay::fan_out_groups(&inputs);
+        for group in &self.groups {
+            for id in &group.tasks {
+                self.group_of.insert(id.clone(), group.id.clone());
+            }
+        }
+    }
+
+    fn blockers_of(&self, task: &str) -> Vec<&'a str> {
+        self.blockers.get(task).cloned().unwrap_or_default()
+    }
+
+    fn open_work(&self) -> usize {
+        self.snapshot
+            .tasks
+            .iter()
+            .filter(|t| t.is_work())
+            .filter(|t| {
+                self.states
+                    .get(t.task_id.as_str())
+                    .is_some_and(|s| s.state.is_open())
+            })
+            .count()
+    }
+}
