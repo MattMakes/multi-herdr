@@ -11,7 +11,8 @@ import config
 from guard import guard, worse_lines
 from report import render_report
 from sweep_one import scan, scan_table, sweep_one
-from sweep_two import sweep_two
+from sweep_two import repository_root, sweep_two
+from unchanged_tests import changed_tests
 from workspace import fail, git_root, require_file
 
 
@@ -69,6 +70,18 @@ def guard_arguments(parser):
     parser.set_defaults(run=run_guard)
 
 
+def verify_tests_arguments(parser):
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--base", required=True)
+    parser.set_defaults(run=run_verify_tests)
+
+
+def run_verify_tests(args):
+    refused = changed_tests(repository_root(args.repo), args.base)
+    sys.stdout.write("".join(f"changed test: {path}\n" for path in refused))
+    return 1 if refused else 0
+
+
 def run_scan(args):
     result = scan(args.scope, git_root(args.scope[0]), args.top)
     sys.stdout.write(json_text(result) if args.json else scan_table(result))
@@ -124,6 +137,7 @@ COMMANDS = {
     "sweep2": sweep2_arguments,
     "report": report_arguments,
     "guard": guard_arguments,
+    "verify_tests_unchanged": verify_tests_arguments,
 }
 
 if __name__ == "__main__":

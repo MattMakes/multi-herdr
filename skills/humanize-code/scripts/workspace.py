@@ -9,7 +9,7 @@ ADAPTERS = {rust_adapter.SUFFIX: rust_adapter}
 
 
 def fail(message):
-    print(f"humanize_code: error: {message}", file=sys.stderr)
+    print(f"{Path(sys.argv[0]).stem}: error: {message}", file=sys.stderr)
     raise SystemExit(2)
 
 

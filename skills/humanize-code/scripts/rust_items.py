@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from rust_adapter import build_tree, mentions_test, split_top_level, tokenize
-from syntax import Token, flatten, is_group, is_identifier, is_keyword, is_punct, node_at
+from syntax import Token, flatten, is_group, is_identifier, is_keyword, is_punct, node_at, node_end_line
 
 ITEM_KEYWORDS = frozenset("fn struct enum trait type union mod impl use static const".split())
 NAMED_KINDS = frozenset("struct enum trait type union static const".split())
@@ -27,6 +27,21 @@ def scan_items(text):
     return scan_nodes(build_tree(tokenize(text)))
 
 
+def test_line_ranges(text):
+    return test_ranges(build_tree(tokenize(text)))
+
+
+def test_ranges(nodes):
+    return [found for span in all_spans(nodes) for found in span_test_ranges(span)]
+
+
+def span_test_ranges(span):
+    if is_test_span(span):
+        return [(span[0].line, node_end_line(span[-1]))]
+    is_module = span_kind(span) == "mod" and is_group(span[-1], "{")
+    return test_ranges(span[-1].children) if is_module else []
+
+
 def scan_nodes(nodes):
     return merged([read_span(span) for span in item_spans(nodes)])
 
@@ -36,9 +51,12 @@ def merged(parts):
 
 
 def item_spans(nodes):
+    return [span for span in all_spans(nodes) if not is_test_span(span)]
+
+
+def all_spans(nodes):
     bounds = span_bounds(nodes)
-    spans = [nodes[start:end] for start, end in zip(bounds, bounds[1:])]
-    return [span for span in spans if not is_test_span(span)]
+    return [nodes[start:end] for start, end in zip(bounds, bounds[1:])]
 
 
 def span_bounds(nodes):

@@ -75,6 +75,9 @@ class Git:
     def run(self, args, stdin=None):
         return self.run_raw(args, stdin).decode(errors="replace")
 
+    def succeeds(self, args):
+        return subprocess.run(["git", "-C", str(self.root), *args], capture_output=True).returncode == 0
+
     def file_log(self, path, max_commits):
         text = self.run([
             "log", "--follow", "--no-merges", "--name-status", f"-n{max_commits + 1}",
