@@ -180,13 +180,15 @@ function scrubAsOf(element, ctx) {
   scrub.timer = setTimeout(applyAsOf, SCRUB_MS, ctx, iso);
 }
 
+const flipGroup = group => isOpen(group) ? openGroups.delete(group) : openGroups.add(group);
+const showRow = isShown => row => { row.hidden = !isShown; };
+
 function toggleFanOut(element) {
   const group = element.dataset.group;
-  if (isOpen(group)) openGroups.delete(group);
-  else openGroups.add(group);
+  flipGroup(group);
   element.setAttribute('aria-expanded', String(isOpen(group)));
   element.firstElementChild.textContent = disclosure(group);
-  for (const row of membersOf(element, group)) row.hidden = !isOpen(group);
+  membersOf(element, group).forEach(showRow(isOpen(group)));
 }
 
 const isMemberOf = group => row => row.dataset.memberOf === group;

@@ -45,7 +45,7 @@ const TIME_TO_LAND = {
   total: { status: 'at_least', low_s: 7800, high_s: 13200 }
 };
 
-const board = (extra = {}) => ({
+const BASE_BOARD = {
   generated_at: '2026-12-01T18:00:00Z', as_of: null,
   run: { slug: 'alpha', status: 'active', branch: 'fleet/alpha', started_at: '2026-12-01T10:00:00Z', ended_at: null },
   headline: { text: HEADLINE_TEXT, done: 11, total: 18 },
@@ -54,9 +54,9 @@ const board = (extra = {}) => ({
   batches: [{ index: 0, label: '6 tasks queued', burst: true, tasks: TASKS.map(item => item.id) }],
   groups: [{ id: 'G1', title_pattern: 'fan-out G1', tasks: ['T-5', 'T-6'], column: 'W3' }],
   tasks: TASKS,
-  verdicts: { checkin: CHECKIN },
-  ...extra
-});
+  verdicts: { checkin: CHECKIN }
+};
+const board = (extra = {}) => ({ ...BASE_BOARD, ...extra });
 
 const AGENTS = [{ record_id: 'rec-T-3', pane_id: 'w2:p3', reachable: true }, { record_id: 'rec-T-6', pane_id: 'w2:p6', reachable: false }];
 const part = (boardValue = board(), state = {}) => ({ board: boardValue, agents: AGENTS, state: { mode: 'checkin', board: 'verdict', as_of: '', dive: [], ...state } });
@@ -78,23 +78,25 @@ const LOCAL_CLOSED = board({
 });
 
 const HEADLINE_TARGETS = ['checkin-card-3', 'checkin-card-3', 'checkin-time-to-land', 'checkin-card-1'];
+const HEADLINE_PART = /<button class="rb-headline-part" data-action="run-focus" data-target="([^"]+)">([^<]+)<\/button>/g;
+const headlineParts = markup => [...markup.matchAll(HEADLINE_PART)].map(([, target, text]) => ({ target, text }));
+const isFocusableIn = markup => id => new RegExp(`id="${id}"[^>]*tabindex="-1"`).test(markup);
+const bannerOrder = markup => ['class="rb-stages"', 'id="checkin-headline"', 'id="checkin-card-1"'].map(needle => markup.indexOf(needle));
+const renderedState = value => rendered(value, { as_of: value.as_of ?? '' });
+const CHECKIN_STATES = [board(), PRE_BUILD, LOCAL_CLOSED, board({ as_of: '2026-12-01T14:00:00Z' })];
+const targetOf = item => item.target;
+const textOf = item => item.text;
+const isBannerFirst = ([stages, headline, card]) => stages >= 0 && stages < headline && headline < card;
 
 test('the headline renders 4 parts in order, each a button that focuses the card behind it', () => {
   const markup = rendered();
-  const parts = [...markup.matchAll(/<button class="rb-headline-part" data-action="run-focus" data-target="([^"]+)">([^<]+)<\/button>/g)];
-  assert.deepEqual(parts.map(match => match[1]), HEADLINE_TARGETS);
-  assert.deepEqual(parts.map(match => match[2]), HEADLINE_TEXT.split(' · '));
-  for (const id of new Set(HEADLINE_TARGETS)) assert.match(markup, new RegExp(`id="${id}"[^>]*tabindex="-1"`));
+  assert.deepEqual(headlineParts(markup).map(targetOf), HEADLINE_TARGETS);
+  assert.deepEqual(headlineParts(markup).map(textOf), HEADLINE_TEXT.split(' · '));
+  assert.ok(HEADLINE_TARGETS.every(isFocusableIn(markup)));
 });
 
 test('the stage line and headline come before Card 1 in every Check-in state', () => {
-  const states = [board(), PRE_BUILD, LOCAL_CLOSED, board({ as_of: '2026-12-01T14:00:00Z' })];
-  for (const value of states) {
-    const markup = rendered(value, { as_of: value.as_of ?? '' });
-    assert.ok(markup.includes('class="rb-stages"'));
-    assert.ok(markup.indexOf('class="rb-stages"') < markup.indexOf('id="checkin-headline"'));
-    assert.ok(markup.indexOf('id="checkin-headline"') < markup.indexOf('id="checkin-card-1"'));
-  }
+  assert.deepEqual(CHECKIN_STATES.map(renderedState).map(bannerOrder).map(isBannerFirst), [true, true, true, true]);
 });
 
 test('the Map tab banner holds the stage line, the headline and the as-of slider', () => {
@@ -105,12 +107,24 @@ test('the Map tab banner holds the stage line, the headline and the as-of slider
   assert.doesNotMatch(markup, /id="checkin-card-1"/);
 });
 
+function recordCall(calls, name, options) {
+  calls.push([name, options]);
+}
+
+const fakeCard = calls => ({ scrollIntoView: recordCall.bind(null, calls, 'scroll'), focus: recordCall.bind(null, calls, 'focus') });
+const documentWith = (id, element) => ({ getElementById: wanted => wanted === id ? element : null });
+const headlineButton = (target, doc) => ({ dataset: { target }, ownerDocument: doc });
+
 test('a headline part click scrolls to and focuses its target card', () => {
   const calls = [];
-  const card = { scrollIntoView: options => calls.push(['scroll', options]), focus: options => calls.push(['focus', options]) };
-  const doc = { getElementById: id => id === 'checkin-time-to-land' ? card : null };
-  checkin.actions['run-focus']({ dataset: { target: 'checkin-time-to-land' }, ownerDocument: doc });
+  checkin.actions['run-focus'](headlineButton('checkin-time-to-land', documentWith('checkin-time-to-land', fakeCard(calls))));
   assert.deepEqual(calls, [['scroll', { block: 'start', behavior: 'smooth' }], ['focus', { preventScroll: true }]]);
+});
+
+test('a headline part click on the Map tab switches to the Verdict tab', () => {
+  const changes = [];
+  checkin.actions['run-focus'](headlineButton('checkin-card-1', documentWith('other', null)), recordingContext(changes));
+  assert.deepEqual(changes, [[{ board: 'verdict' }, { push: true }]]);
 });
 
 test('the stage line marks the present stage and badges a pre-build run not estimated', () => {
@@ -206,19 +220,39 @@ test('Card 4 folds a fan-out into an expandable group row and hides its members'
   assert.match(markup, /progress of T-3 <span class="meta">5 min ago<\/span>/);
 });
 
-test('expanding a fan-out shows its members now and after the next render', () => {
-  const rows = [{ hidden: true, dataset: { memberOf: 'G1' } }, { hidden: true, dataset: { memberOf: 'G2' } }];
-  const glyph = { textContent: '▸' };
-  const button = { dataset: { group: 'G1' }, attributes: {}, firstElementChild: glyph, setAttribute(name, value) { this.attributes[name] = value; }, closest: () => ({ querySelectorAll: () => rows }) };
+const memberRow = group => ({ hidden: true, dataset: { memberOf: group } });
+
+function setAttributeOn(target, name, value) {
+  target.attributes[name] = value;
+}
+
+const returnValue = value => value;
+const tableBodyOf = rows => ({ querySelectorAll: returnValue.bind(null, rows) });
+
+function fanOutButton(group, rows) {
+  const button = { dataset: { group }, attributes: {}, firstElementChild: { textContent: '▸' }, closest: returnValue.bind(null, tableBodyOf(rows)) };
+  button.setAttribute = setAttributeOn.bind(null, button);
+  return button;
+}
+
+const fanOutState = (button, rows) => ({ expanded: button.attributes['aria-expanded'], glyph: button.firstElementChild.textContent, hidden: rows.map(row => row.hidden) });
+
+test('expanding a fan-out shows only its own members and keeps them open on the next render', () => {
+  const rows = [memberRow('G1'), memberRow('G2')];
+  const button = fanOutButton('G1', rows);
   checkin.actions['run-fanout'](button);
-  assert.equal(rows[0].hidden, false);
-  assert.equal(glyph.textContent, '▾');
-  assert.equal(rows[1].hidden, true);
-  assert.equal(button.attributes['aria-expanded'], 'true');
+  assert.deepEqual(fanOutState(button, rows), { expanded: 'true', glyph: '▾', hidden: [false, true] });
   assert.match(rendered(), /aria-expanded="true"><span aria-hidden="true">▾<\/span> G1 · 1 task/);
   assert.match(rendered(), /<tr class="rb-member" data-member-of="G1">/);
   checkin.actions['run-fanout'](button);
-  assert.equal(rows[0].hidden, true);
+});
+
+test('collapsing a fan-out hides its members again', () => {
+  const rows = [memberRow('G1')];
+  const button = fanOutButton('G1', rows);
+  checkin.actions['run-fanout'](button);
+  checkin.actions['run-fanout'](button);
+  assert.deepEqual(fanOutState(button, rows), { expanded: 'false', glyph: '▸', hidden: [true] });
 });
 
 test('Card 4 offers Jump only for a reachable pane and Copy for every task', () => {
@@ -244,25 +278,36 @@ test('a closed run ends the as-of slider at its end time', () => {
   assert.match(rendered(LOCAL_CLOSED), /min="1796119200" max="1796140800"/);
 });
 
-test('scrubbing the as-of slider sets the URL once after a 120 ms pause', t => {
+function recordChange(changes, ...args) {
+  changes.push(args);
+}
+
+function recordingContext(changes) {
+  return { setRuns: recordChange.bind(null, changes) };
+}
+
+const sliderAt = (seconds, output) => ({ value: String(seconds), parentElement: { querySelector: () => output } });
+
+function scrubTwice(timers, ctx, output) {
+  checkin.actions['run-asof'](sliderAt(1796126400, output), ctx);
+  timers.tick(60);
+  checkin.actions['run-asof'](sliderAt(1796133600, output), ctx);
+}
+
+test('scrubbing the as-of slider shows the time at once and sets the URL once after a 120 ms pause', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const changes = [];
-  const ctx = { setRuns: (...args) => changes.push(args) };
   const output = { textContent: '' };
-  const slider = value => ({ value: String(value), parentElement: { querySelector: () => output } });
-  checkin.actions['run-asof'](slider(1796126400), ctx);
-  t.mock.timers.tick(60);
-  checkin.actions['run-asof'](slider(1796133600), ctx);
-  assert.equal(output.textContent, '2026-12-01 14:00 UTC');
+  scrubTwice(t.mock.timers, recordingContext(changes), output);
   t.mock.timers.tick(119);
-  assert.deepEqual(changes, []);
+  assert.deepEqual({ shown: output.textContent, changes }, { shown: '2026-12-01 14:00 UTC', changes: [] });
   t.mock.timers.tick(1);
   assert.deepEqual(changes, [[{ as_of: '2026-12-01T14:00:00Z' }]]);
 });
 
 test('Live clears the replay time', () => {
   const changes = [];
-  checkin.actions['run-live']({}, { setRuns: (...args) => changes.push(args) });
+  checkin.actions['run-live']({}, recordingContext(changes));
   assert.deepEqual(changes, [[{ as_of: '' }]]);
 });
 
@@ -303,22 +348,23 @@ test('Check-in survives a board that carries only the run header, headline, stag
   assert.match(markup, /id="checkin-card-4"/);
 });
 
+const HOSTILE_CHECKIN = {
+  needs_you: { held: [{ id: 'T-9', title: HOSTILE, held_kind: 'operator_hold', reason: HOSTILE, age_s: 60 }], open_operator_questions: fact([{ text: HOSTILE, age_s: 60 }]), operator_gates: unrecorded(HOSTILE) },
+  stuck: { rows: [stuckRow(HOSTILE, ['T-9'], { text: HOSTILE })], more_rows: 0, more_tasks: 0 },
+  next_milestone: HOSTILE, actual_against_estimate: unrecorded(HOSTILE),
+  who_works: [worker('T-9', { title: HOSTILE, role: HOSTILE, note: HOSTILE, worktree: HOSTILE })]
+};
+const HOSTILE_BOARD = board({
+  headline: { text: `${HOSTILE} · b · c · d` },
+  stage_line: { ...STAGES_BUILD, current: HOSTILE, stages: [stage(HOSTILE, 'present')] },
+  tasks: [task('T-9', 'running', { title: HOSTILE, column: HOSTILE })], batches: [{ index: 0, label: HOSTILE, tasks: ['T-9'] }], groups: [],
+  milestones: [{ at: '2026-12-01T11:30:00Z', label: HOSTILE }],
+  time_to_land: { ...TIME_TO_LAND, finish_tail: { ...TIME_TO_LAND.finish_tail, ci: unrecorded(HOSTILE) } },
+  verdicts: { checkin: HOSTILE_CHECKIN }
+});
+
 test('hostile text from the task ledger is escaped everywhere', () => {
-  const hostileTask = task('T-9', 'running', { title: HOSTILE, column: HOSTILE });
-  const hostile = board({
-    headline: { text: `${HOSTILE} · b · c · d` },
-    stage_line: { ...STAGES_BUILD, current: HOSTILE, stages: [stage(HOSTILE, 'present')] },
-    tasks: [hostileTask], batches: [{ index: 0, label: HOSTILE, tasks: ['T-9'] }], groups: [],
-    milestones: [{ at: '2026-12-01T11:30:00Z', label: HOSTILE }],
-    time_to_land: { ...TIME_TO_LAND, finish_tail: { ...TIME_TO_LAND.finish_tail, ci: unrecorded(HOSTILE) } },
-    verdicts: { checkin: {
-      needs_you: { held: [{ id: 'T-9', title: HOSTILE, held_kind: 'operator_hold', reason: HOSTILE, age_s: 60 }], open_operator_questions: fact([{ text: HOSTILE, age_s: 60 }]), operator_gates: unrecorded(HOSTILE) },
-      stuck: { rows: [stuckRow(HOSTILE, ['T-9'], { text: HOSTILE })], more_rows: 0, more_tasks: 0 },
-      next_milestone: HOSTILE, actual_against_estimate: unrecorded(HOSTILE),
-      who_works: [worker('T-9', { title: HOSTILE, role: HOSTILE, note: HOSTILE, worktree: HOSTILE })]
-    } }
-  });
-  const markup = rendered(hostile) + strip.render(part(hostile));
+  const markup = rendered(HOSTILE_BOARD) + strip.render(part(HOSTILE_BOARD));
   assert.doesNotMatch(markup, /<img/);
   assert.match(markup, /&lt;img src=x onerror=alert\(1\)&gt;/);
 });

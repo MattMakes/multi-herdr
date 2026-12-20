@@ -26,37 +26,34 @@ const timeOf = text => Date.parse(text);
 
 const batchesOf = board => board.batches?.length ? board.batches : [{ index: 0, label: '', tasks: board.tasks.map(task => task.id) }];
 
+const taskEntry = task => [task.id, task];
+const titleEntry = group => [group.id, group.title_pattern];
+
 function columnsOf(board) {
-  const tasks = new Map(board.tasks.map(task => [task.id, task]));
-  const titles = new Map((board.groups ?? []).map(group => [group.id, group.title_pattern]));
-  const columns = new Map();
-  for (const batch of batchesOf(board)) addBatch(columns, batch, tasks);
-  return [...columns.values()].map(column => ({ ...column, items: flowItems(column.tasks, titles) }));
+  const tasks = new Map(board.tasks.map(taskEntry));
+  const titles = new Map((board.groups ?? []).map(titleEntry));
+  const columns = placedTasks(board, tasks).reduce(addToColumn, new Map());
+  return [...columns.values()].map(withItems(titles));
 }
 
-function addBatch(columns, batch, tasks) {
-  for (const task of batch.tasks.map(id => tasks.get(id)).filter(Boolean)) columnFor(columns, batch, task).tasks.push(task);
-}
+const placeIn = (batch, tasks) => id => ({ batch, task: tasks.get(id) });
+const isPlaced = placed => Boolean(placed.task);
+const placedTasks = (board, tasks) => batchesOf(board).flatMap(batch => batch.tasks.map(placeIn(batch, tasks))).filter(isPlaced);
 
-function columnFor(columns, batch, task) {
-  const key = `${batch.index}|${task.column}`;
-  if (!columns.has(key)) columns.set(key, { batch: batch.index, batchLabel: batch.label, label: task.column ?? '', tasks: [] });
-  return columns.get(key);
-}
+const withTask = (holder, task) => ({ ...holder, tasks: [...holder.tasks, task] });
+const columnKey = placed => `${placed.batch.index}|${placed.task.column}`;
+const newColumn = placed => ({ batch: placed.batch.index, batchLabel: placed.batch.label, label: placed.task.column ?? '', tasks: [] });
+const addToColumn = (columns, placed) => columns.set(columnKey(placed), withTask(columns.get(columnKey(placed)) ?? newColumn(placed), placed.task));
+const withItems = titles => column => ({ ...column, items: flowItems(column.tasks, titles) });
 
 const columnStart = column => Math.min(...column.tasks.map(task => timeOf(task.created_at)).filter(Number.isFinite));
 
-function flowItems(tasks, titles) {
-  const items = new Map();
-  for (const task of tasks) itemFor(items, task, titles).tasks.push(task);
-  return [...items.values()].map(withState).sort(byState);
-}
-
-function itemFor(items, task, titles) {
-  const id = task.group ?? task.id;
-  if (!items.has(id)) items.set(id, task.group ? { id, kind: 'group', title: titles.get(id) ?? '', tasks: [] } : { id, kind: 'task', title: task.title, tasks: [] });
-  return items.get(id);
-}
+const itemKey = task => task.group ?? task.id;
+const newItem = (task, titles) => task.group
+  ? { id: task.group, kind: 'group', title: titles.get(task.group) ?? '', tasks: [] }
+  : { id: task.id, kind: 'task', title: task.title, tasks: [] };
+const addToItem = titles => (items, task) => items.set(itemKey(task), withTask(items.get(itemKey(task)) ?? newItem(task, titles), task));
+const flowItems = (tasks, titles) => [...tasks.reduce(addToItem(titles), new Map()).values()].map(withState).sort(byState);
 
 const stateRank = state => STATE_ORDER.indexOf(state) < 0 ? STATE_ORDER.length : STATE_ORDER.indexOf(state);
 const leadingState = tasks => tasks.map(task => task.state).sort((a, b) => stateRank(a) - stateRank(b))[0];
