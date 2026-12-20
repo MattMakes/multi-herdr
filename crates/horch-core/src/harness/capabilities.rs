@@ -63,6 +63,8 @@ pub struct Capabilities {
     pub extensions_flag: bool,
     pub tool_selection: bool,
     pub headless: bool,
+    pub hooks: bool,
+    pub hook_session_end: bool,
     pub compaction: CompactionCaps,
 }
 
@@ -104,6 +106,8 @@ pub(crate) const CLAUDE: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: true,
+    hooks: true,
+    hook_session_end: true,
     compaction: CompactionCaps {
         command: CompactCommand::WithInstructions,
         max_sends: 1,
@@ -122,6 +126,8 @@ pub(crate) const CODEX: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: false,
+    hooks: true,
+    hook_session_end: true,
     compaction: CompactionCaps {
         command: CompactCommand::Bare,
         max_sends: 3,
@@ -140,6 +146,8 @@ pub(crate) const OPENCODE: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: false,
+    hooks: false,
+    hook_session_end: false,
     compaction: CompactionCaps {
         command: CompactCommand::Bare,
         max_sends: 3,
@@ -160,6 +168,8 @@ pub(crate) const PI: Capabilities = Capabilities {
     extensions_flag: true,
     tool_selection: true,
     headless: false,
+    hooks: true,
+    hook_session_end: true,
     compaction: CompactionCaps {
         command: CompactCommand::WithInstructions,
         max_sends: 1,
@@ -178,6 +188,8 @@ pub(crate) const PRIME: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: false,
+    hooks: false,
+    hook_session_end: false,
     compaction: CompactionCaps {
         command: CompactCommand::WithInstructions,
         max_sends: 1,
@@ -196,6 +208,8 @@ pub(crate) const ANTIGRAVITY: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: false,
+    hooks: true,
+    hook_session_end: false,
     compaction: CompactionCaps {
         command: CompactCommand::Unknown,
         max_sends: 0,
@@ -214,6 +228,8 @@ pub(crate) const NONE: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: false,
+    hooks: false,
+    hook_session_end: false,
     compaction: CompactionCaps {
         command: CompactCommand::Unknown,
         max_sends: 0,
@@ -253,6 +269,22 @@ mod tests {
         ] {
             assert_eq!(caps.extensions_flag, name == "pi", "{name}");
             assert_eq!(caps.tool_selection, name == "pi", "{name}");
+        }
+    }
+
+    #[test]
+    fn hooks_and_session_end_follow_each_harness() {
+        for (name, caps, hooks, session_end) in [
+            ("claude", CLAUDE, true, true),
+            ("codex", CODEX, true, true),
+            ("antigravity", ANTIGRAVITY, true, false),
+            ("pi", PI, true, true),
+            ("opencode", OPENCODE, false, false),
+            ("prime", PRIME, false, false),
+            ("none", NONE, false, false),
+        ] {
+            assert_eq!(caps.hooks, hooks, "{name}");
+            assert_eq!(caps.hook_session_end, session_end, "{name}");
         }
     }
 }
