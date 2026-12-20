@@ -1,5 +1,6 @@
 pub mod candidates;
 pub mod deliver;
+pub mod evaluate;
 pub mod evidence;
 pub mod glob;
 pub mod injections;
