@@ -502,14 +502,28 @@ mod tests {
         let live = running.live().clone();
         let mut sub = live.wake.subscribe().unwrap();
         running.tick(clock::now()).unwrap();
-        assert!(matches!(sub.wait(Duration::from_secs(1)), Waited::Changed(_)));
+        assert!(matches!(
+            sub.wait(Duration::from_secs(1)),
+            Waited::Changed(_)
+        ));
         assert!(live.shared.read().unwrap().hooks.is_empty());
 
         let payload = br#"{"hook_event_name":"Stop","session_id":"s-live"}"#;
-        record(&state, HookHarness::Codex, None, payload, &Hints::default(), clock::now()).unwrap();
+        record(
+            &state,
+            HookHarness::Codex,
+            None,
+            payload,
+            &Hints::default(),
+            clock::now(),
+        )
+        .unwrap();
         running.tick(clock::now()).unwrap();
 
-        assert!(matches!(sub.wait(Duration::from_secs(1)), Waited::Changed(_)));
+        assert!(matches!(
+            sub.wait(Duration::from_secs(1)),
+            Waited::Changed(_)
+        ));
         let sessions: Vec<String> = (live.shared.read().unwrap().hooks.iter())
             .map(|e| e.session_id.clone())
             .collect();

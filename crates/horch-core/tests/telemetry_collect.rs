@@ -920,7 +920,15 @@ fn transcript_skill_loads_are_read_through_the_cost_reader_and_cached_by_stamp()
 fn hook_prompt(state: &std::path::Path, session: &str, when: chrono::DateTime<chrono::Utc>) {
     let payload = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": session});
     let bytes = serde_json::to_vec(&payload).unwrap();
-    hooks::record(state, HookHarness::Claude, None, &bytes, &Hints::default(), when).unwrap();
+    hooks::record(
+        state,
+        HookHarness::Claude,
+        None,
+        &bytes,
+        &Hints::default(),
+        when,
+    )
+    .unwrap();
 }
 
 fn shared_hook_sessions(c: &Collector) -> Vec<String> {

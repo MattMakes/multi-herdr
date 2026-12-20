@@ -593,7 +593,8 @@ fn prune_deletes_each_month_whose_last_day_is_over_400_days_old() {
 }
 
 fn prompt_at(state: &Path, session: &str, when: &str) -> HookEvent {
-    let payload = json!({"hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": "go"});
+    let payload =
+        json!({"hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": "go"});
     record_at(state, HookHarness::Claude, None, &payload, at(when)).unwrap()
 }
 
