@@ -309,28 +309,23 @@ fn push_settings_arg(cmd: &mut Command, env: &LaunchEnv, teammate: &Teammate) ->
 }
 
 fn teammate_settings(env: &LaunchEnv, teammate: &Teammate, settings: &str) -> Result<Value> {
-    if settings.trim_start().starts_with('{') {
-        return merged_inline_settings(env, teammate, settings);
-    }
-    if teammate.sandbox.is_some() {
+    let inline = settings.trim_start().starts_with('{');
+    if teammate.sandbox.is_some() && !inline {
         anyhow::bail!(
             "{}: sandbox cannot be combined with a settings file",
             teammate.name
         );
     }
-    read_settings_value(Some(settings), env.home())
-}
-
-fn merged_inline_settings(env: &LaunchEnv, teammate: &Teammate, settings: &str) -> Result<Value> {
-    let mut value: Value =
-        serde_json::from_str(settings).context("invalid teammate settings JSON")?;
-    let obj = value
-        .as_object_mut()
-        .context("teammate settings must be a JSON object")?;
-    overlay_sandbox(teammate, obj)?;
-    merge_settings_defaults(teammate, obj, || operator_settings(env))?;
-    overlay_window(applied_window(env), obj);
-    overlay_horch_paths(env, teammate, obj)?;
+    let mut value = read_settings_value(Some(settings), env.home())?;
+    if inline {
+        let obj = value
+            .as_object_mut()
+            .context("teammate settings must be a JSON object")?;
+        overlay_sandbox(teammate, obj)?;
+        merge_settings_defaults(teammate, obj, || operator_settings(env))?;
+        overlay_window(applied_window(env), obj);
+        overlay_horch_paths(env, teammate, obj)?;
+    }
     Ok(value)
 }
 
