@@ -93,9 +93,13 @@ impl World {
     }
 
     fn claim_task(&self, own_line: &str) -> Claim {
+        self.claim_task_as("dev", own_line)
+    }
+
+    fn claim_task_as(&self, persona: &str, own_line: &str) -> Claim {
         self.ok("", &["ledger", "run", "new", "r1"]);
         let text = format!(
-            "# 01: Change a\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `dev`\n**Kind:** quality\n**Check:** none\n{own_line}\n## Goal\n\nChange a.\n"
+            "# 01: Change a\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `{persona}`\n**Kind:** quality\n**Check:** none\n{own_line}\n## Goal\n\nChange a.\n"
         );
         std::fs::write(self.project().join("tickets/a.md"), text).unwrap();
         self.ok(
@@ -106,10 +110,10 @@ impl World {
                 "--file",
                 "tickets/a.md",
                 "--primary",
-                "dev",
+                persona,
             ],
         );
-        let id = self.ok("", &["ledger", "worker", "new", "--persona", "dev"]);
+        let id = self.ok("", &["ledger", "worker", "new", "--persona", persona]);
         self.horch(id.trim(), &["ledger", "claim"])
     }
 
@@ -189,4 +193,33 @@ fn a_rule_file_that_does_not_parse_does_not_fail_the_claim() {
         "{}",
         claim.text
     );
+}
+
+#[test]
+fn a_claude_claim_prints_one_line() {
+    let world = World::new();
+    world.write_rule("rust-a.md", &rule("rust-a", "**/*.rs"));
+    world.write_rule("python-a.md", &rule("python-a", "**/*.py"));
+    let claim = world.claim_task_as("rust-developer", OWN_SRC);
+    assert_no_rules_block(&claim);
+    assert!(
+        claim.text.contains("LANGUAGE RULES: 1 rules apply to this task: rust-a. Claude loads each one from .claude/rules/horch/ when you open a matching file.\n"),
+        "{}",
+        claim.text
+    );
+    let lines = world.injected_lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(ids(&lines[0]), &[serde_json::json!("rust-a")]);
+    assert_eq!(lines[0]["channel"], "native");
+}
+
+#[test]
+fn a_claude_claim_with_claude_mirror_false_prints_the_text() {
+    let world = World::new();
+    world.write_rule("rust-a.md", &rule("rust-a", "**/*.rs"));
+    world.write_rule("config.yaml", "claude_mirror: false\n");
+    let claim = world.claim_task_as("rust-developer", OWN_SRC);
+    assert!(claim.text.contains("== Language rules =="), "{}", claim.text);
+    assert!(!claim.text.contains("LANGUAGE RULES:"), "{}", claim.text);
+    assert_eq!(world.injected_lines()[0]["channel"], "prompt");
 }

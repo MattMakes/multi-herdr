@@ -3413,14 +3413,18 @@ fn deliver_claim_rules(
     claimant: &Claimant,
 ) -> Result<Option<String>> {
     let project = project_root(ctx)?;
-    let tracked = langrules::tracked_files(&Git::new(&ctx.bins.harness.git), &project)?;
+    let git = Git::new(&ctx.bins.harness.git);
+    let user_store = ctx.paths.config_root.join("rules");
     let project_store = project.join(".fleet").join("rules");
-    let Some(delivered) = deliver::prompt_text(
-        &ctx.paths.config_root.join("rules"),
-        Some(&project_store),
-        &Scope::of_task(&c.own, &tracked),
-    )?
-    else {
+    let tracked = langrules::tracked_files(&git, &project)?;
+    let scope = Scope::of_task(&c.own, &tracked);
+    let delivered = if claims_natively(ctx, &git, &project, claimant.persona.as_deref())? {
+        native_claim_line(&deliver::matching_ids(&user_store, Some(&project_store), &scope))
+    } else {
+        deliver::prompt_text(&user_store, Some(&project_store), &scope)?
+            .map(|d| (d.text, Channel::Prompt, d.rules, d.dropped))
+    };
+    let Some((text, channel, rules, dropped)) = delivered else {
         return Ok(None);
     };
     let injection = Injection {
@@ -3429,14 +3433,46 @@ fn deliver_claim_rules(
         run: claimant.run.clone(),
         task: Some(c.task.short()),
         worker: claimant.role.clone(),
-        channel: Channel::Prompt,
-        rules: delivered.rules,
-        dropped: delivered.dropped,
+        channel,
+        rules,
+        dropped,
     };
     if let Err(e) = injections::append(&ctx.paths.state_root, &injection) {
         eprintln!("horch ledger claim: NOTE: language rules are not delivered: {e:#}");
     }
-    Ok(Some(delivered.text))
+    Ok(Some(text))
+}
+
+type ClaimRules = (String, Channel, Vec<String>, Vec<String>);
+
+fn native_claim_line(ids: &[String]) -> Option<ClaimRules> {
+    if ids.is_empty() {
+        return None;
+    }
+    let line = format!(
+        "LANGUAGE RULES: {} rules apply to this task: {}. Claude loads each one from .claude/rules/horch/ when you open a matching file.",
+        ids.len(),
+        ids.join(", ")
+    );
+    Some((line, Channel::Native, ids.to_vec(), Vec::new()))
+}
+
+fn claims_natively(
+    ctx: &RuntimeContext,
+    git: &Git,
+    project: &Path,
+    persona: Option<&str>,
+) -> Result<bool> {
+    let Some(persona) = persona else {
+        return Ok(false);
+    };
+    let roster = super::load_roster_unwarned(ctx, None)?;
+    let Some(teammate) = roster.get(persona) else {
+        return Ok(false);
+    };
+    let config = deliver::mirror_config(git, &ctx.paths.config_root.join("rules"), project)?;
+    let sources = teammate.setting_sources.as_deref();
+    Ok(deliver::native(teammate.agent.capabilities(), sources, &config))
 }
 
 fn graph_delivery(

@@ -37,6 +37,16 @@ pub fn prompt_text(
     }))
 }
 
+pub fn matching_ids(
+    user_root: &Path,
+    project_root: Option<&Path>,
+    scope: &Scope,
+) -> Vec<String> {
+    let loaded = store::load(user_root, project_root);
+    let selection = select(&loaded.rules, &BTreeMap::new(), scope, None);
+    selection.chosen.iter().map(|r| r.id.clone()).collect()
+}
+
 pub fn needed(
     rules: &[Rule],
     user_root: &Path,
