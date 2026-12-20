@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import config
@@ -37,7 +37,16 @@ def target_findings(target_path, pairs, population):
         "functions": [function_row(record, population) for record in population.by_path[target_path]],
         "similar_pairs": [pair_row(*pair) for pair in pairs],
         "candidates": sweep_candidates(pairs, population, target_path),
+        "signature_buckets": signature_buckets(population.records),
     }
+
+
+def signature_buckets(records):
+    buckets = defaultdict(list)
+    for record in records:
+        if not record.is_test:
+            buckets[shape.signature_bucket(record)].append(record.id)
+    return {bucket: sorted(ids) for bucket, ids in sorted(buckets.items())}
 
 
 def pair_row(a, b, ratio):
@@ -161,7 +170,7 @@ CANDIDATE_FINDERS = (split_candidates, flag_candidates, entangled_candidates, pa
 
 def scan(scope_dirs, root, top):
     population = Population(scope_files(scope_dirs, root), root)
-    rows = [scan_row(path, file_counts(path, population), root) for path in population.paths]
+    rows = with_lines_rank([scan_row(path, file_counts(path, population), root) for path in population.paths])
     rows.sort(key=lambda row: (-row["total"], row["path"]))
     return {**output_header("scan", scope_dirs, root, population), "notes": [SCAN_UNIFY_NOTE], "files": rows[:top]}
 
@@ -189,11 +198,16 @@ def scan_row(path, counts, root):
     }
 
 
+def with_lines_rank(rows):
+    by_lines = sorted(rows, key=lambda row: (-row["lines"], row["path"]))
+    return [{**row, "lines_rank": rank} for rank, row in enumerate(by_lines, start=1)]
+
+
 def scan_table(result):
     header = f"scope: {', '.join(result['scope'])}  files: {result['population']['files']}  functions: {result['population']['functions']}"
-    columns = ["rank", "total", *CANDIDATE_TYPES, "lines", "path"]
+    columns = ["rank", "total", *CANDIDATE_TYPES, "lines", "lines_rank", "path"]
     lines = [header, *(f"note: {note}" for note in result["notes"]), "  ".join(columns)]
     for rank, row in enumerate(result["files"], start=1):
-        cells = [rank, row["total"], *(row["counts"][kind] for kind in CANDIDATE_TYPES), row["lines"], row["path"]]
+        cells = [rank, row["total"], *(row["counts"][kind] for kind in CANDIDATE_TYPES), row["lines"], row["lines_rank"], row["path"]]
         lines.append("  ".join(str(cell) for cell in cells))
     return "\n".join(lines) + "\n"

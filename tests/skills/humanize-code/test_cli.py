@@ -57,6 +57,13 @@ class SweepOneTest(unittest.TestCase):
         self.assertEqual(unify[0]["evidence"]["m1"]["band"], "same")
         self.assertIn("structural_holes", unify[0]["evidence"]["m2"])
 
+    def test_signature_buckets_list_the_scope_functions_of_each_signature(self):
+        buckets = self.sweep("one.json")["signature_buckets"]
+        self.assertEqual(buckets["(&[Item], f64) -> f64"], ["src/similar.rs::total_price"])
+        self.assertEqual(buckets["(&[Parcel], f64) -> f64"], ["src/similar.rs::total_weight"])
+        listed = [function_id for ids in buckets.values() for function_id in ids]
+        self.assertTrue(any(function_id.startswith("src/fanin.rs::") for function_id in listed))
+
     def test_output_paths_are_relative(self):
         result = self.sweep("one.json")
         self.assertEqual(result["target"], "src/similar.rs")
@@ -86,6 +93,13 @@ class ScanTest(unittest.TestCase):
             rows = json.loads(done.stdout)["files"]
             self.assertEqual(rows[0]["path"], "src/fanin.rs")
             self.assertEqual(rows[0]["counts"], {"entangled": 1, "flag": 0, "pass_through": 2, "split": 0, "unify": 0})
+
+    def test_scan_gives_the_rank_by_line_count_beside_each_row(self):
+        temp, root = workspace_with("similar.rs", "flags.rs", "fanin.rs", "components.rs")
+        with temp:
+            rows = json.loads(run_tool("scan", "--scope", "src", "--json", cwd=root).stdout)["files"]
+            by_lines = sorted(rows, key=lambda row: (-row["lines"], row["path"]))
+            self.assertEqual([row["lines_rank"] for row in by_lines], list(range(1, len(rows) + 1)))
 
 
 class GuardTest(unittest.TestCase):
