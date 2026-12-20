@@ -528,13 +528,13 @@ pub struct TriageVerdict {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PlanVerdict {
-    pub resources: Vec<ResourceUse>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ResourceUse {
-    pub path: String,
-    pub tasks: Vec<String>,
+    pub verdict: super::plan::VerdictLine,
+    pub project_runs: usize,
+    pub resources: Vec<super::plan::ContendedResource>,
+    pub chains: Vec<super::plan::SerialChain>,
+    pub plain_chains: usize,
+    pub longest_chain: Vec<String>,
+    pub treemap: Vec<super::plan::TreemapGroup>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]

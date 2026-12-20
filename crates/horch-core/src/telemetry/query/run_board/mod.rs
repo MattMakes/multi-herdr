@@ -19,7 +19,7 @@ mod facts;
 mod git;
 mod headline;
 mod loader;
-mod plan;
+pub mod plan;
 mod plan_folder;
 mod replay;
 pub mod triage;
@@ -219,7 +219,7 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
         verdicts: Verdicts {
             checkin: checkin::verdict(&index, history),
             triage: triage::verdict(&index),
-            plan: plan::verdict(&index),
+            plan: plan::plan_verdict(snapshot, history, &plan::ChangedFiles::new(), params),
         },
         tasks,
     }
