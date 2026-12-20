@@ -103,10 +103,12 @@ const hasX = anchor => anchor.x !== null;
 const furthestBefore = at => (x, anchor) => anchor.at <= at ? Math.max(x, anchor.x) : x;
 const xAtTime = anchors => at => anchors.reduce(furthestBefore(at), LEFT);
 
+const milestoneX = (xOf, atTime) => milestone => xOf(milestone) ?? atTime(timeOf(milestone.at));
+
 function placement(list, columns, layout) {
   const xOf = waveX(columns, layout);
   const atTime = xAtTime(list.map(anchorOf(xOf)).filter(hasX));
-  return { atTime, ofMilestone: milestone => xOf(milestone) ?? atTime(timeOf(milestone.at)) };
+  return { atTime, ofMilestone: milestoneX(xOf, atTime) };
 }
 
 const groupByX = place => (byX, milestone) => {

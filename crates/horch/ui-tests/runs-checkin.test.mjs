@@ -398,6 +398,7 @@ const REAL_ACTIVE = fixture('board-active.json');
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 const realCheckin = () => checkin.render(part(REAL_ACTIVE));
 const visibleText = markup => markup.replace(/<[^>]*>/g, ' ');
+const realHeadline = key => REAL_ACTIVE.headline[key];
 
 test('Check-in renders the real board JSON clean', () => {
   assertCleanRender(realCheckin);
@@ -405,8 +406,8 @@ test('Check-in renders the real board JSON clean', () => {
 
 test('the headline prints the 4 part texts that the server sends, each with its own target', () => {
   const parts = headlineParts(realCheckin());
-  assert.deepEqual(parts.map(textOf), HEADLINE_KEYS.map(key => REAL_ACTIVE.headline[key].text));
-  assert.deepEqual(parts.map(targetOf), HEADLINE_KEYS.map(key => REAL_ACTIVE.headline[key].target));
+  assert.deepEqual(parts.map(textOf), HEADLINE_KEYS.map(realHeadline).map(textOf));
+  assert.deepEqual(parts.map(targetOf), HEADLINE_KEYS.map(realHeadline).map(targetOf));
 });
 
 test('the time-to-land table prints the duration text of the server and does not round again', () => {

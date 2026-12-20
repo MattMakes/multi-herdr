@@ -885,7 +885,8 @@ test('run picker text from the server is escaped', async () => {
 
 test('the run board formats durations as seconds, minutes and hours', async () => {
   const { fmtSeconds, fmtHours, fmtWorkerHours } = await import('../ui/views/runs/format.js');
-  assert.deepEqual([fmtSeconds(42), fmtSeconds(27 * MINUTE / 1000), fmtSeconds(7800), fmtSeconds(7200), fmtSeconds(Number.NaN)], ['42 s', '27 min', '2 h 10', '2 h', '—']);
+  assert.deepEqual([fmtSeconds(42), fmtSeconds(27 * MINUTE / 1000), fmtSeconds(7800), fmtSeconds(7200), fmtSeconds(Number.NaN)], ['42 s', '27 m', '2 h 10', '2 h', '—']);
+  assert.deepEqual([fmtSeconds(59.9), fmtSeconds(119), fmtSeconds(3659)], ['59 s', '1 m', '1 h'], 'floors like the server formatter');
   assert.equal(fmtHours(9 * 3600), '9.0 h');
   assert.equal(fmtWorkerHours(5400), '1.5 worker-h');
 });

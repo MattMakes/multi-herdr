@@ -104,13 +104,15 @@ const isLocalOnly = ttl => ttl.target === 'run_closed';
 
 const ttlRow = (className, label, value) => `<tr${className ? ` class="${className}"` : ''}><td class="rb-wrap">${label}</td><td class="rb-num rb-wrap">${value}</td></tr>`;
 
+const finishTailRows = ttl => ttlRow('', '2. Finish tail', '')
+  + ttlRow('rb-sub', 'run gate', textCell(ttl.finish_tail?.run_gate, ttl.text?.run_gate))
+  + ttlRow('rb-sub', 'CI', textCell(ttl.finish_tail?.ci, ttl.text?.ci))
+  + ttlRow('rb-sub', isLocalOnly(ttl) ? 'close wait' : 'merge wait', textCell(ttl.finish_tail?.merge_wait, ttl.text?.merge_wait));
+
 const timeToLand = ttl =>
   `<table class="rb-table rb-ttl" id="checkin-time-to-land" tabindex="-1" aria-label="Time to land"><thead><tr><th>Time to land</th><th class="rb-num">Range</th></tr></thead><tbody>`
   + ttlRow('', '1. Task work (critical path)', textCell(ttl.task_work, ttl.text?.task_work))
-  + ttlRow('', '2. Finish tail', '')
-  + ttlRow('rb-sub', 'run gate', textCell(ttl.finish_tail?.run_gate, ttl.text?.run_gate))
-  + ttlRow('rb-sub', 'CI', textCell(ttl.finish_tail?.ci, ttl.text?.ci))
-  + ttlRow('rb-sub', isLocalOnly(ttl) ? 'close wait' : 'merge wait', textCell(ttl.finish_tail?.merge_wait, ttl.text?.merge_wait))
+  + finishTailRows(ttl)
   + expectedWaiting(ttl.expected_waiting, ttl.text?.expected_waiting)
   + ttlRow('rb-total', `Total to ${isLocalOnly(ttl) ? 'run closed' : 'PR merged'}`, esc(ttl.text?.total ?? '—'))
   + '</tbody></table>';
