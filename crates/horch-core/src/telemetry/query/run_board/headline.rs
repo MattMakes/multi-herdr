@@ -558,9 +558,47 @@ fn time_to_land(
         target: target(run.is_local_only()),
         task_work,
         finish_tail,
-        expected_waiting: Fact::recorded(expected_waiting),
+        expected_waiting: Fact::recorded(expected_waiting.ordered()),
         total,
     }
+}
+
+impl ExpectedWaiting {
+    fn ordered(self) -> ExpectedWaiting {
+        ExpectedWaiting {
+            capacity_queue: self.capacity_queue.map(sorted),
+            estimate: self.estimate.ordered(),
+            ..self
+        }
+    }
+}
+
+impl Estimate {
+    fn ordered(self) -> Estimate {
+        match self {
+            Estimate::Range { p25, p50, p75 } => range(sorted([p25, p50, p75])),
+            Estimate::AtLeast {
+                p25,
+                p50,
+                p75,
+                missing,
+            } => {
+                let [p25, p50, p75] = sorted([p25, p50, p75]);
+                Estimate::AtLeast {
+                    p25,
+                    p50,
+                    p75,
+                    missing,
+                }
+            }
+            other => other,
+        }
+    }
+}
+
+fn sorted(mut scenarios: [u64; 3]) -> [u64; 3] {
+    scenarios.sort_unstable();
+    scenarios
 }
 
 fn target(local_only: bool) -> &'static str {

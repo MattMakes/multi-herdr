@@ -477,3 +477,72 @@ fn a_workspace_with_2_active_runs_sums_effort_and_takes_the_longer_landing() {
     assert_eq!(total["lands_in"]["total"]["low_s"], 12450);
     assert_eq!(total["lands_in"]["total"]["high_s"], 15750);
 }
+
+fn a_wide_task_beside_3_short_tasks_on_2_live_workers() -> Ledger {
+    let mut ledger = ledger();
+    ledger.three_past_runs();
+    let past = ledger.run_in("past-wide", -5000);
+    for minutes in [10, 190, 400] {
+        let wide = ledger.add_in(&past, "wide", -5000);
+        ledger.finished(&wide, -5000, -5000 + minutes);
+    }
+    ledger.close(&past, -4000);
+    ledger.add("wide", 500);
+    for n in 0..3 {
+        let short = ledger.add("dev", 500 + n);
+        if n < 2 {
+            ledger.running(&short, NOW_MIN);
+        }
+    }
+    ledger
+}
+
+fn assert_ordered(name: &str, triple: [u64; 3]) {
+    assert!(
+        triple[0] <= triple[1] && triple[1] <= triple[2],
+        "{name} is not ordered: {triple:?}"
+    );
+}
+
+fn triple(value: &Value) -> [u64; 3] {
+    match value {
+        Value::Array(items) => std::array::from_fn(|q| items[q].as_u64().unwrap()),
+        _ => ["p25", "p50", "p75"].map(|q| value[q].as_u64().unwrap()),
+    }
+}
+
+#[test]
+fn each_part_of_the_time_to_land_is_ordered_when_the_queue_is_only_in_one_scenario() {
+    let ttl = a_wide_task_beside_3_short_tasks_on_2_live_workers().board()["time_to_land"].clone();
+    let waiting = estimate_of(&ttl["expected_waiting"]);
+    assert_eq!(waiting["live_workers"], 2);
+    assert_eq!(estimate_of(&ttl["task_work"]), range(6000, 11400, 17700));
+    for (name, part) in [
+        ("task_work", estimate_of(&ttl["task_work"])),
+        ("run_gate", estimate_of(&ttl["finish_tail"]["run_gate"])),
+        ("finish_tail", estimate_of(&ttl["finish_tail"]["total"])),
+        ("capacity_queue", waiting["capacity_queue"].clone()),
+        ("historical_wait", waiting["historical_wait"].clone()),
+        ("expected_waiting", waiting["estimate"].clone()),
+    ] {
+        assert_ordered(name, triple(&part));
+    }
+    assert_eq!(waiting["capacity_queue"], json!([0, 0, 2400]));
+}
+
+#[test]
+fn the_total_to_land_sums_each_scenario_and_not_the_ordered_parts() {
+    let ttl = a_wide_task_beside_3_short_tasks_on_2_live_workers().board()["time_to_land"].clone();
+    let waiting = estimate_of(&ttl["expected_waiting"]);
+    let historical = triple(&waiting["historical_wait"]);
+    let tail = triple(&estimate_of(&ttl["finish_tail"]["total"]));
+    let work_and_queue = [8400, 11400, 17700];
+    assert_eq!(
+        ttl["total"],
+        json!({
+            "status": "range",
+            "low_s": work_and_queue[0] + tail[0] + historical[0],
+            "high_s": work_and_queue[2] + tail[2] + historical[2],
+        })
+    );
+}
