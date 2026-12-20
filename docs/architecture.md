@@ -68,7 +68,7 @@ open first.
 | `compaction` | context windows, thresholds, row states and the compaction job | `crates/horch-core/src/compaction/policy.rs`, `crates/horch-core/src/compaction/job.rs` |
 | `browser` | the shared headless `chrome-headless-shell` of each fleet: `<state root>/browser/`, `<state root>/browser-bin/`, the `BrowserRuntime` seam, binary install, start and verification, status | `crates/horch-core/src/browser/install.rs`, `crates/horch-core/src/browser/endpoint.rs`, `crates/horch-core/src/browser/mod.rs` |
 | `workspace` | the `PaneHost` handle (`herdr` and `hc` + `herdr-app` clients), bounded CLI command runner, spawn placement, layout, tiling and balancing | `crates/horch-core/src/workspace/host.rs`, `crates/horch-core/src/workspace/herdr.rs`, `crates/horch-core/src/workspace/hc.rs`, `crates/horch-core/src/workspace/exec.rs`, `crates/horch-core/src/workspace/place.rs`, `crates/horch-core/src/workspace/tile.rs` |
-| `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/query.rs` |
+| `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the hook event log (`hooks`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/hooks.rs`, `crates/horch-core/src/telemetry/query.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |
 | `digest` | sha256 digests | `crates/horch-core/src/digest.rs` |
@@ -150,6 +150,7 @@ of `horch review` the same way, embedded by `cmd/review/assets.rs`.
 | compaction handoffs | `<state root>/handoffs/<workspace>/<role>-whats-next.md` (`$HORCH_HANDOFF` in the pane) | `compaction/policy.rs` `handoff_path` |
 | skill bundles per launch | `<state root>/skill-bundles/<execution id>/` | `skills.rs`, `harness/launch.rs` |
 | telemetry: collector lock, snapshot, server address, invocation log, quota history, manual overrides | `<state root>/telemetry/` (`server.json`, `invocations-YYYY-MM.jsonl`, `quota-history-YYYY-MM.jsonl`, `quota-overrides.json`) | `telemetry/mod.rs` `dir`, `telemetry/invocations.rs`, `routing/snapshot.rs` |
+| hook events (prompt previews stay here, never in the token or quota files) | `<state root>/telemetry/hooks-YYYY-MM.jsonl` (UTC month, mode `0600`, kept 400 days) | `telemetry/hooks.rs` |
 | marketplace skills (data root) | `$HORCH_DATA_DIR`, else `${XDG_DATA_HOME:-~/.local/share}/horch/` | `runtime/paths.rs` `data_root` |
 | shared headless Chrome of each fleet | `<state root>/browser/` (layout below) | `browser/mod.rs`, `cmd/browser.rs` |
 | `chrome-headless-shell` binary | `<state root>/browser-bin/` | `browser/install.rs` |

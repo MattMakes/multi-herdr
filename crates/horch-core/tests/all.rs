@@ -96,6 +96,8 @@ mod taskledger_queue;
 mod telemetry_collect;
 #[path = "telemetry_executions.rs"]
 mod telemetry_executions;
+#[path = "telemetry_hooks.rs"]
+mod telemetry_hooks;
 #[path = "telemetry_invocations.rs"]
 mod telemetry_invocations;
 #[path = "telemetry_query_agents.rs"]

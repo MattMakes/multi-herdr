@@ -283,6 +283,12 @@ has no session record, so only the invocation log counts it. Code:
 `horch_core::telemetry::invocations`. Kept 400 days.
 _Avoid_: spawn (for a refused attempt), launch
 
+**Hook event**:
+1 allowlisted lifecycle record that a harness hook or extension appends
+through `horch hook` into `<state root>/telemetry/hooks-YYYY-MM.jsonl`.
+Code: `horch_core::telemetry::hooks`. Kept 400 days.
+_Avoid_: OTel event, trace
+
 **Manual override**:
 A use value that the operator sets for 1 pool window with
 `horch quota set <pool> --window <w> --used <v>` or the Set usage dialog of

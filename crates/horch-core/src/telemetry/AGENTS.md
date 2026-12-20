@@ -9,6 +9,7 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 - `collect.rs`, `readers.rs`, `cursor.rs`, `refresh.rs`, `start.rs`, `lock.rs`: the collector and its inputs
 - `context.rs`: the current context of a pane
 - `invocations.rs`, `store.rs`: the invocation log and the store
+- `hooks.rs`: the hook event log `hooks-YYYY-MM.jsonl`. It parses each harness payload through an allowlist, derives the stable `event_id`, appends 1 line, reads month files with dedupe by `event_id`, and prunes after `HOOK_RETENTION_DAYS` (400). It opens no SQLite, takes no lock and starts no process
 - `query.rs`, `query/`: the queries behind the HTTP API
 - The server and the page live in `crates/horch/src/cmd/telemetry/` and `crates/horch/ui/`
 - The specs are `docs/specs/telemetry.md` and `docs/specs/telemetry-ui.md`. State lives in `<state root>/telemetry/`
@@ -24,6 +25,8 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 - Token classes are priced without double counting or guessing ([ADR 0107](../../../../docs/adr/0107-token-classes-are-priced-without-double-counting-or-guessing.md))
 - Current context is read from the transcript tail ([ADR 0098](../../../../docs/adr/0098-current-context-is-read-from-the-transcript-tail.md))
 - A reader treats harness data as untrusted ([ADR 0125](../../../../docs/adr/0125-context-readers-treat-harness-data-as-untrusted.md))
+- Only `hooks-YYYY-MM.jsonl` holds a prompt preview. No token or quota file (`events-*`, `invocations-*`, `quota*`, `snapshot.json`) receives one ([ADR 0232](../../../../docs/adr/0232-hook-logs-and-journal-summaries-are-bounded-local-stores-separate-from-the-tel-11-token-and-quota-files.md))
+- The hook payload fields that `hooks.rs` reads are its contract with the hook entries and the pi extension. Claude and Codex: `hook_event_name`, `session_id`, `cwd`, `model`, `tool_name`, `tool_use_id`, `turn_id`, `prompt`. Antigravity: `hookEventName`, `conversationId`, `cwd`, `model`, `toolCall.name`, `toolCall.id`, `invocationNum`, `lastUserInput`, `error`. pi: `event` (the pi event name), `session_id`, `cwd`, `model`, `tool_name`, `tool_call_id`, `is_error`, `text`, `source`, `reason`. An explicit kind from the caller wins over the event name in the payload
 - A requirement ID in a spec table, for example `TEL-05`, needs a test whose name starts with `tel_05_`. `scripts/check-req-coverage.sh` fails without one
 
 ## Work Guidance
@@ -33,7 +36,7 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 
 ## Verification
 
-- `cargo test -p horch-core --test all -- telemetry_collect:: telemetry_readers:: telemetry_invocations:: telemetry_shared::`
+- `cargo test -p horch-core --test all -- telemetry_collect:: telemetry_readers:: telemetry_invocations:: telemetry_shared:: telemetry_hooks::`
 - `cargo test -p horch-core --test all -- telemetry_query_events:: telemetry_query_invocations:: telemetry_query_sessions::`
 - `scripts/check-req-coverage.sh` and `scripts/verify-telemetry-e2e.sh`
 - Slow, outside the gate: `just verify-perf` (the collector budgets over a 1 GB corpus)
