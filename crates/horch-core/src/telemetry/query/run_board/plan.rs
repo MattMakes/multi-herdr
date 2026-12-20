@@ -1066,7 +1066,7 @@ fn treemap_group(
         .map(|r| resource_box(r, looks))
         .collect();
     let largest = boxes.iter().map(|b| b.weight).max().unwrap_or(0);
-    boxes.extend(rest_boxes(&key, rest, largest, looks));
+    boxes.extend(rest_boxes(rest, largest, looks));
     let weight: u64 = boxes.iter().map(|b| b.weight).sum();
     TreemapGroup {
         folded: fold(&boxes, weight),
@@ -1099,7 +1099,6 @@ fn last_segment(path: &str) -> String {
 }
 
 fn rest_boxes(
-    key: &str,
     rest: Vec<&ContendedResource>,
     largest: u64,
     looks: &TaskLooks<'_>,
@@ -1115,8 +1114,8 @@ fn rest_boxes(
     let mut boxes: Vec<TreemapBox> = Vec::new();
     for (shape, members) in shapes {
         if members.len() >= SHAPE_MIN {
-            let label = shape.strip_prefix(key).unwrap_or(&shape).to_string();
-            boxes.push(combined_box(shape, label, BoxKind::Shape, &members, looks));
+            let shape_box = combined_box(shape.clone(), shape, BoxKind::Shape, &members, looks);
+            boxes.push(no_heavier_than(shape_box, largest));
         } else {
             others.extend(members);
         }
@@ -1124,12 +1123,16 @@ fn rest_boxes(
     boxes.sort_by(|a, b| (b.wait_s, b.weight, &a.path).cmp(&(a.wait_s, a.weight, &b.path)));
     if !others.is_empty() {
         let label = format!("+{} other paths", others.len());
-        let mut other = combined_box(label.clone(), label, BoxKind::Other, &others, looks);
-        other.weight = other.weight.min(largest);
-        other.area = (other.weight as f64).sqrt();
-        boxes.push(other);
+        let other = combined_box(label.clone(), label, BoxKind::Other, &others, looks);
+        boxes.push(no_heavier_than(other, largest));
     }
     boxes
+}
+
+fn no_heavier_than(mut folded: TreemapBox, largest: u64) -> TreemapBox {
+    folded.weight = folded.weight.min(largest);
+    folded.area = (folded.weight as f64).sqrt();
+    folded
 }
 
 fn shape_of(path: &str) -> Option<String> {

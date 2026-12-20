@@ -507,12 +507,13 @@ fn a_treemap_group_keeps_16_boxes_then_groups_by_shape_and_folds_the_rest() {
     assert!(kinds[..16].iter().all(|k| *k == BoxKind::Resource));
     assert_eq!(skills.boxes[16].kind, BoxKind::Shape);
     assert_eq!(skills.boxes[16].path, "skills/*/graph/");
-    assert_eq!(skills.boxes[16].weight, 3);
+    assert_eq!(skills.boxes[16].members, 3);
+    assert_eq!(skills.boxes[16].weight, 1);
     assert_eq!(skills.boxes[17].kind, BoxKind::Other);
     assert_eq!(skills.boxes[17].label, "+2 other paths");
     assert_eq!(skills.boxes[17].members, 2);
     assert_eq!(skills.boxes[17].weight, 1);
-    assert_eq!(skills.weight, 20);
+    assert_eq!(skills.weight, 18);
 }
 
 fn folding_run() -> Run {
@@ -599,13 +600,22 @@ fn a_failed_step_event_is_a_friction_sign() {
 }
 
 #[test]
-fn a_resource_box_is_labelled_with_its_last_path_segment_and_a_shape_box_without_its_group() {
+fn a_resource_box_is_labelled_with_its_last_path_segment_and_keeps_its_full_path() {
     let verdict = treemap_run().verdict();
 
     let skills = group(&verdict, "skills/");
     assert_eq!(skills.boxes[0].label, "a01.md");
     assert_eq!(skills.boxes[0].path, "skills/a01.md");
-    assert_eq!(skills.boxes[16].label, "*/graph/");
+}
+
+#[test]
+fn a_folder_box_is_labelled_with_its_last_folder_name() {
+    let mut run = run("folder");
+    run.plain(1, &["crates/horch/ui/"], 0, (0, 10));
+
+    let verdict = run.verdict();
+
+    assert_eq!(group(&verdict, "crates/").boxes[0].label, "ui/");
 }
 
 #[test]
