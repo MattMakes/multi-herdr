@@ -187,45 +187,50 @@ function twoRunList() {
   return list;
 }
 
-test('the workspace total is made from the fresh board headline that the open run row shows', async () => {
-  const freshBoard = () => Promise.resolve({ ...fixture('board-active.json'), headline: withLands(fixture('board-active.json').headline, 1980, 3300) });
-  const { api } = countingApi(() => Promise.resolve(twoRunList()), freshBoard);
+const returning = value => () => value;
+const resolved = value => returning(Promise.resolve(value));
+const boardWithHeadline = headline => ({ ...fixture('board-active.json'), headline });
+const totalRowOf = markup => markup.match(/<p class="rb-ws-total">[\s\S]*?<\/p>/)[0];
+
+async function renderedPicker(list, board) {
+  const { api } = countingApi(resolved(list), resolved(board));
   const view = createRunsView();
   const ctx = contextOf(api);
   const data = await view.load(ctx);
-  const markup = assertCleanRender(() => view.render(data, ctx));
+  return assertCleanRender(view.render.bind(null, data, ctx));
+}
+
+test('the workspace total is made from the fresh board headline that the open run row shows', async () => {
+  const markup = await renderedPicker(twoRunList(), boardWithHeadline(withLands(fixture('board-active.json').headline, 1980, 3300)));
   assert.match(asOfRow(markup, 'run-board-demo'), /lands in at least 33 m to 55 m/);
-  const total = markup.match(/<p class="rb-ws-total">[\s\S]*?<\/p>/)[0];
-  assert.match(total, /86 % done by work time \(12\/16 tasks\) · 4 tasks left, about 1 h 20 of worker time · lands in at least 33 m to 55 m · waits on you: 2/);
+  assert.match(totalRowOf(markup), /86 % done by work time \(12\/16 tasks\) · 4 tasks left, about 1 h 20 of worker time · lands in at least 33 m to 55 m · waits on you: 2/);
 });
 
 test('the page-made total states minutes of worker time in m, never in min', async () => {
   const list = twoRunList();
   const second = list.workspaces[0].runs.at(-1).headline;
   second.left = { ...second.left, open_p50_s: 600 };
-  const { api } = countingApi(() => Promise.resolve(list), realBoard);
-  const view = createRunsView();
-  const ctx = contextOf(api);
-  const data = await view.load(ctx);
-  const markup = assertCleanRender(() => view.render(data, ctx));
-  const total = markup.match(/<p class="rb-ws-total">[\s\S]*?<\/p>/)[0];
+  const total = totalRowOf(await renderedPicker(list, fixture('board-active.json')));
   assert.match(total, /4 tasks left, about 50 m of worker time ·/);
   assert.doesNotMatch(total, /min\b/);
 });
 
+const boardSaying = text => boardWithHeadline({ ...fixture('board-active.json').headline, text });
+
+function lateRefresh(view, ctx, answers) {
+  const late = pending();
+  answers.runBoard = returning(late.promise);
+  return { late, refresh: liveAfter(view, ctx, 6000) };
+}
+
 test('a live refresh that ends after a scope switch does not paint the board of the old scope', async () => {
   const { api, answers } = countingApi(realList, realBoard);
   const { view, ctx } = await loadedView(api);
-  const late = pending();
-  answers.runBoard = () => late.promise;
-  const refresh = liveAfter(view, ctx, 6000);
-  const switched = { ...fixture('board-active.json'), scope: 'project', headline: { ...fixture('board-active.json').headline, text: 'project scope board' } };
-  answers.runBoard = () => Promise.resolve(switched);
-  const data = await view.load(contextOf(api, '?view=runs&scope=project'));
-  view.render(data, ctx);
-  late.resolve({ ...fixture('board-active.json'), headline: { ...fixture('board-active.json').headline, text: 'old scope board' } });
+  const { late, refresh } = lateRefresh(view, ctx, answers);
+  answers.runBoard = resolved(boardSaying('project scope board'));
+  view.render(await view.load(contextOf(api, '?view=runs&scope=project')), ctx);
+  late.resolve(boardSaying('old scope board'));
   await refresh;
-  const shown = view.render(undefined, ctx);
-  assert.match(shown, /project scope board/);
-  assert.doesNotMatch(shown, /old scope board/);
+  assert.match(view.render(undefined, ctx), /project scope board/);
+  assert.doesNotMatch(view.render(undefined, ctx), /old scope board/);
 });

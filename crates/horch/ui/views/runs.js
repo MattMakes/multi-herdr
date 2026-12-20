@@ -163,6 +163,8 @@ const shown = store => ({ ...store.data, list: listWithBoardHeadline(store.list 
 
 const PART_SEPARATOR = ' · ';
 const FURTHEST_FROM_LANDING_FIRST = ['PR not opened yet', 'PR open, merge not recorded yet', 'run not closed yet'];
+const firstMatch = (rules, value) => rules.find(([applies]) => applies(value))[1](value);
+const always = () => true;
 const sumOf = (headlines, read) => headlines.reduce((sum, headline) => sum + read(headline), 0);
 const effortOf = headlines => ({
   done: sumOf(headlines, h => h.done_by_work_time.done_tasks),
@@ -187,20 +189,19 @@ const doneText = effort => percentDone(effort) === null ? `no estimate (${taskCo
 const workerTime = seconds => `${fmtSeconds(Math.ceil(seconds / 60) * 60)} of worker time`;
 const aboutWorkerTime = seconds => seconds === 0 ? 'under 1 m' : `about ${workerTime(seconds)}`;
 const tasksLeft = count => count === 1 ? '1 task left' : `${count} tasks left`;
-const openLeftText = effort => {
-  const tasks = tasksLeft(effort.open);
-  if (effort.thin === effort.open) return `${tasks}, no estimate`;
-  if (effort.thin > 0) return `${tasks}, at least ${workerTime(effort.openWork)} (${effort.thin} no estimate)`;
-  if (effort.rough > 0) return `${tasks}, ${aboutWorkerTime(effort.openWork)} (${roughTasks(effort.rough)})`;
-  return `${tasks}, ${aboutWorkerTime(effort.openWork)}`;
-};
+const OPEN_LEFT_TEXTS = [
+  [effort => effort.thin === effort.open, () => 'no estimate'],
+  [effort => effort.thin > 0, effort => `at least ${workerTime(effort.openWork)} (${effort.thin} no estimate)`],
+  [effort => effort.rough > 0, effort => `${aboutWorkerTime(effort.openWork)} (${roughTasks(effort.rough)})`],
+  [always, effort => aboutWorkerTime(effort.openWork)]
+];
+const openLeftText = effort => `${tasksLeft(effort.open)}, ${firstMatch(OPEN_LEFT_TEXTS, effort)}`;
 const leftText = effort => effort.open === 0 ? tasksLeft(0) : openLeftText(effort);
 
-const waitsText = headlines => {
-  const count = sumOf(headlines, h => h.waits_on_you.recorded_count);
-  const unrecorded = headlines.some(h => h.waits_on_you.has_unrecorded_sources);
-  return count === 0 && unrecorded ? 'waits on you: 0 held (questions/gates not recorded yet)' : `waits on you: ${count}`;
-};
+const recordedWaits = headline => headline.waits_on_you.recorded_count;
+const hasUnrecordedWaits = headline => headline.waits_on_you.has_unrecorded_sources;
+const waitsCountText = (count, unrecorded) => count === 0 && unrecorded ? 'waits on you: 0 held (questions/gates not recorded yet)' : `waits on you: ${count}`;
+const waitsText = headlines => waitsCountText(sumOf(headlines, recordedWaits), headlines.some(hasUnrecordedWaits));
 
 const landingRank = waitsFor => FURTHEST_FROM_LANDING_FIRST.indexOf(waitsFor);
 const furthestFromLanding = (left, right) => landingRank(right) < landingRank(left) ? right : left;
@@ -209,12 +210,12 @@ const doneTotal = (gates, waits) => gates.length
   : { status: 'tasks_done', waits_for: waits.reduce(furthestFromLanding) };
 const DONE_PARTS = { run_gate_not_run: total => ['gate', total.gate], tasks_done: total => ['wait', total.waits_for] };
 const donePart = total => DONE_PARTS[total.status]?.(total);
-function allTasksDone(totals) {
-  const parts = totals.map(donePart);
-  if (parts.some(part => !part)) return null;
-  const valuesOf = kind => parts.filter(([key]) => key === kind).map(([, value]) => value);
-  return doneTotal(valuesOf('gate'), valuesOf('wait'));
-}
+const isMissing = part => !part;
+const isKind = kind => ([key]) => key === kind;
+const partValue = ([, value]) => value;
+const valuesOf = (parts, kind) => parts.filter(isKind(kind)).map(partValue);
+const doneOf = parts => parts.some(isMissing) ? null : doneTotal(valuesOf(parts, 'gate'), valuesOf(parts, 'wait'));
+const allTasksDone = totals => doneOf(totals.map(donePart));
 
 const KNOWN_RANGE = new Set(['range', 'about', 'at_least']);
 const HAS_GAPS = new Set(['at_least', 'no_estimate', 'not_estimated', 'abandoned']);
@@ -229,11 +230,13 @@ function addTotal(acc, total) {
   };
 }
 const missingOf = acc => [...new Set(acc.missing)].sort();
-function boundTotal(acc) {
-  const [low_s, high_s] = acc.bound;
-  if (acc.partial) return { status: 'at_least', low_s, high_s, missing: missingOf(acc) };
-  return acc.rough ? { status: 'about', low_s, high_s, rough_tasks: acc.rough } : { status: 'range', low_s, high_s };
-}
+const rangeOf = acc => ({ low_s: acc.bound[0], high_s: acc.bound[1] });
+const BOUND_TOTALS = [
+  [acc => acc.partial, acc => ({ status: 'at_least', ...rangeOf(acc), missing: missingOf(acc) })],
+  [acc => acc.rough > 0, acc => ({ status: 'about', ...rangeOf(acc), rough_tasks: acc.rough })],
+  [always, acc => ({ status: 'range', ...rangeOf(acc) })]
+];
+const boundTotal = acc => firstMatch(BOUND_TOTALS, acc);
 const accTotal = acc => acc.bound ? boundTotal(acc) : { status: 'no_estimate', missing: missingOf(acc) };
 const EMPTY_ACC = { bound: null, partial: false, rough: 0, missing: [] };
 const unlandedOf = totals => totals.filter(total => total.status !== 'landed');
@@ -256,9 +259,11 @@ const totalText = total => TOTAL_TEXTS[total.status](total);
 const LANDS_IN_TEXTS = { range: total => `lands in ${totalText(total)}`, about: total => `lands in ${totalText(total)}`, at_least: total => `lands in ${totalText(total)}`, no_estimate: () => 'lands in: no estimate' };
 const landsInText = total => (LANDS_IN_TEXTS[total.status] ?? totalText)(total);
 
+const landsTotal = headline => headline.lands_in.total;
+
 function workspaceTotalText(headlines) {
   const effort = effortOf(headlines);
-  const lands = parallelTotal(headlines.map(h => h.lands_in.total));
+  const lands = parallelTotal(headlines.map(landsTotal));
   return [doneText(effort), leftText(effort), landsInText(lands), waitsText(headlines)].join(PART_SEPARATOR);
 }
 

@@ -375,29 +375,36 @@ const partBox = name => box(`crates/horch/src/telemetry/query/run_board/${name}_
 const NARROW_MAP = [{ key: 'crates/', boxes: PART_NAMES.map(partBox) }];
 const narrowMapHtml = () => treemap.render(withMap(partOf({ board: 'map' }), NARROW_MAP), {});
 
+const isCut = text => text.endsWith('…');
+const isRepeat = (text, index, labels) => labels.indexOf(text) !== index;
+const SKILL_FOLDERS = new Set(SKILL_NAMES.map(name => `${name}/`));
+const isSkillFolder = text => SKILL_FOLDERS.has(text);
+const assertBoxIn = html => item => assertHasBox(html, item.path);
+
 test('the full Map draws no cut label', () => {
   const labels = [...drawnLabels(largeMapHtml()), ...drawnLabels(narrowMapHtml())];
   assert.ok(labels.length > 0);
-  assert.deepEqual(labels.filter(text => text.endsWith('…')), []);
+  assert.deepEqual(labels.filter(isCut), []);
 });
 
 test('the full Map draws no 2 labels with the same text', () => {
-  const labels = drawnLabels(narrowMapHtml());
-  assert.deepEqual(labels.filter((text, index) => labels.indexOf(text) !== index), []);
+  assert.deepEqual(drawnLabels(narrowMapHtml()).filter(isRepeat), []);
 });
 
 test('the full Map groups the small boxes of 1 folder under that folder label', () => {
   const html = largeMapHtml();
-  assert.ok(drawnLabels(html).some(text => SKILL_NAMES.some(name => text === `${name}/`)));
-  SKILL_NAMES.flatMap(skillFiles).forEach(item => assertHasBox(html, item.path));
+  assert.ok(drawnLabels(html).some(isSkillFolder));
+  SKILL_NAMES.flatMap(skillFiles).forEach(assertBoxIn(html));
 });
 
 const shortBox = name => box(`crates/horch/ui/${name}.js`, { label: `${name}.js`, weight: 6 });
 const SHORT_NAMES = ['app', 'api', 'state', 'tables', 'charts', 'dialogs'];
 const tallClusterHtml = () => treemap.render(withMap(partOf({ board: 'map' }), [{ key: 'crates/', boxes: [...SHORT_NAMES.map(shortBox), box('crates/horch/ui/a_very_long_file_name_that_never_fits_anywhere.js', { weight: 1 })] }]), {});
 
+const assertLabelled = labels => text => assert.ok(labels.includes(text), `${text} in ${labels.join(',')}`);
+const fileName = name => `${name}.js`;
+
 test('a tall folder keeps its own label and the labels of the boxes that fit below it', () => {
   const labels = drawnLabels(tallClusterHtml());
-  assert.ok(labels.includes('horch/ui/'), labels.join(','));
-  SHORT_NAMES.forEach(name => assert.ok(labels.includes(`${name}.js`), labels.join(',')));
+  ['horch/ui/', ...SHORT_NAMES.map(fileName)].forEach(assertLabelled(labels));
 });
