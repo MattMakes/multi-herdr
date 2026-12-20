@@ -19,8 +19,11 @@ const picture = (board, asOf, replaying) => {
   const place = placement(board.milestones ?? [], columns, layout);
   return `<div class="rb-picture rb-strip"><p class="rb-picture-title">Flow strip <span class="meta">queue batches, then wave or blocked-by depth</span></p>`
     + `<svg class="rb-svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="group" aria-label="Flow strip of the run">`
-    + `${columns.map(drawColumn(layout)).join('')}${batchRules(columns, layout)}${milestones(board.milestones ?? [], place, asOf)}${asOfMarker(asOf, markerX(asOf, place, replaying))}</svg></div>`;
+    + `${columns.map(drawColumn(layout)).join('')}${batchRules(columns, layout)}${timeMarks(board, place, asOf, replaying)}</svg></div>`;
 };
+
+const timeMarks = (board, place, asOf, replaying) =>
+  `${milestones(board.milestones ?? [], place, asOf)}${asOfMarker(asOf, markerX(asOf, place, replaying))}`;
 
 const isReplay = part => Boolean(part.board.as_of || part.state.as_of);
 const replayTime = part => part.board.as_of || part.state.as_of || part.board.verdicts?.checkin?.flow_strip?.as_of || part.board.generated_at || '';
