@@ -1,5 +1,5 @@
-use std::fs;
-use std::io::ErrorKind;
+use std::fs::{self, OpenOptions};
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -60,6 +60,13 @@ pub enum EventKind {
     },
 }
 
+#[derive(Serialize)]
+struct Line<'a> {
+    v: u64,
+    #[serde(flatten)]
+    event: &'a Event,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Read {
     pub events: Vec<Event>,
@@ -94,6 +101,21 @@ pub fn read(store_root: &Path, id: &str) -> Result<Read> {
         }
     }
     Ok(read)
+}
+
+pub fn append(store_root: &Path, id: &str, event: &Event) -> Result<()> {
+    let path = file(store_root, id);
+    let folder = store_root.join("evidence");
+    fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
+    let mut line = serde_json::to_string(&Line { v: FORMAT, event })?;
+    line.push('\n');
+    let mut out = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .with_context(|| format!("opening {}", path.display()))?;
+    out.write_all(line.as_bytes())
+        .with_context(|| format!("writing {}", path.display()))
 }
 
 pub fn summary(events: &[Event]) -> Summary {
@@ -185,6 +207,42 @@ mod tests {
                 by: "script".into()
             }
         );
+    }
+
+    #[test]
+    fn append_then_read_gives_the_same_events() {
+        let source = store_with("rust-a", EVERY_KIND);
+        let events = read(source.path(), "rust-a").unwrap().events;
+        let root = tempfile::tempdir().unwrap();
+        for event in &events {
+            append(root.path(), "rust-a", event).unwrap();
+        }
+        let again = read(root.path(), "rust-a").unwrap();
+        assert_eq!(again.skipped, 0);
+        assert_eq!(again.events, events);
+        let text = fs::read_to_string(file(root.path(), "rust-a")).unwrap();
+        assert_eq!(text.lines().count(), 7);
+        assert!(text.lines().all(|l| l.starts_with("{\"v\":1,")), "{text}");
+        assert!(text.contains("\"run\":null"), "{text}");
+    }
+
+    #[test]
+    fn append_keeps_the_older_lines() {
+        let old = "{\"v\":1,\"at\":\"2026-12-01T00:00:00Z\",\"event\":\"unmeasured\",\"run\":null,\"reason\":\"x\"}\n";
+        let root = store_with("rust-a", old);
+        let event = Event {
+            at: "2026-12-02T00:00:00Z".into(),
+            run: None,
+            kind: EventKind::State {
+                to: "archived".into(),
+                by: "operator".into(),
+                reason: None,
+            },
+        };
+        append(root.path(), "rust-a", &event).unwrap();
+        let text = fs::read_to_string(file(root.path(), "rust-a")).unwrap();
+        assert!(text.starts_with(old), "{text}");
+        assert_eq!(read(root.path(), "rust-a").unwrap().events[1], event);
     }
 
     #[test]

@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
+use serde_yaml::{Mapping, Value};
 
 use super::glob::pattern_problem;
 use crate::digest::sha256_bytes;
@@ -36,10 +37,33 @@ pub struct Rule {
     pub text_sha: String,
     pub missing: Vec<String>,
     pub bytes: usize,
+    pub extra: Mapping,
 }
 
 const FORMAT: u64 = 1;
 const KINDS: [&str; 2] = ["do", "do-not"];
+const KNOWN_KEYS: [&str; 8] = [
+    "horch-rule",
+    "id",
+    "language",
+    "paths",
+    "state",
+    "kind",
+    "detects",
+    "replaces",
+];
+const DEFAULT_PATHS: [(&str, &[&str]); 10] = [
+    ("rust", &["**/*.rs"]),
+    ("python", &["**/*.py"]),
+    ("typescript", &["**/*.{ts,mts,cts}"]),
+    ("javascript", &["**/*.{js,mjs,cjs}"]),
+    ("react", &["**/*.{tsx,jsx}"]),
+    ("go", &["**/*.go"]),
+    ("gdscript", &["**/*.gd"]),
+    ("swift", &["**/*.swift"]),
+    ("csharp", &["**/*.cs"]),
+    ("shell", &["**/*.sh"]),
+];
 
 impl Level {
     pub fn as_str(self) -> &'static str {
@@ -84,11 +108,14 @@ struct Front {
 
 pub fn parse(stem: &str, level: Level, source: &Path, text: &str) -> Result<Rule> {
     let (front_text, after) = split_frontmatter(text)?;
-    let front: Front = if front_text.trim().is_empty() {
-        Front::default()
+    let mut extra: Mapping = if front_text.trim().is_empty() {
+        Mapping::new()
     } else {
         serde_yaml::from_str(front_text).context("parsing the frontmatter")?
     };
+    let front: Front = serde_yaml::from_value(Value::Mapping(extra.clone()))
+        .context("parsing the frontmatter")?;
+    extra.retain(|key, _| !key.as_str().is_some_and(|k| KNOWN_KEYS.contains(&k)));
     if let Some(format) = front.format.filter(|f| *f > FORMAT) {
         bail!("this horch is too old for rule format {format}");
     }
@@ -113,7 +140,45 @@ pub fn parse(stem: &str, level: Level, source: &Path, text: &str) -> Result<Rule
         text_sha: sha256_bytes(after.as_bytes()).hex(),
         missing,
         bytes: text.len(),
+        extra,
     })
+}
+
+pub fn to_text(rule: &Rule, extra: &Mapping) -> String {
+    let mut front = Mapping::new();
+    front.insert("horch-rule".into(), FORMAT.into());
+    front.insert("id".into(), rule.id.as_str().into());
+    front.insert("language".into(), rule.language.as_str().into());
+    front.insert("paths".into(), strings(&rule.paths));
+    front.insert("state".into(), rule.state.as_str().into());
+    if let Some(kind) = &rule.kind {
+        front.insert("kind".into(), kind.as_str().into());
+    }
+    if !rule.detects.is_empty() {
+        front.insert("detects".into(), strings(&rule.detects));
+    }
+    if let Some(replaces) = &rule.replaces {
+        front.insert("replaces".into(), replaces.as_str().into());
+    }
+    front.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let yaml = serde_yaml::to_string(&front).unwrap_or_default();
+    let body = if rule.body.is_empty() {
+        String::new()
+    } else {
+        format!("\n{}\n", rule.body)
+    };
+    format!("---\n{yaml}---\n\n# {}\n{body}", rule.title)
+}
+
+pub fn default_paths(language: &str) -> Option<&'static [&'static str]> {
+    DEFAULT_PATHS
+        .iter()
+        .find(|(name, _)| *name == language)
+        .map(|(_, paths)| *paths)
+}
+
+fn strings(items: &[String]) -> Value {
+    Value::Sequence(items.iter().map(|s| s.as_str().into()).collect())
 }
 
 pub fn problems(rule: &Rule, max_rule_bytes: usize) -> Vec<String> {
@@ -220,6 +285,49 @@ mod tests {
             );
         }
         assert!(!found.iter().any(|p| p.contains("'paths'")), "{found:?}");
+    }
+
+    const FULL_RULE: &str = "---\nhorch-rule: 1\nid: rust-one-job\nlanguage: rust\npaths:\n- '**/*.rs'\nstate: archived\nkind: do\ndetects:\n- S:two-jobs\nalwaysApply: false\nowner: team-a\n---\n\n# Give each function 1 job.\n\nA reader trusts the name.\n\nBad: `fn a_and_b()`.\n";
+
+    #[test]
+    fn to_text_then_parse_gives_the_same_rule() {
+        let source = Path::new("/r/rust-one-job.md");
+        let rule = parse("rust-one-job", Level::User, source, FULL_RULE).unwrap();
+        let text = to_text(&rule, &rule.extra);
+        assert_eq!(text, FULL_RULE);
+        assert_eq!(
+            parse("rust-one-job", Level::User, source, &text).unwrap(),
+            rule
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_is_written_back_unchanged() {
+        let rule = parse(
+            "rust-one-job",
+            Level::User,
+            Path::new("/r/rust-one-job.md"),
+            CLAUDE_RULE,
+        )
+        .unwrap();
+        let filled = Rule {
+            language: "rust".into(),
+            ..rule.clone()
+        };
+        let text = to_text(&filled, &rule.extra);
+        assert!(
+            text.starts_with("---\nhorch-rule: 1\nid: rust-one-job\nlanguage: rust\npaths:\n- '**/*.rs'\nstate: active\nalwaysApply: false\n---\n"),
+            "{text}"
+        );
+        assert!(!text.contains("kind:"), "{text}");
+        assert!(!text.contains("replaces:"), "{text}");
+    }
+
+    #[test]
+    fn default_paths_knows_rust_and_refuses_an_unknown_language() {
+        assert_eq!(default_paths("rust"), Some(&["**/*.rs"][..]));
+        assert_eq!(default_paths("react"), Some(&["**/*.{tsx,jsx}"][..]));
+        assert_eq!(default_paths("cobol"), None);
     }
 
     #[test]

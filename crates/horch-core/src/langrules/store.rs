@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 
-use super::rule::{self, Level, Rule};
+use super::rule::{self, Level, Rule, State};
+use crate::fsx;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -43,6 +44,7 @@ pub struct Loaded {
 const CONFIG_FORMAT: u64 = 1;
 const CONFIG_FILE: &str = "config.yaml";
 const PROPOSALS: &str = "proposals";
+const RULE_FILE_MODE: u32 = 0o644;
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -85,6 +87,29 @@ pub fn load(user_root: &Path, project_root: Option<&Path>) -> Loaded {
         .rules
         .sort_by(|a, b| (a.level, &a.id).cmp(&(b.level, &b.id)));
     loaded
+}
+
+pub fn write_rule(store_root: &Path, rule: &Rule) -> Result<Rule> {
+    let folder = match rule.state {
+        State::Proposed => store_root.join(PROPOSALS),
+        State::Active | State::Archived => store_root.to_path_buf(),
+    };
+    let path = folder.join(format!("{}.md", rule.id));
+    let text = rule::to_text(rule, &rule.extra);
+    let written = rule::parse(&rule.id, rule.level, &path, &text)?;
+    let max_rule_bytes = load_config(store_root, None)?.max_rule_bytes;
+    let found = rule::problems(&written, max_rule_bytes);
+    if !found.is_empty() {
+        bail!("rule '{}' is not written: {}", rule.id, found.join("; "));
+    }
+    fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
+    fsx::write_atomic(&path, text.as_bytes(), RULE_FILE_MODE)?;
+    Ok(written)
+}
+
+pub fn delete_rule(store_root: &Path, id: &str) -> Result<()> {
+    let path = store_root.join(format!("{id}.md"));
+    fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))
 }
 
 pub fn store_root<'a>(
@@ -181,6 +206,39 @@ mod tests {
 
     fn rule_text(id: &str) -> String {
         format!("---\nhorch-rule: 1\nid: {id}\nlanguage: rust\npaths: [\"**/*.rs\"]\nstate: active\n---\n# Rule {id}.\n")
+    }
+
+    fn parsed(id: &str, text: &str) -> Rule {
+        rule::parse(id, Level::User, Path::new("in.md"), text).unwrap()
+    }
+
+    #[test]
+    fn write_rule_refuses_a_rule_with_problems_and_writes_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        let bad = rule_text("rust-b").replace("**/*.rs", "src/*.rs");
+        let err = format!("{:#}", write_rule(home.path(), &parsed("rust-b", &bad)).unwrap_err());
+        assert!(err.contains("pattern 'src/*.rs'"), "{err}");
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn write_then_load_gives_the_rule() {
+        let home = tempfile::tempdir().unwrap();
+        let active = parsed("rust-b", &rule_text("rust-b"));
+        let written = write_rule(home.path(), &active).unwrap();
+        assert_eq!(written.source, home.path().join("rust-b.md"));
+        let proposal = parsed(
+            "rust-c",
+            &rule_text("rust-c").replace("state: active", "state: proposed"),
+        );
+        let path = write_rule(home.path(), &proposal).unwrap().source;
+        assert_eq!(path, home.path().join("proposals").join("rust-c.md"));
+        let loaded = load(home.path(), None);
+        assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+        assert_eq!(loaded.rules[0], written);
+        assert_eq!(loaded.rules[1].id, "rust-c");
+        delete_rule(home.path(), "rust-b").unwrap();
+        assert_eq!(load(home.path(), None).rules.len(), 1);
     }
 
     #[test]
