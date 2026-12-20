@@ -792,7 +792,8 @@ function recordCall(calls, name, answer, ...args) {
 const recorder = (calls, name, answer) => recordCall.bind(null, calls, name, answer);
 const noRows = () => ({ rows: [] });
 const noTask = () => Promise.reject(new Error('no task'));
-const runsApi = (calls, list) => ({ runsList: recorder(calls, 'runsList', () => list), runBoard: recorder(calls, 'runBoard', boardFor), runTask: recorder(calls, 'runTask', noTask), agents: recorder(calls, 'agents', noRows) });
+const noGroups = () => ({ groups: [] });
+const runsApi = (calls, list) => ({ runsList: recorder(calls, 'runsList', () => list), runBoard: recorder(calls, 'runBoard', boardFor), runMap: recorder(calls, 'runMap', noGroups), runTask: recorder(calls, 'runTask', noTask), agents: recorder(calls, 'agents', noRows) });
 
 function pushTagged(list, tag, ...args) {
   list.push([tag, ...args]);
@@ -858,8 +859,12 @@ test('the ideas before build group stays open after a repaint', async () => {
 
 test('the stored Map choice opens the Map tab and the URL board overrides it', async () => {
   const stored = { 'horch.telemetry.runBoard.view': 'map' };
-  assert.equal((await renderedRuns('?view=runs', { stored })).data.state.board, 'map');
-  assert.equal((await renderedRuns('?view=runs&board=verdict', { stored })).data.state.board, 'verdict');
+  const fromStorage = await renderedRuns('?view=runs', { stored });
+  assert.equal(fromStorage.data.state.board, 'map');
+  assert.deepEqual(fromStorage.calls.find(call => call[0] === 'runMap').slice(0, 3), ['runMap', 'alpha', { scope: 'run', as_of: '' }]);
+  const fromUrl = await renderedRuns('?view=runs&board=verdict', { stored });
+  assert.equal(fromUrl.data.state.board, 'verdict');
+  assert.ok(!fromUrl.calls.some(call => call[0] === 'runMap'));
 });
 
 test('a mode, tab and run click change the URL state and the tab click is remembered', async () => {
