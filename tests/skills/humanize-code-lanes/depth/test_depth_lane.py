@@ -118,6 +118,14 @@ class CategoryTest(DepthRepo):
 
 
 class OutputTest(DepthRepo):
+    def test_each_candidate_has_the_envelope_fields_of_the_ab_contract(self):
+        fields = {"lane", "id", "type", "path", "start_line", "end_line", "function", "evidence", "reading", "proposed_outcome"}
+        self.assertTrue(self.core["candidates"])
+        for found in self.core["candidates"]:
+            self.assertEqual(set(found), fields)
+            self.assertEqual(found["lane"], "A")
+            self.assertIsInstance(found["evidence"], dict)
+
     def test_two_runs_write_the_same_bytes(self):
         analyze(self.root, "src/core.rs", "src", "one.json")
         analyze(self.root, "src/core.rs", "src", "two.json")

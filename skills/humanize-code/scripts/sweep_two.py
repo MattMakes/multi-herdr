@@ -6,6 +6,7 @@ import subprocess
 import config
 import shape
 from history import Git, Lineage, changed_functions, file_history
+from sweep_one import candidate as shape_candidate
 from workspace import adapter_for, fail, load_population, scope_files
 
 SHORT_SHA = 10
@@ -69,13 +70,15 @@ def sweep_two(sweep1, repo, max_commits):
     context = Evidence(sweep1, repo, max_commits)
     found = [with_evidence(candidate, context) for candidate in sweep1["candidates"]]
     found += hidden_partner_candidates(sweep1, context)
+    ordered = sorted(map(with_reading, found), key=lambda item: report_order(item, context))
     return {
         **{key: sweep1[key] for key in SWEEP1_FIELDS},
+        "lane": "S",
         "command": "sweep2",
         "config": {**sweep1["config"], "max_commits": max_commits},
         "history": history_rows(context.histories),
         "rules": config.READINGS,
-        "candidates": sorted(map(with_reading, found), key=report_order),
+        "candidates": numbered(ordered),
     }
 
 
@@ -266,24 +269,22 @@ def is_partner(partner, shas):
 
 
 def hidden_order(candidate):
-    return (-candidate["evidence"]["h6"]["shared"], candidate["id"])
+    return (-candidate["evidence"]["h6"]["shared"], candidate["key"])
 
 
 def hidden_candidate(record, partner, shas, context):
     h6 = {"shared": len(shas), "similarity": shape.similarity(record, partner), "commits": [short(sha) for sha in shas]}
-    return {
-        "id": f"hidden_partner:{record.id}|{partner.id}",
-        "type": "hidden_partner",
-        "functions": [record.id, partner.id],
-        "path": record.path,
-        "line": record.start_line,
-        "evidence": {"h6": h6, "h7": purity([record.id, partner.id], context)},
-    }
+    evidence = {"h6": h6, "h7": purity([record.id, partner.id], context)}
+    return shape_candidate("hidden_partner", f"{record.id}|{partner.id}", [record, partner], record, evidence)
 
 
-def with_reading(candidate):
-    rule = READING_BY_NAME[reading_of(candidate)]
-    return {**candidate, "reading": rule["reading"], "outcome": rule["outcome"], "tier": rule["tier"], "score": score_of(candidate)}
+def with_reading(found):
+    rule = READING_BY_NAME[reading_of(found)]
+    return {**found, "reading": rule["reading"], "proposed_outcome": rule["outcome"], "tier": rule["tier"]}
+
+
+def numbered(found):
+    return [{**item, "id": f"S-{number:03d}"} for number, item in enumerate(found, start=1)]
 
 
 def reading_of(candidate):
@@ -321,8 +322,12 @@ def split_score(evidence):
     return sum(row["exclusive_commits"] for row in evidence["h3"]["components"])
 
 
-def report_order(candidate):
-    return (config.TIER_ORDER.index(candidate["tier"]), -candidate["score"], candidate["path"], candidate["line"], candidate["id"])
+def report_order(found, context):
+    records = [context.record(function_id) for function_id in found["functions"]]
+    across_files = len({record.path for record in records}) > 1
+    lines = sum(record.end_line - record.start_line + 1 for record in records)
+    rank = (config.TIER_ORDER.index(found["tier"]), -score_of(found), across_files, lines)
+    return (*rank, found["path"], found["start_line"], found["key"])
 
 
 EVIDENCE_BUILDERS = {"unify": unify_evidence, "split": split_evidence}

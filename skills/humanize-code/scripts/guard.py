@@ -84,7 +84,7 @@ def is_worse_function(metric, old, new):
 
 def row(metric, scope, before, after, worse):
     direction = "worse" if worse else "same" if before == after else "changed"
-    return {"metric": metric, "scope": scope, "before": before, "after": after, "direction": direction}
+    return {"metric": metric, "scope": scope, "before": before, "after": after, "direction": direction, "worse": worse}
 
 
 def worse_lines(result):

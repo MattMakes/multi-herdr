@@ -55,7 +55,7 @@ def sweep_candidates(pairs, population, target_path):
 
 
 def candidate_order(candidate):
-    return (candidate["path"], candidate["line"], candidate["type"], candidate["id"])
+    return (candidate["path"], candidate["start_line"], candidate["type"], candidate["key"])
 
 
 def function_row(record, population):
@@ -112,11 +112,14 @@ def unify_evidence(a, b, ratio):
 
 def candidate(kind, key, records, anchor, evidence):
     return {
-        "id": f"{kind}:{key}",
+        "lane": "S",
+        "key": f"{kind}:{key}",
         "type": kind,
         "functions": [record.id for record in records],
         "path": anchor.path,
-        "line": anchor.start_line,
+        "start_line": anchor.start_line,
+        "end_line": anchor.end_line,
+        "function": anchor.qualified_name,
         "evidence": evidence,
     }
 

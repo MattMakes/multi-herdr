@@ -32,7 +32,7 @@ class UsageErrorTest(unittest.TestCase):
         self.assert_usage_error("sweep1", "--file", "similar.rs")
 
     def test_missing_input_file(self):
-        self.assert_usage_error("report", "--sweep2", "absent.json", "--out", "x.md")
+        self.assert_usage_error("report", "--input", "absent.json", "--out", "x.md")
 
     def test_input_that_is_not_json(self):
         self.assert_usage_error("sweep2", "--sweep1", "similar.rs", "--repo", ".", "--out", "x.json")
@@ -53,7 +53,7 @@ class SweepOneTest(unittest.TestCase):
     def test_unify_candidate_carries_shape_evidence(self):
         result = self.sweep("one.json")
         unify = [c for c in result["candidates"] if c["type"] == "unify"]
-        self.assertEqual([c["id"] for c in unify], ["unify:src/similar.rs::total_price|src/similar.rs::total_weight"])
+        self.assertEqual([c["key"] for c in unify], ["unify:src/similar.rs::total_price|src/similar.rs::total_weight"])
         self.assertEqual(unify[0]["evidence"]["m1"]["band"], "same")
         self.assertIn("structural_holes", unify[0]["evidence"]["m2"])
 
@@ -104,10 +104,18 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stderr)
         worse = [r for r in read_json(self.out)["rows"] if r["direction"] == "worse"]
         self.assertIn(
-            {"metric": "bool_params", "scope": "format_name", "before": 0, "after": 1, "direction": "worse"},
+            {"metric": "bool_params", "scope": "format_name", "before": 0, "after": 1, "direction": "worse", "worse": True},
             worse,
         )
         self.assertIn("bool_params format_name", done.stdout)
+
+    def test_each_row_has_the_fields_of_the_ab_contract(self):
+        self.guard("guard_before.rs", "guard_after.rs")
+        rows = read_json(self.out)["rows"]
+        self.assertTrue(rows)
+        for found in rows:
+            self.assertLessEqual({"metric", "scope", "before", "after", "worse"}, set(found))
+            self.assertIsInstance(found["worse"], bool)
 
     def test_unchanged_file_passes(self):
         done = self.guard("guard_before.rs", "guard_before.rs")

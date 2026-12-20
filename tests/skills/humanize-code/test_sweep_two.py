@@ -18,7 +18,7 @@ class SweepTwoTest(unittest.TestCase):
         second = run_tool("sweep2", "--sweep1", "sweep1.json", "--repo", ".", "--out", "sweep2.json", cwd=cls.root)
         assert second.returncode == 0, second.stderr
         cls.result = read_json(cls.sweep2)
-        cls.by_id = {c["id"]: c for c in cls.result["candidates"]}
+        cls.by_id = {c["key"]: c for c in cls.result["candidates"]}
 
     @classmethod
     def tearDownClass(cls):
@@ -86,13 +86,25 @@ class SweepTwoTest(unittest.TestCase):
         self.assertEqual(cut.returncode, 0, cut.stderr)
         self.assertEqual(read_json(self.root / "cut.json")["history"]["src/lib.rs"], {"commits_read": 3, "truncated": True})
 
+    def test_each_candidate_has_the_envelope_fields_of_the_ab_contract(self):
+        fields = {"lane", "id", "type", "path", "start_line", "end_line", "function", "evidence", "reading", "proposed_outcome"}
+        found = self.result["candidates"]
+        self.assertEqual(self.result["lane"], "S")
+        self.assertEqual([c["id"] for c in found], [f"S-{n:03d}" for n in range(1, len(found) + 1)])
+        for item in found:
+            self.assertLessEqual(fields, set(item))
+            self.assertIsInstance(item["evidence"], dict)
+
+    def test_no_score_is_written(self):
+        self.assertFalse(any("score" in c for c in self.result["candidates"]))
+
     def test_sweep_two_is_deterministic(self):
         again = run_tool("sweep2", "--sweep1", "sweep1.json", "--repo", ".", "--out", "again.json", cwd=self.root)
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual((self.root / "again.json").read_bytes(), self.sweep2.read_bytes())
 
     def test_report_orders_history_confirmed_first(self):
-        done = run_tool("report", "--sweep2", "sweep2.json", "--out", "report.md", cwd=self.root)
+        done = run_tool("report", "--input", "sweep2.json", "--out", "report.md", cwd=self.root)
         self.assertEqual(done.returncode, 0, done.stderr)
         text = (self.root / "report.md").read_text()
         self.assertLess(text.index("same-duck"), text.index("young-twin"))

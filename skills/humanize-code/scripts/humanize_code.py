@@ -16,6 +16,9 @@ from unchanged_tests import changed_tests
 from workspace import fail, git_root, require_file
 
 
+LANES = ("A", "S", "C")
+
+
 class OneLineParser(argparse.ArgumentParser):
     def error(self, message):
         fail(message)
@@ -57,7 +60,7 @@ def sweep2_arguments(parser):
 
 
 def report_arguments(parser):
-    parser.add_argument("--sweep2", required=True)
+    parser.add_argument("--input", nargs="+", action="extend", required=True)
     parser.add_argument("--out", required=True)
     parser.set_defaults(run=run_report)
 
@@ -101,7 +104,11 @@ def run_sweep2(args):
 
 
 def run_report(args):
-    write_text(args.out, render_report(read_output(args.sweep2, "sweep2")))
+    outputs = [read_lane_output(path) for path in args.input]
+    lanes = [output["lane"] for output in outputs]
+    if len(set(lanes)) < len(lanes):
+        fail(f"2 inputs of 1 lane: {', '.join(sorted(lanes))}")
+    write_text(args.out, render_report(outputs))
     return 0
 
 
@@ -112,14 +119,26 @@ def run_guard(args):
     return 1 if result["worse"] else 0
 
 
+def read_lane_output(path):
+    data = read_json_file(path)
+    is_lane = isinstance(data, dict) and isinstance(data.get("candidates"), list)
+    lane = data.get("lane") if is_lane else None
+    is_shape_evidence = lane != "S" or data.get("command") == "sweep2"
+    return data if lane in LANES and is_shape_evidence else fail(f"not the output of sweep2 or a lane analyser: {path}")
+
+
 def read_output(path, command):
-    text = require_file(path).read_text(errors="replace")
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        data = None
+    data = read_json_file(path)
     is_output = isinstance(data, dict) and data.get("command") == command
     return data if is_output else fail(f"not a {command} output: {path}")
+
+
+def read_json_file(path):
+    text = require_file(path).read_text(errors="replace")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return None
 
 
 def json_text(data):

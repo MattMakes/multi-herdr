@@ -1,9 +1,12 @@
 from collections import Counter, defaultdict
+import json
 
 from config import FAMILY_MIN_FUNCTIONS
 
+LANE_ORDER = ("A", "S", "C")
+LANE_TITLES = {"A": "Lane A: depth", "S": "Lane S: shape", "C": "Lane C: complexity"}
 FAMILY_INTRO = [
-    "## Shape families",
+    "### Shape families",
     "",
     "Functions linked by unify pairs. Young-twin pairs inside a family have no section below.",
     "",
@@ -15,17 +18,85 @@ TIER_TITLES = {
 }
 
 
-def render_report(sweep2):
+def render_report(outputs):
+    ordered = sorted(outputs, key=lambda output: LANE_ORDER.index(output["lane"]))
+    lanes = ", ".join(output["lane"] for output in ordered)
+    head = ["# humanize-code report", "", f"- Lanes, in run order: {lanes}", "- Each section is 1 candidate at 1 place. No score sums them.", ""]
+    body = [line for output in ordered for line in LANE_RENDERERS[output["lane"]](output)]
+    return "\n".join(head + body).rstrip() + "\n"
+
+
+def shape_lines(sweep2):
     families = shape_families(sweep2["candidates"])
     family_of = family_index(families)
     shown = [candidate for candidate in sweep2["candidates"] if not is_folded(candidate, family_of)]
-    lines = [
+    return [
         *summary_lines(sweep2, len(shown)),
         *family_lines(families, family_readings(family_of, sweep2["candidates"])),
         *section_lines(shown),
         *rule_lines(sweep2),
     ]
-    return "\n".join(lines).rstrip() + "\n"
+
+
+def depth_lines(output):
+    numbers = [f"- {key}: `{compact(value)}`" for key, value in sorted(output["numbers"].items())]
+    head = [
+        f"## {LANE_TITLES['A']}",
+        "",
+        f"- File: `{output['file']}`",
+        f"- Scope: {', '.join(f'`{folder}`' for folder in output['scope'])}",
+        f"- Candidates: {len(output['candidates'])}",
+        "",
+        "### Numbers",
+        "",
+        *numbers,
+        "",
+    ]
+    return head + plain_sections(output["candidates"], depth_evidence) + limit_lines(output["notes"])
+
+
+def complexity_lines(output):
+    severities = Counter(found["evidence"]["severity"] for found in output["candidates"])
+    counts = ", ".join(f"{severity} {count}" for severity, count in sorted(severities.items())) or "none"
+    head = [f"## {LANE_TITLES['C']}", "", f"- Candidates: {len(output['candidates'])} ({counts})", ""]
+    return head + plain_sections(output["candidates"], complexity_evidence)
+
+
+def plain_sections(candidates, evidence_text):
+    return [line for found in candidates for line in plain_section(found, evidence_text)]
+
+
+def plain_section(found, evidence_text):
+    return [
+        f"#### {found['id']}. {found['type']}: `{found['function'] or found['path']}`",
+        "",
+        f"- Where: {place(found)}",
+        f"- Reading: {found['reading']}",
+        f"- Proposed outcome: {found['proposed_outcome']}",
+        *evidence_text(found["evidence"]),
+        "",
+    ]
+
+
+def place(found):
+    span = found["start_line"] if found["end_line"] in (None, found["start_line"]) else f"{found['start_line']}-{found['end_line']}"
+    return f"`{found['path']}` line {span}"
+
+
+def depth_evidence(evidence):
+    return [f"- {key}: `{compact(value)}`" for key, value in sorted(evidence.items())]
+
+
+def complexity_evidence(evidence):
+    return [f"- {evidence['metric']}: {evidence['value']}, threshold {evidence['threshold']}, severity {evidence['severity']}"]
+
+
+def compact(value):
+    return json.dumps(value, sort_keys=True, separators=(", ", ": "))
+
+
+def limit_lines(notes):
+    return ["### Limits", "", *(f"- {note}" for note in notes), ""]
 
 
 def family_index(families):
@@ -37,8 +108,9 @@ def summary_lines(sweep2, shown):
     target = history.get(sweep2["target"], {"commits_read": 0, "truncated": False})
     scope = ", ".join(f"`{folder}`" for folder in sweep2["scope"])
     return [
-        f"# humanize-code report: `{sweep2['target']}`",
+        f"## {LANE_TITLES['S']}",
         "",
+        f"- Target: `{sweep2['target']}`",
         f"- Scope: {scope}",
         f"- History: {target['commits_read']} commits of the target file; file histories read: {len(history)}",
         f"- Cut by --max-commits {sweep2['config']['max_commits']}: {cut_files(history)}",
@@ -73,14 +145,13 @@ def connected(members, neighbours):
 
 
 def section_lines(shown):
-    tiers = [None] + [candidate["tier"] for candidate in shown]
-    numbered = enumerate(shown, start=1)
-    return [line for number, found in numbered for line in numbered_lines(number, found, tiers[number - 1])]
+    previous = [None] + [candidate["tier"] for candidate in shown]
+    return [line for found, tier in zip(shown, previous) for line in tiered_lines(found, tier)]
 
 
-def numbered_lines(number, candidate, previous_tier):
-    heading = [f"## {TIER_TITLES[candidate['tier']]}", ""] if candidate["tier"] != previous_tier else []
-    return heading + candidate_lines(number, candidate)
+def tiered_lines(candidate, previous_tier):
+    heading = [f"### {TIER_TITLES[candidate['tier']]}", ""] if candidate["tier"] != previous_tier else []
+    return heading + candidate_lines(candidate)
 
 
 def is_folded(candidate, family_of):
@@ -110,16 +181,16 @@ def family_lines(families, readings):
 def family_section(number, members, readings):
     counts = ", ".join(f"{reading} {count}" for reading, count in sorted(readings.items()))
     names = ", ".join(f"`{function_name(member)}`" for member in members)
-    return [f"### Family {number}: {len(members)} functions, {sum(readings.values())} pairs ({counts})", "", names, ""]
+    return [f"#### Family {number}: {len(members)} functions, {sum(readings.values())} pairs ({counts})", "", names, ""]
 
 
-def candidate_lines(number, candidate):
+def candidate_lines(candidate):
     names = " and ".join(f"`{function_name(function_id)}`" for function_id in candidate["functions"])
     head = [
-        f"### {number}. {candidate['reading']}: {candidate['type']} {names}",
+        f"#### {candidate['id']}. {candidate['reading']}: {candidate['type']} {names}",
         "",
-        f"- Where: `{candidate['path']}` line {candidate['line']}",
-        f"- Proposed outcome: {candidate['outcome']}",
+        f"- Where: {place(candidate)}",
+        f"- Proposed outcome: {candidate['proposed_outcome']}",
     ]
     return head + evidence_lines(candidate["evidence"]) + [""]
 
@@ -221,9 +292,9 @@ def format_h7(value):
 
 
 def rule_lines(sweep2):
-    lines = ["## Reading rules", "", "| reading | candidate | rule | proposed outcome |", "|---|---|---|---|"]
+    lines = ["### Reading rules", "", "| reading | candidate | rule | proposed outcome |", "|---|---|---|---|"]
     lines += [f"| {r['reading']} | {r['type']} | {r['rule']} | {r['outcome']} |" for r in sweep2["rules"]]
-    return lines + ["", "## Limits", ""] + [f"- {note}" for note in sweep2["notes"]] + [""]
+    return lines + [""] + limit_lines(sweep2["notes"])
 
 
 EVIDENCE_FORMATS = {
@@ -242,3 +313,5 @@ EVIDENCE_FORMATS = {
     "h6": format_h6,
     "h7": format_h7,
 }
+
+LANE_RENDERERS = {"A": depth_lines, "S": shape_lines, "C": complexity_lines}
