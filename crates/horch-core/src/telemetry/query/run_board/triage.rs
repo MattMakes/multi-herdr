@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use super::headline::duration_text;
 use super::replay::{paths_overlap, seconds};
 use super::types::{
     EventRow, Fact, Milestone, TaskRow, TriageVerdict, WaitKind, WaitSegment, WorkerRow,
@@ -458,8 +459,8 @@ fn idle(run: &Run<'_, '_>) -> Option<Problem> {
         unit: WALL_H,
         duration_s: gaps.iter().map(|(from, to)| seconds(*from, *to)).sum(),
         evidence: format!(
-            "{} gaps with no worker over 1 h, longest {}",
-            gaps.len(),
+            "{} with no worker over 1 h, longest {}",
+            count_text(gaps.len(), "gap"),
             duration_text(longest)
         ),
         preventable_by: vec!["operator", "orchestrator"],
@@ -468,21 +469,29 @@ fn idle(run: &Run<'_, '_>) -> Option<Problem> {
 }
 
 fn idle_gaps(run: &Run<'_, '_>) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
-    let mut claims = claim_spans(run.index, run.end);
+    let end = idle_end(run);
+    let mut claims = claim_spans(run.index, end);
     claims.sort_unstable();
     let mut gaps = Vec::new();
     let mut cursor = run.start;
     for (from, to) in claims {
         if from > cursor {
-            gaps.push((cursor, from.min(run.end)));
+            gaps.push((cursor, from.min(end)));
         }
         cursor = cursor.max(to);
     }
-    if run.end > cursor {
-        gaps.push((cursor, run.end));
+    if end > cursor {
+        gaps.push((cursor, end));
     }
     gaps.retain(|(from, to)| seconds(*from, *to) > IDLE_GAP_S);
     gaps
+}
+
+fn idle_end(run: &Run<'_, '_>) -> DateTime<Utc> {
+    let finishes: Option<Vec<DateTime<Utc>>> = run.work().map(|t| t.finished_at).collect();
+    finishes
+        .and_then(|f| f.into_iter().max())
+        .map_or(run.end, |last| last.clamp(run.start, run.end))
 }
 
 struct TaskCost<'a> {
@@ -497,33 +506,37 @@ fn task_problem(
     costs: Vec<TaskCost<'_>>,
     link: Option<String>,
 ) -> Option<Problem> {
-    let worst = costs
-        .iter()
-        .max_by_key(|c| (c.seconds, std::cmp::Reverse(c.task.seq)))?;
+    let worst = worst_cost(&costs)?;
     Some(Problem {
         kind,
         unit,
         duration_s: costs.iter().map(|c| c.seconds).sum(),
-        evidence: format!(
-            "{} tasks, worst {} at {}",
-            costs.len(),
-            label(worst.task),
-            duration_text(worst.seconds)
-        ),
+        evidence: task_evidence(&costs, "")?,
         preventable_by,
         link: link.or_else(|| Some(format!("task:{}", label(worst.task)))),
     })
 }
 
-fn duration_text(seconds: u64) -> String {
-    if seconds < 60 {
-        return format!("{seconds} s");
-    }
-    let minutes = (seconds + 30) / 60;
-    match (minutes / 60, minutes % 60) {
-        (0, m) => format!("{m} min"),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m:02}"),
+fn worst_cost<'c, 'a>(costs: &'c [TaskCost<'a>]) -> Option<&'c TaskCost<'a>> {
+    costs
+        .iter()
+        .max_by_key(|c| (c.seconds, std::cmp::Reverse(c.task.seq)))
+}
+
+fn task_evidence(costs: &[TaskCost<'_>], what_happened: &str) -> Option<String> {
+    let worst = worst_cost(costs)?;
+    Some(format!(
+        "{}{what_happened}, worst {} at {}",
+        count_text(costs.len(), "task"),
+        label(worst.task),
+        duration_text(worst.seconds)
+    ))
+}
+
+fn count_text(count: usize, noun: &str) -> String {
+    match count {
+        1 => format!("1 {noun}"),
+        n => format!("{n} {noun}s"),
     }
 }
 
@@ -544,7 +557,7 @@ fn costs<'a>(run: &Run<'_, 'a>, cost: impl Fn(&'a TaskRow) -> u64) -> Vec<TaskCo
 fn ready_no_worker(run: &Run<'_, '_>) -> Option<Problem> {
     let mut rows = costs(run, |t| run.waited(&t.task_id, &[WaitKind::NoWorker]));
     rows.retain(|c| c.seconds >= NO_WORKER_MIN_S);
-    task_problem("ready_no_worker", TASK_H, vec!["unknown"], rows, None)
+    task_problem("ready_no_worker", TASK_H, vec!["orchestrator"], rows, None)
 }
 
 fn blocked_by(run: &Run<'_, '_>) -> Option<Problem> {
@@ -560,6 +573,7 @@ fn dead_workers(run: &Run<'_, '_>) -> Option<Problem> {
         }
         worker_seconds(run, &t.task_id, died)
     });
+    let evidence = task_evidence(&rows, " lost a worker")?;
     let problem = task_problem(
         "dead_workers",
         WORKER_H,
@@ -568,7 +582,7 @@ fn dead_workers(run: &Run<'_, '_>) -> Option<Problem> {
         None,
     )?;
     Some(Problem {
-        evidence: problem.evidence.replace("tasks", "tasks lost a worker"),
+        evidence,
         ..problem
     })
 }
@@ -981,10 +995,18 @@ fn owns(index: &Index<'_>, members: &[&TaskRow], path: &str) -> bool {
 
 fn lane_item(run: &Run<'_, '_>, members: &[&TaskRow]) -> LaneItem {
     let (id, label, link) = match run.index.group_of.get(&members[0].task_id) {
-        Some(g) => (g.clone(), format!("{g} x{}", members.len()), format!("group:{g}")),
+        Some(g) => (
+            g.clone(),
+            format!("{g} x{}", members.len()),
+            format!("group:{g}"),
+        ),
         None => {
             let name = label(members[0]);
-            (members[0].task_id.clone(), name.clone(), format!("task:{name}"))
+            (
+                members[0].task_id.clone(),
+                name.clone(),
+                format!("task:{name}"),
+            )
         }
     };
     let waits: Vec<WaitSegment> = members

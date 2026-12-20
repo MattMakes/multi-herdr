@@ -198,7 +198,7 @@ impl Ledger {
         let first = self.task(&run, 1, "Add the parser", &[CONTENDED]);
         let second = self.task(&run, 2, "Add the printer", &[CONTENDED]);
         self.work(&first, -1990, -1950);
-        self.work(&second, -1950, -1900);
+        self.work(&second, -1050, -1000);
         self.sql(
             "UPDATE runs SET status = 'done', ended_at = ?2, remote = 'origin', pr_number = 42 WHERE run_id = ?1",
             &[&run, &stamp(-1000)],

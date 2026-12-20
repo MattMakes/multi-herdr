@@ -637,7 +637,7 @@
           "duration_s": 33600,
           "evidence": "5 tasks, worst T-9 at 5 h 30",
           "preventable_by": [
-            "unknown"
+            "orchestrator"
           ],
           "link": "task:T-9"
         },
@@ -656,7 +656,7 @@
           "kind": "dead_workers",
           "unit": "worker-h",
           "duration_s": 2400,
-          "evidence": "1 tasks lost a worker, worst T-8 at 40 min",
+          "evidence": "1 task lost a worker, worst T-8 at 40 m",
           "preventable_by": [
             "orchestrator",
             "capacity"

@@ -227,8 +227,8 @@ fn ready_no_worker_outranks_idle_and_idle_counts_only_gaps_over_1_hour() {
     let b = ledger.add("beta", 0);
     ledger.worker(&a, "done", 0, 100);
     ledger.finish(&a, "done", 100);
-    ledger.worker(&b, "done", 130, 200);
-    ledger.finish(&b, "done", 200);
+    ledger.worker(&b, "done", 200, 300);
+    ledger.finish(&b, "done", 300);
     ledger.close(300);
     let triage = ledger.triage();
     assert_eq!(problem_kinds(&triage), ["ready_no_worker", "idle"]);
@@ -238,8 +238,54 @@ fn ready_no_worker_outranks_idle_and_idle_counts_only_gaps_over_1_hour() {
     assert_eq!(idle["preventable_by"], json!(["operator", "orchestrator"]));
     let ready = problem(&triage, "ready_no_worker");
     assert_eq!(ready["unit"], "task-h");
-    assert_eq!(ready["duration_s"], 130 * 60);
+    assert_eq!(ready["duration_s"], 200 * 60);
     assert_eq!(ready["link"], "task:T-2");
+}
+
+#[test]
+fn ready_no_worker_is_preventable_by_the_orchestrator_that_spawns_workers() {
+    let mut ledger = ledger();
+    let a = ledger.add("alpha", 0);
+    ledger.worker(&a, "done", 30, 40);
+    ledger.finish(&a, "done", 40);
+    ledger.close(40);
+    let triage = ledger.triage();
+    assert_eq!(
+        problem(&triage, "ready_no_worker")["preventable_by"],
+        json!(["orchestrator"])
+    );
+}
+
+fn tail_run() -> Ledger {
+    let mut ledger = ledger();
+    let a = ledger.add("alpha", 0);
+    let b = ledger.add("beta", 0);
+    ledger.worker(&a, "done", 0, 50);
+    ledger.finish(&a, "done", 50);
+    ledger.worker(&b, "done", 120, 130);
+    ledger.finish(&b, "done", 130);
+    ledger.close(400);
+    ledger
+}
+
+#[test]
+fn idle_stops_at_the_last_finished_work_task_and_the_tail_is_finished_but_not_closed() {
+    let triage = tail_run().triage();
+    let idle = problem(&triage, "idle");
+    assert_eq!(idle["duration_s"], 70 * 60);
+    assert_eq!(triage["lanes"]["idle_gaps"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        hours(&triage)["finished_but_not_closed"],
+        recorded(270 * 60)
+    );
+}
+
+#[test]
+fn idle_runs_to_the_run_end_while_work_is_still_open() {
+    let mut ledger = tail_run();
+    ledger.add("gamma", 0);
+    let triage = ledger.triage();
+    assert_eq!(problem(&triage, "idle")["duration_s"], (70 + 270) * 60);
 }
 
 #[test]
@@ -599,9 +645,28 @@ fn problem_evidence_gives_durations_in_hours_and_minutes() {
         .as_str()
         .unwrap()
         .to_string();
-    assert_eq!(evidence, "1 tasks lost a worker, worst T-1 at 30 min");
+    assert_eq!(evidence, "1 task lost a worker, worst T-1 at 30 m");
     let idle = sweep_idle_evidence();
-    assert_eq!(idle, "1 gaps with no worker over 1 h, longest 2 h 10");
+    assert_eq!(idle, "1 gap with no worker over 1 h, longest 2 h 10");
+}
+
+#[test]
+fn problem_evidence_counts_more_than_1_in_the_plural() {
+    let mut ledger = tail_run();
+    let c = ledger.add("gamma", 0);
+    ledger.worker(&c, "done", 200, 300);
+    ledger.finish(&c, "done", 300);
+    let triage = ledger.triage();
+    let ready = problem(&triage, "ready_no_worker")["evidence"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(ready, "2 tasks, worst T-3 at 3 h 20");
+    let idle = problem(&triage, "idle")["evidence"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(idle, "2 gaps with no worker over 1 h, longest 1 h 10");
 }
 
 fn sweep_idle_evidence() -> String {
