@@ -1,7 +1,9 @@
+pub mod candidates;
 pub mod deliver;
 pub mod evidence;
 pub mod glob;
 pub mod injections;
+pub mod lessons;
 pub mod mirror;
 pub mod rule;
 pub mod select;
