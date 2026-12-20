@@ -66,7 +66,7 @@ Use one per section; do not chain all of them.
 ## 6. Names, numbers and placeholders
 
 - Real names, logos, quotes and numbers come only from the brief or a source the owner supplied.
-- When the brief has none, write a clearly marked placeholder: visible text such as `[Customer quote, name, role]` and a `TODO` comment in the code. Do not invent a plausible person, company or statistic.
+- When the brief has none, write a clearly marked placeholder: visible text such as `[Customer quote, name, role]`, listed in the task report or handoff. Write no `TODO` comment in the code. Do not invent a plausible person, company or statistic.
 - For invented demo brands, choose a specific, plausible name that fits the domain. Avoid "Acme", "Nexus", "Cloudly", "SmartFlow" and similar.
 - Dates, prices and time zones are written in full ("Tuesday 14 October 2026, 17:00 CET").
 

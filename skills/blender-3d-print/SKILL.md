@@ -99,7 +99,7 @@ A model with a sharp, acute rim (a blade, an ear) fails `wall_thickness` near th
 5. Recalculate normals outward.
 6. Boolean union (EXACT solver) of shells that intersect. A single shell that crosses itself gets a `WARN`; use the voxel remesh.
 7. `--thicken-mm`, then `--remesh-voxel-mm` (it also cleans up crossings that thicken makes), then `--target-tris`.
-8. `--hollow-mm` with drain holes (resin), then `--orient`.
+8. `--orient`, then `--hollow-mm` with drain holes (resin), so the holes go through the bottom of the final orientation.
 9. Drop to bed: centre on X and Y, lowest Z = 0.
 
 Never use voxel remesh as the first answer: it replaces every face, and lettering or fine texture under the voxel size is lost. Try the safe fixes, then fix the source model, then remesh.

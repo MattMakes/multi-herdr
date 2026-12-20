@@ -14,7 +14,7 @@ Turn a product into a brand that people recognize and trust: one idea, said in o
 - Copy or design must be checked against the brand (a consistency audit).
 - A design system needs brand inputs (colors, fonts, tone for UI text).
 
-Not for: generating images, logo renders, or brand boards (use the `design-imagery` skill if available); building tokens and components in code (use `design-system` if available); page-level visual direction (use `art-direction` if available).
+Not for: generating images, logo renders, or brand boards (use the `design-imagery` skill if available); building tokens and components in code (use `design-system` if available); page-level visual direction (use `art-direction` if available). When `horch skills list` does not show one of these skills, do not do its work here: list that part as open work in the report, so the orchestrator routes it.
 
 ## Inputs
 
@@ -49,8 +49,11 @@ If the audience, the category, or the required output is unknown and changes the
 7. **Hand off to code.** Map brand colors and fonts to design tokens (primitive and semantic names) and UI voice to microcopy rules (errors, empty states, buttons).
    Check: a mapping table brand name to token name to value. If the project has a `DESIGN.md`, it and the guidelines agree.
 
-8. **Audit (when asked to review).** Check each surface against the guidelines with the consistency checklist in `references/guidelines-template.md`.
-   Check: a findings table (surface, rule, issue, fix, severity), most severe first.
+8. **Audit (only when the brief asks for a review or for approval of an asset).** Skip this step when the brief asks for neither. Check each surface against the guidelines with the consistency checklist in `references/guidelines-template.md`. For an asset that is about to ship, also run the approval readiness checklist of the same file (purpose, accessibility, technical, legal).
+   Check: a findings table (surface, rule, issue, fix, severity), most severe first, and an approval line for each asset that ships.
+
+9. **Report.** Send the guidelines path or the findings table, the `TODO(owner)` placeholders, the assumptions, and the open work to the orchestrator.
+   Check: the report names each of the 4 items, or says "none".
 
 ## Rules
 
@@ -80,7 +83,7 @@ If the audience, the category, or the required output is unknown and changes the
 
 - `references/voice.md`: load at steps 2 and 4. Messaging framework, positioning templates, voice spectrums, voice chart, tone by context, vocabulary, rewrite method, tests.
 - `references/visual-identity.md`: load at steps 3 and 5. Brand idea and symbol logic by category, logo types and concept methods, logo system rules, color and type roles, industry cues, identity modes, imagery and icon direction.
-- `references/guidelines-template.md`: load at steps 6 and 8. Full brand guidelines document template, asset naming, and the consistency and approval checklists.
+- `references/guidelines-template.md`: load at steps 6 and 8. Full brand guidelines document template, asset naming, the consistency checklist, and the approval readiness checklist that step 8 runs before an asset ships.
 
 ## Worker coordination
 

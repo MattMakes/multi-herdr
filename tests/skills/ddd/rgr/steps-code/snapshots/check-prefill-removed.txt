@@ -1,0 +1,11 @@
+exit 0
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+removed <ROOT>/ddd/09-code/.prefill (pre-fill briefs are scaffolding; ddd code prefill regenerates them)
+
+RESULT: OK
+--- stderr
+--- .prefill
+(absent)

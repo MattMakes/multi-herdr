@@ -1,0 +1,10 @@
+exit 0
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+1 accepted exception(s):
+  i [subscriptions] 'choose-meals' is handled by a transaction-script application service, not an aggregate (upstream decision) — accepted (contract §4.8)
+
+RESULT: OK
+--- stderr

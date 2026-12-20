@@ -1,0 +1,282 @@
+[
+  {
+    "kind": "decision",
+    "step": "connect",
+    "title": "One option only?",
+    "detail": "1 option on the table: A: Only this",
+    "source": "05-connect/connect.json  decisions[D5]",
+    "extra": {
+      "anchor": "D5",
+      "id": "D5",
+      "blocking": false,
+      "kind": "scope",
+      "madeBy": ""
+    }
+  },
+  {
+    "kind": "decision",
+    "step": "connect",
+    "title": "Decision D6",
+    "detail": "No options recorded.",
+    "source": "05-connect/connect.json  decisions[D6]",
+    "extra": {
+      "anchor": "D6",
+      "id": "D6",
+      "blocking": false,
+      "kind": "",
+      "madeBy": ""
+    }
+  },
+  {
+    "kind": "decision",
+    "step": "organise",
+    "title": "One modular monolith or split the warehouse service now?",
+    "detail": "3 options on the table: A: One modular monolith now; fulfilment is a module reached from the warehouse over the network. / B: Split the warehouse service now so packing runs on the warehouse network. / C: One modular monolith with a warehouse module boundary enforced by a fitness test, split when the runtime need is proven.",
+    "source": "06-organise/organise.json  decisions[D1]",
+    "extra": {
+      "anchor": "organise-D1",
+      "id": "D1",
+      "blocking": false,
+      "kind": "topology",
+      "madeBy": "strategist"
+    }
+  },
+  {
+    "kind": "blocking",
+    "step": "discover",
+    "title": "Who signs off on refunds?",
+    "detail": "",
+    "source": "02-discover/discover.json  open_questions[Q7]",
+    "extra": {
+      "owner": "finance",
+      "anchor": "discover-open_questions-Q7",
+      "id": "Q7"
+    }
+  },
+  {
+    "kind": "error",
+    "step": null,
+    "title": "a loose chain error",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "chain",
+      "anchor": null
+    }
+  },
+  {
+    "kind": "error",
+    "step": null,
+    "title": "odd step",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "nowhere",
+      "anchor": null
+    }
+  },
+  {
+    "kind": "error",
+    "step": "decompose",
+    "title": "context billing has no owner",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "decompose",
+      "anchor": "step-decompose"
+    }
+  },
+  {
+    "kind": "error",
+    "step": "balance",
+    "title": "balance repeats this",
+    "detail": "",
+    "source": "ddd balance check",
+    "extra": {
+      "anchor": "balance"
+    }
+  },
+  {
+    "kind": "error",
+    "step": "balance",
+    "title": "run 2 is worse",
+    "detail": "",
+    "source": "ddd balance final",
+    "extra": {
+      "anchor": "balance"
+    }
+  },
+  {
+    "kind": "error",
+    "step": "contracts",
+    "title": "contract choose-meals has no example",
+    "detail": "",
+    "source": "ddd contracts check",
+    "extra": {
+      "anchor": "contracts"
+    }
+  },
+  {
+    "kind": "guess",
+    "step": "understand",
+    "title": "Refunds are rare",
+    "detail": "This one touches refunds, which is the expensive kind to get wrong.",
+    "source": "01-understand/understand.json  assumptions[A7]",
+    "extra": {
+      "costly": true,
+      "anchor": "understand-assumptions-A7",
+      "id": "A7"
+    }
+  },
+  {
+    "kind": "guess",
+    "step": "understand",
+    "title": "Households cook twice a week",
+    "detail": "Overturn it here if it is wrong; every later step assumed it.",
+    "source": "01-understand/understand.json  assumptions[A8]",
+    "extra": {
+      "costly": false,
+      "anchor": "understand-assumptions-A8",
+      "id": "A8"
+    }
+  },
+  {
+    "kind": "guess",
+    "step": "understand",
+    "title": "",
+    "detail": "Overturn it here if it is wrong; every later step assumed it.",
+    "source": "01-understand/understand.json  assumptions[A10]",
+    "extra": {
+      "costly": false,
+      "anchor": "understand-assumptions-A10",
+      "id": "A10"
+    }
+  },
+  {
+    "kind": "stale",
+    "step": "understand",
+    "title": "stale: discover changed after understand",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "understand",
+      "anchor": "step-understand"
+    }
+  },
+  {
+    "kind": "stale",
+    "step": "define",
+    "title": "stale: not a stale kind for errors",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "define",
+      "anchor": "step-define"
+    }
+  },
+  {
+    "kind": "note",
+    "step": "understand",
+    "title": "Step 1 (understand) left a note for step 1 (understand), which never names it.",
+    "detail": "A note without an id",
+    "source": "01-understand/understand.json  notes_for_downstream[undefined]",
+    "extra": {
+      "from": "understand",
+      "to": "understand",
+      "anchor": null
+    }
+  },
+  {
+    "kind": "note",
+    "step": "organise",
+    "title": "Step 1 (understand) left a note for step 6 (organise), which never names it.",
+    "detail": "Carry the cutoff rule forward",
+    "source": "01-understand/understand.json  notes_for_downstream[N7]",
+    "extra": {
+      "from": "understand",
+      "to": "organise",
+      "anchor": "understand-notes_for_downstream-N7",
+      "id": "N7"
+    }
+  },
+  {
+    "kind": "note",
+    "step": "define",
+    "title": "Step 1 (understand) left a note for step 8 (define), which never names it.",
+    "detail": "Carry the cutoff rule forward",
+    "source": "01-understand/understand.json  notes_for_downstream[N7]",
+    "extra": {
+      "from": "understand",
+      "to": "define",
+      "anchor": "understand-notes_for_downstream-N7",
+      "id": "N7"
+    }
+  },
+  {
+    "kind": "note",
+    "step": "code",
+    "title": "Step 1 (understand) left a note for step 9 (code), which never names it.",
+    "detail": "Carry the cutoff rule forward",
+    "source": "01-understand/understand.json  notes_for_downstream[N7]",
+    "extra": {
+      "from": "understand",
+      "to": "code",
+      "anchor": "understand-notes_for_downstream-N7",
+      "id": "N7"
+    }
+  },
+  {
+    "kind": "note",
+    "step": "contracts",
+    "title": "Step 1 (understand) left a note for step 10 (contracts), which never names it.",
+    "detail": "Nobody reads this",
+    "source": "01-understand/understand.json  notes_for_downstream[N8]",
+    "extra": {
+      "from": "understand",
+      "to": "contracts",
+      "anchor": "understand-notes_for_downstream-N8",
+      "id": "N8"
+    }
+  },
+  {
+    "kind": "warning",
+    "step": "connect",
+    "title": "a soft warning",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "connect",
+      "anchor": "step-connect"
+    }
+  },
+  {
+    "kind": "warning",
+    "step": "balance",
+    "title": "balance is uneasy",
+    "detail": "",
+    "source": "ddd balance check",
+    "extra": {
+      "anchor": "balance"
+    }
+  },
+  {
+    "kind": "warning",
+    "step": "balance",
+    "title": "7",
+    "detail": "",
+    "source": "ddd balance final",
+    "extra": {
+      "anchor": "balance"
+    }
+  },
+  {
+    "kind": "warning",
+    "step": "contracts",
+    "title": "contract week-charged is old",
+    "detail": "",
+    "source": "ddd contracts check",
+    "extra": {
+      "anchor": "contracts"
+    }
+  }
+]

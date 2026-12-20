@@ -32,6 +32,9 @@ permission_mode: auto
 #
 # agy asks "Do you trust the contents of this project?" on the first launch in
 # each directory, and horch cannot answer it. Trust the worktree once first.
+skill_links:
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
 ---
 Your tier: ANTIGRAVITY - Google's agy CLI on the operator's Google login.
 General implementation work. Keep changes minimal, and say plainly when a

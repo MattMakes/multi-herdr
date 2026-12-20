@@ -18,3 +18,13 @@ on single meshes but fails on MultiMesh instances.
    pixel counts. Check the visible pixels per instance against the plan, and write the numbers into
    the notes. Acceptance needs numbers, not only images.
 8. Prove the gain with the [Method](../SKILL.md#method) pairs.
+
+## Checks
+
+- Steps 1 and 2: the design names each old parameter and the channel that carries it.
+- Step 3: the full suite passes with the switch off.
+- Step 4: the packed-data tests fail when 1 channel is swapped.
+- Step 5: single meshes render the same with the shader flag off.
+- Step 6: the probe prints node and draw-call counts for both modes.
+- Step 7: the notes hold the visible pixels per instance for near, far and behind cases.
+- Step 8: the A/B report shows the gap and its weak flag.

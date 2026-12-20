@@ -1,0 +1,9 @@
+{
+  "id": "contracts",
+  "title": "Every message, field by field",
+  "lede": "The exact shape of everything that crosses a line.",
+  "body": "<p class=\"x-empty\">Nothing here yet: step 10 (contracts) writes a JSON Schema and one checked example for every message that crosses a party boundary.</p>",
+  "html": "<section id=\"contracts\" class=\"ddd-x x-contracts\" data-count=\"0\" data-empty><header class=\"x-head\"><h2>Every message, field by field</h2><p class=\"x-lede\">The exact shape of everything that crosses a line.</p></header><p class=\"x-empty\">Nothing here yet: step 10 (contracts) writes a JSON Schema and one checked example for every message that crosses a party boundary.</p></section>",
+  "count": 0,
+  "empty": true
+}

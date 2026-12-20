@@ -51,11 +51,19 @@ const LIST_ROUTES = [['series', 'series'], ['breakdown', 'breakdown'], ['invocat
 const listRoute = get => ([name, path]) => [name, (params, signal) => get(path, params, signal)];
 const listRoutes = get => Object.fromEntries(LIST_ROUTES.map(listRoute(get)));
 const snapshotRoute = get => signal => get('snapshot', {}, signal);
+const agentsRoute = get => signal => get('agents', {}, signal);
 const sessionRoute = get => (id, signal) => get(`session/${encodeURIComponent(id)}`, {}, signal);
 const postRoute = (post, path) => body => post(path, body);
+const graphNamed = (get, kind) => (name, params, signal) => get(`skill-graph/${kind}/${encodeURIComponent(name)}`, params, signal);
+const graphRoute = (get, path) => (params, signal) => get(`skill-graph/${path}`, params, signal);
+
+const graphRoutes = get => ({
+  graphSummary: graphRoute(get, 'summary'), graphGaps: graphRoute(get, 'gaps'), graphTeammate: graphNamed(get, 'teammate'), graphSkill: graphNamed(get, 'skill')
+});
 
 const routes = (get, post) => ({
-  ...listRoutes(get), snapshot: snapshotRoute(get), session: sessionRoute(get), override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh')
+  ...listRoutes(get), ...graphRoutes(get), snapshot: snapshotRoute(get), agents: agentsRoute(get), session: sessionRoute(get),
+  override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh'), focus: postRoute(post, 'focus')
 });
 
 export const createApi = ({ fetch, token }) => routes(getter(fetch), poster(fetch, token));

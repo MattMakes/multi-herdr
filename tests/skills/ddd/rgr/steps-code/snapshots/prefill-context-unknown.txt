@@ -1,0 +1,4 @@
+exit 2
+--- stdout
+--- stderr
+error: no bounded context 'ghost' in decompose.json

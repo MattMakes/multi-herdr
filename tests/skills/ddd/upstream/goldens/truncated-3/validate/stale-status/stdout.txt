@@ -1,0 +1,21 @@
+DDD workspace: <DDD_DIR>
+project=mealkit mode=auto depth=light scale_target={"deployables_min": 1, "deployables_max": 3, "teams": 1, "notes": "solo dev"}
+step        status    json  open Q  err  warn  updated
+understand  done      yes   1       0    0     <TS>
+discover    done      yes   1       0    0     <TS>
+decompose   stale     yes   1       0    1     <TS>
+strategize  pending   -     0       0    0     
+connect     pending   -     0       0    0     
+organise    pending   -     0       0    0     
+balance     pending   -     0       0    0     
+define      pending   -     0       0    0     
+code        pending   -     0       0    0     
+contracts   pending   -     0       0    0     
+next: ddd-decompose
+notes addressed to ddd-decompose from upstream:
+  [understand N1] (language) 'Box' means the week's menu choice to subscribers but the packed parcel to packers — treat as a boundary, not a synonym
+
+1 warning(s):
+  [decompose] stale: produced <TS> but 'discover' was re-produced <TS> — re-run ddd-decompose (hand edits: bump produced_at with ddd stamp)
+
+RESULT: OK

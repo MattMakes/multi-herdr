@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "observe-compare.schema.json",
+  "title": "A comparison of 2 sandboxed runs of 1 task: C/observe-compare/<left-run-id>.<right-run-id>.json",
+  "type": "object",
+  "required": ["task_id", "created", "left", "right", "normalization", "verdict", "parts", "info"],
+  "additionalProperties": false,
+  "properties": {
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "left": {"$ref": "#/$defs/run"},
+    "right": {"$ref": "#/$defs/run"},
+    "normalization": {"type": "string", "minLength": 1},
+    "verdict": {"$ref": "#/$defs/result"},
+    "parts": {
+      "type": "object",
+      "required": ["exit", "stdout", "stderr", "files"],
+      "additionalProperties": false,
+      "properties": {
+        "exit": {"$ref": "#/$defs/exit_part"},
+        "stdout": {"$ref": "#/$defs/stream_part"},
+        "stderr": {"$ref": "#/$defs/stream_part"},
+        "files": {"$ref": "#/$defs/files_part"}
+      }
+    },
+    "info": {
+      "type": "object",
+      "required": ["wall_seconds", "processes"],
+      "additionalProperties": false,
+      "properties": {
+        "wall_seconds": {
+          "type": "object",
+          "required": ["left", "right"],
+          "additionalProperties": false,
+          "properties": {
+            "left": {"type": ["number", "null"], "minimum": 0},
+            "right": {"type": ["number", "null"], "minimum": 0}
+          }
+        },
+        "processes": {
+          "type": "object",
+          "required": ["left", "right"],
+          "additionalProperties": false,
+          "properties": {
+            "left": {"$ref": "#/$defs/processes"},
+            "right": {"$ref": "#/$defs/processes"}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "result": {"enum": ["equal", "different", "not_comparable"]},
+    "reason": {"type": ["string", "null"], "maxLength": 8000},
+    "digest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "run": {
+      "type": "object",
+      "required": ["run_id", "run_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {"type": "string", "pattern": "^r-[0-9a-f]{16}$(?!\\n)"},
+        "run_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"}
+      }
+    },
+    "exit": {
+      "type": "object",
+      "required": ["status", "exit_code"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"enum": ["exited", "timeout", "output_limit", "launch_error", "capture_error"]},
+        "exit_code": {"type": ["integer", "null"]}
+      }
+    },
+    "exit_part": {
+      "type": "object",
+      "required": ["result", "reason", "left", "right"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {"$ref": "#/$defs/result"},
+        "reason": {"$ref": "#/$defs/reason"},
+        "left": {"$ref": "#/$defs/exit"},
+        "right": {"$ref": "#/$defs/exit"}
+      }
+    },
+    "stream": {
+      "type": "object",
+      "required": ["bytes", "normalized_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 0},
+        "normalized_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "stream_part": {
+      "type": "object",
+      "required": ["result", "reason", "left", "right"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {"$ref": "#/$defs/result"},
+        "reason": {"$ref": "#/$defs/reason"},
+        "left": {"$ref": "#/$defs/stream"},
+        "right": {"$ref": "#/$defs/stream"}
+      }
+    },
+    "files": {
+      "type": ["object", "null"],
+      "required": ["state", "count"],
+      "additionalProperties": false,
+      "properties": {
+        "state": {"enum": ["complete", "partial", "unknown"]},
+        "count": {"type": "integer", "minimum": 0}
+      }
+    },
+    "paths": {"type": "array", "items": {"type": "string", "maxLength": 1024, "pattern": "^(cwd|tmp)/[^\\n\\r]+$(?!\\n)"}},
+    "files_part": {
+      "type": "object",
+      "required": ["result", "reason", "left", "right", "only_left", "only_right", "changed", "counts"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {"$ref": "#/$defs/result"},
+        "reason": {"$ref": "#/$defs/reason"},
+        "left": {"$ref": "#/$defs/files"},
+        "right": {"$ref": "#/$defs/files"},
+        "only_left": {"$ref": "#/$defs/paths"},
+        "only_right": {"$ref": "#/$defs/paths"},
+        "changed": {"$ref": "#/$defs/paths"},
+        "counts": {
+          "type": "object",
+          "required": ["only_left", "only_right", "changed"],
+          "additionalProperties": false,
+          "properties": {
+            "only_left": {"type": "integer", "minimum": 0},
+            "only_right": {"type": "integer", "minimum": 0},
+            "changed": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    },
+    "processes": {
+      "type": ["object", "null"],
+      "required": ["state", "seen", "names"],
+      "additionalProperties": false,
+      "properties": {
+        "state": {"enum": ["sampled", "unknown"]},
+        "seen": {"type": ["integer", "null"], "minimum": 0},
+        "names": {"type": "array", "items": {"type": "string", "maxLength": 1024}}
+      }
+    }
+  }
+}

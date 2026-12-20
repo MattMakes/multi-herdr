@@ -1,0 +1,1520 @@
+{
+  "ledger_complexity": {
+    "findings": [],
+    "note": "8 files analysed",
+    "status": "analysed"
+  },
+  "strict_area": {
+    "command": "node /Users/matthewscott/.claude/plugins/cache/skill-marketplace/software/1.0.0/skills/complexity-sweep/code/cli/dist/index.js --format json --threshold-action none skills/ddd-orchestrate/scripts/lib/validate.mjs skills/ddd-orchestrate/scripts/lib/review.mjs",
+    "thresholds": "strict defaults (no --config, run from a folder without .static-analysisrc)",
+    "count": "violations; functions are distinct (file, function, line)",
+    "before": {
+      "commit": "655565331",
+      "findings": 217,
+      "functions": 43
+    },
+    "after": {
+      "commit": "f57f564b7",
+      "findings": 162,
+      "functions": 37
+    },
+    "refactored": [
+      {
+        "function": "checkDecompose",
+        "file": "scripts/lib/validate.mjs",
+        "commit": "ba0abe5f7",
+        "before": 10,
+        "after": 0
+      },
+      {
+        "function": "checkCode",
+        "file": "scripts/lib/validate.mjs",
+        "commit": "8e778844a",
+        "before": 10,
+        "after": 0
+      },
+      {
+        "function": "checkContracts",
+        "file": "scripts/lib/validate.mjs",
+        "commit": "218145bfe",
+        "before": 11,
+        "after": 0
+      },
+      {
+        "function": "parseArgs",
+        "file": "scripts/lib/validate.mjs",
+        "commit": "f9754894b",
+        "before": 11,
+        "after": 0
+      },
+      {
+        "function": "validate",
+        "file": "scripts/lib/validate.mjs",
+        "commit": "f57f564b7",
+        "before": 12,
+        "after": 0
+      }
+    ],
+    "extracted_helpers_findings": 0,
+    "remaining": [
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "runGates",
+        "line": 39,
+        "metric": "scopeDepthRatio",
+        "value": 1.375,
+        "threshold": 1.3,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "balanceGates",
+        "line": 50,
+        "metric": "scopeDepthRatio",
+        "value": 1.375,
+        "threshold": 1.3,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "runContractsGate",
+        "line": 61,
+        "metric": "cyclomaticComplexity",
+        "value": 10,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "runContractsGate",
+        "line": 61,
+        "metric": "variableSpan",
+        "value": 25,
+        "threshold": 20,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "runContractsGate",
+        "line": 61,
+        "metric": "abcScore",
+        "value": 26.019223662515376,
+        "threshold": 20,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "runContractsGate",
+        "line": 61,
+        "metric": "scopeDepthWeightedLoc",
+        "value": 55,
+        "threshold": 45,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "runContractsGate",
+        "line": 61,
+        "metric": "scopeDepthRatio",
+        "value": 2.2,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "runContractsGate",
+        "line": 61,
+        "metric": "halsteadVolume",
+        "value": 1132.268088472563,
+        "threshold": 1000,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "runContractsGate",
+        "line": 61,
+        "metric": "halsteadEffort",
+        "value": 16823.79471079516,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "runContractsGate",
+        "line": 61,
+        "metric": "maintainabilityIndex",
+        "value": 47.9876177508849,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "readLayout",
+        "line": 89,
+        "metric": "scopeDepthRatio",
+        "value": 1.5,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "inlineDiagrams",
+        "line": 94,
+        "metric": "cyclomaticComplexity",
+        "value": 18,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "inlineDiagrams",
+        "line": 94,
+        "metric": "peakLiveVariables",
+        "value": 10,
+        "threshold": 10,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "inlineDiagrams",
+        "line": 94,
+        "metric": "variableSpan",
+        "value": 26,
+        "threshold": 20,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "inlineDiagrams",
+        "line": 94,
+        "metric": "abcScore",
+        "value": 29.478805945967352,
+        "threshold": 20,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "inlineDiagrams",
+        "line": 94,
+        "metric": "scopeDepthWeightedLoc",
+        "value": 61,
+        "threshold": 45,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "inlineDiagrams",
+        "line": 94,
+        "metric": "scopeDepthRatio",
+        "value": 2.259259259259259,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "inlineDiagrams",
+        "line": 94,
+        "metric": "halsteadVolume",
+        "value": 1792.3009506387416,
+        "threshold": 1000,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "inlineDiagrams",
+        "line": 94,
+        "metric": "halsteadEffort",
+        "value": 42780.16695295095,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "inlineDiagrams",
+        "line": 94,
+        "metric": "maintainabilityIndex",
+        "value": 45.95567707693441,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "decisionFileName",
+        "line": 124,
+        "metric": "scopeDepthRatio",
+        "value": 1.5,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "qualifyDecisionSvg",
+        "line": 128,
+        "metric": "scopeDepthRatio",
+        "value": 1.3333333333333333,
+        "threshold": 1.3,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "renderDiagrams",
+        "line": 134,
+        "metric": "cyclomaticComplexity",
+        "value": 17,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "renderDiagrams",
+        "line": 134,
+        "metric": "moduleDesignComplexity",
+        "value": 11,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "renderDiagrams",
+        "line": 134,
+        "metric": "peakLiveVariables",
+        "value": 9,
+        "threshold": 7,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "renderDiagrams",
+        "line": 134,
+        "metric": "variableSpan",
+        "value": 37,
+        "threshold": 35,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "renderDiagrams",
+        "line": 134,
+        "metric": "abcScore",
+        "value": 41.20679555607303,
+        "threshold": 30,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "renderDiagrams",
+        "line": 134,
+        "metric": "scopeDepthWeightedLoc",
+        "value": 101,
+        "threshold": 70,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "renderDiagrams",
+        "line": 134,
+        "metric": "scopeDepthRatio",
+        "value": 2.4047619047619047,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "renderDiagrams",
+        "line": 134,
+        "metric": "halsteadVolume",
+        "value": 2103.3604032108146,
+        "threshold": 2000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "renderDiagrams",
+        "line": 134,
+        "metric": "halsteadEffort",
+        "value": 54987.85054108273,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "renderDiagrams",
+        "line": 134,
+        "metric": "maintainabilityIndex",
+        "value": 40.49723813203987,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "stepStatus",
+        "line": 179,
+        "metric": "cyclomaticComplexity",
+        "value": 10,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "stepStatus",
+        "line": 179,
+        "metric": "scopeDepthRatio",
+        "value": 1.5555555555555556,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "stepStatus",
+        "line": 179,
+        "metric": "halsteadEffort",
+        "value": 7916.771973186467,
+        "threshold": 5000,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "stripHtml",
+        "line": 191,
+        "metric": "cyclomaticComplexity",
+        "value": 14,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "stripHtml",
+        "line": 191,
+        "metric": "halsteadEffort",
+        "value": 8469.356300567204,
+        "threshold": 5000,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "stripHtml",
+        "line": 191,
+        "metric": "maintainabilityIndex",
+        "value": 55.956805177374534,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "tabsHtml",
+        "line": 204,
+        "metric": "scopeDepthRatio",
+        "value": 2,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "<anonymous>",
+        "line": 206,
+        "metric": "scopeDepthRatio",
+        "value": 1.5,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "buildPage",
+        "line": 228,
+        "metric": "cyclomaticComplexity",
+        "value": 42,
+        "threshold": 20,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "buildPage",
+        "line": 228,
+        "metric": "moduleDesignComplexity",
+        "value": 13,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "buildPage",
+        "line": 228,
+        "metric": "peakLiveVariables",
+        "value": 18,
+        "threshold": 10,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "buildPage",
+        "line": 228,
+        "metric": "variableSpan",
+        "value": 125,
+        "threshold": 35,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "buildPage",
+        "line": 228,
+        "metric": "abcScore",
+        "value": 102.18121158021175,
+        "threshold": 30,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "buildPage",
+        "line": 228,
+        "metric": "scopeDepthWeightedLoc",
+        "value": 199,
+        "threshold": 70,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "buildPage",
+        "line": 228,
+        "metric": "scopeDepthRatio",
+        "value": 1.6048387096774193,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "buildPage",
+        "line": 228,
+        "metric": "halsteadVolume",
+        "value": 5677.5947530589065,
+        "threshold": 2000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "buildPage",
+        "line": 228,
+        "metric": "halsteadEffort",
+        "value": 155114.3980877143,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "buildPage",
+        "line": 228,
+        "metric": "maintainabilityIndex",
+        "value": 26.088009620358292,
+        "threshold": 40,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "files",
+        "line": 246,
+        "metric": "scopeDepthRatio",
+        "value": 1.4,
+        "threshold": 1.3,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "onDisk",
+        "line": 268,
+        "metric": "scopeDepthRatio",
+        "value": 1.6,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "guard",
+        "line": 282,
+        "metric": "scopeDepthRatio",
+        "value": 1.75,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "main",
+        "line": 359,
+        "metric": "cyclomaticComplexity",
+        "value": 29,
+        "threshold": 20,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "main",
+        "line": 359,
+        "metric": "essentialComplexity",
+        "value": 14,
+        "threshold": 8,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "main",
+        "line": 359,
+        "metric": "moduleDesignComplexity",
+        "value": 17,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "main",
+        "line": 359,
+        "metric": "variableSpan",
+        "value": 35,
+        "threshold": 35,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "main",
+        "line": 359,
+        "metric": "abcScore",
+        "value": 56.45352070508977,
+        "threshold": 30,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "main",
+        "line": 359,
+        "metric": "scopeDepthWeightedLoc",
+        "value": 84,
+        "threshold": 70,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "main",
+        "line": 359,
+        "metric": "scopeDepthRatio",
+        "value": 1.9534883720930232,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "main",
+        "line": 359,
+        "metric": "halsteadVolume",
+        "value": 3592.183929000893,
+        "threshold": 2000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "main",
+        "line": 359,
+        "metric": "halsteadDifficulty",
+        "value": 36.39705882352941,
+        "threshold": 30,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "main",
+        "line": 359,
+        "metric": "halsteadEffort",
+        "value": 130744.9297687825,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/review.mjs",
+        "function": "main",
+        "line": 359,
+        "metric": "maintainabilityIndex",
+        "value": 36.996051767285266,
+        "threshold": 40,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "<anonymous>",
+        "line": 26,
+        "metric": "scopeDepthRatio",
+        "value": 1.5,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "pyIn",
+        "line": 30,
+        "metric": "essentialComplexity",
+        "value": 4,
+        "threshold": 4,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "pyIn",
+        "line": 30,
+        "metric": "scopeDepthRatio",
+        "value": 2,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "setdefault",
+        "line": 46,
+        "metric": "scopeDepthRatio",
+        "value": 1.5,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "pushTo",
+        "line": 51,
+        "metric": "scopeDepthRatio",
+        "value": 1.5,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "ids",
+        "line": 63,
+        "metric": "scopeDepthRatio",
+        "value": 2,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parseTs",
+        "line": 68,
+        "metric": "cyclomaticComplexity",
+        "value": 18,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parseTs",
+        "line": 68,
+        "metric": "peakLiveVariables",
+        "value": 14,
+        "threshold": 10,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parseTs",
+        "line": 68,
+        "metric": "abcScore",
+        "value": 35.11409973215888,
+        "threshold": 30,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parseTs",
+        "line": 68,
+        "metric": "scopeDepthRatio",
+        "value": 1.4,
+        "threshold": 1.3,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parseTs",
+        "line": 68,
+        "metric": "halsteadVolume",
+        "value": 1345.0760748365212,
+        "threshold": 1000,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parseTs",
+        "line": 68,
+        "metric": "halsteadEffort",
+        "value": 33026.421480361016,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parseTs",
+        "line": 68,
+        "metric": "maintainabilityIndex",
+        "value": 50.66982504774056,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkRefs",
+        "line": 86,
+        "metric": "peakLiveVariables",
+        "value": 7,
+        "threshold": 7,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkRefs",
+        "line": 86,
+        "metric": "scopeDepthRatio",
+        "value": 1.8,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDupes",
+        "line": 94,
+        "metric": "peakLiveVariables",
+        "value": 7,
+        "threshold": 7,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDupes",
+        "line": 94,
+        "metric": "scopeDepthRatio",
+        "value": 1.5,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkUnderstand",
+        "line": 101,
+        "metric": "abcScore",
+        "value": 34.46737587922817,
+        "threshold": 30,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkUnderstand",
+        "line": 101,
+        "metric": "scopeDepthRatio",
+        "value": 1.3846153846153846,
+        "threshold": 1.3,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkUnderstand",
+        "line": 101,
+        "metric": "halsteadEffort",
+        "value": 10917.024541917226,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkUnderstand",
+        "line": 101,
+        "metric": "maintainabilityIndex",
+        "value": 55.15351227723731,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDiscover",
+        "line": 117,
+        "metric": "cyclomaticComplexity",
+        "value": 12,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDiscover",
+        "line": 117,
+        "metric": "moduleDesignComplexity",
+        "value": 12,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDiscover",
+        "line": 117,
+        "metric": "peakLiveVariables",
+        "value": 8,
+        "threshold": 7,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDiscover",
+        "line": 117,
+        "metric": "variableSpan",
+        "value": 37,
+        "threshold": 35,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDiscover",
+        "line": 117,
+        "metric": "abcScore",
+        "value": 82.49242389456137,
+        "threshold": 30,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDiscover",
+        "line": 117,
+        "metric": "scopeDepthWeightedLoc",
+        "value": 58,
+        "threshold": 45,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDiscover",
+        "line": 117,
+        "metric": "scopeDepthRatio",
+        "value": 1.5675675675675675,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDiscover",
+        "line": 117,
+        "metric": "halsteadVolume",
+        "value": 2752.985859476481,
+        "threshold": 2000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDiscover",
+        "line": 117,
+        "metric": "halsteadEffort",
+        "value": 55671.491824968834,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDiscover",
+        "line": 117,
+        "metric": "maintainabilityIndex",
+        "value": 42.73215895777531,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkStrategize",
+        "line": 246,
+        "metric": "abcScore",
+        "value": 26.324893162176366,
+        "threshold": 20,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkStrategize",
+        "line": 246,
+        "metric": "scopeDepthRatio",
+        "value": 1.7058823529411764,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkStrategize",
+        "line": 246,
+        "metric": "halsteadVolume",
+        "value": 1020.7557524788298,
+        "threshold": 1000,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkStrategize",
+        "line": 246,
+        "metric": "halsteadEffort",
+        "value": 15380.933270306004,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkStrategize",
+        "line": 246,
+        "metric": "maintainabilityIndex",
+        "value": 53.555946121258664,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parties",
+        "line": 266,
+        "metric": "cyclomaticComplexity",
+        "value": 10,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parties",
+        "line": 266,
+        "metric": "moduleDesignComplexity",
+        "value": 10,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parties",
+        "line": 266,
+        "metric": "scopeDepthRatio",
+        "value": 2.111111111111111,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parties",
+        "line": 266,
+        "metric": "halsteadEffort",
+        "value": 8015.668641960493,
+        "threshold": 5000,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "parties",
+        "line": 266,
+        "metric": "maintainabilityIndex",
+        "value": 59.85456722017129,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkConnect",
+        "line": 278,
+        "metric": "cyclomaticComplexity",
+        "value": 20,
+        "threshold": 20,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkConnect",
+        "line": 278,
+        "metric": "moduleDesignComplexity",
+        "value": 19,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkConnect",
+        "line": 278,
+        "metric": "peakLiveVariables",
+        "value": 8,
+        "threshold": 7,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkConnect",
+        "line": 278,
+        "metric": "variableSpan",
+        "value": 39,
+        "threshold": 35,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkConnect",
+        "line": 278,
+        "metric": "abcScore",
+        "value": 87.46427842267951,
+        "threshold": 30,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkConnect",
+        "line": 278,
+        "metric": "scopeDepthWeightedLoc",
+        "value": 77,
+        "threshold": 70,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkConnect",
+        "line": 278,
+        "metric": "scopeDepthRatio",
+        "value": 1.925,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkConnect",
+        "line": 278,
+        "metric": "halsteadVolume",
+        "value": 2896.461508489314,
+        "threshold": 2000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkConnect",
+        "line": 278,
+        "metric": "halsteadEffort",
+        "value": 65298.70818505655,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkConnect",
+        "line": 278,
+        "metric": "maintainabilityIndex",
+        "value": 41.16920060032038,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkOrganise",
+        "line": 321,
+        "metric": "cyclomaticComplexity",
+        "value": 27,
+        "threshold": 20,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkOrganise",
+        "line": 321,
+        "metric": "moduleDesignComplexity",
+        "value": 18,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkOrganise",
+        "line": 321,
+        "metric": "peakLiveVariables",
+        "value": 10,
+        "threshold": 10,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkOrganise",
+        "line": 321,
+        "metric": "variableSpan",
+        "value": 38,
+        "threshold": 35,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkOrganise",
+        "line": 321,
+        "metric": "abcScore",
+        "value": 78.14729681825213,
+        "threshold": 30,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkOrganise",
+        "line": 321,
+        "metric": "scopeDepthWeightedLoc",
+        "value": 65,
+        "threshold": 45,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkOrganise",
+        "line": 321,
+        "metric": "scopeDepthRatio",
+        "value": 1.6666666666666667,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkOrganise",
+        "line": 321,
+        "metric": "halsteadVolume",
+        "value": 2857.7622606670266,
+        "threshold": 2000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkOrganise",
+        "line": 321,
+        "metric": "halsteadEffort",
+        "value": 74795.75299523576,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkOrganise",
+        "line": 321,
+        "metric": "maintainabilityIndex",
+        "value": 39.335993382636545,
+        "threshold": 40,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDefine",
+        "line": 363,
+        "metric": "cyclomaticComplexity",
+        "value": 25,
+        "threshold": 20,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDefine",
+        "line": 363,
+        "metric": "moduleDesignComplexity",
+        "value": 22,
+        "threshold": 20,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDefine",
+        "line": 363,
+        "metric": "peakLiveVariables",
+        "value": 10,
+        "threshold": 10,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDefine",
+        "line": 363,
+        "metric": "variableSpan",
+        "value": 40,
+        "threshold": 35,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDefine",
+        "line": 363,
+        "metric": "abcScore",
+        "value": 64.81512169239521,
+        "threshold": 30,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDefine",
+        "line": 363,
+        "metric": "scopeDepthWeightedLoc",
+        "value": 104,
+        "threshold": 70,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDefine",
+        "line": 363,
+        "metric": "scopeDepthRatio",
+        "value": 2.5365853658536586,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDefine",
+        "line": 363,
+        "metric": "halsteadVolume",
+        "value": 2588.90103268494,
+        "threshold": 2000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDefine",
+        "line": 363,
+        "metric": "halsteadEffort",
+        "value": 46129.50930965893,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDefine",
+        "line": 363,
+        "metric": "maintainabilityIndex",
+        "value": 41.1704943975771,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkBalance",
+        "line": 407,
+        "metric": "scopeDepthRatio",
+        "value": 1.6666666666666667,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDecisions",
+        "line": 623,
+        "metric": "cyclomaticComplexity",
+        "value": 10,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDecisions",
+        "line": 623,
+        "metric": "peakLiveVariables",
+        "value": 9,
+        "threshold": 7,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDecisions",
+        "line": 623,
+        "metric": "variableSpan",
+        "value": 20,
+        "threshold": 20,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDecisions",
+        "line": 623,
+        "metric": "abcScore",
+        "value": 38.07886552931954,
+        "threshold": 30,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDecisions",
+        "line": 623,
+        "metric": "scopeDepthRatio",
+        "value": 1.9090909090909092,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDecisions",
+        "line": 623,
+        "metric": "halsteadVolume",
+        "value": 1322.4074435197942,
+        "threshold": 1000,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDecisions",
+        "line": 623,
+        "metric": "halsteadEffort",
+        "value": 20196.768228302313,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "checkDecisions",
+        "line": 623,
+        "metric": "maintainabilityIndex",
+        "value": 48.90444492749213,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "supersedesResolves",
+        "line": 648,
+        "metric": "essentialComplexity",
+        "value": 4,
+        "threshold": 4,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "supersedesResolves",
+        "line": 648,
+        "metric": "scopeDepthRatio",
+        "value": 1.4285714285714286,
+        "threshold": 1.3,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "supersedesResolves",
+        "line": 648,
+        "metric": "halsteadEffort",
+        "value": 5205.27777020561,
+        "threshold": 5000,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "renderText",
+        "line": 950,
+        "metric": "cyclomaticComplexity",
+        "value": 15,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "renderText",
+        "line": 950,
+        "metric": "moduleDesignComplexity",
+        "value": 13,
+        "threshold": 10,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "renderText",
+        "line": 950,
+        "metric": "variableSpan",
+        "value": 37,
+        "threshold": 35,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "renderText",
+        "line": 950,
+        "metric": "abcScore",
+        "value": 52.076866265166146,
+        "threshold": 30,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "renderText",
+        "line": 950,
+        "metric": "scopeDepthWeightedLoc",
+        "value": 69,
+        "threshold": 45,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "renderText",
+        "line": 950,
+        "metric": "scopeDepthRatio",
+        "value": 1.8157894736842106,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "renderText",
+        "line": 950,
+        "metric": "halsteadVolume",
+        "value": 2502.2857502740394,
+        "threshold": 2000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "renderText",
+        "line": 950,
+        "metric": "halsteadEffort",
+        "value": 43253.79654045125,
+        "threshold": 10000,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "renderText",
+        "line": 950,
+        "metric": "maintainabilityIndex",
+        "value": 42.619003210684966,
+        "threshold": 60,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "main",
+        "line": 1083,
+        "metric": "essentialComplexity",
+        "value": 4,
+        "threshold": 4,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "main",
+        "line": 1083,
+        "metric": "variableSpan",
+        "value": 24,
+        "threshold": 20,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "main",
+        "line": 1083,
+        "metric": "scopeDepthWeightedLoc",
+        "value": 45,
+        "threshold": 45,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "main",
+        "line": 1083,
+        "metric": "scopeDepthRatio",
+        "value": 1.6666666666666667,
+        "threshold": 1.5,
+        "severity": "error"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "main",
+        "line": 1083,
+        "metric": "halsteadEffort",
+        "value": 8783.216723124659,
+        "threshold": 5000,
+        "severity": "warn"
+      },
+      {
+        "file": "scripts/lib/validate.mjs",
+        "function": "main",
+        "line": 1083,
+        "metric": "maintainabilityIndex",
+        "value": 50.09642604528567,
+        "threshold": 60,
+        "severity": "warn"
+      }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+Command: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Result: 159 tests, 159 pass, 0 fail.
+
+file | line % | branch % | funcs %
+skills/ddd-orchestrate/scripts/steps/ddd-code/_py.mjs | 96.03 | 95.38 | 97.56
+skills/ddd-orchestrate/scripts/steps/ddd-code/check.mjs | 99.25 | 93.30 | 99.17
+skills/ddd-orchestrate/scripts/steps/ddd-code/prefill.mjs | 99.53 | 85.92 | 99.21
+
+Before: 0.00 line % for each of the 3 files in-process (coverage-before.txt).
+The tests call main and parseArgs in-process, so the report measures the area files.

@@ -8,7 +8,7 @@ read its files, join it as a worker, or run one yourself.
 
 | role | who | commands |
 |---|---|---|
-| orchestrator | 1 pane, started by `horch fleet` | `horch ledger` (queue, board, gate, close), `horch spawn`, `horch tell`, `horch route`, `horch inbox`, `horch fleet stop` |
+| orchestrator | 1 pane, started by `horch fleet` | `horch ledger` (queue, board, holds, gate, close), `horch workflow`, `horch review`, `horch spawn`, `horch tell`, `horch route`, `horch inbox`, `horch fleet stop` |
 | worker | 1 pane per task, started by `horch spawn` | `horch ledger claim`, `horch ledger progress`, `horch tell orchestrator`, `horch ledger finish`, `horch ledger done`, `horch ledger handoff` |
 
 The worker briefing is `teammates/_base/fleet-worker.md`; the orchestrator
@@ -52,7 +52,8 @@ orchestrator only queues work, and workers claim it:
 |---|---|---|
 | write the spec and the tickets | spec-writer, ticket-writer | `docs/specs/<slug>.md`, `docs/tickets/<slug>/` (format: `docs/specs/ticket-format.md`) |
 | check the tickets | orchestrator | `horch ledger add-map --dry-run <MAP.md>` |
-| create the run and its run branch | orchestrator | `horch ledger run new <slug> [--check "<cmd>"]` |
+| create the run and its run branch | orchestrator | `horch ledger run new <slug> [--check "<cmd>"] [--no-push]` |
+| plan a workflow's tickets | orchestrator | `horch workflow list`, `horch workflow plan <id> --scope <s> --out <dir>` |
 | queue the tickets | orchestrator | `horch ledger add-map <MAP.md>` or `horch ledger add --file <ticket> --primary <persona>` |
 | queue a one-off | orchestrator | `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"\|none]` |
 | spawn exactly the workers needed | orchestrator | `horch ledger plan-workers`, then `horch spawn <persona>` |
@@ -63,6 +64,9 @@ orchestrator only queues work, and workers claim it:
 | close the task | worker | `horch ledger done "<summary>"` |
 | hand the task to a fresh worker | worker | `horch ledger handoff <path>` |
 | read the board | anyone | `horch ledger status` (exit 0 = the run is settled) |
+| hold a task, or release a hold or a workflow gate | orchestrator | `horch ledger hold <T-n> "<reason>"`, `horch ledger requeue <T-n> "<reason>"` |
+| repair a queued task | orchestrator | `horch ledger set-check <T-n> "<cmd>"\|none --reason "<why>"`, `horch ledger refresh <T-n>` |
+| review a spec, a map or a ticket with the operator | orchestrator | `horch review <file>`, `horch review check <file>`, `horch review answer <id> "<text>"` |
 | run the whole-run gate | orchestrator | `horch ledger run gate [--check "<cmd>"]` |
 | close the run | orchestrator | `horch ledger run close [--pr-declined "<reason>" \| --abandon "<reason>"]` |
 
@@ -96,10 +100,14 @@ the window is closed.
 
 The watchdog respawns a dead orchestrator: at most 1 time in 10 min and 3
 times in a run, never after `horch fleet stop` or `run close`. The new
-orchestrator first reads `ai_docs/handoffs/orchestrator-whats-next.md`, then
+orchestrator first reads its handoff file
+`<state_root>/handoffs/<workspace>/orchestrator-whats-next.md` (the older
+`ai_docs/handoffs/orchestrator-whats-next.md` when only it exists), then
 `ai_docs/plans/<run>/decisions.md`, then `horch ledger status`. An
 orchestrator launch claims its run: it records the workspace and clears a
-recorded stop. The `Orchestrator` line of `horch ledger status` shows the
+recorded stop. When several runs could be its own, it names them and takes
+none, and `horch ledger run claim <slug>` takes 1. A run never leaves a live
+orchestrator. The `Orchestrator` line of `horch ledger status` shows the
 respawns and the stop.
 
 `horch worker` records the supervisor's and the agent's PIDs and checks in

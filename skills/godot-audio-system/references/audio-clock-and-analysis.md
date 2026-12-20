@@ -4,7 +4,7 @@ Adds timing and signal work: reading the true audio clock for beat-synced gamepl
 
 > ← Back to [SKILL.md](../SKILL.md). Interactive music streams are in [interactive-music.md](interactive-music.md).
 
-All code targets Godot 4.7.
+The code is GDScript only. In C#, use the same classes with PascalCase members (`AudioServer.GetTimeSinceLastMix()`, `AudioServer.GetOutputLatency()`).
 
 ---
 
@@ -211,3 +211,10 @@ func _process(_delta: float) -> void:
 The analyzer does not change the sound. Smooth the value (for example with
 `lerpf()` over a few frames) before it scales anything on screen, or the
 visuals flicker.
+
+## Verify
+
+1. Run the beat clock for 3 minutes. The beat pulse still lands on the audible beat at the end. A sum of `delta` drifts within seconds; the heard clock does not.
+2. Show a subtitle cue and listen. The text appears with the spoken word, not before it.
+3. Request a music switch mid-bar. The new track starts on the next beat boundary.
+4. Run the spectrum analyzer on a track with a clear kick drum. The low band peaks on each kick, and the smoothed value does not flicker.

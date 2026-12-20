@@ -7,6 +7,8 @@ description: Use when a video scene must look painted or hand-drawn and move - a
 
 Two families of scene live here. A **living painting** renders the whole frame in the marks of 1 art style and keeps it alive. A **doodle** is made of pen strokes that draw on, boil and loop. Both are Canvas 2D code, both follow the seek contract of `video-motion`, and both get their timing from `video-motion-craft`.
 
+Inputs and their owners: `DIRECTION.md` comes from the `video-direction` skill. `MOTION.md` is the motion rule book of the `video-motion` skill: when it is missing, create it from `references/motion-md-template.md` of `video-motion`. This skill adds its lines to `MOTION.md` (the 3 locked lines, each stepped rate, the flicker limit) and never writes `DIRECTION.md`.
+
 No image model and no asset download is needed. A stroke is code. Texture is seeded noise. When the operator supplies art (a painting, a character sheet), it enters as 1 more layer.
 
 ## When to use
@@ -48,6 +50,7 @@ What makes it read as alive and not as flicker: stroke positions stay fixed, and
 - Draw-on cuts the ribbon along its centre line, so the moving tip keeps its taper.
 - Marks appear in the order a hand would make them. Long strokes go fast, fiddly ones slow. A rest is at most 0.5 s.
 - A loop is driven by `sin` and `cos` of whole cycles of `t / duration`, so the last frame leads into the first.
+- Camera and paper follow steps 6 and 7 of the living painting: a slow push or drift, and a paper texture fixed to the screen. The camera uses the true `t`, the boil the stepped time. Gates 2, 3 and 5 cover them: the paper must not count as flicker or hide dead air.
 
 ## Shot rules for an art film
 
@@ -59,7 +62,7 @@ What makes it read as alive and not as flicker: stroke positions stay fixed, and
 
 ## Gates
 
-1. The `video-motion` gates: forward and reverse sample frames are byte-identical; `scan_linear_motion.py` exits 0.
+1. The `video-motion` gates: forward and reverse sample frames are byte-identical; `scan_linear_motion.py` of the `video-motion` skill exits 0. This skill has no scripts: run `python3 "$(horch skills path video-motion --script scripts/scan_linear_motion.py)" scenes/<scene-id>`, or `<video-motion dir>/scripts/scan_linear_motion.py` outside a fleet.
 2. Flicker: render 2 neighbouring frames of a still passage. The share of pixels that change by more than 12 of 255 stays under the value in `MOTION.md` (start with 2 % for boil, 0.5 % for a painting between stepped frames).
 3. Dead air: no window of 1 s in which under 0.02 % of pixels change.
 4. Loop seam, for a loop: the step from the last frame to the first is no larger than 1.5 times the median step inside the loop.

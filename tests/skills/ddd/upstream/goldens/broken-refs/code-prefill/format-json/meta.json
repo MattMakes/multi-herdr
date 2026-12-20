@@ -1,0 +1,30 @@
+{
+  "fixture": "broken-refs",
+  "command": [
+    "code",
+    "prefill"
+  ],
+  "variant": "format-json",
+  "args": [
+    "ddd",
+    "--format",
+    "json"
+  ],
+  "seed": {},
+  "twin": [
+    "node",
+    "bin/ddd.mjs",
+    "code",
+    "prefill"
+  ],
+  "cwd": "<ROOT>",
+  "env": {
+    "DDD_NO_RENDER": "1",
+    "TZ": "UTC",
+    "PYTHONIOENCODING": "utf-8",
+    "PYTHONHASHSEED": "0",
+    "NO_COLOR": "1"
+  },
+  "files_policy": "content",
+  "node": "v24.10.0"
+}

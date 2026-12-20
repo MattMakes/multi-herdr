@@ -7,22 +7,23 @@ metadata:
 
 Review Swift concurrency code for correctness, modern API usage, and adherence to project conventions. Report only genuine problems - do not nitpick or invent issues.
 
-Review process:
+## Review process
 
-1. Scan for known-dangerous patterns using `references/hotspots.md` to prioritize what to inspect.
-1. Check for recent Swift 6.2 concurrency behavior using `references/new-features.md`.
-1. Validate actor usage for reentrancy and isolation correctness using `references/actors.md`.
-1. Ensure structured concurrency is preferred over unstructured where appropriate using `references/structured.md`.
-1. Check unstructured task usage for correctness using `references/unstructured.md`.
-1. Verify cancellation is handled correctly using `references/cancellation.md`.
-1. Validate async stream and continuation usage using `references/async-streams.md`.
-1. Check bridging code between sync and async worlds using `references/bridging.md`.
-1. Review any legacy concurrency migrations using `references/interop.md`.
-1. Cross-check against common failure modes using `references/bug-patterns.md`.
-1. If the project has strict-concurrency errors, map diagnostics to fixes using `references/diagnostics.md`.
-1. If reviewing tests, check async test patterns using `references/testing.md`.
+1. Read the target's concurrency build settings using `references/build-settings.md` (see Core Instructions).
+2. Scan for known-dangerous patterns using `references/hotspots.md` to prioritize what to inspect.
+3. Check for recent Swift 6.2 concurrency behavior using `references/new-features.md`.
+4. Validate actor usage for reentrancy and isolation correctness using `references/actors.md`.
+5. Ensure structured concurrency is preferred over unstructured where appropriate using `references/structured.md`.
+6. Check unstructured task usage for correctness using `references/unstructured.md`.
+7. Verify cancellation is handled correctly using `references/cancellation.md`.
+8. Validate async stream and continuation usage using `references/async-streams.md`.
+9. Check bridging code between sync and async worlds using `references/bridging.md`.
+10. Review any legacy concurrency migrations using `references/interop.md`.
+11. Cross-check against common failure modes using `references/bug-patterns.md`.
+12. If the project has strict-concurrency errors, map diagnostics to fixes using `references/diagnostics.md`.
+13. If reviewing tests, check async test patterns using `references/testing.md`.
 
-If doing a partial review, load only the relevant reference files.
+If doing a partial review, still do step 1, then load only the relevant reference files. The partial review is complete when every file in its scope has been checked against each loaded reference, and the Summary names the references you skipped.
 
 
 ## Core Instructions
@@ -52,8 +53,9 @@ Example output:
 
 **Line 18: Actor reentrancy – state may have changed across the `await`.**
 
+Before:
+
 ```swift
-// Before
 actor Cache {
     var items: [String: Data] = [:]
 
@@ -64,8 +66,11 @@ actor Cache {
         return items[key]!
     }
 }
+```
 
-// After
+After:
+
+```swift
 actor Cache {
     var items: [String: Data] = [:]
 
@@ -80,13 +85,17 @@ actor Cache {
 
 **Line 34: Use `withTaskGroup` instead of creating tasks in a loop.**
 
+Before:
+
 ```swift
-// Before
 for url in urls {
     Task { try await fetch(url) }
 }
+```
 
-// After
+After:
+
+```swift
 try await withThrowingTaskGroup(of: Data.self) { group in
     for url in urls {
         group.addTask { try await fetch(url) }

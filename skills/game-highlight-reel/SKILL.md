@@ -62,6 +62,15 @@ Do not guess brand art. With no intro, `--only steam-optimized` still works.
    folder under that home, and pass the same `--home` again. If the game has
    its own save variable or argument, pass it after `--`. A game that writes to
    an absolute path escapes the guard: stop and send `QUESTION:`.
+   The `user://` folder under that home, for a project with no custom user
+   dir:
+   - macOS: `<home>/Library/Application Support/Godot/app_userdata/<project name>`
+   - Linux: `<home>/xdg/data/godot/app_userdata/<project name>`. `capture.sh`
+     sets `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` under the
+     home, so a Linux game cannot reach the real `~/.local/share` either.
+     A Linux capture needs a running X11 or Wayland display; the Linux path
+     is not run yet, so read the `save data:` line and list that folder after
+     the first take.
    Check: the checksum of the player's save is the same before and after.
 5. **Import the project** (`godot-build-verify`, step 4).
    Check: `.godot/` exists and `override.cfg` does not.
@@ -73,8 +82,11 @@ Do not guess brand art. With no intro, `--only steam-optimized` still works.
    ```
 
 7. **Record 1 take.** Run the same command without `--dry-run`. Use a
-   background shell when the take is long. Check: exit 0, and the `size` and
-   `frames` lines are as requested.
+   background shell when the take is long. Follow the Capture rules below
+   (window lock, window size, frame size, time limit, stop, real window, AVI
+   limit). On a non-zero exit, match the symptom in the Faults table, fix it
+   and record again. Check: exit 0, and the `size` and `frames` lines are as
+   requested.
 8. **Look at the take** with a contact sheet. Check: no black, frozen or
    covered frames, and the audio is the game's audio.
 

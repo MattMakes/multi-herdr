@@ -37,12 +37,13 @@ A guide id `<category>/<name>` below is a guide of the skill `web-platform-guide
 
 ## ScrollSmoother
 
+All scrolling content goes inside `#smooth-content`. Elements with `position: fixed` go outside the wrapper:
+
 ```html
 <body>
   <div id="smooth-wrapper">
-    <div id="smooth-content"><!-- all scrolling content --></div>
+    <div id="smooth-content"></div>
   </div>
-  <!-- position: fixed elements go outside the wrapper -->
 </body>
 ```
 
@@ -69,12 +70,14 @@ For a plain anchor scroll, use native scroll with `scroll-margin-top`, and wait 
 
 ## Observer
 
+`wheelSpeed: -1` inverts wheel deltas, so wheel-down pages like a finger swipe up:
+
 ```javascript
 gsap.registerPlugin(Observer);
 const obs = Observer.create({
   target: window,
   type: "wheel,touch,pointer",
-  wheelSpeed: -1,          // inverts wheel deltas so wheel-down pages like a finger swipe up
+  wheelSpeed: -1,
   tolerance: 10,
   preventDefault: true,
   onDown: () => goTo(index - 1),
@@ -89,12 +92,12 @@ const obs = Observer.create({
 
 ## Flip
 
-For one change of view or layout, use a view transition (`ui-behaviors/same-document-transitions`, `ui-behaviors/group-element-transitions`). Use Flip when the change needs interruption, seek, or a place in a timeline. Record the state, change the DOM, then animate from the old state.
+For one change of view or layout, use a view transition (`ui-behaviors/same-document-transitions`, `ui-behaviors/group-element-transitions`). Use Flip when the change needs interruption, seek, or a place in a timeline. Record the state, change the DOM, then animate from the old state. The 3 steps are first (`Flip.getState`), last (any DOM or class change) and invert and play (`Flip.from`):
 
 ```javascript
-const state = Flip.getState(".card");          // 1. first
-container.classList.toggle("grid--list");      // 2. last (any DOM or class change)
-Flip.from(state, {                             // 3. invert and play
+const state = Flip.getState(".card");
+container.classList.toggle("grid--list");
+Flip.from(state, {
   duration: 0.6,
   ease: "power2.inOut",
   absolute: true,
@@ -137,11 +140,13 @@ Draggable.create(".knob", { type: "rotation", inertia: true });
 
 ## SplitText (3.13+ API)
 
+`mask: "lines"` wraps each line in an `overflow: clip` element for a reveal. `autoSplit: true` splits again when fonts load or the width changes:
+
 ```javascript
 SplitText.create(".headline", {
   type: "lines,words",
-  mask: "lines",                 // wraps each line in an overflow: clip element for a reveal
-  autoSplit: true,               // re-split when fonts load or width changes
+  mask: "lines",
+  autoSplit: true,
   onSplit(self) {
     return gsap.from(self.lines, { yPercent: 100, duration: 0.8, stagger: 0.08, ease: "expo.out" });
   },

@@ -1,0 +1,151 @@
+{
+  "engine": "fixed",
+  "width": 464,
+  "height": 432,
+  "nodes": {
+    "menu": {
+      "x": 32,
+      "y": 144,
+      "w": 112,
+      "h": 56
+    },
+    "order": {
+      "x": 152,
+      "y": 144,
+      "w": 112,
+      "h": 56
+    },
+    "order@buyer": {
+      "x": 152,
+      "y": 60,
+      "w": 112,
+      "h": 56
+    },
+    "ordered": {
+      "x": 152,
+      "y": 228,
+      "w": 112,
+      "h": 56
+    },
+    "paid": {
+      "x": 320,
+      "y": 228,
+      "w": 112,
+      "h": 56
+    },
+    "paid@buyer": {
+      "x": 320,
+      "y": 60,
+      "w": 112,
+      "h": 56
+    },
+    "policy": {
+      "x": 152,
+      "y": 312,
+      "w": 112,
+      "h": 56
+    }
+  },
+  "groups": {},
+  "edges": {
+    "menu->order": {
+      "points": [
+        {
+          "x": 144,
+          "y": 172
+        },
+        {
+          "x": 152,
+          "y": 172
+        }
+      ],
+      "labelAt": null
+    },
+    "order->ordered": {
+      "points": [
+        {
+          "x": 208,
+          "y": 200
+        },
+        {
+          "x": 208,
+          "y": 228
+        }
+      ],
+      "labelAt": null
+    },
+    "order->paid": {
+      "points": [
+        {
+          "x": 208,
+          "y": 200
+        },
+        {
+          "x": 208,
+          "y": 214
+        },
+        {
+          "x": 376,
+          "y": 214
+        },
+        {
+          "x": 376,
+          "y": 228
+        }
+      ],
+      "labelAt": null
+    },
+    "order@buyer->order": {
+      "points": [
+        {
+          "x": 208,
+          "y": 116
+        },
+        {
+          "x": 208,
+          "y": 144
+        }
+      ],
+      "labelAt": null
+    },
+    "ordered->policy": {
+      "points": [
+        {
+          "x": 208,
+          "y": 284
+        },
+        {
+          "x": 208,
+          "y": 312
+        }
+      ],
+      "labelAt": null
+    },
+    "paid@buyer->paid": {
+      "points": [
+        {
+          "x": 376,
+          "y": 116
+        },
+        {
+          "x": 376,
+          "y": 228
+        }
+      ],
+      "labelAt": null
+    },
+    "policy->order": {
+      "points": [
+        {
+          "x": 208,
+          "y": 312
+        },
+        {
+          "x": 208,
+          "y": 200
+        }
+      ],
+      "labelAt": null
+    }
+  }
+}

@@ -20,7 +20,7 @@ PrivateDependencyModuleNames.AddRange(new string[] { "MetasoundEngine", "Metasou
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
 
 Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
 
@@ -390,9 +390,9 @@ USubtitlesBlueprintFunctionLibrary::StopAllSubtitles();
 
 ## Platform Notes
 
-- **Windows backend** — `AudioMixerModuleName=AudioMixerWasapi` in `Config/Windows/BaseWindowsEngine.ini`. XAudio2 (`AudioMixerXAudio2`) is still selectable per project.
+- **Windows backend** — the engine default is `AudioMixerModuleName=AudioMixerWasapi` in `Config/Windows/BaseWindowsEngine.ini`. To use XAudio2 in one project, choose it in the Windows platform audio settings of Project Settings, or add `AudioMixerModuleName=AudioMixerXAudio2` under `[Audio]` in the project's `Config/Windows/WindowsEngine.ini`. Never leave the value empty: audio then fails to start.
 - **Dedicated servers** — no audio device. Guard every play call with `GetNetMode() != NM_DedicatedServer`.
-- **Mobile** — tight voice budgets. Lean on concurrency and `Priority`, avoid `SPATIALIZATION_HRTF`, prefer `ForceInline` for short SFX.
+- **Mobile** — tight voice budgets. Lean on concurrency and `Priority`, avoid `SPATIALIZATION_HRTF`, and set `LoadingBehavior` as [Sound Assets](#sound-assets) says.
 - **Backgrounding** — `bMuteWhenBackgrounded` on submixes, or hook `FCoreDelegates::ApplicationWillDeactivateDelegate` and call `FAudioDevice::SetTransientPrimaryVolume(0.0f)` on `GEngine->GetMainAudioDevice()`.
 - **VR** — `bSpatialize = true` with `SPATIALIZATION_HRTF` on 3D attenuation assets, backed by a spatialization plugin.
 - **Pitch range** — clamped by `UAudioSettings::GlobalMinPitchScale` / `GlobalMaxPitchScale`.
@@ -401,7 +401,6 @@ USubtitlesBlueprintFunctionLibrary::StopAllSubtitles();
 
 | Do not emit | Use in 5.8 | Source |
 |---|---|---|
-| `USubmixEffectEQPreset` | `USubmixEffectSubmixEQPreset` | never existed; real class in `SubmixEffects/AudioMixerSubmixEffectEQ.h:110` |
 | `FSoundSubmixSendInfo::LPFCutoffFrequency` | `bEnableLPFCutoff` + `LPFCutoff` | `UE_DEPRECATED(5.8)` in `Sound/SoundSubmixSend.h:157` |
 | `FSoundSubmixSendInfo::HPFCutoffFrequency` | `bEnableHPFCutoff` + `HPFCutoff` | `UE_DEPRECATED(5.8)` in `Sound/SoundSubmixSend.h:161` |
 | `FSoundSourceBusSendInfo::LPFCutoffFrequency` | `bEnableLPFCutoff` + `LPFCutoff` | `UE_DEPRECATED(5.8)` in `Sound/SoundSourceBusSend.h:86` |
@@ -418,15 +417,23 @@ USubtitlesBlueprintFunctionLibrary::StopAllSubtitles();
 | `FAudioComponentParam` | `FAudioParameter` | `UE_DEPRECATED(5.0)` in `Components/AudioComponent.h:133` |
 | `USoundBase::SoundConcurrencySettings_DEPRECATED` | `ConcurrencySet` / `ConcurrencyOverrides` | `_DEPRECATED` property in `Sound/SoundBase.h:183` |
 
+Wrong name, not a deprecation: `USubmixEffectEQPreset` never existed. The submix EQ preset class is `USubmixEffectSubmixEQPreset` (`SubmixEffects/AudioMixerSubmixEffectEQ.h:110`).
+
 ## Common Mistakes
 
 **Spawning a component per one-shot:** `NewObject<UAudioComponent>` leaves an unattached, unregistered component behind on every call.
+
+Avoid:
+
 ```cpp
-// WRONG
 UAudioComponent* Comp = NewObject<UAudioComponent>(this);
 Comp->SetSound(FireSound);
 Comp->Play();
-// RIGHT — one-shot
+```
+
+Prefer: one-shot.
+
+```cpp
 UGameplayStatics::PlaySoundAtLocation(this, FireSound, GetActorLocation());
 ```
 
@@ -459,3 +466,4 @@ if (GetNetMode() != NM_DedicatedServer)
 - `ue-data-assets-tables` — data-driven sound banks and lookup tables for surface/impact audio
 - `ue-sequencer-cinematics` — audio tracks, dialogue and music in Level Sequences
 - `ue-cpp-foundations` — delegate binding, `UPROPERTY`/`UFUNCTION` and subsystem access patterns
+- `ue-project-context` — creates `.agents/ue-project-context.md`, which the Context section reads

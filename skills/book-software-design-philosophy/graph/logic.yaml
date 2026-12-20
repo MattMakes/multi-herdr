@@ -1,0 +1,130 @@
+schema_version: 1
+skill: book-software-design-philosophy
+source_digest: "sha256:c3103a2f4f7a5d5ec23b131c8800e0cf4213d17e667f903d09a9fa9dcced7fe6"
+kind: procedure
+category: general
+intent: >-
+  Rate a design with an 8-question checklist and give located fixes that
+  make the system easier to understand and change. symptoms-and-causes.md
+  names change amplification, cognitive load and unknown unknowns, the kinds
+  of dependency, and how to weight cleanup effort. depth-and-leakage.md
+  covers shallow modules, forwarding methods, information leakage, splits by
+  time, general versus special interfaces and option overload.
+  design-effort.md covers tactical versus strategic work and scope.
+triggers:
+  - phrase: "shallow class with many methods and little logic"
+    when: "a module's interface is nearly as large as the work it hides"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "clumsy or over-wrapped API"
+    when: "the task judges a public interface or a proposed change"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "how much design effort does this task deserve"
+    when: "the task weighs quick work against design work"
+    depth: 1
+    source: {file: references/design-effort.md, section: Tactical and strategic work}
+  - phrase: "the same format or rule hard-coded in two modules"
+    when: "1 design decision lives in 2 or more modules"
+    depth: 1
+    source: {file: references/depth-and-leakage.md, section: Information leakage}
+  - phrase: "a function with too many options for the caller"
+    when: "callers must set values the module could work out"
+    depth: 1
+    source: {file: references/depth-and-leakage.md, section: Option overload}
+  - phrase: "every change touches many files"
+    when: "the requester reports that changes hurt"
+    depth: 1
+    source: {file: references/symptoms-and-causes.md, section: Symptoms}
+skill_links:
+  - type: composes_with
+    target: codebase-design
+    class: informational
+    when: ["the task designs or deepens a module"]
+    reason: "codebase-design gives the deepening rules; book-software-design-philosophy rates the result with 8 questions."
+  - type: composes_with
+    target: improve-codebase-architecture
+    class: informational
+    when: ["the task looks for shallow modules across a codebase"]
+    reason: "improve-codebase-architecture finds candidates; this skill names the symptom and the cause."
+  - type: composes_with
+    target: book-clean-code
+    class: informational
+    when: ["the review also judges readability inside functions"]
+    reason: "book-clean-code covers names, functions, errors and tests at the code level."
+  - type: composes_with
+    target: book-clean-architecture
+    class: informational
+    when: ["the review also judges layers and dependency direction"]
+    reason: "book-clean-architecture grades the dependency rule across modules."
+  - type: composes_with
+    target: architecture-review
+    class: informational
+    when: ["the task reviews the module structure of a change"]
+    reason: "architecture-review runs the review; this skill adds depth and leakage checks."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Have the material and know its limits."
+    entry_conditions: ["a design question about a module, an interface or a change"]
+    exit_conditions: ["code, an interface or a description is in hand", "unseen callers are named"]
+    steps:
+      - id: get-material
+        when: "the requester gives no code, interface or description"
+        do: "Ask the requester for the module, the interface or the change and stop; in a fleet, ask the orchestrator."
+        check: "no rating is given before the material arrives"
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Workflow}
+      - id: note-limits
+        when: "the callers of a module are not in the material"
+        do: "Mark depth and leakage findings as partial and name the files or call sites needed to confirm them."
+        check: "the report carries the partial-findings note"
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Workflow}
+  - id: reason
+    type: REASON
+    goal: "Rate and diagnose."
+    entry_conditions: ["the material is in hand"]
+    exit_conditions: ["the 8 questions are answered and the rating or range is in its band"]
+    steps:
+      - id: find-faults
+        when: "always"
+        do: "Look for shallow modules, pass-through methods, leakage, splits by time, unneeded generality and option overload."
+        check: "each fault has a location and 1 fix"
+        source: {file: references/depth-and-leakage.md}
+      - id: run-checklist
+        when: "the fault search is done"
+        do: "Answer Q1 to Q8 as pass, fail or unknown with the fault evidence; mark a question unknown when its callers or review notes are missing and ask for them; multiply passes by 1.25, round half up, give a range or hold the rating while unknowns remain, and place it in its band."
+        check: "the rating or range sits beside the lists of failed and unknown questions"
+        needs: [find-faults]
+        source: {file: references/checklist.md, section: [Scoring, Bands]}
+      - id: diagnose
+        when: "the requester reports that changes hurt or asks where to spend cleanup time"
+        do: "Name 1 symptom and its cause, classify each dependency, and weight parts by difficulty times share of developer time, with commit share as a labelled proxy."
+        check: "each symptom ties to a place in the material"
+        needs: [run-checklist]
+        optional: true
+        report_skip_reason: false
+        source: {file: references/symptoms-and-causes.md}
+      - id: size-effort
+        when: "the question is how much design work a task deserves"
+        do: "Recommend strategic work by default; allow quick work only for throwaway code, exploration or a fixed deadline, and record the debt in a ticket or the plan."
+        check: "the answer names the case and where the debt is recorded"
+        optional: true
+        report_skip_reason: false
+        source: {file: references/design-effort.md, section: Tactical and strategic work}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report located fixes."
+    entry_conditions: ["the rating, the range or the held rating with its missing evidence exists"]
+    exit_conditions: ["the report has the rating, the failed questions, fixes with locations and any follow-ups"]
+    steps:
+      - id: report
+        when: "always"
+        do: "Write the report shape; list design improvements outside the requested edit as optional follow-ups."
+        check: "every finding has a location and a change"
+        needs: [run-checklist]
+        source: {file: SKILL.md, section: [Report shape, Scope during edit work]}
+findings: []

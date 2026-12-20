@@ -1,6 +1,6 @@
 # Popochiu — Asset Pipeline, Audio, Transitions & Save/Load
 
-> Deep dive for [../SKILL.md](../SKILL.md) §4. Covers the parts of the engine that don't fit the core rooms/characters/dialog/inventory narrative.
+> Deep dive for [../SKILL.md](../SKILL.md) §4 (room transitions) and §7 (Aseprite import, audio and save/load). Covers the parts of the engine that don't fit the core rooms/characters/dialog/inventory narrative.
 
 ## Aseprite importer
 

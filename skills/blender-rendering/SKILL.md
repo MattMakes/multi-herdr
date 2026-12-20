@@ -17,7 +17,9 @@ scripts/render_batch.py -- --engine CYCLES --preset final --res 1920 1080 --out 
 scripts/render_batch.py -- --preset preview --frames 1-120 --format MP4 --out //render/turntable
 scripts/render_batch.py -- --cameras CamA CamB CamC --format EXR_MULTI --out //render/shots/
 ```
-Presets: `preview` (Cycles 64 spp, threshold 0.05, 50% res; EEVEE 16), `final` (512 spp, 0.01; EEVEE 128 + raytracing), `product` (1024 spp, transparent background). GPU is picked automatically (OptiX > CUDA > HIP > Metal > oneAPI), and the denoiser matches (OptiX or OpenImageDenoise).
+Presets: `preview` (Cycles 64 spp, threshold 0.05, 50% res; EEVEE 16), `final` (Cycles 512 spp, threshold 0.01; EEVEE 128 + raytracing), `product` (Cycles 1024 spp, threshold 0.005; EEVEE 256 + raytracing; transparent background). GPU is picked automatically (OptiX > CUDA > HIP > Metal > oneAPI), and the denoiser matches (OptiX or OpenImageDenoise).
+
+The script prints 1 `@@JSON@@` line among the Blender log. To get only the JSON, run it through `blender-core`: `python <blender-core>/scripts/run_in_blender.py --blend scene.blend scripts/render_batch.py -- --preset final --frames 1`. Check: `ok` is true and every path in `files` exists.
 
 ## Engine choice
 | Engine | Use | Notes |
@@ -44,7 +46,11 @@ Engine ids: `CYCLES`, `BLENDER_EEVEE`, `BLENDER_WORKBENCH`.
 
 ## Output formats
 - Stills: PNG 8/16-bit (RGBA when the film is transparent) or JPEG for web previews.
-- Comp/VFX: **EXR multilayer** (`EXR_MULTI`, DWAA 16-bit) with passes (Denoising Data, Cryptomatte, AO, Mist, Z). 5.0 renamed passes: `Diffuse Color`, `Depth`, etc.
+- Comp/VFX: **EXR multilayer** (`EXR_MULTI`, DWAA 16-bit) with passes (Denoising Data, Cryptomatte, AO, Mist, Z). 5.0 renamed passes: `Diffuse Color`, `Depth`, etc. `render_batch.py` writes only the passes that the view layer has on. Turn them on first, in the same run or saved in the file:
+  ```
+  blender -b f.blend --python-expr "import bpy; vl=bpy.context.view_layer; vl.use_pass_z=vl.use_pass_mist=vl.use_pass_ambient_occlusion=vl.use_pass_cryptomatte_object=True; vl.cycles.denoising_store_passes=True" -P scripts/render_batch.py -- --format EXR_MULTI --out //render/comp_#### --frames 1
+  ```
+  Check: the EXR holds the layers `Depth`, `Mist`, `Ambient Occlusion`, `CryptoObject...` and `Denoising Albedo`/`Normal`/`Depth`.
 - Video: render **frames first** (PNG/EXR), then encode (FFmpeg or the VSE), because a crash mid-MP4 loses everything. Direct MP4 is fine for previews. Set `image_settings.media_type` **before** `file_format` (5.0+).
 - Transparent: `film_transparent=True` + PNG/EXR. A glass-only alpha needs `film_transparent_glass`.
 

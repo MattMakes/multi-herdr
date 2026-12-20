@@ -490,10 +490,11 @@ Declare the class `UCLASS(config = Game, defaultconfig, meta = (DisplayName = "M
 - `ue-gameplay-abilities` — ability and effect definitions that consume these data assets
 - `ue-world-level-streaming` — level streaming, World Partition and Data Layers
 - `ue-module-build-system` — adding `AssetRegistry`, `DeveloperSettings` and plugin modules to `Build.cs`
-- `ue-audio-system` — UAudioComponent, MetaSounds, submixes, attenuation and concurrency
+- `ue-audio-system` — sound assets that data rows and data assets hold as `TSoftObjectPtr<USoundBase>`: this skill loads them, `ue-audio-system` plays them
 - `ue-blueprint-cpp-interop` — exposing C++ to Blueprint: UFUNCTION/UPROPERTY meta keys, latent actions and async nodes
 - `ue-editor-tools` — detail customizations, editor utility widgets, UToolMenus and editor subsystems
 - `ue-gameplay-tags-messaging` — native and ini gameplay tags, containers, queries and the async message system
-- `ue-materials-rendering` — material instances, parameter collections, render targets and post process
+- `ue-materials-rendering` — materials and textures that data assets hold as soft references: this skill loads them, `ue-materials-rendering` builds and applies them
 - `ue-procedural-generation` — PCG graphs, procedural and dynamic meshes, instancing and splines
 - `ue-ui-umg-slate` — UMG widgets, Slate, Common UI and MVVM
+- `ue-project-context` — creates `.agents/ue-project-context.md`, which the Context section reads

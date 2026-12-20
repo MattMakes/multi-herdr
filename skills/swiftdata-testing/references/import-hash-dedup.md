@@ -4,12 +4,19 @@ When importing records from an external source (CSV, an API sync, a file share e
 
 ## Pattern: same input twice, one row
 
+`fixedDate` and `coffeePrice` are file-level constants of the test file. Build the money value without a fractional literal, as `decimal-money-values.md` requires:
+
+```swift
+let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+let coffeePrice = Decimal(sign: .plus, exponent: -2, significand: 1250)   // 12.50
+```
+
 ```swift
 @Test func importingSameFileTwiceIsIdempotent() async throws {
     let container = try makeContainer()
     let actor = TransactionImportActor(modelContainer: container)
 
-    let rows = [TransactionRow(date: fixedDate, amount: 12.50, payee: "Coffee Shop")]
+    let rows = [TransactionRow(date: fixedDate, amount: coffeePrice, payee: "Coffee Shop")]
 
     _ = try await actor.importTransactions(rows)
     let secondSummary = try await actor.importTransactions(rows) // same rows again
@@ -28,17 +35,18 @@ The hash function itself deserves direct unit tests, separate from the import pi
 
 ```swift
 @Test func hashIsStableForIdenticalInput() {
-    let a = Transaction.importHash(date: fixedDate, amount: 12.50, payee: "Coffee Shop")
-    let b = Transaction.importHash(date: fixedDate, amount: 12.50, payee: "Coffee Shop")
+    let a = Transaction.importHash(date: fixedDate, amount: coffeePrice, payee: "Coffee Shop")
+    let b = Transaction.importHash(date: fixedDate, amount: coffeePrice, payee: "Coffee Shop")
     #expect(a == b)
 }
 
 @Test func hashDiffersWhenAnyComponentChanges() {
-    let base = Transaction.importHash(date: fixedDate, amount: 12.50, payee: "Coffee Shop")
+    let base = Transaction.importHash(date: fixedDate, amount: coffeePrice, payee: "Coffee Shop")
+    let oneCentMore = Decimal(sign: .plus, exponent: -2, significand: 1251)   // 12.51
 
-    #expect(base != Transaction.importHash(date: fixedDate, amount: 12.51, payee: "Coffee Shop"))
-    #expect(base != Transaction.importHash(date: fixedDate.addingTimeInterval(1), amount: 12.50, payee: "Coffee Shop"))
-    #expect(base != Transaction.importHash(date: fixedDate, amount: 12.50, payee: "Coffee Shop "))  // trailing space
+    #expect(base != Transaction.importHash(date: fixedDate, amount: oneCentMore, payee: "Coffee Shop"))
+    #expect(base != Transaction.importHash(date: fixedDate.addingTimeInterval(1), amount: coffeePrice, payee: "Coffee Shop"))
+    #expect(base != Transaction.importHash(date: fixedDate, amount: coffeePrice, payee: "Coffee Shop "))  // trailing space
 }
 ```
 

@@ -1,0 +1,256 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate Apple bundle record (C/apple-bundle.json): what a static read of each .app or .ipa gives",
+  "type": "object",
+  "required": ["task_id", "bundles", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "task_id": {"type": "string", "minLength": 1},
+    "bundles": {"type": "array", "items": {"$ref": "#/$defs/bundle"}},
+    "summary": {
+      "type": "object",
+      "required": ["bundles", "read", "unread", "unknowns"],
+      "additionalProperties": false,
+      "properties": {
+        "bundles": {"type": "integer", "minimum": 0},
+        "read": {"type": "integer", "minimum": 0},
+        "unread": {"type": "integer", "minimum": 0},
+        "unknowns": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "text": {"type": ["string", "null"]},
+    "texts": {"type": "array", "items": {"type": "string"}},
+    "size": {"type": "integer", "minimum": 0},
+    "bundle": {
+      "type": "object",
+      "required": ["path", "source", "layout", "status", "info", "url_schemes", "document_types", "entitlements",
+                   "strings", "interface_files", "asset_catalogs", "frameworks", "plugins", "executable",
+                   "resources", "graph", "unknowns"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "source": {"enum": ["folder", "ipa"]},
+        "layout": {"enum": ["ios", "macos", "unknown"]},
+        "status": {"enum": ["read", "unread"]},
+        "info": {"$ref": "#/$defs/info"},
+        "url_schemes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "schemes"],
+            "additionalProperties": false,
+            "properties": {"name": {"$ref": "#/$defs/text"}, "schemes": {"$ref": "#/$defs/texts"}}
+          }
+        },
+        "document_types": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "role", "content_types", "extensions"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"$ref": "#/$defs/text"},
+              "role": {"$ref": "#/$defs/text"},
+              "content_types": {"$ref": "#/$defs/texts"},
+              "extensions": {"$ref": "#/$defs/texts"}
+            }
+          }
+        },
+        "entitlements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "values"],
+            "additionalProperties": false,
+            "properties": {"path": {"type": "string", "minLength": 1}, "values": {"type": "object"}}
+          }
+        },
+        "strings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "language", "table", "format", "entries", "omitted"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {"type": "string", "minLength": 1},
+              "language": {"type": "string"},
+              "table": {"type": "string"},
+              "format": {"enum": ["binary-plist", "xml-plist", "text"]},
+              "entries": {"type": "object", "additionalProperties": {"$ref": "#/$defs/text"}},
+              "omitted": {"$ref": "#/$defs/size"}
+            }
+          }
+        },
+        "interface_files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "kind", "bytes"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {"type": "string", "minLength": 1},
+              "kind": {"enum": ["compiled-storyboard", "compiled-nib", "storyboard", "xib"]},
+              "bytes": {"$ref": "#/$defs/size"}
+            }
+          }
+        },
+        "asset_catalogs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "kind", "bytes", "members"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {"type": "string", "minLength": 1},
+              "kind": {"enum": ["compiled", "source"]},
+              "bytes": {"$ref": "#/$defs/size"},
+              "members": {
+                "type": ["array", "null"],
+                "items": {
+                  "type": "object",
+                  "required": ["name", "kind", "bytes"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {"type": "string"},
+                    "kind": {"type": "string", "minLength": 1},
+                    "bytes": {"$ref": "#/$defs/size"}
+                  }
+                }
+              }
+            }
+          }
+        },
+        "frameworks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "name", "kind", "identifier", "version"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {"type": "string", "minLength": 1},
+              "name": {"type": "string"},
+              "kind": {"enum": ["framework", "library"]},
+              "identifier": {"$ref": "#/$defs/text"},
+              "version": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "name", "identifier", "extension_point"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {"type": "string", "minLength": 1},
+              "name": {"type": "string"},
+              "identifier": {"$ref": "#/$defs/text"},
+              "extension_point": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+        "executable": {"$ref": "#/$defs/executable"},
+        "resources": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["files", "bytes"],
+            "additionalProperties": false,
+            "properties": {"files": {"$ref": "#/$defs/size"}, "bytes": {"$ref": "#/$defs/size"}}
+          }
+        },
+        "graph": {
+          "type": "object",
+          "required": ["nodes", "edges"],
+          "additionalProperties": false,
+          "properties": {
+            "nodes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "kind"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {"type": "string", "minLength": 1},
+                  "kind": {"enum": ["bundle", "executable", "framework", "plugin", "library"]}
+                }
+              }
+            },
+            "edges": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["from", "to", "kind"],
+                "additionalProperties": false,
+                "properties": {
+                  "from": {"type": "string", "minLength": 1},
+                  "to": {"type": "string", "minLength": 1},
+                  "kind": {"enum": ["contains", "links"]}
+                }
+              }
+            }
+          }
+        },
+        "unknowns": {"$ref": "#/$defs/texts"}
+      }
+    },
+    "info": {
+      "type": ["object", "null"],
+      "required": ["identifier", "name", "display_name", "executable", "version", "build", "package_type",
+                   "minimum_os", "platforms", "keys"],
+      "additionalProperties": false,
+      "properties": {
+        "identifier": {"$ref": "#/$defs/text"},
+        "name": {"$ref": "#/$defs/text"},
+        "display_name": {"$ref": "#/$defs/text"},
+        "executable": {"$ref": "#/$defs/text"},
+        "version": {"$ref": "#/$defs/text"},
+        "build": {"$ref": "#/$defs/text"},
+        "package_type": {"$ref": "#/$defs/text"},
+        "minimum_os": {"$ref": "#/$defs/text"},
+        "platforms": {"$ref": "#/$defs/texts"},
+        "keys": {"$ref": "#/$defs/texts"}
+      }
+    },
+    "executable": {
+      "type": ["object", "null"],
+      "required": ["path", "bytes", "format", "slices"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "bytes": {"$ref": "#/$defs/size"},
+        "format": {"enum": ["mach-o", "fat", "not-mach-o", "damaged", "over-limit", "unread"]},
+        "slices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["cpu", "bits", "libraries", "objc_classes", "objc_selectors", "omitted"],
+            "additionalProperties": false,
+            "properties": {
+              "cpu": {"type": "string", "minLength": 1},
+              "bits": {"enum": [32, 64]},
+              "libraries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "kind", "embedded"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {"type": "string", "minLength": 1},
+                    "kind": {"enum": ["load", "weak", "reexport", "lazy", "upward"]},
+                    "embedded": {"$ref": "#/$defs/text"}
+                  }
+                }
+              },
+              "objc_classes": {"$ref": "#/$defs/texts"},
+              "objc_selectors": {"$ref": "#/$defs/texts"},
+              "omitted": {"$ref": "#/$defs/size"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

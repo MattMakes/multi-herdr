@@ -1,0 +1,38 @@
+rc=1
+--- stdout
+  ERROR integration_patterns[R1]: in-process-call across separate deployables is impossible
+  ERROR integration_patterns[R3]: shared-db — never share a database between bounded contexts
+  ERROR integration_patterns[R9]: unknown decompose relationship
+  ERROR parties[depot]: kind must be actor | external-system
+  ERROR coupling_concerns[CC1].contexts 'user' is not a bounded context id (name actors/external systems in the text instead)
+  WARN  flows[F1].steps[1]: message 'c-b' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[2]: message 'c-a' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[3]: message 'c-c' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[4]: message 'c-b' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F2].steps[1]: message 'e-a' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F2].steps[2]: message 'e-c' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F2].steps[3]: message 'c-d' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F2].steps[4]: message 'c-d' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F2].steps[5]: message 'c-a' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  bidirectional dependency between 'a' and 'b' (flows ['F1']) — commands/queries both ways; the context map says ['customer-supplier']; break the cycle (events one way) or declare a partnership
+  WARN  integration_patterns[R1]: mechanism in-process-call but flow steps use ['http']
+  WARN  integration_patterns[R2]: mechanism async-events but every step between these contexts is synchronous
+  WARN  integration_patterns[R3]: assumed_distance should be same-deployable | separate-deployable
+  WARN  integration_patterns[R5]: mechanism sync-api but no synchronous step between these contexts
+  WARN  relationship 'R7' has no integration pattern decided
+  WARN  policy 'P4' (whenever e-a @a → c-d @d) is not realised in any flow — it is an integration point by definition
+  WARN  parties[bank]: already an upstream id — drop the parties[] entry and use the upstream one
+  info  flows[F2].steps[3]: async in-process command = background job; make sure something persists it
+  info  flows[F2].steps[4]: async in-process command = background job; make sure something persists it
+  info  mutual event subscription between 'c' and 'a' (flows ['F2']) — fine as an async request/reply of outcomes; check neither side needs the other's model
+  info  integration_patterns[R4]: batch with runtime messages in flows — intended?
+  info  integration_patterns[R5]: sync-api inside one deployable — fine if it is an in-memory bus / internal API; say so
+  info  integration_patterns[R6]: async-events inside one deployable — fine if it is an in-memory bus / internal API; say so
+  info  integration_patterns[R8]: no message between a and e in any flow — add a flow or say why in rationale
+  info  parties[depot] (place) declared here — ddd validate warns until ddd-discover adopts it (expected)
+  info  parties[clerk] (actor) declared here — ddd validate warns until ddd-discover adopts it (expected)
+  info  coupling_concerns[CC1]: saga_candidate at deep depth — design it in sagas[] and draw its failure path
+  info  2 flow(s) for depth deep — expected 5–9; fine only if the system has fewer boundary-crossing scenarios
+  info  blocking open question Q1 — mark the step 'draft', not 'done'
+RESULT: FAIL — 5 error(s), 17 warning(s), 12 note(s)
+--- stderr

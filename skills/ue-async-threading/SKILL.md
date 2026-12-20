@@ -392,15 +392,21 @@ Full patterns, lock ordering, double buffering, `FScopedSlowTask` and sanitizer 
 | `ParallelFor(Num, Body, bool bForceSingleThread, bool bPumpRenderingThread)` | `ParallelFor(Num, Body, EParallelForFlags)` | bool overload kept at `Async/ParallelFor.h:481`; flags form `:526` is the documented one |
 | `AsyncPool(GThreadPool, ...)` | `AsyncPool(*GThreadPool, ...)` | parameter is `FQueuedThreadPool&` (`Async/Async.h:407`); the pointer form does not compile |
 | `TSharedPtr<T, ESPMode::NotThreadSafe>` "because the default is not thread-safe" | `TSharedPtr<T>` — the default is `ESPMode::ThreadSafe` | `Templates/SharedPointerFwd.h:25` |
-| `TGraphTask<T>` / `FGraphEventRef` for new work | `UE::Tasks::Launch` / `FTask` (recommendation, not a deprecation) | no `UE_DEPRECATED` in `Async/TaskGraphInterfaces.h`; `FGraphEventRef` still accepted as a `UE::Tasks` prerequisite (`Tasks/Task.h:360`) |
+| `TGraphTask<T>` / `FGraphEventRef` for new work | `UE::Tasks::Launch` / `FTask` (recommendation, not a deprecation) | no `UE_DEPRECATED` in `Async/TaskGraphInterfaces.h`; `FGraphEventRef` still accepted as a `UE::Tasks` prerequisite (`Tasks/TaskPrivate.h:266`, see [UE::Tasks](#uetasks)) |
 
 ## Common Mistakes
 
 **Touching a UObject from a worker:** GC and other game-thread writes race with you.
+
+Avoid: Health is a UPROPERTY on this AMyActor.
+
 ```cpp
-// WRONG — Health is a UPROPERTY on this AMyActor
 Async(EAsyncExecution::ThreadPool, [this]() { Health = ComputeHealth(); });
-// RIGHT
+```
+
+Prefer:
+
+```cpp
 Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<AMyActor>(this)]()
 {
     const float NewHealth = ComputeHealth();
@@ -417,9 +423,17 @@ Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<AMyActor>(this)]()
 **Shared mutable state inside `ParallelFor`:**
 ```cpp
 TArray<int32> Data;
-// WRONG
+```
+
+Avoid:
+
+```cpp
 int32 Total = 0; ParallelFor(Data.Num(), [&](int32 i) { Total += Data[i]; });
-// RIGHT
+```
+
+Prefer:
+
+```cpp
 std::atomic<int32> Total{ 0 }; ParallelFor(Data.Num(), [&](int32 i) { Total.fetch_add(Data[i], std::memory_order_relaxed); });
 ```
 
@@ -438,5 +452,5 @@ std::atomic<int32> Total{ 0 }; ParallelFor(Data.Num(), [&](int32 i) { Total.fetc
 - `ue-mass-entity` — `ParallelForEachEntityChunk`, `EParallelExecutionFlags`, processor threading rules
 - `ue-networking-replication` — RPC and replication callbacks always run on the game thread
 - `ue-blueprint-cpp-interop` — exposing C++ to Blueprint: UFUNCTION/UPROPERTY meta keys, latent actions and async nodes
-- `ue-niagara-effects` — Niagara systems, user parameters, data interfaces and data channels
-- `ue-serialization-savegames` — USaveGame, FArchive, actor snapshots and config persistence
+- `ue-niagara-effects` — a data interface that background work feeds passes per-instance data to the render thread (`ProvidePerInstanceDataForRenderThread`); the render-thread rules of this skill apply to it.
+- `ue-serialization-savegames` — `AsyncSaveGameToSlot` serializes on the game thread, writes on a background task and calls its delegate on the game thread; use it instead of a hand-made save thread.

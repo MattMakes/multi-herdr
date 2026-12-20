@@ -21,7 +21,7 @@ fn teammate(h: &Harness, name: &str, agent: &str, model: &str, skills: &[&str]) 
     std::fs::write(
         dir.join(format!("{name}.md")),
         format!(
-            "---\nname: {name}\nbrief_description: SKL-06 exposure probe.\nbase: fleet-worker\n\
+            "---\nname: {name}\nbrief_description: SKL-06 exposure probe.\nbase: fleet-worker\ncategories: [general]\n\
              agent: {agent}\nmodel: {model}\nskills: [{}]\n---\nProbe.\n",
             skills.join(", ")
         ),
@@ -437,7 +437,7 @@ fn operator_world(test: &str, name: &str, agent: &str, model: &str) -> Harness {
     std::fs::write(
         h.home.join(format!(".config/horch/teammates/{name}.md")),
         format!(
-            "---\nname: {name}\nbrief_description: Operator skills probe.\nbase: fleet-worker\n\
+            "---\nname: {name}\nbrief_description: Operator skills probe.\nbase: fleet-worker\ncategories: [general]\n\
              agent: {agent}\nmodel: {model}\ncompact_at: 300000\nskills: [tdd]\n{deny}\
              operator_skills:\n  dir: ~/.agents/skills\n  names: [test-modernizer]\n---\nProbe.\n"
         ),
@@ -639,7 +639,7 @@ fn plugin_world(test: &str, name: &str) -> Harness {
     std::fs::write(
         h.home.join(format!(".config/horch/teammates/{name}.md")),
         format!(
-            "---\nname: {name}\nbrief_description: Plugin skills probe.\nbase: fleet-worker\n\
+            "---\nname: {name}\nbrief_description: Plugin skills probe.\nbase: fleet-worker\ncategories: [general]\n\
              agent: claude\nmodel: sonnet\nskills: [tdd]\ndisallowed_tools: [Agent]\n\
              plugin_dirs: [~/plugins/code]\nplugin_skills:\n  code: [review]\n---\nProbe.\n"
         ),

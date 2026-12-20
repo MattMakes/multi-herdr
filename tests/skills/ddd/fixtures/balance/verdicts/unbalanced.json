@@ -1,0 +1,64 @@
+{
+  "integration": {
+    "id": "CC1",
+    "source_ref": "CC1",
+    "upstream": "subscriptions",
+    "downstream": "fulfilment",
+    "pattern": "coupling-concern",
+    "mechanism": "undecided",
+    "strength": "model",
+    "strength_score": 2,
+    "strength_evidence": "connect CC1: fulfilment reads the recipe model of subscriptions",
+    "strength_confirmed": true,
+    "distance": "other-deployable",
+    "distance_score": 3,
+    "distance_high": true,
+    "distance_evidence": "organise: subscriptions runs in app, fulfilment runs in warehouse",
+    "volatility": "high",
+    "volatility_score": 3,
+    "volatility_evidence": "strategize: subscriptions is core",
+    "verdict": "unbalanced",
+    "score": 18,
+    "remedy": {
+      "action": "lower-strength",
+      "owner_step": "connect",
+      "note_id": "N2",
+      "decision_id": "D2",
+      "summary": "Publish recipe details on an event so fulfilment stops reading the subscription model."
+    }
+  },
+  "notes_for_downstream": [
+    {
+      "id": "N1",
+      "text": "R1 is low cohesion next to a volatile core: billing is a thin wrapper in the same deployable as subscriptions.",
+      "for": ["decompose"],
+      "kind": "boundary"
+    },
+    {
+      "id": "N2",
+      "text": "CC1 is unbalanced: fulfilment depends on the subscription model across deployables. Lower the strength with a published recipe event.",
+      "for": ["connect"],
+      "kind": "boundary"
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "question": "Does billing stay its own bounded context next to subscriptions?",
+      "kind": "boundary",
+      "options": [
+        { "id": "A", "summary": "Keep billing as its own context behind the Stripe anticorruption layer." },
+        { "id": "B", "summary": "Merge billing into subscriptions as a payment module." }
+      ]
+    },
+    {
+      "id": "D2",
+      "question": "How does fulfilment get recipe details without the subscription model?",
+      "kind": "integration",
+      "options": [
+        { "id": "A", "summary": "Carry recipe details on week-charged." },
+        { "id": "B", "summary": "Publish a recipes-locked event from subscriptions." }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "base": "mealkit",
+  "files": {
+    "manifest.json": { "scale_target": null },
+    "05-connect/connect.json": null,
+    "06-organise/organise.json": {
+      "mode": "interactive",
+      "assumptions": [],
+      "teams": [
+        { "id": "solo", "type": "stream-aligned", "size": 1, "owns_contexts": ["subscriptions", "billing", "fulfilment"], "cognitive_load": "ok" },
+        { "id": "ops", "type": "stream-aligned", "size": 2, "cognitive_load": "ok" }
+      ],
+      "interactions": [],
+      "deployables": [
+        { "id": "app", "kind": "modular-monolith", "contexts": ["subscriptions", "billing", "fulfilment"], "team": "solo", "data_store": "own",
+          "rationale": "One team, one deploy, one database" }
+      ],
+      "topology_style": "modular-monolith",
+      "deployable_count": 1
+    }
+  }
+}

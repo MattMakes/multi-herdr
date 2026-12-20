@@ -216,7 +216,7 @@ Run each step. Fix each failure before you hand the scene to the render step.
 
 1. Search the scene folder for the forbidden patterns in section 6. Expect 0 hits outside library files.
 2. Open the scene and run in the console: `typeof window.__seekToFrame` gives `"function"`, and `window.__videoMeta.fps` matches `timeline.json`.
-3. Render frames `0, N/2, N-1` forward, then `N-1, N/2, 0`. Compare the 2 sets. They must be byte-identical or have PSNR `>= 45 dB`.
+3. Render frames `0, N/2, N-1` forward, then `N-1, N/2, 0`. Compare the 2 sets. They must be byte-identical. A scene with a GPU-drawn layer (WebGL, or a canvas filter that the GPU rasterises) may pass at PSNR `>= 45 dB` instead; report the measured value.
 4. Look at frame 0. It must show designed content, not an empty or half-loaded page.
 5. Check that each beat has 1 moving focal element and that stagger groups have `<= 5` items.
 6. Check every duration and ease against `MOTION.md` tokens.

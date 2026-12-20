@@ -69,6 +69,9 @@ rules:
   paths.
 - **Damage numbers.** Pool the labels (`godot-optimization`). One new
   `Label` per hit fragments memory in a busy fight.
+- **See the shapes.** When a hit lands where it should not, turn on
+  `get_tree().debug_collisions_hint` and give hitboxes and hurtboxes
+  different `debug_color` values (the Debug section of the reference).
 
 ## Turn-based combat
 
@@ -105,6 +108,9 @@ The rules:
   `update()` rebuilds the grid and clears every solid point and weight, so
   set walls after it. `set_point_solid()` needs no `update()`. (Measured on
   4.7.2.)
+- **Undo is a command history.** A "take back the move" button wraps each
+  move in a run-time `UndoRedo` action and clears the history when the turn
+  ends (the Undo section of the reference).
 - **Online: the server owns the turn clock.** It starts a timer on each turn
   and takes a default action on timeout. Clients only draw the countdown.
 
@@ -128,6 +134,8 @@ The rules:
 ## Prove it
 
 > proof: headless-run: `scripts/godot/gameplay_scenarios.py` runs the checks of both references in the gate. Feel: proof: not run (needs a human play test).
+
+That script and its fixture are in the repository that ships this skill (multi-herdr), not in a game project. To run them alone from the root of a multi-herdr checkout: `python3 scripts/godot/gameplay_scenarios.py godot-combat-system`. It exits 0 and prints `scenario: N of N checks pass`; with no Godot on the machine it prints `skipped: no Godot` and exits 0, which is not a pass. In a game project, use the headless check below.
 
 Combat math is plain code: test it headless. Build the resolver, the queue
 or the timeline in a `SceneTree` script with fixed stats and a seeded

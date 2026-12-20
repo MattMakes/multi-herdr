@@ -1,0 +1,17 @@
+exit 1
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+3 error(s):
+  E [subscriptions] adapter 'PostgresSubscriptionRepository' implements unknown port 'SubscriptionRepository'
+  E [subscriptions] aggregate 'subscription' handles 'pack-box', which decompose gave to 'fulfilment' — fix the boundary upstream, not here
+  E [subscriptions] aggregate 'subscription' emits 'box-packed', which decompose gave to 'fulfilment'
+
+3 warning(s):
+  W [subscriptions] aggregate 'subscription' handles 'unowned-cmd', which no context owns in decompose
+  W [subscriptions] invariant 'New invariant' of 'subscription' has no test with the same wording in tests[]
+  W [subscriptions] aggregate 'subscription' but no driven *Repository port
+
+RESULT: FAIL
+--- stderr

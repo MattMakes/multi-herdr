@@ -1,0 +1,339 @@
+{
+  "ledger_complexity": {
+    "findings": [],
+    "note": "12 files analysed",
+    "status": "analysed"
+  },
+  "strict_area": {
+    "command": "node /Users/matthewscott/.claude/plugins/cache/skill-marketplace/software/1.0.0/skills/complexity-sweep/code/cli/dist/index.js --format json --threshold-action none skills/ddd-orchestrate/scripts/bin/ddd.mjs skills/ddd-orchestrate/scripts/lib/manifest.mjs skills/ddd-orchestrate/scripts/lib/workspace.mjs skills/ddd-orchestrate/scripts/lib/jsonschema.mjs",
+    "thresholds": "strict defaults (no --config)",
+    "count": "violations; functions are distinct (file, function, line)",
+    "before": {
+      "commit": "d8e19d720",
+      "findings": 192,
+      "functions": 51
+    },
+    "after": {
+      "commit": "50f0b980c",
+      "findings": 136,
+      "functions": 45
+    },
+    "refactored": [
+      {
+        "function": "checkSchema",
+        "file": "scripts/lib/jsonschema.mjs",
+        "commit": "9188b0ae3",
+        "before": 12,
+        "after": 0
+      },
+      {
+        "function": "parseArgs",
+        "file": "scripts/bin/ddd.mjs",
+        "commit": "adbade43c",
+        "before": 12,
+        "after": 0
+      },
+      {
+        "function": "convert",
+        "file": "scripts/bin/ddd.mjs",
+        "commit": "adbade43c",
+        "before": 2,
+        "after": 0
+      },
+      {
+        "function": "initWorkspace",
+        "file": "scripts/lib/manifest.mjs",
+        "commit": "96eae9a2d",
+        "before": 11,
+        "after": 0
+      },
+      {
+        "function": "main",
+        "file": "scripts/bin/ddd.mjs",
+        "commit": "a9478f649",
+        "before": 10,
+        "after": 0
+      },
+      {
+        "function": "markStep",
+        "file": "scripts/lib/manifest.mjs",
+        "commit": "50f0b980c",
+        "before": 9,
+        "after": 0
+      }
+    ],
+    "extracted_helpers_with_findings": 0,
+    "remaining": [
+      {
+        "file": "scripts/bin/ddd.mjs",
+        "function": "findCommand",
+        "line": 62,
+        "findings": 1
+      },
+      {
+        "file": "scripts/bin/ddd.mjs",
+        "function": "realpath",
+        "line": 411,
+        "findings": 1
+      },
+      {
+        "file": "scripts/bin/ddd.mjs",
+        "function": "reviewHook",
+        "line": 307,
+        "findings": 5
+      },
+      {
+        "file": "scripts/bin/ddd.mjs",
+        "function": "runStamp",
+        "line": 327,
+        "findings": 1
+      },
+      {
+        "file": "scripts/bin/ddd.mjs",
+        "function": "usageText",
+        "line": 54,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "checkSchemaCore",
+        "line": 525,
+        "findings": 7
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "compileRe",
+        "line": 152,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "hasConditional",
+        "line": 192,
+        "findings": 4
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "loadSchema",
+        "line": 565,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "pyDumps",
+        "line": 93,
+        "findings": 3
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "pyEq",
+        "line": 133,
+        "findings": 5
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "pyIn",
+        "line": 555,
+        "findings": 2
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "pyLen",
+        "line": 146,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "pyNum",
+        "line": 39,
+        "findings": 6
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "pyRepr",
+        "line": 80,
+        "findings": 2
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "pyStrRepr",
+        "line": 63,
+        "findings": 6
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "pyTypeName",
+        "line": 30,
+        "findings": 2
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "resolveRef",
+        "line": 205,
+        "findings": 8
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "str",
+        "line": 94,
+        "findings": 6
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "truthy",
+        "line": 549,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "typeOk",
+        "line": 156,
+        "findings": 3
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "vocabProblems",
+        "line": 170,
+        "findings": 7
+      },
+      {
+        "file": "scripts/lib/jsonschema.mjs",
+        "function": "walk",
+        "line": 111,
+        "findings": 8
+      },
+      {
+        "file": "scripts/lib/manifest.mjs",
+        "function": "setdefault",
+        "line": 274,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/manifest.mjs",
+        "function": "walk",
+        "line": 250,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/manifest.mjs",
+        "function": "walkArtifacts",
+        "line": 247,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "<anonymous>",
+        "line": 119,
+        "findings": 4
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "<anonymous>",
+        "line": 131,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "<anonymous>",
+        "line": 141,
+        "findings": 5
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "add",
+        "line": 65,
+        "findings": 2
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "buildIndex",
+        "line": 100,
+        "findings": 3
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "collectionOf",
+        "line": 240,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "findStringEnd",
+        "line": 220,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "followPath",
+        "line": 228,
+        "findings": 3
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "loadJson",
+        "line": 10,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "loadSchemas",
+        "line": 61,
+        "findings": 9
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "loadWorkspace",
+        "line": 37,
+        "findings": 6
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "parsePath",
+        "line": 196,
+        "findings": 5
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "pathExists",
+        "line": 32,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "rec",
+        "line": 186,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "register",
+        "line": 103,
+        "findings": 4
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "resolvePath",
+        "line": 26,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "segment",
+        "line": 180,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "usesOf",
+        "line": 164,
+        "findings": 1
+      },
+      {
+        "file": "scripts/lib/workspace.mjs",
+        "function": "walk",
+        "line": 185,
+        "findings": 1
+      }
+    ]
+  }
+}

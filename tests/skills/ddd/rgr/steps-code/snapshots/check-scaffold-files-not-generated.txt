@@ -1,0 +1,11 @@
+exit 0
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+2 warning(s):
+  W scaffold.generated is false but scaffold.files lists files — which is it?
+  W scaffold file listed but not on disk: src/a.ts
+
+RESULT: OK
+--- stderr

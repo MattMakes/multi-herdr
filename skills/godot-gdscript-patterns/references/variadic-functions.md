@@ -5,11 +5,7 @@ Reference for `skills/godot-gdscript-patterns/SKILL.md` — the `...args` syntax
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 12. Variadic Functions (Godot 4.5+)
-
 Godot 4.5 adds variadic function support to GDScript. Append `...` before the last parameter name to collect all trailing arguments passed at the call site into an `Array`. This replaces patterns that required callers to pass an explicit array literal.
-
-> **Note:** This skill is GDScript-specific by design. For C# patterns, see **godot-csharp-godot** and **godot-csharp-signals**.
 
 ```gdscript
 # The ...args parameter collects any number of trailing arguments as an Array.

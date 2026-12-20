@@ -200,11 +200,16 @@ This affects both regular Tab navigation AND Full Keyboard Access (accessibility
 
 ### 4. Modifier order in SwiftUI
 `.focused()` must come AFTER `.focusable()`, not before:
-```swift
-// BAD
-MyView().focused($field, equals: .name).focusable()
 
-// GOOD
+Avoid:
+
+```swift
+MyView().focused($field, equals: .name).focusable()
+```
+
+Prefer:
+
+```swift
 MyView().focusable().focused($field, equals: .name)
 ```
 

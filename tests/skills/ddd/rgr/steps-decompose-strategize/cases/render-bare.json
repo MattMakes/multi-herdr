@@ -1,0 +1,1 @@
+{ "base": "mealkit", "files": { "manifest.json": null, "01-understand/understand.json": null, "02-discover/discover.json": null, "03-decompose/decompose.json": null, "04-strategize/strategize.json": { "plain_words": { "what": "  " }, "bets": [], "assumptions": [{ "id": "A1", "confidence": "low", "text": "a" }], "open_questions": [] } } }

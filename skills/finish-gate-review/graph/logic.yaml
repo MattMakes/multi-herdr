@@ -1,0 +1,148 @@
+schema_version: 1
+skill: finish-gate-review
+source_digest: "sha256:948cc00617a1d735511b4ed42dc1d6433f6673fd5759a79cffd87c57edd03884"
+kind: workflow
+category: design
+intent: >-
+  Judge whether a design is finished from the customer's side and give PASS
+  or HOLD with a 0-10 score, a cut list and ranked fixes. It pins a 1-sentence
+  purpose, wants a runnable artifact, counts steps to first value, audits 5
+  lenses and answers 7 questions. Extra modes cover a whole-journey
+  touchpoint table, roadmap and product-line focus, and rival designs.
+  Payment and account steps go to the orchestrator for a sandbox path.
+triggers:
+  - phrase: "is this design finished, PASS or HOLD"
+    when: "a request asks for a strict customer-first finish check of a product, feature, screen, mockup or roadmap"
+    depth: 0
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "pressure-test focus and end-to-end quality of a design"
+    when: "a request asks what to cut and whether the whole experience holds up"
+    depth: 0
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "count steps to first value"
+    when: "the review must measure how fast a new customer reaches the product's promise"
+    depth: 1
+    source: {file: references/diagnostic.md, section: Counting steps to first value}
+  - phrase: "score a design with the 7 questions"
+    when: "the review maps passes to a 0-10 score and a verdict"
+    depth: 1
+    source: {file: references/diagnostic.md, section: [The 7 questions, Score table, Verdict]}
+  - phrase: "audit the whole customer journey from ad to win-back email"
+    when: "a request covers sign-up, billing, support, cancellation and export"
+    depth: 1
+    source: {file: SKILL.md, section: Extra modes}
+  - phrase: "checkout, subscription or cancel step in a review"
+    when: "the journey has a step that buys, subscribes, changes an account or cancels"
+    depth: 2
+    source: {file: references/journey.md, section: Payment and account safety}
+  - phrase: "cut the roadmap to the top 3 and a never-build list"
+    when: "a request asks what belongs on a roadmap or in a product line"
+    depth: 1
+    source: {file: references/focus.md, section: Roadmap cuts}
+  - phrase: "choose between 2 rival designs"
+    when: "a team is split between design options"
+    depth: 2
+    source: {file: references/focus.md, section: Rival designs}
+  - phrase: "short or gentle review format"
+    when: "the request sets the length, layout or tone of the review"
+    depth: 2
+    source: {file: references/review-format.md, section: Short formats}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["the design under review is a web interface that needs a scored visual critique"]
+    reason: "finish-gate-review judges purpose, flow and finish; ui-taste scores the visual craft of a web interface."
+  - type: composes_with
+    target: ui-redesign
+    when: ["the HOLD fixes are applied to an existing site step by step"]
+    reason: "finish-gate-review names the cuts and fixes; ui-redesign carries them out on an existing site."
+  - type: composes_with
+    target: product-requirements
+    when: ["the review finds no clear purpose or scope"]
+    reason: "a missing purpose sentence is defect 1; product-requirements writes the requirements that settle it."
+  - type: composes_with
+    target: apple-hig-guide
+    when: ["the design is an iPhone or iPad app"]
+    reason: "finish-gate-review judges whether the design is finished; apple-hig-guide checks it against Apple's platform conventions."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the purpose and have evidence before judging."
+    entry_conditions: ["a request for a finish check of a design exists"]
+    exit_conditions: ["the purpose sentence is set and an artifact is found, or its absence is logged"]
+    steps:
+      - id: check-fit
+        when: "the request arrives"
+        do: "Stop with a normal code review if the change touches nothing a customer sees and nobody asked for this review; stop and list what is needed if there is nothing to look at."
+        check: "the reply either goes on with the review or says why it does not apply"
+        source: {file: SKILL.md, section: When not to use it}
+      - id: pin-purpose
+        when: "the review applies"
+        do: "Take the 1-sentence purpose from the request or derive it from the material; ask the orchestrator if neither works. Log a missing or 2-goal purpose as defect 1."
+        check: "the review states the purpose and whether it was given or derived"
+        needs: [check-fit]
+        source: {file: SKILL.md, section: Workflow}
+      - id: get-artifact
+        when: "the purpose is set"
+        do: "Use a runnable build, a clickable prototype or a recording as a first-time customer; without one, log the gap, ask the orchestrator for a demo and give provisional notes only."
+        check: "the review names the artifact used or says no reviewable artifact exists"
+        needs: [pin-purpose]
+        source: {file: SKILL.md, section: Workflow}
+  - id: judge
+    type: REASON
+    goal: "Audit the design and decide."
+    entry_conditions: ["the purpose is set and an artifact exists"]
+    exit_conditions: ["every lens and question is answered and a verdict exists"]
+    steps:
+      - id: audit-lenses
+        when: "an artifact exists"
+        do: "Count steps to first value and audit simplicity, focus, behavior, whole journey and hidden surfaces in that order."
+        check: "the step count and a finding for each lens are recorded"
+        needs: [get-artifact]
+        source: {file: references/diagnostic.md, section: [Counting steps to first value, "The 5 lenses, in order"]}
+      - id: cut-first
+        when: "the lens audit is done"
+        do: "List what to remove before any fix or addition; if nothing can go, justify each element against the purpose in 1 sentence."
+        check: "the review has a cut list or a justification for each element"
+        needs: [audit-lenses]
+        source: {file: SKILL.md, section: Workflow}
+      - id: score-and-decide
+        when: "the cut list exists"
+        do: "Answer the 7 questions, map passes to a score and give PASS (9-10) or HOLD (8 or under); a failed Q1 or Q4, a dark pattern, a step marked not checked or a journey score under 9 makes it HOLD at any score."
+        check: "the review has 1 verdict, an integer score from 0 to 10, each failed question by number and each blocker that applies"
+        needs: [cut-first]
+        source: {file: references/diagnostic.md, section: [The 7 questions, Score table, Verdict]}
+      - id: journey-table
+        when: "only if the request covers the whole customer journey"
+        do: "Build the touchpoint table; send any buy, subscribe, account or cancel step to the orchestrator for a sandbox path, else mark it not checked. A journey score under 9 or a not checked row makes the verdict HOLD."
+        check: "the table has a row per touchpoint, the journey score is the lowest row, and the verdict applies the journey blockers"
+        needs: [get-artifact]
+        optional: true
+        source: {file: references/journey.md, section: [Touchpoint table, Payment and account safety]}
+      - id: focus-tools
+        when: "only if the request is about a roadmap, a product line or rival designs"
+        do: "Apply the top 3, one in one out, the tier grid and the never-build list, or recommend 1 of the rival designs with reasons."
+        check: "the review names what is kept, what is cut and why"
+        needs: [pin-purpose]
+        optional: true
+        source: {file: references/focus.md, section: [Roadmap cuts, Rival designs]}
+  - id: finalize
+    type: FINALIZE
+    goal: "Write the review."
+    entry_conditions: ["a verdict exists, or no reviewable artifact exists"]
+    exit_conditions: ["the review or the provisional notes are output in the requested or default layout"]
+    steps:
+      - id: provisional-notes
+        when: "only if no reviewable artifact exists"
+        do: "Output provisional notes headed No verdict: no reviewable artifact, with no verdict and no score, and name the artifact the verdict needs."
+        check: "the notes have no verdict and no score and name the missing artifact"
+        needs: [get-artifact]
+        optional: true
+        source: {file: references/diagnostic.md, section: Verdict}
+      - id: write-review
+        when: "the verdict exists"
+        do: "Write ranked fixes in the what, where, why and direction form, then output the default layout or the layout the request sets, always with the verdict and the score."
+        check: "every fix has what, where, why and direction, and the verdict and score are present"
+        needs: [score-and-decide]
+        source: {file: references/review-format.md, section: [Default layout, Fix-item form, Short formats]}
+findings: []

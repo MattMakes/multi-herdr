@@ -80,6 +80,8 @@ navAgent.NavigationLayers = 1 | 2;   // both (bitwise OR)
 
 > Set `navigation_layers` on both the **NavigationRegion** and the **NavigationAgent** so they match. Mismatched layers are one of the most common reasons an agent finds no path.
 
+> **Roads cheaper than mud, jumps and ladders, or moving obstacles:** read [references/costs-links-obstacles-and-recovery.md](references/costs-links-obstacles-and-recovery.md) for region enter and travel costs, NavigationLink2D/3D with `link_reached`, and NavigationObstacle avoidance versus mesh carving.
+
 ---
 
 ## 2. NavigationAgent2D Basic Usage
@@ -134,6 +136,16 @@ func set_target(target_pos: Vector2) -> void:
 | `avoidance_enabled` | Enable RVO obstacle avoidance |
 | `radius` | Agent collision radius for avoidance |
 | `time_horizon_agents` | Seconds of avoidance look-ahead (tune to reduce jitter) |
+
+### Verify that a path exists before the agent moves
+
+The agent builds its path on the next physics frame after `target_position` changes. When the target is off the mesh or on an island, the path ends at the closest reachable point and `is_navigation_finished()` turns true there, so a wait for "finished" can loop forever.
+
+1. Set `target_position`, then `await get_tree().physics_frame`.
+2. Check `nav_agent.is_target_reachable()`. When it is `false`, skip the target or pick another one; do not start the move.
+3. In a test or a debug run, also check that `nav_agent.get_current_navigation_path()` is not empty. An empty path means no mesh, an unbaked mesh or mismatched `navigation_layers`.
+
+> See [references/costs-links-obstacles-and-recovery.md](references/costs-links-obstacles-and-recovery.md#unreachable-targets) for the `target_unreachable` signal example and the softer `get_final_position()` test.
 
 ### C#
 
@@ -301,6 +313,8 @@ A `NavigationAgent2D` plus an array of `Marker2D` waypoints and a `Timer` for th
 
 > See [references/patrol-patterns.md](references/patrol-patterns.md) for the full GDScript and C# waypoint-chain patrol with wait-timer pauses.
 
+> **A patrol point is unreachable, an agent gets stuck, or a group moves in formation:** read [references/costs-links-obstacles-and-recovery.md](references/costs-links-obstacles-and-recovery.md) for unreachable-target handling, stuck detection and recovery, and leader-relative formations.
+
 ---
 
 ## 6. Behavior Tree Concept
@@ -368,6 +382,8 @@ public Vector2[] GetPathTo(Vector2 target)
 }
 ```
 
+> **Hundreds of units, many path queries per frame, or a generated level to bake:** read [references/server-crowds-and-queries.md](references/server-crowds-and-queries.md) for server-side avoidance agents, reused `query_path` objects, procedural bakes from parsed source geometry, async region updates (4.5) and empty AStar paths from a blocked start (4.6).
+
 > **2D-only projects:** In **Project Settings → Modules**, you can disable the `NavigationServer3D` module to reduce export size. This is only safe if no 3D navigation nodes (`NavigationRegion3D`, `NavigationAgent3D`) are used anywhere in the project.
 
 ---
@@ -377,7 +393,7 @@ public Vector2[] GetPathTo(Vector2 target)
 | Pitfall | Symptom | Fix |
 |---|---|---|
 | **Navigation mesh not baked** | Agent stands still; no path found | Bake the NavigationPolygon/NavigationMesh before running, or call `bake_navigation_polygon()` at runtime after scene loads |
-| **`agent_radius` too large** | Agent can't fit through doorways or narrow corridors | Lower `radius` on NavigationAgent to be slightly less than half the passage width |
+| **Baked `agent_radius` too large** | Agent can't fit through doorways or narrow corridors; the mesh has no walkable area there | Lower `agent_radius` on the **NavigationPolygon** (2D) or **NavigationMesh** (3D) to the agent's collision radius, then bake again. `NavigationAgent.radius` sets only the avoidance radius and does not change the path |
 | **Avoidance jitter** | Agent stutters or oscillates when near other agents | Increase `time_horizon_agents` (try 2–4 s) or slightly lower `max_speed` on the agent |
 | **Path recalculation too frequent** | CPU spike each frame; agents lag | Add a `Timer` (0.2–0.5 s) and only set `target_position` when the timer fires, not every physics frame |
 | **Wrong navigation layer** | Agent ignores some regions or finds no path | Confirm `navigation_layers` bitmask matches between the NavigationRegion and the NavigationAgent |
@@ -395,11 +411,12 @@ public Vector2[] GetPathTo(Vector2 target)
 - [ ] Navigation mesh baked (edit-time or at runtime before the agent needs a path)
 - [ ] `navigation_layers` bitmask matches between NavigationRegion and NavigationAgent
 - [ ] `NavigationAgent2D`/`NavigationAgent3D` is a **child** of the enemy node
-- [ ] `get_next_path_position()` called each physics frame, not `get_target_position()`
+- [ ] `get_next_path_position()` called each physics frame; the agent moves toward that waypoint, not straight toward `target_position`
 - [ ] `velocity_computed` signal connected when `avoidance_enabled` is `true`
 - [ ] `is_navigation_finished()` checked before moving to avoid jitter at the destination
 - [ ] Path target updated via a throttle timer rather than every frame when following a moving player
-- [ ] `agent_radius` small enough to fit through the narrowest passage in the level
+- [ ] The baked `agent_radius` of the NavigationPolygon/NavigationMesh is small enough to fit through the narrowest passage in the level
+- [ ] A target that can be unreachable is checked with `is_target_reachable()` one physics frame after `target_position` is set, before the agent waits for `is_navigation_finished()`
 - [ ] Gravity applied independently of horizontal nav velocity (3D only)
 - [ ] Large or dynamic maps use async baking (`bake_navigation_mesh(true)`) to avoid frame drops (Godot 4.4+)
 - [ ] 2D-only projects on Godot 4.5+ can disable `NavigationServer3D` in Project Settings to reduce export size

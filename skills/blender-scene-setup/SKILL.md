@@ -9,7 +9,7 @@ metadata:
 
 # Scene Setup & Hygiene
 
-The execution model and verification steps are in `blender-core`.
+The execution model and verification steps are in `blender-core`. Load `blender-core` before step 1 when you do not yet know how to run a skill script in this session (MCP import or `blender -b f.blend -P script.py -- ...`) or how to read its `@@JSON@@` line.
 
 ## Procedure
 1. Run `scripts/scene_audit.py` (add `--fix purge scale paths` only on files you own). It reports units, unapplied/negative scale, default names, objects in the scene root, missing images, orphans and far-off origins.
@@ -18,7 +18,12 @@ The execution model and verification steps are in `blender-core`.
 4. Name everything with the conventions below. Rename after every duplicate or join so no `.001` suffixes remain.
 5. Set origins: props at the bottom-center (they sit on the ground at Z=0), characters at world origin between the feet, doors/hinges at the pivot.
 6. Apply rotation and scale on meshes (Ctrl+A). Keep location unless the asset should export at the origin.
-7. Re-run the audit. It's done when `issues` is empty or every remaining issue is intentional and explained.
+7. Only when the task needs it:
+   - The asset exports per collection: add a Collection Exporter ([Collection layout](#collection-layout-one-asset-per-blend-or-one-collection-per-asset)).
+   - The file reuses data from another .blend: append, or link and add a library override ([Linking, appending, overrides](#linking-appending-overrides)).
+   - The assets must appear in the Asset Browser for other files: mark them and register the library ([Asset libraries](#asset-libraries)).
+8. Re-run the audit. It's done when `issues` is empty or every remaining issue is intentional and explained.
+9. Save and report: re-run the audit with `--save out.blend` (or save in the live session), then give the caller the saved path, the final `issues` list and the reason for each remaining issue.
 
 ## Collection layout (one asset per .blend, or one collection per asset)
 ```

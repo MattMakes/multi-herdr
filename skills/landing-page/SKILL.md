@@ -14,7 +14,7 @@ Build a distinctive, conversion-aware landing page end to end: brief, message, s
 - A hero section, a website banner, or a social or ad banner that belongs to the same campaign.
 - A review of someone else's landing page. Run steps 1, 8 and 9 only.
 
-Not for dashboards, app screens, multi-step forms or docs sites. Say so and apply only the parts that fit.
+Not for dashboards, app screens, multi-step forms or docs sites. Say so, run steps 1, 2, 4, 6, 8 and 9 only, and name the skipped steps in the report.
 
 ## Inputs
 
@@ -32,7 +32,7 @@ For precedence between skills, see the Precedence paragraph in `ui-taste`. For p
 3. **Choose the page pattern and section order.** Load `references/sections.md`. Pick 1 page pattern; map each section to a job (hook, proof, explain, handle objection, convert). Check: every section has a job; no 2 sections have the same job; the page has at least 4 different layout families.
 4. **Write the copy.** Load `references/copy.md`. Write every visible string before you style anything. Check: the copy self-audit in `copy.md` passes; zero invented numbers, names or logos remain without a `TODO` marker.
 5. **Direct the hero and banners.** Load `references/hero.md`. Pick a hero paradigm and a real visual (supplied asset, generated image, real product UI, or a labeled placeholder slot with the exact aspect ratio). Check: the hero fits the first viewport at 390 px and 1440 px with the CTA visible.
-6. **Build mobile first.** Use the project's stack. Set design tokens once (color, type scale, spacing, radius). Declare the below-768 px layout for every multi-column section. Load `references/performance-budget.md` before you add images, fonts, video or scripts. Check: the page renders with no console errors and no horizontal scroll at 320 px.
+6. **Build mobile first.** Use the project's stack. Set design tokens once (color, type scale, spacing, radius). Declare the below-768 px layout for every multi-column section. Load `references/performance-budget.md` before you add images, fonts, video or scripts. Check: the page renders with no console errors and no horizontal scroll at 320 px. For one self-contained `index.html`, also measure its weight now: `gzip -c index.html | wc -c` plus each asset it loads, against the first-load budget in `performance-budget.md`.
 7. **Add motion last, if at all.** One orchestrated entrance or one scroll device beats many small effects. Native CSS is the first choice (guide `ui-behaviors/motion`); if the `motion-gsap` skill is available, use it for scroll work that CSS cannot do. Check: every animation has a one-sentence reason, uses only `transform` and `opacity` (exception: open and close to content size, guide `css/animate-to-intrinsic-sizes`), and stops under `prefers-reduced-motion: reduce`.
 8. **Run the review loop.** Load `references/review-loop.md`. Screenshot at 390, 768 and 1440 px, score against the rubric, fix, and repeat until no item fails (at most 3 rounds, then report what remains). Check: the final screenshots and the scored rubric exist.
 9. **Report.** Give the file paths, the screenshot paths, the rubric result, the measured budgets, and the list of placeholders and facts that the owner must supply.
@@ -42,7 +42,7 @@ For precedence between skills, see the Precedence paragraph in `ui-taste`. For p
 - **One primary action.** One primary CTA intent per page. You may repeat it (hero, after proof, final section, sticky bar), but with the same label every time. Secondary actions look secondary.
 - **The audience picks the aesthetic.** Do not pick a style at random or by habit. Regulated, public-sector and accessibility-first audiences override taste.
 - **Hero discipline.** Headline at most 2 lines at 1440 px. Subtext at most 20 words. At most 4 text elements: optional eyebrow, headline, subtext, CTAs (1 primary and at most 1 secondary). Logo walls, ratings and feature lists go in the section under the hero.
-- **No invented proof.** No fake testimonials, logos, counts, ratings, "limited seats" or countdowns. Show a number only when it comes from the brief or a dated, verified source. Placeholders carry a visible `TODO` in the code and a line in your report.
+- **No invented proof.** No fake testimonials, logos, counts, ratings, "limited seats" or countdowns. Every factual or numeric claim on the page ("2x faster", "used by 500 teams", "SOC 2 compliant") has a source: the brief, or a dated, verified source that your report names. A claim with no source is either cut, or shown and reported as an unverified goal ("Goal: setup in under 5 minutes"), never as a fact. Never invent a metric or a testimonial to fill a section. Placeholders carry a visible `TODO` in the code and a line in your report.
 - **No fake product UI.** Do not draw a product screenshot with styled `<div>` boxes. Use a real screenshot, a real live component, a generated image, or a labeled placeholder.
 - **One theme, one accent, one radius system.** The page does not flip light and dark between sections. The accent color is the same in every section. Corner radii follow one written rule.
 - **Copy is content first.** No filler verbs ("elevate", "seamless", "unleash", "revolutionize"), no em dash or en dash in visible copy, no cute wordplay you cannot explain.
@@ -56,7 +56,7 @@ For precedence between skills, see the Precedence paragraph in `ui-taste`. For p
 - [ ] The hero headline plus CTA explains the product and the action.
 - [ ] Every section has one job; at least 4 layout families; no 3 image-text splits in a row.
 - [ ] One CTA label per intent across nav, hero, body and footer; no CTA label wraps at 1440 px.
-- [ ] Zero invented proof; every placeholder is marked `TODO` and listed.
+- [ ] Zero invented proof; every factual or numeric claim has a named source or is marked as an unverified goal; every placeholder is marked `TODO` and listed.
 - [ ] Zero `—` and `–` characters in visible copy; zero banned filler verbs.
 - [ ] Screenshots at 390, 768 and 1440 px show no overflow, clipping, overlap or orphaned CTA.
 - [ ] Contrast, focus, target size, headings, alt text and keyboard checks pass.

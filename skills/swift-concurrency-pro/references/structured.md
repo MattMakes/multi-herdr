@@ -9,13 +9,17 @@ Use `async let` when you have a fixed number of independent operations that retu
 
 It’s generally a bad idea to use unstructured tasks in a loop; prefer task groups.
 
+Avoid: No cancellation propagation, no way to await all results, leaked tasks on failure.
+
 ```swift
-// WRONG: No cancellation propagation, no way to await all results, leaked tasks on failure.
 for url in urls {
     Task { try await fetch(url) }
 }
+```
 
-// RIGHT: Structured, cancellable, collects results.
+Prefer: Structured, cancellable, collects results.
+
+```swift
 let results = try await withThrowingTaskGroup { group in
     for url in urls {
         group.addTask { try await fetch(url) }

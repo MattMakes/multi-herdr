@@ -61,11 +61,12 @@ public void SetParticleQuality(float level)
 |--------------------------------------|-------------------------------------------------|------------------------------------------------------------------|
 | Particles invisible                  | No texture (2D) or no draw pass mesh (3D)       | Set texture or assign a mesh to Draw Pass 1                      |
 | Particles appear then vanish immediately | `lifetime` too short                         | Increase `lifetime` (default 1.0s)                               |
-| One-shot doesn't re-trigger          | Need to call `restart()` before setting `emitting = true` | Call `restart()` then set `emitting = true`            |
+| One-shot doesn't re-trigger          | `emitting = true` set again right after `finished`; the GPU can ignore it for a short time | Call `restart()`. It sets `emitting` to `true` itself; do not set it after |
 | Particles emit in wrong direction    | `direction` or `gravity` misconfigured          | In 2D, Y is inverted — upward is `Vector3(0, -1, 0)`            |
 | Particles don't follow the node      | `local_coords` is `false`                       | Set `local_coords = true` for attached effects                   |
-| Particles pop in (no pre-warming)    | No `preprocess` time set                        | Set `preprocess` to 1–2x `lifetime` for ambient effects          |
-| Color ramp has no effect             | Using `color` property which overrides ramp      | Clear the base `color` (set to white) when using `color_ramp`    |
+| Particles pop in (no pre-warming)    | No `preprocess` time set                        | Set `preprocess` near one `lifetime` for ambient effects; more stalls the first frame |
+| Color ramp looks wrong or too dark   | `color` multiplies `color_ramp`, so a dark or transparent base `color` tints every ramp stop | Keep `color` white when the ramp holds the colors, or use `color` as a deliberate tint |
+| Color ramp has no effect (3D)        | The draw-pass material ignores vertex color      | Set `vertex_color_use_as_albedo = true` on the `BaseMaterial3D` |
 | Trails not rendering                 | Missing trail material setup or wrong renderer   | Enable "Use Particle Trails" on material; use Forward+ or Mobile |
 | Attractors have no effect            | `attractor_interaction_enabled` is `false`       | Enable on the ParticleProcessMaterial                            |
 | Subemitter not spawning              | Child `amount` is too low to accommodate spawns  | Increase child system's `amount`                                 |

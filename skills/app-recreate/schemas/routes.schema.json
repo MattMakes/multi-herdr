@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate static route inventory: C/routes.json, written by recreate routes",
+  "description": "Each route pattern that the code of the outside app suggests. The command never requests a route. The record stays on the contaminated side.",
+  "type": "object",
+  "required": ["schema_version", "task_id", "inputs", "limits", "summary", "routes", "groups", "unread", "edits",
+               "unknowns"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"$ref": "#/$defs/text"},
+    "inputs": {
+      "type": "object",
+      "required": ["inventory_sha256", "capability_list_sha256", "captures"],
+      "additionalProperties": false,
+      "properties": {
+        "inventory_sha256": {"$ref": "#/$defs/sha256"},
+        "capability_list_sha256": {"$ref": "#/$defs/sha256"},
+        "captures": {"type": "array", "items": {"$ref": "#/$defs/capture"}}
+      }
+    },
+    "limits": {
+      "type": "object",
+      "required": ["max_file_bytes", "max_routes"],
+      "additionalProperties": false,
+      "properties": {
+        "max_file_bytes": {"type": "integer", "minimum": 1},
+        "max_routes": {"type": "integer", "minimum": 1}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["routes", "groups", "files", "scripts", "unread", "truncated", "edits"],
+      "additionalProperties": false,
+      "properties": {
+        "routes": {"$ref": "#/$defs/count"},
+        "groups": {"$ref": "#/$defs/count"},
+        "files": {"$ref": "#/$defs/count"},
+        "scripts": {"$ref": "#/$defs/count"},
+        "unread": {"$ref": "#/$defs/count"},
+        "truncated": {"type": "boolean"},
+        "edits": {"$ref": "#/$defs/count"}
+      }
+    },
+    "routes": {"type": "array", "items": {"$ref": "#/$defs/route"}},
+    "groups": {"type": "array", "items": {"$ref": "#/$defs/group"}},
+    "unread": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["origin", "path", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "origin": {"$ref": "#/$defs/origin"},
+          "path": {"$ref": "#/$defs/text"},
+          "reason": {"enum": ["too-large", "unreadable"]}
+        }
+      }
+    },
+    "edits": {
+      "type": ["object", "null"],
+      "required": ["path", "sha256", "count"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"const": "route-edits.json"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "count": {"type": "integer", "minimum": 1}
+      }
+    },
+    "unknowns": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "count": {"type": "integer", "minimum": 0},
+    "positive": {"type": "integer", "minimum": 1},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "capture": {"type": "string", "pattern": "^w-[0-9a-f]{16}$(?!\\n)"},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"},
+    "origin": {"enum": ["tree", "script"]},
+    "classification": {"enum": ["page", "api", "static", "redirect", "unknown"]},
+    "route": {
+      "type": "object",
+      "required": ["pattern", "method", "classification", "confidence", "rule", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "pattern": {"type": "string", "pattern": "^/[^\\n\\r]*$(?!\\n)", "maxLength": 512},
+        "method": {"enum": [null, "GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]},
+        "classification": {"$ref": "#/$defs/classification"},
+        "confidence": {"enum": ["declared", "derived", "guessed"]},
+        "rule": {"enum": ["file-route", "route-table", "route-element", "server", "django", "navigation", "request"]},
+        "source": {
+          "type": "object",
+          "required": ["origin", "path", "line"],
+          "additionalProperties": false,
+          "properties": {
+            "origin": {"$ref": "#/$defs/origin"},
+            "path": {"$ref": "#/$defs/text"},
+            "line": {"type": ["integer", "null"], "minimum": 1}
+          }
+        }
+      }
+    },
+    "group": {
+      "type": "object",
+      "required": ["group", "routes", "classifications", "files", "captures", "capabilities"],
+      "additionalProperties": false,
+      "properties": {
+        "group": {"$ref": "#/$defs/id"},
+        "routes": {"type": "integer", "minimum": 1},
+        "classifications": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "page": {"$ref": "#/$defs/positive"},
+            "api": {"$ref": "#/$defs/positive"},
+            "static": {"$ref": "#/$defs/positive"},
+            "redirect": {"$ref": "#/$defs/positive"},
+            "unknown": {"$ref": "#/$defs/positive"}
+          }
+        },
+        "files": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "captures": {"type": "array", "items": {"$ref": "#/$defs/capture"}},
+        "capabilities": {"type": "array", "items": {"$ref": "#/$defs/id"}}
+      }
+    }
+  }
+}

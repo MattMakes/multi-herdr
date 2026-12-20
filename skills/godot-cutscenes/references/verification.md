@@ -89,6 +89,21 @@ The same loop over all tracks finds a path that no longer resolves after a scene
 
 Run the trigger twice against a store that records the id. The second run starts nothing. Load a save made after the scene: the end state holds and the cutscene node does not exist.
 
+### 6. Reduced motion
+
+Turn the reduced-motion setting on, play the scene from start to end, and record at each step the values that shake and fast zooms write (for example the camera `offset` and the zoom speed). Assert that each one stays at its rest value for the whole play, and that each camera cut still happens at its keyed time. Run the same play with the setting off and assert that the shake does move: a test that passes in both modes proves nothing.
+
+### 7. Flashes
+
+This check needs real frames, so run it on the Movie Maker recording or the windowed capture of "Real frames for the look":
+
+1. Export the frames of the capture as images at the capture frame rate.
+2. For each frame, compute the mean relative luminance (0.0 to 1.0).
+3. Count a flash for each pair of opposite changes between frames of 0.1 or more, where the darker frame is below 0.8 (the general flash rule of WCAG 2.3.1).
+4. Slide a 1 s window over the frames. Assert that no window holds more than 3 flashes.
+
+A full-screen white frame on a hit counts. Fix a fail with a slower fade, a smaller bright area, or a colour change in place of a luminance change.
+
 ## Real frames for the look
 
 Headless Godot uses a dummy renderer. Use **godot-visual-verification** for windowed captures, or a Movie Maker recording (`prerendered-and-capture.md`). Look at:

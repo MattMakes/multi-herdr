@@ -28,7 +28,7 @@ The script builds `ENV_World`, the `ENV_Mood` collection (sun or moon, fog box, 
 - **Scale**: noon gives a sun of ≈ 4 W/m² with a grey card at 0.18 under AgX at exposure 0.
 - **Exposure balance**: each preset meters a grey card between the ground and a wall facing the sun, then scales the *environment* lights so the card lands at the preset's brightness (noon 1.0, golden 0.85, sunset 0.7, blue hour 0.35, night 0.2, moonless 0.1). Your practical lights keep their usual wattage and read correctly against it.
 - **Physical alternative**: `--use-exposure` puts the difference in `view_settings.exposure` instead. The result returns `practical_scale`: multiply your lamp wattages by it to keep the same look.
-- **Night**: the moon is a Sun lamp at 0.3 W/m² before scaling (35°, cool `[0.72, 0.82, 1.0]`; moonlight is physically ~4100 K, and it reads blue because of the Purkinje shift). The night dome is a zenith gradient, a city glow at the horizon (sodium orange; magenta for cyberpunk), and stars visible to camera rays only.
+- **Night**: the moon is a Sun lamp at 0.3 W/m² before scaling (35° elevation, angular size `angle` 0.52°, cool `[0.72, 0.82, 1.0]`; moonlight is physically ~4100 K, and it reads blue because of the Purkinje shift). The night dome is a zenith gradient, a city glow at the horizon (sodium orange; magenta for cyberpunk), and stars visible to camera rays only.
 - **Fog**: a box volume around the scene and the camera. Density = **3.912 / visibility** (Koschmieder: visibility in meters → extinction per meter). Add `--fog-height` for an exponential ground fog. Exposure compensates for light lost in fog by up to 4 EV, so fog stays dense instead of just dark. The background seen by the camera is blended toward the fog color.
 
 ## Fog and volumetrics
@@ -51,12 +51,13 @@ The script builds `ENV_World`, the `ENV_Mood` collection (sun or moon, fog box, 
 - Night is not "a blue tint": keep **contrast** (hard moon shadows, pools of warm practicals, dark silhouettes), lower saturation, and add practical sources. See [references/night-and-moods.md](references/night-and-moods.md).
 - Practicals use real color temperatures (`light.use_temperature=True`, `light.temperature`): sodium 2000 K, tungsten 2700 K, warm LED 3000 K, neutral LED 4000 K, neon as emissive tubes. Watts and conversions are in [references/light-values.md](references/light-values.md).
 - Keep the view transform AgX (the script sets it, along with a mood look like `AgX - Punchy`). `--keep-view` preserves yours.
-- Verify every mood with a render, not the viewport: fog, stars and bloom only show in rendered output. Use `blender-rendering` `render_batch.py --preset preview`.
+- Verify every mood with a render, not the viewport: fog, stars and bloom only show in rendered output. Use `blender-rendering` `scripts/render_batch.py -- --preset preview --frames 1`. The render passes when: a mid-grey surface facing the key reads near the preset brightness (no clipped sky, no black frame), shadows fall from the `key.elevation` the script reports and from the heading, fog fades distant objects without hiding the subject, and for night and moods the stars, city glow and bloom are visible. Check `warnings` in the script result too.
+- Finish a mood by hand where the script stops (no flag does these): wet streets for cyberpunk (`blender-weather-fx`), caustics for underwater and heat shimmer for desert. The steps are in [references/night-and-moods.md](references/night-and-moods.md), "Finishing each mood".
 
 ## Gotchas
 - Below the horizon the sky texture shows a dark "ground". Extend the ground plane or terrain to the horizon, or keep the horizon out of frame.
 - The bloom/glare threshold is **scene-linear, before** the view exposure. With `--use-exposure` the script scales the threshold for you.
-- The script won't overwrite a compositor tree that isn't `ENV_Grade`; it reports that instead.
+- The script won't overwrite a compositor tree that isn't `ENV_Grade`. It returns `grade: "kept existing compositor tree"` instead. Then either keep that tree, run with `--no-grade` and add the mood's glare, color balance and saturation nodes to it yourself (order in [references/night-and-moods.md](references/night-and-moods.md), "Grade order"), or, if the user agrees, note its name, set `scene.compositing_node_group = None` and run again to get `ENV_Grade`.
 - `SunLight.use_nodes` and light node trees are deprecated in 5.x (removal planned for 6.0). Use light color and `temperature` instead.
 - The sky texture's `sun_direction` only applies to the legacy Preetham/Hosek models. `sun_rotation` 0 places the sun toward +Y and 90° toward +X (measured).
 - Changing the render engine doesn't need a re-run. The script sets both the EEVEE and Cycles volume settings.

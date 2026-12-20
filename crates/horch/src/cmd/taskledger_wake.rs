@@ -1,9 +1,14 @@
+use std::collections::HashMap;
+
 use horch_core::execution::lifecycle::ReportStatus;
 use horch_core::ids::WorkspaceId;
-use horch_core::messaging::mail;
+use horch_core::messaging::mail::{self, Kept, Mail};
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::model::{Actor, EventKind, OutboxEvent};
-use horch_core::taskledger::outbox::{self, Row, Scope, Wake, Written};
+use horch_core::taskledger::catch_up;
+use horch_core::taskledger::model::{Actor, EventKind, OutboxEvent, TaskStatus};
+use horch_core::taskledger::orchestrator;
+use horch_core::taskledger::outbox::{self, Row, Scope, Sent, Wake, Written};
+use horch_core::taskledger::presence::{self, Presence};
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::status;
 use horch_core::taskledger::stop::Panes;
@@ -56,85 +61,210 @@ pub fn wake_as(
 }
 
 pub fn drain_run(ctx: &RuntimeContext, store: &Store, run: &Run, new: Option<&str>) {
-    let drained = outbox::drain(store, Scope::Run(&run.run_id), |row| {
-        send_row(ctx, store, run, row, new == Some(row.id.as_str()))
-    });
-    if let Err(e) = drained {
-        eprintln!("horch ledger: the outbox drain failed: {e:#}");
-    }
+    let mut sender = Sender::new(ctx, store, Push::Now);
+    sender.drain(Scope::Run(&run.run_id), new);
 }
 
-pub fn drain_workspace(ctx: &RuntimeContext, workspace: &str) {
+pub fn queue_run(ctx: &RuntimeContext, store: &Store, run: &Run) {
+    let mut sender = Sender::new(ctx, store, Push::ByCourier);
+    sender.drain(Scope::Run(&run.run_id), None);
+}
+
+pub fn drain_workspace(ctx: &RuntimeContext, workspace: &str) -> bool {
     let store = match horch_core::taskledger::open_existing(ctx) {
         Ok(Some(store)) => store,
-        Ok(None) => return,
+        Ok(None) => return false,
         Err(e) => {
             eprintln!("horch courier: the ledger did not open: {e:#}");
-            return;
+            return false;
         }
     };
-    let drained = outbox::drain(&store, Scope::Workspace(workspace), |row| {
-        let run = runs::get(store.conn(), &row.run_id)?;
-        send_row(ctx, &store, &run, row, false)
-    });
-    if let Err(e) = drained {
-        eprintln!("horch courier: the outbox drain failed: {e:#}");
+    let mut sender = Sender::new(ctx, &store, Push::Now);
+    sender.drain(Scope::Workspace(workspace), None)
+}
+
+#[derive(Clone, Copy)]
+enum Push {
+    Now,
+    ByCourier,
+}
+
+struct Target {
+    run: Run,
+    presence: Presence,
+}
+
+struct Attempt {
+    sent: anyhow::Result<Sent>,
+    note: String,
+    news: bool,
+}
+
+struct Sender<'a> {
+    ctx: &'a RuntimeContext,
+    store: &'a Store,
+    push: Push,
+    targets: HashMap<String, Target>,
+}
+
+impl<'a> Sender<'a> {
+    fn new(ctx: &'a RuntimeContext, store: &'a Store, push: Push) -> Self {
+        Sender {
+            ctx,
+            store,
+            push,
+            targets: HashMap::new(),
+        }
+    }
+
+    fn drain(&mut self, scope: Scope, new: Option<&str>) -> bool {
+        let store = self.store;
+        let drained = outbox::drain(store, scope, |row| {
+            self.send(row, new == Some(row.id.as_str()))
+        });
+        match drained {
+            Ok(d) if d.busy => {
+                self.drain_later(scope);
+                true
+            }
+            Ok(_) => false,
+            Err(e) => {
+                eprintln!("horch ledger: the outbox drain failed: {e:#}");
+                false
+            }
+        }
+    }
+
+    fn drain_later(&self, scope: Scope) {
+        let Scope::Run(run_id) = scope else {
+            return;
+        };
+        let started = runs::get(self.store.conn(), run_id).and_then(|run| {
+            let workspace = run.workspace_id.filter(|_| !disabled());
+            workspace.map_or(Ok(()), |ws| super::mail::start_courier(self.ctx, &ws))
+        });
+        if let Err(e) = started {
+            eprintln!("horch ledger: another drain runs, and the courier did not start: {e:#}");
+        }
+    }
+
+    fn target(&mut self, run_id: &str) -> anyhow::Result<&Target> {
+        if !self.targets.contains_key(run_id) {
+            let run = runs::get(self.store.conn(), run_id)?;
+            let presence = super::taskledger_claim::with_evidence(self.ctx, |e| {
+                presence::of(self.store.conn(), &run, e)
+            })?;
+            self.targets
+                .insert(run_id.to_string(), Target { run, presence });
+        }
+        Ok(&self.targets[run_id])
+    }
+
+    fn send(&mut self, row: &Row, first: bool) -> anyhow::Result<Sent> {
+        let (ctx, store, push) = (self.ctx, self.store, self.push);
+        let target = self.target(&row.run_id)?;
+        let Attempt { sent, note, news } = attempt(ctx, store.conn(), target, row, push)?;
+        if news || first {
+            if let Err(e) = &sent {
+                eprintln!("horch ledger: the orchestrator was not woken: {e:#}");
+            }
+            let _ = util::event(
+                store.conn(),
+                &About {
+                    run: Some(&row.run_id),
+                    ..Default::default()
+                },
+                Actor::Horch,
+                EventKind::Woke,
+                &note,
+            );
+        }
+        sent
     }
 }
 
-fn send_row(
+fn attempt(
     ctx: &RuntimeContext,
-    store: &Store,
-    run: &Run,
+    conn: &Connection,
+    target: &Target,
     row: &Row,
-    first: bool,
-) -> anyhow::Result<()> {
-    let line = &row.text;
-    let mut ctx = ctx.clone();
-    if let Some(id) = run
-        .workspace_id
-        .as_deref()
-        .and_then(|ws| WorkspaceId::new(ws).ok())
-    {
-        ctx.herdr.workspace = Some(id);
-    }
-    let target = match &ctx.herdr.workspace {
-        Some(ws) if run.workspace_id.is_some() => format!("the run's workspace {}", ws.as_str()),
-        Some(ws) => format!("the caller's workspace {}; the run has none", ws.as_str()),
-        None => "no workspace".to_string(),
-    };
-    let sent = if disabled() {
-        Err(anyhow::anyhow!("wakes are off (HORCH_NO_WAKE=1)"))
-    } else {
-        mail::keyed(&row.id, || {
-            super::messaging::tell_as(&ctx, Some("horch".into()), "orchestrator", line)
+    push: Push,
+) -> anyhow::Result<Attempt> {
+    let Target { run, presence } = target;
+    let workspace = run.workspace_id.as_deref().unwrap_or("(none)");
+    let not_sent = |why: String, until: &str| {
+        let note = format!(
+            "Wake not delivered ({why}), for the run's workspace {workspace}; it stays in the outbox{until}: {}",
+            row.text
+        );
+        Ok(Attempt {
+            sent: Err(anyhow::anyhow!(why)),
+            note,
+            news: false,
         })
     };
-    let note = match &sent {
-        Ok(ReportStatus::Delivered) => format!("Wake delivered to {target}: {line}"),
-        Ok(ReportStatus::Queued(reason)) => {
-            format!("Wake queued, not yet acknowledged ({reason}), for {target}: {line}")
-        }
-        Err(e) => {
-            format!("Wake not delivered ({e:#}), for {target}; it stays in the outbox: {line}")
-        }
-    };
-    if sent.is_ok() || first {
-        if let Err(e) = &sent {
-            eprintln!("horch ledger: the orchestrator was not woken: {e:#}");
-        }
-        let _ = util::event(
-            store.conn(),
-            &About {
-                run: Some(&run.run_id),
-                ..Default::default()
-            },
-            Actor::Horch,
-            EventKind::Woke,
-            &note,
+    if let Presence::Gone(why) = presence {
+        let until = format!(
+            " until an orchestrator runs horch ledger run claim {}",
+            run.slug
+        );
+        return not_sent(
+            format!("the orchestrator of run {} is gone: {why}", run.slug),
+            &until,
         );
     }
-    sent.map(|_| ())
+    if disabled() {
+        return not_sent("wakes are off (HORCH_NO_WAKE=1)".into(), "");
+    }
+    let root = &ctx.paths.state_root;
+    let kept = Mail::for_role(root, workspace, orchestrator::ROLE).of_key(&row.id)?;
+    let news = !matches!(kept, Some(Kept::Unread(_)));
+    let status = match kept {
+        Some(Kept::Read(_)) => ReportStatus::Delivered,
+        Some(Kept::Unread(_)) => ReportStatus::Queued("the orchestrator did not read it".into()),
+        None => {
+            catch_up::ask_again(conn, run, row, root)?;
+            match mail::keyed(&row.id, || publish(ctx, workspace, &row.text, push)) {
+                Ok(status) => status,
+                Err(e) => return not_sent(format!("{e:#}"), ""),
+            }
+        }
+    };
+    catch_up::settle(conn, run, row, root)?;
+    let live = matches!(presence, Presence::Live(_));
+    Ok(match status {
+        ReportStatus::Delivered => Attempt {
+            sent: Ok(Sent::Delivered),
+            note: format!(
+                "Wake delivered to the run's workspace {workspace}: {}",
+                row.text
+            ),
+            news: true,
+        },
+        ReportStatus::Queued(reason) => Attempt {
+            sent: Ok(if live { Sent::Delivered } else { Sent::Waits }),
+            note: format!(
+                "Wake queued, not yet acknowledged ({reason}), for the run's workspace {workspace}: {}",
+                row.text
+            ),
+            news: news || live,
+        },
+    })
+}
+
+fn publish(
+    ctx: &RuntimeContext,
+    workspace: &str,
+    line: &str,
+    push: Push,
+) -> anyhow::Result<ReportStatus> {
+    let ctx = ctx.in_workspace(Some(WorkspaceId::new(workspace)?));
+    match push {
+        Push::Now => {
+            super::messaging::tell_as(&ctx, Some("horch".into()), orchestrator::ROLE, line)
+        }
+        Push::ByCourier => super::messaging::queue_for_orchestrator(&ctx, line),
+    }
 }
 
 fn tagged(text: &str) -> String {
@@ -154,6 +284,15 @@ fn settled_line(conn: &Connection, run: &Run) -> anyhow::Result<Option<String>> 
     if !status::unsettled(conn, &run.run_id)?.is_empty() {
         return Ok(None);
     }
+    let all = tasks::of_run(conn, &run.run_id)?;
+    let cancelled = TaskStatus::Cancelled.as_str();
+    if !all.is_empty() && all.iter().all(|t| t.status == cancelled) {
+        return Ok(Some(format!(
+            "NOTE: All {} tasks were cancelled and nothing landed. Run horch ledger status, then close the run with horch ledger run close --run {} and report to the operator.",
+            all.len(),
+            run.slug
+        )));
+    }
     Ok(Some(format!(
         "NOTE: All tasks are done. Run horch ledger status, verify the run, then close it with horch ledger run close --run {} and report to the operator.",
         run.slug
@@ -170,7 +309,21 @@ fn settled_wake(conn: &Connection, run: &Run) -> anyhow::Result<Option<Wake>> {
     ))
 }
 
+pub fn gate_ready_wake(ctx: &RuntimeContext, store: &Store, run: &Run) {
+    let wakes = match watchdog::gate_wakes(store.conn(), run) {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("horch ledger: the gate check failed: {e:#}");
+            return;
+        }
+    };
+    for wake in wakes {
+        wake_as(ctx, store, run, |_| Ok(Some(wake)));
+    }
+}
+
 pub fn after_done(ctx: &RuntimeContext, store: &Store, run: &Run) {
+    gate_ready_wake(ctx, store, run);
     if wake_as(ctx, store, run, |tx| settled_wake(tx, run)) != Written::Nothing {
         return;
     }
@@ -230,15 +383,16 @@ pub fn reviews_in(ctx: &RuntimeContext, store: &Store, run: &Run, parent: &str, 
         }
     };
     let line = format!("[horch] NOTE: The reviews of {parent} are in. Run horch ledger finish.");
+    let mut sender = Sender::new(ctx, store, Push::Now);
     let drained = outbox::drain(store, Scope::Run(&run.run_id), |row| {
         if row.id != id {
-            return send_row(ctx, store, run, row, false);
+            return sender.send(row, false);
         }
         match tell_author(ctx, role, &line) {
-            Ok(()) => Ok(()),
+            Ok(()) => Ok(Sent::Delivered),
             Err(e) => {
                 eprintln!("horch ledger: could not tell {role}: {e:#}");
-                send_row(ctx, store, run, row, true)
+                sender.send(row, true)
             }
         }
     });
@@ -248,6 +402,15 @@ pub fn reviews_in(ctx: &RuntimeContext, store: &Store, run: &Run, parent: &str, 
         ),
         Ok(_) => {}
         Err(e) => eprintln!("horch ledger: the outbox drain failed: {e:#}"),
+    }
+}
+
+pub fn nudge_idle(ctx: &RuntimeContext, run: &Run, role: &str) {
+    let fleet = run.workspace_id.as_deref().map(WorkspaceId::new);
+    let fleet = fleet.and_then(Result::ok).or(ctx.herdr.workspace.clone());
+    let text = horch_core::taskledger::idle_nudge::IDLE_NUDGE_TEXT;
+    if let Err(e) = tell_author(&ctx.in_workspace(fleet), role, text) {
+        eprintln!("horch ledger watch: the idle nudge to {role} is not delivered yet: {e:#}");
     }
 }
 
@@ -371,18 +534,7 @@ pub fn nudge_startable(ctx: &RuntimeContext, store: &Store, run: &Run) {
 }
 
 fn startable_wake(conn: &Connection, run: &Run) -> anyhow::Result<Option<Wake>> {
-    let Some((ready, advice)) = spawn_advice(conn, run) else {
-        return Ok(None);
-    };
-    let board = outbox::board(conn, &run.run_id, true)?;
-    Ok(Some(
-        Wake::new(
-            OutboxEvent::Startable,
-            ready,
-            tagged(&format!("NOTE: {advice}")),
-        )
-        .on_board(board),
-    ))
+    watchdog::startable_nudge(conn, run, &util::now())
 }
 
 fn spawn_advice(conn: &Connection, run: &Run) -> Option<(String, String)> {
@@ -488,7 +640,7 @@ fn held_question(conn: &Connection, worker_id: &str) -> Option<Wake> {
 
 fn held_wake(conn: &Connection, task: &tasks::Task) -> Option<Wake> {
     let held = task.held_reason.as_deref()?;
-    if task.is_parked() {
+    if task.is_parked() || task.is_operator_hold() || task.is_gate_hold() {
         return None;
     }
     let ends = tasks::attempt_ends(conn, task).unwrap_or_default();
@@ -609,6 +761,54 @@ mod trf_15_tests {
             assert_eq!(closed.is_ok(), settled, "{case:?}: {closed:?}");
         }
     }
+
+    fn run_with_statuses(statuses: &[&str]) -> (tempfile::TempDir, Store, Run) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let run = store
+            .immediate(|tx| {
+                runs::create(
+                    tx,
+                    Path::new("/repo"),
+                    &NewRun {
+                        slug: "r1".into(),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        for (n, s) in statuses.iter().enumerate() {
+            let t = NewTask::work(&format!("t{n}"), &format!("tickets/t{n}.md"), "dev");
+            let task = store
+                .immediate(|tx| tasks::add(tx, &run, &t, Actor::Orchestrator))
+                .unwrap();
+            store
+                .conn()
+                .execute(
+                    "UPDATE tasks SET status = ?2 WHERE task_id = ?1",
+                    [&task.task_id, &s.to_string()],
+                )
+                .unwrap();
+        }
+        (dir, store, run)
+    }
+
+    #[test]
+    fn fu_a32_an_all_cancelled_run_says_nothing_landed() {
+        let (_dir, store, run) = run_with_statuses(&["cancelled", "cancelled"]);
+        let note = settled_note(&store, &run).unwrap().unwrap();
+        assert!(!note.contains("All tasks are done"), "{note}");
+        assert!(note.contains("All 2 tasks were cancelled"), "{note}");
+        assert!(note.contains("nothing landed"), "{note}");
+        assert!(note.contains("horch ledger run close --run r1"), "{note}");
+    }
+
+    #[test]
+    fn fu_a32_a_run_with_a_done_task_still_says_all_tasks_are_done() {
+        let (_dir, store, run) = run_with_statuses(&["done", "cancelled"]);
+        let note = settled_note(&store, &run).unwrap().unwrap();
+        assert!(note.contains("All tasks are done"), "{note}");
+    }
 }
 
 #[cfg(test)]
@@ -617,6 +817,7 @@ mod trf_21_tests {
 
     use horch_core::messaging::mail::Mail;
     use horch_core::runtime::MapEnv;
+    use horch_core::taskledger::orchestrator;
     use horch_core::taskledger::runs::NewRun;
     use horch_core::taskledger::tasks::NewTask;
 
@@ -697,6 +898,156 @@ mod trf_21_tests {
             .collect()
     }
 
+    fn running_in(ctx: &RuntimeContext, workspace: &str) -> horch_core::fsx::DirLockGuard {
+        let dir = orchestrator::lock_dir(&ctx.paths.ledger_db);
+        orchestrator::lock(&dir, workspace).unwrap().unwrap()
+    }
+
+    fn take_over(ctx: &RuntimeContext, store: &mut Store, run: &Run, workspace: &str) -> Row {
+        let run = runs::get(store.conn(), &run.run_id).unwrap();
+        match &run.orchestrator_worker_id {
+            Some(id) => {
+                workers::agent_started(store.conn(), id, std::process::id(), Some(1)).unwrap();
+            }
+            None => {
+                orchestrator::record_stop(store.conn(), &run.run_id).unwrap();
+            }
+        }
+        let seat = orchestrator::Seat {
+            workspace,
+            pane: Some("p9"),
+            backend: ctx.herdr.backend,
+            state_root: &ctx.paths.state_root,
+            by: orchestrator::By::Command,
+        };
+        let claim = super::super::taskledger_claim::with_evidence(ctx, |e| {
+            store.immediate(|tx| orchestrator::claim_on(tx, &run.run_id, &seat, e))
+        });
+        let digest = claim.unwrap().digest.expect("something was missed");
+        let left = outbox::undelivered(store.conn(), Scope::Run(&run.run_id)).unwrap();
+        assert_eq!(left.len(), 1, "only the digest waits: {left:?}");
+        let row = left.into_iter().find(|r| r.id == digest);
+        row.expect("the digest waits")
+    }
+
+    fn stop_after(steps: usize, ctx: &RuntimeContext, store: &Store, row: &Row, workspace: &str) {
+        let (conn, root) = (store.conn(), &ctx.paths.state_root);
+        let run = runs::get(conn, &row.run_id).unwrap();
+        if steps > 0 {
+            catch_up::ask_again(conn, &run, row, root).unwrap();
+        }
+        if steps > 1 {
+            let new = Mail::for_role(root, workspace, orchestrator::ROLE);
+            mail::keyed(&row.id, || new.enqueue("horch", &row.text)).unwrap();
+        }
+        if steps > 2 {
+            catch_up::settle(conn, &run, row, root).unwrap();
+        }
+    }
+
+    fn assert_only_in(ctx: &RuntimeContext, owner: &str, case: &str) {
+        for workspace in ["w1", "w2", "w3"] {
+            let mail = Mail::for_role(&ctx.paths.state_root, workspace, orchestrator::ROLE);
+            let asked = mail.open_questions().unwrap();
+            let unread = match mail.dir().is_dir() {
+                true => mail.pending().unwrap(),
+                false => Vec::new(),
+            };
+            let want = usize::from(workspace == owner);
+            let case = format!("{case}, in {workspace}: {unread:#?} {asked:#?}");
+            assert_eq!((unread.len(), asked.len()), (want, want), "{case}");
+            assert!(unread.iter().all(|m| m.text.contains("Ship it?")), "{case}");
+            assert!(unread.iter().all(|m| m.text.contains("the note")), "{case}");
+            assert!(
+                asked.iter().all(|q| q.closes_on == ["requeue T-1"]),
+                "{case}"
+            );
+        }
+    }
+
+    fn a_run_with_a_question_and_a_note() -> (tempfile::TempDir, RuntimeContext, Store, Run) {
+        let (dir, ctx, mut store, run) = world();
+        let run = give_workspace(&store, &run);
+        let mut gated = NewTask::work("a", "tickets/a.md", "dev");
+        gated.gate = Some("Ship it?".into());
+        store
+            .immediate(|tx| tasks::add(tx, &run, &gated, Actor::Orchestrator))
+            .unwrap();
+        let _live = running_in(&ctx, "w1");
+        gate_ready_wake(&ctx, &store, &run);
+        wake(&ctx, &store, &run, "NOTE: T-1 gets the note.");
+        assert!(rows(&store, &run).iter().all(|(_, d)| d.is_some()));
+        (dir, ctx, store, run)
+    }
+
+    #[test]
+    fn rb_f06_a_takeover_that_stops_after_any_step_is_finished_by_the_next_drain() {
+        for steps in 0..=3 {
+            let (_dir, ctx, mut store, run) = a_run_with_a_question_and_a_note();
+            let _live = running_in(&ctx, "w2");
+            let row = take_over(&ctx, &mut store, &run, "w2");
+            stop_after(steps, &ctx, &store, &row, "w2");
+            drain_run(&ctx, &store, &run, None);
+            drain_run(&ctx, &store, &run, None);
+            assert_only_in(&ctx, "w2", &format!("stopped after step {steps}"));
+            assert!(rows(&store, &run).iter().all(|(_, d)| d.is_some()));
+        }
+    }
+
+    #[test]
+    fn rb_f06_a_second_takeover_takes_over_a_first_one_that_stopped_after_any_step() {
+        for steps in 0..=4 {
+            let (_dir, ctx, mut store, run) = a_run_with_a_question_and_a_note();
+            {
+                let _live = running_in(&ctx, "w2");
+                let row = take_over(&ctx, &mut store, &run, "w2");
+                stop_after(steps, &ctx, &store, &row, "w2");
+                if steps > 3 {
+                    drain_run(&ctx, &store, &run, None);
+                }
+            }
+            let _live = running_in(&ctx, "w3");
+            take_over(&ctx, &mut store, &run, "w3");
+            drain_run(&ctx, &store, &run, None);
+            assert_only_in(&ctx, "w3", &format!("stopped after step {steps}"));
+        }
+    }
+
+    #[test]
+    fn rb_f06_a_run_that_comes_back_to_its_first_workspace_shows_1_digest() {
+        let (_dir, ctx, mut store, run) = a_run_with_a_question_and_a_note();
+        take_over(&ctx, &mut store, &run, "w2");
+        let _live = running_in(&ctx, "w1");
+        take_over(&ctx, &mut store, &run, "w1");
+        drain_run(&ctx, &store, &run, None);
+        assert_only_in(&ctx, "w1", "back in w1");
+    }
+
+    #[test]
+    fn rb_f08_a_question_that_was_read_moves_and_its_note_does_not() {
+        let (_dir, ctx, mut store, run) = a_run_with_a_question_and_a_note();
+        let old = Mail::for_role(&ctx.paths.state_root, "w1", orchestrator::ROLE);
+        old.ack_all().unwrap();
+        let _live = running_in(&ctx, "w2");
+        let row = take_over(&ctx, &mut store, &run, "w2");
+        assert!(row.text.contains("Ship it?"), "{}", row.text);
+        assert!(!row.text.contains("the note"), "{}", row.text);
+        drain_run(&ctx, &store, &run, None);
+        assert!(old.open_questions().unwrap().is_empty());
+        let new = Mail::for_role(&ctx.paths.state_root, "w2", orchestrator::ROLE);
+        assert_eq!(new.open_questions().unwrap().len(), 1);
+        new.ack_all().unwrap();
+
+        store
+            .immediate(|tx| {
+                let gate = tasks::resolve(tx, &run.run_id, "T-1")?;
+                tasks::requeue_by_operator(tx, &gate, "yes")
+            })
+            .unwrap();
+        workers::sync_questions(store.conn(), &ctx.paths.state_root, "w2").unwrap();
+        assert!(new.open_questions().unwrap().is_empty());
+    }
+
     #[test]
     fn trf_21_a_failed_first_send_leaves_the_row_and_the_next_drain_delivers_it() {
         let (_dir, ctx, store, run) = world();
@@ -716,6 +1067,7 @@ mod trf_21_tests {
         assert_eq!(woke(&store, &run).len(), 1);
 
         let run = give_workspace(&store, &run);
+        let _live = running_in(&ctx, "w1");
         drain_run(&ctx, &store, &run, None);
         let r = rows(&store, &run);
         assert!(r[0].1.is_some(), "the drain set delivered_at: {r:?}");
@@ -734,6 +1086,7 @@ mod trf_21_tests {
     fn trf_21_replayed_row_reuses_its_mail() {
         let (_dir, ctx, store, run) = world();
         let run = give_workspace(&store, &run);
+        let _live = running_in(&ctx, "w1");
         wake(&ctx, &store, &run, "NOTE: T-1 needs you.");
         let mail = Mail::for_role(&ctx.paths.state_root, "w1", "orchestrator");
         let first = mail.pending().unwrap();
@@ -779,6 +1132,7 @@ mod trf_21_tests {
         assert!(rows(&store, &run).iter().all(|(_, d)| d.is_none()));
 
         give_workspace(&store, &run);
+        let _live = running_in(&ctx, "w1");
         drain_workspace(&ctx, "w2");
         assert!(rows(&store, &run).iter().all(|(_, d)| d.is_none()));
 
@@ -824,9 +1178,121 @@ mod trf_21_tests {
     }
 
     #[test]
+    fn fu_c12_after_done_asks_the_gate_question_once_when_its_blocker_is_done() {
+        let (_dir, ctx, mut store, run) = world();
+        let questions = |store: &Store| {
+            rows(store, &run)
+                .into_iter()
+                .filter(|(t, _)| t.contains("QUESTION: T-2 waits at an operator gate: Go?"))
+                .count()
+        };
+        let blocker = store
+            .immediate(|tx| {
+                let a = tasks::add(
+                    tx,
+                    &run,
+                    &NewTask::work("a", "tickets/a.md", "dev"),
+                    Actor::Orchestrator,
+                )?;
+                let mut gated = NewTask::work("b", "tickets/b.md", "dev");
+                gated.blocked_by = vec![a.short()];
+                gated.gate = Some("Go?".into());
+                tasks::add(tx, &run, &gated, Actor::Orchestrator)?;
+                Ok(a)
+            })
+            .unwrap();
+        after_done(&ctx, &store, &run);
+        assert_eq!(questions(&store), 0, "the blocker is not done");
+        store
+            .conn()
+            .execute(
+                "UPDATE tasks SET status = 'done' WHERE task_id = ?1",
+                [&blocker.task_id],
+            )
+            .unwrap();
+        after_done(&ctx, &store, &run);
+        after_done(&ctx, &store, &run);
+        assert_eq!(questions(&store), 1);
+        assert!(rows(&store, &run)
+            .iter()
+            .all(|(t, _)| !t.contains("All tasks are done")));
+    }
+
+    #[test]
+    fn rb_08_a_long_gate_question_stays_a_question_in_the_mail() {
+        let (_dir, ctx, mut store, run) = world();
+        let run = give_workspace(&store, &run);
+        let mut gated = NewTask::work("a", "tickets/a.md", "dev");
+        gated.gate = Some(format!("Ship it? {}", "Weigh the cost. ".repeat(50)));
+        store
+            .immediate(|tx| tasks::add(tx, &run, &gated, Actor::Orchestrator))
+            .unwrap();
+        gate_ready_wake(&ctx, &store, &run);
+        let mail = orchestrator_mail(&ctx);
+        assert_eq!(mail.len(), 1, "{mail:?}");
+        assert!(
+            mail[0].starts_with("[horch] QUESTION: T-1 waits at an operator gate"),
+            "{mail:?}"
+        );
+        assert!(!horch_core::messaging::mail::is_note(&mail[0]), "{mail:?}");
+        let mailbox = Mail::for_role(&ctx.paths.state_root, "w1", "orchestrator");
+        let open = mailbox.open_questions().unwrap();
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0].closes_on, ["requeue T-1"]);
+    }
+
+    #[test]
+    fn rb_05_a_notice_for_a_gone_orchestrator_waits_with_1_event_and_no_push() {
+        let (_dir, ctx, store, run) = world();
+        let run = give_workspace(&store, &run);
+        orchestrator::record_stop(store.conn(), &run.run_id).unwrap();
+        wake(&ctx, &store, &run, "NOTE: T-1 needs you.");
+        drain_run(&ctx, &store, &run, None);
+        drain_workspace(&ctx, "w1");
+        let w = woke(&store, &run);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].starts_with("Wake not delivered (the orchestrator of run r1 is gone"),
+            "{w:?}"
+        );
+        assert!(rows(&store, &run).iter().all(|(_, d)| d.is_none()));
+        assert!(orchestrator_mail(&ctx).is_empty());
+
+        let _live = running_in(&ctx, "w1");
+        drain_run(&ctx, &store, &run, None);
+        assert!(rows(&store, &run).iter().all(|(_, d)| d.is_some()));
+        assert_eq!(orchestrator_mail(&ctx).len(), 1);
+    }
+
+    #[test]
+    fn rb_f07_mail_that_nobody_proved_to_read_keeps_its_row_waiting_with_1_push() {
+        let (_dir, ctx, store, run) = world();
+        let run = give_workspace(&store, &run);
+        wake(&ctx, &store, &run, "NOTE: T-1 needs you.");
+        for _ in 0..3 {
+            drain_run(&ctx, &store, &run, None);
+            drain_workspace(&ctx, "w1");
+        }
+        assert!(rows(&store, &run).iter().all(|(_, d)| d.is_none()));
+        assert_eq!(orchestrator_mail(&ctx).len(), 1, "1 mail");
+        let w = woke(&store, &run);
+        assert_eq!(w.len(), 1, "1 push: {w:?}");
+        assert!(w[0].starts_with("Wake queued"), "{w:?}");
+
+        let mail = Mail::for_role(&ctx.paths.state_root, "w1", "orchestrator");
+        mail.ack_all().unwrap();
+        drain_run(&ctx, &store, &run, None);
+        assert!(rows(&store, &run).iter().all(|(_, d)| d.is_some()));
+        let w = woke(&store, &run);
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w[1].starts_with("Wake delivered"), "{w:?}");
+    }
+
+    #[test]
     fn trf_51_replayed_published_row_pushes_nothing() {
         let (_dir, ctx, store, run) = world();
         let run = give_workspace(&store, &run);
+        let _live = running_in(&ctx, "w1");
         wake(&ctx, &store, &run, "NOTE: T-1 needs you.");
         let w = woke(&store, &run);
         assert_eq!(w.len(), 1, "{w:?}");
@@ -846,7 +1312,9 @@ mod trf_21_tests {
         let w = woke(&store, &run);
         assert_eq!(w.len(), 2, "{w:?}");
         assert!(
-            w[1].starts_with("Wake delivered"),
+            w[1].starts_with(
+                "Wake queued, not yet acknowledged (the orchestrator did not read it)"
+            ),
             "the replay tries no push: {w:?}"
         );
         assert!(rows(&store, &run).iter().all(|(_, d)| d.is_some()));
@@ -871,5 +1339,59 @@ mod trf_21_tests {
             event_of("NOTE: w on T-1 shows no progress"),
             OutboxEvent::Held
         );
+    }
+
+    fn add(store: &mut Store, run: &Run, name: &str, after: &[&str]) -> tasks::Task {
+        let mut t = NewTask::work(name, &format!("{name}.md"), "dev");
+        t.blocked_by = after.iter().map(|a| a.to_string()).collect();
+        store
+            .immediate(|tx| {
+                tasks::add(
+                    tx,
+                    run,
+                    &t,
+                    horch_core::taskledger::model::Actor::Orchestrator,
+                )
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn fu_a07_a_task_that_ends_outside_the_ready_set_does_not_refire_tasks_can_start() {
+        let (_dir, ctx, mut store, run) = world();
+        add(&mut store, &run, "a", &[]);
+        let other = add(&mut store, &run, "b", &["T-1"]);
+        nudge_startable(&ctx, &store, &run);
+        store
+            .immediate(|tx| tasks::cancel(tx, &other, "not needed"))
+            .unwrap();
+        nudge_startable(&ctx, &store, &run);
+        let texts = |store: &Store| -> Vec<String> {
+            rows(store, &run)
+                .into_iter()
+                .map(|(text, _)| text)
+                .collect()
+        };
+        assert_eq!(
+            texts(&store),
+            ["[horch] NOTE: Tasks can start: T-1. Spawn: dev x1."]
+        );
+        add(&mut store, &run, "c", &[]);
+        nudge_startable(&ctx, &store, &run);
+        assert_eq!(texts(&store).len(), 2, "the ready set changed");
+    }
+
+    #[test]
+    fn fu_a04_an_operator_hold_gets_no_held_question() {
+        let (_dir, _ctx, mut store, run) = world();
+        let t = add(&mut store, &run, "a", &[]);
+        let held = store.immediate(|tx| tasks::hold(tx, &t, "wait")).unwrap();
+        assert_eq!(held_wake(store.conn(), &held), None);
+        store
+            .conn()
+            .execute("UPDATE tasks SET held_reason = '2 attempts failed'", [])
+            .unwrap();
+        let attempt = tasks::get(store.conn(), &t.task_id).unwrap();
+        assert!(held_wake(store.conn(), &attempt).is_some());
     }
 }

@@ -78,7 +78,31 @@ fn exchange(port: u16, raw: &str) -> Resp {
     stream.write_all(raw.as_bytes()).unwrap();
     let mut bytes = Vec::new();
     stream.read_to_end(&mut bytes).unwrap();
+    let end = find(&bytes, b"\r\n\r\n").map_or(bytes.len(), |at| at + 4);
+    let head = String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase();
+    if head.contains("transfer-encoding: chunked") {
+        bytes = [&bytes[..end], &unchunk(&bytes[end..])].concat();
+    }
     parse(&String::from_utf8_lossy(&bytes))
+}
+
+fn find(bytes: &[u8], needle: &[u8]) -> Option<usize> {
+    bytes.windows(needle.len()).position(|w| w == needle)
+}
+
+fn unchunk(mut rest: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(line) = find(rest, b"\r\n") {
+        let size = std::str::from_utf8(&rest[..line]).unwrap();
+        let size = usize::from_str_radix(size.trim(), 16).unwrap();
+        if size == 0 {
+            break;
+        }
+        let start = line + 2;
+        out.extend_from_slice(&rest[start..start + size]);
+        rest = &rest[start + size + 2..];
+    }
+    out
 }
 
 fn get(port: u16, path: &str) -> Resp {
@@ -512,6 +536,119 @@ fn the_sessions_routes_answer_a_list_and_a_detail() {
     assert!(turns[1]["cumulative_cost_usd"].as_f64() > turns[0]["cumulative_cost_usd"].as_f64());
 }
 
+fn run_fake_herdr(h: &Harness, args: &[&str]) {
+    let mut cmd = std::process::Command::new(h.bin.join("herdr"));
+    h.seal(&mut cmd);
+    let out = cmd.args(args).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn focus_calls(h: &Harness) -> Vec<String> {
+    h.calls_of("herdr")
+        .iter()
+        .filter_map(|call| {
+            let argv: Vec<&str> = call["argv"]
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            (argv.get(1) == Some(&"focus")).then(|| argv.join(" "))
+        })
+        .collect()
+}
+
+#[test]
+fn the_agents_route_lists_each_live_pane_and_the_focus_route_jumps_to_one() {
+    let (h, _usage, s) = seeded("tapi-agents");
+    let list = ok(&s, "/api/agents");
+    let rows = list["rows"].as_array().unwrap();
+    let row = rows
+        .iter()
+        .find(|r| r["reachable"] == true)
+        .unwrap_or_else(|| panic!("no reachable row in {list:#}"));
+    assert_has(
+        row,
+        &[
+            "record_id",
+            "role",
+            "teammate",
+            "kind",
+            "agent",
+            "model",
+            "project",
+            "task_head",
+            "cost_usd",
+            "started_at",
+            "last_event_at",
+            "state",
+            "agent_status",
+            "backend",
+            "workspace_id",
+            "pane_id",
+            "reachable",
+        ],
+    );
+    assert_eq!(row["backend"], "herdr");
+    assert_eq!(row["workspace_id"], "w1");
+    let pane = row["pane_id"].as_str().unwrap().to_string();
+    let id = row["record_id"].as_str().unwrap().to_string();
+    let states = ["needs_input", "working", "idle", "finished"];
+    for r in rows {
+        assert!(states.contains(&r["state"].as_str().unwrap()), "{r:#}");
+    }
+    assert_eq!(focus_calls(&h), Vec::<String>::new(), "a read focused");
+
+    let body = serde_json::json!({ "record_id": id }).to_string();
+    let got = post(&s, "/api/focus", &body);
+    assert_eq!(got.status, 200, "{}", got.body);
+    assert_eq!(got.json()["ok"], true);
+    assert_eq!(got.json()["pane_id"], pane.as_str());
+    assert_eq!(focus_calls(&h), vec![format!("agent focus {pane}")]);
+
+    let gone = post(&s, "/api/focus", r#"{"record_id":"rec-none"}"#);
+    assert_eq!(gone.status, 404, "{}", gone.body);
+    for bad in ["", "{}", r#"{"record_id":1}"#, r#"{"pane_id":"w1:p1"}"#] {
+        assert_eq!(post(&s, "/api/focus", bad).status, 400, "{bad}");
+    }
+    assert_eq!(focus_calls(&h).len(), 1, "a refused request focused");
+}
+
+#[test]
+fn the_agents_route_reads_the_state_of_a_pane_from_the_pane_host() {
+    let (h, _usage, s) = seeded("tapi-agents-state");
+    let state_of = |pane: &str| {
+        let list = ok(&s, "/api/agents");
+        let rows = list["rows"].as_array().unwrap().clone();
+        rows.into_iter()
+            .find(|r| r["pane_id"] == pane)
+            .map(|r| (r["state"].clone(), r["agent_status"].clone()))
+    };
+    let list = ok(&s, "/api/agents");
+    let pane = list["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["reachable"] == true)
+        .and_then(|r| r["pane_id"].as_str())
+        .unwrap()
+        .to_string();
+    for (status, state) in [
+        ("blocked", "needs_input"),
+        ("working", "working"),
+        ("idle", "idle"),
+        ("done", "idle"),
+    ] {
+        run_fake_herdr(&h, &["pane", "test-state", &pane, "--status", status]);
+        let (got, seen) = state_of(&pane).unwrap();
+        assert_eq!(got, state, "{status}");
+        assert_eq!(seen, status);
+    }
+}
+
 #[test]
 fn the_quota_history_route_lists_the_manual_step() {
     let (_h, _usage, s) = seeded("tapi-quota");
@@ -573,6 +710,83 @@ fn a_bad_value_answers_400_and_an_unknown_route_answers_404_in_json() {
         assert!(got.json()["error"].is_string(), "{path}: {}", got.body);
     }
     assert_eq!(status_of(&s, "/api/session/rec-a2"), 200);
+}
+
+fn first_name(list: &Value) -> String {
+    list.as_array()
+        .and_then(|l| l.first())
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| panic!("an empty picker list: {list}"))
+        .to_string()
+}
+
+fn assert_skill_graph_views(s: &Served, summary: &Value) {
+    let teammate = first_name(&summary["teammate_names"]);
+    let body = ok(s, &format!("/api/skill-graph/teammate/{teammate}?{RANGE}"));
+    assert_has(
+        &body,
+        &[
+            "name", "sessions", "links", "skills", "findings", "from", "to",
+        ],
+    );
+    assert_eq!(body["name"], teammate.as_str());
+    let skill = first_name(&summary["skill_ids"]);
+    let body = ok(s, &format!("/api/skill-graph/skill/{skill}?{RANGE}"));
+    assert_has(
+        &body,
+        &[
+            "id",
+            "intent",
+            "kind",
+            "digest",
+            "triggers",
+            "teammates",
+            "scenes",
+            "topics",
+            "findings",
+        ],
+    );
+    let body = ok(s, &format!("/api/skill-graph/gaps?severity=medium&{RANGE}"));
+    let gaps = body["gaps"].as_array().unwrap();
+    assert!(gaps.iter().all(|g| g["severity"] == "medium"), "{body}");
+}
+
+#[test]
+fn the_skill_graph_routes_answer_with_0_sessions_and_refuse_bad_input() {
+    let h = world("tapi-skill-graph");
+    let s = serve(&h);
+    let summary = ok(&s, &format!("/api/skill-graph/summary?{RANGE}"));
+    assert_has(
+        &summary,
+        &[
+            "teammates",
+            "skills",
+            "links",
+            "stale",
+            "missing",
+            "gaps",
+            "teammate_names",
+            "skill_ids",
+        ],
+    );
+    assert_has(&summary["gaps"], &["high", "medium", "low"]);
+    assert_skill_graph_views(&s, &summary);
+    for path in [
+        "/api/skill-graph/teammate/nobody",
+        "/api/skill-graph/skill/no-such-skill",
+    ] {
+        assert_eq!(status_of(&s, path), 404, "{path}");
+    }
+    for path in [
+        "/api/skill-graph/gaps?severity=urgent",
+        "/api/skill-graph/gaps?from=yesterday",
+        "/api/skill-graph/summary?to=soon",
+        "/api/skill-graph/teammate/",
+    ] {
+        let got = get(s.port, path);
+        assert_eq!(got.status, 400, "{path}: {}", got.body);
+        assert!(got.json()["error"].is_string(), "{path}");
+    }
 }
 
 const SET_80: &str = r#"{"action":"set","pool":"claude","windows":[{"window":"7d","used":0.8}]}"#;

@@ -150,6 +150,12 @@ class ArgvTest(IntakeTestCase):
                                              for i in ["b1"] + [x["id"] for x in items]]})
         self.assertEqual(self.intake("cr", "status", "--task", str(c))[0], 0)
         self.assertEqual(self.intake("cr", "validate", "--task", str(c), str(k / "review.json"))[0], 0)
+        code, out = self.intake("brief", "reviewer", "--task", str(c))
+        review_brief = json.loads(out)
+        self.assertEqual(self.intake("subagent-prompt", "reviewer", "--brief", review_brief["brief"])[0], 0)
+        write_json(Path(review_brief["status_file"]), {"role": "reviewer", "status": "ok", "outputs": [],
+                                                      "error": None})
+        self.assertEqual(self.intake("role-result", review_brief["status_file"])[0], 0)
         self.assertEqual(self.intake("cr", "role", "set", "writer", "--task", str(c))[0], 0)
         self.assertIn(self.intake("guard", stdin=json.dumps(
             {"tool_name": "Read", "tool_input": {"file_path": str(c / "quarantine" / "src" / "x")}}))[0], (0, 2))

@@ -488,6 +488,8 @@ Render layers are a world feature: `UMovieGraphRenderLayerSubsystem` is a `UWorl
 
 ## Related Skills
 
+- `ue-networking-replication` — net roles, replicated actors and RPCs under `AReplicatedLevelSequenceActor`, `SetReplicatePlayback` and the replicated cutscene pattern
+- `ue-module-build-system` — Build.cs dependency lists and plugin enablement for the modules in Build.cs Modules
 - `ue-animation-system` — skeletal animation assets, montages and anim notifies that sequence animation tracks play
 - `ue-gameplay-cameras` — gameplay cameras, camera modifiers, camera shakes and view-target blending outside Sequencer
 - `ue-audio-system` — the sound assets, submixes and attenuation behind sequence audio tracks

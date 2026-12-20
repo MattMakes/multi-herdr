@@ -31,7 +31,7 @@ Standalone VR headsets (Meta Quest, Pico) running the **Mobile Vulkan** renderer
 3. In the vendor plugin settings, enable **Foveated Rendering** and choose a density level (e.g., `LOW`, `MEDIUM`, `HIGH`).
 4. The `VK_EXT_fragment_density_map` device extension is requested automatically by the plugin at runtime — no Vulkan code needed.
 
-> **Note:** Foveated rendering requires the Mobile Vulkan renderer. It has no effect on the Forward+ renderer or on PC VR headsets. Test GPU utilization with and without it on device using Meta's OVR Metrics Tool or Pico's equivalents.
+> **Note:** The fragment density map path above is for the Mobile renderer on standalone headsets. In Godot 4.7, OpenXR foveation also works on the Compatibility renderer, and on any Vulkan renderer when `Viewport.vrs_mode` is `VRS_XR` (see `OpenXRInterface.is_foveation_supported()`). Test GPU utilization with and without it on device using Meta's OVR Metrics Tool or Pico's equivalents.
 
 ---
 

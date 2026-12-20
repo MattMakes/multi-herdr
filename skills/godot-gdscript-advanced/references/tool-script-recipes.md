@@ -81,4 +81,4 @@ func _process(_delta: float) -> void:
 
 - **Editor freeze on script reload** — usually an infinite loop in a setter that triggers itself. Always guard setters with a `value != current` check.
 - **Crash on add to scene** — touching `get_tree()` or `get_viewport()` before the node is in the tree. Use `if is_inside_tree():` guards.
-- **Settings lost on reload** — using `@onready` for tool state. `@onready` doesn't fire reliably in editor — use `_ready` with `is_editor_hint()` checks.
+- **Settings lost when the scene is reopened** — tool state kept in a plain `var` (or an `@onready var`) is not saved with the scene. Keep every value the tool must remember in an `@export` property, which the scene file saves, and rebuild derived state in `_ready()` with an `Engine.is_editor_hint()` check.

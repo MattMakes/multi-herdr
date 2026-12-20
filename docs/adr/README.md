@@ -17,6 +17,27 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0003](0003-two-pane-hosts-behind-one-handle.md) Two pane hosts behind one `PaneHost` handle
 - [0004](0004-no-comments-in-code.md) No comments in code; a ratchet removes the old ones
 - [0198](0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md) Dead code the compiler cannot see fails a text check
+- [0205](0205-a-skill-keeps-its-logic-graph-in-graph-and-a-teammate-keeps-its-link-conditions-in-front-matter.md) A skill keeps its logic graph in graph/ and a teammate keeps its link conditions in front matter
+- [0206](0206-step-maps-are-delivered-and-measured-before-any-finish-gate-exists.md) Step maps are delivered and measured before any finish gate exists
+- [0211](0211-search-ranks-with-bm25-in-memory-and-commits-no-index.md) Search ranks with BM25 in memory and commits no index
+- [0212](0212-teammate-eligibility-reads-roster-facts-only-and-never-quota.md) Teammate eligibility reads roster facts only and never quota
+- [0213](0213-the-confident-match-rule-is-relative-to-the-next-hit.md) The confident-match rule is relative to the other hits, not a fixed score
+- [0214](0214-synonyms-expand-the-query-only-at-a-discount.md) Synonyms expand the query only, at a discount
+- [0215](0215-a-built-in-skill-or-teammate-must-be-findable-with-no-list-of-exceptions.md) A built-in skill or teammate must be findable, with no list of exceptions
+- [0216](0216-validation-skills-for-this-repository-are-project-skills-not-bundled-skills.md) Validation skills for this repository are project skills, not bundled skills
+- [0217](0217-units-of-the-skill-graph-are-shaped-by-mutation-testing.md) Units of the skill graph are shaped by mutation testing
+- [0218](0218-teammate-search-names-the-teammates-to-start-together-by-a-share-of-the-first-score.md) Teammate search names the teammates to start together by a share of the first score
+- [0220](0220-category-damping-applies-only-to-categories-outside-general-software-work.md) Category damping applies only to categories outside general software work
+- [0221](0221-operator-holds-and-workflow-gates-use-held-reason-prefixes.md) Operator holds and workflow gates use held_reason prefixes, not new task statuses
+- [0222](0222-a-run-with-no-remote-never-pushes.md) A run with no remote never pushes
+- [0223](0223-compaction-handoffs-live-under-the-state-root.md) Compaction handoffs live under the state root
+- [0224](0224-skill-bundles-close-over-explicit-gating-edges.md) Skill bundles close over explicit gating edges only
+- [0225](0225-skills-and-teammates-use-a-closed-category-axis.md) Skills and teammates use a closed 16-value category axis
+- [0226](0226-book-skills-load-lazily-and-lose-conflicts.md) Book skills load lazily and lose every conflict
+- [0227](0227-workflows-are-marked-by-references-workflow-md.md) Workflows are marked by references/workflow.md
+- [0228](0228-code-standard-is-the-single-code-authority.md) code-standard is the single fleet authority for code rules
+- [0229](0229-horch-review-serves-a-local-review-page.md) horch review serves a local review page
+- [0231](0231-teammate-search-ranks-a-ticket-on-its-title-and-goal-and-damps-by-category.md) Teammate search ranks a ticket on its title and Goal, and damps by category
 
 ## Across subsystems
 
@@ -30,6 +51,20 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0012](0012-the-ledger-owns-its-stored-window-type.md) The ledger owns its stored window type
 - [0013](0013-unix-socket-paths-stay-under-the-macos-104-byte-limit.md) Unix socket paths stay under the macOS 104-byte limit
 - [0014](0014-values-reach-a-herdr-pane-explicitly-not-through-inherited-environment.md) Values reach a herdr pane explicitly, never through the environment
+
+## Application recreation
+
+- [0199](0199-application-recreation-measures-similarity-by-capability.md) Application recreation measures similarity by capability, not exact output
+- [0200](0200-recreation-builds-its-import-graph-with-its-own-tokenizer.md) Application recreation builds its import graph with its own tokenizer
+- [0201](0201-google-chrome-is-the-only-permitted-third-party-program.md) Google Chrome is the only permitted third-party program
+- [0202](0202-application-recreation-is-a-second-bundled-skill.md) Application recreation is a second bundled skill on the intake library
+- [0203](0203-a-failed-gate-2-unit-stops-only-itself-and-its-dependents.md) A failed GATE 2 unit stops only itself and blocks its dependents
+- [0204](0204-the-copied-text-gate-combines-four-measures.md) The copied-text gate combines 4 measures
+- [0205](0205-application-recreation-crosses-the-wall-to-k-with-2-commands.md) Application recreation crosses the wall to K with exactly 2 commands
+- [0206](0206-recreation-gates-trust-only-records-outside-the-judged-roles.md) Recreation gates trust only records that the judged roles cannot write
+- [0207](0207-a-recreation-unit-id-is-a-clean-id-from-a-state-base-secret.md) A recreation unit id is a clean id made from a secret of the state base
+- [0208](0208-a-web-app-with-no-source-is-acquired-by-its-origin.md) A web app with no source is acquired by its origin
+- [0209](0209-capability-comparison-writes-no-gate-1-selection.md) Capability comparison writes no GATE 1 selection
 
 ## Harness: Claude Code
 
@@ -139,6 +174,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0095](0095-queued-tasks-are-planned-greedily-in-claim-order.md) Queued tasks are planned greedily in claim order
 - [0096](0096-the-watchdog-reads-the-agents-on-screen-timer.md) The watchdog reads the agent's on-screen timer to see a long turn
 - [0097](0097-worktree-triage-never-loses-work.md) Worktree triage never loses work
+- [0230](0230-a-run-changes-hands-only-when-its-orchestrator-is-provably-gone.md) A run changes hands only when its orchestrator is provably gone
 
 ## Telemetry and version control
 
@@ -152,6 +188,8 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0105](0105-telemetry-events-carry-ids-stable-across-re-reads.md) Telemetry events carry ids stable across re-reads
 - [0106](0106-the-collector-reads-only-inputs-whose-stamp-changed.md) The telemetry collector reads only inputs whose stamp changed
 - [0107](0107-token-classes-are-priced-without-double-counting-or-guessing.md) Token classes are priced without double counting or guessing
+- [0207](0207-the-telemetry-server-serves-each-connection-on-its-own-thread.md) The telemetry server serves each connection on its own thread
+- [0210](0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md) The collector focuses a pane only when the operator clicks Jump
 
 ## Workspace and pane layout
 
@@ -207,6 +245,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0148](0148-horch-doctor-reports-host-problems-that-would-stall-a-pane.md) horch doctor reports host problems that would stall a pane
 - [0149](0149-horch-fleet-starts-1-orchestrator-pane-alone.md) horch fleet starts 1 orchestrator pane alone
 - [0150](0150-horch-install-places-a-real-binary-by-rename.md) horch install places a real binary by rename
+- [0219](0219-a-release-archive-carries-the-complexity-analyser-as-1-nested-archive.md) A release archive carries the complexity analyser as 1 nested archive
 - [0151](0151-horch-mode-switches-a-codex-sandbox-through-its-tui.md) horch mode switches a Codex sandbox through its TUI
 - [0152](0152-horch-spawn-validates-before-it-touches-herdr.md) horch spawn validates before it touches herdr
 - [0153](0153-horch-worker-runs-the-agent-cli-as-a-child-process.md) horch worker runs the agent CLI as a child process
@@ -257,3 +296,10 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0192](0192-the-tuning-bench-never-changes-the-running-game.md) The tuning bench never changes the running game
 - [0193](0193-video-frames-and-audio-are-computed-from-exact-time.md) Video frames and audio are computed from exact time
 - [0194](0194-video-scripts-drive-headless-chrome-with-bounded-starts-and-stops.md) Video scripts drive headless Chrome with bounded starts and stops
+
+## DDD runs
+
+- [0199](0199-the-coupling-balance-point-is-step-07-and-upstream-steps-07-to-09-become-08-to-10.md) The coupling balance point is step 07, and upstream steps 07 to 09 become 08 to 10
+- [0200](0200-khononovs-balance-rule-decides-coupling-conflicts-and-step-thresholds-stay-smells.md) Khononov's balance rule decides coupling conflicts, and the step thresholds stay smells
+- [0201](0201-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md) Named bundle exemptions ship the DDD tooling without weakening skill guardrails
+- [0202](0202-ddd-steps-08-to-10-fan-out-per-bounded-context.md) DDD steps 08 to 10 fan out per bounded context

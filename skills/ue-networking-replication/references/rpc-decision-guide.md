@@ -321,11 +321,15 @@ It is never sent — it just runs locally on that client (`Actor.cpp:5569-5573`,
 
 ### Using NetMulticast for state
 
-```cpp
-// Wrong: a player joining after this never learns the door is open
-MulticastSetDoorOpen(true);
+Avoid: a player joining after this never learns the door is open.
 
-// Right: replicated state is correct for late joiners
+```cpp
+MulticastSetDoorOpen(true);
+```
+
+Prefer: replicated state is correct for late joiners.
+
+```cpp
 bDoorOpen = true;                                    // server only
 MARK_PROPERTY_DIRTY_FROM_NAME(AMyDoor, bDoorOpen, this); // only if bIsPushBased was set
 ```
@@ -338,8 +342,11 @@ The `MARK_PROPERTY_DIRTY_FROM_NAME` line is required only when the property was 
 // Insecure: the client dictates the quantity
 UFUNCTION(Server, Reliable)
 void ServerAddItem(int32 ItemId, int32 Quantity);
+```
 
-// Secure: the server looks price and quantity up from its own data
+Secure: the server looks price and quantity up from its own data.
+
+```cpp
 UFUNCTION(Server, Reliable, WithValidation)
 void ServerRequestPurchase(int32 ItemId);
 ```

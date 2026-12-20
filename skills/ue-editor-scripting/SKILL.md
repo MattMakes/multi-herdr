@@ -1,6 +1,6 @@
 ---
 name: ue-editor-scripting
-description: Use when an Unreal Engine task must create or change assets or Blueprints - set defaults, add variables, wire an exposed C++ function, fill a data table, place actors - without hand-editing .uasset or .umap files.
+description: Use when an Unreal Engine task must create or change assets or Blueprints - set defaults, add variables, wire an exposed C++ function, fill a data table, place actors - without hand-editing .uasset or .umap files. To extend the editor in C++ (detail customizations, menus, editor modes), use ue-editor-tools instead.
 ---
 
 # UE Editor Scripting
@@ -17,7 +17,7 @@ Command lines, flags and API facts with their 5.8 evidence are in `references/co
 
 ## Inputs
 
-- `.agents/ue-project-context.md`: engine path, enabled plugins, content layout. If it is missing, send `QUESTION:` and ask for `ue-tech-lead` to run first.
+- `.agents/ue-project-context.md`: engine path, enabled plugins, content layout. If it is missing, send `QUESTION:` and ask for the teammate `ue-tech-lead` to write it with the `ue-project-context` skill first.
 - The asset paths (`/Game/...`) to change, and the exact end state.
 - The current state of each asset. Read it with a script first; do not assume it.
 - Whether the operator's editor is open on this project.
@@ -42,11 +42,11 @@ Command lines, flags and API facts with their 5.8 evidence are in `references/co
 
    Check: the script names every asset path it saves, and it has the marker line.
 
-5. **Run it headless.** Use the commandlet form: `UnrealEditor-Cmd <Proj> -run=pythonscript -script="<abs script>"` with `-unattended -nullrhi -nosplash -stdout -abslog=<file>` (`references/commands.md`). The commandlet does not load a level. A script that works on actors must load the level first with `LevelEditorSubsystem.load_level`. Run it in the background with the output in a log file, the same as a build. Check: the process exited with code 0, the `-abslog` file has your marker, and it has 0 `LogPython: Error` lines. `unreal.log` lines do not reach `-stdout`; read the `-abslog` file.
+5. **Run it headless.** Use the commandlet form: `UnrealEditor-Cmd <Proj> -run=pythonscript -script="<abs script>"` with `-unattended -nullrhi -nosplash -stdout -abslog=<file>` (`references/commands.md`). The commandlet does not load a level. A script that works on actors must load the level first with `LevelEditorSubsystem.load_level`. If the script needs an editor-only system that starts only with the full editor, use the full editor start (`-ExecutePythonScript`, Form 2 in `references/commands.md`) instead, and check that the process ends. Run it in the background with the output in a log file, the same as a build. Check: the process exited with code 0, the `-abslog` file has your marker, and it has 0 `LogPython: Error` lines. `unreal.log` lines do not reach `-stdout`; read the `-abslog` file.
 
 6. **Check what changed on disk.** List the changed files with the version control tool (`git status --porcelain`). Check: exactly the `.uasset` and `.umap` files you meant to change, plus your script. Nothing else. An extra file means the script touched something you did not plan; find out why before you continue.
 
-7. **Verify in a fresh process.** Run a second, read-only script in a new commandlet. It loads each changed asset from disk and asserts the end state: property values, variable names and types, pin connections and values, row names, the Blueprint compiles. It logs one line per check and a final marker. If an automation test covers the behavior, run it too (`ue-build-verify`, step 8). Check: every assertion passed in the new process, and the marker is in the log.
+7. **Verify in a fresh process.** Run a second, read-only script in a new commandlet. It loads each changed asset from disk and asserts the end state: property values, variable names and types, pin connections and values, row names, the Blueprint compiles. It logs one line per check and a final marker. If an automation test covers the behavior, run it too (`ue-build-verify`, the step "Run the tests headless"). Check: every assertion passed in the new process, and the marker is in the log.
 
 8. **Report.** The `DONE:` names the script, every asset changed, the Git LFS locks you hold, the verification script and its result, and the logs. Check: a reviewer can run both scripts again and get the same result.
 
@@ -59,7 +59,7 @@ Command lines, flags and API facts with their 5.8 evidence are in `references/co
 - Prefer `EditorAssetSubsystem` over the older `EditorAssetLibrary`. Use `AssetTools.rename_assets` for renames and moves, so references are fixed and redirectors are written. Never move asset files with `mv` or `git mv`.
 - Never use `delete_asset` without a reference check first (`find_package_referencers_for_asset`); it deletes even when other assets still refer to it. `consolidate_assets` deletes its inputs too.
 - Change only what the task names. Do not run "fix up" or "resave all" passes over the project.
-- The 5.8 Python API can set pin values and connect existing pins (`BlueprintGraphPin.try_create_connection`), add variables, add event and function overrides, and compile. It has no documented call to spawn an arbitrary function-call node. If the change needs new nodes, expose the logic as one C++ `UFUNCTION` that an override calls, or hand the node work to a human.
+- The 5.8 Python API can set pin values and connect existing pins (`BlueprintGraphPin.try_create_connection`), add variables, add event and function overrides, and compile. It has no documented call to spawn an arbitrary function-call node. If the change needs new nodes, expose the logic as one C++ `UFUNCTION` that an override calls, or hand the node work to a human. Epic labels the 5.8 Python API Experimental, so these limits can change: on another engine version, or when a call is missing, print `dir(unreal.<Class>)` in a read-only script and report what exists before you rely on a call or a limit.
 - Python editor scripts run only in the editor. Never put `import unreal` code on a runtime path.
 
 ## Review checklist

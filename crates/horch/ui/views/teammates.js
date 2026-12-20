@@ -1,5 +1,5 @@
-import { flowChart, rhythmHeat, sparkline, stackedBars, trendCard } from '../charts.js';
-import { colorClass, emptyState, esc, integer, money, percent, shortDate, utcDate } from '../format.js';
+import { flowChart, rhythmHeat, sparkline, stackedBars } from '../charts.js';
+import { colorClass, duration, emptyState, esc, integer, money, percent, shortDate, utcDate } from '../format.js';
 import { apiFilter, EVENT_KEYS, INVOCATION_KEYS, invocationQuery } from '../state.js';
 import { rowFilter, table } from '../tables.js';
 
@@ -57,23 +57,25 @@ function leaderRows(data) {
 
 const swatch = (name, roster) => `<span class="swatch ${colorClass(name, roster)}"></span>`;
 const drawerButton = roster => name =>
-  `<button class="text-button" data-teammate-drawer="${esc(name)}" aria-label="Open teammate ${esc(name)}">${swatch(name, roster)}${esc(name)} ↗</button>`;
+  `<button class="text-button" data-teammate-drawer="${esc(name)}" aria-label="Open teammate ${esc(name)}">${swatch(name, roster)}${esc(name)}</button>`;
 const costText = (value, row) => money(value, row.unpriced_events);
-const medianText = value => Number.isFinite(value) ? value.toFixed(1) : '—';
+const minutesText = value => value >= 60 ? duration(value) : value.toFixed(1);
+export const medianText = value => Number.isFinite(value) ? minutesText(value) : '—';
+const numberOrNaN = value => value ?? Number.NaN;
 const trendCell = roster => (value, row) => sparkline(row.trend, row.name, { roster });
 
 const leaderColumns = roster => [
   { label: 'Teammate', value: row => row.name, html: drawerButton(roster) },
   { label: 'Invocations', value: row => row.count, format: integer, bar: true },
-  { label: 'Substituted', value: row => row.substituted, format: integer, bar: true },
-  { label: 'Refused', value: row => row.refused, format: integer, bar: true },
-  { label: 'Launch failed', value: row => row.launch_failed, format: integer, bar: true },
-  { label: 'Tokens', value: row => row.tokens, format: integer, bar: true },
   { label: 'Cost', value: row => row.cost_usd, format: costText, bar: true },
-  { label: 'Cost share', value: row => row.share, format: percent, bar: true, tip: 'Teammate cost divided by the total cost in the selection' },
-  { label: 'Cost / DONE', value: row => row.cost_per_done, format: money, bar: true },
-  { label: 'Cache hit', value: row => row.cache_hit, format: percent, bar: true },
-  { label: 'Median min', value: row => row.median_minutes, format: medianText, bar: true },
+  { label: 'Cost share', value: row => row.share, format: percent, tip: 'Teammate cost divided by the total cost in the selection' },
+  { label: 'Tokens', value: row => row.tokens, format: integer },
+  { label: 'Cost / DONE', value: row => numberOrNaN(row.cost_per_done), format: money },
+  { label: 'Cache hit', value: row => row.cache_hit, format: percent },
+  { label: 'Median min', value: row => numberOrNaN(row.median_minutes), format: medianText },
+  { label: 'Substituted', value: row => row.substituted, format: integer },
+  { label: 'Refused', value: row => row.refused, format: integer },
+  { label: 'Launch failed', value: row => row.launch_failed, format: integer },
   { label: 'Trend', value: row => row.trend.at(-1) ?? 0, html: trendCell(roster) }
 ];
 
@@ -90,8 +92,6 @@ function heading(data) {
   return `<div class="page-heading"><div><h1>Teammates</h1>${intro}${coverageNote(data.invocations.complete_since, data.from)}</div><span class="meta">${esc(range)}</span></div>`;
 }
 
-const trendItem = roster => row => trendCard(row.name, row.trend, row.count, { roster });
-const trendGrid = (rows, roster) => rows.length ? `<div class="trend-grid">${rows.map(trendItem(roster)).join('')}</div>` : emptyState();
 const leaderOptions = (ctx, roster) => ({
   sort: ctx.state.sorts?.leaderboard,
   rowAttrs: row => rowFilter('teammate', row.name),
@@ -99,8 +99,7 @@ const leaderOptions = (ctx, roster) => ({
 });
 
 const attemptsText = series => `${integer(series.total ?? 0)} launch attempts in selected range`;
-const invocationBars = (series, roster) => stackedBars(series, { key: 'teammate', roster, format: integer, title: 'Invocations per day by teammate' });
-const isInvoked = row => row.count > 0;
+const invocationBars = (series, roster) => stackedBars(series, { key: 'teammate', roster, format: integer, w: 1000, h: 220, title: 'Invocations per day by teammate' });
 const rhythmChart = rhythm => rhythm.total ? rhythmHeat(rhythm) : emptyState();
 const leaderboardNote = excluded => excluded?.length ? `Leaderboard columns exclude ${excluded.join(', ')} filters.` : '';
 
@@ -109,7 +108,6 @@ function sections(data, ctx, roster) {
   return [
     section('Invocations per day', invocationBars(data.series, roster), attemptsText(data.series)),
     section('Leaderboard', table('leaderboard', leaderColumns(roster), rows, leaderOptions(ctx, roster)), leaderboardNote(data.excluded)),
-    section('Teammate trends', trendGrid(rows.filter(isInvoked), roster)),
     section('Requested → ran as', flowChart(data.flows, { roster }), 'Band width represents invocation count'),
     section('Invocation rhythm', rhythmChart(data.rhythm), 'By weekday and UTC hour')
   ];

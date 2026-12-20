@@ -21,8 +21,8 @@ If doing partial work, load only the relevant reference files.
 
 ## Core Instructions
 
-- Target iOS 15+ / macOS 12+ minimum for basic FormatStyle. Duration and URL styles require iOS 16+ / macOS 13+.
-- For display, do not use legacy `Formatter` subclasses (`DateFormatter`, `NumberFormatter`, `MeasurementFormatter`, `DateComponentsFormatter`, `DateIntervalFormatter`, `PersonNameComponentsFormatter`, `ByteCountFormatter`). For a fixed wire format, use `.iso8601` or a POSIX locale with the Gregorian calendar.
+- Target iOS 15+ / macOS 12+ minimum for basic FormatStyle. Duration and URL styles require iOS 16+ / macOS 13+. The SwiftUI Stopwatch and Timer styles and the anchored relative date style need Xcode 16 or later. Check each one's `@available` annotation against the deployment target before you use it.
+- For display, do not use legacy `Formatter` subclasses (`DateFormatter`, `NumberFormatter`, `MeasurementFormatter`, `DateComponentsFormatter`, `DateIntervalFormatter`, `RelativeDateTimeFormatter`, `PersonNameComponentsFormatter`, `ByteCountFormatter`). For a fixed wire format, use `.iso8601` or a POSIX locale with the Gregorian calendar.
 - **Never** use C-style `String(format:)` for number formatting. Always use `.formatted()` or `FormatStyle` directly.
 - **Never** use `DispatchQueue` for formatting on background threads - FormatStyle types are value types and thread-safe.
 - Prefer `.formatted()` instance method for simple cases, and explicit `FormatStyle` types for reusable or complex configurations.
@@ -42,7 +42,7 @@ If the user asks for a review, organize findings by file. For each issue:
 
 Skip files with no issues. End with a prioritized summary of the most impactful changes to make first.
 
-If the user asks you to write or fix formatting code, make the changes directly instead of returning a findings report.
+If the user asks you to write or fix formatting code, make the changes directly instead of returning a findings report. Then build the target (`xcodebuild build` or `swift build`) and confirm that it compiles with no new warning on the changed lines. If a test or preview covers the changed text, run it and check the output string.
 
 Example output:
 
@@ -50,23 +50,31 @@ Example output:
 
 **Line 42: Use Duration.formatted() instead of String(format:) for time display.**
 
+Before:
+
 ```swift
-// Before
 let minutes = Int(duration) / 60
 let seconds = Int(duration) % 60
 return String(format: "%02d:%02d", minutes, seconds)
+```
 
-// After
+After:
+
+```swift
 Duration.seconds(duration).formatted(.time(pattern: .minuteSecond))
 ```
 
 **Line 78: Use Text(_:format:) instead of string interpolation.**
 
-```swift
-// Before
-Text("\(fileSize.formatted(.byteCount(style: .file)))")
+Before:
 
-// After
+```swift
+Text("\(fileSize.formatted(.byteCount(style: .file)))")
+```
+
+After:
+
+```swift
 Text(fileSize, format: .byteCount(style: .file))
 ```
 

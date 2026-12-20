@@ -1,0 +1,13 @@
+exit 1
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 0  scaffold.generated=False
+
+1 error(s):
+  E [subscriptions] is a domain-model context but has no aggregates
+
+1 accepted exception(s):
+  i [subscriptions] candidate 'subscription' dropped: too thin
+
+RESULT: FAIL
+--- stderr

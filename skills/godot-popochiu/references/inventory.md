@@ -38,10 +38,10 @@ func discard(animate := false) -> void                       # queue_discard() t
 
 ## Combining items
 
-Pattern from the addon's own doc comment on `queue_replace` — this is the script of `InventoryItemHook.gd`, i.e. the item reachable as `I.Hook`:
+Pattern adapted from the addon's doc comment on `queue_replace` — this is the script of `InventoryItemHook.gd`, i.e. the item reachable as `I.Hook`. The doc comment in v2.1.1 still defines the public `on_item_used()`. Override `_on_item_used()` instead: the public `on_item_used()` awaits `_on_item_used()` and then clears `I.active`, so an override of the public method leaves the used item on the cursor.
 
 ```gdscript
-func on_item_used(item: PopochiuInventoryItem) -> void:
+func _on_item_used(item: PopochiuInventoryItem) -> void:
     if item == I.Rope:
         E.queue([
             I.Rope.queue_remove(),

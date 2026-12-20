@@ -4,6 +4,8 @@ This checklist is derived from Apple's official accessibility guidance and is in
 
 Use VoiceOver, Dynamic Type, and touch interaction to validate behavior.
 
+SKILL.md holds the audit rules and the APIs; this file holds only the pass/fail checks that a tester runs after the fix. Each group checks exactly 1 audit area of SKILL.md: VoiceOver Labels & Values (A), Traits & Roles (B), Reading Order & Grouping (C), Touch Targets & Interaction (D), Reading & Text Experiences (E), Dynamic Type (F), Screen Changes & Announcements (G), Voice Control, Switch Control & Keyboard (H), Color & State (I), Accessibility Identifiers (J), WWDC26 / SDK 2027 Readiness (K). Copy the groups for the areas that the findings touch, plus Final validation.
+
 ---
 
 ## VoiceOver Labels & Values
@@ -55,6 +57,10 @@ Use VoiceOver, Dynamic Type, and touch interaction to validate behavior.
 ## Color & State
 - [ ] States are not conveyed by color alone
 - [ ] Error/success/selection states are understandable via VoiceOver
+
+## Accessibility Identifiers
+- [ ] UI tests find each changed element by its `accessibilityIdentifier`
+- [ ] No identifier is used as, or copied into, an `accessibilityLabel`
 
 ## WWDC26 / SDK 2027 Readiness
 - [ ] Resizable iPhone apps, iPhone Mirroring, and iPad windowing preserve Dynamic Type, focus, and VoiceOver order

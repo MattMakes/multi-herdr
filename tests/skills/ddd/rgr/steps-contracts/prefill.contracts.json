@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "step": "contracts",
+  "produced_by": "ddd-contracts",
+  "produced_at": "1970-01-01T00:00:00Z",
+  "mode": "interactive",
+  "depth": "deep",
+  "inputs": [
+    "ddd/05-connect/connect.json",
+    "ddd/08-define/define.json",
+    "ddd/06-organise/organise.json",
+    "ddd/03-decompose/decompose.json",
+    "ddd/02-discover/discover.json",
+    "ddd/glossary.md"
+  ],
+  "assumptions": [],
+  "open_questions": [],
+  "entries": [
+    {
+      "id": "choose-meals",
+      "kind": "command",
+      "name": "Choose Meals",
+      "description": "The household locks its meals for a week before the cutoff",
+      "entityStatus": "Draft",
+      "version": "1.0",
+      "domain": "subscriptions",
+      "owners": [
+        "solo"
+      ],
+      "consumers": [
+        "subscriptions"
+      ],
+      "reviewers": [
+        "solo"
+      ],
+      "pattern": "open-host-service",
+      "delivery": "sync",
+      "via": "http",
+      "schema": "ddd/10-contracts/schemas/choose-meals.schema.json",
+      "example": "ddd/10-contracts/examples/choose-meals.json",
+      "semantics": [
+        "One accepted choice per (subscriptionId, week); a repeat for a chosen week is rejected"
+      ],
+      "termsOfUse": "TODO",
+      "glossary": "ddd/glossary.md#subscriptions-context",
+      "provenance": {
+        "connect": "choose-meals",
+        "relationship": null,
+        "flows": [
+          "F1"
+        ]
+      },
+      "client": "subscriber"
+    },
+    {
+      "id": "week-charged",
+      "kind": "event",
+      "name": "Week Charged",
+      "description": "Payment taken",
+      "entityStatus": "Draft",
+      "version": "1.0",
+      "domain": "billing",
+      "owners": [
+        "solo"
+      ],
+      "consumers": [
+        "fulfilment"
+      ],
+      "reviewers": [
+        "solo"
+      ],
+      "pattern": "published-language",
+      "delivery": "at-least-once",
+      "via": "message-bus",
+      "schema": "ddd/10-contracts/schemas/week-charged.schema.json",
+      "example": "ddd/10-contracts/examples/week-charged.json",
+      "semantics": [
+        "TODO"
+      ],
+      "termsOfUse": "TODO",
+      "glossary": "ddd/glossary.md#billing-context",
+      "provenance": {
+        "connect": "week-charged",
+        "relationship": "R2",
+        "flows": [
+          "F1"
+        ]
+      },
+      "channels": [
+        {
+          "via": "file",
+          "sync": false,
+          "delivery": "at-least-once",
+          "note": "the warehouse also picks the week up from the nightly pick-list file"
+        }
+      ]
+    },
+    {
+      "id": "charge-card",
+      "kind": "command",
+      "name": "Charge Card",
+      "description": "Billing asks the payment provider to charge the subscriber's card for the week",
+      "entityStatus": "Draft",
+      "version": "1.0",
+      "domain": "billing",
+      "owners": [
+        "stripe"
+      ],
+      "consumers": [
+        "stripe"
+      ],
+      "reviewers": [
+        "solo"
+      ],
+      "pattern": "anticorruption-layer",
+      "delivery": "sync",
+      "via": "http",
+      "schema": "ddd/10-contracts/schemas/charge-card.schema.json",
+      "example": "ddd/10-contracts/examples/charge-card.json",
+      "semantics": [
+        "TODO"
+      ],
+      "termsOfUse": "TODO",
+      "glossary": "ddd/glossary.md#billing-context",
+      "provenance": {
+        "connect": "charge-card",
+        "relationship": null,
+        "flows": [
+          "F1"
+        ]
+      },
+      "inherited": true,
+      "direction": "outbound"
+    }
+  ]
+}

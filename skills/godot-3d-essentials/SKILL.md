@@ -43,6 +43,8 @@ Godot uses a **right-handed** coordinate system with metric units (1 unit = 1 me
 
 > **Godot 4.7+:** `GridMap` exposes its internal octants for spatial queries (`cell_octant_size`, `get_used_octants()`, `get_octants_in_bounds()` and friends) so you can scope work to a region instead of walking every cell. `CSGShape3D` gains `autosmooth` / `smoothing_angle` for automatic face smoothing. Full method table and semantics: [references/godot-4.7-additions.md](references/godot-4.7-additions.md)
 
+> **Building a level from tiles or CSG:** read [references/gridmap-and-csg.md](references/gridmap-and-csg.md) for the MeshLibrary collision check, GridMap cells and rotations from code, marker tiles, GridMap navigation and baking CSG to a static mesh.
+
 ### Minimal 3D Scene
 
 ```
@@ -82,6 +84,8 @@ Create a `StandardMaterial3D` at runtime, assign to `mesh.material_override`, an
 
 > See [references/materials-and-lighting-recipes.md](references/materials-and-lighting-recipes.md) for the full GDScript and C# recipes (basic material setup, emissive flash, per-instance duplicate, dynamic OmniLight3D explosion).
 
+> **Many copies need different colors, a model has no usable UVs, or foliage, skin or far surfaces look wrong:** read [references/materials-advanced.md](references/materials-advanced.md) for instance uniforms, overlay passes, triplanar mapping, vertex wind, subsurface scattering, dither fade and Z-fighting. The Z-fighting fix raises `Camera3D.near`; **godot-camera-system** owns the rest of the Camera3D setup.
+
 ---
 
 ## 3. Lighting
@@ -120,6 +124,8 @@ Spawn an `OmniLight3D` at runtime, drive its energy with a tween, queue-free on 
 Prefer `shadow_normal_bias` over `shadow_bias` against acne; keep `directional_shadow_max_distance` at the minimum needed (50–100 m typical). Bake modes: Disabled (fully real-time, default), Static (fully baked, no runtime cost), Dynamic (indirect baked, direct real-time).
 
 > See [references/materials-and-lighting-recipes.md](references/materials-and-lighting-recipes.md#shadow-configuration-tips) for the shadow-tuning table and the bake-modes table.
+
+> **More than one shadowed light in view, sun cascades, a day-night cycle or VoxelGI and LightmapGI bakes:** read [references/lighting-budget-and-bakes.md](references/lighting-budget-and-bakes.md) for the shadowed-light budget, distance fade, cascade splits, projector textures, the VoxelGI and LightmapGI rules and environment blends by zone.
 
 ---
 
@@ -213,6 +219,10 @@ Quick symptom → cause → fix table covering black scenes, dark objects withou
 - [ ] After upgrading to Godot 4.6, glow settings are re-tuned if appearance has changed (glow now runs before tonemapping)
 - [ ] AgX `tonemap_white` and `tonemap_contrast` are adjusted when using AgX tonemapper for precise look control (Godot 4.6+)
 - [ ] After upgrading to Godot 4.7, volumetric fog and sky reflections are re-checked (fog blending and the `roughness_layers` default changed)
+- [ ] Shadowed lights in one view stay inside the budget of [references/lighting-budget-and-bakes.md](references/lighting-budget-and-bakes.md) (1 directional, 3 to 5 omni, 2 to 4 spot as a start), measured with the profiler on the target hardware
+- [ ] Each VoxelGI `size` fits its room or building tightly, and walls are thicker than 1 voxel
+- [ ] Every MeshLibrary item that is not decorative has collision: `MeshLibraryCheck.items_without_collision()` of [references/gridmap-and-csg.md](references/gridmap-and-csg.md) returns only names on the allow list
+- [ ] Z-fighting is fixed by a larger `Camera3D.near` or separated geometry, not by a material hack ([references/materials-advanced.md](references/materials-advanced.md))
 
 ## Fleet additions
 

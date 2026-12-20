@@ -70,18 +70,25 @@ around the edge).
 
 ## Pitfalls
 
-- Hit checks in `_process()`. Run queries in `_physics_process()`.
-- The ray hits the shooter. Add the shooter's RID to `exclude`.
-- `Area3D` overlaps for bullets. Fast bullets skip them; use rays, or shape
-  casts for thick shots.
 - Firing straight from the muzzle along its own forward vector. The bullet
   misses what the crosshair shows. Aim through the camera point as above.
 - A SpringArm3D that collides with the player's own body. Exclude the
   player, or give the arm a mask with only world layers.
 - Aim assist that snaps hard. Slow the stick near a target and pull gently;
   use it only with gamepad input.
-- Weapon numbers in scripts. Use weapon Resources.
-- Recoil only on the gun model. Kick the camera and grow the spread.
+
+## Shared gun pitfalls
+
+These hold for every shooter, first-person or third-person. `shooter-fps.md`
+does not repeat them.
+
+- Hit checks in `_process()`. Run queries in `_physics_process()`.
+- The ray hits the shooter. Add the shooter's RID to `exclude`.
+- `Area3D` overlaps for bullets. Fast bullets skip them; use rays, or shape
+  casts for thick shots.
+- Weapon numbers in scripts or nodes. Use weapon Resources.
+- Recoil only on the gun model. The aim does not move; kick the camera and
+  grow the spread.
 - Client-decided damage. The server validates with rewind; the client may
   show tracers and impacts early.
 - TCP-style reliable sends for movement. Use ENet's unreliable channels.

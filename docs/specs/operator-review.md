@@ -1,202 +1,135 @@
-# Spec: operator review tool (`horch review`)
+# Spec: operator review page (`horch review`)
 
 ## Problem Statement
 
-When the fleet turns an operator's rough idea into a spec (`docs/specs/<slug>.md`) or a ticket map (`docs/tickets/<slug>/MAP.md`), the orchestrator stops at the review gate before moving to the next step (`docs/specs/task-ledger.md` section 5.5b). Today, the operator can review the file only by reading it in an editor or terminal and typing prose into the orchestrator chat pane, after which the orchestrator writes the notes file by hand.
+When the fleet turns an operator's rough idea into a spec (`docs/specs/<slug>.md`) or a ticket map (`docs/tickets/<slug>/MAP.md`), the orchestrator stops at the review gate before the next step (`docs/specs/task-ledger.md` section 5.5b). The operator must read the file, mark passages, decide the open questions, and tell the orchestrator what happens next.
 
-Chat prose has no direct line anchors. When the operator wants to mark five separate passages in a 200-line spec—requesting a change on lines 12–14, asking a question on line 40, and deleting lines 58–63—typing line numbers and quoting text by hand in chat is slow and error-prone. Third-party annotation tools, browser apps, and external npm or binary packages are forbidden on the operator machine (`docs/specs/external-imports.md`, D1 and D2). Furthermore, running an interactive review inside a worker pane would stall the worker until the watchdog reaps it after 3 checks of 10 minutes.
-
-The operator needs a native terminal tool inside the `horch` Rust binary that runs in an operator-opened herdr pane, displays a spec or ticket map with line numbers, lets the operator select line ranges and attach typed notes (`change`, `question`, `delete`), writes the exact notes file contract of `docs/specs/task-ledger.md` section 5.5b (`ai_docs/plans/<slug>/review-<target>-<n>.md`), and notifies the orchestrator with 1 mail line naming the written notes file path.
+Chat prose has no line anchors, and a long spec is hard to judge in 1 pass. The operator needs a guided reading of the file, notes anchored to line ranges, a place to answer each open question, and 1 clear verdict. Third-party annotation tools, browser extensions and external packages are not allowed on the operator machine (`docs/specs/external-imports.md`, D1 and D2). A review inside a worker pane would stall the worker until the watchdog reaps it.
 
 ## Solution
 
-Add a subcommand `horch review <file> [--slug <slug>] [--target spec|map]` to the `horch` binary in `crates/horch`, backed by pure state-machine and formatting logic in `crates/horch-core` and rendered in the terminal with `ratatui` and `crossterm` (already workspace dependencies of `crates/horch`). The tool uses no browser, no network, no new background service, and no new external crate dependency.
+`horch review <FILE>` serves a local review page from the `horch` binary ([ADR 0229](../adr/0229-horch-review-serves-a-local-review-page.md)). It reuses the HTTP and security layer of the telemetry server (`crates/horch/src/cmd/telemetry/server/`) and embeds its assets from `crates/horch/review-ui/`. It adds no crate, starts no background service, and replaces the terminal review UI: `ratatui` and `crossterm` are gone from `crates/horch`.
 
-The workflow from the operator's perspective:
+The operator's flow:
 
-1. **Open**: At the spec gate or the ticket-map gate, the operator runs `horch review docs/specs/<slug>.md` or `horch review docs/tickets/<slug>/MAP.md` in a herdr pane (or the orchestrator prints the exact command for the operator to run).
-2. **Resolve target and round**: `horch review` resolves `<target>` (`spec` or `map`) and `<slug>` from the flags or by inferring them from the file path (`docs/specs/<slug>.md` -> target `spec`, slug `<slug>`; `docs/tickets/<slug>/MAP.md` or `docs/tickets/<slug>/<file>.md` -> target `map`, slug `<slug>`). It computes the git blob SHA-1 of the reviewed file content and picks the next review round `<n>` as one greater than the highest existing round, or `1` when none exists. If another writer claims that round, it tries the next round until publication succeeds.
-3. **Read and annotate**: The terminal UI shows the file content with 1-based line numbers, a cursor line, an optional visual selection anchor for multi-line ranges, and a side or bottom notes pane listing all current notes `N1`, `N2`, ... in line order. The operator moves through the file, selects a single line or a line range (`L<start>-L<end>`), adds a note with a kind (`change`, `question`, or `delete`) and free-text body, edits or deletes existing notes, and inspects the notes list.
-4. **Finish**: The operator chooses one of the three gate decisions—`approved`, `annotated`, or `dismissed`:
-   - `horch review` writes the notes file to `ai_docs/plans/<slug>/review-<target>-<n>.md` (creating parent directories if needed) using the exact contract defined in `docs/specs/task-ledger.md` section 5.5b (ticket 01 of `docs/tickets/external-imports/`).
-   - `horch review` sends 1 durable mail line to `orchestrator` in the current workspace with the result and the notes file path:
-     `[operator] NOTE: Review <target> round <n> is <result>: ai_docs/plans/<slug>/review-<target>-<n>.md`
-   - The terminal UI restores the terminal screen and exits `0`.
+1. **Open.** The orchestrator prints `horch review docs/specs/<slug>.md` or `horch review docs/tickets/<slug>/MAP.md`. The operator runs it in a herdr pane. It prints the page address and opens the default browser.
+2. **Walk.** The page shows the file as a list of steps from its walkthrough sidecar (`<stem>.walk.yaml` or `<stem>.walk.json` beside the file). With no sidecar, it makes 1 step per `## ` heading. Each step shows its lead, its body, the lines it refers to, its decisions and its keep or drop lists.
+3. **Annotate.** On any line or line range of the document, the operator adds a note of kind `change`, `question` or `delete`. On each step, the operator can add a comment, answer the decisions, set each list item to keep, later or drop, and mark the step as read.
+4. **Ask.** When the operator needs an answer before deciding, the page sends the question to the orchestrator as mail. The orchestrator answers with `horch review answer <id> "<text>"`, and the answer shows on the page.
+5. **Send.** The last step, "Check and send", lists the comments and the choices and asks for 1 verdict: approve, revise or stop. Sending writes `ai_docs/plans/<slug>/review-<target>-<n>.md` and mails the orchestrator 1 line from `operator`.
 
 ## User Stories
 
-1. As an operator, I want to run `horch review <file>` in a herdr pane with no browser, no network connection, and no background server, so that I can review specs and ticket maps while respecting the zero-third-party-tools rule (D1, D2).
-2. As an operator, I want `horch review docs/specs/retry-limit.md` to infer `--target spec` and `--slug retry-limit` automatically when I omit those flags, so that I do not have to type redundant arguments for standard spec paths.
-3. As an operator, I want `horch review docs/tickets/retry-limit/MAP.md` to infer `--target map` and `--slug retry-limit` automatically when I omit those flags, so that standard ticket map paths work with a single file argument.
-4. As an operator, I want to override the inferred slug and target with `--slug <slug>` and `--target spec|map`, so that I can review a file at a non-standard path or force a specific plan folder.
-5. As an operator, I want `horch review` to fail immediately with a clear error message if `--slug` or `--target` cannot be inferred from `<file>` and was not passed on the command line, so that notes never land in an ambiguous path.
-6. As an operator, I want `horch review` to determine the review round `<n>` starting at `1` by checking existing `ai_docs/plans/<slug>/review-<target>-<n>.md` files and choosing the next integer, so that round 1, round 2, and later revisions never overwrite earlier review rounds.
-7. As an operator, I want the header of the TUI to show the reviewed file path, the inferred or explicit `<slug>`, `<target>`, round `<n>`, and the current count of notes, so that I always know which gate and round I am recording.
-8. As an operator, I want to see the reviewed file rendered with 1-based line numbers (`1`, `2`, ...) and a highlighted cursor line, so that I can read the spec or ticket map line by line.
-9. As an operator, I want to move the cursor line up and down by 1 line (`k`/`Up`, `j`/`Down`), by 1 page (`PgUp`/`Ctrl-U`, `PgDn`/`Ctrl-D`), or to the first and last line (`Home`/`g`, `End`/`G`), so that I can navigate short and long specs quickly.
-10. As an operator, I want to start a line-range selection at the cursor line (with `v` or `Space`) and extend or shrink it by moving the cursor line, so that I can target a multi-line passage `L<start>-L<end>` where `<start> <= <end>`.
-11. As an operator, I want to cancel an active line-range selection with `Esc`, returning to a single-line cursor selection, so that I can recover from a mis-anchored selection without adding a note.
-12. As an operator, I want to add a note on the current line or selected line range by pressing a key for the note kind (`c` for `change`, `q` for `question`, `d` for `delete`, or `a` / `Enter` to open the note editor and pick or cycle the kind), so that I can record structured feedback directly on the lines it applies to.
-13. As an operator, I want the note editor to show the target line range `L<start>-L<end>`, the note kind (`change`, `question`, `delete`), and the quoted start of line `<start>` (at most 80 characters), so that I can see the exact anchor while typing my note text.
-14. As an operator, I want to switch the note kind between `change`, `question`, and `delete` inside the note editor (for example with `Tab` or `BackTab`), so that I can fix a note's kind without discarding what I typed.
-15. As an operator, I want to save a note in the note editor (for example with `Enter`) and have the editor reject an empty or whitespace-only note body, so that every recorded note `N<k>` carries operator instructions.
-16. As an operator, I want to cancel adding or editing a note with `Esc` before saving, leaving the existing notes list unchanged, so that I can back out of a draft note cleanly.
-17. As an operator, I want lines that already have one or more notes attached to display a gutter marker (such as `N1`, `N2` or a kind badge) in the file view, so that I can see at a glance which passages I have already annotated.
-18. As an operator, I want a notes list pane that shows every note numbered `N1`, `N2`, ... with its kind, line range `L<start>-L<end>`, quoted first line start, and operator text, so that I can review all my feedback before finishing.
-19. As an operator, I want notes to be numbered `N1`, `N2`, ... deterministically in order of `(start_line, end_line, insertion_order)` and renumbered automatically when a note is inserted or deleted, so that the output file always has contiguous `N1..N<m>` identifiers ordered from top to bottom of the file.
-20. As an operator, I want to toggle focus between the file view and the notes list (or jump between notes with `n` / `p` or `Tab`), so that I can select any existing note and jump the file view to its line range.
-21. As an operator, I want to edit the selected note's kind and text (with `e` or `Enter` on the note), so that I can refine my feedback before submitting the review.
-22. As an operator, I want to delete the selected note (with `x` or `Delete`), so that I can remove a note I no longer want to send.
-23. As an operator, I want to finish the review with `approved`, `annotated`, or `dismissed` from a finish menu or direct finish keys, so that the orchestrator receives an unambiguous gate verdict.
-24. As an operator, when I finish with `annotated`, I want `horch review` to require at least 1 note in the notes list (refusing in the UI status bar if 0 notes exist), so that the writer is never queued a revision task with an empty `annotated` notes file.
-25. As an operator, when I have added notes and choose `approved`, I want `horch review` to either keep the notes in the file under `Result: approved` or prompt me to confirm `approved` versus `annotated`, so that I do not accidentally approve a file I meant to send back for revision.
-26. As an operator, when I quit or dismiss the review without approving or annotating, I want to choose between writing `Result: dismissed` (and notifying the orchestrator) or aborting without writing a file (exit non-zero, sending no mail), so that an accidental window close or Ctrl-C does not silently tell the orchestrator the plan was dismissed unless I chose `dismissed`.
-27. As an operator, I want the written file at `ai_docs/plans/<slug>/review-<target>-<n>.md` to match the notes file contract of `docs/specs/task-ledger.md` section 5.5b byte for byte: `# Review: <target>, round <n>`, `Reviewed: <repo-relative or given path>`, `Blob: <40-hex git blob sha>`, `Result: approved|annotated|dismissed`, and each note formatted as `N<k> <kind> L<start>-L<end> "<quoted start of line start, at most 80 chars>"` followed on the next line by the operator's note text.
-28. As an operator, I want `horch review` to compute `Blob:` using the standard Git blob SHA-1 digest (`sha1("blob <byte_len>\0" + content)`) or `git hash-object <file>` without requiring the file to be committed first, so that uncommitted specs and ticket maps get an accurate content hash.
-29. As an operator, I want `horch review` to send 1 durable mail line to `orchestrator` after writing the notes file when running inside a fleet workspace, and to still succeed (printing the written notes file path to stdout and exiting `0`) when no orchestrator is registered in the workspace, so that the tool works both during a live fleet run and stand-alone.
-30. As a developer running `cargo test`, I want the notes file writer to be a pure function, the key handling to be a state machine with no terminal dependency, and 1 end-to-end test to verify the full CLI flow from file input and scripted keys to the written notes file and orchestrator mail, so that every behavior is verified hermetically without a real TTY.
-
-## Test Seams
-
-Following the ticket instructions and the repository's architecture rules (`docs/specs/architecture.md` §2.3–§2.4: functional core in `horch-core`, thin CLI and presentation in `horch`, hermetic tests in `horch-e2e`), `horch review` is tested at 3 seams:
-
-1. **Seam 1 — Notes file writer and round/path resolver as pure functions (`crates/horch-core`)**:
-   - A pure module in `crates/horch-core` (for example `horch_core::review`) defines the domain types (`ReviewTarget`, `ReviewDecision`, `NoteKind`, `LineRange`, `ReviewNote`, `ReviewDocument`) and the pure function `format_notes_file(doc: &ReviewDocument) -> String` (plus pure helpers for quoting the first line up to 80 characters, normalizing repo-relative paths, computing the git blob hash of the file bytes, and choosing the next round `<n>` from a list of existing file names).
-   - **Why this seam**: It has zero I/O, zero terminal state, and zero process calls. Unit tests feed a `ReviewDocument` and assert that the output string matches the exact contract and example in `docs/specs/task-ledger.md` section 5.5b (header `# Review: <target>, round <n>`, `Reviewed: <path>`, `Blob: <sha>`, `Result: <decision>`, and `N<k> <kind> L<a>-L<b> "<quote>"\n<text>`).
-2. **Seam 2 — Key handling and review session as a pure state machine with no terminal (`crates/horch-core` or `crates/horch/src/cmd/review/view.rs`)**:
-   - Mirroring `crates/horch/src/cmd/telemetry/view.rs` (`on_key(state, key, ...)` and `ratatui::backend::TestBackend`), the interactive review state (`ReviewState`) and its transition function `on_key(state: &mut ReviewState, key: KeyInput) -> ReviewAction` take abstract key events and mutate the cursor line, selection anchor, mode (`Normal`, `Selecting`, `EditingNote`, `ConfirmFinish`, `Help`), note draft, and notes list without touching `crossterm` terminal raw mode or stdout.
-   - Rendering (`draw_buf(state: &ReviewState, area: Rect, buf: &mut Buffer)`) draws into a `ratatui::buffer::Buffer` (or `TestBackend`) without a real TTY.
-   - **Why this seam**: Every navigation key, multi-line selection, note addition (`change`, `question`, `delete`), note edit, note deletion, contiguous `N1..N<k>` renumbering, empty-note rejection, `annotated`-requires-notes guard, and `approved`/`annotated`/`dismissed` finish transition can be tested in fast in-memory unit tests with no PTY and no terminal device.
-3. **Seam 3 — 1 hermetic end-to-end test (`crates/horch-e2e` or `crates/horch/tests/`)**:
-   - One end-to-end test runs the built `horch review` binary in an isolated temp project and state root (using the existing `horch-e2e` fake pane host or a non-TTY scripted input seam / `ui-prop-tester` PTY harness), feeds a sequence of keystrokes that selects lines, adds notes of each kind, and finishes with `annotated`, and asserts:
-     1. `ai_docs/plans/<slug>/review-<target>-1.md` exists on disk and equals the expected notes file contract of ticket 01.
-     2. The orchestrator mailbox in the workspace holds 1 pending mail line naming `ai_docs/plans/<slug>/review-<target>-1.md` and `annotated`.
+1. As an operator, I want `horch review <FILE>` to serve its page only on `127.0.0.1` from the `horch` binary, so that I review with no third-party tool and no network access.
+2. As an operator, I want `horch review docs/specs/retry-limit.md` to infer target `spec` and slug `retry-limit`, also from a subfolder or an absolute path inside the repository, so that I type only the file.
+3. As an operator, I want `docs/tickets/<slug>/MAP.md`, `docs/tickets/<slug>/<file>.md` and `ai_docs/plans/<slug>/<file>.md` to infer the slug and the target, so that a ticket map needs only its path.
+4. As an operator, I want `--slug <slug>` and `--target spec|map` to override the inferred values, and a file outside the repository to keep the path I gave, so that a file at another path still works.
+5. As an operator, I want a missing file or a path that names no slug or target to fail at once with an error that names `--slug <slug>` or `--target spec|map`, and a slug never to leave the plans folder, so that notes never land in an ambiguous place.
+6. As an operator, I want each review to take round `<n>` = 1 more than the highest existing `review-<target>-<k>.md`, and a round claimed by another writer to move to the next one, so that no review overwrites another.
+7. As an operator, I want the page to show the reviewed path, the slug, the target and the round, so that I know which gate I record.
+8. As an operator, I want the document shown with 1-based line numbers and a search box, so that I can find and anchor any passage.
+9. As a spec or ticket writer, I want to write a walkthrough sidecar of steps, decisions and lists, and `horch review check <FILE>` to validate it, so that the operator reads the file in the order I chose.
+10. As an operator, I want to add a note to a single line or to a range, given in either order, so that I target the exact passage.
+11. As an operator, I want each note to have a kind (`change`, `question` or `delete`) and a text, so that the writer knows what to do with it.
+12. As an operator, I want each decision of a step to show its options with the recommended one marked, and each list to offer keep, later or drop, so that I answer open questions with 1 click.
+13. As an operator, I want each note to quote the start of its first line, at most 80 characters, so that the notes file stays readable after the document changes.
+14. As an operator, I want to ask the orchestrator a question from a step and see the answer on the page, so that I can decide without leaving the page.
+15. As an operator, I want my draft kept in the browser and saved to disk, so that a reload or a closed tab loses nothing.
+16. As an operator, I want to mark a step as read, so that the orchestrator knows which parts I checked.
+17. As an operator, I want a "Check and send" step that lists my comments and choices and names any unread step, so that I see the review before it goes out.
+18. As an operator, I want 3 verdicts, "Approve and start", "Change it and show me again" and "Stop here", so that the orchestrator gets 1 unambiguous next action.
+19. As an orchestrator, I want notes numbered `N1`, `N2`, ... by start line, then end line, then insertion order, so that the notes file reads from the top of the document down.
+20. As an operator, I want the page to refuse a send when the document changed on disk since the page loaded, so that my notes never point at lines that moved.
+21. As an operator, I want the server to accept only requests with the right Host, the right Origin, the page token and the review header, with a body of at most 64 KiB, so that another page or process cannot write my review.
+22. As an operator, I want `--no-open` to print the address without a browser and `--port <PORT>` to pick the port, so that I can open the page myself.
+23. As an orchestrator, I want `horch review answer <id> "<text>"` to find the only active review of the repository, and to need `--slug` and `--target` when 2 or more are active, so that an answer reaches the right page.
+24. As an orchestrator, I want an unknown question id to fail with the list of known ids, and a sent review to accept no more answers, so that an answer never goes to a closed review.
+25. As an orchestrator, I want each page question to reach me as 1 mail line that names the id, the slug, the target, the step and the exact `horch review answer` command, so that I can answer without a lookup.
+26. As an orchestrator, I want the notes file to carry a `Next:` line, the step id of each note, a `## Directions` section and a `## Steps marked as read` section, so that I act on the review without reading the page.
+27. As an orchestrator, I want the notes file to follow the contract of `docs/specs/task-ledger.md` section 5.5b byte for byte, so that every reader parses it the same way.
+28. As an operator, I want `Blob:` to be the git blob SHA-1 of the reviewed bytes, computed in pure Rust, so that an uncommitted file gets an accurate hash with no `git` process.
+29. As an orchestrator, I want 1 mail line from `operator`, `[operator] NOTE: Review <target> round <n> is <result>: <path>`, after the send, so that I learn of the result at once. When the mail cannot go out, the page says so and the notes file stays written.
+30. As a developer, I want the notes writer, the resolver, the blob hash, the walkthrough checks and the review store to be pure or file-only functions in `horch-core`, the server to be tested over real local sockets, and the page to be tested in a browser harness, so that every behavior is tested with no TTY and no network.
 
 ## Implementation Decisions
 
-### 1. Existing crates and dependencies used
+### 1. Where the code lives
 
-- **`crates/horch-core`**: Holds the pure review data model, path/slug/target inference, round discovery, git blob hash calculation, notes file serializer (`format_notes_file`), and pure key-handling state machine (`ReviewState`, `on_key`). Uses only existing `horch-core` dependencies (`anyhow`, `serde`, `fsx` for atomic writes).
-- **`crates/horch`**: Holds the CLI subcommand `ToolCommand::Review` (or `ProjectCommand::Review`) in `crates/horch/src/main.rs` and the terminal runner in `crates/horch/src/cmd/review/` (`mod.rs`, `view.rs`). Uses existing `crates/horch` dependencies:
-  - `clap` (already in `horch`) for CLI argument parsing (`horch review <file> [--slug <slug>] [--target spec|map]`).
-  - `ratatui` `0.29` and `crossterm` `0.28` (already in `crates/horch/Cargo.toml` and `scripts/check-deps.sh` `allowed_horch`) for the terminal UI and key event reading, following the exact pattern of `crates/horch/src/cmd/telemetry/`.
-  - `horch-core` messaging (`cmd::messaging::tell_as` / durable mail enqueue) to send the 1 mail line to `orchestrator`.
-- **Blob SHA-1 calculation without a new dependency**:
-  - The notes file contract requires `Blob: <git blob sha of that file>`. Git blob hashes are SHA-1 (`blob <len>\0<bytes>`). Neither `horch-core` nor `horch` has a `sha1` crate in `scripts/check-deps.sh` (`sha2` is present, not `sha1`).
-  - Rather than adding a new crate dependency to `Cargo.toml` and `scripts/check-deps.sh`, `horch-core` computes the blob SHA either by calling `git hash-object -- <file>` via the existing `horch_core::vcs::git::GitCli` / `horch_marketplace::git::GitRunner` (which works on tracked and untracked files alike) or with a small self-contained 80-line pure-Rust SHA-1 function over `blob <len>\0<bytes>` inside `horch-core`. Using the pure-Rust function (or `git hash-object` with pure-Rust fallback) requires **zero new crate dependencies** and keeps `scripts/check-deps.sh` unchanged.
-- **No browser, no network, no new service**: `horch review` runs synchronously in the calling terminal pane, reads the target file from disk, writes the notes file via `horch_core::fsx::write_atomic`, enqueues 1 mail line to `orchestrator`, and exits.
+- `crates/horch-core/src/review/`: `notes.rs` (the data model and `format_notes_file`), `resolve.rs` (slug, target, round and notes path), `blob.rs` (git blob SHA-1), `walk.rs` (the walkthrough schema, its checks and the heading fallback) and `store.rs` (draft, thread and sent state).
+- `crates/horch/src/cmd/review/`: `mod.rs` (the CLI and the notice line), `server.rs` (the HTTP routes), `assets.rs` (the embedded page), `check.rs` (`horch review check`) and `answer.rs` (`horch review answer`).
+- `crates/horch/review-ui/`: the page. `index.html`, `.js` and `.css` files only, embedded with `include_bytes!`. The rules are in `crates/horch/AGENTS.md`.
 
-### 2. Command-line interface
+### 2. Command line
 
 ```
-horch review <FILE> [--slug <SLUG>] [--target <spec|map>]
+horch review <FILE> [--slug <SLUG>] [--target <spec|map>] [--no-open] [--port <PORT>]
+horch review check <FILE>
+horch review answer <ID> <TEXT> [--slug <SLUG>] [--target <spec|map>]
 ```
 
-- `<FILE>`: Required path to the markdown file to review (for example `docs/specs/operator-review.md` or `docs/tickets/external-imports/MAP.md`). May be passed as a repo-relative path or an absolute path inside the repository.
-- `--slug <SLUG>`: Optional run/plan slug (matching `[A-Za-z0-9._-]+`). When omitted, inferred from the repo-relative path of `<FILE>`:
-  - `docs/specs/<slug>.md` -> `<slug>`
-  - `docs/tickets/<slug>/MAP.md` or `docs/tickets/<slug>/<file>.md` -> `<slug>`
-  - `ai_docs/plans/<slug>/<file>.md` -> `<slug>`
-  - If `<FILE>` matches none of these patterns and `--slug` is omitted, `horch review` exits `1` with an error asking for `--slug <slug>`.
-- `--target <spec|map>`: Optional review target (`spec` or `map`). When omitted, inferred from `<FILE>`:
-  - Path under `docs/specs/` or file name ending in `spec.md` -> `spec`
-  - Path under `docs/tickets/` or file name `MAP.md` -> `map`
-  - If `--target` cannot be inferred and is omitted, `horch review` exits `1` with an error asking for `--target spec|map`.
+- `horch review <FILE>` binds `127.0.0.1` on `--port` or a free port, prints `http://127.0.0.1:<port>/`, opens the browser unless `--no-open` is given, and serves until the process ends.
+- Slug inference: `docs/specs/<slug>.md`, `docs/tickets/<slug>/...` and `ai_docs/plans/<slug>/...`. A slug matches `[A-Za-z0-9._-]+`.
+- Target inference: a path under `docs/specs/` or a file name ending in `spec.md` gives `spec`. A path under `docs/tickets/` or the file name `MAP.md` gives `map`.
+- `horch review check <FILE>` validates the sidecar of FILE and prints `<sidecar>: valid, <n> step(s)`. It exits 1 on a missing sidecar, naming both paths, and on any problem, listing every problem.
+- `horch review answer` prints `Answered <id> of review <slug>-<target>: <text>`.
 
-### 3. Notes file contract (output format)
+### 3. Walkthrough sidecar
 
-`horch review` writes the exact format defined by ticket 01 (`docs/specs/task-ledger.md` section 5.5b):
+- `schema_version: 1`, `title` and `steps`. No other key is allowed at any level.
+- A step: `id`, `title`, and optional `lead`, `body`, `spec_refs`, `decisions` and `lists`. `body` is Markdown text or a list of blocks `{prose}`, `{before, after}` or `{code}`.
+- `spec_refs`: headings or ids of the document, or a range such as `FU-A01..FU-A07`. Each must be in the document.
+- A decision: `id`, `title`, optional `why`, and `options` of `id`, `label`, optional `summary` and optional `recommended: true`. At most 1 option is recommended.
+- A list: `id`, optional `title`, kind `keep_drop` or `keep_later_drop`, and items of `id`, `label`, and optional `summary`, `default`, `used_by` and `detail`. `later` is allowed only in `keep_later_drop`.
+- Step, decision and list ids are unique. Option ids are unique in their decision, item ids in their list.
 
-- **Output path**: `<repo_root>/ai_docs/plans/<slug>/review-<target>-<n>.md`, where `<target>` is `spec` or `map` and `<n>` is the positive integer round (`1`, `2`, ...).
-- **Round selection**: Before opening the UI and at write time, scan `ai_docs/plans/<slug>/` for existing `review-<target>-<k>.md` files and set `<n>` to `max(<k>) + 1` (or `1` when none exists). If another writer claims that round, try the next round until publication succeeds.
-- **File structure**:
+### 4. HTTP routes
 
-```markdown
-# Review: <target>, round <n>
-
-Reviewed: <repo-relative path of FILE>
-Blob: <40-character lowercase hex git blob sha>
-Result: <approved|annotated|dismissed>
-```
-
-- When there are notes (`N1`, `N2`, ...), a blank line follows `Result: <decision>`, and each note is separated by a blank line:
-
-```markdown
-N<k> <change|question|delete> L<start>-L<end> "<quoted start of line start>"
-<operator text>
-```
-
-- **Formatting rules for each note `N<k>`**:
-  - `<k>` is 1-based (`N1`, `N2`, ...), ordered by `(start_line, end_line, insertion_seq)`.
-  - `<kind>` is lowercase `change`, `question`, or `delete`.
-  - `L<start>-L<end>` uses 1-based inclusive line numbers of the reviewed file (`L40-L40` for a single line, `L12-L14` for a range).
-  - `"<quoted start of line start>"` takes line `<start>` of the reviewed file, strips trailing `\r` and `\n`, replaces any internal `"` with `\"` (or `'`) so the quoted token stays on 1 line, and truncates to at most 80 Unicode scalar values (`.chars().take(80)`).
-  - `<operator text>` is the trimmed operator note body (1 or more lines; blank lines inside a note are collapsed to single newlines so note blocks stay unambiguous).
-
-### 4. Minimum TUI feature set and state machine
-
-The state machine has 4 modes: `Browse`, `SelectRange`, `EditNote`, and `FinishPrompt` (plus a modal `?` help overlay).
-
-| Feature | Behavior in the state machine |
+| method and path | does |
 |---|---|
-| Show file with line numbers | Splits the file on `\n` into 1-based lines. Renders a scrollable file pane with right-aligned line numbers, a gutter column showing attached note badges (`N1`, `N2`, ...), and the line text. Empty files show 1 empty line `1`. |
-| Move cursor & select a line range | `Up`/`k` and `Down`/`j` move `cursor_line` by 1; `PgUp`/`Ctrl-U` and `PgDn`/`Ctrl-D` move by viewport page height; `Home`/`g` and `End`/`G` jump to line 1 and the last line. Pressing `v` or `Space` in `Browse` enters `SelectRange` with `anchor_line = cursor_line`; moving the cursor updates the selected inclusive range `L<min(anchor, cursor)>-L<max(anchor, cursor)>`. `Esc` in `SelectRange` clears `anchor_line` and returns to `Browse`. |
-| Add a note with a kind | Pressing `c` (`change`), `q` (`question`), or `d` (`delete`) in `Browse` or `SelectRange` opens `EditNote` pre-filled with that `NoteKind` and the current `LineRange` (`cursor_line..=cursor_line` in `Browse`, or the anchored range in `SelectRange`).Inside `EditNote`, the operator types text, uses `Tab` to cycle `change -> question -> delete`, presses `Enter` (or `Ctrl-S`) to save when the trimmed text is non-empty, or `Esc` to cancel. Saving inserts the note, clears `SelectRange`, and renumbers `N1..N<m>`. |
-| Show the notes list | A second pane (right or bottom, according to terminal width) lists all notes `N1..N<m>` with kind, `L<start>-L<end>`, quoted line start, and summary text, or `"No notes yet."` when empty. `Tab` switches focus between the file pane and the notes list pane; `n` and `p` jump to the next and previous note and scroll the file view to that note's `start_line`. |
-| Edit and delete a note | When a note is selected in the notes list (or when the cursor is on a line with a note and the operator presses `e`), pressing `e` opens `EditNote` loaded with that note's kind, line range, and text; saving updates the note in place. Pressing `x` or `Delete` on a selected note removes it and renumbers the remaining notes `N1..N<m>`. |
-| Finish with `approved`, `annotated`, or `dismissed` | Pressing `f` (or `F`) opens the `FinishPrompt` bar offering `a` = `approved`, `n` = `annotated`, `x` = `dismissed`, `Esc` = back. Direct shortcuts from `Browse` are also supported (`A` for `approved`, `S` for `annotated`, `D` for `dismissed`). Choosing `annotated` when `notes.is_empty()` is refused in the status bar (`"add at least 1 note before finishing as annotated"`). Choosing `approved` when `!notes.is_empty()` asks for confirmation (`"notes exist; press a again for approved, n for annotated, Esc to cancel"`). Pressing `Ctrl-C` or `Q` prompts `"x: finish as dismissed, q: abort without writing, Esc: back"`. |
+| `GET /` | the page, with the token and the address in `<meta>` tags |
+| `GET /assets/<file>` | an embedded asset; a path with `..` is not found |
+| `GET /api/state` | the document, its blob, target, slug, round, walkthrough, draft, thread and sent state |
+| `GET /api/thread` | the question thread and the current blob; the page polls it |
+| `POST /api/draft` | save the draft JSON object |
+| `POST /api/ask` | add a question to the thread and mail the orchestrator |
+| `POST /api/submit` | write the notes file, record the send and mail the orchestrator |
 
-### 5. Writing the notes file and notifying the orchestrator
+- Every request needs a `Host` of `127.0.0.1` or `localhost` with the server port, or gets 403.
+- Every POST also needs `X-Horch-Review: 1`, the page `Origin` and the page token in `X-Horch-Token`, or gets 403. A body over 64 KiB gets 413.
+- The page response carries the telemetry Content-Security-Policy. Every response carries `X-Content-Type-Options: nosniff`.
+- A submit whose `blob` differs from the file on disk gets 409 `the document changed on disk; reload the page`.
+- A note outside the document, a kind other than `change`, `question` or `delete`, and a verdict other than `approve`, `revise` or `stop` get 400.
+- When every connection slot is taken, a new connection gets 503.
 
-When the state machine returns `ReviewAction::Finish(decision)`:
+### 5. Review state
 
-1. Build `ReviewDocument` with `target`, `round`, repo-relative `reviewed_path`, `blob_sha`, `decision`, and the ordered `notes`.
-2. Render the markdown string via the pure function `format_notes_file(&doc)`.
-3. Ensure `ai_docs/plans/<slug>/` exists and atomically write `ai_docs/plans/<slug>/review-<target>-<n>.md` using `horch_core::fsx::write_atomic`.
-4. Send 1 mail line to `orchestrator`:
-   - Call `cmd::messaging::tell_as(ctx, Some("operator".to_string()), "orchestrator", &msg)` (or when `ctx.worker.role` is set, send from `"operator"` so the orchestrator sees an operator review notification) with:
-     `[operator] NOTE: Review <target> round <n> is <decision>: ai_docs/plans/<slug>/review-<target>-<n>.md`
-   - Because `role == "orchestrator"` and `sender.is_some()`, `is_durable` in `crates/horch/src/cmd/messaging.rs` is `true`: the message is enqueued durably in the orchestrator's mailbox and pushed through the channel relay or typed into the orchestrator pane.
-   - If the command runs outside a herdr workspace or no orchestrator is registered in the workspace, log a 1-line note to stderr and still exit `0` after printing `ai_docs/plans/<slug>/review-<target>-<n>.md` on stdout.
+`<state root>/review/<repo name>-<12 hex of the repo path hash>/<slug>-<target>/` holds `draft.json`, `thread.json` and `sent.json`. A thread write takes a directory lock. A review is active while its folder exists and `sent.json` does not. Question ids are `q1`, `q2`, ... in order.
+
+### 6. Notes file and mail
+
+- The verdict sets `Result:` and `Next:` as the table in `docs/specs/task-ledger.md` section 5.5b shows: approve with no notes is `approved`, approve with notes and revise are `annotated`, stop is `dismissed`.
+- The file is written with `fsx::create_immutable` at mode 0644. A round that exists with other bytes moves to the next round.
+- After the write, the server mails `[operator] NOTE: Review <target> round <n> is <result>: <path>` to `orchestrator` with `tell_as`. A page question mails `[operator] NOTE: Review page question <id> (<slug>/<target>, step: <step>): <text> -- Answer on the page with: horch review answer <id> "<answer>" --slug <slug> --target <target>`.
+- When the mail fails, the reply has `ok: false` and the page tells the operator to type `review sent` in the terminal. The notes file stays written.
 
 ## Testing Decisions
 
-- **What makes a good test**:
-  - Test observable behavior at the 3 seams: the exact formatted markdown text of the notes file, the state machine's observable state (`cursor_line`, selected range, `notes` list, active mode, status message, and `ReviewAction::Finish` outcome) after sequences of key inputs, the rendered `ratatui` text frame on a `TestBackend`, and the end-to-end CLI execution producing the file on disk and the mail in the orchestrator inbox.
-  - Write zero code comments in all implementation and test files, in compliance with ADR 0004 (`scripts/comments/comment_lint.py`).
-- **Modules to be tested**:
-  - `horch_core::review` (or `crates/horch/src/cmd/review/`):
-    - Pure notes file writer (`format_notes_file`): exact match against the example in `docs/specs/task-ledger.md` section 5.5b; 80-character quote truncation; quote escaping; CRLF stripping; empty notes list for `approved` and `dismissed`; multi-note ordering and `N1..N<k>` numbering; git blob SHA calculation.
-    - Pure path and round resolver: inferring `slug` and `target` from `docs/specs/<slug>.md` and `docs/tickets/<slug>/MAP.md`; explicit `--slug` and `--target` overrides; error on uninferrable path; round `<n>` increment when `review-spec-1.md` already exists.
-    - Pure state machine (`on_key`): cursor movement bounds, range selection (`v`, cursor motion, `Esc`), adding `change`, `question`, and `delete` notes, cycling kind in the editor, rejecting empty note text, editing an existing note, deleting a note and renumbering remaining notes, refusing `annotated` with 0 notes, confirming `approved` when notes exist, and finishing with `approved`, `annotated`, or `dismissed`.
-    - Frame rendering (`draw_buf` with `ratatui::backend::TestBackend`): verifying that line numbers, note gutter markers, the notes list, and the finish prompt render without panicking at minimum terminal dimensions (`20x6` and `120x40`).
-  - End-to-end test (`crates/horch-e2e` or `crates/horch/tests/`):
-    - Runs `horch review` on a fixture spec file in a temporary repo and workspace, drives a scripted review session to completion with `annotated`, verifies the written `ai_docs/plans/<slug>/review-spec-1.md` file contents, and verifies that `horch inbox --peek` as the orchestrator shows the 1 delivered mail line with the notes file path.
-- **Prior art in the codebase**:
-  - `crates/horch/src/cmd/telemetry/view.rs` and `crates/horch/src/cmd/telemetry/mod.rs`: pure `ViewState` + `on_key(state, key, rows) -> (ViewState, Action)` + `draw_buf` tested via `ratatui::backend::TestBackend` without a real terminal.
-  - `crates/horch/src/cmd/messaging.rs`: `tell_as` durable mail delivery to `orchestrator`.
-  - `crates/horch-e2e/tests/`: hermetic end-to-end tests with `Harness::new`, fake `herdr` / `hc`, and isolated `HORCH_STATE_DIR`.
+- `horch-core` unit tests cover the notes format against the example of task-ledger section 5.5b, the quote rules, note ordering, the `Next:` lines, the step tags, `## Directions` and `## Steps marked as read`, the resolver, the round choice and the blob hash against `git hash-object`.
+- `horch-core` tests cover the walkthrough schema, every problem kind of the checks, the heading fallback, and the store's ask, answer, draft and sent states.
+- `crates/horch/src/cmd/review/server.rs` tests start the server on a free port and send raw HTTP requests: the Host, Origin, token and header checks, the body limit, the 409 on a changed document, the written notes file and the mail lines.
+- `check.rs` and `answer.rs` tests cover the verdict lines, the missing sidecar, the only-active-review inference and its errors.
+- `crates/horch/ui-tests/` holds the browser tests of the page: escaping, the Content-Security-Policy, and the draft, ask and send states.
+- Code carries no comments (ADR 0004).
 
 ## Out of Scope
 
-- Any browser UI, local HTTP server, WebSocket server, or background daemon.
-- Any third-party binary, plugin, or npm package (`docs/specs/external-imports.md` D1).
-- Hooking Claude Code `ExitPlanMode` or running an interactive review inside a worker pane.
-- Diffing two plan revisions inside `horch review` (git already diffs committed specs and tickets).
-- Reviewing source code diffs or pull requests (`code-sweep` and `skills/code-review/SKILL.md` handle code review).
-- Modifying the task ledger SQLite schema (`~/.horch/ledger.sqlite3`): the review gate stores its result in `ai_docs/plans/<slug>/review-<target>-<n>.md` and `ai_docs/plans/<slug>/decisions.md` as defined by ticket 01.
-
-## Resolved questions
-
-The operator decided these questions on 2026-11-30.
-
-1. **Seams**: the tool has 3 test seams. The pure functions (notes writer, blob hash, slug, target and round resolver) and the key state machine are in `crates/horch-core`.
-2. **End-to-end input**: a hidden flag `--scripted-stdin` feeds key lines through the same loop as the live terminal. The end-to-end test uses it.
-3. **`approved` with notes**: when notes exist and the operator chooses `approved`, the tool asks for confirmation. A confirmed `approved` keeps the notes in the file.
-4. **Mail sender**: the sender is `operator`. The line is `[operator] NOTE: Review <target> round <n> is <result>: ai_docs/plans/<slug>/review-<target>-<n>.md`.
-5. **Blob hash**: the tool computes the blob SHA-1 in pure Rust over the loaded bytes. It adds no crate and starts no `git` subprocess.
+- Any server address other than `127.0.0.1`, any WebSocket, and any process that outlives the `horch review` command.
+- Any third-party binary, plugin or npm package (`docs/specs/external-imports.md` D1).
+- An interactive review inside a worker pane.
+- A diff of 2 revisions of the reviewed file.
+- Code review of a diff or a pull request (the `code-sweep` finish step does that).
+- A change to the task ledger schema: the result lives in the notes file and `decisions.md`.
 
 ## Further Notes
 
-- **Clean-room provenance**: This spec was written by a clean worker from the operator's requirements in ticket 01 (`docs/tickets/external-imports/01-spec-gate.md`), ticket 02 (`docs/tickets/external-imports/02-review-tool-spec.md`), and `docs/specs/external-imports.md`, alongside the existing `horch` codebase.
-- **No requirement IDs in this spec before tests exist**: Per `docs/testing-and-gates.md` ("When you add a requirement table to a spec, add the tests in the same commit, or the gate fails"), this spec does not define a machine-scanned `| ID | Requirement |` table; the implementation tickets for `horch review` can add requirement IDs together with their tests if desired.
+- This spec has no requirement table. The tests carry the user story numbers that they cover, for example `story_27_notes_file_equals_the_example_of_the_contract`.

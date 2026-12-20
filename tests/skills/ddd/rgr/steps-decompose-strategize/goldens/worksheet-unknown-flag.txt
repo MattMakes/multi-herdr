@@ -1,0 +1,5 @@
+rc=2
+--- stdout
+--- stderr
+usage: ddd decompose worksheet [-h] [--json] ddd_dir
+ddd decompose worksheet: error: unrecognized arguments: --nope

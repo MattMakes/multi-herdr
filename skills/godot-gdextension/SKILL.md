@@ -7,7 +7,7 @@ description: Use when building native extensions for Godot — godot-cpp (C++) o
 
 Run native C++ (or Rust) in Godot as a shared library **without recompiling the engine**. Use it for performance-critical code, wrapping existing C/C++ libraries, or language bindings.
 
-> **Related skills:** **godot-csharp-godot** for when C# is enough, **godot-gdscript-advanced** for GDScript performance idioms first, **godot-optimization** for profiling before going native, **godot-addon-development** for distributing the result, **godot-export-pipeline** for shipping the binaries.
+> **Related skills:** **godot-csharp-godot** for when C# is enough, **godot-gdscript-advanced** for GDScript performance idioms first, **godot-optimization** for profiling before going native, **godot-addon-development** for distributing the result, **godot-export-pipeline** for shipping the binaries, **godot-build-verify** to prove the extension loads (section 7).
 
 ---
 
@@ -48,7 +48,7 @@ gdextension_example/
     └── gdexample.{h,cpp}
 ```
 
-Build with `scons platform=<platform>` (omit the platform to target the current one; default build is **debug**). The official `SConstruct` is a downloadable file from the C++ tutorial rather than hand-rolled here — follow godot-cpp's build docs. SCons is the official path; godot-cpp also supports CMake.
+Copy the `SConstruct` of [references/cpp-build.md](references/cpp-build.md) (the official tutorial's file) into the project root, then build with `scons platform=<platform>` (omit the platform to target the current one; default build is **debug**; `target=template_release` builds the release library). SCons is the official path; godot-cpp also supports CMake.
 
 > **Godot 4.7+:** Upstream's reference GDExtension interface files (e.g. `gdextension_interface.h`) now live in the godot-headers repository instead of godot-cpp ([GH-115401](https://github.com/godotengine/godot/pull/115401)). godot-cpp consumes them from there, so the submodule workflow above is unchanged — this only matters if you vendor the raw interface headers directly (e.g. for a custom language binding).
 
@@ -167,7 +167,7 @@ The exported `extern "C"` symbol name **must equal** `entry_symbol`, or the exte
 
 - The **godot-cpp branch must match** the engine version you build against.
 - `reloadable = true` hot reload works in **debug builds only**.
-- Set `compatibility_minimum` to the lowest engine version you actually support — too low and the extension fails to load at runtime.
+- Set `compatibility_minimum` to the lowest engine version you actually support, and never below the API the bindings were built for (the godot-cpp branch, or the gdext API level) — too low and the extension fails at runtime on an older engine. Write it as a quoted string (`"4.3"`), as the official sample does; every sample in this skill uses that form.
 - Exported games need the matching `template_release` binaries present, or the native node type simply won't exist at runtime.
 
 > ⚠️ **Changed in Godot 4.7:** `Object.is_class()` changed its `class` parameter type from `String` to `StringName` for performance. GDScript is unaffected and C# gained a compatibility method, but GDExtension binaries compiled against the old signature rely on the engine's compatibility mapping — rebuild against bindings matching your target version when updating to 4.7. See the [4.7 migration guide](https://docs.godotengine.org/en/latest/tutorials/migrating/upgrading_to_godot_4.7.html).
@@ -219,6 +219,17 @@ To get a strongly-typed C# wrapper you can ship a C# glue class, but the extensi
 
 ---
 
+## 7. Verify that the extension loads
+
+A library that compiles can still fail to load: a wrong `[libraries]` path, a wrong `entry_symbol`, or a `compatibility_minimum` above the engine. Godot prints the error on import and does not register the classes. The steps are the same for C++ and Rust:
+
+1. Build the debug library (`scons`), so the file lands in `project/bin/`.
+2. From `project/`, run `godot-check.sh` from **godot-build-verify**: a headless import, a parse check of every script, and GUT when the project has it.
+3. Run the smoke script of [references/rust-gdext.md](references/rust-gdext.md), "Headless verification", with `CLASSES` set to your native classes (here `["GDExample"]`). It fails when a class is not registered or cannot be created.
+4. Read the logs: a load error is an `ERROR:` line, even when the exit code is 0.
+
+---
+
 ## Implementation Checklist
 
 - [ ] Confirmed native is actually needed (profiled; GDScript/C# insufficient — see **godot-optimization**)
@@ -228,3 +239,4 @@ To get a strongly-typed C# wrapper you can ship a C# glue class, but the extensi
 - [ ] `compatibility_minimum` set to the lowest engine version you support
 - [ ] `[libraries]` has correct paths for every shipped platform/arch (debug + release)
 - [ ] Release export includes the `template_release` binaries
+- [ ] The headless import shows no `ERROR:` line, and the smoke script finds and creates every native class (section 7)

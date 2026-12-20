@@ -1,0 +1,10 @@
+exit 0
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+1 warning(s):
+  W [subscriptions] owned command 'choose-meals' is handled by no aggregate — assign it to one, or when an upstream decision note vetoes an aggregate set handled_by: "transaction-script" on its application service (contract §4.8)
+
+RESULT: OK
+--- stderr

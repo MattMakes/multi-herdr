@@ -1,0 +1,21 @@
+Coverage after: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Node v24.10.0. Commit 0b1793206. 173 tests, 173 pass.
+page/page.js is not in the report: no test loads it, so it has 0 coverage. page.js runs only in a browser.
+
+file                         | line % | branch % | funcs %
+explorers/artifacts.mjs      | 100.00 |    93.91 |  100.00
+explorers/contracts.mjs      | 100.00 |    87.60 |   98.68
+explorers/decisions.mjs      |  88.55 |    73.23 |   91.67
+explorers/domain.mjs         | 100.00 |    92.13 |  100.00
+explorers/everything.mjs     | 100.00 |    97.22 |  100.00
+explorers/html.mjs           | 100.00 |    88.31 |   97.62
+explorers/index.mjs          | 100.00 |    64.29 |  100.00
+explorers/stores.mjs         |  84.43 |    45.07 |   84.62
+export/blueprint.mjs         |  91.91 |    87.88 |   97.16
+page/balance.mjs             | 100.00 |    71.43 |  100.00
+page/css.mjs                 | 100.00 |    83.33 |  100.00
+page/sections.mjs            | 100.00 |    73.83 |  100.00
+page/worklist.mjs            | 100.00 |    97.25 |  100.00
+page/page.js                 |   0.00 |     0.00 |    0.00
+
+Uncovered in export/blueprint.mjs: loadBlueprintSchema and schemaProblems (26-57: the vendored schema folder is absent, bug B1), validateWithBlueprint, repairWithBlueprint, the spec-writing part of exportBlueprint and of main (they need the schema folder or a blueprint validator), and the last fallback of placeLabel (828: no free position on the segment).

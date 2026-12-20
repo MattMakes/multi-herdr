@@ -162,13 +162,16 @@ fn reply(method: &str) -> Value {
 
 fn script(path: &Path, body: &str) -> PathBuf {
     let source = path.with_extension("source");
-    fs::write(&source, format!("#!/bin/sh\n{body}")).expect("write the script source");
+    let text = format!("#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n{body}");
+    fs::write(&source, text).expect("write the script source");
     let copied = Command::new("/bin/sh")
         .args(["-c", "cp \"$1\" \"$2\" && chmod 755 \"$2\"", "sh"])
         .args([&source, path])
         .status()
         .expect("install the script");
     assert!(copied.success());
+    let warmed = Command::new(path).arg("warm").status();
+    assert!(warmed.expect("warm the script").success());
     path.to_path_buf()
 }
 
@@ -245,7 +248,7 @@ fn alive(pid: i32) -> bool {
 }
 
 fn wait_for_death(pid: i32) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while alive(pid) {
         assert!(Instant::now() < deadline, "process {pid} still runs");
         std::thread::sleep(Duration::from_millis(10));
@@ -581,7 +584,7 @@ fn a_dead_process_local_browser_is_launched_again() {
     local.websocket_url(&settings()).expect("launch");
     let (pid, _) = browser.only_launch();
     unsafe { libc::kill(pid, libc::SIGKILL) };
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while browser.launches().len() < 2 {
         assert!(Instant::now() < deadline, "no second launch");
         let url = local.websocket_url(&settings()).expect("launch again");

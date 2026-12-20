@@ -65,15 +65,7 @@ Map to the current names:
 
 ## File layout
 
-Either one file with ordered sections, or one file per layer:
-
-```css
-/* tokens.css */
-/* === PRIMITIVES === */  :root { ... }
-/* === SEMANTIC (light) === */ :root { ... }
-/* === SEMANTIC (dark) === */  .dark { ... }
-/* === COMPONENTS === */  :root { ... }
-```
+Either one file per layer, or one `tokens.css` with its blocks in this order: primitives (`:root`), semantic light (`:root`), semantic dark (`.dark`), components (`:root`).
 
 ## Primitive scales
 

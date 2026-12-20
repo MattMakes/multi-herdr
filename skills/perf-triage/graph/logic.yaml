@@ -1,0 +1,153 @@
+schema_version: 1
+skill: perf-triage
+source_digest: "sha256:fe87a74ba67b89688acfd0dd104ec16592c384b694f71949b649b16baf575145"
+kind: procedure
+category: general
+intent: >-
+  Diagnose a slow or unstable Linux host, virtual machine or container in a
+  fixed order that changes no configuration: frame the problem, run a quick host check, sweep
+  every resource for errors, saturation and utilization, split thread time
+  into states, drill into the largest share, prove the causal chain, propose
+  the cheapest fix for approval, verify with the same instruments, and write
+  1 of 3 report types. Missing tools or privileges become known unknowns, and
+  Rust hot paths go to rust-perf.
+triggers:
+  - phrase: "Linux server or container got slow after a deploy"
+    when: "latency or throughput got worse after a deploy, a config change or a traffic change"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "process stalls or thread count climbs"
+    when: "a process stops making progress or its thread count keeps growing"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "root-cause report or blameless postmortem backed by measurements"
+    when: "a written performance finding must cite the commands and outputs behind it"
+    depth: 0
+    source: {file: SKILL.md, section: "9. Report"}
+  - phrase: "high load average while CPUs are idle"
+    when: "load is far above the core count and CPUs show idle time"
+    depth: 1
+    source: {file: references/quick-check.md, section: Load average}
+  - phrase: "container CPU throttling or cgroup quota"
+    when: "a container hits its CPU quota and run-queue wait rises"
+    depth: 2
+    source: {file: references/worked-cases.md, section: Container CPU throttling after a release}
+  - phrase: "off-CPU time, lock waits or I/O sleep dominate"
+    when: "the thread sweep shows most time blocked rather than running"
+    depth: 1
+    source: {file: references/drill-down.md, section: Sleep or lock time dominates}
+  - phrase: "no root access for perf or tracing tools"
+    when: "a profiler or tracing tool needs privileges the worker lacks"
+    depth: 1
+    source: {file: SKILL.md, section: "Missing tools, privileges or inputs"}
+skill_links:
+  - type: composes_with
+    target: rust-perf
+    when: ["the drill-down shows the hot path in Rust code"]
+    reason: "step 5 hands a Rust hot path to rust-perf for benchmark-driven code changes."
+  - type: composes_with
+    target: incident-runbooks
+    when: ["the slowdown is a live production incident"]
+    reason: "incident-runbooks coordinates the response and the review; perf-triage supplies the measured cause."
+  - type: composes_with
+    target: service-observability
+    when: ["the triage found that a signal it needed was missing"]
+    reason: "service-observability adds the logs, metrics and traces that a later triage needs."
+  - type: similar_to
+    target: debug
+    reason: "both find a cause; debug owns failing code and tests, perf-triage owns host and resource performance."
+scenes:
+  - id: frame
+    type: PREPARE
+    goal: "Write down the problem and the environment before any measurement."
+    entry_conditions: ["a host, VM or container is reported slow or unstable"]
+    exit_conditions: ["the symptom has a number with a unit, and the environment is recorded"]
+    steps:
+      - id: frame-problem
+        when: "a slowdown or instability is reported"
+        do: "Record the symptom number, when it was last good, what changed, the scale, who sees it, and the OS, kernel, versions and limits. Ask the orchestrator for what is missing."
+        check: "the record names a metric with a unit and the recent changes"
+        source: {file: SKILL.md, section: "1. Frame the problem before measuring"}
+  - id: measure
+    type: ACQUIRE
+    goal: "Narrow the search with the quick check, the resource sweep and the thread sweep."
+    entry_conditions: ["the problem is framed"]
+    exit_conditions: ["every resource is cleared, suspect or not measured, with its numbers"]
+    steps:
+      - id: quick-check
+        when: "the problem is framed"
+        do: "Run the quick-check commands with finite counts, drop since-boot rows, and read faults and queueing before busy percentages."
+        check: "each cleared resource has its numbers and the command that produced them"
+        needs: [frame-problem]
+        source: {file: references/quick-check.md}
+      - id: resource-sweep
+        when: "the quick check did not settle the cause"
+        do: "List hardware, software and imposed-limit resources and check each for errors, then saturation, then utilization."
+        check: "every listed resource has a status and numbers, or is marked not measured"
+        needs: [quick-check]
+        source: {file: references/resource-sweep.md}
+      - id: thread-sweep
+        when: "specific threads or processes are of interest"
+        do: "Split wall time of the threads into the 6 states, give each off-CPU stack to 1 state, compare with a baseline window, and start with the state that grew most and ties to the symptom."
+        check: "the separated shares sum to about the whole interval, overlapping measurements are reported apart, and any gap is a known unknown"
+        needs: [quick-check]
+        optional: true
+        source: {file: references/thread-sweep.md}
+  - id: drill
+    type: REASON
+    goal: "Find the mechanism behind the largest contributor and prove the chain."
+    entry_conditions: ["a largest contributor is named"]
+    exit_conditions: ["a trigger, mechanism and symptom chain has evidence on every link"]
+    steps:
+      - id: drill-down
+        when: "a largest contributor is named"
+        do: "Profile on-CPU time, sample off-CPU stacks, break down latency, or measure rate, errors and duration per service. Hand a Rust hot path to rust-perf."
+        check: "the profile or breakdown names the code path or wait that holds the time"
+        needs: [resource-sweep]
+        source: {file: SKILL.md, section: "5. Drill into the largest contributor"}
+      - id: prove-cause
+        when: "a candidate mechanism is named"
+        do: "Write the chain trigger, mechanism, symptom with evidence on each link and keep rejected hypotheses on the record."
+        check: "the cause explains all primary evidence"
+        needs: [drill-down]
+        source: {file: SKILL.md, section: "6. Prove the cause"}
+  - id: fix
+    type: ACT
+    goal: "Get approval for the cheapest working fix."
+    entry_conditions: ["the cause is proven"]
+    exit_conditions: ["the fix is approved and applied, or the report says it waits for approval"]
+    steps:
+      - id: propose-fix
+        when: "the cause is proven"
+        do: "Send the change, its expected effect and its undo step to the orchestrator and wait for approval before applying anything."
+        check: "an approval message exists before any change runs"
+        needs: [prove-cause]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "7. Propose the cheapest working fix"}
+  - id: verify
+    type: VERIFY
+    goal: "Show the fix works with the same instruments."
+    entry_conditions: ["an approved fix is in place"]
+    exit_conditions: ["before and after values with units come from the same commands"]
+    steps:
+      - id: verify-fix
+        when: "an approved fix is in place"
+        do: "Repeat the exact commands of the first evidence and compare before and after values."
+        check: "the report shows before and after numbers from the same commands"
+        needs: [propose-fix]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "8. Verify with the same instruments"}
+  - id: report
+    type: FINALIZE
+    goal: "Write the finding."
+    entry_conditions: ["the cause is proven or the measurement stops"]
+    exit_conditions: ["1 report type is written with absolute times and known unknowns"]
+    steps:
+      - id: write-report
+        when: "the cause is proven, or a permission or a missing input ends the measurement"
+        do: "Write a triage note, an RCA or a blameless postmortem from references/reports.md, with absolute times and a Known unknowns list. Without a proven cause, write a triage note from the last completed measurement step and list each unproven link under Known unknowns."
+        check: "every claim cites a command and its output, and only an RCA or a postmortem names a proven cause"
+        needs: [quick-check]
+        source: {file: references/reports.md}
+findings: []

@@ -1,0 +1,45 @@
+{
+  "fixture": "broken-refs",
+  "command": [
+    "init"
+  ],
+  "variant": "fresh",
+  "args": [
+    "--dir",
+    "ddd2",
+    "--project",
+    "mealkit-two",
+    "--title",
+    "Meal kit two",
+    "--mode",
+    "auto",
+    "--depth",
+    "light",
+    "--deployables-min",
+    "1",
+    "--deployables-max",
+    "3",
+    "--teams",
+    "1",
+    "--notes",
+    "solo dev",
+    "--source",
+    "README.md"
+  ],
+  "seed": {},
+  "twin": [
+    "node",
+    "bin/ddd.mjs",
+    "init"
+  ],
+  "cwd": "<ROOT>",
+  "env": {
+    "DDD_NO_RENDER": "1",
+    "TZ": "UTC",
+    "PYTHONIOENCODING": "utf-8",
+    "PYTHONHASHSEED": "0",
+    "NO_COLOR": "1"
+  },
+  "files_policy": "content",
+  "node": "v24.10.0"
+}

@@ -12,7 +12,7 @@ Short guides on native HTML, CSS and browser APIs. Use the platform before a lib
 - You are about to write a widget, effect or helper that the browser may already provide.
 - You add or fix a form, overlay, layout, scroll effect, focus path or loading strategy.
 - You review front-end code for old patterns or missing fallbacks.
-- Not for: browser extensions, server code, or look and visual taste (use `ui-taste` if available).
+- Not for: browser extensions, server code, or look and visual taste (use `ui-taste` if available). `visual-design.md` says how to build an effect with the platform: the API, the fallback and the support. Whether the effect, color or type fits the design is the call of `ui-taste`.
 
 ## Find a guide
 
@@ -63,14 +63,18 @@ A guide has `Use when`, `Rules`, `Example`, `Fallback`, `Support` and `See also`
 1. Check that `Use when` matches your case. If it does not, search again.
 2. Follow the numbered rules. Adapt the example to the project's names, framework and style; do not paste it unread.
 3. Add the fallback with its feature test whenever the project's target browsers do not all support the feature. Detect the feature, never the browser name.
-4. Check support before you ship. The data in the guides is dated 2026-11. If `Support` says the feature is not widely available, verify its current status for the project's target browsers, and say what you checked. If you cannot verify it, keep the fallback and report the support as unverified.
+4. Check support before you ship. The data in the guides is dated 2026-11. When today is more than 6 months after that date, treat every `Support` line as unverified and verify each feature you ship. Otherwise, if `Support` says the feature is not widely available, verify its current status for the project's target browsers, and say what you checked. If you cannot verify it, keep the fallback and report the support as unverified.
 5. Test the result in a browser, including the fallback path.
 
 ## Precedence
 
 - On platform API use and browser support, these guides win.
 - On look, `ui-taste` and the direction contract win.
-- For a scroll effect, a CSS scroll timeline (`animation-timeline`) is the first choice. Use GSAP only for what CSS cannot do.
+- For a scroll effect, a CSS scroll timeline (`animation-timeline`) is the first choice. Use GSAP (the skill `motion-gsap`, if available) only for what CSS cannot do.
+
+## Edit a guide
+
+After you add, rename or change a guide, or its `Use when` line, run `python3 -I scripts/check_index.py` from this skill folder. It exits 1 when `references/index.md` and the guides differ. Update the index row until it exits 0.
 
 ## Out of scope
 

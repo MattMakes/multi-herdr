@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "observation-run.schema.json",
+  "title": "One sandboxed run of the outside app: C/runs/<run-id>/run.json",
+  "type": "object",
+  "required": ["run_id", "task_id", "mode", "plan", "plan_sha256", "argv", "workdir", "sandbox", "loopback_ports",
+               "timeout_seconds", "max_output_bytes", "started", "ended", "status", "exit_code",
+               "stdout", "stderr", "cleanup"],
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {"type": "string", "pattern": "^r-[0-9a-f]{16}$(?!\\n)"},
+    "task_id": {"type": "string", "minLength": 1},
+    "mode": {"enum": ["direct", "brokered"]},
+    "plan": {"type": ["string", "null"], "pattern": "^runs/[^/\\n\\r]+\\.json$(?!\\n)"},
+    "plan_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "argv": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "workdir": {"type": "string", "pattern": "^(cwd|quarantine(/[^\\n\\r]+)?)$(?!\\n)"},
+    "sandbox": {"enum": ["sandbox-exec", "bwrap"]},
+    "loopback_ports": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 65535}},
+    "timeout_seconds": {"type": "number", "minimum": 0.1, "maximum": 3600},
+    "max_output_bytes": {"type": "integer", "minimum": 4096, "maximum": 67108864},
+    "started": {"type": "string", "format": "date-time"},
+    "ended": {"type": "string", "format": "date-time"},
+    "status": {"enum": ["exited", "timeout", "output_limit", "launch_error", "capture_error"]},
+    "exit_code": {"type": ["integer", "null"]},
+    "error": {"type": "string"},
+    "stdout": {"$ref": "#/$defs/stream"},
+    "stderr": {"$ref": "#/$defs/stream"},
+    "effects": {"$ref": "#/$defs/effects"},
+    "cleanup": {
+      "type": "object",
+      "required": ["status", "signals", "swept", "survivors", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"enum": ["clean", "forced", "failed"]},
+        "signals": {"type": "array", "items": {"enum": ["SIGTERM", "SIGKILL"]}},
+        "swept": {"type": "integer", "minimum": 0},
+        "survivors": {"type": "integer", "minimum": 0},
+        "error": {"type": ["string", "null"]}
+      }
+    }
+  },
+  "$defs": {
+    "stream": {
+      "type": "object",
+      "required": ["path", "bytes", "truncated", "tail", "redaction"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"enum": ["stdout.log", "stderr.log"]},
+        "bytes": {"type": "integer", "minimum": 0, "maximum": 67108864},
+        "truncated": {"type": "boolean"},
+        "tail": {"type": "string", "maxLength": 4000},
+        "redaction": {"enum": ["done", "suppressed", "refused"]},
+        "normalized_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "digest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "reason": {"type": ["string", "null"], "maxLength": 4000},
+    "effects": {
+      "type": "object",
+      "required": ["wall_seconds", "files", "processes"],
+      "additionalProperties": false,
+      "properties": {
+        "wall_seconds": {"type": ["number", "null"], "minimum": 0},
+        "files": {"$ref": "#/$defs/files"},
+        "processes": {"$ref": "#/$defs/processes"}
+      }
+    },
+    "files": {
+      "type": "object",
+      "required": ["state", "reason", "count", "entries"],
+      "additionalProperties": false,
+      "properties": {
+        "state": {"enum": ["complete", "partial", "unknown"]},
+        "reason": {"$ref": "#/$defs/reason"},
+        "count": {"type": "integer", "minimum": 0, "maximum": 2000},
+        "entries": {"type": "array", "items": {"$ref": "#/$defs/entry"}}
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": ["path", "type", "bytes", "normalized_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "maxLength": 1024, "pattern": "^(cwd|tmp)/[^\\n\\r]+$(?!\\n)"},
+        "type": {"enum": ["file", "dir", "symlink", "other"]},
+        "bytes": {"type": ["integer", "null"], "minimum": 0},
+        "normalized_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "processes": {
+      "type": "object",
+      "required": ["state", "reason", "interval_ms", "seen", "names"],
+      "additionalProperties": false,
+      "properties": {
+        "state": {"enum": ["sampled", "unknown"]},
+        "reason": {"$ref": "#/$defs/reason"},
+        "interval_ms": {"type": "integer", "minimum": 1},
+        "seen": {"type": ["integer", "null"], "minimum": 0},
+        "names": {"type": "array", "items": {"type": "string", "maxLength": 1024}}
+      }
+    }
+  }
+}

@@ -38,7 +38,7 @@ ROLES = {
     "auditor":   {"read": ["contaminated", "skill"], "write": ["sweep"], "shell": False, "side": "contaminated"},
     "analyst":   {"read": ["contaminated", "skill"], "write": ["drafts"], "shell": False, "side": "contaminated"},
     "sanitizer": {"read": ["drafts-root", "skill"], "write": ["drafts", "quarantine-cr"], "shell": False, "side": "drafts"},
-    "writer":    {"read": ["clean", "skill"], "write": ["out", "report"], "shell": True, "side": "clean"},
+    "writer":    {"read": ["clean", "skill"], "write": ["out", "report", "persona"], "shell": True, "side": "clean"},
     "reviewer":  {"read": ["clean", "skill"], "write": ["out", "review"], "shell": True, "side": "clean"},
 }
 READ_TOOLS = {"Read": "file_path", "Glob": "path", "Grep": "path", "LS": "path", "NotebookRead": "notebook_path"}
@@ -51,10 +51,13 @@ def state_path() -> Path:
     return default_base() / "active-role.json"
 
 
-def set_role(task: Task, role: str) -> None:
+def set_role(task: Task, role: str, files: list[Path] = (), out: list[Path] | None = None) -> None:
+    """Mark `role` active. `files` are the exact extra files this 1 run may write.
+    `out`, for a run with --spec, replaces K/out with the K/out/<skill> folders of the run."""
     if role not in ROLES:
         raise ValueError(f"unknown role '{role}'; roles: {', '.join(ROLES)}")
-    write_json(state_path(), {"task_dir": str(task.c), "role": role, "set_at": now()})
+    state = {"task_dir": str(task.c), "role": role, "set_at": now(), "files": [str(f) for f in files]}
+    write_json(state_path(), state if out is None else {**state, "out": [str(p) for p in out]})
 
 
 def clear_role() -> None:
@@ -66,7 +69,7 @@ def domain_paths(task: Task, names: list[str]) -> list[Path]:
         "contaminated": task.c, "sweep": task.c / "sweep",
         "drafts-root": task.d, "drafts": task.d / "drafts", "quarantine-cr": task.d / "quarantine-cr",
         "clean": task.k, "out": task.k / "out",
-        "report": task.k / "report.json", "review": task.k / "review.json",
+        "report": task.k / "report.json", "review": task.k / "review.json", "persona": task.k / "persona.md",
         "skill": SKILL_DIR,
     }
     return [table[n] for n in names]
@@ -74,6 +77,13 @@ def domain_paths(task: Task, names: list[str]) -> list[Path]:
 
 def allowed(path: Path, task: Task, names: list[str]) -> bool:
     return any(is_within(path, root) for root in domain_paths(task, names))
+
+
+def write_roots(task: Task, names: list[str], out: list[str] | None) -> list[Path]:
+    """The write roots of `names`; `out`, when set, takes the place of the whole K/out."""
+    if out is None:
+        return domain_paths(task, names)
+    return domain_paths(task, [n for n in names if n != "out"]) + [resolve(p) for p in out]
 
 
 def shell_ok(command: str) -> bool:
@@ -116,8 +126,9 @@ def decide(event: dict, state: dict | None) -> str | None:
         return None
     if tool in WRITE_TOOLS:
         path = target(WRITE_TOOLS[tool])
-        if not allowed(path, task, rules["write"]):
-            return f"{role} may only write: {', '.join(rules['write'])} ({path})"
+        roots = write_roots(task, rules["write"], state.get("out"))
+        if not any(is_within(path, r) for r in roots) and path not in {resolve(f) for f in state.get("files", [])}:
+            return f"{role} may only write: {', '.join(str(r) for r in roots)} ({path})"
         return None
     if tool == "Bash":
         if rules["shell"] and shell_ok(args.get("command", "")):

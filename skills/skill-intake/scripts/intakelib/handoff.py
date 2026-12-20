@@ -18,6 +18,7 @@ import shutil
 from pathlib import Path
 
 from . import scan, schema
+from .index import IDENT_RE
 from .targets import RULES
 from .task import Task, is_within, now, read_json, resolve, write_json
 
@@ -101,9 +102,7 @@ def verify_package(task: Task) -> list[str]:
     return problems
 
 
-def write_context(task: Task, target: str | None = None) -> Path:
-    """K/context.json: the only task description clean roles ever see. No source paths.
-    With a `target`, it also holds that target's rules (spec 7.3), which verify checks."""
+def _valid_preflight(task: Task) -> dict:
     pre_path = task.c / "contaminated" / "preflight.json"
     if not pre_path.is_file():
         raise ValueError("no preflight.json; run intake cr init first")
@@ -111,10 +110,23 @@ def write_context(task: Task, target: str | None = None) -> Path:
     errors = schema.validate(pre, schema.load_schema("preflight"))
     if errors:
         raise ValueError("preflight.json is invalid: " + "; ".join(errors[:5]))
+    return pre
+
+
+def _confirmed_preflight(task: Task) -> dict:
+    pre = _valid_preflight(task)
     if not pre["confirmed_by_user"] or pre["open_questions"]:
         raise ValueError("preflight must be confirmed with no open questions")
+    return pre
+
+
+def _spec_files(task: Task) -> list[str]:
     pkg = task.k / "handoff" / "package.json"
-    context = {
+    return [i["file"] for i in read_json(pkg)["items"]] if pkg.is_file() else []
+
+
+def _task_context(task: Task, pre: dict) -> dict:
+    return {
         "task_id": task.id,
         "goal": pre["goal"],
         "target_stack": pre["target_stack"],
@@ -123,14 +135,32 @@ def write_context(task: Task, target: str | None = None) -> Path:
         "max_iterations": pre.get("max_iterations", 3),
         "clean_root": str(task.k),
         "out_root": str(task.k / "out"),
-        "specs": [i["file"] for i in read_json(pkg)["items"]] if pkg.is_file() else [],
+        "specs": _spec_files(task),
     }
+
+
+def _scan_context(context: dict, task: Task) -> list[scan.Finding]:
+    task_fields = {k: v for k, v in context.items() if not k.endswith("_root") and k != "target_rules"}
+    rules = "\n".join(scan.strings_of(context.get("target_rules", {})))
+    findings = scan.scan_text("\n".join(scan.strings_of(task_fields)), task)
+    return findings + scan.scan_text(rules, task, set(IDENT_RE.findall(rules)))
+
+
+def _refuse_leak(findings: list[scan.Finding]) -> None:
+    if scan.passed(findings):
+        return
+    blocking = "; ".join(f.check for f in findings if f.severity == "block")
+    raise ValueError("context would leak: " + blocking)
+
+
+def write_context(task: Task, target: str | None = None) -> Path:
+    """K/context.json: the only task description clean roles ever see. No source paths.
+    With a `target`, it also holds that target's rules (spec 7.3), which verify checks."""
+    context = _task_context(task, _confirmed_preflight(task))
     if target is not None:
         context["target"] = target
         context["target_rules"] = RULES[target]
-    findings = scan.scan_text("\n".join(scan.strings_of({k: v for k, v in context.items() if not k.endswith("_root")})), task)
-    if not scan.passed(findings):
-        raise ValueError("context would leak: " + "; ".join(f.check for f in findings if f.severity == "block"))
+    _refuse_leak(_scan_context(context, task))
     path = task.k / "context.json"
     write_json(path, context)
     return path

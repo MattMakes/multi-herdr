@@ -1,0 +1,914 @@
+{
+  "command": "node \"$HORCH_COMPLEXITY_CLI\" --format json --threshold-action none 'skills/ddd-orchestrate/scripts/steps/ddd-contracts/*.mjs'",
+  "configuration": "Built-in strict defaults. Run from the repository root for each checkout without --config. HORCH_COMPLEXITY_CLI points to the same analyzer for both runs.",
+  "before": {
+    "commit": "7e27f703d",
+    "count": 171,
+    "byFile": {
+      "check.mjs": 35,
+      "lib.mjs": 72,
+      "prefill.mjs": 30,
+      "render.mjs": 34
+    }
+  },
+  "after": {
+    "commit": "c93e84d4a",
+    "count": 110,
+    "byFile": {
+      "check.mjs": 23,
+      "lib.mjs": 47,
+      "prefill.mjs": 18,
+      "render.mjs": 22
+    }
+  },
+  "selectedFunctions": {
+    "cmdCheck": 0,
+    "cmdPrefill": 0,
+    "cmdRender": 0,
+    "parseArgs": 0,
+    "crossParty": 0
+  },
+  "extractedHelperFindings": 0,
+  "findings": [
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifySchemaFile",
+      "line": 21,
+      "metric": "abcScore",
+      "threshold": 20,
+      "value": 28.39013913315678
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifySchemaFile",
+      "line": 21,
+      "metric": "cyclomaticComplexity",
+      "threshold": 10,
+      "value": 12
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifySchemaFile",
+      "line": 21,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 20595.17943232015
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifySchemaFile",
+      "line": 21,
+      "metric": "halsteadVolume",
+      "threshold": 1000,
+      "value": 1242.2489181399458
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifySchemaFile",
+      "line": 21,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 47.01559337547157
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifySchemaFile",
+      "line": 21,
+      "metric": "peakLiveVariables",
+      "threshold": 7,
+      "value": 7
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifySchemaFile",
+      "line": 21,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.3,
+      "value": 1.4516129032258065
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifySchemaFile",
+      "line": 21,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 45,
+      "value": 45
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifySchemaFile",
+      "line": 21,
+      "metric": "variableSpan",
+      "threshold": 20,
+      "value": 29
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifyExampleFile",
+      "line": 55,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 58.36628545957563
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifyExampleFile",
+      "line": 55,
+      "metric": "peakLiveVariables",
+      "threshold": 7,
+      "value": 7
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifyExampleFile",
+      "line": 55,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.6153846153846154
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifyInvalidFile",
+      "line": 71,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifyInvalidFile",
+      "line": 71,
+      "metric": "halsteadEffort",
+      "threshold": 5000,
+      "value": 5662.925709856071
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifyInvalidFile",
+      "line": 71,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 57.05800017523466
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifyInvalidFile",
+      "line": 71,
+      "metric": "peakLiveVariables",
+      "threshold": 7,
+      "value": 7
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifyInvalidFile",
+      "line": 71,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.6666666666666667
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "verifyInvalidFile",
+      "line": 71,
+      "metric": "variableSpan",
+      "threshold": 20,
+      "value": 23
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "<anonymous>",
+      "line": 87,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.3,
+      "value": 1.3333333333333333
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "finish",
+      "line": 556,
+      "metric": "cyclomaticComplexity",
+      "threshold": 10,
+      "value": 10
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "finish",
+      "line": 556,
+      "metric": "halsteadEffort",
+      "threshold": 5000,
+      "value": 9781.489623935544
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "finish",
+      "line": 556,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 56.1003804662753
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/check.mjs",
+      "functionName": "finish",
+      "line": 556,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.3,
+      "value": 1.4166666666666667
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "truthy",
+      "line": 29,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "truthy",
+      "line": 29,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.75
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "loadJsonOrNull",
+      "line": 67,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "readText",
+      "line": 73,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "ids",
+      "line": 78,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "titlecase",
+      "line": 86,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "propertyNames",
+      "line": 102,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.1
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "loadWorkspace",
+      "line": 115,
+      "metric": "halsteadEffort",
+      "threshold": 5000,
+      "value": 5276.49984747232
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "loadWorkspace",
+      "line": 115,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 57.02798573273935
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "loadWorkspace",
+      "line": 115,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.066666666666667
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "partySets",
+      "line": 139,
+      "metric": "abcScore",
+      "threshold": 20,
+      "value": 29.732137494637012
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "partySets",
+      "line": 139,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 10120.15880831795
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "partySets",
+      "line": 139,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 55.66048949755664
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "partySets",
+      "line": 139,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.3,
+      "value": 1.3846153846153846
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "placement",
+      "line": 160,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "setEq",
+      "line": 328,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "chooseVia",
+      "line": 336,
+      "metric": "abcScore",
+      "threshold": 20,
+      "value": 23.62202362203543
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "chooseVia",
+      "line": 336,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 16454.30998027635
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "chooseVia",
+      "line": 336,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 55.65519933902835
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "chooseVia",
+      "line": 336,
+      "metric": "peakLiveVariables",
+      "threshold": 7,
+      "value": 9
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "chooseVia",
+      "line": 336,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.6111111111111112
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "channelNames",
+      "line": 357,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "channelLines",
+      "line": 361,
+      "metric": "abcScore",
+      "threshold": 20,
+      "value": 20.149441679609886
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "channelLines",
+      "line": 361,
+      "metric": "halsteadEffort",
+      "threshold": 5000,
+      "value": 8440.97820905871
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "channelLines",
+      "line": 361,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 58.61292205589536
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "channelLines",
+      "line": 361,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.9
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "discoverLookup",
+      "line": 374,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.6
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "findRelationship",
+      "line": 382,
+      "metric": "abcScore",
+      "threshold": 20,
+      "value": 21.6794833886788
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "findRelationship",
+      "line": 382,
+      "metric": "halsteadEffort",
+      "threshold": 5000,
+      "value": 7559.387706285497
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "findRelationship",
+      "line": 382,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 59.85158796882277
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "findRelationship",
+      "line": 382,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "canvasRelationship",
+      "line": 395,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.3333333333333335
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "decomposePattern",
+      "line": 407,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.5
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "firstPattern",
+      "line": 416,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "teamsOwning",
+      "line": 426,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.7142857142857142
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "glossaryHeadings",
+      "line": 436,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.3,
+      "value": 1.3333333333333333
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "glossaryAnchor",
+      "line": 442,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.6
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "plainWordsBlock",
+      "line": 450,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.6
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "runVerb",
+      "line": 588,
+      "metric": "cyclomaticComplexity",
+      "threshold": 10,
+      "value": 12
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "runVerb",
+      "line": 588,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 5
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "runVerb",
+      "line": 588,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 19519.554750179417
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "runVerb",
+      "line": 588,
+      "metric": "halsteadVolume",
+      "threshold": 1000,
+      "value": 1135.6831854649843
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "runVerb",
+      "line": 588,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 45.76929617783957
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "runVerb",
+      "line": 588,
+      "metric": "peakLiveVariables",
+      "threshold": 7,
+      "value": 7
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "runVerb",
+      "line": 588,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.7058823529411764
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "runVerb",
+      "line": 588,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 45,
+      "value": 58
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/lib.mjs",
+      "functionName": "runVerb",
+      "line": 588,
+      "metric": "variableSpan",
+      "threshold": 20,
+      "value": 24
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "isFilled",
+      "line": 20,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "isFilled",
+      "line": 20,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.75
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "mergeEntry",
+      "line": 27,
+      "metric": "abcScore",
+      "threshold": 30,
+      "value": 31.32091952673165
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "mergeEntry",
+      "line": 27,
+      "metric": "cyclomaticComplexity",
+      "threshold": 10,
+      "value": 16
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "mergeEntry",
+      "line": 27,
+      "metric": "halsteadDifficulty",
+      "threshold": 30,
+      "value": 30.724137931034484
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "mergeEntry",
+      "line": 27,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 32937.37112762213
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "mergeEntry",
+      "line": 27,
+      "metric": "halsteadVolume",
+      "threshold": 1000,
+      "value": 1072.0356483737842
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "mergeEntry",
+      "line": 27,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 51.62879261135199
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "mergeEntry",
+      "line": 27,
+      "metric": "moduleDesignComplexity",
+      "threshold": 10,
+      "value": 10
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "mergeEntry",
+      "line": 27,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "draftEntry",
+      "line": 46,
+      "metric": "abcScore",
+      "threshold": 30,
+      "value": 67.02984409947557
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "draftEntry",
+      "line": 46,
+      "metric": "cyclomaticComplexity",
+      "threshold": 10,
+      "value": 19
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "draftEntry",
+      "line": 46,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 55836.7716912706
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "draftEntry",
+      "line": 46,
+      "metric": "halsteadVolume",
+      "threshold": 2000,
+      "value": 2769.503875887022
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "draftEntry",
+      "line": 46,
+      "metric": "maintainabilityIndex",
+      "threshold": 40,
+      "value": 37.9311988909983
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "draftEntry",
+      "line": 46,
+      "metric": "peakLiveVariables",
+      "threshold": 10,
+      "value": 19
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "draftEntry",
+      "line": 46,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 45,
+      "value": 61
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/prefill.mjs",
+      "functionName": "draftEntry",
+      "line": 46,
+      "metric": "variableSpan",
+      "threshold": 35,
+      "value": 46
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "typeStr",
+      "line": 18,
+      "metric": "abcScore",
+      "threshold": 20,
+      "value": 24.73863375370596
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "typeStr",
+      "line": 18,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 11587.455720152626
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "typeStr",
+      "line": 18,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 56.272840564967794
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "typeStr",
+      "line": 18,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.6153846153846154
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "payloadRows",
+      "line": 34,
+      "metric": "abcScore",
+      "threshold": 30,
+      "value": 33.19638534539566
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "payloadRows",
+      "line": 34,
+      "metric": "cyclomaticComplexity",
+      "threshold": 10,
+      "value": 10
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "payloadRows",
+      "line": 34,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 12959.621086016932
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "payloadRows",
+      "line": 34,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 54.3177444192105
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "payloadRows",
+      "line": 34,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.9285714285714286
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "routeLine",
+      "line": 53,
+      "metric": "abcScore",
+      "threshold": 20,
+      "value": 23.259406699226016
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "routeLine",
+      "line": 53,
+      "metric": "halsteadEffort",
+      "threshold": 5000,
+      "value": 9431.970978786907
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "routeLine",
+      "line": 53,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 59.48320740606013
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "routeLine",
+      "line": 53,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.5
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "entryBody",
+      "line": 64,
+      "metric": "abcScore",
+      "threshold": 30,
+      "value": 95.1892851112981
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "entryBody",
+      "line": 64,
+      "metric": "cyclomaticComplexity",
+      "threshold": 10,
+      "value": 18
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "entryBody",
+      "line": 64,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 67115.15576035579
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "entryBody",
+      "line": 64,
+      "metric": "halsteadVolume",
+      "threshold": 2000,
+      "value": 3033.8031662891453
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "entryBody",
+      "line": 64,
+      "metric": "maintainabilityIndex",
+      "threshold": 40,
+      "value": 35.76519058097955
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "entryBody",
+      "line": 64,
+      "metric": "moduleDesignComplexity",
+      "threshold": 10,
+      "value": 15
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "entryBody",
+      "line": 64,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.7241379310344827
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "entryBody",
+      "line": 64,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 70,
+      "value": 100
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-contracts/render.mjs",
+      "functionName": "entryBody",
+      "line": 64,
+      "metric": "variableSpan",
+      "threshold": 35,
+      "value": 57
+    }
+  ]
+}

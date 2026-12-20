@@ -11,6 +11,8 @@ metadata:
 
 The execution model is in `blender-core`. UVs come from `blender-retopology-uv` and materials from `blender-pbr-materials`.
 
+Use `blender-baking` instead when the asset goes to Unreal through `blender-ue-pipeline` and needs its `T_<Name>_BC/_N/_ORM` names, 16-bit OpenGL normal maps and step-by-step tested helpers. This skill owns every other bake: any engine, curvature, ID, thickness, DirectX normals, vertex colors, lightmaps and multires.
+
 ## One call
 ```
 scripts/bake_maps.py -- --low SM_Crate --high Crate_high Crate_bolts --maps normal ao curvature id \
@@ -55,6 +57,20 @@ ORM = R:AO G:Roughness B:Metallic, the glTF/Unreal standard. Unity uses a differ
 | Details from a neighbouring part | parts too close | explode the bake, or bake per object pair |
 | Inverted green look in engine | OpenGL/DirectX mismatch | `--directx` for Unreal, or flip G in the texture importer |
 | Stepping/banding | 8-bit with large flat gradients | bake to 16-bit (`float_buffer`) and dither on export |
+
+## Check the saved maps
+Reload each saved file as data and read its pixels, in the same Blender:
+```python
+import bpy, numpy as np
+img = bpy.data.images.load(path, check_existing=False); img.colorspace_settings.is_data = True
+px = np.empty(len(img.pixels), dtype=np.float32); img.pixels.foreach_get(px); px = px.reshape(-1, 4)[:, :3]
+print(tuple(img.size), px.mean(0).round(3), round(float((px.max(1) < 0.02).mean()), 3))
+```
+- Every map in the script result exists, and `img.size` equals `--res`.
+- Normal map: the mean is about (0.5, 0.5, 1.0) and blue stays well above 0.5. A mean far from that means wrong low normals, wrong projection or a wrong color space.
+- AO, curvature and thickness: the fraction of near-black pixels (the last number) is small. Large black areas are missed rays (see the artifact table).
+- Base color: look at it. It has no lighting or shadow.
+- Then look at the maps on the low mesh in a lit view (MCP `look`, or `blender-asset-qa/scripts/review_shots.py --mode material`) and compare each with the map guide and the artifact table.
 
 ## Baking non-PBR data
 - **Vertex colors**: `bake.target = "VERTEX_COLORS"` with an active color attribute (useful for mobile and Roblox-free shading).

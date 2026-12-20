@@ -169,8 +169,8 @@ parts above, not as a dependency.
 
 ## 5. Worked case: Moss Works
 
-The fixture `assets/fixtures/moss-works-built/` is a copy of the code and data of the built
-game. It is in the test set of the skill and not in this copy. These are the results of the scan and of the computation of step 5.
+The test set of the skill holds a copy of the code and data of the built game. That copy is
+not in this skill. These are the results of the scan and of the computation of step 5.
 
 ### The map
 
@@ -406,9 +406,9 @@ help to check the map against the code:
 
 ### Moss Works
 
-`tests/designs/moss-works-full/content.json` is the content file of `assets/fixtures/moss-works-built/`: 29
+The content file of the built game (in the test set, not in this skill) has 29
 elements. The scan wrote it again for the fields `effects[].stat`, `effects[].active_only` and `levels`. The solve
-gives the same model as before (`tests/test_rebalance.py`). 16 lines (9 jar lines, 4 Regrow lines, the Dew Bed and 2 tonics), 9 rewards (7 specimens, Leaf Mould,
+gives the same model as before. 16 lines (9 jar lines, 4 Regrow lines, the Dew Bed and 2 tonics), 9 rewards (7 specimens, Leaf Mould,
 Glass Dome), 3 systems (stages, reset, garden) and 1 grant (stage rewards). The Lid Dew bank and its burst are not
 in the fixture, so the content file has no bank; the solver adds the bank from the selection (S08).
 

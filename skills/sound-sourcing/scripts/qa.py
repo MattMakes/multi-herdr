@@ -1094,7 +1094,7 @@ def section_listen(job, cli, outdir) -> dict:
     api = import_hark()
     if api is None:
         return {"status": "skipped", "summary": "hark cannot be imported: run QA without --listen and call the hark "
-                "launcher (skills/hark/scripts/hark timeline ...) directly, or repair the venv"}
+                "launcher (../hark/scripts/hark timeline ..., beside this skill folder) directly, or repair the venv"}
     outcome, remarks = {}, []
     lx = dict(_listen_paths(job, cli), api=api, outdir=outdir)
     if cli.listen and lx["mp"] and os.path.isfile(lx["mp"]):

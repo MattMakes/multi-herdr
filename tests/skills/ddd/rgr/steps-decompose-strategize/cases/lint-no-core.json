@@ -1,0 +1,15 @@
+{
+  "base": "mealkit",
+  "files": {
+    "04-strategize/strategize.json": {
+      "inputs": [["decompose"]],
+      "core_domains": [],
+      "chart_mermaid": "  quadrantChart",
+      "classifications": [
+        { "subdomain": "subscriptions", "type": "supporting", "business_differentiation": 5, "model_complexity": 5, "rationale": "Supporting work tied to G1, which is enough words to pass." },
+        { "subdomain": "billing", "type": "generic", "business_differentiation": 1, "model_complexity": 1, "rationale": "Generic billing with no goal and plenty of words to pass." },
+        { "subdomain": "fulfilment", "type": "supporting", "business_differentiation": 4, "model_complexity": 4, "rationale": "🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚🚚" }
+      ]
+    }
+  }
+}

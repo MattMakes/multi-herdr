@@ -1,0 +1,15 @@
+{
+  "base": "empty",
+  "files": {
+    "manifest.json": { "project": "minimal" },
+    "05-connect/connect.json": {
+      "plain_words": { "what": "", "decided": "" },
+      "flows": [
+        { "id": "F1", "name": "Only", "scenario": "S7", "steps": [
+          { "seq": 1, "from": "x", "to": "y", "message": "ping", "kind": "command", "sync": false, "via": "http" }
+        ] }
+      ],
+      "integration_patterns": [{ "relationship": "R1", "mechanism": "sync-api" }]
+    }
+  }
+}

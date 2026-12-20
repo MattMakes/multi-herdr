@@ -7,7 +7,7 @@ description: Use when implementing save/load systems — ConfigFile, JSON, Resou
 
 Choose the right serialization strategy for your data type. All examples target Godot 4.3+ with no deprecated APIs.
 
-> **Related skills:** **godot-resource-pattern** for custom Resource data containers, **godot-inventory-system** for inventory serialization patterns, **godot-project-setup** for SaveManager autoload setup, **godot-popochiu** for adventure-framework saves.
+> **Related skills:** **godot-resource-pattern** for custom Resource data containers, **godot-inventory-system** for inventory serialization patterns, **godot-project-setup** for SaveManager autoload setup, **godot-popochiu** for adventure-framework saves, **godot-save-security** for tamper-evident saves (HMAC, signed manifests, key handling) beyond the checksum and encryption limits in section 8.
 
 ---
 
@@ -21,6 +21,8 @@ Choose the right serialization strategy for your data type. All examples target 
 | Resource .res     | Fast binary data                | No       | Yes            | **NOT secure — never load untrusted files** |
 
 > **Security warning:** Loading `.tres` or `.res` files executes arbitrary GDScript embedded in the resource. Never load Resource files from untrusted sources (user-uploaded files, downloaded mods). Use ConfigFile or JSON for user-generated save data.
+
+**How to save a Resource safely.** `ResourceSaver.save(resource, path)` is safe only for data that the player cannot replace: editor tools and data that your build writes into `res://`. For player state that lives in a Resource, convert it to a Dictionary of plain values (numbers, strings, arrays, dictionaries) and save that as JSON (section 3) or as binary with objects off (section 7). On load, build a new Resource and fill it from the checked values.
 
 ---
 
@@ -72,7 +74,23 @@ Save files outlive the schema that wrote them. Always include `"version": <int>`
 
 ---
 
-## 7. Implementation Checklist
+## 7. Binary Saves
+
+JSON loads every number as a float and has no Vector or Color type. `FileAccess.store_var()` and `get_var()` keep Godot types. `get_var(allow_objects)` is a trust boundary: pass `false` for every save a player can touch, because with `true` a crafted file can build an Object that carries a script.
+
+> See [references/binary-saves.md](references/binary-saves.md) for the binary save code, the `allow_objects` table, compression and the JSON-or-binary choice.
+
+---
+
+## 8. Crash-Safe Writes and When to Save
+
+`FileAccess.open(path, FileAccess.WRITE)` empties the file at once, so a crash during a write destroys the only save. Write to a `.tmp` file, keep the old save as `.bak`, then rename the temp file over the save. Store a checksum with the save and load the `.bak` when the check fails. Save on events (checkpoint, level end, quit request, Android pause), never each frame. Encryption with a pass phrase only stops casual edits, because the key ships in the game.
+
+> See [references/safe-writes.md](references/safe-writes.md) for the temp-and-rename writer, the checksum fallback, encrypted saves and the save timing rules.
+
+---
+
+## 9. Implementation Checklist
 
 - [ ] Use ConfigFile for settings, JSON for game saves (not Resources)
 - [ ] Every save file includes a `version` integer field
@@ -84,6 +102,10 @@ Save files outlive the schema that wrote them. Always include `"version": <int>`
 - [ ] Resource files (.tres/.res) are never used for player-controlled save data
 - [ ] `get_save_slots()` and `delete_save()` helpers exist for UI slot management
 - [ ] Saveable nodes use stable IDs that do not change between sessions
+- [ ] Each save writes a `.tmp` file and renames it over the save; the old save stays as `.bak`
+- [ ] A damaged save (checksum fails or parse fails) loads the `.bak` and tells the player
+- [ ] Every `get_var()` and `store_var()` on player data passes `false` for objects
+- [ ] Saves run on events and on the quit request (`NOTIFICATION_WM_CLOSE_REQUEST` with `auto_accept_quit = false`), plus `NOTIFICATION_APPLICATION_PAUSED` on Android, and never twice at the same time
 
 ## Fleet additions
 

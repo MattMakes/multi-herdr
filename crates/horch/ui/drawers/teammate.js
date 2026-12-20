@@ -1,7 +1,8 @@
 import { flowList, stackedBars } from '../charts.js';
-import { colorClass, dateTime, esc, integer, money, percent, projectNames, tipAttrs, title } from '../format.js';
+import { colorClass, dateTime, esc, integer, money, percent, tipAttrs, title } from '../format.js';
 import { eventQuery, invocationQuery, setFilter } from '../state.js';
 import { badge, rowFilter, table } from '../tables.js';
+import { medianText } from '../views/teammates.js';
 
 const OUTCOMES = ['spawned', 'substituted', 'refused', 'launch_failed'];
 const DASH = '—';
@@ -34,7 +35,6 @@ async function load(name, ctx, signal) {
 
 const rosterOf = ctx => ctx.snapshot?.filter_options?.teammates ?? [];
 const rowFor = (body, name) => body.rows?.find(row => row.key === name);
-const fixed = value => Number.isFinite(value) ? value.toFixed(1) : DASH;
 
 const section = (name, content, className = 'card') =>
   `<section class="${className}"><div class="section-head"><div><h2>${esc(name)}</h2></div></div>${content}</section>`;
@@ -44,11 +44,11 @@ const stat = ([name, value, tip]) => `<div class="stat" ${tipAttrs(tip)}><small>
 function tiles(calls, spend) {
   const list = [
     ['Invocations', integer(calls?.count ?? 0), 'Launch attempts that requested this teammate'],
-    ['Share of all invocations', percent(calls?.share ?? 0), 'This teammate\'s launch attempts / all launch attempts in the selection'],
+    ['Invocation share', percent(calls?.share ?? 0), 'This teammate\'s launch attempts / all launch attempts in the selection'],
     ['Cost', money(spend?.cost_usd, spend?.unpriced_events), 'Estimated USD of this teammate\'s sessions; * marks unpriced events'],
     ['Cost per DONE', money(spend?.cost_per_done), 'Cost / sessions that finished DONE'],
     ['Cache hit', percent(spend?.cache_hit), 'cache_read / (cache_read + fresh)'],
-    ['Median session minutes', fixed(spend?.median_minutes), 'Median wall-clock minutes of this teammate\'s sessions']
+    ['Median minutes', medianText(spend?.median_minutes), 'Median wall-clock minutes of this teammate\'s sessions']
   ];
   return `<div class="card stats drawer-stats">${list.map(stat).join('')}</div>`;
 }
@@ -74,34 +74,28 @@ const modelOptions = ctx => ({ sort: ctx.state.sorts?.models, rowAttrs: row => r
 const sessionButton = (row, name) =>
   `<button class="text-button" data-action="session" data-record="${esc(row.record_id)}" data-teammate="${esc(name)}" aria-label="Open session ${esc(row.record_id)}">${esc(row.ran_as ?? DASH)}</button>`;
 const ranAsCell = name => (value, row) => row.record_id ? sessionButton(row, name) : esc(value ?? DASH);
-const modeText = (value, row) => row.backfilled ? `${value} · backfilled` : value;
-const projectText = names => value => names.get(value) ?? value ?? DASH;
 
-const recentColumns = (name, names) => [
+const recentColumns = name => [
   { label: 'Time (UTC)', value: row => row.ts, format: dateTime },
-  { label: 'Requested', value: row => row.requested },
   { label: 'Ran as', value: row => row.ran_as, html: ranAsCell(name) },
   { label: 'Outcome', value: row => row.outcome, format: title },
-  { label: 'Reason', value: row => row.reason },
-  { label: 'Pool', value: row => row.pool },
+  { label: 'Reason', value: row => row.reason, clip: true },
   { label: 'Pool state', value: row => row.pool_state, html: badge },
-  { label: 'Mode', value: row => row.mode, format: modeText },
-  { label: 'Invoked by', value: row => row.by },
-  { label: 'Project', value: row => row.project, format: projectText(names) },
-  { label: 'Run', value: row => row.run },
-  { label: 'Task', value: row => row.task },
-  { label: 'Launch ms', value: row => row.launch_ms, format: integer }
+  { label: 'Model', value: row => row.model }
 ];
 
 const sessionRow = (row, name) =>
   `data-row="session" data-action="session" data-record="${esc(row.record_id)}" data-teammate="${esc(name)}" tabindex="0" aria-label="Open session ${esc(row.record_id)}"`;
 const recentRow = name => row => row.record_id ? sessionRow(row, name) : rowFilter('outcome', row.outcome);
 const recentOptions = (ctx, name) => ({ sort: ctx.state.sorts?.['recent invocations'], rowAttrs: recentRow(name) });
-const recentProjects = rows => projectNames(rows.map(row => row.project).filter(Boolean));
+
+const filterButton = name =>
+  `<button class="primary" data-action="filterTeammate" data-teammate="${esc(name)}">Filter the page to this teammate</button>`;
 
 function head(name, roster) {
   const swatch = `<span class="swatch ${colorClass(name, roster)}"></span>`;
-  return `<div class="drawer-head"><div><small class="drawer-eyebrow">Teammate</small><h2 id="drawer-title">${swatch}${esc(name)}</h2></div><button data-close="drawer">Close</button></div>`;
+  const actions = `<div class="lineup">${filterButton(name)}<button data-close="drawer">Close</button></div>`;
+  return `<div class="drawer-head"><div><small class="drawer-eyebrow">Teammate</small><h2 id="drawer-title">${swatch}${esc(name)}</h2></div>${actions}</div>`;
 }
 
 function twoTables(data, ctx) {
@@ -112,21 +106,17 @@ function twoTables(data, ctx) {
 
 function recentTable(data, ctx) {
   const recent = data.recent.rows ?? [];
-  return table('recent invocations', recentColumns(data.name, recentProjects(recent)), recent, recentOptions(ctx, data.name));
+  return table('recent invocations', recentColumns(data.name), recent, recentOptions(ctx, data.name));
 }
-
-const filterButton = name =>
-  `<button class="primary drawer-filter" data-action="filterTeammate" data-teammate="${esc(name)}">Filter the page to this teammate</button>`;
 
 function parts(data, ctx, roster) {
   return [
     head(data.name, roster),
     tiles(rowFor(data.invocations, data.name), rowFor(data.spend, data.name)),
     section('Invocation trend', trendChart(data.trend), 'card drawer-chart'),
-    twoTables(data, ctx),
     section('Requested as this teammate, ran as', flowList(data.flows.links ?? [], { roster })),
-    section('Last 20 invocations', recentTable(data, ctx)),
-    filterButton(data.name)
+    twoTables(data, ctx),
+    section('Last 20 invocations', recentTable(data, ctx))
   ];
 }
 

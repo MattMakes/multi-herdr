@@ -89,7 +89,7 @@ CTA styles: primary pill, outline or ghost, underlined inline link with arrow, f
 
 Variety gate (reject and re-plan the set if any line is true):
 
-- The same anchor appears in more than 2 sections in a row.
+- The same anchor appears in 2 adjacent sections.
 - The same background mode appears in more than 3 sections in a row.
 - The brief is not minimalist and no section uses a full-bleed, duotone, or atmospheric background.
 - The page has 4 or more sections and no calm, mini section.
@@ -119,7 +119,7 @@ Before you move to analysis, confirm:
 1. The image count equals the section count.
 2. Each image is horizontal and holds one section.
 3. The palette, type family, CTA family, and image treatment match across the set.
-4. At least 2 distinct image crops appear (for example macro product and wide environment).
+4. At least 2 distinct image crops appear (for example macro product and wide environment). A crop here is a framing that a prompt asks for in its own generated image, never a part cut from an earlier image.
 5. Charts appear only when the product is about data. Otherwise proof is human: quotes, receipts, timelines, real workflow screenshots.
 6. Foreground and background intensity changes at least twice down the page (lighter, richer, calmer).
 7. The section-to-section spacing reads as even.

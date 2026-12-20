@@ -117,6 +117,8 @@ void AMyGlowActor::BeginPlay()
 
 When dozens of parameters change per frame, swap the name lookup for the index API — `InitializeScalarParameterAndGetIndex` once, then `SetScalarParameterByIndex` per frame. Signatures and the vector equivalents are in [material-parameter-reference.md](references/material-parameter-reference.md).
 
+A MID applies to every instance of an instanced static mesh component. To vary 1 instance, write per-instance custom data with `SetCustomDataValue` and read it in the material with the PerInstanceCustomData node; the instancing side is in `ue-procedural-generation` (Instanced static meshes).
+
 Setters (`MaterialInstanceDynamic.h`) — names are case-sensitive `FName`s that must match the material's parameter exactly:
 
 ```cpp
@@ -407,7 +409,7 @@ if (!MyMaterial->GetUsageByFlag(MATUSAGE_Nanite))
 
 For a real HLSL pass, declare an `FGlobalShader` subclass with `DECLARE_GLOBAL_SHADER`, `SHADER_USE_PARAMETER_STRUCT` and a `BEGIN_SHADER_PARAMETER_STRUCT` block, bind it to a `.usf` with `IMPLEMENT_GLOBAL_SHADER`, and add passes to an `FRDGBuilder` with `GraphBuilder.AddPass(...)`, then submit with `GraphBuilder.Execute()`. Build.cs needs `"RenderCore"`, `"RHI"` and `"Projects"`.
 
-Two rules cause most failures. Register the shader virtual path with `AddShaderSourceDirectoryMapping` in `StartupModule`. Give that module `"LoadingPhase": "PostConfigInit"`: with the usual `Default` phase, the global shader type registers too late and hits the "Shader type was loaded too late" `checkf` (`Shader.cpp:315`). Full compute-shader declaration, the `AddPass` form and module startup code: [references/global-shaders-rdg.md](references/global-shaders-rdg.md).
+Two rules cause most failures. Register the shader virtual path with `AddShaderSourceDirectoryMapping` in `StartupModule`. Give that module `"LoadingPhase": "PostConfigInit"`: with the usual `Default` phase, the global shader type registers too late and hits the "Shader type was loaded too late" `checkf` (`Shader.cpp:315`). The loading phase sits in the module entry of the `.uplugin` or `.uproject`, and the module list sits in Build.cs; edit both with `ue-module-build-system`. Full compute-shader declaration, the `AddPass` form and module startup code: [references/global-shaders-rdg.md](references/global-shaders-rdg.md).
 
 ## Deprecated — do not use
 
@@ -456,10 +458,10 @@ Two rules cause most failures. Register the shader virtual path with `AddShaderS
 ## Related Skills
 
 - `ue-niagara-effects` — Niagara systems, emitter parameters and the material usage flags particles require
-- `ue-procedural-generation` — PCG and runtime mesh generation that assigns these materials
+- `ue-procedural-generation` — PCG, runtime meshes and the instanced components whose per-instance custom data these materials read
 - `ue-actor-component-architecture` — component setup, attachment and lifetime for the components used here
 - `ue-ui-umg-slate` — `MD_UI` materials, widget brushes and rendering UMG into a render target
 - `ue-sequencer-cinematics` — animating material parameters and post-process settings from sequences
 - `ue-testing-debugging` — profiling, `stat` commands, Insights and GPU capture workflows
-- `ue-data-assets-tables` — data assets and tables that drive material and rendering configuration
+- `ue-module-build-system` — Build.cs module lists and the `PostConfigInit` loading phase of a global shader module
 - `ue-cpp-foundations` — `UObject` lifetime, `UPROPERTY`, `TObjectPtr` and garbage collection

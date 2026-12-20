@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "web-listeners.schema.json",
+  "title": "The event listeners of 1 element, and the functions that 1 click ran, with script locations: C/runs/<capture-id>/listeners.json",
+  "description": "Written by recreate web-listeners in the same session as the capture that it names. Lines and columns count from 0. A function ran when its call count in the action window is above 0. At most 500 listener rows and 2000 function rows; omitted counts the rest. A value that the command cannot determine is null or unknown, never a guess.",
+  "type": "object",
+  "required": ["listeners_id", "task_id", "created", "capture", "url", "selector", "status", "error", "element",
+               "listeners", "action", "omitted", "teardown", "redaction"],
+  "additionalProperties": false,
+  "properties": {
+    "listeners_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$(?!\\n)"},
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "capture": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/capture\\.json$(?!\\n)"},
+    "url": {"type": "string", "minLength": 1},
+    "selector": {"type": "string", "minLength": 1, "maxLength": 2048},
+    "status": {"enum": ["passed", "failed"]},
+    "error": {"$ref": "#/$defs/error"},
+    "element": {"enum": ["found", "missing", "unknown"]},
+    "listeners": {"type": "array", "items": {"$ref": "#/$defs/listener"}},
+    "action": {
+      "type": ["object", "null"],
+      "required": ["kind", "status", "error", "settle_ms", "functions"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"const": "click"},
+        "status": {"enum": ["passed", "failed"]},
+        "error": {"$ref": "#/$defs/error"},
+        "settle_ms": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "functions": {"type": ["array", "null"], "items": {"$ref": "#/$defs/function"}}
+      }
+    },
+    "omitted": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "listener_invalid": {"type": "integer", "minimum": 1},
+        "listener_limit": {"type": "integer", "minimum": 1},
+        "function_limit": {"type": "integer", "minimum": 1},
+        "not_admitted": {"type": "integer", "minimum": 1}
+      }
+    },
+    "teardown": {
+      "type": "object",
+      "required": ["disposed"],
+      "additionalProperties": false,
+      "properties": {"disposed": {"type": "boolean"}}
+    },
+    "redaction": {
+      "type": "object",
+      "required": ["redacted", "count", "kinds"],
+      "additionalProperties": false,
+      "properties": {
+        "redacted": {"const": true},
+        "count": {"type": "integer", "minimum": 0},
+        "kinds": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
+      }
+    }
+  },
+  "$defs": {
+    "error": {
+      "type": ["object", "null"],
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {"code": {"type": "string", "minLength": 1}, "message": {"type": "string"}}
+    },
+    "position": {"type": ["integer", "null"], "minimum": 0},
+    "listener": {
+      "type": "object",
+      "required": ["type", "use_capture", "passive", "once", "location"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"type": "string", "maxLength": 200},
+        "use_capture": {"type": "boolean"},
+        "passive": {"type": "boolean"},
+        "once": {"type": "boolean"},
+        "location": {"$ref": "#/$defs/location"}
+      }
+    },
+    "function": {
+      "type": "object",
+      "required": ["name", "calls", "location"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": ["string", "null"], "minLength": 1, "maxLength": 200},
+        "calls": {"type": "integer", "minimum": 1},
+        "location": {"$ref": "#/$defs/location"}
+      }
+    },
+    "location": {
+      "type": "object",
+      "description": "state not_admitted: the script is outside the origin allowlist, so the record holds no URL. stored: the capture holds the script body with this SHA-256.",
+      "required": ["state", "url", "line", "column", "sha256", "stored", "map", "original"],
+      "additionalProperties": false,
+      "properties": {
+        "state": {"enum": ["recorded", "not_admitted"]},
+        "url": {"type": ["string", "null"]},
+        "line": {"$ref": "#/$defs/position"},
+        "column": {"$ref": "#/$defs/position"},
+        "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+        "stored": {"type": "boolean"},
+        "map": {"enum": ["none", "mapped", "unmapped", "unavailable", "error", "unknown"]},
+        "original": {
+          "type": ["object", "null"],
+          "required": ["source", "line", "column", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "source": {"type": "string"},
+            "line": {"$ref": "#/$defs/position"},
+            "column": {"$ref": "#/$defs/position"},
+            "name": {"type": ["string", "null"]}
+          }
+        }
+      }
+    }
+  }
+}

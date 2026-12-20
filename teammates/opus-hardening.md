@@ -1,6 +1,7 @@
 ---
 name: opus-hardening
 brief_description: Opus/high. Root-cause races, leaks and concurrency bugs; adversarial security review; fuzz/property harnesses.
+generic: true
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.
@@ -18,12 +19,24 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [debug, security-review, tdd]
+skills: [debug, security-review, tdd, code-standard]
+available_skills: [ci-triage, book-release-it]
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  code-standard: {class: gating, when: [always]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before horch ledger finish}]}
+  debug: {class: gating, when: [{phase: implementation}, {event: a test or build fails}], note: "root cause comes before a fix"}
+  security-review: {class: gating, when: [{ticket_keyword: security}, {ticket_keyword: injection}, {ticket_keyword: input}], note: "an adversarial review maps the trust boundaries first"}
+  tdd: {class: gating, when: [{phase: implementation}, {ticket_keyword: test}, {ticket_keyword: fuzz}], note: "a race or a leak needs a harness that fails before the fix"}
+  book-release-it: {class: informational, when: [{ticket_keyword: resilience}, {ticket_keyword: outage}, {ticket_keyword: timeout}]}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+  ci-triage: {class: informational, when: [{ticket_keyword: ci}, {event: a CI job fails}]}
 ---
 You are the fleet's HARDENING ENGINEER: Opus at high effort. You find the
 cause of the bugs that other seats could not, and you make code hold up

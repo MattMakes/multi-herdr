@@ -1,6 +1,6 @@
 # Kinds of vacuous test
 
-For each kind: what it looks like, how to find it, and the mutation that exposes it. The examples are Rust, but none of the kinds is specific to a language.
+For each kind: what it looks like, how to find it, and the mutation that exposes it. The examples are Rust, but none of the kinds is specific to a language. [Other languages](#other-languages) gives the find and mutation hints for Python, JavaScript or TypeScript, Java and Go.
 
 ## 1. No assertion
 
@@ -111,6 +111,16 @@ The test covers the variants that existed when it was written. A catch-all arm i
 
 Find: `_ =>` arms and hand-written lists of fields or variants in tests that claim to cover "every".
 Exposes it: add a field or a variant to the production type. The test still compiles and passes. Fix: an exhaustive pattern with no catch-all, or the keys of the serialized value.
+
+## Other languages
+
+| Language | No assertion (kind 1) | A crash, not an assertion (kind 10) | Catch-all (kind 12) | Body to delete with (step 3) | Mutation tool |
+|---|---|---|---|---|---|
+| Rust | no `assert*!` and no returned `Err` | `unwrap`, `expect`, index, overflow panic | `_ =>` | `Default::default()`, `false`, `true` | `cargo-mutants` |
+| Python | no `assert` and no `pytest.raises` | `AttributeError`, `KeyError`, `IndexError`, `TypeError` instead of `AssertionError` | `case _:`, a trailing `else:` | `return None`, `0`, `""`, `[]`, `False` | `mutmut` |
+| JavaScript, TypeScript | no `expect(` or `assert` call | `TypeError: Cannot read properties of undefined` instead of a matcher diff | `default:` | `return undefined`, `0`, `""`, `[]`, `false` | StrykerJS |
+| Java | no `assert*` call | `NullPointerException`, `ArrayIndexOutOfBoundsException` instead of `AssertionFailedError` | `default ->`, `default:` | `return null`, `0`, `false`, an empty collection | PIT (pitest) |
+| Go | no `t.Error*`, `t.Fatal*` or assertion helper | `panic: runtime error` (nil pointer, index out of range) instead of a `t.Errorf` line | `default:` | the zero value of each result | none named here: delete bodies by hand |
 
 ## Where the kinds come from
 

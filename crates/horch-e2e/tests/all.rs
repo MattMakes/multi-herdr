@@ -4,6 +4,8 @@ mod brief;
 mod broker_client;
 #[path = "channel.rs"]
 mod channel;
+#[path = "ddd_fleet_gate1.rs"]
+mod ddd_fleet_gate1;
 #[path = "doctor_extras_reviewer.rs"]
 mod doctor_extras_reviewer;
 #[path = "doctor_extras_watchdog.rs"]
@@ -12,8 +14,6 @@ mod doctor_extras_watchdog;
 mod done_budget;
 #[path = "e2e.rs"]
 mod e2e;
-#[path = "fake_log_lines.rs"]
-mod fake_log_lines;
 #[path = "fakes.rs"]
 mod fakes;
 #[path = "fleet18_brief_worktree.rs"]
@@ -50,6 +50,8 @@ mod marketplace;
 mod messaging;
 #[path = "model_family.rs"]
 mod model_family;
+#[path = "orchestrator_restart.rs"]
+mod orchestrator_restart;
 #[path = "pane_host_contract.rs"]
 mod pane_host_contract;
 #[path = "relay_first_delivery.rs"]
@@ -78,6 +80,10 @@ mod taskledger;
 mod telemetry_hc_restart;
 #[path = "telemetry_server_smoke.rs"]
 mod telemetry_server_smoke;
+#[path = "telemetry_sigterm.rs"]
+mod telemetry_sigterm;
+#[path = "telemetry_skill_graph_prop.rs"]
+mod telemetry_skill_graph_prop;
 #[path = "telemetry_start_handshake.rs"]
 mod telemetry_start_handshake;
 #[path = "telemetry_ui_api.rs"]
@@ -96,6 +102,8 @@ mod tell_grace;
 mod update;
 #[path = "watchdog_liveness.rs"]
 mod watchdog_liveness;
+#[path = "workflow_e2e.rs"]
+mod workflow_e2e;
 #[path = "worktree.rs"]
 mod worktree;
 

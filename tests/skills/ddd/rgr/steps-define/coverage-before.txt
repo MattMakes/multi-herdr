@@ -1,0 +1,11 @@
+Command: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Result: 40 tests, 40 pass. All files: line 87.33 %, branch 65.91 %, funcs 88.40 %.
+
+file                                                        | line % | branch % | funcs %
+skills/ddd-orchestrate/scripts/steps/ddd-define/prefill.mjs |   0.00 |     0.00 |    0.00
+skills/ddd-orchestrate/scripts/steps/ddd-define/render.mjs  |   0.00 |     0.00 |    0.00
+
+No test of the check loads an area file, so the coverage report does not list them.
+cli_smoke.test.mjs runs `ddd validate` only. The golden harness
+tests/skills/ddd/upstream/golden.mjs replays 36 define variants in subprocesses, but it is
+not a *.test.mjs file and it is not in the check.

@@ -219,8 +219,9 @@ final class KeychainIntegrationTests: XCTestCase {
 
 ### No Cleanup — Flaky Across Runs
 
+Avoid: No cleanup, no isolation.
+
 ```swift
-// ❌ INCORRECT: No cleanup, no isolation
 final class BadKeychainTests: XCTestCase {
     func testSaveToken() {
         let query: [String: Any] = [
@@ -387,15 +388,19 @@ struct SigningKeyFactory {
 
 ### Testing Secure Enclave Code
 
+Avoid: Crashes on simulator and CI.
+
 ```swift
-// ❌ INCORRECT: Crashes on simulator and CI
 func testSecureEnclaveSigning_BROKEN() throws {
     let key = try SecureEnclave.P256.Signing.PrivateKey() // throws on simulator
     let sig = try key.signature(for: "data".data(using: .utf8)!)
     XCTAssertTrue(key.publicKey.isValidSignature(sig, for: "data".data(using: .utf8)!))
 }
+```
 
-// ✅ CORRECT: Skip gracefully when SE unavailable
+Prefer: Skip gracefully when SE unavailable.
+
+```swift
 func testSecureEnclaveSigning_withGuard() throws {
     try XCTSkipUnless(SecureEnclave.isAvailable,
                       "Secure Enclave not available — skipping on simulator")
@@ -404,8 +409,11 @@ func testSecureEnclaveSigning_withGuard() throws {
     let sig = try key.signature(for: data)
     XCTAssertTrue(key.publicKey.isValidSignature(sig, for: data))
 }
+```
 
-// ✅ CORRECT: Protocol-based test runs everywhere
+Prefer: Protocol-based test runs everywhere.
+
+```swift
 func testSigningWithFallback() throws {
     let signer = SigningKeyFactory.make()
     let data = "payload".data(using: .utf8)!

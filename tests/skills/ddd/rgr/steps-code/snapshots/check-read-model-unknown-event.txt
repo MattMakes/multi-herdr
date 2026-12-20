@@ -1,0 +1,10 @@
+exit 1
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+1 error(s):
+  E [subscriptions] read model 'WeeklyMenu' sources unknown event 'ghost-event'
+
+RESULT: FAIL
+--- stderr

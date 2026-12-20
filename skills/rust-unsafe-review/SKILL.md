@@ -7,7 +7,7 @@ description: Use when Rust code adds, changes or reviews an `unsafe` block, an `
 
 `unsafe` does not switch off the borrow checker. It lets the code make promises that the compiler cannot check. Each promise must be written down beside the code that depends on it, and each promise must be true on every path that reaches it. Review `unsafe` code as a list of promises, then try to break each one.
 
-Check library behaviour (for example `std::ptr`, `std::mem`, `godot` crate APIs) with the docs tool you have. Do not recall an API contract from memory.
+Check library behaviour (for example `std::ptr`, `std::mem`, `godot` crate APIs) with a docs tool if you have one (for example context7). Without one, open the local standard library docs with `rustup doc --std`, and read a crate in its locked source under `~/.cargo/registry/src/` or with `cargo doc -p <crate> --no-deps`. Do not recall an API contract from memory.
 
 ## When to use
 
@@ -37,7 +37,7 @@ Check library behaviour (for example `std::ptr`, `std::mem`, `godot` crate APIs)
    - When nightly or Miri is not installed, do not install a toolchain without permission. Say in the report that Miri did not run and why.
    Check: you have Miri output, or a stated reason that it did not run.
 
-6. **Add a test for each invariant that can fail.** Test the boundary: empty input, maximum length, alignment, a null pointer from the foreign side, a drop after a panic. Check: the tests pass under `cargo test` and, when available, under Miri.
+6. **Add a test for each invariant that can fail.** Test the boundary: empty input, maximum length, alignment, a null pointer from the foreign side, a drop after a panic. Run them in a debug build and with `cargo test --release`, because an optimized build can expose undefined behaviour that a debug build hides. Check: the tests pass under `cargo test`, under `cargo test --release` and, when available, under Miri.
 
 7. **Report.** For a review, give each finding with file, line, the broken promise and a concrete input or call sequence that breaks it. Mark a finding as unsound only when you can name that input. Otherwise mark it as a missing contract.
 

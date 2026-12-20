@@ -2,7 +2,7 @@
 
 ## Units and export
 - 1 stud ≈ 0.28 m. Default R15 character ≈ 5 studs tall.
-- Blender FBX: **Apply Scalings = FBX Unit Scale**, every other scale 1.0, Path Mode **Copy** + **Embed Textures**, **Add Leaf Bones off**, Bake Animation **off** unless exporting a clip. That's preset `roblox`.
+- Blender FBX: **Apply Scalings = FBX Unit Scale**, every other scale 1.0, Path Mode **Copy** + **Embed Textures**, **Add Leaf Bones off**, Bake Animation **off** unless exporting a clip. That's preset `roblox`. To export a clip, add `--set bake_anim=true`.
 - Alternatives from the docs: Transform Scale 0.01, or scene Unit Scale 0.01 (the docs warn this causes Blender issues).
 - glTF (`.gltf/.glb`) is supported and needs no scale tricks: preset `roblox_gltf`.
 - The Roblox docs recommend Unit System None + Rotation Degrees in Blender to "match studs". Optional; keep Metric if you rely on the presets.

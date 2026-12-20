@@ -38,7 +38,7 @@ a byte-level record, so a reviewer sees exactly which rows moved and which targe
 - The game has no exported data and no model yet, and the task is a one-off number. Start a
   model only when more than a handful of numbers depend on each other.
 - You need measured numbers from real play. Make those with bot fights first (see
-  `bot-balance-loop`), then bring them into the model.
+  `godot-bot-balance-loop`), then bring them into the model.
 - You design an upgrade tree shape or a buy policy. That is `godot-upgrade-tree-design`.
 
 ## Method
@@ -66,7 +66,10 @@ export. The game only reads the exports.
    change. Check: the replace helper reports 1 match.
 6. **Export and read the diff.** Run the exporter. Read `git diff --stat` and `git diff -U0`
    on the exports. Only your rows or keys may change. Some projects write each export to the
-   model folder and copy it into the game folder; compare the 2 copies with `cmp`. Check: every changed line traces to your edit.
+   model folder and copy it into the game folder; compare the 2 copies with `cmp`. When the diff removes or renames a row id, run the
+   save-compatibility check (Artifacts): every old row id still exists or maps to a new id, so
+   old saves still load (see `godot-feature-seams-and-saves`). Check: every changed line traces
+   to your edit, and the save-compatibility check passes when an id moved.
 7. **Export a second time and compare hashes.** The two runs must be byte-equal. Why: an
    unordered source (a set, a dict built from a set, a file glob) makes the export change on
    each run and floods every later diff. Check: `shasum -c` passes on the second run.
@@ -84,9 +87,12 @@ export. The game only reads the exports.
     conflict marker is left (`git grep -n '^<<<<<<<'`).
 12. **Put a design-only variant behind a profile switch.** For example an environment variable
     selects the profile. Check: the default profile keeps every export byte-equal.
-13. **Commit the source and every exported copy together.** Run a headless Godot import,
-    the tests that grep for the changed keys, and one full test suite (see `godot-test-loop`).
-    Why: a folder-only run misses stale parity fixtures, telemetry that does not subscribe to a
+13. **Run the full checks, then commit the source and every exported copy together.** First
+    run a headless Godot import, the tests that grep for the changed keys, and one full test
+    suite (see `godot-test-loop`). Commit only after all of them pass. Why: a folder-only run
+    misses stale parity fixtures, telemetry that does not subscribe to a new signal, and
+    fixtures that pin old rows. Check: the full suite passed on the exact tree you commit, and
+    `git status` is clean after the commit.
 
 ## Folded methods
 

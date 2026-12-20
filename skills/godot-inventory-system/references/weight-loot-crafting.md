@@ -66,12 +66,13 @@ extends Resource
 ```
 
 `godot-economy-system` (`references/shops-and-loot.md`) has a simpler
-`LootTable` that rolls 1 item id. Both scripts declare `class_name LootTable`,
-so a project keeps one of them (or renames one).
+`LootTable` that rolls 1 item id. This one is named `ItemLootTable`, so both
+can exist in one project: use `ItemLootTable` for item drops with counts and
+several rolls, and the economy `LootTable` for a single pick.
 
 ```gdscript
-# loot_table.gd
-class_name LootTable
+# item_loot_table.gd
+class_name ItemLootTable
 extends Resource
 
 @export var entries: Array[LootEntry] = []

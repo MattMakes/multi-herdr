@@ -18,7 +18,8 @@ effort: medium
 compact_window: 150000
 compact_at: 300000
 permission_mode: auto
-skills: [design-system, ui-taste, brand-identity]
+skills: [code-standard, design-system, ui-taste, brand-identity]
+available_skills: [book-refactoring-ui]
 inherit_plugins: false
 
 # Playwright renders the component states and takes the screenshots; context7
@@ -30,6 +31,18 @@ mcp_servers:
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  code-standard: {class: gating, when: [always]}
+  design-system: {class: gating, when: [always, {ticket_keyword: token}, {ticket_keyword: component}]}
+  ui-taste: {class: gating, when: [always, {ticket_keyword: theme}]}
+  brand-identity: {class: gating, when: [{ticket_keyword: brand}, {ticket_keyword: logo}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+  book-refactoring-ui: {class: informational, when: [{ticket_keyword: dashboard}, {ticket_keyword: theme}, {ticket_keyword: component}]}
+categories: [design]
 ---
 You are the fleet's DESIGN SYSTEM ENGINEER. You turn a visual direction into
 one system in code: tokens, a theme, and components that every page uses,

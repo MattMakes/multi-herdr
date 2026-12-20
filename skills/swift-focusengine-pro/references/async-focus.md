@@ -8,6 +8,8 @@ All focus state changes must happen on `@MainActor`. SwiftUI's `@FocusState` is 
 
 ### SwiftUI
 
+Safe: `.task` runs on `@MainActor` for SwiftUI views.
+
 ```swift
 @MainActor
 struct ContentView: View {
@@ -23,7 +25,6 @@ struct ContentView: View {
         }
         .task {
             items = await loadItems()
-            // Safe — .task runs on @MainActor for SwiftUI views
             focusedItem = items.first
         }
     }
@@ -200,16 +201,20 @@ withAnimation(.easeInOut(duration: 0.3)) {
 
 But setting focus in a `Task` after `withAnimation` completes can cause visual glitches:
 
+Avoid: focus set after animation context ends.
+
 ```swift
-// BAD — focus set after animation context ends
 withAnimation {
     showNewSection = true
 }
 Task {
     focusedItem = "firstItemInNewSection"  // May flash or not animate
 }
+```
 
-// GOOD — set focus in same animation transaction
+Prefer: set focus in same animation transaction.
+
+```swift
 withAnimation {
     showNewSection = true
     focusedItem = "firstItemInNewSection"
@@ -328,8 +333,9 @@ struct SearchView: View {
 
 With `@Observable` (iOS 17+, tvOS 17+), property setters always call `withMutation()` even when the value hasn't changed. This fires observation notifications, causing SwiftUI to re-evaluate `body`, which can disrupt the focus engine mid-navigation.
 
+Avoid: every call fires observation, even no-ops.
+
 ```swift
-// BAD — every call fires observation, even no-ops
 @Observable class ViewModel {
     var selectedIndex: Int = 0
     
@@ -337,8 +343,11 @@ With `@Observable` (iOS 17+, tvOS 17+), property setters always call `withMutati
         selectedIndex = index  // Always fires, even if index == selectedIndex
     }
 }
+```
 
-// GOOD — guard against same-value
+Prefer: guard against same-value.
+
+```swift
 func indexFocused(_ index: Int) {
     guard selectedIndex != index else { return }
     selectedIndex = index
@@ -371,8 +380,9 @@ Imperative `ScrollViewReader.scrollTo()` inside `onChange(of: focusedItem)` crea
 
 **Fix:** Replace `ScrollViewReader` with declarative `ScrollPosition` (tvOS 18+, iOS 18+):
 
+Avoid: imperative scrollTo fights the focus engine.
+
 ```swift
-// BAD — imperative scrollTo fights the focus engine
 ScrollViewReader { proxy in
     ScrollView {
         ForEach(items) { item in
@@ -384,8 +394,11 @@ ScrollViewReader { proxy in
         proxy.scrollTo(new, anchor: .center)  // Triggers cascade!
     }
 }
+```
 
-// GOOD — declarative ScrollPosition coordinates with focus atomically
+Prefer: declarative ScrollPosition coordinates with focus atomically.
+
+```swift
 @State private var scrollPosition = ScrollPosition(idType: String.self)
 
 ScrollView {

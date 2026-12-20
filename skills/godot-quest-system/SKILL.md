@@ -1,6 +1,6 @@
 ---
 name: godot-quest-system
-description: "Use when building quests in Godot 4.7 with GDScript: quest and objective definitions as resources, a quest log autoload that keeps run-time progress apart from the definitions, objectives driven by game events (kill, collect, talk, reach), prerequisites and quest chains, rewards granted once, quest save data as ids and counts, branching outcomes, failure, timed quests, hidden objectives, a quest tracker HUD, waypoints, quest givers and localized quest text. Dialogue is in godot-dialogue-system; rewards go through godot-economy-system and godot-inventory-system."
+description: "Use when building quests in Godot 4.7 with GDScript: quest and objective definitions as resources, a quest log autoload that keeps run-time progress apart from the definitions, objectives driven by game events (kill, collect, talk, reach), prerequisites and quest chains, rewards granted once, quest save data as ids and counts, branching outcomes with world flags, failure and retry, timed quests, hidden objectives, repeatable quests, a quest tracker HUD, a journal, waypoints, quest givers and localized quest text. Dialogue is in godot-dialogue-system; rewards go through godot-economy-system and godot-inventory-system."
 ---
 
 # Godot quest system
@@ -63,6 +63,17 @@ extends Resource
 @export var reward_items: Dictionary[StringName, int] = {}
 @export var time_limit_sec: float = 0.0  # 0 means no limit
 ```
+
+The references use 5 more fields. Add each one to the definition only when
+you build the part that reads it:
+
+| Field | Add to | Declaration | Read by |
+| --- | --- | --- | --- |
+| `required_flags` | `QuestDef` | `@export var required_flags: Array[StringName] = []` | Branching outcomes in `references/branching-and-timing.md` |
+| `repeatable` | `QuestDef` | `@export var repeatable: bool = false` | Repeatable quests in `references/branching-and-timing.md` |
+| `cooldown_sec` | `QuestDef` | `@export var cooldown_sec: float = 0.0` | Repeatable quests in `references/branching-and-timing.md` |
+| `description_key` | `QuestDef` | `@export var description_key: String` | Journal in `references/ui-and-world.md` |
+| `target_marker` | `ObjectiveDef` | `@export var target_marker: StringName` | Waypoints in `references/ui-and-world.md` |
 
 ## The quest log
 
@@ -196,13 +207,22 @@ Register it as an autoload (for example `Quests`), and register every
   inventory and call `notify(&"collect", item, n)`. Decide per objective
   whether items collected earlier count.
 - JSON turns the enum into a float; `from_save` converts it back with `int()`.
+- A node beside the log that keeps its own state saves next to it. The
+  `QuestTimers` and `Flags` nodes in `references/branching-and-timing.md`
+  each have `to_save()` and `from_save()`. Write one save entry, for example
+  `{"quests": Quests.to_save(), "timers": QuestTimers.to_save(), "flags": Flags.to_save()}`,
+  and on a load call `Quests.from_save()` first, because the timers read the
+  quest status.
 
 ## Wiring
 
 ```gdscript
 extends Node
 
-# An autoload that turns game signals into quest events and grants rewards.
+# A node that turns game signals into quest events and grants rewards.
+# It is not an autoload, because an autoload has no Inspector values. Put it
+# in the main scene and set both fields before it enters the tree, for
+# example bridge.quests = Quests and bridge.wallet = Wallet.
 
 @export var quests: QuestLog
 @export var wallet: Node
@@ -233,7 +253,7 @@ The enemy emits `died(kind)` on the event bus; this node listens and calls
 
 | Task | Read |
 | --- | --- |
-| Branching outcomes, failure, timed quests, hidden objectives, chains, repeatable quests | [references/branching-and-timing.md](references/branching-and-timing.md) |
+| Branching outcomes and world flags, failure and retry, timed quests and their save, hidden objectives, chains, repeatable quests | [references/branching-and-timing.md](references/branching-and-timing.md) |
 | Quest tracker HUD, waypoints, quest givers and dialogue, localized text | [references/ui-and-world.md](references/ui-and-world.md) |
 
 ## Other skills own these parts
@@ -252,7 +272,7 @@ The enemy emits `died(kind)` on the event bus; this node listens and calls
 
 ## Prove it
 
-> proof: headless-run: `scripts/godot/gameplay_scenarios.py` runs these checks and those of both references in the gate.
+> proof: headless-run: in the gate of the repository that ships this skill, `scripts/godot/gameplay_scenarios.py` runs 15 checks on Godot 4.7.2: the checks below, the reward grant of the Wiring node, the 4 Checks of `references/branching-and-timing.md` and the 4 Checks of `references/ui-and-world.md`. That script is not part of the skill. In your project, write the same checks in your own `SceneTree` script.
 
 Test the log headless in a `SceneTree` script: register two quests where B
 needs A; B is `LOCKED` until A completes; a kill event advances only the

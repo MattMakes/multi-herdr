@@ -27,7 +27,7 @@ A bundle is one of these kinds:
 
 ## Copied files
 
-[copied.json](copied.json) has one entry per bundled skill: `{"name", "copied_files", "verbatim"}` and, when needed, `"budget_exempt"`, sorted by name. `copied_files` lists the files, relative to the skill directory, that were copied into this repository; an own-text skill has `"copied_files": []`. The Godot checks (`scripts/godot/*_check.py --strict-own skills/copied.json`) report a problem in a copied file but do not fail on it; a problem in any other file fails. `"verbatim": true` marks an unchanged copy: `copied_files` lists every file in the directory, and nobody edited them. A test fails a verbatim skill that holds a file outside `copied_files`. A verbatim skill is exempt from the bundled size budget. A renamed, adapted or combined skill over the budget is not verbatim: its entry gives the reason in `"budget_exempt": "<reason>"` instead. Set `budget_exempt` only on a skill over the budget; a test fails a stale one. Every bundled skill needs an entry. A new skill keeps `SKILL.md` at or under 12 KB and its whole directory at or under 160 KB, in `.md` and `.txt` files only; every verbatim skill and every skill with a `budget_exempt` reason is exempt from the size budget, and only `skill-creator`, the 27 copied [Blender skills that ship scripts](#blender-skills), the own-text `blender-3d-print` (2 Python scripts), the 8 [`video-*` skills that ship scripts](#video-skills), the own-text `one-page-design` (its page checker, the checker tests and an HTML starter page) [`skill-intake`](#skill-intake) (its `intake` tool), and the 2 [sound skills](#sound-skills): `hark` (its engine package and launcher) and `sound-sourcing` (its workflow scripts and JSON templates) are exempt from the text-only rule, plus the 2 GDScript templates in `godot-debug-levers/references/` and 2 files: `godot-build-verify/scripts/godot-run.sh`, the wrapper for every Godot call, and `ui-prop-tester/scripts/ui-prop-tester`, the launcher of the [UI property testing skill](#ui-property-testing-skill) (SKL-11 keeps their execute bits). No skill directory holds a licence or notice file. `horch skills show <id>` prints the copied files. The build never bundles a file or directory whose name starts with `.`.
+[copied.json](copied.json) has one entry per bundled skill: `{"name", "copied_files", "verbatim"}` and, when needed, `"budget_exempt"`, sorted by name. `copied_files` lists the files, relative to the skill directory, that were copied into this repository; an own-text skill has `"copied_files": []`. The Godot checks (`scripts/godot/*_check.py --strict-own skills/copied.json`) report a problem in a copied file but do not fail on it; a problem in any other file fails. `"verbatim": true` marks an unchanged copy: `copied_files` lists every file in the directory, and nobody edited them. A test fails a verbatim skill that holds a file outside `copied_files`. A verbatim skill is exempt from the bundled size budget. A renamed, adapted or combined skill over the budget is not verbatim: its entry gives the reason in `"budget_exempt": "<reason>"` instead. Set `budget_exempt` only on a skill over the budget; a test fails a stale one. Every bundled skill needs an entry. A new skill keeps `SKILL.md` at or under 12 KB and its whole directory at or under 160 KB, in `.md` and `.txt` files only; every verbatim skill and every skill with a `budget_exempt` reason is exempt from the size budget, and only `skill-creator`, the 27 copied [Blender skills that ship scripts](#blender-skills), the own-text `blender-3d-print` (2 Python scripts), the 8 [`video-*` skills that ship scripts](#video-skills), the own-text `one-page-design` (its page checker, the checker tests and an HTML starter page) [`skill-intake`](#skill-intake) (its `intake` tool), the own-text [`app-recreate`](#app-recreate) (its `recreate` launcher and JSON schemas), and the 2 [sound skills](#sound-skills): `hark` (its engine package and launcher) and `sound-sourcing` (its workflow scripts and JSON templates), and the combined [`ddd-orchestrate`](#ddd-skills) (its `ddd` CLI, schemas and vendored `elkjs`) are exempt from the text-only rule, plus the 2 GDScript templates in `godot-debug-levers/references/` and 2 files: `godot-build-verify/scripts/godot-run.sh`, the wrapper for every Godot call, and `ui-prop-tester/scripts/ui-prop-tester`, the launcher of the [UI property testing skill](#ui-property-testing-skill) (SKL-11 keeps their execute bits). No skill directory holds a licence or notice file, except the 1 vendored `elkjs` licence at `ddd-orchestrate/scripts/vendor/elkjs/LICENSE`. `horch skills show <id>` prints the copied files. The build never bundles a file or directory whose name starts with `.`.
 
 To refresh a copied skill:
 
@@ -42,9 +42,12 @@ A file outside `copied_files` is own text, and the gate checks it for parts that
 | Skill | Kind |
 | --- | --- |
 | [brainstorm](brainstorm/SKILL.md) | adapted |
+| [change-impact-map](change-impact-map/SKILL.md) | own text |
+| [characterization-tests](characterization-tests/SKILL.md) | own text |
 | [check](check/SKILL.md) | adapted |
 | [code-analysis](code-analysis/SKILL.md) | adapted |
 | [code-review](code-review/SKILL.md) | adapted |
+| [code-standard](code-standard/SKILL.md) | own text |
 | [complexity-sweep](complexity-sweep/SKILL.md) | own text |
 | [create-plan](create-plan/SKILL.md) | adapted |
 | [debug](debug/SKILL.md) | adapted |
@@ -57,11 +60,15 @@ A file outside `copied_files` is own text, and the gate checks it for parts that
 | [pre-flight](pre-flight/SKILL.md) | adapted |
 | [research-codebase](research-codebase/SKILL.md) | adapted |
 | [retro](retro/SKILL.md) | own text |
+| [safe-swap](safe-swap/SKILL.md) | own text |
+| [seams-and-dependency-breaking](seams-and-dependency-breaking/SKILL.md) | own text |
 | [security-review](security-review/SKILL.md) | adapted |
 | [ship-run](ship-run/SKILL.md) | own text |
 | [skill-creator](skill-creator/SKILL.md) | verbatim |
 | [tdd](tdd/SKILL.md) | adapted |
 | [trace](trace/SKILL.md) | adapted |
+| [wf-release-readiness](wf-release-readiness/SKILL.md) | own text |
+| [wf-trust-the-tests](wf-trust-the-tests/SKILL.md) | own text |
 
 ## Design skills
 
@@ -136,12 +143,13 @@ The specs the clean writers worked from are in [docs/cleanroom/pixel-vfx/](../do
 
 ## Engineering and product skills
 
-These skills belong to no phase; each attaches by name to the specialist whose work it covers. 7 are own text: `product-requirements` is for `product-lead`, `system-design` for `staff-engineer`, `architecture-review` for `architect-reviewer`, `creative-council` is for the 3 council seats, `api-contracts` and `data-migrations` are for `backend-developer` (`staff-engineer` names both under `available_skills`), and `patch-around-audit` is for `root-cause-auditor`: it finds code that was patched around a stale comment, test or core flaw (guards, special cases, flags and wrappers beside an anchor that nobody changed), writes a report with the evidence and the decisions it needs, and fixes a site at its root when the task says so. 2 are adapted: `codebase-design` is the shared vocabulary for module design (deep modules, interfaces, seams) and is carried by `architect-reviewer`, `staff-engineer` and `opus-architect`; `backend-developer`, `frontend-developer`, `opus-domain`, `opus`, `codex-sol` and `codex-reviewer` name it under `available_skills`. `improve-codebase-architecture` is a review procedure that finds deepening candidates and writes an HTML report. `opus-architect` carries it because it has Write and no Edit: it writes the report and edits no code. `staff-engineer` names it under `available_skills`. `architect-reviewer` does not carry it, because that seat is read-only on purpose. The own-text skills are language- and framework-neutral: each tells the worker to follow the repository's own tools and to check library behaviour with a docs tool.
+These skills belong to no phase; each attaches by name to the specialist whose work it covers. 8 are own text: `ci-triage` is for `qa-engineer` and `opus-hardening` (it sorts a red CI run into a class, reproduces it with the exact CI command and fixes the cause, with no quarantine of a flaky test), `product-requirements` is for `product-lead`, `system-design` for `staff-engineer`, `architecture-review` for `architect-reviewer`, `creative-council` is for the 3 council seats, `api-contracts` and `data-migrations` are for `backend-developer` (`staff-engineer` names both under `available_skills`), and `patch-around-audit` is for `root-cause-auditor`: it finds code that was patched around a stale comment, test or core flaw (guards, special cases, flags and wrappers beside an anchor that nobody changed), writes a report with the evidence and the decisions it needs, and fixes a site at its root when the task says so. 2 are adapted: `codebase-design` is the shared vocabulary for module design (deep modules, interfaces, seams) and is carried by `architect-reviewer`, `staff-engineer` and `opus-architect`; `backend-developer`, `frontend-developer`, `opus-domain`, `opus`, `codex-sol` and `codex-reviewer` name it under `available_skills`. `improve-codebase-architecture` is a review procedure that finds deepening candidates and writes an HTML report. `opus-architect` carries it because it has Write and no Edit: it writes the report and edits no code. `staff-engineer` names it under `available_skills`. `architect-reviewer` does not carry it, because that seat is read-only on purpose. The own-text skills are language- and framework-neutral: each tells the worker to follow the repository's own tools and to check library behaviour with a docs tool.
 
 | Skill | Kind |
 | --- | --- |
 | [api-contracts](api-contracts/SKILL.md) | own text |
 | [architecture-review](architecture-review/SKILL.md) | own text |
+| [ci-triage](ci-triage/SKILL.md) | own text |
 | [codebase-design](codebase-design/SKILL.md) | adapted |
 | [creative-council](creative-council/SKILL.md) | own text |
 | [data-migrations](data-migrations/SKILL.md) | own text |
@@ -169,6 +177,24 @@ These 3 skills are own text. They belong to no phase. `database-dojo` carries al
 | [schema-design-graph](schema-design-graph/SKILL.md) | own text |
 | [schema-design-nosql](schema-design-nosql/SKILL.md) | own text |
 | [schema-design-relational](schema-design-relational/SKILL.md) | own text |
+
+## DDD skills
+
+`ddd-orchestrate` belongs to no phase. The orchestrator loads it for a DDD run: 10 steps over 1 `ddd/` workspace, 2 operator gates, and a context fan-out for steps 08 to 10. It is combined: own-text `SKILL.md` plus the `ddd` CLI, schemas, references and vendored `elkjs` adapted from `MattMakes/skill-marketplace` (`plugins/software`, commit `17be4c648d4d`), renumbered for the `balance` step at 07. All runtime JavaScript lives in its `scripts/`, so workers run it with `horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs`. Its tests are in `tests/skills/ddd/` and run in the gate. The step skills `ddd-understand`, `ddd-discover`, `ddd-decompose`, `ddd-strategize`, `ddd-connect` and `ddd-organise` (steps 01 to 06) and `ddd-define`, `ddd-code` and `ddd-contracts` (steps 08 to 10) are adapted text-only copies from the same commit: they run the `ddd` CLI of `ddd-orchestrate`, read its references with `horch skills read`, and never ask the operator. Steps 08 to 10 also run in `context` mode (1 bounded context, checked by `ddd <step> check-context`) and in `merge` mode (`ddd <step> merge`). `ddd-balance` (step 07, Run 1 after `organise` and the Run 2 final pass after step 10) is own text: it summarises the balanced-coupling model of https://coupling.dev in this repository's words and copies no text from other repositories.
+
+| Skill | Kind |
+| --- | --- |
+| [ddd-balance](ddd-balance/SKILL.md) | own text |
+| [ddd-code](ddd-code/SKILL.md) | adapted |
+| [ddd-connect](ddd-connect/SKILL.md) | adapted |
+| [ddd-contracts](ddd-contracts/SKILL.md) | adapted |
+| [ddd-decompose](ddd-decompose/SKILL.md) | adapted |
+| [ddd-define](ddd-define/SKILL.md) | adapted |
+| [ddd-discover](ddd-discover/SKILL.md) | adapted |
+| [ddd-orchestrate](ddd-orchestrate/SKILL.md) | combined |
+| [ddd-organise](ddd-organise/SKILL.md) | adapted |
+| [ddd-strategize](ddd-strategize/SKILL.md) | adapted |
+| [ddd-understand](ddd-understand/SKILL.md) | adapted |
 
 ## Rust skills
 
@@ -336,6 +362,14 @@ The licences of the first 7 rows, `blender-skills`, `effectcraft` and the Remoti
 | --- | --- |
 | [skill-intake](skill-intake/SKILL.md) | combined |
 
+## App recreate
+
+`app-recreate` is own text and belongs to no phase. It acquires an outside application (a local folder, a git URL or an archive) into a quarantine, or takes a web origin with no source, inventories its files, dependencies, licences and assets, and builds a capability list for the operator. It ships its `recreate` launcher and JSON schemas, so it is exempt from the text-only rule. Its `copied.json` entry has `budget_exempt`: it ships a JSON schema for each record and the reference text of 7 roles, over the 160 KiB folder budget. The launcher has no library of its own: it loads `intakelib` from the sibling `skill-intake` folder, which must sit beside it in the repository and in a skill bundle. Its state base, `~/.local/state/app-recreate/`, is separate from the `skill-intake` base. Its tests are in `tests/skills/app-recreate/` and run in the gate.
+
+| Skill | Kind |
+| --- | --- |
+| [app-recreate](app-recreate/SKILL.md) | own text |
+
 ## Sound skills
 
 `hark` and `sound-sourcing` are own text, written clean-room from the behaviour specs in `docs/specs/hark/`. `hark` teaches the hark engine (listen, measure, forge, fit, bank, kit, timeline, critique) for video SFX and game SFX, and ships the engine package under `engine/` and its launcher `scripts/hark`. `sound-sourcing` builds a film soundtrack from real recordings (brief, sourcing, usage-rights audit, music edit, mix, master, QA, variants, credits, mux) and ships its Python scripts, each with a `--self-test`, and JSON templates. Both are exempt from the text-only rule. `audio-review` is own text and is text only: a blind review rubric for SFX and mixes that the `audio-reviewer` teammate on agy reads with `horch skills read`, because agy loads no bundled skills.
@@ -465,3 +499,75 @@ The specs the writer worked from and the sweep result are in [docs/cleanroom/dec
 | --- | --- |
 | [decision-options](decision-options/SKILL.md) | own text (clean-room) |
 
+
+## Clean-room intake: books and workflows
+
+These skills are own text, written clean-room with `skill-intake` in batches of 2 or 3. The Record column names the folder in `docs/cleanroom/` that holds the specs and the sweep result of the batch.
+
+| Skill | Kind | Record |
+| --- | --- | --- |
+| [agent-evaluation](agent-evaluation/SKILL.md) | own text (clean-room) | [agent-evaluation](../docs/cleanroom/agent-evaluation/) |
+| [apple-hig-guide](apple-hig-guide/SKILL.md) | own text (clean-room) | [apple-hig-guide](../docs/cleanroom/apple-hig-guide/) |
+| [book-37signals-way](book-37signals-way/SKILL.md) | own text (clean-room) | [book-37signals-way](../docs/cleanroom/book-37signals-way/) |
+| [book-blue-ocean-strategy](book-blue-ocean-strategy/SKILL.md) | own text (clean-room) | [book-37signals-way](../docs/cleanroom/book-37signals-way/) |
+| [book-brand-story-messaging](book-brand-story-messaging/SKILL.md) | own text (clean-room) | [book-cro-methodology](../docs/cleanroom/book-cro-methodology/) |
+| [book-clean-architecture](book-clean-architecture/SKILL.md) | own text (clean-room) | [book-clean-architecture](../docs/cleanroom/book-clean-architecture/) |
+| [book-clean-code](book-clean-code/SKILL.md) | own text (clean-room) | [book-clean-architecture](../docs/cleanroom/book-clean-architecture/) |
+| [book-cold-start-problem](book-cold-start-problem/SKILL.md) | own text (clean-room) | [book-37signals-way](../docs/cleanroom/book-37signals-way/) |
+| [book-continuous-discovery](book-continuous-discovery/SKILL.md) | own text (clean-room) | [book-continuous-discovery](../docs/cleanroom/book-continuous-discovery/) |
+| [book-cro-methodology](book-cro-methodology/SKILL.md) | own text (clean-room) | [book-cro-methodology](../docs/cleanroom/book-cro-methodology/) |
+| [book-crossing-the-chasm](book-crossing-the-chasm/SKILL.md) | own text (clean-room) | [book-crossing-the-chasm](../docs/cleanroom/book-crossing-the-chasm/) |
+| [book-ddia-systems](book-ddia-systems/SKILL.md) | own text (clean-room) | [book-ddia-systems](../docs/cleanroom/book-ddia-systems/) |
+| [book-design-everyday-things](book-design-everyday-things/SKILL.md) | own text (clean-room) | [book-design-everyday-things](../docs/cleanroom/book-design-everyday-things/) |
+| [book-good-strategy-bad-strategy](book-good-strategy-bad-strategy/SKILL.md) | own text (clean-room) | [book-crossing-the-chasm](../docs/cleanroom/book-crossing-the-chasm/) |
+| [book-high-perf-browser](book-high-perf-browser/SKILL.md) | own text (clean-room) | [book-ddia-systems](../docs/cleanroom/book-ddia-systems/) |
+| [book-hooked-ux](book-hooked-ux/SKILL.md) | own text (clean-room) | [book-hooked-ux](../docs/cleanroom/book-hooked-ux/) |
+| [book-inspired-product](book-inspired-product/SKILL.md) | own text (clean-room) | [book-continuous-discovery](../docs/cleanroom/book-continuous-discovery/) |
+| [book-jobs-to-be-done](book-jobs-to-be-done/SKILL.md) | own text (clean-room) | [book-continuous-discovery](../docs/cleanroom/book-continuous-discovery/) |
+| [book-lean-analytics](book-lean-analytics/SKILL.md) | own text (clean-room) | [book-lean-analytics](../docs/cleanroom/book-lean-analytics/) |
+| [book-lean-startup](book-lean-startup/SKILL.md) | own text (clean-room) | [book-lean-analytics](../docs/cleanroom/book-lean-analytics/) |
+| [book-lean-ux](book-lean-ux/SKILL.md) | own text (clean-room) | [book-design-everyday-things](../docs/cleanroom/book-design-everyday-things/) |
+| [book-made-to-stick](book-made-to-stick/SKILL.md) | own text (clean-room) | [book-made-to-stick](../docs/cleanroom/book-made-to-stick/) |
+| [book-microinteractions](book-microinteractions/SKILL.md) | own text (clean-room) | [book-design-everyday-things](../docs/cleanroom/book-design-everyday-things/) |
+| [book-mom-test](book-mom-test/SKILL.md) | own text (clean-room) | [book-lean-analytics](../docs/cleanroom/book-lean-analytics/) |
+| [book-monetizing-innovation](book-monetizing-innovation/SKILL.md) | own text (clean-room) | [book-crossing-the-chasm](../docs/cleanroom/book-crossing-the-chasm/) |
+| [book-obviously-awesome](book-obviously-awesome/SKILL.md) | own text (clean-room) | [book-cro-methodology](../docs/cleanroom/book-cro-methodology/) |
+| [book-pragmatic-programmer](book-pragmatic-programmer/SKILL.md) | own text (clean-room) | [book-pragmatic-programmer](../docs/cleanroom/book-pragmatic-programmer/) |
+| [book-refactoring-patterns](book-refactoring-patterns/SKILL.md) | own text (clean-room) | [book-pragmatic-programmer](../docs/cleanroom/book-pragmatic-programmer/) |
+| [book-refactoring-ui](book-refactoring-ui/SKILL.md) | own text (clean-room) | [book-refactoring-ui](../docs/cleanroom/book-refactoring-ui/) |
+| [book-release-it](book-release-it/SKILL.md) | own text (clean-room) | [book-pragmatic-programmer](../docs/cleanroom/book-pragmatic-programmer/) |
+| [book-software-design-philosophy](book-software-design-philosophy/SKILL.md) | own text (clean-room) | [book-clean-architecture](../docs/cleanroom/book-clean-architecture/) |
+| [book-team-topologies](book-team-topologies/SKILL.md) | own text (clean-room) | [book-ddia-systems](../docs/cleanroom/book-ddia-systems/) |
+| [book-tiny-habits](book-tiny-habits/SKILL.md) | own text (clean-room) | [book-hooked-ux](../docs/cleanroom/book-hooked-ux/) |
+| [book-ux-heuristics](book-ux-heuristics/SKILL.md) | own text (clean-room) | [book-refactoring-ui](../docs/cleanroom/book-refactoring-ui/) |
+| [book-web-typography](book-web-typography/SKILL.md) | own text (clean-room) | [book-refactoring-ui](../docs/cleanroom/book-refactoring-ui/) |
+| [dev-docs-style](dev-docs-style/SKILL.md) | own text (clean-room) | [book-made-to-stick](../docs/cleanroom/book-made-to-stick/) |
+| [drift-audit](drift-audit/SKILL.md) | own text (clean-room) | [drift-audit](../docs/cleanroom/drift-audit/) |
+| [finish-gate-review](finish-gate-review/SKILL.md) | own text (clean-room) | [apple-hig-guide](../docs/cleanroom/apple-hig-guide/) |
+| [incident-runbooks](incident-runbooks/SKILL.md) | own text (clean-room) | [incident-runbooks](../docs/cleanroom/incident-runbooks/) |
+| [perf-triage](perf-triage/SKILL.md) | own text (clean-room) | [incident-runbooks](../docs/cleanroom/incident-runbooks/) |
+| [property-testing](property-testing/SKILL.md) | own text (clean-room) | [agent-evaluation](../docs/cleanroom/agent-evaluation/) |
+| [service-observability](service-observability/SKILL.md) | own text (clean-room) | [incident-runbooks](../docs/cleanroom/incident-runbooks/) |
+| [threat-model](threat-model/SKILL.md) | own text (clean-room) | [drift-audit](../docs/cleanroom/drift-audit/) |
+| [web-accessibility-audit](web-accessibility-audit/SKILL.md) | own text (clean-room) | [web-accessibility-audit](../docs/cleanroom/web-accessibility-audit/) |
+| [web-discoverability](web-discoverability/SKILL.md) | own text (clean-room) | [web-accessibility-audit](../docs/cleanroom/web-accessibility-audit/) |
+| [wf-architecture-optimization](wf-architecture-optimization/SKILL.md) | own text (clean-room) | [wf-architecture-optimization](../docs/cleanroom/wf-architecture-optimization/) |
+| [wf-create-app](wf-create-app/SKILL.md) | own text (clean-room) | [wf-create-app](../docs/cleanroom/wf-create-app/) |
+| [wf-create-website](wf-create-website/SKILL.md) | own text (clean-room) | [wf-create-app](../docs/cleanroom/wf-create-app/) |
+| [wf-design-code-architecture](wf-design-code-architecture/SKILL.md) | own text (clean-room) | [wf-architecture-optimization](../docs/cleanroom/wf-architecture-optimization/) |
+| [wf-improve-app](wf-improve-app/SKILL.md) | own text (clean-room) | [wf-improve-app](../docs/cleanroom/wf-improve-app/) |
+| [wf-improve-code-quality](wf-improve-code-quality/SKILL.md) | own text (clean-room) | [wf-improve-code-quality](../docs/cleanroom/wf-improve-code-quality/) |
+| [wf-improve-website](wf-improve-website/SKILL.md) | own text (clean-room) | [wf-improve-app](../docs/cleanroom/wf-improve-app/) |
+| [wf-remove-technical-debt](wf-remove-technical-debt/SKILL.md) | own text (clean-room) | [wf-improve-code-quality](../docs/cleanroom/wf-improve-code-quality/) |
+
+
+## Skill graph
+
+Each skill has a logic graph in `skills/<skill-name>/graph/logic.yaml`: its triggers, scenes with steps (or topics), typed links to other skills and findings. `horch skills read <id>` prints it after `SKILL.md` as a step map, and `--raw` prints `SKILL.md` alone. `horch skills graph check` validates every graph and `horch skills graph gaps` ranks what is missing. [docs/recipes/add-skill-graph.md](../docs/recipes/add-skill-graph.md) has the steps.
+
+`graph/` is metadata of horch, not copied text:
+
+- It is outside the `verbatim: true` file check. No `copied_files` entry lists it.
+- Its bytes do not count in the size budget, and its `.yaml` files pass the text-only rule.
+- It is outside `content_digest`, so editing it never makes the graph stale. It is inside `digest`, and the build still compiles it into the binary and every materialized bundle.
+- `horch teammates --check` fails on a bundled skill that no built-in teammate links.

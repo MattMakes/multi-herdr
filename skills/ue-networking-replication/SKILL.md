@@ -32,6 +32,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Iris, `net.Iris.UseIrisReplication` | [Iris Replication System](#iris-replication-system) |
 | 50+ connections, spatial relevancy | [Replication Graph](#replication-graph) |
 | `UNetDriver`, `UNetConnection`, disconnect detection | [Net Driver and Connections](#net-driver-and-connections) |
+| Proving a replicated property or RPC works | [Verify](#verify) |
 
 Worked end-to-end examples: [replication patterns](references/replication-patterns.md). RPC selection tables and verbatim engine RPC declarations: [RPC decision guide](references/rpc-decision-guide.md).
 
@@ -355,6 +356,8 @@ EPhysicsReplicationMode Mode = GetPhysicsReplicationMode();
 
 `PredictiveInterpolation` and `Resimulation` require Project Settings → Physics → Physics Prediction. Keep every interacting body on the same mode. For rollback-style networked physics use `UNetworkPhysicsComponent` (`Engine/Public/Physics/NetworkPhysicsComponent.h`) and the `FAsyncPhysicsTimestamp` handshake on `APlayerController` (`ClientSetupNetworkPhysicsTimestamp`, `ServerSendLatestAsyncPhysicsTimestamp`); collision and body setup belong to `ue-physics-collision`.
 
+Hand off pawn movement that must predict and roll back to `ue-mover` (Mover modes on the Network Prediction or ChaosMover backend), or to `ue-character-movement` for `UCharacterMovementComponent`. This section covers only simulated bodies that are not driven by a movement component.
+
 ## Iris Replication System
 
 Iris is the alternative replication backend (plugin `Iris`, Beta flag in 5.8; Epic's 5.8 notes call it production-ready for licensees). Runtime module `IrisCore` under `Source/Runtime/Net/Iris`, engine glue under `Engine/Public/Net/Iris`.
@@ -471,7 +474,16 @@ Prefer `AGameModeBase::Logout` for disconnect handling over polling connection s
 
 **`OnRep_` that is not idempotent:** relevancy changes re-send the full state and re-fire callbacks. Do not treat `OnRep_` as an "exactly once" event.
 
+## Verify
+
+1. Build the changed target and run its automation tests with `ue-build-verify`. Check: 0 build errors, and exact test counts.
+2. Run Play In Editor with Net Mode "Play As Client" and 2 players. Trigger the change on 1 client. Check: the server and the other client show the new property value or the RPC effect, and an owner-only property or Client RPC reaches only the owning client.
+3. For a bandwidth change, enter `stat net` in that session, or capture a trace with `-NetTrace=1` (`ue-testing-debugging`, profiling commands). Check: the numbers before and after the change are in your report.
+
 ## Related Skills
+
+- `ue-build-verify` — builds the target and runs the automation tests in Verify
+- `ue-testing-debugging` — `stat net`, network tracing and automation tests for a replication regression
 
 - `ue-cpp-foundations` — `UPROPERTY`/`UFUNCTION` specifier reference, module includes, reflection basics
 - `ue-gameplay-framework` — `AGameModeBase` (server only), `AGameStateBase`/`APlayerState` replication scope, `APawn` possession
@@ -481,6 +493,6 @@ Prefer `AGameModeBase::Logout` for disconnect handling over polling connection s
 - `ue-async-threading` — off-thread work feeding replicated state, task graph and async patterns
 - `ue-serialization-savegames` — persisting state that outlives a session, `NetSerialize` vs `Serialize`
 - `ue-gameplay-tags-messaging` — native and ini gameplay tags, containers, queries and the async message system
-- `ue-mover` — the Mover plugin: movement modes, layered moves and rollback networking
+- `ue-mover` — the Mover plugin: movement modes, layered moves and rollback networking; hand off predicted pawn movement to it (Physics Replication)
 - `ue-physics-collision` — collision channels, traces, overlaps and Chaos physics
 - `ue-world-level-streaming` — World Partition, level streaming, data layers and travel

@@ -1,11 +1,14 @@
+pub mod catch_up;
 pub mod finish;
 pub mod git;
+pub mod idle_nudge;
 pub mod import;
 pub mod map;
 pub mod model;
 pub mod orchestrator;
 pub mod orchestrator_heartbeat;
 pub mod outbox;
+pub mod presence;
 pub mod prestage;
 pub mod runs;
 pub mod schema;

@@ -78,8 +78,9 @@ SHA-3 uses a completely different internal construction (Keccak sponge) from SHA
 
 **❌ Wrong: Using MD5 or SHA-1 for any security purpose**
 
+Never: MD5 collision resistance is ~2^18 operations (seconds on commodity hardware).
+
 ```swift
-// NEVER — MD5 collision resistance is ~2^18 operations (seconds on commodity hardware)
 let broken = Insecure.MD5.hash(data: data)
 
 // SHA-1 fell to chosen-prefix collisions in 2020 (~$45,000 GPU time)
@@ -258,8 +259,9 @@ For quantum resilience, prefer `.bits256`. Grover's algorithm halves effective s
 
 **❌ Wrong: Raw password as key material**
 
+Never: passwords have ~20-40 bits of entropy, not 256.
+
 ```swift
-// NEVER — passwords have ~20-40 bits of entropy, not 256
 let key = SymmetricKey(data: "MyPassword123".data(using: .utf8)!)
 // Trivially brute-forceable via dictionary attack — no computational cost barrier, no salt
 ```
@@ -327,8 +329,9 @@ HKDF follows RFC 5869 and supports one-shot `deriveKey()` and two-phase `extract
 
 **❌ Wrong: Hardcoding keys in source code**
 
+Never: extractable via `strings` command on the binary.
+
 ```swift
-// NEVER — extractable via `strings` command on the binary
 let key = SymmetricKey(data: Data(base64Encoded: "c2VjcmV0S2V5MTIzNDU2Nzg5MDEyMzQ1Ng==")!)
 ```
 
@@ -344,23 +347,28 @@ CommonCrypto's C API requires manual buffer allocation, unsafe pointer managemen
 
 ### Hashing: CC_SHA256 → SHA256
 
+Avoid: Legacy CommonCrypto — unsafe pointers, manual buffer sizing.
+
 ```swift
-// ❌ Legacy CommonCrypto — unsafe pointers, manual buffer sizing
 import CommonCrypto
 var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
 data.withUnsafeBytes { bytes in
     CC_SHA256(bytes.baseAddress, CC_LONG(data.count), &digest)
 }
+```
 
-// ✅ CryptoKit — one line, type-safe
+Prefer: CryptoKit — one line, type-safe.
+
+```swift
 import CryptoKit
 let digest = SHA256.hash(data: data)
 ```
 
 ### Encryption: CCCrypt (AES-CBC) → AES.GCM
 
+Avoid: Legacy CommonCrypto — AES-CBC, unauthenticated, manual IV, buffer math.
+
 ```swift
-// ❌ Legacy CommonCrypto — AES-CBC, unauthenticated, manual IV, buffer math
 import CommonCrypto
 var outputBuffer = [UInt8](repeating: 0, count: data.count + kCCBlockSizeAES128)
 var numBytesEncrypted = 0
@@ -371,9 +379,13 @@ let status = CCCrypt(
     dataBytes, data.count,
     &outputBuffer, outputBuffer.count, &numBytesEncrypted
 )
-// ⚠️ Still need to add HMAC separately for integrity!
+```
 
-// ✅ CryptoKit — one line, authenticated, automatic nonce
+Warning: you still need to add HMAC separately for integrity.
+
+Prefer: CryptoKit — one line, authenticated, automatic nonce.
+
+```swift
 import CryptoKit
 let sealedBox = try AES.GCM.seal(data, using: key)
 ```
@@ -382,14 +394,18 @@ The critical architectural shift: CommonCrypto's `CCCrypt` provides AES-CBC (una
 
 ### HMAC: CCHmac → HMAC
 
+Avoid: Legacy CommonCrypto — C-style pointers.
+
 ```swift
-// ❌ Legacy CommonCrypto — C-style pointers
 import CommonCrypto
 var hmac = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
 CCHmac(CCHmacAlgorithm(kCCHmacAlgSHA256),
        keyBytes, keyData.count, dataBytes, data.count, &hmac)
+```
 
-// ✅ CryptoKit — generic, type-safe, constant-time verification built in
+Prefer: CryptoKit — generic, type-safe, constant-time verification built in.
+
+```swift
 import CryptoKit
 let mac = HMAC<SHA256>.authenticationCode(for: data, using: key)
 let valid = HMAC<SHA256>.isValidAuthenticationCode(mac, authenticating: data, using: key)

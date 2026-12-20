@@ -11,10 +11,12 @@ metadata:
 
 Never assume a generated or edited mesh is correct. Check it with numbers, then look at it.
 
+Run the scripts with the execution model of `blender-core`: headless, `python <skills_dir>/blender-core/scripts/run_in_blender.py --blend asset.blend <skills_dir>/blender-asset-qa/scripts/qa_check.py -- --objects Body`, or the raw form `blender -b asset.blend --factory-startup --python-exit-code 1 -P scripts/qa_check.py -- ...`. In a live MCP session, import the module and call `qa_check.run(...)` or `review_shots.run(...)`.
+
 ## Procedure
 1. **Automated check**, passing one asset's objects together:
    `scripts/qa_check.py -- --objects Body Head Hat --profile game`
-   Profiles: `game` (default), `render` (lenient), `print` (watertight required), `roblox` (20k tris/mesh, watertight, no n-gons, ≤4 influences).
+   Profiles: `game` (default), `render` (lenient), `print` (watertight required), `roblox` (20k tris/mesh, watertight: open boundary and non-manifold edges are errors, no n-gons, ≤4 influences, every UV inside 0–1).
 2. **Fix every `errors` entry** (table below), then re-run until `"pass": true`. Each warning must be either fixed or explicitly accepted, with the reason reported to the user.
 3. **Visual check, always**:
    - Live: MCP `look` with `mode="angles"` on the targets, once in `material`/`solid` shading and once in `wireframe`. Use `xray` for internals.
@@ -57,3 +59,4 @@ Never assume a generated or edited mesh is correct. Check it with numbers, then 
 - `--tol` is the contact tolerance for detached parts. Raise it for chunky kitbash.
 - `--no-modifiers` checks the base mesh. By default the evaluated (modifier) result is checked, which is what gets exported.
 - Above `--max-tris` (300k), the z-fight and floating checks are skipped. Check high-poly sources per part instead.
+- `--no-uv` skips the UV checks (for a high-poly bake source or a print mesh that has no UVs). The `roblox` profile also fails any UV outside 0–1 (`uv_oob_pct` above 0); the other profiles do not check UV bounds.

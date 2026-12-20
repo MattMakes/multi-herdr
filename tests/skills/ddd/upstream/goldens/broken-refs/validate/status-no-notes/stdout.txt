@@ -1,0 +1,22 @@
+DDD workspace: <DDD_DIR>
+project=mealkit mode=auto depth=light scale_target={"deployables_min": 1, "deployables_max": 3, "teams": 1, "notes": "solo dev"}
+step        status    json  open Q  err  warn  updated
+understand  done      yes   1       0    0     <TS>
+discover    done      yes   1       0    0     <TS>
+decompose   done      yes   1       1    0     <TS>
+strategize  done      yes   1       0    0     <TS>
+connect     done      yes   1       0    0     <TS>
+organise    done      yes   1       0    0     <TS>
+balance     pending   -     0       0    0     
+define      done      yes   1       0    1     <TS>
+code        done      yes   1       0    0     <TS>
+contracts   done      yes   3       0    0     <TS>
+next: ddd-balance
+
+1 error(s):
+  [decompose] bounded_contexts[subscriptions].owns_events: unknown reference 'subscription-teleported'
+
+1 warning(s):
+  [define] predecessor 'balance' artifact missing — step was bootstrapped without it?
+
+RESULT: FAIL

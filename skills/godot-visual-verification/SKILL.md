@@ -13,6 +13,9 @@ bash "<skill-dir>/scripts/capture.sh" <project> res://main.tscn 2 /abs/out/shot.
 ```
 
 `<skill-dir>` is the folder of this file. Then make 1 sheet with `frames.py` of skill `video-qa`.
+The script is `scripts/frames.py` in the folder of skill `video-qa`, which sits next to this
+skill's folder: `<skill-dir>/../video-qa/scripts/frames.py`. Check: `test -f` on that path. If the
+file is missing, load skill `video-qa`, or report that no sheet was made.
 Read the sheet, not each frame. Use these scripts before you write a capture tool.
 
 Target engine: **Godot 4.7**. The GDScript block parses on 4.7.2. The Python scripts use the
@@ -87,6 +90,9 @@ The anchor procedure: one reviewed set of before and after captures for one chan
 12. **No window at all.** When no window is possible, build a reference image from the shipped
     sprites and write "visual check not verified" in the report. Do not report a look as checked
     from headless output.
+13. **Report.** Name each capture command you ran, each renderer and window size, and each image
+    you reviewed with its 1 line. Name each check you did not run and why (for example "visual
+    check not verified: no window"). Check: each claim about a look in the report names an image.
 
 ## Capture scripts
 
@@ -109,7 +115,7 @@ Check exit 0, then look at the output. `<out>.log` has the engine log.
 
 ## Pitfalls
 
-The full table has about 90 rows. Read `references/pitfalls.md` when a capture is blank, frozen,
+The full table has 93 rows. Read `references/pitfalls.md` when a capture is blank, frozen,
 the wrong size, the wrong renderer, or noisy, or when a gate flakes or a layout test is unstable.
 The rows below are the ones that cost the most time.
 

@@ -1,0 +1,362 @@
+{
+  "base": "empty",
+  "files": {
+    "manifest.json": {
+      "project": "integration",
+      "depth": "deep"
+    },
+    "02-discover/discover.json": {
+      "actors": [
+        {
+          "id": "user",
+          "name": "User"
+        }
+      ],
+      "external_systems": [
+        {
+          "id": "bank",
+          "name": "Bank"
+        }
+      ],
+      "events": [
+        {
+          "id": "e-a"
+        },
+        {
+          "id": "e-b"
+        },
+        {
+          "id": "e-c"
+        }
+      ],
+      "commands": [
+        {
+          "id": "c-a"
+        },
+        {
+          "id": "c-b"
+        },
+        {
+          "id": "c-c"
+        },
+        {
+          "id": "c-d"
+        }
+      ],
+      "policies": [
+        {
+          "id": "P1",
+          "when": "e-a",
+          "then": [
+            "c-b"
+          ]
+        },
+        {
+          "id": "P2",
+          "when": "e-a",
+          "then": [
+            "c-c",
+            "c-a",
+            "c-x"
+          ]
+        },
+        {
+          "id": "P3",
+          "when": "e-z",
+          "then": [
+            "c-b"
+          ]
+        },
+        {
+          "id": "P4",
+          "when": "e-a",
+          "then": [
+            "c-d"
+          ]
+        }
+      ]
+    },
+    "03-decompose/decompose.json": {
+      "bounded_contexts": [
+        {
+          "id": "a",
+          "name": "A",
+          "owns_events": [
+            "e-a"
+          ],
+          "owns_commands": [
+            "c-a"
+          ]
+        },
+        {
+          "id": "b",
+          "name": "B",
+          "owns_events": [
+            "e-b"
+          ],
+          "owns_commands": [
+            "c-b"
+          ]
+        },
+        {
+          "id": "c",
+          "name": "C",
+          "owns_events": [
+            "e-c"
+          ],
+          "owns_commands": [
+            "c-c"
+          ]
+        },
+        {
+          "id": "d",
+          "name": "D",
+          "owns_commands": [
+            "c-d"
+          ]
+        },
+        {
+          "id": "e",
+          "name": "E"
+        }
+      ],
+      "relationships": [
+        {
+          "id": "R1",
+          "upstream": "a",
+          "downstream": "b",
+          "pattern": "customer-supplier"
+        },
+        {
+          "id": "R2",
+          "upstream": "b",
+          "downstream": "c",
+          "pattern": "partnership"
+        },
+        {
+          "id": "R3",
+          "upstream": "a",
+          "downstream": "c",
+          "pattern": "conformist"
+        },
+        {
+          "id": "R4",
+          "upstream": "a",
+          "downstream": "d",
+          "pattern": "conformist"
+        },
+        {
+          "id": "R5",
+          "upstream": "c",
+          "downstream": "d",
+          "pattern": "open-host-service"
+        },
+        {
+          "id": "R6",
+          "upstream": "b",
+          "downstream": "d",
+          "pattern": "published-language"
+        },
+        {
+          "id": "R7",
+          "upstream": "d",
+          "downstream": "a",
+          "pattern": "conformist"
+        },
+        {
+          "id": "R8",
+          "upstream": "a",
+          "downstream": "e",
+          "pattern": "customer-supplier"
+        },
+        {
+          "id": "R10",
+          "upstream": "b",
+          "downstream": "e",
+          "pattern": "separate-ways"
+        }
+      ]
+    },
+    "05-connect/connect.json": {
+      "flows": [
+        {
+          "id": "F1",
+          "steps": [
+            {
+              "seq": 1,
+              "from": "a",
+              "to": "b",
+              "message": "c-b",
+              "kind": "command",
+              "sync": true,
+              "via": "http"
+            },
+            {
+              "seq": 2,
+              "from": "b",
+              "to": "a",
+              "message": "c-a",
+              "kind": "command",
+              "sync": true,
+              "via": "http"
+            },
+            {
+              "seq": 3,
+              "from": "b",
+              "to": "c",
+              "message": "c-c",
+              "kind": "command",
+              "sync": true,
+              "via": "grpc"
+            },
+            {
+              "seq": 4,
+              "from": "c",
+              "to": "b",
+              "message": "c-b",
+              "kind": "command",
+              "sync": true,
+              "via": "grpc"
+            }
+          ]
+        },
+        {
+          "id": "F2",
+          "steps": [
+            {
+              "seq": 1,
+              "from": "a",
+              "to": "c",
+              "message": "e-a",
+              "kind": "event",
+              "sync": false,
+              "via": "message-bus"
+            },
+            {
+              "seq": 2,
+              "from": "c",
+              "to": "a",
+              "message": "e-c",
+              "kind": "event",
+              "sync": false,
+              "via": "message-bus"
+            },
+            {
+              "seq": 3,
+              "from": "c",
+              "to": "d",
+              "message": "c-d",
+              "kind": "command",
+              "sync": false,
+              "via": "in-process"
+            },
+            {
+              "seq": 4,
+              "from": "b",
+              "to": "d",
+              "message": "c-d",
+              "kind": "command",
+              "sync": false,
+              "via": "in-process"
+            },
+            {
+              "seq": 5,
+              "from": "d",
+              "to": "a",
+              "message": "c-a",
+              "kind": "command",
+              "sync": true,
+              "via": "http"
+            }
+          ]
+        }
+      ],
+      "messages": [],
+      "integration_patterns": [
+        {
+          "relationship": "R1",
+          "mechanism": "in-process-call",
+          "assumed_distance": "separate-deployable"
+        },
+        {
+          "relationship": "R2",
+          "mechanism": "async-events",
+          "assumed_distance": "same-deployable"
+        },
+        {
+          "relationship": "R3",
+          "mechanism": "shared-db",
+          "assumed_distance": "far"
+        },
+        {
+          "relationship": "R4",
+          "mechanism": "batch"
+        },
+        {
+          "relationship": "R5",
+          "mechanism": "sync-api",
+          "assumed_distance": "same-deployable"
+        },
+        {
+          "relationship": "R6",
+          "mechanism": "async-events",
+          "assumed_distance": "same-deployable"
+        },
+        {
+          "relationship": "R9",
+          "mechanism": "sync-api"
+        },
+        {
+          "relationship": "R8",
+          "mechanism": "sync-api"
+        },
+        {
+          "relationship": "R10",
+          "mechanism": "batch"
+        }
+      ],
+      "parties": [
+        {
+          "id": "bank",
+          "kind": "external-system"
+        },
+        {
+          "id": "depot",
+          "kind": "place"
+        },
+        {
+          "id": "clerk",
+          "kind": "actor"
+        }
+      ],
+      "coupling_concerns": [
+        {
+          "id": "CC1",
+          "contexts": [
+            "a",
+            "user"
+          ],
+          "saga_candidate": true
+        },
+        {
+          "id": "CC2",
+          "contexts": [
+            "b"
+          ]
+        }
+      ],
+      "open_questions": [
+        {
+          "id": "Q1",
+          "text": "Blocking one",
+          "blocking": true
+        },
+        {
+          "id": "Q2",
+          "text": "Not blocking",
+          "blocking": false
+        }
+      ]
+    }
+  }
+}

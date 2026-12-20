@@ -143,16 +143,20 @@ class ComplicationController: NSObject, CLKComplicationDataSource, CLKComplicati
 
 ## Previews: before → after
 
+Before: PreviewProvider + WidgetPreviewContext (iOS 14):
+
 ```swift
-// Before - PreviewProvider + WidgetPreviewContext (iOS 14):
 struct Widget_Previews: PreviewProvider {
     static var previews: some View {
         MyWidgetView(entry: .sample)
             .previewContext(WidgetPreviewContext(family: .systemSmall))
     }
 }
+```
 
-// After - the #Preview macro (Xcode 15 / iOS 17):
+After: the #Preview macro (Xcode 15 / iOS 17):
+
+```swift
 #Preview(as: .systemSmall) { MyWidget() } timeline: { Entry.sample }
 ```
 

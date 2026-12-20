@@ -57,7 +57,7 @@ static func read(path: String) -> Dictionary:
 | Data source | `store_var(..., full_objects)` / `get_var(allow_objects)` |
 |---|---|
 | Player saves in `user://`, cloud saves, shared saves, mods, downloads | `false`, always |
-| A fixture your own build tool wrote and the player cannot edit | `true` only if you must, with a comment that says why |
+| A fixture your own build tool wrote and the player cannot edit | `true` only if you must, behind a named helper/constant with an ADR or test that pins why |
 
 With `allow_objects = true`, the decoder can build Objects, and an Object can carry a script. A crafted save file then runs code in the game. This is the same risk SKILL.md names for `.tres` and `.res` files. `bytes_to_var()` is the safe in-memory decoder; `bytes_to_var_with_objects()` has the same risk as `allow_objects = true`.
 

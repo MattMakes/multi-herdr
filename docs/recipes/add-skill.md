@@ -21,7 +21,10 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
    in `skills/<id>/references/*.md`. Only `.md` and `.txt` files; `SKILL.md`
    at most 12 KiB; the whole directory at most 160 KiB. Check:
    `skills_bundled_size_budget` and `skills_bundled_text_only` in
-   `crates/horch-core/tests/skills_catalog.rs`.
+   `crates/horch-core/tests/skills_catalog.rs`. A skill that must ship
+   scripts is added by name to `EXEMPT_FROM_TEXT_ONLY` there, and a licence
+   file by its exact path to `ALLOWED_LICENCE_FILES` (today only the
+   `elkjs` licence of `ddd-orchestrate`). Ask before you edit either list.
 2. Do not register it in Rust. `crates/horch-core/build.rs` embeds every file
    under `skills/` on the next build. Check:
    `cargo build --workspace --bins && ./target/debug/horch skills show <id>`
@@ -46,13 +49,68 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
    is the kind (see the list at the top of that file). Check: read it.
 5. Attach the skill. Choose 1:
    - By name, to specific teammates: add `<id>` to their `skills:` list.
-     This is how the design skills and `orchestrate` attach. Check:
+     This is how the design skills and `orchestrate` attach. `orchestrate`,
+     `skill-creator` and `ddd-orchestrate` are orchestrator-only
+     (`ORCHESTRATOR_ONLY_SKILLS`): no other teammate may name them. Check:
      `./target/debug/horch teammates --check`.
+   - As an offered skill: add `<id>` to a teammate's `available_skills:`.
+     It is in the bundle, and the worker loads it only when a step needs it.
+     A book skill attaches only this way (see [Code rules, book skills and workflows](#code-rules-book-skills-and-workflows)).
    - To a phase, for every teammate in that phase: add `<id>` to
      `phase_skills` in `crates/horch-core/src/skills/selection.rs`, and
      update the table in `docs/phase-skills.md`. Check:
      `./target/debug/horch skills --phase <phase> --json` lists it.
-6. Run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
+6. Write the logic graph `skills/<id>/graph/logic.yaml`, and link the skill
+   to at least 1 teammate (step 5). Follow
+   [add-skill-graph.md](add-skill-graph.md). Check:
+   `./target/debug/horch skills graph check --skill <id>` and
+   `./target/debug/horch teammates --check`. The second fails on a skill that
+   no built-in teammate links.
+7. Run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
+
+## Code rules, book skills and workflows
+
+- **Code rules.** `skills/code-standard/SKILL.md` is the single fleet
+  authority for code rules ([ADR 0228](../adr/0228-code-standard-is-the-single-code-authority.md)).
+  A skill that touches code names `code-standard` and adds only what is
+  specific to its subject. It never restates or contradicts a rule of
+  `code-standard`. The project's `AGENTS.md` and linters win over both.
+- **Book skills.** A `book-*` skill turns the method
+  of 1 book into steps, in our own text
+  ([ADR 0226](../adr/0226-book-skills-load-lazily-and-lose-conflicts.md)).
+  Its `SKILL.md` states, before the first `##` heading, that `code-standard`
+  (or our own skills) and the rules of the project win when the book says
+  something else. A teammate names it only in `available_skills`, with an
+  informational link, never in `skills` or `skills_when`. No bundled file
+  holds a shop, affiliate or referral link. Checks: `fu_c03_*`, `fu_c04_*`
+  and `fu_c05_*` in `crates/horch-core/tests/skills_catalog.rs`.
+- **Workflows.** A skill is a workflow when it ships
+  `references/workflow.md`, which starts with `<!-- horch-workflow: 1 -->`
+  and holds an intake, a table of phases and 1 brief for each phase
+  ([ADR 0227](../adr/0227-workflows-are-marked-by-references-workflow-md.md)).
+  Its id starts with `wf-` (`fu_c02_*`). It links to its phase skills only
+  with informational links. Check: `./target/debug/horch workflow plan <id>`
+  prints the intake and the phases, and `horch skills graph check --skill
+  <id>` validates the file.
+- **Gating links.** A `skill_links` entry with `class: gating` that is not
+  `conflicts_with` adds its target to every bundle that holds the skill, as
+  an offered skill, transitively
+  ([ADR 0224](../adr/0224-skill-bundles-close-over-explicit-gating-edges.md)).
+  Set it only when a step of the skill needs the target.
+
+## The `graph/` folder
+
+`skills/<id>/graph/` is metadata of horch, not text of the skill:
+
+- It is outside the `verbatim: true` file check. A verbatim skill does not
+  list `graph/logic.yaml` in `copied_files`.
+- Its bytes do not count in the 12 KiB and 160 KiB size budget, and it may be
+  a `.yaml` file although the rest of the skill is `.md` and `.txt` only.
+- It is outside `content_digest`, the digest that decides if the logic graph
+  is stale. Edit the graph alone and it stays fresh; edit `SKILL.md`,
+  `references/` or `scripts/` and it is stale (a warning, never a failure).
+- It is inside `digest` and inside every materialized skill bundle, so a worker
+  reads the step map from its bundle.
 
 ## Files this recipe touches
 
@@ -60,6 +118,7 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
 |---|---|---|
 | `skills/<id>/SKILL.md` | the skill | required |
 | `skills/<id>/references/*.md` | deep material | optional |
+| `skills/<id>/graph/logic.yaml` | the logic graph | required |
 | `skills/copied.json` | 1 entry | required |
 | `skills/README.md` | 1 row | required |
 | `teammates/<name>.md` | `skills:` entry | when attached by name |
@@ -104,11 +163,19 @@ A verbatim skill is an unchanged copy. Use it when a skill is good as it is
   then `oracle_launch_matches`), and check `git status` (see
   [testing-and-gates.md](../testing-and-gates.md#horch_bless)).
 
+## Verification
+
+Type `/validate-skill <id>` in an operator session. It runs the horch checks
+and searches for the skill and ends with a short report of what to fix
+(`.claude/skills/validate-skill/SKILL.md`).
+
 ## Gotchas
 
 - A skill must work in every harness that exposes skills. Say "a browser
   tool, if available", not a tool name of one CLI.
 - Never tell the worker to start a subagent or a nested agent CLI.
+- `skills/orchestrate/SKILL.md` is a few bytes under its 12 KiB budget. A
+  pointer to a new orchestrator skill there needs other text removed.
 - Antigravity exposes no skills. A teammate on `antigravity` that names a
   skill is refused at spawn.
 

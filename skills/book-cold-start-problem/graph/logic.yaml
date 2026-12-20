@@ -1,0 +1,123 @@
+schema_version: 1
+skill: book-cold-start-problem
+source_digest: "sha256:e3f8e5120469d305c2a6e312530679127a12ed1c23738453eb1aa6ec50a28e33"
+kind: procedure
+category: product
+intent: >-
+  Advise on launching and growing a product that gets better with every
+  extra participant: check that the method applies, score a launch plan
+  from 0 to 10 with the changes that reach 10, and give phase advice. The
+  references cover the first small network and its size, the value moment
+  and the empty state, the scarce hard side, expansion and per-group
+  metrics, stall diagnosis and niche defense, honesty rules, and checklists.
+triggers:
+  - phrase: "launch a two-sided marketplace or social app"
+    when: "the request asks how to start a product that needs other users to be useful"
+    depth: 0
+    source: {file: SKILL.md, section: "Step 0: check that the skill applies"}
+  - phrase: "chicken-and-egg problem or critical mass"
+    when: "one side of the network is empty or too thin"
+    depth: 0
+    source: {file: references/first-network.md, section: Filling an empty side}
+  - phrase: "score a launch or expansion plan for a networked product"
+    when: "the request wants a rating of a launch or growth plan"
+    depth: 0
+    source: {file: references/scoring.md}
+  - phrase: "how big must the first group be"
+    when: "the request asks for the size or choice of the first community"
+    depth: 1
+    source: {file: references/first-network.md, section: [Pick 1 small group, How big the first group must be]}
+  - phrase: "win sellers, drivers, hosts or creators"
+    when: "the request is about the scarce side that limits matching"
+    depth: 1
+    source: {file: references/hard-side.md}
+  - phrase: "a mature networked product stopped growing"
+    when: "growth slowed or a rival attacks a niche"
+    depth: 1
+    source: {file: references/stalls-and-defense.md, section: [Diagnosing a stall, Defending against a niche attack]}
+  - phrase: "fake users or fake activity to look busy"
+    when: "the request asks for a deceptive launch tactic"
+    depth: 1
+    source: {file: references/honesty.md, section: Tactics you never recommend}
+skill_links:
+  - type: composes_with
+    target: product-requirements
+    class: informational
+    when: ["the launch plan must become a requirement set"]
+    reason: "product-requirements turns the chosen launch plan into scoped, testable requirements."
+  - type: composes_with
+    target: decision-options
+    class: informational
+    when: ["the operator must pick the first group or the next market"]
+    reason: "decision-options frames the choice between candidate groups for the operator."
+  - type: composes_with
+    target: book-blue-ocean-strategy
+    class: informational
+    when: ["the product also needs a distinct position against rivals"]
+    reason: "book-blue-ocean-strategy shapes the offer; this skill plans how its network starts and grows."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Confirm the method fits and get the plan."
+    entry_conditions: ["a launch or growth question"]
+    exit_conditions: ["the method fits", "the users, the launch width and the tracked numbers are known"]
+    steps:
+      - id: check-fit
+        when: "always"
+        do: "Ask whether 1 user gets more value when more people join; if not, say the method does not fit and give no score."
+        check: "no score is given for a product without network value"
+        source: {file: SKILL.md, section: "Step 0: check that the skill applies"}
+      - id: get-plan
+        when: "the plan or its 3 facts are missing"
+        do: "Ask for the target users on each side, the launch width and the numbers tracked today; in a fleet, ask the orchestrator."
+        check: "no score is given before the 3 facts arrive"
+        needs: [check-fit]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: "Step 1: get the plan"}
+  - id: reason
+    type: REASON
+    goal: "Score the plan and give phase advice."
+    entry_conditions: ["the method fits"]
+    exit_conditions: ["a score with changes or a direct answer to a narrow question exists"]
+    steps:
+      - id: score-plan
+        when: "the request is a review or a score"
+        do: "Check the 7 criteria, pick the band, and give 1 whole number with the changes to reach 10."
+        check: "the score is 1 whole number and each failed or thin criterion has 1 change"
+        needs: [get-plan]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scoring.md}
+      - id: phase-advice
+        when: "the question matches a phase"
+        do: "Open the reference that matches the question and answer from it, with the arithmetic shown for any size or metric."
+        check: "every metric is per sub-network and every figure is called an example"
+        needs: [check-fit]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 3: give advice for the phase the user is in"}
+  - id: verify
+    type: VERIFY
+    goal: "Check the answer against the rules."
+    entry_conditions: ["an answer is drafted"]
+    exit_conditions: ["the rules hold"]
+    steps:
+      - id: check-rules
+        when: "always"
+        do: "Check that no fake users or activity are proposed, temporary incentives step down, complaints are fixed at the cause, metrics are per group, and no link is present."
+        check: "every rule in the list holds"
+        source: {file: SKILL.md, section: Rules that apply to every answer}
+  - id: finalize
+    type: FINALIZE
+    goal: "Give the answer in the review shape."
+    entry_conditions: ["the rules hold"]
+    exit_conditions: ["the answer is in the review order or answers the narrow question"]
+    steps:
+      - id: report
+        when: "always"
+        do: "Answer in order: fit, score with 1 reason, numbered changes, then any metric or size the user needs; for a narrow question answer it directly."
+        check: "the answer follows the answer shape"
+        needs: [check-rules]
+        source: {file: SKILL.md, section: Answer shape}
+findings: []

@@ -20,6 +20,8 @@ mod context_prime;
 mod context_readers;
 #[path = "context_roster.rs"]
 mod context_roster;
+#[path = "ddd_fleet.rs"]
+mod ddd_fleet;
 #[path = "execution_plan.rs"]
 mod execution_plan;
 #[path = "execution_store.rs"]
@@ -78,8 +80,14 @@ mod r_telemetry_core_context;
 mod r_workspace_arrange;
 #[path = "routing.rs"]
 mod routing;
+#[path = "skill_graph/mod.rs"]
+mod skill_graph;
+#[path = "skill_search_rank.rs"]
+mod skill_search_rank;
 #[path = "skills_catalog.rs"]
 mod skills_catalog;
+#[path = "start_together_rank.rs"]
+mod start_together_rank;
 #[path = "status_parked_disk.rs"]
 mod status_parked_disk;
 #[path = "taskledger_queue.rs"]
@@ -90,6 +98,8 @@ mod telemetry_collect;
 mod telemetry_executions;
 #[path = "telemetry_invocations.rs"]
 mod telemetry_invocations;
+#[path = "telemetry_query_agents.rs"]
+mod telemetry_query_agents;
 #[path = "telemetry_query_events.rs"]
 mod telemetry_query_events;
 #[path = "telemetry_query_invocations.rs"]
@@ -136,6 +146,8 @@ mod w4_145_build_script_pins;
 mod w5_status_words_scan;
 #[path = "common/warm.rs"]
 mod warm;
+#[path = "workflow_gates.rs"]
+mod workflow_gates;
 
 #[test]
 fn every_test_file_is_built() {

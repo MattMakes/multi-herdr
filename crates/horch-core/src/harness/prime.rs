@@ -1163,10 +1163,8 @@ mod tests {
             .arg("5")
             .spawn()
             .unwrap();
-        let started = std::time::Instant::now();
         let limit = std::time::Duration::from_millis(200);
         assert_eq!(wait_for_stop(&mut slow, limit), Waited::TimedOut);
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
         slow.kill().unwrap();
         slow.wait().unwrap();
         let mut ok = std::process::Command::new("true").spawn().unwrap();

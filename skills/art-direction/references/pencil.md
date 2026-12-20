@@ -4,7 +4,8 @@ Load this file only when a Pencil design tool is available in your session and t
 
 ## Session start
 
-1. `get_editor_state()`: see which document is open and what is selected. If it fails, Pencil is not running; report that and continue without mockups.
+0. Look for the Pencil tools (`get_editor_state`, `batch_design`) in your tool list. When they are absent, stop reading this file: write "mockups: no Pencil tool" in the contract and in your report, and continue without mockups.
+1. `get_editor_state()`: see which document is open and what is selected. If it fails, Pencil is not running: write "mockups: Pencil not running" in the contract and in your report, and continue without mockups.
 2. `open_document("<path>.pen")`: open the target file. A path that does not exist creates a new document.
 3. `get_guidelines(topic=...)`: `"landing-page"` for marketing pages, `"web-app"` for app screens, add `"table"` for data tables.
 4. `set_variables({...})`: load the contract tokens (color roles, fonts, spacing). Variables do not persist between sessions or between files; set them on every `open_document`.

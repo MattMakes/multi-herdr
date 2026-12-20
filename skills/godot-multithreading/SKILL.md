@@ -7,7 +7,7 @@ description: Use when running work off the main thread — WorkerThreadPool, Thr
 
 Run expensive work off the main thread without corrupting the scene tree. Prefer `WorkerThreadPool` for short parallel jobs; reach for `Thread`/`Mutex`/`Semaphore` only when you need a long-lived worker.
 
-> **Related skills:** **godot-optimization** for profiling before threading, **godot-assets-pipeline** for asset import, **godot-csharp-godot** for C# specifics, **godot-gdscript-advanced** for async/await pitfalls.
+> **Related skills:** **godot-optimization** for profiling before threading, **godot-assets-pipeline** for asset import, **godot-csharp-godot** for C# specifics, **godot-gdscript-advanced** for async/await pitfalls, **godot-perf-measure** for paired timing, **godot-procedural-generation** for threaded chunk builds.
 
 ---
 
@@ -159,31 +159,29 @@ public partial class Worker : Node
 }
 ```
 
-Thread creation is slow (especially on Windows) — pre-create before heavy work, not just-in-time. Over-locking mutexes is also costly.
-
 ---
 
 ## 4. Handing results back: call_deferred / set_deferred
 
 ### GDScript
 
+From a worker thread, avoid the first call and prefer the second:
+
 ```gdscript
-# Unsafe from a worker thread:
 world.add_child(enemy)
-# Safe:
 world.add_child.call_deferred(enemy)
 ```
 
 ### C# Equivalent
 
+Prefer the `MethodName` StringName constant, not `"AddChild"`:
+
 ```csharp
-// Unsafe from a worker thread:
 world.AddChild(enemy);
-// Safe — use the MethodName StringName constant, NOT "AddChild":
 world.CallDeferred(Node.MethodName.AddChild, enemy);
 ```
 
-In C#, `CallDeferred("AddChild")` fails — the deferred/`Call`/`Connect` APIs use Godot's snake_case names. Prefer the `Node.MethodName.*` constants (avoids the pitfall and an allocation).
+In C#, `CallDeferred("AddChild")` fails — the deferred/`Call`/`Connect` APIs use Godot's snake_case names. Prefer the `Node.MethodName.*` constants.
 
 ---
 
@@ -304,3 +302,4 @@ private void OnComputed(int result) => GD.Print($"Done: {result}");
 - [ ] Threads joined (`wait_to_finish` / `Join`) before the owning node frees
 - [ ] No GPU calls, no AStar sharing, no same-resource loads across threads
 - [ ] Threaded loads poll status before calling `load_threaded_get`
+- [ ] Gain measured and races checked (references/pitfalls.md, section 6)

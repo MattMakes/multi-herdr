@@ -4,7 +4,7 @@ Adds 3D acoustics on top of positional players: occlusion behind walls, reverb a
 
 > ← Back to [SKILL.md](../SKILL.md). Player node basics are in SKILL.md section 4.
 
-All code targets Godot 4.7.
+The code is GDScript only. In C#, use the same classes with PascalCase members (`AudioStreamPlayer3D.AttenuationFilterCutoffHz`, `Camera3D.DopplerTracking`).
 
 ---
 
@@ -191,3 +191,11 @@ func _on_cull_timer_timeout() -> void:
 ```
 
 Connect a `Timer` (for example 0.5 s, autostart) to `_on_cull_timer_timeout`.
+
+## Verify
+
+1. Move the listener behind a wall from a source. `attenuation_filter_cutoff_hz` drops to the blocked value, and the sound is duller by ear.
+2. Walk into a reverb or bus-override `Area3D`. The player's bus changes. If it does not, check that `area_mask` on the player is not `0` (the 4.7 default).
+3. Fly a fast source past the camera. The pitch rises, then falls. If not, check `doppler_tracking` on both the source and the `Camera3D`.
+4. Walk on each surface. Each surface plays its own footstep set.
+5. Leave a culled source behind. It stops after the cull timer, and it resumes when you return.

@@ -1,0 +1,31 @@
+{
+  "task_id": "20261216-005127-3beca4",
+  "fetched_at": "2026-12-16T00:51:27+00:00",
+  "source": {
+    "kind": "local",
+    "name": "skills-3",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "46034acdd7e9b37715d7d463cb77892911d2814cf714d07e43deacabc1f1d788",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "agent-evaluation",
+      "renamed_from": null,
+      "sha256": "dae2b5e2ad5162da7156d7682d9796f6c0598c2ef0040bce8d66d45c79181b10"
+    },
+    {
+      "name": "property-testing",
+      "renamed_from": null,
+      "sha256": "14f9f9f76bb54b63bf3377b45d7d1b421b31f0b0fad1a2d32a024ffa33513464"
+    }
+  ],
+  "gate2": "pass"
+}

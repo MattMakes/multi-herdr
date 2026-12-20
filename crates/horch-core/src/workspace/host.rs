@@ -246,7 +246,7 @@ impl PaneHost {
 
     pub fn pane_ended(&self, pane: &str) -> bool {
         match &self.inner {
-            Inner::Herdr(_) => false,
+            Inner::Herdr(h) => h.pane_ended(pane),
             Inner::Hc(h) => h.pane_ended(pane),
         }
     }
@@ -309,6 +309,13 @@ impl PaneHost {
         match &self.inner {
             Inner::Herdr(h) => h.pane_focus_walk(tab, target),
             Inner::Hc(h) => h.pane_focus_walk(tab, target),
+        }
+    }
+
+    pub fn agent_focus(&self, pane: &str) -> Result<()> {
+        match &self.inner {
+            Inner::Herdr(h) => h.agent_focus(pane),
+            Inner::Hc(h) => h.agent_focus(pane),
         }
     }
 

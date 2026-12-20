@@ -25,7 +25,15 @@ With the decisions settled, propose architectural options with trade-offs. For e
 Lead with your recommendation and explain why.
 
 ### Step 3: Write the whole design, then ask once
-Write the whole design (scene tree, signal map, data flow) without stopping between sections. Do not ask for approval after each section. List the open items: choices you could not settle from the code, the decision record or the plan. Send **one** `QUESTION:` to the orchestrator that lists them, each with your recommended answer. Work on the settled parts while you wait for the reply.
+Write the whole design (scene tree, signal map, data flow) without stopping between sections, in the four-part format of section 6. Save it in a `DESIGN.md` file next to the root scene, unless the project's agent instructions or plan name another place. Do not ask for approval after each section. List the open items at the end of that file: choices you could not settle from the code, the decision record or the plan, each with your recommended answer.
+
+Then ask once:
+
+- **An orchestrator runs this session:** send **one** `QUESTION:` that lists the open items with their recommended answers. Work on the settled parts while you wait for the reply.
+- **No orchestrator, and a person is in the session:** ask that person the same list in 1 message.
+- **No one to ask (an unattended run):** take each recommended answer, mark it `assumed` in the open-items list of the design file, and continue.
+
+When the answer arrives, update the design file and remove each settled item from the list.
 
 ### Step 4: Prepare for implementation
 
@@ -58,7 +66,7 @@ If you already know exactly what nodes you need and how they connect, skip this 
 
 ## 2. Scene Tree Planning
 
-Sketch the scene tree on paper (or in a comment block) before opening the Godot editor. The goal is to answer three questions for every node:
+Sketch the scene tree on paper (or in the design file of section 6) before opening the Godot editor. The goal is to answer three questions for every node:
 
 1. **What does this node own?** (data, child nodes, visual representation)
 2. **What does this node do?** (its single responsibility)
@@ -164,7 +172,7 @@ Work through this checklist before creating your first node.
 
 ## 6. Design Output Format
 
-Capture your design in a comment block at the top of the root script, or in a `DESIGN.md` file next to the scene. A complete design entry has four parts: a **scene tree ASCII diagram**, a **node responsibilities table**, a **signal map** (signal → source → consumer → payload), and a **data flow** trace showing how a triggering event propagates through the tree.
+Capture your design in a `DESIGN.md` file next to the root scene, or in the place that the project's agent instructions or plan name (Step 3 writes it). Do not put the design in a comment block in a script. A complete design entry has four parts: a **scene tree ASCII diagram**, a **node responsibilities table**, a **signal map** (signal → source → consumer → payload), and a **data flow** trace showing how a triggering event propagates through the tree.
 
 See [references/example-chest.md](references/example-chest.md) for a fully worked four-part entry built around the `Chest` interactable.
 

@@ -126,6 +126,12 @@ each shape again at the new scale.
 6. Navigation: bake for the new geometry.
 7. Audio, particles, UI that points at world positions.
 8. Run the parse check and the tests (`godot-build-verify`) after each step.
+9. Escalate the visual work. A headless worker cannot bake 3D models into
+   sprites, take screenshots or judge lighting (see "Headless limits"). For a
+   sprite bake, write the plan first: model list, views, frame size,
+   `pixels_per_meter` and output folder ([references/3d-to-2d.md](references/3d-to-2d.md),
+   section 7). Then send 1 `QUESTION:` that asks for the operator run and
+   names the plan and each scene that needs a visual check.
 
 ## Headless limits
 
@@ -148,6 +154,7 @@ visual checks, sprite bakes).
 
 ## Related skills
 
-`godot-version-migration`, `godot-2d-essentials`, `godot-3d-essentials`,
+`godot-scene-files` (rewrite `.tscn` files by hand), `godot-build-verify`
+(the parse check and tests of step 4), `godot-version-migration`, `godot-2d-essentials`, `godot-3d-essentials`,
 `godot-physics-system`, `godot-camera-system`, `godot-player-controller`,
 `godot-ai-navigation`, `godot-audio-system`, `godot-math-essentials`.

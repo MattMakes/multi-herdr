@@ -27,7 +27,7 @@
 All architectural and product decisions below are final:
 
 - **UI design**: Mockup D (`ai_docs/designs/telemetry-ui/mock-d.html`) is the visual and interaction reference: 6 views (`Overview`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`), 2 right-edge fly-out drawers (`Session detail`, `Teammate detail`), 1 modal dialog (`Set usage`), global 35-day time brush, global filter bar with removable chips, dark default theme with light theme toggle.
-- **Server host & concurrency**: The HTTP server runs inside the singleton telemetry collector process. Crate: `tiny_http` (synchronous, fixed thread pool, SSE for live updates). No async runtime (`tokio`, `async-std`, `smol`, `futures` remain forbidden by `crates/horch-core/tests/nfr.rs` `nfr_09_no_async_runtime_deps`).
+- **Server host & concurrency**: The HTTP server runs inside the singleton telemetry collector process. An own HTTP/1.1 server on `std::net::TcpListener` (1 thread per connection, SSE for live updates, [ADR 0207](../adr/0207-the-telemetry-server-serves-each-connection-on-its-own-thread.md)). No HTTP server crate. No async runtime (`tokio`, `async-std`, `smol`, `futures` remain forbidden by `crates/horch-core/tests/nfr.rs` `nfr_09_no_async_runtime_deps`).
 - **Front-end stack**: Plain ES modules and CSS under `crates/horch/ui/`, embedded into the `horch` binary via `include_bytes!`. No Node/npm/Vite build step. All charts are rendered with own SVG (zero vendored JS libraries), matching `mock-d.html` directly so the binary ships zero third-party JS and all charts inherit CSS custom property themes.
 - **Teammate invocations**: `horch spawn` and `horch fleet` append 1 JSON line per launch attempt to `<state_root>/telemetry/invocations-YYYY-MM.jsonl`. Outcomes: `spawned`, `substituted`, `refused`, `launch_failed`. Retention: 400 days.
 - **Quota history**: Append-only `<state_root>/telemetry/quota-history-YYYY-MM.jsonl`. Retention: 400 days.
@@ -35,14 +35,16 @@ All architectural and product decisions below are final:
 - **Network & write security**: Listener binds `127.0.0.1` only. Port preference: previous port in `telemetry/server.json`, then `4690..=4699`, then port `0`. Address and token live in `telemetry/server.json` (mode `0600`). Every request validates `Host`; every `POST` validates `X-Horch-Token` and `Origin`.
 - **Discovery & CLI**: `horch fleet` prints `telemetry: http://127.0.0.1:<port>/`. New subcommands: `horch telemetry url`, `horch telemetry open`. Existing commands `horch usage`, `horch quota`, `horch cost`, and `horch route` remain supported.
 - **TUI removal**: `ratatui`, `crossterm`, `crates/horch/src/cmd/telemetry/view.rs`, `screen.rs`, and `horch telemetry render` are removed in the final implementation ticket, after the web UI passes end-to-end tests and covers every field in Section 8.
-- **Project invariants**: Never read, set, or depend on `ANTHROPIC_API_KEY`. Never persist prompt text, message content, account IDs, emails, or credentials (`TEL-11`). Maintain collector memory budget `<= 320 B/event` (`nfr_02_the_store_keeps_little_per_event`). Update `crates/horch-core/tests/nfr.rs` and `scripts/check-deps.sh` whenever runtime crates are added (`tiny_http`) or removed (`ratatui`, `crossterm`).
+- **Project invariants**: Never read, set, or depend on `ANTHROPIC_API_KEY`. Never persist prompt text, message content, account IDs, emails, or credentials (`TEL-11`). Maintain collector memory budget `<= 320 B/event` (`nfr_02_the_store_keeps_little_per_event`). Update `crates/horch-core/tests/nfr.rs` and `scripts/check-deps.sh` whenever runtime crates are added or removed (`ratatui`, `crossterm`).
 
 ### 1.3 Out of scope
 
 - Non-loopback binding (`0.0.0.0`, LAN access), user authentication/sign-in, or TLS.
 - Alerting, webhooks, or push notifications.
 - Editing `policy.json` from the UI (System view shows effective policy read-only).
-- Storing or displaying per-turn prompt text, tool inputs, or tool outputs.
+- Storing or displaying per-turn prompt text, tool inputs, or tool outputs. This includes the text on a pane's screen.
+- Replying to an agent or answering an approval from the page. The Agents view only moves focus to the pane.
+- Raising the terminal window after a jump. herdr has no call for it.
 
 ---
 
@@ -62,7 +64,7 @@ All architectural and product decisions below are final:
   │   ├─ Build Snapshot (with merged pools) -> write snapshot.json if changed
   │   ├─ Record TickSample into ring buffer (last 180 ticks)
   │   └─ Swap/update Arc<RwLock<SharedState>> & notify SSE broadcast hub
-  └─ HTTP server (`tiny_http` on 127.0.0.1:<port>, writes telemetry/server.json)
+  └─ HTTP server (`server/http.rs` on 127.0.0.1:<port>, writes telemetry/server.json)
       ├─ GET  /                      index.html (injects CSRF token meta + server URL)
       ├─ GET  /assets/*              embedded ES modules & CSS (include_bytes!)
       ├─ GET  /api/snapshot          snapshot + overrides + server/system metadata
@@ -96,12 +98,14 @@ All architectural and product decisions below are final:
 | `crates/horch/src/cmd/recipes.rs` | Modified | Append 1 `Invocation` row for orchestrator launch and respawn; print `telemetry: http://127.0.0.1:<port>/` on fleet start; set `HORCH_INVOKED_BY=horch` for worktree steward |
 | `crates/horch/src/cmd/taskledger_spawn.rs` | Modified | Pass `HORCH_INVOKED_BY=horch` in `CliSpawn::spawn` for reviewer and comment-remover spawns |
 | `crates/horch/src/cmd/quotacmd.rs` | Modified | Implement `horch quota set` and `horch quota clear`; print `(manual)` in `horch quota` |
-| `crates/horch/src/cmd/telemetry/server.rs` | New | `tiny_http` server, port selection, `server.json` read/write/cleanup, `Host`/`Origin`/`X-Horch-Token` validation, all `/api/*` handlers, SSE hub, embedded static asset router |
+| `crates/horch/src/cmd/telemetry/server.rs` | New | HTTP server (`server/http.rs`), port selection, `server.json` read/write/cleanup, `Host`/`Origin`/`X-Horch-Token` validation, all `/api/*` handlers, SSE hub, embedded static asset router |
 | `crates/horch/src/cmd/telemetry/mod.rs` | Modified | Wire HTTP server into collector loop, headless collector status pane, `ensure` handshake printing `telemetry: http://127.0.0.1:<port>/`, `telemetry url`, `telemetry open`, `(manual)` in `pool_table` |
 | `crates/horch/src/main.rs` | Modified | Add `Quota` subcommands (`set`, `clear`) and `TelemetrySub` variants (`Url`, `Open`); remove `Render` in final TUI removal unit |
+| `crates/horch-core/src/telemetry/query/agents.rs` | New | `agent_rows` and `agent_workspaces`: the pure rows of the Agents view from the live rows, their records and the panes the pane host listed |
+| `crates/horch/src/cmd/telemetry/server/agents.rs` | New | `GET /api/agents` and `POST /api/focus`: the only server code that calls a pane host |
 | `crates/horch/ui/**` | New | Embedded web application: `index.html`, `styles.css`, `app.js`, `api.js`, `state.js`, `charts.js`, `format.js`, `views/*.js`, `drawers/*.js` |
-| `crates/horch/Cargo.toml` | Modified | Add `tiny_http`; remove `ratatui` and `crossterm` in final TUI removal unit |
-| `crates/horch-core/tests/nfr.rs` & `scripts/check-deps.sh` | Modified | Add `tiny_http` to `horch` allowlist; remove `ratatui` and `crossterm` in final TUI removal unit |
+| `crates/horch/Cargo.toml` | Modified | Remove `ratatui` and `crossterm` in final TUI removal unit |
+| `crates/horch-core/tests/nfr.rs` & `scripts/check-deps.sh` | Modified | Remove `ratatui` and `crossterm` in final TUI removal unit |
 | `teammates/_base/fleet-orchestrator.md` & `crates/horch/tests/golden_prompts.rs` | Modified | Add telemetry URL note & sanctioned golden block; note in worker base that workers do not run `horch quota set` |
 | `crates/horch/src/cmd/telemetry/view.rs`, `screen.rs` | Removed (final ticket) | Removed after parity & e2e checks pass |
 | `crates/horch-e2e/tests/telemetry_ui*.rs` | New | Hermetic API, SSE, security, override, invocation, and start-wiring tests |
@@ -524,19 +528,20 @@ Every query entry point in `horch_core::telemetry::query` is a pure function tak
 
 ## 6. HTTP server and API contract (`crates/horch/src/cmd/telemetry/server.rs`)
 
-### 6.1 Server architecture (`tiny_http`)
+### 6.1 Server architecture (`server/http.rs`)
 
-- Dependency: `tiny_http = "0.12"` (or latest 0.12.x with default features, no TLS/async) in `crates/horch/Cargo.toml` ONLY. Update `crates/horch-core/tests/nfr.rs` (`nfr_05_no_new_runtime_crates`) and `scripts/check-deps.sh`.
+- No HTTP server crate: `server/http.rs` parses HTTP/1.1 on a `std::net::TcpListener` ([ADR 0207](../adr/0207-the-telemetry-server-serves-each-connection-on-its-own-thread.md)).
 - Bind address: `127.0.0.1:<port>` ONLY.
 - Threading:
-  - 1 acceptor thread looping on `server.recv_timeout(Duration::from_millis(250))` checking `SHUTDOWN`.
-  - 4 worker threads serving standard `GET` / `POST` requests via a bounded channel (queue capacity 32; returns `503 Service Unavailable` if saturated).
+  - 1 acceptor thread. It gives each connection its own thread, at most 64 open connections; the 65th gets `503 Service Unavailable` without a wait on the acceptor thread.
+  - Each request head and body must arrive within 30 s of the previous reply, or of the connect. Else the connection closes.
+  - The parser refuses with `400`: a head over 16 KiB, more than 100 headers, a line without CRLF, a control byte other than tab, a header name that is not a token, `Transfer-Encoding`, 2 different `Content-Length` values, a `Content-Length` that is not only digits.
   - SSE connections (`GET /api/stream`) are handed off to dedicated lightweight stream threads (max 16 concurrent subscribers; returns `503` if limit reached) so long-lived streams never occupy request workers.
 
 ### 6.2 Security and headers
 
 **Host check (every request — GET and POST)**:
-- Require `Host` header to equal `127.0.0.1:<port>` or `localhost:<port>` (case-insensitive hostname, exact port match).
+- Require exactly 1 `Host` header, equal to `127.0.0.1:<port>` or `localhost:<port>` (case-insensitive hostname, exact port match). `Origin` and `X-Horch-Token` must also appear at most 1 time.
 - Otherwise return `403 Forbidden` with `{"error":"invalid Host header"}`.
 
 **Write protection (every POST request)**:
@@ -810,6 +815,22 @@ Returns `200 OK`, `application/json`:
 - Side effects: atomically writes `quota-overrides.json`, appends `source: "manual"` line(s) to `quota-history-YYYY-MM.jsonl`, immediately refreshes `SharedState.snapshot` with merged pools, and broadcasts an SSE `snapshot` event.
 - Response (`200 OK`): `{"ok": true, "pool": "claude", "reading": { "...merged PoolReading..." }, "overrides": { "...QuotaOverrides..." }}`.
 
+#### `GET /api/agents`
+Returns `200 OK`: `{"rows": [...]}`, 1 row per row of `snapshot.live` that has a record, sorted by state (`needs_input`, `working`, `idle`, `finished`), then project, role and record id.
+
+- Row fields: `record_id`, `role`, `teammate`, `via`, `kind`, `agent`, `model`, `project`, `run`, `phase`, `pool`, `task_head`, `cost_usd`, `unpriced_events`, `started_at`, `last_event_at`, `state`, `agent_status`, `backend`, `workspace_id`, `pane_id`, `reachable`.
+- The server asks the pane host of each record for 1 pane list per workspace (3 s limit per call). `reachable` is true when that list holds the record's pane. `agent_status` is the status the pane host reports for it (`idle`, `working`, `blocked`, `done`, `unknown`), else `null`.
+- `state`: `finished` when the execution is no longer live. Else `needs_input` for `blocked`, `working` for `working`, `idle` for `idle` and `done`. With no such status, the live row decides: `idle` when it is idle, else `working`.
+- A pane host that does not answer gives rows with `reachable: false`. The route still answers 200.
+
+#### `POST /api/focus`
+- Protected by `Host`, `Origin`, and `X-Horch-Token`.
+- Body: `{"record_id": "<id>"}`, with no other key. A body of another shape answers `400`.
+- The record must be in the live list: else `404` `{"error": "no live session ..."}`. A record with no pane answers `409`.
+- Runs `PaneHost::agent_focus` for the record's backend and pane: `herdr agent focus <pane>`, or `herdr-app do pane.focus` on hc.
+- Returns `200 OK`: `{"ok": true, "pane_id": "...", "backend": "herdr"}`. A pane host error answers `502` with the error text.
+- This is the only route that moves focus ([ADR 0210](../adr/0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md)).
+
 #### `POST /api/refresh`
 - Protected by `Host`, `Origin`, and `X-Horch-Token`.
 - Signals the tick thread to execute an immediate tick with forced quota probing (`Probing::Force`, respecting probe timeouts).
@@ -853,25 +874,28 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
 **Typography, spacing, layout**:
 - Fonts: `--body: system-ui, sans-serif`, `--mono: ui-monospace, monospace`, `--heading: ui-rounded, system-ui, sans-serif`.
 - `font-variant-numeric: tabular-nums` on `body`.
-- Type scale: `--xs: .8rem`, `--sm: .9rem`, `--base: 1rem`, `--lg: 1.25rem`, `--xl: 1.56rem`, `--display: 3.05rem` (`2.44rem` at `<= 540px`).
+- Type scale: `--xs: .75rem`, `--sm: .9rem`, `--base: 1rem`, `--lg: 1.25rem`, `--xl: 1.56rem`, `--display: 2.44rem` (`h1` is `2rem` at `<= 540px`). `h1` uses `letter-spacing: -.02em`.
+- Cards (`.card`) use a flat `--panel` background with no gradient.
+- Tables: a column with a number in any row is numeric. Its header and every cell, `—` included, align right. An empty string cell prints `—`. Header buttons have no inline padding, so a header lines up with its cells. An in-cell bar sits under the number at the cell bottom and does not move the text baseline; a value of `0` draws no bar. A focused row draws a 2px `--accent` ring on all 4 sides. `.clip` clips text at `12ch` and `.clip-wide` at `22ch`; the full value is in the tooltip.
 - Spacing: `--s1: 4px`, `--s2: 8px`, `--s3: 12px`, `--s4: 16px`, `--s6: 24px`, `--s8: 32px`, `--s12: 48px`; `--radius: 12px`; `--pill: 999px`; `--target: 44px` minimum interactive target height; max shell width `1600px`.
 - Breakpoints (verified in design critique at `390px`, `768px`, `1440px`):
-  - `<= 1100px`: nav wraps onto its own row (`order: 3; width: 100%`).
-  - `<= 860px`: `.hero-layout` and `.two-up` collapse to 1 column; `.stats` becomes 3 columns; horizontal padding reduces to `--s4`.
-  - `<= 540px`: stacked masthead/brush/heading; `.stats` and `.drawer-stats` become 2 columns; `.filters` becomes 2-column grid; `.drawer-tables` becomes 1 column; `#drawer` full-width `border-radius: 0`; charts horizontally scroll with `min-width: 540px`.
+  - `<= 1100px`: the masthead grid becomes 2 columns (brand, connection) and the nav takes its own row; the System `.two-up.pair-wide` collapses to 1 column.
+  - `<= 860px`: `.hero-layout` and `.two-up` collapse to 1 column; `.stats` becomes 3 columns; horizontal padding reduces to `--s4`; the first column of a `.table-scroll` table is sticky, except inside `.drawer-tables`. Wider screens have no sticky column.
+  - `<= 540px`: the masthead has 3 rows: brand, then status with the 3 buttons in 1 row, then the nav as 1 horizontally scrolling row with scroll snap and no scrollbar. The server URL is hidden. The active nav pill scrolls into view. Stacked brush/heading; `.stats` and `.drawer-stats` become 2 columns; `.filters` becomes 2-column grid with full-width selects; `.drawer-tables` becomes 1 column; `#drawer` full-width `border-radius: 0`; charts horizontally scroll with `min-width: 540px`. The page never scrolls sideways.
 - `@media (prefers-reduced-motion: reduce)`: disables all animations and transitions.
 
 ### 7.2 Global chrome, URL state, and interactions
 
-1. **Masthead (`<header>`)**:
+1. **Masthead (`<header>`)**: a 3-column grid (`1fr auto 1fr`) with `--s3` vertical padding, so the nav is centered on the page. The header holds the masthead, then the scope bar: the brush and, under it, the filter bar.
    - Left: Observatory SVG mark + `Observatory by horch` + live fleet/pane count summary (`N fleets · M live panes · HH:MMZ`).
-   - Center: `<nav aria-label="Telemetry views">` pill buttons: `Overview`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`.
-   - Right (`.connection`): server URL (`http://127.0.0.1:<port>`), live SSE status pill (`collector live` green / `reconnecting…` amber / `disconnected` red), `Refresh` button (`POST /api/refresh`, shows `Refreshing…` while in flight), and `Light`/`Dark` theme button.
+   - Center: `<nav aria-label="Telemetry views">` pill buttons: `Overview`, `Agents`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`. At `<= 1340px` the nav takes its own row under the masthead.
+   - Right (`.connection`): server URL (`http://127.0.0.1:<port>`), live SSE status pill (`collector live` green / `reconnecting…` amber / `disconnected` red), `Refresh` button (`POST /api/refresh`, shows `Refreshing…` while in flight), and `Light`/`Dark` theme button, and the `?` help button.
 2. **Global 35-day time brush (`.brush-wrap`)**:
    - Label `Time range` + `Drag to select · UTC`.
    - Interactive SVG (`1000×44`) plotting 35-day daily spend contour (`/api/series?metric=cost&bucket=1d&from=<now-35d>&to=<now>`).
-   - Pointer drag selects a custom `[from, to]` range (minimum 15 minutes); keyboard `ArrowLeft` / `ArrowRight` shifts the active window by 1 day; hover shows `Mon D · $X.XX` tooltip; footer row shows start date, selected range dates, and end date in UTC.
-3. **Global filter bar (`.filters`)**:
+   - Pointer drag selects a custom `[from, to]` range (minimum 15 minutes); keyboard `ArrowLeft` / `ArrowRight` shifts the active window by 1 day; hover shows `Mon D · $X.XX` tooltip; footer row shows start date, selected range dates joined by ` – `, and end date in UTC.
+3. **Global filter bar (`.filters`)**: in the header under the brush, as the 2nd row of the scope bar. At `> 1100px` the selects and the chips share 1 row.
+   - Each select is `14rem` wide and `Time` is `8rem` wide (`100%` at `<= 540px`).
    - Selectors: `Time` (`5h`, `Today`, `7d`, `30d`, plus `Brush selection` when custom), `Project` (`All projects` + disambiguated project names), `Pool` (`All pools` + pools), `Teammate` (`All teammates` + teammates).
    - Active filter chips (`.chips`): 1 removable chip (`<label> ×`) per active filter (including cross-filters like `date`, `hour`, `weekday`, `model`, `phase`, `run`, `plan`, `outcome`, `requested`, `ran_as`) and custom brush range.
    - **URL state sync**: View, time range (`range` or `from`/`to`), all active `filter` pairs, `stack`, and Explore pivot parameters (`metric`, `rows`, `cols`, `bucket`, `plot`) live in `window.location.search` (updated via `history.replaceState` / `pushState` on view change) so any view or pivot is bookmarkable and shareable across tabs.
@@ -879,9 +903,9 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
    - Clicking any chart segment (stream layer, stacked bar, heat map cell, calendar day cell, Sankey node/ribbon, pool name, model row, legend pill) adds that `key:value` filter to the global filter bar.
 5. **Keyboard shortcuts**:
    - `/` focuses the global filter bar (`#range`), when no input/select/textarea or modal dialog is focused.
-   - `g` followed by `o` (Overview), `p` (Pools), `t` (Teammates), `s` (Sessions), `e` (Explore), `Shift+S` or `y` (System) switches views.
+   - `g` followed by `o` (Overview), `a` (Agents), `p` (Pools), `t` (Teammates), `s` (Sessions), `e` (Explore), `Shift+S` or `y` (System) switches views.
    - `r` triggers `POST /api/refresh` (when no input/dialog is focused).
-   - `?` opens/closes a compact keyboard shortcuts help modal.
+   - `?` opens/closes a compact keyboard shortcuts help modal. It lists the shortcuts in 2 groups, `Views` and `Actions`, with 1 `<kbd>` for each key of a sequence.
    - `Esc` closes any open dialog/drawer; if none is open, clears the newest/all active cross-filters.
    - `Enter` on any focusable SVG mark (`tabindex="0"`) activates its click/filter/drawer action.
 6. **Tooltips, unpriced markers, and live SSE updates**:
@@ -894,10 +918,8 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
 #### View 1: Overview
 Answers: *What is the fleet doing and what does it cost right now?*
 
-- **Hero row (`.hero-layout`, 3fr / 1fr)**:
-  - **Spend over time** card: Hero figure (`$X.XX[*]` in selected range), `Stack by` selector (`teammate`, `phase`, `agent`, `project`, `plan`, `run`, `kind`, `model`, `pool`, `via`, `effort`), smooth SVG stream graph (`/api/series?metric=cost&by=<stack>`), interactive hover tooltips per bucket/layer, clickable legend pills to cross-filter.
-  - **Usage pools** rail: Link `Pool details ↗` -> Pools view. One `.gauge-row` per active pool (filtered by global pool filter; `google` shown when a reading or override exists): 64×64 SVG circular arc gauge (colored by pool state, displaying worst unscoped window `%` or `—`), clickable pool name (cross-filters), state badge (`ok`, `tight`, `exhausted`, `cooling`, `broken`, `unknown`, plus `manual` pill when overridden), subtitle (`<window> · <pace>× · <run-out forecast>` or pool note/error such as `no signal · public work only`).
-- **Insights strip (`.card.stats`, 6 tiles + top-plan subtitle/chip)**:
+- Order: heading, Insights strip, hero row, Live panes, 35-day spend calendar, Collector notices.
+- **Insights strip (`.card.stats`, 6 tiles + top-plan subtitle/chip)**: directly after the heading.
   1. `Spend today` (UTC midnight to now inside filters, updates live via SSE, `*` if unpriced)
   2. `Orchestrator share` (`orchestrator cost / total cost`)
   3. `Cache hit` (`cache_read / (cache_read + fresh)`)
@@ -905,13 +927,16 @@ Answers: *What is the fleet doing and what does it cost right now?*
   5. `Cost per DONE` (`cost of done sessions / done count`)
   6. `Invocations today` (all launch attempts since UTC midnight inside filters)
   - Plus `Top plan: <slug>` shown as a clickable filter chip in the strip/header when `insights.top_plan` is present (ensuring TUI parity).
+- **Hero row (`.hero-layout`, 3fr / 1fr)**: both cards stretch to the same height.
+  - **Spend over time** card: Hero figure (`$X.XX[*]` in `--ink` at `2rem`, followed by muted `in selected range`), `Stack by` selector (`teammate`, `phase`, `agent`, `project`, `plan`, `run`, `kind`, `model`, `pool`, `via`, `effort`), smooth SVG stream graph (`/api/series?metric=cost&by=<stack>`), interactive hover tooltips per bucket/layer, clickable legend pills to cross-filter. The legend shows the 10 largest layers and folds the rest into a `+N more` disclosure.
+  - **Usage pools** rail: Link `Pool details ↗` -> Pools view. One `.gauge-row` per active pool (filtered by global pool filter; `google` shown when a reading or override exists): 64×64 SVG circular arc gauge (colored by pool state, displaying worst unscoped window `%` or `—`), clickable pool name (cross-filters), state badge (`ok`, `tight`, `exhausted`, `cooling`, `broken`, `unknown`, plus `manual` pill when overridden), subtitle in up to 2 lines, each clipped to 1 line with the full text in the tooltip: line 1 `<window> · <pace>× · <run-out forecast>` or pool note/error such as `no signal · public work only`; line 2 `resets <date> <time>Z · <scope model> <window> <used>%`, plus the cooling time and the manual note. The pool name aligns with the top of the gauge. State badges are lowercase.
 - **Live panes** card:
   - Subtitle: `<N> of <M> panes in selection · <F> fleets · updates live`.
   - Sortable table backed by `snapshot.live` (filtered by global filters):
-    Columns: `Role` (swatch + `role`, with `>via` badge when substituted; button opens Session drawer), `Project` (disambiguated base name), `Model`, `Phase`, `Run / Plan` (shows `run` or `plan`, tooltip shows both), `Fresh`, `Cache read`, `Output`, `Cost` (`$` with `*` if unpriced), `Tokens/min`, `Pool state` (badge, e.g. `claude:tight`), `State` (`Live` / `Idle`; idle rows dimmed).
+    Columns: `Role` (swatch + `role`, with `>via` badge when substituted; button opens Session drawer), `Project` (disambiguated base name clipped by `.clip-wide`), `Model`, `Phase`, `Run / Plan` (shows `run` or `plan` clipped by `.clip-wide`, tooltip shows both), `Fresh`, `Cache read`, `Output`, `Cost` (`$` with `*` if unpriced), `Tokens/min`, `Pool state` (badge, e.g. `claude:tight`), `State` (`Live` / `Idle`; idle rows dimmed).
   - Numeric columns (`Fresh`, `Cache read`, `Output`, `Cost`, `Tokens/min`) update in place on SSE events.
 - **35-day spend calendar** card:
-  - 5-week × 7-day SVG heat map of daily UTC spend inside current non-time filters. Clicking a cell sets `date:<YYYY-MM-DD>` filter.
+  - Monday-first week × 7-day SVG heat map (`.chart.calendar`, max-width 720 px) of daily UTC spend inside current non-time filters, with a `Less` / `More` scale row. Clicking a cell sets `date:<YYYY-MM-DD>` filter.
 - **Collector notices** card:
   - Sortable table merging:
     - Unpriced models (`Signal: "Unpriced model"`, `Record: "<model> *"`, `Reason: "<N> event(s), <T> tokens not in $"`, `Seen (UTC)`)
@@ -921,28 +946,29 @@ Answers: *What is the fleet doing and what does it cost right now?*
 #### View 2: Pools
 Answers: *How close is each limit, when does it run out, and what overrides are active?*
 
-- **State legend** (`.lineup.meta`): badges for `ok`, `tight`, `exhausted`, `cooling`, `broken`, `unknown`.
+- **Closest limits** card (sortable table `pool-summary`, before the pool cards, filtered by global filters): 1 row per pool. Columns: `Pool` (a button that scrolls to the pool card and focuses it), `State` (badge), `Worst %` (the highest `Used` of the pool's windows), `Pace` and `Until reset` of that window. A pool without windows shows `—` in the last 3 columns. At `max-width: 540px` the table hides the `Until reset` column.
 - **1 card per pool** (filtered by global filters):
-  - Header: `<pool name>` + effective state badge + action buttons: `Set usage`, `Clear override` (disabled when no override active), `Mark exhausted`.
+  - Header: `<pool name>` + effective state badge as a pill (`.pool-card h2 .state`) + action buttons: `Set usage`, `Clear override` (disabled when no override active), `Mark exhausted`.
   - Active manual override banner when overridden: `manual` badge + hold (`until next probe` / `pinned`) + `set_at` + operator `note` (or forced state note).
-  - **Window grid (`.two-up`)**: 1 `.pool-window` card per window (all unscoped windows like `5h`, `7d` AND all model-scoped windows like `7d · fable`):
-    - Header: `<window label> window`, `Probe <probe_used>%` + `manual` badge when overridden (or `Manual window` when created on a keyless pool).
-    - 4-tile `.stats`: `Used` (`%`), `Pace` (`N.NN×`, tooltip: used share / elapsed share), `Headroom / hour` (`N.NN%`), `Until reset` (`Xd Yh` / `Xh Ym`).
+  - **Window grid (`.two-up`)**: 1 `.pool-window` card per active window (unscoped windows like `5h`, `7d` and model-scoped windows like `7d · fable`), sorted by `Used`, high to low. A window is idle when it has no reset time and no usage. The idle windows fold into 1 note under the grid: `No usage and no reset time: <window label>, ...`.
+    - Header: `<window label> window`, `Resets <Mon D HH:MMZ>`. A manual window shows `Probe <probe_used>% · Resets <...>` (or `Manual window · Resets <...>` when created on a keyless pool) + `manual` badge.
+    - 4-tile `.stats`: `Used` (`%`), `Pace` (`N.NN×`, tooltip: used share / elapsed share), `Headroom / hour` (`N.NN%`), `Until reset` (`Xd Yh` / `Xh Ym`). The first label aligns with the window heading.
     - **Burn-down SVG chart** (backed by `/api/quota/history?pool=<p>&window=<w>`):
       - `Actual` solid accent line (plotted from real `quota-history` points across the current window `[window_start, now]`; falls back to single current reading point if history just started).
       - `Ideal` dashed muted linear reference line (`0%` at window start -> `100%` at reset).
-      - `Forecast` dashed tight-colored line extending from `Now` at current pace to `Reset` (clamped at 100%).
+      - `Forecast` dashed tight-colored line extending from `Now` at current pace to `Reset` (clamped at 100%). It shows only after 5% of the window has elapsed.
       - `Manual override` green step segment (`--ok`, stroke-width 3) whenever a `source: "manual"` entry exists in the window, with hover tooltip `Manual override · <before>% -> <after>%`.
       - Vertical cooling-colored reset guide at `Reset`.
-    - Legend row: `Actual`, `Ideal`, `Forecast`, `Resets <Day HH:MMZ>`.
-  - Windowless pools (`opencode-zen`, `local`): display `No quota signal · <note/error>` (e.g. `* public work only`, `cooling until <time>`, or `pi --version exited 1`), unless a manual window was added via `Set usage`.
-  - **Top teammates by spend**: Top 5 teammates consuming this pool in the selected range (`/api/breakdown?by=teammate&filter=pool:<p>`), each a clickable button opening the Teammate detail drawer.
+      - The chart fits its box at every width (`.chart-scroll.fit`); it does not scroll sideways.
+  - 1 legend row per pool card, after the window grid (`.burn-legend`): a 16×2 line sample and the name for `Actual` (solid accent), `Ideal` (dashed muted), `Forecast` (dashed tight) and `Reset` (dotted cooling).
+  - Windowless pools (`opencode-zen`, `local`): display `No quota signal · <note/error>` (e.g. `* public work only`, `cooling until <time>`, or `pi --version exited 1`), unless a manual window was added via `Set usage`. A note that starts with `no signal` is written once: `No quota signal (<reason>)`.
+  - **Top teammates by spend**: Top 5 teammates consuming this pool in the selected range (`/api/breakdown?by=teammate&filter=pool:<p>`), each a clickable button opening the Teammate detail drawer. It comes after the windows. In a card with no active window, it comes before the idle or no-signal note.
 - **Override and refusal history** card:
   - Combined reverse-chronological table (limit 30, sortable) of manual quota history entries (`source == "manual"` from `/api/quota/history`) and refused invocations (`outcome == "refused"` from `/api/invocations?mode=rows&filter=outcome:refused`):
     Columns: `Time (UTC)`, `Pool`, `Action` (`Set usage` / `Mark exhausted` / `Clear override` / `Refused`), `Note`. Clicking a row cross-filters by `pool`.
 - **Set usage modal (`<dialog id="override">`)**:
   - Opened by `Set usage` button on a pool card.
-  - For each existing window of the pool: synchronized range slider (`0..100`) and numeric input (`0..100`, step `0.5` or `1`) initialized to current effective `%`.
+  - For each existing window of the pool: synchronized range slider (`0..100`, label `<window label> window used (%)`) and numeric input (`0..100`, step `0.5` or `1`, no visible label, `aria-label` `<window label> window percent`) initialized to current effective `%`. The 2 inputs share 1 centre line.
   - For windowless pools (e.g. `opencode-zen`): includes an optional `Window` selector (`5h`, `7d`, `custom`) + slider/number input so the operator can create a manual window.
   - `Reset time (UTC)` (`datetime-local`, optional — blank keeps probe reset time).
   - `Duration` select: `until next probe` (`until_probe`, default) or `pinned` (`pinned`).
@@ -956,13 +982,12 @@ Answers: *Who is invoked, how often, what happens to their spawns, and what do t
 
 - Coverage note in heading/subtitle when `invocations_complete_since` is later than `from`: `"Refusals and launch failures complete since <YYYY-MM-DD> UTC"`.
 - **Invocations per day** card:
-  - Stacked bar chart (`/api/invocations?mode=series&by=teammate`), subtitle `<N> launch attempts in selected range`, clickable bars and legend pills to cross-filter.
+  - Stacked bar chart (`1000×220`, `/api/invocations?mode=series&by=teammate`), subtitle `<N> launch attempts in selected range`, clickable bars and legend pills to cross-filter.
 - **Leaderboard** card:
-  - Sortable table with proportional in-cell background bars (`.cell-track` colored by teammate), joining `/api/invocations?mode=breakdown&by=requested` and `/api/breakdown?by=teammate`:
-    Columns: `Teammate` (button `swatch + name ↗` opens Teammate detail drawer), `Invocations`, `Share`, `Substituted`, `Refused`, `Launch failed`, `Tokens`, `Cost` (`*` if unpriced), `Cost / DONE`, `Cache hit`, `Median min`, `Trend` (88×24 SVG sparkline of daily/hourly invocations).
+  - Sortable table joining `/api/invocations?mode=breakdown&by=requested` and `/api/breakdown?by=teammate`. Only `Invocations` and `Cost` have in-cell bars (`.cell-track` colored by teammate, none for 0):
+    Columns: `Teammate` (button `swatch + name`, clipped to 22ch, opens Teammate detail drawer), `Invocations`, `Cost` (`*` if unpriced), `Cost share`, `Tokens`, `Cost / DONE`, `Cache hit`, `Median min` (`N.N` below 60, else a duration such as `1d 7h`), `Substituted`, `Refused`, `Launch failed`, `Trend` (88×24 SVG sparkline of daily/hourly invocations). Numeric columns align right, also when every value is `—`.
   - Clicking a row (outside the drawer button) cross-filters by `teammate`.
-- **Teammate trends** card (small multiples `.trend-grid`):
-  - One compact `.trend-card` button per active teammate showing swatch + name, full-width 36 px SVG sparkline, and `<N> invocations`. Clicking opens the Teammate detail drawer.
+  - The view has no separate trends card: the `Trend` column is the per-teammate sparkline.
 - **Requested -> ran as** card:
   - SVG Sankey ribbon flow chart (`/api/invocations?mode=flows`), `REQUESTED` nodes on left, `RAN AS / OUTCOME` nodes on right (`ran_as` teammate or `refused` / `launch_failed`), ribbon thickness proportional to count. Clicking a node/ribbon cross-filters by `requested`, `ran_as`, or `outcome`.
 - **Invocation rhythm** card:
@@ -974,43 +999,56 @@ Answers: *What did each pane do across the day and across all records?*
 - **Session timeline** card:
   - Header control: `Day (UTC)` `<input type="date">` bounded to `[from, to]`.
   - Scrollable SVG bubble-and-span timeline (`.timeline`, max-height 480 px) of sessions overlapping the chosen UTC day: 1 lane per session (`role` label on left), 3-hour UTC vertical guides (`00:00`..`24:00`), horizontal duration bar + start bubble sized by `sqrt(cost)` and colored by teammate. Clicking any lane opens the Session detail drawer.
-- **Live sessions** card:
-  - Same live table columns and in-place SSE updates as Overview `Live panes`, filtered by global filters + session search box. Clicking a row opens the Session detail drawer.
-- **Session records** card:
-  - Header control: `Search sessions` input (`q` param: matches role, teammate, via, agent, model, phase, plan, run, task, project).
-  - Sortable, paginated table (default 200 rows, with `Load more` / page controls when `total > limit`) with in-cell bars colored by teammate, backed by `/api/sessions`:
-    Columns: `Role` (swatch + `role`, with `>via` badge if substituted; opens Session drawer), `Teammate`, `Start (UTC)`, `Project`, `Model`, `Phase`, `Run / Plan`, `Fresh`, `Cache read`, `Output`, `Cost` (`*` if unpriced), `Minutes`, `State` (`Live` / `Idle` / `DONE` / `Closed` / `Failed`).
+- **Session records** card (second, before Live sessions):
+  - Header control: `Search sessions` input (`q` param: matches role, teammate, via, agent, model, phase, plan, run, task, project). Subtitle `<N> matching sessions`.
+  - Sortable, paginated table (default 200 rows, with page controls under the scroll box when `total > limit`), backed by `/api/sessions`. The scroll box is at most `min(70vh, 640px)` tall with a sticky header row. Only `Cost` has an in-cell bar colored by teammate:
+    Columns: `Role` (swatch + `role`, tooltip `role · teammate`, with `>via` badge if substituted; opens Session drawer), `Start (UTC)`, `Project`, `Model`, `Phase`, `Run / Plan` (clipped by `.clip-wide`), `Fresh`, `Cache read`, `Output`, `Cost` (`*` if unpriced), `Minutes`, `State` (`Live` / `Idle` / `DONE` / `Closed` / `Failed`).
+- **Live sessions** card (last):
+  - Same live table columns and in-place SSE updates as Overview `Live panes`, filtered by global filters + session search box. It shows the first 10 rows with a `Show all <N>` control, in the same scroll box as Session records. Clicking a row opens the Session detail drawer.
 
 #### View 5: Explore
 Answers: *Ad-hoc questions the fixed views do not answer.*
 
-- **Pivot builder** card:
+- **1 pivot card** (`.pivot-card`). Its toolbar row (`.pivot-toolbar`) holds the selects and `Export CSV` on the left (`.pivot-controls`, aligned to the bottom of the selects) and the plot toggle on the right. A note `<Metric> by <Rows> and <Columns> · UTC` and the result follow directly under it.
   - Controls:
     - `Metric`: `Cost`, `Tokens`, `Fresh`, `Cache read`, `Output`, `Events`, `Invocations`.
     - `Rows`: event dimensions (`teammate`, `via`, `phase`, `agent`, `model`, `effort`, `project`, `plan`, `run`, `kind`, `pool`, `role`) or invocation dimensions (`requested`, `ran_as`, `outcome`, `by`, `mode`, `project`, `run`, `pool`, `pool_state`, `teammate`, `agent`, `model`, `phase`).
     - `Columns`: `Time bucket` plus all dimensions valid for the selected metric.
     - `Time bucket`: `All`, `5m`, `Hour` (`1h`), `Day` (`1d`), `Week` (`1w`).
     - `Export CSV` button: downloads a real RFC 4180 `.csv` file (`horch-telemetry-<metric>-<rows>-<cols>.csv`) via `Blob` + object URL and shows a confirmation toast with row count and byte size.
-- **Results** card:
-  - Plot mode toggle buttons: `Table`, `Stacked bars`, `Lines`, `Heat map`.
+  - Plot mode toggle (`.segmented`, 1 joined control; a 2×2 grid at `<= 540px`): `Table`, `Stacked bars`, `Lines`, `Heat map`. `Lines` is disabled (title `Lines need Columns = Time bucket`) unless `Columns == Time bucket` with a bucket other than `All`; a `plot=lines` URL then falls back to `Stacked bars`.
   - Backed by `/api/series` (when `Columns == Time bucket`) or `/api/breakdown` / `/api/invocations?mode=breakdown` (2-key pivot).
-  - Table includes a `Total` rightmost column, sortable headers, and `*` unpriced markers.
+  - Table column order: the row label (clipped to 12ch, full name in the tooltip), `Total`, `Cost share` (cost metric only), then the value columns. A value cell of 0 with no unpriced events shows `—`; the CSV keeps `0` and its own column order (row label, values, `Total`). Sortable headers and `*` unpriced markers.
   - Clicking rows/bars/cells/legend items cross-filters the global filter bar.
   - All pivot controls are persisted in the URL query string.
 
 #### View 6: System
 Answers: *Is telemetry healthy, how fast are ticks, what files exist, and what settings are active?*
 
+- Order: Collector stats strip, Collector tick timing, then Effective policy and Data files & coverage side by side (`.two-up.pair-wide`, 1 column at `<= 1100px`), then Unread sessions. The brush stays on this view, so the layout does not move between views.
+- **Collector stats** strip (`.card.stats`):
+  - `Collector PID`, `Version`, `Uptime`, `Tick count`, `Last tick`, `Started (UTC)`.
 - **Collector tick timing** card:
-  - Header badge: `collector live` (or status).
-  - SVG line chart of recent tick durations (`server.tick_samples`, in milliseconds) with hover tooltips showing total ms and per-phase breakdown (`ledgers`, `resolve`, `read`, `append`, `cursor_save`, `quota`, `build`, `serialize`, `write`).
-- **Collector & policy stats** strip (`.card.stats`):
-  - `Collector PID`, `Version`, `Uptime`, `Tick count`, `Last tick (ms)`, plus all effective `policy.json` settings (`tick_ms`, `retention_days`, `probe_interval_min`, `probe_on_demand_age_min`, `stale_after_min`, `tight_used`, `exhausted_used`, `pace_factor`, `pace_min_used`, `headroom_ratio`, `opencode_cooldown_min`, `balance_mode`) in a compact read-only key-value table below the top stat strip.
+  - No `collector live` badge, because the masthead shows the stream status. A `collector error` badge and an alert show when `server.last_error` is set.
+  - SVG line chart (accent line, round ms axis steps) of recent tick durations (`server.tick_samples`, in milliseconds). Dots mark only the newest and the highest sample. Hover tooltips showing total ms and per-phase breakdown (`ledgers`, `resolve`, `read`, `append`, `cursor_save`, `quota`, `build`, `serialize`, `write`).
+- **Effective policy** card:
+  - All effective `policy.json` settings (`tick_ms`, `retention_days`, `probe_interval_min`, `probe_on_demand_age_min`, `stale_after_min`, `tight_used`, `exhausted_used`, `pace_factor`, `pace_min_used`, `headroom_ratio`, `opencode_cooldown_min`, `balance_mode`) in a read-only key-value list. Each key and value share 1 baseline, and the value is bold.
 - **Data files & coverage** card:
-  - Sortable table from `server.files` and `server.data_coverage`:
-    Columns: `File`, `Files` (count), `Size` (KiB/MiB), `Starts (UTC)` (earliest data timestamp), plus explicit callout of `Invocations complete since` (distinguishing backfilled rows from live-logged refusals).
+  - Sortable table from `server.files` and `server.data_coverage`, sized to its content (`width: auto; min-width: min(100%, 640px)`):
+    Columns: `File`, `Files` (count), `Size` (KiB/MiB), `Starts (UTC)` (earliest data timestamp), plus explicit callout of `Invocations complete since` (distinguishing backfilled rows from live-logged refusals) with `--s3` space under it.
 - **Unread sessions** card:
-  - Table of `snapshot.unread`: `Record ID`, `Role`, `Agent`, `Reason`.
+  - Table of `snapshot.unread`: `Role` (`—` when it equals the record id), `Agent`, `Reason`, `Last event (UTC)`, `Record ID` (first 8 characters in `--mono`, full id in the tooltip).
+
+#### View 7: Agents
+Answers: *Which pane needs me now, and how do I get to it?* It is the 2nd button of the nav. The mockup has no such view.
+
+- Backed by `GET /api/agents`, narrowed by the global filters. The time brush does not apply: the view shows the present.
+- A summary line counts each state: `<N> need input · <N> working · <N> idle · <N> finished`.
+- 1 card per state that has a row, in that order, titled `Needs input · <N>`, `Working · <N>`, `Idle · <N>`, `Finished · <N>`. No row at all gives 1 note.
+- Each card holds a sortable table with fixed column widths, so the columns of all cards line up:
+  Columns: `Session` (swatch + `role`, with `>via` badge; opens the Session detail drawer), `Task` (`task_head`, and under it what the pane host reports: `Waiting at an approval or a question`, `Working`, `At the prompt`, `At the prompt, not seen yet`), `Project`, `Model`, `Cost` (`*` if unpriced), `Age` (since `started_at`), `Last event`, `Pane`.
+- `Pane` holds a pill button `<pane id> ↗` when `reachable` is true. A click sends `POST /api/focus` and shows the toast `Herdr focused pane <id>. Switch to your terminal window.`, or `Jump failed: <error>`. A row that is not reachable shows the pane id as text with the reason in its tooltip.
+- On each SSE `snapshot` the view reads `/api/agents` again. It rewrites its part only when the markup changed, keeps the keyboard focus on the same Jump button, and drops an answer that is older than the newest request.
 
 ### 7.4 Fly-out drawers (`<dialog id="drawer">`)
 
@@ -1019,34 +1057,35 @@ Right-edge modal sheet (`width: min(720px, 100%)`, `height: 100dvh`), opens over
 #### Fly-out A: Session detail drawer
 Backed by `GET /api/session/<record_id>`.
 - Optional `← Back to <teammate>` button when opened from the Teammate detail drawer.
+Both drawers use 1 order: header with the primary action, a stat strip, the main chart, then the detail and the tables.
 - Header: eyebrow `Session detail`, heading button with teammate swatch + `role` (clicking opens the Teammate detail drawer), `Close` button.
-- **Identity grid (`.drawer-facts`, 2-column `<dl>`)**:
-  `Teammate`, `Via` (if substituted, with `substitution_reason`), `Agent`, `Model`, `Effort`, `Phase`, `Project`, `Run`, `Plan`, `Task` (`task_id` + `title`), `Pool`, `Pool state at spawn`, `Status`, `Total cost` (`*` if unpriced), `Started UTC`, `Duration`.
-- **Invocation record** card:
-  - Single-row table showing the linked `Invocation` fields (`Time (UTC)`, `Requested`, `Outcome`, `Reason`, `Pool`, `Pool state`, `Mode`, `Invoked by`, `Project`, `Run`, `Task`, `Launch ms`), or `"No invocation row recorded (predates invocation logging)"` if `null`.
+- **Summary strip (`.card.stats.drawer-stats.session-stats`, 4 tiles, 2 columns at `<= 540px`)**: `Status`, `Total cost` (`*` if unpriced), `Duration`, `Started UTC`.
+- **Identity grid (`.drawer-facts`, 3-column `<dl>`, 2 columns at `<= 540px`)**:
+  `Teammate`, `Via` (if substituted, with `substitution_reason`), `Agent`, `Model`, `Effort`, `Phase`, `Project`, `Run`, `Plan`, `Task` (`task_id` + `title`), `Pool`, `Pool state at spawn`.
 - **Tokens per turn** card:
   - Stacked bar SVG chart (`640×220`) per turn (`Turn 1`..`Turn N`) by token class (`input`, `cache_write_5m`, `cache_write_1h`, `cache_read`, `output`, plus `reasoning` shown in hover tooltip without double-counting output), with class legend. Subagent turns tagged in tooltip.
 - **Cumulative cost** card:
   - Line SVG chart (`640×220`) with right-edge end label (`Total USD`) and header figure (`$X.XX[*]`).
 - **Context size** card:
   - Line SVG chart (`640×220`) plotting per-turn `context_tokens` against a dashed `--tight` horizontal line at `context.threshold` (`Compaction threshold`), with header note `<current> / <threshold> tokens` (or `Context unreadable` when unavailable), plus markers for any `compactions` timestamps.
+- **Invocation record** card (last):
+  - Key-value list (`.kv`) of the linked `Invocation` fields (`Time (UTC)`, `Requested`, `Outcome`, `Reason`, `Pool`, `Pool state`, `Mode`, `Invoked by`, `Project`, `Run`, `Task`, `Launch ms`), or `"No invocation row recorded (predates invocation logging)"` if `null`.
 
 #### Fly-out B: Teammate detail drawer
 Backed by `/api/invocations` + `/api/breakdown` + `/api/sessions` filtered to `<teammate>` within the current global time window and filters.
-- Header: eyebrow `Teammate`, heading with swatch + teammate name, `Close` button.
+- Header: eyebrow `Teammate`, heading with swatch + teammate name, then the primary button `Filter the page to this teammate` (closes drawer and sets global `teammate` filter) and the `Close` button.
 - **Summary strip (`.card.stats.drawer-stats`, 6 tiles in 3×2)**:
-  `Invocations`, `Share of all invocations`, `Cost` (`*` if unpriced), `Cost per DONE`, `Cache hit`, `Median session minutes`.
+  `Invocations`, `Invocation share`, `Cost` (`*` if unpriced), `Cost per DONE`, `Cache hit`, `Median minutes` (`N.N` below 60, else a duration). Values align when a label wraps.
 - **Invocation trend** card:
   - Stacked bar SVG chart (`640×220`) of invocations over time stacked by `outcome` (`spawned`, `substituted`, `refused`, `launch_failed`).
+- **Requested as this teammate, ran as** card:
+  - Ranked proportional bar list (`.flow-list`) showing each `ran_as` target (or outcome) and count.
 - **Two-up tables (`.two-up.drawer-tables`)**:
   - `Outcomes`: sortable table of `Outcome` and `Invocations` count.
   - `Models`: sortable table of `Model`, `Sessions`, `Cost`, `Cache hit` (clicking a model closes drawer and cross-filters page by `model`).
-- **Requested as this teammate, ran as** card:
-  - Ranked proportional bar list (`.flow-list`) showing each `ran_as` target (or outcome) and count.
 - **Last 20 invocations** card:
   - Sortable table of the 20 most recent invocations where `requested == <teammate>`:
-    Columns: `Time (UTC)`, `Requested`, `Ran as` (clickable button opens Session detail drawer with `← Back to <teammate>` when `record_id` exists, else `—`), `Outcome`, `Reason`, `Pool`, `Pool state`, `Mode`, `Invoked by`, `Project`, `Run`, `Task`, `Launch ms`.
-- Footer action: primary button `Filter the page to this teammate` (closes drawer and sets global `teammate` filter).
+    Columns: `Time (UTC)`, `Ran as` (clickable button opens Session detail drawer with `← Back to <teammate>` when `record_id` exists, else `—`), `Outcome`, `Reason` (clipped by `.clip` at 12ch, full text in the tooltip), `Pool state`, `Model`.
 
 ---
 
@@ -1067,8 +1106,8 @@ Every field and interaction implemented in `crates/horch/src/cmd/telemetry/view.
 | `mod.rs:pool_table` | `5h` unscoped window `%` | Pools view `5h window` card + Overview gauge (when primary/worst) |
 | `mod.rs:pool_table` | `7d` unscoped window `%` | Overview `Usage pools` gauge + Pools view `7d window` card |
 | `mod.rs:pool_table` | `scoped` (model-scoped window e.g. `fable 3%`) | Pools view dedicated window card (`7d · fable`) + Overview gauge tooltip/subtitle |
-| `mod.rs:pool_table` | `state` (`ok`, `ok*`, `TIGHT`, `EXHAUSTED`, `COOLING`, `BROKEN`, `UNKNOWN`) + semantic color | Overview `Usage pools` badge + Pools view pool header badge + state legend |
-| `mod.rs:pool_table` | `resets` (short UTC time / `cooling_until`) | Pools view window `Until reset` stat & `Resets <time>` legend + Overview gauge subtitle |
+| `mod.rs:pool_table` | `state` (`ok`, `ok*`, `TIGHT`, `EXHAUSTED`, `COOLING`, `BROKEN`, `UNKNOWN`) + semantic color | Overview `Usage pools` badge + Pools view pool header badge + `Closest limits` state column |
+| `mod.rs:pool_table` | `resets` (short UTC time / `cooling_until`) | Pools view window `Until reset` stat & `Resets <time>` window header + Overview gauge subtitle |
 | `mod.rs:pool_table` | `headroom/h` (min unscoped headroom/h `%`) | Pools view window `Headroom / hour` stat |
 | `mod.rs:zen_row` | `no signal` / `* public work only` note | Overview `Usage pools` card note + Pools view card note |
 | `mod.rs:no_window_row` | Windowless pool `error` / `reason` / `no reading` | Overview `Usage pools` card note + Pools view card note |
@@ -1176,7 +1215,7 @@ The brief proposes 16 units (minus unit 1, this spec). The ticket writer makes t
 | 1 | Invocation log & spawn/fleet call sites | `horch-core/src/telemetry/invocations.rs`, `horch-core/src/execution/legacy.rs`, `execution/store.rs`, `horch/src/cmd/spawn.rs`, `recipes.rs`, `taskledger_spawn.rs` | Spec |
 | 1 | Quota overrides, quota history & CLI | `horch-core/src/routing/quota_override.rs`, `quota.rs`, `snapshot.rs`, `decision.rs`, `horch/src/cmd/quotacmd.rs`, `horch/src/main.rs` (quota subcommands) | Spec |
 | 2 | Query engine & `Store::table` dimensions | `horch-core/src/telemetry/query.rs`, `store.rs`, `collect.rs`, `telemetry/mod.rs` | Wave 1 (both) |
-| 3 | HTTP server, SSE hub & security (`tiny_http`) | `horch/src/cmd/telemetry/server.rs`, `horch/Cargo.toml`, `horch-core/tests/nfr.rs`, `scripts/check-deps.sh` | Wave 2 |
+| 3 | HTTP server, SSE hub & security | `horch/src/cmd/telemetry/server.rs`, `horch/src/cmd/telemetry/server/http.rs` | Wave 2 |
 | 4 | Start wiring, `url`/`open`, briefing & headless pane | `horch/src/cmd/telemetry/mod.rs`, `recipes.rs` (fleet URL print), `horch/src/main.rs` (telemetry subcommands), `teammates/_base/fleet-orchestrator.md`, `golden_prompts.rs` | Wave 3 |
 | 4 | UI shell (tokens, layout, brush, filter bar, URL state, API/SSE client, SVG chart primitives, drawers scaffold) | `crates/horch/ui/index.html`, `styles.css`, `app.js`, `api.js`, `state.js`, `charts.js`, `format.js`, `drawers/*` | Wave 3 |
 | 5 | View: Overview | `crates/horch/ui/views/overview.js` | UI shell |

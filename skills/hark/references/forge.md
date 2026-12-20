@@ -31,7 +31,8 @@ in, impulse responses included. Real recordings serve only as the references the
 5. When something is wrong (no release tick, a metallic ring, an overlong tail), change how the recipe is built, not
    only its ranges. Run again. Log every change and its numbers for every round.
 6. Report the result beside the real references, scored by the same critic (the leave-one-out reference scores in
-   `report.json`). Do not overstate it.
+   `report.json`). Do not overstate it. To let a human listen, build 1 static page of the picks:
+   `hark gallery <round dir> -o gallery.html [--refs forge] [--embed]`. It needs no server and no network.
 
 ## Goodhart risks (state them)
 

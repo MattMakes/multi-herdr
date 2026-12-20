@@ -1,6 +1,6 @@
 ---
 name: video-storyboard
-description: "Use when a video project has BRIEF.md and DIRECTION.md and needs a beat-timed plan before capture, animation, audio or render start. Writes STORYBOARD.md and the canonical timeline.json (meta plus scenes with timing, beats, narration, captions, plates, motion, safe-zone regions and focal points), then proves it with scripts/check_timeline.py: 20 numeric gates, from the hook and captions to sync, hero, format (short or long) and schema."
+description: "Use when a video project has BRIEF.md and DIRECTION.md and needs a beat-timed plan before capture, animation, audio or render start. Writes STORYBOARD.md and the canonical timeline.json (meta plus scenes with timing, beats, narration, captions, plates, motion, safe-zone regions and focal points), then proves it with scripts/check_timeline.py: 20 numeric gates, from the hook and captions to sync, hero, format (short or long) and schema. Also plans the rhythm sheet, capture_scale and the pre-capture zoom plan, and runs again when the audio phase changes voice-over timing."
 ---
 
 # Video Storyboard
@@ -29,11 +29,12 @@ the video project folder.
    plan silence before the payoff.
 5. Write `STORYBOARD.md`, then `timeline.json` from it.
 6. Run the checker. Fix every error. Run it again until it passes.
+7. Compare `STORYBOARD.md` with `timeline.json`: each heading names the same scene id, kind, start and end, in the same order. The checker reads only `timeline.json`, so this step is the only check of `STORYBOARD.md`.
 
 ```bash
 python3 "<skill-dir>/scripts/check_timeline.py" timeline.json
 # writes qa/plan-check.json next to timeline.json; exit 0 = pass
-# also checks DIRECTION.md, qa/directions/*.png and materials/ in the same folder
+# also checks DIRECTION.md, the qa/directions/*.png key frames it names (gate 13) and materials/ (gate 14) in the same folder
 python3 "<skill-dir>/scripts/check_timeline.py" timeline.json --out qa/plan-check.json
 python3 "<skill-dir>/scripts/check_timeline.py" --self-test
 ```
@@ -42,21 +43,7 @@ Do not hand off with a failing `qa/plan-check.json`.
 
 ## STORYBOARD.md
 
-1 section per scene, in order. Each section has:
-
-- Heading: scene id, kind, start and end in seconds, beats.
-- Frame: what the viewer sees, in 1 to 3 sentences. Name the plate (the
-  layer under the motion: a capture file, an HTML scene, a still).
-- Narration: the exact words, or "none".
-- Caption: the exact on-screen text, or "none".
-- Motion: the template and the 1 thing that moves first.
-- Critical regions: what must stay visible, as boxes.
-- Transition out: the type and its length (250 ms to 450 ms).
-- Capture notes, for `capture` scenes: URL or command, start state, the
-  clicks and keys in order.
-
-Add a sketch per scene when the framing is not obvious: an ASCII box with
-the focal point and the regions marked.
+Write 1 section per scene, in order, in the form of `references/storyboard-md.md`, section "STORYBOARD.md sections": heading, frame, narration, caption, motion, critical regions, transition out and capture notes.
 
 ## timeline.json schema
 
@@ -129,6 +116,7 @@ bottom edge.
 | `duration_sec` | number | 2.0 s to 8.0 s. |
 | `duration_override_reason` | string | Optional. When non-empty, the bounds widen to 1.0 s to 12.0 s. Say why (a beat-matched stinger, a long live run). |
 | `static_hold` | boolean | Optional, default `false`. `true` marks a planned freeze (a held still, a paused terminal), so render QA does not flag it as a frozen frame. |
+| `static_hold_reason` | string | Required and non-empty when `static_hold` is `true`. Says why the frame holds. |
 | `beat_in`, `beat_out` | integer | Music beat index at the scene start and end. `beat_in <= beat_out`. |
 | `narration` | string | Spoken words. Empty string for none. |
 | `caption` | string | On-screen text. Empty string for none. `\n` splits 2 lines. |
@@ -168,7 +156,7 @@ holds, UI crops, declared static holds, `capture_scale`, and the pre-capture zoo
 | 10 | `rhythm` | Energy is an integer 0 to 10. Stretches are in order, do not overlap, and stay inside the film. Each event is inside its stretch. With `meta.bpm`, the sheet is not empty. |
 | 11 | `event_gap` | With `meta.bpm`: no part of the film longer than 2 bars has no event (a scene start or an `events_sec` time), except inside a `stop` stretch. |
 | 12 | `hero` | Both formats: `meta.hero_sec` is inside 30 % to 90 % of `meta.duration_sec`. With `meta.bpm`, `hero_sec` exists. `payoff_breakdown_sec`, when present, ends at or before the hero start. |
-| 13 | `directions` | `DIRECTION.md` next to `timeline.json` passes the direction rules of `video-direction` (3 directions, key frames, 1 `chosen:` line). |
+| 13 | `directions` | `DIRECTION.md` next to `timeline.json` passes the direction rules of `video-direction` (3 directions, 1 `chosen:` line), and each key frame it names is a file under `qa/directions/` that ends in `.png`. |
 | 14 | `materials` | When a scene has kind `capture`, `materials/materials.md` exists (written by `materials.mjs` of `video-capture`) and every file in its table exists in `materials/`. |
 | 15 | `schema` | Every field in the tables above has the right type. IDs are non-empty and unique. A schema error stops the other gates, so fix it first. |
 | 16 | `caption_place` | A supplied `caption_box` stays in the aspect safe area. |
@@ -192,6 +180,8 @@ pad is longer than its scene, it sets
 narration at 2.2 to 2.5 words/s so this change stays small. The same step
 moves `rhythm`, `hero_sec`, `payoff_breakdown_sec` and `allowed_silences` with
 the scenes. A time inside a scene that grew scales with that scene.
+
+When the audio phase reports a changed `timeline.json`, this skill runs again: update the times in `STORYBOARD.md`, run steps 6 and 7 of "Order of work", and send the hand-off again with each moved beat.
 
 ## Hand-off
 

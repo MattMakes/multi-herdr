@@ -1,0 +1,66 @@
+rc=1
+--- stdout
+DECOMPOSE CHECK — <ddd>/03-decompose/decompose.json
+contexts=5 subdomains=5 relationships=7   band for deployables 6–12: 6–15 (floor 6)
+context                 events  commands  aggregates  verdict    wraps             subdomains
+subs                    3       3         2           unsure     Stripe,mailchimp  Subs, nope
+billing                 0       0         2           merge      -                 billing
+packing                 3       1         1           None       -                 fulfilment
+packing                 0       1         0           candidate  -                 fulfilment
+lonely                  0       2         0           merge      -                 
+orphans: events=['week-charged'] commands=['charge-card'] aggregates=['spare']
+
+11 error(s):
+  [error] duplicate bounded context ids
+  [error] duplicate subdomain ids
+  [error] context 'subs' references unknown subdomain 'nope'
+  [error] context 'packing' has no independent_service_check.verdict
+  [error] event 'made-up-event' is not in discover.json
+  [error] command 'made-up-command' is not in discover.json
+  [error] subdomain 'uncovered' is not covered by any bounded context
+  [error] duplicate relationship id 'R1'
+  [error] relationship 'Rel3': 'stripe' is not a bounded context id (an external system is never an endpoint — the context that wraps or adapts it is)
+  [error] relationship 'R4' is a self-loop
+  [error] relationship 'R6': 'warehouse' is not a bounded context id
+
+30 warning(s):
+  [warn] id 'Subs' is not kebab-case
+  [warn] context 'subs' wraps 'mailchimp' — not a discover external system id or an understand existing system name
+  [warn] context 'billing' owns no events and no commands — is it a context or a note?
+  [warn] event 'week-charged' is not owned by any context
+  [warn] event 'subscription-started' owned by several contexts: ['subs', 'packing']
+  [warn] command 'charge-card' is not owned by any context
+  [warn] command 'ship-box' owned by several contexts: ['packing', 'packing']
+  [warn] aggregate candidate 'spare' is not owned by any context
+  [warn] aggregate 'subscription' owned by several contexts: ['subs', 'billing']
+  [warn] aggregate 'phantom-agg' is not in discover.json aggregate_candidates
+  [warn] subdomain 'Subs' lists event 'ghost-event' but none of its contexts owns it
+  [warn] subdomain 'Subs' lists command 'ghost-command' but none of its contexts owns it
+  [warn] subdomain 'Subs' has no heuristics_applied — which heuristic decided this boundary?
+  [warn] subdomain 'billing' lists command 'charge-card' but none of its contexts owns it
+  [warn] subdomain 'billing' heuristics_applied has unknown slug 'mystery' — use one of ['language-boundary', 'pivotal-event', 'actor', 'data-ownership', 'rate-of-change', 'regulatory', 'external-system', 'capability', 'coupling']
+  [warn] relationship 'R1' has no description — say what crosses and why this direction/pattern
+  [warn] relationship id 'Rel3' should look like R1, R2, …
+  [warn] relationship 'R5' duplicates an earlier one between subs and packing
+  [warn] relationship 'R7' duplicates an earlier one between subs and packing
+  [warn] context 'lonely' has no relationship — add one or an explicit separate-ways
+  [warn] note 'N1': 'for' entry 'ddd-code' is not a later step name ['strategize', 'connect', 'organise', 'balance', 'define', 'code'] (bare names, no 'ddd-' prefix)
+  [warn] note 'note2': id should look like N1, N2, …
+  [warn] note 'note2': 'for' is empty — name the later step(s) it is addressed to
+  [warn] note 'note2': kind 'weird' is not one of ['boundary', 'decision', 'language', 'other', 'process', 'risk']
+  [warn] note 'note2' has no text
+  [warn] deprecated 'X2': use the contract shape {id, collection, reason, since} — collection names the list it left (open_questions, assumptions, relationships, …)
+  [warn] capability 'cap-fulfilment' (understand) is not assigned to any subdomain
+  [warn] capability 'cap-subscription-management' (understand) is not assigned to any subdomain
+  [warn] 5 contexts but the scale target needs at least 6 deployables — a deployable cannot be half a context
+  [warn] produced_at 2026-01-01T00:00:00Z is not later than discover's 2026-08-29T10:00:00Z — run with --stamp (ddd validate will mark decompose stale)
+  (note) context 'billing' verdict=merge and no terms of its own — consider merging it into its neighbour (fewer, coarser contexts)
+  (note) aggregate candidate 'subscription' straddles contexts {'subs': ['start-subscription', 'subscription-started', 'meals-chosen'], 'lonely': ['choose-meals'], 'packing': ['subscription-started']} — deliberate split (language/data ownership win)? log an assumption and a kind:boundary note for code; otherwise move the boundary
+  (note) aggregate candidate 'box' straddles contexts {'subs': ['pack-box'], 'packing': ['ship-box', 'ship-box', 'box-packed', 'box-shipped']} — deliberate split (language/data ownership win)? log an assumption and a kind:boundary note for code; otherwise move the boundary
+  (note) aggregate 'ledger' is listed under ['billing'] but its commands/events are owned by ['lonely']
+  (note) subdomain 'billing' lists only secondary lenses ['capability', 'coupling'] — they confirm a boundary; name the primary heuristic that decided it
+  (note) subdomain 'fulfilment' spans 2 contexts ['packing', 'packing'] — deliberate? log an assumption
+  (note) context 'subs' ISH verdict=unsure (a module, not a deployable) — no notes_for_downstream entry addressed to organise carries that decision
+
+RESULT: FAIL
+--- stderr

@@ -14,7 +14,7 @@ Injectable dependencies make tests trivial: swap the real service for a stub or 
 ```gdscript
 # stub_audio.gd — a lightweight stand-in for AudioManager
 class_name StubAudio
-extends Node
+extends SfxPlayer   # the export type of HealthComponent.audio (export-injection.md)
 
 var last_sfx: String = ""
 var play_count: int = 0
@@ -49,10 +49,11 @@ func test_take_damage_plays_hurt_sfx() -> void:
     assert_eq(audio_stub.play_count, 1)
 
 
-func test_no_sfx_when_audio_is_null() -> void:
+func test_damage_applies_when_audio_is_null() -> void:
     health.audio = null   # also valid — null is handled gracefully
     health.take_damage(10)
-    pass  # should not crash
+    assert_eq(health.current_health, 90)
+    assert_eq(audio_stub.play_count, 0)
 
 
 func test_died_signal_emitted_at_zero_health() -> void:
@@ -70,12 +71,12 @@ using GdUnit4;
 using static GdUnit4.Assertions;
 
 // StubAudio.cs — a lightweight stand-in for AudioManager
-public partial class StubAudio : Node
+public partial class StubAudio : SfxPlayer
 {
     public string LastSfx { get; private set; } = "";
     public int PlayCount { get; private set; } = 0;
 
-    public void PlaySfx(string key)
+    public override void PlaySfx(string key)
     {
         LastSfx = key;
         PlayCount++;
@@ -116,11 +117,12 @@ public partial class HealthComponentTest
     }
 
     [TestCase]
-    public void TakeDamage_WhenAudioIsNull_DoesNotCrash()
+    public void TakeDamage_WhenAudioIsNull_StillAppliesDamage()
     {
         _health.Audio = null;   // also valid — null is handled gracefully
         _health.TakeDamage(10);
-        // should not throw
+        AssertThat(_health.CurrentHealth).IsEqual(90);
+        AssertThat(_audioStub.PlayCount).IsEqual(0);
     }
 
     [TestCase]

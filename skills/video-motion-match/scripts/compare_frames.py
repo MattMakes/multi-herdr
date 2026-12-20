@@ -310,7 +310,8 @@ def self_test():
               0 < size < SKILL_BUDGET_BYTES, f"{size} bytes")
     for skill in TEXT_ONLY:
         bad = [str(p.relative_to(skills_root)) for p in (skills_root / skill).rglob("*")
-               if p.is_file() and p.suffix not in (".md", ".txt")]
+               if p.is_file() and p.suffix not in (".md", ".txt")
+               and p.relative_to(skills_root / skill).parts[0] != "graph"]
         check(f"{skill} holds only .md and .txt files", not bad, ", ".join(bad))
 
     def cli(*args):

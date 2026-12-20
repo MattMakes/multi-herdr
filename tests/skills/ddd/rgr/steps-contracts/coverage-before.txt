@@ -1,0 +1,8 @@
+Command: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Tests: 40 passed, 0 failed.
+
+File         Line %  Branch %  Function %
+check.mjs     77.81     50.00      100.00
+lib.mjs       81.52     66.15       87.18
+prefill.mjs   71.79     69.77       71.05
+render.mjs    94.70     65.59       89.47

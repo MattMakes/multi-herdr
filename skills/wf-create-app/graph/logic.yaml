@@ -1,0 +1,183 @@
+schema_version: 1
+skill: wf-create-app
+source_digest: "sha256:7f832a643397686a235d5637754d51fa3ec8198a5784435836388c02300f6fac"
+kind: workflow
+category: product
+intent: >-
+  Guide a requester from an untested idea for a new application to a first
+  validated release in 10 ordered stages, with progress kept in
+  docs/JOURNEY-PLAN.md so any later session resumes it. Stage 1 (while the
+  idea has no behavioral evidence) and stage 3 are gates, stage 8 runs only
+  for a native Apple client, stages that need real users pause as
+  awaiting-evidence, and an orchestrator can plan the same journey as fleet
+  tickets with horch workflow plan.
+triggers:
+  - phrase: "guided start of a new app from an idea"
+    when: "someone wants a stage-by-stage path from an untested app idea to a first release"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "resume the new-app journey"
+    when: "docs/JOURNEY-PLAN.md exists in the project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "plan a new app as fleet tickets"
+    when: "an orchestrator splits the new-app journey into worker tickets"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "capacity estimate from daily active users"
+    when: "the journey reaches the load and storage estimate"
+    depth: 1
+    source: {file: references/stages.md, section: "Stage 7: Capacity estimate"}
+  - phrase: "native Apple client review"
+    when: "the app ships a native iPhone, iPad or Mac client"
+    depth: 1
+    source: {file: references/stages.md, section: "Stage 8: Apple platform feel (only when a native Apple client ships)"}
+  - phrase: "optional discovery stage"
+    when: "the user goal is vague, interviews are needed or the product depends on repeat use"
+    depth: 2
+    source: {file: references/stages.md, section: Optional stages}
+skill_links:
+  - type: composes_with
+    target: product-requirements
+    class: informational
+    when: ["the first-release scope needs a written requirements document"]
+    reason: "Phase 01 of references/workflow.md names product-requirements for the MVP boundary."
+  - type: composes_with
+    target: architecture-review
+    class: informational
+    when: ["the dependency boundaries of stage 3 need a review"]
+    reason: "Phase 04 names architecture-review for the inward dependency rule."
+  - type: composes_with
+    target: ddd-decompose
+    class: informational
+    when: ["the domain model of stage 4 needs bounded contexts"]
+    reason: "Phase 05 names ddd-decompose for the context split."
+  - type: composes_with
+    target: tdd
+    class: informational
+    when: ["the core slice of stage 5 is built test first"]
+    reason: "Phase 06 names tdd for the tested core slice."
+  - type: composes_with
+    target: system-design
+    class: informational
+    when: ["the capacity estimate of stage 7 drives storage and scaling choices"]
+    reason: "Phase 08 names system-design for scale and the data layer."
+  - type: composes_with
+    target: codebase-design
+    class: informational
+    when: ["the complexity review of stage 10 proposes deeper modules"]
+    reason: "Phase 11 names codebase-design for the hidden-complexity sweep."
+  - type: similar_to
+    target: wf-create-website
+    reason: "both guide a new product from an empty project in 10 gated stages; wf-create-website builds a promotional site, wf-create-app builds the application."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Resume the journey or collect the intake."
+    entry_conditions: ["a requester asks to start or resume a new-app journey"]
+    exit_conditions: ["a recap is given, or the 7 intake answers exist"]
+    steps:
+      - id: open-journey
+        when: "the skill starts"
+        do: "Look for docs/JOURNEY-PLAN.md, read every planning document in docs/, and check the progress file against the rules in references/documents.md."
+        check: "a recap of 3 to 5 lines is given when the file exists, or the journey moves to intake"
+        source: {file: SKILL.md, section: "Step 1: Open"}
+      - id: intake
+        when: "no progress file exists"
+        do: "Ask the 7 intake questions and wait for the answers."
+        check: "all 7 answers are recorded"
+        needs: [open-journey]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 2: Intake (new journeys only)"}
+  - id: plan
+    type: REASON
+    goal: "Agree a status for every stage."
+    entry_conditions: ["the intake answers exist"]
+    exit_conditions: ["docs/JOURNEY-PLAN.md exists with a status on every stage"]
+    steps:
+      - id: stage-plan
+        when: "the intake answers exist"
+        do: "Propose a status for each stage with the rules of step 3, show the plan and create docs/JOURNEY-PLAN.md only after the requester confirms."
+        check: "every stage has 1 allowed status and no gate stage is skipped"
+        needs: [intake]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 3: Stage plan"}
+  - id: run-stage
+    type: ACT
+    goal: "Run 1 stage and write its sections after approval."
+    entry_conditions: ["the requester picks a stage"]
+    exit_conditions: ["the stage is done, deferred, skipped with a reason, or awaiting evidence"]
+    steps:
+      - id: announce-stage
+        when: "a stage is picked"
+        do: "Explain the purpose, the decision, the document and the size of the stage, and offer go ahead, skip or postpone; refuse a skip on a gate stage."
+        check: "the stage status is set from the reply"
+        needs: [open-journey]
+        source: {file: SKILL.md, section: "Step 4: Run a stage"}
+      - id: check-entry
+        when: "the requester says go ahead"
+        do: "Confirm that stage 1 is done with a decisions row Verdict: go on while it is a gate, and that stage 3 is done before a later stage closes; else name the open gate and do not start the stage."
+        check: "no gate stage before this stage is open, or the stage did not start"
+        needs: [announce-stage]
+        source: {file: SKILL.md, section: "Step 4: Run a stage"}
+      - id: stage-work
+        when: "the entry check passes"
+        do: "Work from the stage notes, put each choice as concrete options with a recommendation, and log each reply in the decisions table."
+        check: "every choice of the stage has a logged decision"
+        needs: [check-entry]
+        source: {file: references/stages.md, section: Core stages}
+      - id: await-evidence
+        when: "the stage needs real customers or test users"
+        do: "Write the guide or script, save it in docs/EXPERIMENTS.md after approval, set awaiting-evidence and end the turn."
+        check: "the status is awaiting-evidence and no user was contacted"
+        needs: [stage-work]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 4: Run a stage"}
+      - id: score-evidence
+        when: "the requester brings notes from real customers or test users"
+        do: "Score the notes and draft the verdict for docs/EXPERIMENTS.md as part of the stage draft; without notes keep awaiting-evidence and ask for them."
+        check: "the stage draft holds a verdict scored from real notes, and no planning document changed yet"
+        needs: [await-evidence]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 4: Run a stage"}
+      - id: approve-draft
+        when: "the stage work is done, and for a stage that needed users the verdict is written"
+        do: "Show the drafted content and wait for approval; on a rejection write nothing, revise and ask again."
+        check: "the requester approved this draft, and the draft of a stage that needed users holds its verdict"
+        needs: [stage-work, score-evidence]
+        source: {file: SKILL.md, section: "Step 4: Run a stage"}
+      - id: write-sections
+        when: "the requester approves the drafted content"
+        do: "Write only the sections the stage owns, then update the status, the decisions and the next actions in the progress file."
+        check: "sections owned by other stages are unchanged"
+        needs: [approve-draft]
+        source: {file: SKILL.md, section: Writing planning documents}
+  - id: verify
+    type: VERIFY
+    goal: "Keep the progress file valid."
+    entry_conditions: ["the progress file changed"]
+    exit_conditions: ["the progress file follows the layout and status rules"]
+    steps:
+      - id: check-progress
+        when: "the progress file changed"
+        do: "Check the Stages table against the status rules in references/documents.md."
+        check: "every row has an allowed status, every gate row avoids skipped, and no stage started while a gate before it is open"
+        needs: [write-sections]
+        source: {file: references/documents.md, section: "docs/JOURNEY-PLAN.md (progress file)"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Close the journey against the exit criteria."
+    entry_conditions: ["every stage is done or skipped with a reason"]
+    exit_conditions: ["open next actions sit in their planning documents"]
+    steps:
+      - id: close-journey
+        when: "every stage is done or skipped with a reason"
+        do: "Confirm the exit criteria, move open next actions into their documents, and say plainly when the idea is still unvalidated."
+        check: "each exit criterion is confirmed or named as open"
+        needs: [check-progress]
+        source: {file: SKILL.md, section: Close the journey}
+findings: []

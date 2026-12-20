@@ -5,7 +5,7 @@ Reference for `skills/godot-audio-system/SKILL.md` — settings menu wired to Au
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 8. Audio Settings Integration
+## 7. Audio Settings Integration
 
 Tie audio buses to a settings UI. Works well with the **godot-save-load** skill's ConfigFile approach.
 

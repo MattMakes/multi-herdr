@@ -10,8 +10,9 @@ These are critical mistakes that break focus navigation. Flag any occurrence imm
 
 `.disabled(true)` removes the view from the focus chain entirely on tvOS. Focus jumps unpredictably to a distant view. This is the #1 cause of "focus jumpiness."
 
+Avoid: view disappears from focus chain.
+
 ```swift
-// BAD — view disappears from focus chain
 Button("Watch") { ... }
     .disabled(isLoading)
 ```
@@ -25,8 +26,11 @@ Button("Watch") { ... }
 Button("Watch") { ... }
     .allowsHitTesting(!isLoading)
     .opacity(isLoading ? 0.5 : 1.0)
-// ⚠️ May not keep view focusable in all contexts. Test on real Apple TV.
+```
 
+Warning: this may not keep the view focusable in all contexts. Test on real Apple TV.
+
+```swift
 // OPTION B: Keep button active, gate the action (most reliable)
 Button("Watch") {
     guard !isLoading else { return }
@@ -49,14 +53,18 @@ UIKit equivalent: `UIButton.isEnabled = false` also makes the button unfocusable
 
 Without `.focusSection()`, swiping down from a horizontal row jumps focus diagonally to a misaligned item in the next row. The focus engine needs this to treat each row as a logical group.
 
+Avoid:
+
 ```swift
-// BAD
 VStack {
     ScrollView(.horizontal) { HStack { /* row 1 */ } }
     ScrollView(.horizontal) { HStack { /* row 2 */ } }
 }
+```
 
-// GOOD
+Prefer:
+
+```swift
 VStack {
     ScrollView(.horizontal) { HStack { /* row 1 */ } }
         .focusSection()
@@ -69,12 +77,16 @@ VStack {
 
 Buttons and NavigationLinks are already focusable. Adding `.focusable()` wraps them in a second focusable layer, causing double-focus artifacts.
 
+Avoid:
+
 ```swift
-// BAD
 Button("Play") { ... }
     .focusable()
+```
 
-// GOOD
+Prefer:
+
+```swift
 Button("Play") { ... }
 ```
 
@@ -90,12 +102,16 @@ Rule: Pick one system per view hierarchy branch.
 
 Animated data source changes cause the focus engine to lose track of the focused item. Focus jumps to the first item or an unexpected location.
 
+Avoid:
+
 ```swift
-// BAD
 UIView.animate(withDuration: 0.3) { ... }
 collectionView.reloadData()
+```
 
-// GOOD — gate focus updates
+Prefer: gate focus updates.
+
+```swift
 var allowsFocusUpdate = true
 
 override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
@@ -116,12 +132,16 @@ func safeReload() {
 
 Reading `frame.width` during layout changes causes jitter because the frame updates mid-animation. Cache the resting width.
 
+Avoid:
+
 ```swift
-// BAD
 let scale: CGFloat = 1.13
 let scaledWidth = frame.width * scale  // frame.width changes during layout!
+```
 
-// GOOD
+Prefer:
+
+```swift
 private var restingWidth: CGFloat = 0
 override func layoutSubviews() {
     super.layoutSubviews()
@@ -134,12 +154,15 @@ override func layoutSubviews() {
 
 `setNeedsFocusUpdate()` only works if the calling focus environment currently contains the focused view. If it doesn't, the call silently does nothing. This is the most common UIKit focus bug.
 
-```swift
-// BAD — calling from a VC that doesn't have focus
-otherViewController.setNeedsFocusUpdate()
+Avoid: calling from a VC that doesn't have focus.
 
-// GOOD — call from the VC that contains the currently focused view
-// or from a common ancestor
+```swift
+otherViewController.setNeedsFocusUpdate()
+```
+
+Prefer: call from the VC that contains the currently focused view or from a common ancestor.
+
+```swift
 self.setNeedsFocusUpdate()
 self.updateFocusIfNeeded()
 ```
@@ -148,13 +171,13 @@ self.updateFocusIfNeeded()
 
 On tvOS, `isUserInteractionEnabled = false` propagates to all descendants and can permanently break focus traversal through that part of the view hierarchy.
 
-```swift
-// BAD
-sectionHeader.isUserInteractionEnabled = false
+Avoid:
 
-// GOOD — just don't make it focusable (it isn't by default)
-// UILabel.canBecomeFocused is already false
+```swift
+sectionHeader.isUserInteractionEnabled = false
 ```
+
+Prefer: just don't make it focusable (it isn't by default). `UILabel.canBecomeFocused` is already `false`.
 
 ### 9. `remembersLastFocusedIndexPath` + offscreen `reloadData()`
 
@@ -166,13 +189,17 @@ Workaround: Combine with manual tracking via `indexPathForPreferredFocusedView(i
 
 Shadow opacity, shadow radius, and other CALayer properties do not animate inside `UIView.animate` blocks. Use `CABasicAnimation`.
 
+Avoid:
+
 ```swift
-// BAD
 UIView.animate(withDuration: 0.3) {
     self.layer.shadowOpacity = 1.0  // Does NOT animate
 }
+```
 
-// GOOD
+Prefer:
+
+```swift
 let anim = CABasicAnimation(keyPath: "shadowOpacity")
 anim.fromValue = layer.shadowOpacity
 anim.toValue = 1.0
@@ -187,12 +214,16 @@ layer.shadowOpacity = 1.0
 
 `@FocusState` MUST be Optional when using the `focused($binding, equals:)` overload. Non-optional only works with `focused($bool)`.
 
+Avoid:
+
 ```swift
-// BAD
 @FocusState var field: Field  // Non-optional
 TextField("Email", text: $email).focused($field, equals: .email)
+```
 
-// GOOD
+Prefer:
+
+```swift
 @FocusState var field: Field?  // Optional
 TextField("Email", text: $email).focused($field, equals: .email)
 ```
@@ -227,8 +258,9 @@ Workaround: Use `@FocusState` + `defaultFocus(_:_:priority:)` or set focus progr
 
 This is the most dangerous `LazyVStack` issue on tvOS. When you scroll down, `LazyVStack` removes offscreen rows from the view hierarchy. When you swipe up quickly, the focus engine does a geometric search upward, finds no focusable views (they've been deallocated), and jumps straight to the tab bar — skipping all your content.
 
+Avoid: rapid upward swipe escapes to tab bar.
+
 ```swift
-// BAD — rapid upward swipe escapes to tab bar
 ScrollView(.vertical) {
     LazyVStack(spacing: 40) {
         ForEach(categories) { category in
@@ -236,8 +268,11 @@ ScrollView(.vertical) {
         }
     }
 }
+```
 
-// GOOD — VStack keeps all rows in hierarchy, LazyHStack stays lazy inside each row
+Prefer: VStack keeps all rows in hierarchy, LazyHStack stays lazy inside each row.
+
+```swift
 ScrollView(.vertical) {
     VStack(spacing: 40) {
         ForEach(categories) { category in
@@ -257,13 +292,17 @@ For unbounded lists where `VStack` is too expensive, use `UICollectionView` with
 
 Anti-pattern #2 covers horizontal ScrollViews. Vertical ScrollViews also need `.focusSection()` to prevent focus from escaping upward to the tab bar or navigation bar.
 
+Avoid: focus can escape to tab bar on rapid upward swipe.
+
 ```swift
-// BAD — focus can escape to tab bar on rapid upward swipe
 ScrollView(.vertical) {
     VStack { /* catalog rows */ }
 }
+```
 
-// GOOD — focus contained within the catalog
+Prefer: focus contained within the catalog.
+
+```swift
 ScrollView(.vertical) {
     VStack { /* catalog rows */ }
 }
@@ -287,15 +326,19 @@ override func didUpdateFocus(in context: UIFocusUpdateContext,
 
 Focus callbacks fire frequently during navigation. Allocating objects inside them causes per-frame garbage and can cause micro-stutters during fast scrolling.
 
+Avoid: creates throwaway UIView on every focus update.
+
 ```swift
-// BAD — creates throwaway UIView on every focus update
 override func didUpdateFocus(in context: UIFocusUpdateContext,
                              with coordinator: UIFocusAnimationCoordinator) {
     let movedToTabBar = context.nextFocusedView?
         .isDescendant(of: tabBarController?.tabBar ?? UIView()) == true  // UIView() allocated every time!
 }
+```
 
-// GOOD — guard let, no allocation
+Prefer: guard let, no allocation.
+
+```swift
 override func didUpdateFocus(in context: UIFocusUpdateContext,
                              with coordinator: UIFocusAnimationCoordinator) {
     guard let tabBar = tabBarController?.tabBar else { return }
@@ -311,13 +354,17 @@ Same rule applies to `shouldUpdateFocus(in:)` — no `String` formatting, no arr
 
 Custom NSView subclasses default to `acceptsFirstResponder = false`. The view silently ignores Tab navigation and `makeFirstResponder` calls. This is the #1 macOS focus bug.
 
+Avoid: view never receives focus.
+
 ```swift
-// BAD — view never receives focus
 class MyCustomView: NSView {
     // acceptsFirstResponder defaults to false
 }
+```
 
-// GOOD
+Prefer:
+
+```swift
 class MyCustomView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override var canBecomeKeyView: Bool { true }
@@ -328,14 +375,18 @@ class MyCustomView: NSView {
 
 If the last view's `nextKeyView` doesn't loop back to the first view, Tab navigation stops working after reaching the end. Shift-Tab from the first view also fails.
 
+Avoid: Tab reaches buttonC and stops.
+
 ```swift
-// BAD — Tab reaches buttonC and stops
 textField.nextKeyView = buttonA
 buttonA.nextKeyView = buttonB
 buttonB.nextKeyView = buttonC
 // No loop back!
+```
 
-// GOOD — complete the loop
+Prefer: complete the loop.
+
+```swift
 buttonC.nextKeyView = textField
 ```
 
@@ -345,11 +396,15 @@ Alternative: Set `window.autorecalculatesKeyViewLoop = true` and let the system 
 
 Never call `becomeFirstResponder()` on a view directly. It's meant to be called by the system during `makeFirstResponder(_:)`.
 
-```swift
-// BAD — bypasses the resign/become handshake
-myTextField.becomeFirstResponder()
+Avoid: bypasses the resign/become handshake.
 
-// GOOD — proper focus handshake via window
+```swift
+myTextField.becomeFirstResponder()
+```
+
+Prefer: proper focus handshake via window.
+
+```swift
 view.window?.makeFirstResponder(myTextField)
 ```
 
@@ -359,12 +414,16 @@ Direct calls skip `resignFirstResponder()` on the current first responder, which
 
 Panels (inspectors, tool windows) default to becoming the key window, stealing focus from the document. Users lose their cursor position in text editors.
 
+Avoid: inspector panel steals focus on every show.
+
 ```swift
-// BAD — inspector panel steals focus on every show
 let panel = NSPanel(...)
 panel.makeKeyAndOrderFront(nil)
+```
 
-// GOOD — panel only takes focus when user explicitly clicks inside it
+Prefer: panel only takes focus when user explicitly clicks inside it.
+
+```swift
 panel.becomesKeyOnlyIfNeeded = true
 panel.orderFront(nil)  // Show without stealing focus
 ```
@@ -373,11 +432,15 @@ panel.orderFront(nil)  // Show without stealing focus
 
 When an NSAlert or sheet is dismissed, focus should return to the view that was focused before the sheet appeared. SwiftUI handles this automatically, but AppKit requires manual tracking.
 
-```swift
-// BAD — focus goes to window, not original view
-alert.runModal()
+Avoid: focus goes to window, not original view.
 
-// GOOD — save and restore
+```swift
+alert.runModal()
+```
+
+Prefer: save and restore.
+
+```swift
 let savedFirstResponder = window.firstResponder
 alert.beginSheetModal(for: window) { _ in
     self.window.makeFirstResponder(savedFirstResponder)
@@ -388,13 +451,17 @@ alert.beginSheetModal(for: window) { _ in
 
 Adding `.focusable()` to a SwiftUI view wrapping AppKit via `NSViewRepresentable` creates a SwiftUI focus layer that doesn't coordinate with AppKit's first responder. The AppKit view handles its own focus.
 
+Avoid: double focus, SwiftUI ring + AppKit ring.
+
 ```swift
-// BAD — double focus, SwiftUI ring + AppKit ring
 struct MyAppKitView: NSViewRepresentable { ... }
 MyAppKitView()
     .focusable()  // Don't add this
+```
 
-// GOOD — let AppKit handle focus natively
+Prefer: let AppKit handle focus natively.
+
+```swift
 struct MyAppKitView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = MyNSView()
@@ -408,11 +475,15 @@ struct MyAppKitView: NSViewRepresentable {
 
 Menu items that depend on `focusedValue` but don't check for nil remain enabled when no window is key (e.g., all windows minimized), leading to crashes or no-ops.
 
-```swift
-// BAD — crashes when document is nil
-Button("Save") { document!.save() }
+Avoid: crashes when document is nil.
 
-// GOOD — disable when no focused document
+```swift
+Button("Save") { document!.save() }
+```
+
+Prefer: disable when no focused document.
+
+```swift
 Button("Save") { document?.save() }
     .disabled(document == nil)
 ```
@@ -425,16 +496,18 @@ Button("Save") { document?.save() }
 
 This is the most dangerous variant of anti-pattern #1. When you use `.disabled(!canFocus)` on MULTIPLE items in a list where `canFocus` depends on `activeTopicIndex`, ALL items simultaneously re-enter or leave the focus chain when the active index changes. This causes a "focus cascade" — the focus engine rapidly cycles through every item, creating visible flickering.
 
+Avoid: mass-toggle: when activeSection changes, ALL rows simultaneously enter/leave the focus chain, causing rapid cascade.
+
 ```swift
-// BAD — mass-toggle: when activeSection changes, ALL rows simultaneously
-// enter/leave the focus chain, causing rapid cascade
 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
     Button(item.title) { select(index) }
         .disabled(activeSection != nil && activeSection != index)
 }
+```
 
-// GOOD — use .disabled() only to GATE ENTRY from outside, not for
-// within-list navigation. Combine with container-level @FocusState:
+Prefer: use .disabled() only to GATE ENTRY from outside, not for within-list navigation. Combine with container-level @FocusState:
+
+```swift
 @FocusState private var isContainerFocused: Bool
 @FocusState private var focusedIndex: Int?
 
@@ -457,8 +530,9 @@ This "dual `@FocusState`" pattern (container + per-item) was discovered in produ
 
 Imperative `scrollTo` repositions the viewport, which moves items under the focus cursor, triggering new focus calculations that fire `onChange` again, which calls `scrollTo` again — cascading.
 
+Avoid: feedback loop: scrollTo → items move → focus changes → onChange → scrollTo.
+
 ```swift
-// BAD — feedback loop: scrollTo → items move → focus changes → onChange → scrollTo
 ScrollViewReader { proxy in
     ScrollView {
         ForEach(items) { item in
@@ -472,8 +546,11 @@ ScrollViewReader { proxy in
         }
     }
 }
+```
 
-// GOOD — declarative ScrollPosition (tvOS 18+, iOS 18+) doesn't fight the focus engine
+Prefer: declarative ScrollPosition (tvOS 18+, iOS 18+) doesn't fight the focus engine.
+
+```swift
 @State private var scrollPosition = ScrollPosition(idType: String.self)
 
 ScrollView {
@@ -494,8 +571,9 @@ The declarative `ScrollPosition` approach lets SwiftUI coordinate scrolling and 
 
 With `@Observable`, property setters ALWAYS call `withMutation()` — even when the new value equals the old value. This fires observation notifications, causing SwiftUI to re-evaluate `body`, which can disrupt the focus engine mid-operation.
 
+Avoid: always fires observation even when value unchanged.
+
 ```swift
-// BAD — always fires observation even when value unchanged
 @Observable class TopicsViewModel {
     var displayedTopicIndex: Int = 0
     
@@ -503,8 +581,11 @@ With `@Observable`, property setters ALWAYS call `withMutation()` — even when 
         displayedTopicIndex = index  // Fires even if index == displayedTopicIndex
     }
 }
+```
 
-// GOOD — guard against same-value assignment
+Prefer: guard against same-value assignment.
+
+```swift
 @Observable class TopicsViewModel {
     var displayedTopicIndex: Int = 0
     
@@ -523,8 +604,9 @@ This is especially critical in focus callbacks (`onChange(of: focusedItem)`) whe
 
 > Evidence: verified production behavior (tvOS, 2026, reproduced in a standalone demo). Note the API docs read as if `.userInitiated` also covers "user-driven focus navigation" — observed tvOS behavior is initial-appearance only. An agent reasoning from the docs alone will get this wrong; trust the observed behavior and use the anti-pattern #25 gating pattern for re-entry.
 
+Avoid: expects defaultFocus to redirect on every re-entry.
+
 ```swift
-// BAD — expects defaultFocus to redirect on every re-entry
 VStack {
     SidebarView()
         .focusSection()
@@ -533,9 +615,11 @@ VStack {
 }
 .defaultFocus($focusedSidebarIndex, selectedTopic, priority: .userInitiated)
 // Works on first appear, does NOT work when returning from grid/nav
+```
 
-// GOOD — use dual @FocusState + .disabled() gating (see anti-pattern #25)
-// or use container-level onChange to redirect:
+Prefer: use dual @FocusState + .disabled() gating (see anti-pattern #25) or use container-level onChange to redirect:
+
+```swift
 .focused($isContainerFocused)
 .onChange(of: isContainerFocused) { _, isFocused in
     if isFocused {
@@ -548,15 +632,19 @@ VStack {
 
 When focus passes THROUGH a sidebar during grid→nav bar transitions (e.g., user presses up from grid, focus briefly enters sidebar, then continues to nav bar), the focus enters and exits the sidebar in rapid succession: `nil→10→nil→10→nil→10`. If sidebar state depends on focus (e.g., `onChange` triggers data loads or UI state changes), this causes visible flickering.
 
+Avoid: every transient focus touch triggers state changes.
+
 ```swift
-// BAD — every transient focus touch triggers state changes
 .onChange(of: focusedSidebarIndex) { old, new in
     if let index = new {
         viewModel.topicFocused(index: index)  // Fires 3x during transition
     }
 }
+```
 
-// GOOD — only trigger on "settled" focus (both old and new are non-nil = within-sidebar nav)
+Prefer: only trigger on "settled" focus (both old and new are non-nil = within-sidebar nav).
+
+```swift
 .onChange(of: focusedSidebarIndex) { old, new in
     guard let oldIndex = old, let newIndex = new else { return }
     // Both non-nil means focus is moving WITHIN the sidebar, not passing through
@@ -572,10 +660,9 @@ When a tvOS `UIViewController` (or its `view`) contains multiple sibling focusab
 
 This is an **absence-check finding**: the absence of an override on a screen that needs one is itself the issue. Flag it on PRs that add or modify a tvOS view controller with multiple focusable subviews, even when no focus API symbol appears in the diff.
 
+Avoid: three buttons in a vertical stack, no override. First-launch focus lands on whichever button the engine finds first geometrically, not necessarily the primary CTA.
+
 ```swift
-// BAD — three buttons in a vertical stack, no override.
-// First-launch focus lands on whichever button the engine finds first
-// geometrically, not necessarily the primary CTA.
 final class PaywallViewController: UIViewController {
     private let buttonStack = UIStackView()
     private lazy var subscribeButton = makeSubscribeButton()
@@ -583,8 +670,11 @@ final class PaywallViewController: UIViewController {
     private let dismissButton = UIButton(type: .system)
     // no preferredFocusEnvironments override
 }
+```
 
-// GOOD — explicit primary CTA, conditional on visibility
+Prefer: explicit primary CTA, conditional on visibility.
+
+```swift
 final class PaywallViewController: UIViewController {
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         if showSubscribeOption {

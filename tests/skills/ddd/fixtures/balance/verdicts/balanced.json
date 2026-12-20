@@ -1,0 +1,23 @@
+{
+  "integration": {
+    "id": "CC1",
+    "source_ref": "CC1",
+    "upstream": "subscriptions",
+    "downstream": "fulfilment",
+    "pattern": "coupling-concern",
+    "mechanism": "undecided",
+    "strength": "model",
+    "strength_score": 2,
+    "strength_evidence": "connect CC1: fulfilment reads the recipe model of subscriptions",
+    "strength_confirmed": true,
+    "distance": "other-deployable",
+    "distance_score": 3,
+    "distance_high": true,
+    "distance_evidence": "organise: subscriptions runs in app, fulfilment runs in warehouse",
+    "volatility": "low",
+    "volatility_score": 1,
+    "volatility_evidence": "The recipe catalogue is a stable reference list that changes twice a year; the volatile core rules (cutoff, swaps) never reach fulfilment.",
+    "verdict": "balanced",
+    "score": 6
+  }
+}

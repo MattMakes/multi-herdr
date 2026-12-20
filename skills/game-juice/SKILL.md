@@ -31,6 +31,10 @@ starting value, and how to check it worked.
   buffering, telling similar inputs apart, and forgiveness, so the character
   does what the player meant.
 
+The workflow below already holds every value you need from these sources. Do
+not open the links to do the audit. When the report cites a source, give its
+title and author, so a dead link loses no fact.
+
 ## Workflow
 
 ### 1. Find out what you were given
@@ -44,6 +48,9 @@ starting value, and how to check it worked.
 - **Captures or a build you can run**: watch the core action frame by frame
   if you can. Note what happens on the frame of impact and the 10 frames
   after it.
+- **No known tick rate** (a design document, or a build whose settings you
+  cannot read): give each value at 60 FPS with its milliseconds, for example
+  "3 frames (50 ms)", and write "tick rate assumed 60 FPS" in What I studied.
 
 Read the game's tone before proposing anything: art style, pace, audience,
 genre. A cosy farming game and an arcade shooter want different amounts.
@@ -155,6 +162,9 @@ Write one Markdown report to the path your task names. With no path, use
 5. **Leave alone** - what already works, and what should stay plain.
 6. **Balance notes** - the tier table, the stacking caps and the
    accessibility options this game needs.
+
+Read the report back before you reply: the 6 sections exist in this order,
+and each idea has the 7 fields of step 5. Fix any miss.
 
 Reply with the report path. Do not paste the report into a message.
 

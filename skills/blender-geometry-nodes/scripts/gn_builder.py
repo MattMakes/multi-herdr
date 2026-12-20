@@ -4,6 +4,8 @@ modifiers with input values (5.2 RNA API), and describe node types' sockets.
 Spec (JSON file or dict):
 { "name": "Scatter", "tree": "geometry" | "shader" | "compositor",
   "material": "M_X",                          # shader: build inside this material
+  "flags": {"is_tool": true, "is_modifier": false, "is_mode_edit": true},  # geometry: node tool
+  "scene": true,                              # compositor: set as scene.compositing_node_group
   "inputs":  [["Geometry","GEOMETRY"], ["Density","FLOAT",10,{"min":0}]],
   "outputs": [["Geometry","GEOMETRY"]],
   "nodes": { "dist": ["GeometryNodeDistributePointsOnFaces", {"distribute_method":"RANDOM"},
@@ -16,7 +18,9 @@ Socket refs: node.SocketName or node.<index>; "in"/"out" = group input/output.
 Usage:
   blender -b f.blend -P gn_builder.py -- --spec tree.json [--apply Plane] [--set Density=20] [--save out.blend]
   blender -b -P gn_builder.py -- --describe GeometryNodeDistributePointsOnFaces [ShaderNodeMix ...]
-  MCP: import gn_builder as g; print(g.run(spec={...}, apply="Plane", set=["Density=20"]))
+  MCP: import gn_builder as g; print(g.run(spec={...}, apply_to="Plane", set=["Density=20"]))
+       print(g.run(describe_types=["GeometryNodeDistributePointsOnFaces"]))
+An unknown keyword argument raises TypeError.
 """
 import json
 import os
@@ -77,58 +81,125 @@ def _sock(nodes, ref, outputs):
     return s
 
 
-def build(spec):
-    kind = spec.get("tree", "geometry")
-    if kind == "shader" and spec.get("material"):
-        mat = bpy.data.materials.get(spec["material"]) or bpy.data.materials.new(spec["material"])
-        nt = mat.node_tree
-        if spec.get("clear", True):
-            nt.nodes.clear()
-    else:
-        nt = bpy.data.node_groups.get(spec["name"])
-        if nt is None:
-            nt = bpy.data.node_groups.new(spec["name"], TREE[kind])
+def _material_tree(spec):
+    mat = bpy.data.materials.get(spec["material"]) or bpy.data.materials.new(spec["material"])
+    nt = mat.node_tree
+    clear = spec.get("clear", True)
+    if clear:
         nt.nodes.clear()
-        nt.interface.clear()
-        for io, key in (("INPUT", "inputs"), ("OUTPUT", "outputs")):
-            for item in spec.get(key, []):
-                s = nt.interface.new_socket(item[0], in_out=io, socket_type=SOCK[item[1].upper()])
-                if len(item) > 2 and item[2] is not None and hasattr(s, "default_value"):
-                    s.default_value = item[2]
-                for k, v in (item[3] if len(item) > 3 else {}).items():
-                    setattr(s, {"min": "min_value", "max": "max_value"}.get(k, k), v)
-        if kind == "geometry":
-            nt.is_modifier = True
-    nodes = {}
-    if kind != "shader" or not spec.get("material"):
-        nodes["in"] = nt.nodes.new("NodeGroupInput")
-        nodes["out"] = nt.nodes.new("NodeGroupOutput")
-    for key, val in spec.get("nodes", {}).items():
-        val = [val] if isinstance(val, str) else val
-        n = nt.nodes.new(val[0])
-        n.name = n.label = key
-        for k, v in (val[1] if len(val) > 1 else {}).items():
-            if k == "data_type" and hasattr(n, "data_type"):
-                n.data_type = v
-            else:
-                setattr(n, k, bpy.data.objects.get(v) if k == "object" else v)
-        for coll_name, items in (val[3] if len(val) > 3 else {}).items():
-            coll = getattr(n, coll_name)
-            coll.clear()
-            for it in items:
-                coll.new(*it)
-        nodes[key] = n
+    return nt
+
+
+def _socket_values(s, item):
+    has_default = len(item) > 2 and item[2] is not None and hasattr(s, "default_value")
+    default = [("default_value", item[2])] if has_default else []
+    extras = item[3] if len(item) > 3 else {}
+    return default + [({"min": "min_value", "max": "max_value"}.get(k, k), v) for k, v in extras.items()]
+
+
+def _socket(nt, io, item):
+    s = nt.interface.new_socket(item[0], in_out=io, socket_type=SOCK[item[1].upper()])
+    values = _socket_values(s, item)
+    for attr, v in values:
+        setattr(s, attr, v)
+
+
+def _interface(nt, spec):
+    nt.interface.clear()
+    items = [(io, item) for io, key in (("INPUT", "inputs"), ("OUTPUT", "outputs")) for item in spec.get(key, [])]
+    for io, item in items:
+        _socket(nt, io, item)
+
+
+def _group_tree(spec, kind):
+    nt = bpy.data.node_groups.get(spec["name"])
+    nt = bpy.data.node_groups.new(spec["name"], TREE[kind]) if nt is None else nt
+    nt.nodes.clear()
+    _interface(nt, spec)
+    for target, attr, value in _tree_settings(nt, spec, kind):
+        setattr(target, attr, value)
+    return nt
+
+
+def _scene_setting(nt, spec, kind):
+    scene = kind == "compositor" and spec.get("scene")
+    return [(bpy.context.scene, "compositing_node_group", nt)] if scene else []
+
+
+def _tree_settings(nt, spec, kind):
+    modifier = [(nt, "is_modifier", True)] if kind == "geometry" else []
+    return modifier + [(nt, *kv) for kv in spec.get("flags", {}).items()] + _scene_setting(nt, spec, kind)
+
+
+def _spec_val(val):
+    return [val] if isinstance(val, str) else val
+
+
+def _props(val):
+    props = val[1] if len(val) > 1 else {}
+    return [(k, bpy.data.objects.get(v) if k == "object" else v) for k, v in props.items()]
+
+
+def _fill(n, coll_name, items):
+    coll = getattr(n, coll_name)
+    coll.clear()
+    for it in items:
+        coll.new(*it)
+
+
+def _node(nt, key, val):
+    n = nt.nodes.new(val[0])
+    n.name = n.label = key
+    for k, v in _props(val):
+        setattr(n, k, v)
+    for coll_name, items in (val[3] if len(val) > 3 else {}).items():
+        _fill(n, coll_name, items)
+    return n
+
+
+def _node_defaults(key, val):
+    val = _spec_val(val)
+    return [(f"{key}.{k}", v) for k, v in (val[2] if len(val) > 2 else {}).items()]
+
+
+def _defaults(nodes, spec):
+    node_specs = spec.get("nodes", {})
+    items = [item for key in node_specs for item in _node_defaults(key, node_specs[key])]
+    for ref, v in items:
+        _set_default(nodes, ref, v)
+
+
+def _set_default(nodes, ref, v):
+    s = _sock(nodes, ref, outputs=False)
+    s.default_value = bpy.data.objects.get(v, v) if isinstance(v, str) and s.type == "OBJECT" else v
+
+
+def _nodes(nt, spec, in_material):
+    nodes = {} if in_material else {"in": nt.nodes.new("NodeGroupInput"), "out": nt.nodes.new("NodeGroupOutput")}
+    nodes.update({key: _node(nt, key, _spec_val(val)) for key, val in spec.get("nodes", {}).items()})
+    return nodes
+
+
+def _tree(spec):
+    kind = spec.get("tree", "geometry")
+    in_material = kind == "shader" and spec.get("material")
+    nt = _material_tree(spec) if in_material else _group_tree(spec, kind)
+    return nt, _nodes(nt, spec, in_material)
+
+
+def build(spec):
+    nt, nodes = _tree(spec)
     for a, b in spec.get("pairs", []):
         nodes[a].pair_with_output(nodes[b])
-    for key, val in spec.get("nodes", {}).items():  # defaults after pairing (zone sockets exist now)
-        val = [val] if isinstance(val, str) else val
-        for k, v in (val[2] if len(val) > 2 else {}).items():
-            s = _sock(nodes, f"{key}.{k}", outputs=False)
-            s.default_value = bpy.data.objects.get(v, v) if isinstance(v, str) and s.type == "OBJECT" else v
+    _defaults(nodes, spec)
     for a, b in spec.get("links", []):
-        nt.links.new(_sock(nodes, a, True), _sock(nodes, b, False))
+        _link(nt, nodes, a, b)
     _layout(nt)
     return nt
+
+
+def _link(nt, nodes, a, b):
+    nt.links.new(_sock(nodes, a, True), _sock(nodes, b, False))
 
 
 def _layout(nt):
@@ -175,27 +246,37 @@ def _parse_val(s):
     return {"true": True, "false": False}.get(s.lower(), s)
 
 
-def run(spec=None, apply_to=None, set=None, describe_types=None, **_):  # noqa: A002
+def run(spec=None, apply_to=None, set=None, describe_types=None, save=None):  # noqa: A002
     if describe_types:
         return {"ok": True, "nodes": describe(describe_types)}
-    if isinstance(spec, str):
-        with open(bpy.path.abspath(spec), encoding="utf-8") as f:
-            spec = json.load(f)
+    spec = _read_json(spec) if isinstance(spec, str) else spec
     nt = build(spec)
     res = {"ok": True, "tree": nt.name, "nodes": len(nt.nodes), "links": len(nt.links)}
-    if apply_to:
-        vals = dict(kv.split("=", 1) for kv in set or [])
-        mod = apply(nt, apply_to, {k: _parse_val(v) for k, v in vals.items()})
-        ob = bpy.data.objects[apply_to]
-        eo = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        me = eo.to_mesh()
-        res["evaluated"] = {"verts": len(me.vertices), "faces": len(me.polygons)} if me else None
-        eo.to_mesh_clear()
-        res["modifier"] = mod.name
-        warn = [w.message for w in getattr(mod, "node_warnings", [])]
-        if warn:
-            res["node_warnings"] = warn[:10]
+    res.update(_applied(nt, apply_to, set) if apply_to else {})
     return res
+
+
+def _read_json(path):
+    full = bpy.path.abspath(path)
+    with open(full, encoding="utf-8") as f:
+        data = json.load(f)
+    return data
+
+
+def _evaluated(ob):
+    eo = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    me = eo.to_mesh()
+    stats = {"verts": len(me.vertices), "faces": len(me.polygons)} if me else None
+    eo.to_mesh_clear()
+    return stats
+
+
+def _applied(nt, apply_to, pairs):
+    vals = dict(kv.split("=", 1) for kv in pairs or [])
+    mod = apply(nt, apply_to, {k: _parse_val(v) for k, v in vals.items()})
+    res = {"evaluated": _evaluated(bpy.data.objects[apply_to]), "modifier": mod.name}
+    warn = [w.message for w in getattr(mod, "node_warnings", [])]
+    return res | ({"node_warnings": warn[:10]} if warn else {})
 
 
 if __name__ == "__main__":

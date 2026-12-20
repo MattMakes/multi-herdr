@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "unbundle.schema.json",
+  "title": "Modules recovered from 1 minified JavaScript bundle: C/unbundle/<bundle-id>/unbundle.json",
+  "type": "object",
+  "required": ["schema_version", "task_id", "bundle_id", "created", "input", "shape", "files", "unknowns"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "bundle_id": {"type": "string", "pattern": "^b-[0-9a-f]{16}$(?!\\n)"},
+    "created": {"type": "string", "format": "date-time"},
+    "input": {
+      "type": "object",
+      "required": ["path", "origin", "sha256", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "pattern": "^(runs/[^/\\n\\r]+/scripts/[^/\\n\\r]+|quarantine/src/[^\\n\\r]+)$(?!\\n)"},
+        "origin": {"enum": ["capture", "quarantine"]},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+        "bytes": {"type": "integer", "minimum": 0, "maximum": 8388608}
+      }
+    },
+    "shape": {"enum": ["module-table", "marker-comments", "wrapper-calls", "unknown"]},
+    "files": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/file"}},
+    "unknowns": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  },
+  "$defs": {
+    "file": {
+      "type": "object",
+      "required": ["path", "kind", "key", "ranges", "sha256", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "pattern": "^(modules/m-[0-9]{4}\\.js|rest\\.js|whole\\.js)$(?!\\n)"},
+        "kind": {"enum": ["module", "rest", "whole"]},
+        "key": {"type": ["string", "null"]},
+        "ranges": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/range"}},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+        "bytes": {"type": "integer", "minimum": 1}
+      }
+    },
+    "range": {
+      "type": "object",
+      "required": ["start", "end", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "start": {"type": "integer", "minimum": 0},
+        "end": {"type": "integer", "minimum": 0},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"}
+      }
+    }
+  }
+}

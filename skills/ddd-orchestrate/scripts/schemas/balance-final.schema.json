@@ -1,0 +1,128 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "ddd/balance-final.schema.json",
+  "title": "balance-final.json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "step",
+    "run",
+    "produced_at",
+    "run_1_produced_at",
+    "assumptions",
+    "open_questions",
+    "notes_for_downstream",
+    "deployable_count",
+    "distance_threshold",
+    "integrations"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer" },
+    "step": { "type": "string", "enum": ["balance"] },
+    "run": { "type": "integer", "enum": [2] },
+    "produced_by": { "type": "string" },
+    "produced_at": { "type": "string" },
+    "run_1_produced_at": { "type": "string" },
+    "inputs": { "type": "array", "items": { "type": "string" } },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "text": { "type": "string" },
+          "confidence": { "type": "string", "enum": ["low", "medium", "high"] }
+        },
+        "required": ["id", "text", "confidence"]
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "text": { "type": "string" },
+          "blocking": { "type": "boolean" },
+          "owner": { "type": "string" }
+        },
+        "required": ["id", "text", "blocking"]
+      }
+    },
+    "notes_for_downstream": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "text": { "type": "string" },
+          "for": { "type": "array", "items": { "type": "string" } },
+          "kind": { "type": "string", "enum": ["language", "boundary", "process", "risk", "decision", "other"] }
+        },
+        "required": ["id", "text", "for"]
+      }
+    },
+    "deployable_count": { "type": "integer", "minimum": 1 },
+    "distance_threshold": { "type": "string", "enum": ["other-deployable", "other-module"] },
+    "integrations": { "type": "array", "items": { "$ref": "#/$defs/integration" } },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "ref", "text"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["define-collaboration", "gateway", "shared-package", "response-shape"] },
+          "ref": { "type": "string" },
+          "context": { "type": "string" },
+          "text": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "evidence": { "type": "string", "minLength": 1 },
+    "integration": {
+      "type": "object",
+      "required": [
+        "id", "source_ref", "upstream", "downstream", "pattern", "mechanism",
+        "strength", "strength_score", "strength_evidence", "strength_confirmed",
+        "distance", "distance_score", "distance_high", "distance_evidence",
+        "volatility", "volatility_score", "volatility_evidence",
+        "verdict", "score"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "source_ref": { "type": "string", "minLength": 1 },
+        "upstream": { "type": "string", "minLength": 1 },
+        "downstream": { "type": "string", "minLength": 1 },
+        "pattern": { "type": "string" },
+        "mechanism": { "type": "string" },
+        "strength": { "type": "string", "enum": ["intrusive", "functional", "model", "contract"] },
+        "strength_score": { "type": "integer", "enum": [4, 3, 2, 1] },
+        "strength_evidence": { "$ref": "#/$defs/evidence" },
+        "strength_confirmed": { "type": "boolean" },
+        "distance": { "type": "string", "enum": ["same-module", "other-module", "other-deployable", "other-team"] },
+        "distance_score": { "type": "integer", "enum": [1, 2, 3, 4] },
+        "distance_high": { "type": "boolean" },
+        "distance_evidence": { "$ref": "#/$defs/evidence" },
+        "volatility": { "type": "string", "enum": ["high", "low"] },
+        "volatility_score": { "type": "integer", "enum": [3, 2, 1] },
+        "volatility_evidence": { "$ref": "#/$defs/evidence" },
+        "verdict": { "type": "string", "enum": ["balanced", "unbalanced", "low-cohesion"] },
+        "score": { "type": "integer", "minimum": 1 },
+        "note_id": { "type": "string" },
+        "remedy": {
+          "type": "object",
+          "required": ["action", "owner_step", "note_id", "decision_id", "summary"],
+          "properties": {
+            "action": { "type": "string", "enum": ["lower-strength", "lower-distance", "merge-or-split"] },
+            "owner_step": { "type": "string", "enum": ["connect", "organise", "decompose"] },
+            "note_id": { "type": "string", "minLength": 1 },
+            "decision_id": { "type": "string", "minLength": 1 },
+            "summary": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  }
+}

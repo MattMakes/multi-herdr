@@ -1,0 +1,12 @@
+exit 0
+--- stdout
+{
+  "ok": true,
+  "errors": [],
+  "warnings": [
+    "[subscriptions] aggregate 'subscription' has no state_transitions \u2014 even 'created\u2192active\u2192closed' makes the lifecycle explicit"
+  ],
+  "notes": [],
+  "removed_prefill": null
+}
+--- stderr

@@ -1,0 +1,13 @@
+exit 0
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+1 warning(s):
+  W [fulfilment] contract test for 'box-packed' says payload TBD but no open question names 'box-packed' for ddd-connect — add one
+
+1 accepted exception(s):
+  i [billing] contract test for 'week-charged' waits on ddd-connect for the payload — open question Q2 (not a placeholder)
+
+RESULT: OK
+--- stderr

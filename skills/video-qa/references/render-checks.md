@@ -1,6 +1,6 @@
 # Render checks
 
-Read this when a check fails or skips. Checks 12-20 refer to sections in `motion-checks.md`.
+Read this when a check fails or skips. Checks 12-20 refer to sections in `motion-checks.md`. Check 21 is only here. `qa_video.py` runs `format_fit` 4th.
 
 | # | Check | Fails when |
 | :--- | :--- | :--- |

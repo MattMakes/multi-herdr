@@ -1,0 +1,4 @@
+rc=2
+--- stdout
+--- stderr
+error: <ddd>/03-decompose/decompose.json not found — run ddd-decompose first (or bootstrap per modes.md §0)

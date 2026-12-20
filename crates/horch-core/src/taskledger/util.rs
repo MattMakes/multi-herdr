@@ -31,11 +31,22 @@ pub fn event(
     kind: EventKind,
     text: &str,
 ) -> Result<()> {
+    event_at(conn, &now(), about, actor, kind, text)
+}
+
+pub fn event_at(
+    conn: &Connection,
+    at: &str,
+    about: &About<'_>,
+    actor: Actor,
+    kind: EventKind,
+    text: &str,
+) -> Result<()> {
     conn.execute(
         "INSERT INTO events (at, run_id, task_id, worker_id, actor, kind, text)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         rusqlite::params![
-            now(),
+            at,
             about.run,
             about.task,
             about.worker,

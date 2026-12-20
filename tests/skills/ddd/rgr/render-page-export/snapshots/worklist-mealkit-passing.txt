@@ -1,0 +1,42 @@
+[
+  {
+    "kind": "decision",
+    "step": "organise",
+    "title": "One modular monolith or split the warehouse service now?",
+    "detail": "3 options on the table: A: One modular monolith now; fulfilment is a module reached from the warehouse over the network. / B: Split the warehouse service now so packing runs on the warehouse network. / C: One modular monolith with a warehouse module boundary enforced by a fitness test, split when the runtime need is proven.",
+    "source": "06-organise/organise.json  decisions[D1]",
+    "extra": {
+      "anchor": "organise-D1",
+      "id": "D1",
+      "blocking": false,
+      "kind": "topology",
+      "madeBy": "strategist"
+    }
+  },
+  {
+    "kind": "note",
+    "step": "discover",
+    "title": "Step 1 (understand) left a note for step 2 (discover), which never names it.",
+    "detail": "'Box' means the week's menu choice to subscribers but the packed parcel to packers — treat as a boundary, not a synonym",
+    "source": "01-understand/understand.json  notes_for_downstream[N1]",
+    "extra": {
+      "from": "understand",
+      "to": "discover",
+      "anchor": "understand-notes_for_downstream-N1",
+      "id": "N1"
+    }
+  },
+  {
+    "kind": "note",
+    "step": "decompose",
+    "title": "Step 1 (understand) left a note for step 3 (decompose), which never names it.",
+    "detail": "'Box' means the week's menu choice to subscribers but the packed parcel to packers — treat as a boundary, not a synonym",
+    "source": "01-understand/understand.json  notes_for_downstream[N1]",
+    "extra": {
+      "from": "understand",
+      "to": "decompose",
+      "anchor": "understand-notes_for_downstream-N1",
+      "id": "N1"
+    }
+  }
+]

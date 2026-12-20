@@ -38,7 +38,7 @@ old save fixture all must give the same result as before.
 
 ## When not to use
 
-- A pure number tweak in existing rows. Use the balance skills (see Related skills).
+- A pure number tweak in existing rows. Use `godot-balance-model-data` when a script exports the rows, and `godot-bot-balance-loop` when the new number must come from measured play.
 - A refactor that must keep behaviour. Use `godot-safe-refactor` for the identity proof.
 - An online game where the server owns the save. A client check cannot enforce values there.
 
@@ -99,7 +99,7 @@ Quality presets with a first-launch Auto pick, and tool scripts that write the s
 
 ## Pitfalls
 
-The 8 most important rows. The full table of 31 rows is in `references/pitfalls.md`.
+The 8 most important rows. The full table of 31 rows is in `references/pitfalls.md`. A row is here when its failure ships a broken base game or loses or corrupts a player's save, with 1 or 2 rows per method: variant seam (2), row keys (2), flagged mode (1), save integrity (2), presets (1).
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
@@ -115,7 +115,7 @@ The 8 most important rows. The full table of 31 rows is in `references/pitfalls.
 ## Artifacts to build
 
 - **Seam test file**: per shared key, 1 test with the key, 2 without, and 1 unknown-key default test.
-- **Shared-key list**: 1 comment block or table that names every optional row key and its default.
+- **Shared-key list**: 1 typed constant table in code, or 1 schema table in `DESIGN.md`, that names every optional row key and its default.
 - **Subclass member lister**: a short script that greps each subclass for base members it uses.
 - **Variant rig**: an isolated test scene that drives one variant through motion, verbs and effects.
 - **Variant check script**: runs the encounter checks for base and variant at the same seeds; prints first-try rates and frame cost.

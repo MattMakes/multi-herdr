@@ -1,7 +1,7 @@
 """Render stills/animations with quality presets, per-camera batches, any output format.
 
 Presets: preview (fast look-dev), final (production), product (clean, transparent bg).
-Formats: PNG, JPEG, EXR (half float), EXR_MULTI (all passes), MP4 (H.264), WEBM.
+Formats: PNG, JPEG, EXR (half float), EXR_MULTI (every pass that the view layer has on), MP4 (H.264), WEBM.
 Usage:
   blender -b f.blend -P render_batch.py -- [--engine CYCLES|BLENDER_EEVEE|BLENDER_WORKBENCH]
       [--preset preview|final|product] [--res 1920 1080] [--percent 100] [--samples N]

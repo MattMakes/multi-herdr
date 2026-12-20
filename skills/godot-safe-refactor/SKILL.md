@@ -70,8 +70,8 @@ everything the game did.
    code and the scenario has no kill, add 1 fixed enemy, so kill events enter the proof.
 3. **Remove drift.** Use the same seed, a fixed frame rate and no delta smoothing. Pin every
    timing setting that can vary, for example hit-stop. Make the baseline twice and diff the 2
-   runs. Check: the 2 runs match byte for byte. If they cannot match, record the normal spread
-   and say so in the report. A proof against a noisy reference proves nothing.
+   runs. Check: the 2 runs match byte for byte. If they cannot match, use the range check of
+   `references/proof-report.md` (5 base runs, 1% drift limit).
 4. **Keep an exact base copy.** Extract the base without a git write:
    `git archive HEAD <project dir> | tar -x -C <temp dir>`. A detached worktree also works. For
    a single script, save the old file under a temp path and strip its `class_name` line, so the
@@ -98,6 +98,8 @@ everything the game did.
 11. **When an outcome differs, find the first difference.** Diff the event logs or the telemetry
     to the first line that differs. The first difference names the cause. Later differences are
     only its echo. Use `references/script-first-diff.md`: copy the block into a file.
+12. **Report the proof** with the fields of `references/proof-report.md`. Check: a reader can
+    rerun the proof from the report.
 
 ## Find every enforcement site
 
@@ -126,11 +128,10 @@ Probe outside the repository and change 1 thing at a time. The full steps are in
 
 ## Pitfalls
 
-The 8 most important rows. The full table is in `references/pitfalls.md`.
+The 7 most important rows after Method step 3. The full table is in `references/pitfalls.md`.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Two base runs give, for example, 90 and 96 hits | Frame timing noise | Fix the frame rate, turn off delta smoothing, run the base twice to measure the spread |
 | The seed differs after a change | A new start rule uses the random generator | Diff the telemetry to the first event that differs |
 | A rewrite with cached trig changes scores slightly | Float precision | Reject it; keep only changes that are identical and win in paired timing |
 | A later run is faster in unchanged code | Machine load drift | Report only back-to-back pairs |
@@ -192,3 +193,4 @@ The 8 most important rows. The full table is in `references/pitfalls.md`.
 - `references/review-and-fix-waves.md`: read it for a read-only review and its fix units.
 - `references/render-feel-isolation.md`: read it when a draw or feel bug has no known cause.
 - `references/pitfalls.md`: read it when a symptom is not in the short Pitfalls list.
+- `references/proof-report.md`: read it for a range check or the proof report.

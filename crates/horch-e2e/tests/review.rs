@@ -1,35 +1,21 @@
-use std::io::Write;
-use std::process::{Output, Stdio};
+#![cfg(unix)]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::process::{Child, Output, Stdio};
 
 use horch_core::messaging::mail::Mail;
 use horch_core::review::blob::blob_sha;
 use horch_e2e::harness::Harness;
+use serde_json::{json, Value};
 
 const SPEC: &str =
     "# Retry limit\n\nThe limit is 3.\nA negative limit \"waits\".\n\n## Notes\nOld.\n";
 const FILE: &str = "docs/specs/retry-limit.md";
+const SIDECAR: &str = "docs/specs/retry-limit.walk.yaml";
 const NOTES: &str = "ai_docs/plans/retry-limit/review-spec-1.md";
-
-const ANNOTATE: &str = "\
-j
-j
-c
-type Read the limit
-paste \\n\\nfrom the config.
-enter
-j
-q
-type Why?
-enter
-G
-v
-k
-d
-type Remove this.
-enter
-f
-n
-";
+const WALK: &str = "schema_version: 1\ntitle: Retry walk\nsteps:\n  - id: notes\n    title: The notes\n    spec_refs: [Notes]\n";
+const BROKEN_WALK: &str = "schema_version: 1\ntitle: Retry walk\nsteps:\n  - id: notes\n    title: The notes\n    spec_refs: [Nowhere]\n";
 
 fn text(output: &Output) -> String {
     format!(
@@ -64,38 +50,6 @@ fn fleet() -> Harness {
     harness
 }
 
-fn review(harness: &Harness, args: &[&str], script: &str) -> Output {
-    let mut all = vec!["review", "--scripted-stdin"];
-    all.extend(args);
-    let mut child = harness
-        .horch(&all)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let _ = stdin.write_all(script.as_bytes());
-    drop(stdin);
-    child.wait_with_output().unwrap()
-}
-
-fn expected_notes() -> String {
-    format!(
-        "# Review: spec, round 1\n\n\
-         Reviewed: {FILE}\n\
-         Blob: {}\n\
-         Result: annotated\n\n\
-         N1 change L3-L3 \"The limit is 3.\"\n\
-         Read the limit\nfrom the config.\n\n\
-         N2 question L4-L4 \"A negative limit 'waits'.\"\n\
-         Why?\n\n\
-         N3 delete L6-L7 \"## Notes\"\n\
-         Remove this.\n",
-        blob_sha(SPEC.as_bytes())
-    )
-}
-
 fn pending(harness: &Harness) -> Vec<String> {
     Mail::under(&harness.state, "w1")
         .pending()
@@ -105,97 +59,378 @@ fn pending(harness: &Harness) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn story_30_a_scripted_review_writes_the_notes_file_and_mails_the_orchestrator() {
-    let harness = fleet();
-    let output = review(&harness, &[FILE], ANNOTATE);
-    assert!(output.status.success(), "{}", text(&output));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout).trim_end(),
-        NOTES,
-        "{}",
-        text(&output)
-    );
-    let notes = std::fs::read_to_string(harness.project.join(NOTES)).unwrap();
-    assert_eq!(notes, expected_notes());
-
-    let line = format!("[operator] NOTE: Review spec round 1 is annotated: {NOTES}");
-    assert_eq!(pending(&harness), [line]);
-    let inbox = harness.run(&["inbox", "--peek"]);
-    let shown = String::from_utf8_lossy(&inbox.stdout).into_owned();
-    assert!(
-        shown.contains(&format!("is annotated: {NOTES}")),
-        "{}",
-        text(&inbox)
-    );
+struct Got {
+    status: u16,
+    head: String,
+    body: String,
 }
 
-#[test]
-fn story_26_an_abort_writes_no_file_and_sends_no_mail() {
-    let harness = fleet();
-    for script in ["c\ntype a\nenter\nctrl-c\nq\n", "c\ntype a\nenter\n"] {
-        let output = review(&harness, &[FILE], script);
-        assert_eq!(output.status.code(), Some(1), "{}", text(&output));
-        assert!(output.stdout.is_empty(), "{}", text(&output));
+impl Got {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.head.lines().find_map(|line| {
+            let (field, value) = line.split_once(':')?;
+            field.eq_ignore_ascii_case(name).then(|| value.trim())
+        })
     }
-    assert!(!harness.project.join("ai_docs").exists());
-    assert!(pending(&harness).is_empty());
+
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap_or_else(|e| panic!("{e}: {}", self.body))
+    }
 }
 
-#[test]
-fn story_29_a_review_with_no_workspace_still_writes_the_notes_file() {
-    let harness = project();
-    let output = review(&harness, &[FILE], "A\n");
-    assert!(output.status.success(), "{}", text(&output));
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim_end(), NOTES);
+struct Served {
+    child: Child,
+    port: u16,
+    token: String,
+}
+
+impl Served {
+    fn start(harness: &Harness, args: &[&str]) -> Served {
+        let mut all = vec!["review"];
+        all.extend(args);
+        all.extend(["--no-open", "--port", "0"]);
+        let stderr = std::fs::File::create(harness.root.join("review.stderr")).unwrap();
+        let mut child = harness
+            .horch(&all)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(stderr)
+            .spawn()
+            .expect("starting horch review");
+        let mut line = String::new();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        stdout.read_line(&mut line).unwrap();
+        let mut served = Served {
+            child,
+            port: port_of(&line, harness),
+            token: String::new(),
+        };
+        served.token = token_of(&served.get("/").body);
+        served
+    }
+
+    fn local(&self) -> String {
+        format!("127.0.0.1:{}", self.port)
+    }
+
+    fn call(&self, raw: &[u8]) -> Got {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream.write_all(raw).unwrap();
+        let _ = stream.shutdown(Shutdown::Write);
+        let mut bytes = Vec::new();
+        let _ = stream.read_to_end(&mut bytes);
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+        Got {
+            status: head
+                .split(' ')
+                .nth(1)
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0),
+            head: head.to_string(),
+            body: body.to_string(),
+        }
+    }
+
+    fn get_as(&self, path: &str, host: &str) -> Got {
+        let raw = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+        self.call(raw.as_bytes())
+    }
+
+    fn get(&self, path: &str) -> Got {
+        self.get_as(path, &self.local())
+    }
+
+    fn good_headers(&self) -> Vec<(String, String)> {
+        vec![
+            ("Host".into(), self.local()),
+            ("Origin".into(), format!("http://{}", self.local())),
+            ("X-Horch-Review".into(), "1".into()),
+            ("X-Horch-Token".into(), self.token.clone()),
+        ]
+    }
+
+    fn without(&self, name: &str) -> Vec<(String, String)> {
+        let mut headers = self.good_headers();
+        headers.retain(|(field, _)| field != name);
+        headers
+    }
+
+    fn post_with(&self, path: &str, headers: &[(String, String)], body: &Value) -> Got {
+        let body = body.to_string();
+        let mut raw = format!("POST {path} HTTP/1.1\r\nConnection: close\r\n");
+        for (field, value) in headers {
+            raw.push_str(&format!("{field}: {value}\r\n"));
+        }
+        raw.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+        self.call(raw.as_bytes())
+    }
+
+    fn post(&self, path: &str, body: &Value) -> Got {
+        self.post_with(path, &self.good_headers(), body)
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        let pid = self.child.id();
+        if let Some(started) = horch_core::procid::start_time(pid) {
+            horch_core::procid::signal_same(pid, started, libc::SIGTERM);
+        }
+        let _ = self.child.wait();
+    }
+}
+
+fn port_of(line: &str, harness: &Harness) -> u16 {
+    let stderr = std::fs::read_to_string(harness.root.join("review.stderr")).unwrap_or_default();
+    line.trim_end()
+        .strip_prefix("http://127.0.0.1:")
+        .and_then(|rest| rest.strip_suffix('/'))
+        .and_then(|port| port.parse().ok())
+        .unwrap_or_else(|| panic!("no URL on stdout: {line:?}\nstderr: {stderr}"))
+}
+
+fn token_of(html: &str) -> String {
+    let (_, rest) = html
+        .split_once("<meta name=\"horch-token\" content=\"")
+        .unwrap_or_else(|| panic!("no token meta in the page:\n{html}"));
+    rest.split_once('"').unwrap().0.to_string()
+}
+
+fn with_sidecar(harness: &Harness, walk: &str) {
+    std::fs::write(harness.project.join(SIDECAR), walk).unwrap();
+}
+
+fn assert_page_is_locked_down(served: &Served) {
+    let page = served.get("/");
+    assert_eq!(page.status, 200, "{}", page.body);
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("no mail was sent"),
+        page.body.contains("<meta name=\"horch-token\""),
         "{}",
-        text(&output)
+        page.body
+    );
+    assert!(
+        page.header("Content-Security-Policy").is_some(),
+        "{}",
+        page.head
+    );
+    assert_eq!(page.header("X-Content-Type-Options"), Some("nosniff"));
+    assert_eq!(page.header("Cache-Control"), Some("no-store"));
+    let script = served.get("/assets/app.js");
+    assert_eq!(script.status, 200, "{}", script.head);
+    assert_eq!(script.header("X-Content-Type-Options"), Some("nosniff"));
+}
+
+fn assert_state_uses_the_sidecar(served: &Served) {
+    let state = served.get("/api/state").json();
+    assert_eq!(state["document"], SPEC);
+    assert_eq!(state["blob"], blob_sha(SPEC.as_bytes()));
+    assert_eq!(state["target"], "spec");
+    assert_eq!(state["slug"], "retry-limit");
+    assert_eq!(state["round"], 1);
+    assert_eq!(state["walkthrough"]["title"], "Retry walk");
+    assert_eq!(state["walkthrough"]["steps"][0]["id"], "notes");
+}
+
+fn save_a_draft(served: &Served) {
+    let draft = json!({ "notes": [{ "step": "notes", "text": "half done" }] });
+    assert_eq!(served.post("/api/draft", &draft).json()["ok"], true);
+    assert_eq!(served.get("/api/state").json()["draft"], draft);
+}
+
+fn ask_and_answer(harness: &Harness, served: &Served) {
+    let asked = served.post("/api/ask", &json!({ "step": "notes", "text": "Why 3?" }));
+    assert_eq!(asked.json()["ok"], true, "{}", asked.body);
+    assert_eq!(asked.json()["item"]["id"], "q1");
+    let mail = pending(harness);
+    assert!(
+        mail.iter().any(|line| line.starts_with(
+            "[operator] NOTE: Review page question q1 (retry-limit/spec, step: notes): Why 3?"
+        )),
+        "{mail:?}"
+    );
+    let answered = harness.run(&["review", "answer", "q1", "It is the config default."]);
+    assert!(answered.status.success(), "{}", text(&answered));
+    let thread = served.get("/api/thread").json();
+    assert_eq!(thread["thread"][0]["answer"], "It is the config default.");
+}
+
+fn review_of(document: &str, basis: Value) -> Value {
+    json!({
+        "blob": blob_sha(document.as_bytes()),
+        "basis": basis,
+        "verdict": "revise",
+        "notes": [{ "step": "notes", "kind": "change", "start": 3, "end": 3, "text": "Read the limit from the config." }],
+        "directions": [{ "title": "Limit", "answer": "3 tries", "picked": true }],
+        "read": ["notes"]
+    })
+}
+
+fn review_body() -> Value {
+    review_of(SPEC, Value::Null)
+}
+
+fn sent_basis(served: &Served) -> Value {
+    served.get("/api/state").json()["sent"]["round"].clone()
+}
+
+fn notices(harness: &Harness, round: u32, path: &str) -> usize {
+    let notice = format!("[operator] NOTE: Review spec round {round} is annotated: {path}");
+    pending(harness)
+        .iter()
+        .filter(|line| **line == notice)
+        .count()
+}
+
+fn submit_and_check_the_notes(harness: &Harness, served: &Served) {
+    let got = served
+        .post("/api/submit", &review_of(SPEC, sent_basis(served)))
+        .json();
+    assert_eq!(
+        got,
+        json!({ "ok": true, "round": 1, "result": "annotated", "path": NOTES, "repeat": false })
     );
     let notes = std::fs::read_to_string(harness.project.join(NOTES)).unwrap();
-    assert!(notes.ends_with("Result: approved\n"), "{notes}");
+    for line in [
+        "# Review: spec, round 1".to_string(),
+        format!("Reviewed: {FILE}"),
+        format!("Blob: {}", blob_sha(SPEC.as_bytes())),
+        "Result: annotated".to_string(),
+        "Next: ".to_string(),
+        "N1 change L3-L3 \"The limit is 3.\"".to_string(),
+        "## Directions".to_string(),
+        "## Steps marked as read".to_string(),
+    ] {
+        assert!(notes.contains(&line), "{line}\n{notes}");
+    }
+    assert_eq!(notices(harness, 1, NOTES), 1, "{:?}", pending(harness));
+}
+
+fn send_the_same_review_again(harness: &Harness, served: &Served) {
+    assert_eq!(sent_basis(served), 1);
+    let got = served
+        .post("/api/submit", &review_of(SPEC, sent_basis(served)))
+        .json();
+    assert_eq!(
+        got,
+        json!({ "ok": true, "round": 1, "result": "annotated", "path": NOTES, "repeat": true, "retried": false })
+    );
+    assert_eq!(notices(harness, 1, NOTES), 1, "{:?}", pending(harness));
+}
+
+fn edit_and_send_round_2(harness: &Harness, served: &Served) {
+    let edited = SPEC.replace("Old.", "New.");
+    std::fs::write(harness.project.join(FILE), &edited).unwrap();
+    let state = served.get("/api/state").json();
+    assert_eq!(state["blob"], blob_sha(edited.as_bytes()));
+    assert_eq!(state["round"], 2);
+    let got = served
+        .post("/api/submit", &review_of(&edited, sent_basis(served)))
+        .json();
+    let path = "ai_docs/plans/retry-limit/review-spec-2.md";
+    assert_eq!(
+        got,
+        json!({ "ok": true, "round": 2, "result": "annotated", "path": path, "repeat": false })
+    );
+    let notes = std::fs::read_to_string(harness.project.join(path)).unwrap();
+    assert!(notes.contains("# Review: spec, round 2"), "{notes}");
+    assert_eq!(notices(harness, 2, path), 1, "{:?}", pending(harness));
+    assert_eq!(notices(harness, 1, NOTES), 1, "{:?}", pending(harness));
 }
 
 #[test]
-fn story_29_a_review_with_no_registered_orchestrator_exits_0() {
+fn rev_e2e_the_full_review_lifecycle_runs_over_http() {
     let harness = fleet();
-    std::fs::remove_file(harness.state.join("herdr-orchestration-w1/orchestrator.id")).unwrap();
-    let output = review(&harness, &[FILE], "D\n");
-    assert!(output.status.success(), "{}", text(&output));
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim_end(), NOTES);
-    assert!(!output.stderr.is_empty(), "{}", text(&output));
+    with_sidecar(&harness, WALK);
+    let served = Served::start(&harness, &[FILE]);
+    assert_page_is_locked_down(&served);
+    assert_state_uses_the_sidecar(&served);
+    save_a_draft(&served);
+    ask_and_answer(&harness, &served);
+    submit_and_check_the_notes(&harness, &served);
+    send_the_same_review_again(&harness, &served);
+    edit_and_send_round_2(&harness, &served);
 }
 
 #[test]
-fn story_5_a_path_with_no_slug_exits_1_and_the_flags_fix_it() {
+fn rev_e2e_a_spec_without_a_sidecar_walks_its_headings() {
+    let harness = project();
+    let served = Served::start(&harness, &[FILE]);
+    let walk = served.get("/api/state").json()["walkthrough"].clone();
+    assert_eq!(walk["title"], "Retry limit");
+    assert_eq!(walk["steps"].as_array().map(Vec::len), Some(1), "{walk}");
+    assert_eq!(walk["steps"][0]["title"], "Notes");
+}
+
+#[test]
+fn rev_e2e_the_server_refuses_foreign_and_unsigned_requests() {
+    let harness = project();
+    let served = Served::start(&harness, &[FILE]);
+    let draft = json!({ "notes": [] });
+    assert_eq!(served.get_as("/", "evil.example").status, 403);
+    assert_eq!(served.get_as("/api/state", "evil.example:80").status, 403);
+    for missing in ["X-Horch-Review", "X-Horch-Token"] {
+        let got = served.post_with("/api/draft", &served.without(missing), &draft);
+        assert_eq!(got.status, 403, "without {missing}: {}", got.body);
+    }
+    let mut foreign = served.without("Origin");
+    foreign.push(("Origin".into(), "http://evil.example".into()));
+    assert_eq!(served.post_with("/api/draft", &foreign, &draft).status, 403);
+    assert_eq!(served.post("/api/draft", &draft).status, 200);
+}
+
+#[test]
+fn rev_e2e_a_review_with_no_workspace_still_writes_the_notes_file() {
+    let harness = project();
+    let served = Served::start(&harness, &[FILE]);
+    let got = served.post("/api/submit", &review_body()).json();
+    assert_eq!(got["ok"], false, "{got}");
+    assert_eq!(got["path"], NOTES);
+    assert!(harness.project.join(NOTES).is_file());
+}
+
+#[test]
+fn rev_e2e_a_path_with_no_slug_exits_1_and_the_flags_fix_it() {
     let harness = project();
     std::fs::write(harness.project.join("idea.md"), "idea\n").unwrap();
-    let refused = review(&harness, &["idea.md"], "A\n");
+    let refused = harness.run(&["review", "idea.md", "--no-open", "--port", "0"]);
     assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
     assert!(String::from_utf8_lossy(&refused.stderr).contains("--slug"));
-    let refused = review(&harness, &["idea.md", "--slug", "idea"], "A\n");
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("--target"));
-    let flags = ["idea.md", "--slug", "idea", "--target", "map"];
-    let output = review(&harness, &flags, "A\n");
-    assert!(output.status.success(), "{}", text(&output));
-    assert!(harness
-        .project
-        .join("ai_docs/plans/idea/review-map-1.md")
-        .is_file());
+    let served = Served::start(&harness, &["idea.md", "--slug", "idea", "--target", "map"]);
+    let state = served.get("/api/state").json();
+    assert_eq!(
+        (state["slug"].clone(), state["target"].clone()),
+        (json!("idea"), json!("map"))
+    );
 }
 
 #[test]
-fn story_1_review_needs_a_terminal_and_prints_the_usage() {
+fn rev_e2e_check_passes_a_valid_sidecar_and_fails_broken_spec_refs() {
     let harness = project();
-    let output = harness.run(&["review", FILE]);
-    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("needs a terminal"));
+    with_sidecar(&harness, WALK);
+    let valid = harness.run(&["review", "check", FILE]);
+    assert_eq!(valid.status.code(), Some(0), "{}", text(&valid));
+    with_sidecar(&harness, BROKEN_WALK);
+    let broken = harness.run(&["review", "check", FILE]);
+    assert_eq!(broken.status.code(), Some(1), "{}", text(&broken));
+    assert!(
+        String::from_utf8_lossy(&broken.stderr).contains("Nowhere"),
+        "{}",
+        text(&broken)
+    );
+}
+
+#[test]
+fn rev_e2e_the_help_shows_the_page_flags_and_no_terminal_flags() {
+    let harness = project();
     let help = harness.run(&["review", "--help"]);
     let shown = String::from_utf8_lossy(&help.stdout).into_owned();
     assert!(
-        shown.contains("Usage: horch review <FILE> [--slug <SLUG>] [--target <spec|map>]"),
+        shown.contains(
+            "Usage: horch review <FILE> [--slug <SLUG>] [--target <spec|map>] [--no-open] [--port <PORT>]"
+        ),
         "{shown}"
     );
+    assert!(shown.contains("--no-open"), "{shown}");
     assert!(!shown.contains("scripted"), "{shown}");
 }

@@ -65,10 +65,16 @@ step python3 -m unittest discover -s scripts/comments/tests
 step python3 -m unittest discover -s scripts/deadcode/tests
 step python3 -m unittest discover -s scripts/godot/tests
 step python3 -m unittest discover -s scripts/skill-intake/tests
+step python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate
 step python3 -m unittest discover -s tests/skills/design-system -p 'test_*.py'
 step python3 -m unittest discover -s skills/one-page-design/scripts/tests -t skills/one-page-design/scripts
 step python3 -m unittest discover -s skills/incremental-game-design/scripts/tests
 step python3 -I -B skills/web-platform-guides/scripts/test_check_index.py
 step node --test crates/horch/ui-tests/*.test.mjs
+ddd_tests() {
+  find tests/skills/ddd -name '*.test.mjs' -not -path '*/fixtures/*' -print0 | sort -z | xargs -0 node --test
+}
+step ddd_tests
+step node tests/skills/ddd/upstream/golden.mjs
 step hark_engine
 echo "SCRIPT TESTS GREEN"

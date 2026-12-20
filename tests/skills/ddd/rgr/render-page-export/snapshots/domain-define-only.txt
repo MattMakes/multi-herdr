@@ -1,0 +1,9 @@
+{
+  "id": "domain",
+  "title": "The domain, as a tree",
+  "lede": "1 context. Open a context for what it promises; open an aggregate for the rules it protects. Every name links to where it is used.",
+  "body": "<details class=\"x-fold x-ctx-node ctx-ochre\" id=\"ctx-solo\" open data-kind=\"context\" data-id=\"solo\" data-search-row=\"solo solo \" data-search-text=\"solo solo \"><summary><span class=\"x-title\"><span class=\"x-ctx ctx-ochre\"><i class=\"x-swatch\"></i>solo</span></span></summary><div class=\"x-body\"><p class=\"x-chips\"></p><p class=\"x-foot\"></p></div></details> <p class=\"x-empty\">Nothing here yet: step 9 (code) adds the aggregates, invariants, ports and adapters below each context.</p>",
+  "html": "<section id=\"domain\" class=\"ddd-x x-domain\" data-count=\"1\"><header class=\"x-head\"><h2>The domain, as a tree</h2><p class=\"x-lede\">1 context. Open a context for what it promises; open an aggregate for the rules it protects. Every name links to where it is used.</p><div class=\"x-tools\"><button type=\"button\" data-ddd-toggle=\"expand\" data-ddd-scope=\"#domain\">expand all</button><button type=\"button\" data-ddd-toggle=\"collapse\" data-ddd-scope=\"#domain\">collapse all</button></div></header><details class=\"x-fold x-ctx-node ctx-ochre\" id=\"ctx-solo\" open data-kind=\"context\" data-id=\"solo\" data-search-row=\"solo solo \" data-search-text=\"solo solo \"><summary><span class=\"x-title\"><span class=\"x-ctx ctx-ochre\"><i class=\"x-swatch\"></i>solo</span></span></summary><div class=\"x-body\"><p class=\"x-chips\"></p><p class=\"x-foot\"></p></div></details> <p class=\"x-empty\">Nothing here yet: step 9 (code) adds the aggregates, invariants, ports and adapters below each context.</p></section>",
+  "count": 1,
+  "empty": false
+}

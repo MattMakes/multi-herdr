@@ -1,0 +1,160 @@
+schema_version: 1
+skill: wf-design-code-architecture
+source_digest: "sha256:32089297f03e9e6a88368caa087b3aa6baea9bb9f919e3d3a2b5ad4f8ccbb3ef"
+kind: workflow
+category: general
+intent: >-
+  Design the architecture of an app that is not built yet, from the idea to
+  recorded decisions, in ordered resumable stages: module boundaries, the
+  business model, an optional team stage, capacity sizing, persistence,
+  module depth, failure handling, a thin end-to-end slice and the release 1
+  scope. Each document is written only after the requester approves its exact
+  text. As a fleet workflow, references/workflow.md turns the same work into
+  10 ledger phases through horch workflow plan.
+triggers:
+  - phrase: "plan the architecture of a new app"
+    when: "the task asks how an app that is not built yet should be structured"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "one deployable or several services"
+    when: "the task asks where module or service lines go before any code exists"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "continue an architecture plan from an earlier session"
+    when: "docs/ARCH-JOURNEY.md exists"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Read before anything else}
+  - phrase: "plan a new app architecture as fleet phases"
+    when: "the fleet runs the design as a ledger run with 1 ticket per phase"
+    depth: 1
+    source: {file: SKILL.md, section: Fleet run}
+  - phrase: "the app already runs"
+    when: "code for the app already exists"
+    depth: 1
+    source: {file: SKILL.md, section: When not to use it}
+  - phrase: "demand for the app is not checked"
+    when: "the interview shows no evidence that people want the app"
+    depth: 1
+    source: {file: SKILL.md, section: 2. First-run interview}
+  - phrase: "size load and storage before choosing scaling tools"
+    when: "the plan reaches capacity sizing"
+    depth: 2
+    source: {file: references/stages.md, section: "Stage 3: Capacity sizing"}
+  - phrase: "2 requests can book the same slot"
+    when: "a read-then-write path can break a rule under concurrency"
+    depth: 2
+    source: {file: references/stages.md, section: "Stage 4: Persistence"}
+  - phrase: "2 or more teams share the app"
+    when: "stage 2 is done and several teams own the app"
+    depth: 2
+    source: {file: references/stages.md, section: "Stage 2T: Team alignment (optional)"}
+skill_links:
+  - type: similar_to
+    target: wf-architecture-optimization
+    reason: "both record architecture decisions in docs/ in ordered stages; wf-architecture-optimization improves an app that runs, this skill plans one that is not built yet."
+  - type: composes_with
+    target: architecture-review
+    when: ["stage 1 or phase 01 sets the dependency direction"]
+    reason: "architecture-review checks the layer map that stage 1 draws."
+  - type: composes_with
+    target: ddd-decompose
+    when: ["stage 2 or phase 02 draws context lines"]
+    reason: "ddd-decompose splits the business model into the contexts that stage 2 records."
+  - type: composes_with
+    target: system-design
+    when: ["stage 3 or phase 04 sizes the system"]
+    reason: "system-design gives the sizing method behind the capacity numbers."
+  - type: composes_with
+    target: schema-design-relational
+    when: ["stage 4 or phase 05 picks a relational store"]
+    reason: "schema-design-relational shapes the tables of the chosen store."
+  - type: composes_with
+    target: codebase-design
+    when: ["stage 5 or phase 06 shapes deep modules"]
+    reason: "codebase-design shapes the deep modules that stage 5 proposes."
+  - type: composes_with
+    target: create-plan
+    when: ["stage 7 or phase 08 defines the thin slice"]
+    reason: "create-plan turns the thin slice into a build plan."
+  - type: composes_with
+    target: product-requirements
+    when: ["stage 8 or phase 09 cuts release 1 scope"]
+    reason: "product-requirements fixes the scope that the release 1 cut keeps."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Resume the plan or agree a new stage plan."
+    entry_conditions: ["the task is the design of an app that is not built yet"]
+    exit_conditions: ["an accepted tracker with a state for each stage exists"]
+    steps:
+      - id: choose-mode
+        when: "the task starts"
+        do: "Use references/workflow.md through horch workflow plan when the fleet runs the work as a ledger run, else run the stages in this session."
+        check: "the mode is stated before any stage starts"
+        source: {file: SKILL.md, section: Fleet run}
+      - id: stop-for-running-code
+        when: "code for the app already runs"
+        do: "Explain that the skill plans designs that do not exist yet, recommend a review of the current code, and stop."
+        check: "no document was written"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: When not to use it}
+      - id: resume-plan
+        when: "docs/ARCH-JOURNEY.md exists"
+        do: "Read the tracker and every stage document, summarise the state in 3 to 5 lines, and ask which stage to open."
+        check: "the summary names done stages, the active stage and open next actions"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1. Read before anything else}
+      - id: run-interview
+        when: "no tracker exists"
+        do: "Ask the 7 interview questions, flag unchecked demand as a risk, propose run, skip or lighten for each stage, and write the tracker after the requester confirms."
+        check: "the tracker exists with 9 rows and the confirmed skips"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: [2. First-run interview, "3. Propose the stage plan, then build the tracker"]}
+  - id: run-stage
+    type: ACT
+    goal: "Run 1 stage by its method."
+    entry_conditions: ["the requester picked a stage"]
+    exit_conditions: ["the draft documents of the stage are ready"]
+    steps:
+      - id: open-stage
+        when: "a stage is picked"
+        do: "State the decision, the files, the effort and the 3 choices; refuse a skip of a mandatory stage and offer a deferral."
+        check: "the tracker row reads in progress after an approved update"
+        source: {file: SKILL.md, section: 4. Open a stage}
+      - id: apply-method
+        when: "the stage is in progress"
+        do: "Follow the stage method of references/stages.md, recommend an option at each decision, and log each costly choice in the choice log."
+        check: "each picked option has a key choices row"
+        needs: [open-stage]
+        source: {file: SKILL.md, section: 5. Run the stage}
+  - id: save
+    type: VERIFY
+    goal: "Save only approved text."
+    entry_conditions: ["the stage drafts are ready"]
+    exit_conditions: ["the documents are written and the row reads done"]
+    steps:
+      - id: approve-then-save
+        when: "a draft is ready"
+        do: "Show the full draft, wait for an explicit yes, then write only owned sections and update the tracker."
+        check: "the stage files exist and the tracker row reads done"
+        needs: [apply-method]
+        source: {file: SKILL.md, section: "6. Approve, then save"}
+  - id: wrap-up
+    type: FINALIZE
+    goal: "Close the plan."
+    entry_conditions: ["every row is done or skipped with a reason"]
+    exit_conditions: ["each exit item is reported met or not met"]
+    steps:
+      - id: exit-list
+        when: "every stage row is closed"
+        do: "Report each exit item as met or not met, copy open next actions into the choice log and TECH-DEBT.md after approval, and recommend next work."
+        check: "each exit item has a met or not met verdict"
+        needs: [approve-then-save]
+        source: {file: SKILL.md, section: 8. Close the plan}
+findings: []

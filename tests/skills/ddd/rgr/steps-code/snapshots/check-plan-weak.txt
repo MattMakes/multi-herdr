@@ -1,0 +1,13 @@
+exit 0
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+4 warning(s):
+  W implementation-plan.md never mentions context 'subscriptions'
+  W implementation-plan.md has no hand-off section (software:create-plan / TDD)
+  W Slice 1 does not name a core context (['subscriptions']) — core first
+  W implementation-plan.md: placeholder text (\bTODO\b) left in
+
+RESULT: OK
+--- stderr

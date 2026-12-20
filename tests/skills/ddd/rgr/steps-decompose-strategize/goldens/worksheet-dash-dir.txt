@@ -1,0 +1,4 @@
+rc=2
+--- stdout
+--- stderr
+error: <ddd>/-x/02-discover/discover.json not found — run ddd-discover first (or bootstrap per modes.md §0)

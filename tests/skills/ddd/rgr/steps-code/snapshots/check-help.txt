@@ -1,0 +1,11 @@
+exit 0
+--- stdout
+usage: ddd code check [ddd_dir] [--strict] [--json] [--keep-prefill]
+
+deliverable lint for ddd-code, stricter than validate
+
+options:
+  --strict
+  --json
+  --keep-prefill  do not remove 09-code/.prefill/ on success
+--- stderr

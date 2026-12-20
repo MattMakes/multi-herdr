@@ -1,0 +1,48 @@
+rc=0
+--- stdout
+usage: ddd decompose check [-h] [--stamp] [--write-map] [--sync-glossary]
+                          [--json]
+                          ddd_dir
+
+Pre-validation checks for a draft ddd/03-decompose/decompose.json, plus three deterministic
+writers. Complements ddd validate (which owns schema and cross-step checks);
+this script covers what the validator does not, and does it on a draft before you commit to it.
+
+Usage:
+  ddd decompose check <ddd-dir> [--stamp] [--write-map] [--sync-glossary] [--json]
+
+Checks:
+  ownership matrix     events / commands / aggregates per context; orphans and duplicates (aggregates too)
+  aggregate candidates a candidate whose handles/emits are owned by several contexts (note: deliberate
+                       split? log an assumption + a kind:boundary note for code); listed owner vs real owner
+  subdomain coverage   every subdomain in >= 1 context; a subdomain's events/commands owned by its contexts
+  heuristics           heuristics_applied slugs against the documented list (warning on unknown;
+                       note when a subdomain lists only secondary lenses)
+  relationships        endpoints are context ids (never an external system), no self-loops, no duplicate
+                       ordered pairs, every context connected (or an explicit separate-ways), ids R1.. unique
+  wraps                bounded_contexts[].wraps names a discover external system or an understand existing system
+  ISH                  a verdict on every context; 'merge' with no own terms -> consider merging the context;
+                       'unsure' / 'merge' without a notes_for_downstream entry for organise -> note
+  notes / deprecated   notes_for_downstream shape {id N.., text, for[later steps], kind}; deprecated shape
+                       {id, collection, reason, since} (contract section 7)
+  capabilities         understand.json capabilities not assigned to any subdomain
+  scale                context count vs the band derived from manifest.scale_target
+  ids                  kebab-case context/subdomain ids
+  timestamps           produced_at later than discover.json (otherwise ddd validate marks the step stale)
+Writers (all patch the named key in place — the rest of the file's formatting is untouched):
+  --stamp              set produced_at to now (UTC, ISO-8601 Z); re-run after every edit of the JSON
+  --write-map          regenerate context_map_mermaid from relationships[]
+  --sync-glossary      append missing '## <Context> context' sections / '**Term** — meaning' lines to
+                       glossary.md; idempotent (never rewrites existing lines)
+Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage / IO.
+
+positional arguments:
+  ddd_dir
+
+options:
+  -h, --help       show this help message and exit
+  --stamp
+  --write-map
+  --sync-glossary
+  --json
+--- stderr

@@ -7,7 +7,7 @@ metadata:
 
 Write and review SwiftUI WidgetKit code, choosing the right configuration, timeline policy, and surface so the widget renders correctly in every mode, updates within its budget, and behaves correctly across the extension/app process boundary.
 
-Review process:
+## Review process
 
 1. Establish the widget execution model (the extension process, app groups, the timeline lifecycle, the reload budget) using `references/fundamentals.md`.
 1. Validate the timeline provider (`placeholder`/`snapshot`/`timeline`, reload policy, `WidgetCenter` reloads, entry relevance) using `references/timeline-provider.md`.
@@ -27,6 +27,8 @@ Review process:
 1. Validate previews and the testing/debugging workflow (`#Preview(as:)`, WidgetKit developer mode, the reload budget) using `references/previews-and-testing.md`.
 1. Validate platform-specific surfaces (visionOS spatial widgets, CarPlay, macOS menu bar, the availability map) using `references/platforms.md`.
 1. Catch common mistakes using `references/anti-patterns.md`.
+
+When a reviewed widget lacks a piece that a complete widget has (deep links, tinting support, an entry animation, a preview), compare it with `references/worked-example.md`, which builds each piece end to end.
 
 If doing partial work, load only the relevant reference files.
 
@@ -221,13 +223,17 @@ Example output:
 
 **Line 14: `placeholder(in:)` does a synchronous disk fetch - placeholders must return instantly.**
 
+Before:
+
 ```swift
-// Before
 func placeholder(in context: Context) -> Entry {
     Entry(date: .now, drinks: Store.shared.loadAllDrinks())   // blocks the render
 }
+```
 
-// After
+After:
+
+```swift
 func placeholder(in context: Context) -> Entry {
     Entry(date: .now, drinks: .sample)   // synchronous stand-in; real data in getTimeline
 }
@@ -235,11 +241,15 @@ func placeholder(in context: Context) -> Entry {
 
 **Line 41: interactive `onTapGesture` in a widget does nothing - use an App Intent.**
 
-```swift
-// Before
-Image(systemName: "plus.circle").onTapGesture { addDrink() }
+Before:
 
-// After
+```swift
+Image(systemName: "plus.circle").onTapGesture { addDrink() }
+```
+
+After:
+
+```swift
 Button(intent: AddDrinkIntent()) { Image(systemName: "plus.circle") }
 // AddDrinkIntent.perform() writes to the App Group store, then:
 // WidgetCenter.shared.reloadTimelines(ofKind: "CaffeineWidget")

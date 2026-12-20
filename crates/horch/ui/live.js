@@ -23,7 +23,9 @@ function roleCell(row, roster) {
 
 const runOrPlan = row => row.run ?? row.plan ?? null;
 const runPlanTip = row => `Run ${row.run ?? '—'} · plan ${row.plan ?? '—'}`;
-const runPlanCell = row => `<span data-tip="${esc(runPlanTip(row))}">${esc(runOrPlan(row) ?? '—')}</span>`;
+const wideClip = (text, tip) => `<span class="clip clip-wide" data-tip="${esc(tip)}">${esc(text)}</span>`;
+const runPlanCell = row => runOrPlan(row) === null ? '—' : wideClip(runOrPlan(row), runPlanTip(row));
+const projectCell = name => name === null ? '—' : wideClip(name, name);
 const poolCell = row => `<span class="state state-${stateName(row.pool_state)}">${esc(row.pool)}:${esc(row.pool_state || 'unknown')}</span>`;
 const liveState = row => row.idle ? 'Idle' : 'Live';
 
@@ -55,7 +57,7 @@ const TAIL_COLUMNS = [
 ];
 
 const roleColumn = roster => ({ label: 'Role', value: roleOf, html: roleHtml(roster) });
-const projectColumn = names => ({ label: 'Project', value: projectOf(names), tip: 'Project base name' });
+const projectColumn = names => ({ label: 'Project', value: projectOf(names), html: projectCell, tip: 'Project base name' });
 const columnList = (names, roster) => [roleColumn(roster), projectColumn(names), ...TAIL_COLUMNS];
 
 const columns = ({ projects = [], roster = [] }) => columnList(projectNames(projects), roster);
@@ -67,6 +69,8 @@ export function liveTable(rows, options = {}) {
     sort: options.sort,
     rowId: row => row.record_id,
     rowAttrs,
+    limit: options.limit,
+    expandable: options.expandable,
     empty: options.empty ?? 'No live panes in this selection.'
   });
 }

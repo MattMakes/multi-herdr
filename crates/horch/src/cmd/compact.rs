@@ -9,7 +9,8 @@ use chrono::{DateTime, Utc};
 use horch_core::compaction::job::{self, JobPlan, JobPorts, Step};
 use horch_core::compaction::jobfile::{self, JobRecord, Started, JOB_FILE, LOG_FILE};
 use horch_core::compaction::policy::{
-    self, HandoffProblem, JobLiveness, RowState, EVENT_FAILED, EVENT_REQUESTED, EVENT_WARNED,
+    self, HandoffProblem, JobLiveness, LegacyWitness, RowState, EVENT_FAILED, EVENT_REQUESTED,
+    EVENT_WARNED,
 };
 use horch_core::execution::legacy::Record;
 use horch_core::execution::records::SessionLedger;
@@ -27,7 +28,7 @@ use horch_core::usage::Locations;
 use horch_core::workspace::client::WorkspaceClient;
 use horch_core::workspace::PaneHost;
 
-use super::context::{self, build_row, record_kind, record_workdir, Row, Sources};
+use super::context::{self, build_row, record_kind, Row, Sources};
 use super::mode;
 
 pub const START_TIMEOUT: Duration = Duration::from_secs(30);
@@ -105,6 +106,10 @@ pub(crate) struct Env<'a> {
 impl Env<'_> {
     fn workspace(&self) -> &str {
         self.mailbox.workspace_id()
+    }
+
+    fn handoff(&self, role: &str) -> PathBuf {
+        policy::handoff_path(&self.src.ctx.paths.state_root, self.workspace(), role)
     }
 
     fn job_dir(&self, role: &str) -> PathBuf {
@@ -185,7 +190,7 @@ pub fn worker_note_context(ctx: &RuntimeContext, text: &str) -> Result<()> {
     if let Some(line) = super::messaging::note_check(&src, record_id)? {
         println!("{line}");
     }
-    let handoff = policy::handoff_path(&row.record.role);
+    let handoff = policy::handoff_file_name(&row.record.role);
     if !asked
         || !row.record.execution_status().is_live()
         || !text.contains(&handoff)
@@ -308,7 +313,7 @@ fn target_for(env: &Env, role: &str, need_command: bool) -> Result<Target, Strin
 fn route_and_handoff(env: &Env, t: &Target, force: bool) -> Result<(), String> {
     if force {
         Ok(())
-    } else if let Some(reason) = handoff_route(t) {
+    } else if let Some(reason) = handoff_route(env, t) {
         Err(reason)
     } else if !env.src.roster.compacts_in_place(t.row.kind) {
         Err(format!(
@@ -321,20 +326,19 @@ fn route_and_handoff(env: &Env, t: &Target, force: bool) -> Result<(), String> {
     }
 }
 
-fn handoff_route(t: &Target) -> Option<String> {
+fn handoff_route(env: &Env, t: &Target) -> Option<String> {
     (t.row.state == RowState::Handoff).then(|| {
         let role = &t.row.record.role;
         format!(
             "refused: {role} is still over its threshold after 1 compaction; \
              use the handoff route: {role} writes {} and runs horch ledger handoff",
-            policy::handoff_path(role)
+            env.handoff(role).display()
         )
     })
 }
 
 fn check_handoff(env: &Env, t: &Target) -> Result<(), String> {
-    let path = handoff_file(env.src.ctx, &t.row.record);
-    let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let (path, mtime) = handoff_file(&env.src, &t.row.record).map_err(why)?;
     let asked = policy::asked_at(&t.row.record.history);
     policy::handoff_fresh(mtime, asked, SystemTime::now())
         .map_err(|p| handoff_problem_text(&path, p))
@@ -353,13 +357,45 @@ fn handoff_problem_text(path: &Path, p: HandoffProblem) -> String {
     }
 }
 
-fn handoff_file(ctx: &RuntimeContext, record: &Record) -> PathBuf {
-    record_workdir(ctx, record).join(policy::handoff_path(&record.role))
+fn handoff_file(src: &Sources, record: &Record) -> Result<(PathBuf, Option<SystemTime>)> {
+    let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let current = context::record_handoff(src.ctx, record);
+    let legacy = context::record_legacy_handoff(src.ctx, record);
+    let (at, legacy_at) = (mtime(&current), mtime(&legacy));
+    let witness = legacy_witness(src, record)?;
+    Ok(if policy::legacy_counts(at, legacy_at, witness) {
+        (legacy, legacy_at)
+    } else {
+        (current, at)
+    })
+}
+
+fn legacy_witness(src: &Sources, record: &Record) -> Result<LegacyWitness> {
+    let Some(started) = policy::session_start(Some(&record.created_at)) else {
+        return Ok(LegacyWitness::default());
+    };
+    let workdir = context::record_workdir(src.ctx, record);
+    let others = src
+        .ledger
+        .read()
+        .context("reading the session ledger for other sessions of the role")?;
+    let rival = others
+        .iter()
+        .filter(|o| o.record_id != record.record_id && o.role == record.role)
+        .filter(|o| context::record_workdir(src.ctx, o) == workdir)
+        .any(|o| {
+            let other_started = policy::session_start(Some(&o.created_at));
+            policy::is_rival(started, other_started, o.execution_status().is_live())
+        });
+    Ok(LegacyWitness {
+        started: Some(started),
+        rival,
+    })
 }
 
 fn request(env: &Env, role: &str) -> Outcome {
     Outcome::from_result(request_target(env, role).and_then(|t| {
-        if let Some(reason) = handoff_route(&t) {
+        if let Some(reason) = handoff_route(env, &t) {
             return Err(reason);
         }
         already_asked_line(env, &t, role).map_or_else(|| send_request(env, &t, role), Ok)
@@ -401,7 +437,7 @@ fn send_request(env: &Env, t: &Target, role: &str) -> Result<String, String> {
         .tokens()
         .map_or_else(|| "unknown".to_string(), |n| n.to_string());
     let threshold = t.row.threshold.to_string();
-    let handoff = policy::handoff_path(role);
+    let handoff = env.handoff(role).display().to_string();
     let line = env
         .message(
             "request",
@@ -821,7 +857,7 @@ fn append_log(log: &Path, step: Step, text: &str) {
 fn plan_for(env: &Env, t: &Target, timeout: Option<u64>) -> Result<JobPlan> {
     let record = &t.row.record;
     let role = record.role.as_str();
-    let handoff = policy::handoff_path(role);
+    let handoff = env.handoff(role).display().to_string();
     let log = env.job_dir(role).join(LOG_FILE).display().to_string();
     let key = if record.is_orchestrator() {
         "instructions-orchestrator"
@@ -1101,16 +1137,23 @@ mod tests {
                 .collect()
         }
 
-        fn handoff(&self, dir: &Path, role: &str) -> PathBuf {
-            let path = dir.join(policy::handoff_path(role));
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, "# handoff\n").unwrap();
-            path
+        fn handoff(&self, role: &str) -> PathBuf {
+            write_handoff(&self.env().handoff(role))
+        }
+
+        fn legacy_handoff(&self, dir: &Path, role: &str) -> PathBuf {
+            write_handoff(&policy::legacy_handoff_path(dir, role))
         }
 
         fn message(&self, key: &str, vars: &[(&str, &str)]) -> String {
             self.env().message(key, vars).unwrap()
         }
+    }
+
+    fn write_handoff(path: &Path) -> PathBuf {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "# handoff\n").unwrap();
+        path.to_path_buf()
     }
 
     const MODE_FAST: mode::Timing = mode::Timing {
@@ -1249,7 +1292,8 @@ mod tests {
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(OVER));
         let o = f.run("sonnet-1", |a| a.request = true);
         assert_eq!(o.code, 0, "{o:?}");
-        let handoff = "ai_docs/handoffs/sonnet-1-whats-next.md";
+        let handoff = f.env().handoff("sonnet-1").display().to_string();
+        assert!(handoff.ends_with("/handoffs/w1/sonnet-1-whats-next.md"));
         assert_eq!(o.out, [format!("asked sonnet-1 to write {handoff}")]);
         let want = f.message(
             "request",
@@ -1257,7 +1301,7 @@ mod tests {
                 ("role", "sonnet-1"),
                 ("tokens", "311225"),
                 ("threshold", "300000"),
-                ("handoff", handoff),
+                ("handoff", &handoff),
             ],
         );
         assert_eq!(f.typed(&pane), [want]);
@@ -1322,12 +1366,14 @@ mod tests {
             policy::EVENT_COMPACTED,
             &policy::compacted_text(Some(330_000), Some(305_000), "h.md"),
         );
-        let want = "horch compact: refused: sonnet-1 is still over its threshold after 1 \
-                    compaction; use the handoff route: sonnet-1 writes \
-                    ai_docs/handoffs/sonnet-1-whats-next.md and runs horch ledger handoff";
+        let want = format!(
+            "horch compact: refused: sonnet-1 is still over its threshold after 1 \
+             compaction; use the handoff route: sonnet-1 writes {} and runs horch ledger handoff",
+            f.env().handoff("sonnet-1").display()
+        );
         let asked = f.run("sonnet-1", |a| a.request = true);
         assert_eq!(asked.code, 1, "{asked:?}");
-        assert_eq!(asked.err, [want]);
+        assert_eq!(asked.err, std::slice::from_ref(&want));
         assert!(f.typed(&pane).is_empty());
         assert_eq!(f.w.events("r-1", EVENT_REQUESTED).len(), 1);
         let scheduled = f.run("sonnet-1", |_| {});
@@ -1369,7 +1415,10 @@ mod tests {
         assert_eq!(o.code, 0, "{o:?}");
         assert_eq!(
             o.out,
-            ["asked sonnet-1 to write ai_docs/handoffs/sonnet-1-whats-next.md"]
+            [format!(
+                "asked sonnet-1 to write {}",
+                f.env().handoff("sonnet-1").display()
+            )]
         );
         assert_eq!(f.typed(&pane).len(), 1);
         assert_eq!(f.w.events("r-1", EVENT_REQUESTED).len(), 2);
@@ -1421,9 +1470,7 @@ mod tests {
         let f = Fleet::new();
         let pane = f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
-        let path =
-            f.w.project()
-                .join("ai_docs/handoffs/sonnet-1-whats-next.md");
+        let path = f.env().handoff("sonnet-1");
         let job_dir = f.env().job_dir("sonnet-1");
         let check = |want: String| {
             let o = f.run("sonnet-1", |_| {});
@@ -1438,7 +1485,7 @@ mod tests {
             path.display()
         ));
 
-        f.handoff(&f.w.project(), "sonnet-1");
+        f.handoff("sonnet-1");
         set_mtime(&path, Duration::from_secs(61 * 60));
         check(format!(
             "horch compact: refused: handoff {} is 61 minutes old (limit 60)",
@@ -1454,12 +1501,8 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn ctx_14_handoff_resolves_against_the_record_workdir() {
-        let f = Fleet::new();
+    fn worker_in(f: &Fleet, workdir: &Path) -> Target {
         f.pane("sonnet-1");
-        let a = f.w.tmp.path().join("a");
-        std::fs::create_dir_all(&a).unwrap();
         f.w.ledger
             .insert(Record {
                 record_id: "r-1".into(),
@@ -1470,19 +1513,136 @@ mod tests {
                 role: "sonnet-1".into(),
                 task: "work".into(),
                 workspace_id: Some("w1".into()),
-                workdir: Some(a.to_string_lossy().into_owned()),
+                workdir: Some(workdir.to_string_lossy().into_owned()),
                 ..Record::default()
             })
             .unwrap();
-        f.handoff(&f.w.project(), "sonnet-1");
-        let t = target(&f.env(), "sonnet-1").ok().unwrap();
-        let in_a = a.join("ai_docs/handoffs/sonnet-1-whats-next.md");
+        target(&f.env(), "sonnet-1").ok().unwrap()
+    }
+
+    fn missing(f: &Fleet) -> Result<(), String> {
+        let path = f.env().handoff("sonnet-1");
+        Err(format!("refused: handoff {} is missing", path.display()))
+    }
+
+    #[test]
+    fn fu_a17_a_legacy_handoff_in_the_record_workdir_still_counts() {
+        let f = Fleet::new();
+        let a = f.w.tmp.path().join("a");
+        std::fs::create_dir_all(&a).unwrap();
+        let t = worker_in(&f, &a);
+        f.legacy_handoff(&f.w.project(), "sonnet-1");
+        assert_eq!(route_and_handoff(&f.env(), &t, false), missing(&f));
+        f.legacy_handoff(&a, "sonnet-1");
+        assert_eq!(route_and_handoff(&f.env(), &t, false), Ok(()));
+    }
+
+    #[test]
+    fn fu_a17_the_newer_of_the_two_handoffs_counts() {
+        let f = Fleet::new();
+        let a = f.w.tmp.path().join("a");
+        let t = worker_in(&f, &a);
+        let current = f.handoff("sonnet-1");
+        let legacy = f.legacy_handoff(&a, "sonnet-1");
+        set_mtime(&current, Duration::from_secs(90 * 60));
+        assert_eq!(route_and_handoff(&f.env(), &t, false), Ok(()));
+        set_mtime(&legacy, Duration::from_secs(120 * 60));
         assert_eq!(
             route_and_handoff(&f.env(), &t, false),
-            Err(format!("refused: handoff {} is missing", in_a.display()))
+            Err(format!(
+                "refused: handoff {} is 90 minutes old (limit 60)",
+                current.display()
+            ))
         );
-        f.handoff(&a, "sonnet-1");
-        assert_eq!(route_and_handoff(&f.env(), &t, false), Ok(()));
+    }
+
+    fn other_session(f: &Fleet, workdir: &Path, workspace: &str) {
+        f.w.ledger
+            .insert(Record {
+                record_id: "r-2".into(),
+                agent: "claude".into(),
+                tier: "sonnet".into(),
+                model: "sonnet".into(),
+                role: "sonnet-1".into(),
+                task: "work".into(),
+                workspace_id: Some(workspace.into()),
+                workdir: Some(workdir.to_string_lossy().into_owned()),
+                ..Record::default()
+            })
+            .unwrap();
+    }
+
+    fn workdir_a(f: &Fleet) -> PathBuf {
+        let a = f.w.tmp.path().join("a");
+        std::fs::create_dir_all(&a).unwrap();
+        a
+    }
+
+    #[test]
+    fn a_legacy_handoff_from_before_the_session_does_not_count() {
+        let f = Fleet::new();
+        let a = workdir_a(&f);
+        let t = worker_in(&f, &a);
+        let legacy = f.legacy_handoff(&a, "sonnet-1");
+        set_mtime(&legacy, Duration::from_secs(10 * 60));
+        assert_eq!(route_and_handoff(&f.env(), &t, false), missing(&f));
+    }
+
+    #[test]
+    fn a_legacy_handoff_older_than_the_session_loses_to_an_older_state_root_file() {
+        let f = Fleet::new();
+        let a = workdir_a(&f);
+        let t = worker_in(&f, &a);
+        let current = f.handoff("sonnet-1");
+        let legacy = f.legacy_handoff(&a, "sonnet-1");
+        set_mtime(&current, Duration::from_secs(90 * 60));
+        set_mtime(&legacy, Duration::from_secs(80 * 60));
+        assert_eq!(
+            route_and_handoff(&f.env(), &t, false),
+            Err(format!(
+                "refused: handoff {} is 90 minutes old (limit 60)",
+                current.display()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_live_session_of_the_role_in_another_workspace_blocks_the_legacy_handoff() {
+        let f = Fleet::new();
+        let a = workdir_a(&f);
+        let t = worker_in(&f, &a);
+        other_session(&f, &a, "w2");
+        f.legacy_handoff(&a, "sonnet-1");
+        assert_eq!(route_and_handoff(&f.env(), &t, false), missing(&f));
+    }
+
+    #[test]
+    fn a_session_without_a_start_time_never_uses_the_legacy_handoff() {
+        let f = Fleet::new();
+        let a = workdir_a(&f);
+        let mut t = worker_in(&f, &a);
+        t.row.record.created_at = String::new();
+        f.legacy_handoff(&a, "sonnet-1");
+        assert_eq!(route_and_handoff(&f.env(), &t, false), missing(&f));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ctx_14_a_read_only_workdir_still_compacts() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = Fleet::new();
+        let a = f.w.tmp.path().join("a");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let t = worker_in(&f, &a);
+        let handoff = f.handoff("sonnet-1");
+        let routed = route_and_handoff(&f.env(), &t, false);
+        let plan = plan_for(&f.env(), &t, None).map(|p| p.handoff);
+        std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(routed, Ok(()));
+        assert_eq!(plan.unwrap(), handoff.display().to_string());
+        assert!(!handoff.starts_with(&a), "{}", handoff.display());
+        assert_eq!(std::fs::read_dir(&a).unwrap().count(), 0);
     }
 
     #[cfg(unix)]
@@ -1502,7 +1662,7 @@ mod tests {
         f.start_timeout = Duration::from_millis(1500);
         f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
-        f.handoff(&f.w.project(), "sonnet-1");
+        f.handoff("sonnet-1");
 
         let begin = Instant::now();
         let o = f.run("sonnet-1", |_| {});
@@ -1555,7 +1715,7 @@ mod tests {
         f.exe = exe;
         f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
-        f.handoff(&f.w.project(), "sonnet-1");
+        f.handoff("sonnet-1");
 
         let o = f.run("sonnet-1", |_| {});
         assert_eq!(o.code, 0, "{o:?}");
@@ -1587,7 +1747,7 @@ mod tests {
         f.start_timeout = Duration::from_secs(10);
         f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
-        f.handoff(&f.w.project(), "sonnet-1");
+        f.handoff("sonnet-1");
 
         let o = f.run("sonnet-1", |_| {});
         assert_eq!(
@@ -1623,7 +1783,7 @@ mod tests {
         let orch = f.pane("orchestrator");
         f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
-        let path = f.handoff(&f.w.project(), "sonnet-1");
+        let path = f.handoff("sonnet-1");
         set_mtime(&path, Duration::from_secs(90 * 60));
 
         let o = f.run("sonnet-1", |a| a.foreground = true);
@@ -1665,7 +1825,7 @@ mod tests {
         let f = Fleet::new();
         f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
-        let path = f.handoff(&f.w.project(), "sonnet-1");
+        let path = f.handoff("sonnet-1");
         set_mtime(&path, Duration::from_secs(90 * 60));
 
         let o = f.run("sonnet-1", |a| a.foreground = true);
@@ -1692,7 +1852,7 @@ mod tests {
         let orch = f.pane("orchestrator");
         f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
-        let path = f.handoff(&f.w.project(), "sonnet-1");
+        let path = f.handoff("sonnet-1");
         set_mtime(&path, Duration::from_secs(90 * 60));
         let mail = horch_core::messaging::mail::Mail::under(&f.w.ctx.paths.state_root, "w1");
         std::fs::create_dir_all(mail.dir()).unwrap();
@@ -1716,7 +1876,7 @@ mod tests {
         f.pane("orchestrator");
         f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
-        let path = f.handoff(&f.w.project(), "sonnet-1");
+        let path = f.handoff("sonnet-1");
         set_mtime(&path, Duration::from_secs(90 * 60));
 
         let o = f.run("sonnet-1", |a| a.foreground = true);
@@ -1754,10 +1914,10 @@ mod tests {
         assert_eq!(t.pane, orch);
         assert_eq!(t.row.record.record_id, "r-o");
         let plan = plan_for(&f.env(), &t, None).unwrap();
-        let handoff = "ai_docs/handoffs/orchestrator-whats-next.md";
+        let handoff = f.env().handoff("orchestrator").display().to_string();
         let keep = f.message(
             "instructions-orchestrator",
-            &[("role", "orchestrator"), ("handoff", handoff)],
+            &[("role", "orchestrator"), ("handoff", &handoff)],
         );
         assert_eq!(plan.compact_line, format!("/compact {keep}"));
         assert_eq!(plan.idle_timeout, Duration::from_secs(1800));
@@ -1840,7 +2000,7 @@ mod tests {
         f.start_timeout = Duration::from_secs(20);
         f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
-        f.handoff(&f.w.project(), "sonnet-1");
+        f.handoff("sonnet-1");
         let o = f.run("sonnet-1", |_| {});
         (f, o)
     }

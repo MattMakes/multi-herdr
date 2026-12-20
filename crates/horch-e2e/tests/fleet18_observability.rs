@@ -1,5 +1,5 @@
 use horch_core::execution::records::SessionLedger;
-use horch_e2e::harness::{fixtures, Harness};
+use horch_e2e::harness::{fixtures, wait_for as wait, Harness};
 use serde_json::json;
 
 fn out(o: &std::process::Output) -> String {
@@ -13,12 +13,20 @@ fn err(o: &std::process::Output) -> String {
 fn g49_offline_stale_cache_survives_age_pipe_and_no_update() {
     let mut h = Harness::new("g49-stale");
     std::fs::write(h.state.join("self-check.json"), json!({"checked_at":"2020-01-01T00:00:00Z","latest_tag":"v99.0.0","html_url":"https://example.invalid/release"}).to_string()).unwrap();
-    h.set("HORCH_RELEASE_API", "http://192.0.2.1:1");
+    let api = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    api.set_nonblocking(true).unwrap();
+    h.set(
+        "HORCH_RELEASE_API",
+        format!("http://{}", api.local_addr().unwrap()),
+    );
     h.run(&["inbox"]);
-    let start = std::time::Instant::now();
     let o = h.run(&["inbox"]);
     assert_eq!(err(&o).matches("stale horch").count(), 1, "{}", err(&o));
-    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(
+        api.accept().map(drop).map_err(|e| e.kind()),
+        Err(std::io::ErrorKind::WouldBlock),
+        "inbox called the release API"
+    );
     h.set("HORCH_NO_SELF_CHECK", "1");
     assert!(!err(&h.run(&["inbox"])).contains("stale horch"));
 }
@@ -298,16 +306,6 @@ fn ok(h: &Harness, args: &[&str]) -> String {
     assert!(o.status.success(), "{} {}", out(&o), err(&o));
     out(&o)
 }
-fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while std::time::Instant::now() < deadline {
-        if let Some(v) = f() {
-            return v;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    panic!("timed out waiting for {what}");
-}
 
 #[test]
 fn g52_concurrent_workers_get_their_own_session_and_transcript() {
@@ -447,66 +445,17 @@ fn g54_doctor_missing_mcp_and_hanging_docker_are_warnings() {
     let mut h = fleet("g54-services", "");
     let roster = h.root.join("roster");
     std::fs::create_dir_all(&roster).unwrap();
-    std::fs::write(roster.join("service-test.md"),"---\nname: service-test\nbrief_description: Service check\nagent: claude\nmodel: sonnet\ndisallowed_tools: [Agent]\nrequires: [docker]\nmcp_servers:\n  absent-service:\n    command: definitely-not-installed\n  remote-http:\n    type: http\n    url: https://example.invalid/mcp\n    command: remote-command-must-not-be-checked\n---\nservice worker\n").unwrap();
+    std::fs::write(roster.join("service-test.md"),"---\nname: service-test\nbrief_description: Service check\ncategories: [general]\nagent: claude\nmodel: sonnet\ndisallowed_tools: [Agent]\nrequires: [docker]\nmcp_servers:\n  absent-service:\n    command: definitely-not-installed\n  remote-http:\n    type: http\n    url: https://example.invalid/mcp\n    command: remote-command-must-not-be-checked\n---\nservice worker\n").unwrap();
     h.set("HORCH_TEAMMATES_DIR", roster.to_string_lossy());
-    let marker = h.root.join("docker-started");
     h.write_bin(
         "docker",
-        format!(
-            "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\nprintf started > '{}'\nwhile :; do :; done\n",
-            marker.display()
-        )
-        .as_bytes(),
+        b"#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\nexec /bin/sleep 600\n",
     );
     let mut warm = std::process::Command::new(h.bin.join("docker"));
     h.seal(&mut warm);
     let warmed = horch_e2e::harness::warm(warm.arg("warm")).unwrap();
     assert!(warmed.status.success());
-    use std::io::BufRead;
-    let mut child = h
-        .horch(&["doctor"])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        for line in std::io::BufReader::new(stderr)
-            .lines()
-            .map_while(Result::ok)
-        {
-            text.push_str(&line);
-            text.push('\n');
-            let _ = tx.send(line);
-        }
-        text
-    });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(25);
-    let mut saw_timeout = false;
-    while std::time::Instant::now() < deadline {
-        if let Ok(line) = rx.recv_timeout(std::time::Duration::from_millis(100)) {
-            if line.contains("Docker daemon version timed out") {
-                if let Ok(modified) = std::fs::metadata(&marker).and_then(|m| m.modified()) {
-                    let since = modified.elapsed().unwrap_or_default();
-                    assert!(
-                        since < std::time::Duration::from_secs(4),
-                        "Docker warning took {since:?}"
-                    );
-                }
-                saw_timeout = true;
-                break;
-            }
-        }
-    }
-    if !saw_timeout {
-        let _ = child.kill();
-        panic!("Docker timeout warning was not observed");
-    }
-    let o = child.wait_with_output().unwrap();
-    let text = format!("{}{}", out(&o), reader.join().unwrap());
-    assert!(o.status.success(), "{text}");
+    let text = doctor_output(&h);
     assert!(text.contains("Docker daemon version timed out"), "{text}");
     assert!(
         text.contains("service-test: MCP server absent-service command definitely-not-installed"),
@@ -516,6 +465,56 @@ fn g54_doctor_missing_mcp_and_hanging_docker_are_warnings() {
     assert!(!text.contains("MCP server remote-http"), "{text}");
     let check = h.run(&["teammates", "--check"]);
     assert!(check.status.success(), "{}{}", out(&check), err(&check));
+}
+
+fn doctor_output(h: &Harness) -> String {
+    use std::sync::{Arc, Mutex};
+    let mut child = h
+        .horch(&["doctor"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stderr = Arc::new(Mutex::new(String::new()));
+    let readers = [
+        read_into(
+            child.stdout.take().unwrap(),
+            Arc::new(Mutex::new(String::new())),
+        ),
+        read_into(child.stderr.take().unwrap(), Arc::clone(&stderr)),
+    ];
+    let status = horch_e2e::harness::wait_for_or(
+        "horch doctor to exit",
+        || child.try_wait().unwrap(),
+        || format!("doctor stderr so far:\n{}", stderr.lock().unwrap()),
+    );
+    let [stdout, stderr] = readers.map(|r| r.join().unwrap());
+    let text = format!("{stdout}{stderr}");
+    assert!(status.success(), "{text}");
+    text
+}
+
+fn read_into(
+    from: impl std::io::Read + Send + 'static,
+    into: std::sync::Arc<std::sync::Mutex<String>>,
+) -> std::thread::JoinHandle<String> {
+    use std::io::BufRead;
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(from).lines().map_while(Result::ok) {
+            let mut text = into.lock().unwrap();
+            text.push_str(&line);
+            text.push('\n');
+        }
+        let text = into.lock().unwrap().clone();
+        text
+    })
+}
+
+fn handoff_note(h: &Harness) -> String {
+    format!(
+        "handoff: {}",
+        h.state.join("handoffs/w1/sonnet-1-whats-next.md").display()
+    )
 }
 
 fn compact_world(name: &str, over: bool) -> (Harness, String) {
@@ -596,7 +595,7 @@ fn g53_progress_warns_once_and_missing_handoff_is_refused() {
     let a = h.run(&["note", "starting"]);
     assert!(a.status.success(), "{}", err(&a));
     assert!(out(&a).contains("Context warning"), "{}", out(&a));
-    let b = h.run(&["note", "handoff: ai_docs/handoffs/sonnet-1-whats-next.md"]);
+    let b = h.run(&["note", &handoff_note(&h)]);
     assert!(b.status.success());
     assert!(
         err(&b).contains("handoff") && err(&b).contains("missing"),
@@ -618,7 +617,7 @@ fn g53_below_threshold_handoff_does_not_schedule() {
     ledger
         .record_event("r-compact", "context-warned", "earlier warning")
         .unwrap();
-    let o = h.run(&["note", "handoff: ai_docs/handoffs/sonnet-1-whats-next.md"]);
+    let o = h.run(&["note", &handoff_note(&h)]);
     assert!(o.status.success());
     assert!(!out(&o).contains("scheduled"));
     assert!(!err(&o).contains("missing"));
@@ -728,8 +727,41 @@ fn g50_legacy_orchestrator_and_host_load_are_advisory() {
 #[test]
 fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
     let (mut h, pane) = compact_world("g53-auto", true);
-    ok(&h, &["ledger", "run", "new", "compact"]);
-    let worker = ok(&h, &["ledger", "worker", "new", "--persona", "sonnet"])
+    let (worker, db) = compacting_ledger_worker(&mut h);
+    let warning = ok(&h, &["ledger", "progress", "starting work"]);
+    assert!(warning.contains("Context warning"), "{warning}");
+    assert!(!ok(&h, &["ledger", "progress", "still working"]).contains("Context warning"));
+    fake_compact_transcript(&mut h);
+    let handoff = h.state.join("handoffs/w1/sonnet-1-whats-next.md");
+    std::fs::create_dir_all(handoff.parent().unwrap()).unwrap();
+    std::fs::write(&handoff, "# Handoff\ncontinue\n").unwrap();
+    pane_state(&h, &pane, "working");
+    let scheduled = ok(&h, &["ledger", "progress", &handoff_note(&h)]);
+    assert!(scheduled.contains("scheduled"), "{scheduled}");
+    let again = ok(&h, &["compact", "sonnet-1"]);
+    assert!(again.contains("already running"), "{again}");
+    pane_state(&h, &pane, "idle");
+    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    wait("completed compaction", || {
+        ledger
+            .get("r-compact")
+            .ok()?
+            .history
+            .iter()
+            .any(|e| e.event == "compacted")
+            .then_some(())
+    });
+    assert_one_compaction_resumes_from(&h, &handoff);
+    let (source, text): (String, String) = wait("task-ledger compaction progress", || {
+        db.conn().query_row("SELECT w.last_progress_source,e.text FROM workers w JOIN events e ON e.worker_id=w.worker_id WHERE w.worker_id=?1 AND e.text LIKE 'compaction completed:%'",[&worker],|r|Ok((r.get(0)?,r.get(1)?))).ok()
+    });
+    assert_eq!(source, "transcript");
+    assert!(text.contains("1201"));
+}
+
+fn compacting_ledger_worker(h: &mut Harness) -> (String, horch_core::taskledger::Store) {
+    ok(h, &["ledger", "run", "new", "compact"]);
+    let worker = ok(h, &["ledger", "worker", "new", "--persona", "sonnet"])
         .trim()
         .to_string();
     h.set("HORCH_WORKER_ID", &worker);
@@ -740,9 +772,10 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
             [&worker],
         )
         .unwrap();
-    let warning = ok(&h, &["ledger", "progress", "starting work"]);
-    assert!(warning.contains("Context warning"), "{warning}");
-    assert!(!ok(&h, &["ledger", "progress", "still working"]).contains("Context warning"));
+    (worker, db)
+}
+
+fn fake_compact_transcript(h: &mut Harness) {
     let transcript = horch_core::usage::Locations::from_context(
         &horch_core::runtime::RuntimeContext::from_env(
             &horch_core::runtime::MapEnv::new(&h.project).with("HOME", &h.home.to_string_lossy()),
@@ -761,54 +794,24 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
         "HORCH_FAKE_COMPACT_TRANSCRIPT",
         transcript.to_string_lossy(),
     );
-    let handoff = h.project.join("ai_docs/handoffs/sonnet-1-whats-next.md");
-    std::fs::create_dir_all(handoff.parent().unwrap()).unwrap();
-    std::fs::write(&handoff, "# Handoff\ncontinue\n").unwrap();
+}
+
+fn pane_state(h: &Harness, pane: &str, status: &str) {
     herdr(
-        &h,
+        h,
         &[
             "pane",
             "test-state",
-            &pane,
+            pane,
             "--status",
-            "working",
+            status,
             "--agent",
             "claude",
         ],
     );
-    let scheduled = ok(
-        &h,
-        &[
-            "ledger",
-            "progress",
-            "handoff: ai_docs/handoffs/sonnet-1-whats-next.md",
-        ],
-    );
-    assert!(scheduled.contains("scheduled"), "{scheduled}");
-    let again = ok(&h, &["compact", "sonnet-1"]);
-    assert!(again.contains("already running"), "{again}");
-    herdr(
-        &h,
-        &[
-            "pane",
-            "test-state",
-            &pane,
-            "--status",
-            "idle",
-            "--agent",
-            "claude",
-        ],
-    );
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
-    wait("completed compaction", || {
-        ledger
-            .get("r-compact")
-            .ok()?
-            .history
-            .iter()
-            .any(|e| e.event == "compacted")
-            .then_some(())
-    });
+}
+
+fn assert_one_compaction_resumes_from(h: &Harness, handoff: &std::path::Path) {
     let calls = h.calls_of("herdr");
     let lines: Vec<_> = calls
         .iter()
@@ -824,12 +827,9 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
         1,
         "{lines:?}"
     );
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.contains("Read ai_docs/handoffs/sonnet-1-whats-next.md now. Then continue")),
-        "{lines:?}"
-    );
+    let resume = format!("Read {} now. Then continue", handoff.display());
+    assert!(lines.iter().any(|l| l.contains(&resume)), "{lines:?}");
+    assert!(!h.project.join("ai_docs/handoffs").exists());
     assert!(
         !lines
             .iter()
@@ -844,11 +844,6 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
         1,
         "{lines:?}"
     );
-    let (source, text): (String, String) = wait("task-ledger compaction progress", || {
-        db.conn().query_row("SELECT w.last_progress_source,e.text FROM workers w JOIN events e ON e.worker_id=w.worker_id WHERE w.worker_id=?1 AND e.text LIKE 'compaction completed:%'",[&worker],|r|Ok((r.get(0)?,r.get(1)?))).ok()
-    });
-    assert_eq!(source, "transcript");
-    assert!(text.contains("1201"));
 }
 
 #[test]
@@ -1109,7 +1104,7 @@ fn g55_real_captures_scrub_personal_identifiers_preserve_functional_limits() {
 #[test]
 fn g53_first_handoff_without_prior_warning_does_not_schedule() {
     let (h, _) = compact_world("g53-no-ask", true);
-    let o = h.run(&["note", "handoff: ai_docs/handoffs/sonnet-1-whats-next.md"]);
+    let o = h.run(&["note", &handoff_note(&h)]);
     assert!(o.status.success(), "{}", err(&o));
     assert!(out(&o).contains("Context warning"));
     assert!(!out(&o).contains("scheduled"));

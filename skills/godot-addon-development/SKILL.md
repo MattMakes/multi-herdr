@@ -269,7 +269,7 @@ Reload recipes (GDScript + C# `PluginReloader`), console launch flags, and the l
 
 ## 9. plugin.cfg Format
 
-`plugin.cfg` is a plain INI file placed at the root of the plugin folder. All fields in the `[plugin]` section are required except `dependencies` and `installs`.
+`plugin.cfg` is a plain INI file placed at the root of the plugin folder. Write all five keys of the `[plugin]` section below. The example is complete.
 
 ```ini
 [plugin]
@@ -291,19 +291,7 @@ script="plugin.gd"
 | `version` | String | Semantic version string (e.g. `"1.2.0"`) |
 | `script` | String | Path to the main `EditorPlugin` script, **relative to the plugin folder** |
 
-**Complete example with all optional fields:**
-
-```ini
-[plugin]
-
-name="My Plugin"
-description="Adds MyNode, a custom inspector, and a dock panel to the editor."
-author="Your Name"
-version="1.0.0"
-script="plugin.gd"
-```
-
-> There are no other standard keys in Godot 4.x `plugin.cfg`. Dependency management is handled externally (e.g., by the Asset Library or manual installation instructions).
+> There are no optional keys and no other standard keys in Godot 4.x `plugin.cfg`. Dependency management is handled externally (e.g., by the Asset Library or manual installation instructions).
 
 ---
 

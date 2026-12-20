@@ -1,0 +1,11 @@
+rc=0
+--- stdout
+WARN  strategize: 3 of 3 subdomains are core — core should be the minority; demote by differentiation rank and log each demotion
+WARN  strategize: subscriptions: rationale too thin (5 chars) — name the goal (or that none applies), the alternative the customer has today (or 'no alternative known') and the rule that fired
+WARN  strategize: billing: core with differentiation 1 — core needs >= 7 (or 6 with complexity >= 6 and a goal); re-score or demote to supporting
+WARN  strategize: billing: rationale too thin (5 chars) — name the goal (or that none applies), the alternative the customer has today (or 'no alternative known') and the rule that fired
+WARN  strategize: fulfilment: rationale too thin (5 chars) — name the goal (or that none applies), the alternative the customer has today (or 'no alternative known') and the rule that fired
+NOTE  strategize: 2 decisive cores ['subscriptions', 'fulfilment'] but scale_target.teams = 1 — one core per stream-aligned team is the healthy shape: demote one (log the assumption) or say which team owns both in a notes_for_downstream entry for organise
+NOTE  strategize: billing: core with complexity 1 — short-term or hidden core; keep the architecture light and name the next core in future_direction
+lint: 0 error(s), 5 warning(s), 2 note(s); 3 subdomains, core = ['subscriptions', 'billing', 'fulfilment'], decisive = ['subscriptions', 'fulfilment']
+--- stderr

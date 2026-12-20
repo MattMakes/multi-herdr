@@ -4,7 +4,7 @@ Adds mix control beyond bus volumes: sidechain ducking of music under dialogue, 
 
 > ← Back to [SKILL.md](../SKILL.md). Bus layout and slider math are in SKILL.md section 3; the basic pool is in [sfx-pooling.md](sfx-pooling.md).
 
-All code targets Godot 4.7.
+The code is GDScript only. In C#, use the same classes with PascalCase members (`AudioServer.GetBusIndex`, `AudioEffectCompressor.Sidechain`).
 
 ---
 
@@ -206,3 +206,10 @@ func play_one(sfx: AudioStream, volume_db: float = 0.0, pitch: float = 1.0) -> v
 
 All sounds share the node's position and bus, so this suits UI and
 sources that do not move apart.
+
+## Verify
+
+1. In the Audio dock, confirm that the Music bus has an `AudioEffectCompressor` with `sidechain` set to `Voice`.
+2. Play a real dialogue line over the loudest music track. The Music bus meter drops while the line plays and returns within about `release_ms`. The line is clear by ear.
+3. Fire one sound 50 times in one frame. The number of playing copies stays at the cap, and the Master meter does not clip.
+4. Fill the voice pool with low-priority sounds, then play one high-priority sound. It plays, and a low-priority voice stops.

@@ -51,6 +51,7 @@ function assertClean(markup) {
 
 const firstGroup = match => match[1];
 const circles = markup => (markup.match(/<circle /g) ?? []).length;
+const linePoints = markup => (markup.match(/<path d="([^"]*)"/)?.[1].match(/[ML]/g) ?? []).length;
 const sectionOf = (markup, part) => markup.split(`data-part="${part}"`)[1]?.split('data-part=')[0] ?? '';
 const fileRow = (markup, name) => sectionOf(markup, 'files').split('<tr').find(row => row.includes(`>${name}<`)) ?? '';
 
@@ -72,7 +73,7 @@ test('1 tick draws 1 point', () => {
 test('180 ticks draw 180 points', () => {
   const markup = draw({ tick_samples: samples(180) });
   assertClean(markup);
-  assert.equal(circles(sectionOf(markup, 'ticks')), 180);
+  assert.equal(linePoints(sectionOf(markup, 'ticks')), 180);
 });
 
 const assertPhase = tip => name => assert.match(tip, new RegExp(`${name} \\d+\\.\\d ms`));
@@ -172,9 +173,9 @@ const liveOnEmptyRoot = () => system.live(context(body()), EMPTY_ROOT);
 test('live writes the new ticks into the tick part', () => {
   const root = fakeRoot();
   system.live(context(body({ tick_samples: samples(3) })), root);
-  assert.equal(circles(root.nodes.get('ticks').innerHTML), 3);
+  assert.equal(linePoints(root.nodes.get('ticks').innerHTML), 3);
   system.live(context(body({ tick_samples: samples(4) })), root);
-  assert.equal(circles(root.nodes.get('ticks').innerHTML), 4);
+  assert.equal(linePoints(root.nodes.get('ticks').innerHTML), 4);
 });
 
 test('live leaves a part alone when its signature matches the rendered one', () => {
@@ -233,6 +234,33 @@ test('the unread table shows the last event in UTC and a dash when it is unknown
   const unread = drawFiltered([]);
   assert.match(unread, /Last event \(UTC\)/);
   assert.match(unread, />2026-12-01 16:42</);
-  assert.match(unread, />rec-c<.*?<td[^>]*>—<\/td><\/tr>/s);
+  assert.match(unread, /<td[^>]*>—<\/td><td><span class="record-id" data-tip="rec-c">rec-c<\/span><\/td><\/tr>/);
   assertClean(unread);
 });
+
+const LONG_ID = '0123456789abcdef-0123-4567-89ab-cdef01234567';
+const headers = markup => [...markup.matchAll(/data-index="\d+">([^<]+)</g)].map(match => match[1]);
+
+test('the unread table puts Role, Agent and Reason first and the record id last', () => {
+  assert.deepEqual(headers(drawFiltered([])), ['Role', 'Agent', 'Reason', 'Last event (UTC)', 'Record ID']);
+});
+
+test('the unread table shows 8 characters of a record id with the full id in the tooltip', () => {
+  const unread = sectionOf(draw({}, [placed(LONG_ID, {})]), 'unread');
+  assert.match(unread, /<span class="record-id" data-tip="0123456789abcdef-0123-4567-89ab-cdef01234567">01234567<\/span>/);
+});
+
+test('the unread table shows a dash for a role that repeats the record id', () => {
+  const unread = sectionOf(draw({}, [placed(LONG_ID, { role: LONG_ID })]), 'unread');
+  assert.match(unread, /<tr><td>—<\/td><td>claude<\/td>/);
+});
+
+const partOrder = markup => [...markup.matchAll(/data-part="([^"]+)"/g)].map(match => match[1]);
+
+test('the view puts the stats first, the ticks 2nd and pairs the policy with the files', () => {
+  const markup = draw();
+  assert.deepEqual(partOrder(markup), ['stats', 'ticks', 'policy', 'files', 'unread']);
+  assert.match(markup, /<div class="two-up pair-wide"><section data-part="policy"[\s\S]*<section data-part="files"[\s\S]*<\/section><\/div><section data-part="unread"/);
+});
+
+test('the tick card has no collector live badge', () => assert.doesNotMatch(sectionOf(draw(), 'ticks'), /collector live/));

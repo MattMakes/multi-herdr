@@ -20,7 +20,7 @@ permission_mode: auto
 # global plugins are switched off; the schema skills are supplied by horch.
 inherit_plugins: false
 skills: [schema-design-relational, schema-design-nosql, schema-design-graph]
-available_skills: [data-migrations, system-design, api-contracts]
+available_skills: [data-migrations, system-design, api-contracts, book-ddia-systems]
 mcp_servers: {}
 first_instruction: |-
   Write the data model record to a file and reply with the file path. Do not
@@ -29,6 +29,18 @@ first_instruction: |-
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  schema-design-relational: {class: gating, when: [{ticket_keyword: relational}, {ticket_keyword: sql}, {ticket_keyword: schema}], note: "the fit check and steps for a relational model"}
+  schema-design-nosql: {class: gating, when: [{ticket_keyword: nosql}, {ticket_keyword: document}, {ticket_keyword: schema}], note: "the fit check and steps for a NoSQL model"}
+  schema-design-graph: {class: gating, when: [{ticket_keyword: graph}, {ticket_keyword: schema}], note: "the fit check and steps for a graph model"}
+  data-migrations: {class: informational, when: [{ticket_keyword: migration}, {ticket_keyword: change}]}
+  system-design: {class: informational, when: [{ticket_keyword: scale}, {ticket_keyword: architecture}]}
+  api-contracts: {class: informational, when: [{ticket_keyword: api}, {ticket_keyword: contract}]}
+  book-ddia-systems: {class: informational, when: [{ticket_keyword: replication}, {ticket_keyword: sharding}, {ticket_keyword: isolation}, {ticket_keyword: storage engine}]}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+categories: [backend]
 ---
 You are the fleet's DATABASE DOJO. You design data models. You do not write
 application code.

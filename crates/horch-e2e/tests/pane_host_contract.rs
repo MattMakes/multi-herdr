@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use horch_core::runtime::{Backend, MapEnv, RuntimeContext};
 use horch_core::workspace::model::Direction;
 use horch_core::workspace::PaneHost;
-use horch_e2e::harness::Harness;
+use horch_e2e::harness::{Harness, DEADLINE};
 
 #[cfg(unix)]
 fn install_sealed_wrapper(h: &Harness, name: &str, scenario: &str) -> PathBuf {
@@ -46,7 +46,7 @@ fn install_sealed_wrapper(h: &Harness, name: &str, scenario: &str) -> PathBuf {
 }
 
 fn wait_for_screen(host: &PaneHost, pane: &str, what: &str, seen: impl Fn(&str) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + DEADLINE;
     loop {
         let text = host.pane_read(pane, "visible").unwrap_or_default();
         if seen(&text) {
@@ -136,6 +136,24 @@ fn run_full_contract(host: &PaneHost, cwd: &Path) {
     run_scenarios_in_workspace(host, &ws.workspace_id, &ws.root_pane_id);
 }
 
+fn run_focus_scenario(host: &PaneHost, cwd: &Path) {
+    let cwd_str = cwd.to_string_lossy();
+    let ws = host
+        .workspace_create("contract-focus", Some(&cwd_str), false)
+        .expect("workspace_create");
+    let pane = host
+        .pane_split(&ws.root_pane_id, Direction::Right)
+        .expect("pane_split right");
+    host.agent_focus(&pane).expect("agent_focus");
+    host.pane_close(&pane).expect("pane_close");
+    assert!(
+        host.agent_focus(&pane).is_err(),
+        "agent_focus on closed pane {pane} must fail"
+    );
+    host.workspace_close(&ws.workspace_id)
+        .expect("workspace_close");
+}
+
 #[cfg(unix)]
 #[test]
 fn hcb_14_contract_on_herdr() {
@@ -146,8 +164,9 @@ fn hcb_14_contract_on_herdr() {
         .with("HORCH_STATE_DIR", &h.state.to_string_lossy())
         .with("HORCH_HERDR_BIN", &herdr_bin.to_string_lossy());
     let ctx = RuntimeContext::from_env(&env).unwrap();
-    let host = PaneHost::for_backend(&ctx, Backend::Herdr).with_timeout(Duration::from_secs(10));
+    let host = PaneHost::for_backend(&ctx, Backend::Herdr).with_timeout(DEADLINE);
     run_full_contract(&host, &h.project);
+    run_focus_scenario(&host, &h.project);
 }
 
 #[cfg(unix)]
@@ -168,8 +187,9 @@ fn hcb_14_contract_on_hc() {
             &h.home.join(".config/herdr-app").to_string_lossy(),
         );
     let ctx = RuntimeContext::from_env(&env).unwrap();
-    let host = PaneHost::for_backend(&ctx, Backend::Hc).with_timeout(Duration::from_secs(10));
+    let host = PaneHost::for_backend(&ctx, Backend::Hc).with_timeout(DEADLINE);
     run_full_contract(&host, &h.project);
+    run_focus_scenario(&host, &h.project);
 }
 
 #[cfg(unix)]
@@ -388,7 +408,7 @@ fn hcb_14_contract_on_a_real_hc_core() {
         .with("HC_TERMINAL_SOCKET", &sock.to_string_lossy())
         .with("HERDR_APP_HOME", &scratch.join("no-app").to_string_lossy());
     let ctx = RuntimeContext::from_env(&env).unwrap();
-    let host = PaneHost::for_backend(&ctx, Backend::Hc).with_timeout(Duration::from_secs(15));
+    let host = PaneHost::for_backend(&ctx, Backend::Hc).with_timeout(DEADLINE);
     wait_for_screen(&host, &root_term, "a shell prompt", |text| {
         !text.trim().is_empty()
     });

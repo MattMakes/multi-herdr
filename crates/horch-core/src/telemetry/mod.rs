@@ -6,6 +6,7 @@ pub mod lock;
 pub mod query;
 pub mod readers;
 pub(crate) mod refresh;
+pub mod skill_loads;
 pub mod start;
 pub mod store;
 pub mod timing;

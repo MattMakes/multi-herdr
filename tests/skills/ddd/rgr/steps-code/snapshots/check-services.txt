@@ -1,0 +1,15 @@
+exit 1
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+2 error(s):
+  E [subscriptions] application service command 'nope' is not a discover command id
+  E [billing] application service handles 'pack-box' which decompose gave to 'fulfilment'
+
+2 warning(s):
+  W [fulfilment] owned command 'pack-box' has no application service
+  W [fulfilment] owned command 'ship-box' has no application service
+
+RESULT: FAIL
+--- stderr

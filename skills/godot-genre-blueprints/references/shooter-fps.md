@@ -2,8 +2,10 @@
 
 Shooters seen through the player's eyes: mouse look, fast movement, a
 weapon view model and instant hit feedback. Doom, Counter-Strike and Halo
-are the reference points. Shared gun theory (hitscan vs projectile, server
-rewind) is also in `shooter.md`.
+are the reference points. The gun pitfalls that hold in both views (ray
+queries, excluding the shooter, recoil, weapon Resources, server rewind)
+are only in the section "Shared gun pitfalls" of `shooter.md`. Read that
+section too; it does not count as a second reference.
 
 ## Core loop
 
@@ -90,14 +92,9 @@ turned by a random angle up to `spread`.
 - Look stored by rotating a transform again and again. Error builds up;
   keep yaw and pitch floats.
 - Velocity multiplied by `delta` before `move_and_slide()`.
-- Recoil only on the gun model. The aim does not move; kick the camera.
-- The player's own body blocks the ray. Exclude the player's RID.
-- Hit checks in `_process()`. Use `_physics_process()`.
 - One `AudioStreamPlayer` for gunfire cuts off each shot. Layer several
   players, or raise `max_polyphony`.
 - Decals that stay forever. Cap the count and recycle the oldest.
-- Client damage trusted. The server confirms with rewind.
-- Weapon stats in nodes. Use WeaponData Resources.
 - Stairs that stop the player. Step up: after `move_and_slide()` on a
   wall, test the move from `step_height` higher and lift the player if it
   is clear.

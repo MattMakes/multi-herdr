@@ -623,10 +623,10 @@ The branches move out of the test body. Each helper checks 1 part of the setting
 
 ## Parser artifacts: not a function
 
-A finding can point at a line that is not a function definition:
+A finding can point at a line that is not a function definition. These are the known forms:
 
-- `peakLiveVariables` labelled `#`: the line is a comment inside a Python dictionary literal. Move the comment above the declaration. No code changes.
-- `peakLiveVariables` labelled `enumerate`: the line is a dictionary comprehension at module scope. Name the list and build the dictionary with `zip`.
-- `peakLiveVariables` labelled with a function name: the line is a call site, not the definition. A rewrite of the named function does not clear it. Name the list that the call passes.
+- `peakLiveVariables` labelled `#`: the line is a comment inside a Python dictionary literal.
+- `peakLiveVariables` labelled `enumerate`: the line is a dictionary comprehension at module scope.
+- `peakLiveVariables` labelled with a function name: the line is a call site, not the definition. A rewrite of the named function does not clear it.
 
-Confirm the line first. Report a parser defect to the orchestrator with the file, the line and the metric.
+Each of these is a parser defect, as step 3 of the workflow in SKILL.md says. Do not change the code to clear it. Report it to the orchestrator with the file, the line and the metric.

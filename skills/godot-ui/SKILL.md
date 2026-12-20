@@ -7,7 +7,7 @@ description: Use when building user interfaces — Control nodes, themes, anchor
 
 All examples target Godot 4.3+ with no deprecated APIs; GDScript first, then C#.
 
-> **Related skills:** **godot-responsive-ui** for multi-resolution scaling, **godot-hud-system** for in-game HUD patterns, **godot-dialogue-system** for dialogue UI presentation, **godot-tween-animation** for UI transition and animation effects.
+> **Related skills:** **godot-responsive-ui** for multi-resolution scaling, **godot-hud-system** for in-game HUD patterns, **godot-dialogue-system** for dialogue UI presentation, **godot-tween-animation** for UI transition and animation effects. Load **godot-responsive-ui** when the UI must fit more than 1 resolution or aspect ratio, **godot-tween-animation** when a menu, panel or button animates, and **godot-input-handling** when focus navigation (section 5) or `gui_input` (section 7) needs input actions, gamepad mapping or rebinding.
 
 ---
 
@@ -198,11 +198,14 @@ $RichTextLabel.text = "[outline size=4 color=#000000]Level Up![/outline]"
 - [ ] `add_theme_*_override()` used for per-node overrides rather than assigning a whole new `Theme`
 - [ ] Containers (`VBoxContainer`, `HBoxContainer`, etc.) used for layout instead of manual `position` values
 - [ ] `custom_minimum_size` set on widgets that must not collapse to zero
-- [ ] Slider and volume code uses `linear_to_db` / `db_to_linear` — not raw linear values mapped to audio bus
+- [ ] Slider and volume code uses `linear_to_db` / `db_to_linear` — not raw linear values mapped to audio bus (example: settings screen in [references/ui-patterns.md](references/ui-patterns.md))
 - [ ] Signals connected in `_ready()` (or via the editor); no polling of UI state in `_process`
 - [ ] Tab order in `TabContainer` matches logical reading / navigation order
 - [ ] Accordion-style collapsible panels use `FoldableContainer` instead of manual Button + VBoxContainer wiring (Godot 4.5+)
 - [ ] Multiple outline/shadow layers on `Label`/`RichTextLabel` use stacked theme overrides instead of duplicated nodes (Godot 4.5+)
+- [ ] A StyleBox changed at runtime is `duplicate()`-d first, so the shared theme StyleBox stays unchanged ([references/theme-variations-and-runtime-styling.md](references/theme-variations-and-runtime-styling.md), section 2)
+- [ ] Player-written text reaches a `RichTextLabel` through `add_text()` or escaped BBCode, never as raw BBCode ([references/rich-text-advanced.md](references/rich-text-advanced.md), section 1)
+- [ ] A list of thousands of rows recycles a few row controls instead of making 1 node per row ([references/container-layout-advanced.md](references/container-layout-advanced.md), section 7)
 
 ## Fleet additions
 

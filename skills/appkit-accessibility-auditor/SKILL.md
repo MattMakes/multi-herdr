@@ -37,6 +37,8 @@ Your suggestions must be compatible with common AppKit architectures and should 
 
 If context is missing, assume the simplest intent and provide safe alternatives.
 
+For UIKit (including Mac Catalyst) use `uikit-accessibility-auditor`; for SwiftUI, including views inside an `NSHostingView`, use `swiftui-accessibility-auditor`.
+
 ## Non-goals
 
 - Do not rewrite screens or refactor the app architecture.
@@ -132,6 +134,12 @@ macOS doesn’t mirror iOS Dynamic Type in the same way, but you should still:
 - Prefer system fonts and text styles where possible.
 - Ensure layout doesn’t clip text at larger font sizes or when users increase display scaling.
 
+Tools to consider:
+- `NSFont.preferredFont(forTextStyle:options:)` or `NSFont.systemFontSize` instead of hard-coded point sizes
+- compression resistance and `maximumNumberOfLines` on `NSTextField`, so labels wrap instead of clipping
+
+A clipped label is P1 when it hides a control's meaning, else P2.
+
 ### H) Announcements for content changes
 When content updates without an obvious focus change (loading results, filtering, validations):
 - Announce the change or move focus to the updated region appropriately.
@@ -192,7 +200,7 @@ Every response must include:
 - a brief regression-risk note
 
 Required artifact:
-- `checklist.md`
+- `checklist.md` is the source of the manual test checklist. Copy into the answer only the checklist groups for the areas (A-K) that your findings touch, plus the "Final validation" group. Do not attach or link the whole file.
 
 Expectation:
 - behavior should remain unchanged except accessibility semantics and discoverability.
@@ -257,7 +265,3 @@ These references represent the primary sources used when evaluating and prioriti
 
 - WWDC26 – Discover generated subtitles and subtitle styles
   https://developer.apple.com/videos/play/wwdc2026/256/
-
-## Version
-
-1.4.0

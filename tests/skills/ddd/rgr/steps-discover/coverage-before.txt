@@ -1,0 +1,8 @@
+Command: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Commit: 56adaa7f7. Result: 1043 tests, 1043 pass, 0 fail.
+The coverage table has no row for render.mjs: no test loads it in the test process.
+The only test that runs lint.mjs in the test process passes a folder, so lint.mjs stops at the read error.
+
+file | line % | branch % | funcs %
+skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs | 24.12 | 75.00 | 18.18
+skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs | 0.00 | 0.00 | 0.00

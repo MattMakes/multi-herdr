@@ -28,7 +28,7 @@ A text-only page is right for docs and statements, and wrong for a subject peopl
 
 ## Placeholder slots
 
-- Mark each slot in the code: `<!-- TODO(image): hand-thrown mug on linen, 1600x1200 -->`. This is the one allowed TODO, and it must be listed in the handoff.
+- Mark each slot with a `data-placeholder` attribute, for example `<img data-placeholder="hand-thrown mug on linen, 1600x1200" ...>`, and list every slot in the handoff. Write no HTML or code comment for a slot.
 - Use deterministic placeholder sources for previews, for example `https://picsum.photos/seed/<brand>-<slot>/<w>/<h>`. Put the base URL in one constant so one edit swaps every slot.
 - `alt` text describes the intended subject, not the placeholder.
 - In production, prefer self-hosted assets. Third-party hosts add requests to other servers and a dependency on their uptime; say so in the handoff.

@@ -144,13 +144,17 @@ Switch Control lets users navigate with external switches (buttons, head movemen
 
 Focusable elements without accessibility labels are announced as their type only ("Button", "Link"), which is useless to VoiceOver users.
 
+Avoid:
+
 ```swift
-// BAD
 Button(action: play) {
     Image(systemName: "play.fill")
 }
+```
 
-// GOOD
+Prefer:
+
+```swift
 Button(action: play) {
     Image(systemName: "play.fill")
 }
@@ -173,12 +177,16 @@ CardView(show: show)
 
 Cards with multiple text elements (eyebrow, title, duration, live badge) are focusable as a single unit on tvOS. Without a composed label, VoiceOver reads each subview individually — confusing and slow.
 
+Avoid: VoiceOver reads "News", "Breaking Story Title", "LIVE", "2:34" separately.
+
 ```swift
-// BAD — VoiceOver reads "News", "Breaking Story Title", "LIVE", "2:34" separately
 CardView(clip: clip)
     .focusable()
+```
 
-// GOOD — single composed announcement
+Prefer: single composed announcement.
+
+```swift
 CardView(clip: clip)
     .focusable()
     .accessibilityElement(children: .ignore)  // Hide subviews from VoiceOver
@@ -384,13 +392,17 @@ if NSApplication.shared.isFullKeyboardAccessEnabled {
 
 Voice Control (macOS 10.15+) shows numbered labels on all interactive elements. Focusable elements that lack accessibility labels get generic numbers only, making them hard to target by voice.
 
+Avoid: Voice Control shows "Button 7" with no context.
+
 ```swift
-// BAD — Voice Control shows "Button 7" with no context
 Button(action: save) {
     Image(systemName: "square.and.arrow.down")
 }
+```
 
-// GOOD — Voice Control shows "Save" label
+Prefer: Voice Control shows "Save" label.
+
+```swift
 Button(action: save) {
     Image(systemName: "square.and.arrow.down")
 }

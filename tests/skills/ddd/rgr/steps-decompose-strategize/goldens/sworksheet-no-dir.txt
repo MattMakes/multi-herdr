@@ -1,0 +1,5 @@
+rc=2
+--- stdout
+--- stderr
+usage: ddd strategize worksheet [-h] [--json] ddd_dir
+ddd strategize worksheet: error: the following arguments are required: ddd_dir

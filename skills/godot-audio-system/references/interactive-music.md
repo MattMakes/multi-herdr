@@ -5,7 +5,7 @@ Reference for `skills/godot-audio-system/SKILL.md` — `AudioStreamPlaylist`, `A
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 10. Interactive & Adaptive Music (Godot 4.3+)
+## 8. Interactive & Adaptive Music (Godot 4.3+)
 
 Godot 4.3 introduced specialized AudioStream types for dynamic music that responds to gameplay.
 

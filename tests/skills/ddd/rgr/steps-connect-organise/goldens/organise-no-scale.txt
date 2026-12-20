@@ -1,0 +1,8 @@
+rc=0
+--- stdout
+organise check — <ddd>: 2 team(s), 1 deployable(s), 3 context(s)
+  [warning] manifest has no scale_target — scale check cannot be verified (ddd init --deployables-min/max)
+  [warning] 2+ teams but no interactions — record at least the modes implied by cross-team relationships
+  [warning] stream-aligned team 'ops' owns no context
+RESULT: OK (0 errors, 3 warnings)
+--- stderr

@@ -1,0 +1,9 @@
+Coverage after: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Node v24.10.0. 118 tests, 118 pass. Measured at commit a43ab1fd3 plus the test cleanup commit.
+
+file                                      | line % | branch % | funcs % | uncovered lines
+steps/ddd-decompose/check.mjs             |  99.71 |    97.77 |   99.48 | 133-134
+steps/ddd-decompose/worksheet.mjs         | 100.00 |    96.08 |   99.38 |
+steps/ddd-strategize/lint.mjs             | 100.00 |    98.68 |  100.00 |
+steps/ddd-strategize/render.mjs           | 100.00 |    95.53 |  100.00 |
+steps/ddd-strategize/worksheet.mjs        | 100.00 |    97.14 |   99.35 |

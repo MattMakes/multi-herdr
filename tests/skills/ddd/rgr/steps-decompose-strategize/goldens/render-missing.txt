@@ -1,0 +1,4 @@
+rc=2
+--- stdout
+--- stderr
+ddd strategize render: <ddd>/04-strategize/strategize.json not found

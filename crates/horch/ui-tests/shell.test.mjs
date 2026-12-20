@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import * as state from '../ui/state.js';
 import { createApi, connectStream } from '../ui/api.js';
 import * as live from '../ui/live.js';
+import { SHORTCUTS, helpMarkup } from '../ui/dialogs.js';
 import { seed } from './seed.mjs';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -107,6 +108,28 @@ test('the decoder drops an unknown view, key, range and a reversed custom range'
   assert.equal(decoded.custom, null);
 });
 
+test('the navigation bar lists the Skill Graph view', () => {
+  assert.deepEqual(state.VIEWS.at(-1), ['skill-graph', 'Skill Graph']);
+  assert.equal(state.decode('?view=skill-graph').view, 'skill-graph');
+});
+
+test('the skill graph mode, teammate and skill survive the URL round trip', () => {
+  const value = { ...state.decode(''), view: 'skill-graph', mode: 'skill', teammate: 'rust-developer', skill: 'tdd' };
+  assert.equal(state.encode(value), '?view=skill-graph&mode=skill&teammate=rust-developer&skill=tdd');
+  assert.deepEqual(roundTrip(value), value);
+});
+
+test('the skill graph gap filters survive the URL round trip', () => {
+  const value = { ...state.decode('?view=skill-graph&mode=gaps'), severity: 'high', gap: 'stale_graph', q: 'tdd' };
+  assert.deepEqual(roundTrip(value), value);
+});
+
+test('the decoder drops an unknown skill graph mode and severity', () => {
+  const decoded = state.decode('?view=skill-graph&mode=nope&severity=urgent');
+  assert.equal(decoded.mode, 'teammate');
+  assert.equal(decoded.severity, '');
+});
+
 test('the decoder drops a repeated pair', () => {
   assert.deepEqual(state.decode('?filter=pool:claude&filter=pool:claude').filters, [['pool', 'claude']]);
 });
@@ -200,7 +223,7 @@ const key = (name, extra = {}) => ({ key: name, shiftKey: false, ctrlKey: false,
 test('g then a letter switches the view', () => {
   const first = state.shortcut(key('g'), IDLE);
   assert.deepEqual(first, { action: null, pending: true });
-  const cases = { o: 'overview', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system' };
+  const cases = { o: 'overview', a: 'agents', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system' };
   for (const [letter, view] of Object.entries(cases)) {
     assert.deepEqual(state.shortcut(key(letter), { ...IDLE, pending: true }), { action: 'view', view, pending: false });
   }
@@ -292,6 +315,33 @@ test('each GET route has its path', async () => {
     '/api/snapshot', '/api/series?metric=cost', '/api/breakdown?by=teammate', '/api/invocations?mode=rows',
     '/api/session/a%2Fb%20c', '/api/quota/history?pool=claude'
   ]);
+});
+
+const GRAPH_RANGE = { from: '2026-11-30T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z' };
+const GRAPH_QUERY = 'from=2026-11-30T00%3A00%3A00.000Z&to=2026-12-01T00%3A00%3A00.000Z';
+const GRAPH_SIGNAL = new AbortController().signal;
+const callUrl = call => call.url;
+const callSignal = call => call.init.signal;
+
+async function graphCalls() {
+  const fake = fakeFetch(() => response(200, '{}'));
+  const api = createApi({ fetch: fake.fetch, token: 't' });
+  await api.graphSummary(GRAPH_RANGE, GRAPH_SIGNAL);
+  await api.graphTeammate('rust/dev x', GRAPH_RANGE, GRAPH_SIGNAL);
+  await api.graphSkill('web-platform-guides', GRAPH_RANGE, GRAPH_SIGNAL);
+  await api.graphGaps(GRAPH_RANGE, GRAPH_SIGNAL);
+  return fake.calls;
+}
+
+test('each skill graph route has its path and forwards the time range', async () => {
+  assert.deepEqual((await graphCalls()).map(callUrl), [
+    `/api/skill-graph/summary?${GRAPH_QUERY}`, `/api/skill-graph/teammate/rust%2Fdev%20x?${GRAPH_QUERY}`,
+    `/api/skill-graph/skill/web-platform-guides?${GRAPH_QUERY}`, `/api/skill-graph/gaps?${GRAPH_QUERY}`
+  ]);
+});
+
+test('each skill graph route passes the abort signal', async () => {
+  assert.deepEqual([...new Set((await graphCalls()).map(callSignal))], [GRAPH_SIGNAL]);
 });
 
 const postApi = fake => createApi({ fetch: fake.fetch, token: 'abc' });
@@ -478,6 +528,20 @@ test('the live table marks each live cell with the record id and field', () => {
   assert.match(markup, /data-session="r-1"/);
   assert.match(markup, /claude:tight/);
   assert.doesNotMatch(markup, /\sstyle=|undefined|NaN/);
+});
+
+test('the live table clips the run and the project and keeps the full value in the tooltip', () => {
+  const markup = live.liveTable([LIVE_ROW], { projects: ['/Users/x/multi-herdr'], roster: ['opus'] });
+  assert.match(markup, /<span class="clip clip-wide" data-tip="Run telemetry-ui · plan p">telemetry-ui<\/span>/);
+  assert.match(markup, /<span class="clip clip-wide" data-tip="multi-herdr">multi-herdr<\/span>/);
+});
+
+test('the help dialog groups the shortcuts and draws 1 key cap for each key', () => {
+  const markup = helpMarkup();
+  assert.match(markup, /<h3>Views<\/h3>[\s\S]*<h3>Actions<\/h3>/);
+  assert.match(markup, /<dt><kbd>g<\/kbd> <kbd>y<\/kbd><\/dt><dd>System \(also g Shift\+S\)<\/dd>/);
+  assert.doesNotMatch(markup, /<kbd>[^<]* or [^<]*<\/kbd>/);
+  assert.equal(SHORTCUTS.filter(([keys]) => keys.startsWith('g ')).length, 7);
 });
 
 test('the live table escapes server text', () => {

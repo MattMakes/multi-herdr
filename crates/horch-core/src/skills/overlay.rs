@@ -366,6 +366,18 @@ mod tests {
     }
 
     #[test]
+    fn the_file_refuses_ddd_orchestrate_because_it_belongs_to_the_orchestrator() {
+        let out = applied("add = [\"ddd-orchestrate\", \"debug\"]\n");
+        assert_eq!(out.teammate.skills, ["tdd", "debug"]);
+        assert_eq!(out.problems.len(), 1, "{:?}", out.problems);
+        assert!(
+            out.problems[0].ends_with("'ddd-orchestrate', which belongs to the orchestrator only"),
+            "{:?}",
+            out.problems
+        );
+    }
+
+    #[test]
     fn a_project_without_the_file_has_no_overlay() {
         let tmp = tempfile::tempdir().unwrap();
         assert_eq!(SkillsOverlay::read(tmp.path()).unwrap(), None);

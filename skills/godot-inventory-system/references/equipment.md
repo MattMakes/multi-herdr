@@ -5,7 +5,7 @@ Reference for `skills/godot-inventory-system/SKILL.md` — equipment slot system
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 5. Equipment Extension
+## Equipment Extension
 
 Extend `Inventory` with a dedicated equipment layer. Equipment slots are keyed by a `SlotType` enum, and stat bonuses are aggregated on demand.
 

@@ -7,7 +7,7 @@ description: Use when writing, changing or reviewing async Rust - Tokio or anoth
 
 An async function is a state machine. Every `.await` is a point where the task can stop, wait, move to another thread, or be dropped and never resume. Most async bugs come from code that assumes it runs from top to bottom without a break. Read each `.await` as "anything can happen here, including the end of this task".
 
-Use the executor and the libraries that the repository already uses. Check their behaviour (Tokio, `futures`, `async-channel` and others) with the docs tool you have, for the versions in `Cargo.lock`. Do not recall an API from memory.
+Use the executor and the libraries that the repository already uses. Check their behaviour (Tokio, `futures`, `async-channel` and others) for the versions in `Cargo.lock`: with a docs tool if you have one (for example context7), else in the locked source under `~/.cargo/registry/src/` or with `cargo doc -p <crate> --no-deps`. Do not recall an API from memory.
 
 ## When to use
 
@@ -25,7 +25,9 @@ Use the executor and the libraries that the repository already uses. Check their
    - Can this future be dropped here by a `select!`, a `timeout` or a task abort?
    - Can this wait forever? If so, what bounds it?
 
-3. **Fix ownership across `.await`.** See the ownership section. Check: the crate builds with no new `Send` errors and no new `clippy::await_holding_lock` warnings.
+   Steps 3 to 6 apply only when the answers of step 2 show their construct in the changed code: a guard or non-`Send` value across `.await`, a future that can be dropped, a blocking call, a channel or an external wait. Skip a step whose construct is absent, and name it with the reason in the report.
+
+3. **Fix ownership across `.await`.** See the ownership section. Before the change, run `cargo clippy -p <crate> -- -W clippy::await_holding_lock` and keep its warnings as the baseline. Check: the crate builds with no new `Send` errors, and the same clippy command shows no `await_holding_lock` warning beyond the baseline.
 
 4. **Make cancellation safe.** See the cancellation section. Check: for each `select!` branch, you can say what happens to partial work when another branch wins.
 
@@ -34,6 +36,8 @@ Use the executor and the libraries that the repository already uses. Check their
 6. **Bound every queue and every wait.** See the backpressure section. Check: every channel has a capacity, and every external call has a timeout or a caller-owned cancellation.
 
 7. **Test the concurrency paths.** Write tests that cancel mid-operation, close a channel early, fill a bounded channel, and shut down while work is in flight. With Tokio, use `#[tokio::test(start_paused = true)]` and `tokio::time::advance` for time-based logic, so tests are fast and deterministic. Check: tests pass when run 20 times in a loop (`for i in $(seq 20); do cargo test <filter> || break; done`).
+
+8. **Report.** Give the runtime model, the answers for each `.await` that needed a fix, the cancel decision for each `select!` branch, the capacity of each channel with its reason, each skipped step with its reason, and the 20-run test result. Check: the report holds each item.
 
 ## Ownership across `.await`
 

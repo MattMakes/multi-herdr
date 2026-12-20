@@ -62,7 +62,10 @@ blends `3.00` to `3.30`. A hero reveal lands on the downbeat at `B`.
 Every input to `xfade` and `concat` needs the same size, frame rate, pixel
 format, sample aspect ratio and timebase. Normalize each clip to an
 intermediate file first. The intermediates use `-crf 12` so a second encode
-does not lose detail.
+does not lose detail. Check each intermediate that has no pad bars against its source with
+`ffmpeg -i <intermediate> -i <source> -lavfi "[1:v][0:v]scale2ref[s][r];[r][s]ssim" -f null -`:
+the `All:` value must be 0.99 or more. A lower value means detail was lost:
+encode again from the source, not from an earlier intermediate.
 
 HTML scene clips come from the renderer at the right size and rate. Render
 them with the tail handle:
@@ -185,9 +188,12 @@ ffmpeg -y \
 
 Notes:
 
-- `-t 13.00` makes the audio and video streams end together. A `mix.wav`
-  that is shorter than `meta.duration_sec` is an audio defect. Send it back
-  to video-audio. Do not pad it here.
+- `-t 13.00` makes the audio and video streams end together. `assemble_master.mjs`
+  uses `apad,atrim` to make the audio exactly the film length
+  (`encoded-gates.md`, section "Audio length"). That pad closes only the
+  rounding gap. A `mix.wav` shorter than `meta.duration_sec` by more than 1
+  frame is an audio defect. Send it back to video-audio. Do not pad it to hide
+  the gap.
 - Do not run `loudnorm` on the master. `audio/mix.wav` is already mastered to
   `-14 LUFS` and `-1.0 dBTP`. AAC encoding can raise the true peak by up to
   `+4 dB` with native `aac`. The scripts prefer macOS `aac_at`. Check the
@@ -228,6 +234,9 @@ Then hand `render/master.mp4` to video-qa.
 
 - Scenes `0` and `1` are crops of the master. Scene `2` is an HTML scene
   re-rendered at `1080x1920` and passed through `--scene-clips`.
+- `color=black` pads only a `--scene-clips` file whose aspect differs from the
+  target. A clip re-rendered at the target size needs no pad. The background
+  colour rule of section 3 is for plates in the master, before this step.
 - The crop window is the largest window of the target aspect inside
   `1920x1080`: `606x1080` for `9:16`, `1080x1080` for `1:1`. Its centre
   starts at `focal_point`. It then moves the least distance that holds the
@@ -308,5 +317,5 @@ ffmpeg -y -ss 0 -t 5 -i render/master.mp4 -an -filter_complex \
 | master is `1-2` frames short | trim by seconds or a missing tail handle | trim by `end_frame`, add the handle |
 | audio ends before video | `mix.wav` too short | return to video-audio |
 | text edges are dark | overlay PNGs with premultiplied edges on a non-transparent body | set `background: transparent`, render with `--transparent` |
-| cut lands between beats | boundary not on the grid | fix `timeline.json`, re-run the plan checker |
+| cut lands between beats | boundary not on the grid | fix `timeline.json`, re-run the plan checker `check_timeline.py` of video-storyboard |
 | `9x16` scene is letterboxed | `critical_regions` too wide for a `606 px` crop | re-render the scene at `9x16` |

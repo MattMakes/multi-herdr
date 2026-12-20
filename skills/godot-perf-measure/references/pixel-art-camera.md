@@ -17,3 +17,14 @@ judders, or the camera can show past the edge of a finite play field.
    the edge state across the margin.
 7. Capture all fields on each renderer. Check for seams and visible template repeats.
 8. Measure frame cost and memory A/B against a base build under the perf lock.
+
+## Checks
+
+- Step 1: a "before" frame series exists for each direction and window size.
+- Steps 2 and 3: the scroll per frame takes equal steps in the still scene, HUD pixels match at 2x,
+  and every world pixel is on the palette.
+- Step 4: the view-extent test fails before the margin exists.
+- Step 5: the margin is larger than the largest computed extent.
+- Step 6: a read outside the field returns the untouched state in a test.
+- Step 7: each field has a capture on each renderer, with no seam or visible repeat.
+- Step 8: the A/B report has frame cost and memory for base and branch.

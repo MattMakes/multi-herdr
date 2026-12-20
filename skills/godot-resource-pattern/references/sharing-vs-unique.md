@@ -51,7 +51,7 @@ public partial class Enemy : CharacterBody3D
 
 `duplicate()` (`Duplicate()` in C#) returns a new Resource with the same property values. The original `.tres` file is untouched.
 
-**`make_unique()` in the editor:** In the Inspector, any sub-resource slot shows a **Make Unique** button. Clicking it embeds a private copy of the sub-resource into the parent scene instead of referencing the shared file. Use this when one scene needs different values than the shared default.
+**Make Unique in the editor:** Resource has no `make_unique()` method; in code, use `duplicate()`. In the Inspector, any sub-resource slot shows a **Make Unique** button. Clicking it embeds a private copy of the sub-resource into the parent scene instead of referencing the shared file. Use this when one scene needs different values than the shared default.
 
 **Guideline:**
 - Read-only data (item definitions, level config) — share freely, no duplication needed.

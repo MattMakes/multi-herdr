@@ -4,15 +4,17 @@ import { Dialogs } from './dialogs.js';
 import { clock, esc, loadFailed, loadingFrame, portLabel, projectNames, shortDate } from './format.js';
 import * as model from './state.js';
 import overview, { fleetCount } from './views/overview.js';
+import agents from './views/agents.js';
 import pools from './views/pools.js';
 import teammates from './views/teammates.js';
 import sessions from './views/sessions.js';
 import explore from './views/explore.js';
 import system from './views/system.js';
+import skillGraph from './views/skill-graph.js';
 import sessionDrawer from './drawers/session.js';
 import teammateDrawer from './drawers/teammate.js';
 
-const VIEW_MODULES = { overview, pools, teammates, sessions, explore, system };
+const VIEW_MODULES = { overview, agents, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph };
 const DRAWERS = { session: sessionDrawer, teammate: teammateDrawer };
 const DRAWER_TITLES = { session: 'Session detail', teammate: 'Teammate' };
 const THEME_KEY = 'horch.telemetry.theme';
@@ -53,12 +55,19 @@ const ctxSession = (app, id, back) => openDrawer(app, { type: 'session', id, bac
 const ctxTeammate = (app, name) => openDrawer(app, { type: 'teammate', id: name });
 const ctxDialog = (app, html) => app.dialogs.openModal(html);
 const ctxToast = (app, message, options) => app.dialogs.toast(message, options);
-const ctxSettings = (app, pairs) => commit(app, pairs.reduce((s, [k, v]) => model.setSetting(s, k, v), app.state));
+const withSettings = (state, pairs) => pairs.reduce((s, [k, v]) => model.setSetting(s, k, v), state);
+const ctxSettings = (app, pairs) => commit(app, withSettings(app.state, pairs));
+
+function ctxNavigate(app, pairs) {
+  app.focusHeading = true;
+  commit(app, withSettings(app.state, pairs), { push: true });
+}
 
 function contextActions(app) {
   return {
     setFilter: ctxSetFilter.bind(null, app),
     setSettings: ctxSettings.bind(null, app),
+    navigate: ctxNavigate.bind(null, app),
     openSession: ctxSession.bind(null, app),
     openTeammate: ctxTeammate.bind(null, app),
     openDialog: ctxDialog.bind(null, app),
@@ -78,8 +87,20 @@ function contextOf(app) {
 
 const navButton = current => ([id, title]) => `<button data-view="${id}" aria-pressed="${id === current}">${title}</button>`;
 
+const centerOffset = (nav, button) => button.offsetLeft - nav.offsetLeft - (nav.clientWidth - button.offsetWidth) / 2;
+
+const activeButton = nav => nav.querySelector?.('[aria-pressed="true"]');
+
+function scrollToButton(nav, button) {
+  nav.scrollLeft = centerOffset(nav, button);
+}
+
+const revealActive = nav => activeButton(nav) && scrollToButton(nav, activeButton(nav));
+
 function renderNav(app) {
-  $(app.doc, '#nav').innerHTML = model.VIEWS.map(navButton(app.state.view)).join('');
+  const nav = $(app.doc, '#nav');
+  nav.innerHTML = model.VIEWS.map(navButton(app.state.view)).join('');
+  revealActive(nav);
 }
 
 const liveCount = body => body.snapshot?.live?.length ?? 0;
@@ -153,7 +174,7 @@ const renderFilters = app => rewriteChanged(app, filtersMarkup(app));
 
 const brushNow = () => model.brushDomain(Date.now());
 const brushView = app => ({ ...brushNow(), selection: app.brush.preview ?? model.timeWindow(app.state, Date.now()) });
-const brushDates = domain => [shortDate(domain.from), `${shortDate(domain.selection[0])} · ${shortDate(Math.max(domain.selection[0], domain.selection[1] - 1))}`, shortDate(domain.to)];
+const brushDates = domain => [shortDate(domain.from), `${shortDate(domain.selection[0])} – ${shortDate(Math.max(domain.selection[0], domain.selection[1] - 1))}`, shortDate(domain.to)];
 const dateSpan = text => `<span>${esc(text)}</span>`;
 const EMPTY_SERIES = { buckets: [], series: [] };
 
@@ -243,6 +264,11 @@ function crossFilter(app, pairs) {
 const headOf = app => ({ title: viewModule(app).title ?? viewTitle(app.state.view), intro: viewModule(app).intro ?? '' });
 const viewHtml = (app, view) => view.render(app.view.data, contextOf(app));
 
+function focusHeading(app, root) {
+  app.focusHeading = false;
+  root.querySelector('h1[tabindex]')?.focus({ preventScroll: true });
+}
+
 function paintView(app, animate = false) {
   const root = $(app.doc, '#view');
   root.classList.remove('animate');
@@ -250,6 +276,7 @@ function paintView(app, animate = false) {
   root.classList.toggle('animate', animate);
   app.view.ready = true;
   hideTip(app);
+  if (app.focusHeading) focusHeading(app, root);
 }
 
 function paintViewError(app, error) {
@@ -537,7 +564,7 @@ function startLiveUpdates(app) {
 }
 
 const services = (doc, win) => ({ api: createApi({ fetch: win.fetch.bind(win), token: metaContent(doc, 'horch-token') }), dialogs: new Dialogs(doc) });
-const freshState = win => ({ state: model.decode(win.location.search), snapshot: null, sorts: {}, expanded: [], pending: false, filtersMarkup: '' });
+const freshState = win => ({ state: model.decode(win.location.search), snapshot: null, sorts: {}, expanded: [], pending: false, filtersMarkup: '', focusHeading: false });
 const loaders = () => ({ brush: { series: null, anchor: null, preview: null }, view: { controller: null, data: undefined, ready: false }, drawer: { route: null, controller: null, data: undefined } });
 const createApp = (doc, win) => ({ doc, win, ...services(doc, win), ...freshState(win), ...loaders() });
 
@@ -548,7 +575,8 @@ const byLeft = (a, b) => a.box.left - b.box.left;
 const labelEntry = node => ({ node, box: boxOf(node) });
 const rowKey = node => node.getAttribute('y');
 
-const minWidthOf = chart => inScroller(chart) ? `${minChartWidth(viewWidth(chart))}px` : '';
+const fitsBox = chart => Boolean(chart.parentElement?.classList.contains('fit'));
+const minWidthOf = chart => inScroller(chart) && !fitsBox(chart) ? `${minChartWidth(viewWidth(chart))}px` : '';
 
 function setMinWidth(chart) {
   chart.style.minWidth = minWidthOf(chart);
@@ -568,7 +596,8 @@ const labelRows = labels => [...labels.reduce(addToRow, new Map()).values()];
 
 const chartLabels = chart => [...chart.querySelectorAll('text')];
 const showLabels = chart => chartLabels(chart).forEach(showLabel);
-const thinLabels = chart => labelRows(chartLabels(chart)).forEach(thinRow);
+const isFlat = node => !node.hasAttribute('transform');
+const thinLabels = chart => labelRows(chartLabels(chart).filter(isFlat)).forEach(thinRow);
 
 const MIN_SHARE = 0.5;
 const insideShare = edge => node => Math.max(MIN_SHARE, Math.min(1, (boxOf(node).right - edge) / Math.max(1, boxOf(node).width)));

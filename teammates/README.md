@@ -79,7 +79,8 @@ choose from** — there is no registry to update and nothing to recompile.
   `allow_subagents` cannot waive either deny for it. Its briefing forbids a
   nested agent CLI (`claude -p`, `codex exec`) started from a shell.
 - **Some capabilities are the orchestrator's alone.** The bundled
-  `orchestrate` and `skill-creator` skills and `remote_control: true` are
+  `orchestrate`, `skill-creator` and `ddd-orchestrate` skills and
+  `remote_control: true` are
   refused by `horch teammates --check` on any other teammate. Every Claude
   pane switches off the ambient skill-creator copies (the official plugin and
   the claude.ai-synced skill) and states `remoteControlAtStartup`, `false`
@@ -92,7 +93,7 @@ choose from** — there is no registry to update and nothing to recompile.
 
 `product-lead`, `researcher`, `staff-engineer`, `designer`,
 `architect-reviewer`, `root-cause-auditor`, `frontend-developer`,
-`backend-developer` and `qa-engineer` are the specialists. Their `phase` selects a small portable
+`backend-developer`, `qa-engineer` and `technical-writer` are the specialists. Their `phase` selects a small portable
 skill catalog embedded in horch; `skills` adds named bundled skills for that
 role. Skills are discovered by each harness and read only when relevant.
 `product-lead` adds `product-requirements`, `staff-engineer` adds
@@ -105,6 +106,9 @@ cause when its task says so. It audits by default and keeps Edit for the fix.
 `qa-engineer` and `frontend-developer` name `ui-prop-tester` under
 `available_skills`: property-based random walks over a web page or a terminal
 program, with replay and shrinking of each failure.
+`technical-writer` adds `document` and `check`: it writes README, guide,
+recipe, CHANGELOG and migration-note changes, and runs every documented
+command against the repository. It does not implement source-code features.
 Claude specialists set `inherit_plugins: false` to switch off globally enabled
 plugins while preserving other operator settings and their declared MCP tools.
 
@@ -178,8 +182,9 @@ teammate and `ue-qa-engineer` carry `ue-build-verify`. `ue-technical-artist`
 and `ue-tools-engineer` also may load `ue-editor-scripting`, and so they may
 change an asset through editor Python or a commandlet. The others never
 touch `.uasset` or `.umap` files and list the asset change for a human.
-Each teammate expects at most 3 skills. `available_skills:` names the related
-skills that a task may load.
+Each teammate expects at most 3 domain skills. `code-standard` does not count
+against that cap, and every implementation teammate and `ue-qa-engineer` also
+expect it. `available_skills:` names the related skills that a task may load.
 
 Each persona carries the same six standing rules: read
 `.agents/ue-project-context.md` first, never write asset bytes, check APIs in
@@ -255,8 +260,10 @@ every seat that edits scenes carries or may load `godot-scene-files` (only
 `Edit`, `Write` and `NotebookEdit`, the same as `ue-code-reviewer`.
 `godot-release-engineer` builds export artifacts and never uploads them (no
 `butler push`, no store upload); like `app-release-preparer`, it ends at a
-plan for the orchestrator. Each teammate expects at most 3 skills, and
-`available_skills:` names the related ones.
+plan for the orchestrator. Each teammate expects at most 3 domain skills, and
+`available_skills:` names the related ones. `code-standard` does not count
+against that cap, and every implementation teammate and `godot-qa-engineer`
+also expect it.
 
 `godot-cutscene-director` carries the own-text `godot-cutscenes` skill. A
 game cutscene must give control back in a known state, so the skill builds
@@ -361,6 +368,45 @@ licence question; and the Openverse search for `sound-engineer`, which is a
 network service. `skills/README.md` lists the public projects whose
 techniques each skill restates.
 
+## The DDD team
+
+Eleven specialists staff a DDD run: 1 persona per step of the 10-step DDD
+workflow, plus `ddd-decision-strategist`. Each sets `offer_when: ["ddd"]`, so
+the fleet orchestrator is offered them only when the project has a `ddd`
+entry at the top level or 1 level down. Each also sets `requires: [node]`,
+and `horch doctor` then checks that `node --version` is 18 or later. Every
+member is `agent: claude` and denies `Agent`.
+
+| teammate | step | phase | agent, model, effort | fallback | skills |
+|---|---|---|---|---|---|
+| `ddd-understand` | 01 | research | claude, opus, medium | `codex-sol` | `ddd-understand` |
+| `ddd-discover` | 02 | research | claude, opus, medium | `codex-sol` | `ddd-discover` |
+| `ddd-decompose` | 03 | plan | claude, opus, high | `codex-sol` | `ddd-decompose` |
+| `ddd-strategize` | 04 | plan | claude, opus, high | `codex-sol` | `ddd-strategize` |
+| `ddd-connect` | 05 | plan | claude, opus, high | `codex-sol` | `ddd-connect` |
+| `ddd-organise` | 06 | plan | claude, opus, high | `codex-sol` | `ddd-organise` |
+| `ddd-balance` | 07 | validation | claude, opus, high | `codex-sol` | `ddd-balance` |
+| `ddd-decision-strategist` | any | plan | claude, opus, high | `codex-sol` | none; `decision-options` available |
+| `ddd-define` | 08 | plan | claude, sonnet, medium | `codex-terra` | `ddd-define` |
+| `ddd-code` | 09 | implementation | claude, sonnet, medium | `codex-terra` | `ddd-code` |
+| `ddd-contracts` | 10 | implementation | claude, sonnet, medium | `codex-terra` | `ddd-contracts` |
+
+`ddd-decision-strategist` also denies `Edit` and `NotebookEdit`. It keeps
+`Write` for 1 file, `<ddd-dir>/decisions/<decision-id>.md`, and never edits
+step JSON or code, so several strategist tasks can run at the same time.
+
+The step skills are text only. Workers run the `ddd` CLI through
+`horch skills path ddd-orchestrate --script ...` and read its shared
+references through `horch skills read ddd-orchestrate`. Codex workers can
+run `horch skills path`, because the worker execpolicy allows it.
+
+`orchestrator` and `orchestrator-codex` name `ddd-orchestrate` in
+`available_skills`, so a run that is not a DDD run pays only its name. The
+`orchestrate` skill tells the orchestrator to load it when the operator asks
+for a DDD run or a `ddd/` workspace is active. It plans the tasks with
+`ddd plan`, stops at DDD Gate 1 and DDD Gate 2, and fans steps 08 to 10 out
+per bounded context ([ADR 0202](../docs/adr/0202-ddd-steps-08-to-10-fan-out-per-bounded-context.md)).
+
 ## The pixel VFX teammate
 
 | teammate | phase | agent, model, effort | fallback | use for |
@@ -434,32 +480,60 @@ file, a line, 1 change and a test. It does not prove new numbers: a
 rebalance finding goes to `game-design-incremental-specialist`, and a
 feedback finding goes to `game-design-juicer`.
 
-## The skill intake team
+## The skill intake and app recreation team
 
-`skill-importer` imports a skill from a GitHub repo or a local folder with
-the `skill-intake` skill: a security sweep, a clean-room rewrite, a verify
-gate, and an install. It is the controller and is offered everywhere. It
-starts each clean-room role as a separate fleet worker with `intake spawn`
-(`horch spawn --exact`). The 5 role teammates are not offered: started only by
-`skill-importer`.
+2 controllers share the intake roles. Each controller is offered everywhere
+and starts each clean-room role as a separate fleet worker with
+`horch spawn --exact`. The 6 role teammates are not offered.
+
+- `skill-importer` imports a skill from a GitHub repo or a local folder with
+  the `skill-intake` skill: a security sweep, a clean-room rewrite, a verify
+  gate, and an install. It starts roles with `intake spawn`. Its
+  `spawn_only` names the 5 shared roles, so a skill harvest never starts
+  `intake-observer`.
+- `app-recreator` recreates an outside app with the `app-recreate` skill:
+  quarantine, a capability list, a clean-room rebuild per unit, and an
+  export. It starts roles with `recreate spawn`. Its `spawn_only` names the 5
+  shared roles and `intake-observer`.
 
 | teammate | agent, model, effort | side | reads | writes | offered |
 |---|---|---|---|---|---|
 | `skill-importer` | claude, opus, high | controller, never opens source | `intake` output, status files | through `intake` only | everywhere |
-| `intake-auditor` | claude, opus, high | contaminated | `contaminated/` | `contaminated/` | not offered: started only by `skill-importer` |
-| `intake-analyst` | claude, opus, medium | contaminated | `contaminated/`, `drafts/` | `drafts/` | not offered: started only by `skill-importer` |
-| `intake-sanitizer` | claude, opus, medium | source-blind | `drafts/` | `drafts/` | not offered: started only by `skill-importer` |
-| `intake-writer` | claude, opus, medium | clean | `clean/` | `clean/` | not offered: started only by `skill-importer` |
-| `intake-reviewer` | claude, opus, medium | clean, fresh | `clean/` | `clean/` | not offered: started only by `skill-importer` |
+| `app-recreator` | claude, opus, high | controller, never opens source | `recreate` output, status files | through `recreate` only | everywhere |
+| `intake-auditor` | claude, opus, high | contaminated | `contaminated/` | `contaminated/` | not offered: started only by a controller |
+| `intake-observer` | claude, opus, medium | contaminated, app base only | `contaminated/` | `contaminated/`, by its brief only `runs/` and `status/` of its task | not offered: started only by `app-recreator` |
+| `intake-analyst` | claude, opus, medium | contaminated | `contaminated/`, `drafts/` | `drafts/` | not offered: started only by a controller |
+| `intake-sanitizer` | claude, opus, medium | source-blind | `drafts/` | `drafts/` | not offered: started only by a controller |
+| `intake-writer` | claude, opus, medium | clean | `clean/` | `clean/` | not offered: started only by a controller |
+| `intake-reviewer` | claude, opus, medium | clean, fresh | `clean/` | `clean/` | not offered: started only by a controller |
 
-Paths are under `~/.local/state/skill-intake/`. Each role's trust wall is
-static frontmatter: `tools:`, `disallowed_tools` path rules, and an OS
-`sandbox:` whose read, write and deny lists name only its own side roots.
-The role sandboxes have no network. `skill-importer` reaches only
-`github.com`, `codeload.github.com` and `objects.githubusercontent.com`.
-Every intake teammate denies `Agent`, `WebFetch`, `WebSearch` and
-`NotebookEdit`, and has no fallback. `skill-importer` also denies Read on
-`contaminated/*/quarantine/**`.
+There are 2 state bases: `~/.local/state/skill-intake/` and
+`~/.local/state/app-recreate/`. The 5 shared roles carry both skills, and
+their rules name the same side roots under both bases. The brief selects
+the playbook: a brief with a `Role file:` line selects the role file of
+`app-recreate`, and a brief without one selects the role file of
+`skill-intake`. Each role's trust
+wall is static frontmatter: `tools:`, `disallowed_tools` path rules, and an
+OS `sandbox:` whose read, write and deny lists name only its own side roots.
+`intake-observer` opens only the contaminated side of the app base. It
+denies the whole skill-intake base and Edit on `quarantine/`.
+
+The role sandboxes have no network. Each controller reaches only
+`github.com`, `codeload.github.com` and `objects.githubusercontent.com`, and
+writes only under its own base. Every intake teammate denies `Agent`,
+`WebFetch`, `WebSearch` and `NotebookEdit`, and has no fallback. Each
+controller also denies Read on `contaminated/*/quarantine/**` of its base.
+`app-recreator` also denies Read on `contaminated/*/runs/*/scripts/**`, the
+web script bodies, and the Bash commands `horch tell intake-writer*` and
+`horch tell intake-reviewer*`: a clean role gets only its brief.
+
+macOS Seatbelt does not nest, and horch refuses `sandbox.excludedCommands`
+([ADR 0022](../docs/adr/0022-sandboxed-claude-panes-force-sandbox-keys-horch-sets.md)).
+So no pane runs the outside app. `intake-observer` writes an observation
+plan, and `app-recreator` sends the operator the
+`recreate observe-run --task <T> --plan <plan> --plan-sha256 <digest>` command that `recreate`
+prints. An export to a folder outside the app base is also a command for
+the operator: `recreate export --task <T> --dest <path>`.
 
 ## The mutation test engineer
 
@@ -478,6 +552,19 @@ a `Cargo.toml` it also expects `cargo-mutants` and `rust-testing`
 (`skills_when`). It does not change production code unless its ticket says to
 fix what it finds; then the failing test comes first and the fix is its own
 commit.
+
+## The refactor guru
+
+`refactor-guru` (implementation; claude, opus, high; falls back to
+`codex-sol`) changes or replaces code with no change in behavior that nobody
+decided. It is offered in every project. It works in 3 parts, and loads the
+skill of each part when the part starts: `change-impact-map` (every use case
+and effect), `characterization-tests` (pin what the code does now, with
+`seams-and-dependency-breaking` when a test cannot be written), then
+`safe-swap` (change or replace the code with every pin green). It also
+may load `tdd` and `mutation-testing`. A ticket that says "map" or "pin" stops
+after that part. A ticket that says "refactor" or "replace" does all 3 parts.
+It leaves an impact map, a coverage table and a debt list.
 
 ## The Rust team
 
@@ -636,7 +723,7 @@ Each teammate's `effort:` follows its role, not its model
 |---|---|---|
 | orchestrator | `orchestrator`, `orchestrator-codex` | medium |
 | reviewers and planners | `architect-reviewer`, `root-cause-auditor`, `comment-purger`, `qa-engineer`, `codex-reviewer`, `staff-engineer`, `product-lead` | high |
-| builders and research | `backend-developer`, `frontend-developer`, `designer`, `researcher`, `sonnet`, `opus`, `codex-sol`, `codex-network`, `prime`, `spec-writer`, `ticket-writer` | medium |
+| builders and research | `backend-developer`, `frontend-developer`, `designer`, `researcher`, `sonnet`, `opus`, `codex-sol`, `codex-network`, `prime`, `spec-writer`, `ticket-writer`, `technical-writer` | medium |
 | runners | `codex-terra`, `codex-luna`, `pi` | low |
 | effort-matrix personas | `sonnet-*`, `opus-*` (effort is the role; see above) | low to max |
 | no effort setting | `opencode-*` (their free models define no variants) | - |
@@ -865,3 +952,11 @@ README.
 Copy `_template.md`, rename it, drop `generic:`, and write a
 `brief_description` that answers "when would I reach for this?" — the
 orchestrator is choosing from that line alone.
+
+## Skill links
+
+`skill_links` is an optional front matter map from a skill id to `class` (`gating` or `informational`), a non-empty `when` list, an optional `note`, and `body_source` (`persona_body` or a base name such as `fleet-worker`) for a skill that only the prose names. It changes no launch. `skills`, `phase`, `available_skills` and `skills_when` still pick the skills, and `skills_when` is unchanged. The skill graph reads `skill_links` to show when each link is used.
+
+- `horch teammates --check` fails on a key that is not a catalog skill, an empty `when`, and a skill that front matter does not activate and has no `body_source`.
+- It also fails when a bundled skill has no link from any built-in teammate. `audio-review` is offered by `sound-engineer`, and `complexity-sweep` by `sonnet-sweep`. A skill with only weak links (`available_skills` or `body_source`) passes and is listed in `horch skills graph gaps`.
+- `horch skills graph check --teammate <name>` checks 1 teammate. [docs/recipes/add-skill-graph.md](../docs/recipes/add-skill-graph.md) has the steps.

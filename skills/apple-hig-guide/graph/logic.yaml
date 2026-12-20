@@ -1,0 +1,167 @@
+schema_version: 1
+skill: apple-hig-guide
+source_digest: "sha256:62e35fab1903e23b6dddca111dd5f5a94d85dad29edc7c794ffbbbc2df9feacd"
+kind: workflow
+category: apple
+intent: >-
+  Advise on native iPhone and iPad interfaces, write fresh SwiftUI or UIKit
+  samples, or score a screen with a 10-point audit of 6 core questions and 4
+  native-style points. The reference files hold the deep branches: safe areas,
+  system bars, text styles and contrast; tab bars, split views, search, menus
+  and confirm-or-undo; keyboards, autofill and iPad shortcuts; VoiceOver, SF
+  Symbols, the app icon, gestures, haptics and motion; permission timing and
+  declined access; and widgets, App Clips, extensions, Live Activities, Siri,
+  universal links and Spotlight.
+triggers:
+  - phrase: "does this iOS screen follow the Human Interface Guidelines"
+    when: "a request asks if an iPhone or iPad screen, mockup or SwiftUI view feels native or follows Apple's HIG"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "score an iOS screen out of 10"
+    when: "a request asks for an HIG audit or a scored review of an iOS screen"
+    depth: 0
+    source: {file: SKILL.md, section: Audit at a glance}
+  - phrase: "Dynamic Type, Dark Mode, safe areas or SF Symbols"
+    when: "the work touches text size, appearance, cut-outs or system icons on iOS"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "adapt a layout between iPhone and iPad"
+    when: "a layout must work at compact and regular widths"
+    depth: 1
+    source: {file: references/navigation-controls.md, section: iPad and wide layouts}
+  - phrase: "tab bar, navigation stack, sheet or hamburger menu on iOS"
+    when: "the work chooses the navigation structure of an iOS app"
+    depth: 1
+    source: {file: references/navigation-controls.md, section: Navigation structure}
+  - phrase: "confirmation alert or undo for a destructive action"
+    when: "an action deletes, discards or pays"
+    depth: 2
+    source: {file: references/navigation-controls.md, section: Confirm or undo}
+  - phrase: "contrast ratio and semantic colors on iOS"
+    when: "the work picks text colors, custom colors or checks contrast"
+    depth: 1
+    source: {file: references/layout-type-color.md, section: [Color and appearance, Contrast minimums]}
+  - phrase: "keyboard type, autofill and return key for a form"
+    when: "the work builds text fields, a sign-in or a sign-up form"
+    depth: 1
+    source: {file: references/input.md, section: [Keyboard and autofill, Secure entry]}
+  - phrase: "iPad hardware keyboard shortcuts"
+    when: "an iPad app needs Command shortcuts"
+    depth: 2
+    source: {file: references/input.md, section: Hardware keyboard on iPad}
+  - phrase: "VoiceOver labels and accessibility sign-off"
+    when: "the work adds accessibility labels or checks an app for VoiceOver"
+    depth: 1
+    source: {file: references/accessibility-icons-motion.md, section: [VoiceOver, Sign-off checklist]}
+  - phrase: "app icon export, haptics or reduce motion"
+    when: "the work delivers an app icon, adds haptic feedback or animates"
+    depth: 2
+    source: {file: references/accessibility-icons-motion.md, section: [App icon, Haptics, Animation]}
+  - phrase: "camera, location or notification permission prompt"
+    when: "the app asks for access to a protected resource"
+    depth: 1
+    source: {file: references/permissions-privacy.md, section: [Timing, Pre-alert explainer (optional)]}
+  - phrase: "permission denied fallback"
+    when: "a person refused access and the feature must still work"
+    depth: 2
+    source: {file: references/permissions-privacy.md, section: After a refusal}
+  - phrase: "widget, App Clip, Live Activity or share extension design"
+    when: "the work adds a system surface outside the main app"
+    depth: 1
+    source: {file: references/system-surfaces.md, section: [Widgets, App Clips, Extensions, Live Activities]}
+  - phrase: "universal links, Siri, Shortcuts or Spotlight"
+    when: "the work exposes app content or actions to the system"
+    depth: 2
+    source: {file: references/system-surfaces.md, section: [Siri and Shortcuts, Universal links, Spotlight]}
+skill_links:
+  - type: composes_with
+    target: swiftui-pro
+    when: ["the advice turns into SwiftUI code in the project"]
+    reason: "apple-hig-guide decides what the interface should be; swiftui-pro owns how the SwiftUI code is written."
+  - type: composes_with
+    target: swiftui-accessibility-auditor
+    when: ["the audit needs a full accessibility pass of SwiftUI code"]
+    reason: "the audit checks VoiceOver and Dynamic Type at a glance; swiftui-accessibility-auditor goes deep on the code."
+  - type: composes_with
+    target: widgets
+    when: ["the work builds a widget or a Live Activity"]
+    reason: "system-surfaces.md gives the design rules; widgets owns the WidgetKit and ActivityKit implementation."
+  - type: composes_with
+    target: app-intents
+    when: ["the work exposes actions to Siri, Shortcuts or Spotlight"]
+    reason: "system-surfaces.md gives the design rules; app-intents owns the App Intents implementation."
+  - type: composes_with
+    target: swiftui-liquid-glass
+    when: ["the screen uses the Liquid Glass material"]
+    reason: "apple-hig-guide covers general native layout; swiftui-liquid-glass covers the glass material and its APIs."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know what the request needs before any advice."
+    entry_conditions: ["a request about an iOS or iPadOS interface exists"]
+    exit_conditions: ["the mode (advice, code or audit) and the topic file are chosen"]
+    steps:
+      - id: choose-mode
+        when: "the request arrives"
+        do: "Decide whether the request needs advice, sample code or an audit; if it is unclear, give advice and offer an audit."
+        check: "the mode is named in the reply"
+        source: {file: SKILL.md, section: Workflow}
+      - id: open-topic-reference
+        when: "the mode is chosen"
+        do: "Open only the reference file of the topic at hand from the reference index."
+        check: "the advice cites the reference file that governs it"
+        needs: [choose-mode]
+        source: {file: SKILL.md, section: [Workflow, Reference index]}
+  - id: answer
+    type: ACT
+    goal: "Give advice or a sample for the case in the request."
+    entry_conditions: ["the mode is advice or code"]
+    exit_conditions: ["the advice or sample answers the specific screen or flow"]
+    steps:
+      - id: give-advice
+        when: "only if the mode is advice"
+        do: "Answer the specific screen or flow, group points by topic and give values where they help a decision."
+        check: "each point names the element and the value or pattern"
+        needs: [open-topic-reference]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: write-sample
+        when: "only if the mode is code"
+        do: "Write a new SwiftUI or UIKit sample for the request's case with current APIs and placeholder bindings only."
+        check: "the sample uses NavigationStack, not NavigationView, and holds no real password, token or key"
+        needs: [open-topic-reference]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: audit
+    type: REASON
+    goal: "Score the screen against the 10 audit points."
+    entry_conditions: ["the mode is audit"]
+    exit_conditions: ["every point has pass, fail or not checked"]
+    steps:
+      - id: score-points
+        when: "only if the mode is audit"
+        do: "Answer the 6 core questions and the 4 native-style points from references/audit.md; mark a point not checked when the input is too thin."
+        check: "every point has pass, fail or not checked with a 1-line reason"
+        needs: [open-topic-reference]
+        optional: true
+        source: {file: references/audit.md, section: ["Part A: core questions (6 points)", "Part B: native style (4 points)"]}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the result."
+    entry_conditions: ["the advice, sample or audit exists"]
+    exit_conditions: ["the reply is complete"]
+    steps:
+      - id: report-audit
+        when: "only if the mode is audit"
+        do: "Output the report layout of references/audit.md with the total, the band, the changes that reach 10 and what is needed for each not-checked point."
+        check: "the report has a total out of 10, a band, the accessibility gate and a numbered list of specific changes, and calls no blocked screen usable"
+        needs: [score-points]
+        optional: true
+        source: {file: references/audit.md, section: Report layout}
+      - id: flag-changed-values
+        when: "a value here may differ from the current Apple guidelines"
+        do: "Say that Apple's current figure wins and use it."
+        check: "the reply names the value and the source it prefers"
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+findings: []

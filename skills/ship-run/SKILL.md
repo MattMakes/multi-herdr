@@ -111,7 +111,9 @@ settled is permitted: its "Gotchas" say what is not done.
    - <question>. Recommendation: <option and reason>.
    ```
 
-   Write `none` for an empty list. A deliverable in a worktree that the run
+   Write `none` for an empty list. For a run with no remote, write the PR line
+   as `PR: none (the run has no remote; branch <branch> holds the result).`
+   A deliverable in a worktree that the run
    cleaned is gone: give the path in a checkout that exists.
    Check: `ls -d <path>` exits 0 for each path. The command names a file or a
    target that exists in that folder.
@@ -133,3 +135,15 @@ tip, and the PR is merged. When the operator declines the PR, run
 - When a commit lands on the run branch after step 2, start again at step 1.
 - Report a command that failed as failed. Do not report a push, a gate or a PR
   without the output of its check.
+
+## When a push or a PR command fails
+
+- `git push` is rejected as non-fast-forward: run `git fetch <remote>` and
+  `git log --oneline <branch>..<remote>/<branch>`. Stop and send the operator
+  the commits that only the remote has. Never force, rebase or merge them in.
+- `git push` fails for auth or network: run `git ls-remote <remote>` once to
+  show the cause. Stop and report both outputs.
+- `git lfs push` is refused (no LFS on the host, a quota or a size limit):
+  do not push the branch without its LFS objects. Stop and report the output.
+- `gh pr create` or `gh pr edit` fails: run `gh auth status`. Stop and report
+  both outputs. The branch push stays; start again at step 4 after the fix.

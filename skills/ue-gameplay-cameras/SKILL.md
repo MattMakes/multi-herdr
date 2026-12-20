@@ -425,7 +425,16 @@ Gameplay Cameras CVars worth knowing: `GameplayCameras.Debug.Enable`, `GameplayC
 
 **Subclassing `UCameraShakeBase` and overriding nothing:** the base class has no motion of its own. Set a `RootShakePattern` (via `ChangeRootShakePattern<T>()` in the constructor, or in the asset) or subclass `UDefaultCameraShakeBase`.
 
-**Treating the Gameplay Camera System as final API:** the plugin is Experimental in 5.8. Isolate it behind your own wrapper component if you need to survive engine upgrades.
+**Treating the Gameplay Camera System as final API:** the plugin is Experimental in 5.8. Isolate it behind your own wrapper component if you need to survive engine upgrades. On an engine newer than 5.8, search the installed `GameplayCameras` plugin headers for each class, function and CVar that this skill names before you use it. If a name moved or changed, trust the header and say so in your report.
+
+## Verify
+
+1. Build and run the tests with `ue-build-verify`.
+2. In PIE, possess the pawn and run `ShowDebug Camera`: the view target and the camera manager class are the ones you set up.
+3. Move, look and collide: the boom collision test, the pitch limits and the view blends behave as the setup says. Use the [Debugging Cameras](#debugging-cameras) table for each wrong result.
+4. For a shake, a modifier or a post-process change, trigger it and check that it starts, blends and ends.
+5. For the Gameplay Camera System, run `GameplayCameras.Debug.Enable 1` and check with `GameplayCameras.Debug.Categories nodetree` and `directortree` that the expected director and rig run.
+6. In a client and server session, check that each client sees its own camera and that a dedicated server does no camera-only work.
 
 ## Related Skills
 

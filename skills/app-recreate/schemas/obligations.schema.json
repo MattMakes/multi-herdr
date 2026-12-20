@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "obligations.schema.json",
+  "title": "app-recreate obligations ledger (C/obligations.json)",
+  "description": "Contaminated side. recreate obligations writes it. Each obligation is a claim that the evidence on C requires of the internal app. complete is true only when each obligation is closed and the ledger has no unknown and no problem. $defs/claims is the rule of the untrusted file D/drafts/<unit>/claims.json that the analyst writes.",
+  "type": "object",
+  "required": ["schema_version", "task_id", "created", "complete", "summary", "inputs", "obligations", "unknowns",
+               "uncovered", "problems"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "complete": {"type": "boolean"},
+    "summary": {
+      "type": "object",
+      "required": ["obligations", "open", "owned", "closed", "contradicted", "duplicate", "unknowns", "uncovered",
+                   "problems"],
+      "additionalProperties": false,
+      "properties": {
+        "obligations": {"$ref": "#/$defs/count"},
+        "open": {"$ref": "#/$defs/count"},
+        "owned": {"$ref": "#/$defs/count"},
+        "closed": {"$ref": "#/$defs/count"},
+        "contradicted": {"$ref": "#/$defs/count"},
+        "duplicate": {"$ref": "#/$defs/count"},
+        "unknowns": {"$ref": "#/$defs/count"},
+        "uncovered": {"$ref": "#/$defs/count"},
+        "problems": {"$ref": "#/$defs/count"}
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "additionalProperties": false,
+        "properties": {"path": {"$ref": "#/$defs/c_path"}, "sha256": {"$ref": "#/$defs/sha256"}}
+      }
+    },
+    "obligations": {"type": "array", "items": {"$ref": "#/$defs/obligation"}},
+    "unknowns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {"type":["string", "null"], "pattern": "^C/[^\\n\\r]+$(?!\\n)"},
+          "reason": {"$ref": "#/$defs/reason"}
+        }
+      }
+    },
+    "uncovered": {"type": "array", "items": {"$ref": "#/$defs/obligation_id"}},
+    "problems": {"type": "array", "items": {"$ref": "#/$defs/reason"}}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "c_path": {"type": "string", "pattern": "^C/[^\\n\\r]+$(?!\\n)"},
+    "reason": {"type": "string", "minLength": 1, "maxLength": 1000},
+    "unit_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"},
+    "test_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"},
+    "obligation_id": {"type": "string", "pattern": "^o-[0-9a-f]{16}$(?!\\n)"},
+    "obligation": {
+      "type": "object",
+      "required": ["obligation_id", "kind", "claim", "evidence", "evidence_count", "observed", "capabilities",
+                   "status", "problems"],
+      "additionalProperties": false,
+      "properties": {
+        "obligation_id": {"$ref": "#/$defs/obligation_id"},
+        "kind": {"enum": ["http", "assert", "run", "behavior"]},
+        "claim": {"type": "string", "minLength": 1, "maxLength": 400},
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["path", "at"],
+            "additionalProperties": false,
+            "properties": {"path": {"$ref": "#/$defs/c_path"}, "at": {"type": "string", "minLength": 1}}
+          }
+        },
+        "evidence_count": {"type": "integer", "minimum": 1},
+        "observed": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "capabilities": {"type": "array", "items": {"$ref": "#/$defs/unit_id"}},
+        "status": {"enum": ["open", "owned", "closed", "contradicted", "duplicate"]},
+        "duplicate_of": {"$ref": "#/$defs/obligation_id"},
+        "owner": {
+          "type": "object",
+          "required": ["unit", "tests", "spec_sha256", "claims_sha256", "verifier_sha256"],
+          "additionalProperties": false,
+          "properties": {
+            "unit": {"$ref": "#/$defs/unit_id"},
+            "tests": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/test_id"}},
+            "spec_sha256": {"$ref": "#/$defs/sha256"},
+            "claims_sha256": {"$ref": "#/$defs/sha256"},
+            "verifier_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$(?!\\n)"}
+          }
+        },
+        "problems": {"type": "array", "items": {"$ref": "#/$defs/reason"}}
+      }
+    },
+    "claims": {
+      "type": "object",
+      "required": ["schema_version", "unit", "claims"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "unit": {"$ref": "#/$defs/unit_id"},
+        "claims": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["obligation_id", "tests"],
+            "additionalProperties": false,
+            "properties": {
+              "obligation_id": {"$ref": "#/$defs/obligation_id"},
+              "tests": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/test_id"}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

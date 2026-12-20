@@ -33,11 +33,11 @@ If product type, required modes, or the accessibility target is missing and chan
 2. **Set the direction.** Choose a style, seed colors, and a font pairing that fit the product. Start from brand inputs; otherwise use `references/styles.md`, `references/palettes.md` (seed rows), and `references/font-pairings.md` as starting points, not as final answers.
    Check: one paragraph that names the style, the seed colors (1 primary and at most 1 accent, plus a seed per status), the heading and body fonts, the density, and the modes. Every choice has a one-line reason tied to the product.
 
-3. **Generate the palette and define primitives** (layer 1). See `references/palette-generation.md` sections ramp, Output and Read warnings, then `references/tokens.md` section Primitive scales and `references/font-pairings.md` section Loading example.
+3. **Generate the palette and define primitives** (layer 1). Run `python3 -I skills/design-system/scripts/palette.py ramp --seed accent=<hex> ... --json palette.json --css palette.css`, 1 `--seed` per family. See `references/palette-generation.md` sections ramp, Output and Read warnings. Fix each stderr warning as Read warnings says and rerun. Then see `references/tokens.md` section Primitive scales and `references/font-pairings.md` section Loading example.
    Check: the script exits 0; every ramp is monotonic; the 2 closest families differ by `closest_delta_e` of about 15 or more; all raw values live in one primitives block or file; no primitive name carries meaning (`accent-50`, not `brand-blue`).
 
 4. **Define semantic tokens** (layer 2). Use the derived light and dark roles from `palette.json` as described in `references/tokens.md` section Semantic set. Edit a role only for a reason you can write down, such as a brand value.
-   Check: follow `references/palette-generation.md` section check and `references/tokens.md` section Contrast check, including after a hand edit.
+   Check: follow `references/palette-generation.md` section check and `references/tokens.md` section Contrast check, including after a hand edit: `palette.py check palette.json` exits 0. Else fix each pair or token it prints (the role, or the seed in step 3) and rerun.
 
 5. **Spec components** (layer 3). See `references/components.md` sections States and Spec template.
    Check: a state matrix per component with no empty cell. Component tokens point at semantic tokens only.
@@ -46,7 +46,7 @@ If product type, required modes, or the accessibility target is missing and chan
    Check: the project builds; a utility such as `bg-primary text-primary-foreground` renders the token value; theme switching changes only semantic variables.
 
 7. **Dark mode.** See `references/tokens.md` section Dark mode rules.
-   Check: follow `references/ux-guidelines.md` section Pre-delivery pass for contrast and screenshots, if a browser tool is available for screenshots.
+   Check: `palette.py check palette.json --modes dark` exits 0. Then follow `references/ux-guidelines.md` section Pre-delivery pass for screenshots. With no browser, report screenshots as unverified.
 
 8. **Verify the code obeys the system.** Run, adapting paths:
    `grep -rnE '#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(' src --include='*.tsx' --include='*.jsx' --include='*.vue' --include='*.svelte'`
@@ -60,7 +60,7 @@ If product type, required modes, or the accessibility target is missing and chan
 
 - [ ] One token source; no parallel system.
 - [ ] Primitive, semantic, and component layers exist and reference downward only.
-- [ ] `palette.py check` exits 0 in every mode (text 4.5:1, large text and UI 3:1).
+- [ ] `palette.py check palette.json` exits 0 in every mode (text 4.5:1, large text and UI 3:1).
 - [ ] Every component has all applicable states, including focus-visible, disabled, loading, and error.
 - [ ] Raw-value grep returns zero unexplained hits.
 - [ ] Dark mode overrides semantic tokens only and was checked on its own.

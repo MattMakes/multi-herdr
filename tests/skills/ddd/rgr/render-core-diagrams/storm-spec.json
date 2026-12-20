@@ -1,0 +1,154 @@
+{
+  "format": "ddd-diagram-spec",
+  "version": 1,
+  "id": "event-storm",
+  "kind": "timeline",
+  "title": "Event storm · big picture",
+  "subtitle": "event-storm · generated from discover.json",
+  "source": {
+    "step": "discover",
+    "file": "discover.json"
+  },
+  "graph": {
+    "nodes": [
+      {
+        "id": "ordered",
+        "label": "Ordered",
+        "kind": "event",
+        "sticky": true,
+        "lane": "start",
+        "slot": 0,
+        "row": "event",
+        "pivotal": false,
+        "searchText": "ordered"
+      },
+      {
+        "id": "order",
+        "label": "Order",
+        "kind": "command",
+        "sticky": true,
+        "lane": "start",
+        "slot": 0,
+        "row": "command"
+      },
+      {
+        "id": "order@buyer",
+        "label": "Buyer",
+        "kind": "actor",
+        "sticky": true,
+        "lane": "start",
+        "slot": 0,
+        "row": "actor",
+        "actor": "buyer"
+      },
+      {
+        "id": "paid",
+        "label": "Paid",
+        "kind": "event",
+        "sticky": true,
+        "lane": "_unphased",
+        "slot": 0,
+        "row": "event",
+        "pivotal": false,
+        "searchText": "paid"
+      },
+      {
+        "id": "paid@buyer",
+        "label": "Buyer",
+        "kind": "actor",
+        "sticky": true,
+        "lane": "_unphased",
+        "slot": 0,
+        "row": "actor",
+        "actor": "buyer"
+      },
+      {
+        "id": "policy",
+        "label": "when Ordered",
+        "sublabel": "then Order",
+        "kind": "policy",
+        "sticky": true,
+        "lane": "start",
+        "slot": 0,
+        "row": "policy",
+        "searchText": "policy"
+      },
+      {
+        "id": "menu",
+        "label": "Menu",
+        "kind": "read-model",
+        "sticky": true,
+        "lane": "start",
+        "slot": 0,
+        "row": "read-model"
+      }
+    ],
+    "edges": [
+      {
+        "id": "order->ordered",
+        "from": "order",
+        "to": "ordered",
+        "kind": "command"
+      },
+      {
+        "id": "order@buyer->order",
+        "from": "order@buyer",
+        "to": "order",
+        "kind": "command"
+      },
+      {
+        "id": "order->ordered",
+        "from": "order",
+        "to": "ordered",
+        "kind": "command"
+      },
+      {
+        "id": "paid@buyer->paid",
+        "from": "paid@buyer",
+        "to": "paid",
+        "kind": "command"
+      },
+      {
+        "id": "order->paid",
+        "from": "order",
+        "to": "paid",
+        "kind": "command"
+      },
+      {
+        "id": "ordered->policy",
+        "from": "ordered",
+        "to": "policy",
+        "kind": "event"
+      },
+      {
+        "id": "policy->order",
+        "from": "policy",
+        "to": "order",
+        "kind": "command"
+      },
+      {
+        "id": "menu->order",
+        "from": "menu",
+        "to": "order",
+        "kind": "query"
+      }
+    ],
+    "groups": []
+  },
+  "layoutOptions": {},
+  "notes": [
+    "1 event(s) have no phase and sit in the \"No phase\" column."
+  ],
+  "lanes": [
+    {
+      "id": "start",
+      "label": "Start"
+    },
+    {
+      "id": "_unphased",
+      "label": "No phase"
+    }
+  ],
+  "hotspots": [],
+  "wrap": 6
+}

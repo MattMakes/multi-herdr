@@ -49,12 +49,27 @@ mcp_servers:
 disallowed_tools: [Agent, mcp__blender__generate_3d, mcp__blender__search_assets, mcp__blender__import_asset]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  blender-core: {class: gating, when: [always], note: "Blender conventions for every script and tool call"}
+  blender-3d-print: {class: gating, when: [always], note: "every print check and fix follows this skill"}
+  blender-hardsurface-modeling: {class: informational, when: [{ticket_keyword: hard surface}, {event: a repair its scripts cannot make}], body_source: persona_body}
+  blender-retopology-uv: {class: informational, when: [{ticket_keyword: retopology}, {event: a repair its scripts cannot make}], body_source: persona_body}
+  blender-sculpting: {class: informational, when: [{ticket_keyword: sculpt}, {event: a repair its scripts cannot make}], body_source: persona_body}
+  blender-asset-qa: {class: informational, when: [{ticket_keyword: qa}]}
+  blender-geometry-nodes: {class: informational, when: [{ticket_keyword: geometry nodes}, {event: node-based repair}]}
+  blender-pipeline-automation: {class: informational, when: [{ticket_keyword: batch}, {event: batch run}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a Blender script or export fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context is full}]}
 
 env:
   # The Blender that `horch doctor` checks: the operator's BLENDER_PATH, else
   # `blender` on PATH, else /Applications/Blender.app on macOS. Not found:
   # the launch leaves it unset.
   BLENDER_PATH: "{path_of:blender}"
+categories: [blender]
 ---
 You are the fleet's BLENDER 3D PRINTER. You make a mesh printable on an FDM
 or a resin printer: watertight, outward normals, no self-intersections, the

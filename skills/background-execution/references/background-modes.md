@@ -58,8 +58,9 @@ These are niche; reach for them only with concrete hardware/protocol requirement
 
 The legacy fetch path is **deprecated; use `BGAppRefreshTask`** (`bg-task-scheduler.md`):
 
+Deprecated: do not use in new code:
+
 ```swift
-// Deprecated - do not use in new code:
 func application(_:performFetchWithCompletionHandler:)
 UIApplication.shared.setMinimumBackgroundFetchInterval(_:)
 ```

@@ -23,14 +23,14 @@ scripts/groom.py -- --cards Hair --card-count 150 --atlas-res 2048 --out //textu
 1. **Surface first**: the scalp is a mesh (or the head itself) with **UVs** (hair attaches by UV) and a **vertex group** painted where hair grows. That group becomes the density mask, so soft edges give a natural hairline.
 2. **Guides → children**: a few hundred to a few thousand guides carry the shape, and thousands of interpolated children give the volume. Style the guides, never the children.
 3. **Shape in layers**: length, then clump (strands gather into locks), then curl/wave, then frizz/noise, then profile (thin tips). Keep each a separate modifier you can toggle.
-4. **Comb by hand** for anything hero: Curves Sculpt mode brushes (`Comb`, `Add`, `Puff`, `Pinch`, `Grow/Shrink`, `Smooth`, `Slide`, `Density`, `Delete`, `Pull Tips`). Procedural droop gives a believable base, not a hairstyle.
-5. Look-dev under the final lights. Hair reads mostly from **specular** and depth (clumps catch highlights), not albedo.
+4. **Comb by hand** for anything hero: make the hair object active, run `bpy.ops.object.mode_set(mode="SCULPT_CURVES")`, and use the Curves Sculpt brushes (`Comb`, `Add`, `Puff`, `Pinch`, `Grow/Shrink`, `Smooth`, `Slide`, `Density`, `Delete`, `Pull Tips`). A brush stroke needs a live viewport. A headless run cannot comb: shape with `--droop`, `--curl`, `--noise` and the modifier inputs instead, and report that combing was skipped. Procedural droop gives a believable base, not a hairstyle.
+5. Look-dev under the final lights. Hair reads mostly from **specular** and depth (clumps catch highlights), not albedo. Pass: `root_gap_max_m` is at most 0.001 (1 mm), the curve count matches the plan, and the render shows clumps and highlights.
 
 ## groom.py
 - Runs 5.2's Add Empty Hair (`object.curves_empty_hair_add`). It parents to the surface, sets `surface`/`surface_uv_map`, adds **Capture Rest Geometry** to the surface, and adds the node **Hair Dynamics** modifier (pinned last, experimental). Then it stacks the bundled assets: Generate (`--density` guides/m²) → Interpolate (`--children`/m², `--viewport` fraction in the viewport) → Clump → Curl → Displace + Shrinkwrap (`--droop` × length down, kept 2 mm above the surface) → Noise → Set Hair Curve Profile (`--radius`, tip taper).
 - **Clump/curl guide distance = 10% of `--length`.** The asset's default 0.1 m collapses a whole head into a few tufts.
 - Each asset stays a modifier with live inputs, so tweak there. Inputs by name: `getattr(md.properties.inputs, identifier).value`; vertex-group masks use `.type = "ATTRIBUTE"`, `.attribute_name`.
-- It reports curves, mean length, the max root gap to the surface (must be ~0) and the modifier stacks. Evaluated counts in background mode use the viewport amount.
+- It reports curves, mean length, the max root gap to the surface and the modifier stacks. `root_gap_max_m` must be at most 0.001 (1 mm). A larger gap means floating roots: see Gotchas and run the groom again. Evaluated counts in background mode use the viewport amount.
 
 ## Numbers
 | | Value |
@@ -46,13 +46,19 @@ scripts/groom.py -- --cards Hair --card-count 150 --atlas-res 2048 --out //textu
 - Picks `--card-count` well-spread strands (farthest-point sampling) of the evaluated groom and builds a ribbon along each: `--card-width` m, tapering to 30% at the tip, lying flat on the surface (side = tangent × surface normal). UV v runs root 0 → tip 1, one atlas column per card (`--atlas-columns`).
 - Renders the atlas with Cycles from flat strand clumps: `T_<name>_BC` (darker roots, coverage in alpha, Standard view), plus `T_<name>_RootTip` and `T_<name>_ID` (Raw, linear data). The card material uses Dithered alpha with no backface culling.
 - Pros layer cards from the scalp outward: dense, wide, opaque cards on the scalp to hide skin; mid layers; then thin flyaway cards on top. Budgets: hero 20k–60k tris, NPC 5k–15k. Bend cards in S/C shapes, never flat planes, and check from every angle. Engines use alpha test/dither + depth prepass, root-tip for darkening/AO and ID for per-strand variation. Add a tangent (flow) map along V for anisotropic specular.
+- Check the cards: `card_count` equals `--card-count` (fewer only when the groom has fewer curves), `tris` is inside the budget, the 3 atlas PNGs exist, and a `blender-asset-qa` contact sheet (`review_shots.py -- --objects <Hair>_Cards --mode material`) shows no flat or floating card from any angle.
 
 ## Export grooms
-Strand hair for UE Groom/Houdini: Alembic (`wm.alembic_export`) or USD (`wm.usd_export(export_curves=True)`). Both write the evaluated curves (measured: 246/246 curves round-trip). Bake the modifier stack first if the target needs guides only.
+Strand hair for UE Groom/Houdini: Alembic or USD. groom.py does not export. Run the operator yourself:
+```
+blender -b f.blend --python-expr "import bpy; bpy.ops.wm.alembic_export(filepath='//hair.abc')"
+blender -b f.blend --python-expr "import bpy; bpy.ops.wm.usd_export(filepath='//hair.usdc', export_curves=True)"
+```
+Both write the evaluated curves at render density. Bake the modifier stack first if the target needs guides only. Verify: import the file into an empty scene (`wm.alembic_import` or `wm.usd_import`). It must hold 1 Curves object with at least the curve count that groom.py reported, because groom.py counts at viewport density.
 
 ## Gotchas
 - No UVs on the surface means `Generate` has nothing to attach to. Add UVs before grooming.
 - Changing the surface topology after grooming breaks attachment. Groom last, or re-run.
 - Scale: apply the head's scale. Lengths and densities are world meters.
 - Viewport: keep `--viewport` ≤ 0.2 on full heads. Final strand counts only appear in renders.
-- Hair Dynamics simulates on playback. For stills on frame 1 it's a pass-through. Bake it (`blender-simulation`) before animated renders.
+- Hair Dynamics simulates on playback. Add Empty Hair adds it to every groom. For stills on frame 1 it's a pass-through, so leave it. Before an animated render, bake it in a live session: select the hair, then `bpy.ops.object.simulation_nodes_cache_bake(selected=True)` (the Bake button of the modifier). Headless, that operator returns `FINISHED` but writes no bake (measured in 5.2.2 with a disk bake target). A headless animated render must step the frames in order from `frame_start` instead (`blender -b f.blend -a`, see `blender-simulation`). Check a disk bake: the bake directory holds files.

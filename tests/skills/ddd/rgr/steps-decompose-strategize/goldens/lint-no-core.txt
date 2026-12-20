@@ -1,0 +1,6 @@
+rc=0
+--- stdout
+WARN  strategize: no core subdomain — allowed only if the differentiation lies outside the software; say so in assumptions
+WARN  strategize: fulfilment: rationale too thin (39 chars) — name the goal (or that none applies), the alternative the customer has today (or 'no alternative known') and the rule that fired
+lint: 0 error(s), 2 warning(s), 0 note(s); 3 subdomains, core = []
+--- stderr

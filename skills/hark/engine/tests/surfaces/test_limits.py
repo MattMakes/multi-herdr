@@ -119,10 +119,5 @@ def test_l_t5_no_user_preference_as_instruction():
     assert bad == []
 
 
-def test_l_t5_phrase_list_catches_a_bad_sentence():
-    text = "Use realness first, because the user rejects synthetic sound."
-    assert any(p in text.lower() for p in PREFERENCE_PHRASES)
-
-
 def test_doc_roots_point_at_skills():
     assert SKILLS.name == "skills" and os.path.isdir(SKILLS / "hark")

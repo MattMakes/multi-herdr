@@ -1,0 +1,168 @@
+[
+  {
+    "kind": "decision",
+    "step": "organise",
+    "title": "One modular monolith or split the warehouse service now?",
+    "detail": "3 options on the table: A: One modular monolith now; fulfilment is a module reached from the warehouse over the network. / B: Split the warehouse service now so packing runs on the warehouse network. / C: One modular monolith with a warehouse module boundary enforced by a fitness test, split when the runtime need is proven.",
+    "source": "06-organise/organise.json  decisions[D1]",
+    "extra": {
+      "anchor": "organise-D1",
+      "id": "D1",
+      "blocking": false,
+      "kind": "topology",
+      "madeBy": "strategist"
+    }
+  },
+  {
+    "kind": "error",
+    "step": null,
+    "title": "a loose chain error",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "chain",
+      "anchor": null
+    }
+  },
+  {
+    "kind": "error",
+    "step": null,
+    "title": "odd step",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "nowhere",
+      "anchor": null
+    }
+  },
+  {
+    "kind": "error",
+    "step": "decompose",
+    "title": "context billing has no owner",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "decompose",
+      "anchor": "step-decompose"
+    }
+  },
+  {
+    "kind": "error",
+    "step": "balance",
+    "title": "balance repeats this",
+    "detail": "",
+    "source": "ddd balance check",
+    "extra": {
+      "anchor": "balance"
+    }
+  },
+  {
+    "kind": "error",
+    "step": "balance",
+    "title": "run 2 is worse",
+    "detail": "",
+    "source": "ddd balance final",
+    "extra": {
+      "anchor": "balance"
+    }
+  },
+  {
+    "kind": "error",
+    "step": "contracts",
+    "title": "contract choose-meals has no example",
+    "detail": "",
+    "source": "ddd contracts check",
+    "extra": {
+      "anchor": "contracts"
+    }
+  },
+  {
+    "kind": "stale",
+    "step": "understand",
+    "title": "stale: discover changed after understand",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "understand",
+      "anchor": "step-understand"
+    }
+  },
+  {
+    "kind": "stale",
+    "step": "define",
+    "title": "stale: not a stale kind for errors",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "define",
+      "anchor": "step-define"
+    }
+  },
+  {
+    "kind": "note",
+    "step": "discover",
+    "title": "Step 1 (understand) left a note for step 2 (discover), which never names it.",
+    "detail": "'Box' means the week's menu choice to subscribers but the packed parcel to packers — treat as a boundary, not a synonym",
+    "source": "01-understand/understand.json  notes_for_downstream[N1]",
+    "extra": {
+      "from": "understand",
+      "to": "discover",
+      "anchor": "understand-notes_for_downstream-N1",
+      "id": "N1"
+    }
+  },
+  {
+    "kind": "note",
+    "step": "decompose",
+    "title": "Step 1 (understand) left a note for step 3 (decompose), which never names it.",
+    "detail": "'Box' means the week's menu choice to subscribers but the packed parcel to packers — treat as a boundary, not a synonym",
+    "source": "01-understand/understand.json  notes_for_downstream[N1]",
+    "extra": {
+      "from": "understand",
+      "to": "decompose",
+      "anchor": "understand-notes_for_downstream-N1",
+      "id": "N1"
+    }
+  },
+  {
+    "kind": "warning",
+    "step": "connect",
+    "title": "a soft warning",
+    "detail": "",
+    "source": "ddd validate",
+    "extra": {
+      "gateStep": "connect",
+      "anchor": "step-connect"
+    }
+  },
+  {
+    "kind": "warning",
+    "step": "balance",
+    "title": "balance is uneasy",
+    "detail": "",
+    "source": "ddd balance check",
+    "extra": {
+      "anchor": "balance"
+    }
+  },
+  {
+    "kind": "warning",
+    "step": "balance",
+    "title": "7",
+    "detail": "",
+    "source": "ddd balance final",
+    "extra": {
+      "anchor": "balance"
+    }
+  },
+  {
+    "kind": "warning",
+    "step": "contracts",
+    "title": "contract week-charged is old",
+    "detail": "",
+    "source": "ddd contracts check",
+    "extra": {
+      "anchor": "contracts"
+    }
+  }
+]

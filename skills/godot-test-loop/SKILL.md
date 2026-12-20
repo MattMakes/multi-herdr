@@ -32,6 +32,7 @@ failure", "this test catches the bug") rests on a run you can repeat, not on a r
 - The suite prints "leaked at exit" or RID leak lines.
 - A big suite breaks on every valid tuning change, or holds tests that assert nothing.
 - A test must drive menus or the player with input.
+- A test needs a draw or a real renderer, so it cannot pass in a headless run.
 - A unit of work is about to report done.
 
 ## When not to use
@@ -190,5 +191,6 @@ Smoke test for the GDScript files: see
 - [input-and-route-tests.md](references/input-and-route-tests.md): read it when a test
   drives menus or the player, or a screen shows the wrong state.
 - [finish-gate.md](references/finish-gate.md): read it before a unit reports done.
+- [artifact-templates.md](references/artifact-templates.md): blocks for the Artifacts to build.
 - [pitfalls.md](references/pitfalls.md): the full symptom, cause and fix table; read
   it when a test acts in a way you cannot explain.

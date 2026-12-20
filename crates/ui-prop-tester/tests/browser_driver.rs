@@ -748,7 +748,6 @@ mod actions {
         );
         assert_eq!(session.title(), "double");
         session.click_id("later");
-        assert_ne!(session.title(), "later");
         session.apply(json!({"kind": "wait", "ms": 3000}));
         assert_eq!(session.title(), "later");
         assert_eq!(

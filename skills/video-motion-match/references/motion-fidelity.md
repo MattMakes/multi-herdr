@@ -94,7 +94,7 @@ Compare:
 | Travel | within 10 % |
 | Stillness | nothing moves in 1 clip while it is still in the other |
 
-Report the numbers of the last round as a table: timing error, mismatch, easing match, pass or fail. After 5 rounds, report what remains, with numbers and the reason. Never loosen a limit quietly.
+Report the numbers of the last round as a table: timing error, mismatch, easing match, pass or fail. After 6 rounds, the limit of SKILL.md section 4, report FAIL and what remains, with numbers and the reason. Never loosen a limit quietly.
 
 ## Typical values, as a first guess
 

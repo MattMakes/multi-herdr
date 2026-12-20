@@ -9,13 +9,11 @@ description: Audit and improve SwiftUI runtime performance from code review and 
 
 Use this skill to diagnose SwiftUI performance issues from code first, then record profiling evidence yourself when code review alone cannot explain the symptoms.
 
+To message the orchestrator anywhere below, run `horch tell orchestrator "<message>"`.
+
 ## Workflow
 
-1. Classify the symptom: slow rendering, janky scrolling, high CPU, memory growth, hangs, or excessive view updates.
-2. If code is available, start with a code-first review using `references/code-smells.md`.
-3. If code is not available, message the orchestrator for the smallest useful slice: target view, data flow, reproduction steps, and deployment target.
-4. If code review is inconclusive or runtime evidence is required, record a trace yourself with `references/profiling-intake.md`.
-5. Summarize likely causes, evidence, remediation, and validation steps using `references/report-template.md`.
+Run the numbered sections in order: 1 Intake, 2 Code-First Review, 3 Record Runtime Evidence (only when code review does not explain the symptom), 4 Analyze and Diagnose, 5 Remediate, 6 Verify. Then write the Outputs with `references/report-template.md`.
 
 ## 1. Intake
 
@@ -31,6 +29,8 @@ Classify the issue from the task and the code. If the task does not say, message
 - High memory or image pressure
 - Hangs or unresponsive interactions
 - Excessive or unexpectedly broad view updates
+
+If the code is not available, message the orchestrator for the smallest useful slice: target view, data flow, reproduction steps, and deployment target. Wait for it before section 2.
 
 For the full profiling intake checklist, read `references/profiling-intake.md`.
 
@@ -70,6 +70,12 @@ Use `references/profiling-intake.md` for the exact checklist and collection step
 - Distinguish code-level suspicion from trace-backed evidence.
 - Call out when profiling is still insufficient and what additional evidence would reduce uncertainty.
 
+Read the Apple-session summary that matches the evidence:
+- Hangs or unresponsive interactions: `references/understanding-hangs-in-your-app.md` (main-thread work and the run loop).
+- A trace shows updates but not why: `references/optimizing-swiftui-performance-instruments.md` (Cause & Effect Graph workflow).
+- Long view body updates or frequent updates in the SwiftUI timeline lanes: `references/understanding-improving-swiftui-performance.md`.
+- Suspected dependency fan-out, slow view initialization or list identity churn: `references/demystify-swiftui-performance-wwdc23.md`.
+
 ## 5. Remediate
 
 Apply targeted fixes:
@@ -86,6 +92,10 @@ Use `references/code-smells.md` for examples, Observation-specific fan-out guida
 
 Re-record the same capture after the fix and compare it with the baseline trace.
 Summarize the delta (CPU, frame drops, memory peak).
+
+Record the baseline twice to see the run-to-run spread. The fix passes when the metric of the reported symptom improves by more than that spread, and no other metric gets worse by more than it, on the same device, OS and build configuration.
+
+If you cannot re-record after the fix, mark each fix "not verified at runtime" in the report, and message the orchestrator with the exact capture that would verify it.
 
 ## Outputs
 

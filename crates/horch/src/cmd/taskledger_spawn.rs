@@ -46,6 +46,7 @@ pub fn prepare(
         }
     };
     ensure_active(&run)?;
+    super::taskledger_claim::keep_owned(ctx, &mut store, &run);
     let persona = spawn_persona(ctx, args)?;
     ensure_replaceable(&store, args, &run)?;
     let id = insert_row(ctx, &mut store, args, &run, persona)?;

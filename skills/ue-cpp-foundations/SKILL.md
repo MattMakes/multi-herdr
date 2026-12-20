@@ -1,6 +1,6 @@
 ---
 name: ue-cpp-foundations
-description: "Use when writing Unreal Engine C++ that touches the reflection system or core types: UCLASS, UPROPERTY, UFUNCTION, USTRUCT, UENUM, GENERATED_BODY, TObjectPtr, TWeakObjectPtr, TSharedPtr, FGCObject, TArray, TMap, TSet, TOptional, TVariant, DECLARE_DYNAMIC_MULTICAST_DELEGATE, AddDynamic, FName, FString, FText, UGameInstanceSubsystem, UWorldSubsystem, GetDefault, TNotNull. Also use when the user mentions 'UE C++', 'garbage collection', 'CDO', 'smart pointers' or 'specifiers'. For Actor and component lifecycle, see ue-actor-component-architecture; for Build.cs and modules, see ue-module-build-system; for Blueprint-facing functions and latent actions, see ue-blueprint-cpp-interop."
+description: "Use when writing Unreal Engine C++ that touches the reflection system or core types: UCLASS, UPROPERTY, UFUNCTION, USTRUCT, UENUM, GENERATED_BODY, TObjectPtr, TWeakObjectPtr, TSharedPtr, FGCObject, TArray, TMap, TSet, TOptional, TVariant, DECLARE_DYNAMIC_MULTICAST_DELEGATE, AddDynamic, FName, FString, FText, UGameInstanceSubsystem, UWorldSubsystem, GetDefault, TNotNull. Also use when the user mentions 'UE C++', 'garbage collection', 'CDO', 'smart pointers' or 'specifiers'. For Actor and component lifecycle, see ue-actor-component-architecture; for Build.cs and modules, see ue-module-build-system; for Blueprint-facing functions and latent actions, see ue-blueprint-cpp-interop; for replication conditions and RPCs, see ue-networking-replication; for log categories and structured logging, see ue-testing-debugging."
 metadata:
   version: "2.0.0"
   engine: "5.8"
@@ -14,7 +14,7 @@ This skill covers the C++ layer every Unreal module is built on: reflection macr
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
 
 Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
 
@@ -200,34 +200,15 @@ All declaration macros, binding methods and payload rules: [references/delegate-
 | `DECLARE_DYNAMIC_DELEGATE` | 1 | Yes | Blueprint-assignable callback (UFUNCTION targets only) |
 | `DECLARE_DYNAMIC_MULTICAST_DELEGATE` | N | Yes | `UPROPERTY(BlueprintAssignable)` events |
 
-```cpp
-// MyHealthComponent.h — delegate types are declared at file scope, above the UCLASS
-DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMyHealthChangedNative, float /*Current*/, float /*Max*/);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMyHealthChanged, float, CurrentHealth, float, MaxHealth);
+Rules for an event that a component raises and an actor listens to:
 
-// in UMyHealthComponent : public UActorComponent
-UPROPERTY(BlueprintAssignable, Category="Health")
-FOnMyHealthChanged OnHealthChanged;               // dynamic: needs UPROPERTY, params need names
-FOnMyHealthChangedNative OnHealthChangedNative;   // native: no reflection, cheaper to broadcast
+- Declare delegate types at file scope, above the `UCLASS`.
+- A dynamic multicast event is a `UPROPERTY(BlueprintAssignable)` member, its macro names every parameter, and every `AddDynamic` target is a `UFUNCTION()`.
+- A native multicast event needs no reflection and is cheaper to broadcast. `AddUObject` returns an `FDelegateHandle`; keep it to call `Remove(Handle)`.
+- Bind in `BeginPlay` after `Super::BeginPlay()`. Unbind in `EndPlay` before `Super::EndPlay`, after an `IsValid` check on the source component.
+- The owner raises the event with `Broadcast(...)`.
 
-// in AMyListenerActor : public AActor
-UFUNCTION()                                       // AddDynamic targets must be UFUNCTIONs
-void HandleHealthChanged(float CurrentHealth, float MaxHealth);
-void HandleHealthChangedNative(float Current, float Max);
-UPROPERTY() TObjectPtr<UMyHealthComponent> Health;
-FDelegateHandle NativeHandle;
-```
-
-```cpp
-// AMyListenerActor.cpp — bind in BeginPlay (after Super::), unbind in EndPlay (before Super::)
-Health->OnHealthChanged.AddDynamic(this, &AMyListenerActor::HandleHealthChanged);
-NativeHandle = Health->OnHealthChangedNative.AddUObject(this, &AMyListenerActor::HandleHealthChangedNative);
-// EndPlay: guard with IsValid(Health) first
-Health->OnHealthChanged.RemoveDynamic(this, &AMyListenerActor::HandleHealthChanged);
-Health->OnHealthChangedNative.Remove(NativeHandle);
-```
-
-The owner broadcasts with `OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);`. Both classes in full: [references/delegate-patterns.md](references/delegate-patterns.md).
+The complete health component and listener, with both event kinds, are in [references/delegate-patterns.md](references/delegate-patterns.md#complete-example-health-component-with-native-and-dynamic-events). This section keeps the rules only.
 
 Single delegates bind with `BindUObject`, `BindSP`, `BindRaw`, `BindStatic`, `BindLambda`, `BindWeakLambda(this, ...)` and fire with `ExecuteIfBound(...)`. For a lambda that captures `this`, prefer `AddWeakLambda`/`BindWeakLambda` so the binding dies with the object.
 
@@ -496,4 +477,5 @@ for (int32 i = Actors.Num() - 1; i >= 0; --i) { if (!IsValid(Actors[i])) { Actor
 - `ue-testing-debugging` — log categories and verbosity, structured logging, automation tests, profiling
 - `ue-networking-replication` — DOREPLIFETIME conditions, RPC rules, push model, Iris
 - `ue-blueprint-cpp-interop` — UBlueprintFunctionLibrary, latent and async actions, Blueprint-implementable
+- `ue-project-context` — creates `.agents/ue-project-context.md`, which the Context section reads
 - Also relevant: `ue-data-assets-tables`, `ue-animation-system`, `ue-async-threading`, `ue-audio-system`, `ue-editor-tools`, `ue-gameplay-abilities`, `ue-gameplay-framework`, `ue-gameplay-tags-messaging`, `ue-input-system`, `ue-mass-entity`, `ue-materials-rendering`, `ue-serialization-savegames`, `ue-state-trees`, `ue-ui-umg-slate`, `ue-world-level-streaming`

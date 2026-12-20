@@ -11,7 +11,7 @@ Turn a request into requirements that a planner can design against and a tester 
 
 - The task is a goal or a feature request, and nobody has written down what "done" means.
 - Two requests conflict, or the scope keeps growing, and someone must pick.
-- A plan or a build exists, and you must check it against what the user needs.
+- A plan or a build exists, and you must check it against what the user needs. Run steps 1 to 6 on the original request, then mark each criterion `met`, `missing` or `contradicted` by the plan or build, with the place that shows it, and report the list.
 - Not for: implementation plans (`create-plan`), design options (`brainstorm`), visual direction (the design teammates).
 
 ## Inputs
@@ -49,9 +49,10 @@ Turn a request into requirements that a planner can design against and a tester 
    - Cover the failure paths, not only the happy path: bad input, missing permission, empty state, the limit reached, the dependency down.
    - State numbers. "Fast" becomes "the first page shows in under 2 s on the sample data set". If you do not know the number, write `[number needed]` and put it in open decisions.
    - Every must-have item has at least one criterion. A criterion with no must-have or should-have item behind it is scope creep; remove it.
+   - A must-have that you cannot write a criterion for is not understood yet. Write `[criterion needed]` under it and put it in open decisions (step 10) with an owner.
    Check: a tester can write a test for each criterion without asking you a question.
 
-7. **Cut the first slice.** Find the smallest subset of the must-haves that a real user can use on its own and get value from. It is end to end and thin, not one layer done fully. Name what the slice leaves out and why the user can still benefit. If the work is large, list the next slices in order, with one line on what each adds. Check: the first slice ships something that a user would notice if you removed it.
+7. **Cut the first slice.** For a small fix (see Pushing back), skip this step and step 9, and write `Not sliced: small fix` under First slice. Otherwise find the smallest subset of the must-haves that a real user can use on its own and get value from. It is end to end and thin, not one layer done fully. Name what the slice leaves out and why the user can still benefit. If the work is large, list the next slices in order, with one line on what each adds. Check: the first slice ships something that a user would notice if you removed it.
 
 8. **Settle conflicts.** When two requirements conflict (speed and completeness, two user groups, the request and the existing behaviour), state the conflict in one line, recommend one side, and give the reason. Do not defer both. If the choice is the operator's to make (money, legal, brand, a promise to a customer), recommend, and send the conflict to the orchestrator as a `QUESTION:`.
 
@@ -59,7 +60,7 @@ Turn a request into requirements that a planner can design against and a tester 
 
 10. **List the open decisions and risks.** Each open decision has an owner (the orchestrator, the operator, a named teammate) and your recommended answer. Each risk says what happens to the user if it comes true.
 
-11. **Write the file and report.** Write the requirement set to the path in your task, or to `ai_docs/requirements/YYYY-MM-DD-<topic>.md`. Then send `DONE:` with the path, the number of must-haves and criteria, the first slice in one line, and the open decisions that block planning.
+11. **Write the file and report.** Write the requirement set to the path in your task, or to `ai_docs/requirements/YYYY-MM-DD-<topic>.md`. Then send `DONE:` with the path, the number of must-haves and criteria, the first slice in one line, the open decisions that block planning, and the next owner: the planner who runs `create-plan` on the file, or the design teammates first when the change has a new screen or visual surface. The orchestrator routes the file; you do not start the plan.
 
 ## Output template
 

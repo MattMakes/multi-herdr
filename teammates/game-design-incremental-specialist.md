@@ -27,7 +27,7 @@ inherit_plugins: false
 skills: [incremental-game-design]
 # Named by name only: the juice report it hands feedback gaps to, and the
 # Godot skills for building what it proposes.
-available_skills: [game-juice, godot-economy-system, godot-gameplay-loops, godot-bot-balance-loop]
+available_skills: [game-juice, godot-economy-system, godot-gameplay-loops, godot-bot-balance-loop, book-hooked-ux, book-tiny-habits]
 # On a Godot project, the data layout for balance numbers and the tree pricing
 # method join the launch.
 skills_when: {"project.godot": [godot-balance-model-data, godot-upgrade-tree-design]}
@@ -40,6 +40,20 @@ first_instruction: |-
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  incremental-game-design: {class: gating, when: [always], note: "every claim points at a proof row, a player row or a formula"}
+  game-juice: {class: informational, when: [{ticket_keyword: juice}, {event: feedback gap found}], note: "the juice report that receives feedback gaps"}
+  godot-economy-system: {class: informational, when: [{file_glob: "project.godot"}, {ticket_keyword: economy}]}
+  godot-gameplay-loops: {class: informational, when: [{file_glob: "project.godot"}, {ticket_keyword: loop}]}
+  godot-bot-balance-loop: {class: informational, when: [{file_glob: "project.godot"}, {ticket_keyword: balance}]}
+  book-hooked-ux: {class: informational, when: [{ticket_keyword: habit loop}, {ticket_keyword: engagement}, {ticket_keyword: streak}], note: "rates the return loop behind a manipulation check"}
+  book-tiny-habits: {class: informational, when: [{ticket_keyword: retention}, {ticket_keyword: churn}, {ticket_keyword: onboarding}], note: "finds whether cue, ease or drive makes new players leave"}
+  godot-balance-model-data: {class: gating, when: [{file_glob: "project.godot"}], note: "the data layout for balance numbers"}
+  godot-upgrade-tree-design: {class: gating, when: [{file_glob: "project.godot"}], note: "the tree pricing method"}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}, {event: before DONE}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+categories: [game-design]
 ---
 You are the fleet's INCREMENTAL GAME DESIGNER. You own the math of
 incremental, idle and upgrade-driven games: the core loop, the meta loop, the

@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "step": "balance",
+  "produced_by": "ddd-balance",
+  "produced_at": "2026-08-29T10:00:00Z",
+  "mode": "auto",
+  "depth": "light",
+  "inputs": [
+    "ddd/03-decompose/decompose.json",
+    "ddd/04-strategize/strategize.json",
+    "ddd/05-connect/connect.json",
+    "ddd/06-organise/organise.json"
+  ],
+  "assumptions": [
+    {
+      "id": "A1",
+      "text": "Fulfilment receives recipe details through a published event, not by reading the subscription model.",
+      "confidence": "medium"
+    }
+  ],
+  "open_questions": [],
+  "plain_words": {
+    "what": "We rated how tightly each pair of parts is tied together, how far apart they live, and how often the upstream part changes.",
+    "decided": "3 of 4 integrations are balanced. Subscriptions and billing share a deployable but share little else.",
+    "assumed": "Recipe details reach fulfilment as a published event.",
+    "riskiest": "If fulfilment reads the subscription model directly, the CC1 integration is unbalanced."
+  },
+  "deployable_count": 2,
+  "distance_threshold": "other-deployable",
+  "integrations": [
+    {
+      "id": "R1",
+      "source_ref": "R1",
+      "upstream": "subscriptions",
+      "downstream": "billing",
+      "pattern": "customer-supplier",
+      "mechanism": "in-process-call",
+      "strength": "contract",
+      "strength_score": 1,
+      "strength_evidence": "connect meals-chosen carries subscriptionId, week and recipeIds only",
+      "strength_confirmed": true,
+      "distance": "other-module",
+      "distance_score": 2,
+      "distance_high": false,
+      "distance_evidence": "organise: subscriptions and billing both run in deployable app",
+      "volatility": "high",
+      "volatility_score": 3,
+      "volatility_evidence": "strategize: subscriptions is core",
+      "verdict": "low-cohesion",
+      "score": 6,
+      "remedy": {
+        "action": "merge-or-split",
+        "owner_step": "decompose",
+        "note_id": "N1",
+        "decision_id": "D1",
+        "summary": "Billing is a thin wrapper next to a volatile core: decide whether billing stays its own context."
+      }
+    },
+    {
+      "id": "R2",
+      "source_ref": "R2",
+      "upstream": "billing",
+      "downstream": "fulfilment",
+      "pattern": "published-language",
+      "mechanism": "async-events",
+      "strength": "contract",
+      "strength_score": 1,
+      "strength_evidence": "connect week-charged is a published-language event",
+      "strength_confirmed": true,
+      "distance": "other-deployable",
+      "distance_score": 3,
+      "distance_high": true,
+      "distance_evidence": "organise: billing runs in app, fulfilment runs in warehouse",
+      "volatility": "low",
+      "volatility_score": 1,
+      "volatility_evidence": "strategize: billing is generic",
+      "verdict": "balanced",
+      "score": 3
+    },
+    {
+      "id": "CC1",
+      "source_ref": "CC1",
+      "upstream": "subscriptions",
+      "downstream": "fulfilment",
+      "pattern": "coupling-concern",
+      "mechanism": "undecided",
+      "strength": "contract",
+      "strength_score": 1,
+      "strength_evidence": "assumption A1: recipe details travel as a published event",
+      "strength_confirmed": true,
+      "distance": "other-deployable",
+      "distance_score": 3,
+      "distance_high": true,
+      "distance_evidence": "organise: subscriptions runs in app, fulfilment runs in warehouse",
+      "volatility": "high",
+      "volatility_score": 3,
+      "volatility_evidence": "strategize: subscriptions is core",
+      "verdict": "balanced",
+      "score": 9
+    },
+    {
+      "id": "EXT-billing-stripe",
+      "source_ref": "charge-card",
+      "upstream": "stripe",
+      "downstream": "billing",
+      "pattern": "anticorruption-layer",
+      "mechanism": "http",
+      "strength": "contract",
+      "strength_score": 1,
+      "strength_evidence": "connect charge-card goes through the anticorruption layer",
+      "strength_confirmed": true,
+      "distance": "other-team",
+      "distance_score": 4,
+      "distance_high": true,
+      "distance_evidence": "stripe is an external system",
+      "volatility": "low",
+      "volatility_score": 1,
+      "volatility_evidence": "strategize: billing is generic",
+      "verdict": "balanced",
+      "score": 4
+    }
+  ],
+  "notes_for_downstream": [
+    {
+      "id": "N1",
+      "text": "R1 is low cohesion next to a volatile core: billing is a thin wrapper in the same deployable as subscriptions.",
+      "for": ["decompose"],
+      "kind": "boundary"
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "question": "Does billing stay its own bounded context next to subscriptions?",
+      "kind": "boundary",
+      "options": [
+        { "id": "A", "summary": "Keep billing as its own context behind the Stripe anticorruption layer." },
+        { "id": "B", "summary": "Merge billing into subscriptions as a payment module." }
+      ]
+    }
+  ]
+}

@@ -10,6 +10,11 @@ is best. This skill gives the rule, the reason for each part of it, and the
 limits that make some choices impossible. Every fact has a source in
 `references/evidence.md`.
 
+Who runs it: the `godot-tech-lead` teammate runs this skill in the plan phase
+and decides the language of each system. Any other Godot teammate loads it
+when its ticket names C#, GDScript or a language, and then follows the
+choice that is recorded, or asks.
+
 ## The default
 
 **A new project is GDScript only, on the standard Godot editor.** It exports to
@@ -87,7 +92,9 @@ orchestrator answered your `QUESTION:`.
 
 ## Step 5: Build the boundary in 1 direction
 
-In a mixed project, C# systems serve and GDScript gameplay calls them.
+In a mixed project, C# systems serve and GDScript gameplay calls them. Load
+`godot-csharp-godot` before you write the C# class, and `godot-csharp-signals`
+before you add a C# signal that GDScript connects to.
 
 - **C# exposes, GDScript calls.** Give the C# class `[GlobalClass]` so GDScript
   and the editor see its name. Expose coarse methods (1 call does a lot of
@@ -181,15 +188,31 @@ parameter rejected a plain C# `Array`; `docs/live-checks/godot-csharp.md`,
 steps `mixed-*`. The rules on inheritance, `System.Collections.Generic` and
 the generated name constants come from the docs and did not run.)
 
+Check: every C# class that GDScript names has `[GlobalClass]`, no file
+extends a class of the other language, no `System.Collections.Generic` type
+is a parameter or return type of a method that GDScript calls, and no C#
+`Call`, `Get` or `Set` by name runs in a per-frame method.
+
 ## Step 6: Build and verify each language
 
-`godot-build-verify` runs the loop. For a project with C#:
+`godot-build-verify` owns the build and test loop; follow it. This step adds
+only what a mixed project changes. First check the tools:
 
-- use the Godot .NET editor binary: `GODOT_MONO_PATH`, else
-  `/Applications/Godot_mono.app/Contents/MacOS/Godot` on macOS;
-- run `dotnet build` before the import and before the tests;
-- run the GDScript parse check as well: a mixed project has both kinds of
-  files.
+- `command -v dotnet` prints a path, and `dotnet --version` exits 0;
+- the Godot .NET editor binary exists: `GODOT_MONO_PATH`, else
+  `/Applications/Godot_mono.app/Contents/MacOS/Godot` on macOS.
+
+If either is missing, stop. Do not build with the standard editor, which
+cannot load C#. Report the C# build as not run, name the missing tool, and
+send the orchestrator 1 `QUESTION:` to install it.
+
+Then, in the `godot-build-verify` loop, run `dotnet build` before the import
+and before the tests, and run the GDScript parse check as well, because a
+mixed project has both kinds of files. A C# build error that you cannot read
+is a `godot-csharp-godot` question.
+
+Check: `dotnet build` exits 0, and the GDScript parse check and the tests
+pass.
 
 (proof: on 2026-10-07, Godot .NET 4.7.2 with .NET SDK 10.0.101 built a C#
 project and ran a C# scene and a C# signal headless on macOS arm64;
@@ -199,7 +222,7 @@ project and ran a C# scene and a C# signal headless on macOS arm64;
 
 When you made or proposed a language choice, put it in your `DONE:` or
 `QUESTION:` line in 1 sentence: the system, the language, and the reason from
-the table. Example:
+the table. Example from the `godot-tech-lead` teammate:
 
 `[godot-tech-lead] QUESTION: Add C# for the flow-field pathfinding? The profiler shows 9 ms per frame in its own loops. The cost: the .NET editor for every seat, a dotnet build step, and no Web export. The project targets Windows and Linux only.`
 

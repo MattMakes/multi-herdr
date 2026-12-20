@@ -8,8 +8,6 @@ Reference for `skills/godot-multiplayer-sync/SKILL.md` — sync only changed pro
 
 ## 7. Bandwidth Optimization
 
-## 7. Bandwidth Optimization
-
 ### Sync Only Changed Properties
 
 Use `delta_interval` on `MultiplayerSynchronizer` so only dirty properties are sent each tick. Combine with a short `replication_interval` for a full-state heartbeat.

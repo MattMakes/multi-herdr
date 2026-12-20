@@ -7,7 +7,7 @@ description: Use when a Blender mesh must deform in a game engine - building an 
 
 Make a skeletal mesh that imports into Unreal with a clean skeleton, deforms correctly and carries its animations. `blender-ue-pipeline` owns the conventions: the armature object named `Armature`, a single `root` bone, deform bones only, `SK_`/`SKEL_`/`AS_` names, and the FBX settings. This skill owns building the rig, the weights and the actions.
 
-Tested helper functions are in `references/rig-helpers.md`, run against the `bpy` 5.0.1 module. On 2026-10-06 the same helpers ran headless (`--background --factory-startup`) on Blender 3.5.1, the Blender installed on the operator's Mac; the results are in `docs/live-checks/blender.md`. Confirm calls on the installed Blender with `get_python_api_docs`.
+Tested helper functions are in `references/rig-helpers.md`, run against the `bpy` 5.0.1 module. On 2026-10-06 the same helpers ran headless (`--background --factory-startup`) on Blender 3.5.1, the Blender installed on the operator's Mac. Confirm calls on the installed Blender with the `get_python_api_docs` tool of the `blender` MCP server (Blender Lab `blender_mcp`). Without that server, run `help(bpy.ops.object.parent_set)` or read `bl_rna.properties.keys()` of the type in that Blender (`blender -b --python-expr "..."`).
 
 ## When to use
 
@@ -16,6 +16,7 @@ Tested helper functions are in `references/rig-helpers.md`, run against the `bpy
 - Unreal reports skeleton problems on import: extra root bones, unweighted vertices, too many influences, a skeleton that does not match.
 - An animation must be made, renamed or exported as its own file.
 - Not for: mesh topology (`blender-modeling`); bakes (`blender-baking`); Unreal-side retargeting or Animation Blueprints (the UE teammates).
+- Use `blender-character-rigging` instead when the rig is a Rigify character with IK/FK controls, or the skeleton targets Unity, Roblox R15 or several engines. Use `blender-animation` instead for keyframing work beyond step 7: NLA, mocap or BVH retargeting, baking a control rig onto an export skeleton, loop pop and hitch checks. This skill owns a plain deform skeleton with a `root` bone for Unreal, its weights, its shape keys and its per-action export.
 
 ## Inputs
 
@@ -34,13 +35,13 @@ Tested helper functions are in `references/rig-helpers.md`, run against the `bpy
    - Names: ASCII, no spaces, and `_l`/`_r` (or `.L`/`.R`) suffixes for sides, so mirroring tools work. Match the target skeleton exactly when there is one.
    Check: one root, the hierarchy matches the brief, the armature object is named `Armature`, its scale is 1.
 
-3. **Skin.** `skin_auto(mesh_ob, arm)` parents the mesh with automatic (heat) weights. If heat weighting fails (an error in the log, or vertices left with no weight), the mesh usually has non-manifold or overlapping geometry: fix it with `blender-modeling` step 3, or temporarily merge doubles and retry. Separate accessories (a strap, buttons) can be weighted 100 % to one bone. Check: the mesh has an Armature modifier pointing at the armature.
+3. **Skin.** `skin_auto(mesh_ob, arm)` parents the mesh with automatic (heat) weights. If heat weighting fails (an error in the log, or vertices left with no weight), the mesh usually has non-manifold or overlapping geometry: fix it with the "Clean the topology" step of `blender-modeling`, or temporarily merge doubles and retry. Separate accessories (a strap, buttons) can be weighted 100 % to one bone. Check: the mesh has an Armature modifier pointing at the armature.
 
 4. **Clean the weights.** `clean_weights(mesh_ob, max_influences, threshold)` removes weights under the threshold, caps the influences per vertex, and normalizes the sum to 1. Use the brief's influence limit. If there is none, use 4 and say so. Unreal accepts more, but each influence costs skinning time. Then run `weight_problems(mesh_ob, arm, max_influences)` and fix to zero: unweighted vertices, unnormalized vertices, too many influences, vertex groups with no deform bone, and weights on `root`. Check: every count is 0, and `armature_modifier` is true.
 
 5. **Test the deformation.** For each major joint, rotate it with `pose_test` (45 to 90 degrees on its main axis) and look at the result with a render or a screenshot, or measure the volume. Watch for: shoulders and hips that collapse, elbows and knees that pinch, forearm twist that wraps like a candy wrapper (add a twist bone that shares the rotation), and vertices that stay behind. Fix weights in the script (vertex group assignments by region), not by hand in weight paint mode, so the fix can be repeated. Always restore the rest pose afterwards. Check: no visible collapse at the brief's range of motion; the rest pose is restored.
 
-6. **Shape keys (morph targets).** Unreal imports shape keys as morph targets. Name them for their purpose (`Blink_L`, `Smile`). The basis shape key is the rest mesh. Warning: the FBX exporter's Apply Modifiers option (`use_mesh_modifiers=True`) prevents exporting shape keys. For a mesh with shape keys, triangulate the mesh data itself (`bmesh.ops.triangulate` on all faces, on the basis and therefore on every key) and remove the Triangulate modifier, then export with `use_mesh_modifiers=False`. Write in the hand-off that this asset has morph targets. Check: the exported file has the shape keys (import it into an empty scene and count them).
+6. **Shape keys (morph targets).** Unreal imports shape keys as morph targets. Name them for their purpose (`Blink_L`, `Smile`). The basis shape key is the rest mesh. Warning: the FBX exporter's Apply Modifiers option (`use_mesh_modifiers=True`) prevents exporting shape keys. This is the one exception to `blender-ue-pipeline` rule 7 (Triangulate modifier last, export with `use_mesh_modifiers=True`). For a mesh with shape keys, triangulate the mesh data itself (`bmesh.ops.triangulate` on all faces, on the basis and therefore on every key) and remove the Triangulate modifier, then export with `use_mesh_modifiers=False`. Write in the hand-off that this asset has morph targets. Check: the exported file has the shape keys (import it into an empty scene and count them).
 
 7. **Author the actions.** One action per animation, named `AS_<Name>_<Action>`. Rules:
    - Key only the deform bones (and `root` for root motion). Keys on helper bones are fine if constraints bake them onto deform bones at export.

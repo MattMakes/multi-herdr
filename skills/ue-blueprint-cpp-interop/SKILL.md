@@ -14,7 +14,7 @@ This skill covers the boundary between native code and the Blueprint VM: which `
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
 
 Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
 
@@ -445,18 +445,14 @@ void MyInspectSpawnClass(const TSoftClassPtr<AMyActor>& SpawnClassPath)
 | `Delegate.ProcessMulticastDelegate<UObject>(Params)` | `Delegate.ProcessDelegate<UObject>(Params)` | `UE_DEPRECATED(5.8)` in `UObject/ScriptDelegates.h:1462` |
 | `SomeClass->ClassDefaultObject` | `GetDefault<T>()`, `UClass::GetDefaultObject<T>()` | `UE_DEPRECATED(5.6)` in `UObject/Class.h:4045` |
 | `GENERATED_UCLASS_BODY()`, `GENERATED_IINTERFACE_BODY()` | `GENERATED_BODY()` | Legacy aliases in `UObject/ObjectMacros.h:802-805` |
-| `Cast<IMyInterface>(Obj)->Foo()` on a Blueprint implementer | `IMyInterface::Execute_Foo(Obj, …)` | Blueprint implementers have no `IMyInterface` pointer (`UObject/ScriptInterface.h:135`) |
-| `Obj->Foo_Implementation()` to raise a `BlueprintNativeEvent` | `Obj->Foo()` | The plain name is the generated dispatch thunk (`UObject/ObjectMacros.h:997`) |
-| A C++ body for a `BlueprintImplementableEvent` | Declare it and stop | UHT generates the body (`UObject/ObjectMacros.h:992`) |
-| `UPROPERTY(BlueprintReadWrite)` on a private member | Add `meta=(AllowPrivateAccess="true")`, or make it protected | UHT error "BlueprintReadWrite should not be used on private members" |
-| `UENUM(BlueprintType) enum class EMyState : uint32` | `enum class EMyState : uint8` | UHT error "Invalid BlueprintType enum base - currently only uint8 supported" |
-| `TArray<TArray<T>>` or `TMap<K, TArray<V>>` in a `UPROPERTY` | Wrap the inner container in a `USTRUCT` | `TArray`/`TMap` clear `CanBeContainerValue`/`CanBeContainerKey` in UHT |
-| `AddNewAction` without a `FindExistingAction` guard | Check `LatentInfo.UUID` first | `Engine/LatentActionManager.h:121,143` |
-| `NewObject<UMyAsyncAction>()` returned without registering | `RegisterWithGameInstance(WorldContextObject)` | `Kismet/BlueprintAsyncActionBase.h:37` |
+
+Code that is wrong in every version, not deprecated, is in Common Mistakes below. Each fact is written there once.
 
 ## Common Mistakes
 
-**`BlueprintNativeEvent` without `_Implementation`, or a C++ body for a `BlueprintImplementableEvent`:** the first is an unresolved external, the second a duplicate symbol (UHT already emitted one). A native event needs `virtual void Foo_Implementation(...)` defined; an implementable event needs no definition at all.
+**`BlueprintNativeEvent` without `_Implementation`, or a C++ body for a `BlueprintImplementableEvent`:** the first is an unresolved external, the second a duplicate symbol (UHT already emitted one, `UObject/ObjectMacros.h:992`). A native event needs `virtual void Foo_Implementation(...)` defined; an implementable event needs no definition at all.
+
+**Calling `Obj->Foo_Implementation()` to raise a `BlueprintNativeEvent`:** this skips a Blueprint override. Call `Obj->Foo()`: the plain name is the generated dispatch thunk (`UObject/ObjectMacros.h:997`).
 
 **`BlueprintPure` with side effects:** the compiler prunes unused pure nodes and re-evaluates the rest at each consumer, so the side effect runs an unpredictable number of times. Use `BlueprintCallable`.
 
@@ -469,15 +465,17 @@ static void Scale(const FVector& Value, double Factor);           // RIGHT: plai
 
 **A library function that needs the world but declares no `WorldContext`:** `GetWorld()` returns null on a `UBlueprintFunctionLibrary` CDO. Take `const UObject* WorldContextObject`, tag it `meta=(WorldContext="WorldContextObject")` and resolve with `GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull)`.
 
-**`BlueprintReadWrite` on a private member:** a UHT error, not a warning. Add `meta=(AllowPrivateAccess="true")`.
+**`BlueprintReadWrite` on a private member:** a UHT error, not a warning ("BlueprintReadWrite should not be used on private members"). Add `meta=(AllowPrivateAccess="true")`, or make the member protected.
 
-**Nested containers in a `UPROPERTY`:** UHT rejects `TArray<TArray<T>>` and `TMap<K, TArray<V>>`. Wrap the inner container in a `USTRUCT(BlueprintType)`.
+**A `BlueprintType` enum with a base other than `uint8`:** `enum class EMyState : uint32` is a UHT error ("Invalid BlueprintType enum base - currently only uint8 supported"). Declare `enum class EMyState : uint8`.
 
-**A latent action added without the UUID guard:** re-entering the node stacks duplicate actions and the completion pin fires once per copy. Check `FindExistingAction<FMyWaitAction>(LatentInfo.CallbackTarget, LatentInfo.UUID)` first.
+**Nested containers in a `UPROPERTY`:** UHT rejects `TArray<TArray<T>>` and `TMap<K, TArray<V>>` (`TArray` and `TMap` clear `CanBeContainerValue`/`CanBeContainerKey`). Wrap the inner container in a `USTRUCT(BlueprintType)`.
 
-**An async action collected mid-flight:** an action that never calls `RegisterWithGameInstance` lives only for the frame it was created on, so a delegate firing later never reaches it. Register in the factory and call `SetReadyToDestroy()` exactly once when finished.
+**A latent action added without the UUID guard:** re-entering the node stacks duplicate actions and the completion pin fires once per copy. Check `FindExistingAction<FMyWaitAction>(LatentInfo.CallbackTarget, LatentInfo.UUID)` before `AddNewAction` (`Engine/LatentActionManager.h:121,143`).
 
-**`Cast<IMyInterface>(Obj)` on a Blueprint implementer:** returns null and the call is silently skipped. Test with `Obj->Implements<UMyInterface>()` and dispatch with `IMyInterface::Execute_Foo(Obj, …)`.
+**An async action collected mid-flight:** an action that never calls `RegisterWithGameInstance(WorldContextObject)` (`Kismet/BlueprintAsyncActionBase.h:37`) lives only for the frame it was created on, so a delegate firing later never reaches it. Register in the factory and call `SetReadyToDestroy()` exactly once when finished.
+
+**`Cast<IMyInterface>(Obj)` on a Blueprint implementer:** returns null and the call is silently skipped, because a Blueprint implementer has no `IMyInterface` pointer (`UObject/ScriptInterface.h:135`). Test with `Obj->Implements<UMyInterface>()` and dispatch with `IMyInterface::Execute_Foo(Obj, …)`.
 
 **A static async factory without `meta=(BlueprintInternalUseOnly="true")`:** Blueprint offers both the proxy node and a bare call to the factory, and the bare call returns an object nothing ever activates.
 
@@ -490,3 +488,4 @@ static void Scale(const FVector& Value, double Factor);           // RIGHT: plai
 - `ue-async-threading` — `AsyncTask`, `UE::Tasks`, timers and thread safety behind an async node
 - `ue-data-assets-tables` — `UDataAsset`, DataTable rows, soft references and Asset Manager loading
 - `ue-ui-umg-slate` — `UUserWidget` C++ bases, `BindWidget`, exposing widget data to Blueprint
+- `ue-project-context` — creates `.agents/ue-project-context.md`, which the Context section reads

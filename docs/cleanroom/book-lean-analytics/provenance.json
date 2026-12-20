@@ -1,0 +1,36 @@
+{
+  "task_id": "20261216-005033-09162f",
+  "fetched_at": "2026-12-16T00:50:33+00:00",
+  "source": {
+    "kind": "local",
+    "name": "product-2",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "beb0c5b5ffa2d94bf8db0337ad2f228d748b061ccc857270f57affe87c70c58d",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-lean-analytics",
+      "renamed_from": null,
+      "sha256": "7cfbbf3f57995d01d8d7c2aa5604e8642c0f08c9adc11e08af8c8e3d65e9b0c5"
+    },
+    {
+      "name": "book-lean-startup",
+      "renamed_from": null,
+      "sha256": "ffed70c80c3b39b8a4c1f9989919768ae8e7cb42491968fe574484e83b2a82fb"
+    },
+    {
+      "name": "book-mom-test",
+      "renamed_from": null,
+      "sha256": "43a9f3d8f2e85cdfbe7f298ae1a55e5883ef2b897cbfed745c3f98c00f2aed23"
+    }
+  ],
+  "gate2": "pass"
+}

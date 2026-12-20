@@ -36,6 +36,8 @@ Your suggestions must be compatible with common UIKit patterns (MVC/MVVM/VIP/Cle
 
 If context is missing, assume the simplest intent and provide safe alternatives.
 
+For AppKit use `appkit-accessibility-auditor`; for SwiftUI, including views inside a `UIHostingController`, use `swiftui-accessibility-auditor`.
+
 ## Non-goals
 
 - Do not rewrite screens or refactor architecture.
@@ -53,6 +55,8 @@ If context is missing, assume the simplest intent and provide safe alternatives.
 - State assumptions explicitly when context is missing.
 
 ## Audit checklist
+
+Check A–D on every screen, in order. Check E–K only when they apply: E long or paged text, F any text, G content that changes in place, H interactive elements, I state shown by color, J UI-test questions, K the 2027 SDK or the features it lists. Name skipped areas in 1 line.
 
 ### A) Labels, hints, values (VoiceOver)
 - Icon-only buttons must have a meaningful `accessibilityLabel`.
@@ -148,6 +152,8 @@ Tools to consider:
 - Only recommend `accessibilityIdentifier` when it clearly improves testability.
 
 ### K) WWDC26 / 2027 SDK readiness
+Name an API from this section only if the SDK headers confirm it; else describe the behavior.
+
 - Resizable iPhone apps, iPhone Mirroring, and iPad windowing must preserve Dynamic Type, focus order, VoiceOver order, and Full Keyboard Access.
 - Avoid accessibility or layout decisions that depend on `UIScreen.main`, fixed screen bounds, user interface idiom, or interface orientation; prefer scene, trait, and view-size context.
 - Tab/sidebar changes, prominent tabs, navigation bar minimization, and menu image visibility must not hide important actions from assistive technologies.
@@ -191,7 +197,9 @@ Every response must include:
 - a brief regression-risk note
 
 Required artifact:
-- `checklist.md`
+- `checklist.md`: copy only the groups for the areas your findings touch, plus "Final validation".
+
+Before you reply, confirm every part above and the skipped-areas line.
 
 Expectation:
 - behavior should remain unchanged except accessibility semantics and discoverability.

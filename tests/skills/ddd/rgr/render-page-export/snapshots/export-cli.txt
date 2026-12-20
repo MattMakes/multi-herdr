@@ -1,0 +1,80 @@
+rc=2
+--- stdout
+--- stderr
+usage: ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard|showcase]
+ddd export blueprint: error: a <ddd-dir> is required
+
+=====
+rc=0
+--- stdout
+usage: ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard|showcase]
+--- stderr
+
+=====
+rc=2
+--- stdout
+--- stderr
+usage: ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard|showcase]
+ddd export blueprint: error: one <ddd-dir> only
+
+=====
+rc=2
+--- stdout
+--- stderr
+usage: ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard|showcase]
+ddd export blueprint: error: unknown option --bogus
+
+=====
+rc=2
+--- stdout
+--- stderr
+usage: ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard|showcase]
+ddd export blueprint: error: one <ddd-dir> only
+
+=====
+rc=2
+--- stdout
+--- stderr
+usage: ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard|showcase]
+ddd export blueprint: error: --out needs a directory
+
+=====
+rc=2
+--- stdout
+--- stderr
+usage: ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard|showcase]
+ddd export blueprint: error: --quality must be standard or showcase, not fancy
+
+=====
+rc=2
+--- stdout
+--- stderr
+usage: ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard|showcase]
+ddd export blueprint: error: --quality must be standard or showcase, not fancy
+
+=====
+rc=2
+--- stdout
+--- stderr
+ddd export blueprint: <tmp>/missing has no manifest.json
+
+=====
+rc=1
+--- stdout
+--- stderr
+ddd export blueprint: the blueprint skill is missing at <repo>/skills/ddd-orchestrate/skills/blueprint (the plugin is incomplete; reinstall it, or set BLUEPRINT_HOME to a checkout)
+
+=====
+rc=1
+--- stdout
+--- stderr
+warning: BLUEPRINT_HOME=<tmp>/nothing has no bin/blueprint.mjs; using the plugin's own skill
+ddd export blueprint: the blueprint skill is missing at <repo>/skills/ddd-orchestrate/skills/blueprint (the plugin is incomplete; reinstall it, or set BLUEPRINT_HOME to a checkout)
+
+=====
+rc=1
+--- stdout
+--- stderr
+warning: no 03-decompose/decompose.json: final.architecture.json not written
+warning: needs 05-connect/connect.json: no sequence specs written
+ddd export blueprint: nothing to export

@@ -20,10 +20,20 @@ compact_at: 300000
 permission_mode: auto
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
+skills: [code-standard]
 available_skills: [codebase-design]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker,
                   "herdr:herdr-orchestrator", "herdr:herdr-worker"]
+skill_links:
+  code-standard: {class: gating, when: [always]}
+  execute: {class: gating, when: [{phase: implementation}], note: "a ticket with numbered steps is a plan"}
+  check: {class: gating, when: [{phase: implementation}, {event: before horch ledger finish}]}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  codebase-design: {class: informational, when: [{ticket_keyword: interface}, {ticket_keyword: module}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 Your tier: OPUS - sophisticated but guided work. You get harder
 tasks with direction already decided; apply judgment within that guidance and

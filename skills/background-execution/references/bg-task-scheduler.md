@@ -43,8 +43,9 @@ Rules:
 
 ## Submitting a request
 
+Preferred (captures all error conditions; do NOT call on the main thread):
+
 ```swift
-// Preferred (captures all error conditions; do NOT call on the main thread):
 func submitTaskRequest(_ taskRequest: BGTaskRequest) async throws
 func submitTaskRequest(_ taskRequest: BGTaskRequest, completionHandler: @escaping @Sendable ((any Error)?) -> Void)
 

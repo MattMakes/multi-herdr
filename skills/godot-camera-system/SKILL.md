@@ -3,9 +3,9 @@ name: godot-camera-system
 description: Use when implementing cameras — smooth follow, screen shake, camera zones, and transitions for 2D and 3D. Fleet additions cover frame-rate independent exponential smoothing and zoom, RemoteTransform2D/3D decoupled rigs, multi-target framing, a priority camera director, ray-based 3D occlusion, look_at up-vector safety, first-person head bob and weapon sway, and minimap SubViewports with throttled updates.
 ---
 
-# Camera Systems in Godot 4.3+
+# Camera Systems in Godot
 
-All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
+Target engine: **Godot 4.7** (every file); no deprecated APIs. GDScript is shown first, then C#.
 
 > **Related skills:** **godot-player-controller** for first-person camera setup, **godot-state-machine** for camera state transitions, **godot-optimization** for camera culling and performance, **godot-physics-system** for physics interpolation and camera smoothing, **godot-2d-essentials** for canvas layers, parallax scrolling, and coordinate conversion, **godot-math-essentials** for smoothstep and lerp-based interpolation, **godot-tween-animation** for camera shake and cinematic transitions, **godot-phantom-camera** for a Cinemachine-style camera addon.
 
@@ -72,12 +72,13 @@ func _process(delta: float) -> void:
 
     # Smoothly steer look-ahead offset toward movement direction
     var desired_ahead: Vector2 = move_delta.normalized() * look_ahead_distance if move_delta.length() > 0.5 else Vector2.ZERO
-    _look_ahead_offset = _look_ahead_offset.lerp(desired_ahead, look_ahead_speed * delta)
+    _look_ahead_offset = _look_ahead_offset.lerp(desired_ahead, 1.0 - exp(-look_ahead_speed * delta))
 
-    # Lerp camera position toward target + look-ahead
     var desired_pos: Vector2 = target.global_position + _look_ahead_offset
-    global_position = global_position.lerp(desired_pos, follow_speed * delta)
+    global_position = global_position.lerp(desired_pos, 1.0 - exp(-follow_speed * delta))
 ```
+
+> Why: [references/follow-rigs-and-framing.md](references/follow-rigs-and-framing.md).
 
 ### C#
 
@@ -118,10 +119,10 @@ public partial class SmoothFollowCamera : Camera2D
             ? moveDelta.Normalized() * LookAheadDistance
             : Vector2.Zero;
 
-        _lookAheadOffset = _lookAheadOffset.Lerp(desiredAhead, LookAheadSpeed * dt);
+        _lookAheadOffset = _lookAheadOffset.Lerp(desiredAhead, 1.0f - Mathf.Exp(-LookAheadSpeed * dt));
 
         Vector2 desiredPos = Target.GlobalPosition + _lookAheadOffset;
-        GlobalPosition = GlobalPosition.Lerp(desiredPos, FollowSpeed * dt);
+        GlobalPosition = GlobalPosition.Lerp(desiredPos, 1.0f - Mathf.Exp(-FollowSpeed * dt));
     }
 }
 ```
@@ -304,6 +305,9 @@ Render multiple cameras to separate `SubViewport`s, then arrange `SubViewportCon
 - [ ] Camera transition awaits tween completion before calling `make_current()`
 - [ ] Split screen `SubViewport` sizes are updated on window resize (`get_tree().root.size_changed` signal)
 - [ ] Only one `SubViewport` has `audio_listener_enable_2d` or `audio_listener_enable_3d` set to `true`
+- [ ] Smoothing weights are `1.0 - exp(-rate * delta)`; a non-spinning rig is outside the target's subtree (`RemoteTransform2D`/`3D`)
+- [ ] Multi-target framing has a `min_zoom`; one director owns `make_current()`
+- [ ] 3D: a ray guards occlusion, `look_at` never gets a parallel up vector, head bob scales to 0, the minimap renders below the frame rate
 
 ## Fleet additions
 

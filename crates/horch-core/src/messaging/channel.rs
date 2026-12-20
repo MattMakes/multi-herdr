@@ -45,12 +45,15 @@ pub struct ServeOptions {
 pub enum SendError {
     NotDelivered(anyhow::Error),
     Unconfirmed(anyhow::Error),
+    Refused(anyhow::Error),
 }
 
 impl std::fmt::Display for SendError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotDelivered(error) | Self::Unconfirmed(error) => error.fmt(formatter),
+            Self::NotDelivered(error) | Self::Unconfirmed(error) | Self::Refused(error) => {
+                error.fmt(formatter)
+            }
         }
     }
 }
@@ -58,7 +61,9 @@ impl std::fmt::Display for SendError {
 impl std::error::Error for SendError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::NotDelivered(error) | Self::Unconfirmed(error) => error.source(),
+            Self::NotDelivered(error) | Self::Unconfirmed(error) | Self::Refused(error) => {
+                error.source()
+            }
         }
     }
 }
@@ -115,7 +120,7 @@ fn request(socket: &Path, value: &Value, timeout: Duration) -> std::result::Resu
             "channel relay closed without an answer"
         )))
     } else {
-        Err(SendError::NotDelivered(anyhow!(answer.to_owned())))
+        Err(SendError::Refused(anyhow!(answer.to_owned())))
     }
 }
 
@@ -530,7 +535,8 @@ fn clear_stale_socket(socket: &Path) -> Result<()> {
 }
 
 #[cfg(unix)]
-fn set_timeouts(stream: &UnixStream, timeout: Duration) -> std::io::Result<()> {
+fn block_with_timeout(stream: &UnixStream, timeout: Duration) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))
 }
@@ -545,7 +551,7 @@ fn accept_loop<W: Write + Send + 'static>(
 ) {
     while !stop.load(Ordering::Acquire) {
         match listener.accept() {
-            Ok((stream, _)) => match set_timeouts(&stream, connection_timeout) {
+            Ok((stream, _)) => match block_with_timeout(&stream, connection_timeout) {
                 Ok(()) => {
                     let delivery = Arc::clone(delivery);
                     let output = Arc::clone(output);
@@ -1176,10 +1182,26 @@ mod tests {
     }
 
     #[test]
+    fn an_accepted_connection_waits_for_a_client_that_writes_late() {
+        use std::os::unix::io::AsRawFd;
+        let (accepted, _client) = UnixStream::pair().expect("socket pair");
+        accepted
+            .set_nonblocking(true)
+            .expect("inherit the mode of the listener");
+        block_with_timeout(&accepted, CONNECTION_TIMEOUT).expect("prepare the connection");
+        // SAFETY: plain syscall on the socket that `accepted` owns.
+        let flags = unsafe { libc::fcntl(accepted.as_raw_fd(), libc::F_GETFL) };
+        assert!(flags >= 0, "{}", std::io::Error::last_os_error());
+        assert_eq!(flags & libc::O_NONBLOCK, 0, "a read returns at once");
+    }
+
+    #[test]
     fn arc_30_silent_client_is_dropped_after_the_timeout() {
+        let timeout = Duration::from_millis(200);
         let (socket, mut input, _output, server) =
-            start_server_with_timeout(Output::ClaudeNotification, Duration::from_millis(200));
+            start_server_with_timeout(Output::ClaudeNotification, timeout);
         initialize(&mut input, &socket);
+        let connected = Instant::now();
         let stream = UnixStream::connect(&socket).expect("connect silent client");
         stream
             .set_read_timeout(Some(Duration::from_secs(2)))
@@ -1189,6 +1211,8 @@ mod tests {
             .read_line(&mut answer)
             .expect("read timeout answer");
         assert_eq!(answer, "error: timeout\n");
+        let waited = connected.elapsed();
+        assert!(waited >= timeout / 2, "dropped after {waited:?}");
         drop(input);
         server
             .join()
@@ -1256,7 +1280,9 @@ mod tests {
     }
 
     fn root_kind(error: &SendError) -> Option<std::io::ErrorKind> {
-        let (SendError::NotDelivered(error) | SendError::Unconfirmed(error)) = error;
+        let (SendError::NotDelivered(error)
+        | SendError::Unconfirmed(error)
+        | SendError::Refused(error)) = error;
         error
             .root_cause()
             .downcast_ref::<std::io::Error>()
@@ -1286,7 +1312,7 @@ mod tests {
     }
 
     #[test]
-    fn arc_30_send_reports_not_delivered_on_error_answer() {
+    fn arc_30_send_reports_refused_on_error_answer() {
         let socket = socket_path(&temp_root(), "rejected");
         fs::create_dir_all(socket.parent().expect("socket parent")).expect("create parent");
         let listener = UnixListener::bind(&socket).expect("bind test listener");
@@ -1301,7 +1327,7 @@ mod tests {
                 .expect("write answer");
         });
         let result = send(&socket, "worker", "hello", SEND_TIMEOUT);
-        assert!(matches!(result, Err(SendError::NotDelivered(_))));
+        assert!(matches!(result, Err(SendError::Refused(_))));
         server.join().expect("server thread");
     }
 

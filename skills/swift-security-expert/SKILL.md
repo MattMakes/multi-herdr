@@ -23,10 +23,11 @@ Determine the task's intent: REVIEW (audit existing code), IMPROVE (migrate or m
 **Procedure:**
 
 1. **Run the Top-Level Review Checklist** (below) against the code under review. Score each item ✅ / ❌ / ⚠️ N/A.
-2. **For each ❌ failure**, load the cited reference file and locate the specific anti-pattern or correct pattern.
+2. **For each ❌ failure**, load the cited reference file, locate the specific anti-pattern or correct pattern, and run that file's Summary Checklist against the code.
 3. **Cross-check anti-patterns** — scan code against all 10 entries in `common-anti-patterns.md`. Pay special attention to: `UserDefaults` for secrets (#1), hardcoded keys (#2), `LAContext.evaluatePolicy()` as sole auth gate (#3), ignored `OSStatus` (#4).
 4. **Check compliance** — if the project requires OWASP MASVS or enterprise audit readiness, map findings to `compliance-owasp-mapping.md` categories M1, M3, M9, M10.
 5. **Report format:** For each finding, state: what's wrong → which reference file covers it → the ✅ correct pattern → severity (CRITICAL / HIGH / MEDIUM).
+6. **Verify the report** — before you send it, scan every ✅ pattern in the report against the 10 Common AI Mistakes in Agent Rules. Correct any recommendation that repeats one.
 
 **Key reference files for review:**
 
@@ -45,7 +46,7 @@ Determine the task's intent: REVIEW (audit existing code), IMPROVE (migrate or m
 1. **Identify the migration type:**
    - Insecure storage → Keychain: Load `migration-legacy-stores.md` + `credential-storage-patterns.md`
    - Legacy Security framework → CryptoKit: Load `cryptokit-symmetric.md` or `cryptokit-public-key.md` + `migration-legacy-stores.md`
-   - RSA → Elliptic Curve: Load `cryptokit-public-key.md` (RSA migration section)
+   - RSA → Elliptic Curve: Load `cryptokit-public-key.md`, section "Stop Using RSA for New Apple Development", to choose the replacement curve and algorithm. That section is not a step-by-step procedure: move stored keys and data with the steps in `migration-legacy-stores.md`.
    - GenericPassword → InternetPassword (AutoFill): Load `keychain-item-classes.md` (migration section)
    - LAContext-only → Keychain-bound biometrics: Load `biometric-authentication.md`
    - File-based keychain → Data protection keychain (macOS): Load `keychain-fundamentals.md` (TN3137 section)
@@ -158,7 +159,7 @@ When reviewing code, search for these patterns. Any match is a finding.
 | `SecItemAdd` without checking return / `OSStatus` | Ignored error code | HIGH | `common-anti-patterns.md` #4 |
 | No `kSecAttrAccessible` in add dictionary | Implicit accessibility class | HIGH | `common-anti-patterns.md` #5 |
 | `AES.GCM.Nonce()` inside a loop with same key | Potential nonce reuse | CRITICAL | `common-anti-patterns.md` #6 |
-| `sharedSecret.withUnsafeBytes` without HKDF | Raw shared secret as key | HIGH | `common-anti-patterns.md` #7 |
+| `sharedSecret.withUnsafeBytes` without HKDF | Raw shared secret as key | HIGH | `cryptokit-public-key.md` (Key Agreement with HKDF Derivation) |
 | `kSecAttrAccessibleAlways` | Deprecated accessibility | HIGH | `keychain-access-control.md` |
 | `SecureEnclave.isAvailable` without `#if !targetEnvironment(simulator)` | Simulator false-negative trap | MEDIUM | `secure-enclave.md` |
 | `kSecAttrSynchronizable: true` + `ThisDeviceOnly` | Contradictory constraints | MEDIUM | `keychain-item-classes.md` |
@@ -169,7 +170,7 @@ When reviewing code, search for these patterns. Any match is a finding.
 
 ## Top-Level Review Checklist
 
-Use this checklist for a rapid sweep across all 14 domains. Each item maps to one or more reference files for deep-dive investigation. For domain-specific deep checks, use the Summary Checklist at the bottom of each reference file.
+Use this checklist for a rapid sweep across all 14 domains (items 1–11 follow reference files 1–11; items 12–14 cover files 12–14). Each item maps to one or more reference files for deep-dive investigation. For domain-specific deep checks, use the Summary Checklist at the bottom of each reference file.
 
 - [ ] **1. Secrets are in Keychain, not UserDefaults/plist/source** — No credentials, tokens, or cryptographic keys in `UserDefaults`, `Info.plist`, `.xcconfig`, hardcoded strings, or `NSCoding` archives. OWASP M9 (Insecure Data Storage) directly violated. → `common-anti-patterns.md` #1–2, `credential-storage-patterns.md`, `migration-legacy-stores.md`, `compliance-owasp-mapping.md`
 
@@ -192,6 +193,12 @@ Use this checklist for a rapid sweep across all 14 domains. Each item maps to on
 - [ ] **10. Certificate trust evaluation is current** — Uses `SecTrustEvaluateAsyncWithError` (not deprecated synchronous `SecTrustEvaluate`). Pinning strategy uses SPKI hash or `NSPinnedDomains` (not leaf certificate pinning which breaks on annual rotation). → `certificate-trust.md`
 
 - [ ] **11. macOS targets data protection keychain** — All macOS `SecItem*` calls include `kSecUseDataProtectionKeychain: true` (except Mac Catalyst / iOS-on-Mac where it's automatic). → `keychain-fundamentals.md`
+
+- [ ] **12. All 10 anti-patterns are swept** — The code is checked against every entry of `common-anti-patterns.md`, not only those that a failed item above points to. → `common-anti-patterns.md`
+
+- [ ] **13. Security code is testable and tested** — Keychain and crypto access sits behind a protocol that tests can mock, and Secure Enclave and biometric paths are tested on a device, not only in the simulator. → `testing-security-code.md`
+
+- [ ] **14. Compliance is mapped when required** — If the project needs OWASP MASVS or audit evidence, each finding names its M1/M3/M9/M10 category and MASTG test ID. Otherwise mark N/A. → `compliance-owasp-mapping.md`
 
 ---
 
@@ -235,7 +242,7 @@ These are the primary sources underpinning all reference files. When in doubt, d
 
 ### Common AI Mistakes — The 10 Most Likely Incorrect Outputs
 
-Before finalizing any output, scan for all 10. Each links to the reference file containing the correct pattern.
+Before finalizing any output, scan for all 10. Each links to the reference file containing the correct pattern. The Mistake numbers below are their own list: a `common-anti-patterns.md #N` citation means anti-pattern N of that file, which is a different item from Mistake N.
 Each entry is intentionally paired: `❌` incorrect generated behavior and `✅` corrective pattern to use instead.
 
 **Mistake #1 — Generating `LAContext.evaluatePolicy()` as the sole biometric gate.** AI produces the boolean-callback pattern where `evaluatePolicy` returns `success: Bool` and the app gates access on that boolean. The boolean exists in hookable user-space memory — Frida/objection bypass it with one command. **✅ Correct pattern:** Store a secret behind `SecAccessControl` with `.biometryCurrentSet`, retrieve via `SecItemCopyMatching`. → `biometric-authentication.md`
@@ -252,7 +259,7 @@ Each entry is intentionally paired: `❌` incorrect generated behavior and `✅`
 
 **Mistake #7 — Specifying explicit nonces for AES-GCM encryption.** AI creates a nonce manually and passes it to `AES.GCM.seal`. Manual nonce management invites reuse — a single reuse reveals the XOR of both plaintexts. CryptoKit generates a cryptographically random nonce automatically when you omit the parameter. **✅ Correct pattern:** Call `AES.GCM.seal(plaintext, using: key)` without a `nonce:` parameter. → `cryptokit-symmetric.md`, `common-anti-patterns.md` #6
 
-**Mistake #8 — Using raw ECDH shared secret as a symmetric key.** AI takes the output of `sharedSecretFromKeyAgreement` and uses it directly via `withUnsafeBytes`. Raw shared secrets have non-uniform distribution. CryptoKit's `SharedSecret` deliberately has no `withUnsafeBytes` — this code requires an unsafe workaround, which is a clear signal of misuse. **✅ Correct pattern:** Always derive via `sharedSecret.hkdfDerivedSymmetricKey(...)`. → `cryptokit-public-key.md`, `common-anti-patterns.md` #7
+**Mistake #8 — Using raw ECDH shared secret as a symmetric key.** AI takes the output of `sharedSecretFromKeyAgreement` and uses it directly via `withUnsafeBytes`. Raw shared secrets have non-uniform distribution. CryptoKit's `SharedSecret` deliberately has no `withUnsafeBytes` — this code requires an unsafe workaround, which is a clear signal of misuse. **✅ Correct pattern:** Always derive via `sharedSecret.hkdfDerivedSymmetricKey(...)`. → `cryptokit-public-key.md`
 
 **Mistake #9 — Claiming SHA-3 requires iOS 26.** AI conflates the post-quantum WWDC 2025 additions with the SHA-3 additions from 2024. SHA-3 family types were added in **iOS 18 / macOS 15**. iOS 26 introduced ML-KEM and ML-DSA, not SHA-3. **✅ Correct version tags:** SHA-3 → iOS 18+. ML-KEM/ML-DSA → iOS 26+. → `cryptokit-symmetric.md`
 

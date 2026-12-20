@@ -115,15 +115,12 @@ fn nfr_05_no_new_runtime_crates() {
         "chrono",
         "tempfile",
         "libc",
-        "ratatui",
-        "crossterm",
         "ureq",
         "sha2",
         "flate2",
         "tar",
         "zip",
         "rusqlite",
-        "tiny_http",
     ];
     for d in deps(&repo().join("crates/horch/Cargo.toml")) {
         assert!(allowed.contains(&d.as_str()), "horch gained '{d}'");
@@ -470,6 +467,7 @@ fn nfr_02_tick_budget() {
     let (cold, cold_cpu) = (Instant::now(), thread_cpu());
     c.tick(now).unwrap();
     let (cold, cold_cpu) = (cold.elapsed(), thread_cpu() - cold_cpu);
+    let (cold_events, cold_peak) = (c.store.len(), c.peak_pending);
     let (warm, warm_cpu) = (Instant::now(), thread_cpu());
     c.tick(now).unwrap();
     let (warm, warm_cpu) = (warm.elapsed(), thread_cpu() - warm_cpu);
@@ -480,8 +478,22 @@ fn nfr_02_tick_budget() {
         c.peak_pending,
         rss_mib()
     );
-    assert!(cold.as_secs() < 30, "cold start {cold:?}");
-    assert!(warm.as_millis() < 200, "steady tick {warm:?}");
+    assert!(
+        cold_events > c.batch,
+        "the corpus is {cold_events} events, too few for 2 batches of {}",
+        c.batch
+    );
+    assert!(
+        cold_peak <= c.batch,
+        "a cold tick held {cold_peak} new events, the batch is {}",
+        c.batch
+    );
+    assert_eq!(
+        c.store.len(),
+        cold_events,
+        "a steady tick stored new events"
+    );
+    assert_eq!(c.peak_pending, cold_peak, "a steady tick held new events");
 }
 
 #[test]

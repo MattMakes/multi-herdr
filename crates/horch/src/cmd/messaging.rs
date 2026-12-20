@@ -58,8 +58,8 @@ pub fn tell_answer(ctx: &RuntimeContext, role: &str, question: &str, text: &str)
         bail!("only the orchestrator answers a question with --answers; send a QUESTION: or NOTE: line instead");
     }
     match queue_as(ctx, sender, role, text, false, Some(question))? {
-        Some(outgoing) => outgoing.push().map(|_| ()),
-        None => Ok(()),
+        Queueing::New(outgoing) => outgoing.push().map(|_| ()),
+        Queueing::Earlier(_) => Ok(()),
     }
 }
 
@@ -78,9 +78,23 @@ pub fn tell_as(
         .then(|| delivery::start_push_budget(delivery::done_push_budget(&ctx.settings.faults)))
         .flatten();
     match queue_as(ctx, sender, role, text, false, None)? {
-        Some(outgoing) => outgoing.push(),
-        None => Ok(ReportStatus::Delivered),
+        Queueing::New(outgoing) => outgoing.push(),
+        Queueing::Earlier(status) => Ok(status),
     }
+}
+
+pub fn queue_for_orchestrator(ctx: &RuntimeContext, text: &str) -> Result<ReportStatus> {
+    let sender = Some(HORCH.to_string());
+    let line = match queue_as(ctx, sender, "orchestrator", text, false, None)? {
+        Queueing::New(line) => line,
+        Queueing::Earlier(status) => return Ok(status),
+    };
+    if line.courier_after {
+        super::mail::start_courier(ctx, line.mailbox.workspace_id())?;
+    }
+    Ok(ReportStatus::Queued(
+        "the courier types it when the pane is idle".into(),
+    ))
 }
 
 const HORCH: &str = "horch";
@@ -107,6 +121,19 @@ struct Outgoing<'a> {
     answers: Option<String>,
 }
 
+enum Queueing<'a> {
+    New(Box<Outgoing<'a>>),
+    Earlier(ReportStatus),
+}
+
+fn earlier(ctx: &RuntimeContext, workspace: &str, role: &str, id: &Id) -> ReportStatus {
+    if Mail::for_role(&ctx.paths.state_root, workspace, role).is_unread(id) {
+        ReportStatus::Queued("it is in the mailbox already, and not acknowledged".into())
+    } else {
+        ReportStatus::Delivered
+    }
+}
+
 fn queue_as<'a>(
     ctx: &'a RuntimeContext,
     sender: Option<String>,
@@ -114,7 +141,7 @@ fn queue_as<'a>(
     text: &str,
     take_back: bool,
     answers: Option<&str>,
-) -> Result<Option<Outgoing<'a>>> {
+) -> Result<Queueing<'a>> {
     let mailbox = Mailbox::resolve_in(&PaneHost::of(ctx).until(delivery::push_deadline()), ctx)
         .context("horch tell must run inside a herdr pane, or with HORCH_WORKSPACE_ID set")?;
     let herdr =
@@ -157,7 +184,8 @@ fn queue_as<'a>(
             Courier::pick(courier_now, take_back),
         )?;
         if enqueued.already_published {
-            return Ok(None);
+            let status = earlier(ctx, mailbox.workspace_id(), role, &enqueued.id);
+            return Ok(Queueing::Earlier(status));
         }
         let id = enqueued.id;
         line = message::with_mail_id(&line, from, &id.short());
@@ -169,7 +197,7 @@ fn queue_as<'a>(
             );
         }
     }
-    Ok(Some(Outgoing {
+    Ok(Queueing::New(Box::new(Outgoing {
         ctx,
         herdr,
         mailbox,
@@ -181,7 +209,7 @@ fn queue_as<'a>(
         queued,
         courier_after: durable && !courier_now,
         answers: question.map(|q| q.id.as_str().to_string()),
-    }))
+    })))
 }
 
 fn open_question(
@@ -231,8 +259,8 @@ fn render_line(
     if text.chars().count() <= message::MAX_INLINE {
         return Ok(text);
     }
-    let path = message::spool(
-        &message::spool_dir(&ctx.paths.state_root, workspace),
+    let path = message::spool_long(
+        &ctx.paths.state_root,
         workspace,
         sender.unwrap_or("orchestrator"),
         role,
@@ -291,6 +319,8 @@ impl Outgoing<'_> {
         let herdr = self.herdr.clone().until(delivery::push_deadline());
         let mail = Mail::under(&self.ctx.paths.state_root, self.mailbox.workspace_id());
         let to_orchestrator = self.role == "orchestrator";
+        let gone = self.target.is_none()
+            && ledger_role_ended(self.ctx, self.mailbox.workspace_id(), &self.role);
         let login = self.durable
             && to_orchestrator
             && super::mail::check_login(&herdr, &self.mailbox, &mail)?;
@@ -336,10 +366,22 @@ impl Outgoing<'_> {
                 Err(error) => ReportStatus::Queued(format!("{error:#}")),
             });
         }
-        pushed?;
-        if let Some(id) = &self.answers {
-            mail.close_question(id)?;
-            sync_question_waits(self.ctx, self.mailbox.workspace_id())?;
+        let Some(id) = &self.answers else {
+            pushed?;
+            return Ok(ReportStatus::Delivered);
+        };
+        let undelivered = pushed.is_err() && gone;
+        if !undelivered {
+            pushed?;
+        }
+        let closed = mail.close_question(id)?;
+        sync_question_waits(self.ctx, self.mailbox.workspace_id())?;
+        if let Some(q) = closed.filter(|_| undelivered) {
+            eprintln!(
+                "horch tell: {} is not registered; question #{} is closed without delivery",
+                self.role,
+                q.id.short()
+            );
         }
         Ok(ReportStatus::Delivered)
     }
@@ -388,12 +430,16 @@ fn try_relay(tell: &Tell, mut line: String) -> Result<Option<String>> {
     let from = tell.sender.unwrap_or("orchestrator");
     match channel::send(&socket, from, &line, delivery::capped(send_timeout())) {
         Ok(()) => return Ok(None),
-        Err(error) if tell.sender.is_some() && channel::is_live(&socket) => {
+        Err(error) if tell.sender.is_some() && relay_answered_or_live(&error, &socket) => {
             bail!("the channel relay did not take or confirm the message ({error}); the courier redelivers it through the relay")
         }
-        Err(channel::SendError::NotDelivered(error)) if socket.exists() => eprintln!(
-            "horch tell: the channel relay did not take the message ({error}); typing it instead"
-        ),
+        Err(channel::SendError::NotDelivered(error) | channel::SendError::Refused(error))
+            if socket.exists() =>
+        {
+            eprintln!(
+                "horch tell: the channel relay did not take the message ({error}); typing it instead"
+            );
+        }
         Err(channel::SendError::Unconfirmed(error)) => {
             eprintln!(
                 "horch tell: the channel relay did not confirm the message ({error}); typing it again with a duplicate warning"
@@ -403,6 +449,10 @@ fn try_relay(tell: &Tell, mut line: String) -> Result<Option<String>> {
         Err(_) => {}
     }
     Ok(Some(line))
+}
+
+fn relay_answered_or_live(error: &channel::SendError, socket: &std::path::Path) -> bool {
+    matches!(error, channel::SendError::Refused(_)) || channel::is_live(socket)
 }
 
 fn send_timeout() -> std::time::Duration {
@@ -517,7 +567,7 @@ pub fn inbox(ctx: &RuntimeContext, roles_only: bool, peek: bool) -> Result<()> {
     }
     if let Some(role) = ctx.worker.as_ref().and_then(|w| w.role.as_deref()) {
         let mail = Mail::to_role(&ctx.paths.state_root, mailbox.workspace_id(), role);
-        return print_mail(&mail, peek);
+        return print_mail(&mail, &Reader::new(ctx, &mailbox, role), peek);
     }
     print_orchestrator_mail(ctx, &herdr, &mailbox, peek)
 }
@@ -540,8 +590,32 @@ fn print_orchestrator_mail(
     }
     print_mail(
         &Mail::under(&ctx.paths.state_root, mailbox.workspace_id()),
+        &Reader::new(ctx, mailbox, "orchestrator"),
         peek || !seat,
     )
+}
+
+struct Reader<'a> {
+    state_root: &'a std::path::Path,
+    workspace: &'a str,
+    role: &'a str,
+}
+
+impl<'a> Reader<'a> {
+    fn new(ctx: &'a RuntimeContext, mailbox: &'a Mailbox, role: &'a str) -> Self {
+        Reader {
+            state_root: &ctx.paths.state_root,
+            workspace: mailbox.workspace_id(),
+            role,
+        }
+    }
+
+    fn line(&self, mail: &horch_core::messaging::mail::Message) -> String {
+        match message::full_text(self.state_root, self.workspace, self.role, &mail.text) {
+            Some(text) => message::with_mail_id(&text, &mail.from, &mail.id.short()),
+            None => mail.line(),
+        }
+    }
 }
 
 fn may_acknowledge(
@@ -570,10 +644,10 @@ pub fn ack_role_mail(ctx: &RuntimeContext, role: &str) {
     }
 }
 
-fn print_mail(mail: &Mail, peek: bool) -> Result<()> {
+fn print_mail(mail: &Mail, reader: &Reader, peek: bool) -> Result<()> {
     let pending = mail.pending()?;
     for message in &pending {
-        output::println(&message.line());
+        output::println(&reader.line(message));
         if !peek {
             mail.ack(&message.id)?;
         }
@@ -736,12 +810,13 @@ pub(crate) fn note_check(src: &Sources, record_id: &str) -> Result<Option<String
     };
     let tokens = tokens.to_string();
     let threshold = row.threshold.to_string();
-    let handoff = policy::handoff_path(&row.record.role);
+    let handoff = context::record_handoff(src.ctx, &row.record);
+    let handoff = handoff.to_string_lossy();
     let vars = BTreeMap::from([
         ("role", row.record.role.as_str()),
         ("tokens", tokens.as_str()),
         ("threshold", threshold.as_str()),
-        ("handoff", handoff.as_str()),
+        ("handoff", handoff.as_ref()),
     ]);
     let line = prompts::context_message(src.roster, key, &vars)?;
     context::warn_unrecorded(
@@ -1068,7 +1143,11 @@ impl DoneSteps for CliDone<'_> {
 
     fn queue_report(&self, line: &str) -> Result<()> {
         let sender = self.ctx.worker.as_ref().and_then(|w| w.role.clone());
-        *self.outgoing.borrow_mut() = queue_as(self.ctx, sender, "orchestrator", line, true, None)?;
+        *self.outgoing.borrow_mut() =
+            match queue_as(self.ctx, sender, "orchestrator", line, true, None)? {
+                Queueing::New(outgoing) => Some(*outgoing),
+                Queueing::Earlier(_) => None,
+            };
         Ok(())
     }
 
@@ -1157,16 +1236,20 @@ fn claim_line(
 }
 
 pub fn register(ctx: &mut RuntimeContext, role: &str) -> Result<()> {
-    let (mailbox, pane_id, _lock) = super::recipes::register_pane(
+    let (mailbox, pane_id, lock) = super::recipes::register_pane(
         ctx,
         role,
         &super::recipes::PaneIdentity::default(),
         role == "orchestrator",
     )?;
+    drop(lock);
     println!(
         "registered {role} as {pane_id} in {}",
         mailbox.dir().display()
     );
+    if role == "orchestrator" {
+        super::taskledger_claim::at_register(ctx);
+    }
     if role == "orchestrator"
         && !Mail::under(&ctx.paths.state_root, mailbox.workspace_id())
             .pending()?
@@ -1231,6 +1314,17 @@ fn ledger_role_state(ctx: &RuntimeContext, workspace: &str, role: &str) -> Strin
         return String::new();
     };
     horch_core::taskledger::workers::role_state(store.conn(), workspace, role).unwrap_or_default()
+}
+
+fn ledger_role_ended(ctx: &RuntimeContext, workspace: &str, role: &str) -> bool {
+    if !ctx.paths.ledger_db.exists() {
+        return false;
+    }
+    horch_core::taskledger::open(ctx)
+        .and_then(|store| {
+            horch_core::taskledger::workers::role_ended(store.conn(), workspace, role)
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -1712,12 +1806,22 @@ mod tests {
         use super::super::context::testkit::*;
         use super::super::*;
 
+        fn sonnet_handoff(w: &World) -> String {
+            w.ctx
+                .paths
+                .state_root
+                .join("handoffs/w1/sonnet-1-whats-next.md")
+                .display()
+                .to_string()
+        }
+
         fn sonnet_warning(w: &World) -> String {
+            let handoff = sonnet_handoff(w);
             let vars = BTreeMap::from([
                 ("role", "sonnet-1"),
                 ("tokens", "311225"),
                 ("threshold", "300000"),
-                ("handoff", "ai_docs/handoffs/sonnet-1-whats-next.md"),
+                ("handoff", handoff.as_str()),
             ]);
             prompts::context_message(&w.roster, "warning", &vars).unwrap()
         }
@@ -1732,18 +1836,19 @@ mod tests {
             let w = World::new();
             w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(OVER));
             let first = note_in(&w, "r-1", "step 1 done");
+            let handoff = sonnet_handoff(&w);
             assert_eq!(
-                first.as_deref(),
-                Some(
+                first,
+                Some(format!(
                     "NOTE: Context warning. Your context is 311225 tokens. Your threshold is \
                      300000 tokens. This horch note call is your stopping point. Do not start \
-                     new work. Write ai_docs/handoffs/sonnet-1-whats-next.md with the \
+                     new work. Write {handoff} with the \
                      horch:handoff skill. Then run: horch note \"handoff: \
-                     ai_docs/handoffs/sonnet-1-whats-next.md\". Then send: horch tell \
+                     {handoff}\". Then send: horch tell \
                      orchestrator \"[sonnet-1] NOTE: COMPACT-READY \
-                     ai_docs/handoffs/sonnet-1-whats-next.md\". Then end your turn. If DONE WHEN \
+                     {handoff}\". Then end your turn. If DONE WHEN \
                      is met, run horch ledger finish, then horch ledger done (or horch done) instead."
-                )
+                ))
             );
             assert_eq!(first, Some(sonnet_warning(&w)));
             assert_eq!(note_in(&w, "r-1", "step 2 done"), None);

@@ -1,0 +1,314 @@
+exit 0
+--- stdout
+{
+  "schema_version": 1,
+  "step": "code",
+  "produced_by": "ddd-code",
+  "produced_at": "<NOW>",
+  "mode": "auto",
+  "depth": "light",
+  "inputs": [
+    "ddd/manifest.json",
+    "ddd/01-understand/understand.json",
+    "ddd/02-discover/discover.json",
+    "ddd/03-decompose/decompose.json",
+    "ddd/04-strategize/strategize.json",
+    "ddd/05-connect/connect.json",
+    "ddd/06-organise/organise.json",
+    "ddd/08-define/define.json",
+    "ddd/glossary.md",
+    "ddd/08-define/subscriptions/bounded-context-canvas.md",
+    "ddd/08-define/billing/bounded-context-canvas.md",
+    "ddd/08-define/fulfilment/bounded-context-canvas.md"
+  ],
+  "assumptions": [
+    {
+      "id": "A1",
+      "text": "Persistence not detected; adapters assume postgres",
+      "confidence": "low"
+    },
+    {
+      "id": "A2",
+      "text": "Module paths follow the go default convention from references/lang-go.md (multi-deployable layout)",
+      "confidence": "medium"
+    },
+    {
+      "id": "A3",
+      "text": "'fulfilment' commands from Packer enter over HTTP \u2014 no flow step names a transport",
+      "confidence": "medium"
+    }
+  ],
+  "open_questions": [],
+  "language": "go",
+  "framework": "none",
+  "architecture_style": "hexagonal",
+  "contexts": [
+    {
+      "context": "subscriptions",
+      "implementation_pattern": "domain-model",
+      "deployable": "app",
+      "module_path": "services/app/internal/subscriptions",
+      "aggregates": [
+        {
+          "id": "subscription",
+          "name": "Subscription",
+          "root_entity": "Subscription",
+          "entities": [],
+          "value_objects": [],
+          "invariants": [],
+          "commands": [
+            "start-subscription",
+            "choose-meals"
+          ],
+          "events": [
+            "subscription-started",
+            "meals-chosen"
+          ],
+          "state_transitions": [],
+          "canvas_path": "ddd/09-code/subscriptions/aggregate-canvas-subscription.md"
+        }
+      ],
+      "domain_services": [],
+      "application_services": [
+        {
+          "name": "StartSubscription",
+          "command": "start-subscription",
+          "description": "Start Subscription (actor: Subscriber) \u2192 emits subscription-started"
+        },
+        {
+          "name": "ChooseMeals",
+          "command": "choose-meals",
+          "description": "Choose Meals (actor: Subscriber) \u2192 emits meals-chosen"
+        }
+      ],
+      "ports": [
+        {
+          "name": "SubscriptionsCommands",
+          "kind": "driving",
+          "description": "use cases StartSubscription, ChooseMeals; driven by Subscriber via http"
+        },
+        {
+          "name": "SubscriptionsQueries",
+          "kind": "driving",
+          "description": "read models WeeklyMenu"
+        },
+        {
+          "name": "SubscriptionRepository",
+          "kind": "driven",
+          "description": "load/save Subscription by id; optimistic concurrency"
+        },
+        {
+          "name": "EventPublisher",
+          "kind": "driven",
+          "description": "publishes meals-chosen (delivery: at-least-once); edges: meals-chosen \u2192 billing via in-process"
+        }
+      ],
+      "adapters": [
+        {
+          "port": "SubscriptionsCommands",
+          "implementation": "HttpSubscriptionsController"
+        },
+        {
+          "port": "SubscriptionsQueries",
+          "implementation": "HttpSubscriptionsQueryController"
+        },
+        {
+          "port": "SubscriptionRepository",
+          "implementation": "InMemorySubscriptionRepository"
+        },
+        {
+          "port": "SubscriptionRepository",
+          "implementation": "PostgresSubscriptionRepository"
+        },
+        {
+          "port": "EventPublisher",
+          "implementation": "InMemoryEventPublisher"
+        },
+        {
+          "port": "EventPublisher",
+          "implementation": "InProcessEventPublisher"
+        }
+      ],
+      "read_models": [
+        {
+          "name": "WeeklyMenu",
+          "source_events": []
+        }
+      ],
+      "tests": [
+        {
+          "invariant": "contract: meals-chosen",
+          "test": "published meals-chosen carries exactly subscriptionId, week, recipeIds (connect.json payload) and nothing consumers did not ask for"
+        }
+      ],
+      "design_path": "ddd/09-code/subscriptions/design.md"
+    },
+    {
+      "context": "billing",
+      "implementation_pattern": "transaction-script",
+      "deployable": "app",
+      "module_path": "services/app/internal/billing",
+      "aggregates": [],
+      "domain_services": [],
+      "application_services": [
+        {
+          "name": "ChargeWeek",
+          "command": "charge-week",
+          "description": "Charge Week (policy-triggered) \u2192 emits week-charged"
+        },
+        {
+          "name": "ChargeCard",
+          "command": "charge-card",
+          "description": "Billing asks the payment provider to charge the subscriber's card for the week"
+        }
+      ],
+      "ports": [
+        {
+          "name": "BillingCommands",
+          "kind": "driving",
+          "description": "use cases ChargeWeek, ChargeCard; driven by policies via policies only"
+        },
+        {
+          "name": "BillingEventHandlers",
+          "kind": "driving",
+          "description": "reacts to meals-chosen (policies charge-on-choice); transports: meals-chosen from subscriptions via in-process"
+        },
+        {
+          "name": "BillingStore",
+          "kind": "driven",
+          "description": "data access for the transaction-script use cases (tables/records of this context only)"
+        },
+        {
+          "name": "EventPublisher",
+          "kind": "driven",
+          "description": "publishes week-charged (delivery: at-least-once); edges: week-charged \u2192 fulfilment via message-bus"
+        },
+        {
+          "name": "StripeGateway",
+          "kind": "driven",
+          "description": "anti-corruption layer to Stripe \u2014 rename by purpose (e.g. PaymentGateway); translate their model to ours here"
+        }
+      ],
+      "adapters": [
+        {
+          "port": "BillingEventHandlers",
+          "implementation": "InProcessBillingEventConsumer"
+        },
+        {
+          "port": "BillingStore",
+          "implementation": "InMemoryBillingStore"
+        },
+        {
+          "port": "BillingStore",
+          "implementation": "PostgresBillingStore"
+        },
+        {
+          "port": "EventPublisher",
+          "implementation": "InMemoryEventPublisher"
+        },
+        {
+          "port": "EventPublisher",
+          "implementation": "MessageBusEventPublisher"
+        },
+        {
+          "port": "StripeGateway",
+          "implementation": "FakeStripeGateway"
+        },
+        {
+          "port": "StripeGateway",
+          "implementation": "HttpStripeGateway"
+        }
+      ],
+      "read_models": [],
+      "tests": [
+        {
+          "invariant": "contract: week-charged",
+          "test": "published week-charged carries exactly subscriptionId, week (connect.json payload) and nothing consumers did not ask for"
+        },
+        {
+          "invariant": "idempotent: meals-chosen",
+          "test": "handling meals-chosen twice (same message id) has the same effect as once"
+        }
+      ],
+      "design_path": "ddd/09-code/billing/design.md"
+    },
+    {
+      "context": "fulfilment",
+      "implementation_pattern": "active-record",
+      "deployable": "warehouse",
+      "module_path": "services/warehouse/internal/fulfilment",
+      "aggregates": [],
+      "domain_services": [],
+      "application_services": [
+        {
+          "name": "PackBox",
+          "command": "pack-box",
+          "description": "Pack Box (actor: Packer) \u2192 emits box-packed"
+        },
+        {
+          "name": "ShipBox",
+          "command": "ship-box",
+          "description": "Ship Box (actor: Packer) \u2192 emits box-shipped"
+        }
+      ],
+      "ports": [
+        {
+          "name": "FulfilmentCommands",
+          "kind": "driving",
+          "description": "use cases PackBox, ShipBox; driven by Packer via http"
+        },
+        {
+          "name": "FulfilmentEventHandlers",
+          "kind": "driving",
+          "description": "reacts to week-charged (policies pack-on-charge); transports: week-charged from billing via message-bus"
+        },
+        {
+          "name": "FulfilmentStore",
+          "kind": "driven",
+          "description": "data access for the active-record use cases (tables/records of this context only)"
+        }
+      ],
+      "adapters": [
+        {
+          "port": "FulfilmentCommands",
+          "implementation": "HttpFulfilmentController"
+        },
+        {
+          "port": "FulfilmentEventHandlers",
+          "implementation": "MessageBusFulfilmentEventConsumer"
+        },
+        {
+          "port": "FulfilmentStore",
+          "implementation": "InMemoryFulfilmentStore"
+        },
+        {
+          "port": "FulfilmentStore",
+          "implementation": "PostgresFulfilmentStore"
+        }
+      ],
+      "read_models": [],
+      "tests": [
+        {
+          "invariant": "idempotent: week-charged",
+          "test": "handling week-charged twice (same message id) has the same effect as once"
+        }
+      ],
+      "design_path": "ddd/09-code/fulfilment/design.md"
+    }
+  ],
+  "coined_terms": [],
+  "scaffold": {
+    "generated": false,
+    "root": "services/",
+    "files": []
+  },
+  "handoff": {
+    "plan_path": "ddd/09-code/implementation-plan.md",
+    "suggested_next": [
+      "software:create-plan",
+      "software:tdd"
+    ]
+  },
+  "deprecated": []
+}
+--- stderr

@@ -19,7 +19,7 @@ use horch_core::workspace::PaneHost;
 use crate::output;
 
 mod collector;
-mod server;
+pub(crate) mod server;
 mod status;
 
 use collector::Running;
@@ -520,11 +520,16 @@ fn open(ctx: &RuntimeContext) -> Result<ExitCode> {
         return Ok(ExitCode::FAILURE);
     };
     output::println(&url);
+    open_in_browser(ctx, &url)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn open_in_browser(ctx: &RuntimeContext, url: &str) -> Result<()> {
     let (program, mut args) = match &ctx.settings.browser_bin {
         Some(bin) => (bin.clone(), Vec::new()),
         None => default_browser(),
     };
-    args.push(url);
+    args.push(url.to_string());
     let status = std::process::Command::new(&program)
         .args(&args)
         .stdin(std::process::Stdio::null())
@@ -533,7 +538,7 @@ fn open(ctx: &RuntimeContext) -> Result<ExitCode> {
     if !status.success() {
         bail!("{} exited with {status}", program.display());
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import pools from '../ui/views/pools.js';
 
@@ -193,9 +194,49 @@ test('the view shows 1 card per pool', () => {
   assert.equal(markup.split('<section class="card pool-card"').length - 1, 3);
 });
 
-for (const state of ['ok', 'tight', 'exhausted', 'cooling', 'broken', 'unknown']) {
-  test(`the state legend shows ${state}`, () => assert.match(renderPools().split('aria-label="Pool states"')[1], new RegExp(`state-${state}`)));
-}
+const summaryOf = markup => markup.split('<section class="card pool-card"')[0].split('Closest limits')[1] ?? '';
+const summaryCells = (summary, pool) =>
+  [...(summary.split(`aria-label="Go to pool ${pool}"`)[1] ?? '').split('</tr>')[0].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(match => match[1]);
+
+test('the summary table has 1 row per pool before the cards', () => {
+  const summary = summaryOf(renderPools());
+  assert.equal(summary.split('data-action="jump"').length - 1, 3);
+  assert.doesNotMatch(renderPools(), /aria-label="Pool states"/);
+});
+
+test('a summary row shows the state, the worst window, its pace and its time to reset', () => {
+  const cells = summaryCells(summaryOf(renderPools()), 'claude');
+  assert.match(cells[0], /state state-tight/);
+  assert.deepEqual(cells.slice(1), ['85.0%', '1.43×', '2d 20h']);
+});
+
+test('a summary row of a pool without windows shows dashes', () => {
+  assert.deepEqual(summaryCells(summaryOf(renderPools()), 'opencode-zen').slice(1), ['—', '—', '—']);
+});
+
+const summaryHeads = summary => [...summary.matchAll(/data-sort="pool-summary"[^>]*>([^<]*)</g)].map(match => match[1]);
+const NARROW_CSS = readFileSync(new URL('../ui/styles.css', import.meta.url), 'utf8').split('@media (max-width: 540px)')[1] ?? '';
+
+test('the summary table uses short labels and hides Until reset at 540px or less', () => {
+  const heads = summaryHeads(summaryOf(renderPools()));
+  assert.deepEqual(heads, ['Pool', 'State', 'Worst %', 'Pace', 'Until reset']);
+  assert.match(NARROW_CSS, /\[aria-label="pool-summary table"\] :is\(th, td\):nth-child\(5\) \{ display: none \}/);
+});
+
+test('each summary row jumps to its own card', () => {
+  const markup = renderPools();
+  const target = summaryOf(markup).split('aria-label="Go to pool codex"')[0].match(/data-target="([^"]*)"[^>]*$/)[1];
+  assert.match(cardOf(markup, 'codex'), new RegExp(`id="${target}" tabindex="-1"`));
+});
+
+const recordCard = calls => ({ scrollIntoView: options => calls.push(['scroll', options]), focus: options => calls.push(['focus', options]) });
+const docWith = (wanted, card) => ({ getElementById: id => id === wanted ? card : null });
+
+test('the jump action scrolls to the card and focuses it', () => {
+  const calls = [];
+  pools.actions.jump({ ownerDocument: docWith('pool-card-1', recordCard(calls)), dataset: { target: 'pool-card-1' } });
+  assert.deepEqual(calls, [['scroll', { block: 'start' }], ['focus', { preventScroll: true }]]);
+});
 
 test('the pool filter keeps only the cards of the selected pools', () => {
   const markup = renderPools({ filters: [['pool', 'codex']] });
@@ -450,9 +491,60 @@ test('an SSE frame reloads the view only when the pools or overrides change', as
 const EPOCH_WINDOW = { name: '5h', minutes: 300, scope_model: 'gpt-oss', used: 0, resets_at: '1970-01-01T00:00:00Z' };
 
 test('an epoch reset time shows as unknown, not as a passed reset', () => {
-  const card = cardOf(renderPools({ pools: { google: { state: 'ok', windows: [EPOCH_WINDOW] } } }), 'google');
+  const card = cardOf(renderPools({ pools: { google: { state: 'ok', windows: [{ ...EPOCH_WINDOW, used: 0.2 }] } } }), 'google');
   assert.doesNotMatch(card, /Reset passed|1970|Jan 1/);
   assert.match(card, /Resets —/);
+});
+
+const IDLE_OPUS = { ...EPOCH_WINDOW, name: '7d', minutes: 10080, scope_model: 'opus', resets_at: null };
+const GOOGLE = { state: 'ok', windows: [IDLE_OPUS, { ...window5h, scope_model: 'gemini' }, EPOCH_WINDOW, { ...window7d, manual: false, scope_model: 'argon' }] };
+const windowTitles = card => [...card.matchAll(/<h3>([^<]*) window<\/h3>/g)].map(match => match[1]);
+
+test('a window with no usage and no reset time folds into 1 note line', () => {
+  const card = cardOf(renderPools({ pools: { google: GOOGLE } }), 'google');
+  assert.match(card, /<p class="note">No usage and no reset time: 7d · opus, 5h · gpt-oss<\/p>/);
+  assert.deepEqual(windowTitles(card), ['7d · argon', '5h · gemini']);
+});
+
+test('the active windows of a card are sorted by used, high to low', () => {
+  assert.deepEqual(windowTitles(cardOf(renderPools(), 'claude')), ['7d', '5h', '7d · fable']);
+});
+
+test('a pool card shows 1 burn legend with line samples, after its windows', () => {
+  const card = cardOf(renderPools(), 'claude');
+  assert.equal(card.split('class="lineup note burn-legend"').length - 1, 1);
+  assert.ok(card.indexOf('burn-legend') > card.lastIndexOf('pool-window'));
+  assert.equal(card.split('class="legend-line').length - 1, 4);
+  assert.match(card, /legend-line swatch-cooling[^]*?stroke-dasharray="2 3"[^]*?Reset<\/span>/);
+});
+
+test('a card with no active window puts the top teammates above the idle note', () => {
+  const card = cardOf(renderPools({ pools: { claude: { state: 'ok', windows: [IDLE_OPUS] } } }), 'claude');
+  assert.ok(card.indexOf('Top teammates by spend') < card.indexOf('No usage and no reset time'));
+  assert.doesNotMatch(card, /burn-legend|pool-window/);
+});
+
+test('a card with active windows puts the windows above the top teammates', () => {
+  const card = cardOf(renderPools(), 'claude');
+  assert.ok(card.indexOf('pool-window') < card.indexOf('Top teammates by spend'));
+});
+
+test('a no signal reason is written once', () => {
+  const card = cardOf(renderPools({ pools: { local: { state: 'ok', windows: [], reason: 'no signal (no quota endpoint exists)' } } }), 'local');
+  assert.match(card, /<p class="note">No quota signal \(no quota endpoint exists\)<\/p>/);
+});
+
+test('a window header shows the reset time and not a repeat of the used value', () => {
+  const part = windowOf(cardOf(renderPools(), 'claude'), '5h window');
+  assert.match(part, /<span class="meta">Resets Dec 1 20:00Z<\/span>/);
+  assert.doesNotMatch(part, /Probe/);
+});
+
+test('the override dialog has no visible Percent label', () => {
+  const { ctx, log } = fakeContext();
+  pools.actions.setUsage(button('claude', 'setUsage'), ctx);
+  assert.doesNotMatch(log.dialogs[0][0], />Percent</);
+  assert.match(log.dialogs[0][0], /aria-label="5h window percent"/);
 });
 
 const CUSTOM_WINDOW = { name: '4320m', minutes: 4320, scope_model: null, used: 0.12, resets_at: null, manual: true };

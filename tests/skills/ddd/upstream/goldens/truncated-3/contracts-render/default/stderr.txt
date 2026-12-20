@@ -1,0 +1,1 @@
+error: <DDD_DIR>/10-contracts/contracts.json not found — run ddd contracts prefill first

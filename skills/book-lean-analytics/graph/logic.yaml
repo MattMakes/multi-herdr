@@ -1,0 +1,127 @@
+schema_version: 1
+skill: book-lean-analytics
+source_digest: "sha256:dfbbdb20364dc088e0c1c964e5354127c9787b0efb94b4c9fe798f32ca24d008"
+kind: procedure
+category: product
+intent: >-
+  Keep only the startup and product metrics that change a decision. It audits
+  each metric with 4 checks, names the business model and growth stage, picks
+  1 focus metric with a guard, writes a dated target with hit and miss
+  responses and a guard limit, and grades the setup from 0 to 10. Follow-ups
+  cover benchmarks, cohorts and segments, the definition sheet and focus metric swaps.
+triggers:
+  - phrase: "which KPIs should our startup track"
+    when: "someone asks what a startup or a feature should measure"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "is this a vanity metric"
+    when: "a dashboard needs an audit for flattering totals"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "choose one north star metric"
+    when: "someone needs 1 focus metric and its guard"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "target for churn, retention or conversion"
+    when: "someone wants a target, baseline or benchmark for a product number"
+    depth: 0
+    source: {file: SKILL.md, section: When to use it}
+  - phrase: "find our growth stage"
+    when: "the focus metric depends on which stage's exit proof is missing"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Find the growth stage}
+  - phrase: "read a cohort table or split by segment"
+    when: "a follow-up asks about cohorts, segments or correlation"
+    depth: 1
+    source: {file: SKILL.md, section: 7. Answer follow-ups}
+skill_links:
+  - type: composes_with
+    target: book-lean-startup
+    reason: "book-lean-startup covers the experiment loop and the change of direction; this skill covers only what to measure."
+scenes:
+  - id: acquire
+    type: ACQUIRE
+    goal: "Know the metrics, the business and the traction."
+    entry_conditions: ["a request about startup or product metrics"]
+    exit_conditions: ["the metric list, the offer and the traction evidence are known or assumed"]
+    steps:
+      - id: collect-facts
+        when: "the request arrives"
+        do: "Ask for the metric list or dashboard, what the product sells and to whom, and the traction so far, or state the assumption made. A fleet worker sends the questions to the orchestrator."
+        check: "model and stage evidence exist or the assumption is stated"
+        source: {file: SKILL.md, section: 1. Collect the facts}
+      - id: stop-on-disagreement
+        when: "only if the team disagrees about the model or the stage"
+        do: "Stop before any focus metric, target or grade and say the team must first settle which business risk matters most."
+        check: "no focus metric, target or grade is given before the disagreement is settled"
+        needs: [collect-facts]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1. Collect the facts}
+  - id: reason
+    type: REASON
+    goal: "Audit the metrics and choose the focus metric, guard and target."
+    entry_conditions: ["the facts are collected"]
+    exit_conditions: ["a full review has the audit, model, stage, focus metric, guard and target; a single request has its one answer"]
+    steps:
+      - id: audit-metrics
+        when: "a metric list exists"
+        do: "Run each metric through the comparative, clear, ratio and decisive checks, retire it on 2 fails or a failed decisive check, and replace counts with rates."
+        check: "each metric is kept or retired with a reason"
+        needs: [collect-facts]
+        source: {file: SKILL.md, section: 2. Audit each metric}
+      - id: name-model
+        when: "the offer is known"
+        do: "Assign 1 of the 6 models, choose the primary model of a hybrid by which failure would kill the company, and list its standard ratios. If none fits, say so and derive ratios from how the business earns money."
+        check: "1 primary model is named, or the business is stated to be outside the 6"
+        needs: [collect-facts]
+        source: {file: SKILL.md, section: 3. Name the business model}
+      - id: find-stage
+        when: "the model is named"
+        do: "Walk the 5 stages in order and stop at the first one whose exit proof is missing. Skip referral when users are unlikely to recruit others; when stages 1 to 4 are passed or skipped, the stage is expansion."
+        check: "the stage rests on exit proof, not on time, funding or some revenue"
+        needs: [name-model]
+        source: {file: SKILL.md, section: 4. Find the growth stage}
+      - id: choose-focus-and-guard
+        when: "the model and stage are known"
+        do: "Read the candidate for the pair, fit its core action to real value, run the 4 checks, and pick the guard that would reveal harmful gaming."
+        check: "1 focus metric and 1 guard exist"
+        needs: [find-stage]
+        source: {file: SKILL.md, section: 5. Choose the focus metric and its guard}
+      - id: write-target
+        when: "the focus metric is chosen"
+        do: "Write a number, a date, the hit response, the miss response and a guard limit with its breach response, based on the measured baseline, a cited comparable benchmark if any and the business need."
+        check: "the target has all 5 parts"
+        needs: [choose-focus-and-guard]
+        source: {file: SKILL.md, section: 6. Write the target}
+      - id: answer-follow-ups
+        when: "only if the user asks about benchmarks, cohorts, the definition sheet or a focus metric swap"
+        do: "Answer from the matching reference file, and refuse a swap whose only reason is a bad value near the deadline."
+        check: "each outside benchmark is cited and comparable"
+        needs: [collect-facts]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 7. Answer follow-ups}
+  - id: finalize
+    type: FINALIZE
+    goal: "Grade the setup and give the full review."
+    entry_conditions: ["the reasoning steps are done"]
+    exit_conditions: ["the review lists each part or says in 1 line why it is left out"]
+    steps:
+      - id: grade-setup
+        when: "a full review or a grade was asked for and no disagreement is open"
+        do: "Give a whole number from 0 to 10 by the bands and list the steps that bring the setup to 10."
+        check: "the score is an integer from 0 to 10 with steps to 10"
+        needs: [collect-facts]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 8. Grade the setup}
+      - id: write-review
+        when: "the setup is graded"
+        do: "Give the score, model and stage with proof, focus metric with guard, the target, and each vanity total with its replacement."
+        check: "each part is present or its absence is stated in 1 line"
+        needs: [grade-setup]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output of a full review}
+findings: []

@@ -1,0 +1,10 @@
+exit 0
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+1 warning(s):
+  W code.json lists coined_terms but glossary.md does not exist
+
+RESULT: OK
+--- stderr

@@ -122,7 +122,10 @@ grid is exact: `beats_sec[k] = k * P`.
 ## 3. Cue map to SFX bus
 
 Read cues from these sources. Write each placed event into
-`audio/sfx-cues.json` as `{ "time_sec", "kind", "scene_id", "gain_db" }`.
+`audio/sfx-cues.json` as
+`{ "time_sec", "kind", "scene_id", "gain_db", "sync", "start_sec" }`. `sync` is
+`onset`, `peak` or `end`; `start_sec` is `time_sec` minus that point of the file,
+measured with `check_audio.py --measure-sfx audio/sfx` (SKILL.md step 4).
 
 | Source | Field | SFX | Offset |
 | --- | --- | --- | --- |
@@ -177,9 +180,14 @@ ffmpeg -hide_banner -v error -y -i audio/music.wav -i audio/vo-bus.wav -i audio/
 [1:a]asplit=2[vo][key];\
 [0:a]volume=-6dB[bed];\
 [bed][key]sidechaincompress=threshold=0.02:ratio=8:attack=30:release=250[duck];\
-[duck][vo][2:a]amix=inputs=3:duration=first:normalize=0,aformat=channel_layouts=stereo[m]" \
-  -map "[m]" -ar 48000 -c:a pcm_s24le audio/premix.wav
+[duck]asplit=2[duckmix][bedout];\
+[duckmix][vo][2:a]amix=inputs=3:duration=first:normalize=0,aformat=channel_layouts=stereo[m]" \
+  -map "[m]" -ar 48000 -c:a pcm_s24le audio/premix.wav \
+  -map "[bedout]" -ar 48000 -c:a pcm_s24le audio/bed.wav
 ```
+
+The second output, `audio/bed.wav`, is the ducked bed alone. The gate's
+`sfx.margin` rule reads it (`references/sync-and-placement.md`, section 3).
 
 Measure the duck depth: run `ebur128` on the music bus alone and on the
 ducked bus over one narration range (`-ss <start> -t <len>`). The momentary

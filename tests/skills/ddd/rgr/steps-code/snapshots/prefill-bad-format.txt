@@ -1,0 +1,5 @@
+exit 2
+--- stdout
+--- stderr
+usage: ddd code prefill [ddd_dir] [--context ID] [--format {md,json}] [--print] [--detect] [--skeleton] [--language L] [--framework F] [--db D] [--mode {auto,interactive}] [--out PATH]
+ddd code prefill: error: argument --format: invalid choice: 'xml' (choose from 'md', 'json')

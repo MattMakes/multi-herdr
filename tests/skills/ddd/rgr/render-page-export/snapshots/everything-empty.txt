@@ -1,0 +1,9 @@
+{
+  "id": "everything",
+  "title": "Everything the run guessed or asked",
+  "lede": "0 guesses and 0 open questions across 0 steps.",
+  "body": "<p class=\"x-empty\">Nothing here yet: step 1 (understand) writes the first assumptions and open questions.</p>",
+  "html": "<section id=\"everything\" class=\"ddd-x x-everything\" data-count=\"0\" data-empty><header class=\"x-head\"><h2>Everything the run guessed or asked</h2><p class=\"x-lede\">0 guesses and 0 open questions across 0 steps.</p></header><p class=\"x-empty\">Nothing here yet: step 1 (understand) writes the first assumptions and open questions.</p></section>",
+  "count": 0,
+  "empty": true
+}

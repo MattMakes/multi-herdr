@@ -1,6 +1,6 @@
 ---
 name: ue-editor-tools
-description: "Use when extending the Unreal Editor from C++ with detail customizations, editor utility widgets, menus, editor modes, asset definitions or editor subsystems. Also use when the user mentions 'IDetailCustomization', 'IPropertyTypeCustomization', 'CustomizeDetails', 'RegisterCustomClassLayout', 'IDetailLayoutBuilder', 'AddCustomRow', 'IPropertyHandle', 'UToolMenus', 'ExtendMenu', 'FToolMenuEntry', 'UEditorUtilityWidget', 'Blutility', 'UAssetActionUtility', 'UEditorSubsystem', 'UEdMode', 'UAssetDefinition', 'UFactory', 'FScopedTransaction', or 'editor module'. For Slate fundamentals, see ue-ui-umg-slate; for Build.cs wiring, see ue-module-build-system."
+description: "Use when extending the Unreal Editor from C++ with detail customizations, editor utility widgets, menus, editor modes, asset definitions or editor subsystems. Also use when the user mentions 'IDetailCustomization', 'IPropertyTypeCustomization', 'CustomizeDetails', 'RegisterCustomClassLayout', 'IDetailLayoutBuilder', 'AddCustomRow', 'IPropertyHandle', 'UToolMenus', 'ExtendMenu', 'FToolMenuEntry', 'UEditorUtilityWidget', 'Blutility', 'UAssetActionUtility', 'UEditorSubsystem', 'UEdMode', 'UAssetDefinition', 'UFactory', 'FScopedTransaction', or 'editor module'. For Slate fundamentals, see ue-ui-umg-slate; for Build.cs wiring, see ue-module-build-system; for an editor Python script that changes assets or Blueprints headless, see ue-editor-scripting."
 metadata:
   version: "2.0.0"
   engine: "5.8"
@@ -486,6 +486,14 @@ Find or focus an open editor with `IAssetEditorInstance* Instance = GEditor->Get
 **`ForceRefreshDetails()` on every value change:** it destroys and rebuilds the layout. Call it only when the row structure changes; drive values with `TAttribute` and `_Lambda` bindings.
 
 **Touching `GEditor` in `StartupModule` at `LoadingPhase: Default`:** project modules at `Default` load before the editor engine exists; defer through `UToolMenus::RegisterStartupCallback` / `FCoreDelegates::GetOnPostEngineInit()` (the `OnPostEngineInit` member is `UE_DEPRECATED(5.8)`, `CoreDelegates.h:240`), or load at `PostEngineInit`.
+
+## Verify
+
+1. Go through the checklist that matches the work: "Checklist: new editor module" in [editor-module-setup.md](references/editor-module-setup.md#checklist-new-editor-module), and "Checklist" in [detail-customization-patterns.md](references/detail-customization-patterns.md#checklist).
+2. Build the `<Project>Editor` target with `ue-build-verify`. Build the game target too: it must still compile with no editor module, which proves that no runtime module depends on an editor module.
+3. Open the editor on the project and check each extension where a user sees it: the Details panel of the customized class or struct shows the new rows, a menu entry appears and runs, an editor mode activates and deactivates, an asset type shows in the content browser with its thumbnail.
+4. Undo each editor action (Ctrl+Z, or Cmd+Z on macOS) and check that its `FScopedTransaction` restores the old state.
+5. Close the editor and check the log for errors and ensures at shutdown. Check in the code that `ShutdownModule` calls the `Unregister*` partner of every `Register*` call.
 
 ## Related Skills
 

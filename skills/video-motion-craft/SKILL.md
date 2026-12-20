@@ -16,10 +16,10 @@ When `MOTION.md` or `BRAND.md` holds a token, the token wins. Use these numbers 
 1. **Feeling.** Write 1 line: what the viewer should feel at this beat (trust, speed, delight, tension). Every later choice serves it.
 2. **Personality.** Pick 1 row of the personality table for the whole film. About 90 % of moves use it. 1 signature easing carries about 80 % of moves.
 3. **Hero.** Name the 1 element that leads each beat. It moves first or last, moves farthest, and nothing competes with it.
-4. **Timing.** Give each move a duration by size and distance, then an easing by role. Tables: `references/timing-and-easing.md`.
+4. **Timing.** Give each move a duration by size and distance, then an easing by role. Tables: `references/timing-and-easing.md`. Read its section "Type that holds" when the beat shows text, "Counters, presses, small things" for a counter, press, check mark or shake, "Ambient loops" for the ambient layer, and "Recipes" when the beat is a panel, a dashboard, a card or a logo landing.
 5. **Layers.** Primary motion at full strength. A secondary layer at 30 to 50 % of its amplitude, 50 to 100 ms later, on a different curve. An ambient layer at 10 to 20 %. Not every beat needs all 3: a dense product shot needs the primary only.
 6. **Budgets.** Check the stagger, overshoot, hold and "how much moves at once" budgets below.
-7. **Cuts.** Plan each transition as 1 row with both sides: `references/transitions-and-camera.md`.
+7. **Cuts.** Plan each transition as 1 row with both sides: `references/transitions-and-camera.md`. Read its "Frame clocks" section when a layer is drawn on 2s or 3s, and "Sound meets picture" when a cut or a hit lands on a sound.
 8. **Audit.** Run `references/slop-audit.md` on the contact sheet and on a half-speed play. Fix in this order: truth, idea, connections between shots, hierarchy, timing, finish, sound.
 
 ## Personality
@@ -74,14 +74,16 @@ Counts from frame-by-frame studies of professional films disagree with what a te
 
 ## Gates
 
-1. `scan_linear_motion.py` of `video-motion` exits 0.
-2. Count the distinct `(duration, ease)` pairs in the scene. 1 pair for everything fails the audit; so do more than about 6.
-3. Count overshooting eases (`back`, `elastic`, a bezier with a control point above 1). More than 1 visible spring per film needs a reason in `MOTION.md`.
-4. For every group, stagger step times item count is under the stagger total.
-5. Render the contact sheet at the reading size. Write 1 sentence per frame that names its hero. A frame with no hero, or with 2, fails.
-6. Every audit row of `references/slop-audit.md` is "clear" or has a line in `MOTION.md` that says why the film keeps it.
+Write the evidence of gates 2 to 6 in `qa/motion-craft.md`: the tables and command output that each gate names. A count in `DONE:` with no row in that file is not a result.
 
-Report the gate results in `DONE:` with the counts.
+1. `python3 "$(horch skills path video-motion --script scripts/scan_linear_motion.py)" scenes/<scene-id>` exits 0.
+2. Read every tween of the scene and write 1 table row each: element, duration (resolved from its constant or token), ease. Count the distinct `(duration, ease)` pairs from that table. 1 pair for everything fails the audit; so do more than about 6.
+3. From the same table, count overshooting eases (`back`, `elastic`, a bezier with a control point above 1). Also run `grep -nE "back\.|elastic\.|cubic-bezier\([^)]*, *1\.[0-9]" scenes/<scene-id>/index.html` to find those written in place. More than 1 visible spring per film needs a reason in `MOTION.md`.
+4. Write 1 row per stagger group: step, item count, step times item count. Every product is under the stagger total.
+5. Render the contact sheet at the reading size. Write 1 sentence per frame that names its hero. A frame with no hero, or with 2, fails.
+6. Every audit row of `references/slop-audit.md` is "clear" or has a line in `MOTION.md` that says why the film keeps it. Run the commands of its section "Checks that a script can make" and paste their output.
+
+Report the gate results in `DONE:` with the counts and the path `qa/motion-craft.md`.
 
 ## References
 

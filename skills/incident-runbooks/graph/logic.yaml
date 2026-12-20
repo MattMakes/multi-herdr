@@ -1,0 +1,123 @@
+schema_version: 1
+skill: incident-runbooks
+source_digest: "sha256:f357eddce177f2a286004021813d0084b369b7ce8ff2cd3000a24ae370784a75"
+kind: workflow
+category: backend
+intent: >-
+  Draft the parts of a production incident process and operational runbooks:
+  severity tiers, escalation, security routing, incident room roles, status
+  updates, on-call rotations, post-incident reviews, metrics, checklists and
+  runbooks with approval markers. During a live outage it gives a short
+  coordination path. It writes drafts only, labels every number as example
+  policy, and sends suspected compromises to the security path.
+triggers:
+  - phrase: "define severity tiers and an escalation plan"
+    when: "a team needs incident severity levels, escalation steps or security routing"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "write a post-incident review"
+    when: "an incident is over and the team needs a blameless review document"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "write or review an operational runbook"
+    when: "a team needs a new runbook, a runbook review or a runbook test plan"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "production outage in progress, help coordinate"
+    when: "a live outage needs a tier, an incident room and first status updates"
+    depth: 1
+    source: {file: SKILL.md, section: "Live outage: the short path"}
+  - phrase: "set up an on-call rotation"
+    when: "a team needs a rotation, health limits or notification rules"
+    depth: 1
+    source: {file: references/on-call.md}
+  - phrase: "database failover runbook"
+    when: "a team needs the steps to promote a replica"
+    depth: 1
+    source: {file: references/runbook-failover.md}
+  - phrase: "incident compliance gap list"
+    when: "a team asks which incident process items it is missing"
+    depth: 2
+    source: {file: references/metrics-and-checklists.md, section: Gap list}
+skill_links:
+  - type: composes_with
+    target: perf-triage
+    when: ["the incident is a performance regression on a Linux host or container"]
+    reason: "perf-triage measures the cause; incident-runbooks coordinates the response and the review."
+  - type: composes_with
+    target: service-observability
+    when: ["the review finds missing logs, metrics, traces or alerts"]
+    reason: "service-observability turns detection gaps from a review into instrumentation work."
+  - type: composes_with
+    target: security-review
+    when: ["the incident shows signs of a compromise or a privacy impact"]
+    reason: "ground rule 2 routes security signs apart from availability; security-review owns the security analysis."
+scenes:
+  - id: intake
+    type: PREPARE
+    goal: "Pick the reference that fits the request and collect the facts."
+    entry_conditions: ["a request about incident process, a live outage or a runbook"]
+    exit_conditions: ["1 reference is chosen, or 2 for a live outage, and missing facts are answered or have placeholders"]
+    steps:
+      - id: check-security
+        when: "any request arrives"
+        do: "Check for signs of a compromise or a privacy impact and route them to the security and legal path."
+        check: "security signs are classified apart from availability"
+        source: {file: SKILL.md, section: Ground rules}
+      - id: pick-reference
+        when: "the request is understood"
+        do: "Match the request to 1 row of the workflow table and read only that reference; for a live outage read severity-and-escalation.md and incident-room.md."
+        check: "exactly 1 reference file is read, or exactly those 2 for a live outage"
+        needs: [check-security]
+        source: {file: SKILL.md, section: Workflow}
+      - id: gather-facts
+        when: "facts that change the draft are missing"
+        do: "Ask the orchestrator for service name, impact, start time and what was tried, and use placeholders such as <SERVICE> when no answer is available."
+        check: "each missing fact is answered or has a placeholder"
+        needs: [pick-reference]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: draft
+    type: ACT
+    goal: "Build the draft from the reference layout."
+    entry_conditions: ["a reference is chosen"]
+    exit_conditions: ["the draft keeps the section order of its layout"]
+    steps:
+      - id: live-outage
+        when: "an outage is still in progress"
+        do: "Pick a tier, recommend an incident room with the 4 roles, draft the first internal update and a separate public update for approval, and steer toward restoring service before root cause; a change that makes symptoms grow is reversed only when its approved reversal's preconditions hold, else escalate."
+        check: "the draft names the tier, the 4 roles, an internal update in UTC and a public draft with confirmed impact only, marked as needing approval"
+        needs: [pick-reference]
+        optional: true
+        source: {file: SKILL.md, section: "Live outage: the short path"}
+      - id: build-draft
+        when: "a reference is chosen"
+        do: "Write the draft from the reference layout, label every number taken from this skill as example policy and use the team's confirmed numbers without the label, write times in UTC with dates, and mark each production-changing runbook step for approval."
+        check: "the section order matches the layout and every number from this skill has the example label"
+        needs: [pick-reference]
+        source: {file: SKILL.md, section: Workflow}
+  - id: check
+    type: VERIFY
+    goal: "Check the draft against the ground rules and the reference checklist."
+    entry_conditions: ["a draft exists"]
+    exit_conditions: ["every ground rule and checklist item holds"]
+    steps:
+      - id: check-draft
+        when: "a draft exists"
+        do: "Check the draft against the ground rules and the checklist at the end of the reference."
+        check: "facts are apart from hypotheses, times are UTC with dates, and names appear only to record who did or owns what, never to assign fault"
+        needs: [build-draft]
+        source: {file: SKILL.md, section: [Ground rules, Workflow]}
+  - id: handover
+    type: FINALIZE
+    goal: "Report the draft and the human actions."
+    entry_conditions: ["the draft passes its checks"]
+    exit_conditions: ["the report names each draft and each action a human owner must take"]
+    steps:
+      - id: report-draft
+        when: "the draft passes its checks"
+        do: "Report the draft and name each action that a human owner must take, such as paging, posting or changing production."
+        check: "no page, post or production change was made by the agent"
+        needs: [check-draft]
+        source: {file: SKILL.md, section: Workflow}
+findings: []

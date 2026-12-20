@@ -7,7 +7,7 @@ description: "Use when managing dependencies between systems — autoloads, serv
 
 Patterns for wiring dependencies between systems so nodes stay loosely coupled, swappable, and testable. All examples target Godot 4.3+ with no deprecated APIs.
 
-> **Related skills:** **godot-testing** for test-friendly architecture, **godot-event-bus** for signal-based decoupling, **godot-project-setup** for autoload registration.
+> **Related skills:** **godot-testing** for test-friendly architecture, **godot-event-bus** for signal-based decoupling, **godot-project-setup** for autoload registration, **godot-scene-organization** for scene ownership, which scene injection (section 6) depends on.
 
 ---
 
@@ -15,9 +15,9 @@ Patterns for wiring dependencies between systems so nodes stay loosely coupled, 
 
 Tight coupling makes code hard to test, extend, and swap. The most common form in Godot is reaching directly into a global autoload from everywhere in the codebase.
 
-```gdscript
-# BAD — tight coupling via direct autoload access scattered everywhere
+Avoid: tight coupling via direct autoload access scattered everywhere.
 
+```gdscript
 # player.gd
 func take_damage(amount: int) -> void:
     health -= amount
@@ -31,9 +31,9 @@ func attack() -> void:
     AudioManager.play_sfx("attack")        # same AudioManager dependency again
 ```
 
-```csharp
-// BAD — tight coupling via direct autoload / global access scattered everywhere
+Avoid: tight coupling via direct autoload / global access scattered everywhere.
 
+```csharp
 // Player.cs
 public partial class Player : CharacterBody3D
 {
@@ -86,6 +86,8 @@ Register a script in **Project Settings → Autoload** for global access (`Audio
 
 > See [references/autoloads.md](references/autoloads.md) for the full AudioManager example (SFX + crossfade music) in GDScript + C#.
 
+> See [references/autoload-lifecycle.md](references/autoload-lifecycle.md) before one autoload uses another: the measured start-up order (`_init`, `_enter_tree`, `_ready`), the two-phase start, `static var` state, `Engine.register_singleton`, threads, the paused game and a headless health check.
+
 ---
 
 ## 4. @export Node Injection
@@ -98,7 +100,11 @@ Expose collaborator nodes as `@export var health_component: HealthComponent`, th
 
 ## 5. Service Locator Pattern
 
-A central registry autoload mapping `String` keys to service instances. Services register themselves at `_ready()`, deregister at `_exit_tree()`, consumers call `ServiceLocator.get(name)`. Useful when you want flexible runtime swap of implementations (testing, mods, A/B variants).
+A central registry autoload mapping `String` keys to service instances. Services register themselves at `_ready()`, deregister at `_exit_tree()`, consumers call `ServiceLocator.get_service(name)` or `ServiceLocator.get_typed(name, Type)` (not `get`, which is `Object.get()` for properties).
+
+Start-up order: put `ServiceLocator` at the top of the autoload list. A service that is itself an autoload registers in its `_ready()`, so another autoload must not look it up in its own `_ready()` unless the service is above it in the list. Scenes can look up every service in `_ready()`. For autoloads that need each other, use the two-phase start in [references/autoload-lifecycle.md](references/autoload-lifecycle.md).
+
+Useful when you want flexible runtime swap of implementations (testing, mods, A/B variants).
 
 > See [references/service-locator.md](references/service-locator.md) for the full Service Locator (GDScript + C#) with typed helper methods.
 
@@ -158,94 +164,50 @@ Does a parent scene own both the consumer and the dependency?
 
 ### Autoload for everything
 
-```gdscript
-# BAD — GameManager, EnemySpawner, InventorySystem, DialogueSystem all as autoloads.
-# Every node in the game is coupled to every other system at module level.
-# Test one component → must initialise all autoloads.
+Avoid: GameManager, EnemySpawner, InventorySystem, DialogueSystem all as autoloads. Every node in the game is coupled to every other system at module level. Test one component → must initialise all autoloads.
 
-# GOOD — Only AudioManager, Settings, and SceneTransition are autoloads.
-# EnemySpawner is a node in the Level scene, injected into enemies that need it.
-```
-
-```csharp
-// BAD — GameManager, EnemySpawner, InventorySystem, DialogueSystem all as autoloads.
-// Every node in the game is coupled to every other system at module level.
-// Test one component → must initialise all autoloads.
-
-// GOOD — Only AudioManager, Settings, and SceneTransition are autoloads.
-// EnemySpawner is a node in the Level scene, injected into enemies that need it.
-```
+Prefer: Only AudioManager, Settings, and SceneTransition are autoloads. EnemySpawner is a node in the Level scene, injected into enemies that need it.
 
 ### Deep dependency chains
 
-```gdscript
-# BAD — Player needs HealthComponent, which needs AudioManager,
-# which needs SoundBank, which needs FileSystem...
-# A change deep in the chain breaks everything above it.
+Avoid: Player needs HealthComponent, which needs AudioManager, which needs SoundBank, which needs FileSystem... A change deep in the chain breaks everything above it.
 
-# GOOD — flatten: HealthComponent takes only AudioManager (or a narrow interface).
-# Each node declares only immediate dependencies.
-```
-
-```csharp
-// BAD — Player needs HealthComponent, which needs AudioManager,
-// which needs SoundBank, which needs FileSystem...
-// A change deep in the chain breaks everything above it.
-
-// GOOD — flatten: HealthComponent takes only AudioManager (or a narrow interface).
-// Each node declares only immediate dependencies.
-```
+Prefer: flatten: HealthComponent takes only AudioManager (or a narrow interface). Each node declares only immediate dependencies.
 
 ### Circular dependencies
 
-```gdscript
-# BAD
-# PlayerController._ready() calls ServiceLocator.get_service("inventory")
-# InventorySystem._ready() calls ServiceLocator.get_service("player")
-# Neither can fully initialise because the other isn't ready yet.
+Avoid: `PlayerController._ready()` calls `ServiceLocator.get_service("inventory")` and `InventorySystem._ready()` calls `ServiceLocator.get_service("player")`. Neither can fully initialise because the other isn't ready yet.
 
-# GOOD — break the cycle with a signal.
-# InventorySystem emits item_used; PlayerController connects to it.
-# PlayerController never holds a reference to InventorySystem at all.
-```
+Prefer: break the cycle with a signal. InventorySystem emits item_used; PlayerController connects to it. PlayerController never holds a reference to InventorySystem at all.
 
-```csharp
-// BAD
-// PlayerController._Ready() calls ServiceLocator.GetService("inventory")
-// InventorySystem._Ready() calls ServiceLocator.GetService("player")
-// Neither can fully initialise because the other isn't ready yet.
+Avoid: `PlayerController._Ready()` calls `ServiceLocator.GetService("inventory")` and `InventorySystem._Ready()` calls `ServiceLocator.GetService("player")`. Neither can fully initialise because the other isn't ready yet.
 
-// GOOD — break the cycle with a signal.
-// InventorySystem emits ItemUsed; PlayerController connects to it.
-// PlayerController never holds a reference to InventorySystem at all.
-```
+Prefer: break the cycle with a signal. InventorySystem emits ItemUsed; PlayerController connects to it. PlayerController never holds a reference to InventorySystem at all.
 
 ### Service Locator as a god object
 
-```gdscript
-# BAD — everything is registered: enemies, UI panels, individual nodes.
-# ServiceLocator becomes a second, untyped scene tree.
+Avoid: everything is registered: enemies, UI panels, individual nodes. ServiceLocator becomes a second, untyped scene tree.
 
-# GOOD — only register stable, long-lived services (audio, analytics, save system).
-# Short-lived nodes are wired by their parent via scene injection.
-```
+Prefer: only register stable, long-lived services (audio, analytics, save system). Short-lived nodes are wired by their parent via scene injection.
 
-```csharp
-// BAD — everything is registered: enemies, UI panels, individual nodes.
-// ServiceLocator becomes a second, untyped scene tree.
+Avoid: everything is registered: enemies, UI panels, individual nodes. ServiceLocator becomes a second, untyped scene tree.
 
-// GOOD — only register stable, long-lived services (audio, analytics, save system).
-// Short-lived nodes are wired by their parent via scene injection.
-```
+Prefer: only register stable, long-lived services (audio, analytics, save system). Short-lived nodes are wired by their parent via scene injection.
 
 ### Forgetting null checks after injection
 
+Avoid: crashes if the @export was never set in the editor.
+
 ```gdscript
-# BAD — crashes if the @export was never set in the editor
+@export var audio: Node
+
 func take_damage(amount: int) -> void:
     audio.play_sfx("hurt")   # NullReferenceError if audio was not wired
+```
 
-# GOOD — guard or assert clearly
+Prefer: guard or assert clearly.
+
+```gdscript
 func take_damage(amount: int) -> void:
     assert(audio != null, "HealthComponent: audio dependency was not injected")
     audio.play_sfx("hurt")
@@ -256,14 +218,18 @@ func take_damage(amount: int) -> void:
         audio.play_sfx("hurt")
 ```
 
+Avoid: crashes if the [Export] was never set in the editor.
+
 ```csharp
-// BAD — crashes if the [Export] was never set in the editor
 public void TakeDamage(int amount)
 {
     _audio.PlaySfx("hurt");   // NullReferenceException if _audio was not wired
 }
+```
 
-// GOOD — guard or assert clearly
+Prefer: guard or assert clearly.
+
+```csharp
 public void TakeDamage(int amount)
 {
     if (_audio == null)
@@ -292,7 +258,7 @@ public void TakeDamage(int amount)
 - [ ] Scene injection is done in the parent's `_ready()`, after children are fully initialised
 - [ ] No circular dependencies between services or autoloads
 - [ ] Each node depends only on its immediate collaborators — no deep chains
-- [ ] Test stubs/mocks are plain nodes that implement the same interface as the real service
+- [ ] Test stubs/mocks extend the same narrow base class as the real service (for example `SfxPlayer`), so they fit its typed `@export`
 - [ ] C# `@export` (`[Export]`) dependencies are disconnected / cleared in `_ExitTree()` if they hold event subscriptions
 - [ ] Service Locator is not used to store scene-specific or short-lived nodes
 

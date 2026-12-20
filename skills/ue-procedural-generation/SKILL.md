@@ -1,6 +1,6 @@
 ---
 name: ue-procedural-generation
-description: "Use when generating world content or geometry procedurally in Unreal Engine: PCG graphs, custom PCG nodes in C++, runtime mesh building, instancing and seeded noise. Also use when the user mentions 'PCG', 'UPCGComponent', 'UPCGSettings', 'IPCGElement', 'UPCGBasePointData', 'surface sampler', 'static mesh spawner', 'runtime generation', 'CreateMeshSection', 'UProceduralMeshComponent', 'UDynamicMeshComponent', 'Geometry Script', 'AddInstance', 'HISM', 'spline mesh', 'PerlinNoise', 'FRandomStream', 'scatter foliage' or 'marching cubes'. For collision on generated geometry, see ue-physics-collision; for instance materials, see ue-materials-rendering; for background work, see ue-async-threading."
+description: "Use when generating world content or geometry procedurally in Unreal Engine: PCG graphs, custom PCG nodes in C++, runtime mesh building, instancing and seeded noise. Also use when the user mentions 'PCG', 'UPCGComponent', 'UPCGSettings', 'IPCGElement', 'UPCGBasePointData', 'surface sampler', 'static mesh spawner', 'runtime generation', 'CreateMeshSection', 'UProceduralMeshComponent', 'UDynamicMeshComponent', 'Geometry Script', 'AddInstance', 'HISM', 'spline mesh', 'PerlinNoise', 'FRandomStream', 'scatter foliage' or 'marching cubes'. For collision on generated geometry, see ue-physics-collision; for instance materials, see ue-materials-rendering; for background work, see ue-async-threading; for World Partition and HLOD, see ue-world-level-streaming; for crowds, see ue-mass-entity; for generation tables, see ue-data-assets-tables; for component lifecycle, see ue-actor-component-architecture."
 metadata:
   version: "2.0.0"
   engine: "5.8"
@@ -30,7 +30,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Thousands of repeated meshes | [Instanced static meshes](#instanced-static-meshes) |
 | Roads, rivers, fences, cables | [Splines](#splines) |
 | Heightfields, scatter, reproducible results | [Noise and deterministic random](#noise-and-deterministic-random) |
-| Marching cubes, BSP dungeons, WFC, Poisson disc | [Procedural mesh patterns](references/procedural-mesh-patterns.md) |
+| Marching cubes, BSP dungeons, L-systems, WFC, Poisson disc | [Procedural mesh patterns](references/procedural-mesh-patterns.md) |
 
 ## PCG setup
 
@@ -483,4 +483,4 @@ Octave/fractal noise, Poisson disc sampling, marching cubes, BSP dungeons and wa
 - `ue-async-threading` — `ParallelFor`, `Async`, task graph and thread-safety rules for background mesh and point computation
 - `ue-mass-entity` — large agent populations, an alternative to instanced components for crowds
 - `ue-data-assets-tables` — data assets and data tables that drive generation parameters and mesh/prop tables
-- `ue-niagara-effects` — Niagara systems, user parameters, data interfaces and data channels
+- `ue-niagara-effects` — use it instead of this skill when the generated elements are short-lived particles with no collision and no saved placement, such as sparks or falling leaves

@@ -34,6 +34,12 @@ Script every clip, so a gameplay change costs 1 command and not a day of re-edit
 7. Check the music loop seam. Compare the sample values on both sides of the seam
    (`references/script-loop-seam.md`; copy the block into a file).
 8. Extract stills at set times. Compare pairs of near stills for a seam or a frozen frame.
+   - Frozen frame: `ffmpeg -i trailer.mp4 -vf freezedetect=n=0.001:d=0.5 -map 0:v -f null -`
+     prints a `freeze_start` line for each still part of 0.5 s or more.
+   - Seam: `ffmpeg -i trailer.mp4 -vf "select='gt(scene,0.4)',showinfo" -f null -` prints a
+     `pts_time` for each hard picture change.
+   Check: each `freeze_start` falls inside a title card or a planned hold, and each scene
+   change `pts_time` is within 1 frame of a cut point in the cut data. Any other time fails.
 9. Pick store screenshots from the stills at the store size. Assert the size in the script.
    Choose varied gameplay scenes, not 8 views of 1 fight.
 10. Fetch the current store asset list. Make each store asset (capsules, header, library art)

@@ -1,0 +1,17 @@
+exit 0
+--- stdout
+{
+  "root": "<ROOT>",
+  "language": "typescript",
+  "framework": "nestjs",
+  "orm": "prisma",
+  "bus": "kafka",
+  "test_framework": "vitest",
+  "evidence": [
+    "package.json + tsconfig.json"
+  ],
+  "src_dirs": [],
+  "test_dirs": [],
+  "hint": null
+}
+--- stderr

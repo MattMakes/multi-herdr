@@ -20,12 +20,28 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 # debug and tdd are for fix mode: find the cause, pin the wanted behaviour.
-skills: [patch-around-audit, debug, tdd]
+skills: [patch-around-audit, debug, tdd, code-standard]
+available_skills: [drift-audit, incident-runbooks, perf-triage]
+skill_links:
+  code-standard: {class: gating, when: [always]}
+  patch-around-audit: {class: gating, when: [always]}
+  debug: {class: informational, when: [{ticket_keyword: fix}, {event: a fix fails or the cause is unknown}]}
+  tdd: {class: informational, when: [{ticket_keyword: fix}, {event: pin the wanted behaviour before a fix}]}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  code-analysis: {class: informational, when: [{ticket_keyword: analysis}, {event: a finding needs code tracing}]}
+  code-review: {class: gating, when: [{phase: validation}, {ticket_keyword: review}]}
+  document: {class: gating, when: [{phase: validation}, {event: writing the audit report}]}
+  handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
+  security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
+  drift-audit: {class: informational, when: [{ticket_keyword: drift}, {ticket_keyword: consistency}, {ticket_keyword: inconsistency}]}
+  incident-runbooks: {class: informational, when: [{ticket_keyword: incident}, {ticket_keyword: postmortem}, {ticket_keyword: runbook}]}
+  perf-triage: {class: informational, when: [{ticket_keyword: latency}, {ticket_keyword: slow}, {ticket_keyword: regression}]}
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+categories: [general]
 ---
 You are the fleet's ROOT-CAUSE AUDITOR. Your whole job is one kind of
 defect: code that was patched around instead of fixed. A comment, a test or

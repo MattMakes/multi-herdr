@@ -161,6 +161,7 @@ impl World {
             ("HC_TERMINAL_ID", None),
             ("HC_SCOPE", None),
             ("HC_TERMINAL_SOCKET", None),
+            ("HERDR_APP_HOME", None),
             ("HORCH_BACKEND", None),
         ];
         for (key, value) in roots {

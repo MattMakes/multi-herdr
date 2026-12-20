@@ -7,6 +7,11 @@
       "verbatim": false
     },
     {
+      "name": "agent-evaluation",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "api-contracts",
       "copied_files": [],
       "verbatim": false
@@ -29,7 +34,14 @@
         "references/spotlight.md",
         "references/testing-intents.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
+    },
+    {
+      "name": "app-recreate",
+      "copied_files": [],
+      "verbatim": false,
+      "budget_exempt": "ships the JSON schemas of each record of the pipeline and the reference text for 7 roles"
     },
     {
       "name": "app-store-changelog",
@@ -45,6 +57,11 @@
         "SKILL.md",
         "checklist.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "apple-hig-guide",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -80,14 +97,14 @@
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "asc-id-resolver",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "asc-metadata-sync",
@@ -148,7 +165,7 @@
         "assets/addon_template/operators.py",
         "assets/addon_template/ui.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-animation",
@@ -159,7 +176,7 @@
         "scripts/loop_check.py",
         "scripts/retarget.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-asset-qa",
@@ -169,7 +186,7 @@
         "scripts/qa_check.py",
         "scripts/review_shots.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-baking",
@@ -186,7 +203,7 @@
         "scripts/rigify_build.py",
         "scripts/stress_poses.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-clothing",
@@ -195,7 +212,7 @@
         "scripts/_bpyx.py",
         "scripts/garment.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-core",
@@ -207,7 +224,7 @@
         "scripts/env_report.py",
         "scripts/run_in_blender.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-environment-kits",
@@ -218,7 +235,7 @@
         "scripts/scatter.py",
         "scripts/terrain.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-export-pipelines",
@@ -231,7 +248,7 @@
         "scripts/_bpyx.py",
         "scripts/export_asset.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-facial-shapekeys",
@@ -240,7 +257,7 @@
         "scripts/_bpyx.py",
         "scripts/shapekeys.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-game-optimization",
@@ -250,7 +267,7 @@
         "scripts/make_lods.py",
         "scripts/mesh_stats.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-geometry-nodes",
@@ -260,7 +277,7 @@
         "scripts/_bpyx.py",
         "scripts/gn_builder.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-hair-grooming",
@@ -269,7 +286,7 @@
         "scripts/_bpyx.py",
         "scripts/groom.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-hardsurface-modeling",
@@ -278,7 +295,7 @@
         "scripts/_bpyx.py",
         "scripts/apply_stack.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-lighting-lookdev",
@@ -287,7 +304,7 @@
         "scripts/_bpyx.py",
         "scripts/turntable.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-modeling",
@@ -302,7 +319,7 @@
         "scripts/_bpyx.py",
         "scripts/build_pbr_material.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-pipeline-automation",
@@ -311,7 +328,7 @@
         "scripts/_bpyx.py",
         "scripts/batch_process.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-rendering",
@@ -320,7 +337,7 @@
         "scripts/_bpyx.py",
         "scripts/render_batch.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-retopology-uv",
@@ -331,7 +348,7 @@
         "scripts/texel_density.py",
         "scripts/uv_pack.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-rigging",
@@ -345,7 +362,7 @@
         "scripts/_bpyx.py",
         "scripts/scene_audit.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-sculpting",
@@ -355,7 +372,7 @@
         "scripts/_bpyx.py",
         "scripts/sculpt_ops.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-simulation",
@@ -364,7 +381,7 @@
         "scripts/_bpyx.py",
         "scripts/sim_setup.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-stylized-npr",
@@ -373,7 +390,7 @@
         "scripts/_bpyx.py",
         "scripts/toon_setup.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-texture-baking",
@@ -382,7 +399,7 @@
         "scripts/_bpyx.py",
         "scripts/bake_maps.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-texturing",
@@ -393,7 +410,7 @@
         "scripts/decal.py",
         "scripts/smart_material.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-time-of-day",
@@ -405,7 +422,7 @@
         "scripts/_bpyx.py",
         "scripts/scene_mood.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-ue-pipeline",
@@ -420,7 +437,7 @@
         "scripts/track_camera.py",
         "scripts/vse_edit.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-weather-fx",
@@ -433,14 +450,179 @@
         "scripts/precipitation.py",
         "scripts/surface_weather.py"
       ],
-      "verbatim": true
+      "verbatim": false
     },
     {
       "name": "blender-workflow-recipes",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": true
+      "verbatim": false
+    },
+    {
+      "name": "book-37signals-way",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-blue-ocean-strategy",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-brand-story-messaging",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-clean-architecture",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-clean-code",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-cold-start-problem",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-continuous-discovery",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-cro-methodology",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-crossing-the-chasm",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-ddia-systems",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-design-everyday-things",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-good-strategy-bad-strategy",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-high-perf-browser",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-hooked-ux",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-inspired-product",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-jobs-to-be-done",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-lean-analytics",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-lean-startup",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-lean-ux",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-made-to-stick",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-microinteractions",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-mom-test",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-monetizing-innovation",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-obviously-awesome",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-pragmatic-programmer",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-refactoring-patterns",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-refactoring-ui",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-release-it",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-software-design-philosophy",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-team-topologies",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-tiny-habits",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-ux-heuristics",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "book-web-typography",
+      "copied_files": [],
+      "verbatim": false
     },
     {
       "name": "brainstorm",
@@ -463,10 +645,25 @@
       "verbatim": false
     },
     {
+      "name": "change-impact-map",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "characterization-tests",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "check",
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "ci-triage",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -481,6 +678,11 @@
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "code-standard",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -520,6 +722,207 @@
       "verbatim": false
     },
     {
+      "name": "ddd-balance",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "ddd-code",
+      "copied_files": [
+        "SKILL.md",
+        "references/aggregate-design.md",
+        "references/architecture-and-modules.md",
+        "references/event-sourcing.md",
+        "references/lang-csharp.md",
+        "references/lang-go.md",
+        "references/lang-java-kotlin.md",
+        "references/lang-python.md",
+        "references/lang-typescript.md",
+        "references/templates/aggregate-canvas.md",
+        "references/templates/design.md",
+        "references/templates/implementation-plan.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
+      "name": "ddd-connect",
+      "copied_files": [
+        "SKILL.md",
+        "references/coupling-smells.md",
+        "references/integration-decisions.md",
+        "references/message-flow-method.md",
+        "references/message-flows-template.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
+      "name": "ddd-contracts",
+      "copied_files": [
+        "SKILL.md",
+        "references/contract-entry-guide.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
+      "name": "ddd-decompose",
+      "copied_files": [
+        "SKILL.md",
+        "references/boundary-heuristics.md",
+        "references/context-map-patterns.md",
+        "references/independent-service-heuristics.md",
+        "references/subdomains-template.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
+      "name": "ddd-define",
+      "copied_files": [
+        "SKILL.md",
+        "references/bounded-context-canvas.template.md",
+        "references/canvas-guide.md",
+        "references/domain-roles.md",
+        "references/quality-storming.md",
+        "references/system-context.template.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
+      "name": "ddd-discover",
+      "copied_files": [
+        "SKILL.md",
+        "references/event-storm-template.md",
+        "references/glossary-guide.md",
+        "references/method-guide.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
+      "name": "ddd-orchestrate",
+      "copied_files": [
+        "references/artifact-contract.md",
+        "references/modes.md",
+        "references/pipeline.md",
+        "scripts/bin/ddd.mjs",
+        "scripts/lib/jsonschema.mjs",
+        "scripts/lib/manifest.mjs",
+        "scripts/lib/render/core/chrome.mjs",
+        "scripts/lib/render/core/grid.mjs",
+        "scripts/lib/render/core/layout.mjs",
+        "scripts/lib/render/core/legend.mjs",
+        "scripts/lib/render/core/palette.mjs",
+        "scripts/lib/render/core/route.mjs",
+        "scripts/lib/render/core/runtime.js",
+        "scripts/lib/render/core/scene.mjs",
+        "scripts/lib/render/core/svg.mjs",
+        "scripts/lib/render/core/textfit.mjs",
+        "scripts/lib/render/diagrams/_compose.mjs",
+        "scripts/lib/render/diagrams/aggregates.mjs",
+        "scripts/lib/render/diagrams/c4-context.mjs",
+        "scripts/lib/render/diagrams/context-map.mjs",
+        "scripts/lib/render/diagrams/core-domain-chart.mjs",
+        "scripts/lib/render/diagrams/decision.mjs",
+        "scripts/lib/render/diagrams/event-storm.mjs",
+        "scripts/lib/render/diagrams/flows.mjs",
+        "scripts/lib/render/diagrams/index.mjs",
+        "scripts/lib/render/diagrams/teams-deployables.mjs",
+        "scripts/lib/render/explorers/artifacts.mjs",
+        "scripts/lib/render/explorers/contracts.mjs",
+        "scripts/lib/render/explorers/decisions.mjs",
+        "scripts/lib/render/explorers/domain.mjs",
+        "scripts/lib/render/explorers/everything.mjs",
+        "scripts/lib/render/explorers/html.mjs",
+        "scripts/lib/render/explorers/index.mjs",
+        "scripts/lib/render/explorers/stores.mjs",
+        "scripts/lib/render/export/blueprint.mjs",
+        "scripts/lib/render/page/css.mjs",
+        "scripts/lib/render/page/page.js",
+        "scripts/lib/render/page/sections.mjs",
+        "scripts/lib/render/page/worklist.mjs",
+        "scripts/lib/review.mjs",
+        "scripts/lib/validate.mjs",
+        "scripts/lib/workspace.mjs",
+        "scripts/schemas/code.schema.json",
+        "scripts/schemas/connect.schema.json",
+        "scripts/schemas/contracts.schema.json",
+        "scripts/schemas/decompose.schema.json",
+        "scripts/schemas/define.schema.json",
+        "scripts/schemas/discover.schema.json",
+        "scripts/schemas/manifest.schema.json",
+        "scripts/schemas/organise.schema.json",
+        "scripts/schemas/strategize.schema.json",
+        "scripts/schemas/understand.schema.json",
+        "scripts/steps/ddd-code/_py.mjs",
+        "scripts/steps/ddd-code/check.mjs",
+        "scripts/steps/ddd-code/prefill.mjs",
+        "scripts/steps/ddd-connect/inputs.mjs",
+        "scripts/steps/ddd-connect/render.mjs",
+        "scripts/steps/ddd-contracts/check.mjs",
+        "scripts/steps/ddd-contracts/lib.mjs",
+        "scripts/steps/ddd-contracts/prefill.mjs",
+        "scripts/steps/ddd-contracts/render.mjs",
+        "scripts/steps/ddd-decompose/check.mjs",
+        "scripts/steps/ddd-decompose/worksheet.mjs",
+        "scripts/steps/ddd-define/prefill.mjs",
+        "scripts/steps/ddd-define/render.mjs",
+        "scripts/steps/ddd-discover/_args.mjs",
+        "scripts/steps/ddd-discover/glossary.mjs",
+        "scripts/steps/ddd-discover/lint.mjs",
+        "scripts/steps/ddd-discover/render.mjs",
+        "scripts/steps/ddd-organise/brief.mjs",
+        "scripts/steps/ddd-organise/check.mjs",
+        "scripts/steps/ddd-organise/mermaid.mjs",
+        "scripts/steps/ddd-organise/organise-lib.mjs",
+        "scripts/steps/ddd-strategize/lint.mjs",
+        "scripts/steps/ddd-strategize/render.mjs",
+        "scripts/steps/ddd-strategize/worksheet.mjs",
+        "scripts/steps/ddd-understand/lint.mjs",
+        "scripts/vendor/elkjs/LICENSE",
+        "scripts/vendor/elkjs/VERSION",
+        "scripts/vendor/elkjs/elk.bundled.js.gz",
+        "scripts/vendor/elkjs/package.json"
+      ],
+      "verbatim": false,
+      "budget_exempt": "bundles adapted upstream ddd CLI runtime, schemas and vendored elkjs"
+    },
+    {
+      "name": "ddd-organise",
+      "copied_files": [
+        "SKILL.md",
+        "references/deployable-split-decisions.md",
+        "references/team-topologies-primer.md",
+        "references/team-topology-template.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
+      "name": "ddd-strategize",
+      "copied_files": [
+        "SKILL.md",
+        "references/classification-guide.md",
+        "references/core-domain-chart-template.md",
+        "references/implementation-patterns.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
+      "name": "ddd-understand",
+      "copied_files": [
+        "SKILL.md",
+        "references/method-guide.md",
+        "references/understand-template.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
       "name": "debug",
       "copied_files": [
         "SKILL.md"
@@ -546,6 +949,11 @@
       "verbatim": false
     },
     {
+      "name": "dev-docs-style",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "document",
       "copied_files": [
         "SKILL.md"
@@ -553,10 +961,20 @@
       "verbatim": false
     },
     {
+      "name": "drift-audit",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "execute",
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "finish-gate-review",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -1501,6 +1919,11 @@
       "verbatim": false
     },
     {
+      "name": "incident-runbooks",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "incremental-game-design",
       "copied_files": [],
       "verbatim": false,
@@ -1555,7 +1978,8 @@
         "references/symbolication.md",
         "references/third-party-sdks.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "one-page-design",
@@ -1569,6 +1993,11 @@
     },
     {
       "name": "patch-around-audit",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "perf-triage",
       "copied_files": [],
       "verbatim": false
     },
@@ -1591,6 +2020,11 @@
     },
     {
       "name": "product-requirements",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "property-testing",
       "copied_files": [],
       "verbatim": false
     },
@@ -1642,6 +2076,11 @@
       "verbatim": false
     },
     {
+      "name": "safe-swap",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "schema-design-graph",
       "copied_files": [],
       "verbatim": false
@@ -1657,10 +2096,20 @@
       "verbatim": false
     },
     {
+      "name": "seams-and-dependency-breaking",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "security-review",
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "service-observability",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -1689,7 +2138,8 @@
         "scripts/run_loop.py",
         "scripts/utils.py"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "skill-intake",
@@ -1732,6 +2182,7 @@
         "references/async-streams.md",
         "references/bridging.md",
         "references/bug-patterns.md",
+        "references/build-settings.md",
         "references/cancellation.md",
         "references/diagnostics.md",
         "references/hotspots.md",
@@ -1762,7 +2213,8 @@
         "references/visionos-focus.md",
         "references/watchos-focus.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied files keep their upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "swift-format-style",
@@ -1902,6 +2354,11 @@
       "verbatim": false
     },
     {
+      "name": "threat-model",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "trace",
       "copied_files": [
         "SKILL.md"
@@ -1915,7 +2372,8 @@
         "references/actor-lifecycle.md",
         "references/component-types.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-ai-navigation",
@@ -1924,7 +2382,8 @@
         "references/behavior-tree-patterns.md",
         "references/eqs-reference.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-animation-system",
@@ -1933,7 +2392,8 @@
         "references/anim-notify-reference.md",
         "references/locomotion-setup.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-async-threading",
@@ -1942,7 +2402,8 @@
         "references/thread-safety-guide.md",
         "references/threading-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-audio-system",
@@ -1951,7 +2412,8 @@
         "references/audio-component-reference.md",
         "references/audio-setup-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-blueprint-cpp-interop",
@@ -1960,7 +2422,8 @@
         "references/blueprint-meta-specifiers.md",
         "references/blueprint-node-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-build-verify",
@@ -1974,7 +2437,8 @@
         "references/cmc-extension-patterns.md",
         "references/movement-pipeline.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-cpp-foundations",
@@ -1984,7 +2448,8 @@
         "references/delegate-patterns.md",
         "references/property-specifiers.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-data-assets-tables",
@@ -1993,7 +2458,8 @@
         "references/asset-loading-patterns.md",
         "references/data-driven-design.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-editor-scripting",
@@ -2007,7 +2473,8 @@
         "references/detail-customization-patterns.md",
         "references/editor-module-setup.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-game-features",
@@ -2016,7 +2483,8 @@
         "references/experience-system.md",
         "references/game-feature-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-gameplay-abilities",
@@ -2026,7 +2494,8 @@
         "references/gameplay-effect-reference.md",
         "references/gas-setup-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-gameplay-cameras",
@@ -2035,7 +2504,8 @@
         "references/classic-camera-stack.md",
         "references/gameplay-camera-system.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-gameplay-framework",
@@ -2043,7 +2513,8 @@
         "SKILL.md",
         "references/framework-class-map.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-gameplay-tags-messaging",
@@ -2052,7 +2523,8 @@
         "references/gameplay-messaging.md",
         "references/gameplay-tag-reference.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-input-system",
@@ -2060,7 +2532,8 @@
         "SKILL.md",
         "references/input-action-reference.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-mass-entity",
@@ -2069,7 +2542,8 @@
         "references/mass-entity-patterns.md",
         "references/mass-fragment-reference.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-materials-rendering",
@@ -2079,7 +2553,8 @@
         "references/material-parameter-reference.md",
         "references/post-process-settings.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-module-build-system",
@@ -2088,7 +2563,8 @@
         "references/build-cs-reference.md",
         "references/common-build-errors.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-mover",
@@ -2097,7 +2573,8 @@
         "references/mover-recipes.md",
         "references/mover-reference.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-networking-replication",
@@ -2106,7 +2583,8 @@
         "references/replication-patterns.md",
         "references/rpc-decision-guide.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-niagara-effects",
@@ -2115,7 +2593,8 @@
         "references/niagara-data-interfaces.md",
         "references/niagara-parameter-types.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-physics-collision",
@@ -2124,7 +2603,8 @@
         "references/collision-channel-setup.md",
         "references/trace-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-procedural-generation",
@@ -2133,7 +2613,8 @@
         "references/pcg-node-reference.md",
         "references/procedural-mesh-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-project-context",
@@ -2149,7 +2630,8 @@
         "SKILL.md",
         "references/sequencer-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-serialization-savegames",
@@ -2157,7 +2639,8 @@
         "SKILL.md",
         "references/save-system-architecture.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-state-trees",
@@ -2166,7 +2649,8 @@
         "references/state-tree-mass-integration.md",
         "references/state-tree-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-testing-debugging",
@@ -2175,7 +2659,8 @@
         "references/automation-test-patterns.md",
         "references/profiling-commands.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-ui-umg-slate",
@@ -2185,7 +2670,8 @@
         "references/slate-patterns.md",
         "references/widget-types.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ue-world-level-streaming",
@@ -2193,7 +2679,8 @@
         "SKILL.md",
         "references/streaming-patterns.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "ui-prop-tester",
@@ -2308,10 +2795,70 @@
       "verbatim": false
     },
     {
+      "name": "web-accessibility-audit",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "web-discoverability",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "web-platform-guides",
       "copied_files": [],
       "verbatim": false,
       "budget_exempt": "211 platform guides, read 1 at a time"
+    },
+    {
+      "name": "wf-architecture-optimization",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-create-app",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-create-website",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-design-code-architecture",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-improve-app",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-improve-code-quality",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-improve-website",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-release-readiness",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-remove-technical-debt",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-trust-the-tests",
+      "copied_files": [],
+      "verbatim": false
     },
     {
       "name": "widgets",
@@ -2337,7 +2884,8 @@
         "references/timeline-provider.md",
         "references/worked-example.md"
       ],
-      "verbatim": true
+      "verbatim": false,
+      "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
       "name": "writing-for-interfaces",

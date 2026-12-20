@@ -9,6 +9,8 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 - `store.rs`, `schema.rs`, `model.rs`, `sql_words.rs`: the database, its schema and the status enums
 - `runs.rs`, `tasks.rs`, `workers.rs`, `status.rs`, `stop.rs`, `outbox.rs`: the ledger operations
 - `watchdog.rs`, `supervisor.rs`, `orchestrator.rs`, `orchestrator_heartbeat.rs`, `timer.rs`: liveness and wakes
+- `presence.rs`: whether the orchestrator of a run is live, gone or unknown. `catch_up.rs`: the digest of what a new orchestrator missed
+- `idle_nudge.rs`: the 1 line the watchdog types into a worker pane that stays idle for 600 s
 - `finish/`: the finish steps of `horch ledger finish`
 - `triage/`, `worktree_ops.rs`, `git.rs`: worktrees, landing and triage
 - `import.rs`: the read of old JSON ledgers
@@ -24,11 +26,14 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 - A git call from the ledger never forces and never loses work. Worktree triage never loses work ([ADR 0089](../../../../docs/adr/0089-ledger-git-calls-never-force.md), [ADR 0097](../../../../docs/adr/0097-worktree-triage-never-loses-work.md))
 - Paths are stored and matched in canonical form ([ADR 0090](../../../../docs/adr/0090-ledger-paths-are-matched-in-canonical-form.md))
 - A wake is an outbox row first and a send second ([ADR 0084](../../../../docs/adr/0084-a-wake-is-an-outbox-row-first-and-a-send-second.md))
+- A run leaves its workspace only through `orchestrator::claim_on`, and only when `presence::of` says that its orchestrator is gone or the operator says so (`By::Operator`). "Unknown" never claims and never marks a notice as delivered ([ADR 0230](../../../../docs/adr/0230-a-run-changes-hands-only-when-its-orchestrator-is-provably-gone.md))
+- A command that changes a run resolves it with `run_to_change` in `crates/horch/src/cmd/taskledger_claim.rs`. A read uses `resolve_run` and writes nothing. `rb_f03_every_ledger_command_says_whether_it_writes_and_claims` lists every command
 - The finish pipeline keeps a passed step only while the tree it judged stands ([ADR 0088](../../../../docs/adr/0088-finish-keeps-a-passed-step-while-its-judged-tree-stands.md))
 - A land fast-forwards the run branch under a lock ([ADR 0082](../../../../docs/adr/0082-a-land-fast-forwards-the-run-branch-under-a-repository-lock.md))
+- `map.rs` refuses a ticket whose primary or fallback persona is not in the loaded roster. Its `Selector` builds the category shortlist that `add-map --dry-run` and `horch ledger task` print. A ticket with no persona is refused with that shortlist while `AUTO_PERSONA_ENABLED` is `false`
 - An old JSON ledger is imported without a change to the file ([ADR 0094](../../../../docs/adr/0094-old-json-ledgers-are-imported-without-changing-them.md))
 
-The "Task ledger" section of `docs/adr/README.md` lists the other decisions (0080 to 0097).
+The "Task ledger" section of `docs/adr/README.md` lists the other decisions.
 
 ## Work Guidance
 

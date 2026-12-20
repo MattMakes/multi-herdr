@@ -1,0 +1,17 @@
+exit 0
+--- stdout
+{
+  "root": "<ROOT>",
+  "language": "kotlin",
+  "framework": "spring-boot",
+  "orm": "spring-data-jpa",
+  "bus": "kafka",
+  "test_framework": "kotest",
+  "evidence": [
+    "pom.xml/build.gradle"
+  ],
+  "src_dirs": [],
+  "test_dirs": [],
+  "hint": null
+}
+--- stderr

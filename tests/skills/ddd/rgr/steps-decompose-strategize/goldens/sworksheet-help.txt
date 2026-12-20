@@ -1,0 +1,30 @@
+rc=0
+--- stdout
+usage: ddd strategize worksheet [-h] [--json] ddd_dir
+
+Working sheets for ddd-strategize: one per subdomain, listing every deterministic signal in
+decompose.json, understand.json and discover.json that feeds a score, a type, an evolution stage or
+a sourcing call. Signals only — the scores and the classification are the modeller's job.
+
+Usage:
+  ddd strategize worksheet <ddd-dir> [--json]
+
+Header: project, mode, depth, scale target (`teams` caps the decisive cores), the core cap
+max(2, n // 2), value propositions, goals, existing systems (`will: replace` = the alternative the
+customer has today), `alternatives` when understand carries them, regulatory constraints and every
+upstream notes_for_downstream addressed to strategize.
+Per subdomain: hosting context(s) with co-hosted subdomains, `wraps` and the ISH verdict; capabilities
+with their Wardley evolution and the least-evolved stage; events (pivotal marked) and commands;
+policies on its events; hotspots near its events/commands; aggregate candidates; the goals, impacts
+and deliverables that name it (structural `capabilities`/`subdomain` links first, then text mentions);
+existing/external systems it touches; constraints that mention it.
+
+Zero dependencies. Exit 0 = ok, 2 = missing/invalid input.
+
+positional arguments:
+  ddd_dir
+
+options:
+  -h, --help  show this help message and exit
+  --json
+--- stderr

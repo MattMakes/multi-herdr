@@ -28,9 +28,7 @@ Use this skill to map names to IDs needed by other commands.
 ## Digital-goods version IDs
 
 API 4.4.1 version IDs are distinct from IAP product, subscription, and
-subscription-group IDs:
-
-Resolve the owning resources first:
+subscription-group IDs. Resolve the owning resources first:
 
 - IAPs: `asc iap list --app "APP_ID" --paginate --output json`
 - Subscription groups: `asc subscriptions groups list --app "APP_ID" --paginate --output json`
@@ -58,6 +56,10 @@ Resolve child localization or image IDs from the corresponding version subtree:
   - `asc testflight groups list --app "APP_ID" --paginate`
 - Testers:
   - `asc testflight testers list --app "APP_ID" --paginate`
+- One group or tester from a name or email: the JSON output follows the App Store Connect API shape (`data[].id`, `data[].attributes`), so filter it with `jq`:
+  - `asc testflight groups list --app "APP_ID" --paginate --output json | jq -r '.data[] | select(.attributes.name == "External Beta") | .id'`
+  - `asc testflight testers list --app "APP_ID" --paginate --output json | jq -r '.data[] | select(.attributes.email == "tester@example.com") | .id'`
+  - Check `--help` first: when the list command has a name or email filter flag, prefer it.
 
 ## Pre-release version IDs
 - `asc testflight pre-release list --app "APP_ID" --platform IOS --paginate`
@@ -75,3 +77,11 @@ Resolve child localization or image IDs from the corresponding version subtree:
 ## Guardrails
 - Prefer `--paginate` on list commands to avoid missing IDs.
 - Use `--sort` where available to make results deterministic.
+- If a lookup returns 0 or more than 1 match, report the candidates instead of picking one.
+
+## After the ID is found
+Return the ID with the command that produced it, then continue with the skill that asked for it:
+- Build, crash, feedback and diagnostics IDs: `asc-crash-triage`
+- Version, app info and localization IDs for metadata: `asc-metadata-sync`
+- Version, build and review submission IDs for readiness: `asc-submission-health`
+- Any other `asc` command: `asc-cli-usage`

@@ -1,0 +1,17 @@
+{
+  "base": "mealkit",
+  "files": {
+    "manifest.json": { "scale_target": null },
+    "01-understand/understand.json": { "scale_target": { "teams": true }, "goals": [] },
+    "04-strategize/strategize.json": {
+      "inputs": [{ "decompose": "ddd/03-decompose/decompose.json" }],
+      "core_domains": ["billing", "fulfilment", "subscriptions"],
+      "notes_for_downstream": [{ "id": "N1", "for": ["organise"], "text": "one team owns both", "kind": "decision" }],
+      "classifications": [
+        { "subdomain": "subscriptions", "type": "core", "business_differentiation": 9, "model_complexity": 9, "implementation_pattern": "domain-model", "rationale": "short" },
+        { "subdomain": "billing", "type": "core", "business_differentiation": 1, "model_complexity": 1, "rationale": "short" },
+        { "subdomain": "fulfilment", "type": "core", "business_differentiation": 8, "model_complexity": 8, "implementation_pattern": "domain-model", "rationale": "short" }
+      ]
+    }
+  }
+}

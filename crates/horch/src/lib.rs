@@ -59,7 +59,7 @@ mod tests {
     }
 
     #[test]
-    fn trf_47_release_assets_hold_only_horch_and_herdr_install() {
+    fn trf_47_release_assets_hold_horch_herdr_install_and_the_analyser() {
         let release = repo_file(".github/workflows/release.yml");
         let build = line_with(&release, "cargo build --release --locked");
         assert!(
@@ -67,10 +67,15 @@ mod tests {
             "{build}"
         );
         let tar = line_with(&release, "tar -czf");
-        assert!(tar.ends_with("/release\" horch herdr-install"), "{tar}");
+        assert!(
+            tar.ends_with("/release\" horch herdr-install complexity-sweep.tar.gz"),
+            "{tar}"
+        );
         let zip = line_with(&release, "Compress-Archive");
         assert!(
-            zip.contains("-Path \"$dir/horch.exe\", \"$dir/herdr-install.exe\" -DestinationPath"),
+            zip.contains(
+                "-Path \"$dir/horch.exe\", \"$dir/herdr-install.exe\", \"$dir/complexity-sweep.zip\" -DestinationPath"
+            ),
             "{zip}"
         );
         assert_eq!(RELEASE_BINARIES, ["horch", "herdr-install"]);

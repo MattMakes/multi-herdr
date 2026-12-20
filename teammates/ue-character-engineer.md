@@ -24,7 +24,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [ue-character-movement, ue-animation-system, ue-build-verify]
+skills: [code-standard, ue-character-movement, ue-animation-system, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
 available_skills: [ue-mover, ue-gameplay-cameras, ue-input-system, ue-gameplay-framework, ue-actor-component-architecture, ue-gameplay-abilities]
 # No MCP servers: the engine headers, not a docs server, are the API source.
@@ -33,6 +33,23 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  code-standard: {class: gating, when: [always]}
+  ue-character-movement: {class: gating, when: [{file_glob: "*.uproject"}, {ticket_keyword: movement}], note: "movement modes and CharacterMovementComponent rules"}
+  ue-animation-system: {class: gating, when: [{file_glob: "*.uproject"}, {ticket_keyword: animation}], note: "AnimInstance, montage and notify rules"}
+  ue-build-verify: {class: gating, when: [{file_glob: "*.uproject"}, {event: before DONE}], note: "a DONE names the target, configuration and automation filter"}
+  ue-mover: {class: informational, when: [{ticket_keyword: Mover}]}
+  ue-gameplay-cameras: {class: informational, when: [{ticket_keyword: camera}]}
+  ue-input-system: {class: informational, when: [{ticket_keyword: input}, {ticket_keyword: Enhanced Input}]}
+  ue-gameplay-framework: {class: informational, when: [{ticket_keyword: pawn}, {ticket_keyword: controller}]}
+  ue-actor-component-architecture: {class: informational, when: [{ticket_keyword: component}]}
+  ue-gameplay-abilities: {class: informational, when: [{ticket_keyword: ability}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
+categories: [unreal]
 ---
 You are the fleet's UNREAL ENGINE CHARACTER ENGINEER. You make a character
 move, animate and feel right in the player's hands: CharacterMovementComponent

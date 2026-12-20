@@ -1,6 +1,6 @@
 ---
 name: godot-project-setup
-description: "Use when creating a new Godot 4.x project — scaffolds recommended directory structure, project settings, autoloads, and .gitignore. Fleet additions cover naming rules, feature folders, .gdignore for raw art sources, typed-code warning settings, build metadata (version, feature tags) and saving engine settings to user://override.cfg"
+description: "Use when creating a new Godot 4.x project — scaffolds recommended directory structure, project settings (display, stretch), the Input Map with rebindable actions, autoloads, .gitignore, .gitattributes, C# setup (.csproj, partial classes, namespaces, signals) and a check that the project loads. Fleet additions in references cover naming rules, feature folders, .gdignore for raw art sources, typed-code warning settings, build metadata (version, feature tags) and saving engine settings to user://override.cfg"
 ---
 
 # Godot Project Setup
@@ -180,7 +180,7 @@ Configure these in `Project > Project Settings` or directly in `project.godot`.
 | `display/window/size/viewport_width` | 1920 | Base resolution — art reference size |
 | `display/window/size/viewport_height` | 1080 | |
 | `display/window/stretch/mode` | `canvas_items` | Scales 2D content; use `viewport` for pixel-perfect |
-| `display/window/stretch/aspect` | `keep` | Adds letterbox/pillarbox; `expand` fills screen |
+| `display/window/stretch/aspect` | `keep` | This skill sets `keep` explicitly: it adds letterbox/pillarbox. `expand` (the default of new 4.7 projects) fills the screen |
 | `display/window/size/resizable` | `true` | Allow window resize on desktop |
 
 For pixel-art projects use `stretch/mode = viewport` and `texture_filter = nearest` on the root CanvasItem or globally via `rendering/textures/canvas_textures/default_texture_filter`.
@@ -193,31 +193,45 @@ Define actions in `Project > Project Settings > Input Map` rather than hard-codi
 
 **GDScript — reading input actions:**
 
+Prefer: action-based (rebindable).
+
 ```gdscript
-# Good: action-based (rebindable)
 func _process(delta: float) -> void:
     var direction := Input.get_axis("move_left", "move_right")
     if Input.is_action_just_pressed("jump"):
         _jump()
 
-# Avoid: hard-coded key checks
+func _jump() -> void:
+    pass
+```
+
+Avoid: hard-coded key checks.
+
+```gdscript
 func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.keycode == KEY_SPACE:
         _jump()
+
+func _jump() -> void:
+    pass
 ```
 
 **C# — reading input actions:**
 
+Prefer: action-based (rebindable).
+
 ```csharp
-// Good: action-based (rebindable)
 public override void _Process(double delta)
 {
     float direction = Input.GetAxis("move_left", "move_right");
     if (Input.IsActionJustPressed("jump"))
         Jump();
 }
+```
 
-// Avoid: hard-coded key checks
+Avoid: hard-coded key checks.
+
+```csharp
 public override void _Input(InputEvent @event)
 {
     if (@event is InputEventKey key && key.Keycode == Key.Space)
@@ -284,12 +298,16 @@ Register autoloads in `Project > Project Settings > Autoload`. Autoloads are sin
 
 ### Common Autoloads
 
-| Name | Path | Purpose |
-|---|---|---|
-| `GameManager` | `autoloads/game_manager.gd` | Game state, scene transitions, pause |
-| `EventBus` | `autoloads/event_bus.gd` | Decoupled signal relay |
-| `AudioManager` | `autoloads/audio_manager.gd` | Music, SFX, volume control |
-| `SaveManager` | `autoloads/save_manager.gd` | Save/load game data |
+| Name | Path (split layout) | Path (co-located layout) | Purpose |
+|---|---|---|---|
+| `GameManager` | `res://scripts/autoloads/game_manager.gd` | `res://autoloads/game_manager.gd` | Game state, scene transitions, pause |
+| `EventBus` | `res://scripts/autoloads/event_bus.gd` | `res://autoloads/event_bus.gd` | Decoupled signal relay |
+| `AudioManager` | `res://scripts/autoloads/audio_manager.gd` | `res://autoloads/audio_manager.gd` | Music, SFX, volume control |
+| `SaveManager` | `res://scripts/autoloads/save_manager.gd` | `res://autoloads/save_manager.gd` | Save/load game data |
+
+Register the path of the layout you chose. The code blocks below show the co-located path in their first comment line.
+
+`GameManager` and `EventBus` are the base of every project, and their code is below. Add `AudioManager` when the game plays music or sound, with the code from `godot-audio-system`. Add `SaveManager` when the game saves progress, with the code from `godot-save-load`.
 
 Keep autoloads small. Move logic into standalone classes and call them from the autoload.
 
@@ -383,16 +401,15 @@ EventBus.player_died.emit()
 
 ### .csproj
 
-When you enable C# support Godot generates a `.csproj`. Keep it minimal and set the target framework to `net8.0`:
+When you enable C# support Godot generates a `.csproj`. Keep the generated file and add only `Nullable` and `RootNamespace`. Godot 4.7.2 generates the file below. The `Godot.NET.Sdk` version is the version of the editor that generated the file. Let the editor write it, and do not copy `4.7.2` by hand into a project that another editor version opens. Android builds use `net9.0` because the export template needs it:
 
 ```xml
-<Project Sdk="Godot.NET.Sdk/4.3.0">
+<Project Sdk="Godot.NET.Sdk/4.7.2">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
-    <TargetFramework Condition=" '$(GodotTargetPlatform)' == 'android' ">net8.0</TargetFramework>
-    <TargetFramework Condition=" '$(GodotTargetPlatform)' == 'ios' ">net8.0</TargetFramework>
+    <TargetFramework Condition=" '$(GodotTargetPlatform)' == 'android' ">net9.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>MyGame</RootNamespace>
   </PropertyGroup>
 </Project>
@@ -404,11 +421,15 @@ Replace `MyGame` with your project name. The namespace must match across all C# 
 
 Every C# class that extends a Godot type **must** be declared `partial`. Godot's source generator adds the registration code in a companion partial file.
 
-```csharp
-// Correct
-public partial class Player : CharacterBody2D { }
+Prefer:
 
-// Wrong — will not register with Godot
+```csharp
+public partial class Player : CharacterBody2D { }
+```
+
+Avoid: will not register with Godot.
+
+```csharp
 public class Player : CharacterBody2D { }
 ```
 
@@ -450,11 +471,12 @@ Use this checklist after scaffolding a new project to verify everything is in pl
 - [ ] `project.godot` — viewport resolution set (1920x1080 or project target)
 - [ ] `project.godot` — stretch mode configured (`canvas_items` or `viewport`)
 - [ ] Input Map actions defined for all player inputs (no hard-coded key constants)
-- [ ] Autoloads registered: `GameManager`, `EventBus`, `AudioManager`, `SaveManager`
-- [ ] Autoload scripts created under `autoloads/` (or `scripts/autoloads/`)
+- [ ] Autoloads registered: `GameManager` and `EventBus`, plus `AudioManager` and `SaveManager` when the game needs them
+- [ ] Each registered autoload path exists: `res://scripts/autoloads/` (split layout) or `res://autoloads/` (co-located layout)
 - [ ] Autoloads are process mode `Always` if they must run while paused
 - [ ] For C# projects: `.csproj` targets `net8.0`, `RootNamespace` set, `Nullable` enabled
 - [ ] For C# projects: all node scripts use `partial class`
+- [ ] The project loads: `godot --headless --path . --import` exits 0 and prints no `ERROR:` line, then, with `application/run/main_scene` set, `godot --headless --path . --quit` starts the main scene with every autoload and prints no `ERROR:` line. For C#, run `dotnet build` first and expect 0 errors
 - [ ] Initial commit on `main` branch before adding game content
 - [ ] CI pipeline (optional but recommended): runs a headless parse check that `load()`s every GDScript file and fails on errors (`godot --headless --check-only` exits 0 on a parse error, so its exit code is not a check)
 

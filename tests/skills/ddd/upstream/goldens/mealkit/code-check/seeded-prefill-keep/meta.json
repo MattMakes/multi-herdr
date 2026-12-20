@@ -1,0 +1,30 @@
+{
+  "fixture": "mealkit",
+  "command": [
+    "code",
+    "check"
+  ],
+  "variant": "seeded-prefill-keep",
+  "args": [
+    "ddd",
+    "--keep-prefill"
+  ],
+  "seed": {
+    "ddd/09-code/.prefill/billing.md": "# billing brief (seed)\n",
+    "ddd/09-code/.prefill/subscriptions.md": "# subscriptions brief (seed)\n"
+  },
+  "twin": [
+    "python3",
+    "skills/ddd-code/scripts/check_code.py"
+  ],
+  "cwd": "<ROOT>",
+  "env": {
+    "DDD_NO_RENDER": "1",
+    "TZ": "UTC",
+    "PYTHONIOENCODING": "utf-8",
+    "PYTHONHASHSEED": "0",
+    "NO_COLOR": "1"
+  },
+  "files_policy": "content",
+  "python": "Python 3.11.4"
+}

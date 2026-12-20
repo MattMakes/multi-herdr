@@ -1,7 +1,5 @@
 # Common UI Patterns
 
-Reference for `skills/godot-ui/SKILL.md` — main menu scene, settings screen with tabs, pause menu overlay. Full GDScript implementations.
-
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---

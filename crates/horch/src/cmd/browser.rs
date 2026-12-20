@@ -233,10 +233,19 @@ extern "C" fn on_signal(signal: libc::c_int) {
 
 fn catch_term_and_int() {
     #[cfg(unix)]
-    for signal in [libc::SIGTERM, libc::SIGINT] {
-        let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
-        // SAFETY: the handler only updates an atomic, which is async-signal-safe.
-        unsafe { libc::signal(signal, handler) };
+    {
+        let mut caught = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+        // SAFETY: sigemptyset initializes the set that the pointer names.
+        unsafe { libc::sigemptyset(caught.as_mut_ptr()) };
+        for signal in [libc::SIGTERM, libc::SIGINT] {
+            let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+            // SAFETY: the handler only updates an atomic, which is async-signal-safe.
+            unsafe { libc::signal(signal, handler) };
+            // SAFETY: sigemptyset above initialized the set.
+            unsafe { libc::sigaddset(caught.as_mut_ptr(), signal) };
+        }
+        // SAFETY: the set is initialized, and a null old-set pointer is allowed.
+        unsafe { libc::pthread_sigmask(libc::SIG_UNBLOCK, caught.as_ptr(), std::ptr::null_mut()) };
     }
 }
 

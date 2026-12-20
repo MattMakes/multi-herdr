@@ -1,6 +1,6 @@
 import { contextSize, cumulativeCost, turnTokens } from '../charts.js';
 import { colorClass, dateTime, duration, emptyState, esc, integer, money, projectNames, tipAttrs, title } from '../format.js';
-import { badge, table } from '../tables.js';
+import { badge } from '../tables.js';
 
 const DASH = '—';
 const NO_INVOCATION = 'No invocation row recorded (predates invocation logging)';
@@ -33,16 +33,21 @@ const FACTS = [
   ['Plan', field('plan')],
   ['Task', ({ session, task }) => text(taskText(session, task))],
   ['Pool', field('pool')],
-  ['Pool state at spawn', ({ invocation }) => spawnState(invocation)],
-  ['Status', ({ session }) => text(title(session.status))],
-  ['Total cost', ({ session }) => costHtml(session)],
-  ['Started UTC', ({ session }) => text(dateTime(session.started_at))],
-  ['Duration', ({ session }) => text(duration(session.minutes))]
+  ['Pool state at spawn', ({ invocation }) => spawnState(invocation)]
+];
+
+const TILES = [
+  ['Status', s => text(title(s.status))],
+  ['Total cost', costHtml],
+  ['Duration', s => text(duration(s.minutes))],
+  ['Started UTC', s => text(dateTime(s.started_at))]
 ];
 
 const isShown = data => ([, , shown]) => !shown || shown(data);
 const fact = (data, ctx) => ([name, html]) => `<div><dt>${esc(name)}</dt><dd>${html(data, ctx)}</dd></div>`;
 const identity = (data, ctx) => `<dl class="drawer-facts">${FACTS.filter(isShown(data)).map(fact(data, ctx)).join('')}</dl>`;
+const tile = s => ([name, html]) => `<div class="stat"><small>${esc(name)}</small><strong>${html(s)}</strong></div>`;
+const summary = s => `<div class="card stats drawer-stats session-stats">${TILES.map(tile(s)).join('')}</div>`;
 
 function head(s, roster) {
   const swatch = `<span class="swatch ${colorClass(s.teammate, roster)}"></span>`;
@@ -67,8 +72,14 @@ const invocationColumns = ctx => [
   { label: 'Launch ms', value: row => row.launch_ms, format: integer }
 ];
 
-const invocationRecord = (invocation, ctx) =>
-  invocation ? table('invocation record', invocationColumns(ctx), [invocation]) : emptyState(NO_INVOCATION);
+const isBlank = value => value === null || value === undefined || value === '';
+const plain = (column, value, row) => column.format ? column.format(value, row) : value;
+const shownValue = (column, value, row) => isBlank(value) ? DASH : plain(column, value, row);
+const recordValue = (column, row) => column.html ? column.html(column.value(row)) : esc(shownValue(column, column.value(row), row));
+const recordEntry = row => column => `<div><dt>${esc(column.label)}</dt><dd>${recordValue(column, row)}</dd></div>`;
+const recordList = (row, ctx) => `<dl class="kv invocation-record">${invocationColumns(ctx).map(recordEntry(row)).join('')}</dl>`;
+
+const invocationRecord = (invocation, ctx) => invocation ? recordList(invocation, ctx) : emptyState(NO_INVOCATION);
 
 const section = (name, content, aside = '') =>
   `<section class="card"><div class="section-head"><div><h2>${esc(name)}</h2></div>${aside}</div>${content}</section>`;
@@ -86,11 +97,12 @@ function parts(data, ctx) {
   const turns = data.turns ?? [];
   return [
     head(data.session, rosterOf(ctx)),
+    summary(data.session),
     identity(data, ctx),
-    section('Invocation record', invocationRecord(data.invocation, ctx)),
     section('Tokens per turn', turnTokens(turns)),
     section('Cumulative cost', cumulativeCost(turns), costFigure(data.session)),
-    section('Context size', contextSize(turns, data.context), contextNote(data.context, turns))
+    section('Context size', contextSize(turns, data.context), contextNote(data.context, turns)),
+    section('Invocation record', invocationRecord(data.invocation, ctx))
   ];
 }
 

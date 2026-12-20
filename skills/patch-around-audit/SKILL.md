@@ -109,7 +109,7 @@ Give 1 verdict:
 | Verdict | Meaning | What happens next |
 |---|---|---|
 | **live invariant** | The claim is true and the contract still wants it. The code around it is honest. | Leave it. List it only when a sweep ranked it high, so the reader knows it was checked. |
-| **stale comment** | The code is right; the anchor describes something that is no longer there. | Correct or delete the anchor. Low risk. |
+| **stale comment** | The code is right; the anchor describes something that is no longer there. | Delete a stale code comment and record a surviving invariant in a test, a type or an ADR, as `code-standard` requires. Correct any other anchor (a test, a doc, a required public API doc). Low risk. |
 | **patched-around core** | The core is wrong or too narrow, and patches hide it. The contract is clear. | Root-cause fix. |
 | **superseded intent** | The anchor defends behaviour that a later decision changed, and code is still bent around the old behaviour. | Root-cause fix, once the contract is confirmed. |
 
@@ -134,8 +134,9 @@ report.
 
 ## 4. Write the report
 
-Write to the path the task names, or `ai_docs/reviews/patch-around-audit.md`;
-if you cannot write files, give the report as your reply. The reader decides what to fix from the first screen, so the top holds the
+Write to the path the task names, or `ai_docs/reviews/patch-around-audit.md`
+(create the folder when it is missing); if you cannot write files, or the
+instruction files forbid that folder, give the report as your reply. The reader decides what to fix from the first screen, so the top holds the
 counts and the questions; the evidence comes after. Use this structure:
 
 ```markdown
@@ -158,8 +159,8 @@ Candidates not judged: <count, and why>.
 | # | commit | date | where | compensates for |
 |---|---|---|---|---|
 **Root cause:** <one sentence: what is wrong at the anchor>
-**Fix:** <what the core becomes; which patches are deleted; what the
-comment becomes>
+**Fix:** <what the core becomes; which patches are deleted; which test,
+type or ADR records the anchor's invariant>
 **Blast radius:** <callers, tests that pin old behaviour, other copies of
 the claim>
 **Cost of leaving it:** <the next bug this site will cause>
@@ -184,7 +185,8 @@ Keep working on what does not depend on the answers.
 Fix 1 site per commit, so each can be reviewed and reverted alone. Fix
 only a site whose contract is known: a verdict of stale comment or
 patched-around core, or a superseded or unknown site that the operator
-has since answered.
+has since answered. The answer arrives as a `horch` message: quote it as
+the contract source in step 1.
 
 1. **Write the contract down** in 1 to 3 sentences, with its source.
 2. **Pin the wanted behaviour.** Write tests for what the contract says,
@@ -196,8 +198,10 @@ has since answered.
    Tests that stay green show the patch was compensation. A test that
    goes red means the patch held a rule of its own: keep that rule, move
    it into the core, and note it.
-5. **Correct the anchor.** The comment states what is true now and why,
-   in the present tense, or it goes. No history in comments ("previously",
+5. **Correct the anchor.** Delete a code comment anchor. Record an
+   invariant that survives in a test, a type or an ADR, as `code-standard`
+   requires. Update a test, a doc or a required public API doc so it
+   states what is true now. Write no history there ("previously",
    "changed to fix"): history is what misled the last reader, and the
    commit message holds it.
 6. **Hunt the copies.** Search for the same claim in other comments,
@@ -222,6 +226,7 @@ orchestrator decide.
 ## Checklist
 
 - [ ] Every site has a quoted anchor, a claim, and patches with commits.
+- [ ] Each quoted anchor is found at its `path:line` (`grep -nF`).
 - [ ] Each "true now" is marked checked or inferred.
 - [ ] No verdict of superseded intent without quoted evidence of the
       decision; the rest are questions.

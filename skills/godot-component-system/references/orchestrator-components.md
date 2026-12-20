@@ -6,6 +6,10 @@ setup validation that also works in release builds, and an isolation test.
 Read it when you build an entity from more than the hit, hurt and health
 components that the SKILL.md shows.
 
+The code is GDScript only. In C#, write the same classes with `[Signal]`
+delegates, `[Export]` properties and PascalCase members, as in SKILL.md
+sections 4, 5, 7 and 8.
+
 ## The root script only wires
 
 The entity's root script (`player.gd`, `enemy.gd`) is the orchestrator. It

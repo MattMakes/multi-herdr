@@ -1,0 +1,4 @@
+rc=1
+--- stdout
+ERROR <ddd>/04-strategize/strategize.json not found
+--- stderr

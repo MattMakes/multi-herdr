@@ -1,0 +1,5 @@
+{
+  "body": "<g class=\"layer-underlay\" transform=\"translate(8 4)\"><circle/></g><g class=\"layer-frames\"></g><g class=\"layer-edges\"></g><g class=\"layer-nodes\"><g id=\"sample-node-a\" class=\"node-group\" data-node-id=\"a\" data-label=\"A &amp; B\" data-kind=\"default\" tabindex=\"0\" role=\"button\"><rect x=\"16\" y=\"20\" width=\"144\" height=\"64\" rx=\"6\" class=\"node n-default\"/><text x=\"88\" y=\"56.3\" class=\"t-node\" font-size=\"13\" text-anchor=\"middle\" font-weight=\"600\"><title>A &amp; B</title>A &amp; B</text></g></g><g class=\"layer-titles\"></g>",
+  "width": 320,
+  "height": 120
+}
