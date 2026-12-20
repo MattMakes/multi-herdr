@@ -338,6 +338,7 @@ READING_RULES = {
     "hidden_partner": lambda evidence: "hidden-duplicate",
     "entangled": lambda evidence: "entangled",
     "pass_through": lambda evidence: "forwarder",
+    "per-type-copy": lambda evidence: "per-type-copy",
 }
 SCORES = {
     "unify": unify_score,
@@ -346,4 +347,5 @@ SCORES = {
     "flag": lambda evidence: len(evidence["m5"]["literal_call_sites"]),
     "entangled": lambda evidence: len(evidence["m7"]["private_helpers"]),
     "pass_through": lambda evidence: evidence["m7"]["callers"],
+    "per-type-copy": lambda evidence: len(evidence["per_type"]["copies"]),
 }

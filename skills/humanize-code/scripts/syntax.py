@@ -50,6 +50,7 @@ class FunctionRecord:
     tokens: list
     tree: Group
     statements: list
+    impl_trait: str | None = None
 
 
 def flatten(nodes):

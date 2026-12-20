@@ -4,6 +4,7 @@ BANDS = (("same", 0.9), ("gap", 0.7), ("related", 0.5))
 UNIFY_BANDS = ("same", "gap")
 UNIFY_FLOOR = min(dict(BANDS)[name] for name in UNIFY_BANDS)
 UNIFY_MIN_TEMPLATE_RATIO = 0.5
+TEMPLATE_RATIO_REFERENCE = 0.8
 FAMILY_MIN_FUNCTIONS = 3
 SPLIT_MIN_COMPONENTS = 2
 SPLIT_MIN_STATEMENTS = 3
@@ -105,13 +106,23 @@ READINGS = [
         "rule": "the body is 1 forwarding call",
         "outcome": "remove, unless it carries a convention and has 2 or more callers",
     },
+    {
+        "reading": "per-type-copy",
+        "type": "per-type-copy",
+        "tier": "static",
+        "rule": "the same trait method in 2 or more impl blocks, with holes that are only type names",
+        "outcome": "a generic impl, a blanket impl or macro_rules!, or leave and record the link",
+    },
 ]
 TIER_ORDER = ("history", "static", "low")
 
 NOTES = [
     "Name resolution is by name only: a call counts for every function with that name in scope.",
     "Effects are direct only: a call to a function with an effect does not add that effect.",
-    "Test functions are measured but are never candidates and never count as callers.",
+    "Test functions are measured but are never candidates, never count as callers and are not in the M1 comparison population.",
+    "M1 bands are borrowed from BigCloneBench categories. They are not calibrated for this ratio.",
+    "M2 template ratio: Wrangler uses 0.8 by default. The split into data and structural holes is not validated.",
+    "pass_through, the single-caller helper counts and the exemption for 2 or more callers are inference. No study tests them.",
 ]
 
 THRESHOLDS = {
@@ -119,6 +130,7 @@ THRESHOLDS = {
     "min_size_ratio": MIN_SIZE_RATIO,
     "bands": dict(BANDS),
     "unify_min_template_ratio": UNIFY_MIN_TEMPLATE_RATIO,
+    "template_ratio_reference": TEMPLATE_RATIO_REFERENCE,
     "family_min_functions": FAMILY_MIN_FUNCTIONS,
     "split_min_components": SPLIT_MIN_COMPONENTS,
     "split_min_statements": SPLIT_MIN_STATEMENTS,

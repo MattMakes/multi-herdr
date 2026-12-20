@@ -1,7 +1,7 @@
 from collections import Counter, defaultdict
 import json
 
-from config import FAMILY_MIN_FUNCTIONS
+from config import FAMILY_MIN_FUNCTIONS, TEMPLATE_RATIO_REFERENCE
 
 LANE_ORDER = ("A", "S", "C")
 LANE_TITLES = {"A": "Lane A: depth", "S": "Lane S: shape", "C": "Lane C: complexity"}
@@ -211,7 +211,7 @@ def format_m1(value):
 def format_m2(value):
     return (
         f"{value['holes']} holes: {value['data_holes']} data, {value['structural_holes']} structural; "
-        f"template ratio {value['template_ratio']}"
+        f"template ratio {value['template_ratio']} (Wrangler reference {TEMPLATE_RATIO_REFERENCE})"
     )
 
 
@@ -291,6 +291,11 @@ def format_h7(value):
     return "pure: a differential test can compare them" if value["pure"] else "has effects: no differential test"
 
 
+def format_per_type(value):
+    copies = ", ".join(f"`{function_name(copy)}`" for copy in value["copies"])
+    return f"`{value['trait']}` method copied in {copies}; the holes are only type names"
+
+
 def rule_lines(sweep2):
     lines = ["### Reading rules", "", "| reading | candidate | rule | proposed outcome |", "|---|---|---|---|"]
     lines += [f"| {r['reading']} | {r['type']} | {r['rule']} | {r['outcome']} |" for r in sweep2["rules"]]
@@ -312,6 +317,7 @@ EVIDENCE_FORMATS = {
     "h5": format_h5,
     "h6": format_h6,
     "h7": format_h7,
+    "per_type": format_per_type,
 }
 
 LANE_RENDERERS = {"A": depth_lines, "S": shape_lines, "C": complexity_lines}

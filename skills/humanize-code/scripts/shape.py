@@ -97,9 +97,7 @@ def passes_bounds(matcher, sequence, floor):
 
 
 def unification(a, b):
-    holes = Holes()
-    split = adapter_for(a.path).split_statements
-    template = unify_units(a.tree.children, b.tree.children, holes, split)
+    template, holes = anti_unify(a, b)
     larger = max(len(flatten(a.tree.children)), len(flatten(b.tree.children)))
     return {
         "holes": len(holes.data) + holes.structural,
@@ -107,6 +105,21 @@ def unification(a, b):
         "structural_holes": holes.structural,
         "template_ratio": round(template / larger, 3) if larger else 1.0,
     }
+
+
+def anti_unify(a, b):
+    holes = Holes()
+    split = adapter_for(a.path).split_statements
+    return unify_units(a.tree.children, b.tree.children, holes, split), holes
+
+
+def has_type_holes_only(a, b):
+    _, holes = anti_unify(a, b)
+    return holes.structural == 0 and all(is_type_name(x) and is_type_name(y) for x, y in holes.data)
+
+
+def is_type_name(text):
+    return text[:1].isupper() and text.isidentifier()
 
 
 def unify_units(nodes_a, nodes_b, holes, split):

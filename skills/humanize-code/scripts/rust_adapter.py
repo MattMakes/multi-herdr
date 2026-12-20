@@ -63,9 +63,10 @@ class Context:
     prefix: tuple = ()
     in_test: bool = False
     interface: bool = False
+    impl_trait: str | None = None
 
-    def nested(self, name, in_test, interface=False):
-        return Context(self.path, self.prefix + (name,), in_test, interface)
+    def nested(self, name, in_test, interface=False, impl_trait=None):
+        return Context(self.path, self.prefix + (name,), in_test, interface, impl_trait)
 
 
 @dataclass
@@ -250,7 +251,8 @@ def collect_impl(nodes, index, context, records):
     if brace is None:
         return index + 1
     header = nodes[index + 1:brace]
-    collect_items(nodes[brace].children, context.nested(impl_type_name(header), context.in_test, is_trait_impl(header)), records)
+    trait = impl_trait_name(header) if is_trait_impl(header) else None
+    collect_items(nodes[brace].children, context.nested(impl_type_name(header), context.in_test, trait is not None, trait), records)
     return brace + 1
 
 
@@ -270,6 +272,16 @@ def impl_type_name(header):
     start = type_start(header)
     names = [node.text for node in header[start:find(header, start, ends_type_name)] if is_identifier(node)]
     return names[-1] if names else "impl"
+
+
+def impl_trait_name(header):
+    start = read_generics(header, 0)[1]
+    names = [node.text for node in header[start:find(header, start, ends_trait_name)] if is_identifier(node)]
+    return names[-1] if names else "impl"
+
+
+def ends_trait_name(node):
+    return is_punct(node, "<") or is_keyword(node, "for")
 
 
 def type_start(header):
@@ -344,6 +356,7 @@ def function_record(nodes, start, signature, context):
         qualified_name=qualified_name,
         path=context.path,
         is_test=context.in_test,
+        impl_trait=context.impl_trait,
         **header_fields(nodes, start, signature, context),
         **body_fields(nodes, signature),
     )

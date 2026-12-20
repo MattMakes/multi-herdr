@@ -78,6 +78,17 @@ class SweepOneTest(unittest.TestCase):
         self.assertEqual([p["band"] for p in twins], ["same"])
         self.assertEqual([c for c in result["candidates"] if c["type"] == "unify"], [])
 
+    def test_trait_impls_that_differ_only_in_type_names_are_a_per_type_copy(self):
+        shutil.copy(FIXTURES / "per_type.rs", self.root / "src/per_type.rs")
+        done = run_tool("sweep1", "--file", "src/per_type.rs", "--scope", "src", "--out", "p.json", cwd=self.root)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        copies = [c for c in read_json(self.root / "p.json")["candidates"] if c["type"] == "per-type-copy"]
+        self.assertEqual(
+            [(c["function"], c["evidence"]["per_type"]["copies"]) for c in copies],
+            [("Circle::describe", ["src/per_type.rs::Square::describe"]), ("Square::describe", ["src/per_type.rs::Circle::describe"])],
+        )
+        self.assertEqual(copies[0]["evidence"]["per_type"]["trait"], "Describe")
+
     def test_sweep_one_is_deterministic(self):
         self.sweep("one.json")
         self.sweep("two.json")
@@ -92,7 +103,8 @@ class ScanTest(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             rows = json.loads(done.stdout)["files"]
             self.assertEqual(rows[0]["path"], "src/fanin.rs")
-            self.assertEqual(rows[0]["counts"], {"entangled": 1, "flag": 0, "pass_through": 2, "split": 0, "unify": 0})
+            expected = {"entangled": 1, "flag": 0, "pass_through": 2, "per-type-copy": 0, "split": 0, "unify": 0}
+            self.assertEqual(rows[0]["counts"], expected)
 
     def test_scan_gives_the_rank_by_line_count_beside_each_row(self):
         temp, root = workspace_with("similar.rs", "flags.rs", "fanin.rs", "components.rs")

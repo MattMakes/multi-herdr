@@ -5,7 +5,7 @@ import config
 import shape
 from workspace import load_population, relative, require_file, scope_files
 
-CANDIDATE_TYPES = ("unify", "split", "flag", "entangled", "pass_through")
+CANDIDATE_TYPES = ("unify", "split", "flag", "entangled", "pass_through", "per-type-copy")
 SCAN_UNIFY_NOTE = "scan counts unify pairs inside each file only; sweep1 compares the target file with the whole scope."
 
 
@@ -165,7 +165,23 @@ def pass_through_candidates(record, population):
     return [single_candidate("pass_through", record, {"m7": evidence})] if fan_row["pass_through"] else []
 
 
-CANDIDATE_FINDERS = (split_candidates, flag_candidates, entangled_candidates, pass_through_candidates)
+def per_type_copy_candidates(record, population):
+    copies = [other for other in population.records if is_per_type_copy(record, other)] if record.impl_trait else []
+    evidence = {"per_type": {"trait": record.impl_trait, "copies": [other.id for other in copies]}}
+    return [single_candidate("per-type-copy", record, evidence)] if copies else []
+
+
+def is_per_type_copy(record, other):
+    same_method = other.impl_trait == record.impl_trait and other.name == record.name and not other.is_test
+    other_type = owner(other) != owner(record) or other.path != record.path
+    return same_method and other_type and shape.has_type_holes_only(record, other)
+
+
+def owner(record):
+    return record.qualified_name.rsplit("::", 1)[0]
+
+
+CANDIDATE_FINDERS = (split_candidates, flag_candidates, entangled_candidates, pass_through_candidates, per_type_copy_candidates)
 
 
 def scan(scope_dirs, root, top):
