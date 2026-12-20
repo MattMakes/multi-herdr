@@ -1,7 +1,6 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-#[cfg(test)]
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime};
@@ -50,28 +49,17 @@ pub(crate) fn write_v1_catalog(codex_bin: &Path, state_root: &Path) -> Result<Pa
 }
 
 pub(crate) fn model_catalog(codex_bin: &Path) -> Result<serde_json::Value> {
-    #[cfg(not(test))]
-    {
-        static CATALOG: OnceLock<Result<serde_json::Value, String>> = OnceLock::new();
-        CATALOG
-            .get_or_init(|| read_model_catalog(codex_bin).map_err(|e| format!("{e:#}")))
-            .clone()
-            .map_err(anyhow::Error::msg)
-    }
-    #[cfg(test)]
-    {
-        static CATALOGS: OnceLock<
-            Mutex<std::collections::BTreeMap<PathBuf, Result<serde_json::Value, String>>>,
-        > = OnceLock::new();
-        let catalogs = CATALOGS.get_or_init(|| Mutex::new(std::collections::BTreeMap::new()));
-        let mut catalogs = catalogs
-            .lock()
-            .map_err(|_| anyhow::anyhow!("codex model catalog cache is poisoned"))?;
-        let result = catalogs
-            .entry(codex_bin.to_path_buf())
-            .or_insert_with(|| read_model_catalog(codex_bin).map_err(|e| format!("{e:#}")));
-        result.clone().map_err(anyhow::Error::msg)
-    }
+    static CATALOGS: OnceLock<
+        Mutex<std::collections::BTreeMap<PathBuf, Result<serde_json::Value, String>>>,
+    > = OnceLock::new();
+    let catalogs = CATALOGS.get_or_init(|| Mutex::new(std::collections::BTreeMap::new()));
+    let mut catalogs = catalogs
+        .lock()
+        .map_err(|_| anyhow::anyhow!("codex model catalog cache is poisoned"))?;
+    let result = catalogs
+        .entry(codex_bin.to_path_buf())
+        .or_insert_with(|| read_model_catalog(codex_bin).map_err(|e| format!("{e:#}")));
+    result.clone().map_err(anyhow::Error::msg)
 }
 
 fn read_model_catalog(codex_bin: &Path) -> Result<serde_json::Value> {

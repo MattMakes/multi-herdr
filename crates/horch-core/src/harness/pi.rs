@@ -22,10 +22,6 @@ fn extension_path(state_root: &Path, name: &str, content: &str) -> PathBuf {
         .join(format!("{name}-{hex}.ts"))
 }
 
-pub(crate) fn compact_extension_path(state_root: &Path) -> PathBuf {
-    extension_path(state_root, "horch-compact", COMPACT_EXTENSION)
-}
-
 fn install_extension(state_root: &Path, name: &str, content: &str) -> Result<PathBuf> {
     let path = extension_path(state_root, name, content);
     let dir = path.parent().expect("the path has a parent");
@@ -231,7 +227,7 @@ mod tests {
     fn x3_each_launch_loads_the_compaction_extension_from_the_state_root() {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, prepared) = prepare_in(tmp.path());
-        let path = compact_extension_path(&ctx.paths.state_root);
+        let path = extension_path(&ctx.paths.state_root, "horch-compact", COMPACT_EXTENSION);
         assert!(path.starts_with(tmp.path().join("state/pi/extensions")));
         assert_eq!(prepared.extra_args.len(), 4, "{:?}", prepared.extra_args);
         assert_eq!(
@@ -281,7 +277,7 @@ mod tests {
         assert_eq!(extensions.len(), 2, "{:?}", prepared.extra_args);
         assert_eq!(
             Path::new(extensions[0]),
-            compact_extension_path(&ctx.paths.state_root)
+            extension_path(&ctx.paths.state_root, "horch-compact", COMPACT_EXTENSION)
         );
         let journal = Path::new(extensions[1]);
         assert_eq!(journal.parent().unwrap(), state.join("pi/extensions"));
@@ -520,7 +516,7 @@ mod tests {
     fn x3_an_intact_file_is_left_as_it_is() {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, _) = prepare_in(tmp.path());
-        let path = compact_extension_path(&ctx.paths.state_root);
+        let path = extension_path(&ctx.paths.state_root, "horch-compact", COMPACT_EXTENSION);
         let before = std::fs::metadata(&path).unwrap().ino();
         prepare_in(tmp.path());
         assert_eq!(std::fs::metadata(&path).unwrap().ino(), before);
@@ -530,7 +526,7 @@ mod tests {
     fn x3_a_changed_extension_file_is_written_again() {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, _) = prepare_in(tmp.path());
-        let path = compact_extension_path(&ctx.paths.state_root);
+        let path = extension_path(&ctx.paths.state_root, "horch-compact", COMPACT_EXTENSION);
 
         std::fs::write(&path, "export default (pi) => { /* changed */ };").unwrap();
         prepare_in(tmp.path());

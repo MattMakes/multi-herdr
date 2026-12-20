@@ -1740,8 +1740,10 @@ mod tests {
     #[test]
     fn codex_resume_leads_with_the_subcommand() {
         let r = Roster::builtin().unwrap();
+        let mut env = LaunchEnv::for_test();
+        env.bins.codex = PathBuf::from("/nonexistent/codex");
         let cmd = command_in(
-            &LaunchEnv::for_test(),
+            &env,
             r.require("codex-sol").unwrap(),
             Session::Resume("rid"),
             "p",
