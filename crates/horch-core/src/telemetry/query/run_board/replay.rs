@@ -301,7 +301,11 @@ fn group_title(titles: &[&str]) -> String {
         return common.join(" ");
     }
     let first = strip_ticket_prefix(titles[0]).split_whitespace();
-    format!("{} +{}", first.collect::<Vec<_>>().join(" "), titles.len() - 1)
+    format!(
+        "{} +{}",
+        first.collect::<Vec<_>>().join(" "),
+        titles.len() - 1
+    )
 }
 
 fn common_words<'a>(titles: &[&'a str]) -> Vec<&'a str> {
