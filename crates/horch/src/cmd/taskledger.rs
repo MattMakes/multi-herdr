@@ -6,6 +6,11 @@ use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
 use horch_core::execution::ExecutionPlan;
 use horch_core::messaging::delivery;
+use horch_core::langrules::{
+    self, deliver,
+    injections::{self, Channel, Injection},
+    select::Scope,
+};
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{SkillCatalog, SkillResolution};
 use horch_core::taskledger::finish::{self, land};
@@ -2904,8 +2909,26 @@ fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> Result<ExitC
         json(&outcome)?;
         return Ok(ExitCode::SUCCESS);
     }
-    let persona = workers::get(store.conn(), &wid)?.persona;
-    print_claim(ctx, outcome, persona.as_deref())
+    let worker = workers::get(store.conn(), &wid)?;
+    let claimant = Claimant {
+        persona: worker.persona,
+        role: worker.role.unwrap_or(wid),
+        run: claimed_run_slug(store, &outcome),
+    };
+    print_claim(ctx, outcome, &claimant)
+}
+
+struct Claimant {
+    persona: Option<String>,
+    role: String,
+    run: Option<String>,
+}
+
+fn claimed_run_slug(store: &Store, outcome: &ClaimOutcome) -> Option<String> {
+    match outcome {
+        ClaimOutcome::Claimed(c) => runs::get(store.conn(), &c.task.run_id).ok().map(|r| r.slug),
+        ClaimOutcome::NoTask { .. } => None,
+    }
 }
 
 fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<ClaimOutcome> {
@@ -2921,7 +2944,7 @@ fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<Cla
 fn print_claim(
     ctx: &RuntimeContext,
     outcome: ClaimOutcome,
-    persona: Option<&str>,
+    claimant: &Claimant,
 ) -> Result<ExitCode> {
     match outcome {
         ClaimOutcome::NoTask { persona, .. } => {
@@ -2931,7 +2954,7 @@ fn print_claim(
             output::println(&format!("horch done \"No task for {persona}.\""));
         }
         ClaimOutcome::Claimed(c) => {
-            output::print(&render_claim(&c, &claim_delivery(ctx, &c, persona)));
+            output::print(&render_claim(&c, &claim_delivery(ctx, &c, claimant)));
             let facts =
                 horch_core::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?;
             if !facts.is_empty() {
@@ -3342,6 +3365,7 @@ pub struct ClaimDelivery {
     pub load_first: Vec<String>,
     pub load_first_failure: Option<String>,
     pub triggers: String,
+    pub language_rules: Option<String>,
 }
 
 impl ClaimDelivery {
@@ -3350,18 +3374,66 @@ impl ClaimDelivery {
             load_first: c.task.skills.clone(),
             load_first_failure: None,
             triggers: String::new(),
+            language_rules: None,
         }
     }
 }
 
-fn claim_delivery(ctx: &RuntimeContext, c: &Claimed, persona: Option<&str>) -> ClaimDelivery {
-    match graph_delivery(ctx, c, persona) {
+fn claim_delivery(ctx: &RuntimeContext, c: &Claimed, claimant: &Claimant) -> ClaimDelivery {
+    let delivery = match graph_delivery(ctx, c, claimant.persona.as_deref()) {
         Ok(delivery) => delivery,
         Err(e) => {
             eprintln!("horch ledger claim: NOTE: the skill graph is not available: {e:#}");
             ClaimDelivery::ticket_skills_only(c)
         }
+    };
+    ClaimDelivery {
+        language_rules: claim_rules(ctx, c, claimant),
+        ..delivery
     }
+}
+
+fn claim_rules(ctx: &RuntimeContext, c: &Claimed, claimant: &Claimant) -> Option<String> {
+    if c.own.is_empty() {
+        return None;
+    }
+    let delivered = deliver_claim_rules(ctx, c, claimant);
+    delivered.unwrap_or_else(|e| {
+        eprintln!("horch ledger claim: NOTE: language rules are not delivered: {e:#}");
+        None
+    })
+}
+
+fn deliver_claim_rules(
+    ctx: &RuntimeContext,
+    c: &Claimed,
+    claimant: &Claimant,
+) -> Result<Option<String>> {
+    let project = project_root(ctx)?;
+    let tracked = langrules::tracked_files(&Git::new(&ctx.bins.harness.git), &project)?;
+    let project_store = project.join(".fleet").join("rules");
+    let Some(delivered) = deliver::prompt_text(
+        &ctx.paths.config_root.join("rules"),
+        Some(&project_store),
+        &Scope::of_task(&c.own, &tracked),
+    )?
+    else {
+        return Ok(None);
+    };
+    let injection = Injection {
+        at: horch_core::clock::now_stamp(),
+        project: project.to_string_lossy().into_owned(),
+        run: claimant.run.clone(),
+        task: Some(c.task.short()),
+        worker: claimant.role.clone(),
+        channel: Channel::Prompt,
+        rules: delivered.rules,
+        dropped: delivered.dropped,
+    };
+    if let Err(e) = injections::append(&ctx.paths.state_root, &injection) {
+        eprintln!("horch ledger claim: NOTE: language rules are not delivered: {e:#}");
+    }
+    Ok(Some(delivered.text))
 }
 
 fn graph_delivery(
@@ -3397,6 +3469,7 @@ fn graph_delivery(
         load_first,
         load_first_failure,
         triggers,
+        language_rules: None,
     })
 }
 
@@ -3427,6 +3500,10 @@ pub fn render_claim(c: &Claimed, delivery: &ClaimDelivery) -> String {
     if !triggers.is_empty() {
         out.push_str("Load a skill when its condition holds:\n");
         out.push_str(triggers);
+    }
+    if let Some(rules) = &delivery.language_rules {
+        out.push_str(rules.trim_end());
+        out.push_str("\n\n");
     }
     render_ticket(c, &mut out);
     if let Some(p) = &t.phase {
