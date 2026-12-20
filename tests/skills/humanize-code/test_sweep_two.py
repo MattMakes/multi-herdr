@@ -1,0 +1,103 @@
+from pathlib import Path
+import tempfile
+import unittest
+
+from history_repo import build_history_repo
+from support import read_json, run_tool
+
+
+class SweepTwoTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.root = build_history_repo(Path(cls.temp.name) / "repo")
+        cls.sweep1 = cls.root / "sweep1.json"
+        cls.sweep2 = cls.root / "sweep2.json"
+        first = run_tool("sweep1", "--file", "src/lib.rs", "--scope", "src", "--out", "sweep1.json", cwd=cls.root)
+        assert first.returncode == 0, first.stderr
+        second = run_tool("sweep2", "--sweep1", "sweep1.json", "--repo", ".", "--out", "sweep2.json", cwd=cls.root)
+        assert second.returncode == 0, second.stderr
+        cls.result = read_json(cls.sweep2)
+        cls.by_id = {c["id"]: c for c in cls.result["candidates"]}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def candidate(self, candidate_id):
+        self.assertIn(candidate_id, sorted(self.by_id))
+        return self.by_id[candidate_id]
+
+    def test_pair_co_change_counts(self):
+        h2 = self.candidate("unify:src/lib.rs::alpha|src/lib.rs::beta2")["evidence"]["h2"]
+        self.assertEqual((h2["shared"], h2["only_a"], h2["only_b"]), (3, 1, 1))
+        self.assertEqual((h2["confidence_a"], h2["confidence_b"]), (0.75, 0.75))
+
+    def test_renamed_function_keeps_its_history(self):
+        h1 = self.candidate("unify:src/lib.rs::alpha|src/lib.rs::beta2")["evidence"]["h1"]
+        self.assertEqual(h1["src/lib.rs::beta2"]["changes"], 4)
+        self.assertEqual(h1["src/lib.rs::beta2"]["first_seen"], h1["src/lib.rs::alpha"]["first_seen"])
+
+    def test_effect_relation_and_callee_overlap(self):
+        twins = self.candidate("unify:src/lib.rs::alpha|src/lib.rs::beta2")["evidence"]
+        self.assertEqual(twins["h4"]["relation"], "equal")
+        self.assertEqual(twins["h5"]["callee_overlap"], 1.0)
+        loaders = self.candidate("unify:src/lib.rs::load_a|src/lib.rs::load_b")["evidence"]
+        self.assertEqual(loaders["h4"]["relation"], "subset")
+
+    def test_exclusive_commits_per_component(self):
+        h3 = self.candidate("split:src/lib.rs::gamma")["evidence"]["h3"]
+        self.assertEqual([c["exclusive_commits"] for c in h3["components"]], [2, 2])
+        self.assertTrue(h3["confirmed"])
+        self.assertEqual(h3["components"][0]["other_files"], ["src/other.rs"])
+
+    def test_hidden_partner(self):
+        h6 = self.candidate("hidden_partner:src/lib.rs::delta|src/other.rs::partner")["evidence"]["h6"]
+        self.assertEqual(h6["shared"], 3)
+        self.assertLess(h6["similarity"], 0.5)
+
+    def test_purity_note(self):
+        self.assertTrue(self.candidate("unify:src/lib.rs::alpha|src/lib.rs::beta2")["evidence"]["h7"]["pure"])
+        self.assertFalse(self.candidate("unify:src/lib.rs::load_a|src/lib.rs::load_b")["evidence"]["h7"]["pure"])
+
+    def test_readings(self):
+        expected = {
+            "unify:src/lib.rs::alpha|src/lib.rs::beta2": "same-duck",
+            "unify:src/lib.rs::load_a|src/lib.rs::load_b": "battery-duck",
+            "unify:src/lib.rs::young_a|src/lib.rs::young_b": "young-twin",
+            "split:src/lib.rs::gamma": "two-jobs",
+            "split:src/lib.rs::gamma2": "two-shapes",
+            "flag:src/lib.rs::render:loud": "flag-switch",
+            "hidden_partner:src/lib.rs::delta|src/other.rs::partner": "hidden-duplicate",
+            "entangled:src/lib.rs::entry": "entangled",
+            "pass_through:src/lib.rs::forward": "forwarder",
+        }
+        actual = {cid: self.candidate(cid)["reading"] for cid in expected}
+        self.assertEqual(actual, expected)
+
+    def test_history_limit_is_reported(self):
+        self.assertEqual(self.result["history"]["src/lib.rs"], {"commits_read": 12, "truncated": False})
+
+    def test_max_commits_cuts_history(self):
+        cut = run_tool(
+            "sweep2", "--sweep1", "sweep1.json", "--repo", ".", "--out", "cut.json", "--max-commits", "3",
+            cwd=self.root,
+        )
+        self.assertEqual(cut.returncode, 0, cut.stderr)
+        self.assertEqual(read_json(self.root / "cut.json")["history"]["src/lib.rs"], {"commits_read": 3, "truncated": True})
+
+    def test_sweep_two_is_deterministic(self):
+        again = run_tool("sweep2", "--sweep1", "sweep1.json", "--repo", ".", "--out", "again.json", cwd=self.root)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual((self.root / "again.json").read_bytes(), self.sweep2.read_bytes())
+
+    def test_report_orders_history_confirmed_first(self):
+        done = run_tool("report", "--sweep2", "sweep2.json", "--out", "report.md", cwd=self.root)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        text = (self.root / "report.md").read_text()
+        self.assertLess(text.index("same-duck"), text.index("young-twin"))
+        self.assertLess(text.index("two-jobs"), text.index("forwarder"))
+
+
+if __name__ == "__main__":
+    unittest.main()

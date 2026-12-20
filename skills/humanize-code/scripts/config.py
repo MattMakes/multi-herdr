@@ -1,0 +1,130 @@
+MIN_TOKENS = 40
+MIN_SIZE_RATIO = 0.5
+BANDS = (("same", 0.9), ("gap", 0.7), ("related", 0.5))
+UNIFY_BANDS = ("same", "gap")
+SPLIT_MIN_COMPONENTS = 2
+SPLIT_MIN_STATEMENTS = 3
+ENTANGLED_MIN_HELPERS = 3
+RENAME_MIN_SIMILARITY = 0.8
+DEFAULT_MAX_COMMITS = 400
+DEFAULT_TOP = 20
+SAME_DUCK_MIN_SHARED = 2
+SAME_DUCK_MIN_CALLEE_OVERLAP = 0.5
+SPLIT_CONFIRM_MIN_COMMITS = 2
+HIDDEN_MIN_SHARED = 3
+HIDDEN_MAX_SIMILARITY = 0.5
+HIDDEN_TOP = 3
+
+EFFECT_PATTERNS = {
+    "fs": [["fs", "::"], ["File", "::"], ["OpenOptions"]],
+    "net": [["net", "::"], ["TcpStream"], ["TcpListener"], ["UdpSocket"], ["UnixStream"], ["UnixListener"], ["ureq", "::"]],
+    "process": [["process", "::"], ["Command", "::"]],
+    "env": [["env", "::"]],
+    "time": [["Instant", "::", "now"], ["SystemTime", "::", "now"], ["Utc", "::", "now"], ["Local", "::", "now"], ["sleep", "("]],
+    "random": [["rand", "::"], ["thread_rng"], ["OsRng"]],
+    "stdio": [["println", "!"], ["print", "!"], ["eprintln", "!"], ["eprint", "!"], ["dbg", "!"], ["stdin", "("], ["stdout", "("], ["stderr", "("]],
+    "panic": [[".", "unwrap", "("], [".", "expect", "("], ["panic", "!"], ["unreachable", "!"]],
+    "fallible": [["?"]],
+    "async": [[".", "await"], ["async"]],
+    "unsafe": [["unsafe"]],
+    "lock": [[".", "lock", "("], [".", "try_lock", "("], ["Mutex", "::"], ["RwLock", "::"]],
+}
+PURE_EFFECTS = {"fallible"}
+
+READINGS = [
+    {
+        "reading": "same-duck",
+        "type": "unify",
+        "tier": "history",
+        "rule": "effects equal, callee overlap 0.5 or over, shared 2 or over",
+        "outcome": "extract fully",
+    },
+    {
+        "reading": "battery-duck",
+        "type": "unify",
+        "tier": "history",
+        "rule": "effects not equal or callee overlap under 0.5, and only_a + only_b over shared",
+        "outcome": "leave separate, or extract the common core and keep the effect at the edge",
+    },
+    {
+        "reading": "young-twin",
+        "type": "unify",
+        "tier": "low",
+        "rule": "no history evidence in either direction",
+        "outcome": "low priority; judge by M2 only",
+    },
+    {
+        "reading": "two-jobs",
+        "type": "split",
+        "tier": "history",
+        "rule": "2 or more components each have 2 or more exclusive commits (H3)",
+        "outcome": "split",
+    },
+    {
+        "reading": "two-shapes",
+        "type": "split",
+        "tier": "low",
+        "rule": "split not confirmed by H3",
+        "outcome": "weak; split only when the names of the parts are obvious",
+    },
+    {
+        "reading": "flag-switch",
+        "type": "flag",
+        "tier": "static",
+        "rule": "1 or more literal call sites",
+        "outcome": "split by behaviour, or keep and record why",
+    },
+    {
+        "reading": "flag-variable",
+        "type": "flag",
+        "tier": "low",
+        "rule": "no literal call site",
+        "outcome": "keep unless the callers pick the value from a constant",
+    },
+    {
+        "reading": "hidden-duplicate",
+        "type": "hidden_partner",
+        "tier": "history",
+        "rule": "shared 3 or over and M1 under 0.5 (H6)",
+        "outcome": "look for one piece of knowledge in 2 shapes",
+    },
+    {
+        "reading": "entangled",
+        "type": "entangled",
+        "tier": "static",
+        "rule": "a pub function with 3 or more private single-caller helpers",
+        "outcome": "inline helpers that have no name worth reading",
+    },
+    {
+        "reading": "forwarder",
+        "type": "pass_through",
+        "tier": "static",
+        "rule": "the body is 1 forwarding call",
+        "outcome": "remove, unless it carries a convention and has 2 or more callers",
+    },
+]
+TIER_ORDER = ("history", "static", "low")
+
+NOTES = [
+    "Name resolution is by name only: a call counts for every function with that name in scope.",
+    "Effects are direct only: a call to a function with an effect does not add that effect.",
+    "Test functions are measured but are never candidates and never count as callers.",
+]
+
+
+def thresholds():
+    return {
+        "min_tokens": MIN_TOKENS,
+        "min_size_ratio": MIN_SIZE_RATIO,
+        "bands": {name: floor for name, floor in BANDS},
+        "split_min_components": SPLIT_MIN_COMPONENTS,
+        "split_min_statements": SPLIT_MIN_STATEMENTS,
+        "entangled_min_helpers": ENTANGLED_MIN_HELPERS,
+        "rename_min_similarity": RENAME_MIN_SIMILARITY,
+        "same_duck_min_shared": SAME_DUCK_MIN_SHARED,
+        "same_duck_min_callee_overlap": SAME_DUCK_MIN_CALLEE_OVERLAP,
+        "split_confirm_min_commits": SPLIT_CONFIRM_MIN_COMMITS,
+        "hidden_min_shared": HIDDEN_MIN_SHARED,
+        "hidden_max_similarity": HIDDEN_MAX_SIMILARITY,
+        "hidden_top": HIDDEN_TOP,
+    }

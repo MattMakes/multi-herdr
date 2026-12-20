@@ -1,0 +1,110 @@
+import json
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+
+from support import FIXTURES, read_json, run_tool
+
+
+def workspace_with(*names):
+    temp = tempfile.TemporaryDirectory()
+    root = Path(temp.name)
+    (root / "src").mkdir()
+    for name in names:
+        shutil.copy(FIXTURES / name, root / "src" / name)
+    return temp, root
+
+
+class UsageErrorTest(unittest.TestCase):
+    def assert_usage_error(self, *args):
+        done = run_tool(*args, cwd=FIXTURES)
+        self.assertEqual(done.returncode, 2)
+        self.assertEqual(len(done.stderr.strip().splitlines()), 1, done.stderr)
+
+    def test_no_subcommand(self):
+        self.assert_usage_error()
+
+    def test_unknown_subcommand(self):
+        self.assert_usage_error("polish")
+
+    def test_missing_required_flag(self):
+        self.assert_usage_error("sweep1", "--file", "similar.rs")
+
+    def test_missing_input_file(self):
+        self.assert_usage_error("report", "--sweep2", "absent.json", "--out", "x.md")
+
+    def test_input_that_is_not_json(self):
+        self.assert_usage_error("sweep2", "--sweep1", "similar.rs", "--repo", ".", "--out", "x.json")
+
+
+class SweepOneTest(unittest.TestCase):
+    def setUp(self):
+        self.temp, self.root = workspace_with("similar.rs", "flags.rs", "fanin.rs")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def sweep(self, out):
+        done = run_tool("sweep1", "--file", "src/similar.rs", "--scope", "src", "--out", out, cwd=self.root)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return read_json(self.root / out)
+
+    def test_unify_candidate_carries_shape_evidence(self):
+        result = self.sweep("one.json")
+        unify = [c for c in result["candidates"] if c["type"] == "unify"]
+        self.assertEqual([c["id"] for c in unify], ["unify:src/similar.rs::total_price|src/similar.rs::total_weight"])
+        self.assertEqual(unify[0]["evidence"]["m1"]["band"], "same")
+        self.assertIn("structural_holes", unify[0]["evidence"]["m2"])
+
+    def test_output_paths_are_relative(self):
+        result = self.sweep("one.json")
+        self.assertEqual(result["target"], "src/similar.rs")
+        self.assertNotIn(str(self.root), (self.root / "one.json").read_text())
+
+    def test_sweep_one_is_deterministic(self):
+        self.sweep("one.json")
+        self.sweep("two.json")
+        self.assertEqual((self.root / "one.json").read_bytes(), (self.root / "two.json").read_bytes())
+
+
+class ScanTest(unittest.TestCase):
+    def test_scan_ranks_files_by_candidate_count(self):
+        temp, root = workspace_with("similar.rs", "flags.rs", "fanin.rs", "components.rs")
+        with temp:
+            done = run_tool("scan", "--scope", "src", "--json", cwd=root)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            rows = json.loads(done.stdout)["files"]
+            self.assertEqual(rows[0]["path"], "src/fanin.rs")
+            self.assertEqual(rows[0]["counts"], {"entangled": 1, "flag": 0, "pass_through": 2, "split": 0, "unify": 1})
+
+
+class GuardTest(unittest.TestCase):
+    def guard(self, before, after):
+        return run_tool("guard", "--before", before, "--after", after, "--out", str(self.out), cwd=FIXTURES)
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.out = Path(self.temp.name) / "guard.json"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_new_bool_parameter_is_worse(self):
+        done = self.guard("guard_before.rs", "guard_after.rs")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        worse = [r for r in read_json(self.out)["rows"] if r["direction"] == "worse"]
+        self.assertIn(
+            {"metric": "bool_params", "scope": "format_name", "before": 0, "after": 1, "direction": "worse"},
+            worse,
+        )
+        self.assertIn("bool_params format_name", done.stdout)
+
+    def test_unchanged_file_passes(self):
+        done = self.guard("guard_before.rs", "guard_before.rs")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([r for r in read_json(self.out)["rows"] if r["direction"] == "worse"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
