@@ -18,6 +18,8 @@ SPLIT_CONFIRM_MIN_COMMITS = 2
 HIDDEN_MIN_SHARED = 3
 HIDDEN_MAX_SIMILARITY = 0.5
 HIDDEN_TOP = 3
+REIMPLEMENT_MIN_CALLEES = 3
+REIMPLEMENT_MIN_SHARE = 0.8
 
 EFFECT_PATTERNS = {
     "fs": [["fs", "::"], ["File", "::"], ["OpenOptions"]],
@@ -142,4 +144,6 @@ THRESHOLDS = {
     "hidden_min_shared": HIDDEN_MIN_SHARED,
     "hidden_max_similarity": HIDDEN_MAX_SIMILARITY,
     "hidden_top": HIDDEN_TOP,
+    "reimplement_min_callees": REIMPLEMENT_MIN_CALLEES,
+    "reimplement_min_share": REIMPLEMENT_MIN_SHARE,
 }

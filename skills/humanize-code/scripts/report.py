@@ -276,15 +276,19 @@ def component_text(row):
 
 
 def format_h4(value):
-    return f"effect relation {value['relation']}: a {effect_text(value['a'])}, b {effect_text(value['b'])}"
+    more = f"; {value['more_effects']} has more effects" if value["more_effects"] else ""
+    differ = f"; differ in {effect_text(value['differ'])}" if value["differ"] else ""
+    return f"effect relation {value['relation']}: a {effect_text(value['a'])}, b {effect_text(value['b'])}{more}{differ}"
 
 
 def format_h5(value):
-    return f"callee overlap {value['callee_overlap']}"
+    reimplementation = "; 1 calls 80% or more of the helpers of the other: a reimplementation signal" if value["reimplementation"] else ""
+    return f"callee overlap {value['callee_overlap']}{reimplementation}"
 
 
 def format_h6(value):
-    return f"changed together in {value['shared']} commits with similarity {value['similarity']}"
+    reimplementation = "; it calls the same helpers: a reimplementation signal" if value["reimplementation"] else ""
+    return f"changed together in {value['shared']} commits with similarity {value['similarity']}{reimplementation}"
 
 
 def format_h7(value):

@@ -44,6 +44,7 @@ class SweepTwoTest(unittest.TestCase):
         self.assertEqual(twins["h5"]["callee_overlap"], 1.0)
         loaders = self.candidate("unify:src/lib.rs::load_a|src/lib.rs::load_b")["evidence"]
         self.assertEqual(loaders["h4"]["relation"], "subset")
+        self.assertEqual((loaders["h4"]["more_effects"], loaders["h4"]["differ"]), ("a", ["stdio"]))
 
     def test_exclusive_commits_per_component(self):
         h3 = self.candidate("split:src/lib.rs::gamma")["evidence"]["h3"]

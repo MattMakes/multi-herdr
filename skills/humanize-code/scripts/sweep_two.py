@@ -24,6 +24,14 @@ class Evidence:
         self.records = scope_records(self.root, self.scope, self.target)
         self.by_id = {record.id: record for record in self.records}
         self.histories = {}
+        self.callees = {record.id: frozenset(shape.callee_names(record)) for record in self.records}
+        self.function_names = frozenset(record.name for record in self.records if not record.is_test)
+
+    def reimplements(self, other, original):
+        known = self.callees[original.id] & self.function_names
+        shared = known & self.callees[other.id]
+        enough = len(known) >= config.REIMPLEMENT_MIN_CALLEES and len(shared) >= config.REIMPLEMENT_MIN_SHARE * len(known)
+        return enough and other.id != original.id and not other.is_test and original.name not in self.callees[other.id]
 
     def record(self, function_id):
         found = self.by_id.get(function_id)
@@ -119,17 +127,22 @@ def unify_evidence(candidate, context):
     return {
         "h1": {a_id: lineage_row(lineage_a), b_id: lineage_row(lineage_b)},
         "h2": co_change(lineage_a, lineage_b, context.age(a_id, b_id)),
-        **shape_relations(context.record(a_id), context.record(b_id)),
+        **shape_relations(context.record(a_id), context.record(b_id), context),
     }
 
 
-def shape_relations(a, b):
-    effects_a = shape.effects(a)
-    effects_b = shape.effects(b)
+def shape_relations(a, b, context):
+    reimplementation = context.reimplements(a, b) or context.reimplements(b, a)
     return {
-        "h4": {"relation": effect_relation(set(effects_a), set(effects_b)), "a": effects_a, "b": effects_b},
-        "h5": {"callee_overlap": jaccard(set(shape.callee_names(a)), set(shape.callee_names(b)))},
+        "h4": effect_row(set(shape.effects(a)), set(shape.effects(b))),
+        "h5": {"callee_overlap": jaccard(context.callees[a.id], context.callees[b.id]), "reimplementation": reimplementation},
     }
+
+
+def effect_row(a, b):
+    relation = effect_relation(a, b)
+    more = None if relation != "subset" else "a" if len(a) > len(b) else "b"
+    return {"relation": relation, "a": sorted(a), "b": sorted(b), "more_effects": more, "differ": sorted(a ^ b)}
 
 
 def co_change(lineage_a, lineage_b, age):
@@ -253,8 +266,10 @@ def changed_in_scope(context, commits, touched):
 
 def partners_of(record, context, co_changes):
     shared = shared_commits(record, context.lineage(record.id).commits, co_changes)
-    partners = [context.by_id[key] for key in shared if is_partner(context.by_id.get(key), shared[key])]
-    built = [hidden_candidate(record, partner, shared[partner.id], context) for partner in partners]
+    co_changed = {key for key in shared if is_partner(context.by_id.get(key), shared[key])}
+    reimplementing = {other.id for other in context.records if context.reimplements(other, record)}
+    partners = [context.by_id[key] for key in sorted(co_changed | reimplementing)]
+    built = [hidden_candidate(record, partner, shared.get(partner.id, []), context) for partner in partners]
     found = [item for item in built if item["evidence"]["h6"]["similarity"] < config.HIDDEN_MAX_SIMILARITY]
     return sorted(found, key=hidden_order)[:config.HIDDEN_TOP]
 
@@ -273,7 +288,12 @@ def hidden_order(candidate):
 
 
 def hidden_candidate(record, partner, shas, context):
-    h6 = {"shared": len(shas), "similarity": shape.similarity(record, partner), "commits": [short(sha) for sha in shas]}
+    h6 = {
+        "shared": len(shas),
+        "similarity": shape.similarity(record, partner),
+        "commits": [short(sha) for sha in shas],
+        "reimplementation": context.reimplements(partner, record),
+    }
     evidence = {"h6": h6, "h7": purity([record.id, partner.id], context)}
     return shape_candidate("hidden_partner", f"{record.id}|{partner.id}", [record, partner], record, evidence)
 
