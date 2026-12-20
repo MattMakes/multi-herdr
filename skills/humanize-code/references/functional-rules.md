@@ -1,10 +1,14 @@
 # Functional rules for Rust
 
-Keep the laws and the visible effects. Drop the notation. A functional construct helps when it removes plumbing that the reader must trace. It hurts when it removes names and intermediate types from the page. Apply these rules to the code that you edit in step 5. `code-standard` wins when it says something else.
+Keep the laws and the visible effects. Drop the notation. A functional construct helps when it removes plumbing that the reader must trace. It hurts when it removes names and intermediate types from the page. Apply these rules to the code that you edit. `code-standard` wins when it says something else.
+
+Each rule has a label. `evidence`: a controlled study. `testimony`: the experience of the people who built or used the technique. `inference`: the reasoning of the researchers. No rule here has controlled evidence. Do not present testimony or inference as a measured result. Do not cite language-level defect studies as a reason to refactor: the evidence is contested.
 
 ## 1. A pure core and an effectful edge
 
-Put each decision in a function that takes plain values and returns plain values. Keep the file system, the network, the clock, the process and the output in a thin outer function that calls the core.
+Label: testimony (Carmack) for partial purity; inference for the split as an architecture.
+
+Put decision logic in functions whose M6 set is empty or only `fallible`. Put the effects in an outer shell that calls the core. Pass plain values across module boundaries. A pure core plus 2 effect kinds in 1 function is not a validated split signal (inference).
 
 Before:
 
@@ -40,6 +44,8 @@ fn files_to_rotate(sizes: &[(PathBuf, u64)], limit: u64) -> Vec<&PathBuf> {
 
 ## 2. Expected failures go in the type at a boundary
 
+Label: testimony (Wlaschin).
+
 A failure that a caller can act on is a `Result` at the module or API boundary. A bug is a panic, and the program handles it once, at the top. Use `Option` for an absence that needs no reason.
 
 Before:
@@ -58,11 +64,13 @@ pub fn parse_port(text: &str) -> Result<u16, PortError> {
 }
 ```
 
-Do not turn every function into a `Result` chain. Inside the module, a function that cannot fail returns a plain value.
+Do not turn every function into a `Result` chain. Inside the module, a function that cannot fail returns a plain value. Wlaschin names 3 exceptions where a panic or an exception is correct: the caller needs diagnostics, the program must fail fast, or the code serves a caller that is not functional.
 
-## 3. 1 effect wrapper in each signature
+## 3. 1 application context type
 
-A signature has at most 1 wrapper of effect or failure. When 2 stack, collapse them into 1 type of the application, or move the region behind a plain-value function.
+Label: testimony (FP Complete, the ReaderT pattern; History of Haskell).
+
+Use 1 application context type for effects and failure. Use extra wrappers only in small regions, preferably pure ones. When 2 wrappers stack, collapse them into the 1 type, or move the region behind a plain-value function. Reason: a cross-cutting change is cheap only after each site already goes through 1 wrapper.
 
 Before:
 
@@ -82,36 +90,11 @@ enum LoadError {
 }
 ```
 
-## 4. `async` stays at the edge
+## 4. 1 shared wrapper for a concern that crosses every call site
 
-`async` is 1 effect. Keep it in the outer function. Keep the decisions in synchronous functions over plain values.
+Label: testimony (Wadler 1992).
 
-Before:
-
-```rust
-async fn next_retry(client: &Client, job: &Job) -> Option<Duration> {
-    let status = client.status(job.id).await.ok()?;
-    if status.failures >= 5 { return None; }
-    Some(Duration::from_secs(2u64.pow(status.failures)))
-}
-```
-
-After:
-
-```rust
-async fn next_retry(client: &Client, job: &Job) -> Option<Duration> {
-    let status = client.status(job.id).await.ok()?;
-    retry_delay(status.failures)
-}
-
-fn retry_delay(failures: u32) -> Option<Duration> {
-    (failures < 5).then(|| Duration::from_secs(2u64.pow(failures)))
-}
-```
-
-## 5. 1 wrapper for a concern that crosses every call site
-
-When the alternative is to edit every call site for 1 concern (logging, timing, error mapping, a transaction), put the concern in 1 wrapper function or type. Do not use a wrapper for a concern that only 1 call site has.
+When the alternative is to edit every call site for 1 concern (logging, timing, error mapping, a transaction), put the concern in 1 shared wrapper: a middleware, a decorator function or a trait method. Do not use a wrapper for a concern that only 1 call site has.
 
 Before:
 
@@ -141,7 +124,9 @@ fn create(req: Request) -> Response { respond(create_inner(req)) }
 fn delete(req: Request) -> Response { respond(delete_inner(req)) }
 ```
 
-## 6. Bind configuration once, not to make a call shorter
+## 5. Bind configuration once, not to make a call shorter
+
+Label: inference.
 
 Capture configuration and dependencies in a struct or a closure 1 time, where the program is put together. Do not make a closure or a curried function only to make a call site shorter.
 
@@ -164,7 +149,9 @@ impl Sender {
 }
 ```
 
-## 7. Point-free style only for a linear pipeline of named stages
+## 6. Point-free style only for a linear pipeline of named stages
+
+Label: testimony (the Haskell wiki, Gibbons).
 
 An iterator chain of named functions is good. When a stage needs reordered arguments, a nested closure or a combinator, write the closure with named parameters, or use a `for` loop.
 
@@ -183,9 +170,11 @@ let prices = orders.iter().flat_map(Order::lines).filter_map(Line::price);
 let total = prices.fold(Money::zero(), |sum, price| sum.add(price.scale(tax_factor)));
 ```
 
-## 8. No project operators
+## 7. No project operators
 
-Do not implement an operator trait (`Add`, `BitOr`, `Shr`) for a meaning that the operator does not have in arithmetic or in sets. Do not add a macro that acts as an operator. Use a method with a name.
+Label: testimony (Czaplicki, Elm) for user-defined operators; inference for the Rust form.
+
+Rust has no user-defined symbolic operators. The Rust form of the rule: do not overload an operator trait (`Add`, `BitOr`, `Shr`) for a meaning that the operator does not have in arithmetic or in sets. Do not add a macro that acts as an operator. Use a method with a name.
 
 Before:
 
@@ -199,7 +188,9 @@ After:
 let record = store(validate(parse(input)?)?)?;
 ```
 
-## 9. Names and intermediate types stay on the page
+## 8. Names and intermediate types stay on the page
+
+Label: inference (shown for point-free style only).
 
 A merge, a split or a pipeline must not hide what a value is. When a step makes a value that the reader needs, bind it to a name. Use the laws (associativity, identity, map fusion) to prove that a refactoring keeps behavior. Do not write the dense notation of the law in the code.
 
@@ -220,3 +211,16 @@ fn report(rows: &[Row]) -> String {
     render(&summary)
 }
 ```
+
+## 9. Substitution rules for a `battery-duck` pair
+
+Label: testimony (Liskov and Wing).
+
+2 functions can share 1 trait or 1 extracted core only when each one can stand in for the other. Check the 4 rules of Liskov and Wing by reading:
+
+- Signature: the arguments and the result fit the shared type. The exception rule is part of it: a copy must not fail in a way that the shared type does not declare. The Rust compiler checks the types. It does not check the error and panic cases.
+- Methods: a copy must not ask more of its input, and must not promise less about its output.
+- Invariants: a copy keeps each fact that the shared type keeps.
+- History: a copy must not change state in a way that the shared type cannot.
+
+An implementation can add methods. Each extra method must still keep the invariants and the history rule of the shared type.

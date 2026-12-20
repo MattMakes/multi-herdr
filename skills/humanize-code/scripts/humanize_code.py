@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+from contextlib import suppress
 import json
 from pathlib import Path
 import sys
@@ -135,10 +136,9 @@ def read_output(path, command):
 
 def read_json_file(path):
     text = require_file(path).read_text(errors="replace")
-    try:
+    with suppress(json.JSONDecodeError):
         return json.loads(text)
-    except json.JSONDecodeError:
-        return None
+    return None
 
 
 def json_text(data):

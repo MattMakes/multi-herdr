@@ -104,7 +104,6 @@ const REPO_ORIGINAL: &[&str] = &[
     "godot-version-migration",
     "grill",
     "hark",
-    "humanize-code",
     "incident-runbooks",
     "incremental-game-design",
     "make-videos",

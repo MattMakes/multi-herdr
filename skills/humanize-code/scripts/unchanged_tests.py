@@ -42,8 +42,8 @@ def touches_test_code(git, base, path):
 
 
 def hunk_touches(hunk, old_ranges, new_ranges):
-    old_start, old_count, new_start, new_count = (int(value) if value else 1 for value in hunk)
-    return overlaps(old_start, old_count, old_ranges) or overlaps(new_start, new_count, new_ranges)
+    numbers = [int(value) if value else 1 for value in hunk]
+    return overlaps(*numbers[:2], old_ranges) or overlaps(*numbers[2:], new_ranges)
 
 
 def overlaps(start, count, ranges):

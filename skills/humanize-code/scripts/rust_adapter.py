@@ -348,18 +348,17 @@ def has_body(nodes, signature):
 
 
 def function_record(nodes, start, signature, context):
-    name = nodes[signature.name_index].text
-    qualified_name = "::".join(context.prefix + (name,))
     return FunctionRecord(
-        id=f"{context.path}::{qualified_name}",
-        name=name,
-        qualified_name=qualified_name,
-        path=context.path,
-        is_test=context.in_test,
-        impl_trait=context.impl_trait,
+        **identity_fields(nodes[signature.name_index].text, context),
         **header_fields(nodes, start, signature, context),
         **body_fields(nodes, signature),
     )
+
+
+def identity_fields(name, context):
+    qualified_name = "::".join(context.prefix + (name,))
+    owner = {"path": context.path, "is_test": context.in_test, "impl_trait": context.impl_trait}
+    return {"id": f"{context.path}::{qualified_name}", "name": name, "qualified_name": qualified_name, **owner}
 
 
 def header_fields(nodes, start, signature, context):

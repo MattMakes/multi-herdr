@@ -1,5 +1,7 @@
 from collections import defaultdict
 from difflib import SequenceMatcher
+from functools import partial
+from operator import itemgetter
 from pathlib import Path
 import subprocess
 
@@ -12,7 +14,7 @@ from workspace import adapter_for, fail, load_population, scope_files
 
 SHORT_SHA = 10
 READING_BY_NAME = {rule["reading"]: rule for rule in config.READINGS}
-SWEEP1_FIELDS = ("target", "scope", "notes")
+SWEEP1_FIELDS = ("target", "scope")
 SAMENESS_RUNGS = ("none", "signature bucket", "alpha hash", "effects equal", "testable as pure")
 
 
@@ -21,20 +23,24 @@ class Evidence:
         self.root = repository_root(repo)
         self.git = Git(self.root)
         self.max_commits = max_commits
-        self.target = sweep1["target"]
-        self.scope = sweep1["scope"]
-        self.records = scope_records(self.root, self.scope, self.target)
-        self.by_id = {record.id: record for record in self.records}
-        self.histories = {}
-        self.wide = set()
-        self.callees = {record.id: frozenset(shape.callee_names(record)) for record in self.records}
-        self.function_names = frozenset(record.name for record in self.records if not record.is_test)
+        self.target, self.scope = sweep1["target"], sweep1["scope"]
+        self.histories, self.wide = {}, set()
+        self.index(scope_records(self.root, self.scope, self.target))
+
+    def index(self, records):
+        self.records = records
+        self.by_id = {record.id: record for record in records}
+        self.callees = {record.id: frozenset(shape.callee_names(record)) for record in records}
+        self.function_names = frozenset(record.name for record in records if not record.is_test)
 
     def reimplements(self, other, original):
+        distinct = other.id != original.id and not other.is_test
+        return distinct and original.name not in self.callees[other.id] and self.calls_most_helpers(other, original)
+
+    def calls_most_helpers(self, other, original):
         known = self.callees[original.id] & self.function_names
-        shared = known & self.callees[other.id]
-        enough = len(known) >= config.REIMPLEMENT_MIN_CALLEES and len(shared) >= config.REIMPLEMENT_MIN_SHARE * len(known)
-        return enough and other.id != original.id and not other.is_test and original.name not in self.callees[other.id]
+        shared = len(known & self.callees[other.id])
+        return len(known) >= config.REIMPLEMENT_MIN_CALLEES and shared >= config.REIMPLEMENT_MIN_SHARE * len(known)
 
     def record(self, function_id):
         found = self.by_id.get(function_id)
@@ -90,22 +96,30 @@ def scope_records(root, scope, target):
 def sweep_two(sweep1, repo, max_commits):
     context = Evidence(sweep1, repo, max_commits)
     found = [with_evidence(candidate, context) for candidate in sweep1["candidates"]]
-    found += hidden_partner_candidates(sweep1, context)
+    body = sweep_body(found + hidden_partner_candidates(sweep1, context), context)
+    return {**sweep_header(sweep1, max_commits, body["history_weak"]), **body}
+
+
+def sweep_body(found, context):
     rows = history_rows(context)
     weak = is_weak(rows[context.target])
-    sized = [with_size(item, context) for item in found]
-    ordered = sorted((with_reading(item, weak) for item in sized), key=lambda item: report_order(item, context))
+    return {"history": rows, "history_weak": weak, "candidates": numbered(in_report_order(found, context, weak))}
+
+
+def sweep_header(sweep1, max_commits, weak):
     return {
         **{key: sweep1[key] for key in SWEEP1_FIELDS},
         "lane": "S",
         "command": "sweep2",
         "config": {**sweep1["config"], "max_commits": max_commits},
         "notes": sweep1["notes"] + config.HISTORY_NOTES + ([config.WEAK_HISTORY_NOTE] if weak else []),
-        "history": rows,
-        "history_weak": weak,
         "rules": config.READINGS,
-        "candidates": numbered(ordered),
     }
+
+
+def in_report_order(found, context, weak):
+    read = [with_reading(with_size(item, context), weak) for item in found]
+    return sorted(read, key=partial(report_order, context=context))
 
 
 def history_rows(context):
@@ -173,21 +187,31 @@ def lineage_row(lineage):
 
 def unify_evidence(candidate, context):
     a_id, b_id = candidate["functions"]
-    lineage_a = context.lineage(a_id)
-    lineage_b = context.lineage(b_id)
-    h2 = co_change(context, a_id, b_id)
-    diverged = drifts("a", lineage_a, lineage_b, context.record(b_id), context) + drifts("b", lineage_b, lineage_a, context.record(a_id), context)
     return {
-        "h1": {a_id: lineage_row(lineage_a), b_id: lineage_row(lineage_b)},
-        "h2": {**h2, "diverged": sorted(diverged, key=lambda row: (row["commit"], row["changed"]))},
+        "h1": {function_id: lineage_row(context.lineage(function_id)) for function_id in (a_id, b_id)},
+        "h2": {**co_change(context, a_id, b_id), "diverged": diverged_rows(context, a_id, b_id)},
         **shape_relations(context.record(a_id), context.record(b_id), context),
     }
 
 
-def drifts(side, changed, other, other_record, context):
-    alone = [version for version in changed.versions if version.old is not None and version.sha not in other.commits]
-    rows = [drift_row(side, version, context.git.functions_at(version.sha, other_record.path).get(other_record.qualified_name)) for version in alone]
+def diverged_rows(context, a_id, b_id):
+    rows = drifts("a", a_id, b_id, context) + drifts("b", b_id, a_id, context)
+    return sorted(rows, key=itemgetter("commit", "changed"))
+
+
+def drifts(side, changed_id, other_id, context):
+    alone = solo_versions(context.lineage(changed_id), context.lineage(other_id))
+    rows = [drift_row(side, version, twin_at(context, version.sha, other_id)) for version in alone]
     return [row for row in rows if row and row["ratio_after"] < row["ratio_before"]]
+
+
+def solo_versions(changed, other):
+    return [version for version in changed.versions if version.old is not None and version.sha not in other.commits]
+
+
+def twin_at(context, sha, function_id):
+    record = context.record(function_id)
+    return context.git.functions_at(sha, record.path).get(record.qualified_name)
 
 
 def drift_row(side, version, twin):
@@ -335,13 +359,23 @@ def is_partner_file(context, path):
 
 
 def partners_of(record, context, co_changes):
-    shared = shared_commits(record, context.co_change_commits(record.id), co_changes)
-    co_changed = {key for key in shared if is_partner(record, context.by_id.get(key), shared[key], context)}
-    reimplementing = {other.id for other in context.records if context.reimplements(other, record)}
-    partners = [context.by_id[key] for key in sorted(co_changed | reimplementing)]
-    built = [hidden_candidate(record, partner, shared.get(partner.id, []), context) for partner in partners]
+    built = [hidden_candidate(record, partner, shas, context) for partner, shas in partner_commits(record, context, co_changes)]
     found = [item for item in built if item["evidence"]["h6"]["similarity"] < config.HIDDEN_MAX_SIMILARITY]
     return sorted(found, key=hidden_order)[:config.HIDDEN_TOP]
+
+
+def partner_commits(record, context, co_changes):
+    shared = shared_commits(record, context.co_change_commits(record.id), co_changes)
+    keys = co_partner_ids(record, shared, context) | reimplementer_ids(record, context)
+    return [(context.by_id[key], shared.get(key, [])) for key in sorted(keys)]
+
+
+def co_partner_ids(record, shared, context):
+    return {key for key in shared if is_partner(record, context.by_id.get(key), shared[key], context)}
+
+
+def reimplementer_ids(record, context):
+    return {other.id for other in context.records if context.reimplements(other, record)}
 
 
 def shared_commits(record, commits, co_changes):

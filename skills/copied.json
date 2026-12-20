@@ -1912,7 +1912,11 @@
     },
     {
       "name": "humanize-code",
-      "copied_files": [],
+      "copied_files": [
+        "references/complexity-metrics.md",
+        "references/depth-categories.md",
+        "references/depth-rfc-template.md"
+      ],
       "verbatim": false,
       "budget_exempt": "ships its tools: the shape and history analyser scripts and the complexity, lessons and depth lanes"
     },

@@ -196,12 +196,14 @@ def alpha_text(token, bound, renames):
 
 
 def tuple_fields(kind):
-    if not (kind.startswith("(") and kind.endswith(")")):
-        return [kind]
-    depths = list(accumulate(BRACKET_DEPTH.get(character, 0) for character in kind[1:-1]))
-    cuts = [index for index, character in enumerate(kind[1:-1]) if character == "," and depths[index] == 0]
-    parts = [kind[1:-1][start + 1:end].strip() for start, end in zip([-1] + cuts, cuts + [len(kind) - 2])]
-    return [part for part in parts if part]
+    is_tuple = kind.startswith("(") and kind.endswith(")")
+    return [part for part in top_level_parts(kind[1:-1]) if part] if is_tuple else [kind]
+
+
+def top_level_parts(inner):
+    depths = list(accumulate(BRACKET_DEPTH.get(character, 0) for character in inner))
+    cuts = [index for index, character in enumerate(inner) if character == "," and depths[index] == 0]
+    return [inner[start + 1:end].strip() for start, end in zip([-1] + cuts, cuts + [len(inner)])]
 
 
 def rename_generics(text, renames):

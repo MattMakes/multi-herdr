@@ -1,16 +1,17 @@
 schema_version: 1
 skill: humanize-code
-source_digest: "sha256:f9cf50058763e5d4dfb7f74ecad02bc82c6b9062d12097ed5ba6b6e5aabcbeb3"
+source_digest: "sha256:a7736ca691bfff20767957c2248c4f839354b7b4a0cd57e387d29b36628f4e80"
 kind: procedure
 category: rust
 intent: >-
-  Make 1 Rust file easier for a human to read by functional decomposition:
-  a shape sweep nominates unify, split, flag, entangled and pass-through
-  candidates, an evidence sweep adds git history and effect relations and a
-  reading, the worker judges 1 outcome per candidate (leave and flag for the
-  human are good outcomes), names the refactoring, makes the smallest edit,
-  verifies with build, tests, a new sweep and the guard, and writes a
-  decision log.
+  Make 1 Rust file easier for a human to read with up to 3 lanes in the
+  order A, S, C: lane A measures module depth, lane S nominates unify,
+  split, flag, entangled, pass-through and per-type-copy candidates and adds
+  git history and effect evidence, lane C runs the complexity analyser. The
+  worker judges 1 outcome per candidate (leave and flag for the human are
+  good outcomes), names the refactoring, makes the smallest edit, verifies
+  with build, tests, an unchanged-tests check, a new analysis and the guard,
+  writes 1 decision log for all lanes, and writes general lessons.
 triggers:
   - phrase: "make a Rust file easier to read"
     when: "1 Rust source file is hard for a human to read and must be decomposed"
@@ -20,8 +21,8 @@ triggers:
     when: "similar functions may be 1 function, or 1 function may hold 2 jobs"
     depth: 0
     source: {file: SKILL.md}
-  - phrase: "remove a flag argument or a forwarding function"
-    when: "a bool parameter selects a behavior, or a function only forwards a call"
+  - phrase: "deepen a shallow module"
+    when: "a module has a large interface for what it hides, or unused pub items"
     depth: 0
     source: {file: SKILL.md}
   - phrase: "read a humanize-code report"
@@ -31,7 +32,15 @@ triggers:
   - phrase: "a guard row got worse"
     when: "humanize_code.py guard exits 1"
     depth: 1
-    source: {file: references/measurements.md, section: Guard rows}
+    source: {file: references/lane-shape.md, section: Guard rows}
+  - phrase: "lane A depth numbers"
+    when: "the depth lane output must be read or judged"
+    depth: 1
+    source: {file: references/lane-depth.md}
+  - phrase: "lane C complexity findings"
+    when: "the complexity lane output must be read or fixed"
+    depth: 1
+    source: {file: references/lane-complexity.md}
   - phrase: "pure core and effectful edge in Rust"
     when: "the edit must choose the shape of the new Rust code"
     depth: 1
@@ -40,6 +49,10 @@ triggers:
     when: "the run must record 1 outcome per candidate"
     depth: 1
     source: {file: references/decision-log.md}
+  - phrase: "write lessons for AGENTS.md"
+    when: "the run must turn its fixes into general rules"
+    depth: 1
+    source: {file: references/lessons.md}
 skill_links:
   - type: depends_on
     target: code-standard
@@ -49,45 +62,40 @@ skill_links:
     target: characterization-tests
     when: ["the tests of the project do not cover the target file"]
     reason: "characterization-tests pins the behavior before the edit."
-  - type: similar_to
+  - type: composes_with
     target: complexity-sweep
-    reason: "complexity-sweep lowers per-function complexity; humanize-code decides merges and splits from shape and history."
+    when: ["a lane C finding needs a Rust shape to fix it"]
+    reason: "complexity-sweep holds the Rust shapes for complexity fixes; humanize-code runs the analyser and decides merges and splits from shape and history."
 scenes:
   - id: prepare
     type: PREPARE
-    goal: "Resolve the scripts, choose the target and keep a copy of it."
+    goal: "Resolve the scripts, choose the lanes and the target, and keep a copy of it."
     entry_conditions: ["a Rust file must become easier to read"]
-    exit_conditions: ["the target and scope are named and before.rs exists"]
+    exit_conditions: ["the target and scope are named and before.rs and base.txt exist"]
     steps:
       - id: setup
         when: "the skill starts"
-        do: "Resolve the script folder with horch skills path humanize-code and choose a work folder that git does not track."
-        check: "humanize_code.py --help lists scan, sweep1, sweep2, report and guard"
+        do: "Resolve the skill folder with horch skills path humanize-code, name HC, LA, LC and LL, choose a work folder that git does not track, and run LC doctor for lane C."
+        check: "HC --help lists scan, sweep1, sweep2, report, guard and verify_tests_unchanged, and LC doctor prints ok"
         source: {file: SKILL.md, section: Setup}
       - id: scope
-        when: "the script folder is resolved"
-        do: "Name 1 target file and the scope folders; run scan when no target is given; copy the target to $WORK/before.rs."
-        check: "$WORK/before.rs exists and equals the target file"
+        when: "the skill folder is resolved"
+        do: "Choose the lanes (default A, S, C), name 1 target file and the scope folders, run scan when no target is given, save the base commit and copy the target to $WORK/before.rs."
+        check: "$WORK/before.rs equals the target file and $WORK/base.txt holds 1 commit"
         needs: [setup]
-        source: {file: SKILL.md, section: 1. Scope}
+        source: {file: SKILL.md, section: [Choose lanes, 1. Scope]}
   - id: measure
     type: ACQUIRE
-    goal: "Measure shape, then history and effects."
+    goal: "Run the analyser of each chosen lane and render 1 report."
     entry_conditions: ["before.rs exists"]
     exit_conditions: ["report.md exists and was read"]
     steps:
-      - id: first-sweep
-        when: "the target is copied"
-        do: "Run humanize_code.py sweep1 on the target and the scope."
-        check: "sweep1.json has a candidates list"
+      - id: analyse
+        when: "the target is copied and not edited yet"
+        do: "Run LA analyze, HC sweep1 and sweep2, and LC analyze for the chosen lanes in the order A, S, C, then HC report with each output; read the whole report."
+        check: "each command exits 0 and the report has 1 lane section for each chosen lane"
         needs: [scope]
-        source: {file: SKILL.md, section: "2. First sweep: shape"}
-      - id: second-sweep
-        when: "sweep1.json exists and the target is not edited yet"
-        do: "Run sweep2 with the git root, then report; read the whole report with references/measurements.md."
-        check: "the report header states the commits read and any cut by --max-commits"
-        needs: [first-sweep]
-        source: {file: SKILL.md, section: "3. Second sweep: evidence"}
+        source: {file: SKILL.md, section: 2. Analyse}
   - id: decide
     type: REASON
     goal: "Choose 1 outcome per candidate from evidence, not from similar text."
@@ -96,10 +104,10 @@ scenes:
     steps:
       - id: judge
         when: "the report is read"
-        do: "In report order, choose extract fully, extract core, split, leave and record why, or flag for the human; name the refactoring before each edit."
+        do: "In report order, choose extract fully, extract the core, split, deepen, simplify, leave and record why, or flag for the human; name the refactoring before each edit."
         check: "each candidate has 1 outcome and each edit outcome names a refactoring"
-        needs: [second-sweep]
-        source: {file: SKILL.md, section: [Rules, 4. Judge]}
+        needs: [analyse]
+        source: {file: SKILL.md, section: [Rules, 3. Judge]}
   - id: change
     type: ACT
     goal: "Make the smallest edit that fits each chosen outcome."
@@ -108,47 +116,49 @@ scenes:
     steps:
       - id: edit
         when: "at least 1 outcome is an edit"
-        do: "Make the smallest change that fits now, shaped by references/functional-rules.md; edit only the target file."
-        check: "the diff touches only the target file"
+        do: "Make the smallest change that fits now, shaped by references/functional-rules.md and the metric strategies; edit only the target file unless a lane A outcome needs more."
+        check: "the diff touches only the target file, or only the files of a lane A outcome"
         needs: [judge]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: 5. Edit}
+        source: {file: SKILL.md, section: 4. Edit}
   - id: verify
     type: VERIFY
-    goal: "Prove behavior is kept and the shape improved."
+    goal: "Prove behavior is kept and the code improved."
     entry_conditions: ["the edit is made"]
-    exit_conditions: ["build and tests pass and each worse guard row has a decision"]
+    exit_conditions: ["build, tests and verify_tests_unchanged pass and each worse row has a decision"]
     steps:
       - id: build-and-test
         when: "the target file changed"
-        do: "Build and type-check the project and run the tests that cover the file; never edit a test to make it pass."
-        check: "the build and the tests exit 0"
+        do: "Build and type-check the project, run the tests that cover the file, and run HC verify_tests_unchanged with the base commit; never edit or delete a test to pass."
+        check: "the build, the tests and verify_tests_unchanged exit 0"
         needs: [edit]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: 6. Verify}
-      - id: re-sweep-and-guard
+        source: {file: SKILL.md, section: 5. Verify}
+      - id: re-analyse-and-guard
         when: "the build and the tests pass"
-        do: "Run sweep1 again and guard with before.rs; for each worse row keep the change with a reason or undo it."
+        do: "Run the analyser of each chosen lane again and HC guard with before.rs; for each worse row keep the change with a reason or undo it."
         check: "each edited candidate is gone or has a new reading, and each worse row has a decision"
         needs: [build-and-test]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: 6. Verify}
+        source: {file: SKILL.md, section: 5. Verify}
   - id: report
     type: FINALIZE
-    goal: "Record every decision with its evidence."
+    goal: "Record every decision with its evidence, and teach."
     entry_conditions: ["the candidates are judged"]
-    exit_conditions: ["the decision log is written"]
+    exit_conditions: ["the decision log and lessons.json are written"]
     steps:
       - id: decision-log
         when: "every candidate has an outcome and the verification is done"
-        do: "Write the decision log from references/decision-log.md with 1 row per candidate, the guard rows and the file paths."
-        check: "the log has 1 row per candidate of sweep2.json and each reason cites an evidence id"
+        do: "Write the decision log from references/decision-log.md with 1 row per candidate of each lane, then render report-after.md."
+        check: "the log has 1 row per candidate and each reason cites an evidence id"
         needs: [judge]
-        source: {file: SKILL.md, section: 7. Report}
-findings:
-  - code: conflict
-    severity: low
-    detail: "The young-twin rule text says no history evidence, but scripts/sweep_two.py also gives young-twin to a unify pair with different effects and more shared commits than separate ones."
+        source: {file: SKILL.md, section: 6. Report}
+      - id: teach
+        when: "the decision log is written"
+        do: "Write at most 5 general lessons with references/lessons.md, run LL check and LL render, and merge into an AGENTS.md only when the operator or the ticket says so."
+        check: "LL check exits 0 and no lesson names a file, function or type of the project"
+        needs: [decision-log]
+        source: {file: SKILL.md, section: 7. Teach}

@@ -1,120 +1,152 @@
 ---
 name: humanize-code
-description: Use when 1 Rust source file must become easier for a human to read by functional decomposition - merge true duplicates, split functions with 2 jobs, remove flags and forwarders - with deterministic shape and git-history measurements before any judgement.
+description: Use when 1 Rust source file must become easier for a human to read - deepen its module (lane A), merge true duplicates and split functions with 2 jobs (lane S), simplify complex functions (lane C) - with deterministic measurements before any judgement, and to write general lessons for AGENTS.md.
 ---
 
 # humanize-code
 
 This skill makes 1 source file easier to read. Scripts measure the file and its history. You judge each candidate, edit, and verify. The scripts never edit source.
 
-`code-standard` holds the code rules. Apply it to every edit. This skill adds only the method: measure, judge, edit, verify.
+`code-standard` holds the code rules. Apply it to every edit. `complexity-sweep` holds the Rust shapes for complexity fixes. This skill adds the method: measure, judge, edit, verify, teach.
+
+## When to use
+
+- A ticket or the operator names 1 Rust file to make easier to read.
+- A ticket asks for a refactoring with evidence, not by taste.
+- Do not use it for a bug fix, a feature, or an edit to more than 1 file.
+
+## Lanes
+
+| lane | question | command | candidate types |
+|---|---|---|---|
+| A depth | Is the module deep? Is its interface small for what it hides? | `LA analyze` | `shallow`, `unused-surface`, `bouncing`, `cluster` |
+| S shape | Are 2 functions 1 function? Does 1 function have 2 jobs? | `HC sweep1`, `HC sweep2` | `unify`, `split`, `flag`, `entangled`, `pass_through`, `per-type-copy`, `hidden_partner` |
+| C complexity | Is each function simple to follow? | `LC analyze` | `complex` |
+
+Lane detail: `references/lane-depth.md`, `references/lane-shape.md`, `references/lane-complexity.md`.
+
+## Choose lanes
+
+Run all 3 lanes unless the ticket names a subset. The order is always A, then S, then C: structure first, then the shape of functions, then the inside of each function. In a combined run, analyse every lane before the first edit. After an edit for 1 lane, analyse the next lane again before you judge it.
 
 ## Rules
 
-- Similar text is a question, never an answer. History and effects decide what a candidate means.
+- Similar text is a question, never an answer. History, effects and callers decide what a candidate means.
 - "Leave as it is and record why" is a good outcome. "Flag for the human" is a good outcome. Do not edit to make a candidate go away.
-- Name the refactoring before the edit. Examples: "Extract Function", "Inline Function", "Split Phase", "Replace Flag Argument with Explicit Functions", "Remove Middle Man".
-- Never edit a test to make it pass. A failing test means the edit changed behavior. Undo the edit or flag it.
-- A worse guard row is a question, not a tool failure. Keep the change and write why in the decision log, or undo the change.
-- Edit only the target file. Other files are the comparison population.
+- Name the refactoring before the edit, for example "Extract Function", "Inline Function", "Split Phase", "Replace Flag Argument with Explicit Functions" or "Remove Middle Man".
+- Never edit or delete a test to make it pass. A failing test means that the edit changed behavior. Undo the edit or flag it.
+- There is no single score. Each finding has 1 candidate at 1 place. Do not add numbers together.
+- A worse guard row is a question, not a tool failure. Keep the change and write why in the decision log, or undo it.
+- Edit only the target file, unless a lane A outcome needs more. More than 5 files is a proposal, not an edit.
 
-## Limits of version 1
+## Limits
 
-- Rust only. The scripts read `.rs` files and no other language.
-- Name-only resolution. A call counts for every function in scope with that name. Fan-in and callers can be too high.
-- Direct effects only. A call to a function that has an effect does not add that effect to the caller.
-- No code execution. The scripts mark pure pairs (H7) but run no differential test.
-- 1 target file in each run. No baseline file, no CI gate, no hook.
-- No measure of module depth, pattern conformance or the cost of the next addition.
+- Lanes A and S read Rust only. Lane C reads the languages of its analyser.
+- Name-only resolution. A call counts for every function in scope with that name. Callers and fan-in can be too high.
+- Direct effects only. A call to a function with an effect does not add that effect.
+- No code execution. The scripts mark pure pairs but run no test of them.
 
 ## Setup
 
-1. Resolve the script folder: run `horch skills path humanize-code`. In this file, `HC` means `python3 -I <that folder>/scripts/humanize_code.py`. In a Codex pane, run `horch skills path` as its own command first.
-2. Choose a work folder `$WORK` that git does not track and that is outside the scope folders. Example: `target/humanize-code/` in a Cargo project.
-3. Check: `HC --help` lists `scan`, `sweep1`, `sweep2`, `report` and `guard`.
+1. Run `horch skills path humanize-code`. Call the printed folder `SK`. In a Codex pane, run it as its own command first.
+2. Use these names in this file:
+   - `HC` is `python3 -I SK/scripts/humanize_code.py`.
+   - `LA` is `python3 -I SK/lanes/depth/depth_lane.py`.
+   - `LC` is `python3 -I SK/lanes/complexity/complexity_lane.py`.
+   - `LL` is `python3 -I SK/lanes/lessons/lessons.py`.
+3. Choose a work folder `$WORK` that git does not track, outside the scope folders. Example: `target/humanize-code/` in a Cargo project.
+4. For lane C, run `LC doctor`.
 
-Python 3 with the standard library is the only requirement. Every command exits 0 when it ran and 2 on a usage or input error, with 1 line on stderr. Output paths are relative to the git root.
+Check: `HC --help` lists `scan`, `sweep1`, `sweep2`, `report`, `guard` and `verify_tests_unchanged`. `LC doctor` prints `ok:`. Python 3 with the standard library is the only other requirement.
 
-## Procedure
+## Steps
 
 ### 1. Scope
 
-Name 1 target file and the comparison scope: 1 or more folders, usually the crate's `src/`. When no target is given, rank the files of the scope:
+Name 1 target file and the comparison scope: 1 or more folders, usually the `src/` folder of the crate. When no target is given, rank the files with `HC scan --scope <dir>...` and take the first. Then:
 
 ```
-HC scan --scope <dir>... [--top N] [--json]
+git rev-parse HEAD > $WORK/base.txt
+cp <target> $WORK/before.rs
 ```
 
-`scan` counts `unify` pairs inside each file only. Then copy the target to `$WORK/before.rs`. The copy must end in `.rs`, because the scripts choose the language by the suffix.
+The copy must end in `.rs`.
 
-Check: `$WORK/before.rs` exists and equals the target file.
+Check: `$WORK/before.rs` equals the target file, and `$WORK/base.txt` holds 1 commit.
 
-### 2. First sweep: shape
+### 2. Analyse
+
+Run the analyser of each chosen lane, in the order A, S, C. Run from the git root.
 
 ```
+LA analyze --file <target> --scope <dir>... --repo . --out $WORK/a.json
 HC sweep1 --file <target> --scope <dir>... --out $WORK/sweep1.json
+HC sweep2 --sweep1 $WORK/sweep1.json --repo . --out $WORK/sweep2.json
+LC analyze --file <target> --out $WORK/c.json
+HC report --input $WORK/a.json $WORK/sweep2.json $WORK/c.json --out $WORK/report.md
 ```
 
-Sweep 1 reads the working tree only. It measures M1 to M8 and writes candidates of 5 types: `unify`, `split`, `flag`, `entangled` and `pass_through`. Shape proposes. It does not decide.
+Leave out the commands of a lane that you did not choose, and its file in `--input`. Read the whole report. `references/measurements.md` tells what each lane S id measures. Before you write a new helper, read the M3 signature buckets in `sweep1.json`: an existing function can already do the job.
 
-Check: the command exits 0 and `$WORK/sweep1.json` has a `candidates` list.
+Check: each command exits 0. The report has 1 `## Lane` section for each chosen lane. Write down when the lane S header says that `--max-commits` cut the history or that the history evidence is weak.
 
-### 3. Second sweep: evidence
+### 3. Judge
 
-Run sweep 2 before you edit. It reads the working tree, and it stops when a function of `sweep1.json` is gone.
+Take the candidates in report order. For each candidate, choose exactly 1 outcome: extract fully, extract the core, split, deepen, simplify, leave as it is and record why, or flag for the human.
 
-```
-HC sweep2 --sweep1 $WORK/sweep1.json --repo <git root> --out $WORK/sweep2.json [--max-commits N]
-HC report --sweep2 $WORK/sweep2.json --out $WORK/report.md
-```
+- The proposed outcome is a default, not an order. Read the code of each function before you decide.
+- Read each number beside the size of the function and its rank in the file. Never use an absolute threshold as a verdict.
+- `young-twin` is the most common `unify` reading. Its low priority is normal.
+- An M4 `split` without history is a nomination. Static split detectors reach 19% to 28% precision.
+- Co-change finds hidden coupling. It does not draw module boundaries. Do not move code between files only because of H6.
+- A run of similar sibling functions or match arms is regular structure. "Leave" is a good outcome when a merge needs a flag or a callback.
+- Do not cite language-level defect studies as a reason to refactor. The evidence is contested.
+- Lane detail for each reading is in the lane references.
 
-`--max-commits` is 400 by default. Sweep 2 adds git history (H1 to H3, H6), effect relations (H4, H5) and a purity note (H7) to each candidate. It adds `hidden_partner` candidates, and it gives each candidate 1 reading from a fixed rule table. Read the whole report. `references/measurements.md` tells what each id measures and how to read a section.
-
-Check: the report header states the commits read and if `--max-commits` cut a history. When it cut the target file, say so in the decision log.
-
-### 4. Judge
-
-Take the candidates in report order. Families of similar functions come first, then the numbered sections. For each candidate, choose exactly 1 outcome:
-
-- extract fully;
-- extract the common core and leave the differing effect at the edge;
-- split;
-- leave as it is and record why;
-- flag for the human.
-
-The proposed outcome of the reading is a default, not an order. Read the code of each function before you decide. A `battery-duck` pair looks the same and changes for different reasons: keep it apart, or extract only the pure core. A `young-twin` has no history evidence: judge it by M2 only, and prefer to leave it. A `two-shapes` split is weak: split only when you can name each part at once. Write the refactoring name for each edit before you make it.
+Write the name of the refactoring for each edit before you make it. The rerun in step 5 must show its effect.
 
 Check: each candidate has 1 outcome, and each edit outcome has a refactoring name.
 
-### 5. Edit
+### 4. Edit
 
-Make the smallest change that fits the outcome now. Do not prepare for a future change. Follow `references/functional-rules.md` for the shape of the new code: a pure core and an effectful edge, failures in the type, names on the page.
+Make the smallest change that fits the outcome now. Do not prepare for a future change. Follow `references/functional-rules.md` for the shape of the new code. For a lane C fix, use the strategy of the metric in `references/complexity-metrics.md`.
 
-Check: the diff touches only the target file.
+Check: the diff touches only the target file, or only the files of a lane A outcome.
 
-### 6. Verify
+### 5. Verify
 
 1. Build and type-check the project, for example `cargo check` and `cargo clippy`.
-2. Run the tests of the project that cover the file. Never edit a test to make it pass.
-3. Run `sweep1` again to a new output file. Each candidate that you edited is gone, or its reading changed when you run `sweep2` and `report` again.
-4. Run the guard:
+2. Run the tests of the project that cover the file.
+3. Run `HC verify_tests_unchanged --repo . --base $(cat $WORK/base.txt)`. It exits 1 and names each test that changed. Undo that change, or flag it for the human.
+4. Run the analyser of each chosen lane again, to new files (`a-after.json`, `sweep1-after.json`, `c-after.json`). Each edited candidate is gone, or its reading changed as the named refactoring said.
+5. Lane S: `HC guard --before $WORK/before.rs --after <target> --scope <dir>... --out $WORK/guard.json`. Lane A: the `pub` item count and each A5 count do not go up. Lane C: no `error` finding is left, in at most 3 cycles.
+
+Check: the build, the tests and `verify_tests_unchanged` pass, and each worse row has a decision.
+
+### 6. Report
+
+Write the decision log with the template in `references/decision-log.md`: 1 row for each candidate of each lane, with its lane, id, outcome, refactoring name, reason and evidence ids. Then run `HC report` again with the after files to `$WORK/report-after.md`.
+
+Check: the log has 1 row for each candidate, and each reason cites at least 1 evidence id.
+
+### 7. Teach
+
+Write at most 5 general lessons to `$WORK/lessons.json` with `references/lessons.md`. Then:
 
 ```
-HC guard --before $WORK/before.rs --after <target> --scope <dir>... --out $WORK/guard.json
+LL check --lessons $WORK/lessons.json
+LL render --lessons $WORK/lessons.json > $WORK/lessons-preview.md
 ```
 
-`guard` exits 1 when a row got worse, and prints 1 `worse:` line for each such row. For each worse row, keep the change and write why, or undo it and run step 6 again.
+Merge with `LL merge` into an `AGENTS.md` only when the operator or the ticket says so.
 
-Check: the build and the tests pass, and each worse row has a decision.
-
-### 7. Report
-
-Write the decision log with the template in `references/decision-log.md`: 1 row for each candidate, with its id, type, reading, outcome, refactoring name, reason and evidence ids. Give the path of `before.rs`, the target file, the guard rows that are not `same`, and the 2 reports.
-
-Check: the log has 1 row for each candidate of `sweep2.json`, and each reason cites at least 1 evidence id.
+Check: `LL check` exits 0, and each lesson names no file, function or type of the project.
 
 ## References
 
-- `references/measurements.md`: M1 to M8, H1 to H7, the readings, the guard rows, and how to read a report section.
-- `references/functional-rules.md`: rules for the shape of the edited Rust code.
-- `references/decision-log.md`: the template of the decision log.
+- `references/lane-depth.md`, `references/lane-shape.md`, `references/lane-complexity.md`: commands, candidates, judgement and limits of each lane.
+- `references/measurements.md`: the lane S ids M1 to M8 and H1 to H7, the readings, and the limits of the evidence.
+- `references/functional-rules.md`: rules for the shape of edited Rust code, each with its evidence label.
+- `references/complexity-metrics.md`: the 14 metrics of lane C and their strategies.
+- `references/depth-categories.md`, `references/depth-rfc-template.md`: the dependency categories and the proposal template of lane A.
+- `references/decision-log.md`, `references/lessons.md`: the log template and the lesson rules.

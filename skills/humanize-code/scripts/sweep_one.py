@@ -43,9 +43,8 @@ def target_findings(target_path, pairs, population):
 
 def signature_buckets(records):
     buckets = defaultdict(list)
-    for record in records:
-        if not record.is_test:
-            buckets[shape.signature_bucket(record)].append(record.id)
+    for record in [record for record in records if not record.is_test]:
+        buckets[shape.signature_bucket(record)].append(record.id)
     return {bucket: sorted(ids) for bucket, ids in sorted(buckets.items())}
 
 
@@ -215,8 +214,12 @@ def scan_row(path, counts, root):
 
 
 def with_lines_rank(rows):
-    by_lines = sorted(rows, key=lambda row: (-row["lines"], row["path"]))
+    by_lines = sorted(rows, key=lines_order)
     return [{**row, "lines_rank": rank} for rank, row in enumerate(by_lines, start=1)]
+
+
+def lines_order(row):
+    return (-row["lines"], row["path"])
 
 
 def scan_table(result):

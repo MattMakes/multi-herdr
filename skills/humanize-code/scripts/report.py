@@ -39,20 +39,23 @@ def shape_lines(sweep2):
 
 
 def depth_lines(output):
-    numbers = [f"- {key}: `{compact(value)}`" for key, value in sorted(output["numbers"].items())]
     head = [
         f"## {LANE_TITLES['A']}",
         "",
         f"- File: `{output['file']}`",
-        f"- Scope: {', '.join(f'`{folder}`' for folder in output['scope'])}",
+        f"- Scope: {scope_text(output['scope'])}",
         f"- Candidates: {len(output['candidates'])}",
         "",
-        "### Numbers",
-        "",
-        *numbers,
-        "",
     ]
-    return head + plain_sections(output["candidates"], depth_evidence) + limit_lines(output["notes"])
+    return head + number_lines(output["numbers"]) + plain_sections(output["candidates"], depth_evidence) + limit_lines(output["notes"])
+
+
+def number_lines(numbers):
+    return ["### Numbers", "", *(f"- {key}: `{compact(value)}`" for key, value in sorted(numbers.items())), ""]
+
+
+def scope_text(folders):
+    return ", ".join(f"`{folder}`" for folder in folders)
 
 
 def complexity_lines(output):
@@ -104,20 +107,19 @@ def family_index(families):
 
 
 def summary_lines(sweep2, shown):
-    history = sweep2["history"]
+    head = [f"## {LANE_TITLES['S']}", "", f"- Target: `{sweep2['target']}`", f"- Scope: {scope_text(sweep2['scope'])}"]
+    count = f"- Candidates: {len(sweep2['candidates'])}, of which {shown} have a section below"
+    return head + history_lines(sweep2) + [count, ""]
+
+
+def history_lines(sweep2):
+    history, config = sweep2["history"], sweep2["config"]
     target = history.get(sweep2["target"], {"commits_read": 0, "truncated": False, "wide_skipped": 0})
-    scope = ", ".join(f"`{folder}`" for folder in sweep2["scope"])
     return [
-        f"## {LANE_TITLES['S']}",
-        "",
-        f"- Target: `{sweep2['target']}`",
-        f"- Scope: {scope}",
         f"- History: {target['commits_read']} commits of the target file; file histories read: {len(history)}",
         *([WEAK_HISTORY_LINE] if sweep2["history_weak"] else []),
-        f"- Cut by --max-commits {sweep2['config']['max_commits']}: {cut_files(history)}",
-        f"- Commits over {sweep2['config']['wide_commit_files']} source files, skipped for co-change: {target['wide_skipped']}",
-        f"- Candidates: {len(sweep2['candidates'])}, of which {shown} have a section below",
-        "",
+        f"- Cut by --max-commits {config['max_commits']}: {cut_files(history)}",
+        f"- Commits over {config['wide_commit_files']} source files, skipped for co-change: {target['wide_skipped']}",
     ]
 
 
