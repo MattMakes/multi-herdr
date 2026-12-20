@@ -360,6 +360,9 @@ pub enum LedgerCommand {
     },
     /// Print the task ledger's file path.
     Path,
+    /// The run board: the Check-in headline line first, then the stage
+    /// line, the time to land and the run summary. Read-only.
+    Facts(super::taskledger_facts::FactsArgs),
 }
 
 pub fn report_request(command: &LedgerCommand) -> Option<horch_core::messaging::report::Request> {
@@ -747,6 +750,9 @@ pub fn run(ctx: &RuntimeContext, command: LedgerCommand) -> Result<ExitCode> {
     if let LedgerCommand::Path = command {
         output::println(&ctx.paths.ledger_db.display().to_string());
         return Ok(ExitCode::SUCCESS);
+    }
+    if let LedgerCommand::Facts(args) = &command {
+        return super::taskledger_facts::facts_cmd(ctx, args);
     }
     if let LedgerCommand::AddMap {
         map: path,
@@ -4071,6 +4077,7 @@ mod tests {
     const READS: &[&str] = &[
         "complexity",
         "events",
+        "facts",
         "legacy get",
         "legacy has-session",
         "legacy list",

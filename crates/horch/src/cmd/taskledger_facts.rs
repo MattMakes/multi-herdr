@@ -1,0 +1,291 @@
+use std::process::ExitCode;
+
+use anyhow::{anyhow, Context, Result};
+use chrono::{DateTime, Utc};
+use clap::{Args, ValueEnum};
+use horch_core::clock;
+use horch_core::runtime::RuntimeContext;
+use horch_core::taskledger;
+use horch_core::telemetry::query::run_board::headline::{Estimate, TimeToLand};
+use horch_core::telemetry::query::run_board::triage::{HoursByState, Share, WentWell};
+use horch_core::telemetry::query::run_board::types::{
+    BoardParams, BoardScope, Fact, RunBoard, StageLine, TriageVerdict,
+};
+use horch_core::telemetry::query::run_board::{query_run_board, query_task_dive};
+use serde::Serialize;
+
+use super::taskledger::{resolve_run, RunArg};
+use crate::output;
+
+const TOP_PROBLEMS: usize = 5;
+const TOP_RESOURCES: usize = 5;
+const NOT_RECORDED: &str = "not recorded";
+
+#[derive(Args)]
+pub struct FactsArgs {
+    #[command(flatten)]
+    run: RunArg,
+    /// The history the board compares against: this run, or the project.
+    #[arg(long, value_enum, default_value_t = Scope::Run)]
+    scope: Scope,
+    /// Replay the board at this RFC 3339 time.
+    #[arg(long = "as-of", value_name = "RFC3339")]
+    as_of: Option<String>,
+    /// How many past runs of the project the estimates read.
+    #[arg(
+        long,
+        default_value_t = BoardParams::DEFAULT_PROJECT_RUNS as u8,
+        value_parser = clap::value_parser!(u8).range(1..=BoardParams::MAX_PROJECT_RUNS as i64)
+    )]
+    project_runs: u8,
+    /// Print the deep dive of 1 task (`T-<n>`) instead of the board.
+    #[arg(long, value_name = "T-<n>", requires = "json")]
+    task: Option<String>,
+    /// Print the JSON of `GET /api/runs/<slug>/board` (or `/tasks/T-<n>`).
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Scope {
+    Run,
+    Project,
+}
+
+pub fn facts_cmd(ctx: &RuntimeContext, args: &FactsArgs) -> Result<ExitCode> {
+    let params = args.params(clock::now())?;
+    let store = taskledger::open_existing_read_only(ctx)?
+        .with_context(|| format!("no task ledger at {}", ctx.paths.ledger_db.display()))?;
+    let run = resolve_run(ctx, &store, &args.run)?;
+    let conn = store.conn();
+    if let Some(task) = &args.task {
+        print_json(query_task_dive(conn, &run.run_id, task, &params)?)?;
+    } else if args.json {
+        print_json(query_run_board(conn, &run.run_id, &params)?)?;
+    } else {
+        output::println(&summary(&query_run_board(conn, &run.run_id, &params)?).join("\n"));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+impl FactsArgs {
+    fn params(&self, now: DateTime<Utc>) -> Result<BoardParams> {
+        let as_of = self.as_of.as_deref().map(parse_as_of).transpose()?;
+        Ok(BoardParams {
+            scope: match self.scope {
+                Scope::Run => BoardScope::Run,
+                Scope::Project => BoardScope::Project,
+            },
+            as_of,
+            project_runs: usize::from(self.project_runs),
+            now,
+        })
+    }
+}
+
+fn parse_as_of(raw: &str) -> Result<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(raw)
+        .map(|t| t.with_timezone(&Utc))
+        .map_err(|_| anyhow!("invalid --as-of `{raw}`: give an RFC 3339 time"))
+}
+
+fn print_json(value: impl Serialize) -> Result<()> {
+    let value = serde_json::to_value(value).context("encoding the run board")?;
+    output::print(&value.to_string());
+    Ok(())
+}
+
+fn summary(board: &RunBoard) -> Vec<String> {
+    let mut lines = vec![board.headline.text.clone(), stage_line(&board.stage_line)];
+    lines.extend(time_to_land(&board.time_to_land));
+    lines.push(run_header(board));
+    lines.extend(triage(&board.verdicts.triage));
+    lines.extend(contended_resources(board));
+    lines.extend(serial_chains(board));
+    lines
+}
+
+fn stage_line(line: &StageLine) -> String {
+    let names: Vec<String> = line
+        .stages
+        .iter()
+        .map(|s| match s.name == line.current {
+            true => format!("[{}]", s.name),
+            false => s.name.to_string(),
+        })
+        .collect();
+    let off_line = !line.stages.iter().any(|s| s.name == line.current);
+    let current = match off_line {
+        true => format!(" ({})", line.current),
+        false => String::new(),
+    };
+    format!("Stage: {}{current}", names.join(" · "))
+}
+
+fn time_to_land(ttl: &TimeToLand) -> Vec<String> {
+    let tail = &ttl.finish_tail;
+    let waiting = match &ttl.expected_waiting {
+        Fact::Recorded { value } => match value.source_label {
+            Some(label) => format!("{} ({label})", estimate(&value.estimate)),
+            None => estimate(&value.estimate),
+        },
+        Fact::NotRecorded { reason } => not_recorded(reason),
+    };
+    vec![
+        format!("Time to land ({}):", ttl.target),
+        format!("1. Task work: {}", fact(&ttl.task_work, estimate)),
+        format!(
+            "2. Finish tail: {} (run gate: {} · CI: {} · merge wait: {})",
+            fact(&tail.total, estimate),
+            fact(&tail.run_gate, estimate),
+            fact(&tail.ci, estimate),
+            fact(&tail.merge_wait, estimate),
+        ),
+        format!("3. Expected waiting: {waiting}"),
+    ]
+}
+
+fn run_header(board: &RunBoard) -> String {
+    let run = &board.run;
+    let branch = run.branch.as_deref().unwrap_or(NOT_RECORDED);
+    format!(
+        "Run: {} · {} · branch {branch} · started {}",
+        run.slug,
+        run.status,
+        clock::stamp(run.started_at)
+    )
+}
+
+fn triage(verdict: &TriageVerdict) -> Vec<String> {
+    let mut lines = vec![hours_by_state(&verdict.hours_by_state)];
+    lines.push(format!("Problems ({}):", verdict.problems.len()));
+    lines.extend(
+        verdict
+            .problems
+            .iter()
+            .take(TOP_PROBLEMS)
+            .enumerate()
+            .map(|(i, p)| {
+                format!(
+                    "  {}. {}: {} ({}) - {}",
+                    i + 1,
+                    p.kind,
+                    duration(p.duration_s),
+                    p.unit,
+                    p.evidence
+                )
+            }),
+    );
+    lines.push(went_well(&verdict.went_well));
+    lines
+}
+
+fn hours_by_state(hours: &HoursByState) -> String {
+    let states: Vec<String> = hours
+        .states
+        .iter()
+        .map(|(state, seconds)| format!("{state} {}", fact(seconds, |s| duration(*s))))
+        .collect();
+    format!("Hours by state: {}", states.join(" · "))
+}
+
+fn went_well(well: &WentWell) -> String {
+    let waves = &well.parallel_waves;
+    format!(
+        "Went well: 1 attempt {} · no failed step {} · parallel waves {}/{} · on or under estimate {}",
+        share(&well.one_attempt),
+        share(&well.no_failed_step),
+        waves.full,
+        waves.total,
+        fact(&well.on_or_under_estimate, share),
+    )
+}
+
+fn contended_resources(board: &RunBoard) -> Vec<String> {
+    let resources = &board.verdicts.plan.resources;
+    let mut lines = vec![format!("Contended resources ({}):", resources.len())];
+    lines.extend(resources.iter().take(TOP_RESOURCES).map(|r| {
+        format!(
+            "  {}: waited {} · tasks {} · {}",
+            r.path,
+            duration(r.wait_s),
+            r.tasks.join(", "),
+            r.remedy
+        )
+    }));
+    lines
+}
+
+fn serial_chains(board: &RunBoard) -> Vec<String> {
+    let chains = &board.verdicts.plan.chains;
+    let mut lines = vec![format!("Serial chains ({}):", chains.len())];
+    lines.extend(chains.iter().map(|c| {
+        format!(
+            "  {}: {} · cost {}",
+            c.id,
+            c.items.join(" -> "),
+            duration(c.cost_s)
+        )
+    }));
+    lines
+}
+
+fn fact<T>(fact: &Fact<T>, show: impl Fn(&T) -> String) -> String {
+    match fact {
+        Fact::Recorded { value } => show(value),
+        Fact::NotRecorded { reason } => not_recorded(reason),
+    }
+}
+
+fn not_recorded(reason: &str) -> String {
+    format!("{NOT_RECORDED} ({reason})")
+}
+
+fn estimate(estimate: &Estimate) -> String {
+    match estimate {
+        Estimate::Range { p25, p75, .. } => span(*p25, *p75),
+        Estimate::AtLeast {
+            p25, p75, missing, ..
+        } => format!(
+            "at least {} (missing: {})",
+            span(*p25, *p75),
+            missing.join(", ")
+        ),
+        Estimate::NoEstimate { reason } => format!("no estimate ({reason})"),
+        Estimate::NotApplicable => "not applicable".to_string(),
+        Estimate::NotEstimated => "not estimated".to_string(),
+    }
+}
+
+fn share(share: &Share) -> String {
+    match share.percent {
+        Some(percent) => format!("{}/{} ({percent} %)", share.count, share.total),
+        None => format!("{}/{}", share.count, share.total),
+    }
+}
+
+fn span(low_s: u64, high_s: u64) -> String {
+    format!("{} to {}", duration(low_s), duration(high_s))
+}
+
+fn duration(seconds: u64) -> String {
+    let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
+    match (hours, minutes) {
+        (0, m) => format!("{m} m"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m:02}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::duration;
+
+    #[test]
+    fn duration_reads_as_hours_and_2_digit_minutes() {
+        assert_eq!(duration(59), "0 m");
+        assert_eq!(duration(45 * 60), "45 m");
+        assert_eq!(duration(2 * 3600), "2 h");
+        assert_eq!(duration(2 * 3600 + 5 * 60), "2 h 05");
+    }
+}
