@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from collections import namedtuple
 from pathlib import Path
 import sys
 
@@ -11,17 +12,33 @@ from humanize_code import OneLineParser, json_text, write_text
 from sweep_two import repository_root
 from workspace import adapter_for, fail, relative, require_file, scope_files
 
+Place = namedtuple("Place", "path start_line end_line function")
+
 NOTES = [
     "Name resolution is by name only: a call or a use counts for every item with that name in scope.",
     "Rust only. Test code is measured nowhere and never counts as a use or a caller.",
     "The numbers are a panel. No depth metric is validated, so no single score is printed.",
 ]
 
+FIXED_FIELDS = {"lane": "A", "command": "analyze", "thresholds": THRESHOLDS, "notes": NOTES}
+
 OUTCOMES = {
-    "shallow": ("interface large for what it hides", "deepen: merge forwarders into their callers, or hide pub surface behind fewer entry points"),
-    "unused-surface": ("pub item with no use outside its file", "make the item private, or remove it when nothing uses it"),
-    "bouncing": ("a reader opens many files to follow 1 concept", "move the called helpers next to this function, or deepen the module it bounces through"),
-    "cluster": ("files that change together and call each other", "name the concept in 1 sentence; deepen it when it is 1 concept, else leave"),
+    "shallow": {
+        "reading": "interface large for what it hides",
+        "proposed_outcome": "deepen: merge forwarders into their callers, or hide pub surface behind fewer entry points",
+    },
+    "unused-surface": {
+        "reading": "pub item with no use outside its file",
+        "proposed_outcome": "make the item private, or remove it when nothing uses it",
+    },
+    "bouncing": {
+        "reading": "a reader opens many files to follow 1 concept",
+        "proposed_outcome": "move the called helpers next to this function, or deepen the module it bounces through",
+    },
+    "cluster": {
+        "reading": "files that change together and call each other",
+        "proposed_outcome": "name the concept in 1 sentence; deepen it when it is 1 concept, else leave",
+    },
 }
 
 
@@ -54,22 +71,22 @@ def run_analyze(args):
 def analyze(path, scope_dirs, root):
     scope = Scope(sorted(set(scope_files(scope_dirs, root)) | {path}), root)
     numbers = panel(scope, path, root)
-    return {
-        "lane": "A",
-        "command": "analyze",
-        "file": path,
-        "scope": sorted(relative(folder, root) for folder in scope_dirs),
-        "numbers": numbers,
-        "candidates": numbered(candidates(path, numbers, scope.files[path].lines)),
-        "thresholds": THRESHOLDS,
-        "notes": NOTES,
-    }
+    found = numbered(candidates(Place(path, 1, scope.files[path].lines, None), numbers))
+    return {**FIXED_FIELDS, **target_fields(path, scope_dirs, root), "numbers": numbers, "candidates": found}
 
 
-def candidates(path, numbers, lines):
-    whole_file = (path, 1, lines, None)
+def target_fields(path, scope_dirs, root):
+    return {"file": path, "scope": sorted(relative(folder, root) for folder in scope_dirs)}
+
+
+def candidates(whole_file, numbers):
+    path = whole_file.path
     found = shallow(numbers, whole_file) + unused_surface(numbers, path) + bouncing(numbers, path) + cluster(numbers, whole_file)
-    return sorted(found, key=lambda found: (found["start_line"], found["type"], found["function"] or "", json_text(found["evidence"])))
+    return sorted(found, key=candidate_order)
+
+
+def candidate_order(found):
+    return found["start_line"], found["type"], found["function"] or "", json_text(found["evidence"])
 
 
 def shallow(numbers, whole_file):
@@ -84,13 +101,13 @@ def shallow(numbers, whole_file):
 def unused_surface(numbers, path):
     use = numbers["A4"]
     evidence = {"pub_items": use["pub_items"], "share_used": use["share_used"]}
-    return [candidate("unused-surface", (path, row["line"], row["line"], None), {"item": row["item"], **evidence}) for row in use["unused_rows"]]
+    return [candidate("unused-surface", Place(path, row["line"], row["line"], None), {"item": row["item"], **evidence}) for row in use["unused_rows"]]
 
 
 def bouncing(numbers, path):
     rows = sorted(numbers["A5"].items())
     found = [(name, row) for name, row in rows if row["count"] > 0 and in_band(row["rank"], row["functions_ranked"])]
-    return [candidate("bouncing", (path, row["line"], row["end_line"], name), bounce_evidence(row)) for name, row in found]
+    return [candidate("bouncing", Place(path, row["line"], row["end_line"], name), bounce_evidence(row)) for name, row in found]
 
 
 def bounce_evidence(row):
@@ -103,12 +120,7 @@ def cluster(numbers, whole_file):
 
 
 def candidate(kind, place, evidence):
-    path, start_line, end_line, function = place
-    reading, outcome = OUTCOMES[kind]
-    return {
-        "lane": "A", "type": kind, "path": path, "start_line": start_line, "end_line": end_line,
-        "function": function, "evidence": evidence, "reading": reading, "proposed_outcome": outcome,
-    }
+    return {"lane": "A", "type": kind, **place._asdict(), "evidence": evidence, **OUTCOMES[kind]}
 
 
 def numbered(found):

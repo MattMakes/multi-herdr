@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from rust_adapter import build_tree, mentions_test, split_top_level, tokenize
 from syntax import Token, flatten, is_group, is_identifier, is_keyword, is_punct, node_at
@@ -19,29 +19,37 @@ class Item:
 
 @dataclass
 class FileItems:
-    pub_items: list = field(default_factory=list)
-    code_tokens: list = field(default_factory=list)
+    pub_items: list
+    code_tokens: list
 
 
 def scan_items(text):
-    found = FileItems()
-    scan_nodes(build_tree(tokenize(text)), found)
-    return found
+    return scan_nodes(build_tree(tokenize(text)))
 
 
-def scan_nodes(nodes, found):
-    for span in item_spans(nodes):
-        if not is_test_span(span):
-            read_span(span, found)
+def scan_nodes(nodes):
+    return merged([read_span(span) for span in item_spans(nodes)])
+
+
+def merged(parts):
+    return FileItems([item for part in parts for item in part.pub_items], [token for part in parts for token in part.code_tokens])
 
 
 def item_spans(nodes):
-    spans = [[]]
-    for node in nodes:
-        spans[-1].append(node)
-        if ends_span(spans[-1]):
-            spans.append([])
-    return [span for span in spans if span]
+    bounds = span_bounds(nodes)
+    spans = [nodes[start:end] for start, end in zip(bounds, bounds[1:])]
+    return [span for span in spans if not is_test_span(span)]
+
+
+def span_bounds(nodes):
+    bounds = [0]
+    while bounds[-1] < len(nodes):
+        bounds.append(span_end(nodes, bounds[-1]))
+    return bounds
+
+
+def span_end(nodes, start):
+    return next((index + 1 for index in range(start, len(nodes)) if ends_span(nodes[start:index + 1])), len(nodes))
 
 
 def ends_span(span):
@@ -77,15 +85,19 @@ def is_test_span(span):
     return any(mentions_test(node) for node in attributes if is_group(node, "["))
 
 
-def read_span(span, found):
+def read_span(span):
     kind = span_kind(span)
-    if kind == "mod" and is_group(span[-1], "{"):
-        found.code_tokens += flatten(span[:-1])
-        scan_nodes(span[-1].children, found)
-        return
-    found.code_tokens += flatten(span)
-    if kind in NAMED_KINDS and is_pub(span):
-        found.pub_items.append(named_item(span, kind))
+    reader = read_module if kind == "mod" and is_group(span[-1], "{") else read_item
+    return reader(span, kind)
+
+
+def read_module(span, kind):
+    return merged([FileItems([], flatten(span[:-1])), scan_nodes(span[-1].children)])
+
+
+def read_item(span, kind):
+    is_interface = kind in NAMED_KINDS and is_pub(span)
+    return FileItems([named_item(span, kind)] if is_interface else [], flatten(span))
 
 
 def is_pub(nodes):
@@ -99,9 +111,18 @@ def named_item(span, kind):
 
 
 def members(nodes, kind):
+    count = MEMBER_COUNTS.get(kind)
+    body = body_group(nodes)
+    return count(split_top_level(body.children, ",")) if count and body else 0
+
+
+def body_group(nodes):
     groups = [node for node in nodes if is_group(node, "{")] + [node for node in nodes if is_group(node, "(")]
-    body = groups[0] if groups else None
-    if body is None or kind not in ("struct", "enum"):
-        return 0
-    parts = split_top_level(body.children, ",")
-    return len(parts) if kind == "enum" else sum(is_pub(part) for part in parts)
+    return groups[0] if groups else None
+
+
+def pub_count(parts):
+    return sum(map(is_pub, parts))
+
+
+MEMBER_COUNTS = {"struct": pub_count, "enum": len}

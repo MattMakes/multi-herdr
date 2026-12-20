@@ -12,6 +12,7 @@ from workspace import functions_in_text
 
 EXTERNAL_EFFECTS = frozenset({"net", "process"})
 LOCAL_EFFECTS = frozenset({"fs", "env", "time"})
+CATEGORIES = (("external", EXTERNAL_EFFECTS), ("local-substitutable", LOCAL_EFFECTS))
 BOUNCE_DEPTH = 2
 CLUSTER_MIN_SHARED = 3
 CLUSTER_MIN_CONFIDENCE = 0.3
@@ -80,9 +81,10 @@ class Scope:
     def __init__(self, paths, root):
         self.files = {path: SourceFile(path, Path(root, path).read_text(errors="replace")) for path in paths}
         self.functions_named = defaultdict(list)
-        for record in (record for source in self.files.values() for record in source.code_functions):
+        functions = [record for source in self.files.values() for record in source.code_functions]
+        for record in functions:
             self.functions_named[record.name].append(record)
-        self.called_cache = {}
+        self.callees = {record.id: shape.callee_names(record) for record in functions}
 
     def depth_rank(self, path):
         ratios = [source.depth_ratio for source in self.files.values() if source.depth_ratio is not None]
@@ -99,17 +101,14 @@ class Scope:
         return rank_above(counts, len(self.bounces[record.id])), len(counts)
 
     def bounce_files(self, record):
-        frontier, reached = [record], []
-        for _ in range(BOUNCE_DEPTH):
-            frontier = [callee for caller in frontier for callee in self.called(caller)]
-            reached += frontier
-        return sorted({callee.path for callee in reached})
+        return sorted({callee.path for callee in self.reached(record, BOUNCE_DEPTH)})
+
+    def reached(self, record, depth):
+        direct = self.called(record) if depth > 0 else []
+        return direct + [deeper for callee in direct for deeper in self.reached(callee, depth - 1)]
 
     def called(self, record):
-        if record.id not in self.called_cache:
-            names = shape.callee_names(record)
-            self.called_cache[record.id] = [callee for name in names for callee in self.functions_named[name]]
-        return self.called_cache[record.id]
+        return [callee for name in self.callees[record.id] for callee in self.functions_named[name]]
 
     def outside_identifiers(self, path):
         return frozenset().union(*(source.identifiers for other, source in self.files.items() if other != path))
@@ -184,18 +183,22 @@ def bounce_row(scope, record):
 
 
 def cluster(scope, path, root):
+    history = commit_files(root, path)
+    rows = [cluster_row(scope, path, other, history["kept"]) for other in sorted(scope.files) if other != path]
+    return {
+        "cluster": [row for row in rows if row],
+        "commits_read": history["read"],
+        "commits_skipped": history["read"] - len(history["kept"]),
+        "truncated": history["truncated"],
+    }
+
+
+def commit_files(root, path):
     git = Git(root)
     commits, truncated = git.file_log(path, config.DEFAULT_MAX_COMMITS)
     touched = git.files_touched([commit.sha for commit in commits])
-    kept = [touched.get(commit.sha, set()) for commit in commits]
-    kept = [files for files in kept if len(files) <= WIDE_COMMIT_FILES]
-    rows = [cluster_row(scope, path, other, kept) for other in sorted(scope.files) if other != path]
-    return {
-        "cluster": [row for row in rows if row],
-        "commits_read": len(commits),
-        "commits_skipped": len(commits) - len(kept),
-        "truncated": truncated,
-    }
+    changed = [touched.get(commit.sha, set()) for commit in commits]
+    return {"kept": [files for files in changed if len(files) <= WIDE_COMMIT_FILES], "read": len(commits), "truncated": truncated}
 
 
 def cluster_row(scope, path, other, kept):
@@ -212,9 +215,7 @@ def dependency_category(source):
 
 
 def category_of(effects):
-    if effects & EXTERNAL_EFFECTS:
-        return "external"
-    return "local-substitutable" if effects & LOCAL_EFFECTS else "in-process"
+    return next((name for name, marks in CATEGORIES if effects & marks), "in-process")
 
 
 def signature_tokens(record):

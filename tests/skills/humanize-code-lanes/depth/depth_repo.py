@@ -163,13 +163,17 @@ def build_depth_repo(root):
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
     for number, files in enumerate(commits(), start=1):
-        write_files(root, files)
-        git(root, "add", "-A")
-        git(root, "commit", "-q", "-m", f"c{number}", step=number)
+        commit_files(root, files, number)
     return root
 
 
-def write_files(root, files):
+def commit_files(root, files, number):
     for path, text in files.items():
-        Path(root, path).parent.mkdir(parents=True, exist_ok=True)
-        Path(root, path).write_text(text)
+        write_file(Path(root, path), text)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", f"c{number}", step=number)
+
+
+def write_file(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
