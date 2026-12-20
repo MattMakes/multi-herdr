@@ -1408,14 +1408,17 @@ fn worktree_cmd(
 ) -> Result<ExitCode> {
     let wid = worker_id(ctx)?;
     let git = Git::new(&ctx.bins.harness.git);
+    let rules = ctx.paths.config_root.join("rules");
     match command {
         WorktreeCommand::New { name, from } => {
             let from = from.as_deref();
             let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, from, false, None)?;
+            taskledger::worktree_ops::sync_rules_mirror(&git, &rules, &wt);
             print_created(&wt.path, &wt.branch, &wt.base);
         }
         WorktreeCommand::Scratch { name } => {
             let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, None, true, None)?;
+            taskledger::worktree_ops::sync_rules_mirror(&git, &rules, &wt);
             output::println(&format!("path: {}", wt.path));
             output::println(&format!("branch: {}", wt.branch));
             output::println("Scratch worktree: drop it when it is no longer needed; it does not block completion.");

@@ -7,6 +7,8 @@ use super::{
     store::Store,
     tasks, util, workers,
 };
+use crate::langrules::deliver;
+use crate::langrules::mirror::SyncReport;
 use anyhow::{bail, Context, Result};
 use rusqlite::params;
 use std::path::{Path, PathBuf};
@@ -181,6 +183,22 @@ pub fn create(
         Ok(())
     })?;
     finish::worktree(store.conn(), &id)
+}
+
+pub fn sync_rules_mirror(git: &Git, user_rules: &Path, wt: &WorktreeRow) {
+    let path = Path::new(&wt.path);
+    if path.starts_with(&wt.repo_root) {
+        return;
+    }
+    let reason = match deliver::sync_mirror(git, user_rules, path) {
+        Ok(Some(SyncReport {
+            skipped: Some(reason),
+            ..
+        })) => reason,
+        Ok(_) => return,
+        Err(e) => format!("{e:#}"),
+    };
+    eprintln!("horch ledger worktree: NOTE: language rules are not delivered: {reason}");
 }
 
 pub fn find(store: &Store, run_id: &str, name: &str) -> Result<WorktreeRow> {
@@ -417,5 +435,58 @@ mod tests {
 
         assert!(git.branch_exists(&root, "fleet-T1-x"));
         assert!(path.join(".git").exists());
+    }
+
+    fn rust_repo_with_rule() -> (tempfile::TempDir, PathBuf, Git, String, PathBuf) {
+        let (tmp, root, git, _) = repo();
+        std::fs::write(root.join("a.rs"), "fn a() {}\n").unwrap();
+        git.run(&root, &["add", "a.rs"]).unwrap();
+        git.run(
+            &root,
+            &["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "rs"],
+        )
+        .unwrap();
+        let commit = git.rev(&root, "HEAD").unwrap();
+        let user = tmp.path().join("user-rules");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(
+            user.join("rust-a.md"),
+            "---\nhorch-rule: 1\nid: rust-a\nlanguage: rust\npaths: [\"**/*.rs\"]\nstate: active\n---\n# Rule.\n",
+        )
+        .unwrap();
+        (tmp, root, git, commit, user)
+    }
+
+    fn row(root: &Path, path: &Path) -> WorktreeRow {
+        WorktreeRow {
+            worktree_id: "w1".into(),
+            task_id: None,
+            worker_id: None,
+            repo_root: root.to_string_lossy().into_owned(),
+            path: path.to_string_lossy().into_owned(),
+            branch: "b".into(),
+            base: "main".into(),
+            base_commit: None,
+            status: "open".into(),
+            landed_commit: None,
+            bytes_on_disk: None,
+            reason: None,
+        }
+    }
+
+    #[test]
+    fn a_worktree_outside_the_main_checkout_gets_its_own_rule_mirror() {
+        let (tmp, root, git, commit, user) = rust_repo_with_rule();
+        let outside = tmp.path().canonicalize().unwrap().join("outside");
+        add_worktree(&git, &root, "fleet-T1-o", &outside.to_string_lossy(), &commit).unwrap();
+        let inside = root.join(".worktrees").join("T2-i");
+        add_worktree(&git, &root, "fleet-T2-i", &inside.to_string_lossy(), &commit).unwrap();
+
+        sync_rules_mirror(&git, &user, &row(&root, &outside));
+        sync_rules_mirror(&git, &user, &row(&root, &inside));
+
+        assert!(outside.join(".claude/rules/horch/rust-a.md").exists());
+        assert!(!inside.join(".claude").exists());
+        assert!(!root.join(".claude").exists());
     }
 }
