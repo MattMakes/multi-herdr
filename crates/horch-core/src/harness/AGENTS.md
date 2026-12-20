@@ -11,6 +11,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - `claude.rs`, `claude_plugins.rs`, `codex.rs`, `opencode.rs`, `pi.rs`, `prime.rs`, `antigravity.rs`, `none.rs`: the adapters
 - `launch.rs`: the launch flow and `FORBIDDEN_ENV`
 - `trust.rs`, `update.rs`, `cooldown.rs`, `inventory.rs`: trust entries, CLI updates, the release cooldown and the `agent-list` inventory
+- `hooks.rs`: the horch hook entries of Claude, Codex and Antigravity, the pi journal extension (`assets/pi/horch-journal.ts`), and the opt-in install, remove and status of each
 
 ## Local Contracts
 
@@ -23,6 +24,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - A fleet pane cannot start subagents of its own ([ADR 0055](../../../../docs/adr/0055-fleet-panes-cannot-start-subagents.md))
 - horch mints the session id of a worker, or recovers it after launch ([ADR 0040](../../../../docs/adr/0040-worker-session-ids-are-minted-by-horch-or-recovered-after-launch.md))
 - An agent CLI update runs under a host lock, is never killed, and waits out a 7 day release cooldown ([ADR 0029](../../../../docs/adr/0029-agent-cli-updates-run-under-a-host-lock-and-are-never-killed.md), [ADR 0030](../../../../docs/adr/0030-agent-cli-updates-wait-out-a-7-day-release-cooldown.md))
+- A horch hook entry runs `<horch> hook --harness <h> ...`. That command is the horch signature: remove finds and deletes only entries with it. An opt-in install records `<state root>/hooks-install-state.json` and a backup in `<state root>/hooks-backups/`, both `0600`, so that remove restores the file byte-equal when the operator did not edit it. No hook code reads or writes an OTel key, `~/.pi/agent/settings.json` or Codex `config.toml`
 - A change to a launch argv, env or settings file shows as a diff in `tests/oracles/launch/` or `tests/fixtures/harness/`. That diff means user-visible behavior changed
 
 The "Harness" sections of `docs/adr/README.md` list the other decisions (0015 to 0040, 0196).
@@ -36,6 +38,7 @@ The "Harness" sections of `docs/adr/README.md` list the other decisions (0015 to
 
 - `cargo test -p horch-core --test baseline_oracles` and `cargo test -p horch-core --test all -- harness:: harness_defaults::`
 - `cargo test -p horch-core --test arch_scan`
+- Hook entries and opt-in round trips: `cargo test -p horch-core --lib -- harness::hooks::`
 - Live, outside the gate: `scripts/live/harnesses.sh`. It uses the operator's logins and sends only dummy prompts
 
 ## Child KEYS Index
