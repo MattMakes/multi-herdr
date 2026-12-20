@@ -1,17 +1,20 @@
 schema_version: 1
 skill: humanize-code
-source_digest: "sha256:a7736ca691bfff20767957c2248c4f839354b7b4a0cd57e387d29b36628f4e80"
+source_digest: "sha256:b45a81c91f7a88d8b59622dd1a24a50dd9df5b0dba2f26dcbbb0bccd703ac29b"
 kind: procedure
 category: rust
 intent: >-
   Make 1 Rust file easier for a human to read with up to 3 lanes in the
   order A, S, C: lane A measures module depth, lane S nominates unify,
   split, flag, entangled, pass-through and per-type-copy candidates and adds
-  git history and effect evidence, lane C runs the complexity analyser. The
-  worker judges 1 outcome per candidate (leave and flag for the human are
-  good outcomes), names the refactoring, makes the smallest edit, verifies
-  with build, tests, an unchanged-tests check, a new analysis and the guard,
-  writes 1 decision log for all lanes, and writes general lessons.
+  git history and effect evidence, lane C runs the complexity analyser and
+  shows each value beside the size and rank of its function. The worker
+  judges 1 outcome per candidate (leave and flag for the human are good
+  outcomes, and a threshold is never a target), names the refactoring,
+  makes the smallest edit, verifies with build, tests, an unchanged-tests
+  check, a new analysis and the guard after each lane S or lane C edit,
+  writes 1 decision log for all lanes, and writes general lessons that name
+  the check that enforces them.
 triggers:
   - phrase: "make a Rust file easier to read"
     when: "1 Rust source file is hard for a human to read and must be decomposed"
@@ -41,6 +44,14 @@ triggers:
     when: "the complexity lane output must be read or fixed"
     depth: 1
     source: {file: references/lane-complexity.md}
+  - phrase: "a complexity gate blocks a leave row"
+    when: "a lane C finding ends with a leave row and a repository gate enforces the same threshold"
+    depth: 1
+    source: {file: references/lane-complexity.md, section: Conflict with a blocking gate}
+  - phrase: "where a humanize-code number comes from"
+    when: "a research delta or a number of the references must be traced to its source"
+    depth: 1
+    source: {file: references/sources.md}
   - phrase: "pure core and effectful edge in Rust"
     when: "the edit must choose the shape of the new Rust code"
     depth: 1
@@ -138,8 +149,8 @@ scenes:
         source: {file: SKILL.md, section: 5. Verify}
       - id: re-analyse-and-guard
         when: "the build and the tests pass"
-        do: "Run the analyser of each chosen lane again and HC guard with before.rs; for each worse row keep the change with a reason or undo it."
-        check: "each edited candidate is gone or has a new reading, and each worse row has a decision"
+        do: "Run the analyser of each chosen lane again, and HC guard with before.rs after each lane S or lane C edit, also when lane S is not chosen; for each worse row keep the change with a reason or undo it. End each lane C error cycle with a fix or a leave row that states a fact of the code, never with a helper that only brings a number under its threshold."
+        check: "each edited candidate is gone or has a new reading, each lane C error has a fix or a leave row within 3 cycles, and each worse row has a decision"
         needs: [build-and-test]
         optional: true
         report_skip_reason: true
@@ -158,7 +169,7 @@ scenes:
         source: {file: SKILL.md, section: 6. Report}
       - id: teach
         when: "the decision log is written"
-        do: "Write at most 5 general lessons with references/lessons.md, run LL check and LL render, and merge into an AGENTS.md only when the operator or the ticket says so."
-        check: "LL check exits 0 and no lesson names a file, function or type of the project"
+        do: "Write at most 5 general lessons with references/lessons.md, each with a check field that names the lint, guard row or horch rules check that enforces it, or none; run LL check and LL render; merge into an AGENTS.md only when the operator or the ticket says so. LL merge takes only lessons seen 2 or more times unless the operator passes --include-seen-once."
+        check: "LL check exits 0, each lesson has a check, and no lesson names a file, function or type of the project"
         needs: [decision-log]
         source: {file: SKILL.md, section: 7. Teach}
