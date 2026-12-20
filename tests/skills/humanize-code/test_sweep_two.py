@@ -65,7 +65,7 @@ class SweepTwoTest(unittest.TestCase):
     def test_history_limits_are_stated_in_the_notes(self):
         notes = " ".join(self.result["notes"])
         self.assertIn("follows 1 path only", notes)
-        self.assertIn("18 instances", notes)
+        self.assertIn("on 14 Divergent Change instances", notes)
 
     def test_purity_note(self):
         self.assertTrue(self.candidate("unify:src/lib.rs::alpha|src/lib.rs::beta2")["evidence"]["h7"]["pure"])

@@ -139,7 +139,7 @@ NOTES = [
 HISTORY_NOTES = [
     "git log --follow follows 1 path only: a function that moved from another file loses its earlier history.",
     f"H2 and H6 skip a commit that changes more than {WIDE_COMMIT_FILES} source files (code-maat, Zimmermann). A limit of about 8 is an open question.",
-    "H3: HIST validated the split rule at class level only, on 18 instances. The rule for blocks of 1 function is not validated.",
+    "H3: HIST validated the split rule at class level only, on 14 Divergent Change instances in 8 Java projects. The rule for blocks of 1 function is not validated.",
     "H6 support and confidence are the measures of Zimmermann. Co-change finds hidden coupling. It does not draw module boundaries.",
 ]
 WEAK_HISTORY_NOTE = (

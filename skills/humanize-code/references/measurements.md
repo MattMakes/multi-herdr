@@ -1,6 +1,6 @@
 # Measurements of lane S
 
-Each measurement has an id. The report and the decision log cite these ids. The numbers in this file are the defaults of `scripts/config.py`. Every output prints the values it used under `config`.
+Each measurement has an id. The report and the decision log cite these ids. The numbers in this file are the defaults of `scripts/config.py`. Every output prints the values it used under `config`. `sources.md` gives the source of each number, or marks it `unsourced`.
 
 ## Function records
 
@@ -34,7 +34,7 @@ A function inside `#[cfg(test)]` or with `#[test]` is a test. A test is measured
 
 - **H1 function history.** The commits of each file, at most `--max-commits` (400). A function changed when the hash of its body changed. A lost name matches a new function with M1 0.8 or over in the same commit. Merge commits are skipped. `git log --follow` follows 1 path only: a function that moved from another file loses its earlier history.
 - **H2 pair co-change** (`unify`). `shared`, `only_a`, `only_b`, `confidence_a` and `confidence_b`. `diverged` lists commits that changed 1 copy alone after both existed and lowered M1.
-- **H3 commit communities** (`split`). Each commit is mapped to the M4 components by the local names of the changed statements. Confirmed: 2 or more components each have 3 or more exclusive commits. HIST validated this rule at class level only, on 18 instances. The rule for blocks of 1 function is not validated.
+- **H3 commit communities** (`split`). Each commit is mapped to the M4 components by the local names of the changed statements. Confirmed: 2 or more components each have 3 or more exclusive commits. HIST validated this rule at class level only, on 14 Divergent Change instances in 8 Java projects. The rule for blocks of 1 function is not validated.
 - **H4 effect relation** (`unify`). `equal`, `subset`, `overlap` or `disjoint`, which side has more effects, and the effect kinds that differ.
 - **H5 callee overlap** (`unify`). The Jaccard index of the called names, and a reimplementation signal: 1 function calls 80% or more of the 3 or more scope functions that the other calls, and does not call the other.
 - **H6 hidden partner.** Up to 3 functions in scope with support (commits that changed both) 3 or over, confidence 0.3 or over in 1 direction, and M1 under 0.5. A reimplementation also counts. Test files are not partners.

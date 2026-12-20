@@ -151,3 +151,4 @@ Check: `LL check` exits 0, and each lesson names no file, function or type of th
 - `references/complexity-metrics.md`: the 14 metrics of lane C and their strategies.
 - `references/depth-categories.md`, `references/depth-rfc-template.md`: the dependency categories and the proposal template of lane A.
 - `references/decision-log.md`, `references/lessons.md`: the log template and the lesson rules.
+- `references/sources.md`: the source of each research delta and each number, marked read, cited from memory, not verified, findings only or unsourced.
