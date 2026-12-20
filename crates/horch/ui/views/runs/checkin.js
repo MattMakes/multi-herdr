@@ -5,7 +5,7 @@ const HEADLINE_PARTS = ['done_by_work_time', 'left', 'lands_in', 'waits_on_you']
 const SCRUB_MS = 120;
 const HELD_KINDS = { unlanded: 'unlanded', operator_hold: 'operator hold', workflow_gate: 'workflow gate' };
 const STUCK_KINDS = {
-  still: 'no progress for 10 min or more', own_overlap: 'Own overlap', exclusive: 'exclusive task', shared_checkout: 'shared checkout',
+  still: 'no progress for 10 m or more', own_overlap: 'Own overlap', exclusive: 'exclusive task', shared_checkout: 'shared checkout',
   capacity: 'no capacity', no_worker: 'no worker', ready_unrecorded: 'ready, why is not recorded yet', blocked_by: 'blocked by'
 };
 const KPIS = [['done', ['done']], ['running', ['running', 'landing']], ['queued', ['queued']], ['held', ['held']]];
@@ -18,7 +18,7 @@ const HEADLINE_SEPARATOR = '<span class="rb-headline-sep" aria-hidden="true">·<
 const openGroups = new Set();
 const scrub = { timer: null };
 
-const banner = part => `${stageLine(part.board)}${headline(part.board.headline)}${asOfSlider(part)}`;
+const banner = part => `${stageLine(part.board)}${headline(part.board.headline, part.state.as_of)}${asOfSlider(part)}`;
 
 const render = part =>
   `${banner(part)}<div class="rb-grid rb-grid-2">${needsYou(verdictOf(part))}${stuck(verdictOf(part))}${progress(part)}</div>`
@@ -45,7 +45,8 @@ const stageItem = line => stage =>
 const headlineParts = value => HEADLINE_PARTS.map(key => value?.[key]).filter(Boolean);
 const headlinePart = part =>
   `<button class="rb-headline-part" data-action="run-focus" data-target="${esc(part.target)}">${esc(part.text)}</button>`;
-const headline = value => `<p class="rb-headline" id="checkin-headline">${headlineParts(value).map(headlinePart).join(HEADLINE_SEPARATOR)}</p>`;
+const replayMark = asOf => asOf ? `<span class="rb-pill rb-pill-past" role="status">replay · as of ${utcLabel(isoOf(toSeconds(asOf)))}</span>` : '';
+const headline = (value, asOf) => `<p class="rb-headline" id="checkin-headline">${headlineParts(value).map(headlinePart).join(HEADLINE_SEPARATOR)}${replayMark(asOf)}</p>`;
 
 const toSeconds = text => Math.floor(Date.parse(text) / 1000);
 const isoOf = seconds => new Date(seconds * 1000).toISOString().replace('.000Z', 'Z');

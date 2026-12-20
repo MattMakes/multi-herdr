@@ -155,3 +155,46 @@ test('the picker row of the open run shows the headline of the board on screen',
   assert.match(row, /lands in at least 29 m to 49 m/);
   assert.doesNotMatch(row, /30 m to 50 m/);
 });
+
+const asOfRow = (markup, slug) => markup.match(new RegExp(`data-run="${slug}"[\\s\\S]*?<\\/button>`))[0];
+
+test('in an as-of replay the picker row keeps the live headline of the list', async () => {
+  const pastText = '50 % done by work time (4/8 tasks) · 4 tasks left, about 2 worker-hours · lands in at least 2 h to 3 h · waits on you: 0';
+  const pastBoard = () => Promise.resolve({ ...fixture('board-active.json'), as_of: '2026-12-01T12:00:00Z', headline: { ...fixture('board-active.json').headline, text: pastText } });
+  const { api } = countingApi(realList, pastBoard);
+  const view = createRunsView();
+  const ctx = contextOf(api, '?view=runs&as_of=2026-12-01T12:00:00Z');
+  const data = await view.load(ctx);
+  const row = asOfRow(assertCleanRender(() => view.render(data, ctx)), 'run-board-demo');
+  assert.match(row, /lands in at least 30 m to 50 m/);
+  assert.doesNotMatch(row, /2 h to 3 h/);
+});
+
+const landsIn = (low_s, high_s) => ({
+  text: `lands in at least ${low_s / 60} m to ${high_s / 60} m`, target: 'checkin-time-to-land',
+  total: { status: 'at_least', low_s, high_s, missing: ['run gate', 'close wait'] }
+});
+const withLands = (headline, low_s, high_s) => {
+  const lands_in = landsIn(low_s, high_s);
+  return { ...headline, lands_in, text: [headline.done_by_work_time.text, headline.left.text, lands_in.text, headline.waits_on_you.text].join(' · ') };
+};
+
+function twoRunList() {
+  const list = fixture('runs.json');
+  const [open] = list.workspaces[0].runs;
+  list.workspaces[0].runs.push({ ...open, run_id: 'run-id-second', slug: 'second-run', headline: withLands(open.headline, 1500, 2400) });
+  list.workspaces[0].workspace_total_headline = { text: 'stale total from the cached list' };
+  return list;
+}
+
+test('the workspace total is made from the fresh board headline that the open run row shows', async () => {
+  const freshBoard = () => Promise.resolve({ ...fixture('board-active.json'), headline: withLands(fixture('board-active.json').headline, 1980, 3300) });
+  const { api } = countingApi(() => Promise.resolve(twoRunList()), freshBoard);
+  const view = createRunsView();
+  const ctx = contextOf(api);
+  const data = await view.load(ctx);
+  const markup = assertCleanRender(() => view.render(data, ctx));
+  assert.match(asOfRow(markup, 'run-board-demo'), /lands in at least 33 m to 55 m/);
+  const total = markup.match(/<p class="rb-ws-total">[\s\S]*?<\/p>/)[0];
+  assert.match(total, /86 % done by work time \(12\/16 tasks\) · 4 tasks left, about 1\.3 worker-hours · lands in at least 33 m to 55 m · waits on you: 2/);
+});

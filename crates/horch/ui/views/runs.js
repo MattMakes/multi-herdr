@@ -1,6 +1,6 @@
 import { pageHeading } from '../format.js';
 import { boardChoice, rememberBoard } from '../state.js';
-import { esc, formatActions } from './runs/format.js';
+import { esc, fmtSeconds, formatActions } from './runs/format.js';
 import checkin from './runs/checkin.js';
 import triage from './runs/triage.js';
 import plan from './runs/plan.js';
@@ -146,11 +146,122 @@ async function load(store, ctx, signal) {
   return store.data;
 }
 
-const isBoardRun = (run, board) => run.slug === board?.run?.slug && Boolean(board.headline?.text);
+const isBoardRun = (run, board) => run.slug === board.run.slug;
 const withBoardHeadline = board => run => isBoardRun(run, board) ? { ...run, headline: board.headline } : run;
-const groupWithBoardHeadline = board => group => ({ ...group, runs: (group.runs ?? []).map(withBoardHeadline(board)) });
-const listWithBoardHeadline = (list, board) => ({ ...list, workspaces: (list.workspaces ?? []).map(groupWithBoardHeadline(board)) });
-const shown = store => ({ ...store.data, list: listWithBoardHeadline(store.list ?? store.data.list, store.data.board), ideasOpen: store.ideasOpen, staleOpen: store.staleOpen });
+const headlinesOf = runs => runs.map(run => run.headline).filter(Boolean);
+const totalOf = runs => headlinesOf(runs).length > 1 ? { text: workspaceTotalText(headlinesOf(runs)) } : null;
+const freshGroup = (group, board) => {
+  const runs = group.runs.map(withBoardHeadline(board));
+  return { ...group, runs, workspace_total_headline: totalOf(runs) };
+};
+const holdsBoardRun = (group, board) => (group.runs ?? []).some(run => isBoardRun(run, board));
+const groupWithBoardHeadline = board => group => holdsBoardRun(group, board) ? freshGroup(group, board) : group;
+const isLiveBoard = data => Boolean(data.board?.headline?.text) && !data.state.as_of;
+const listWithBoardHeadline = (list, data) => isLiveBoard(data) ? { ...list, workspaces: (list.workspaces ?? []).map(groupWithBoardHeadline(data.board)) } : list;
+const shown = store => ({ ...store.data, list: listWithBoardHeadline(store.list ?? store.data.list, store.data), ideasOpen: store.ideasOpen, staleOpen: store.staleOpen });
+
+const PART_SEPARATOR = ' · ';
+const FURTHEST_FROM_LANDING_FIRST = ['PR not opened yet', 'PR open, merge not recorded yet', 'run not closed yet'];
+const sumOf = (headlines, read) => headlines.reduce((sum, headline) => sum + read(headline), 0);
+const effortOf = headlines => ({
+  done: sumOf(headlines, h => h.done_by_work_time.done_tasks),
+  doneWork: sumOf(headlines, h => h.done_by_work_time.done_work_s),
+  open: sumOf(headlines, h => h.left.open_tasks),
+  thin: sumOf(headlines, h => h.left.thin_open_count),
+  rough: sumOf(headlines, h => h.left.rough_open_count),
+  openWork: sumOf(headlines, h => h.left.open_p50_s)
+});
+
+const isUnknownShare = effort => effort.thin > 0 || effort.doneWork + effort.openWork === 0;
+const roundedShare = effort => Math.min(99, Math.floor((effort.doneWork * 200 + effort.doneWork + effort.openWork) / (2 * (effort.doneWork + effort.openWork))));
+const knownShare = effort => isUnknownShare(effort) ? null : roundedShare(effort);
+const percentDone = effort => effort.done + effort.open === 0 ? null : (effort.open === 0 ? 100 : knownShare(effort));
+const roughTasks = count => count === 1 ? '1 task rough' : `${count} tasks rough`;
+const taskCount = effort => `${effort.done}/${effort.done + effort.open} tasks`;
+const percentText = (effort, pct) => effort.rough
+  ? `about ${pct} % done by work time (${taskCount(effort)}, ${roughTasks(effort.rough)})`
+  : `${pct} % done by work time (${taskCount(effort)})`;
+const doneText = effort => percentDone(effort) === null ? `no estimate (${taskCount(effort)})` : percentText(effort, percentDone(effort));
+
+const tenthsOfHours = seconds => Math.floor((seconds * 10 + 1800) / 3600);
+const hoursOfTenths = tenths => tenths === 10 ? '1 worker-hour' : `${tenths % 10 ? (tenths / 10).toFixed(1) : tenths / 10} worker-hours`;
+const workerHours = seconds => seconds < 3600 ? `${Math.ceil(seconds / 60)} worker-min` : hoursOfTenths(tenthsOfHours(seconds));
+const aboutWorkerTime = seconds => seconds === 0 ? 'under 1 m' : `about ${workerHours(seconds)}`;
+const tasksLeft = count => count === 1 ? '1 task left' : `${count} tasks left`;
+const openLeftText = effort => {
+  const tasks = tasksLeft(effort.open);
+  if (effort.thin === effort.open) return `${tasks}, no estimate`;
+  if (effort.thin > 0) return `${tasks}, at least ${workerHours(effort.openWork)} (${effort.thin} no estimate)`;
+  if (effort.rough > 0) return `${tasks}, ${aboutWorkerTime(effort.openWork)} (${roughTasks(effort.rough)})`;
+  return `${tasks}, ${aboutWorkerTime(effort.openWork)}`;
+};
+const leftText = effort => effort.open === 0 ? tasksLeft(0) : openLeftText(effort);
+
+const waitsText = headlines => {
+  const count = sumOf(headlines, h => h.waits_on_you.recorded_count);
+  const unrecorded = headlines.some(h => h.waits_on_you.has_unrecorded_sources);
+  return count === 0 && unrecorded ? 'waits on you: 0 held (questions/gates not recorded yet)' : `waits on you: ${count}`;
+};
+
+const landingRank = waitsFor => FURTHEST_FROM_LANDING_FIRST.indexOf(waitsFor);
+const furthestFromLanding = (left, right) => landingRank(right) < landingRank(left) ? right : left;
+const doneTotal = (gates, waits) => gates.length
+  ? { status: 'run_gate_not_run', gate: parallelTotal(gates) }
+  : { status: 'tasks_done', waits_for: waits.reduce(furthestFromLanding) };
+const DONE_PARTS = { run_gate_not_run: total => ['gate', total.gate], tasks_done: total => ['wait', total.waits_for] };
+const donePart = total => DONE_PARTS[total.status]?.(total);
+function allTasksDone(totals) {
+  const parts = totals.map(donePart);
+  if (parts.some(part => !part)) return null;
+  const valuesOf = kind => parts.filter(([key]) => key === kind).map(([, value]) => value);
+  return doneTotal(valuesOf('gate'), valuesOf('wait'));
+}
+
+const KNOWN_RANGE = new Set(['range', 'about', 'at_least']);
+const HAS_GAPS = new Set(['at_least', 'no_estimate', 'not_estimated', 'abandoned']);
+const widerBound = (bound, total) => bound ? [Math.max(bound[0], total.low_s), Math.max(bound[1], total.high_s)] : [total.low_s, total.high_s];
+function addTotal(acc, total) {
+  if (total.status === 'run_gate_not_run') return addTotal(acc, total.gate);
+  return {
+    bound: KNOWN_RANGE.has(total.status) ? widerBound(acc.bound, total) : acc.bound,
+    partial: acc.partial || HAS_GAPS.has(total.status),
+    rough: acc.rough + (total.status === 'about' ? total.rough_tasks : 0),
+    missing: [...acc.missing, ...(total.missing ?? [])]
+  };
+}
+const missingOf = acc => [...new Set(acc.missing)].sort();
+function boundTotal(acc) {
+  const [low_s, high_s] = acc.bound;
+  if (acc.partial) return { status: 'at_least', low_s, high_s, missing: missingOf(acc) };
+  return acc.rough ? { status: 'about', low_s, high_s, rough_tasks: acc.rough } : { status: 'range', low_s, high_s };
+}
+const accTotal = acc => acc.bound ? boundTotal(acc) : { status: 'no_estimate', missing: missingOf(acc) };
+const EMPTY_ACC = { bound: null, partial: false, rough: 0, missing: [] };
+const unlandedOf = totals => totals.filter(total => total.status !== 'landed');
+const openTotal = totals => allTasksDone(totals) ?? accTotal(totals.reduce(addTotal, EMPTY_ACC));
+const parallelTotal = totals => unlandedOf(totals).length ? openTotal(unlandedOf(totals)) : { status: 'landed' };
+
+const span = total => total.low_s === total.high_s ? fmtSeconds(total.low_s) : `${fmtSeconds(total.low_s)} to ${fmtSeconds(total.high_s)}`;
+const TOTAL_TEXTS = {
+  run_gate_not_run: total => `all tasks done${PART_SEPARATOR}run gate not run yet, ${landsInText(total.gate)}`,
+  range: span,
+  about: total => `about ${span(total)} (${roughTasks(total.rough_tasks)})`,
+  at_least: total => `at least ${span(total)}`,
+  no_estimate: () => 'no estimate',
+  not_estimated: () => 'not estimated',
+  tasks_done: total => `all tasks done${PART_SEPARATOR}${total.waits_for}`,
+  landed: () => 'merged',
+  abandoned: () => 'abandoned'
+};
+const totalText = total => TOTAL_TEXTS[total.status](total);
+const LANDS_IN_TEXTS = { range: total => `lands in ${totalText(total)}`, about: total => `lands in ${totalText(total)}`, at_least: total => `lands in ${totalText(total)}`, no_estimate: () => 'lands in: no estimate' };
+const landsInText = total => (LANDS_IN_TEXTS[total.status] ?? totalText)(total);
+
+function workspaceTotalText(headlines) {
+  const effort = effortOf(headlines);
+  const lands = parallelTotal(headlines.map(h => h.lands_in.total));
+  return [doneText(effort), leftText(effort), landsInText(lands), waitsText(headlines)].join(PART_SEPARATOR);
+}
 
 function render(store, data, ctx) {
   store.data = data ?? store.data;

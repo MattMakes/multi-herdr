@@ -446,3 +446,17 @@ test('the stage line of a run with no plan folder says no plan folder found', ()
   assert.match(visibleText(rendered(noFolder)), /no plan folder found/);
   assert.doesNotMatch(visibleText(rendered(board({ plan_folder: fact({ plan_dir: '/repo/ai_docs/plans/alpha' }) }))), /no plan folder found/);
 });
+
+test('a replay headline says replay and its as-of time, and a live headline does not', () => {
+  const replay = rendered(board({ as_of: '2026-12-01T14:00:00Z' }), { as_of: '2026-12-01T14:00:00Z' });
+  const headlineOfMarkup = markup => markup.match(/<p class="rb-headline"[\s\S]*?<\/p>/)[0];
+  assert.match(headlineOfMarkup(replay), /<span class="rb-pill rb-pill-past" role="status">replay · as of 2026-12-01 14:00 UTC<\/span>/);
+  assert.doesNotMatch(headlineOfMarkup(rendered()), /replay/);
+});
+
+test('the Stuck card names its still rows in m, never in min', () => {
+  const still = stuckRow('orchestrator', ['T-3'], { kind: 'still', text: 'no progress for 12 m' });
+  const markup = rendered(board({ verdicts: { checkin: { ...CHECKIN, stuck: { rows: [still], more_rows: 0, more_tasks: 0 } } } }));
+  assert.match(markup, /no progress for 10 m or more/);
+  assert.doesNotMatch(markup, /\d min\b|min or more/);
+});

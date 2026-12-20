@@ -9,7 +9,7 @@ use super::types::{
     CheckinVerdict, EventRow, Fact, HeldKind, Milestone, ProjectHistory, RunSnapshot, TaskRow,
     TaskState, WaitKind, WorkerRow,
 };
-use super::{facts, Index};
+use super::{facts, headline, Index};
 use crate::clock;
 
 const STILL_S: u64 = 600;
@@ -375,7 +375,7 @@ fn still<'a>(index: &Index<'_>, task: &'a TaskRow) -> Option<StuckItem<'a>> {
     (age_s >= STILL_S).then(|| StuckItem {
         kind: StuckKind::Still,
         unblocker: Unblocker::Orchestrator,
-        text: format!("no progress for {} min", age_s / 60),
+        text: format!("no progress for {}", headline::duration_text(age_s)),
         task,
         path: String::new(),
         holders: Vec::new(),
