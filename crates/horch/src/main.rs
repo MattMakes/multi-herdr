@@ -615,6 +615,13 @@ enum ToolCommand {
         command: cmd::browser::BrowserCommand,
     },
 
+    /// Opt in or out of horch hooks in the operator's own harness sessions,
+    /// which the journal shows as operator sessions.
+    Hooks {
+        #[command(subcommand)]
+        command: cmd::hooks::HooksCommand,
+    },
+
     /// Plannable workflows: list them, and turn 1 into a ticket map.
     Workflow {
         #[command(subcommand)]
@@ -1255,6 +1262,7 @@ impl ToolCommand {
             ToolCommand::SelfUpdate { check } => cmd::selfupdate::self_update(ctx, check),
             ToolCommand::Review(args) => cmd::review::review(ctx, &args),
             ToolCommand::Browser { command } => cmd::browser::run(ctx, command),
+            ToolCommand::Hooks { command } => cmd::hooks::run(ctx, command),
             ToolCommand::Workflow { command } => cmd::workflow::run(ctx, command),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),

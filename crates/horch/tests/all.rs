@@ -22,6 +22,8 @@ mod done_exit;
 mod fleet_compete_briefing;
 #[path = "hook_cli.rs"]
 mod hook_cli;
+#[path = "hooks_cli.rs"]
+mod hooks_cli;
 #[path = "journal_cli.rs"]
 mod journal_cli;
 #[path = "ledger_cli.rs"]

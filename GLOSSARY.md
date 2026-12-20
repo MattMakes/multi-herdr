@@ -302,6 +302,12 @@ calendar day. Every attempt of 1 task is 1 entry. An entry that spans
 midnight is on each local day where it was active.
 _Avoid_: row, item
 
+**Operator session**:
+A harness session that horch did not spawn. The journal records it only
+after the operator opts in with `horch hooks install`. Code:
+`horch_core::harness::hooks` and `crates/horch/src/cmd/hooks.rs`.
+_Avoid_: manual session, user session
+
 **Manual override**:
 A use value that the operator sets for 1 pool window with
 `horch quota set <pool> --window <w> --used <v>` or the Set usage dialog of

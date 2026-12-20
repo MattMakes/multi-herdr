@@ -9,6 +9,7 @@ pub mod cost;
 pub mod delivery_probe;
 pub mod doctor;
 pub mod hook;
+pub mod hooks;
 pub mod install;
 pub mod journal;
 pub mod layoutcmd;

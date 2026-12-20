@@ -98,6 +98,7 @@ in `harness/capabilities.rs`.
 | `doctor.rs` | `horch doctor` |
 | `hook.rs` | `horch hook` (hidden; a harness hook appends 1 hook event, writes the no-op stdout of the harness and always exits `0` within 500 ms) |
 | `install.rs` | `horch install` (copies `horch`, and deletes a retired `multi-herdr-dataset`) |
+| `hooks.rs` | `horch hooks install`, `remove` and `status` (opt-in horch hooks in the operator's own Claude, Codex, Antigravity and pi settings; `install` takes each detected harness or `--harness <h>`; an unedited file gets its exact old bytes back on `remove`) |
 | `journal.rs` | `horch journal` (prints 1 local day as Markdown or `--json`, read from disk with no collector; `--watch` prints it again every 5 s; writes no file) |
 | `layoutcmd.rs` | `horch layout` |
 | `sessionscmd.rs` | `horch sessions`, `horch ledger legacy` (the old session-ledger plumbing) |
