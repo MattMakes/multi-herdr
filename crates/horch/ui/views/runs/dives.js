@@ -73,13 +73,16 @@ const endedCard = data => card('rb-dive-ended', 'How it ended',
 
 const SPLIT = [['wait_s', 'rb-fill-dep', 'wait'], ['work_s', 'rb-fill-work', 'work'], ['landing_s', 'rb-fill-landing-seg', 'landing']];
 const tenths = value => Math.round(value * 10) / 10;
-const splitTotal = timing => SPLIT.reduce((sum, [key]) => sum + timing[key], 0);
+const add = (left, right) => left + right;
+const splitValues = timing => SPLIT.map(([key]) => timing[key]);
+const splitTotal = timing => splitValues(timing).reduce(add, 0);
 const splitLabel = timing => SPLIT.map(([key, , label]) => `${label} ${fmtSeconds(timing[key])}`).join(', ');
+const startsOf = widths => widths.map((_, index) => tenths(widths.slice(0, index).reduce(add, 0)));
+const splitRect = (widths, starts) => ([, fill], index) => `<rect class="${fill}" x="${starts[index]}" y="0" width="${widths[index]}" height="6"/>`;
 function splitRects(timing) {
   const total = splitTotal(timing);
-  const widths = SPLIT.map(([key]) => tenths(100 * timing[key] / total));
-  const starts = widths.map((_, index) => tenths(widths.slice(0, index).reduce((sum, width) => sum + width, 0)));
-  return SPLIT.map(([, fill], index) => `<rect class="${fill}" x="${starts[index]}" y="0" width="${widths[index]}" height="6"/>`).join('');
+  const widths = splitValues(timing).map(value => tenths(100 * value / total));
+  return SPLIT.map(splitRect(widths, startsOf(widths))).join('');
 }
 const splitBar = timing => timing && splitTotal(timing) > 0
   ? `<svg class="rb-svg" viewBox="0 0 100 6" preserveAspectRatio="none" role="img" aria-label="${esc(splitLabel(timing))}">${splitRects(timing)}</svg>` : '';

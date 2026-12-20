@@ -65,12 +65,14 @@ const CHAIN_DIVE = {
 
 const partOf = (dive, diveData, extra = {}) => ({ board: BOARD, agents: [], state: { run: 'run-board', mode: 'plan', scope: 'run', dive }, diveData, ...extra });
 
+function recordCall(calls, answers, name, ...args) {
+  calls.push([name, ...args]);
+  return answers[name]?.(...args);
+}
+
 function fakeContext(answers = {}) {
   const calls = [];
-  const record = name => (...args) => {
-    calls.push([name, ...args]);
-    return answers[name]?.(...args);
-  };
+  const record = name => recordCall.bind(null, calls, answers, name);
   const api = { runTask: record('runTask'), runResource: record('runResource'), runChain: record('runChain'), runFile: record('runFile'), focus: record('focus') };
   return { calls, api, state: { runs: { run: 'run-board', dive: [] } }, openTeammate: record('openTeammate'), setRuns: record('setRuns'), popDive: record('popDive'), toast: record('toast') };
 }
@@ -186,16 +188,26 @@ test('each readable file gets an Open button, and a ticket with a ledger copy al
   assert.ok(markup.includes(`Check ${ESCAPED}`));
 });
 
-test('the File or folder deep dive lists the tasks in creation order, the causes, the remedy, who waited on whom and the hotspot', () => {
-  const markup = dives.render(partOf(['file:crates/x'], { data: RESOURCE_DIVE }), fakeContext());
+const resourceMarkup = () => dives.render(partOf(['file:crates/x'], { data: RESOURCE_DIVE }), fakeContext());
+
+test('the File or folder deep dive lists every task that needed it in creation order with its changed count', () => {
+  const markup = resourceMarkup();
   assert.ok(markup.indexOf('data-dive="task:T-2"') < markup.indexOf('data-dive="task:T-7"'));
   assert.match(markup, /<td class="rb-num">4<\/td>/);
+  assert.ok(markup.includes(`crates/${ESCAPED}`));
+});
+
+test('the File or folder deep dive shows every cause with its evidence and the primary remedy', () => {
+  const markup = resourceMarkup();
   assert.match(markup, /wide Own.*serial chain/s);
   assert.ok(markup.includes(`3 tasks changed a median of 2 files ${ESCAPED}`));
   assert.match(markup, /Remedy: <strong>Narrow Own to the files<\/strong>/);
+});
+
+test('the File or folder deep dive ranks who waited on whom and shows the cross-run hotspot', () => {
+  const markup = resourceMarkup();
   assert.ok(markup.indexOf('T-7 waited on T-2') < markup.indexOf('G1 waited on T-2'));
   assert.match(markup, /<dd>11<\/dd>/);
-  assert.ok(markup.includes(`crates/${ESCAPED}`));
 });
 
 test('the File or folder deep dive accepts the bare task ids of the current route', () => {

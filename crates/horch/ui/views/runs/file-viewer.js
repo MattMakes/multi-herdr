@@ -33,24 +33,23 @@ const rootOf = element => element.closest('[data-part="runs"]');
 const panelOf = element => rootOf(element).querySelector('#rb-file-panel');
 
 function show(element, opened) {
-  if (store.opened !== opened) return;
+  store.opened = opened;
   panelOf(element).innerHTML = render(opened.view);
 }
 
 const loaded = (opened, data) => ({ ...opened, view: { path: opened.view.path, data } });
 const refused = (opened, error) => ({ ...opened, view: { path: opened.view.path, error: { status: error.status, message: error.message } } });
 
-function settle(element, opened, next) {
-  if (store.opened !== opened) return;
-  store.opened = next;
+function present(element, next) {
   show(element, next);
   panelOf(element).focus();
 }
 
+const settle = (element, opened, next) => store.opened === opened && present(element, next);
+
 async function open(element, ctx) {
   const run = ctx.state.runs.run;
   const opened = { key: keyOf(run, element.dataset.task), view: { path: element.dataset.path } };
-  store.opened = opened;
   show(element, opened);
   const next = await ctx.api.runFile(run, requestOf(element.dataset)).then(data => loaded(opened, data), error => refused(opened, error));
   settle(element, opened, next);
