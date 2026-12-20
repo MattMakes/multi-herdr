@@ -106,6 +106,7 @@ pub struct TaskEndings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskEnding {
     pub task: String,
+    pub summary_preview: Option<String>,
     pub not_done: Option<String>,
     pub gotcha: Option<String>,
     pub check_first_pass: Option<bool>,
@@ -840,6 +841,7 @@ fn task_ending(run: &Run<'_, '_>, task: &TaskRow) -> TaskEnding {
     let summary = task.summary.as_deref().unwrap_or("");
     TaskEnding {
         task: label(task),
+        summary_preview: task.summary.as_deref().map(super::preview),
         not_done: telling_sentence(summary, "not done"),
         gotcha: telling_sentence(summary, "gotcha"),
         check_first_pass: check_first_pass(run, &task.task_id),

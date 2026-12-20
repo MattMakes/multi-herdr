@@ -261,8 +261,7 @@
       "own": [
         "src/contract.rs"
       ],
-      "attempts": 1,
-      "summary_preview": "DONE: the work landed. Gotchas: none."
+      "attempts": 1
     },
     {
       "id": "00000002-0000-4000-8000-000000000003",
@@ -283,8 +282,7 @@
       "own": [
         "src/skills.rs"
       ],
-      "attempts": 1,
-      "summary_preview": "DONE: the work landed. Gotchas: none."
+      "attempts": 1
     },
     {
       "id": "00000002-0000-4000-8000-000000000004",
@@ -305,8 +303,7 @@
       "own": [
         "src/skills.rs"
       ],
-      "attempts": 1,
-      "summary_preview": "DONE: the work landed. Gotchas: none."
+      "attempts": 1
     },
     {
       "id": "00000002-0000-4000-8000-000000000005",
@@ -327,8 +324,7 @@
       "own": [
         "src/skills.rs"
       ],
-      "attempts": 1,
-      "summary_preview": "DONE: the work landed. Gotchas: none."
+      "attempts": 1
     },
     {
       "id": "00000002-0000-4000-8000-000000000006",
@@ -346,8 +342,7 @@
       "own": [
         "src/core.rs"
       ],
-      "attempts": 1,
-      "summary_preview": "DONE: the work landed. Gotchas: none."
+      "attempts": 1
     },
     {
       "id": "00000002-0000-4000-8000-000000000007",
@@ -367,8 +362,7 @@
       "own": [
         "src/core.rs"
       ],
-      "attempts": 1,
-      "summary_preview": "DONE: the work landed. Gotchas: none."
+      "attempts": 1
     },
     {
       "id": "00000002-0000-4000-8000-000000000008",
@@ -389,7 +383,6 @@
         "src/core.rs"
       ],
       "attempts": 2,
-      "summary_preview": null,
       "record_id": "rec-00000002-0000-4000-8000-000000000008-2"
     },
     {
@@ -409,8 +402,7 @@
       "own": [
         "docs/"
       ],
-      "attempts": 0,
-      "summary_preview": null
+      "attempts": 0
     },
     {
       "id": "00000002-0000-4000-8000-000000000010",
@@ -426,8 +418,7 @@
       "reviews": [],
       "blocked_by": [],
       "own": [],
-      "attempts": 0,
-      "summary_preview": null
+      "attempts": 0
     }
   ],
   "run_files": {
@@ -707,36 +698,42 @@
         "rows": [
           {
             "task": "T-1",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
             "not_done": null,
             "gotcha": null,
             "check_first_pass": null
           },
           {
             "task": "T-3",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
             "not_done": null,
             "gotcha": null,
             "check_first_pass": null
           },
           {
             "task": "T-4",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
             "not_done": null,
             "gotcha": null,
             "check_first_pass": null
           },
           {
             "task": "T-5",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
             "not_done": null,
             "gotcha": null,
             "check_first_pass": null
           },
           {
             "task": "T-6",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
             "not_done": null,
             "gotcha": null,
             "check_first_pass": null
           },
           {
             "task": "T-7",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
             "not_done": null,
             "gotcha": null,
             "check_first_pass": null

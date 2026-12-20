@@ -42,15 +42,15 @@ const WENT_WELL = {
 const GROUPS = [{ id: 'G1', title_pattern: 'Import book', persona: 'sonnet', tasks: [], members: [] }];
 
 const ENDED_ROWS = [
-  { task: 'T-4', not_done: 'Not done: the Map tab colours.', gotcha: 'Gotcha: idle gaps hide milestones.', check_first_pass: false },
-  { task: 'T-2', not_done: null, gotcha: 'Gotcha: the ledger is read-only.', check_first_pass: true },
-  { task: 'T-1', not_done: null, gotcha: null, check_first_pass: null }
+  { task: 'T-4', summary_preview: `Built the lanes. ${HOSTILE}`, not_done: 'Not done: the Map tab colours.', gotcha: 'Gotcha: idle gaps hide milestones.', check_first_pass: false },
+  { task: 'T-2', summary_preview: 'Added the loader.', not_done: null, gotcha: 'Gotcha: the ledger is read-only.', check_first_pass: true },
+  { task: 'T-1', summary_preview: 'Wrote the contract.', not_done: null, gotcha: null, check_first_pass: null }
 ];
 const ENDED = { total: 3, not_done: 1, gotcha: 2, check_first_pass: 1, checked: 2, rows: ENDED_ROWS };
 const TASKS = [
-  { id: 'id-4', seq: 4, summary_preview: `Built the lanes. ${HOSTILE}` },
-  { id: 'id-2', seq: 2, summary_preview: 'Added the loader.' },
-  { id: 'id-1', seq: 1, summary_preview: 'Wrote the contract.' }
+  { id: 'id-4', seq: 4 },
+  { id: 'id-2', seq: 2 },
+  { id: 'id-1', seq: 1 }
 ];
 
 const span = (start, end) => ({ start: at(start), end: at(end), duration_s: (end - start) * HOUR });
@@ -188,7 +188,7 @@ test('card 4 lists every DONE summary, highlights not done and gotcha sentences 
   assert.match(card, /3<\/strong> DONE summaries/);
 });
 
-test('card 4 takes each summary preview from the board tasks and folds nothing when every row is shown', () => {
+test('card 4 takes each summary preview from its own row and folds nothing when every row is shown', () => {
   const card = sectionOf(page(), 'rb-triage-ended');
   assert.ok(card.includes('Added the loader.'));
   assert.doesNotMatch(card, /more tasks/);

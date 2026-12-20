@@ -419,7 +419,6 @@ pub struct BoardTask {
     pub blocked_by: Vec<String>,
     pub own: Vec<String>,
     pub attempts: i64,
-    pub summary_preview: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record_id: Option<String>,
 }

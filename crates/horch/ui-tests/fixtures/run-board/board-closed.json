@@ -204,8 +204,7 @@
       "own": [
         "src/skills.rs"
       ],
-      "attempts": 1,
-      "summary_preview": "DONE: the work landed. Gotchas: none."
+      "attempts": 1
     },
     {
       "id": "00000001-0000-4000-8000-000000000002",
@@ -222,8 +221,7 @@
       "own": [
         "src/skills.rs"
       ],
-      "attempts": 1,
-      "summary_preview": "DONE: the work landed. Gotchas: none."
+      "attempts": 1
     }
   ],
   "run_files": {
@@ -391,12 +389,14 @@
         "rows": [
           {
             "task": "T-1",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
             "not_done": null,
             "gotcha": null,
             "check_first_pass": null
           },
           {
             "task": "T-2",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
             "not_done": null,
             "gotcha": null,
             "check_first_pass": null

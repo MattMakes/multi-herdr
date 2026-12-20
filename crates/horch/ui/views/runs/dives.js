@@ -70,8 +70,7 @@ const trailCard = data => card('rb-dive-trail', `Trail in order${count(`${data.t
 
 const firstCheck = steps => steps.find(step => step.name === 'check');
 const checkText = step => step ? `<strong class="${STATUS_CLASSES[step.status] ?? ''}">${esc(step.status)}</strong>` : 'no check step';
-const summaryText = data => data.summary ?? data.task.summary_preview;
-const summary = data => summaryText(data) ? `<p class="rb-say">${esc(summaryText(data))}</p>` : note(`State ${data.task.state}. No DONE summary yet.`);
+const summary = data => data.summary ? `<p class="rb-say">${esc(data.summary)}</p>` : note(`State ${data.task.state}. No DONE summary yet.`);
 const endedCard = data => card('rb-dive-ended', 'How it ended',
   `${summary(data)}<p class="note">First check: ${checkText(firstCheck(data.steps))} · Attempts: <strong>${esc(data.task.attempts)}</strong></p>`);
 

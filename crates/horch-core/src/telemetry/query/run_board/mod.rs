@@ -388,7 +388,6 @@ fn board_task(index: &Index<'_>, task: &TaskRow) -> BoardTask {
             .map(|o| o.iter().map(|p| p.to_string()).collect())
             .unwrap_or_default(),
         attempts: task.attempts,
-        summary_preview: task.summary.as_deref().map(preview),
         record_id: index
             .snapshot
             .workers

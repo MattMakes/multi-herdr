@@ -517,7 +517,9 @@ fn the_board_stays_compact_without_trails_or_full_done_bodies() {
     let board = ledger.board();
 
     let task = &board["tasks"][0];
-    assert_eq!(char_count(&task["summary_preview"]), 120);
+    assert!(task.get("summary_preview").is_none());
+    let ended = &board["verdicts"]["triage"]["how_tasks_ended"]["rows"][0];
+    assert_eq!(char_count(&ended["summary_preview"]), 120);
     assert!(task.get("trail").is_none());
     let text = board.to_string();
     assert!(!text.contains("a progress line on the trail"));
@@ -827,14 +829,16 @@ fn scale_task(ledger: &Ledger, seq: i64) -> String {
     if seq > SCALE_WORK {
         return scale_review(ledger, seq);
     }
+    let module = seq % 50;
     let title = if seq <= SCALE_LEADS {
-        format!("Plan wave {seq}")
+        format!("Plan wave {seq} of the batched loader port and its review gates")
     } else {
-        format!("W{seq}: Port module {seq}")
+        format!("W{seq}: Port module {module} to the batched loader and add its tests")
     };
     let (created, claimed, ended) = ((seq / 100) * 60, seq + 60, seq + 90);
-    let own = format!("src/mod{}.rs", seq % 50);
-    let id = ledger.task(seq, &title, created, &[&own]);
+    let own = scale_own(seq, module);
+    let own: Vec<&str> = own.iter().map(String::as_str).collect();
+    let id = ledger.task(seq, &title, created, &own);
     if seq > SCALE_LEADS {
         ledger.block(&id, &task_id(&ledger.run_id, seq % SCALE_LEADS + 1));
     } else if seq > 1 {
@@ -843,6 +847,25 @@ fn scale_task(ledger: &Ledger, seq: i64) -> String {
     ledger.work(&id, claimed, ended);
     ledger.finish(&id, ended, &scale_summary(seq));
     id
+}
+
+fn scale_plan_file(lead: i64) -> String {
+    format!("docs/plans/batched-loader/wave_{lead}.md")
+}
+
+fn scale_own(seq: i64, module: i64) -> Vec<String> {
+    if seq <= SCALE_LEADS {
+        return vec![scale_plan_file(seq), scale_plan_file(seq + 1)];
+    }
+    let area = module % 18;
+    let mut own = vec![
+        format!("area{area}/src/module_{module}/mod.rs"),
+        format!("area{area}/tests/module_{module}.rs"),
+    ];
+    if seq % 43 == 0 {
+        own.push(scale_plan_file(seq % SCALE_LEADS + 1));
+    }
+    own
 }
 
 fn scale_summary(seq: i64) -> String {
