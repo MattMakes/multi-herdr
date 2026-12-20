@@ -6,6 +6,7 @@ const MIN_SELECTION = 15 * MINUTE;
 
 export const VIEWS = [
   ['overview', 'Overview'],
+  ['journal', 'Journal'],
   ['agents', 'Agents'],
   ['pools', 'Pools'],
   ['teammates', 'Teammates'],

@@ -4,6 +4,7 @@ import { Dialogs } from './dialogs.js';
 import { clock, esc, loadFailed, loadingFrame, portLabel, projectNames, shortDate } from './format.js';
 import * as model from './state.js';
 import overview, { fleetCount } from './views/overview.js';
+import journal from './views/journal.js';
 import agents from './views/agents.js';
 import pools from './views/pools.js';
 import teammates from './views/teammates.js';
@@ -14,7 +15,7 @@ import skillGraph from './views/skill-graph.js';
 import sessionDrawer from './drawers/session.js';
 import teammateDrawer from './drawers/teammate.js';
 
-const VIEW_MODULES = { overview, agents, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph };
+const VIEW_MODULES = { overview, journal, agents, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph };
 const DRAWERS = { session: sessionDrawer, teammate: teammateDrawer };
 const DRAWER_TITLES = { session: 'Session detail', teammate: 'Teammate' };
 const THEME_KEY = 'horch.telemetry.theme';
