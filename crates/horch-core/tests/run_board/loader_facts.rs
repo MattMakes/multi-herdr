@@ -340,8 +340,8 @@ fn three_tasks_with_the_same_title_pattern_persona_blockers_and_column_form_a_fa
         "Port module gamma",
     ]
     .iter()
-    .enumerate()
-    .map(|(i, t)| ledger.add(t, "dev", i as i64 * 600))
+    .zip([0, 600, 610])
+    .map(|(t, minute)| ledger.add(t, "dev", minute))
     .collect();
     ledger.add("Port module delta", "other", 3000);
     ledger.add("Write docs", "dev", 3600);

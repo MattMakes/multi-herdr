@@ -582,6 +582,83 @@ fn resource_dive_ranks_who_waited_on_whom_by_wait_then_overlaps() {
     );
 }
 
+fn pair_total(dive: &Value) -> u64 {
+    dive["waited_on"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["wait_s"].as_u64().unwrap())
+        .sum()
+}
+
+#[test]
+fn resource_dive_leaves_a_blocked_by_wait_out_of_who_waited_on_whom() {
+    let ledger = ledger();
+    let a = ledger.task(1, "Alpha change", 0, &["lib.rs"]);
+    let b = ledger.task(2, "Beta change", 0, &["lib.rs"]);
+    ledger.block(&b, &a);
+    ledger.work(&a, 0, 60);
+    ledger.work(&b, 70, 90);
+
+    let dive = ledger.resource("lib.rs", BoardScope::Run);
+
+    assert_eq!(dive["waited_on"], json!([]));
+    assert_eq!(strings(&dive["tasks"][1]["waited_on"]), Vec::<String>::new());
+    assert_eq!(recorded(&dive["hotspot"])["wait_s"], json!(0));
+}
+
+#[test]
+fn resource_dive_splits_a_wait_on_2_holders_so_its_total_is_the_wait_on_it() {
+    let ledger = ledger();
+    let a = ledger.task(1, "Alpha change", 0, &["lib.rs"]);
+    let b = ledger.task(2, "Beta change", 0, &["lib.rs", "src/"]);
+    let c = ledger.task(3, "Gamma change", 0, &["lib.rs"]);
+    ledger.work(&a, 0, 60);
+    ledger.work(&b, 0, 30);
+    ledger.work(&c, 60, 90);
+
+    let dive = ledger.resource("lib.rs", BoardScope::Run);
+
+    assert_eq!(
+        dive["waited_on"],
+        json!([
+            { "waiting": c, "holding": a, "wait_s": 2700, "overlaps": 2 },
+            { "waiting": c, "holding": b, "wait_s": 900, "overlaps": 1 },
+        ])
+    );
+    assert_eq!(
+        json!(pair_total(&dive)),
+        recorded(&dive["hotspot"])["wait_s"]
+    );
+}
+
+#[test]
+fn resource_dive_names_the_tasks_when_a_fan_out_member_waits_on_a_member_of_its_group() {
+    let ledger = ledger();
+    let members: Vec<String> = (1..=3)
+        .map(|seq| ledger.task(seq, &format!("Port module {seq}"), 0, &["lib.rs"]))
+        .collect();
+    ledger.work(&members[0], 0, 30);
+    ledger.work(&members[1], 30, 50);
+    ledger.work(&members[2], 50, 60);
+
+    let dive = ledger.resource("lib.rs", BoardScope::Run);
+
+    assert_eq!(ledger.board()["groups"][0]["id"], json!("G1"));
+    assert_eq!(
+        dive["waited_on"],
+        json!([
+            { "waiting": members[1], "holding": members[0], "wait_s": 1800, "overlaps": 1 },
+            { "waiting": members[2], "holding": members[0], "wait_s": 1800, "overlaps": 1 },
+            { "waiting": members[2], "holding": members[1], "wait_s": 1200, "overlaps": 1 },
+        ])
+    );
+    assert_eq!(
+        json!(pair_total(&dive)),
+        recorded(&dive["hotspot"])["wait_s"]
+    );
+}
+
 #[test]
 fn resource_dive_gives_the_plan_causes_and_the_remedy_of_the_first() {
     let run = contention();
@@ -747,6 +824,28 @@ fn fan_out_groups_carry_each_member_with_state_wait_and_work() {
 }
 
 #[test]
+fn a_fan_out_group_never_spans_2_queue_batches() {
+    let ledger = ledger();
+    ledger.task(1, "Port module 1", 0, &[]);
+    ledger.task(2, "Port module 2", 10, &[]);
+    ledger.task(3, "Port module 3", 30, &[]);
+    for (seq, title) in [(4, "Write docs"), (5, "Fix lint"), (6, "Tune gate"), (7, "Add flag")] {
+        ledger.task(seq, title, 26 + seq, &[]);
+    }
+
+    let board = ledger.board();
+
+    let labels: Vec<&str> = board["batches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels.len(), 2, "{labels:?}");
+    assert_eq!(board["groups"], json!([]));
+}
+
+#[test]
 fn every_payload_is_byte_for_byte_the_same_on_repeated_queries() {
     let run = contention();
 
@@ -840,13 +939,17 @@ fn scale_task(ledger: &Ledger, seq: i64) -> String {
     let own: Vec<&str> = own.iter().map(String::as_str).collect();
     let id = ledger.task(seq, &title, created, &own);
     if seq > SCALE_LEADS {
-        ledger.block(&id, &task_id(&ledger.run_id, seq % SCALE_LEADS + 1));
+        ledger.block(&id, &task_id(&ledger.run_id, scale_lead_of(seq)));
     } else if seq > 1 {
         ledger.block(&id, &task_id(&ledger.run_id, seq - 1));
     }
     ledger.work(&id, claimed, ended);
     ledger.finish(&id, ended, &scale_summary(seq));
     id
+}
+
+fn scale_lead_of(seq: i64) -> i64 {
+    ((seq / 100) * 3 + seq % 3) % SCALE_LEADS + 1
 }
 
 fn scale_plan_file(lead: i64) -> String {

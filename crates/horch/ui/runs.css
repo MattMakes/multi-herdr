@@ -221,8 +221,8 @@
 .rb-dive h1 { font-size: var(--xl); overflow-wrap: anywhere }
 .rb-dive .rb-table { table-layout: auto }
 .rb-dive .rb-table th { white-space: normal }
-.rb-dive .rb-table td:not(.rb-clip), .rb-dive .rb-table .rb-nr { white-space: normal }
-.rb-dive .rb-table td.rb-clip { min-width: 8ch }
+.rb-dive .rb-table td, .rb-dive .rb-table .rb-nr { white-space: normal }
+.rb-dive .rb-table td.rb-wrap { min-width: 20ch }
 .rb-dive .rb-table .rb-link { white-space: nowrap }
 .rb-dive .rb-table .meta { overflow-wrap: anywhere }
 .rb-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2) var(--s4); margin: 0; padding: var(--s3); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--raised) }

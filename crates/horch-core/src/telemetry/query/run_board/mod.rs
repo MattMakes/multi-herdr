@@ -493,6 +493,7 @@ impl<'a> Index<'a> {
                         .into_iter()
                         .map(String::from)
                         .collect(),
+                    batch: *self.batch_of.get(&task.task_id)?,
                     column: self.columns.get(&task.task_id)?.clone(),
                 })
             })

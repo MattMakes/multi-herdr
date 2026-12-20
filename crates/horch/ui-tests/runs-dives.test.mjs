@@ -335,3 +335,46 @@ test('the Fan-out dive of real JSON names its blocker and its members by label',
   assert.match(html, /T-3[\s\S]*T-4[\s\S]*T-5/);
   assert.doesNotMatch(html, UUID);
 });
+
+const RAW_TAG = /\b[a-z]+_[a-z_]+\b/;
+
+test('the File dive of real JSON names each cause in words, not by its raw tag', () => {
+  const data = fixture('resource-skills.json');
+  const card = visible(between(renderReal(['file:src/skills.rs'], data), 'id="rb-dive-causes"', '</section>'));
+  assert.match(card, /shared edit/);
+  assert.doesNotMatch(card, RAW_TAG);
+});
+
+test('the Task dive names each trail record kind in words, not by its raw tag', () => {
+  const data = { ...TASK_DIVE, trail: [{ at: '2026-12-01T10:50:00Z', kind: 'step_failed', text: 'check' }] };
+  const trail = visible(between(dives.render(partOf(['task:T-9'], { data }), fakeContext()), 'id="rb-dive-trail"', '</section>'));
+  assert.match(trail, /step failed/);
+  assert.doesNotMatch(trail, RAW_TAG);
+});
+
+test('the dives count 1 task, 1 record and 1 member in the singular', () => {
+  const resource = { ...RESOURCE_DIVE, tasks: RESOURCE_DIVE.tasks.slice(0, 1) };
+  const task = { ...TASK_DIVE, trail: TASK_DIVE.trail.slice(0, 1) };
+  const board = { ...BOARD, groups: [{ ...BOARD.groups[0], tasks: ['T-4'] }] };
+  const html = [
+    dives.render(partOf(['file:crates/x'], { data: resource }), fakeContext()),
+    dives.render(partOf(['task:T-9'], { data: task }), fakeContext()),
+    dives.render(partOf(['group:G1'], null, { board }), fakeContext())
+  ].map(visible).join(' ');
+  assert.match(html, /1 task\b/);
+  assert.match(html, /1 record\b/);
+  assert.match(html, /fan-out of 1 task\b/);
+  assert.doesNotMatch(html, /\b1 (tasks|records)\b/);
+});
+
+test('the File and Fan-out dives wrap a task title in full instead of cutting it', () => {
+  const long = 'Write the CHANGELOG line of the run board release';
+  const resource = { ...RESOURCE_DIVE, tasks: [{ ...RESOURCE_DIVE.tasks[0], title: long }] };
+  const board = { ...BOARD, tasks: BOARD.tasks.map(task => ({ ...task, title: long })) };
+  const file = dives.render(partOf(['file:crates/x'], { data: resource }), fakeContext());
+  const group = dives.render(partOf(['group:G1'], null, { board }), fakeContext());
+  for (const html of [file, group]) {
+    assert.ok(html.includes(`<td class="rb-wrap">${long}</td>`), html);
+    assert.doesNotMatch(html, /rb-clip/);
+  }
+});

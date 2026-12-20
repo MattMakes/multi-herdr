@@ -8,6 +8,7 @@ use super::replay::{paths_overlap, seconds};
 use super::types::{
     AllowedFile, BoardParams, BoardScope, ChainDive, DiveStep, DiveWorker, Fact, FanOutGroup,
     ProjectHistory, ResourceDive, RunSnapshot, TaskDive, TaskRow, TaskState, TrailItem, WaitKind,
+    WaitSegment,
     SCHEMA_VERSION,
 };
 use super::{board_task, facts, header, Index};
@@ -417,10 +418,8 @@ impl ResourceWaits {
             let Fact::Recorded { value } = facts::fact_task_wait_reasons(index, task) else {
                 continue;
             };
-            for segment in value.segments.iter().filter(|s| holds_path(s.kind)) {
-                for holder in segment.holders.iter().filter(|h| needs(index, h, path)) {
-                    edges.push((task.task_id.clone(), holder.clone(), segment.duration_s));
-                }
+            for segment in value.segments.iter().filter(|s| s.kind == WaitKind::OwnOverlap) {
+                edges.extend(segment_edges(index, &task.task_id, segment, path));
             }
         }
         ResourceWaits { edges }
@@ -439,9 +438,9 @@ impl ResourceWaits {
     fn ranked_pairs(&self, index: &Index<'_>) -> Vec<WaitPair> {
         let mut pairs: BTreeMap<(String, String), (u64, u64)> = BTreeMap::new();
         for (waiting, holder, wait_s) in &self.edges {
-            let key = (flow_item(index, waiting), flow_item(index, holder));
+            let mut key = (flow_item(index, waiting), flow_item(index, holder));
             if key.0 == key.1 {
-                continue;
+                key = (waiting.clone(), holder.clone());
             }
             let entry = pairs.entry(key).or_default();
             entry.0 += wait_s;
@@ -461,8 +460,26 @@ impl ResourceWaits {
     }
 }
 
-fn holds_path(kind: WaitKind) -> bool {
-    matches!(kind, WaitKind::OwnOverlap | WaitKind::BlockedBy)
+fn segment_edges(
+    index: &Index<'_>,
+    waiting: &str,
+    segment: &WaitSegment,
+    path: &str,
+) -> Vec<(String, String, u64)> {
+    let holders: Vec<&String> = segment
+        .holders
+        .iter()
+        .filter(|h| needs(index, h, path))
+        .collect();
+    let count = holders.len() as u64;
+    holders
+        .into_iter()
+        .zip(0u64..)
+        .map(|(holder, n)| {
+            let share = segment.duration_s / count + u64::from(n < segment.duration_s % count);
+            (waiting.to_string(), holder.clone(), share)
+        })
+        .collect()
 }
 
 fn resource_tasks(index: &Index<'_>, path: &str, waits: &ResourceWaits) -> Vec<ResourceTask> {

@@ -13,6 +13,18 @@ const WAIT_LABELS = {
   shared_checkout: 'shared the checkout with',
   no_worker: 'no worker for it'
 };
+const CAUSE_NAMES = {
+  append_collision: 'append collision',
+  own_too_wide: 'Own too wide',
+  serial_chain: 'serial chain',
+  shared_edit: 'shared edit',
+  exclusive_task: 'exclusive task',
+  shared_checkout: 'shared checkout'
+};
+
+const words = tag => String(tag).replaceAll('_', ' ');
+const causeName = tag => CAUSE_NAMES[tag] ?? words(tag);
+const plural = (value, noun) => `${value} ${noun}${value === 1 ? '' : 's'}`;
 
 const splitEntry = entry => [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)];
 const entryOf = id => id.startsWith('G') ? `group:${id}` : `task:${id}`;
@@ -62,11 +74,11 @@ const boardTaskOf = (board, id) => board.tasks.find(task => task.id === id) ?? {
 
 const trailClass = kind => GOOD_TRAIL.has(kind) ? 'rb-good' : (FAILED_TRAIL.has(kind) ? 'rb-failed' : '');
 const trailRow = item =>
-  `<li class="${trailClass(item.kind)}"><span class="rb-k">${esc(stamp(item.at))}</span><span class="rb-k">${esc(item.kind)}</span><span class="rb-k">${esc(item.actor ?? '')}</span><span>${esc(item.text)}</span></li>`;
+  `<li class="${trailClass(item.kind)}"><span class="rb-k">${esc(stamp(item.at))}</span><span class="rb-k">${esc(words(item.kind))}</span><span class="rb-k">${esc(item.actor ?? '')}</span><span>${esc(item.text)}</span></li>`;
 const gapItem = (label, value) => `<li class="rb-trail-gap"><span>${esc(label)}: ${value}</span></li>`;
 const gapItems = (label, fact) => fact.recorded ? fact.value.map(text => gapItem(label, esc(text))) : [gapItem(label, notRecorded(fact.reason))];
 const gaps = data => [...gapItems('Messages and questions', data.messages), ...gapItems('Compactions', data.compactions)].join('');
-const trailCard = data => card('rb-dive-trail', `Trail in order${count(`${data.trail.length} records`)}`, `<ol class="rb-trail">${data.trail.map(trailRow).join('')}${gaps(data)}</ol>`);
+const trailCard = data => card('rb-dive-trail', `Trail in order${count(plural(data.trail.length, 'record'))}`, `<ol class="rb-trail">${data.trail.map(trailRow).join('')}${gaps(data)}</ol>`);
 
 const firstCheck = steps => steps.find(step => step.name === 'check');
 const checkText = step => step ? `<strong class="${STATUS_CLASSES[step.status] ?? ''}">${esc(step.status)}</strong>` : 'no check step';
@@ -108,7 +120,7 @@ const workers = list => list.length
   ? table('<th>worker</th><th class="rb-num">attempt</th><th>status</th><th>claimed</th><th>ended</th>', list.map(workerRow).join('')) : note('No worker claimed it yet.');
 const whereCard = (data, agents) => card('rb-dive-where', 'Where it ran', `${whereFacts(data, agents)}${splitBar(data.timing)}${workers(data.workers)}`);
 
-const waitRow = board => segment => `<li>${esc(WAIT_LABELS[segment.kind] ?? segment.kind)} ${segment.holders.map(unitButton(board)).join(' ')} · ${fmtSeconds(segment.duration_s)}</li>`;
+const waitRow = board => segment => `<li>${esc(WAIT_LABELS[segment.kind] ?? words(segment.kind))} ${segment.holders.map(unitButton(board)).join(' ')} · ${fmtSeconds(segment.duration_s)}</li>`;
 const waitList = board => waits =>
   `${waits.segments.length ? `<ul class="rb-plain">${waits.segments.map(waitRow(board)).join('')}</ul>` : note('It did not wait on another task.')}`
   + `<p class="note">Ready without a conflict: ${renderFact(waits.ready_cause, esc)}</p>`;
@@ -157,16 +169,16 @@ const resourceTask = board => entry => typeof entry === 'string' ? boardTaskOf(b
 const changedCount = value => Number.isFinite(value) ? esc(value) : notRecorded();
 const waitedOn = (list, board) => list?.length ? list.map(unitButton(board)).join(' ') : (list ? DASH : notRecorded());
 const resourceRow = board => task =>
-  `<tr><td>${unitButton(board)(task.id)}</td><td class="rb-clip">${esc(task.title)}</td><td>${esc(task.persona ?? DASH)}</td><td class="rb-num">${changedCount(task.changed_in_path)}</td><td>${waitedOn(task.waited_on, board)}</td></tr>`;
-const resourceTasks = (data, board) => card('rb-dive-needs', `Every task that needed it, in order${count(`${data.tasks.length} tasks`)}`,
+  `<tr><td>${unitButton(board)(task.id)}</td><td class="rb-wrap">${esc(task.title)}</td><td>${esc(task.persona ?? DASH)}</td><td class="rb-num">${changedCount(task.changed_in_path)}</td><td>${waitedOn(task.waited_on, board)}</td></tr>`;
+const resourceTasks = (data, board) => card('rb-dive-needs', `Every task that needed it, in order${count(plural(data.tasks.length, 'task'))}`,
   table('<th>task</th><th>title</th><th>persona</th><th class="rb-num">changed in it</th><th>waited on</th>', data.tasks.map(resourceTask(board)).map(resourceRow(board)).join('')));
 
-const causeRow = cause => `<p class="rb-say"><span class="rb-tag rb-tag-bad">${esc(cause.name)}</span> ${esc(cause.evidence)}</p>`;
+const causeRow = cause => `<p class="rb-say"><span class="rb-tag rb-tag-bad">${esc(causeName(cause.name))}</span> ${esc(cause.evidence)}</p>`;
 const remedyOf = data => data.remedy ?? data.causes[0]?.remedy;
 const remedy = data => remedyOf(data) ? `<p class="rb-say">Remedy: <strong>${esc(remedyOf(data))}</strong></p>` : '';
 const causesCard = data => card('rb-dive-causes', 'Cause and remedy', data.causes ? `${data.causes.map(causeRow).join('')}${remedy(data)}` : notRecorded());
 
-const overlapText = overlaps => overlaps === 1 ? '1 overlap' : `${overlaps} overlaps`;
+const overlapText = overlaps => plural(overlaps, 'overlap');
 const waiterRow = board => pair =>
   `<li><button class="rb-linkable" data-action="run-dive" data-dive="${esc(entryOf(pair.waiting))}"><span class="rb-what">${esc(labelOf(board, pair.waiting))} waited on ${esc(labelOf(board, pair.holding))}<span class="rb-why">${esc(overlapText(pair.overlaps))}</span></span><span class="rb-v">${fmtSeconds(pair.wait_s)}</span></button></li>`;
 const waiters = (list, board) => list.length ? `<ul class="rb-rank">${list.map(waiterRow(board)).join('')}</ul>` : note('No task waited on it in this run.');
@@ -215,14 +227,14 @@ const bySeq = (left, right) => left.seq - right.seq;
 const withId = group => (id, index) => ({ ...group.members?.[index], id });
 const membersOf = (group, board) => group.tasks.map(withId(group)).map(memberOf(board)).sort(bySeq);
 const memberRow = board => task =>
-  `<tr><td>${unitButton(board)(task.id)}</td><td class="rb-clip">${esc(task.title)}</td><td>${esc(task.state)}</td><td class="rb-num">${seconds(task.wait_s)}</td><td class="rb-num">${seconds(task.work_s)}</td></tr>`;
+  `<tr><td>${unitButton(board)(task.id)}</td><td class="rb-wrap">${esc(task.title)}</td><td>${esc(task.state)}</td><td class="rb-num">${seconds(task.wait_s)}</td><td class="rb-num">${seconds(task.work_s)}</td></tr>`;
 const memberTable = (members, board) => table('<th>task</th><th>title</th><th>state</th><th class="rb-num">wait</th><th class="rb-num">work</th>', members.map(memberRow(board)).join(''));
 const labelsOf = (ids, board) => ids.map(id => labelOf(board, id)).join(', ');
 const blockers = (group, board) => group.blocked_by.length ? `blocked by ${labelsOf(group.blocked_by, board)}` : 'no blocker';
 const groupCard = (group, members, board) =>
-  `<section class="card rb-card rb-dive-full" id="rb-dive-members"><h2>${esc(group.persona ?? DASH)} · ${esc(blockers(group, board))}${count(`${members.length} tasks`)}</h2>${memberTable(members, board)}</section>`;
+  `<section class="card rb-card rb-dive-full" id="rb-dive-members"><h2>${esc(group.persona ?? DASH)} · ${esc(blockers(group, board))}${count(plural(members.length, 'task'))}</h2>${memberTable(members, board)}</section>`;
 const groupLayout = (group, members, board) =>
-  `<div class="rb-dive">${diveHead(`${esc(group.id)} · fan-out of ${members.length} · ${esc(group.title_pattern)}`, '')}${groupCard(group, members, board)}</div>`;
+  `<div class="rb-dive">${diveHead(`${esc(group.id)} · fan-out of ${plural(members.length, 'task')} · ${esc(group.title_pattern)}`, '')}${groupCard(group, members, board)}</div>`;
 const groupOf = (board, id) => board.groups.find(group => group.id === id);
 const groupDive = (board, id) => groupOf(board, id) ? groupLayout(groupOf(board, id), membersOf(groupOf(board, id), board), board) : failed(`No fan-out group ${id} in this run.`);
 

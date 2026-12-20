@@ -314,27 +314,29 @@ fn strip_ticket_prefix(title: &str) -> &str {
 pub(super) struct GroupInput<'a> {
     pub(super) task: &'a TaskRow,
     pub(super) blockers: Vec<String>,
+    pub(super) batch: usize,
     pub(super) column: Column,
 }
 
 pub(super) fn fan_out_groups(inputs: &[GroupInput<'_>]) -> Vec<FanOutGroup> {
-    type Key = (String, Option<String>, Vec<String>, i64);
+    type Key = (usize, i64, String, Option<String>, Vec<String>);
     let mut buckets: BTreeMap<Key, Vec<&GroupInput<'_>>> = BTreeMap::new();
     for input in inputs.iter().filter(|i| i.task.is_work()) {
         let mut blockers = input.blockers.clone();
         blockers.sort();
         let key = (
+            input.batch,
+            input.column.index,
             title_pattern(&input.task.title),
             input.task.primary_persona.clone(),
             blockers,
-            input.column.index,
         );
         buckets.entry(key).or_default().push(input);
     }
     let mut groups: Vec<(i64, FanOutGroup)> = buckets
         .into_iter()
         .filter(|(_, members)| members.len() >= FAN_OUT_MIN)
-        .map(|((pattern, persona, blocked_by, _), mut members)| {
+        .map(|((_, _, pattern, persona, blocked_by), mut members)| {
             members.sort_by_key(|m| m.task.seq);
             let group = FanOutGroup {
                 id: String::new(),
