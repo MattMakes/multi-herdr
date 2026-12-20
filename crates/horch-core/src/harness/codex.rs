@@ -232,13 +232,39 @@ impl Drop for Rules {
 
 const CODEX_CACHE_FILES: [&str; 2] = ["cloud-config-bundle-cache.json", ".hook-trust"];
 
+const HOOKS_FILE: &str = "hooks.json";
+
+fn write_private_hooks(
+    dir: &Path,
+    codex_home: &Path,
+    ctx: &RuntimeContext,
+    req: &PrepareRequest<'_>,
+) -> Result<()> {
+    let operator = codex_home.join(HOOKS_FILE);
+    let mut doc = match std::fs::read(&operator) {
+        Ok(bytes) if req.teammate.inherit_plugins => serde_json::from_slice(&bytes)
+            .with_context(|| format!("parse {}", operator.display()))?,
+        _ => serde_json::json!({}),
+    };
+    let identity = super::claude::hook_identity(req.role, req.shell_env);
+    let extra = super::claude::hook_args(&identity, Some(&ctx.paths.state_root));
+    let call = super::hooks::HookCall {
+        horch: &ctx.bins.horch_exe,
+        extra: &extra,
+    };
+    super::hooks::merge_entries(HarnessKind::Codex, &mut doc, &call)?;
+    let path = dir.join(HOOKS_FILE);
+    fsx::write_atomic(&path, doc.to_string().as_bytes(), 0o600)
+        .with_context(|| format!("write {}", path.display()))
+}
+
 pub(crate) fn stranded_entries(dir: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut out: Vec<String> = entries
         .flatten()
-        .filter(|e| e.file_name() != "rules")
+        .filter(|e| e.file_name() != "rules" && e.file_name() != HOOKS_FILE)
         .filter(|e| !CODEX_CACHE_FILES.iter().any(|f| e.file_name() == *f))
         .filter(|e| {
             !e.path()
@@ -284,7 +310,7 @@ fn build_private_home(source: &Path, root: &Path, role: &str) -> Result<PathBuf>
 
     if let Ok(entries) = std::fs::read_dir(source) {
         for entry in entries.flatten() {
-            if entry.file_name() == "rules" {
+            if entry.file_name() == "rules" || entry.file_name() == HOOKS_FILE {
                 continue;
             }
             let link = dir.join(entry.file_name());
@@ -645,6 +671,7 @@ impl Harness for Codex {
         cargo_home_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         shell_env_args(req.shell_env, &mut prepared)?;
         if let Rules::Private { dir } = &rules {
+            write_private_hooks(dir, &home, ctx, req)?;
             prepared
                 .env
                 .push(("CODEX_HOME".into(), dir.clone().into_os_string()));
@@ -3412,5 +3439,128 @@ mod tests {
             &codex_command(&hc_env, &teammate, Session::Unmanaged, "go", None).unwrap(),
         );
         assert_eq!(hc_args.first().map(String::as_str), Some("--no-daemon"));
+    }
+
+    #[cfg(unix)]
+    const OPERATOR_HOOK: &str =
+        r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}"#;
+
+    #[cfg(unix)]
+    fn prepare_hooked(tmp: &Path, inherit_plugins: bool) -> (PathBuf, Prepared) {
+        let home = tmp.join("home");
+        std::fs::create_dir_all(home.join(".codex")).unwrap();
+        std::fs::write(home.join(".codex/hooks.json"), OPERATOR_HOOK).unwrap();
+        let env = crate::runtime::MapEnv::new(tmp)
+            .with("HOME", &home.to_string_lossy())
+            .with("HORCH_STATE_DIR", &tmp.join("state").to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let teammate = Teammate {
+            inherit_plugins,
+            ..Default::default()
+        };
+        let shell_env = [
+            ("HORCH_RECORD_ID".to_string(), "r-1".to_string()),
+            ("HORCH_WORKER_ID".to_string(), "w-2".to_string()),
+        ];
+        let prepared = Codex
+            .prepare(
+                &ctx,
+                &PrepareRequest {
+                    role: "codex-1",
+                    exec_rules: &[],
+                    skills: None,
+                    compact_window: None,
+                    teammate: &teammate,
+                    model: "gpt-6.2-sol",
+                    workdir: tmp,
+                    shell_env: &shell_env,
+                },
+            )
+            .unwrap();
+        let dir = prepared
+            .env
+            .iter()
+            .find(|(k, _)| k == "CODEX_HOME")
+            .map(|(_, v)| PathBuf::from(v))
+            .unwrap();
+        (dir, prepared)
+    }
+
+    #[cfg(unix)]
+    fn horch_hook_commands(doc: &Value) -> Vec<String> {
+        doc["hooks"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|groups| groups.as_array().unwrap())
+            .flat_map(|g| g["hooks"].as_array().unwrap())
+            .filter_map(|h| h["command"].as_str())
+            .filter(|c| c.contains(" hook --harness codex "))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_codex_home_holds_its_own_hooks_file_with_the_horch_entries() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, prepared) = prepare_hooked(tmp.path(), false);
+        let file = dir.join("hooks.json");
+        let meta = std::fs::symlink_metadata(&file).unwrap();
+        assert!(meta.is_file(), "hooks.json must not link the operator file");
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        let doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert!(doc["hooks"].get("Stop").is_some());
+        assert!(!doc.to_string().contains("echo mine"), "{doc}");
+        let commands = horch_hook_commands(&doc);
+        assert_eq!(commands.len(), 6, "{doc}");
+        let state = tmp.path().join("state");
+        assert!(commands.iter().all(|c| c.ends_with(&format!(
+            "--record-id r-1 --worker-id w-2 --role codex-1 --state-dir {}",
+            state.display()
+        ))));
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join("home/.codex/hooks.json")).unwrap(),
+            OPERATOR_HOOK
+        );
+        prepared.finish();
+        assert!(!dir.exists(), "the private home must be removed at finish");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inherit_plugins_merges_the_operator_hooks_into_the_private_hooks_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, _prepared) = prepare_hooked(tmp.path(), true);
+        let doc: Value =
+            serde_json::from_slice(&std::fs::read(dir.join("hooks.json")).unwrap()).unwrap();
+        assert_eq!(doc["hooks"]["Stop"][0]["hooks"][0]["command"], "echo mine");
+        assert_eq!(horch_hook_commands(&doc).len(), 6, "{doc}");
+    }
+
+    #[test]
+    fn a_codex_launch_bypasses_hook_trust() {
+        let teammate = Teammate {
+            model: Some("gpt-6.2-sol".into()),
+            ..Default::default()
+        };
+        let args = command_args(
+            &codex_command(
+                &LaunchEnv::for_test(),
+                &teammate,
+                Session::Unmanaged,
+                "go",
+                None,
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            args.iter()
+                .filter(|a| *a == "--dangerously-bypass-hook-trust")
+                .count(),
+            1,
+            "{args:?}"
+        );
     }
 }
