@@ -183,15 +183,13 @@ const percentText = (effort, pct) => effort.rough
   : `${pct} % done by work time (${taskCount(effort)})`;
 const doneText = effort => percentDone(effort) === null ? `no estimate (${taskCount(effort)})` : percentText(effort, percentDone(effort));
 
-const tenthsOfHours = seconds => Math.floor((seconds * 10 + 1800) / 3600);
-const hoursOfTenths = tenths => tenths === 10 ? '1 worker-hour' : `${tenths % 10 ? (tenths / 10).toFixed(1) : tenths / 10} worker-hours`;
-const workerHours = seconds => seconds < 3600 ? `${Math.ceil(seconds / 60)} worker-min` : hoursOfTenths(tenthsOfHours(seconds));
-const aboutWorkerTime = seconds => seconds === 0 ? 'under 1 m' : `about ${workerHours(seconds)}`;
+const workerTime = seconds => `${fmtSeconds(Math.ceil(seconds / 60) * 60)} of worker time`;
+const aboutWorkerTime = seconds => seconds === 0 ? 'under 1 m' : `about ${workerTime(seconds)}`;
 const tasksLeft = count => count === 1 ? '1 task left' : `${count} tasks left`;
 const openLeftText = effort => {
   const tasks = tasksLeft(effort.open);
   if (effort.thin === effort.open) return `${tasks}, no estimate`;
-  if (effort.thin > 0) return `${tasks}, at least ${workerHours(effort.openWork)} (${effort.thin} no estimate)`;
+  if (effort.thin > 0) return `${tasks}, at least ${workerTime(effort.openWork)} (${effort.thin} no estimate)`;
   if (effort.rough > 0) return `${tasks}, ${aboutWorkerTime(effort.openWork)} (${roughTasks(effort.rough)})`;
   return `${tasks}, ${aboutWorkerTime(effort.openWork)}`;
 };

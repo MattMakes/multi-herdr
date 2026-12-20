@@ -240,7 +240,7 @@ fn two_huge_open_tasks_keep_eight_small_done_tasks_far_from_80_percent() {
     let board = small_done_and_big_open(["big", "big"]).board();
     let parts = headline_parts(&board);
     assert_eq!(parts[0], "12 % done by work time (8/10 tasks)");
-    assert_eq!(parts[1], "2 tasks left, about 10 worker-hours");
+    assert_eq!(parts[1], "2 tasks left, about 10 h of worker time");
 }
 
 #[test]
@@ -253,7 +253,7 @@ fn an_open_task_without_persona_history_is_rough_and_keeps_the_percent() {
     );
     assert_eq!(
         parts[1],
-        "2 tasks left, about 5.2 worker-hours (1 task rough)"
+        "2 tasks left, about 5 h 10 of worker time (1 task rough)"
     );
     assert_eq!(board["headline"]["done_by_work_time"]["status"], "about");
     assert_eq!(
@@ -659,7 +659,7 @@ fn a_workspace_with_2_active_runs_sums_effort_and_takes_the_longer_landing() {
     let total = ledger.workspace()["workspace_total_headline"].clone();
     assert_eq!(
         total["text"],
-        "about 0 % done by work time (0/3 tasks, 1 task rough) · 3 tasks left, about 2.8 worker-hours (1 task rough) · lands in at least 2 h 05 to 2 h 30 · waits on you: 0 held (questions/gates not recorded yet)"
+        "about 0 % done by work time (0/3 tasks, 1 task rough) · 3 tasks left, about 2 h 50 of worker time (1 task rough) · lands in at least 2 h 05 to 2 h 30 · waits on you: 0 held (questions/gates not recorded yet)"
     );
     assert_eq!(total["lands_in"]["total"]["low_s"], 7500);
     assert_eq!(total["lands_in"]["total"]["high_s"], 9000);

@@ -19,7 +19,7 @@
           "started_at": "2026-12-01T10:00:00Z",
           "ended_at": null,
           "headline": {
-            "text": "86 % done by work time (6/8 tasks) · 2 tasks left, about 40 worker-min · lands in at least 30 m to 50 m · waits on you: 1",
+            "text": "86 % done by work time (6/8 tasks) · 2 tasks left, about 40 m of worker time · lands in at least 30 m to 50 m · waits on you: 1",
             "done_by_work_time": {
               "text": "86 % done by work time (6/8 tasks)",
               "target": "checkin-card-3",
@@ -30,7 +30,7 @@
               "done_work_s": 14400
             },
             "left": {
-              "text": "2 tasks left, about 40 worker-min",
+              "text": "2 tasks left, about 40 m of worker time",
               "target": "checkin-card-3",
               "status": "known",
               "open_tasks": 2,

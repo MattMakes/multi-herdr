@@ -196,5 +196,19 @@ test('the workspace total is made from the fresh board headline that the open ru
   const markup = assertCleanRender(() => view.render(data, ctx));
   assert.match(asOfRow(markup, 'run-board-demo'), /lands in at least 33 m to 55 m/);
   const total = markup.match(/<p class="rb-ws-total">[\s\S]*?<\/p>/)[0];
-  assert.match(total, /86 % done by work time \(12\/16 tasks\) · 4 tasks left, about 1\.3 worker-hours · lands in at least 33 m to 55 m · waits on you: 2/);
+  assert.match(total, /86 % done by work time \(12\/16 tasks\) · 4 tasks left, about 1 h 20 of worker time · lands in at least 33 m to 55 m · waits on you: 2/);
+});
+
+test('the page-made total states minutes of worker time in m, never in min', async () => {
+  const list = twoRunList();
+  const second = list.workspaces[0].runs.at(-1).headline;
+  second.left = { ...second.left, open_p50_s: 600 };
+  const { api } = countingApi(() => Promise.resolve(list), realBoard);
+  const view = createRunsView();
+  const ctx = contextOf(api);
+  const data = await view.load(ctx);
+  const markup = assertCleanRender(() => view.render(data, ctx));
+  const total = markup.match(/<p class="rb-ws-total">[\s\S]*?<\/p>/)[0];
+  assert.match(total, /4 tasks left, about 50 m of worker time ·/);
+  assert.doesNotMatch(total, /min\b/);
 });

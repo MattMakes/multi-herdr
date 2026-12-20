@@ -327,7 +327,7 @@ impl Effort {
 
     fn left(&self) -> Left {
         let tasks = tasks_left(self.open_tasks);
-        let hours = worker_hours(self.open_p50_s);
+        let hours = worker_time(self.open_p50_s);
         let about = about_worker_time(self.open_p50_s);
         let (status, text) = if self.open_tasks == 0 {
             (PartStatus::Known, tasks)
@@ -1223,19 +1223,15 @@ fn tasks_left(open_tasks: u64) -> String {
 fn about_worker_time(seconds: u64) -> String {
     match seconds {
         0 => "under 1 m".to_string(),
-        _ => format!("about {}", worker_hours(seconds)),
+        _ => format!("about {}", worker_time(seconds)),
     }
 }
 
-fn worker_hours(seconds: u64) -> String {
-    if seconds < 3600 {
-        return format!("{} worker-min", seconds.div_ceil(60));
-    }
-    match (seconds * 10 + 1800) / 3600 {
-        10 => "1 worker-hour".to_string(),
-        tenths if tenths % 10 == 0 => format!("{} worker-hours", tenths / 10),
-        tenths => format!("{}.{} worker-hours", tenths / 10, tenths % 10),
-    }
+fn worker_time(seconds: u64) -> String {
+    format!(
+        "{} of worker time",
+        duration_text(seconds.div_ceil(60) * 60)
+    )
 }
 
 pub fn duration_text(seconds: u64) -> String {
