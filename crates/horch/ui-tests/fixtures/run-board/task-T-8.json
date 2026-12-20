@@ -23,6 +23,7 @@
     "batch": 0,
     "column": "W3",
     "reviews": [],
+    "review_labels": [],
     "blocked_by": [
       "00000002-0000-4000-8000-000000000007"
     ],

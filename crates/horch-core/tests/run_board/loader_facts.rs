@@ -276,6 +276,7 @@ fn review_tasks_fold_into_their_parent_and_orphans_stay_visible() {
         .collect();
     assert_eq!(ids, vec![parent.as_str(), orphan.as_str()]);
     assert_eq!(task(&board, &parent)["reviews"], json!([folded]));
+    assert_eq!(task(&board, &parent)["review_labels"], json!(["T-2"]));
 }
 
 #[test]

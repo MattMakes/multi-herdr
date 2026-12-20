@@ -408,6 +408,14 @@ fn board_task(index: &Index<'_>, task: &TaskRow) -> BoardTask {
             .map_or_else(|| "d0".to_string(), |c| c.label.clone()),
         group: index.group_of.get(id).cloned(),
         reviews: index.folded.get(id).cloned().unwrap_or_default(),
+        review_labels: index
+            .folded
+            .get(id)
+            .into_iter()
+            .flatten()
+            .filter_map(|review| index.tasks.get(review.as_str()))
+            .map(|review| review.label())
+            .collect(),
         blocked_by: index
             .blockers_of(id)
             .into_iter()

@@ -431,6 +431,7 @@ pub struct BoardTask {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     pub reviews: Vec<String>,
+    pub review_labels: Vec<String>,
     pub blocked_by: Vec<String>,
     pub own: Vec<String>,
     pub attempts: i64,

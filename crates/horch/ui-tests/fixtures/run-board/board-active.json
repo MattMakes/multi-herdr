@@ -257,6 +257,9 @@
       "reviews": [
         "00000002-0000-4000-8000-000000000002"
       ],
+      "review_labels": [
+        "T-2"
+      ],
       "blocked_by": [],
       "own": [
         "src/contract.rs"
@@ -276,6 +279,7 @@
       "column": "W2",
       "group": "G1",
       "reviews": [],
+      "review_labels": [],
       "blocked_by": [
         "00000002-0000-4000-8000-000000000001"
       ],
@@ -297,6 +301,7 @@
       "column": "W2",
       "group": "G1",
       "reviews": [],
+      "review_labels": [],
       "blocked_by": [
         "00000002-0000-4000-8000-000000000001"
       ],
@@ -318,6 +323,7 @@
       "column": "W2",
       "group": "G1",
       "reviews": [],
+      "review_labels": [],
       "blocked_by": [
         "00000002-0000-4000-8000-000000000001"
       ],
@@ -338,6 +344,7 @@
       "batch": 0,
       "column": "W3",
       "reviews": [],
+      "review_labels": [],
       "blocked_by": [],
       "own": [
         "src/core.rs"
@@ -356,6 +363,7 @@
       "batch": 0,
       "column": "W3",
       "reviews": [],
+      "review_labels": [],
       "blocked_by": [
         "00000002-0000-4000-8000-000000000006"
       ],
@@ -376,6 +384,7 @@
       "batch": 0,
       "column": "W3",
       "reviews": [],
+      "review_labels": [],
       "blocked_by": [
         "00000002-0000-4000-8000-000000000007"
       ],
@@ -398,6 +407,7 @@
       "batch": 0,
       "column": "W4",
       "reviews": [],
+      "review_labels": [],
       "blocked_by": [],
       "own": [
         "docs/"
@@ -416,6 +426,7 @@
       "batch": 0,
       "column": "W4",
       "reviews": [],
+      "review_labels": [],
       "blocked_by": [],
       "own": [],
       "attempts": 0

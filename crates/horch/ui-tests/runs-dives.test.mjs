@@ -21,7 +21,7 @@ const BOARD = {
 
 const TASK_DIVE = {
   run: RUN,
-  task: boardTask('T-9', { title: `Fix ${HOSTILE}`, state: 'running', persona: 'frontend-developer', attempts: 2, own: ['crates/horch/ui', 'docs/unused.md'], reviews: ['T-10'], record_id: 'rec-9' }),
+  task: boardTask('T-9', { title: `Fix ${HOSTILE}`, state: 'running', persona: 'frontend-developer', attempts: 2, own: ['crates/horch/ui', 'docs/unused.md'], reviews: ['T-10'], review_labels: ['T-10'], record_id: 'rec-9' }),
   summary: `All done ${HOSTILE}`,
   worktree: { path: `/repo/.worktrees/${HOSTILE}`, branch: 'fleet/t9', status: 'active' },
   timing: { wait_s: 600, work_s: 1800, landing_s: 600 },
@@ -392,4 +392,27 @@ test('the File dive wraps a task title in full instead of cutting it', () => {
 
 test('the Fan-out dive wraps a member title in full instead of cutting it', () => {
   assertWrapsTitle(groupMarkup(longTitleBoard()));
+});
+
+const withFoldedReview = () => {
+  const data = fixture('task-T-8.json');
+  data.task.reviews = ['95f0febd-e5fc-4e84-8b43-d62404cbf47a'];
+  data.task.review_labels = ['T-12'];
+  data.steps = [{ name: 'check', status: 'not_applicable', started_at: '2026-12-01T12:00:00Z', ended_at: '2026-12-01T12:00:00Z' }];
+  return data;
+};
+
+test('the Task dive names a folded review task by its T label and dives to it', () => {
+  const data = withFoldedReview();
+  const reviews = between(renderReal([`task:${data.task.id}`], data), 'id="rb-dive-reviews"', '</section>');
+  assert.match(reviews, /data-dive="task:T-12">T-12<\/button>/);
+  assert.doesNotMatch(reviews, UUID);
+});
+
+test('the Task dive writes a not applicable step in words, never as a raw tag', () => {
+  const data = withFoldedReview();
+  const html = renderReal([`task:${data.task.id}`], data);
+  assert.doesNotMatch(visible(html), /not_applicable/);
+  assert.match(visible(between(html, 'id="rb-dive-ended"', '</section>')), /First check:\s+not applicable/);
+  assert.match(visible(between(html, 'id="rb-dive-steps"', '</section>')), /check\s+not applicable/);
 });

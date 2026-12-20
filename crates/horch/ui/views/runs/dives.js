@@ -81,7 +81,7 @@ const gaps = data => [...gapItems('Messages and questions', data.messages), ...g
 const trailCard = data => card('rb-dive-trail', `Trail in order${count(plural(data.trail.length, 'record'))}`, `<ol class="rb-trail">${data.trail.map(trailRow).join('')}${gaps(data)}</ol>`);
 
 const firstCheck = steps => steps.find(step => step.name === 'check');
-const checkText = step => step ? `<strong class="${STATUS_CLASSES[step.status] ?? ''}">${esc(step.status)}</strong>` : 'no check step';
+const checkText = step => step ? `<strong class="${STATUS_CLASSES[step.status] ?? ''}">${esc(words(step.status))}</strong>` : 'no check step';
 const summary = data => data.summary ? `<p class="rb-say">${esc(data.summary)}</p>` : note(`State ${data.task.state}. No DONE summary yet.`);
 const endedCard = data => card('rb-dive-ended', 'How it ended',
   `${summary(data)}<p class="note">First check: ${checkText(firstCheck(data.steps))} · Attempts: <strong>${esc(data.task.attempts)}</strong></p>`);
@@ -143,10 +143,11 @@ const ownBody = data => data.changed_files.recorded ? comparedOwn(data, data.cha
 const ownCard = data => card('rb-dive-own', `Own against the files it changed${count(`${data.task.own.length} Own`)}`, ownBody(data));
 
 const stepTime = step => step.started_at && step.ended_at ? fmtSeconds((Date.parse(step.ended_at) - Date.parse(step.started_at)) / 1000) : notRecorded();
-const stepRow = step => `<tr><td class="meta">${esc(step.name)}</td><td class="${STATUS_CLASSES[step.status] ?? ''}">${esc(step.status)}</td><td class="rb-num">${stepTime(step)}</td></tr>`;
+const stepRow = step => `<tr><td class="meta">${esc(step.name)}</td><td class="${STATUS_CLASSES[step.status] ?? ''}">${esc(words(step.status))}</td><td class="rb-num">${stepTime(step)}</td></tr>`;
 const stepsCard = data => card('rb-dive-steps', 'Finish steps',
   data.steps.length ? table('<th>step</th><th>result</th><th class="rb-num">time</th>', data.steps.map(stepRow).join('')) : note('No finish step yet.'));
-const reviewsCard = (task, board) => task.reviews.length ? card('rb-dive-reviews', `Folded review tasks${count(task.reviews.length)}`, `<p class="rb-actions">${task.reviews.map(unitButton(board)).join('')}</p>`) : '';
+const reviewButton = label => diveButton(`task:${label}`, label);
+const reviewsCard = task => task.review_labels?.length ? card('rb-dive-reviews', `Folded review tasks${count(task.review_labels.length)}`, `<p class="rb-actions">${task.review_labels.map(reviewButton).join('')}</p>`) : '';
 
 const openButton = (file, task, source, label) =>
   `<button class="rb-small" data-action="run-file-open" data-path="${esc(file.path)}" data-task="${esc(task)}" data-source="${source}">${label}</button>`;
@@ -162,7 +163,7 @@ const taskDive = (data, part) => layout({
   title: `${esc(data.task.label ?? data.task.id)} · ${esc(data.task.title)}`,
   actions: `<div class="rb-actions"><span class="meta">horch ledger show ${esc(data.task.id)}</span>${copyButton(`horch ledger show ${data.task.id}`)}</div>`,
   main: `${trailCard(data)}${filesCard(data)}${filePanel(part.state.run, data.task.id)}`,
-  side: `${endedCard(data)}${whereCard(data, part.agents)}${waitsCard(data, part.board)}${ownCard(data)}${stepsCard(data)}${reviewsCard(data.task, part.board)}`
+  side: `${endedCard(data)}${whereCard(data, part.agents)}${waitsCard(data, part.board)}${ownCard(data)}${stepsCard(data)}${reviewsCard(data.task)}`
 });
 
 const resourceTask = board => entry => typeof entry === 'string' ? boardTaskOf(board, entry) : { ...boardTaskOf(board, entry.id), ...entry };

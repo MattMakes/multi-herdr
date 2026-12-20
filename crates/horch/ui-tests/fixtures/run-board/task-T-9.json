@@ -24,6 +24,7 @@
     "batch": 0,
     "column": "W4",
     "reviews": [],
+    "review_labels": [],
     "blocked_by": [],
     "own": [
       "docs/"
