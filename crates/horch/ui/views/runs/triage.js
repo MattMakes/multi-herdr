@@ -1,7 +1,6 @@
-import { esc, fmtHours, renderFact, notRecorded, unblockerPill, diveButton } from './format.js';
+import { esc, fmtSeconds, renderFact, notRecorded, unblockerPill, diveButton } from './format.js';
 import lanes, { swatch } from './lanes.js';
 
-const HOUR = 3600;
 const BAR_WIDTH = 1000;
 const BAR_HEIGHT = 26;
 const PROBLEM_LIMIT = 5;
@@ -14,23 +13,33 @@ const STATES = [
   ['finished_but_not_closed', 'finished but not closed', 'rb-fill-done'],
   ['cause_not_recorded', 'cause not recorded yet', 'rb-fill-unrec rb-unrecorded']
 ];
+const PROBLEM_NAMES = {
+  idle: 'Run idle: no worker held a claim for over 1 h',
+  ready_no_worker: 'Ready tasks waited for a worker',
+  blocked_by: 'Blocked-by waits',
+  dead_workers: 'Dead or reaped workers',
+  top_step: 'The slowest finish step',
+  false_waits: 'False waits on Own overlap',
+  cancelled_work: 'Work lost to cancelled tasks',
+  landing_retries: 'Landing retries',
+  held_tasks: 'Held tasks'
+};
 
 export function render(part, ctx) {
   const verdict = part.board.verdicts?.triage ?? {};
   return `<div class="rb-grid rb-grid-2">${hoursCard(verdict.hours_by_state)}${problemsCard(verdict.problems ?? [])}`
-    + `${wellCard(verdict.went_well ?? {})}${endedCard(verdict.how_tasks_ended ?? NO_ENDED, part.board.tasks ?? [])}</div>${lanes.render(part, ctx)}`;
+    + `${wellCard(verdict.went_well ?? {}, part.board.groups ?? [])}${endedCard(verdict.how_tasks_ended ?? NO_ENDED, part.board.tasks ?? [])}</div>${lanes.render(part, ctx)}`;
 }
 
 const card = (id, title, aside, body, wide = false) =>
   `<section class="card rb-card${wide ? ' rb-span-all' : ''}" id="${id}"><h2>${title}${aside ? ` <span class="rb-n">${aside}</span>` : ''}</h2>${body}</section>`;
 
-const asFact = value => typeof value === 'number' ? { recorded: true, value } : value;
-const stateRows = hours => STATES.map(([key, label, fill]) => ({ label, fill, fact: asFact(hours[key]) }));
+const stateRows = states => STATES.map(([key, label, fill]) => ({ label, fill, fact: states[key] }));
 const recordedSeconds = row => row.fact?.recorded === true ? row.fact.value : 0;
 const totalOf = rows => rows.reduce((sum, row) => sum + recordedSeconds(row), 0);
 
 const barSegment = (scale, offsets) => (row, index) =>
-  `<rect class="${row.fill}" x="${(offsets[index] * scale).toFixed(2)}" y="0" width="${(recordedSeconds(row) * scale).toFixed(2)}" height="${BAR_HEIGHT}" data-tip="${esc(`${row.label}: ${fmtHours(recordedSeconds(row))}`)}"></rect>`;
+  `<rect class="${row.fill}" x="${(offsets[index] * scale).toFixed(2)}" y="0" width="${(recordedSeconds(row) * scale).toFixed(2)}" height="${BAR_HEIGHT}" data-tip="${esc(`${row.label}: ${fmtSeconds(recordedSeconds(row))}`)}"></rect>`;
 const offsetsOf = rows => rows.map((row, index) => totalOf(rows.slice(0, index)));
 const hasHours = row => recordedSeconds(row) > 0;
 
@@ -40,47 +49,52 @@ function stateBar(rows, total) {
   return `<svg class="rb-svg" viewBox="0 0 ${BAR_WIDTH} ${BAR_HEIGHT}" preserveAspectRatio="none" role="img" aria-label="Hours by state">${segments}</svg>`;
 }
 
-const legendItem = row => `<span>${swatch(row.fill)}${esc(row.label)} ${renderFact(row.fact, seconds => `<b>${fmtHours(seconds)}</b>`)}</span>`;
+const legendItem = row => `<span>${swatch(row.fill)}${esc(row.label)} ${renderFact(row.fact, seconds => `<b>${fmtSeconds(seconds)}</b>`)}</span>`;
 const legend = rows => `<div class="rb-legend">${rows.map(legendItem).join('')}</div>`;
 
-const hoursSay = rows => `<p class="rb-say"><strong>${fmtHours(recordedSeconds(rows[0]))}</strong> of ${fmtHours(totalOf(rows))} had a worker. `
-  + `<strong>${fmtHours(recordedSeconds(rows.at(-1)))}</strong> waited with no recorded cause.</p>`;
+const hoursSay = rows => `<p class="rb-say"><strong>${fmtSeconds(recordedSeconds(rows[0]))}</strong> of ${fmtSeconds(totalOf(rows))} had a worker. `
+  + `<strong>${fmtSeconds(recordedSeconds(rows.at(-1)))}</strong> waited with no recorded cause.</p>`;
 const hoursBody = rows => totalOf(rows) > 0 ? `${hoursSay(rows)}${stateBar(rows, totalOf(rows))}${legend(rows)}` : legend(rows);
 
 const HOURS_TITLE = '1 · Hours by state';
-const unrecordedHours = hours => card('rb-triage-hours', HOURS_TITLE, '', `<p>${notRecorded(hours?.reason)}</p>`, true);
-const recordedHours = rows => card('rb-triage-hours', HOURS_TITLE, `${fmtHours(totalOf(rows))} elapsed`, hoursBody(rows), true);
-const hoursCard = hours => hours?.recorded === true ? recordedHours(stateRows(hours.value)) : unrecordedHours(hours);
+const unrecordedHours = () => card('rb-triage-hours', HOURS_TITLE, '', `<p>${notRecorded()}</p>`, true);
+const recordedHours = hours => card('rb-triage-hours', HOURS_TITLE, `${fmtSeconds(hours.window_s)} elapsed`, hoursBody(stateRows(hours.states)), true);
+const hoursCard = hours => hours?.states ? recordedHours(hours) : unrecordedHours();
 
-const amount = problem => `${(problem.duration_s / HOUR).toFixed(1)} ${esc(problem.unit)}`;
+const problemName = problem => PROBLEM_NAMES[problem.kind] ?? String(problem.kind ?? '').replaceAll('_', ' ');
+const amount = problem => `${fmtSeconds(problem.duration_s)} ${esc(problem.unit)}`;
 const preventers = problem => `<span class="rb-why">Preventable by ${(problem.preventable_by ?? []).map(unblockerPill).join(' ')}</span>`;
 const problemText = problem =>
-  `<span class="rb-what">${esc(problem.title)}<span class="rb-why">${esc(problem.evidence)}</span>${preventers(problem)}</span>`
+  `<span class="rb-what">${esc(problemName(problem))}<span class="rb-why">${esc(problem.evidence)}</span>${preventers(problem)}</span>`
   + `<span class="rb-v">${amount(problem)}</span>`;
 const linked = (target, inner) => `<button class="rb-linkable" data-action="run-dive" data-dive="${esc(target)}">${inner}</button>`;
 const rankRow = (inner, target) => `<li>${target ? linked(target, inner) : inner}</li>`;
-const problemRow = problem => rankRow(problemText(problem), problem.target);
+const problemRow = problem => rankRow(problemText(problem), problem.link);
 const NO_PROBLEMS = '<p class="note">No problem cost time in this run.</p>';
 const problemList = problems => problems.length ? `<ol class="rb-rank">${problems.slice(0, PROBLEM_LIMIT).map(problemRow).join('')}</ol>` : NO_PROBLEMS;
 const problemsCard = problems => card('rb-triage-problems', '2 · The 5 costliest problems', '', problemList(problems));
 
-const share = (count, done) => done > 0 ? `${Math.round((100 * count) / done)}%` : '';
-const countRow = (count, done, text) =>
-  rankRow(`<span class="rb-what"><strong>${count} of ${done}</strong> ${text}</span><span class="rb-v">${share(count, done)}</span>`);
+const NO_SHARE = { count: 0, total: 0, percent: null };
+const percentText = share => share.percent === null || share.percent === undefined ? '' : `${share.percent}%`;
+const shareText = share => `${esc(share.count)} of ${esc(share.total)}`;
+const countRow = (share = NO_SHARE, text) =>
+  rankRow(`<span class="rb-what"><strong>${shareText(share)}</strong> ${text}</span><span class="rb-v">${percentText(share)}</span>`);
 const widest = waves => waves.widest ? `<span class="rb-why">every task of the wave claimed before the first one finished; the widest: wave ${esc(waves.widest.wave)}, ${esc(waves.widest.tasks)} tasks</span>` : '';
 const wavesRow = (waves = { full: 0, total: 0 }) =>
   rankRow(`<span class="rb-what"><strong>${esc(waves.full)} of ${esc(waves.total)}</strong> waves ran fully in parallel${widest(waves)}</span><span class="rb-v"></span>`);
-const fanoutText = group =>
-  `<span class="rb-what">Best fan-out: ${esc(group.id)} ×${esc(group.members)} "${esc(group.title_pattern)} …"<span class="rb-why">${esc(group.persona)} · every task done, 1 attempt, no failed step</span></span><span class="rb-v"></span>`;
-const fanoutRow = group => group ? rankRow(fanoutText(group), `group:${group.id}`) : '';
-const estimateRow = (fact, done) =>
-  rankRow(`<span class="rb-what">Tasks on or under estimate</span><span class="rb-v">${renderFact(fact, count => `${esc(count)} of ${done}`)}</span>`);
+const groupPattern = group => group?.title_pattern ? ` "${esc(group.title_pattern)} …"` : '';
+const groupPersona = group => group?.persona ? `${esc(group.persona)} · ` : '';
+const fanoutText = (fanout, group) =>
+  `<span class="rb-what">Best fan-out: ${esc(fanout.group)} ×${esc(fanout.members)}${groupPattern(group)}<span class="rb-why">${groupPersona(group)}every task done, 1 attempt, no failed step</span></span><span class="rb-v"></span>`;
+const groupOf = (groups, id) => groups.find(group => group.id === id);
+const fanoutRow = (fanout, groups) => fanout ? rankRow(fanoutText(fanout, groupOf(groups, fanout.group)), `group:${fanout.group}`) : '';
+const estimateRow = fact =>
+  rankRow(`<span class="rb-what">Tasks on or under estimate</span><span class="rb-v">${renderFact(fact, shareText)}</span>`);
 
-function wellCard(well) {
-  const done = well.done ?? 0;
-  const rows = countRow(well.one_attempt ?? 0, done, 'done tasks finished in 1 attempt')
-    + countRow(well.no_failed_step ?? 0, done, 'had no failed finish step')
-    + wavesRow(well.parallel_waves) + fanoutRow(well.best_clean_fanout) + estimateRow(well.on_or_under_estimate, done);
+function wellCard(well, groups) {
+  const rows = countRow(well.one_attempt, 'done tasks finished in 1 attempt')
+    + countRow(well.no_failed_step, 'done tasks had no failed finish step')
+    + wavesRow(well.parallel_waves) + fanoutRow(well.best_clean_fanout, groups) + estimateRow(well.on_or_under_estimate);
   return card('rb-triage-well', '3 · What went well', '', `<ul class="rb-rank">${rows}</ul>`);
 }
 

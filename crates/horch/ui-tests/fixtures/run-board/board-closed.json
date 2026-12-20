@@ -342,7 +342,7 @@
           "kind": "idle",
           "unit": "wall-h",
           "duration_s": 54000,
-          "evidence": "1 gaps with no worker over 1 h, longest 54000 s",
+          "evidence": "1 gaps with no worker over 1 h, longest 15 h",
           "preventable_by": [
             "operator",
             "orchestrator"
@@ -407,9 +407,8 @@
               {
                 "id": "00000001-0000-4000-8000-000000000001",
                 "label": "T-1",
-                "tasks": [
-                  "00000001-0000-4000-8000-000000000001"
-                ],
+                "link": "task:T-1",
+                "count": 1,
                 "folded_waits": 0,
                 "waits": [],
                 "work": {
@@ -422,9 +421,8 @@
               {
                 "id": "00000001-0000-4000-8000-000000000002",
                 "label": "T-2",
-                "tasks": [
-                  "00000001-0000-4000-8000-000000000002"
-                ],
+                "link": "task:T-2",
+                "count": 1,
                 "folded_waits": 0,
                 "waits": [],
                 "work": {

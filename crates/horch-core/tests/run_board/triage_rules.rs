@@ -531,6 +531,92 @@ fn timeline_lanes_group_tasks_under_contended_resources_and_mark_idle_gaps() {
     assert!(!lanes["milestones"].as_array().unwrap().is_empty());
 }
 
+fn lane_items(triage: &Value) -> Vec<Value> {
+    triage["lanes"]["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|lane| lane["items"].as_array().unwrap().clone())
+        .collect()
+}
+
+fn lane_item(triage: &Value, label: &str) -> Value {
+    lane_items(triage)
+        .into_iter()
+        .find(|item| item["label"] == label)
+        .unwrap_or_else(|| panic!("no lane item {label} in {}", triage["lanes"]))
+}
+
+#[test]
+fn a_fan_out_is_1_lane_item_with_a_count_and_a_group_link() {
+    let (ledger, _) = fanout_run();
+    let triage = ledger.triage();
+    let items = lane_items(&triage);
+    assert_eq!(items.len(), 1);
+    let group = &items[0];
+    assert_eq!(
+        (&group["id"], &group["count"], &group["link"]),
+        (&json!("G1"), &json!(3), &json!("group:G1"))
+    );
+    assert_eq!(group["tasks"], Value::Null);
+}
+
+fn split_wait_run() -> Ledger {
+    let mut ledger = ledger();
+    let first = ledger.add("first", 0);
+    let second = ledger.add("second", 0);
+    let waiter = ledger.add("waiter", 0);
+    ledger.block(&waiter, &first);
+    ledger.block(&waiter, &second);
+    ledger.worker(&first, "done", 0, 30);
+    ledger.finish(&first, "done", 30);
+    ledger.worker(&second, "done", 0, 60);
+    ledger.finish(&second, "done", 60);
+    ledger.worker(&waiter, "done", 60, 70);
+    ledger.finish(&waiter, "done", 70);
+    ledger.close(70);
+    ledger
+}
+
+#[test]
+fn a_task_lane_item_merges_touching_waits_of_1_kind_and_names_no_holders() {
+    let triage = split_wait_run().triage();
+    let waiter = lane_item(&triage, "T-3");
+    assert_eq!(
+        (&waiter["count"], &waiter["link"]),
+        (&json!(1), &json!("task:T-3"))
+    );
+    assert_eq!(
+        waiter["waits"],
+        json!([{"kind": "blocked_by", "start": stamp(0), "end": stamp(60), "duration_s": 3600}])
+    );
+}
+
+#[test]
+fn problem_evidence_gives_durations_in_hours_and_minutes() {
+    let triage = costly_run().triage();
+    let evidence = problem(&triage, "dead_workers")["evidence"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(evidence, "1 tasks lost a worker, worst T-1 at 30 min");
+    let idle = sweep_idle_evidence();
+    assert_eq!(idle, "1 gaps with no worker over 1 h, longest 2 h 10");
+}
+
+fn sweep_idle_evidence() -> String {
+    let mut ledger = costly_run();
+    let d = ledger.add("delta", 0);
+    ledger.worker(&d, "done", 200, 210);
+    ledger.finish(&d, "done", 210);
+    ledger.close(210);
+    let triage = ledger.triage();
+    problem(&triage, "idle")["evidence"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
 #[test]
 fn timeline_lanes_carry_the_longest_chain_members() {
     let mut ledger = ledger();

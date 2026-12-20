@@ -131,11 +131,19 @@ pub struct Lane {
 pub struct LaneItem {
     pub id: String,
     pub label: String,
-    pub tasks: Vec<String>,
+    pub link: String,
+    pub count: usize,
     pub folded_waits: usize,
-    pub waits: Vec<WaitSegment>,
+    pub waits: Vec<LaneWait>,
     pub work: Option<Span>,
     pub landing: Option<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LaneWait {
+    pub kind: WaitKind,
+    #[serde(flatten)]
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -449,8 +457,9 @@ fn idle(run: &Run<'_, '_>) -> Option<Problem> {
         unit: WALL_H,
         duration_s: gaps.iter().map(|(from, to)| seconds(*from, *to)).sum(),
         evidence: format!(
-            "{} gaps with no worker over 1 h, longest {longest} s",
-            gaps.len()
+            "{} gaps with no worker over 1 h, longest {}",
+            gaps.len(),
+            duration_text(longest)
         ),
         preventable_by: vec!["operator", "orchestrator"],
         link: None,
@@ -495,14 +504,26 @@ fn task_problem(
         unit,
         duration_s: costs.iter().map(|c| c.seconds).sum(),
         evidence: format!(
-            "{} tasks, worst {} at {} s",
+            "{} tasks, worst {} at {}",
             costs.len(),
             label(worst.task),
-            worst.seconds
+            duration_text(worst.seconds)
         ),
         preventable_by,
         link: link.or_else(|| Some(format!("task:{}", label(worst.task)))),
     })
+}
+
+fn duration_text(seconds: u64) -> String {
+    if seconds < 60 {
+        return format!("{seconds} s");
+    }
+    let minutes = (seconds + 30) / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m:02}"),
+    }
 }
 
 fn label(task: &TaskRow) -> String {
@@ -957,12 +978,14 @@ fn owns(index: &Index<'_>, members: &[&TaskRow], path: &str) -> bool {
 }
 
 fn lane_item(run: &Run<'_, '_>, members: &[&TaskRow]) -> LaneItem {
-    let group = run.index.group_of.get(&members[0].task_id);
-    let (id, label) = match group {
-        Some(g) => (g.clone(), format!("{g} x{}", members.len())),
-        None => (members[0].task_id.clone(), label(members[0])),
+    let (id, label, link) = match run.index.group_of.get(&members[0].task_id) {
+        Some(g) => (g.clone(), format!("{g} x{}", members.len()), format!("group:{g}")),
+        None => {
+            let name = label(members[0]);
+            (members[0].task_id.clone(), name.clone(), format!("task:{name}"))
+        }
     };
-    let mut waits: Vec<WaitSegment> = members
+    let waits: Vec<WaitSegment> = members
         .iter()
         .flat_map(|t| {
             run.waits
@@ -972,9 +995,7 @@ fn lane_item(run: &Run<'_, '_>, members: &[&TaskRow]) -> LaneItem {
         })
         .collect();
     let member_waits = waits.len();
-    if group.is_some() {
-        waits = merge_waits(waits);
-    }
+    let mut waits = merge_waits(waits);
     waits.sort_by_key(|s| (s.start, s.kind));
     let ends = |t: &TaskRow| t.finished_at.unwrap_or(run.end);
     let landed_from = |t: &TaskRow| run.first_event(&t.task_id, "land_started");
@@ -990,9 +1011,16 @@ fn lane_item(run: &Run<'_, '_>, members: &[&TaskRow]) -> LaneItem {
     LaneItem {
         id,
         label,
-        tasks: members.iter().map(|t| t.task_id.clone()).collect(),
+        link,
+        count: members.len(),
         folded_waits: member_waits - waits.len(),
-        waits,
+        waits: waits
+            .iter()
+            .map(|s| LaneWait {
+                kind: s.kind,
+                span: span(s.start, s.end),
+            })
+            .collect(),
         work: hull(work),
         landing: hull(landing),
     }
@@ -1005,10 +1033,6 @@ fn merge_waits(mut waits: Vec<WaitSegment>) -> Vec<WaitSegment> {
         match merged.last_mut() {
             Some(last) if last.kind == segment.kind && segment.start <= last.end => {
                 last.end = last.end.max(segment.end);
-                last.duration_s = seconds(last.start, last.end);
-                last.holders.extend(segment.holders);
-                last.holders.sort();
-                last.holders.dedup();
             }
             _ => merged.push(segment),
         }

@@ -2,37 +2,44 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import triage from '../ui/views/runs/triage.js';
 import lanes from '../ui/views/runs/lanes.js';
+import { assertCleanRender, fixture, partOf } from './runs-real-shape.test.mjs';
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const HOUR = 3600;
 const at = hours => new Date(Date.UTC(2026, 11, 1, 8) + hours * HOUR * 1000).toISOString().replace('.000Z', 'Z');
 const notRecorded = reason => ({ recorded: false, reason });
+const recorded = value => ({ recorded: true, value });
 
 const HOURS = {
-  working: 6 * HOUR,
-  waiting_on_operator: HOUR,
-  waiting_on_orchestrator: notRecorded('Orchestrator waits are not recorded yet'),
-  waiting_on_capacity: notRecorded('Capacity waits are not recorded yet'),
-  waiting_on_dependency: 2 * HOUR,
-  finished_but_not_closed: HOUR / 2,
-  cause_not_recorded: HOUR / 2
+  source: 'sweep',
+  window_s: 10 * HOUR,
+  states: {
+    working: recorded(6 * HOUR),
+    waiting_on_operator: recorded(HOUR),
+    waiting_on_orchestrator: notRecorded('Orchestrator waits are not recorded yet'),
+    waiting_on_capacity: notRecorded('Capacity waits are not recorded yet'),
+    waiting_on_dependency: recorded(2 * HOUR),
+    finished_but_not_closed: recorded(HOUR / 2),
+    cause_not_recorded: recorded(HOUR / 2)
+  }
 };
 
 const PROBLEMS = [
-  { key: 'idle', title: 'Run idle: no worker held a claim for over 1 h', duration_s: 3 * HOUR, unit: 'wall-h', evidence: '1 gap; the longest 3 h', preventable_by: ['operator', 'orchestrator'], target: null },
-  { key: 'blocked_by', title: 'Real blocked-by waits', duration_s: 2 * HOUR, unit: 'task-h', evidence: '4 tasks waited for a blocker', preventable_by: ['dependency'], target: 'chain:longest' },
-  { key: 'false_waits', title: `False waits on ${HOSTILE}`, duration_s: 1.5 * HOUR, unit: 'task-h', evidence: `2 tasks on ${HOSTILE}`, preventable_by: ['dependency', 'ticket-writer'], target: 'file:crates/horch/ui/app.js' },
-  { key: 'dead_workers', title: 'Dead or reaped workers', duration_s: HOUR, unit: 'worker-h', evidence: '2 workers ended dead', preventable_by: ['orchestrator', 'capacity'], target: 'task:T-4' }
+  { kind: 'idle', duration_s: 3 * HOUR, unit: 'wall-h', evidence: '1 gaps with no worker over 1 h, longest 3 h', preventable_by: ['operator', 'orchestrator'], link: null },
+  { kind: 'blocked_by', duration_s: 2 * HOUR, unit: 'task-h', evidence: '4 tasks, worst T-2 at 2 h 30', preventable_by: ['dependency'], link: 'chain:longest' },
+  { kind: 'false_waits', duration_s: 1.5 * HOUR, unit: 'task-h', evidence: `2 tasks on ${HOSTILE}`, preventable_by: ['dependency', 'ticket-writer'], link: 'file:crates/horch/ui/app.js' },
+  { kind: 'dead_workers', duration_s: HOUR, unit: 'worker-h', evidence: '2 tasks lost a worker, worst T-4 at 40 min', preventable_by: ['orchestrator', 'capacity'], link: 'task:T-4' }
 ];
 
+const share = (count, total, percent) => ({ count, total, percent });
 const WENT_WELL = {
-  done: 8,
-  one_attempt: 6,
-  no_failed_step: 7,
-  parallel_waves: { full: 2, total: 3, widest: { wave: 2, tasks: 4 } },
-  best_clean_fanout: { id: 'G1', members: 4, title_pattern: 'Import book', persona: 'sonnet' },
+  one_attempt: share(6, 8, 75),
+  no_failed_step: share(7, 8, 88),
+  parallel_waves: { full: 2, total: 3, widest: { batch: 0, wave: 2, tasks: 4 } },
+  best_clean_fanout: { group: 'G1', members: 4 },
   on_or_under_estimate: notRecorded('Tickets carry no Estimate yet')
 };
+const GROUPS = [{ id: 'G1', title_pattern: 'Import book', persona: 'sonnet', tasks: [], members: [] }];
 
 const ENDED_ROWS = [
   { task: 'T-4', not_done: 'Not done: the Map tab colours.', gotcha: 'Gotcha: idle gaps hide milestones.', check_first_pass: false },
@@ -46,39 +53,40 @@ const TASKS = [
   { id: 'id-1', seq: 1, summary_preview: 'Wrote the contract.' }
 ];
 
-const segment = (kind, start, end, cause) => ({ kind, cause, start: at(start), end: at(end) });
+const span = (start, end) => ({ start: at(start), end: at(end), duration_s: (end - start) * HOUR });
+const wait = (kind, start, end) => ({ kind, ...span(start, end) });
+const item = (id, label, link, parts) => ({ id, label, link, count: 1, folded_waits: 0, waits: [], work: null, landing: null, ...parts });
 const LANES = {
-  start: at(0),
-  end: at(12),
-  idle_gaps: [{ start: at(4), end: at(7), duration_s: 3 * HOUR }, { start: at(8), end: at(8.5), duration_s: HOUR / 2 }],
+  window: span(0, 12),
+  idle_gaps: [span(4, 7), span(8, 8.5)],
   lanes: [
     {
       resource: `crates/${HOSTILE}/app.js`,
       wait_s: 1.5 * HOUR,
-      units: [
-        { id: 'T-1', label: 'Write the contract', segments: [segment('work', 0, 2), segment('land', 2, 2.5)] },
-        { id: 'T-2', label: 'Add the loader', segments: [segment('wait', 0, 2.5, 'blocked_by'), segment('wait', 2.5, 3, 'own_overlap'), segment('work', 3, 3.8), segment('land', 3.8, 4)] },
-        { id: 'G1', kind: 'group', label: `G1 ×4 ${HOSTILE}`, segments: [segment('wait', 0, 1, 'no_worker'), segment('work', 1, 9)] }
+      items: [
+        item('id-1', 'T-1', 'task:T-1', { work: span(0, 2), landing: span(2, 2.5) }),
+        item('id-2', 'T-2', 'task:T-2', { waits: [wait('blocked_by', 0, 2.5), wait('own_overlap', 2.5, 3)], work: span(3, 3.8), landing: span(3.8, 4) }),
+        item('G1', `G1 x4 ${HOSTILE}`, 'group:G1', { count: 4, folded_waits: 3, waits: [wait('no_worker', 0, 1)], work: span(1, 9) })
       ]
     },
     {
       resource: null,
-      label: 'no contention',
       wait_s: 0,
-      units: [
-        { id: 'T-4', label: 'Build the lanes', segments: [segment('wait', 4, 7.5, 'exclusive'), segment('wait', 7.5, 8, 'shared_checkout'), segment('work', 8, 11), segment('land', 11, 12)] }
+      items: [
+        item('id-4', 'T-4', 'task:T-4', { waits: [wait('exclusive', 4, 7.5), wait('shared_checkout', 7.5, 8)], work: span(8, 11), landing: span(11, 12) })
       ]
     }
   ],
-  chain: ['T-1', 'T-2', 'T-4']
+  milestones: [],
+  longest_chain: ['id-1', 'id-2', 'id-4']
 };
 
 const MILESTONES = [{ at: at(0), label: 'run created' }, { at: at(4), label: 'wave 1 landed' }, { at: at(12), label: `run gate ${HOSTILE}` }];
 
-const FULL_VERDICT = { hours_by_state: { recorded: true, value: HOURS }, problems: PROBLEMS, went_well: WENT_WELL, how_tasks_ended: ENDED, lanes: LANES };
+const FULL_VERDICT = { hours_by_state: HOURS, problems: PROBLEMS, went_well: WENT_WELL, how_tasks_ended: ENDED, lanes: LANES };
 const triageVerdict = overrides => ({ ...FULL_VERDICT, ...overrides });
 const partWith = (overrides = {}, state = {}) => ({
-  board: { run: { slug: 'run-board', status: 'done' }, milestones: MILESTONES, tasks: TASKS, verdicts: { triage: triageVerdict(overrides) } },
+  board: { run: { slug: 'run-board', status: 'done' }, milestones: MILESTONES, tasks: TASKS, groups: GROUPS, verdicts: { triage: triageVerdict(overrides) } },
   state: { run: 'run-board', mode: 'triage', board: 'verdict', chain: false, dive: [], ...state }
 });
 const page = (overrides, state) => triage.render(partWith(overrides, state), {});
@@ -89,7 +97,7 @@ const missing = (text, needles) => needles.filter(needle => !text.includes(needl
 const positionIn = markup => text => markup.indexOf(text);
 const ascending = (a, b) => a - b;
 const sumOf = values => values.reduce((sum, value) => sum + value, 0);
-const sixProblems = () => Array.from({ length: 6 }, (_, index) => ({ ...PROBLEMS[3], key: `p${index}`, title: `Problem ${index}` }));
+const sixProblems = () => Array.from({ length: 6 }, (_, index) => ({ ...PROBLEMS[3], kind: `problem_${index}` }));
 const CARD_TITLES = ['1 · Hours by state', '2 · The 5 costliest problems', '3 · What went well', '4 · How tasks ended', 'Timeline lanes'];
 const attributeValues = (markup, name) => [...markup.matchAll(new RegExp(`${name}="([^"]*)"`, 'g'))].map(match => match[1]);
 const numberAttributes = (markup, tag, name) => [...markup.matchAll(new RegExp(`<${tag}[^>]*\\b${name}="([\\d.]+)"`, 'g'))].map(match => Number(match[1]));
@@ -107,8 +115,8 @@ test('card 1 draws an SVG bar whose segments share the full width by hours, with
   assert.equal(widths.length, 5);
   assert.ok(Math.abs(sumOf(widths) - 1000) < 0.01);
   assert.ok(Math.abs(widths[0] - 600) < 0.01);
-  assert.match(card, /10\.0 h elapsed/);
-  assert.deepEqual(missing(card, ['working', 'waiting on the operator', 'waiting on the orchestrator', 'waiting on capacity', 'waiting on a dependency', 'finished but not closed', 'cause not recorded yet', '6.0 h', '2.0 h', '0.5 h']), []);
+  assert.match(card, /10 h elapsed/);
+  assert.deepEqual(missing(card, ['working', 'waiting on the operator', 'waiting on the orchestrator', 'waiting on capacity', 'waiting on a dependency', 'finished but not closed', 'cause not recorded yet', '<b>6 h</b>', '<b>2 h</b>', '<b>30 min</b>']), []);
 });
 
 test('card 1 marks unrecorded states with a not recorded yet badge that carries its reason', () => {
@@ -119,15 +127,26 @@ test('card 1 marks unrecorded states with a not recorded yet badge that carries 
   assert.match(card, /class="[^"]*rb-unrecorded/);
 });
 
-test('card 1 shows 1 not recorded yet badge when the hours are not recorded at all', () => {
-  const card = sectionOf(page({ hours_by_state: notRecorded('No run spans yet') }), 'rb-triage-hours');
-  assert.ok(card.includes('data-tip="No run spans yet"'));
+test('card 1 shows 1 not recorded yet badge when the board has no hours', () => {
+  const card = sectionOf(page({ hours_by_state: undefined }), 'rb-triage-hours');
+  assert.equal(count(card, '>not recorded yet</span>'), 1);
   assert.doesNotMatch(card, /<svg/);
+});
+
+test('card 2 names each problem by its kind and gives its cost in hours and minutes', () => {
+  const card = sectionOf(page(), 'rb-triage-problems');
+  assert.deepEqual(missing(card, ['Run idle: no worker held a claim for over 1 h', 'Blocked-by waits', 'False waits on Own overlap', 'Dead or reaped workers']), []);
+  assert.deepEqual(missing(card, ['3 h wall-h', '2 h task-h', '1 h 30 task-h', '1 h worker-h']), []);
+});
+
+test('card 2 names an unknown problem kind in words', () => {
+  const card = sectionOf(page({ problems: [{ ...PROBLEMS[0], kind: 'new_kind_of_cost' }] }), 'rb-triage-problems');
+  assert.ok(card.includes('new kind of cost'));
 });
 
 test('card 2 ranks each problem with its unit, evidence, prevention tags and deep-dive link', () => {
   const card = sectionOf(page(), 'rb-triage-problems');
-  assert.deepEqual(missing(card, ['3.0 wall-h', '2.0 task-h', '1.5 task-h', '1.0 worker-h', '4 tasks waited for a blocker']), []);
+  assert.ok(card.includes('4 tasks, worst T-2 at 2 h 30'));
   assert.deepEqual(missing(card, ['>operator</span>', '>orchestrator</span>', '>capacity</span>', '>dependency</span>', '>ticket-writer</span>']), []);
   assert.deepEqual(attributeValues(card, 'data-dive'), ['chain:longest', 'file:crates/horch/ui/app.js', 'task:T-4']);
 });
@@ -148,7 +167,8 @@ test('card 3 shows the 5 went-well rows with counts, the best fan-out link and t
 });
 
 test('card 3 omits the fan-out row when there is none and shows no percent when 0 tasks finished', () => {
-  const none = { ...WENT_WELL, done: 0, one_attempt: 0, no_failed_step: 0, parallel_waves: { full: 0, total: 0, widest: null }, best_clean_fanout: null, on_or_under_estimate: { recorded: true, value: 0 } };
+  const zero = share(0, 0, null);
+  const none = { one_attempt: zero, no_failed_step: zero, parallel_waves: { full: 0, total: 0, widest: null }, best_clean_fanout: null, on_or_under_estimate: recorded(zero) };
   const card = sectionOf(page({ went_well: none }), 'rb-triage-well');
   assert.ok(card.includes('0 of 0'));
   assert.doesNotMatch(card, /%|NaN|Infinity|undefined|group:/);
@@ -189,7 +209,13 @@ test('the lanes draw 1 header per lane, a dive link to each contended resource a
   const markup = lanes.render(partWith(), {});
   assert.match(markup, /<svg[^>]*class="rb-svg"/);
   assert.deepEqual(attributeValues(markup, 'data-dive'), [`file:crates/${escaped(HOSTILE)}/app.js`, 'task:T-1', 'task:T-2', 'group:G1', 'task:T-4']);
-  assert.ok(markup.includes('no contention'));
+  assert.ok(markup.includes('no contended file'));
+});
+
+test('a folded fan-out lane item names its task count', () => {
+  const markup = lanes.render(partWith(), {});
+  assert.ok(markup.includes('4 tasks folded'));
+  assert.equal(count(markup, 'tasks folded'), 2);
 });
 
 test('the lanes colour each wait by cause and hatch the landing segment with an SVG pattern', () => {
@@ -247,3 +273,31 @@ test('no hostile text reaches the markup unescaped', () => {
 });
 
 const escaped = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+const triagePart = (name, state = {}) => partOf(fixture(name), { mode: 'triage', chain: true, ...state });
+const renderTriage = name => () => triage.render(triagePart(name), {});
+
+test('the Triage verdict renders the real active board JSON clean, with hours, went-well counts and named problems', () => {
+  const html = assertCleanRender(renderTriage('board-active.json'));
+  const hours = sectionOf(html, 'rb-triage-hours');
+  assert.deepEqual(missing(hours, ['5 h 10 elapsed', '<b>5 h</b>', '<b>10 min</b>']), []);
+  assert.doesNotMatch(hours, />not recorded yet<\/span> *<\/p>/);
+  assert.deepEqual(missing(sectionOf(html, 'rb-triage-well'), ['6 of 6', '100%', 'G1 ×3', 'Write skill', 'rust-developer']), []);
+  const problems = sectionOf(html, 'rb-triage-problems');
+  assert.deepEqual(missing(problems, ['Blocked-by waits', 'worst T-8 at 4 h 20', '9 h 40 task-h']), []);
+  assert.deepEqual(attributeValues(problems, 'data-dive'), ['chain:longest', 'task:T-9', 'file:src/skills.rs', 'task:T-8']);
+});
+
+test('the Triage lanes draw every real lane item with a dive link and a finite position', () => {
+  const html = assertCleanRender(renderTriage('board-active.json'));
+  const lanesMarkup = html.slice(html.indexOf('id="rb-triage-lanes"'));
+  assert.deepEqual(attributeValues(lanesMarkup, 'data-dive').filter(dive => !dive.startsWith('file:')).sort(), ['group:G1', 'task:T-1', 'task:T-6', 'task:T-7', 'task:T-8', 'task:T-9']);
+  assert.ok(count(lanesMarkup, 'class="rb-fill-work"') >= 1);
+  assert.ok(count(lanesMarkup, 'class="rb-fill-own"') >= 1);
+});
+
+test('the Triage verdict renders the real closed board JSON clean, with its idle problem and gap column', () => {
+  const html = assertCleanRender(renderTriage('board-closed.json'));
+  assert.ok(sectionOf(html, 'rb-triage-problems').includes('Run idle: no worker held a claim for over 1 h'));
+  assert.ok(html.includes('>15 h</text>'));
+});

@@ -35,7 +35,7 @@ export function render(part) {
 
 const chainToggle = shown =>
   `<button class="rb-small" data-action="run-chain" aria-pressed="${shown}">Longest chain: ${shown ? 'shown' : 'show'}</button>`;
-const chainIds = (data, shown) => shown ? data.chain ?? [] : [];
+const chainIds = (data, shown) => shown ? data.longest_chain ?? [] : [];
 
 export const swatch = fill => `<svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="5" class="${fill}"></circle></svg>`;
 const legendItem = ([label, fill]) => `<span>${swatch(fill)}${esc(label)}</span>`;
@@ -43,7 +43,7 @@ const legend = () => `<div class="rb-legend">${LEGEND.map(legendItem).join('')}<
 
 function diagram(data, milestones, chain) {
   const gaps = longGaps(data);
-  const scale = timeScale(ms(data.start), ms(data.end), gaps);
+  const scale = timeScale(ms(data.window.start), ms(data.window.end), gaps);
   const placed = placeLanes(data.lanes, scale);
   const backdrop = gaps.map(idleColumn(placed.height, scale)).join('') + milestones.map(milestoneMark(scale, placed.height)).join('');
   return `<div class="chart-scroll"><svg class="rb-svg" viewBox="0 0 ${WIDTH} ${placed.height}" role="group" aria-label="Timeline lanes">${HATCH}${backdrop}`
@@ -76,8 +76,16 @@ function positionOn(points, text) {
 
 const timeScale = (start, end, gaps) => positionOn.bind(null, breakpoints(start, end, gaps));
 
+const waitSegment = wait => ({ kind: 'wait', cause: wait.kind, start: wait.start, end: wait.end });
+const spanSegments = (kind, span) => span ? [{ kind, start: span.start, end: span.end }] : [];
+const bySegmentStart = (a, b) => ms(a.start) - ms(b.start);
+const segmentsOf = item =>
+  [...(item.waits ?? []).map(waitSegment), ...spanSegments('work', item.work), ...spanSegments('land', item.landing)].sort(bySegmentStart);
+const unitOf = item => ({ ...item, segments: segmentsOf(item) });
+
+const later = (a, b) => ms(a) >= ms(b) ? a : b;
 const unitStart = unit => unit.segments[0].start;
-const unitEnd = unit => unit.segments.at(-1).end;
+const unitEnd = unit => unit.segments.map(segment => segment.end).reduce(later);
 const hasSegments = unit => Boolean(unit.segments?.length);
 const byStart = (a, b) => ms(unitStart(a)) - ms(unitStart(b));
 const fitsAfter = x => end => end + 2 <= x;
@@ -103,7 +111,7 @@ const laneHeight = rowCount => Math.max(LANE_MIN, rowCount * (ROW + ROW_GAP) + 2
 const unitRow = top => ({ unit, row }) => ({ unit, y: top + LANE_PAD + row * (ROW + ROW_GAP) });
 
 function placeLane(scale, placed, lane) {
-  const pack = packRows(lane.units ?? [], scale);
+  const pack = packRows((lane.items ?? []).map(unitOf), scale);
   const entry = { lane, top: placed.bottom, height: laneHeight(pack.count), units: pack.rows.map(unitRow(placed.bottom)) };
   return { lanes: [...placed.lanes, entry], bottom: placed.bottom + entry.height };
 }
@@ -116,9 +124,12 @@ function placeLanes(lanes, scale) {
 }
 
 const shortName = name => name.length > NAME_CHARS ? `…${name.slice(-(NAME_CHARS - 1))}` : name;
-const headDetail = lane => lane.resource ? `${esc(fmtSeconds(lane.wait_s ?? 0))} wait` : `${(lane.units ?? []).length} units`;
+const NO_CONTENTION = 'no contended file';
+const itemCount = lane => (lane.items ?? []).length;
+const itemsText = lane => `${itemCount(lane)} ${itemCount(lane) === 1 ? 'item' : 'items'}`;
+const headDetail = lane => lane.resource ? `${esc(fmtSeconds(lane.wait_s ?? 0))} wait · ${itemsText(lane)}` : itemsText(lane);
 const headText = (lane, top) =>
-  `<text x="16" y="${top + 15}" class="rb-label-ink">${esc(shortName(lane.resource ?? lane.label ?? ''))}</text><text x="16" y="${top + 28}">${headDetail(lane)}</text>`;
+  `<text x="16" y="${top + 15}" class="rb-label-ink">${esc(shortName(lane.resource ?? NO_CONTENTION))}</text><text x="16" y="${top + 28}">${headDetail(lane)}</text>`;
 const headBox = (top, height) => `<rect class="rb-hit rb-fill-future" x="8" y="${top + 2}" width="${HEAD - 12}" height="${height - 4}" rx="6"></rect>`;
 const resourceTip = lane => `${lane.resource}\n${fmtSeconds(lane.wait_s ?? 0)} wait on it. Click for its deep dive.`;
 const resourceHead = ({ lane, top, height }) =>
@@ -136,10 +147,11 @@ const segmentBox = (segment, y, scale) =>
 const hatchOver = (segment, y, scale) => segment.kind === 'land' ? `<rect ${segmentBox(segment, y, scale)} fill="url(#rb-hatch)"></rect>` : '';
 const segmentMarkup = (y, scale) => segment => `<rect class="${segmentFill(segment)}" ${segmentBox(segment, y, scale)}></rect>${hatchOver(segment, y, scale)}`;
 
-const diveOf = unit => `${unit.kind === 'group' ? 'group' : 'task'}:${unit.id}`;
+const diveOf = unit => unit.link;
 const dimmed = (unit, chain) => chain.size && !chain.has(unit.id) ? ' class="rb-dim"' : '';
 const segmentName = segment => segment.cause ?? segment.kind;
-const unitName = unit => `${unit.id} ${unit.label ?? ''}`;
+const folded = unit => unit.count > 1 ? ` · ${unit.count} tasks folded; the fan-out dive lists each one` : '';
+const unitName = unit => `${unit.label}${folded(unit)}`;
 const unitTip = unit => `${unitName(unit)}\n${unit.segments.map(segmentName).join(' → ')}\nClick for its deep dive.`;
 const unitMarkup = (scale, chain) => ({ unit, y }) =>
   `<g${dimmed(unit, chain)} data-action="run-dive" data-dive="${esc(diveOf(unit))}" tabindex="0" role="button" aria-label="${esc(unitName(unit))}" data-tip="${esc(unitTip(unit))}">`

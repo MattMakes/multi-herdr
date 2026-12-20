@@ -623,7 +623,7 @@
           "kind": "blocked_by",
           "unit": "task-h",
           "duration_s": 34800,
-          "evidence": "5 tasks, worst T-8 at 15600 s",
+          "evidence": "5 tasks, worst T-8 at 4 h 20",
           "preventable_by": [
             "dependency"
           ],
@@ -633,7 +633,7 @@
           "kind": "ready_no_worker",
           "unit": "task-h",
           "duration_s": 33600,
-          "evidence": "5 tasks, worst T-9 at 19800 s",
+          "evidence": "5 tasks, worst T-9 at 5 h 30",
           "preventable_by": [
             "unknown"
           ],
@@ -643,7 +643,7 @@
           "kind": "false_waits",
           "unit": "task-h",
           "duration_s": 9000,
-          "evidence": "2 tasks, worst T-5 at 6000 s",
+          "evidence": "2 tasks, worst T-5 at 1 h 40",
           "preventable_by": [
             "dependency",
             "ticket-writer"
@@ -654,7 +654,7 @@
           "kind": "dead_workers",
           "unit": "worker-h",
           "duration_s": 2400,
-          "evidence": "1 tasks lost a worker, worst T-8 at 2400 s",
+          "evidence": "1 tasks lost a worker, worst T-8 at 40 min",
           "preventable_by": [
             "orchestrator",
             "capacity"
@@ -746,38 +746,27 @@
               {
                 "id": "G1",
                 "label": "G1 x3",
-                "tasks": [
-                  "00000002-0000-4000-8000-000000000003",
-                  "00000002-0000-4000-8000-000000000004",
-                  "00000002-0000-4000-8000-000000000005"
-                ],
+                "link": "group:G1",
+                "count": 3,
                 "folded_waits": 6,
                 "waits": [
                   {
                     "kind": "blocked_by",
                     "start": "2026-12-01T10:00:00Z",
                     "end": "2026-12-01T10:30:00Z",
-                    "duration_s": 1800,
-                    "holders": [
-                      "00000002-0000-4000-8000-000000000001"
-                    ]
+                    "duration_s": 1800
                   },
                   {
                     "kind": "no_worker",
                     "start": "2026-12-01T10:30:00Z",
                     "end": "2026-12-01T10:40:00Z",
-                    "duration_s": 600,
-                    "holders": []
+                    "duration_s": 600
                   },
                   {
                     "kind": "own_overlap",
                     "start": "2026-12-01T10:40:00Z",
                     "end": "2026-12-01T12:20:00Z",
-                    "duration_s": 6000,
-                    "holders": [
-                      "00000002-0000-4000-8000-000000000003",
-                      "00000002-0000-4000-8000-000000000004"
-                    ]
+                    "duration_s": 6000
                   }
                 ],
                 "work": {
@@ -796,9 +785,8 @@
               {
                 "id": "00000002-0000-4000-8000-000000000001",
                 "label": "T-1",
-                "tasks": [
-                  "00000002-0000-4000-8000-000000000001"
-                ],
+                "link": "task:T-1",
+                "count": 1,
                 "folded_waits": 0,
                 "waits": [],
                 "work": {
@@ -811,17 +799,15 @@
               {
                 "id": "00000002-0000-4000-8000-000000000006",
                 "label": "T-6",
-                "tasks": [
-                  "00000002-0000-4000-8000-000000000006"
-                ],
+                "link": "task:T-6",
+                "count": 1,
                 "folded_waits": 0,
                 "waits": [
                   {
                     "kind": "no_worker",
                     "start": "2026-12-01T10:00:00Z",
                     "end": "2026-12-01T13:20:00Z",
-                    "duration_s": 12000,
-                    "holders": []
+                    "duration_s": 12000
                   }
                 ],
                 "work": {
@@ -834,19 +820,15 @@
               {
                 "id": "00000002-0000-4000-8000-000000000007",
                 "label": "T-7",
-                "tasks": [
-                  "00000002-0000-4000-8000-000000000007"
-                ],
+                "link": "task:T-7",
+                "count": 1,
                 "folded_waits": 0,
                 "waits": [
                   {
                     "kind": "blocked_by",
                     "start": "2026-12-01T10:00:00Z",
                     "end": "2026-12-01T13:50:00Z",
-                    "duration_s": 13800,
-                    "holders": [
-                      "00000002-0000-4000-8000-000000000006"
-                    ]
+                    "duration_s": 13800
                   }
                 ],
                 "work": {
@@ -859,19 +841,15 @@
               {
                 "id": "00000002-0000-4000-8000-000000000008",
                 "label": "T-8",
-                "tasks": [
-                  "00000002-0000-4000-8000-000000000008"
-                ],
+                "link": "task:T-8",
+                "count": 1,
                 "folded_waits": 0,
                 "waits": [
                   {
                     "kind": "blocked_by",
                     "start": "2026-12-01T10:00:00Z",
                     "end": "2026-12-01T14:20:00Z",
-                    "duration_s": 15600,
-                    "holders": [
-                      "00000002-0000-4000-8000-000000000007"
-                    ]
+                    "duration_s": 15600
                   }
                 ],
                 "work": {
@@ -884,17 +862,15 @@
               {
                 "id": "00000002-0000-4000-8000-000000000009",
                 "label": "T-9",
-                "tasks": [
-                  "00000002-0000-4000-8000-000000000009"
-                ],
+                "link": "task:T-9",
+                "count": 1,
                 "folded_waits": 0,
                 "waits": [
                   {
                     "kind": "no_worker",
                     "start": "2026-12-01T10:00:00Z",
                     "end": "2026-12-01T15:30:00Z",
-                    "duration_s": 19800,
-                    "holders": []
+                    "duration_s": 19800
                   }
                 ],
                 "work": null,
@@ -903,9 +879,8 @@
               {
                 "id": "00000002-0000-4000-8000-000000000010",
                 "label": "T-10",
-                "tasks": [
-                  "00000002-0000-4000-8000-000000000010"
-                ],
+                "link": "task:T-10",
+                "count": 1,
                 "folded_waits": 0,
                 "waits": [],
                 "work": null,
