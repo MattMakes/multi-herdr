@@ -39,7 +39,7 @@ Decisions that hold across modules:
 - Every child process gets a scrubbed environment, and none receives `ANTHROPIC_API_KEY` ([ADR 0064](../../docs/adr/0064-child-processes-get-a-scrubbed-environment.md), [ADR 0008](../../docs/adr/0008-no-child-process-receives-anthropic-api-key.md))
 - Identifiers are typed values from `ids` ([ADR 0074](../../docs/adr/0074-identifiers-are-typed-values-with-fixed-formats.md))
 - The sweep removes state only when its owner is provably gone ([ADR 0079](../../docs/adr/0079-the-sweep-removes-state-only-when-its-owner-is-provably-gone.md))
-- Every command that starts an agent CLI, `git` over the network or a probe runs without the `FORBIDDEN_ENV` keys, also outside a launch: session discovery, the updater, a quota probe, `codex queue`. Each such place has a `mut_09_*` test
+- Every command that starts an agent CLI, `git` over the network or a probe runs without the `FORBIDDEN_ENV` keys, also outside a launch: session discovery, the updater, a quota probe, `codex queue`, the operator-session summarizer. Each such place has a `mut_09_*` test
 - A new field of `Teammate` needs a row in 3 tables, and their tests do not compile without it: `every_field` and the JSON round trip in `src/roster/teammate.rs`, and the owner table of `merge` in `src/routing/decision.rs`. `persona` is the only field that serde skips
 - Session records stay byte-compatible with older horch versions ([ADR 0048](../../docs/adr/0048-session-records-stay-byte-compatible-with-older-horch-versions.md))
 - A skill bundle closes only over skill links that set `class: gating` explicitly and are not `conflicts_with` (`skills/resolution.rs` `close_over_gating`, [ADR 0224](../../docs/adr/0224-skill-bundles-close-over-explicit-gating-edges.md))
