@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -5,8 +6,10 @@ use std::process::ExitCode;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use horch_core::clock;
+use horch_core::langrules::candidates;
 use horch_core::langrules::evidence::{self, Event, EventKind, Summary};
 use horch_core::langrules::injections::{self, Injection};
+use horch_core::langrules::lessons::{self, Import, Lesson};
 use horch_core::langrules::mirror::{self, SyncReport};
 use horch_core::langrules::rule::{self, Level, Rule, State};
 use horch_core::langrules::select::{select, Scope, MAX_WORKSPACE_PATHS};
@@ -97,6 +100,39 @@ pub enum RulesCommand {
         #[arg(long)]
         remove: bool,
     },
+    /// Write each lesson of a lessons.json as a proposal. A proposal is not
+    /// delivered until the operator approves it.
+    ImportLessons {
+        #[arg(long)]
+        lessons: PathBuf,
+        /// A candidate file of a lane. The detects key comes from it.
+        #[arg(long)]
+        candidates: Vec<PathBuf>,
+        #[arg(long, value_parser = ["user", "project"], default_value = "user")]
+        level: String,
+        #[arg(long)]
+        run: Option<String>,
+        #[arg(long, value_parser = ["humanize-code", "retro"], default_value = "humanize-code")]
+        from: String,
+    },
+    /// The proposals of both stores that wait for approval.
+    Pending {
+        #[arg(long)]
+        run: Option<String>,
+    },
+    /// Make each proposal an active rule, or the new text of the rule it
+    /// replaces.
+    Approve {
+        #[arg(required = true)]
+        ids: Vec<String>,
+    },
+    /// Delete each proposal. Its text is not proposed again.
+    Decline {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        #[arg(long)]
+        reason: Option<String>,
+    },
 }
 
 struct AddArgs {
@@ -105,6 +141,14 @@ struct AddArgs {
     language: Option<String>,
     paths: Vec<String>,
     id: Option<String>,
+}
+
+struct ImportArgs {
+    lessons: PathBuf,
+    candidates: Vec<PathBuf>,
+    level: Level,
+    run: Option<String>,
+    from: String,
 }
 
 const BY_OPERATOR: &str = "operator";
@@ -118,6 +162,7 @@ pub fn run(ctx: &RuntimeContext, command: RulesCommand) -> Result<ExitCode> {
             | RulesCommand::Archive { .. }
             | RulesCommand::Restore { .. }
             | RulesCommand::Remove { .. }
+            | RulesCommand::Approve { .. }
     );
     let code = handle(ctx, &stores, command)?;
     if changes_a_store {
@@ -169,6 +214,27 @@ fn handle(ctx: &RuntimeContext, stores: &Stores, command: RulesCommand) -> Resul
         RulesCommand::Restore { id } => set_state(stores, &id, State::Active, None, "restored"),
         RulesCommand::Remove { id } => remove(stores, &id),
         RulesCommand::Sync { remove } => sync(ctx, stores, remove),
+        RulesCommand::ImportLessons {
+            lessons,
+            candidates,
+            level,
+            run,
+            from,
+        } => import_lessons(
+            stores,
+            &ImportArgs {
+                lessons,
+                candidates,
+                level: level_of(&level),
+                run,
+                from,
+            },
+        ),
+        RulesCommand::Pending { run: _ } => Ok(pending(stores)),
+        RulesCommand::Approve { ids } => each_proposal(stores, &ids, |p| approve(stores, p)),
+        RulesCommand::Decline { ids, reason } => {
+            each_proposal(stores, &ids, |p| decline(stores, p, reason.clone()))
+        }
     }
 }
 
@@ -391,12 +457,218 @@ fn stored(stores: &Stores, id: &str) -> Result<Rule> {
 }
 
 fn record(root: &Path, id: &str, kind: EventKind) -> Result<()> {
+    record_in_run(root, id, None, kind)
+}
+
+fn record_in_run(root: &Path, id: &str, run: Option<String>, kind: EventKind) -> Result<()> {
     let event = Event {
         at: clock::now_stamp(),
-        run: None,
+        run,
         kind,
     };
     evidence::append(root, id, &event)
+}
+
+fn read_text(path: &Path) -> Result<String> {
+    fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
+}
+
+fn import_lessons(stores: &Stores, args: &ImportArgs) -> Result<ExitCode> {
+    let root = stores.write_root(args.level)?;
+    let lessons = lessons::parse(&read_text(&args.lessons)?)
+        .with_context(|| format!("reading {}", args.lessons.display()))?;
+    let mut found = Vec::new();
+    for path in &args.candidates {
+        found.extend(
+            candidates::parse(&read_text(path)?)
+                .with_context(|| format!("reading {}", path.display()))?,
+        );
+    }
+    let declined = declined_shas(root, &lessons)?;
+    let plan = lessons::plan(&lessons, &found, &stores.load(), &declined, args.level);
+    let mut failed = false;
+    for (lesson, step) in lessons.iter().zip(plan) {
+        let (line, ok) = import_one(root, lesson, step, args);
+        failed |= !ok;
+        output::println(&line);
+    }
+    Ok(if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn declined_shas(root: &Path, lessons: &[Lesson]) -> Result<BTreeSet<String>> {
+    let mut shas = BTreeSet::new();
+    for lesson in lessons {
+        for event in evidence::read(root, &lessons::rule_id(lesson))?.events {
+            if let EventKind::Declined { text_sha, .. } = event.kind {
+                shas.insert(text_sha);
+            }
+        }
+    }
+    Ok(shas)
+}
+
+fn import_one(root: &Path, lesson: &Lesson, step: Import, args: &ImportArgs) -> (String, bool) {
+    match step {
+        Import::Propose(rule) => match propose(root, lesson, &rule, args) {
+            Ok(()) if rule.replaces.is_some() => (
+                format!("proposed {} (new text for the active rule)", rule.id),
+                true,
+            ),
+            Ok(()) => (format!("proposed {}", rule.id), true),
+            Err(e) => (format!("error {}: {e:#}", rule.id), false),
+        },
+        Import::Skip { id, reason } => (format!("skipped {id}: {reason}"), true),
+        Import::Error { id, error } => (format!("error {id}: {error}"), false),
+    }
+}
+
+fn propose(root: &Path, lesson: &Lesson, rule: &Rule, args: &ImportArgs) -> Result<()> {
+    let written = store::write_rule(root, rule)?;
+    record_in_run(
+        root,
+        &written.id,
+        args.run.clone(),
+        EventKind::Created {
+            from: args.from.clone(),
+            candidates: lesson.candidates.clone(),
+            lanes: lesson.lanes.clone(),
+            text_sha: written.text_sha,
+        },
+    )
+}
+
+fn pending(stores: &Stores) -> ExitCode {
+    let proposals: Vec<Rule> = stores
+        .load()
+        .into_iter()
+        .filter(|r| r.state == State::Proposed)
+        .collect();
+    if proposals.is_empty() {
+        output::println("nothing waits for approval");
+        return ExitCode::SUCCESS;
+    }
+    for rule in &proposals {
+        let what = if rule.replaces.is_some() {
+            "new text"
+        } else {
+            "new rule"
+        };
+        output::println(&format!(
+            "{} ({}, {}) {what}: {}",
+            rule.id,
+            rule.level.as_str(),
+            language_of(rule),
+            rule.title
+        ));
+    }
+    output::println("Approve: horch rules approve <id>...   Decline: horch rules decline <id>...");
+    ExitCode::SUCCESS
+}
+
+fn each_proposal(
+    stores: &Stores,
+    ids: &[String],
+    act: impl Fn(Rule) -> Result<()>,
+) -> Result<ExitCode> {
+    for (done, id) in ids.iter().enumerate() {
+        let found = stores
+            .load()
+            .into_iter()
+            .find(|r| &r.id == id && r.state == State::Proposed);
+        let Some(proposal) = found else {
+            bail!("{}", no_proposal(id, &ids[..done]));
+        };
+        act(proposal)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn no_proposal(id: &str, done: &[String]) -> String {
+    let message = format!("no proposal '{id}'; list them with horch rules pending");
+    if done.is_empty() {
+        message
+    } else {
+        format!("{message} (done before it: {})", done.join(", "))
+    }
+}
+
+fn approve(stores: &Stores, proposal: Rule) -> Result<()> {
+    let root = stores.root_of(&proposal);
+    let id = proposal.id.clone();
+    let source = proposal.source.clone();
+    match proposal.replaces.clone() {
+        None => {
+            store::write_rule(
+                root,
+                &Rule {
+                    state: State::Active,
+                    ..proposal
+                },
+            )?;
+            remove_proposal(&source)?;
+            record(
+                root,
+                &id,
+                EventKind::State {
+                    to: State::Active.as_str().into(),
+                    by: BY_OPERATOR.into(),
+                    reason: None,
+                },
+            )?;
+        }
+        Some(target) => replace_text(stores, &target, proposal)?,
+    }
+    output::println(&format!("approved {id}"));
+    Ok(())
+}
+
+fn replace_text(stores: &Stores, target: &str, proposal: Rule) -> Result<()> {
+    let current = stores
+        .load()
+        .into_iter()
+        .find(|r| r.id == target && r.level == proposal.level && r.state != State::Proposed)
+        .with_context(|| format!("no rule '{target}'; list rules with horch rules list"))?;
+    let root = stores.root_of(&current);
+    let written = store::write_rule(
+        root,
+        &Rule {
+            title: proposal.title,
+            body: proposal.body,
+            replaces: None,
+            ..current
+        },
+    )?;
+    remove_proposal(&proposal.source)?;
+    record(
+        root,
+        target,
+        EventKind::Reworded {
+            text_sha: written.text_sha,
+            by: BY_OPERATOR.into(),
+        },
+    )
+}
+
+fn decline(stores: &Stores, proposal: Rule, reason: Option<String>) -> Result<()> {
+    remove_proposal(&proposal.source)?;
+    record(
+        stores.root_of(&proposal),
+        &proposal.id,
+        EventKind::Declined {
+            text_sha: proposal.text_sha,
+            reason,
+        },
+    )?;
+    output::println(&format!("declined {}", proposal.id));
+    Ok(())
+}
+
+fn remove_proposal(source: &Path) -> Result<()> {
+    fs::remove_file(source).with_context(|| format!("removing {}", source.display()))
 }
 
 struct Stores {

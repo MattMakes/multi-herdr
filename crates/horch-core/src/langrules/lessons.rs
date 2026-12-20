@@ -26,7 +26,7 @@ pub struct Lesson {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Import {
-    Propose(Rule),
+    Propose(Box<Rule>),
     Skip { id: String, reason: String },
     Error { id: String, error: String },
 }
@@ -124,7 +124,7 @@ fn decide(mut rule: Rule, in_store: &[&Rule], declined: &BTreeSet<String>) -> Im
         return skip("already proposed");
     }
     rule.replaces = current.map(|r| r.id.clone());
-    Import::Propose(rule)
+    Import::Propose(Box::new(rule))
 }
 
 fn detects(lesson: &Lesson, candidates: &[Candidate]) -> Vec<String> {
@@ -172,7 +172,12 @@ mod tests {
     }
 
     fn proposal() -> Rule {
-        to_rule(&lesson(), &candidates::parse(CANDIDATES).unwrap(), Level::User).unwrap()
+        to_rule(
+            &lesson(),
+            &candidates::parse(CANDIDATES).unwrap(),
+            Level::User,
+        )
+        .unwrap()
     }
 
     fn planned(existing: &[Rule], declined: &BTreeSet<String>) -> Import {
@@ -205,7 +210,10 @@ mod tests {
         assert_eq!(rule.replaces, None);
         assert_eq!(rule.title, "Give each function 1 job.");
         assert_eq!(rule.body, BODY);
-        assert_eq!(rule.extra.get("check").and_then(|v| v.as_str()), Some("S:two-jobs"));
+        assert_eq!(
+            rule.extra.get("check").and_then(|v| v.as_str()),
+            Some("S:two-jobs")
+        );
         assert!(!rule.text_sha.is_empty());
     }
 
@@ -267,7 +275,10 @@ mod tests {
 
     #[test]
     fn a_new_lesson_is_proposed() {
-        assert_eq!(planned(&[], &BTreeSet::new()), Import::Propose(proposal()));
+        assert_eq!(
+            planned(&[], &BTreeSet::new()),
+            Import::Propose(Box::new(proposal()))
+        );
     }
 
     #[test]

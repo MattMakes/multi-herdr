@@ -34,6 +34,8 @@ mod roster_resilience;
 mod rules_claim;
 #[path = "rules_cli.rs"]
 mod rules_cli;
+#[path = "rules_proposals.rs"]
+mod rules_proposals;
 #[path = "self_update_cli.rs"]
 mod self_update_cli;
 #[path = "skills_cli.rs"]
