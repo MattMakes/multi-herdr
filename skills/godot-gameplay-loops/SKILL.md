@@ -92,10 +92,16 @@ Do not repeat their content here. Read them when the loop needs them.
 | Many-enemy performance, pools, MultiMesh | `godot-optimization` |
 | Counters, timers and progress bars on screen | `godot-hud-system` |
 | The genre around the loop: core loop, systems, scene tree | `godot-genre-blueprints` |
+| Raycasts and shape queries for look-at triggers and checkpoints | `godot-physics-system` |
+| Noise setup for harvest node clusters | `godot-procedural-generation` |
+| The screen effect that shows ghost form | `godot-shader-basics` |
+| Server-checked races, waves and secrets when the loop runs online | `godot-multiplayer-sync` |
 
 ## Prove the loop
 
 > proof: headless-run: `scripts/godot/gameplay_scenarios.py` runs the checks of every reference in the gate, the 3D pickup, harvest node and ghost included. Feel (ghost smoothness, respawn pacing): proof: not run (needs a human play test).
+
+That script and its fixture are in the repository that ships this skill (multi-herdr), not in a game project or this skill folder. To run them alone from the root of a multi-herdr checkout: `python3 scripts/godot/gameplay_scenarios.py godot-gameplay-loops`. It exits 0 and prints `scenario: N of N checks pass`; with no Godot on the machine it prints `skipped: no Godot` and exits 0, which is not a pass. In a game project, use the headless check below.
 
 A loop is done when a headless script drives it and checks the result. The
 manager is a plain `Node`, so a `SceneTree` script can create it, call its
@@ -126,3 +132,11 @@ build (for example, a corpse run or a plain checkpoint respawn), choose the
 simpler variant, build it, and send one `QUESTION:` to the orchestrator that
 names the other variant. Do not wait for the answer before you build the
 simpler one.
+
+Finish every loop task with these steps:
+
+1. Run the headless loop check from Prove the loop and read its exit code.
+2. Run the project parse check of `godot-build-verify`.
+3. Write the `DONE:` report: the loop and variant built, the check command
+   and its result (pass, fail, or `skipped: no Godot`, which is not a pass),
+   and the feel items as not run.

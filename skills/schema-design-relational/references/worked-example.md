@@ -29,6 +29,8 @@ A small business-to-business invoicing service. It runs on PostgreSQL 19.
 ### Resulting model
 
 ```sql
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+
 CREATE TABLE tenants (
   tenant_id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   name        text NOT NULL,
@@ -100,7 +102,7 @@ CREATE TABLE invoice_audit (
 );
 ```
 
-`WITHOUT OVERLAPS` on a key that also has plain `bigint` columns needs the `btree_gist` extension in PostgreSQL. (inference from the PostgreSQL index rules; [RD-S20] documents the key form.)
+`WITHOUT OVERLAPS` on a key that also has plain `bigint` columns needs the `btree_gist` extension, so the DDL creates it first. The DDL above loads into an empty PostgreSQL 19.0 database, and a second price row whose `valid` range overlaps the first is rejected by `product_prices_pkey`. The key is enforced with a GiST index, whose equality columns are range types only unless `btree_gist` is installed ([RD-S20], `UNIQUE` table constraint).
 Row-level security is enabled and forced on every table with a `tenant_id`, and the service connects as a role that is not the table owner (D48).
 The custom-field values are checked in the access layer against `custom_field_definitions`, because the database does not type `jsonb` keys (D42 option A).
 The model is an (inference) built from the statements above. No source describes this application.

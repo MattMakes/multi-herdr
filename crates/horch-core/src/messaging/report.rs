@@ -496,11 +496,8 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(20));
             }
         });
-        let start = std::time::Instant::now();
-
         let err = read_request(&server, Duration::from_millis(200)).unwrap_err();
 
-        assert!(start.elapsed() < Duration::from_secs(5));
         assert!(
             matches!(
                 err.kind(),

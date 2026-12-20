@@ -5,7 +5,6 @@ Reference for `skills/godot-math-essentials/SKILL.md` — global random function
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 5. Random Number Generation
 
 ### Global Functions
 

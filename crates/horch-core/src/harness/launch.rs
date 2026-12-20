@@ -42,6 +42,98 @@ pub fn refusal_on_hc(kind: HarnessKind) -> Option<String> {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostCliReads {
+    pub links: Vec<PathBuf>,
+    pub targets: Vec<PathBuf>,
+}
+
+const MAX_LINK_HOPS: usize = 40;
+
+pub fn host_cli_reads(
+    backend: crate::runtime::Backend,
+    bins: &HarnessBins,
+    path: Option<&std::ffi::OsStr>,
+    pathext: Option<&str>,
+) -> HostCliReads {
+    let clis = match backend {
+        crate::runtime::Backend::Herdr => vec![&bins.herdr],
+        crate::runtime::Backend::Hc => vec![&bins.hc, &bins.herdr_app],
+    };
+    let mut reads = HostCliReads::default();
+    for found in clis
+        .into_iter()
+        .filter_map(|bin| locate_cli(bin, path, pathext))
+    {
+        reads.follow(found);
+    }
+    reads
+}
+
+fn locate_cli(
+    bin: &Path,
+    path: Option<&std::ffi::OsStr>,
+    pathext: Option<&str>,
+) -> Option<PathBuf> {
+    let found = if bin.is_absolute() {
+        bin.to_path_buf()
+    } else {
+        crate::runtime::process::which(path, pathext, bin.to_str()?)?
+    };
+    found.is_absolute().then_some(found)
+}
+
+impl HostCliReads {
+    fn follow(&mut self, start: PathBuf) {
+        let mut pending = start;
+        for _ in 0..MAX_LINK_HOPS {
+            let Some((link, resolved)) = first_link(&pending) else {
+                break;
+            };
+            push_new(&mut self.links, link);
+            pending = resolved;
+        }
+        if let Ok(real) = std::fs::canonicalize(&pending) {
+            let target = app_bundle(&real).unwrap_or(real);
+            push_new(&mut self.targets, target);
+        }
+    }
+}
+
+fn first_link(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    let mut prefix = PathBuf::new();
+    let mut rest = path.components();
+    while let Some(component) = rest.next() {
+        match component {
+            std::path::Component::ParentDir => {
+                prefix.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => prefix.push(other),
+        }
+        if let Ok(target) = std::fs::read_link(&prefix) {
+            let base = prefix.parent().unwrap_or(Path::new("/"));
+            let mut resolved = base.join(target);
+            resolved.extend(rest);
+            return Some((prefix, resolved));
+        }
+    }
+    None
+}
+
+fn app_bundle(real: &Path) -> Option<PathBuf> {
+    real.ancestors()
+        .filter(|dir| dir.extension().is_some_and(|ext| ext == "app"))
+        .last()
+        .map(Path::to_path_buf)
+}
+
+fn push_new(list: &mut Vec<PathBuf>, path: PathBuf) {
+    if !list.contains(&path) {
+        list.push(path);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct LaunchEnv {
     pub bins: HarnessBins,
@@ -58,10 +150,12 @@ pub struct LaunchEnv {
     pub ledger_dir: Option<PathBuf>,
     pub backend: crate::runtime::Backend,
     pub host_sockets: Vec<PathBuf>,
+    pub host_cli_reads: HostCliReads,
     pub report_socket: Option<PathBuf>,
     pub broker_socket: Option<PathBuf>,
     pub skill_bundle: Option<PathBuf>,
     pub roster_dir: Option<PathBuf>,
+    pub handoff_dir: Option<PathBuf>,
     pub claude_config_dir: Option<PathBuf>,
     pub claude_managed_settings: Option<PathBuf>,
     pub workdir: Option<PathBuf>,
@@ -111,10 +205,17 @@ impl LaunchEnv {
             ledger_dir: ctx.paths.ledger_db.parent().map(Path::to_path_buf),
             backend: ctx.herdr.backend,
             host_sockets,
+            host_cli_reads: host_cli_reads(
+                ctx.herdr.backend,
+                &ctx.bins.harness,
+                ctx.inherited.path.as_deref(),
+                ctx.inherited.pathext.as_deref(),
+            ),
             report_socket: None,
             broker_socket: None,
             skill_bundle: None,
             roster_dir: ctx.bins.roster_override.clone(),
+            handoff_dir: None,
             claude_config_dir: ctx.inherited.claude_config_dir.clone(),
             claude_managed_settings: Some(ctx.paths.claude_managed_settings.clone()),
             workdir: ctx.paths.cwd.clone(),
@@ -139,10 +240,12 @@ impl LaunchEnv {
             ledger_dir: None,
             backend: crate::runtime::Backend::Herdr,
             host_sockets: Vec::new(),
+            host_cli_reads: HostCliReads::default(),
             report_socket: None,
             broker_socket: None,
             skill_bundle: None,
             roster_dir: None,
+            handoff_dir: None,
             claude_config_dir: None,
             claude_managed_settings: None,
             workdir: Some(PathBuf::from("/workdir")),
@@ -579,6 +682,11 @@ fn launch_command(
     {
         env.roster_dir = Some(PathBuf::from(dir));
     }
+    env.handoff_dir = req
+        .child_env
+        .iter()
+        .rfind(|(key, value)| key == "HORCH_HANDOFF" && !value.is_empty())
+        .and_then(|(_, file)| Path::new(file).parent().map(Path::to_path_buf));
     let tagged_prompt = if req.teammate.agent == HarnessKind::Codex && !req.session.is_resume() {
         req.record.as_ref().map(|r| {
             format!(
@@ -1144,6 +1252,116 @@ mod tests {
                 .unwrap(),
             source: "bundled".into(),
             policy: crate::skills::activation::InvocationPolicy::Explicit,
+        }
+    }
+
+    #[cfg(unix)]
+    struct HostTree {
+        _tmp: tempfile::TempDir,
+        root: PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl HostTree {
+        fn new() -> HostTree {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = std::fs::canonicalize(tmp.path()).unwrap();
+            let tree = HostTree { _tmp: tmp, root };
+            tree.program("share/herdr-core/active/Herdr Core.app/Contents/MacOS/herdr-core");
+            tree.program("apps/Herdr.app/Contents/MacOS/Herdr");
+            tree.program("cellar/herdr/bin/herdr");
+            tree.program("bin/other");
+            tree.link(
+                "share/herdr-core/current",
+                &tree.at("share/herdr-core/active/Herdr Core.app"),
+            );
+            tree.link(
+                "bin/hc",
+                &tree.at("share/herdr-core/current/Contents/MacOS/herdr-core"),
+            );
+            tree.link(
+                "bin/herdr-app",
+                Path::new("../apps/Herdr.app/Contents/MacOS/Herdr"),
+            );
+            tree.link("bin/herdr", Path::new("../cellar/herdr/bin/herdr"));
+            tree
+        }
+
+        fn at(&self, rel: &str) -> PathBuf {
+            self.root.join(rel)
+        }
+
+        fn program(&self, rel: &str) {
+            let path = self.at(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "#!/bin/sh\n").unwrap();
+            crate::runtime::process::make_executable(&path).unwrap();
+        }
+
+        fn link(&self, rel: &str, target: &Path) {
+            std::os::unix::fs::symlink(target, self.at(rel)).unwrap();
+        }
+
+        fn reads(&self, backend: crate::runtime::Backend) -> HostCliReads {
+            let path = std::env::join_paths([self.at("bin")]).unwrap();
+            let bins = HarnessBins::resolve(&BinOverrides::default(), Some(&path), None);
+            host_cli_reads(backend, &bins, Some(&path), None)
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hc_reads_follow_every_link_of_hc_and_herdr_app_to_their_app_bundles() {
+        let tree = HostTree::new();
+        let reads = tree.reads(crate::runtime::Backend::Hc);
+        assert_eq!(
+            reads.links,
+            vec![
+                tree.at("bin/hc"),
+                tree.at("share/herdr-core/current"),
+                tree.at("bin/herdr-app"),
+            ]
+        );
+        assert_eq!(
+            reads.targets,
+            vec![
+                tree.at("share/herdr-core/active/Herdr Core.app"),
+                tree.at("apps/Herdr.app"),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn herdr_reads_cover_only_the_herdr_link_and_its_binary() {
+        let tree = HostTree::new();
+        let reads = tree.reads(crate::runtime::Backend::Herdr);
+        assert_eq!(reads.links, vec![tree.at("bin/herdr")]);
+        assert_eq!(reads.targets, vec![tree.at("cellar/herdr/bin/herdr")]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_file_resolves_with_no_trailing_separator() {
+        let tree = HostTree::new();
+        let (link, resolved) = first_link(&tree.at("bin/herdr")).unwrap();
+        assert_eq!(link, tree.at("bin/herdr"));
+        assert_eq!(
+            resolved.as_os_str(),
+            tree.at("bin/../cellar/herdr/bin/herdr").as_os_str()
+        );
+    }
+
+    #[test]
+    fn a_host_cli_that_is_not_installed_adds_no_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = std::env::join_paths([tmp.path()]).unwrap();
+        let bins = HarnessBins::resolve(&BinOverrides::default(), Some(&path), None);
+        for backend in [crate::runtime::Backend::Hc, crate::runtime::Backend::Herdr] {
+            assert_eq!(
+                host_cli_reads(backend, &bins, Some(&path), None),
+                HostCliReads::default()
+            );
         }
     }
 

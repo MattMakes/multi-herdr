@@ -7,7 +7,7 @@ description: Use when you changed C++, Build.cs, Target.cs, .uproject or .uplugi
 
 The loop every Unreal Engine implementer runs before `DONE:`: find the engine, build the one target that the change touches, run the automation tests that cover the change, read the logs, and report exact results. "It compiles" is not done. A `DONE:` names the target, the configuration, the automation filter, and the result.
 
-Command lines and the evidence for each flag are in `references/commands.md`. The flags were checked against Epic's UE 5.8 documentation; 5.8 is the latest release on 2026-10-04 (hotfix 5.8.3). A flag marked "unverified on 5.8" there came from upstream or community sources only. Use it, and if it fails, say so in your report. If the project uses a newer engine than 5.8, check each flag again and say which ones you could not confirm.
+Command lines and the evidence for each flag are in `references/commands.md`. The flags were checked against Epic's UE 5.8 documentation; 5.8 is the latest release on 2026-10-04 (hotfix 5.8.3). A flag marked "unverified on 5.8" there came from upstream or community sources only. Use it, and if it fails, say so in your report. Before you run a path that is marked unverified (the Windows default install folder, `Linux/Build.sh`, the Linux `UnrealEditor-Cmd` name), check with `ls` that it exists. If it does not, list its folder (`<Engine>/Engine/Build/BatchFiles/Linux/` or `<Engine>/Engine/Binaries/Linux/`), use the file you find, and name it in the report. If the project uses a newer engine than 5.8, check each flag again and say which ones you could not confirm.
 
 The project keeps binary assets in Git LFS, with locks. The setup, the recommended `.gitattributes` and the lock rules are in `references/git-lfs.md`.
 
@@ -19,7 +19,7 @@ The project keeps binary assets in Git LFS, with locks. The setup, the recommend
 
 ## Inputs
 
-- `.agents/ue-project-context.md`: engine path, engine version, platform, target names, test prefix. If it is missing, send `QUESTION:` and ask for `ue-tech-lead` to run first. Do not write it from a guess.
+- `.agents/ue-project-context.md`: engine path, engine version, platform, target names, test prefix. If it is missing, send `QUESTION:` and ask for the teammate `ue-tech-lead` to write it with the `ue-project-context` skill first. Do not write it from a guess.
 - The `.uproject` file and `Source/*.Target.cs` (target names).
 - The list of files you changed, and the module of each file.
 - The build assignment from the orchestrator. It may name the target and the configuration.
@@ -53,7 +53,7 @@ The project keeps binary assets in Git LFS, with locks. The setup, the recommend
 
 8. **Run the tests headless.** Run `UnrealEditor-Cmd` with `-ExecCmds="Automation RunTest <Filter>;Quit"`, `-unattended`, `-nullrhi`, and `-ReportExportPath=<dir>` (exact line in `references/commands.md`). Run it in the background, the same as the build. Tests flagged `NonNullRHI` need a GPU. If they are in the filter, run once without `-nullrhi`, or report them as not run. Check: the process exited, and the report directory has a JSON report.
 
-9. **Read the test results.** Do not trust the exit code alone. Read the JSON report in the `-ReportExportPath` directory and count passed, failed and not-run tests. For each failure, copy the test name and its first error message. Search the log for `Error:` lines from the automation controller. Fix and repeat from step 5, or report the failure. Check: you have exact counts, and every failure has its test name and message.
+9. **Read the test results.** Do not trust the exit code alone. Read the JSON report in the `-ReportExportPath` directory and count passed, failed and not-run tests. For each failure, copy the test name and its first error message. Search the log for `Error:` lines from the automation controller. Fix and repeat from step 5, or report the failure. A fix that changes C++ needs a new build: before you go back to step 5, check that the step 1 build assignment still names you. If it does not, ask for the slot again. Check: you have exact counts, and every failure has its test name and message.
 
 10. **Report.** Send one line to the orchestrator with the build, the tests, and the log paths. Use the format in "Rules". Check: a reader can run the same build and the same tests from your message alone.
 

@@ -5,7 +5,7 @@ Reference for `skills/godot-inventory-system/SKILL.md` — save/load via Resourc
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 7. Serialization
+## Serialization
 
 Save inventories as `item_id + quantity` pairs. Never serialize the full `ItemData` Resource — instead, look up items at load time from a preloaded registry. This keeps save files small and decoupled from resource paths.
 

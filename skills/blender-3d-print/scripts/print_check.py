@@ -321,17 +321,22 @@ def print_report(rep):
     print(f"RESULT {rep['result']}" + (f" failed: {', '.join(rep['failed'])}" if rep["failed"] else ""))
 
 
-def markdown(rep):
+def _md_header(rep):
     s = rep["stats"]
-    lines = [f"# Print check: {os.path.basename(rep['input'])}", "",
-             (f"Result: **{rep['result']}**. Process {rep['limits']['process']}, wall {rep['limits']['wall_mm']:g} mm, "
-              f"overhang {rep['limits']['overhang_deg']:g} deg. Units: {rep['units_source']}."), "",
-             (f"Size {' x '.join(str(d) for d in s['bbox_mm'])} mm, {s['tris']} triangles, {s['shells']} shells, "
-              f"volume {s['volume_mm3']} mm3."), ""]
-    for f in rep.get("fixes", []):
-        lines.append(f"- fix `{f['step']}`: {f['detail']}")
-    if rep.get("fixes"):
-        lines.append("")
+    return [f"# Print check: {os.path.basename(rep['input'])}", "",
+            (f"Result: **{rep['result']}**. Process {rep['limits']['process']}, wall {rep['limits']['wall_mm']:g} mm, "
+             f"overhang {rep['limits']['overhang_deg']:g} deg. Units: {rep['units_source']}."), "",
+            (f"Size {' x '.join(str(d) for d in s['bbox_mm'])} mm, {s['tris']} triangles, {s['shells']} shells, "
+             f"volume {s['volume_mm3']} mm3."), ""]
+
+
+def _md_fixes(fixes):
+    lines = [f"- {'WARN' if f.get('warn') else 'fix'} `{f['step']}`: {f['detail']}" for f in fixes]
+    return lines + [""] if fixes else lines
+
+
+def markdown(rep):
+    lines = _md_header(rep) + _md_fixes(rep.get("fixes", []))
     lines += ["| check | status | value | rule |", "| --- | --- | --- | --- |"]
     lines += [f"| {c['name']} | {c['status']} | {fmt(c['value'])} | {c['rule']} |" for c in rep["checks"]]
     return "\n".join(lines) + "\n"

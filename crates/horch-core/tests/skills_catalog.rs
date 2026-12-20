@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use horch_core::harness::HarnessKind;
 use horch_core::ids::SkillId;
 use horch_core::roster::{Phase, Roster, Teammate};
-use horch_core::skills::catalog::parse_copied;
+use horch_core::skills::catalog::{content_digest_dir, is_graph_path, parse_copied, Copied};
 use horch_core::skills::{
     self, briefing, BriefingContext, CatalogSource, InvocationPolicy, MaterializedSkills,
     SkillActivationPlan, SkillCatalog, SkillResolution, SupportCheck, BUNDLED_SKILL_EXECUTABLES,
@@ -24,7 +24,10 @@ fn plan_for(t: &Teammate, base: &SkillCatalog) -> anyhow::Result<SkillActivation
 
 const REPO_ORIGINAL: &[&str] = &[
     "addictive-game-design-review",
+    "agent-evaluation",
     "api-contracts",
+    "app-recreate",
+    "apple-hig-guide",
     "architecture-review",
     "audio-review",
     "blender-3d-print",
@@ -32,15 +35,53 @@ const REPO_ORIGINAL: &[&str] = &[
     "blender-modeling",
     "blender-rigging",
     "blender-ue-pipeline",
+    "book-37signals-way",
+    "book-blue-ocean-strategy",
+    "book-brand-story-messaging",
+    "book-clean-architecture",
+    "book-clean-code",
+    "book-cold-start-problem",
+    "book-continuous-discovery",
+    "book-cro-methodology",
+    "book-crossing-the-chasm",
+    "book-ddia-systems",
+    "book-design-everyday-things",
+    "book-good-strategy-bad-strategy",
+    "book-high-perf-browser",
+    "book-hooked-ux",
+    "book-inspired-product",
+    "book-jobs-to-be-done",
+    "book-lean-analytics",
+    "book-lean-startup",
+    "book-lean-ux",
+    "book-made-to-stick",
+    "book-microinteractions",
+    "book-mom-test",
+    "book-monetizing-innovation",
+    "book-obviously-awesome",
+    "book-pragmatic-programmer",
+    "book-refactoring-patterns",
+    "book-refactoring-ui",
+    "book-release-it",
+    "book-software-design-philosophy",
+    "book-team-topologies",
+    "book-tiny-habits",
+    "book-ux-heuristics",
+    "book-web-typography",
     "cargo-mutants",
     "change-impact-map",
     "characterization-tests",
+    "ci-triage",
+    "code-standard",
     "comment-pruning",
     "complexity-sweep",
     "creative-council",
     "data-migrations",
     "ddd-balance",
     "decision-options",
+    "dev-docs-style",
+    "drift-audit",
+    "finish-gate-review",
     "game-highlight-reel",
     "game-juice",
     "game-overhaul-brief",
@@ -63,15 +104,18 @@ const REPO_ORIGINAL: &[&str] = &[
     "godot-version-migration",
     "grill",
     "hark",
+    "incident-runbooks",
     "incremental-game-design",
     "make-videos",
     "mutation-testing",
     "one-page-design",
     "orchestrate",
     "patch-around-audit",
+    "perf-triage",
     "pixel-vfx",
     "pixel-vfx-library",
     "product-requirements",
+    "property-testing",
     "retro",
     "rust-async",
     "rust-cargo-workspace",
@@ -85,10 +129,12 @@ const REPO_ORIGINAL: &[&str] = &[
     "schema-design-nosql",
     "schema-design-relational",
     "seams-and-dependency-breaking",
+    "service-observability",
     "ship-run",
     "sound-sourcing",
     "system-design",
     "test-oracle-audit",
+    "threat-model",
     "ue-build-verify",
     "ue-editor-scripting",
     "ui-prop-tester",
@@ -108,7 +154,19 @@ const REPO_ORIGINAL: &[&str] = &[
     "video-render",
     "video-storyboard",
     "video-webgl",
+    "web-accessibility-audit",
+    "web-discoverability",
     "web-platform-guides",
+    "wf-architecture-optimization",
+    "wf-create-app",
+    "wf-create-website",
+    "wf-design-code-architecture",
+    "wf-improve-app",
+    "wf-improve-code-quality",
+    "wf-improve-website",
+    "wf-release-readiness",
+    "wf-remove-technical-debt",
+    "wf-trust-the-tests",
 ];
 
 const PHASES: [Option<Phase>; 5] = [
@@ -214,6 +272,62 @@ fn skl_01_bundled_catalog_versions_and_digests() {
     }
 }
 
+fn write_bundled_skill(dir: &Path, id: &str) {
+    let prefix = format!("{id}/");
+    for (path, bytes) in BUNDLED_SKILL_FILES {
+        let Some(rel) = path.strip_prefix(&prefix) else {
+            continue;
+        };
+        let target = dir.join(rel);
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, bytes).unwrap();
+        #[cfg(unix)]
+        if BUNDLED_SKILL_EXECUTABLES.contains(path) {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+}
+
+#[test]
+fn skills_content_digest_is_the_tree_digest_without_the_graph_folder() {
+    let catalog = SkillCatalog::bundled().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    for entry in catalog.entries() {
+        let id = entry.id.as_str();
+        let dir = tmp.path().join(id);
+        write_bundled_skill(&dir, id);
+        assert_eq!(
+            content_digest_dir(&dir).unwrap(),
+            entry.content_digest,
+            "{id}"
+        );
+    }
+
+    let dir = tmp.path().join("tdd");
+    let before = content_digest_dir(&dir).unwrap();
+    let full = horch_marketplace::integrity::tree_digest(&dir).unwrap();
+    std::fs::create_dir_all(dir.join("graph")).unwrap();
+    std::fs::write(dir.join("graph/logic.yaml"), "nodes: []\n").unwrap();
+    assert_eq!(content_digest_dir(&dir).unwrap(), before);
+    assert_ne!(
+        horch_marketplace::integrity::tree_digest(&dir).unwrap(),
+        full
+    );
+
+    std::fs::write(dir.join("SKILL.md"), "changed\n").unwrap();
+    assert_ne!(content_digest_dir(&dir).unwrap(), before);
+}
+
+#[test]
+fn skills_graph_path_is_the_graph_folder_only() {
+    assert!(is_graph_path("graph/logic.yaml"));
+    assert!(is_graph_path("graph/nested/x.md"));
+    assert!(!is_graph_path("graph.md"));
+    assert!(!is_graph_path("references/graph/x.md"));
+    assert!(!is_graph_path("SKILL.md"));
+}
+
 #[test]
 fn skills_copied_parses() {
     let text = r#"{
@@ -263,17 +377,48 @@ fn skills_verbatim_lists_every_file() {
             continue;
         };
         verbatim += 1;
-        let prefix = format!("{}/", entry.id);
-        for (path, _) in BUNDLED_SKILL_FILES {
-            if let Some(rel) = path.strip_prefix(&prefix) {
-                assert!(
-                    c.copied_files.iter().any(|f| f == rel),
-                    "{path}: verbatim skill holds a file that is not in copied_files"
-                );
-            }
-        }
+        let strays = verbatim_strays(entry.id.as_str(), c, BUNDLED_SKILL_FILES);
+        assert!(
+            strays.is_empty(),
+            "verbatim skill holds files that are not in copied_files: {strays:?}"
+        );
     }
     assert!(verbatim > 0);
+}
+
+fn verbatim_strays(id: &str, copied: &Copied, files: &[(&str, &[u8])]) -> Vec<String> {
+    let prefix = format!("{id}/");
+    files
+        .iter()
+        .filter_map(|(path, _)| path.strip_prefix(&prefix))
+        .filter(|rel| !is_graph_path(rel))
+        .filter(|rel| !copied.copied_files.iter().any(|f| f == rel))
+        .map(|rel| format!("{prefix}{rel}"))
+        .collect()
+}
+
+#[test]
+fn skills_verbatim_ignores_the_graph_folder() {
+    let copied = Copied {
+        copied_files: vec!["SKILL.md".into()],
+        verbatim: true,
+        budget_exempt: None,
+    };
+    let files: [(&str, &[u8]); 3] = [
+        ("demo/SKILL.md", b"body"),
+        ("demo/graph/logic.yaml", b"nodes: []"),
+        ("other/SKILL.md", b"body"),
+    ];
+    assert!(verbatim_strays("demo", &copied, &files).is_empty());
+    let with_stray: [(&str, &[u8]); 3] = [
+        ("demo/SKILL.md", b"body"),
+        ("demo/graph/logic.yaml", b"nodes: []"),
+        ("demo/references/extra.md", b"extra"),
+    ];
+    assert_eq!(
+        verbatim_strays("demo", &copied, &with_stray),
+        ["demo/references/extra.md"]
+    );
 }
 
 #[test]
@@ -330,12 +475,15 @@ fn budget_exempt() -> BTreeSet<String> {
         .collect()
 }
 
-fn skill_sizes() -> BTreeMap<&'static str, (usize, usize)> {
+fn skill_sizes<'a>(files: &[(&'a str, &[u8])]) -> BTreeMap<&'a str, (usize, usize)> {
     let mut sizes: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
-    for (path, bytes) in BUNDLED_SKILL_FILES {
+    for (path, bytes) in files {
         let Some((id, rel)) = path.split_once('/') else {
             continue;
         };
+        if is_graph_path(rel) {
+            continue;
+        }
         let size = sizes.entry(id).or_default();
         size.1 += bytes.len();
         if rel == "SKILL.md" {
@@ -348,7 +496,7 @@ fn skill_sizes() -> BTreeMap<&'static str, (usize, usize)> {
 #[test]
 fn skills_budget_exempt_only_over_budget() {
     let catalog = SkillCatalog::bundled().unwrap();
-    let sizes = skill_sizes();
+    let sizes = skill_sizes(BUNDLED_SKILL_FILES);
     for entry in catalog.entries() {
         if entry
             .copied
@@ -368,28 +516,27 @@ fn skills_budget_exempt_only_over_budget() {
 #[test]
 fn skills_bundled_size_budget() {
     let exempt = budget_exempt();
-    let mut dirs: BTreeMap<&str, usize> = BTreeMap::new();
-    for (path, bytes) in BUNDLED_SKILL_FILES {
-        let Some((id, rel)) = path.split_once('/') else {
-            continue;
-        };
-        *dirs.entry(id).or_default() += bytes.len();
-        if rel == "SKILL.md" && !exempt.contains(id) {
-            assert!(
-                bytes.len() <= MAX_SKILL_MD_BYTES,
-                "{id}/SKILL.md: {} bytes",
-                bytes.len()
-            );
-        }
-    }
-    for (id, total) in dirs {
+    for (id, (md, total)) in skill_sizes(BUNDLED_SKILL_FILES) {
         if !exempt.contains(id) {
+            assert!(md <= MAX_SKILL_MD_BYTES, "{id}/SKILL.md: {md} bytes");
             assert!(total <= MAX_SKILL_DIR_BYTES, "{id}: {total} bytes");
         }
     }
 }
 
+#[test]
+fn skills_size_budget_ignores_the_graph_folder() {
+    let big = vec![b'x'; MAX_SKILL_DIR_BYTES + 1];
+    let files: [(&str, &[u8]); 3] = [
+        ("demo/SKILL.md", b"body"),
+        ("demo/graph/logic.yaml", &big),
+        ("demo/references/a.md", b"refs"),
+    ];
+    assert_eq!(skill_sizes(&files)["demo"], (4, 8));
+}
+
 const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
+    "app-recreate",
     "blender-3d-print",
     "blender-addon-development",
     "blender-animation",
@@ -453,14 +600,19 @@ const EXEMPT_FILES: &[&str] = &[
 
 #[test]
 fn skills_bundled_text_only() {
-    for (path, _) in BUNDLED_SKILL_FILES {
-        let Some((id, _)) = path.split_once('/') else {
+    for (path, bytes) in BUNDLED_SKILL_FILES {
+        let Some((id, rel)) = path.split_once('/') else {
             continue;
         };
         if EXEMPT_FROM_TEXT_ONLY.contains(&id) || EXEMPT_FILES.contains(path) {
             continue;
         }
-        assert!(path.ends_with(".md") || path.ends_with(".txt"), "{path}");
+        let graph_yaml = is_graph_path(rel) && path.ends_with(".yaml");
+        assert!(
+            path.ends_with(".md") || path.ends_with(".txt") || graph_yaml,
+            "{path}"
+        );
+        assert!(std::str::from_utf8(bytes).is_ok(), "{path} is not UTF-8");
     }
 }
 
@@ -596,6 +748,17 @@ fn skl_01_lock_entries_merge_by_the_override_rule() {
     }
 }
 
+fn without_closure<'a>(plan: &'a SkillActivationPlan, t: &Teammate) -> Vec<&'a str> {
+    plan.activated
+        .iter()
+        .filter(|r| {
+            r.policy != InvocationPolicy::Offered
+                || t.available_skills.iter().any(|a| a == r.id.as_str())
+        })
+        .map(|r| r.id.as_str())
+        .collect()
+}
+
 #[test]
 fn skl_02_activation_matches_legacy_selection() {
     let catalog = SkillCatalog::bundled().unwrap();
@@ -609,7 +772,7 @@ fn skl_02_activation_matches_legacy_selection() {
             let plan = plan_for(&t, &catalog);
             match (legacy, plan) {
                 (Ok(legacy), Ok(plan)) => {
-                    assert_eq!(plan.activated_ids(), legacy, "{name} {phase:?}");
+                    assert_eq!(without_closure(&plan, &t), legacy, "{name} {phase:?}");
                     let all: BTreeSet<&str> = plan
                         .activated
                         .iter()
@@ -1387,83 +1550,1002 @@ fn briefing_of(skill: &str) -> String {
 }
 
 #[test]
-fn skl_10_briefing_names_skills_outside_the_bundle() {
+fn skl_10_a_prose_mention_prints_nothing() {
     let text = briefing_of("godot-save-load");
-    let want = " Your skills name 4 skills that are not in this bundle, for example \
-                godot-inventory-system, godot-popochiu, godot-project-setup. Read one with \
-                horch skills read <id> only when your step needs it. Report unresolved \
-                dependencies through horch tell orchestrator.\n";
-    assert!(text.ends_with(want), "{text}");
-    let catalog = SkillCatalog::bundled().unwrap();
-    assert_eq!(
-        skills::reading::outside_bundle(&catalog, &["godot-save-load"]),
-        [
-            ("godot-inventory-system".to_string(), 1),
-            ("godot-popochiu".to_string(), 1),
-            ("godot-project-setup".to_string(), 1),
-            ("godot-resource-pattern".to_string(), 1),
-        ]
-    );
-}
-
-#[test]
-fn skl_10_briefing_has_no_sentence_without_outside_names() {
-    let text = briefing_of("tdd");
+    assert!(text.contains("godot-save-load"), "{text}");
     assert!(!text.contains("not in this bundle"), "{text}");
-    assert!(!text.contains("horch skills read"), "{text}");
-}
-
-fn mention_counts(text: &str, ids: &[&str]) -> BTreeMap<String, usize> {
-    let ids: BTreeSet<&str> = ids.iter().copied().collect();
-    skills::reading::mentions([text.as_bytes()], &ids)
-}
-
-#[test]
-fn skl_10_whole_word_match_only() {
-    let ids = ["code-review", "godot-code-review", "godot-ui"];
-    let got = mention_counts(
-        "Run godot-code-review, then godot-ui-theming and Xgodot-ui. See godot-ui.",
-        &ids,
-    );
-    assert_eq!(
-        got,
-        BTreeMap::from([("godot-code-review".into(), 1), ("godot-ui".into(), 1)])
-    );
-    assert_eq!(
-        mention_counts("code-review (see ../code-review/SKILL.md)", &ids),
-        BTreeMap::from([("code-review".into(), 2)])
+    assert!(!text.contains("Report unresolved dependencies"), "{text}");
+    assert!(!text.contains("Missing dependency"), "{text}");
+    assert!(
+        text.ends_with("Skills do not change tool permissions.\n"),
+        "{text}"
     );
 }
 
 #[test]
-fn skl_10_plain_id_counts_in_backticks() {
-    assert_eq!(
-        mention_counts("Use `tdd` first.", &["tdd"]),
-        BTreeMap::from([("tdd".into(), 1)])
-    );
-}
-
-#[test]
-fn skl_10_plain_id_counts_in_a_link_path() {
-    assert_eq!(
-        mention_counts("See [it](../tdd/SKILL.md).", &["tdd"]),
-        BTreeMap::from([("tdd".into(), 1)])
-    );
-}
-
-#[test]
-fn skl_10_plain_id_counts_qualified() {
-    assert_eq!(
-        mention_counts("Load horch:tdd now.", &["tdd"]),
-        BTreeMap::from([("tdd".into(), 1)])
-    );
-}
-
-#[test]
-fn skl_10_plain_id_in_prose_does_not_count() {
-    assert!(mention_counts(
-        "check the build, then check: it passes. A check/ path, `check it`.",
-        &["check"]
+fn fu_a21_a_gating_edge_outside_the_catalog_prints_a_missing_dependency_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    operator_skill(tmp.path(), "needy", "body");
+    let graph = tmp.path().join("needy/graph");
+    std::fs::create_dir_all(&graph).unwrap();
+    std::fs::write(
+        graph.join("logic.yaml"),
+        "schema_version: 1\nskill: needy\nsource_digest: \"sha256:0\"\nkind: procedure\n\
+         category: general\nintent: \"probe\"\ntriggers: []\nskill_links:\n  \
+         - {type: depends_on, target: ghost-skill, class: gating, reason: \"r\"}\n  \
+         - {type: depends_on, target: plug:tool, class: gating, reason: \"r\"}\n  \
+         - {type: depends_on, target: other-ghost, reason: \"r\"}\n  \
+         - {type: depends_on, target: blender-core, class: gating, reason: \"r\"}\n",
     )
-    .is_empty());
+    .unwrap();
+    let t = Teammate {
+        name: "needs".into(),
+        operator_skills: operator(&tmp.path().display().to_string(), &["needy"]),
+        ..Teammate::default()
+    };
+    let resolved = resolve(&SkillCatalog::bundled().unwrap(), &t).unwrap();
+    let plan = resolved.plan(&t).unwrap();
+    assert_eq!(plan.activated_ids(), ["needy", "blender-core"]);
+    let text = briefing::render(
+        &plan,
+        resolved.catalog(),
+        &BriefingContext {
+            phase: None,
+            declared: &[],
+            namespace: None,
+            plugin_lines: &[],
+            skills_dir: Path::new("/bundle/skills"),
+        },
+    );
+    assert!(
+        text.ends_with(
+            "Skills do not change tool permissions.\n\
+             Missing dependency: needy needs ghost-skill, which is not in the catalog.\n\
+             Missing dependency: needy needs plug:tool, which is not in the catalog.\n"
+        ),
+        "{text}"
+    );
+}
+
+fn bundled_text(path: &str) -> String {
+    let (_, bytes) = BUNDLED_SKILL_FILES
+        .iter()
+        .find(|(p, _)| *p == path)
+        .unwrap_or_else(|| panic!("{path} is not bundled"));
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+fn section<'a>(text: &'a str, heading: &str) -> &'a str {
+    let start = text
+        .find(&format!("\n{heading}\n"))
+        .unwrap_or_else(|| panic!("no section {heading}"));
+    let body = &text[start + heading.len() + 2..];
+    body.find("\n## ").map_or(body, |end| &body[..end])
+}
+
+#[test]
+fn the_writer_playbook_gives_the_scaffold_job_the_paths_of_its_brief() {
+    let text = bundled_text("app-recreate/roles/writer.md");
+    let job = section(&text, "## Job 3: the scaffold");
+    for needle in [
+        "K/units/scaffold/briefs/writer-<n>.md",
+        "`K/context.json`",
+        "`K/contract.json`",
+        "`K/out/`",
+        "`K/units/scaffold/report.json`",
+        "`spec-scaffold`",
+        "`out/<file>`",
+    ] {
+        assert!(job.contains(needle), "the scaffold job names {needle}");
+    }
+    assert!(!job.contains("K/handoff"), "the scaffold has no spec");
+    let unit_job = section(&text, "## Job 2: 1 unit");
+    assert!(
+        unit_job.contains("For unit `scaffold`, follow \"Job 3: the scaffold\" instead."),
+        "the unit job sends the scaffold writer to its own section"
+    );
+}
+
+#[test]
+fn the_reviewer_playbook_gives_the_scaffold_review_its_own_write_set() {
+    let text = bundled_text("app-recreate/roles/reviewer.md");
+    let job = section(&text, "## The scaffold unit");
+    for needle in [
+        "K/units/scaffold/briefs/reviewer-<n>.md",
+        "`K/out/`",
+        "`K/units/scaffold/report.json`",
+        "`K/units/scaffold/review.json`",
+        "`spec-scaffold`",
+        "Do not change `K/out/`",
+    ] {
+        assert!(job.contains(needle), "the scaffold review names {needle}");
+    }
+    assert!(!job.contains("K/handoff"), "the scaffold has no spec");
+    let steps = section(&text, "## Steps");
+    assert!(
+        steps.contains("For unit `scaffold`, follow \"The scaffold unit\" instead."),
+        "the unit steps send the scaffold reviewer to its own section"
+    );
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn python_text(rel: &str) -> String {
+    bundled_text(&format!("skill-intake/scripts/intakelib/recreate/{rel}"))
+}
+
+fn python_string(source: &str, name: &str) -> String {
+    let line = source
+        .lines()
+        .find(|l| l.starts_with(&format!("{name} = \"")))
+        .unwrap_or_else(|| panic!("no string constant {name}"));
+    line.split('"').nth(1).unwrap().to_string()
+}
+
+fn recreate_docs() -> Vec<(&'static str, String)> {
+    BUNDLED_SKILL_FILES
+        .iter()
+        .filter(|(p, _)| p.starts_with("app-recreate/") && p.ends_with(".md"))
+        .map(|(p, b)| (*p, String::from_utf8(b.to_vec()).unwrap()))
+        .collect()
+}
+
+fn code_spans(text: &str) -> Vec<String> {
+    flat(text)
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+
+const TASK_COMMANDS: &[&str] = &[
+    "capabilities",
+    "curate",
+    "graph",
+    "triage",
+    "gate1",
+    "brief",
+    "spawn",
+    "status",
+    "next",
+    "scan",
+    "handoff",
+    "contract",
+    "copied-check",
+    "verify",
+    "report",
+    "export",
+    "observe-run",
+    "redact",
+    "web capture",
+    "web scenario",
+    "web har",
+    "web bundle",
+    "standin build",
+    "standin publish",
+    "apk",
+    "app-graph",
+    "apple-bundle",
+    "binary",
+    "compare-bundle",
+    "compare-versions",
+    "contracts",
+    "dotnet",
+    "electron",
+    "endpoints",
+    "evidence",
+    "flow",
+    "obligations",
+    "observe-compare",
+    "routes",
+    "runtime-reconcile",
+    "scenario-compare",
+    "standin-probe",
+    "trace",
+    "unbundle",
+    "unknowns",
+    "unpack",
+    "web-import",
+    "web-listeners",
+    "web-record",
+];
+
+fn needs_task(span: &str) -> bool {
+    let Some(rest) = span.strip_prefix("recreate ") else {
+        return false;
+    };
+    let named = TASK_COMMANDS
+        .iter()
+        .any(|c| rest == *c || rest.starts_with(&format!("{c} ")));
+    named && rest.contains(" --")
+}
+
+#[test]
+fn each_recreate_command_with_flags_in_the_skill_text_names_its_task() {
+    let mut missing = Vec::new();
+    for (path, text) in recreate_docs() {
+        for span in code_spans(&text) {
+            if needs_task(&span) && !span.contains("--task") {
+                missing.push(format!("{path}: {span}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "commands without --task: {missing:#?}");
+}
+
+#[test]
+fn the_stand_in_steps_of_the_skill_give_the_parser_its_required_arguments() {
+    let text = bundled_text("app-recreate/SKILL.md");
+    let steps = flat(section(&text, "## Observation"));
+    for needle in [
+        "`recreate standin build --task C --scenario FILE [--scenario FILE]... [--secrets-file SECRETS]`",
+        "`recreate spawn sanitizer --task C --unit standin`",
+        "`recreate standin publish --task C [--secrets-file SECRETS]`",
+        "1 or more `--scenario` or `--capture` inputs. Repeat the flag for each file.",
+        "`next` lists each step with its full arguments",
+        "After a build with `--secrets-file`, give the same file to `publish`.",
+    ] {
+        assert!(steps.contains(needle), "the stand-in steps name {needle}");
+    }
+    let status = python_text("cmd_status.py");
+    assert!(status.contains("SECRETS_FILE = \"<secrets-file>\""));
+    assert!(steps.contains("`--secrets-file <secrets-file>`"));
+    let parser = python_text("cmd_standin.py");
+    assert!(parser.contains("p.add_argument(\"--scenario\", action=\"append\""));
+}
+
+#[test]
+fn no_recreate_doc_gives_1_flag_several_values() {
+    let mut found = Vec::new();
+    for (path, text) in recreate_docs() {
+        for span in code_spans(&text) {
+            let words: Vec<&str> = span.split(' ').collect();
+            for pair in words.windows(2) {
+                let flag = pair[0].len() > 2 && pair[0].starts_with("--");
+                let group = pair[1].ends_with("]...") || pair[1].ends_with(")...");
+                if flag && pair[1].ends_with("...") && !group {
+                    found.push(format!("{path}: {span}"));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a flag takes 1 value; repeat the flag: {found:#?}"
+    );
+}
+
+#[test]
+fn the_playbooks_give_the_duplicate_result_rule_of_gate_2() {
+    let gate2 = python_text("gate2.py");
+    assert!(gate2.contains("if found.setdefault(item, result) != result:"));
+    for role in ["reviewer", "writer"] {
+        let text = flat(&bundled_text(&format!("app-recreate/roles/{role}.md")));
+        assert!(text.contains("different results for 1 id"), "{role}");
+        assert!(
+            text.contains("The same result for 1 id from 2 commands is allowed"),
+            "{role}"
+        );
+        assert!(!text.contains("2 results for 1 id"), "{role}");
+    }
+}
+
+#[test]
+fn a_scenario_binds_to_a_unit_by_its_json_name() {
+    let standin = python_text("standin.py");
+    assert!(standin.contains("unit = units.get(scenario[\"name\"])"));
+    let skill = flat(section(
+        &bundled_text("app-recreate/SKILL.md"),
+        "## Observation",
+    ));
+    assert!(skill.contains("`standin build` sets `units` from the JSON `name` of the scenario"));
+    assert!(skill.contains("The file name does not count."));
+    let web = flat(section(
+        &bundled_text("app-recreate/references/web-observation.md"),
+        "## Scenario file",
+    ));
+    assert!(web.contains("Set `name` to the exact capability id"));
+    assert!(web.contains("{\"name\": \"cart\","));
+}
+
+#[test]
+fn the_writer_finish_step_gives_each_job_the_changed_files_prefix_of_its_brief() {
+    let domain = python_text("app_domain.py");
+    assert!(
+        domain.contains("return \"out/\" if unit == SCAFFOLD else f\"units/{unit}/out/\""),
+        "the brief prefix of changed_files changed: update the writer and reviewer playbooks"
+    );
+    let text = bundled_text("app-recreate/roles/writer.md");
+    let finish = flat(section(&text, "## Finish"));
+    for needle in [
+        "of a unit as `units/<unit>/out/<file>`",
+        "of the scaffold as `out/<file>`",
+    ] {
+        assert!(
+            finish.contains(needle),
+            "the writer finish step names {needle}"
+        );
+    }
+    let scaffold = section(&text, "## Job 3: the scaffold");
+    assert!(!scaffold.contains("units/scaffold/out"));
+}
+
+#[test]
+fn the_clean_playbooks_give_the_results_protocol_of_gate_2() {
+    let gate2 = python_text("gate2.py");
+    let variable = python_string(&gate2, "RESULTS_ENV");
+    for role in ["writer", "reviewer"] {
+        let text = flat(&bundled_text(&format!("app-recreate/roles/{role}.md")));
+        for needle in [
+            format!("`{variable}`"),
+            "`{\"id\": \"<id>\", \"result\":".to_string(),
+            "`behavior_id` and each `scenario_id`".to_string(),
+            "with the id `scaffold`".to_string(),
+        ] {
+            assert!(text.contains(&needle), "{role}.md names {needle}");
+        }
+    }
+}
+
+fn paragraphs_naming<'a>(text: &'a str, needle: &str) -> Vec<&'a str> {
+    text.split("\n\n").filter(|p| p.contains(needle)).collect()
+}
+
+#[test]
+fn the_stand_in_test_instruction_applies_only_to_a_replayed_seam() {
+    let roles = python_text("app_roles.py");
+    assert!(
+        roles.contains("seam.get(\"replay\") != NO_REPLAY"),
+        "the replay predicate of the briefs changed: update the playbooks"
+    );
+    for path in [
+        "app-recreate/roles/writer.md",
+        "app-recreate/roles/reviewer.md",
+        "app-recreate/references/process.md",
+    ] {
+        let text = bundled_text(path);
+        let found = paragraphs_naming(&text, "RECREATE_STANDIN_URL");
+        assert!(!found.is_empty(), "{path} names RECREATE_STANDIN_URL");
+        for paragraph in found {
+            assert!(
+                paragraph.contains("\"replay\": \"none\""),
+                "{path}: a stand-in paragraph does not name the replay opt-out: {paragraph}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_fix_loop_tells_the_controller_to_run_the_writer_command_of_next() {
+    let skill = flat(&bundled_text("app-recreate/SKILL.md"));
+    assert!(skill.contains("gets the writer command that `next` lists"));
+    assert!(skill.contains("`spawn writer --unit U --fix` when `K/units/U/fixes.json` lists a fix, else `spawn writer --unit U`"));
+    let process = bundled_text("app-recreate/references/process.md");
+    assert!(process.contains(
+        "| `needs-fix` | `spawn-writer-fix`: `spawn writer --unit U --fix`; a plain writer when `K/units/<U>/fixes.json` is empty |"
+    ));
+}
+
+#[test]
+fn the_pipeline_runs_triage_before_the_auditor() {
+    let skill = bundled_text("app-recreate/SKILL.md");
+    let pipeline = section(&skill, "## Pipeline");
+    let triage = pipeline
+        .find("3. `recreate triage --task C`")
+        .expect("triage is step 3");
+    let auditor = pipeline
+        .find("4. Spawn an `auditor`")
+        .expect("the auditor is step 4");
+    assert!(triage < auditor);
+    let auditor_role = bundled_text("app-recreate/roles/auditor.md");
+    assert!(flat(&auditor_role).contains("`recreate triage` writes it before you start"));
+}
+
+fn gate2_check_names(source: &str) -> Vec<String> {
+    let names: Vec<String> = source
+        .lines()
+        .take_while(|l| !l.starts_with("def "))
+        .filter(|l| {
+            ["HANDOFF, ", "SECURITY, ", "REPLAY = "]
+                .iter()
+                .any(|p| l.starts_with(p))
+        })
+        .flat_map(|l| {
+            l.split('"')
+                .skip(1)
+                .step_by(2)
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(names.len(), 7, "the GATE 2 checks: {names:?}");
+    names
+}
+
+#[test]
+fn the_process_reference_lists_every_gate_2_check() {
+    let process = bundled_text("app-recreate/references/process.md");
+    for name in gate2_check_names(&python_text("gate2.py")) {
+        assert!(
+            process.contains(&format!("\n| `{name}` | ")),
+            "process.md has no row for the GATE 2 check {name}"
+        );
+    }
+    let text = flat(&process);
+    assert!(text.contains(
+        "When `K/out/` holds files, a unit other than `scaffold` waits until `scaffold` has a \
+         `passed` or `unverified` record whose files equal the current `K/out/`."
+    ));
+    assert!(text.contains("A test command of `scaffold` starts in `K/out/`."));
+}
+
+#[test]
+fn the_process_reference_names_the_page_and_fidelity_notes_of_gate_2() {
+    let gate2 = python_text("gate2.py");
+    assert!(gate2.contains("pages = scenario_compare.page_verdicts(t)"));
+    let process = flat(section(
+        &bundled_text("app-recreate/references/process.md"),
+        "#### Stand-in replay",
+    ));
+    let note = python_string(&gate2, "NOT_MEASURED");
+    assert!(process.contains(&format!(
+        "No record: the note `{note}`, and the result is as before."
+    )));
+    assert!(process.contains("A record never checks an HTTP step."));
+}
+
+#[test]
+fn the_web_reference_gives_the_sourcemap_command_no_task_and_no_secrets() {
+    let web = python_text("cmd_web.py");
+    let start = web
+        .find("def _add_sourcemap(")
+        .expect("the sourcemap parser");
+    let body = &web[start..];
+    let body = &body[..body.find("\n\n\n").unwrap_or(body.len())];
+    for refused in ["--task", "--secrets-file", "_task(", "_live("] {
+        assert!(!body.contains(refused), "web sourcemap takes {refused}");
+    }
+    let text = flat(&bundled_text("app-recreate/references/web-observation.md"));
+    assert!(text.contains("Each `web` command except `web sourcemap` needs a task."));
+    assert!(text.contains("`web sourcemap` takes no task and no secrets file."));
+}
+
+#[test]
+fn the_skill_text_names_handoff_lost_and_the_plan_byte_order_mark_rule() {
+    assert!(
+        python_text("cmd_status.py").contains("return {\"handoff_lost\": lost} if lost else {}")
+    );
+    assert!(python_text("app_scan.py").contains("if raw.startswith(codecs.BOM_UTF8):"));
+    let process = flat(section(
+        &bundled_text("app-recreate/references/process.md"),
+        "### status and next",
+    ));
+    assert!(process.contains(
+        "when a handed-off spec does not match the package, it also prints `handoff_lost`: \
+         each unit with its reason. Hand off the draft of each such unit again."
+    ));
+    let observer = flat(&bundled_text("app-recreate/roles/observer.md"));
+    assert!(observer.contains(
+        "Write the file as UTF-8 with no byte order mark. Settlement refuses a plan with a \
+         byte order mark or a repeated key."
+    ));
+}
+
+#[test]
+fn the_export_reference_gives_the_committed_retained_digest_and_each_exit_2_change() {
+    let export = python_text("export.py");
+    assert!(export.contains("return (row[\"sha256\"], row[\"mode\"]) if e.delivered is None"));
+    assert!(
+        export.contains("return DELETED if rel in e.tracked and rel not in e.removed else None")
+    );
+    assert!(export.contains("def _same_index(e: Export, repo: Repo) -> None:"));
+    let text = flat(&bundled_text(
+        "app-recreate/references/export-and-compare.md",
+    ));
+    assert!(text.contains(
+        "in `retained` each earlier file that stays in the committed tree but is not in \
+         `tree/`, with the digest and mode of the committed file. A staged manifest gives \
+         the digest and mode that the export record names."
+    ));
+    assert!(text.contains(
+        "a person changed a file that the export writes or removes, a person deleted a file \
+         that the export writes, a file that git does not track in HEAD is at a path that the \
+         export writes or removes, or a person staged a change while the export ran |"
+    ));
+    assert!(!text.contains("stays in the repository but is not in `tree/`"));
+}
+
+#[test]
+fn the_standin_test_exit_codes_name_sigint_sighup_and_an_unconfirmed_cleanup() {
+    let standin = python_text("cmd_standin.py");
+    assert!(standin.contains(
+        "STOP_SIGNALS = tuple(getattr(signal, name) for name in (\"SIGTERM\", \"SIGINT\", \"SIGHUP\") if hasattr(signal, name))"
+    ));
+    assert!(standin.contains("for sig in STOP_SIGNALS:"));
+    assert!(
+        standin.contains("could not confirm that the process group of the test command is gone")
+    );
+    let web = flat(&bundled_text("app-recreate/references/web-observation.md"));
+    assert!(web.contains(
+        "143 when `standin test` itself gets SIGTERM, SIGINT or SIGHUP, and 2 for a bad bundle, a \
+         command that does not exist, a host where `sandbox-exec` cannot start, or a cleanup \
+         that cannot confirm that the process group of the test command is gone."
+    ));
+    assert!(!web.contains("itself gets SIGTERM, and 2"));
+}
+
+#[test]
+fn the_export_reference_names_hard_links_the_spare_name_and_the_advice_line() {
+    let export = python_text("export.py");
+    assert!(export.contains(
+        "os.link(src, dst, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)"
+    ));
+    assert!(export.contains("return f\".recreate-{os.urandom(6).hex()}\""));
+    assert!(export.contains(
+        "print(f\"recreate export: keep exclusive access to {e.dest} while the export runs."
+    ));
+    let text = flat(&bundled_text(
+        "app-recreate/references/export-and-compare.md",
+    ));
+    assert!(text
+        .contains("The export prints this advice as 1 stderr line at the start of each delivery."));
+    assert!(text.contains("The destination file system must support hard links."));
+    assert!(text
+        .contains("stays in its folder under a `.recreate-<hex>` name, and the error names it."));
+}
+
+#[test]
+fn the_capture_record_comes_before_its_fingerprints_in_code_and_text() {
+    let web = python_text("web_observe.py");
+    assert!(web.contains(
+        "        _withdraw_lost_captures(t)\n        prints = store.fingerprints(t, recorder)\n        \
+         authority.record(t, t.c / rel, body)\n        authority.record(t, t.c / FINGERPRINTS, prints)\n"
+    ));
+    assert!(web.contains("return authority.trusted(t, path, retry=True).doc"));
+    let text = flat(&bundled_text("app-recreate/references/web-observation.md"));
+    assert!(text.contains(
+        "records `capture.json` first and then `C/fingerprints.json`, under 1 task transition."
+    ));
+    assert!(text.contains(
+        "it withdraws the A record of each earlier capture whose `capture.json` does not exist."
+    ));
+    let authority = flat(&bundled_text("app-recreate/references/authority.md"));
+    assert!(authority.contains("and `web` for `C/fingerprints.json`)."));
+    assert!(python_text("acquire_app.py")
+        .contains("a raw commit ID is not supported for a remote with no commit on HEAD; "));
+    let process = flat(&bundled_text("app-recreate/references/process.md"));
+    assert!(process.contains(
+        "A raw commit ID (40 or 64 hex digits) as `--ref` of a SHA-256 remote with no commit on \
+         HEAD fails with exit 2: use a branch or tag name."
+    ));
+}
+
+const NON_BOOK_SOURCES: [&str; 3] = ["apple-hig-guide", "dev-docs-style", "finish-gate-review"];
+
+fn bundled_skill_ids() -> BTreeSet<&'static str> {
+    BUNDLED_SKILL_FILES
+        .iter()
+        .filter_map(|(path, _)| path.split_once('/').map(|(id, _)| id))
+        .collect()
+}
+
+fn is_book(id: &str) -> bool {
+    id.starts_with("book-")
+}
+
+fn bundled_guidance() -> impl Iterator<Item = (&'static str, &'static str)> {
+    BUNDLED_SKILL_FILES.iter().filter_map(|&(path, bytes)| {
+        let (_, rel) = path.split_once('/')?;
+        let prose = path.ends_with(".md") || path.ends_with(".txt");
+        let text = std::str::from_utf8(bytes).ok()?;
+        (prose && !is_graph_path(rel)).then_some((path, text))
+    })
+}
+
+#[test]
+fn fu_c02_book_and_workflow_skills_carry_their_prefix() {
+    let ids = bundled_skill_ids();
+    let books: Vec<&str> = ids.iter().copied().filter(|id| is_book(id)).collect();
+    assert_eq!(books.len() + NON_BOOK_SOURCES.len(), 36, "{books:?}");
+    for id in NON_BOOK_SOURCES {
+        assert!(ids.contains(id), "{id}");
+    }
+    assert!(ids.contains("book-tiny-habits"));
+    assert!(!ids.contains("improve-retention"));
+    let workflows: BTreeSet<&str> = BUNDLED_SKILL_FILES
+        .iter()
+        .filter_map(|(path, _)| path.strip_suffix("/references/workflow.md"))
+        .collect();
+    let prefixed: BTreeSet<&str> = ids
+        .iter()
+        .copied()
+        .filter(|id| id.starts_with("wf-"))
+        .collect();
+    assert_eq!(workflows.len(), 10, "{workflows:?}");
+    assert_eq!(workflows, prefixed);
+}
+
+#[test]
+fn fu_c03_a_book_skill_is_only_an_informational_available_skill() {
+    let roster = repo_roster();
+    for name in roster.names() {
+        let t = roster.get(name).unwrap();
+        let eager: Vec<&String> = t
+            .skills
+            .iter()
+            .chain(t.skills_when.values().flatten())
+            .filter(|id| is_book(id))
+            .collect();
+        assert!(eager.is_empty(), "{name} loads {eager:?} eagerly");
+        for id in t.available_skills.iter().filter(|id| is_book(id)) {
+            let class = t
+                .skill_links
+                .get(id)
+                .map(|spec| serde_json::to_value(spec.class).unwrap());
+            assert_eq!(
+                class,
+                Some(serde_json::json!("informational")),
+                "{name}: {id}"
+            );
+        }
+    }
+}
+
+fn opening(text: &str) -> String {
+    let body = text
+        .strip_prefix("---")
+        .and_then(|rest| rest.split_once("\n---"))
+        .map_or(text, |(_, body)| body);
+    let top = body.split("\n## ").next().unwrap_or_default();
+    top.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+const PRECEDENCE: [&str; 4] = [
+    "`code-standard` and the project's own rules win when this book says something else.",
+    "`code-standard` and the project's own rules win when this skill says something else.",
+    "Our own skills and the project's rules win when this book says something else.",
+    "Our own skills and the project's rules win when this skill says something else.",
+];
+
+const MEMORY_WORDS: [&str; 5] = [
+    "fleet memory",
+    "fleet-memory",
+    "memory seed",
+    "seed id",
+    "seed-id",
+];
+
+#[test]
+fn fu_c04_every_book_states_precedence_at_the_top_and_names_no_fleet_memory() {
+    let books: Vec<&str> = bundled_skill_ids()
+        .into_iter()
+        .filter(|id| is_book(id))
+        .collect();
+    assert!(!books.is_empty());
+    for id in &books {
+        let top = opening(&bundled_text(&format!("{id}/SKILL.md")));
+        assert!(
+            PRECEDENCE.iter().any(|s| top.contains(s)),
+            "{id}/SKILL.md has no precedence sentence before its first ## heading"
+        );
+    }
+    for (path, text) in bundled_guidance().filter(|(path, _)| is_book(path)) {
+        let lower = text.to_lowercase();
+        let named: Vec<&str> = MEMORY_WORDS
+            .into_iter()
+            .filter(|w| lower.contains(w))
+            .collect();
+        assert!(named.is_empty(), "{path} names {named:?}");
+    }
+}
+
+fn shop_links(text: &str) -> Vec<String> {
+    let lower = text.to_lowercase();
+    let mut found: Vec<String> = lower
+        .split(|c: char| c.is_whitespace() || "()<>[]\"'`".contains(c))
+        .filter(|token| token.contains("://") || token.starts_with("amzn.to"))
+        .filter(|url| is_shop_link(url))
+        .map(str::to_owned)
+        .collect();
+    if lower.contains("wondelai00-20") && !found.iter().any(|l| l.contains("wondelai00-20")) {
+        found.push("wondelai00-20".into());
+    }
+    found
+}
+
+fn is_shop_link(url: &str) -> bool {
+    let product = url.contains("amazon.") && (url.contains("/dp/") || url.contains("/gp/product/"));
+    [
+        "tag=",
+        "amzn.to",
+        "affiliate",
+        "aff_id=",
+        "?ref=",
+        "&ref=",
+        "referral",
+    ]
+    .iter()
+    .any(|mark| url.contains(mark))
+        || (product && url.contains('?'))
+}
+
+#[test]
+fn fu_c05_shop_link_finder_catches_affiliate_and_referral_links() {
+    for planted in [
+        "Buy it at https://www.amazon.com/dp/0132350882?tag=wondelai00-20 today.",
+        "See (https://amzn.to/3xYz) for the book.",
+        "Our code wondelai00-20 gives a discount.",
+        "Order from https://shop.example.com/book?ref=skills now.",
+        "https://example.org/books?id=4&affiliate=99",
+    ] {
+        assert_eq!(shop_links(planted).len(), 1, "{planted}");
+    }
+    for clean in [
+        "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/data-modeling-foundations.html",
+        "The book is Clean Code by Robert C. Martin.",
+        "Run git tag --list and git log --format=%H.",
+    ] {
+        assert!(shop_links(clean).is_empty(), "{clean}");
+    }
+}
+
+#[test]
+fn fu_c05_no_bundled_skill_file_carries_a_shop_or_affiliate_link() {
+    let found: Vec<(&str, Vec<String>)> = BUNDLED_SKILL_FILES
+        .iter()
+        .filter_map(|&(path, bytes)| {
+            let links = shop_links(std::str::from_utf8(bytes).ok()?);
+            (!links.is_empty()).then_some((path, links))
+        })
+        .collect();
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+const EXCLUDED_SKILLS: [&str; 3] = ["product-analytics", "dev-community", "production-audit"];
+
+const AGENCY_BUSINESS_PREFIXES: [&str; 6] = [
+    "marketing-",
+    "sales-",
+    "paid-media-",
+    "finance-",
+    "support-",
+    "healthcare-",
+];
+
+fn is_sre_name(name: &str) -> bool {
+    name.split('-').any(|part| part == "sre") || name.contains("site-reliability")
+}
+
+#[test]
+fn fu_d10_no_excluded_skill_or_teammate_was_added() {
+    let ids = bundled_skill_ids();
+    for id in EXCLUDED_SKILLS {
+        assert!(!ids.contains(id), "{id} is excluded");
+    }
+    let roster = repo_roster();
+    let names: Vec<&str> = roster
+        .names()
+        .into_iter()
+        .chain(ids.iter().copied())
+        .collect();
+    for name in names {
+        assert!(!is_sre_name(name), "{name} is an excluded SRE teammate");
+        assert!(
+            !AGENCY_BUSINESS_PREFIXES.iter().any(|p| name.starts_with(p)),
+            "{name} is an excluded agency business persona"
+        );
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Contradiction {
+    ExplainingComment,
+    LineCountRule,
+    CoverageOrAssertRule,
+    BoyScoutEdit,
+}
+
+const CONTRADICTION_PHRASES: &[(Contradiction, &str)] = &[
+    (Contradiction::ExplainingComment, "comment that says why"),
+    (Contradiction::ExplainingComment, "code comment says why"),
+    (Contradiction::ExplainingComment, "a todo comment"),
+    (Contradiction::ExplainingComment, "<!-- todo("),
+    (
+        Contradiction::ExplainingComment,
+        "comment block at the top of",
+    ),
+    (
+        Contradiction::ExplainingComment,
+        "comments should be present where",
+    ),
+    (Contradiction::ExplainingComment, "leave with todo"),
+    (Contradiction::ExplainingComment, "code comments include"),
+    (Contradiction::LineCountRule, ">500 lines"),
+    (Contradiction::LineCountRule, "functions of 4 to 6 lines"),
+    (Contradiction::LineCountRule, "extract till you drop"),
+    (Contradiction::CoverageOrAssertRule, "coverage target of"),
+    (Contradiction::CoverageOrAssertRule, "minimum coverage of"),
+    (Contradiction::CoverageOrAssertRule, "one assert per test"),
+    (Contradiction::CoverageOrAssertRule, "1 assert per test"),
+    (
+        Contradiction::CoverageOrAssertRule,
+        "one assertion per test",
+    ),
+    (Contradiction::CoverageOrAssertRule, "1 assertion per test"),
+    (
+        Contradiction::CoverageOrAssertRule,
+        "single assertion per test",
+    ),
+    (Contradiction::BoyScoutEdit, "cleaner than you found it"),
+    (Contradiction::BoyScoutEdit, "boy scout rule"),
+    (Contradiction::BoyScoutEdit, "boy-scout rule"),
+];
+
+const SAMPLE_LABELS: [&str; 4] = ["good", "bad", "testable", "hard to test"];
+
+const SET_OFF_LABELS: [&str; 20] = [
+    "wrong",
+    "right",
+    "correct",
+    "incorrect",
+    "best",
+    "better",
+    "ok",
+    "safe",
+    "broken",
+    "fix",
+    "avoid",
+    "preferred",
+    "deprecated",
+    "dangerous",
+    "secure",
+    "never",
+    "before",
+    "after",
+    "anti-pattern",
+    "do not",
+];
+
+const SHOUTED_LABELS: [&str; 3] = ["old", "new", "pattern"];
+
+const SIGN_LABELS: [char; 3] = ['❌', '✅', '⚠'];
+
+fn contradictions(text: &str) -> Vec<(Contradiction, String)> {
+    let flat = text
+        .to_lowercase()
+        .replace(['`', '*'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut found: Vec<(Contradiction, String)> = CONTRADICTION_PHRASES
+        .iter()
+        .filter(|(_, phrase)| flat.contains(phrase))
+        .map(|&(class, phrase)| (class, phrase.to_owned()))
+        .collect();
+    found.extend(
+        labelled_sample_lines(text).map(|line| (Contradiction::ExplainingComment, line.to_owned())),
+    );
+    found
+}
+
+fn labelled_sample_lines(text: &str) -> impl Iterator<Item = &str> {
+    let mut fence: Option<&str> = None;
+    text.lines().filter(move |line| {
+        let line = line.trim();
+        if let Some(language) = line.strip_prefix("```") {
+            fence = fence.is_none().then_some(language);
+            return false;
+        }
+        fence.is_some_and(|language| is_label_comment(line, language))
+    })
+}
+
+fn is_label_comment(line: &str, language: &str) -> bool {
+    let Some(rest) = comment_text(line, language) else {
+        return false;
+    };
+    rest.starts_with(SIGN_LABELS)
+        || (rest.starts_with(char::is_uppercase)
+            && SAMPLE_LABELS
+                .iter()
+                .any(|label| after_word(rest, label).is_some()))
+        || SET_OFF_LABELS
+            .iter()
+            .chain(&SHOUTED_LABELS)
+            .any(|label| after_word(rest, label).is_some_and(|tail| is_set_off(rest, label, tail)))
+}
+
+fn comment_text<'a>(line: &'a str, language: &str) -> Option<&'a str> {
+    if matches!(language, "" | "markdown" | "md") && line.starts_with("##") {
+        return None;
+    }
+    ["//", "/*", "<!--", "#", "-- "]
+        .iter()
+        .find_map(|marker| line.strip_prefix(marker))
+        .map(|rest| rest.trim_start_matches(['/', '!', '#', '*', ' ', '\t']))
+}
+
+fn after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    let head = text.get(..word.len())?;
+    let tail = &text[word.len()..];
+    (head.eq_ignore_ascii_case(word) && !tail.starts_with(char::is_alphanumeric)).then_some(tail)
+}
+
+fn is_set_off(text: &str, label: &str, tail: &str) -> bool {
+    let shouted = !text[..label.len()].contains(char::is_lowercase);
+    let tail = tail.trim_start();
+    shouted
+        || (SET_OFF_LABELS.contains(&label)
+            && (tail.is_empty()
+                || tail == "."
+                || tail.starts_with([':', '—', '–', '(', ','])
+                || tail.starts_with("- ")))
+}
+
+fn classes(text: &str) -> BTreeSet<Contradiction> {
+    contradictions(text)
+        .into_iter()
+        .map(|(class, _)| class)
+        .collect()
+}
+
+#[test]
+fn fu_f05_the_contradiction_check_fails_each_planted_class() {
+    let planted = [
+        (Contradiction::ExplainingComment, "If you catch and continue, the code comment says why."),
+        (Contradiction::ExplainingComment, "Mark the slot with a `TODO` comment in the code."),
+        (Contradiction::ExplainingComment, "Write <!-- TODO(image): hero --> in the page."),
+        (Contradiction::ExplainingComment, "Capture your design in a comment block at the top of\nthe root script."),
+        (Contradiction::ExplainingComment, "Code comments and documentation comments should be present where the logic is not clear."),
+        (Contradiction::ExplainingComment, "```ts\n// Testable\nfunction run() {}\n```"),
+        (Contradiction::ExplainingComment, "```gdscript\n# GOOD: typed\nvar hp: int\n```"),
+        (Contradiction::ExplainingComment, "```swift\n// WRONG - not Sendable\n```"),
+        (Contradiction::ExplainingComment, "```swift\n// ✅ Correct\n```"),
+        (Contradiction::ExplainingComment, "```swift\n/// Best: use a proxy\n```"),
+        (Contradiction::ExplainingComment, "```cpp\n// Before\n```"),
+        (Contradiction::ExplainingComment, "```text\n# after: the row moves\n```"),
+        (Contradiction::LineCountRule, "Find oversized files (>500 lines)."),
+        (Contradiction::LineCountRule, "Write functions of 4 to 6 lines."),
+        (Contradiction::LineCountRule, "Extract till you drop."),
+        (Contradiction::CoverageOrAssertRule, "Keep a coverage target of 80%."),
+        (Contradiction::CoverageOrAssertRule, "Each test has one assert per test."),
+        (Contradiction::CoverageOrAssertRule, "Use a single assertion per test."),
+        (Contradiction::BoyScoutEdit, "Always leave the file cleaner than you found it."),
+        (Contradiction::BoyScoutEdit, "Follow the Boy Scout rule."),
+    ];
+    for (class, text) in planted {
+        assert_eq!(classes(text), BTreeSet::from([class]), "{text}");
+    }
+}
+
+#[test]
+fn fu_f05_the_contradiction_check_passes_legitimate_comment_text() {
+    for clean in [
+        "Every `unsafe` block carries a `// SAFETY:` comment that states the invariant.",
+        "Use `comment-pruning` to delete comments that restate the code.",
+        "A comment that explains why the project's own function exists is a deletion candidate.",
+        "Reply to the review comment on the pull request and the issue comment.",
+        "In YAML a comment starts with `#` and runs to the end of the line.",
+        "```rust\n// SAFETY: the pointer is valid for len bytes\nlet s = unsafe { slice(p, len) };\n```",
+        "```markdown\n# Goodbye notes\n```",
+        "```markdown\n## After\n```",
+        "```gdscript\n## good backup out.\n```",
+        "```swift\n// Before iOS 17 the macro is not available\n```",
+        "```bash\nbuild \\\n  --no-code-signing\n```",
+        "A project can have 81% code coverage but only 16% mutation score.",
+    ] {
+        assert!(classes(clean).is_empty(), "{clean}");
+    }
+}
+
+#[test]
+fn fu_f05_no_bundled_skill_contradicts_code_standard() {
+    let found: Vec<(&str, Vec<(Contradiction, String)>)> = bundled_guidance()
+        .map(|(path, text)| (path, contradictions(text)))
+        .filter(|(_, hits)| !hits.is_empty())
+        .collect();
+    assert!(found.is_empty(), "{found:#?}");
 }

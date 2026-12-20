@@ -452,6 +452,8 @@ CommonUI routes input through `UCommonActivatableWidget` stacks and removes most
 
 `ShowDebug EnhancedInput` prints the applied mapping contexts, each action's value and trigger state, and each trigger's `GetDebugState()`. `ShowDebug WorldSubsystemInput` does the same for `UEnhancedInputWorldSubsystem`; `ShowDebug InputSettings` dumps the developer settings; `LogWorldSubsystemInput` at `VeryVerbose` logs every key the world subsystem processes.
 
+**Verify a binding:** after you add a mapping context and bind an action, run PIE and enter `ShowDebug EnhancedInput`. Check that the context is listed with the expected priority, then press the key and check that the action value changes and the trigger state reaches `Triggered`. If the context is missing, check where it is added (see Common Mistakes). If the value changes but the handler does not run, check the `ETriggerEvent` in `BindAction`.
+
 ## Deprecated — do not use
 
 | Do not emit | Use in 5.8 | Source |
@@ -495,4 +497,7 @@ CommonUI routes input through `UCommonActivatableWidget` stacks and removes most
 - `ue-character-movement` — consuming `FInputActionValue` through `AddMovementInput`
 - `ue-gameplay-abilities` — activating abilities from input, `UAbilitySystemComponent` input IDs
 - `ue-actor-component-architecture` — `UActorComponent`/`UInputComponent` ownership, `EnableInput`, component-owned input
-- Also relevant: `ue-cpp-foundations`, `ue-game-features`, `ue-gameplay-cameras`, `ue-mover`
+- `ue-cpp-foundations` — `UFUNCTION` handlers bound by name, `TObjectPtr<UInputAction>` properties
+- `ue-game-features` — mapping contexts added when a Game Feature plugin activates
+- `ue-gameplay-cameras` — look input and FOV scaling that drive the camera
+- `ue-mover` — feeding input to a Mover component instead of `AddMovementInput`

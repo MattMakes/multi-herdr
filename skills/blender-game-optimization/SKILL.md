@@ -12,12 +12,12 @@ metadata:
 The execution model is in `blender-core`. Always re-run `blender-asset-qa` after optimizing.
 
 ## Procedure
-1. **Measure**: `scripts/mesh_stats.py -- --objects ... --budget mobile|roblox|web|vr|console|pc`. It returns tris, estimated draw calls, materials, texture VRAM, bones, and the over-budget items.
-2. **Clean**: `make_lods.py --cleanup` (merge by distance 0.1 mm, dissolve degenerate, delete loose). Remove hidden faces: back-to-back faces and faces under other parts (`qa_check` → `back_to_back`, plus manual xray).
+1. **Measure**: `scripts/mesh_stats.py -- --objects ... --budget mobile|roblox|web|vr|console|pc`. It returns tris, estimated draw calls, materials, texture VRAM, bones, and the over-budget items. The kind is `character` only when a mesh has an Armature modifier: pass `--kind character|accessory` for an unrigged body or accessory. For Roblox, a prop is checked per object (≤20k per MeshPart), and a character or accessory by its summed tris. Keep this report: it is the "before" number.
+2. **Clean**: `make_lods.py -- --objects ... --cleanup-only` (merge by distance 0.1 mm, dissolve degenerate, delete loose; it makes no LODs). Remove hidden faces: back-to-back faces and faces under other parts (`qa_check` → `back_to_back`, plus manual xray).
 3. **Reduce in this order** (cheapest visual loss first): hidden/interior geometry → unnecessary edge loops on flat areas (Limited Dissolve 1–5°) → over-segmented cylinders → Decimate → bake detail to normals (`blender-texture-baking`).
 4. **Materials**: merge to 1–2 per asset (atlas / trim sheet / shared tiling material). Each material slot per mesh is roughly one draw call.
-5. **LODs**: `scripts/make_lods.py -- --objects SM_X --rename` creates `_LOD1.._LOD3` at 50/25/12.5%. Check every LOD silhouette with `look`/`review_shots`.
-6. **Re-measure**, then QA, then export (`blender-export-pipelines`).
+5. **LODs**: `scripts/make_lods.py -- --objects SM_X --rename --save <file>.blend` creates `_LOD1.._LOD3` at 50/25/12.5% with COLLAPSE decimation. For `UNSUBDIV`, planar `DISSOLVE` or a protected vertex group, add a Decimate modifier yourself (see Decimate modes). The LODs are hidden in the viewport and the render: unhide one at a time and check its silhouette with `look` (`blender-core`) or `review_shots` (`blender-asset-qa`). `screen_size_hint` repeats each `--ratios` value.
+6. **Re-measure**, then QA, then save the `.blend` (`--save`, or `save_mainfile`). Report the before and after `mesh_stats` numbers (tris, draw calls, materials, VRAM, bones), the LOD tris per level and every remaining over-budget item. Then export (`blender-export-pipelines`).
 
 ## Budgets (guidance per asset, 2026)
 | Platform | Hero char tris | Prop tris | Mats/asset | Max texture | Bones |

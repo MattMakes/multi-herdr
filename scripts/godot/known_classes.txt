@@ -46,9 +46,9 @@ GameConfig: godot-testing  # godot-resource-pattern defines it
 HealthComponent: godot-component-system, godot-hud-system  # godot-scene-organization defines it
 HudLayer: godot-event-bus  # the HUD under test
 InteractionPrompt: godot-hud-system  # the prompt scene's script
-Inventory: godot-dialogue-system  # godot-inventory-system defines it
+Inventory: godot-dialogue-system, godot-economy-system  # godot-inventory-system defines it
 Item: godot-debugging  # the example's item class
-ItemData: godot-brainstorming, godot-dialogue-system  # godot-inventory-system defines it
+ItemData: godot-brainstorming, godot-dialogue-system, godot-economy-system  # godot-inventory-system defines it
 ItemResource: godot-gdscript-patterns  # the exported resource of the example
 LootTable: godot-brainstorming  # godot-economy-system defines it
 MyItemData: godot-addon-development  # the edited resource of the inspector plugin

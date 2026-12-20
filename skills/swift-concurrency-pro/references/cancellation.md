@@ -67,8 +67,9 @@ func observe() async throws -> [Change] {
 
 **Catching and ignoring `CancellationError`:**
 
+Broken: Retries or shows an alert for a normal lifecycle event.
+
 ```swift
-// BROKEN: Retries or shows an alert for a normal lifecycle event.
 catch {
     showAlert(error.localizedDescription)
 }
@@ -78,8 +79,9 @@ Always prefer filtering out `CancellationError` before handling other errors. Se
 
 **Forgetting to cancel stored tasks:**
 
+Broken: The task keeps running after the object is done with it.
+
 ```swift
-// BROKEN: The task keeps running after the object is done with it.
 class ViewModel {
     var loadTask: Task<Void, Never>?
 

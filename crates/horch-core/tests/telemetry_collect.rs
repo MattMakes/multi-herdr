@@ -781,3 +781,136 @@ fn r2_a_prime_cursor_survives_when_its_session_path_contains_a_pipe() {
         all.as_object().unwrap().keys().collect::<Vec<_>>()
     );
 }
+
+fn skill_load(ts: &str, skill: &str) -> horch_core::telemetry::skill_loads::SkillLoadRecord {
+    horch_core::telemetry::skill_loads::SkillLoadRecord {
+        ts: ts.into(),
+        skill: skill.into(),
+        file: "SKILL.md".into(),
+        source: "skills_read".into(),
+        role: Some("sonnet-1".into()),
+        ..Default::default()
+    }
+}
+
+fn load_log(w: &World, month: &str) -> PathBuf {
+    horch_core::telemetry::dir(&w.state).join(format!("skill-loads-{month}.jsonl"))
+}
+
+fn load_ids(c: &Collector) -> Vec<(String, String)> {
+    let mut ids: Vec<(String, String)> = (c.skill_loads().into_iter())
+        .map(|l| (l.id, l.skill))
+        .collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn the_collector_tails_each_skill_load_log_once_and_keeps_its_ids() {
+    use horch_core::telemetry::skill_loads::append;
+    let w = world(Part::Whole);
+    append(&w.state, &skill_load("2026-09-28T17:00:00Z", "tdd")).unwrap();
+    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    c.tick(now()).unwrap();
+    let first = load_ids(&c);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(first[0].0, "skill-loads-2026-09.jsonl:0");
+
+    append(&w.state, &skill_load("2026-09-28T17:30:00Z", "horch:check")).unwrap();
+    append(&w.state, &skill_load("2026-08-30T10:00:00Z", "trace")).unwrap();
+    let mut log = std::fs::OpenOptions::new()
+        .append(true)
+        .open(load_log(&w, "2026-09"))
+        .unwrap();
+    std::io::Write::write_all(&mut log, b"not json\n{\"ts\":\"2026-09-28T17:40").unwrap();
+    c.tick(now()).unwrap();
+    c.tick(now()).unwrap();
+    let skills: Vec<String> = load_ids(&c).into_iter().map(|(_, s)| s).collect();
+    assert_eq!(skills.len(), 3, "a re-tick adds no copy: {skills:?}");
+    assert!(skills.contains(&"check".to_string()), "{skills:?}");
+
+    let mut again = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    again.tick(now()).unwrap();
+    assert_eq!(
+        load_ids(&again),
+        load_ids(&c),
+        "the ids are stable across re-reads"
+    );
+}
+
+#[test]
+fn a_removed_skill_load_log_drops_its_loads() {
+    use horch_core::telemetry::skill_loads::append;
+    let w = world(Part::Whole);
+    append(&w.state, &skill_load("2026-09-28T17:00:00Z", "tdd")).unwrap();
+    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    c.tick(now()).unwrap();
+    assert_eq!(load_ids(&c).len(), 1);
+    std::fs::remove_file(load_log(&w, "2026-09")).unwrap();
+    c.tick(now()).unwrap();
+    assert_eq!(load_ids(&c).len(), 0);
+}
+
+fn skill_call(at: &str, id: &str, skill: &str) -> String {
+    serde_json::json!({
+        "type": "assistant", "timestamp": at,
+        "message": {
+            "id": id, "role": "assistant", "model": "claude-opus-5-5",
+            "content": [{"type": "tool_use", "id": format!("tu-{id}"), "name": "Skill",
+                         "input": {"skill": skill}}],
+            "usage": {"input_tokens": 2, "output_tokens": 3},
+        },
+    })
+    .to_string()
+}
+
+#[test]
+fn transcript_skill_loads_are_read_through_the_cost_reader_and_cached_by_stamp() {
+    use horch_core::telemetry::query::skill_graph::{LoadSource, TranscriptLoads};
+    let w = world(Part::Whole);
+    let sid = "77777777-7777-4777-8777-777777777777";
+    let dir = w.loc.claude_projects.join("-skill");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{sid}.jsonl"));
+    std::fs::write(
+        &path,
+        skill_call("2026-09-28T17:00:00Z", "m1", "tdd") + "\n",
+    )
+    .unwrap();
+    let record = horch_core::execution::legacy::Record {
+        record_id: "rec-skill".into(),
+        session_id: Some(sid.into()),
+        agent: "claude".into(),
+        role: "opus-1".into(),
+        ..Default::default()
+    };
+    let records = vec![record];
+    let mut cache = TranscriptLoads::default();
+    let first = cache.refresh(&w.loc, &records);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(
+        (
+            first[0].id.as_str(),
+            first[0].skill.as_str(),
+            first[0].source
+        ),
+        ("rec-skill#0", "tdd", LoadSource::Transcript)
+    );
+    assert_eq!(cache.refresh(&w.loc, &records), first);
+
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    let line = skill_call("2026-09-28T17:05:00Z", "m2", "horch:check") + "\n";
+    std::io::Write::write_all(&mut f, line.as_bytes()).unwrap();
+    let mut skills: Vec<String> = (cache.refresh(&w.loc, &records).into_iter())
+        .map(|l| l.skill)
+        .collect();
+    skills.sort();
+    assert_eq!(skills, ["check", "tdd"]);
+    assert!(
+        cache.refresh(&w.loc, &[]).is_empty(),
+        "a gone record drops its loads"
+    );
+}

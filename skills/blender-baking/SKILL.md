@@ -7,7 +7,7 @@ description: Use when texture maps must be baked in Blender for a game asset - h
 
 Transfer detail from a high-poly or source mesh onto the game mesh's UV layout as textures, and save them so that Unreal reads them correctly. `blender-ue-pipeline` owns the texture rules: `T_<Name>_BC`, `_N`, `_ORM` names, power-of-two sizes, sRGB for base color and linear for data, and normal maps baked with MikkTSpace in OpenGL (green up) convention. This skill owns producing those files.
 
-Tested helper functions are in `references/bake-helpers.md`, run with Cycles on CPU against the `bpy` 5.0.1 module. On 2026-10-06 the same helpers ran headless (`--background --factory-startup`) on Blender 3.5.1, the Blender installed on the operator's Mac; the results are in `docs/live-checks/blender.md`. Confirm calls on the installed Blender with `get_python_api_docs`.
+Tested helper functions are in `references/bake-helpers.md`, run with Cycles on CPU against the `bpy` 5.0.1 module. On 2026-10-06 the same helpers ran headless (`--background --factory-startup`) on Blender 3.5.1, the Blender installed on the operator's Mac. Confirm calls on the installed Blender with the `get_python_api_docs` tool of the `blender` MCP server (Blender Lab `blender_mcp`). Without that server, run `help(bpy.ops.object.bake)` or `bpy.types.BakeSettings.bl_rna.properties.keys()` in that Blender (`blender -b --python-expr "..."`).
 
 ## When to use
 
@@ -16,6 +16,7 @@ Tested helper functions are in `references/bake-helpers.md`, run with Cycles on 
 - The project wants packed ORM textures.
 - A bake shows artifacts: seams, waviness, missing detail, black patches, projection errors.
 - Not for: material graphs in Unreal (the UE teammates); topology and UVs (`blender-modeling`).
+- Use `blender-texture-baking` instead when the asset does not go to Unreal through `blender-ue-pipeline`, or when you need curvature, ID, thickness, DirectX normals, multires, vertex color or lightmap bakes, or its one-call `bake_maps.py` script. This skill owns Unreal-bound bakes with the `T_` names and its tested helper functions.
 
 ## Before you bake
 
@@ -54,7 +55,7 @@ If any of these changes after the bake, bake again.
 
 10. **Save and check the files.** `save_png(img, path, bits)` writes PNG. It switches the scene to the Standard view transform during the save, because `save_render` applies the view transform (AgX by default) to float sRGB images and changes their values. Normal maps: 16-bit. Others: 8-bit. Then reload each file with `load_for_check(path, non_color)` and read its pixels: a data map loaded as sRGB reads about 0.21 where it stores 0.5, which looks like a bad bake but is a bad check. Check: the reloaded normal map's mean is about (0.5, 0.5, 1.0), every file is the brief's size, and every name follows `T_<Name>_<Descriptor>`.
 
-11. **Hand over.** In the hand-off file, list each texture with its size, bit depth and color space, the ORM channel order, and the normal map convention (OpenGL, so Unreal sets Flip Green Channel). Name the low-poly mesh version the bake belongs to.
+11. **Hand over.** First remove the `BakeTarget` image node that `set_bake_target` added to each material of the low mesh: `nt.nodes.remove(nt.nodes["BakeTarget"])` for each `mat.node_tree` that holds it. Check: no material of the low mesh has a node named `BakeTarget`, so the exporter does not carry the bake image into the engine material. In the hand-off file, list each texture with its size, bit depth and color space, the ORM channel order, and the normal map convention (OpenGL, so Unreal sets Flip Green Channel). Name the low-poly mesh version the bake belongs to.
 
 ## Fixing artifacts
 

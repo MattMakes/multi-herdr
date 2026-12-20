@@ -23,7 +23,10 @@ Use the fast model to test pacing and economy changes before you touch game data
    values together; one at a time lets an early value set the floor for a later one. Tune rows
    at run boundaries last, because a buy at a boundary makes the fit jump.
 8. Round the best fit to plain numbers (2 or 3 significant digits). Write only the approved
-   constants into the source, then run the main Method of SKILL.md from step 5. Check that later chapters
+   constants into the source, then run the main Method of SKILL.md from step 5. Do not repeat steps 1 to 4: the
+   baseline you saved in step 1 here, with its FAIL keys and base copy, stays the baseline of
+   the diff. If another change landed in the model during the search, repeat steps 2 to 4
+   first. Check that later chapters
    stay within their length band (for example plus or minus 15 %).
 9. Re-measure the new states in the game over 2 or 3 seeds. Update the MEASURED table and the
    doc tables.

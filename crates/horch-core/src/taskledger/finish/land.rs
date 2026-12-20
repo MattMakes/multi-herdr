@@ -5,13 +5,14 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use rusqlite::params;
 
-use super::{set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
+use super::{cleaned_worktree_of, set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
 use crate::messaging::broker::{self, Reply, Request};
 use crate::taskledger::git::{dir_bytes, Git, Out};
 use crate::taskledger::model::{Actor, EventKind, StepName, WorktreeStatus};
 use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
 use crate::taskledger::store::Store;
 use crate::taskledger::util::{self, About};
+use crate::taskledger::worktree_ops;
 use crate::vcs::network::PUSH_BOUND;
 
 pub const LAND_LOCK_TIMEOUT: Duration = Duration::from_secs(60 * 60);
@@ -213,13 +214,15 @@ mod signals {
 }
 
 fn check_command<'a>(cx: &'a Ctx<'_>) -> Result<Option<&'a str>> {
-    let own = cx.task.land_check.as_deref();
-    let run = cx.default_check.as_deref();
-    if let Some(cmd) = own.or(run).filter(|c| !c.trim().is_empty()) {
+    let usable = |c: &&str| !c.trim().is_empty();
+    if let Some(cmd) = cx.task.land_check.as_deref().filter(usable) {
         return Ok(Some(cmd));
     }
     if cx.task.check_none {
         return Ok(None);
+    }
+    if let Some(cmd) = cx.default_check.as_deref().filter(usable) {
+        return Ok(Some(cmd));
     }
     bail!(
         "{} has no check command, and the run has no default check. Give the task a check \
@@ -296,6 +299,9 @@ fn require_clean(git: &Git, dir: &Path, shared: bool) -> Result<()> {
 }
 
 pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
+    if let Some(o) = cx.without_worktree() {
+        return Ok(o);
+    }
     let cmd = match check_command(cx) {
         Ok(Some(cmd)) => cmd,
         Ok(None) => return Ok(Outcome::not_applicable("the ticket says `**Check:** none`")),
@@ -498,10 +504,8 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         return Ok(Outcome::fail("no check", None, &format!("{e:#}")));
     }
     let Some(wt) = cx.worktree.clone() else {
-        if cx.task.uses_worktree() && cx.task.is_no_change_one_off() {
-            return Ok(Outcome::not_applicable(
-                "the task has no worktree and changed no file",
-            ));
+        if let Some(o) = cx.without_worktree() {
+            return Ok(o);
         }
         return land_shared(cx, &run_branch, &log);
     };
@@ -1479,6 +1483,8 @@ fn delete_worktree(
         if !out.ok {
             return Ok(Some(format!("git worktree remove: {}", out.stderr)));
         }
+    } else if let Some(why) = worktree_ops::remove_stale_entry(git, root, &wt.path)? {
+        return Ok(Some(why));
     }
     if git.branch_exists(root, &wt.branch) {
         let _ = git.try_run(
@@ -1548,8 +1554,14 @@ fn removed(store: &Store, wt: &WorktreeRow, bytes: i64) -> Result<Outcome> {
 }
 
 pub fn cleanup(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
+    if let Some(o) = cx.without_worktree() {
+        return Ok(o);
+    }
     let Some(wt) = worktree_of(store.conn(), &cx.task.task_id)? else {
-        return Ok(Outcome::not_applicable("the task has no worktree"));
+        return Ok(match cleaned_worktree_of(store.conn(), &cx.task.task_id)? {
+            Some(gone) => Outcome::pass("removed", None, &format!("{} is gone", gone.path)),
+            None => Outcome::not_applicable("the task has no worktree"),
+        });
     };
     if let Some(socket) = &cx.tools.broker {
         return cleanup_by_broker(&cx.tools.git, &wt, socket);
@@ -1613,7 +1625,7 @@ pub fn retry_cleanup(store: &mut Store, git: &Git) -> Result<Vec<(String, Outcom
 mod tests {
     use super::*;
     use crate::taskledger::finish::{self, CodexSandbox, FinishReport, Tools};
-    use crate::taskledger::model::Actor;
+    use crate::taskledger::model::{Actor, StepStatus};
     use crate::taskledger::runs::{self, NewRun, Run};
     use crate::taskledger::tasks::{self, NewTask};
     use crate::taskledger::workers::{self, NewWorker};
@@ -1922,6 +1934,28 @@ mod tests {
         assert_eq!(w.row().status, "open", "nothing landed");
         assert_eq!(w.head(), tip);
         assert_ne!(git(&w.root, &["rev-parse", RUN_BRANCH]), tip);
+    }
+
+    #[test]
+    fn fu_a14_check_none_beats_the_run_default_check() {
+        let mut w = World::shaped(|t| t.check_none = true);
+        finish::set_default_check(w.store.conn(), &w.run.run_id, "touch ran-default").unwrap();
+        let r = w.finish();
+        assert!(r.complete, "{r:?}");
+        assert!(!w.wt.join("ran-default").exists(), "the run default ran");
+        assert_eq!(w.row().status, "landed");
+    }
+
+    #[test]
+    fn fu_a14_a_task_check_beats_check_none() {
+        let mut w = World::shaped(|t| {
+            t.check_none = true;
+            t.land_check = Some("touch ran-task".into());
+        });
+        finish::set_default_check(w.store.conn(), &w.run.run_id, "touch ran-default").unwrap();
+        assert!(w.finish().complete);
+        assert!(w.wt.join("ran-task").exists(), "the task check ran");
+        assert!(!w.wt.join("ran-default").exists(), "the run default ran");
     }
 
     #[test]
@@ -2313,6 +2347,86 @@ mod tests {
         std::fs::write(w.root.join("feature.txt"), "other text\n").unwrap();
         git(&w.root, &["add", "feature.txt"]);
         git(&w.root, &["commit", "--quiet", "-m", "other"]);
+    }
+
+    #[cfg(unix)]
+    fn stale_world() -> (World, WorktreeRow, PathBuf) {
+        let w = World::shaped(|_| {});
+        w.remove_feature_commit();
+        let other = w._tmp.path().canonicalize().unwrap().join("other");
+        git(
+            &w.root,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "other",
+                &other.to_string_lossy(),
+            ],
+        );
+        std::fs::remove_dir_all(&other).unwrap();
+        std::fs::remove_dir_all(&w.wt).unwrap();
+        let row = w.row();
+        (w, row, other)
+    }
+
+    #[cfg(unix)]
+    fn listed(w: &World, dir: &Path) -> bool {
+        git(&w.root, &["worktree", "list", "--porcelain"])
+            .lines()
+            .any(|l| l == format!("worktree {}", dir.display()))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fu_a25_cleanup_removes_the_stale_entry_of_a_gone_folder_and_its_branch() {
+        let (w, row, other) = stale_world();
+
+        let o = remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+
+        assert_eq!(o.status, StepStatus::Passed, "{o:?}");
+        assert!(!listed(&w, &w.wt));
+        assert!(!w.tools.git.branch_exists(&w.root, &row.branch));
+        assert!(listed(&w, &other), "another missing worktree stays");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fu_a25_a_locked_stale_entry_fails_cleanup_and_the_retry_removes_it_once_unlocked() {
+        let (mut w, row, _) = stale_world();
+        git(&w.root, &["worktree", "lock", &row.path]);
+
+        let o = remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+
+        assert_eq!(o.status, StepStatus::Failed, "{o:?}");
+        assert!(o.note.contains("git worktree remove:"), "{o:?}");
+        assert!(listed(&w, &w.wt), "a locked worktree is never forced");
+        git(&w.root, &["worktree", "unlock", &row.path]);
+        let retried = retry_cleanup(&mut w.store, &w.tools.git).unwrap();
+        assert_eq!(retried.len(), 1);
+        assert_eq!(retried[0].1.status, StepStatus::Passed, "{retried:?}");
+        assert!(!w.tools.git.branch_exists(&w.root, &row.branch));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fu_a25_finish_after_the_watchdog_cleaned_the_worktree_completes() {
+        let mut w = World::new("true");
+        w.set_steps(&[StepName::Land, StepName::Cleanup]);
+        let row = w.row();
+        git(&w.root, &["worktree", "lock", &row.path]);
+        let r = w.finish();
+        assert_eq!(r.stopped_at.as_deref(), Some("cleanup"), "{r:?}");
+        git(&w.root, &["worktree", "unlock", &row.path]);
+        let retried = retry_cleanup(&mut w.store, &w.tools.git).unwrap();
+        assert_eq!(retried[0].1.status, StepStatus::Passed, "{retried:?}");
+
+        let r = finish::finish(&mut w.store, &w.tools, &w.worker).unwrap();
+
+        assert!(r.complete, "{r:?}");
+        let cleanup = r.steps.iter().find(|s| s.name == "cleanup").unwrap();
+        assert_eq!(cleanup.status, "passed", "{cleanup:?}");
     }
 
     #[cfg(unix)]

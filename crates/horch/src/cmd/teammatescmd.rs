@@ -1,13 +1,19 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use horch_core::harness::HarnessKind;
-use horch_core::roster::{model_takes_effort, Roster, Teammate, TEMPLATE};
+use horch_core::roster::{model_takes_effort, ProjectFacts, Roster, Teammate, TEMPLATE};
 use horch_core::runtime::RuntimeContext;
+use horch_core::skill_graph::search::{
+    skills_to_name, ticket_query, LeftOut, SearchRequest, SearchResponse, Searcher, SkillHit,
+    TeammateHit,
+};
+use horch_core::taskledger::map::ticket_facts;
 use horch_core::usage;
 use serde::Serialize;
 
+use super::skillscmd::{self, GraphSources};
 use crate::output;
 
 pub fn list(ctx: &RuntimeContext, json: bool) -> Result<()> {
@@ -119,6 +125,7 @@ pub struct MatrixRow {
     pub effort: String,
     pub effort_is_explicit: bool,
     pub phase: String,
+    pub categories: Vec<String>,
     pub skills: Vec<String>,
     pub plugin_skills: Vec<String>,
     pub available_skills: Vec<String>,
@@ -148,6 +155,7 @@ pub fn matrix_row(t: &Teammate) -> MatrixRow {
         effort_is_explicit: t.effort.is_some(),
         effort,
         phase: t.phase.map(|p| p.to_string()).unwrap_or_else(|| "-".into()),
+        categories: t.categories.iter().map(|c| c.as_str().to_owned()).collect(),
         skills: t.skills.clone(),
         plugin_skills: t
             .plugin_skills
@@ -200,20 +208,21 @@ fn matrix_table(rows: &[MatrixRow]) -> String {
         }
     };
     let mut out = String::from(
-        "| teammate | agent | model | effort | phase | expected skills | available skills | $/MTok in/out | notes |\n\
-         |---|---|---|---|---|---|---|---|---|\n",
+        "| teammate | agent | model | effort | phase | categories | expected skills | available skills | $/MTok in/out | notes |\n\
+         |---|---|---|---|---|---|---|---|---|---|\n",
     );
     for r in rows {
         let mut skills = r.skills.clone();
         skills.extend(r.plugin_skills.iter().cloned());
         skills.extend(r.operator_skills.iter().map(|s| format!("operator:{s}")));
         out.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
             r.name,
             r.agent,
             r.model,
             r.effort,
             r.phase,
+            list(&r.categories),
             list(&skills),
             list(&r.available_skills),
             price_cell(r),
@@ -307,12 +316,61 @@ pub fn new(ctx: &RuntimeContext, name: &str, dir: Option<&str>) -> Result<()> {
     std::fs::write(&path, body).with_context(|| format!("writing {}", path.display()))?;
     output::println(&path.display().to_string());
     eprintln!("Edit brief_description first - it is the only field the orchestrator reads.");
+    eprintln!("Then check that search finds it: horch skills graph check --teammate {name}");
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use horch_core::roster::{Roster, Teammate, TEMPLATE};
+    use horch_core::skill_graph::Category;
+    use horch_core::taskledger::model::WorkKind;
+
+    const TICKET: &str = "# 3: Tune the kiwi press\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `durian-dev`\n**Kind:** report\n**Check:** `cargo test durian`\n\n## Goal\n\nMeasure the kiwi press.\n\n## Steps\n\n1. Read the durian notes.\n";
+
+    #[test]
+    fn fu_b08_a_ticket_file_adds_only_its_title_and_goal_to_the_query() {
+        let request = super::ticket_request("press speed", Some(TICKET));
+        assert_eq!(
+            request.query,
+            "press speed\n3: Tune the kiwi press\n\nMeasure the kiwi press."
+        );
+        assert_eq!(super::ticket_request("press", None).query, "press");
+    }
+
+    #[test]
+    fn fu_b10_a_ticket_file_gives_its_kind_to_the_search() {
+        let request = super::ticket_request("press", Some(TICKET));
+        assert_eq!(request.work_kind, Some(WorkKind::Report));
+        assert_eq!(super::ticket_request("press", None).work_kind, None);
+    }
+
+    #[test]
+    fn fu_b12_the_model_tier_teammates_are_generic() {
+        let roster = Roster::builtin().unwrap();
+        for name in ["opus-domain", "opus-hardening", "sonnet-feature"] {
+            assert!(
+                super::matrix_row(roster.require(name).unwrap()).generic,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn fu_b13_the_matrix_shows_the_categories() {
+        let t = Teammate {
+            name: "kiwi-dev".into(),
+            categories: vec![Category::Rust, Category::Backend],
+            ..Teammate::default()
+        };
+        let row = super::matrix_row(&t);
+        assert_eq!(row.categories, ["rust", "backend"]);
+        let table = super::matrix_table(&[row]);
+        let header = table.lines().next().unwrap();
+        assert!(header.contains("| phase | categories |"), "{header}");
+        let line = table.lines().nth(2).unwrap();
+        assert!(line.contains("| - | rust, backend |"), "{line}");
+    }
 
     #[test]
     fn the_template_documents_exactly_the_teammate_fields() {
@@ -330,7 +388,9 @@ mod tests {
             compact_at: Some(1),
             offer_when: vec![String::new()],
             skills_when: [(String::new(), vec![])].into(),
+            skill_links: [(String::new(), Default::default())].into(),
             requires: vec![horch_core::roster::Requirement::Xcode],
+            categories: vec![horch_core::skill_graph::Category::General],
             ..Teammate::default()
         })
         .unwrap();
@@ -433,6 +493,7 @@ mod tests {
             effort: "inherits config.toml".into(),
             effort_is_explicit: false,
             phase: "-".into(),
+            categories: vec![],
             skills: vec![],
             plugin_skills: vec![],
             available_skills: vec![],
@@ -450,11 +511,11 @@ mod tests {
         let notes = "not offered, generic, trains on input, effort unset, offer when a or b, requires xcode, git";
         assert_eq!(
             lines[0],
-            format!("| t | codex | m | inherits config.toml | - | - | - | 1.5 / 7 | {notes} |")
+            format!("| t | codex | m | inherits config.toml | - | - | - | - | 1.5 / 7 | {notes} |")
         );
         assert_eq!(
             lines[1],
-            format!("| t | codex | m | inherits config.toml | - | - | - | unknown | {notes} |")
+            format!("| t | codex | m | inherits config.toml | - | - | - | - | unknown | {notes} |")
         );
         let mut plain = row(None);
         plain.offered = true;
@@ -478,4 +539,176 @@ mod tests {
             .expect("template must load as a teammate");
         assert_eq!(roster.require("scratch").unwrap().name, "scratch");
     }
+}
+
+#[derive(clap::Subcommand)]
+pub enum TeammatesCommand {
+    /// Rank the teammates that can take a task text: eligible, then related,
+    /// then the generic fallbacks, a count of the teammates left out, and the
+    /// skill hits of the same text. Local and deterministic.
+    Search(SearchArgs),
+}
+
+#[derive(clap::Args)]
+pub struct SearchArgs {
+    text: String,
+    /// Add the text of this ticket file to the query.
+    #[arg(long, value_name = "TICKET")]
+    file: Option<PathBuf>,
+    /// Offer the teammates for this folder. Default: the project folder.
+    #[arg(long, value_name = "DIR")]
+    project: Option<PathBuf>,
+    /// The number of teammates to print. Default: 5.
+    #[arg(long, value_name = "N")]
+    limit: Option<usize>,
+    #[command(flatten)]
+    from: GraphSources,
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Serialize)]
+struct SearchView<'a> {
+    teammates: &'a [TeammateHit],
+    fallbacks: &'a [TeammateHit],
+    left_out: Option<LeftOut>,
+    skills: &'a [SkillHit],
+    start_together: &'a [String],
+}
+
+const START_TOGETHER_LINE: &str = "Start each candidate for which you can name its part of the \
+    work: write 1 ticket for each part, then spawn what horch ledger plan-workers names.";
+
+pub fn run(ctx: &RuntimeContext, command: TeammatesCommand) -> Result<()> {
+    match command {
+        TeammatesCommand::Search(args) => search(ctx, &args),
+    }
+}
+
+fn search(ctx: &RuntimeContext, args: &SearchArgs) -> Result<()> {
+    let ticket = read_ticket(args)?;
+    let mut request = ticket_request(&args.text, ticket.as_deref());
+    request.eligibility = true;
+    request.project = project_facts(ctx, args.project.as_deref());
+    if let Some(limit) = args.limit {
+        request.teammate_limit = limit;
+    }
+    let inputs = skillscmd::graph_inputs(ctx, &args.from)?;
+    let searcher = Searcher::new(&inputs);
+    let response = searcher.search(&request)?;
+    skillscmd::warn_problems(&response);
+    if args.json {
+        let view = SearchView {
+            teammates: &response.teammates,
+            fallbacks: &response.fallbacks,
+            left_out: response.left_out,
+            skills: &response.skills,
+            start_together: &response.start_together,
+        };
+        output::println(&serde_json::to_string_pretty(&view)?);
+    } else {
+        print_search(&response);
+        let named = skills_to_name(&searcher, &request, &response)?;
+        output::println(&skills_line(&named));
+    }
+    Ok(())
+}
+
+fn skills_line(named: &[String]) -> String {
+    let ids = if named.is_empty() {
+        "none".to_owned()
+    } else {
+        named.join(", ")
+    };
+    format!("Skills to name in the tickets: {ids}.")
+}
+
+fn print_start_together(response: &SearchResponse) {
+    let set: Vec<&TeammateHit> = response
+        .start_together
+        .iter()
+        .filter_map(|name| response.teammates.iter().find(|h| &h.name == name))
+        .collect();
+    let hits: Vec<_> = set
+        .iter()
+        .map(|h| (h.name.as_str(), h.score, h.reason.as_str()))
+        .collect();
+    skillscmd::print_hits("Candidates to start together", &hits);
+    if hits.len() >= 2 {
+        output::println(START_TOGETHER_LINE);
+    }
+}
+
+fn read_ticket(args: &SearchArgs) -> Result<Option<String>> {
+    let Some(file) = &args.file else {
+        return Ok(None);
+    };
+    let ticket = std::fs::read_to_string(file)
+        .with_context(|| format!("reading the ticket {}", file.display()))?;
+    Ok(Some(ticket))
+}
+
+fn ticket_request(text: &str, ticket: Option<&str>) -> SearchRequest {
+    let Some(ticket) = ticket else {
+        return SearchRequest::new(text);
+    };
+    let mut request = SearchRequest::new(&format!("{text}\n{}", ticket_query(ticket)));
+    request.work_kind = ticket_facts(ticket).kind;
+    request
+}
+
+fn project_facts(ctx: &RuntimeContext, given: Option<&Path>) -> Option<ProjectFacts> {
+    let dir = match given {
+        Some(dir) => dir.to_path_buf(),
+        None => match ctx.paths.project() {
+            Ok(dir) => dir,
+            Err(e) => {
+                eprintln!("warning: no project folder: {e:#}; every teammate is offered");
+                return None;
+            }
+        },
+    };
+    match std::fs::read_dir(&dir) {
+        Ok(_) => Some(horch::project::project_facts(&dir)),
+        Err(e) => {
+            eprintln!(
+                "warning: cannot read the project folder {}: {e}; every teammate is offered",
+                dir.display()
+            );
+            None
+        }
+    }
+}
+
+fn print_search(response: &SearchResponse) {
+    let reasons: Vec<String> = response
+        .teammates
+        .iter()
+        .map(|h| match h.class {
+            Some(class) => format!("{}; {}", class.as_str(), h.reason),
+            None => h.reason.clone(),
+        })
+        .collect();
+    let teammates: Vec<_> = response
+        .teammates
+        .iter()
+        .zip(&reasons)
+        .map(|(h, reason)| (h.name.as_str(), h.score, reason.as_str()))
+        .collect();
+    skillscmd::print_hits("teammates", &teammates);
+    print_start_together(response);
+    let fallbacks: Vec<_> = response
+        .fallbacks
+        .iter()
+        .map(|h| (h.name.as_str(), h.score, h.reason.as_str()))
+        .collect();
+    skillscmd::print_hits("fallbacks", &fallbacks);
+    if let Some(left_out) = response.left_out {
+        output::println(&format!(
+            "{} teammates left out: {}",
+            left_out.count,
+            left_out.reason.as_str()
+        ));
+    }
+    skillscmd::print_skill_hits(&response.skills);
 }

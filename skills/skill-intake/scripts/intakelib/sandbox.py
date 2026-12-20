@@ -7,7 +7,9 @@ Ported from clean-room crlib/sandbox.py and changed for skill-intake:
   the run is logged as `unverified`;
 - cwd is K/out/; writes are allowed only there and in a throwaway temp dir;
   reads of every task's C and D roots and of credential folders are denied;
-- each run is appended to K/verify-log/log.json.
+- each run is appended to K/verify-log/log.json;
+- argv runs without a shell, so a literal `$TMPDIR` or `${TMPDIR}` in it is
+  replaced by the run's temp dir; the log keeps the argv as given.
 
 No container images, so nothing is pulled from any registry.
 """
@@ -15,6 +17,7 @@ No container images, so nothing is pulled from any registry.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +33,7 @@ PASS_ENV = ("PATH", "LANG", "LC_ALL", "TERM")
 OUTPUT_TAIL = 4000
 UNVERIFIED = 13  # exit code: no sandbox, nothing ran
 PROBE_TIMEOUT = 10
+TMPDIR_VAR = re.compile(r"\$(?:\{TMPDIR\}|TMPDIR(?![A-Za-z0-9_]))")
 
 
 def _q(path: str) -> str:
@@ -137,11 +141,13 @@ def _check_argv(task: Task, argv: list[str]) -> None:
             raise TaskError(f"refused: verify argument points into a contaminated or drafts root: {arg}")
 
 
-def _log(task: Task, entry: dict) -> None:
+def _log(task: Task, entry: dict) -> dict:
+    """Append `entry` to K/verify-log/log.json and return it."""
     path = task.k / "verify-log" / "log.json"
     log = read_json(path) if path.is_file() else {"runs": []}
     log["runs"].append(entry)
     write_json(path, log)
+    return entry
 
 
 def run(task: Task, argv: list[str], timeout: int = 600) -> tuple[int, dict]:
@@ -149,37 +155,56 @@ def run(task: Task, argv: list[str], timeout: int = 600) -> tuple[int, dict]:
     if not argv:
         raise ValueError("no command given")
     _check_argv(task, argv)
-    out = os.path.realpath(task.k / "out")
-    started = now()
-    sandbox = kind()
+    started, sandbox = now(), kind()
     if sandbox is None:
-        entry = {"argv": argv, "started": started, "sandbox": None, "status": "unverified",
-                 "exit_code": None, "output_tail": ""}
-        _log(task, entry)
-        return UNVERIFIED, entry
+        return UNVERIFIED, _log(task, {"argv": argv, "started": started, "sandbox": None, "status": "unverified",
+                                       "exit_code": None, "output_tail": ""})
+    ran = _in_sandbox(task, sandbox, argv, timeout)
+    return ran[0], _log(task, _entry(argv, started, sandbox, *ran))
 
+
+def _entry(argv: list[str], started: str, sandbox: str, code: int, output: str) -> dict:
+    return {"argv": argv, "started": started, "sandbox": sandbox, "status": "pass" if code == 0 else "fail",
+            "exit_code": code, "output_tail": output[-OUTPUT_TAIL:]}
+
+
+def _in_sandbox(task: Task, sandbox: str, argv: list[str], timeout: int) -> tuple[int, str]:
+    """(exit code, output) of argv in a fresh temp dir."""
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="intake-verify-"))
     try:
-        env = {k: os.environ[k] for k in PASS_ENV if k in os.environ}
-        env.update(HOME=tmp, TMPDIR=tmp, XDG_CACHE_HOME=f"{tmp}/cache", PIP_NO_INDEX="1",
-                   npm_config_offline="true", PYTHONDONTWRITEBYTECODE="1")
-        try:
-            proc = subprocess.run(_wrap(sandbox, argv, out, tmp, _hidden(task)), cwd=out, env=env,
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                  timeout=timeout, errors="replace")
-            code, output = proc.returncode, proc.stdout
-        except subprocess.TimeoutExpired as exc:
-            partial = exc.stdout or ""
-            if isinstance(partial, bytes):
-                partial = partial.decode("utf-8", "replace")
-            code, output = 124, f"timed out after {timeout}s\n{partial}"
-        except FileNotFoundError as exc:
-            code, output = 127, str(exc)
+        return _execute(_wrapped(task, sandbox, argv, tmp), os.path.realpath(task.k / "out"), _env(tmp), timeout)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-    entry = {"argv": argv, "started": started, "sandbox": sandbox,
-             "status": "pass" if code == 0 else "fail", "exit_code": code,
-             "output_tail": output[-OUTPUT_TAIL:]}
-    _log(task, entry)
-    return code, entry
+
+def _wrapped(task: Task, sandbox: str, argv: list[str], tmp: str) -> list[str]:
+    """argv wrapped in the sandbox, with each literal $TMPDIR replaced by `tmp`."""
+    return _wrap(sandbox, [_expand(a, tmp) for a in argv], os.path.realpath(task.k / "out"), tmp, _hidden(task))
+
+
+def _expand(arg: str, tmp: str) -> str:
+    return TMPDIR_VAR.sub(tmp.replace("\\", "\\\\"), arg)
+
+
+def _env(tmp: str) -> dict[str, str]:
+    env = {k: os.environ[k] for k in PASS_ENV if k in os.environ}
+    env.update(HOME=tmp, TMPDIR=tmp, XDG_CACHE_HOME=f"{tmp}/cache", PIP_NO_INDEX="1",
+               npm_config_offline="true", PYTHONDONTWRITEBYTECODE="1")
+    return env
+
+
+def _execute(cmd: list[str], cwd: str, env: dict[str, str], timeout: int) -> tuple[int, str]:
+    """(exit code, output); 124 on a timeout, 127 when the program is missing."""
+    try:
+        proc = subprocess.run(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, timeout=timeout, errors="replace")
+        return proc.returncode, proc.stdout
+    except subprocess.TimeoutExpired as exc:
+        return 124, f"timed out after {timeout}s\n{_partial(exc)}"
+    except FileNotFoundError as exc:
+        return 127, str(exc)
+
+
+def _partial(exc: subprocess.TimeoutExpired) -> str:
+    partial = exc.stdout or ""
+    return partial.decode("utf-8", "replace") if isinstance(partial, bytes) else partial

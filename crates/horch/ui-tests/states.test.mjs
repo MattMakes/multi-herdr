@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadFailed, loadingFrame, pageHeading, portLabel, rangeLabel } from '../ui/format.js';
 import { table } from '../ui/tables.js';
+import agents from '../ui/views/agents.js';
 import explore from '../ui/views/explore.js';
 import memory from '../ui/views/memory.js';
 import overview from '../ui/views/overview.js';
@@ -11,7 +12,7 @@ import system from '../ui/views/system.js';
 import teammates from '../ui/views/teammates.js';
 
 const HOSTILE = '<img src=x>';
-const VIEWS = { overview, pools, teammates, sessions, explore, memory, system };
+const VIEWS = { overview, agents, pools, teammates, sessions, explore, memory, system };
 
 test('a page heading escapes its title and intro', () => {
   assert.equal(pageHeading(HOSTILE, HOSTILE), '<div class="page-heading"><div><h1>&lt;img src=x&gt;</h1><p>&lt;img src=x&gt;</p></div></div>');

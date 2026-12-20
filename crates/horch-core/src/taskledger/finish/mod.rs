@@ -149,6 +149,11 @@ impl Ctx<'_> {
             .or(self.run.base_branch.clone())
             .context("the run has no run branch")
     }
+
+    pub fn without_worktree(&self) -> Option<Outcome> {
+        (self.worktree.is_none() && self.task.uses_worktree() && self.task.allows_no_worktree())
+            .then(|| Outcome::not_applicable("the task has no worktree and changed no file"))
+    }
 }
 
 pub fn default_check(conn: &Connection, run_id: &str) -> Result<Option<String>> {
@@ -215,6 +220,19 @@ pub fn worktree_of(conn: &Connection, task_id: &str) -> Result<Option<WorktreeRo
              WHERE task_id = ?1 AND status NOT IN ({gone})
              ORDER BY created_at DESC, rowid DESC LIMIT 1",
             gone = sql_words::list(sql_words::WORKTREES_GONE)
+        ),
+        [task_id],
+        WorktreeRow::from_row,
+    ))
+}
+
+pub fn cleaned_worktree_of(conn: &Connection, task_id: &str) -> Result<Option<WorktreeRow>> {
+    optional(conn.query_row(
+        &format!(
+            "SELECT {WORKTREE_COLUMNS} FROM worktrees
+             WHERE task_id = ?1 AND status = {cleaned}
+             ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            cleaned = sql_words::word(WorktreeStatus::Cleaned)
         ),
         [task_id],
         WorktreeRow::from_row,
@@ -563,8 +581,12 @@ fn work_dir(wt: Option<&WorktreeRow>, root: &Path) -> PathBuf {
         .unwrap_or_else(|| root.to_path_buf())
 }
 
-fn require_worktree(task: &Task, wt: Option<&WorktreeRow>) -> Result<()> {
-    if task.uses_worktree() && wt.is_none() && !task.is_no_change_one_off() {
+fn require_worktree(conn: &Connection, task: &Task, wt: Option<&WorktreeRow>) -> Result<()> {
+    if task.uses_worktree()
+        && wt.is_none()
+        && !task.allows_no_worktree()
+        && cleaned_worktree_of(conn, &task.task_id)?.is_none()
+    {
         bail!(
             "{} has no worktree. Make it with horch ledger worktree new <name>, work and commit there, then run finish",
             task.short()
@@ -586,7 +608,7 @@ impl<'a> Attempt<'a> {
         let names = run.steps()?;
         let root = PathBuf::from(&run.project_root);
         let wt = worktree_of(store.conn(), &task.task_id)?;
-        require_worktree(&task, wt.as_ref())?;
+        require_worktree(store.conn(), &task, wt.as_ref())?;
         let dir = work_dir(wt.as_ref(), &root);
         let evidence_dir = tools.evidence_root.join(&task.task_id).join(&w.worker_id);
         std::fs::create_dir_all(&evidence_dir)?;
@@ -794,6 +816,48 @@ pub fn rereview(store: &mut Store, tools: &Tools, worker_id: &str) -> Result<()>
         )?;
         Ok(())
     })
+}
+
+pub(crate) fn reset_checks(conn: &Connection, task: &Task) -> Result<()> {
+    let Some(w) = task.current_worker_id.as_deref() else {
+        return Ok(());
+    };
+    let rows = steps_of(conn, &task.task_id, w)?;
+    let is = |row: &Step, name: StepName, status: StepStatus| {
+        row.name == name.as_str() && row.status == status.as_str()
+    };
+    for row in &rows {
+        if [StepName::Check, StepName::Recheck, StepName::Land]
+            .into_iter()
+            .any(|n| is(row, n, StepStatus::Running))
+        {
+            bail!(
+                "the {} step is running for {}. Wait until its horch ledger finish ends, then run set-check again",
+                row.name,
+                task.short()
+            );
+        }
+        if is(row, StepName::Land, StepStatus::Passed) {
+            bail!(
+                "{} already landed, so a new check cannot run. Queue a follow-up task for the check",
+                task.short()
+            );
+        }
+    }
+    conn.execute(
+        &format!(
+            "UPDATE task_steps SET status = {pending}, judged_rev = NULL
+             WHERE task_id = ?1 AND worker_id = ?2 AND name IN (?3, ?4)",
+            pending = word(StepStatus::Pending)
+        ),
+        params![
+            task.task_id,
+            w,
+            StepName::Check.as_str(),
+            StepName::Recheck.as_str()
+        ],
+    )?;
+    Ok(())
 }
 
 fn run_step(store: &mut Store, cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {

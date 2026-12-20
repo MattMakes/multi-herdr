@@ -60,7 +60,9 @@ The full contract, with four complete examples, is in `references/effect-contrac
 
 0. **Set up.** Copy the blocks from `references/script-pxfx.md` and `references/script-pxact.md`
    into `pxfx.mjs` and `pxact.mjs`, side by side, in the project or a scratch folder. Run
-   `node pxfx.mjs --help`.
+   `node pxfx.mjs --help`. Check that the copy is complete: the help prints the usage line,
+   `node --input-type=module -e "await import('./pxact.mjs')"` exits 0, and the last line of
+   each file is the last line of its block. Copy a block again when a check fails.
 1. **Search the library first.** The companion skill `pixel-vfx-library` holds ready effects
    as pages. `node pxfx.mjs lib <its references folder> list fire` finds them;
    `lib <dir> get fire/torch --to fx` extracts one (and the effects it uses) with its imports
@@ -76,7 +78,8 @@ The full contract, with four complete examples, is in `references/effect-contrac
    (`<name>-a.mjs`, `<name>-b.mjs`, ...) and put them side by side:
    `node pxfx.mjs compare 'fx/<name>-*.mjs'` writes `pxfx-out/compare.png`. Pick one. Send
    the pick and the runner-up to the orchestrator (`horch tell orchestrator "[<role>] pick: ..."`)
-   and continue with your pick. Do not wait.
+   and continue with your pick. Do not wait. If `horch tell` fails or no orchestrator is
+   registered, put the pick and the runner-up in the DONE report instead.
 5. **Look, judge, fix.** `node pxfx.mjs render fx/<name>.mjs --gif`, then open
    `pxfx-out/<name>/contact.png` with the image-reading tool. Judge it against the quality bar,
    fix the worst thing, render again. At least 3 rounds; showpieces need more. Look at every
@@ -90,10 +93,15 @@ The full contract, with four complete examples, is in `references/effect-contrac
 7. **Benchmark.** Put your draft next to the best library effect of the same category at the
    same size: `node pxfx.mjs compare fx/<name>.mjs fx/<lib-effect>.mjs`. If the library one
    has more detail, light or life, yours is not done.
-8. **Check.** `node pxfx.mjs check fx/<name>.mjs` until every line passes. Delete unused drafts.
+8. **Check.** `node pxfx.mjs check fx/<name>.mjs` until no line is FAIL (exit 0). Fix a WARN
+   (faint light off the canvas, a frame time over 2 ms) when you can; name each WARN that
+   stays, with its reason, in the DONE report. An INFO line needs no action. Delete unused
+   drafts.
 9. **Export and wire up.** `node pxfx.mjs sheet fx/<name>.mjs` (or a whole folder, which adds
-   `index.json`) writes `<name>.png` and `<name>.json`. Follow `references/engines.md`. The
-   DONE report lists the effect files, contact sheet, act strip and GIF paths, sheet and JSON
+   `index.json`) writes `<name>.png` and `<name>.json`. Follow `references/engines.md`.
+   Check: `frames` in the JSON has `meta.vfx.frames` entries, and `meta.size.w` equals
+   `meta.vfx.columns` times `meta.vfx.frameSize.w`. When the project's engine runs here, load the sheet as `references/engines.md` says
+   and play it once at 1x. Otherwise report the engine check as not run. The DONE report lists the effect files, contact sheet, act strip and GIF paths, sheet and JSON
    paths, the check output, and the refine rounds with what each one fixed.
 
 **Moves.** A move chains effects: `export const create = chain([{ fx: charge, t: 0 },

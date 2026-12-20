@@ -17,11 +17,15 @@ error LNK2019: unresolved external symbol "public: void __cdecl FMyGameTypes::Do
 
 **Cause B: missing `MYGAME_API`.** The symbol lives in another module but is not exported.
 
-```cpp
-// Before
-class FMyGameTypes { public: void DoSomething(); };
+Before:
 
-// After
+```cpp
+class FMyGameTypes { public: void DoSomething(); };
+```
+
+After:
+
+```cpp
 class MYGAME_API FMyGameTypes { public: void DoSomething(); };
 ```
 
@@ -93,10 +97,11 @@ fatal error C1083: Cannot open include file: 'MyPluginTypes.h': No such file or 
 
 **Cause B: path not relative to the module's `Public/` root.** With `bLegacyPublicIncludePaths = false` (every `BuildSettingsVersion` since `V2`) headers from other modules need the full path from that module's `Public/` or `Classes/` folder.
 
-```cpp
-// Wrong: "Actor.h" or "Engine/Actor.h" — neither path exists relative to a Public/ or Classes/ root
+Avoid: "Actor.h" or "Engine/Actor.h" — neither path exists relative to a Public/ or Classes/ root.
 
-// Correct — Engine/Source/Runtime/Engine/Classes/GameFramework/Actor.h
+Prefer: Engine/Source/Runtime/Engine/Classes/GameFramework/Actor.h.
+
+```cpp
 #include "GameFramework/Actor.h"
 ```
 

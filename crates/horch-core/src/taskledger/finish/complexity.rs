@@ -874,7 +874,7 @@ fn analyser_reports(s: &Scope<'_>, files: &[String]) -> Result<Reports> {
         return Ok(Err(Outcome::fail(
             "no analyser",
             None,
-            "the complexity-sweep skill's analyser was not found. Install the code plugin's complexity-sweep skill (and run npm install in its code/core and code/cli), or set HORCH_COMPLEXITY_CLI to its code/cli/dist/index.js",
+            "the complexity analyser was not found. A release installs it next to horch: run horch self-update. For a source build, install the software plugin's complexity-sweep skill (and run npm install in its code/core and code/cli), or set HORCH_COMPLEXITY_CLI to its code/cli/dist/index.js",
         )));
     };
     let analyser = Analyser {
@@ -957,6 +957,9 @@ pub fn finding_line(v: &Violation) -> String {
 }
 
 pub fn step(cx: &Ctx<'_>) -> Result<Outcome> {
+    if let Some(o) = cx.without_worktree() {
+        return Ok(o);
+    }
     let base = cx.diff_base()?;
     let scope = Scope {
         tools: cx.tools,
@@ -995,7 +998,7 @@ pub fn claimed_scope(
     let run = runs::get(conn, &task.run_id)?;
     let root = PathBuf::from(&run.project_root);
     let wt = worktree_of(conn, &task.task_id)?;
-    require_worktree(&task, wt.as_ref())?;
+    require_worktree(conn, &task, wt.as_ref())?;
     let dir = work_dir(wt.as_ref(), &root);
     let cx = Ctx {
         tools,

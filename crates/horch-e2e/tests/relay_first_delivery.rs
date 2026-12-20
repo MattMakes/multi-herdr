@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use horch_core::messaging::channel;
 use horch_core::messaging::mail::Mail;
-use horch_e2e::harness::{fixtures, wait_for, Harness};
+use horch_e2e::harness::{fixtures, wait_for, Harness, DEADLINE};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -89,7 +89,7 @@ impl Relay {
         };
         relay.next_line("the initialize answer");
         let socket = channel::socket_path(&h.state, workspace);
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + DEADLINE;
         while !channel::is_live(&socket) {
             assert!(Instant::now() < deadline, "the relay did not answer a ping");
             std::thread::sleep(Duration::from_millis(10));
@@ -99,8 +99,8 @@ impl Relay {
 
     fn next_line(&mut self, what: &str) -> Value {
         self.lines
-            .recv_timeout(Duration::from_secs(20))
-            .unwrap_or_else(|_| panic!("the relay printed no line for {what} in 20 s"))
+            .recv_timeout(DEADLINE)
+            .unwrap_or_else(|_| panic!("the relay printed no line for {what} in {DEADLINE:?}"))
     }
 
     fn next_notice(&mut self, what: &str) -> String {
@@ -308,7 +308,7 @@ fn a_live_relay_that_refuses_a_tell_gets_no_pane_text_and_the_mail_stays() {
     let stderr = worker_tell(&h, "DONE: case A");
 
     assert!(messages
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(DEADLINE)
         .unwrap()
         .contains("DONE: case A"));
     assert!(
@@ -328,7 +328,7 @@ fn a_live_relay_that_does_not_confirm_a_tell_gets_no_pane_text_and_the_mail_stay
     let stderr = worker_tell(&h, "DONE: case B");
 
     assert!(messages
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(DEADLINE)
         .unwrap()
         .contains("DONE: case B"));
     assert!(

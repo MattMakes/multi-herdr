@@ -152,6 +152,30 @@ available_skills: []
 #   skills_when: {"*.csproj": [godot-csharp-godot, godot-csharp-signals]}
 skills_when: {}
 
+# skill_links states when this teammate uses each skill, for the skill graph.
+# It changes no launch: skills, phase and skills_when still pick the skills.
+# Each key is a skill id. Each entry has these fields:
+# - class: gating or informational.
+# - when: a non-empty list of predicates. A predicate is `always`, or
+#   1 of {file_glob: <glob>}, {ticket_keyword: <word>},
+#   {phase: <phase>}, {event: <name>}.
+# - body_source: where the prose tells the worker to read the skill, for
+#   example persona_body or a base name such as fleet-worker. A harness
+#   that loads no skills (antigravity) needs it on every entry.
+# - note: a short reason.
+# An unknown key fails parsing. An empty when fails --check. For example:
+#   skill_links:
+#     tdd: {class: gating, when: [{phase: implementation}]}
+#     audio-review: {when: [always], body_source: persona_body}
+skill_links: {}
+
+# categories names the work areas of this teammate. Each value is 1 of:
+# godot, unreal, blender, apple, video, ddd, rust, backend, web, design, art,
+# game-design, audio, product, fleet, general. An unknown value fails parsing.
+# A teammate that is not generic needs 1 or 2 different values; a generic
+# teammate writes no categories line. horch teammates --check enforces both.
+categories: []
+
 # operator_skills copies skills from a directory on the operator's machine
 # into the launch bundle, on every harness that exposes skills. They are
 # never compiled in and never copied into this repo. Example, for skills that
@@ -444,3 +468,16 @@ Keep it to identity, scope, and standing constraints. Do not restate the
 communication protocol - the base already carries it, and a second copy that
 drifts is worse than no copy. Do not put the task here; the task arrives per
 spawn.
+
+Role-split test. Add a new teammate only when all 3 are true; otherwise
+sharpen the persona of the existing teammate that is closest:
+1. The work needs a different launch: another model, effort, tool set,
+   permission mode or phase.
+2. No existing persona can hold the new rules without contradicting the
+   rules it already has.
+3. The orchestrator can tell from 1 `brief_description` line when to pick
+   this teammate over the closest one.
+
+Every persona has 1 line that starts `Not responsible for:` and names the
+work that this teammate hands to another teammate, by name. Example:
+`Not responsible for: fixing the bugs it finds (backend-developer).`

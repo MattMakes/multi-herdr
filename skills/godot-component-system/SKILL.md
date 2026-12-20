@@ -3,9 +3,9 @@ name: godot-component-system
 description: "Use when building reusable node components — composition patterns, component communication, and interface design. Fleet additions cover the orchestrator root that only wires, input, movement and facing components, status effects as child nodes, a component registry, slot validation that works in release builds, a headless isolation test, and the same split for UI screens, tool windows and editor docks (logic emits, view reacts, root owns focus, saveable group)"
 ---
 
-# Component System in Godot 4.3+
+# Component System in Godot
 
-Build behavior through composition. Attach small, focused components to any entity rather than climbing an inheritance chain. All examples target Godot 4.3+ with no deprecated APIs.
+Build behavior through composition. Attach small, focused components to any entity rather than climbing an inheritance chain. Target engine: **Godot 4.7**, for this file and every reference (the registry's typed `Dictionary[StringName, Node]` needs 4.4 or newer). Examples use no deprecated APIs.
 
 > **Related skills:** **godot-scene-organization** for scene tree composition, **godot-event-bus** for decoupled component communication, **godot-resource-pattern** for data-driven component configuration, **godot-physics-system** for Area2D/3D overlap detection and collision shapes, **godot-ability-system** for an AbilityComponent example built on this pattern.
 
@@ -30,7 +30,7 @@ Key benefits:
 ## 2. Component Design Rules
 
 1. **One responsibility per component.** If you find yourself naming it `HealthAndShieldAndRegenComponent`, split it.
-2. **Communicate via signals, not direct sibling access.** A component must not call `get_parent().get_node("SiblingComponent")`. Emit a signal instead.
+2. **Communicate via signals, not direct sibling access.** A component must not call `get_parent().get_node("SiblingComponent")` or hold a reference to a sibling. Emit a signal instead; the entity's root script connects one component's signal to another component's method ([references/orchestrator-components.md](references/orchestrator-components.md), "The root script only wires").
 3. **Stateless where possible.** Prefer deriving state from inputs and `@export` configuration over storing mutable state. When state is necessary, keep it private.
 4. **Use `@export` for all configuration.** Damage amount, cooldown duration, and layer masks belong in the Inspector, not hardcoded constants.
 
@@ -45,6 +45,63 @@ Key benefits:
 | `HurtboxComponent` | Receives hits, routes damage to `HealthComponent` | `hurt(damage_amount)` |
 | `InteractableComponent` | Marks an entity as interactable and fires on player overlap | `interacted(interactor)` |
 | `StateMachineComponent` | Delegates `_process` and `_physics_process` to child state nodes | `state_changed(from, to)` |
+
+`HitboxComponent` and `HurtboxComponent` have full code in sections 4 and 5. `HealthComponent` is a `Node` with `take_damage(amount: int)` that emits the two signals in the table. `StateMachineComponent` is in **godot-state-machine**. `InteractableComponent`:
+
+```gdscript
+class_name InteractableComponent
+extends Area2D
+
+signal interacted(interactor: Node2D)
+
+## Input action that triggers the interaction while the interactor overlaps.
+@export var action: StringName = &"interact"
+
+var _interactor: Node2D = null
+
+
+func _ready() -> void:
+	body_entered.connect(func(body: Node2D) -> void: _interactor = body)
+	body_exited.connect(func(body: Node2D) -> void:
+		if body == _interactor:
+			_interactor = null)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _interactor != null and event.is_action_pressed(action):
+		interacted.emit(_interactor)
+		get_viewport().set_input_as_handled()
+```
+
+```csharp
+using Godot;
+
+public partial class InteractableComponent : Area2D
+{
+    [Signal] public delegate void InteractedEventHandler(Node2D interactor);
+
+    [Export] public StringName Action { get; set; } = "interact";
+
+    private Node2D _interactor;
+
+    public override void _Ready()
+    {
+        BodyEntered += body => _interactor = body;
+        BodyExited += body => { if (body == _interactor) _interactor = null; };
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (_interactor != null && @event.IsActionPressed(Action))
+        {
+            EmitSignal(SignalName.Interacted, _interactor);
+            GetViewport().SetInputAsHandled();
+        }
+    }
+}
+```
+
+Set its collision mask to the player's layer only, so only the player becomes the interactor.
 
 ---
 
@@ -149,16 +206,13 @@ public partial class HitboxComponent : Area2D
 
 ## 5. HurtboxComponent
 
-Attach to any entity that can take damage. Wire it to a sibling `HealthComponent` via `@export`.
+Attach to any entity that can take damage. It only emits `hurt`. The entity's root script connects `hurt` to its `HealthComponent.take_damage` (section 7), so the hurtbox never calls a sibling.
 
 ### GDScript (`hurtbox_component.gd`)
 
 ```gdscript
 class_name HurtboxComponent
 extends Area2D
-
-## Reference to the HealthComponent on the same entity.
-@export var health_component: HealthComponent
 
 ## Invincibility frame duration in seconds (0 = none).
 @export var invincibility_duration: float = 0.0
@@ -174,8 +228,6 @@ func receive_hit(damage: int) -> void:
 	if _invincible:
 		return
 	hurt.emit(damage)
-	if health_component:
-		health_component.take_damage(damage)
 	if invincibility_duration > 0.0:
 		_invincible = true
 		_iframes_timer.start(invincibility_duration)
@@ -200,9 +252,6 @@ using Godot;
 
 public partial class HurtboxComponent : Area2D
 {
-    /// <summary>Reference to the HealthComponent on the same entity.</summary>
-    [Export] public HealthComponent HealthComponent { get; set; }
-
     /// <summary>Invincibility frame duration in seconds (0 = none).</summary>
     [Export] public float InvincibilityDuration { get; set; } = 0f;
 
@@ -223,7 +272,6 @@ public partial class HurtboxComponent : Area2D
         if (_invincible) return;
 
         EmitSignal(SignalName.Hurt, damage);
-        HealthComponent?.TakeDamage(damage);
 
         if (InvincibilityDuration > 0f)
         {
@@ -253,15 +301,14 @@ Components must not call methods on siblings directly. Use signals to keep them 
 │                              ┌─────────────────────┐ │
 │                              │  HurtboxComponent   │ │
 │                              │  receive_hit(dmg)   │ │
-│                              │  ──── calls ──────► │ │
-│                              │  HealthComponent    │ │
-│                              │  .take_damage(dmg) │ │
+│                              │  emits hurt(dmg)    │ │
 │                              └────────┬────────────┘ │
 │                                       │              │
-│                              health_changed / died   │
+│               root's connection, made once in _ready │
 │                                       │              │
 │                              ┌────────▼────────────┐ │
 │                              │  HealthComponent    │ │
+│                              │  .take_damage(dmg)  │ │
 │                              │  emits: died        │ │
 │                              └─────────────────────┘ │
 └─────────────────────────────────────────────────────┘
@@ -270,8 +317,8 @@ Components must not call methods on siblings directly. Use signals to keep them 
 **Flow explained:**
 
 1. `HitboxComponent` detects an overlapping `HurtboxComponent` via `area_entered`.
-2. It emits `hit(target_hurtbox)` (for the entity's own logic, e.g. playing a sound) and calls `target_hurtbox.receive_hit(damage)` — the only cross-component call, and it targets the direct interface of the hurtbox, not a sibling.
-3. `HurtboxComponent.receive_hit()` emits `hurt(damage_amount)` for animation/VFX, then calls `health_component.take_damage(damage)` on its explicitly wired reference.
+2. It emits `hit(target_hurtbox)` (for the entity's own logic, e.g. playing a sound) and calls `target_hurtbox.receive_hit(damage)` — the only cross-component call. It targets the public interface of a hurtbox on **another** entity, never a sibling.
+3. `HurtboxComponent.receive_hit()` emits `hurt(damage_amount)`. The entity's root connected `hurt` to `HealthComponent.take_damage` in `_ready()` (section 7); animation and VFX connect to `hurt` too.
 4. `HealthComponent.take_damage()` updates HP and emits `health_changed` or `died`. Listeners (UI, GameManager, etc.) connect to those signals without touching the combat components.
 
 ---
@@ -280,26 +327,32 @@ Components must not call methods on siblings directly. Use signals to keep them 
 
 Three patterns in order of preference:
 
-### @export NodePath — most flexible, works across the scene tree
+The entity's root script holds the component references and makes the connections. A component holds no reference to a sibling.
+
+### @export typed node reference — most flexible, works across the scene tree
 
 ```gdscript
-# hurtbox_component.gd
-@export var health_component: HealthComponent
+# enemy.gd (the entity root)
+@export var health: HealthComponent
+@export var hurtbox: HurtboxComponent
 
-# Inspector: drag the HealthComponent node into the slot.
+# Inspector: drag each component node into its slot.
+
+func _ready() -> void:
+	hurtbox.hurt.connect(health.take_damage)
 ```
 
-> **Gotcha:** `@export` node references are wired via the editor inspector. If you build scenes programmatically or hand-write `.tscn` files, the reference may be null at runtime. In that case, wire it explicitly in the parent's `_ready()`:
-> ```gdscript
-> hurtbox.health_component = health_component
-> ```
+> **Gotcha:** `@export` node references are wired via the editor inspector. If you build scenes programmatically or hand-write `.tscn` files, the reference may be null at runtime. In that case, set it in the root's `_ready()` before the connection: `health = $HealthComponent`.
 
 ### @onready direct child — simple when the component is a known child
 
 ```gdscript
-# enemy.gd
+# enemy.gd (the entity root)
 @onready var health: HealthComponent = $HealthComponent
 @onready var hurtbox: HurtboxComponent = $HurtboxComponent
+
+func _ready() -> void:
+	hurtbox.hurt.connect(health.take_damage)
 ```
 
 ### get_node pattern — when the path is dynamic or optional
@@ -316,14 +369,17 @@ func _ready() -> void:
 ### C# parity
 
 ```csharp
-// Pattern 1: [Export] property — drag-and-drop in the Inspector.
-public partial class HurtboxComponent : Area3D
+// Pattern 1: [Export] properties on the entity root — drag-and-drop in the Inspector.
+public partial class Boss : CharacterBody2D
 {
     [Export] public HealthComponent Health { get; set; }
+    [Export] public HurtboxComponent Hurtbox { get; set; }
+
+    public override void _Ready() => Hurtbox.Hurt += Health.TakeDamage;
 }
 
 // Pattern 2: GetNode<T> for a known child path (equivalent to @onready var x := $Path).
-public partial class Enemy : CharacterBody3D
+public partial class Enemy : CharacterBody2D
 {
     private HealthComponent _health;
     private HurtboxComponent _hurtbox;
@@ -332,6 +388,7 @@ public partial class Enemy : CharacterBody3D
     {
         _health = GetNode<HealthComponent>("HealthComponent");
         _hurtbox = GetNode<HurtboxComponent>("HurtboxComponent");
+        _hurtbox.Hurt += _health.TakeDamage;
         _health.Died += QueueFree;
     }
 }
@@ -413,6 +470,9 @@ public static class ComponentUtils
 - [ ] No direct sibling access anywhere inside a component script
 - [ ] All tuneable values (`damage`, `max_health`, `cooldown_duration`) are `@export`
 - [ ] Each component can be tested by attaching it to a minimal test scene in isolation
+- [ ] The entity's root script only wires: it connects component signals to component methods and holds no gameplay rule
+- [ ] Every required `@export` slot is validated in `_ready()` with a check that also runs in release builds (not only `assert`)
+- [ ] A headless isolation test builds each component alone and passes without its siblings
 
 ## Fleet additions
 

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate ledger of residual unknowns (C/unknowns.json, written only by recreate unknowns)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "records"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "records": {
+      "description": "At most 1000 records. recreate unknowns enforces the limit.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/record"}
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1, "maxLength": 4000},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "record": {
+      "type": "object",
+      "required": ["unknown_id", "capability_id", "status", "revisions", "seen"],
+      "additionalProperties": false,
+      "properties": {
+        "unknown_id": {"type": "string", "pattern": "^unk-[0-9]{4,}$(?!\\n)"},
+        "capability_id": {
+          "description": "null for a task-wide unknown.",
+          "type": ["string", "null"],
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"
+        },
+        "status": {"enum": ["open", "resolved"]},
+        "revisions": {
+          "description": "At most 50 revisions, oldest first. recreate unknowns enforces the limit.",
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/revision"}
+        },
+        "seen": {
+          "description": "Each place where the text of a revision was found, 1 entry for each place.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/sighting"}
+        }
+      }
+    },
+    "revision": {
+      "type": "object",
+      "required": ["revision", "at", "by", "action", "text", "note", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "revision": {"type": "integer", "minimum": 1, "maximum": 50},
+        "at": {"type": "string", "format": "date-time"},
+        "by": {"enum": ["operator", "controller", "analyst", "observer", "auditor", "sanitizer", "writer", "reviewer"]},
+        "action": {"enum": ["add", "revise", "resolve"]},
+        "text": {"$ref": "#/$defs/text"},
+        "note": {"type": ["string", "null"], "minLength": 1, "maxLength": 4000},
+        "evidence": {
+          "description": "null, except on a resolve revision: the evidence id and the SHA-256 of its trusted file.",
+          "type": ["object", "null"],
+          "required": ["id", "sha256"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {"type": "string", "pattern": "^(run|capture|scenario|verify):[a-z0-9][a-z0-9._-]{0,127}$(?!\\n)"},
+            "sha256": {"$ref": "#/$defs/sha256"}
+          }
+        }
+      }
+    },
+    "sighting": {
+      "type": "object",
+      "required": ["place", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "place": {"enum": ["capabilities", "draft", "handoff"]},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

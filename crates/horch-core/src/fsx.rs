@@ -112,7 +112,7 @@ fn create_new_file(path: &Path, mode: u32) -> std::io::Result<std::fs::File> {
     o.open(path)
 }
 
-fn sync_dir(dir: &Path) -> Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         let f = io(dir, std::fs::File::open(dir))?;
@@ -306,6 +306,11 @@ fn host_name() -> String {
     {
         String::new()
     }
+}
+
+pub(crate) fn is_another_host(host: &str) -> bool {
+    let here = host_name();
+    !host.is_empty() && !here.is_empty() && host != here
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

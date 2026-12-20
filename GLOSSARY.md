@@ -90,6 +90,145 @@ _Avoid_: merge
 A fact the import found about past work that did not finish as intended,
 such as a worktree that never landed.
 
+**Operator hold**:
+A queued task that waits for the operator because the orchestrator ran
+`horch ledger hold`. It records `held_reason` `operator: <reason>` and
+leaves the startable list until `horch ledger requeue` releases it.
+_Avoid_: pause, freeze, blocked task
+
+**Workflow gate**:
+A queued task that waits at an operator question from the `Gate` column of
+its `MAP.md` row. It records `held_reason` `gate: <question>`, and
+`horch ledger requeue` opens it.
+_Avoid_: gate (alone), approval step, DDD gate
+
+**Local-only run**:
+A run with no remote: land never pushes its run branch, and it has no `pr`
+finish step. `horch ledger run new --no-push` makes one when `origin`
+exists.
+_Avoid_: offline run, private run
+
+**Review page**:
+The local web page that `horch review <file>` serves on `127.0.0.1`, where
+the operator reviews a spec or a ticket map step by step.
+_Avoid_: review UI, review TUI
+
+## Application recreation
+
+A unit here is 1 selected capability in a recreation run. It is not a
+task-ledger **Task**. The sides `C` (contaminated), `D` (drafts) and `K`
+(clean) are the 3 separate data roots of a clean-room run. The spec is
+`docs/specs/recreate.md`.
+
+**Capability**:
+1 thing an application does for its end user, with a behavior rule and a
+test.
+
+**Capability list**:
+All capabilities the tool found in 1 application, with their dependencies,
+asset slots, and coverage unknowns.
+
+**Capability comparison**:
+The report of the difference between 2 capability lists (`only-outside`,
+`only-inside`, `in-both`).
+
+**Outside app**:
+The third-party git repository or web application that the tool reads and
+observes.
+
+**Internal app**:
+The clean-room rebuild in its own git repository that the operator owns and
+that never depends on the outside app.
+
+**Observer**:
+The contaminated-side clean-room role (`intake-observer`) that plans
+sandboxed runs of the outside app. The operator runs each plan.
+
+**Scenario**:
+A recorded, redacted series of inputs and observable results for 1
+capability. In the stand-in bundle, it names the units that it proves.
+
+**Stand-in backend**:
+A local offline HTTP server generated from recorded traffic so web
+scenarios replay without the outside server.
+
+**Unit**:
+1 selected capability as a piece of recreation work with its own per-unit
+record across `C`, `D`, and `K`. Its id is the clean id of the capability.
+The ids `scaffold` and `standin` are reserved.
+
+**Clean id**:
+The id of a capability on `D`, on `K` and in the internal app: `u-` and 12
+hex digits. It holds no name of the outside source.
+
+**Scaffold**:
+The reserved unit that holds the shared clean base of the internal app in
+`K/out/`. Each other unit depends on it.
+
+**Authority root**:
+The folder `A` of a recreation task. It holds the record of each file that a
+gate trusts and the domain incidents. No role can write it.
+
+**Operator root**:
+The folder `O` of a recreation task. It holds the GATE 1 decision, the
+approved public names and the approved toolchain folders. Only the operator
+writes it.
+
+**Analysis record**:
+The 1 record on `C` that an analysis command of `recreate` writes, such as
+`C/flow.json`. No gate reads it, and nothing of it crosses the wall.
+
+**Application graph**:
+The static graph of a JavaScript or TypeScript app in `C/app-graph.json`:
+modules, packages, entries, chunks, processes, IPC channels and native
+bindings, each edge with its file and line.
+
+**Seed**:
+The literal text (a module, a channel, a route, an API path or a string) that
+`recreate trace` follows through the application graph.
+
+**Behavior basis**:
+How a behavior is known: `observed`, `derived`, `inferred` or `unknown`.
+`recreate evidence` checks it and the evidence ids that it cites.
+
+**Obligation**:
+A claim that the evidence of a capability requires a unit to make and a GATE
+2 pass to close, in `C/obligations.json`.
+
+**Residual unknown**:
+1 record of `C/unknowns.json`: an open question with revisions, closed only
+with a trusted evidence file.
+
+**Withheld write**:
+A write endpoint that the stand-in serves by static replay, because no later
+read in the recording confirms it. `coverage.withheld` lists it with a reason
+and a hint.
+
+**Probe recording**:
+A capture or scenario of the live app that `standin build` did not read.
+`recreate standin-probe` measures the stand-in against it.
+
+**Page check**:
+A DOM assert step that `recreate scenario-compare` finds the same on the
+outside app and the internal app.
+
+**Run effects**:
+The files, child processes and wall time of 1 `observe-run` run, in
+`effects` of its `run.json`.
+
+**Dead-code candidate**:
+A file or bundle script that no capture or run loaded, marked
+`dead_candidate` in `C/runtime-reconcile.json`. It is not evidence of a
+capability.
+
+**Path class**:
+The kind of file that a triage finding is in: `product`, `test`, `fixture`,
+`tooling`, `docs` or `unknown`.
+
+**Held finding**:
+A malicious finding in a test, fixture or tooling file. GATE 1 holds it as a
+high finding until the operator acknowledges its id.
+
 ## Liveness
 
 **Checkin**:
@@ -204,6 +343,115 @@ The append-only log of each change of a pool window or state, from a probe
 or a manual action, in `<state root>/telemetry/quota-history-YYYY-MM.jsonl`.
 The Pools view draws its burn-down charts from it. Kept 400 days.
 _Avoid_: quota log, usage history
+
+## Skill graph
+
+The skill graph is built from teammate files and skill files, so a teammate is
+still the file in `teammates/` and a persona is the teammate a worker runs as.
+
+**Skill graph**:
+The graph of teammate-to-skill links, skill-to-skill links and the logic graph
+of each skill, built from the roster and the skill catalog that horch loads.
+Code: `horch_core::skill_graph`. Read it with `horch skills graph`,
+`horch skills search`, `horch teammates search` and the Skill Graph view of
+the telemetry page.
+_Avoid_: skill map, dependency graph
+
+**Link**:
+1 directed edge of the skill graph, with an edge type, a class (`gating` or
+`informational`) and a `when` condition. A **strong link** is `expects`,
+`in_phase` or a matched `conditional` link. A **weak link** is `may_use` or
+`body_ref`. A `blocks` link does not count as coverage.
+_Avoid_: relation, dependency (alone)
+
+**Logic graph**:
+The triggers, scenes with steps (or topics), typed skill-to-skill links and
+findings of 1 skill, in `skills/<skill-name>/graph/logic.yaml`.
+_Avoid_: workflow file, skill manifest
+
+**Step map**:
+The compact form of 1 logic graph, with step ids and the reporting command,
+that `horch skills read <id>` prints after `SKILL.md`. `--raw` leaves it out.
+_Avoid_: checklist
+
+**Trigger list**:
+The lines "when this, load that" that `horch ledger claim` prints for the
+persona of the worker, at most 12 lines and 1,600 bytes, with 1 line that
+counts the omitted triggers.
+_Avoid_: skill list
+
+**Step report**:
+1 row of `skill_steps` in the task ledger: a worker did, skipped or was
+blocked on 1 step id of a skill. Written by `horch ledger step`. It does not
+block `horch ledger finish`.
+_Avoid_: step log
+
+**Gap report**:
+The ranked list of unlinked and weakly linked skills, stale or missing logic
+graphs, findings of logic graphs and low measured use. Read it with
+`horch skills graph gaps`.
+_Avoid_: audit report
+
+**Eligible teammate**:
+An offered teammate that `horch teammates search` marks as able to take the
+ticket: it has a strong link to a skill that matches the query, or its name
+or `brief_description` matches 2 or more query words.
+_Avoid_: candidate, match
+
+**Related teammate**:
+An offered teammate that `horch teammates search` scores above 0 only through
+weak links, an unmatched `conditional` link or its persona text. It is near
+the topic and is not eligible.
+
+**Start together**:
+The set of candidates that `horch teammates search` names to start in
+parallel on 1 piece of work: eligible teammates that each score 0.6 or more
+of the first eligible score, no 2 with the same gating skill links, at most
+4. The orchestrator selects from it: it starts each candidate for which it
+can name a part of the work, with 1 ticket for each part.
+_Avoid_: team, squad
+
+**Synonym group**:
+Terms that search treats as the same word, in
+`crates/horch-core/src/skill_graph/synonyms.yaml`. A query term also matches
+the other terms of its group, at a discount.
+
+**Golden query set**:
+The committed queries and expected top hits that judge a ranking change, in
+`crates/horch-core/tests/fixtures/skill_search/golden.tsv`.
+
+**Confident match**:
+A skill that `horch ledger claim` adds to `LOAD FIRST` without the ticket
+naming it, because it leads the next hit by a relative margin.
+
+**Findable**:
+Said of a skill or a teammate that search returns for its own cues, as
+`horch skills graph check` judges it: a skill for each of its depth-0
+triggers, a teammate as eligible for its `brief_description`.
+
+**Category**:
+1 of the 16 fixed values that name the field of a skill, a teammate or a
+task, such as `godot`, `web` or `general`. It never names the work kind,
+which is `phase` or `**Kind:**`. Code: `skill_graph::Category`.
+_Avoid_: domain, tag, area
+
+**Book skill**:
+A `book-*` skill that turns the method of 1 published book into steps and
+checks in our own text. A teammate offers it only in `available_skills`,
+and `code-standard`, our own skills and the project's rules win over it.
+_Avoid_: book summary, reading skill
+
+**Workflow**:
+A `wf-*` skill that ships `references/workflow.md`: an intake, a table of
+phases and 1 brief for each phase. `horch workflow plan` turns it into
+`MAP.md` and 1 ticket for each phase.
+_Avoid_: playbook, pipeline, recipe
+
+**Code standard**:
+The `code-standard` skill: the fleet's code rules and the order of
+authority. The project's `AGENTS.md` and linters come first, then
+`code-standard`, then the craft skills, then the books.
+_Avoid_: style guide, coding rules
 
 ## DDD runs
 

@@ -3,7 +3,14 @@ use std::process::Command;
 
 use horch_core::roster::{ProjectFacts, Roster};
 
+use super::csharp_seats::domain_skill_count;
+
 const BENCH: &str = "skills/godot-hfr-hunt/scripts/hfr_bench.py";
+
+const COMMENTS_OF: &str = "import sys; sys.path.insert(0, sys.argv[1]); \
+import comment_lint; from pathlib import Path; \
+src, comments = comment_lint.scan(Path(sys.argv[2])); \
+print('\\n'.join(c.text for c in comments if not c.exempt))";
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -71,7 +78,7 @@ fn grs_43_performance_engineer_expects_hfr_hunt_within_the_skill_cap() {
         .available_skills
         .iter()
         .any(|s| s == "godot-assets-pipeline"));
-    assert_eq!(t.skills.len(), 3, "{:?}", t.skills);
+    assert_eq!(domain_skill_count(&t.skills), 3, "{:?}", t.skills);
 
     for (facts, expected) in [
         (vec!["project.godot", "player.gd"], 3),
@@ -82,7 +89,7 @@ fn grs_43_performance_engineer_expects_hfr_hunt_within_the_skill_cap() {
             .with_project_facts(ProjectFacts::from_names(facts.clone()))
             .for_launch(t.clone());
         assert_eq!(
-            launch.skills.len(),
+            domain_skill_count(&launch.skills),
             expected,
             "{facts:?}: {:?}",
             launch.skills
@@ -125,9 +132,16 @@ fn grs_44_hfr_hunt_is_registered_exempt_and_executable() {
     assert_eq!(mode, 0o755);
     assert!(read(BENCH).starts_with("#!/usr/bin/env python3\n"));
 
+    let lint_dir = repo().join("scripts/comments");
     let (ok, out) = run(
         "python3",
-        &["scripts/comments/comment_lint.py", "list", BENCH],
+        &[
+            "-I",
+            "-c",
+            COMMENTS_OF,
+            lint_dir.to_str().unwrap(),
+            repo().join(BENCH).to_str().unwrap(),
+        ],
     );
     assert!(ok, "{out}");
     assert_eq!(out.trim(), "", "hfr_bench.py holds comments: {out}");

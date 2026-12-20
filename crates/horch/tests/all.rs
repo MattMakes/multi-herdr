@@ -44,6 +44,8 @@ mod skills_path;
 mod skills_read_cli;
 #[path = "stack_check_cli.rs"]
 mod stack_check_cli;
+#[path = "teammates_search_cli.rs"]
+mod teammates_search_cli;
 #[path = "trf_11_add_map_cli.rs"]
 mod trf_11_add_map_cli;
 #[path = "trf_37_ledger_handoff_cli.rs"]
@@ -54,6 +56,8 @@ mod w3_ledger_cli_pins;
 mod w4_145_usage_pins;
 #[path = "w4_145_worktree_list_pins.rs"]
 mod w4_145_worktree_list_pins;
+#[path = "workflow_cli.rs"]
+mod workflow_cli;
 
 #[test]
 fn every_test_file_is_built() {

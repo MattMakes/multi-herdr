@@ -5,11 +5,7 @@ Reference for `skills/godot-gdscript-patterns/SKILL.md` — `@abstract` annotati
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 13. Abstract Classes and Methods (Godot 4.5+)
-
 The `@abstract` annotation prevents a class from being instantiated directly and forces subclasses to implement any method annotated with `@abstract`. This is the GDScript equivalent of C#'s `abstract` keyword.
-
-> **Note:** This skill is GDScript-specific by design. For C# patterns, see **godot-csharp-godot** and **godot-csharp-signals**.
 
 ```gdscript
 # base_enemy.gd — abstract base class; cannot be instantiated directly

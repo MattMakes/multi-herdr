@@ -11,7 +11,20 @@ Use this skill to keep App Store metadata in sync with App Store Connect. Prefer
 
 This fleet copy never writes live metadata. `asc metadata push` without `--confirm` still writes live metadata to App Store Connect, so `--confirm` is not a safety gate for this command. Never run `asc metadata push`, `asc metadata apply`, `asc metadata keywords apply`, `asc metadata keywords sync`, `asc localizations upload`, `asc migrate import`, `asc apps info edit`, `asc app-setup info set`, or `asc versions update` unless the command carries `--dry-run`. Send the dry-run to the orchestrator instead with `horch tell orchestrator`: the validate output, the `--dry-run` output, and the exact apply command. A human runs it.
 
-Safe to run: `pull`, `download`, `export`, `list`, `validate`, `diff`, `plan`, `status`, local file edits, `keywords import` (writes local files only), `approve` (writes a local review artifact only), and any command with `--dry-run`.
+Safe to run: `pull`, `download`, `export`, `list`, `view`, `validate`, `diff`, `plan`, `status`, local file edits, `keywords import` (writes local files only), `approve` (writes a local review artifact only), and any command with `--dry-run`.
+
+### Evidence for a write that has no `--dry-run`
+
+Run `--help` on each write command first. If it lists `--dry-run`, run the command with it. If it does not (check `keywords apply`, `keywords sync`, `apps info edit`, `app-setup info set` and `versions update`), send this evidence instead:
+
+| Write | Evidence to send |
+|---|---|
+| `metadata keywords apply` | the output of `asc metadata keywords diff` with the same `--app`, `--version`, `--platform` and `--dir` |
+| `metadata keywords sync` | `asc metadata keywords import` into the local tree, then the output of `asc metadata keywords diff` on that tree |
+| `apps info edit`, `app-setup info set` | the current value from `asc metadata pull` into a scratch `--dir`, the new value, and the character count against the limits table |
+| `versions update --copyright` | the current value from `asc versions view --version-id "VERSION_ID"` and the new value |
+
+After the human runs the write, pull again into a scratch `--dir` and confirm that each changed field has the new value. Report a field that did not change.
 
 ## Current canonical workflow
 
@@ -172,7 +185,7 @@ Inspect the validation body as well as the process exit: `asc migrate validate` 
 
 - Start with `asc metadata pull` unless the task specifically asks for `.strings` or fastlane metadata.
 - Always run `asc metadata validate` before proposing remote writes.
-- Preview remote changes with `--dry-run`; never run a remote write. Send it to the orchestrator.
+- Preview remote changes with `--dry-run`, or with the evidence table above when the command has no `--dry-run`; never run a remote write. Send it to the orchestrator.
 - Use `asc metadata plan` plus `approve`/`status` when the orchestrator wants a durable review artifact before apply.
 - For quick edits, always pass `--version-id` or `--version` plus `--platform`; do not rely on ambiguous latest-version behavior.
 - Keep app-info fields and version fields separate.

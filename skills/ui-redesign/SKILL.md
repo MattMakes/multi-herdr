@@ -33,7 +33,7 @@ For precedence between skills, see the Precedence paragraph in `ui-taste`. For p
 4. **Audit.** Score the current UI. If the `ui-taste` skill is available, use its rubric and anti-pattern searches. Otherwise use `references/audit-checklist.md`. Record each finding with severity, evidence, and a one-line fix.
    Done when: every finding has evidence (a measurement, a `file:line`, or a screenshot name) and a baseline score exists.
 5. **Extract a direction (only if a reference was given).** Follow `references/extraction.md`: run the safety and refusal checks first, then extract structure, type roles, color anchors, and rhythm. Never copy pixels, copy, or images.
-   Done when: the diagnosis is written and the parts you will adopt are named.
+   Done when: the diagnosis is written, the parts you will adopt are named, and the diff holds no image file from the source and none of its copy (search the diff for 3 distinctive phrases of the source text: 0 matches).
 6. **Plan increments.** Order the fixes by impact and risk (`references/audit-checklist.md`, fix priority). Group them into increments that each touch one concern and can be reverted alone. List the files each increment will modify or create. Any deletion of a file, route, or component needs explicit approval first.
    Done when: the plan lists increments, files, and the check for each.
 7. **Apply one increment at a time.** Make the change with the existing stack. After each increment: build, run the project's tests, re-render the affected pages, and compare with the baseline. Commit each increment separately if you are allowed to commit.

@@ -103,7 +103,7 @@ func _visible_choices(choices: Array) -> Array:
 
 
 # Evaluates a condition string against the current game state.
-# See section 5 for a full condition evaluator example.
+# See references/branching-and-conditions.md for a full condition evaluator example.
 func _evaluate_condition(expression: String) -> bool:
     var expr := Expression.new()
     var err   := expr.parse(expression)

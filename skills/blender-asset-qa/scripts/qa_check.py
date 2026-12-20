@@ -4,7 +4,8 @@
 Pass the objects of ONE asset (they are checked together: islands far from all others = floating).
 Usage:
   blender -b f.blend -P qa_check.py -- [--objects A B] [--profile game|render|print|roblox]
-      [--eps 0.001] [--tol 0.002] [--no-modifiers] [--max-tris 300000]
+      [--eps 0.001] [--tol 0.002] [--no-modifiers] [--max-tris 300000] [--no-uv]
+  --no-uv skips the UV checks. The roblox profile also fails UVs outside 0-1.
   MCP: import qa_check; print(qa_check.run(objects=["Chair"], profile="game"))
 Returns {"pass": bool, "errors": [...], "warnings": [...], "objects": {name: metrics}}.
 """
@@ -28,7 +29,7 @@ PROFILES = {
     "game":   dict(zf="e", fl="e", inv="e", inc="e", nm="w", bd=None, dg="e", dup="w", ng="w", sc="e", uv="e", wt="e", mt="e"),
     "render": dict(zf="e", fl="e", inv="w", inc="w", nm=None, bd=None, dg="w", dup="w", ng=None, sc="w", uv="w", wt="w", mt="e"),
     "print":  dict(zf="e", fl="e", inv="e", inc="e", nm="e", bd="e", dg="e", dup="e", ng=None, sc="w", uv=None, wt=None, mt=None),
-    "roblox": dict(zf="e", fl="e", inv="e", inc="e", nm="w", bd="w", dg="e", dup="w", ng="e", sc="e", uv="e", wt="e", mt="e"),
+    "roblox": dict(zf="e", fl="e", inv="e", inc="e", nm="e", bd="e", dg="e", dup="w", ng="e", sc="e", uv="e", wt="e", mt="e"),
 }
 TRI_LIMIT = {"roblox": 20000}
 

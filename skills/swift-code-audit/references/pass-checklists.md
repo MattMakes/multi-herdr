@@ -74,7 +74,7 @@ Project context:
 
 Your tasks:
 
-1. **Find `#if false` blocks and commented-out alternates.** Use grep to locate `#if false` regions and contiguous `//`-commented Swift code blocks. For each: file:line, intent guess (obsolete vs intentional A/B), recommendation (delete vs leave with TODO).
+1. **Find `#if false` blocks and commented-out alternates.** Use grep to locate `#if false` regions and contiguous `//`-commented Swift code blocks. For each: file:line, intent guess (obsolete vs intentional A/B), recommendation (delete, or file an issue or ADR; never leave it with a TODO).
 
 2. **Find duplicated helpers across files.** Specifically look for:
    - Image encode/decode helpers (CIImage → JPEG/PNG, UIImage decode/orientation)
@@ -86,7 +86,7 @@ Your tasks:
    - Photo library album lookup / creation
    - Anything else appearing verbatim in 2+ files
 
-3. **Find oversized files** (>500 lines). For each, propose a sensible split (e.g., "extract delegate methods into `Foo+AVCaptureDelegate.swift`").
+3. **Find files with poor cohesion or depth.** Flag a file that mixes jobs that change for different reasons, a module whose interface is as wide as its work, or a file that the project's analyzer flags. Do not use a line count as the limit (`code-standard` rules 4 and 5). For each, propose a sensible split (e.g., "extract delegate methods into `Foo+AVCaptureDelegate.swift`").
 
 4. **Find TODO/FIXME/HACK/XXX/`#warning` markers.** Each with file:line and a one-line summary of what's pending.
 

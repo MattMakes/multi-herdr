@@ -46,9 +46,12 @@ integrated". Without a reading, say that you did not measure it.
 | launch-film scorecard | `hark critique <film> [--fast]` |
 | build a sound in code | `hark forge <recipe> --refs <dir> --budget 144 --reps 2 --tone 1.5 --keep 4 --robust 8 --dir <out>` |
 | turn a recording into recipe code | `hark fit <file> -o recipe.py --takes` |
+| blend 2 fits into 1 recipe | `hark fit --morph A B [--amount 0.5]` ([forge](references/forge.md)) |
+| 1 static HTML page to listen to forge results | `hark gallery <forge out dir> -o gallery.html [--embed]` |
 | bank sounds; 1 sound aimed at picture | `hark sfx list --kind K`, `hark sfx render ID -o x.wav [--pitch E5] [--dur S --apex S] [--seed N]` |
 | audit any effect file | `hark sfx check <files>` |
 | a film's kit | `hark kit init --preset calm\|crisp\|minimal\|launch`, `kit render KIT --out DIR`, `kit check KIT --out DIR` |
+| hear every take of a kit in a row | `hark kit audition KIT -o audition.wav` ([kit](references/kit.md)) |
 
 Detail and guidance per loop: [listening](references/listening.md) (choose an asset, read the numbers, write queries,
 limits), [review](references/review.md) (review a mix, A/B a change), [forge](references/forge.md),
@@ -62,8 +65,9 @@ limits), [review](references/review.md) (review a mix, A/B a change), [forge](re
    ([kit](references/kit.md)), or forge for a sound the bank lacks. Pick between candidates with rank, find, ab and
    realness.
 3. Place: hits, clicks and keys by onset on the cue; a whoosh by its peak on the apex; a riser by its end on the hit.
-   The `video-audio` skill owns the voice-over, the beat grid (`audio/beats.json`), ducking and the -14 LUFS / -1 dBTP
-   master: use its grid to snap hits and reveals to the beat.
+   The `video-audio` skill owns the voice-over, the beat grid (`audio/beats.json`), ducking and the -14 LUFS master
+   (WAV at most -2 dBTP, so that the AAC in the MP4 stays at or under -1 dBTP): use its grid to snap hits and reveals
+   to the beat. `hark critique` passes that master: its limits are -1 dBTP for a master and 0 dBTP for decoded AAC.
 4. Review: `hark timeline --cues`, `hark sheet` (open it), `hark critique`. Fix the critical rows first, render, repeat.
 5. A/B each change with `hark ab` and a fresh timeline. 1 change per comparison.
 
@@ -78,7 +82,9 @@ moment, the logo resolves 8-20 dB under it.
 3. Build variation pools (rules below). `kit.lock.json` holds onset, peak, end and loudness per take: trim and level
    the pool from it.
 4. Check every asset: `hark sfx check` or `hark kit check` (clicks, truncated tails, silence, pitch drift, 2 attacks);
-   onset within 1 ms and 20 dB under the peak within 5 ms; loops judged at the seam by measurement.
+   onset within 1 ms and 20 dB under the peak within 5 ms; loops judged at the seam by measurement. Then run
+   `hark measure` on each asset and keep its readings in the asset manifest. Check: no asset has a warning, and
+   every asset has a manifest row with its measure readings.
 5. Loudness: normalise per asset class with 1 peak ceiling, not to -14 LUFS; the engine mixes at run time.
 6. Hand off an asset pack with a manifest. The `godot-sound-design` skill owns latency, buses, the event-to-sound map
    and the in-game audit. Full steps: [game SFX](references/game-sfx.md).

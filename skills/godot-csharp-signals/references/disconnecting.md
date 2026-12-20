@@ -5,7 +5,7 @@ Reference for `skills/godot-csharp-signals/SKILL.md` — why C# MUST disconnect 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 4. Disconnecting Signals
+## Disconnecting Signals
 
 ### The `-=` operator and `_ExitTree()` cleanup
 

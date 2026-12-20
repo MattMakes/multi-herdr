@@ -47,6 +47,29 @@ node pxfx.mjs render fx/ice-frost-nova.mjs --opts '{"palette":"poison","seed":9}
 - `transitions/iris`: `cx`, `cy`, where the circle closes. `transitions/pixel-dissolve`:
   `cell` (px per cell) and `sweep` (how much the dissolve leans along a diagonal).
 - `ui/damage-number`: `text`, the string to pop (digits, A-Z and `+ - ! ? . , : / % x`).
+- Other options, each shown in the options column of `references/catalog.md` and in the
+  effect's code page: `fire/torch` `wood`, `metal`, `smoke`; `smoke` also on `fire/fireball`,
+  `explosions/small-explosion`, `projectiles/muzzle-flash`, `spawn/poof` and
+  `spawn/dissolve-burn`; `critters/bat` `eye`; `holy/heal` `gold`;
+  `lightning/lightning-strike` `scorch`; `lightning/zap-hit` `arc`; `melee/sword-slash`
+  `spark`; `melee/hammer-smash` `rock`, `dust`; `nature/earth-spike` `dust`; `weather/rain`
+  `wind`, `far`, `near`; `weather/snow` `wind`; `ui/level-up` `text`. Read the code page for
+  the value type before you set one.
+
+## Done when
+
+An effect that you got, recoloured, resized or wrote is done when all of these pass on the
+file you ship, with the options you ship:
+
+1. `node pxfx.mjs check fx/<file>.mjs` prints no FAIL line and exits 0.
+2. For a `+act` effect, `node pxfx.mjs act fx/<file>.mjs` exits 0 and `act.png` shows the
+   hit on the target.
+3. `node pxfx.mjs render fx/<file>.mjs --opts '<your options>' --gif` writes the sheet and
+   GIF, and you looked at both.
+4. For your own or an edited effect, `compare` against the best effect of its category
+   (below) shows no gap in detail, light or life.
+
+Report the file paths, the options, the check output and the compare result.
 
 ## Technique reference and quality benchmark
 
@@ -89,3 +112,8 @@ If the library one has more detail, light or life, yours is not done.
 - `weather`: rain, snow
 
 Full list with kinds, durations, sizes and options: `references/catalog.md`.
+
+## Related skills
+
+- `pixel-vfx`: the `pxfx.mjs` and `pxact.mjs` tool, the workflow and the quality bar. Read its
+  `references/effect-contract.md` before you edit an effect's `meta` or its draw code.

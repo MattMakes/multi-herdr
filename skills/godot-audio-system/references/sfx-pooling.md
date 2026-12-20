@@ -98,7 +98,7 @@ SFXPool.play(preload("res://audio/sfx/explosion.wav"), -3.0, 1.0)
 
 ---
 
-## 7. 2D Positional SFX Pool
+### 2D Positional SFX Pool
 
 For spatial sounds that need position in 2D space.
 

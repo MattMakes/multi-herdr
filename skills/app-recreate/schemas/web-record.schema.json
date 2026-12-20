@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "web-record.schema.json",
+  "title": "One redacted recording window of a web app that the operator worked in: C/runs/<capture-id>/web-record.json",
+  "description": "recreate web-record loads 1 URL, then holds the tab open for the window while the operator works in the page. The capture that it names is a normal web-capture record. A failed load cancels the window. The record is passed only when both phases passed and the capture has no failure and no lost event.",
+  "type": "object",
+  "required": ["record_id", "task_id", "created", "url", "seconds", "capture", "capture_sha256", "status", "phases",
+               "teardown", "coverage_unknowns", "unknowns", "redaction"],
+  "additionalProperties": false,
+  "properties": {
+    "record_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$(?!\\n)"},
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "url": {"type": "string", "minLength": 1},
+    "seconds": {"type": "integer", "minimum": 1, "maximum": 1800},
+    "capture": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/capture\\.json$(?!\\n)"},
+    "capture_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "status": {"enum": ["passed", "failed"]},
+    "phases": {
+      "type": "object",
+      "required": ["load", "window"],
+      "additionalProperties": false,
+      "properties": {"load": {"$ref": "#/$defs/phase"}, "window": {"$ref": "#/$defs/phase"}}
+    },
+    "teardown": {
+      "type": "object",
+      "required": ["disposed"],
+      "additionalProperties": false,
+      "properties": {"disposed": {"type": "boolean"}}
+    },
+    "coverage_unknowns": {"type": "integer", "minimum": 0},
+    "unknowns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["what", "reason"],
+        "additionalProperties": false,
+        "properties": {"what": {"enum": ["operator_input"]}, "reason": {"type": "string", "minLength": 1}}
+      }
+    },
+    "redaction": {
+      "type": "object",
+      "required": ["redacted", "count", "kinds"],
+      "additionalProperties": false,
+      "properties": {
+        "redacted": {"const": true},
+        "count": {"type": "integer", "minimum": 0},
+        "kinds": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
+      }
+    }
+  },
+  "$defs": {
+    "phase": {
+      "type": "object",
+      "required": ["status", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"enum": ["passed", "failed", "cancelled"]},
+        "error": {
+          "type": ["object", "null"],
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": {"code": {"type": "string", "minLength": 1}, "message": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

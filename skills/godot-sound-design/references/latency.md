@@ -51,6 +51,8 @@ Connect the sound handler straight to the event signal. Do not use
 `call_deferred`, `await`, a `Timer` or a queue that `_process` empties on the
 next frame.
 
+Prefer: connect in `_ready()`, so the handler runs inside the `emit()` call.
+
 ```gdscript
 extends Node
 
@@ -60,16 +62,15 @@ extends Node
 
 
 func _ready() -> void:
-	# Good: the handler runs inside the emit() call.
 	get_parent().connect(&"hit", _on_hit)
 
 
 func _on_hit(_strength: float) -> void:
 	_player.stream = hit_sound
 	_player.play()
-	# Bad: _player.play.call_deferred() starts the sound 1 frame later.
-	# Bad: await get_tree().process_frame before play() does the same.
 ```
+
+Avoid: `_player.play.call_deferred()` starts the sound 1 frame later. `await get_tree().process_frame` before `play()` does the same.
 
 A physics event (a collision signal) arrives in the physics step. Play the
 sound there too. Do not store it for `_process`.

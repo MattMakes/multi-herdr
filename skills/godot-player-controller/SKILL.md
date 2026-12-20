@@ -5,7 +5,7 @@ description: Use when implementing player movement — CharacterBody2D/3D patter
 
 # Player Controllers in Godot 4.3+
 
-All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
+The examples in this file target Godot 4.3+ with no deprecated APIs. The fleet references at the end target Godot 4.7, because they use 4.7 APIs such as `one_way_collision_direction`. GDScript is shown first, then C#.
 
 > **Related skills:** **godot-physics-system** for RigidBody, Area, raycasting, and collision shapes, **godot-2d-essentials** for TileMaps, parallax, and 2D lighting, **godot-3d-essentials** for CharacterBody3D and 3D movement setup, **godot-state-machine** for movement state management, **godot-camera-system** for camera follow and shake, **godot-component-system** for hitbox/hurtbox integration, **godot-animation-system** for animation driven by movement state, **godot-input-handling** for InputMap actions and controller support, **godot-ai-navigation** for enemy movement and pathfinding.
 
@@ -363,6 +363,8 @@ Beyond the basic locomotion patterns above, two recipes come up so often that th
 
 See [references/common-movement-recipes.md](references/common-movement-recipes.md) for full GDScript and C# implementations of both recipes.
 
+Two variants live in [references/platformer-feel.md](references/platformer-feel.md). When a hurtbox must ignore damage during the dash, use its "Dash with invulnerability" recipe, which emits a signal at the start and the end of the dash. When the player must slide down a wall and still jump just after leaving it, add its "Wall slide and wall-coyote window" recipe to the wall jump.
+
 ---
 
 ## 6. Common Pitfalls
@@ -374,6 +376,8 @@ See [references/common-movement-recipes.md](references/common-movement-recipes.m
 | Inconsistent jump height      | Fixed velocity ignores frame timing          | Use variable jump (cut `velocity.y` on button release)           |
 | Player slides down slopes     | No snap or angle limits                      | Set `floor_snap_length` > 0 and tune `floor_max_angle`           |
 | Mouse look inverted           | Wrong sign on rotation delta                 | Negate `event.relative.x` for yaw and/or `event.relative.y` for pitch |
+| Player cannot drop through a one-way platform, or a rotated one-way shape blocks from the wrong side | Drop-through moves `position`, or a project from before 4.7 rotates its one-way shapes | Clear the platform layer bit of `collision_mask` for a short time, and check `one_way_collision_direction` on each rotated shape. See "One-way platforms" in [references/collision-and-platforms.md](references/collision-and-platforms.md) |
+| 2D body stops at a low ledge that it should climb | `move_and_slide()` does not climb steps | Lift the body when `test_move()` shows the raised path is free. See "Step up a small ledge" in [references/collision-and-platforms.md](references/collision-and-platforms.md) |
 
 ---
 
@@ -386,6 +390,14 @@ See [references/common-movement-recipes.md](references/common-movement-recipes.m
 - [ ] Platformers implement coyote time and jump buffering for responsive feel
 - [ ] FPS controllers capture mouse in `_ready()` and release on escape
 - [ ] Variable jump height is handled via early-release velocity reduction
+
+For each fleet addition the controller uses:
+
+- [ ] Wall-coyote: a wall jump still works for the length of the window after the body leaves the wall, and not after it
+- [ ] Knockback: the push fades to zero in the same time at 60 and at 120 physics ticks per second
+- [ ] One-way platforms: the player lands from above, passes from below, and drops through on the drop input
+- [ ] Moving platforms: the player rides the platform without sliding and without double speed
+- [ ] Pixel snapping: only the drawn position is rounded, and `global_position` stays unrounded in `_physics_process`
 
 ## Fleet additions
 

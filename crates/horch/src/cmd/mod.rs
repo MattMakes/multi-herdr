@@ -1,4 +1,5 @@
 pub mod agentlist;
+pub mod analyser;
 pub mod balancecmd;
 pub mod browser;
 pub mod channel;
@@ -26,6 +27,7 @@ pub mod smoke;
 pub mod spawn;
 pub mod taskledger;
 pub mod taskledger_broker;
+pub mod taskledger_claim;
 pub mod taskledger_complexity;
 pub mod taskledger_finish;
 pub mod taskledger_spawn;
@@ -37,6 +39,7 @@ pub mod tilecmd;
 pub mod update;
 pub mod usagecmd;
 pub mod worker;
+pub mod workflow;
 pub mod worktree;
 
 use std::path::Path;

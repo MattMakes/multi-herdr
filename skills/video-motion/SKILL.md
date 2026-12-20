@@ -51,7 +51,7 @@ Read `references/seek-contract.md` for the full contract, a complete scene templ
 Take every value from `MOTION.md` or `BRAND.md` tokens when they exist. These are the defaults when no token exists.
 
 1. Easing. Use spring or custom bezier curves, not linear or the browser default.
-   - Pick a spring preset by the role of the element: `spring-ui` (buttons, cards, labels), `spring-camera` (pans and zooms, no overshoot), `spring-heavy` (large panels, devices), `spring-playful` (icons, mascots). A preset sets the duration when the tween sets none. `references/motion-md-template.md` lists what each is for.
+   - Pick a spring preset by the role of the element: `spring-ui` (buttons, cards, labels), `spring-camera` (pans and zooms, no overshoot), `spring-heavy` (large panels, devices), `spring-playful` (icons, mascots; about 23 % overshoot). Text never takes `spring-playful`: on text the 6 % overshoot limit of `references/seek-contract.md` section 7 wins, so text uses `spring-ui` (about 0.5 %) or the enter bezier. A preset sets the duration when the tween sets none. `references/motion-md-template.md` lists what each is for.
    - Enter: `cubic-bezier(0.22, 1, 0.36, 1)`, 400-700 ms.
    - Exit: `cubic-bezier(0.4, 0, 1, 1)`, 200-350 ms. An exit is shorter than its enter.
    - Linear is allowed only for constant motion such as a slow camera drift or a progress bar. Mark that line with the comment `motion-ok: linear <reason>`. `scripts/scan_linear_motion.py` fails every other linear move.
@@ -79,17 +79,19 @@ Take every value from `MOTION.md` or `BRAND.md` tokens when they exist. These ar
 - Hold each finished step for at least 0.6 s before the next step starts.
 
 For organic chains, result-driven impacts and the 1.2x raster plate gate, read `references/organic-motion.md`.
-Run its `raster-sizes.json` check before you hand off a scene that uses a raster plate.
+The `raster-sizes.json` check of a scene with a raster plate is workflow step 7.
 
 ## Workflow
 
 1. Read `MOTION.md` in full, then the other inputs. List the beats of the scene, each with a start time, a focal point and its tokens.
 2. Copy the template in `references/seek-contract.md` into `scenes/<scene-id>/index.html`. Copy `<skill-dir>/scripts/seek-timeline.js` to `scenes/<scene-id>/seek-timeline.js`.
 3. Build all motion as tweens on the master timeline, at times in seconds or at labels.
-4. Put any computed motion (noise, particles, character idle) in a function of `t` that `__seekToFrame` calls. For idle life on drawn things (breath, blink, sway, flicker, ripple), use the recipes in `references/idle-life.md` of the `video-character` skill.
+4. Put any computed motion (noise, particles, character idle) in a function of `t` that `__seekToFrame` calls. For idle life on drawn things (breath, blink, sway, flicker, ripple), use the recipes in `references/idle-life.md` of the `video-character` skill. That file is not in this skill folder: read it with `horch skills read video-character references/idle-life.md`.
 5. Run the self-check in `references/seek-contract.md`. Search the scene for every forbidden API. Fix each hit.
    Run `python3 <skill-dir>/scripts/scan_linear_motion.py scenes/<scene-id>`. It must exit 0. Run every other check that a `MOTION.md` rule names.
-6. Render 3 sample frames twice: forward, then in reverse order. The images must be identical.
+6. Render 3 sample frames twice: forward, then in reverse order. The images must be byte-identical. Only a scene with a GPU-drawn layer (WebGL, or a canvas filter that the GPU rasterises) may pass at PSNR `>= 45 dB` instead; report the measured value.
+7. When the scene draws a raster plate, write `render/raster-sizes.json` during the render and run `python3 "<skill-dir>/scripts/scan_linear_motion.py" --raster-sizes render/raster-sizes.json` (`references/organic-motion.md`, section "Plate scale"). It must exit 0: no plate is drawn above 1.2 times its natural size.
+8. After you edit `seek-timeline.js` or `scan_linear_motion.py`, run both self-tests: `node "<skill-dir>/scripts/seek-timeline.selftest.mjs"` and `python3 "<skill-dir>/scripts/scan_linear_motion.py" --self-test`. Both must pass.
 
 ## Output
 

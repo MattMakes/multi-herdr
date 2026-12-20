@@ -34,7 +34,7 @@ Do not use `-fps_mode passthrough` with `-r`: that pair gives an error. Count th
 
 ## Audio length
 
-Do not mux with `-shortest`. It cut the last 3 frames. Pad the audio to the video length instead, for example `apad,atrim=end_sample=<frames / fps * 48000>`.
+Do not mux with `-shortest`. It cut the last 3 frames. Pad the audio to the video length instead, for example `apad,atrim=end_sample=<frames / fps * 48000>`. This pad closes only the rounding gap. A `mix.wav` shorter than the film by more than 1 frame is an audio defect: send it back to video-audio.
 
 ## Real master timeline
 

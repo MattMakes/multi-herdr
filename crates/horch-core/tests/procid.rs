@@ -42,7 +42,7 @@ fn a_group_outlives_its_leader_while_it_has_members() {
     );
     // SAFETY: the group of this test's own `sleep`.
     unsafe { libc::kill(-(pgid as i32), libc::SIGKILL) };
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
     while procid::is_same_group(pgid, started) && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }

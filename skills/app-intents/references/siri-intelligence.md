@@ -162,11 +162,7 @@ struct PhotoAlbumEntity: OwnershipProvidingEntity {
 
 For the broader trust/risk story, see Apple's "Secure your app: Mitigate risks to agentic features."
 
-## A schema can require its siblings (Xcode tells you)
-
-Some Siri flows need more than one schema to be complete. If you adopt `.messages.sendMessage` but not `.messages.draftMessage`, the **build fails** with a diagnostic - sending a message via Siri needs a draft step for confirmation. This is a design hint surfaced at compile time, not runtime. Click the error and Xcode offers a **fix-it** that generates a correctly-wired stub adoption of the missing schema; you fill in the app-specific pieces (connect entities, inject dependencies, process input, open the right view). Mutating UI state means marking that `perform()` `@MainActor`.
-
-Treat these build errors as a checklist for a complete integration, not an obstacle.
+Some Siri flows need more than one schema, and Xcode fails the build until each sibling schema is adopted. See "A schema can require its siblings" in `assistant-schemas.md`.
 
 ## Validation flow
 

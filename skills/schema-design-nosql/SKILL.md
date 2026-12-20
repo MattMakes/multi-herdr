@@ -28,13 +28,13 @@ Do not use it for:
 ## Two modes
 
 - **A person is in the session.** Ask the person. Ask 1 question at a time. Wait for the answer before the next question.
-- **A fleet worker with no person.** Answer each question from the brief, the spec and the code first. Send all open questions to the orchestrator in 1 message. Record each question with no answer as an assumption, and continue.
+- **A fleet worker with no person.** Answer each question from the brief, the spec and the code first. Send all open questions to the orchestrator in 1 message, each with your recommended answer (in a horch fleet: `horch tell orchestrator "<questions>"`). Do not wait for the reply. Record each question with no answer as an assumption, and continue. When a reply differs from an assumption, repeat Steps 4 to 7 for the statements that the question names, and update the record.
 
 ## Step 1: fit check
 
 Read `references/fit.md` (statements D1 to D7). Ask Q1 and Q2 of `references/questions.md` first if the brief does not answer them.
 If another database type fits better, say so and stop. Name the type and the statement that sends the engineer there.
-The sibling skills are `schema-design-relational` and `schema-design-graph`, when they are available.
+The sibling skills are `schema-design-relational` and `schema-design-graph`, when they are available. When the sibling skill is not available, still stop: give the database type and the statement as the result, and do not design that model with this skill.
 If NoSQL fits (D4), continue.
 
 ## Step 2: read what exists
@@ -81,6 +81,7 @@ If a step needs downtime or a rewrite of all data, change the model now. Record 
 Write the data model record from `references/data-model-record.md`. Put it where the repository keeps design documents, or where the brief says.
 Cite the statement ids (`D<n>`), question ids (`Q<n>`) and open choice ids (`OC<n>`) in the record.
 `references/sources.md` lists each source that the reference files cite.
+Check the record: it has the 8 `##` sections of the template, `grep -nE '<[a-z][a-z /-]*>' <record>` finds no template placeholder left, and `grep -n '<id>' references/*.md` finds each `D<n>`, `Q<n>` and `OC<n>` id that the record cites.
 
 ## Later
 

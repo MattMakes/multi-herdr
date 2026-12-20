@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 
 use super::Row;
@@ -74,7 +74,27 @@ fn table_lines(text: &str) -> Vec<(usize, Vec<String>)> {
         .collect()
 }
 
-fn check_line(n: usize, c: &[String], rows: &[Row], pr_offered: bool) -> Result<Decided, String> {
+struct Offer<'a> {
+    pr: bool,
+    local_runs: &'a BTreeSet<String>,
+}
+
+impl Offer<'_> {
+    fn pr_refusal(&self, id: &str, row: &Row) -> Option<String> {
+        if !self.pr {
+            return Some("PR is not offered here: gh or a git remote is missing".into());
+        }
+        let run = row
+            .run_id
+            .as_ref()
+            .filter(|r| self.local_runs.contains(*r))?;
+        Some(format!(
+            "PR is not offered for {id}: its run {run} is local only (--no-push)"
+        ))
+    }
+}
+
+fn check_line(n: usize, c: &[String], rows: &[Row], offer: &Offer<'_>) -> Result<Decided, String> {
     if c.len() < 4 {
         return Err(format!("line {n}: expected {COLUMNS}"));
     }
@@ -92,7 +112,7 @@ fn check_line(n: usize, c: &[String], rows: &[Row], pr_offered: bool) -> Result<
             row.name, c[1]
         ));
     }
-    let decision = decision_of(n, &id, &c[3], pr_offered)?;
+    let decision = decision_of(n, &id, &c[3], offer.pr_refusal(&id, row).as_deref())?;
     let direction = c[4..].join("|").trim().to_string();
     let direction = (!direction.is_empty()).then_some(direction);
     if needs_direction(decision) && direction.is_none() {
@@ -112,7 +132,13 @@ fn check_line(n: usize, c: &[String], rows: &[Row], pr_offered: bool) -> Result<
     })
 }
 
-fn decision_of(n: usize, id: &str, cell: &str, pr_offered: bool) -> Result<TriageDecision, String> {
+fn decision_of(
+    n: usize,
+    id: &str,
+    cell: &str,
+    pr_refusal: Option<&str>,
+) -> Result<TriageDecision, String> {
+    let pr_offered = pr_refusal.is_none();
     if cell.is_empty() {
         return Err(format!(
             "line {n}: {id} has no Decision; write one of {}",
@@ -125,20 +151,31 @@ fn decision_of(n: usize, id: &str, cell: &str, pr_offered: bool) -> Result<Triag
             words(pr_offered)
         )
     })?;
-    if d == TriageDecision::Pr && !pr_offered {
-        return Err(format!(
-            "line {n}: PR is not offered here: gh or a git remote is missing"
-        ));
+    match pr_refusal {
+        Some(why) if d == TriageDecision::Pr => Err(format!("line {n}: {why}")),
+        _ => Ok(d),
     }
-    Ok(d)
 }
 
 pub fn parse(text: &str, rows: &[Row], pr_offered: bool) -> Result<Vec<Decided>, ReplyError> {
+    parse_with(text, rows, pr_offered, &BTreeSet::new())
+}
+
+pub fn parse_with(
+    text: &str,
+    rows: &[Row],
+    pr_offered: bool,
+    local_runs: &BTreeSet<String>,
+) -> Result<Vec<Decided>, ReplyError> {
+    let offer = Offer {
+        pr: pr_offered,
+        local_runs,
+    };
     let mut problems = Vec::new();
     let mut decided: Vec<Decided> = Vec::new();
     let mut seen = HashSet::new();
     for (n, c) in table_lines(text) {
-        match check_line(n, &c, rows, pr_offered) {
+        match check_line(n, &c, rows, &offer) {
             Ok(d) if !seen.insert(d.id.clone()) => {
                 problems.push(format!("line {n}: {} appears twice", d.id))
             }

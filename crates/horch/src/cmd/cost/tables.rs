@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use horch_core::roster::Roster;
 use serde::Serialize;
 
-use super::{expected_skills, Row};
+use super::Row;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct TableRow {
@@ -127,7 +126,17 @@ pub struct SkillCount {
     pub sessions: u64,
 }
 
-pub fn skill_use(rows: &[Row], roster: Option<&Roster>) -> Vec<SkillUse> {
+fn expected_of(rows: &[&Row]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for skill in rows.iter().flat_map(|r| &r.expected) {
+        if !out.contains(skill) {
+            out.push(skill.clone());
+        }
+    }
+    out
+}
+
+pub fn skill_use(rows: &[Row]) -> Vec<SkillUse> {
     let mut by_teammate: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
     for r in rows {
         by_teammate.entry(&r.teammate).or_default().push(r);
@@ -135,7 +144,7 @@ pub fn skill_use(rows: &[Row], roster: Option<&Roster>) -> Vec<SkillUse> {
     by_teammate
         .into_iter()
         .map(|(teammate, rs)| {
-            let expected = expected_skills(roster, teammate);
+            let expected = expected_of(&rs);
             let count = |skill: &str| {
                 rs.iter()
                     .filter(|r| r.skills_used.contains_key(skill))

@@ -5,7 +5,7 @@ description: Use when building or fixing a cutscene in a Godot 4 game - an intro
 
 # Cutscenes in Godot 4
 
-Target engine: **Godot 4.7**. Nothing in this skill ran on an engine in the session that wrote it: every GDScript block is `proof: not run (needs Godot)` until the gate parses it on 4.7.2. Check each call against `godot --doctool` of the project's engine before you rely on it.
+Target engine: **Godot 4.7**. Nothing in this skill ran on an engine in the session that wrote it: every GDScript block is `proof: not run (needs Godot)` until the gate parses it on 4.7.2. The gate is `scripts/godot/gdscript_blocks_check.py skills/godot-cutscenes` in the multi-herdr checkout that ships this skill. In a game project, paste the block into a script and run the parse check of **godot-build-verify** (`scripts/godot-check.sh` from the project root). Check each call against `godot --doctool` of the project's engine before you rely on it.
 
 A film cutscene is a file that plays. A game cutscene is a piece of the game that takes control away from the player and must give it back in a known state. That difference sets every rule here.
 
@@ -42,7 +42,7 @@ Choose the cheapest kind that tells the beat. A pre-rendered clip costs download
 4. Block it: place cameras and actors at their key poses with stepped keys and no easing. Play it. Fix the staging before any polish (`references/staging-and-camera.md`).
 5. Time it: set easing, holds, overlap and anticipation from `references/timing-and-feel.md`. Lock picture times to the music markers and the voice lines (`references/audio-and-subtitles.md`).
 6. Add effects that read the clock (`references/stylized-techniques.md`): particles with a fixed seed, post effects, parallax plates, boil, type.
-7. Write `_apply_end_state()` and the lock. Then write the tests in `references/verification.md`: skip at 5 times gives the end state of a full play; every method key names a method that exists; every subtitle key has a translation.
+7. Write `_apply_end_state()` and the lock. Then write the tests in `references/verification.md`: skip at 5 times gives the end state of a full play; every method key names a method that exists; every subtitle key has a translation; reduced motion removes the shake; no 1 s window of the capture holds more than 3 flashes.
 8. Look at real frames. Headless Godot draws nothing. Capture frames in a window with **godot-visual-verification**, or record the scene with Movie Maker (`references/prerendered-and-capture.md`). Judge the first frame, each cut and the last frame.
 
 ## Timing at a glance
@@ -72,7 +72,7 @@ Linear motion is for constant things only: a conveyor, a scrolling sky, a progre
 
 - Art that must be authored by hand (keyframes on imported rigs, painted plates, voice files) goes in the `DONE:` list.
 - Movement rules, damage and AI belong to the gameplay roles. A cutscene calls their public methods; it does not reach into their state.
-- A film of the game (a trailer, a devblog cut) belongs to the `video-*` team. This skill gives them the plate: `references/prerendered-and-capture.md`.
+- A film of the game (a trailer, a devblog cut) belongs to the `video-*` team. This skill gives them the plate: `references/prerendered-and-capture.md`. **video-plates** takes a game-engine recording into a video timeline as a frame-exact plate; **video-produce** runs the production around the film.
 
 ## Common mistakes
 

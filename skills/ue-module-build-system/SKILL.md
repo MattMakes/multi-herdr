@@ -384,36 +384,7 @@ The runtime module never includes editor headers; gate editor code with `#if WIT
 
 ## Which Module Provides This Type
 
-| Add to `*DependencyModuleNames` | For | Plugin to enable |
-|---|---|---|
-| `Core` | `FString`, `TArray`, `FName`, `UE_LOG`, `FModuleManager` | — |
-| `CoreUObject` | `UObject`, `UClass`, `FInstancedStruct`, reflection | — |
-| `Engine` | `AActor`, `UActorComponent`, `UWorld`, `UGameInstance`, `UAudioComponent` | — |
-| `InputCore` | `FKey`, `EKeys` | — |
-| `EnhancedInput` | `UInputAction`, `UInputMappingContext`, `UEnhancedInputComponent` | `EnhancedInput` |
-| `GameplayTags` | `FGameplayTag`, `FGameplayTagContainer`, `UGameplayTagsManager` | — |
-| `GameplayTasks` | `UGameplayTask`, `UGameplayTasksComponent` | — |
-| `GameplayAbilities` | `UAbilitySystemComponent`, `UGameplayAbility`, `UGameplayEffect` | `GameplayAbilities` |
-| `NetCore` | `FFastArraySerializer`, push-model macros | — |
-| `DeveloperSettings` | `UDeveloperSettings` | — |
-| `Slate`, `SlateCore` | `SWidget`, `SCompoundWidget` / `FSlateBrush`, `FSlateColor` | — |
-| `UMG` | `UUserWidget`, `UButton`, `UTextBlock` | — |
-| `CommonUI`, `CommonInput` | `UCommonActivatableWidget`, `UCommonButtonBase` | `CommonUI` |
-| `ModelViewViewModel` | `UMVVMViewModelBase`, `UMVVMView` | `ModelViewViewModel` (Beta in 5.8) |
-| `AIModule`, `NavigationSystem` | `AAIController`, `UBehaviorTree` / `UNavigationSystemV1` | — |
-| `StateTreeModule`, `GameplayStateTreeModule` | `UStateTree`, `FStateTreeTaskBase` / `UStateTreeComponent` | `StateTree`, `GameplayStateTree` |
-| `MassEntity`, `MassCore`, `MassSignals` | `FMassEntityManager`, `UMassProcessor` / `FTransformFragment` / `UMassSignalSubsystem` | — (core modules) |
-| `Niagara` | `UNiagaraComponent`, `UNiagaraSystem`, `UNiagaraFunctionLibrary` | `Niagara` |
-| `PCG` | `UPCGComponent`, `UPCGGraph`, `UPCGSettings` | `PCG` |
-| `Mover` | `UMoverComponent`, `UCharacterMoverComponent` | `Mover` (Experimental in 5.8) |
-| `GameplayCameras` | `UGameplayCameraComponent`, `UCameraAsset` | `GameplayCameras` (Experimental in 5.8) |
-| `LevelSequence`, `MovieScene` | `ULevelSequence`, `ULevelSequencePlayer` / `UMovieScene` | — |
-| `PhysicsCore`, `Chaos` | `UPhysicalMaterial` / Chaos solver types | — |
-| `ProceduralMeshComponent` | `UProceduralMeshComponent` | `ProceduralMeshComponent` |
-| `GeometryScriptingCore`, `GeometryFramework` | `UGeometryScriptLibrary_MeshPrimitiveFunctions` / `UDynamicMesh` | `GeometryScripting` |
-| `AudioExtensions` | `IAudioParameterControllerInterface`, `FAudioParameter` | — |
-
-The full table, including editor and networking modules, is in [references/build-cs-reference.md](references/build-cs-reference.md).
+Look the type up in "Common Engine Module Reference" in [references/build-cs-reference.md](references/build-cs-reference.md). That table is the only copy: it maps each type to the module for `*DependencyModuleNames` and names the plugin to enable in `.uproject`, with Beta and Experimental notes. Add or change a row there only.
 
 ## Resolving Build Errors
 
@@ -430,6 +401,15 @@ The full table, including editor and networking modules, is in [references/build
 | `Module 'X' not found - its StaticallyLinkedModuleInitializers function is null` | Monolithic build did not link the module; add it to `ExtraModuleNames` or a `.uplugin` |
 
 Full messages, causes, MSVC warning-level mapping, Live Coding limits and cooking failures are in [references/common-build-errors.md](references/common-build-errors.md).
+
+## Verify
+
+After every edit to a `Build.cs`, `Target.cs`, `.uproject` or `.uplugin` file:
+
+1. Regenerate project files if you added, removed or renamed a module or plugin.
+2. Build the affected target with the `ue-build-verify` skill. Do not report the edit done until that build passes.
+3. If the build fails, match the error text in the table above and fix it, then build again.
+4. For a new module, start the editor or game and check that the module loads in its `LoadingPhase`.
 
 ## Deprecated — do not use
 
@@ -478,4 +458,4 @@ Full messages, causes, MSVC warning-level mapping, Live Coding limits and cookin
 - `ue-testing-debugging` — `UE_LOG` categories and `bUseLoggingInShipping`, automation test modules and targets
 - `ue-game-features` — Game Feature plugins, `UGameFeatureData`, `UGameFeatureAction`, Modular Gameplay
 - `ue-project-context` — the `.agents/ue-project-context.md` file that records module names, targets and enabled plugins
-- `ue-data-assets-tables` — UDataAsset, UDataTable, soft references, Asset Manager and async loading
+- `ue-data-assets-tables` — the asset code that needs `Engine` (`UAssetManager`, `UDataTable`, `FStreamableManager`); the module table shows that no extra dependency is needed for them

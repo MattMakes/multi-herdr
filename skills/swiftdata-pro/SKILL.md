@@ -14,7 +14,7 @@ Review process:
 1. If the project uses CloudKit, check for CloudKit-specific constraints using `references/cloudkit.md`.
 1. If the project targets iOS 18+, check for indexing opportunities using `references/indexing.md`.
 1. If the project targets iOS 26+, check for class inheritance patterns using `references/class-inheritance.md`.
-1. If the schema changes between releases, or the code reads persistent history, check versioning, migration plans, and history handling using `references/migrations-and-history.md`.
+1. If the project has no `VersionedSchema` yet (`references/core-rules.md` says one is nearly always worth having), the schema changes between releases, or the code reads persistent history, check versioning, migration plans, and history handling using `references/migrations-and-history.md`.
 1. If the project already uses Core Data, or shares a store between Core Data and SwiftData, follow `references/core-data-adoption.md`.
 1. If the code does background persistence, uses `@ModelActor`, or passes models between actors, check `references/concurrency-and-actors.md`.
 
@@ -39,7 +39,7 @@ If the user asks for a review, organize findings by file. For each issue:
 
 Skip files with no issues. End with a prioritized summary of the most impactful changes to make first.
 
-If the user asks you to write or improve code, follow the same rules above but make the changes directly instead of returning a findings report.
+If the user asks you to write or improve code, follow the same rules above but make the changes directly instead of returning a findings report. Then build the target. Run a test for each changed predicate that fetches from an in-memory container and checks the returned models. For a changed migration, open a store written by the previous schema version and check the migrated data. The `swiftdata-testing` skill has the container setup. Report any change you could not test.
 
 Example output:
 
@@ -47,21 +47,29 @@ Example output:
 
 **Line 8: Add an explicit delete rule for relationships.**
 
-```swift
-// Before
-var sights: [Sight]
+Before:
 
-// After
+```swift
+var sights: [Sight]
+```
+
+After:
+
+```swift
 @Relationship(deleteRule: .cascade, inverse: \Sight.destination) var sights: [Sight]
 ```
 
 **Line 22: Do not use `isEmpty == false` in predicates – it crashes at runtime. Use `!` instead.**
 
-```swift
-// Before
-#Predicate<Destination> { $0.sights.isEmpty == false }
+Before:
 
-// After
+```swift
+#Predicate<Destination> { $0.sights.isEmpty == false }
+```
+
+After:
+
+```swift
 #Predicate<Destination> { !$0.sights.isEmpty }
 ```
 
@@ -69,13 +77,17 @@ var sights: [Sight]
 
 **Line 5: `@Query` must only be used inside SwiftUI views.**
 
+Before:
+
 ```swift
-// Before
 class DestinationStore {
     @Query var destinations: [Destination]
 }
+```
 
-// After
+After:
+
+```swift
 class DestinationStore {
     var modelContext: ModelContext
 

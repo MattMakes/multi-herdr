@@ -776,8 +776,51 @@ fn overlay_horch_paths(
         }
         changed |= overlay_broker_root(env, settings)?;
         changed |= overlay_roster_dirs(env, settings)?;
+        changed |= overlay_host_clis(&env.host_cli_reads, settings)?;
+        changed |= overlay_handoff_dir(env, settings)?;
     }
     Ok(changed)
+}
+
+fn overlay_host_clis(
+    reads: &super::launch::HostCliReads,
+    settings: &mut serde_json::Map<String, Value>,
+) -> Result<bool> {
+    let links = reads.links.iter().filter_map(|link| literal_link(link));
+    let targets = reads
+        .targets
+        .iter()
+        .map(|target| target.to_string_lossy().into_owned());
+    let mut changed = false;
+    for entry in links.chain(targets) {
+        changed |= add_entries(settings, [(FS, "allowRead", entry)])?;
+    }
+    Ok(changed)
+}
+
+fn literal_link(link: &Path) -> Option<String> {
+    let path = link.to_string_lossy();
+    let last = path.chars().last().filter(|c| *c != '/')?;
+    let head = &path[..path.len() - last.len_utf8()];
+    Some(format!("{head}[{last}]"))
+}
+
+fn overlay_handoff_dir(
+    env: &LaunchEnv,
+    settings: &mut serde_json::Map<String, Value>,
+) -> Result<bool> {
+    let Some(dir) = &env.handoff_dir else {
+        return Ok(false);
+    };
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let dir = dir.to_string_lossy();
+    add_entries(
+        settings,
+        [
+            (PERMS, "additionalDirectories", dir.to_string()),
+            (FS, "allowWrite", dir.to_string()),
+        ],
+    )
 }
 
 fn overlay_shared_dir(
@@ -1224,13 +1267,22 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn within_1s<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> T {
+    fn unblocked<T: Send + 'static>(fifo: &Path, read: impl FnOnce() -> T + Send + 'static) -> T {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::sync::mpsc::RecvTimeoutError;
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(read());
         });
-        rx.recv_timeout(std::time::Duration::from_secs(1))
-            .expect("the read blocked")
+        let mut writer = std::fs::OpenOptions::new();
+        writer.write(true).custom_flags(libc::O_NONBLOCK);
+        loop {
+            match rx.recv_timeout(std::time::Duration::from_millis(10)) {
+                Ok(got) => return got,
+                Err(RecvTimeoutError::Timeout) => drop(writer.open(fifo)),
+                Err(RecvTimeoutError::Disconnected) => panic!("the read panicked"),
+            }
+        }
     }
 
     #[cfg(unix)]
@@ -1238,9 +1290,12 @@ mod tests {
     fn claude_project_settings_fifo_does_not_block() {
         let tmp = tempfile::tempdir().unwrap();
         let workdir = tmp.path().join("project");
-        crate::test_support::mkfifo(&workdir.join(".claude/settings.json"));
+        let fifo = workdir.join(".claude/settings.json");
+        crate::test_support::mkfifo(&fifo);
         std::fs::write(workdir.join(".claude/settings.local.json"), "{}").unwrap();
-        let texts = within_1s(move || read_claude_settings(None, None, None, Some(&workdir)));
+        let texts = unblocked(&fifo, move || {
+            read_claude_settings(None, None, None, Some(&workdir))
+        });
         assert_eq!(texts.project, None);
         assert_eq!(texts.local.as_deref(), Some("{}"));
     }
@@ -1719,6 +1774,111 @@ mod tests {
         t.horch_access = HorchAccess::Report;
         let with = broker_settings(&env, &t, tmp.path(), Some(BROKER));
         assert_eq!(with, broker_settings(&env, &t, tmp.path(), None));
+    }
+
+    fn hc_cli_reads() -> super::super::launch::HostCliReads {
+        super::super::launch::HostCliReads {
+            links: vec![
+                PathBuf::from("/home/op/.local/bin/hc"),
+                PathBuf::from("/home/op/.local/share/herdr-core/current"),
+                PathBuf::from("/home/op/.local/bin/herdr-app"),
+            ],
+            targets: vec![
+                PathBuf::from("/home/op/.local/share/herdr-core/active/Herdr Core.app"),
+                PathBuf::from("/Applications/Herdr.app"),
+            ],
+        }
+    }
+
+    fn launch_settings(env: &LaunchEnv, teammate: &Teammate) -> Value {
+        settings_arg(
+            &super::super::launch::command_in(env, teammate, Session::Fresh("id"), "go", None)
+                .unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_full_sandboxed_launch_reads_its_host_clis_through_every_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [base, _] = sandbox_envs(tmp.path());
+        if !host_can_sandbox(&base) {
+            return;
+        }
+        let env = LaunchEnv {
+            host_cli_reads: hc_cli_reads(),
+            ..base
+        };
+        let full = launch_settings(&env, &sandboxed(json!({})));
+        let fs = &full["sandbox"]["filesystem"];
+        for entry in [
+            "/home/op/.local/bin/h[c]",
+            "/home/op/.local/share/herdr-core/curren[t]",
+            "/home/op/.local/bin/herdr-ap[p]",
+            "/home/op/.local/share/herdr-core/active/Herdr Core.app",
+            "/Applications/Herdr.app",
+        ] {
+            assert!(listed(&fs["allowRead"], entry), "{entry}: {full}");
+            assert!(!listed(&fs["allowWrite"], entry), "{entry}: {full}");
+        }
+        assert!(
+            !full.to_string().contains("/home/op/.local/bin\""),
+            "{full}"
+        );
+    }
+
+    #[test]
+    fn a_report_sandboxed_launch_gets_no_host_cli_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [base, _] = sandbox_envs(tmp.path());
+        if !host_can_sandbox(&base) {
+            return;
+        }
+        let mut report = sandboxed(json!({}));
+        report.horch_access = HorchAccess::Report;
+        let with_clis = LaunchEnv {
+            host_cli_reads: hc_cli_reads(),
+            ..base.clone()
+        };
+        let widened = launch_settings(&with_clis, &report);
+        assert_eq!(widened, launch_settings(&base, &report));
+        assert!(!widened.to_string().contains("herdr"), "{widened}");
+    }
+
+    #[test]
+    fn fu_a18_only_a_full_sandboxed_launch_may_write_its_handoff_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [base, _] = sandbox_envs(tmp.path());
+        if !host_can_sandbox(&base) {
+            return;
+        }
+        let handoffs = tmp.path().join("state/handoffs/w1");
+        let env = LaunchEnv {
+            handoff_dir: Some(handoffs.clone()),
+            ..base
+        };
+        let dir = handoffs.to_string_lossy().into_owned();
+        let mut report = sandboxed(json!({}));
+        report.horch_access = HorchAccess::Report;
+        let launch = |t: &Teammate| {
+            settings_arg(
+                &super::super::launch::command_in(&env, t, Session::Fresh("id"), "go", None)
+                    .unwrap(),
+            )
+        };
+
+        let full = launch(&sandboxed(json!({})));
+        let reported = launch(&report);
+
+        assert!(handoffs.is_dir());
+        assert!(
+            listed(&full["permissions"]["additionalDirectories"], &dir),
+            "{full}"
+        );
+        assert!(
+            listed(&full["sandbox"]["filesystem"]["allowWrite"], &dir),
+            "{full}"
+        );
+        assert!(!reported.to_string().contains(&dir), "{reported}");
     }
 
     #[test]

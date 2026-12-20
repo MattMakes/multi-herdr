@@ -364,6 +364,8 @@ const float CurrentHealth = ASC->GetNumericAttribute(UMyHealthSet::GetHealthAttr
 
 One ASC can host several `UAttributeSet` subclasses, but only one instance per class.
 
+A HUD shows an attribute by binding `GetGameplayAttributeValueChangeDelegate` after `InitAbilityActorInfo` (full code: "Listening to tags and attributes" in [gas-setup-patterns.md](references/gas-setup-patterns.md#listening-to-tags-and-attributes)). The widget side is owned by `ue-ui-umg-slate`.
+
 ## Tags in GAS
 
 Tag definition (native tag macros, `.ini` tag sources), container matching and `FGameplayTagQuery` semantics belong to `ue-gameplay-tags-messaging`. What is GAS-specific:
@@ -481,6 +483,18 @@ GAS configuration is a `UDeveloperSettings` class: `UGameplayAbilitiesDeveloperS
 
 **AI with no PlayerState:** put the ASC on the AI character, call `InitAbilityActorInfo(this, this)` and set `Minimal` replication.
 
+## Verify
+
+Build and run the tests with `ue-build-verify`, then check in PIE with a listen server and 1 client:
+
+- [ ] `InitAbilityActorInfo` runs on the server (`PossessedBy`) and on the owning client (`OnRep_PlayerState`), and again after a respawn.
+- [ ] Each ability activates, calls `CommitAbility`, pays its cost and starts its cooldown; it ends in every path, including cancel.
+- [ ] Attribute values match on server and client after an effect; clamps in `PreAttributeChange` and the logic in `PostGameplayEffectExecute` give the expected values.
+- [ ] Tags that clients need replicate (not loose tags with replication `None`).
+- [ ] Stacking and expiration follow the effect's stacking policy.
+- [ ] Cues play on every client and change no gameplay state.
+- [ ] The console command `showdebug abilitysystem` shows the expected attributes, tags and active effects on the pawn.
+
 ## Related Skills
 
 - `ue-gameplay-tags-messaging` — tag definition (native tag macros, ini tag sources), containers, `FGameplayTagQuery` and gameplay messaging
@@ -494,5 +508,6 @@ GAS configuration is a `UDeveloperSettings` class: `UGameplayAbilitiesDeveloperS
 - `ue-gameplay-framework` — PlayerState and Pawn lifecycle, and damage without GAS (`TakeDamage`, `UDamageType`)
 - `ue-input-system` — Enhanced Input actions bound to ability input ids
 - `ue-game-features` — granting abilities and attribute sets from a game feature plugin
-- `ue-niagara-effects` — Niagara systems, user parameters, data interfaces and data channels
-- `ue-ui-umg-slate` — UMG widgets, Slate, Common UI and MVVM
+- `ue-niagara-effects` — the Niagara systems that gameplay cue notifies spawn (burst, looping and hit-impact cues)
+- `ue-ui-umg-slate` — the HUD widgets that bind to attribute-change delegates and tag events
+- `ue-build-verify` — the build and automation tests that come before the Verify checks

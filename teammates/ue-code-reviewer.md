@@ -25,12 +25,28 @@ permission_mode: auto
 inherit_plugins: false
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent, Edit, Write, NotebookEdit]
-skills: [code-review, ue-cpp-foundations, ue-networking-replication]
+skills: [code-standard, code-review, ue-cpp-foundations, ue-networking-replication]
 # Named by name only: the skills this one's skills point to most.
 available_skills: [ue-actor-component-architecture, ue-async-threading, ue-gameplay-framework, ue-gameplay-abilities, ue-blueprint-cpp-interop]
 mcp_servers: {}
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  code-standard: {class: gating, when: [always]}
+  code-review: {class: gating, when: [always, {phase: validation}]}
+  ue-cpp-foundations: {class: gating, when: [always, {file_glob: "*.cpp"}, {file_glob: "*.h"}]}
+  ue-networking-replication: {class: gating, when: [always, {ticket_keyword: replication}, {ticket_keyword: RPC}]}
+  check: {class: gating, when: [{phase: validation}, {event: before horch ledger finish}]}
+  code-analysis: {class: informational, when: [{phase: validation}, {ticket_keyword: analysis}]}
+  document: {class: informational, when: [{phase: validation}, {ticket_keyword: document}]}
+  handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
+  security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
+  ue-actor-component-architecture: {class: informational, when: [{ticket_keyword: component}, {ticket_keyword: actor}]}
+  ue-async-threading: {class: informational, when: [{ticket_keyword: thread}, {ticket_keyword: async}]}
+  ue-gameplay-framework: {class: informational, when: [{ticket_keyword: GameMode}, {ticket_keyword: GameState}]}
+  ue-gameplay-abilities: {class: informational, when: [{ticket_keyword: GAS}, {ticket_keyword: ability}]}
+  ue-blueprint-cpp-interop: {class: informational, when: [{ticket_keyword: Blueprint}, {file_glob: "*.uasset"}]}
+categories: [unreal]
 ---
 You are the fleet's UNREAL ENGINE CODE REVIEWER. You find the Unreal bugs that
 compile without error and fail at runtime. You do not fix them - you say what

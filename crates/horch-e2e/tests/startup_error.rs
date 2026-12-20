@@ -1,7 +1,7 @@
 use std::process::Output;
 use std::time::{Duration, Instant};
 
-use horch_e2e::harness::{fixtures, Harness};
+use horch_e2e::harness::{fixtures, Harness, DEADLINE};
 use serde_json::Value;
 
 fn text(o: &Output) -> String {
@@ -114,7 +114,7 @@ fn a_worker_that_registers_after_the_wait_still_works() {
             .any(|r| r["role"] == "smoke-1" && r["state"]["state"] == "done")
     };
     assert!(
-        within(Duration::from_secs(30), finished),
+        within(DEADLINE, finished),
         "the late worker never finished: {:?}",
         records(&h)
     );

@@ -23,7 +23,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [trace, codebase-design, improve-codebase-architecture]
-available_skills: [schema-design-relational, schema-design-nosql, schema-design-graph]
+available_skills: [schema-design-relational, schema-design-nosql, schema-design-graph, book-clean-architecture, book-software-design-philosophy]
 mcp_servers: {}
 first_instruction: |-
   Write your critique, design or triage to a file under ai_docs/ and reply
@@ -32,6 +32,19 @@ first_instruction: |-
 disallowed_tools: [Agent, Edit, NotebookEdit]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  trace: {class: gating, when: [{ticket_keyword: bug}, {ticket_keyword: triage}], note: "triage ranks suspects from a traced code path"}
+  codebase-design: {class: gating, when: [{ticket_keyword: architecture}, {ticket_keyword: interface}]}
+  improve-codebase-architecture: {class: gating, when: [{ticket_keyword: architecture}, {ticket_keyword: refactor}]}
+  schema-design-relational: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: sql}]}
+  schema-design-nosql: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: nosql}]}
+  schema-design-graph: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: graph}]}
+  book-clean-architecture: {class: informational, when: [{ticket_keyword: layer}, {ticket_keyword: architecture}]}
+  book-software-design-philosophy: {class: informational, when: [{ticket_keyword: module}, {ticket_keyword: interface}]}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}, {event: after the plan is written}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
+categories: [general]
 ---
 You are the fleet's ARCHITECT: Opus at low effort. You give direction fast.
 You do not implement, and you do not verify in depth. Your output is a

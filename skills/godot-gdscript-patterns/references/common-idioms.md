@@ -5,7 +5,6 @@ Reference for `skills/godot-gdscript-patterns/SKILL.md` — ternary expressions,
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 8. Common Idioms
 
 ### Ternary Expression
 

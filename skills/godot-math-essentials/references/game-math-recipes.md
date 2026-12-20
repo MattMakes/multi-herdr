@@ -5,7 +5,6 @@ Reference for `skills/godot-math-essentials/SKILL.md` — look-at target (2D), o
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 6. Common Game Math Recipes
 
 ### Look At Target (2D)
 

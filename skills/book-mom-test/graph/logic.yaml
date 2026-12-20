@@ -1,0 +1,169 @@
+schema_version: 1
+skill: book-mom-test
+source_digest: "sha256:509ac88c5b8d3da244aec1fbc8c3dc37c9801c86b1cb95eac25075b6636458a5"
+kind: procedure
+category: product
+intent: >-
+  Coach customer discovery conversations so they yield facts about past
+  actions and real commitments instead of praise. It scores a conversation or
+  from 0 to 7, checks a plan's readiness, rewrites leading questions, drafts question lists, reads
+  customer replies, plans the close, finds people to talk to, processes notes,
+  updates core beliefs, and decides between more conversations and building.
+triggers:
+  - phrase: "plan or script customer interviews"
+    when: "someone prepares discovery conversations or wants to validate an idea by talking to people"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "is this interview question leading"
+    when: "draft questions may pitch, ask about the future or hint at the answer"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "customers praise the idea but nobody buys"
+    when: "feedback is flattering or vague and no commitment follows"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "score this customer conversation"
+    when: "a transcript or summary needs a 0 to 7 score, or a plan a readiness check, with fixes"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Score a conversation or plan}
+  - phrase: "how to end a customer meeting with a commitment"
+    when: "the close needs time, reputation or money asks, or a lead has met more than 3 times with no commitment"
+    depth: 1
+    source: {file: SKILL.md, section: 5. Plan the close}
+  - phrase: "who to interview and how to reach them"
+    when: "the user needs channels or an outreach message for discovery conversations"
+    depth: 1
+    source: {file: SKILL.md, section: 6. Find people to talk to}
+  - phrase: "keep interviewing or start building"
+    when: "the user asks if discovery is saturated"
+    depth: 1
+    source: {file: SKILL.md, section: 9. Keep talking or start building}
+skill_links:
+  - type: composes_with
+    target: book-lean-startup
+    reason: "book-lean-startup turns the facts from these conversations into ranked bets and cheap experiments."
+  - type: composes_with
+    target: product-requirements
+    reason: "product-requirements writes the scoped requirement set once discovery has confirmed the problem and the segment."
+  - type: composes_with
+    target: brainstorm
+    reason: "brainstorm explores solutions after the conversations have shown which problem matters."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know which job the request needs and have the material for it."
+    entry_conditions: ["a request about customer discovery conversations"]
+    exit_conditions: ["the jobs are chosen and each has its material or is left pending"]
+    steps:
+      - id: pick-job
+        when: "the request arrives"
+        do: "Match the request to 1 or more of the 10 jobs in the table."
+        check: "each part of the request maps to a job"
+        source: {file: SKILL.md, section: Pick the job}
+      - id: get-material
+        when: "only if a job needs a transcript, summary, plan or questions that the request does not supply"
+        do: "Ask for the material first. A fleet worker sends the question to the orchestrator. Never invent a conversation to score."
+        check: "the material is present, or the question is sent and the job that needs it is pending"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Pick the job}
+  - id: act
+    type: ACT
+    goal: "Do each chosen job."
+    entry_conditions: ["the jobs are chosen"]
+    exit_conditions: ["each chosen job has its output"]
+    steps:
+      - id: score-conversation
+        when: "only if the job is to score a conversation or plan and its transcript, summary or plan is present"
+        do: "For a conversation, check the 7 items, give 1 point for each pass and name the band. For a plan, give readiness on items 1, 2, 3 and 6, mark the rest untested and give no score. Give 1 concrete fix for each failed item."
+        check: "a conversation has an integer from 0 to 7, a plan has a readiness verdict, and each failed item has a fix"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1. Score a conversation or plan}
+      - id: fix-questions
+        when: "only if the job is to fix draft questions"
+        do: "Flag each question that pitches, asks about the future or opinions, leads, doubles up, assumes the problem, asks for features or plants a price, and rewrite it around 1 recent real event."
+        check: "no replacement names the product"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 2. Fix draft questions}
+      - id: draft-question-list
+        when: "only if the job is a question list"
+        do: "Write questions on the 5-tier ladder in the user's domain, with a separate set for each side of a marketplace."
+        check: "no question sits on the hypothetical tier"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 3. Draft a question list}
+      - id: read-reply
+        when: "only if the job is to read a customer reply"
+        do: "Split the reply into claims, put each in the fact, praise, fluff or feature idea bucket and give a follow-up that pulls toward a past event, money spent or the need beneath."
+        check: "each claim has 1 bucket and the reply has 1 follow-up"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 4. Read a customer reply}
+      - id: plan-close
+        when: "only if the job is the close or a stalled lead"
+        do: "Write best, realistic and minimum asks sized to the stage, and the 4-step close. For a stalled lead, advise asking for a yes or no by a date."
+        check: "each ask costs the customer time, reputation or money"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 5. Plan the close}
+      - id: find-people
+        when: "only if the job is to find people to talk to"
+        do: "Pick channels and draft outreach of at most 5 sentences that asks for about 15 minutes of research, with 1 follow-up only."
+        check: "the draft says why this person and that it is not a sale"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 6. Find people to talk to}
+      - id: process-notes
+        when: "only if the job is to process notes"
+        do: "Split the notes into signal and noise and fill the two-column layout and the per-conversation record."
+        check: "no compliment or future promise is in the signal column"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 7. Process notes}
+      - id: update-beliefs
+        when: "only if the job is to update beliefs"
+        do: "Count conversations that support and contradict the exact claim of each of the 3 core beliefs and take the first that applies of narrow, drop, update, keep or insufficient evidence."
+        check: "each belief has counts and 1 recommendation"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 8. Update beliefs}
+      - id: judge-saturation
+        when: "only if the job is to choose between more conversations and building"
+        do: "Recommend building only when all build conditions hold and contradictions are resolved by segment, scoped to what the evidence supports; else more conversations. Warn that extra talks can avoid building."
+        check: "the recommendation names the conditions that decided it"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 9. Keep talking or start building}
+      - id: coach-listening
+        when: "only if the job is to listen more"
+        do: "Give the listening rules: the customer talks most, silences stay, short prompts, no own stories, no pitch."
+        check: "the advice is actions for the next call"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 10. Listen more}
+  - id: verify
+    type: VERIFY
+    goal: "Hold the firm rules."
+    entry_conditions: ["the job outputs exist"]
+    exit_conditions: ["every firm rule holds"]
+    steps:
+      - id: check-firm-rules
+        when: "the job outputs exist"
+        do: "Confirm that no praise or promise counts as demand, only time, reputation or money given beyond attending counts as commitment, examples are invented, and no purchase link appears."
+        check: "every firm rule holds"
+        needs: [pick-job]
+        source: {file: SKILL.md, section: Firm rules}
+findings: []

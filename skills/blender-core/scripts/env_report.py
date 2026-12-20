@@ -24,36 +24,57 @@ def _gpu():
         return {"error": str(e)}
 
 
-def run():
-    sc = bpy.context.scene
-    try:
-        sc.render.engine = "__probe__"
-    except TypeError as e:
-        engines = str(e).split("in (")[-1].rstrip(")").replace("'", "").split(", ")
-    us = sc.unit_settings
+def _parse_engines(message):
+    return message.split("in (")[-1].rstrip(")").replace("'", "").split(", ")
+
+
+def _object_kinds(sc):
     kinds = {}
     for o in sc.objects:
         kinds[o.type] = kinds.get(o.type, 0) + 1
-    enabled = sorted(bpy.context.preferences.addons.keys())
+    return kinds
+
+
+def _app():
     return {
-        "ok": True,
         "blender": bpy.app.version_string,
         "python": sys.version.split()[0],
         "background": bpy.app.background,
         "file": bpy.data.filepath or None,
+    }
+
+
+def _render_info(sc, engines):
+    return {
         "engines": engines,
         "engine": sc.render.engine,
         "gpu": _gpu(),
-        "addons_enabled": enabled,
+        "addons_enabled": sorted(bpy.context.preferences.addons.keys()),
         "rigify_available": any(m.__name__ == "rigify" for m in addon_utils.modules()),
+    }
+
+
+def _scene_info(sc):
+    us = sc.unit_settings
+    return {
         "units": {"system": us.system, "scale_length": us.scale_length, "length": us.length_unit},
         "color": {"view": sc.view_settings.view_transform, "look": sc.view_settings.look,
                   "display": sc.display_settings.display_device},
         "frame_range": [sc.frame_start, sc.frame_end, sc.render.fps],
-        "objects": kinds,
+        "objects": _object_kinds(sc),
         "data": {k: len(getattr(bpy.data, k)) for k in
                  ("meshes", "materials", "images", "actions", "node_groups", "collections")},
     }
+
+
+def run():
+    sc = bpy.context.scene
+    engines = bx.enum_ids(sc.render, "engine")
+    try:
+        sc.render.engine = "__probe__"
+    except TypeError as e:
+        engines = _parse_engines(str(e))
+    return {"ok": True, **_app(), **_render_info(sc, engines), **_scene_info(sc)}
 
 
 if __name__ == "__main__":

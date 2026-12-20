@@ -5,7 +5,10 @@ Adds domain red-flag lists for a Godot review beyond the base checklist: securit
 > ← Back to [SKILL.md](../SKILL.md)
 
 Each item is a pattern to flag, why it hurts, and what to ask for. Report
-findings in the SKILL.md section 9 format. Cite the line and quote the
+findings in the SKILL.md section 9 format; its rule decides Critical or
+Improvement. "Signals and lifetimes" extends SKILL.md section 6, and "Paths
+and exports" extends SKILL.md section 1. The typed-dictionary rows need
+Godot 4.4 or newer. Cite the line and quote the
 code; do not report a rule without the evidence that the code breaks it.
 
 ## Security

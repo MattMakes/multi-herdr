@@ -16,6 +16,392 @@
   a memory whose cited file changed and never deletes one, it retires it. The
   telemetry page gets a read-only Memory view.
 
+## v0.7.11 - 2026-12-19
+
+- A restarted orchestrator gets its run and its notices back. A launch in a
+  new workspace takes the run of the session that it resumes, else the only
+  active run. When several are left it names them and takes none. The new
+  command `horch ledger run claim <slug>` takes a run whose orchestrator is
+  gone, and so does any ledger command or `horch spawn` that changes the run
+  from an orchestrator pane. A run never leaves a live orchestrator, and a
+  reused PID after a reboot does not count as alive. Before, such a run stayed
+  with the old workspace and its notices went to a mailbox that nobody read.
+- A run whose orchestrator horch cannot judge, for example after a change of
+  the host name, stays where it is. The operator takes it with
+  `horch ledger run claim <slug> --operator-says-gone`.
+- A launch refuses when a run of its workspace has an orchestrator in another
+  pane that still runs.
+- `horch ledger status` and `horch ledger plan-workers` no longer give a run
+  a workspace. A run made outside a pane gets one with
+  `horch ledger run claim <slug>`, and its notices wait until then.
+- A notice for a run whose orchestrator is gone stays in the outbox. The next
+  orchestrator gets 1 digest with the open questions and blocks in full, and
+  each question stays open in its inbox until it is answered.
+  `horch ledger run notices` lists every notice, and `horch ledger status`
+  says when the orchestrator is gone or in another workspace.
+- The watchdog respawns an orchestrator on the backend that it ran on. Before,
+  a watchdog on the other backend checked its own host, and all 3 respawns of
+  the run failed with "herdr server is not reachable".
+- A long question from the task ledger stays a QUESTION in the orchestrator's
+  mail. One over 600 characters became a NOTE, which the unread digest leaves
+  out.
+- A task ledger migration no longer deletes the backup it just wrote. Old
+  backups are ordered by their time stamp, not by file name, so a v12 backup
+  beside v7, v8 and v9 backups stays and the oldest goes. A backup is
+  written to a temporary file, checked and then renamed. The restore hint of
+  a newer ledger names the newest backup that opens and passes the check,
+  and says which newer backup it skipped.
+- skill-intake builds several skills in 1 task. `intake brief` and
+  `intake spawn` take `--spec <spec id>` (repeatable) for the writer and the
+  reviewer. Each writer writes `K/reports/<skill>.json` and each reviewer
+  `K/reviews/<skill>.json`, and GATE 2 judges all of them. GATE 2 also fails
+  a persona with 2 teammate bodies, and it accepts a sandboxed script pass
+  from the verify log on a host with no sandbox. `cr verify` replaces a
+  literal `$TMPDIR` in argv. `role-result` fails a review argv that cannot run.
+- skill-intake GATE 2 fails an output skill or `K/persona.md` that changed
+  after its review. `role-result` of a reviewer records a sha256 of what it
+  judged, and a writer or reviewer run with `--spec` may write only its own
+  `K/out/<skill>/`.
+- `horch teammates --check` accepts a flag with 1 value in the `args:` of a
+  harness default for every harness except codex, for example
+  `args: ["--mcp-config", "<json>"]` for claude. A 2nd value or a word at the
+  start of the list still fails. Codex keeps the `-c <key>=<value>` rule.
+- Code samples in bundled skills no longer mark good and bad code with
+  comments. The text before each sample says which one it is.
+- Every skill's `graph/logic.yaml` must set `category:`, and
+  `horch skills graph check` fails without it. Every teammate that is not
+  generic must set 1 or 2 `categories:`, a generic teammate sets none, and
+  each category except `general` needs a teammate. `horch teammates --check`
+  enforces this. All bundled skills and teammates carry their category.
+- `horch review <file>` opens the review on a local web page in place of the
+  terminal tool. It prints `http://127.0.0.1:<port>/` and opens the browser.
+  `--no-open` only prints the address, and `--port <PORT>` sets the port.
+- `horch review check <file>` checks the walkthrough sidecar
+  (`<spec>.walk.yaml`) that the spec and ticket writers now write, and the
+  review page walks through its steps. `horch review answer` answers an
+  operator question in an active review thread. The `ratatui` and
+  `crossterm` dependencies are gone.
+- `horch ledger run new --no-push` makes a local-only run: land never pushes,
+  the `pr` finish step is dropped, and `run close` needs no PR. `--remote`
+  must name a configured git remote. `horch ledger status` prints the
+  `Remote:` of a run, and `horch worktree triage` offers no PR action for a
+  local-only run.
+- A run whose tasks landed no commit closes without a run gate.
+- Compaction handoff files moved from `<project>/ai_docs/handoffs/` to
+  `<state root>/handoffs/<workspace>/<role>-whats-next.md`. A worker reads
+  the path from `HORCH_HANDOFF`, and `horch doctor` removes the folder of a
+  workspace that nothing holds. For 1 release horch still reads a newer file
+  at the old path. After that release you can delete the old
+  `ai_docs/handoffs/` folder of each project: horch no longer reads it.
+- `horch workflow list` lists the workflow skills, and `horch workflow plan
+  <id>` prints the intake and the phases of 1 workflow. `--out <dir>` writes
+  `MAP.md` and 1 ticket for each phase, `--include` and `--skip` choose the
+  optional phases, and `--next` prints the state of each phase of the active
+  run.
+- A `MAP.md` row can have a `Gate` cell with an operator question. Its task
+  waits at that gate until `horch ledger requeue` opens it, and the watchdog
+  asks the orchestrator when its blockers are done.
+- A ticket can set `**Category:**` after `**Kind:**`, and the task ledger
+  stores it (schema version 13). Without it, `add-map` takes the category
+  from the ticket's skills and warns when it falls back to `general`.
+- `horch ledger set-check T-n "<command>" --reason "<why>"` replaces the check
+  of a task, or sets it to `none`. `horch ledger refresh T-n` reads the
+  edited ticket of a queued or held task again. A ticket's `Check: none`
+  now wins over the run's default check, and a report task finishes without
+  a worktree.
+- A worker's skill bundle now also holds each skill that a bundled skill
+  links with `class: gating`, staged as offered.
+- New skill `code-standard`: the fleet's code rules and the order of
+  authority (the project's `AGENTS.md` and linters, then `code-standard`,
+  then the craft skills, then the books). The code teammates, reviewers and
+  platform builders link it, and the craft skills point to it in place of
+  their own copies of its rules.
+- New skill `ci-triage` for `qa-engineer` and `opus-hardening`, and new
+  teammate `technical-writer`.
+- 55 new clean-room skills: 33 book skills (engineering, design, product and
+  marketing), 10 workflow skills `wf-*`, and `agent-evaluation`,
+  `apple-hig-guide`, `dev-docs-style`, `drift-audit`, `finish-gate-review`,
+  `incident-runbooks`, `perf-triage`, `property-testing`,
+  `service-observability`, `threat-model`, `web-accessibility-audit` and
+  `web-discoverability`. Teammates offer them under `available_skills`.
+  `skills/README.md` lists them.
+- `horch ledger hold T-n "<reason>"` holds a queued or running task for the
+  operator. A running task's worker is stopped. The task leaves startable,
+  `plan-workers` and the heartbeat until `horch ledger requeue` releases it.
+- The heartbeat and the "Tasks can start" wake repeat an unchanged message
+  after 30 min, 1 h, 2 h, then every 4 h. "Tasks can start" now changes only
+  when the ready tasks or the spawn plan change.
+- `horch ledger stop` takes several workers (`horch ledger stop w1 w2
+  "<reason>"`) and sends 1 "Tasks can start" wake for the final state.
+- A `QUESTION T-11:` or `BLOCKED T-11:` line from a worker is an open
+  question, and `horch tell --answers` accepts a reply to it.
+- `horch tell <role> --answers <id>` closes the question of a worker that
+  the task ledger records as ended, and does not fail because its pane is
+  gone.
+- A worker that ran `horch ledger done` sends no `BLOCKED: My agent
+  exited ... before horch done` line when its agent exits.
+- Cleanup of a worktree whose folder is gone removes its stale
+  `.git/worktrees` entry before it deletes the branch. A locked entry fails
+  the cleanup, and the watchdog retries it. `horch ledger finish` completes
+  after the watchdog cleaned the worktree.
+- The watchdog sends the orchestrator 1 `NOTE:` when a worker waits at a
+  permission prompt. The note names the worker, its task and the command.
+- `skill-intake`: `intake cr scan --locate` writes `C/leaks/<draft>.txt`,
+  with each field of a rejected draft that copies a run of the source or a
+  source identifier. Its output shows only the count. A retry analyst brief
+  (`--retry <draft>`) names that file, so the analyst fixes the draft in 1
+  round.
+
+## v0.7.10 - 2026-12-18
+
+- Fix: a release now ships the complexity analyser for TypeScript, JavaScript
+  and Python. `horch install` and `horch self-update` place it next to `horch`
+  as `complexity-sweep/`, and `horch ledger complexity` and the
+  complexity-sweep finish step use it first. Before, no release archive held
+  it, and the step failed with "analyser was not found" on a machine without
+  the skill-marketplace plugin. It still needs `node` on `PATH`.
+
+## v0.7.9 - 2026-12-15
+
+- `horch skills search`, `horch teammates search` and `LOAD FIRST` find the
+  right skill more often: a skill that explains more of the query ranks
+  higher, skills of a domain that the query does not name rank lower, a `phase`
+  condition of a link no longer reads a query word, and 11 bundled skills have
+  new trigger cues.
+- The orchestrator briefing tells the orchestrator to put the kind of work and
+  the technology in a `horch teammates search` query.
+- 24 bundled skills (list K13: `addictive-game-design-review` to
+  `patch-around-audit`) fix each logic-graph finding and graph warning:
+  steps that had no check or no trigger, references to files that are not
+  in the skill, full section names in every graph citation, and fresh
+  source digests.
+- 8 bundled Blender skills (blender-facial-shapekeys, blender-hair-grooming,
+  blender-modeling, blender-pbr-materials, blender-rendering,
+  blender-retopology-uv, blender-scene-setup, blender-stylized-npr) fix
+  their skill graph findings: export round-trip checks, headless commands
+  tested on Blender 5.2, a render-pass setup step, and a Verify section.
+  `build_pbr_material.py` no longer maps a 1-letter name part such as
+  `crate_a_preview.png` to a texture slot unless it is the last part.
+- 22 bundled Godot skills (list K04: `godot-math-essentials` to
+  `godot-visual-verification`) fix each logic-graph finding: checks for
+  steps that had none, corrected code checked on Godot 4.7.2 (a fade
+  autoload that calls `Fader` by name, a screen shake with a new offset per
+  step, no `make_unique()` call), a measured tween pitfall (freeing the owner
+  kills the tween, so `finished` never fires), and full section names in
+  every graph citation.
+- 22 bundled Godot skills (list K01: `godot-2d-essentials` to
+  `godot-inventory-system`) fix each logic-graph finding: one target engine
+  version per skill, verify steps that prove the work, corrected code
+  (`godot-component-system` hurtbox wiring, `godot-ability-system` cast time,
+  `godot-dependency-injection` typed `SfxPlayer` export), and
+  `godot-inventory-system` renames its loot table to `ItemLootTable`, so it
+  no longer collides with the `LootTable` of `godot-economy-system`.
+- `horch skills graph check --require-all` uses 1.1 s of CPU instead of
+  2.9 s, and `horch skills search` is faster. The results do not change.
+- `horch skills graph gaps` no longer reports `single_teammate` or
+  `weak_only_coverage`. A skill that no offered, non-generic teammate links
+  stays a `not_findable` row. `refactor-guru`, `frontend-developer` and
+  `landing-page-builder` now expect 3 skills each: `refactor-guru` offers
+  `seams-and-dependency-breaking`, `tdd` and `mutation-testing`;
+  `frontend-developer` loads `design-system` only in a project with
+  `tailwind.config.*`, `components.json` or `DESIGN.md`;
+  `landing-page-builder` loads `web-platform-guides` only in a project with
+  an `*.html` file at its root. The graph recipe defines each finding code.
+- 13 bundled Unreal skills (ue-mass-entity, ue-materials-rendering, ue-mover,
+  ue-networking-replication, ue-niagara-effects, ue-physics-collision,
+  ue-procedural-generation, ue-project-context, ue-sequencer-cinematics,
+  ue-state-trees, ue-testing-debugging, ue-ui-umg-slate,
+  ue-world-level-streaming) fix their skill graph findings: new Verify steps
+  that send the build to `ue-build-verify`, handoff lines for each Related
+  Skill, missing routing rows, and triggers for deep reference sections.
+- 21 bundled skills (the Rust, ddd, schema-design and other fleet
+  engineering skills) fix the gaps their logic graphs found, and
+  `ddd plan` now prints the `--own` paths of each per-context task.
+- `horch skills graph check` exempts a skill from the orchestrator side of
+  findability when each teammate that links it has `offered: false`. Every
+  bundled skill and built-in teammate is now findable: new triggers for
+  `make-videos` and `ship-run`, and new `brief_description` lines for
+  `audio-reviewer`, `codex-reviewer` and `codex-reviewer-light`.
+- 17 bundled skills (check, codebase-design, complexity-sweep, ddd-code,
+  ddd-define, design-system, document, execute, grill,
+  improve-codebase-architecture, mutation-testing, one-page-design,
+  orchestrate, pixel-vfx, research-codebase, skill-creator, trace) fix the
+  gaps their logic graphs found: missing checks, unclear commands and
+  stale section citations.
+- The 26 bundled Apple skills (App Store Connect, accessibility auditors,
+  Swift, SwiftUI, SwiftData and WidgetKit) close their logic-graph gaps:
+  added verify and report steps, fixed wrong cross-references and stale
+  examples, and removed findings that the graph already covered.
+- 20 bundled Unreal skills (`ue-actor-component-architecture` to `ue-serialization-savegames`) close their logic-graph gaps: Verify sections, one copy of each repeated fact, reasons for each related skill, and the `ue-project-context` skill named where its file is read.
+- 16 more bundled skills (pixel-vfx-library, pre-flight, product-requirements,
+  retro, safe-swap, seams-and-dependency-breaking, security-review, ship-run,
+  skill-intake, tdd, test-oracle-audit, ui-prop-tester, ui-redesign, ui-taste,
+  web-platform-guides, writing-for-interfaces) fix the gaps their logic graphs
+  found: done conditions, recovery steps, defined scales and missing checks.
+- 22 bundled Godot skills (godot-3d-essentials to godot-library in list
+  K03) fix the gaps their logic graphs found: missing checks and final
+  report steps, unnamed owners, wrong facts (navigation agent radius,
+  Dialogue Manager CSV re-import, `--quit-after` units) and a stale section
+  citation in godot-cutscenes.
+- 18 Godot skills (list K02) fix the gaps their logic graphs found. Wrong engine facts are corrected against Godot 4.7.2 and the pinned addons: Popochiu item use, the 4.7.2 `.csproj`, runtime stretch changes, pixel-art integer scaling, safe-area units, gdUnit4 6.2.1 exit codes, OpenXR action names and XR grabbing.
+- 25 bundled Blender skills fix the gaps their logic graphs found. Script
+  fixes: `export_asset.py --preset roblox` no longer bakes animation unless
+  asked, `batch_process.py` needs `--out` to convert and exits 1 when a file
+  fails, `gn_builder.py` refuses unknown arguments, `garment.py` takes
+  `--weights-from` for layered clothing, `vse_edit.py` decodes its output,
+  `sim_setup.py` refuses `--to-keys` without `--bake`, `mesh_stats.py`
+  checks Roblox MeshParts one by one, and `make_lods.py --cleanup-only`
+  cleans without making LODs. The skills also gain missing checks, finish
+  steps, "use instead" lines and the names of the skills that own each tool.
+- 21 bundled video and media skills (game-highlight-reel, hark, make-videos,
+  motion-gsap, sound-sourcing and the 16 `video-*` skills) fix the gaps their
+  logic graphs found: conflicting numbers, missing checks and exits, unnamed
+  owners and commands, and stale section citations.
+- `horch skills graph check` counts a weak (`available_skills`) link on the
+  orchestrator side of findability when search returns its offered,
+  non-generic teammate as eligible. The miss reason "no strong link from an
+  offered teammate" is now "no link from an offered teammate" (JSON
+  `no_link`).
+- `horch teammates search` names the candidates to start together: the
+  eligible teammates that score 0.6 or more of the first and whose name or
+  `brief_description` holds a word of the query, at most 4, and only 1 of 2
+  with the same skill links. It also names the confident skill hits to
+  put in the tickets. `--json` adds `start_together`. The orchestrator
+  briefing tells the orchestrator to select from the candidates: it starts
+  each candidate for which it can name a part of the work, in parallel when
+  2 or more have a part.
+- New command: `horch teammates search "<ticket title>"` ranks the teammates
+  that can take a ticket. Each row is `eligible` or `related`, generic
+  teammates are listed as fallbacks, 1 line counts the teammates that are not
+  offered in the project, and the skill hits of the same text follow.
+  `--file <ticket>` adds a ticket's text, `--limit` sets the number of
+  teammates and `--json` prints JSON. It says nothing about quota: use
+  `horch route` for that. The orchestrator briefing names it, and the Codex
+  orchestrator may run it.
+- `horch skills search` ranks with BM25: a short skill that matches exactly
+  ranks above a long skill that holds the word by chance. A plural or an
+  "-ing" or "-ed" form finds its base word, and the synonyms in
+  `synonyms.yaml` (such as `sfx` and `sound effect`) match at half weight.
+  The reason names a synonym match.
+- `horch skills search --persona <name>` shows the link of that teammate to
+  each skill hit (`link`), or `none`.
+- The `specificity` part of a search hit now holds the phrase bonus. The JSON
+  key keeps its name, and the value is never negative.
+- `LOAD FIRST` on `horch ledger claim` names a confident match by its lead
+  over the next hit, not by a fixed score, so extra operator skills no longer
+  silence it. A failed search prints its reason instead of an empty list.
+- `horch skills graph check` also checks that search finds each skill by its
+  own triggers and each teammate by its `brief_description`. It prints each
+  query and its rank. A built-in miss fails; a miss on your own teammate or
+  skill is a warning and a `not_findable` row in the gap report.
+  `horch teammates --new` prints this check for the new name.
+- `horch skills graph gaps --skill <id>` shows the gaps of 1 skill.
+- Search prints a warning for a teammate file that does not parse, instead of
+  skipping it without a word.
+- `horch tell` from a worker no longer types a report into the orchestrator pane when the channel relay answers with an error and then misses a ping on a busy machine. The courier redelivers the report through the relay.
+- On macOS, the channel relay waits for a sender that is slow to write on a busy machine. Before, it dropped the connection at once, so `horch tell` failed with `Broken pipe` or `error: timeout`, and a live relay could look dead.
+- `horch skills search` ranks by the text of the query. A skill with no text match is not listed, links between skills only reorder near ties, and the claim names a skill in `LOAD FIRST` only when it leads the next match by a clear margin.
+- `hark critique --fast` no longer downloads the CLAP model. A critique
+  that does not measure realness no longer loads the realness model.
+- The telemetry page no longer stays blank on its first load. The telemetry
+  web server now serves each connection on its own thread, so a page module
+  no longer waits until the browser closes another connection. The server no
+  longer uses `tiny_http`.
+- The skill graph: every skill has a logic graph in `graph/logic.yaml`, and a
+  teammate can state its link conditions in a `skill_links` property. The
+  graph is outside the `verbatim` rule, the size budgets and the content
+  digest, and still ships in each skill bundle.
+- New commands: `horch skills graph check` validates the graphs (a stale
+  digest is a warning), `horch skills graph gaps` prints the ranked gap
+  report, `horch skills search "<task>"` ranks skills and teammates with the
+  reason for each match, and `horch ledger step <skill> <step-id>` records a
+  step as `done`, `skipped` or `blocked`. `horch ledger show` lists the
+  reports. `horch ledger finish` does not wait for them.
+- The skill graph covers your own teammates in `~/.config/horch` and your
+  operator skills. Each gap row shows its origin, `builtin` or `user`. A
+  teammate that names a skill that does not exist is an `unknown_skill` gap.
+  A skill without `graph/` is a `missing` node, not an error.
+- `horch ledger claim` adds skills that match the ticket to `LOAD FIRST`
+  (3 at most) and prints a trigger list of at most 12 lines and 1,600 bytes
+  for the persona.
+- The trigger list of `horch ledger claim` lists the shallowest triggers
+  first. Each expected skill of the persona gets its entry trigger before a
+  skill gets a 3rd line.
+- `horch skills read <id>` prints the step map after `SKILL.md`, and
+  `--raw` prints `SKILL.md` alone. Each read counts as 1 skill load in
+  telemetry.
+- The step map shows the steps of a `reference` skill too, and for each step
+  whether it is optional, whether a skip needs a reason, and its source
+  section. `horch skills graph check` warns on a `source.section` that
+  matches no heading (a section can be a list) and on a required step that
+  needs a conditional step. `horch skills graph gaps` ranks `conflict` first
+  and `unannounced_branch` last at equal severity and impact.
+- `horch teammates --check` fails on a bundled skill that no built-in
+  teammate links. `sound-engineer` now offers `audio-review`, and
+  `sonnet-sweep` offers `complexity-sweep`.
+- The telemetry page has a Skill Graph view with a teammate view, a skill
+  view and the gap report, with measured load and step report rates.
+
+## v0.7.8 - 2026-12-12
+
+- The telemetry page has a new Agents view (`g a`). It lists every live pane
+  under Needs input, Working, Idle or Finished, from the status that Herdr
+  reports for the pane. Click the pane id of a row and Herdr focuses that
+  pane (`herdr agent focus`). You still switch to the terminal window
+  yourself, and a pane in another Herdr session than the collector's gets no
+  button.
+
+## v0.7.7 - 2026-12-10
+
+- `recreate verify` now passes a web unit whose scenario checks the page:
+  a DOM assert step counts when a current `scenario-compare` record shows it
+  the same on the outside and the internal app. A current `standin-probe`
+  record that shows the stand-in answering an endpoint of the unit otherwise
+  than the live app stops the pass. `recreate status` shows both results of a
+  unit, and `recreate next` offers `scenario-compare` when a page check has no
+  current comparison.
+- The `recreate` briefs of the analyst, observer and auditor now name the
+  analysis records that each role reads, read only. The sanitizer, writer and
+  reviewer read none of them.
+- `recreate` has 26 new analysis commands. Each writes 1 record on the
+  contaminated side, and `recreate next` lists the ones that are due in
+  `analysis`. Inputs: `unpack` (nested packages), `apk`, `apple-bundle`,
+  `electron`, `dotnet` and `binary` read packaged and compiled apps without
+  running them, and `web-import` imports mitmproxy, Fiddler SAZ and HTTP/3
+  qlog captures with protobuf and gRPC bodies. Understanding the app: `flow`,
+  `app-graph`, `trace`, `routes`, `contracts`, `endpoints`, `unbundle`,
+  `compare-bundle`, `compare-versions` and `runtime-reconcile`. Recording and
+  replay: `web-record` (the operator works in 1 isolated tab),
+  `web-listeners`, `observe-compare` (with file and process effects in
+  `observe-run`), `scenario-compare` and `standin-probe`. Evidence and trust:
+  `evidence`, `obligations`, `unknowns` and `readiness`. `web scenario` can
+  send requests, save values and record the accessibility tree.
+  `standin build` lists each write that it does not model. `triage` holds a
+  malicious finding of a test, fixture or tooling file for acknowledgement at
+  GATE 1 and no longer aborts on a decode-then-run or credential finding
+  without a flow.
+- New skill `app-recreate`, with the teammates `app-recreator` and
+  `intake-observer`, for a clean-room rebuild of an outside app. Its
+  `recreate` tool quarantines a source repository or takes a web origin with
+  no source, lists its capabilities,
+  dependencies, licences and assets, and stops for the operator to choose what
+  to build. Role workers then rebuild each chosen capability from behavior
+  specs, behind a leakage wall between the source and the writers. It has
+  sandboxed observation with secret redaction, its own Chrome DevTools client
+  for web capture, a stand-in backend made from recorded traffic, and a
+  per-capability gate with a multi-layer copied-text check. Passed
+  capabilities go to a standalone git repository that you own, and
+  `recreate compare` shows what the outside app added since.
+- In plain mode, `recreate handoff` moves a draft only when the operator
+  lists its unit and SHA-256 in `O/draft-approvals.json`. `recreate status`
+  prints the digest of each draft to approve.
+- The Chrome DevTools client of `app-recreate` answers a close frame from
+  Chrome only after it holds the write lock, for at most 1 s. A close no
+  longer mixes its bytes into a message that another thread writes.
+- `python3 -B scripts/skill-intake/run_recreate_tests.py` runs the
+  `app-recreate` test suite in parallel, 1 process per test file, in about 3
+  minutes. The serial `unittest discover` command still works.
+
 ## v0.7.6 - 2026-12-09
 
 - The fleet runs Domain-Driven Design. Ask the orchestrator for a DDD run,

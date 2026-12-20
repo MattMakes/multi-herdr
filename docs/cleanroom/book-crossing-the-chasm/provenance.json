@@ -1,0 +1,36 @@
+{
+  "task_id": "20261216-005041-f94cc4",
+  "fetched_at": "2026-12-16T00:50:41+00:00",
+  "source": {
+    "kind": "local",
+    "name": "product-3",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "62b0a42951367be1790ed243f841844dbfb3640b4cb67be9a2c1c5ec57841800",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-crossing-the-chasm",
+      "renamed_from": null,
+      "sha256": "875832fd351e6f81d64f018027f7e2d7cbdfd05950280087cb75c37d7c68603b"
+    },
+    {
+      "name": "book-good-strategy-bad-strategy",
+      "renamed_from": null,
+      "sha256": "cdc5a1eff5544251eeed7b5b28394004e14d2900d45c8b21f0880eb5283f0a9a"
+    },
+    {
+      "name": "book-monetizing-innovation",
+      "renamed_from": null,
+      "sha256": "133ae00f5d7f4e63a07c922a2a028fa46fd5c903a3ab640a1ecb7313415498ca"
+    }
+  ],
+  "gate2": "pass"
+}

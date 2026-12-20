@@ -20,6 +20,10 @@ violation text. If you did not run it, say so.
   first use (a few minutes) and rebuilds when the source is newer. Outside a checkout with no binary it
   exits 3 and prints the `cargo install` command; show it to the user.
 - Browser runs need Chrome, Chromium or Edge. `--chrome <FILE>` or `UI_PROP_TESTER_CHROME` names one.
+  Check before the first browser run: on macOS `ls -d "/Applications/Google Chrome.app" /Applications/Chromium.app
+  "/Applications/Microsoft Edge.app"`, on Linux `command -v google-chrome google-chrome-stable chromium
+  chromium-browser microsoft-edge`. When neither prints a path, pass `--chrome <FILE>` or report that no
+  browser is installed.
 - Terminal runs need macOS or Linux.
 
 ## Which command
@@ -45,7 +49,7 @@ violation text. If you did not run it, say so.
 | 0 | The run ended with no violation (limit reached, clean interrupt, replay passed) | Report the seed and the limits |
 | 1 | Operational error: bad arguments, setup failure, stalled or hung target, no action available, replay diverged, shrink failed | Read stderr; fix the run, not the product |
 | 2 | 1 or more properties were violated | Read the violation, save the trace, shrink it |
-| 3 | The launcher found no binary | Show the install command |
+| 3 | The launcher found no binary, or found a checkout but no `cargo` to build one | Show the install command; with no `cargo`, install Rust first |
 
 Exit 1 is never a finding about the product, and exit 0 is only as strong as the limits you set.
 
@@ -95,7 +99,7 @@ export const countStepsByOne = always(now(() => {
 ```
 
 - `extract(fn)` makes a cell: a pure function of the captured state. Read it with `.current`.
-- An exported formula is a property; its export name is the name in reports and `--property`.
+- An exported formula is a property; its export name is the name in reports and in `shrink --property`.
 - An exported generator is an action category. Leave a default out of the re-export to switch it off.
 - Browser extractors run in the page. They see `state.document`, `state.window` and the captured fields,
   and nothing from the module around them.

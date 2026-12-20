@@ -9,9 +9,18 @@ Use this skill to fetch, analyze, and summarize TestFlight crash reports, beta f
 
 ## Workflow
 
-1. Resolve the app ID if not provided (use `asc apps list`).
-2. Fetch data with the appropriate command.
-3. Parse JSON output and present a human-readable summary.
+1. Check auth: `asc auth status --validate`. If it fails, stop and report that auth is not configured (`asc auth login` or the `ASC_*` variables in `asc-cli-usage`).
+2. Resolve the app ID if not provided (use `asc apps list`, or the `asc-id-resolver` skill when the name is ambiguous).
+3. Fetch data with the appropriate command. Pass `--output json` when you parse the result.
+4. Verify the data (see "Verify before you summarize").
+5. Parse JSON output and present a human-readable summary.
+
+## Verify before you summarize
+
+- A command that exits non-zero, or JSON that holds an `errors` array, is a failure. Report the command and the error. Do not summarize partial data.
+- An empty `data` array is a result, not an error. Report "0 crashes" (or feedback, or signatures) for the filter you used, and say that App Store Connect crash data can be 24-48h behind.
+- If the number of records equals `--limit`, the list is truncated. Run the command again with `--paginate` before you report a Total count, or label the count "at least N (newest N only)".
+- Check that each record's build matches the `--build-id` filter you asked for before you name affected builds.
 
 ## TestFlight crash reports
 
@@ -34,7 +43,7 @@ List recent feedback (newest first):
 
 ## Performance diagnostics (hangs, disk writes, launches)
 
-Requires a build ID. Resolve via `asc builds info --app "APP_ID" --latest --platform IOS` or `asc builds list --app "APP_ID" --sort -uploadedDate --limit 5`.
+Requires a build ID. Resolve via `asc builds info --app "APP_ID" --latest --platform IOS` (or `MAC_OS`, `TV_OS`, `VISION_OS`) or `asc builds list --app "APP_ID" --sort -uploadedDate --limit 5`.
 
 - List diagnostic signatures: `asc performance diagnostics list --build-id "BUILD_ID"`
 - Filter by type: `asc performance diagnostics list --build-id "BUILD_ID" --diagnostic-type "HANGS"`
@@ -44,8 +53,10 @@ Requires a build ID. Resolve via `asc builds info --app "APP_ID" --latest --plat
 
 ## Resolving IDs
 
+For anything beyond these basic lookups (pre-release versions, TestFlight groups and testers, ambiguous names), use the `asc-id-resolver` skill.
+
 - App ID from name: `asc apps list --name "AppName"` or `asc apps list --bundle-id "com.example.app"`
-- Latest build ID: `asc builds info --app "APP_ID" --latest --platform IOS`
+- Latest build ID: `asc builds info --app "APP_ID" --latest --platform IOS`. Use `--platform MAC_OS`, `TV_OS` or `VISION_OS` for an app on that platform.
 - Recent builds: `asc builds list --app "APP_ID" --sort -uploadedDate --limit 5`
 - Set default: `export ASC_APP_ID="APP_ID"`
 
@@ -63,7 +74,7 @@ For performance diagnostics, highlight the highest-weight signatures first.
 
 ## Notes
 
-- Default output is JSON; use `--output table` or `--output markdown` for quick human review.
+- Default output is TTY-aware: `table` in an interactive terminal, `json` when piped or non-interactive. Pass `--output json` to parse, and `--output table` or `--output markdown` for quick human review.
 - Use `--paginate` to fetch all pages when doing a full analysis.
 - Use `--pretty` with JSON for debugging command output.
 - Crash data from App Store Connect may have 24-48h delay.

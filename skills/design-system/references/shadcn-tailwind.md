@@ -6,7 +6,7 @@ See the introduction in `ux-guidelines.md` for the location of cited guides.
 
 ## Tailwind v4 (CSS-first)
 
-Semantic variables live in `:root` and `.dark`; `@theme inline` maps them to utilities. This is the current shadcn/ui layout.
+Semantic variables live in `:root` and `.dark`; `@theme inline` maps them to utilities. This is the current shadcn/ui layout. Abridged: `.dark` overrides every `:root` token, and `@theme inline` maps every semantic token.
 
 ```css
 @import "tailwindcss";
@@ -33,7 +33,6 @@ Semantic variables live in `:root` and `.dark`; `@theme inline` maps them to uti
   --primary: oklch(0.922 0 0);           --primary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.269 0 0);             --muted-foreground: oklch(0.708 0 0);
   --border: oklch(1 0 0 / 10%);          --input: oklch(1 0 0 / 15%);
-  /* ...every token from :root */
 }
 
 @theme inline {
@@ -41,7 +40,6 @@ Semantic variables live in `:root` and `.dark`; `@theme inline` maps them to uti
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  /* one line per semantic token */
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -66,8 +64,9 @@ Semantic variables live in `:root` and `.dark`; `@theme inline` maps them to uti
 
 Older shadcn projects store channels without a function: `--primary: 222.2 47.4% 11.2%;`. Map them with `hsl(var(--x))` so opacity modifiers work (`bg-primary/50`).
 
+In `tailwind.config.ts`, `secondary`, `muted`, `accent`, `destructive`, `card` and `popover` copy the `primary` shape:
+
 ```ts
-// tailwind.config.ts
 export default {
   darkMode: ["class"],
   content: ["./src/**/*.{ts,tsx}"],
@@ -77,7 +76,6 @@ export default {
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         primary: { DEFAULT: "hsl(var(--primary))", foreground: "hsl(var(--primary-foreground))" },
-        // secondary, muted, accent, destructive, card, popover: same shape
         border: "hsl(var(--border))", input: "hsl(var(--input))", ring: "hsl(var(--ring))",
       },
       borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 2px)", sm: "calc(var(--radius) - 4px)" },
@@ -136,13 +134,15 @@ Do not override generated ARIA attributes. Do add names: an icon-only `SelectTri
 
 Offer light, dark and system. Store no value for system. Follow [Dark mode rules in tokens.md](tokens.md#dark-mode-rules), using `next-themes` on Next.js or a small inline script for class-based dark mode. Read `ui-components/dark-mode-toggle` for the `storage` and system-change listeners.
 
+On Next.js, put `suppressHydrationWarning` on `<html>` and wrap the app:
+
 ```tsx
-// Next.js: <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-// Put suppressHydrationWarning on <html>.
+<ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>{children}</ThemeProvider>
 ```
 
+Without a library, run this inline in `<head>` before first paint, to avoid a flash:
+
 ```js
-// Without a library: an inline script in <head>, before first paint, to avoid a flash
 const t = localStorage.theme;
 const dark = t === "dark" || (!t && matchMedia("(prefers-color-scheme: dark)").matches);
 document.documentElement.classList.toggle("dark", dark);

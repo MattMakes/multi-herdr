@@ -278,7 +278,7 @@ Run every functional test in the current world with the Blueprint node `UFunctio
 UnrealEditor-Cmd.exe MyGame.uproject -ExecCmds="Automation RunTests MyGame.Functional" -unattended -nopause -testexit="Automation Test Queue Empty" -log
 ```
 
-`Automation` also accepts `List`, `RunTest`, `RunFilter <Filter>`, `RunAll`, `SetFilter`, `SetPriority`, `SetMinimumPriority`, `Quit` and `SoftQuit`; chain them with `;`.
+`Automation` also accepts `List`, `RunTests <Filter>` (alias `RunTest`), `RunFilter <Filter>`, `RunAll`, `SetFilter`, `SetPriority`, `SetMinimumPriority`, `Quit` and `SoftQuit`; chain them with `;`.
 
 ## Profiling
 
@@ -490,6 +490,7 @@ Read a CVar with `GetValueOnGameThread()`, `GetValueOnRenderThread()` or `GetVal
 
 - `ue-cpp-foundations` — UObject basics, delegates, containers, the UFUNCTION/UPROPERTY specifier tables
 - `ue-module-build-system` — Build.cs and Target.cs wiring, `bBuildDeveloperTools`, test module setup, plugin layout
+- `ue-build-verify` — builds the changed target, runs the automation tests that this skill writes headless, and reports the counts before `DONE:`
 - `ue-editor-tools` — editor utilities, commandlets and Slate tooling that host test and debug UI
 - `ue-physics-collision` — trace and sweep queries whose results you visualize with `DrawDebug*`
 - `ue-ai-navigation` — behaviour trees, EQS and the AI-side Gameplay Debugger categories

@@ -3,11 +3,16 @@ name: godot-csharp-godot
 description: Use when working with C# in Godot — conventions, GodotSharp API differences from GDScript, project setup, and interop
 ---
 
-# C# in Godot 4.3+
+# C# in Godot
 
-This skill covers C#-specific conventions, API differences from GDScript, project setup, and interop patterns. All examples are C# only. Target Godot 4.3+ with the GodotSharp NuGet package.
+This skill covers C#-specific conventions, API differences from GDScript, project setup, and interop patterns. All examples are C# only. Target engine: **Godot 4.7** with the GodotSharp bindings, and the project SDK `Godot.NET.Sdk/4.7.2` (section 2).
 
-> **Related skills:** **godot-csharp-signals** for C# signal patterns, **godot-project-setup** for C# project scaffolding, **godot-testing** for C# testing with gdUnit4, **godot-gdextension** for native C++ when C# is not enough, **godot-multithreading** for C# concurrency.
+> **Related skills:**
+> - **godot-csharp-signals**: load it when you declare, connect, disconnect or await a signal beyond the basics in section 5.
+> - **godot-project-setup**: load it when you create a new C# project, before the first script (section 2 assumes the project exists).
+> - **godot-testing**: load it when you write or run C# tests with gdUnit4.
+> - **godot-gdextension**: load it when section 8 shows that C# is too slow for a hot path and native C++ is needed.
+> - **godot-multithreading**: load it when work leaves the main thread beyond the `Task.Run` rule in section 6.
 
 ---
 
@@ -54,7 +59,7 @@ MyProject/
 Add packages in `MyProject.csproj` inside `<ItemGroup>`:
 
 ```xml
-<Project Sdk="Godot.NET.Sdk/4.3.0">
+<Project Sdk="Godot.NET.Sdk/4.7.2">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -68,6 +73,8 @@ Add packages in `MyProject.csproj` inside `<ItemGroup>`:
 ```
 
 Run `dotnet restore` or let the IDE restore automatically after editing.
+
+Pin `Godot.NET.Sdk` to the version of the engine that runs the project (here 4.7.2, measured with `net8.0`; see **godot-build-verify** `references/commands.md`, "C# build"). The 4.7 breaks in section 10 apply when the SDK is 4.7.x. When you upgrade the engine, change the SDK version in the same commit and rebuild.
 
 ### Godot.NET Preview Bindings (Godot 4.7+)
 
@@ -112,11 +119,15 @@ Or the class compiles but signals and `[Export]` properties silently fail to reg
 
 ### Rule
 
-```csharp
-// CORRECT
-public partial class Player : CharacterBody2D { }
+Prefer:
 
-// WRONG — will cause source generator errors
+```csharp
+public partial class Player : CharacterBody2D { }
+```
+
+Avoid: will cause source generator errors.
+
+```csharp
 public class Player : CharacterBody2D { }
 ```
 
@@ -329,12 +340,28 @@ Non-`[GlobalClass]` C# types are not visible to GDScript by name but can still b
 | `partial class` forgotten | Source generators silently fail; `[Export]` and `[Signal]` don't register | Every class extending a Godot type must be `partial` |
 | `async void` vs `async Task` | `async void` swallows exceptions | Use `async Task` except for top-level event handlers that Godot calls |
 
-> ⚠️ **Changed in Godot 4.7:** The 4.7 C# assemblies ship several compatibility breaks. Binary-incompatible only (source still compiles — a rebuild suffices): `OptimizedTranslation.Generate()` now returns `bool` instead of `void` (GH-119563). Binary- **and** source-incompatible (code changes required): `Animation.Length` changed type metadata from `float` to `double` (GH-116394) — the C# property is now `double`, so `float len = anim.Length;` no longer compiles — and `Control.AccessibilityLive` changed enum type from `DisplayServer.AccessibilityLiveMode` to `AccessibilityServer.AccessibilityLiveMode` (GH-116839) — update declarations to the `AccessibilityServer` enum. Source-incompatible (existing binaries still load): `RichTextLabel.ImageUpdateMask.UpdateWidthInPercent` was renamed to `UpdateWidthUnit` (GH-112617), and the `EditorSceneFormatImporter` `IMPORT_*` constants moved into the `ImportFlags` enum (GH-115788). Removed: `AudioEffectSpectrumAnalyzer.TapBackPos` (GH-114355). Rebuild against 4.7 and fix the affected symbols. See the [4.7 migration guide](https://docs.godotengine.org/en/latest/tutorials/migrating/upgrading_to_godot_4.7.html).
+---
+
+## 10. Godot 4.7 C# Compatibility Breaks
+
+The 4.7 C# assemblies ship these breaks. Rebuild against 4.7 (SDK 4.7.x, section 2) and fix the affected symbols. See the [4.7 migration guide](https://docs.godotengine.org/en/latest/tutorials/migrating/upgrading_to_godot_4.7.html).
+
+| Symbol | Change | Kind | What to do |
+|---|---|---|---|
+| `OptimizedTranslation.Generate()` | Returns `bool` instead of `void` (GH-119563) | Binary only | Rebuild |
+| `Animation.Length` | `float` → `double` (GH-116394) | Binary and source | `float len = anim.Length;` no longer compiles: use `double` |
+| `Control.AccessibilityLive` | Enum type `DisplayServer.AccessibilityLiveMode` → `AccessibilityServer.AccessibilityLiveMode` (GH-116839) | Binary and source | Update declarations to the `AccessibilityServer` enum |
+| `RichTextLabel.ImageUpdateMask.UpdateWidthInPercent` | Renamed to `UpdateWidthUnit` (GH-112617) | Source only | Rename |
+| `EditorSceneFormatImporter` `IMPORT_*` constants | Moved into the `ImportFlags` enum (GH-115788) | Source only | Use `ImportFlags.*` |
+| `AudioEffectSpectrumAnalyzer.TapBackPos` | Removed (GH-114355) | Removed | Delete the use |
+
+"Binary only" means source still compiles and a rebuild suffices. "Source only" means existing binaries still load.
 
 ---
 
-## 10. Checklist
+## 11. Checklist
 
+- [ ] `Godot.NET.Sdk` in the `.csproj` matches the engine version, and the project builds with 0 errors after an upgrade
 - [ ] Every class extending a Godot type is declared `partial`
 - [ ] Method names match GodotSharp PascalCase (e.g. `_Ready`, `_PhysicsProcess`, `IsOnFloor()`)
 - [ ] `[Export]` properties are PascalCase and use property syntax (`{ get; set; }`)

@@ -8,7 +8,7 @@ metadata:
 
 # UE Game Features and Modular Gameplay
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use". Line numbers such as `GameFeaturesSubsystem.h:488` or `GameFeaturesSubsystem.cpp:583-661` are from 5.8 and move between engine versions: on another version, search the installed file for the symbol or the console command name and trust the symbol, not the line.
 
 Game Features (Beta in 5.8) packages gameplay as self-contained plugins under `Plugins/GameFeatures/`. `UGameFeaturesSubsystem` (a `UEngineSubsystem`) drives each plugin through a state machine; a `UGameFeatureData` primary data asset inside the plugin holds an instanced list of `UGameFeatureAction` objects that run at registration, load, activation and deactivation. Modular Gameplay (Beta in 5.8) supplies `UGameFrameworkComponentManager` (a `UGameInstanceSubsystem`) that injects components into opted-in actors, plus the `UGameFrameworkComponent` bases and the init-state system that orders initialization across independently loaded features. Build.cs modules: `GameFeatures` and `ModularGameplay`. The `GameFeatures` module already depends publicly on `ModularGameplay` and `DataRegistry`, so code that only consumes actions needs `GameFeatures` alone.
 
@@ -437,10 +437,15 @@ UGameFeaturesSubsystem::Get().AddObserver(MyObserver,
 
 **Never registering the receiver:** components are injected only into registered actors, and nothing is logged when you forget.
 
+Avoid: no components are ever added.
+
 ```cpp
-// WRONG — no components are ever added
 void AMyCharacter::BeginPlay() { Super::BeginPlay(); }
-// RIGHT
+```
+
+Prefer:
+
+```cpp
 void AMyCharacter::BeginPlay()
 {
     Super::BeginPlay();
@@ -450,10 +455,15 @@ void AMyCharacter::BeginPlay()
 
 **Dropping `FComponentRequestHandle`:** the handle is RAII, so discarding it removes the request immediately.
 
+Avoid: the temporary destructs at the end of the statement.
+
 ```cpp
-// WRONG — the temporary destructs at the end of the statement
 CompMgr->AddComponentRequest(ActorClass, UMyHealthComponent::StaticClass(), AdditionFlags);
-// RIGHT — store it for the lifetime of the injection
+```
+
+Prefer: store it for the lifetime of the injection.
+
+```cpp
 RequestHandle = CompMgr->AddComponentRequest(ActorClass, UMyHealthComponent::StaticClass(), AdditionFlags);
 ```
 
@@ -463,14 +473,19 @@ RequestHandle = CompMgr->AddComponentRequest(ActorClass, UMyHealthComponent::Sta
 
 **Cross-component setup in `BeginPlay`:** a component injected by another feature may not exist yet.
 
+Avoid: the other component may be added later.
+
 ```cpp
-// WRONG — the other component may be added later
 void UMyModularComponent::BeginPlay()
 {
     Super::BeginPlay();
     GetOwner()->FindComponentByClass<UMyOtherComponent>()->Configure();
 }
-// RIGHT — react once the shared state is reached
+```
+
+Prefer: react once the shared state is reached.
+
+```cpp
 void UMyModularComponent::HandleChangeInitState(UGameFrameworkComponentManager* Manager, FGameplayTag CurrentState, FGameplayTag DesiredState)
 {
     if (DesiredState == TAG_InitState_DataInitialized)

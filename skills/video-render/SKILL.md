@@ -1,6 +1,6 @@
 ---
 name: video-render
-description: "Use when a video project pack has scenes, captures and a mastered audio mix and you must produce the final files - steps headless Chrome frame by frame through window.__seekToFrame into exact PNG frames and a CFR H.264 MP4, composites capture plates, HTML scene clips, Chrome-rendered caption overlays and audio/mix.wav into render/master.mp4 with beat-snapped transitions, then packages 16x9 / 9x16 / 1x1 exports reframed on focal_point and critical_regions, captions.srt, captions.vtt, chapters.txt, cover.jpg, preview.gif and preview.mp4."
+description: "Use when a video project pack has scenes, captures and a mastered audio mix and you must produce the final files - steps headless Chrome frame by frame through window.__seekToFrame into exact PNG frames and a CFR H.264 MP4, composites capture plates, HTML scene clips, Chrome-rendered caption overlays and audio/mix.wav into render/master.mp4 with beat-snapped transitions, then packages 16x9 / 9x16 / 1x1 exports reframed on focal_point and critical_regions, captions.srt, captions.vtt, chapters.txt, cover.jpg, preview.gif and preview.mp4. Gates the encoded files (loudness and true peak, frame counts, exact frame selection, audio length), writes timeline-master.json, follows the short and long format rules, re-renders HTML scenes per aspect at ?aspect=, and checks the revision scope and self-notes of a fix round."
 ---
 
 # Video Render, Composite and Publish
@@ -27,7 +27,8 @@ Google Chrome. The script looks for Chrome at
 | | `render/captions.srt`, `render/captions.vtt`, `render/chapters.txt`, `render/cover.jpg`, `render/preview.gif`, `render/preview.mp4` |
 
 Do not edit `timeline.json` timing here. When a cut misses its beat, send the
-fix back to the timeline owner and re-run the plan checker.
+fix back to the timeline owner and re-run the plan checker:
+`python3 "$(horch skills path video-storyboard --script scripts/check_timeline.py)" timeline.json`.
 
 ## Step 1 - render each HTML scene frame by frame
 
@@ -120,7 +121,9 @@ Every input path is relative to the folder of `timeline.json`:
    `downbeats_sec`. A miss fails. The script never shifts a cut.
 4. Text layers: every `render/overlays/<name>/frame_%06d.png` sequence (Step
    2), frame 0 at film time 0, overlaid back to front in name order.
-5. `audio/mix.wav`, trimmed or padded to the film length.
+5. `audio/mix.wav`, cut to the exact film length with `apad,atrim`, never with `-shortest`. The pad only closes the rounding gap of the encoder. Before you assemble, read the mix length with `ffprobe -v error -show_entries format=duration -of csv=p=0 audio/mix.wav`. A mix shorter than `meta.duration_sec` by more than 1 frame is an audio defect: send it back to video-audio and do not assemble.
+
+The scripts pad a clip that does not fill the frame with black. A clip at the exact frame size gets no pad. When a plate must letterbox, normalize it first with the `DIRECTION.md` background colour (`references/ffmpeg-compositing.md` section 3) and save it as `render/scenes/<scene-id>.mp4`, which wins over `captures/`.
 
 Output: CFR H.264 High@L4.2, `-crf 16`, `yuv420p`, AAC `320 kbps`,
 `48 kHz`, stereo, `round(meta.duration_sec x meta.fps)` frames. A missing
@@ -129,8 +132,11 @@ script prints a JSON report: `frames`, `duration_sec`, `beat_checked`, the
 source and transition of each scene, and the overlays used.
 
 The filter graph is explained in `references/ffmpeg-compositing.md`.
-The encoded-file checks and `timeline-master.json` contract are in
-`references/encoded-gates.md`. Run them on the real encoded outputs.
+
+After the master is encoded:
+
+6. Write `timeline-master.json` in the scene order of the encoded master (`references/encoded-gates.md`, section "Real master timeline").
+7. Run every gate of `references/encoded-gates.md` on the real encoded files: loudness and true peak, frame counts, exact frame selection and audio length. Hand off to video-qa only when all pass.
 
 ## Step 4 - publish pack
 
@@ -200,38 +206,9 @@ Rules and formats: `references/blur-parallel-revision.md`.
    scene outside `--fix` fails with its id.
 3. Before the critic: write `qa/self-notes.md`, 3 or more timestamped
    notes. Route the fixes 1 time. Gate: `--self-notes qa/self-notes.md
-   --timeline timeline.json`.
+   --timeline timeline.json`. When the gate fails, correct the note lines it names and run the gate again. That is not a second self-notes round.
 
-## Self-test
+## Self-test and gotchas
 
-```sh
-node --check "<skill-dir>/scripts/render_frames.mjs"
-node "<skill-dir>/scripts/render_frames.mjs" --self-test
-node --check "<skill-dir>/scripts/assemble_master.mjs"
-node "<skill-dir>/scripts/assemble_master.mjs" --self-test
-```
+After a change to a script, run the self-tests in `references/self-test-and-gotchas.md`, section "Self-test". Read its section "Gotchas" when a render hangs or `xfade` fails.
 
-It runs in a temporary directory and removes it after. It checks exact `.srt`,
-`.vtt` and `chapters.txt` text, crop math, frame parsing, CFR H.264 encoding,
-a full `--package` run on a synthetic master, and, when Chrome is present,
-forward/reverse byte-identical frames, `.mp4` scene output, transparent
-frames, the missing `__seekToFrame` failure, blur width at 1 and 8
-subframes, parallel scenes, the scope check and the self-notes gate.
-
-The `assemble_master.mjs` self-test builds a 3-scene project from colour
-plates, 1 transparent text layer, a sine `mix.wav` and a `beats.json`. It
-assembles the master and probes stream specs, frame count, duration, the
-xfade blend, the overlay and the clip lookup order. It also checks the
-off-beat failure and the exit `1` on missing inputs.
-
-## Gotchas
-
-- `requestAnimationFrame` does not fire for the renderer's page. A scene that
-  waits on it inside `__seekToFrame` hangs the render until the `60 s` CDP
-  timeout. Make `__seekToFrame` synchronous or await only fonts and images.
-- `yuv420p` needs even width and height. Crop windows are rounded to even.
-- `xfade` needs both inputs at the same size, frame rate, pixel format and
-  timebase. `assemble_master.mjs` normalizes every clip first (Step 3, item 1).
-- An `.mp4` from `--scene` needs frames `0..N-1`. Sparse `--frames` lists
-  write a directory.
-- Exit codes: `0` success, `1` render or package failure, `2` usage error.

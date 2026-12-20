@@ -3,8 +3,11 @@
 Texture mode: give --textures dir (or files); maps are detected by name suffix
 (basecolor/albedo/diffuse/_bc/_col, normal/_n/nor_gl/nor_dx, rough, metal, ao/occlusion,
 orm/arm (R=AO G=Rough B=Metal), height/disp, emissive/emission, opacity/alpha).
+The single-letter suffixes _d/_a (color), _r, _m, _n, _h and _e match only as the last
+token of a name with 2 or more tokens (T_Crate_N.png), so crate_a_preview.png matches nothing.
 Color spaces are set (color -> sRGB, data -> Non-Color); DirectX normals get G flipped;
-AO is wired into a "glTF Material Output" group so glTF exports it.
+an AO map, or the red channel of an ORM map, is wired into a "glTF Material Output" group
+so glTF exports it. A set with neither gets no AO.
 Preset mode: --preset gold|silver|copper|iron|aluminum|chrome|titanium|brass|plastic|rubber|
 wood|concrete|glass|water|skin|fabric|paint|ceramic [--color R G B (sRGB 0-1)].
 Usage:
@@ -58,15 +61,23 @@ def _srgb_to_lin(c):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
+def _counts(cand, suffix):
+    return cand in TOKENS and (len(cand) > 1 or suffix)
+
+
+def _token_map(toks, i):
+    suffix = 0 < i == len(toks) - 1
+    cands = (toks[i - 1] + toks[i] if i else "", toks[i])
+    ok = [c for c in cands if _counts(c, suffix)]
+    return TOKENS[ok[0]] if ok else None
+
+
 def classify(path):
     """Map type from filename tokens, scanning from the end (suffixes win)."""
     stem = os.path.splitext(os.path.basename(path))[0].lower()
     toks = [t for t in re.split(r"[_\-. ]+", stem) if t]
-    for i in range(len(toks) - 1, -1, -1):
-        for cand in ((toks[i - 1] + toks[i]) if i else None, toks[i]):
-            if cand and cand in TOKENS and not (cand == toks[i] and i == 0 and len(toks) > 1 and len(cand) == 1):
-                return TOKENS[cand]
-    return None
+    hits = (_token_map(toks, i) for i in reversed(range(len(toks))))
+    return next(filter(None, hits), None)
 
 
 def _find_textures(textures):

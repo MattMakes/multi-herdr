@@ -5,7 +5,7 @@ description: Use when optimizing Godot games — profiler, draw calls, physics t
 
 # Godot Optimization
 
-This skill covers performance optimization for Godot 4.3+ projects in both GDScript and C#. It covers the built-in profiler, draw call reduction, physics tuning, GDScript performance patterns, memory management, object pooling, and a reference table of common bottlenecks.
+This skill covers performance optimization for Godot 4.7 projects in both GDScript and C#. It covers the built-in profiler, draw call reduction, physics tuning, GDScript performance patterns, memory management, object pooling, and a reference table of common bottlenecks.
 
 > **Related skills:** **godot-debugging** for systematic debugging and profiling, **godot-code-review** for performance review checklist, **godot-export-pipeline** for release build optimization, **godot-physics-system** for collision shapes, layers, and physics body types, **godot-2d-essentials** for 2D mesh optimization, particle performance, and draw order tuning, **godot-multithreading** for moving work off the main thread, **godot-mobile-development** for mobile performance budgets.
 
@@ -91,6 +91,10 @@ double videoRam = Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed)
 GD.Print($"FPS: {fps:F0} | Draw calls: {drawCalls:F0} | VRAM: {videoRam / 1_048_576.0:F1} MB");
 ```
 
+### Confirm each fix
+
+Every fix in sections 2 to 6 ends with the same proof. Before the fix, record the scenario: the scene, the camera path or input script, the window size and the monitor values or frame times. After the fix, rerun the same scenario and compare. Find the hot spot in a debug run with the Profiler. Prove the size of the gain with frame-time percentiles from a release export with V-Sync off and no frame cap (`--disable-vsync --max-fps 0`), several runs before and after. Keep a fix only when the measured number improves. See [references/measuring-performance.md](references/measuring-performance.md).
+
 ---
 
 ## 2. Draw Call Optimization
@@ -105,7 +109,7 @@ Every distinct mesh, sprite, or canvas item that cannot be batched with its neig
 
 Physics tuning hinges on minimising broadphase work and avoiding mesh colliders on moving bodies. Trim collision masks to only the layers each body actually needs, replace `ConcavePolygonShape3D` with primitives on anything that moves, and use `Area2D/3D` for continuous enter/exit tracking but a bounded direct query for sparse or on-demand checks, measured at the real entity count.
 
-> See [references/physics-tuning.md](references/physics-tuning.md) for the full recipes (layer/mask bit examples, collision-shape cost table, `Engine.physics_ticks_per_second` tuning, Area-vs-raycast patterns).
+> See [references/physics-tuning.md](references/physics-tuning.md) for the full recipes (layer/mask bit examples, collision-shape cost table, `Engine.physics_ticks_per_second` tuning, Area-vs-raycast patterns). The bounded direct query recipe (a line-of-sight test through `PhysicsDirectSpaceState`, no RayCast node) is section 3 of [references/scaling-techniques.md](references/scaling-techniques.md).
 
 ---
 
@@ -132,7 +136,7 @@ Watch `Performance.MEMORY_STATIC` and `OBJECT_COUNT` across scene reloads — st
 | Too many draw calls | Debugger > Monitors `Render > Total Draw Calls`; Viewport > Debug > Draw Calls overlay | Keep compatible 2D items consecutive (Godot 4.7 batches compatible 2D work automatically in every renderer); merge meshes for 3D; use texture atlases; reduce unique materials |
 | Heavy GDScript in `_process` | Profiler > Self column shows script functions at top | Keep simulation in `_physics_process`; give delay-tolerant work an explicit cadence or budget, scheduled on accumulated `delta` or a `Timer`, not on a frame count; cache queries, avoid per-frame allocations, consider C# for tight loops |
 | Excessive signal connections | Profiler shows signal dispatch overhead; manually audit `get_signal_connection_list()` | Remove redundant connections; prefer polling over per-frame signals for high-frequency data; use `CONNECT_ONE_SHOT` for fire-and-forget |
-| Unoptimised TileMap | Profiler shows `TileMap._process` or high draw call count | Split into fewer layers; use a single atlas texture per layer; disable `use_parent_material` if not needed; use `TileMapLayer` (Godot 4.3+) instead of legacy TileMap |
+| Unoptimised TileMap | Profiler shows `TileMap._process` or high draw call count | Split into fewer layers; use a single atlas texture per layer; disable `use_parent_material` if not needed; use `TileMapLayer` (added in Godot 4.3) instead of legacy TileMap |
 | Large uncompressed textures | Monitors `Render > Video RAM` is high; check Import dock for texture settings | Enable texture compression (VRAM Compressed) in the Import dock; use mipmaps; halve resolution of assets not viewed up-close |
 | Too many active physics bodies | Monitors `Physics 3D > Active Bodies` is high; slow `_physics_process` in Profiler | Enable sleeping on `RigidBody3D` (`can_sleep = true`); lower physics tick rate; replace distant bodies with fake animations; use layers/masks to narrow collision checks |
 | String operations in hot paths | Profiler shows `String` allocation functions; high GC pressure | Replace `String` comparisons with `StringName` (`&"..."`); avoid `String` formatting in `_process`; build strings once and cache |
@@ -153,6 +157,10 @@ Watch `Performance.MEMORY_STATIC` and `OBJECT_COUNT` across scene reloads — st
 ## 8. Checklist
 
 Work through this list before shipping or when investigating a performance complaint.
+
+**Measurement**
+- [ ] Each fix reran the same scenario before and after, as in section 1 "Confirm each fix".
+- [ ] Each claimed gain comes from a release export with V-Sync off and no frame cap, reported as frame-time percentiles (median, 95th, 99th) from several runs, not average FPS.
 
 **Profiler**
 - [ ] Run the Profiler during the most demanding gameplay scenario.

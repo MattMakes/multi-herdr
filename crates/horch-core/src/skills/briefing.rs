@@ -2,6 +2,7 @@ use std::path::Path;
 
 use super::activation::{InvocationPolicy, SkillActivationPlan};
 use super::catalog::SkillCatalog;
+use super::resolution::missing_dependencies;
 use crate::roster::Phase;
 
 pub struct BriefingContext<'a> {
@@ -26,9 +27,12 @@ pub fn render(plan: &SkillActivationPlan, catalog: &SkillCatalog, ctx: &Briefing
             ctx.skills_dir.display()
         ));
     }
-    let activated: Vec<&str> = plan.activated.iter().map(|r| r.id.as_str()).collect();
-    out.push_str(&outside_note(catalog, &activated));
-    out.push_str(" Report unresolved dependencies through horch tell orchestrator.\n");
+    out.push('\n');
+    for (skill, id) in missing_dependencies(plan, catalog) {
+        out.push_str(&format!(
+            "Missing dependency: {skill} needs {id}, which is not in the catalog.\n"
+        ));
+    }
     out
 }
 
@@ -107,25 +111,6 @@ fn skill_lines(expected: &[String], others: &[String]) -> String {
     out
 }
 
-fn outside_note(catalog: &SkillCatalog, activated: &[&str]) -> String {
-    let outside = super::reading::outside_bundle(catalog, activated);
-    if outside.is_empty() {
-        String::new()
-    } else {
-        let examples: Vec<&str> = outside.iter().take(3).map(|(id, _)| id.as_str()).collect();
-        let (noun, verb) = if outside.len() == 1 {
-            ("skill", "is")
-        } else {
-            ("skills", "are")
-        };
-        format!(
-            " Your skills name {} {noun} that {verb} not in this bundle, for example {}. Read one with horch skills read <id> only when your step needs it.",
-            outside.len(),
-            examples.join(", ")
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -138,7 +123,7 @@ mod tests {
     use crate::ids::SkillId;
     use crate::roster::{OperatorSkills, Teammate};
 
-    const REPORT: &str = " Report unresolved dependencies through horch tell orchestrator.\n";
+    const END: &str = "\n";
     const FLEET_COPY: &str = " If a same-named ambient skill exists, use the fleet copy under /bundle/skills. Skills do not change tool permissions.";
 
     fn plan(named: &[(&str, InvocationPolicy)]) -> SkillActivationPlan {
@@ -182,12 +167,12 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_that_activates_nothing_has_the_phase_and_the_report_line() {
+    fn a_plan_that_activates_nothing_has_only_the_phase_line() {
         let catalog = SkillCatalog::bundled().unwrap();
         let text = render_with(&plan(&[]), &catalog, None, &["declared"], None, &[]);
-        assert_eq!(text, format!("\n\nFleet skill phase: custom.{REPORT}"));
+        assert_eq!(text, format!("\n\nFleet skill phase: custom.{END}"));
         let text = render_with(&plan(&[]), &catalog, Some(Phase::Plan), &[], None, &[]);
-        assert_eq!(text, format!("\n\nFleet skill phase: plan.{REPORT}"));
+        assert_eq!(text, format!("\n\nFleet skill phase: plan.{END}"));
     }
 
     #[test]
@@ -214,7 +199,7 @@ mod tests {
                  - horch:zz-b: \n\
                  - horch:zz-a: \n\
                  - plug:one: A plugin skill.\n\
-                 Also available in this phase: horch:zz-c, horch:zz-d. Load one only when your current step matches it.{FLEET_COPY}{REPORT}"
+                 Also available in this phase: horch:zz-c, horch:zz-d. Load one only when your current step matches it.{FLEET_COPY}{END}"
             )
         );
 
@@ -225,7 +210,7 @@ mod tests {
             format!(
                 "\n\nFleet skill phase: custom. Skills you are expected to use on this task. Load each one's body when its step comes up, not all at startup:\n\
                  - zz-a: \n\
-                 {FLEET_COPY}{REPORT}"
+                 {FLEET_COPY}{END}"
             )
         );
     }
@@ -246,7 +231,7 @@ mod tests {
             format!(
                 "\n\nFleet skill phase: plan. Skills you are expected to use on this task. Load each one's body when its step comes up, not all at startup:\n\
                  - plug:one: A plugin skill.\n\
-                 Also available in this phase: horch:zz-c. Load one only when your current step matches it.{FLEET_COPY}{REPORT}"
+                 Also available in this phase: horch:zz-c. Load one only when your current step matches it.{FLEET_COPY}{END}"
             )
         );
     }
@@ -262,7 +247,7 @@ mod tests {
         assert_eq!(
             text,
             format!(
-                "\n\nFleet skill phase: custom. Available native skills: zz-c, zz-d. Load only the skill matching your current step; do not read every skill at startup.{FLEET_COPY}{REPORT}"
+                "\n\nFleet skill phase: custom. Available native skills: zz-c, zz-d. Load only the skill matching your current step; do not read every skill at startup.{FLEET_COPY}{END}"
             )
         );
     }
@@ -293,63 +278,14 @@ mod tests {
 
         let notes = format!(" Skipped: {}. Skipped: {}.", skipped[0], skipped[1]);
         let text = render_with(&plan(&[]), &catalog, None, &[], None, &[]);
-        assert_eq!(
-            text,
-            format!("\n\nFleet skill phase: custom.{notes}{REPORT}")
-        );
+        assert_eq!(text, format!("\n\nFleet skill phase: custom.{notes}{END}"));
         let with_skill = plan(&[("zz-c", InvocationPolicy::Deterministic)]);
         let text = render_with(&with_skill, &catalog, None, &[], None, &[]);
         assert_eq!(
             text,
             format!(
-                "\n\nFleet skill phase: custom. Available native skills: zz-c. Load only the skill matching your current step; do not read every skill at startup.{notes}{FLEET_COPY}{REPORT}"
+                "\n\nFleet skill phase: custom. Available native skills: zz-c. Load only the skill matching your current step; do not read every skill at startup.{notes}{FLEET_COPY}{END}"
             )
         );
-    }
-
-    #[test]
-    fn the_outside_sentence_counts_in_the_singular_and_the_plural() {
-        let catalog = SkillCatalog::bundled().unwrap();
-        let (mut one, mut many) = (None, None);
-        for entry in catalog.entries().filter(|e| !e.is_plugin()) {
-            let id = entry.id.as_str();
-            let outside = super::super::reading::outside_bundle(&catalog, &[id]);
-            match outside.len() {
-                0 => {}
-                1 => one = one.or(Some((id.to_owned(), outside))),
-                _ => many = many.or(Some((id.to_owned(), outside))),
-            }
-        }
-        let (id, outside) = one.expect("a bundled skill names exactly 1 outside skill");
-        let sentence = format!(
-            " Your skills name 1 skill that is not in this bundle, for example {}. Read one with horch skills read <id> only when your step needs it.",
-            outside[0].0
-        );
-        let text = render_with(
-            &plan(&[(id.as_str(), InvocationPolicy::Deterministic)]),
-            &catalog,
-            None,
-            &[],
-            None,
-            &[],
-        );
-        assert!(text.ends_with(&format!("{sentence}{REPORT}")), "{text}");
-
-        let (id, outside) = many.expect("a bundled skill names 2 or more outside skills");
-        let examples: Vec<&str> = outside.iter().take(3).map(|(n, _)| n.as_str()).collect();
-        let sentence = format!(
-            " Your skills name {} skills that are not in this bundle, for example {}. Read one with horch skills read <id> only when your step needs it.",
-            outside.len(),
-            examples.join(", ")
-        );
-        let text = render_with(
-            &plan(&[(id.as_str(), InvocationPolicy::Deterministic)]),
-            &catalog,
-            None,
-            &[],
-            None,
-            &[],
-        );
-        assert!(text.ends_with(&format!("{sentence}{REPORT}")), "{text}");
     }
 }

@@ -162,6 +162,8 @@ func after_run(actor: Node, blackboard: Blackboard) -> void:
 - `after_run(actor, blackboard)` — called when the child finishes (`SUCCESS`/`FAILURE`) or is interrupted.
 - `interrupt(actor, blackboard)` — called when the tree interrupts a running node.
 
+**Movement leaves:** a move action returns `RUNNING` until the actor arrives and stops the actor in `interrupt()` (`MoveToTargetAction` in [references/custom-nodes.md](references/custom-nodes.md)). With walls in the way, the leaf sets a `NavigationAgent2D`/`3D` `target_position` in `before_run()`, follows `get_next_path_position()` in `tick()`, and returns `SUCCESS` when `is_navigation_finished()`. Agent setup: **godot-ai-navigation**.
+
 ---
 
 ## 5. Blackboard
@@ -207,7 +209,13 @@ Beehave ships an `EditorDebuggerPlugin` that adds a **🐝 Beehave** tab to the 
 
 To track per-tree CPU cost in the **Performance** panel, set `custom_monitor = true` on the `BeehaveTree` node. This registers `beehave [microseconds]/process_time_<actor_name>-<id>` as a Performance monitor.
 
-For a walkthrough of writing custom decorators and conditions, see [references/custom-nodes.md](references/custom-nodes.md).
+### Verify a MANUAL tree and interrupt cleanup
+
+The debugger shows the tick flow, but 2 behaviors need a direct check: a MANUAL tree runs only when `bt.tick()` is called, and an interrupted action removes its Blackboard keys. The test steps are in [references/custom-nodes.md](references/custom-nodes.md), "Verify a MANUAL tree and interrupt cleanup".
+
+### Custom nodes and advanced patterns
+
+[references/custom-nodes.md](references/custom-nodes.md) covers custom decorators and conditions, interrupt cleanup, MANUAL ticking for turns, a shared Blackboard, weighted random composites, expression leaves and the v2.9.2 `get_class_name` bug.
 
 ---
 
@@ -223,3 +231,4 @@ For a walkthrough of writing custom decorators and conditions, see [references/c
 - [ ] `after_run` or `interrupt` cleans up any Blackboard keys the action wrote
 - [ ] External `Blackboard` node exported and shared when multiple `BeehaveTree` nodes need the same data
 - [ ] Visual debugger checked at runtime to verify tick flow before shipping AI logic
+- [ ] A MANUAL tree and each action with interrupt cleanup pass the checks of section 6, "Verify a MANUAL tree and interrupt cleanup"

@@ -9,6 +9,7 @@ struct Out {
 
 struct World {
     tmp: tempfile::TempDir,
+    now: Option<&'static str>,
 }
 
 impl World {
@@ -36,7 +37,14 @@ impl World {
         for (n, title) in [("t1", "One"), ("t2", "Two")] {
             std::fs::write(proj.join(format!("{n}.md")), format!("# Ticket {title}\n")).unwrap();
         }
-        World { tmp }
+        World { tmp, now: None }
+    }
+
+    fn at(now: &'static str) -> World {
+        World {
+            now: Some(now),
+            ..World::new()
+        }
     }
 
     fn proj(&self) -> PathBuf {
@@ -63,6 +71,9 @@ impl World {
         }
         if let Some(w) = worker {
             cmd.env("HORCH_WORKER_ID", w);
+        }
+        if let Some(now) = self.now {
+            cmd.env("HORCH_NOW", now);
         }
         let o = cmd.output().unwrap();
         Out {
@@ -135,6 +146,15 @@ fn run_new_creates_the_branch_and_reports_it() {
 #[test]
 fn the_board_commands_print_their_pinned_text() {
     let w = World::new();
+    assert_fresh_run(&w);
+    assert_queued_board(&w);
+    assert_control_commands(&w);
+    assert_show_output(&w);
+    assert_board_events(&w);
+    assert_run_close(&w);
+}
+
+fn assert_fresh_run(w: &World) {
     assert_eq!(w.ok(&["ledger", "status"]), "No runs.\n");
     assert_eq!(
         json(&w.ok(&["ledger", "status", "--json"])),
@@ -145,12 +165,15 @@ fn the_board_commands_print_their_pinned_text() {
     w.ok(&["ledger", "run", "new", "r1", "--steps", "check,land"]);
     assert_eq!(
         w.ok(&["ledger", "status"]),
-        "Run r1 (active). Branch: fleet/r1 -> main. PR: none.\nNo tasks.\n0 tasks: 0 done, 0 running, 0 landing, 0 queued, 0 cancelled. Complete.\n"
+        "Run r1 (active). Branch: fleet/r1 -> main. PR: none.\nRemote: none (local only).\nOrchestrator: none, because the run has no workspace. Its notices wait. Take the run: horch ledger run claim r1\nNo tasks.\n0 tasks: 0 done, 0 running, 0 landing, 0 queued, 0 cancelled. Complete.\n"
     );
     assert_eq!(
         w.ok(&["ledger", "plan-workers"]),
         "No task can start now. Spawn no worker.\n"
     );
+}
+
+fn assert_queued_board(w: &World) {
     assert_eq!(
         w.ok(&[
             "ledger",
@@ -198,6 +221,9 @@ fn the_board_commands_print_their_pinned_text() {
             "persona": "dev", "startable": 1, "on_the_way": 0, "spawn": 1, "replaces": []
         }])
     );
+}
+
+fn assert_control_commands(w: &World) {
     assert_eq!(
         w.ok(&["ledger", "fallback", "T-1", "because"]),
         "T-1 can now be claimed by dev2.\n"
@@ -229,6 +255,9 @@ fn the_board_commands_print_their_pinned_text() {
         refused.err,
         "horch: T-1 is queued; only a held or cancelled task is requeued\n"
     );
+}
+
+fn assert_show_output(w: &World) {
     assert_eq!(
         w.ok(&["ledger", "show", "T-2"])
             .lines()
@@ -248,7 +277,17 @@ fn the_board_commands_print_their_pinned_text() {
         .map(String::as_str)
         .collect();
     keys.sort();
-    assert_eq!(keys, ["attempts", "blocked_by", "events", "own", "task"]);
+    assert_eq!(
+        keys,
+        [
+            "attempts",
+            "blocked_by",
+            "events",
+            "own",
+            "skill_steps",
+            "task"
+        ]
+    );
     assert_eq!(shown["task"]["title"], "Ticket Two");
     let unknown = w.run(&["ledger", "show", "T-9"]);
     assert_eq!(unknown.code, 1);
@@ -256,10 +295,21 @@ fn the_board_commands_print_their_pinned_text() {
         unknown.err,
         "horch: 'T-9' is neither a task nor a worker of run r1: no worker 'T-9' in this run\n"
     );
+}
+
+fn assert_board_events(w: &World) {
     let events = untimed(&w.ok(&["ledger", "events"]));
+    let base = Command::new("git")
+        .args(["rev-parse", "main"])
+        .current_dir(w.proj())
+        .output()
+        .unwrap();
     assert_eq!(
         events[0],
-        "orchestrator run_created   Run r1 created. Run branch: fleet/r1."
+        format!(
+            "orchestrator run_created   Run r1 created. Run branch: fleet/r1. Base commit: {}.",
+            String::from_utf8_lossy(&base.stdout).trim()
+        )
     );
     assert_eq!(
         events[1],
@@ -275,7 +325,7 @@ fn the_board_commands_print_their_pinned_text() {
     );
     assert!(
         events[5].ends_with(
-            "; it stays in the outbox: [horch] NOTE: Tasks can start: T-1, T-2. Spawn: dev x1, dev2 x1."
+            "; it stays in the outbox until an orchestrator runs horch ledger run claim r1: [horch] NOTE: Tasks can start: T-1, T-2. Spawn: dev x1, dev2 x1."
         ),
         "{events:?}"
     );
@@ -285,6 +335,9 @@ fn the_board_commands_print_their_pinned_text() {
         "orchestrator requeued      T-2 is queued again by the operator: again"
     );
     assert_eq!(events.len(), 8, "{events:?}");
+}
+
+fn assert_run_close(w: &World) {
     let close = w.run(&["ledger", "run", "close"]);
     assert_eq!(close.code, 1);
     assert!(
@@ -354,20 +407,24 @@ fn assert_claim_prints_the_ticket(w: &World, id: &str) {
     assert_eq!(claim.code, 0, "{}", claim.err);
     let lines: Vec<&str> = claim.out.lines().collect();
     assert_eq!(lines[0], "Claimed T-1 (attempt 1): Ticket One");
-    assert!(
-        lines[1].starts_with("Ticket: ")
-            && lines[1].ends_with("t1.md. Read it in full and follow it exactly.")
-    );
     assert_eq!(
-        lines[2],
-        "Make your worktree first: horch ledger worktree new ticket-one"
+        lines[1],
+        "NOTE: the confident skill match failed: no teammate 'dev' in the roster. LOAD FIRST names only the skills of the ticket."
+    );
+    assert!(
+        lines[2].starts_with("Ticket: ")
+            && lines[2].ends_with("t1.md. Read it in full and follow it exactly.")
     );
     assert_eq!(
         lines[3],
-        "Record milestones with: horch ledger progress \"<text>\""
+        "Make your worktree first: horch ledger worktree new ticket-one"
     );
     assert_eq!(
         lines[4],
+        "Record milestones with: horch ledger progress \"<text>\""
+    );
+    assert_eq!(
+        lines[5],
         "When the work is complete, run: horch ledger finish"
     );
 }
@@ -466,7 +523,10 @@ fn the_unfinished_import_and_refusal_arms_print_their_pinned_text() {
 }
 
 fn world_with_a_claimed_task() -> (World, String) {
-    let w = World::new();
+    claimed_task_in(World::new())
+}
+
+fn claimed_task_in(w: World) -> (World, String) {
     w.ok(&["ledger", "run", "new", "r1", "--check-every", "10"]);
     w.ok(&["ledger", "add", "--file", "t1.md", "--primary", "dev"]);
     let id = w
@@ -487,7 +547,7 @@ fn world_with_a_claimed_task() -> (World, String) {
 
 #[test]
 fn watch_once_reports_in_text_and_json() {
-    let (w, _) = world_with_a_claimed_task();
+    let (w, _) = claimed_task_in(World::at("2026-12-01T10:00:00Z"));
     assert_eq!(
         w.ok(&["ledger", "watch", "--once"]),
         "No worker was due for a check.\n"
@@ -648,6 +708,10 @@ fn claim_prints_the_line_to_send_the_ticket_and_the_project_facts() {
     let lines: Vec<&str> = text.out.lines().collect();
     assert_eq!(
         lines[1],
+        "NOTE: the confident skill match failed: no teammate 'dev' in the roster. LOAD FIRST names only the skills of the ticket."
+    );
+    assert_eq!(
+        lines[2],
         format!("Ticket: {ticket}. Read it in full and follow it exactly.")
     );
     assert_eq!(lines.last(), Some(&"(No project facts recorded.)"));
@@ -791,11 +855,11 @@ fn add_map_prints_each_task_and_the_path_of_the_map_it_read() {
         let tickets = [
             (
                 "m1.md",
-                "# 01: Store\n\n**Persona:** primary `dev`, fallback `dev2` · **Parallel:** yes\n",
+                "# 01: Store\n\n**Persona:** primary `rust-developer`, fallback `opus` · **Parallel:** yes\n",
             ),
             (
                 "m2.md",
-                "# 02: Claim\n\n**Persona:** primary `dev` · **Parallel:** no\n",
+                "# 02: Claim\n\n**Persona:** primary `rust-developer` · **Parallel:** no\n",
             ),
         ];
         for (name, body) in tickets {
@@ -813,7 +877,7 @@ fn add_map_prints_each_task_and_the_path_of_the_map_it_read() {
     assert_eq!(
         out,
         format!(
-            "T-1 queued for dev: Store.\nT-2 queued for dev: Claim.\n2 tasks queued from {}.\n",
+            "T-1 queued for rust-developer: Store.\nT-2 queued for rust-developer: Claim.\n2 tasks queued from {}.\n",
             cwd.join("MAP.md").display()
         )
     );

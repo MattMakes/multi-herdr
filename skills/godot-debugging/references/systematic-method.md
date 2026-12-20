@@ -5,7 +5,7 @@ Reference for `skills/godot-debugging/SKILL.md` — full 7-step method: Reproduc
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 7. Systematic Debugging Checklist
+## The 7 Steps
 
 Follow these steps in order. Skipping ahead to "just try a fix" wastes time and often introduces new bugs.
 

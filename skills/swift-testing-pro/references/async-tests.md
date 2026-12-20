@@ -209,15 +209,7 @@ func loadReadings() async {
 
 Unit tests should never do live networking, because it's far too slow. It is strongly preferable to mock the networking layer.
 
-To do this, create a protocol that knows how to perform a network fetch. As an example, this covers the `data(from:)` method of `URLSession`, but the project might require others too:
-
-```swift
-protocol URLSessionProtocol {
-    func data(from url: URL) async throws -> (Data, URLResponse)
-}
-
-extension URLSession: URLSessionProtocol { }
-```
+To do this, inject a `URLSessionProtocol` that covers the `data(from:)` method of `URLSession`, as `writing-better-tests.md` shows in "Expose hidden dependencies". The project might require other methods too.
 
 You can then create a mock type conforming to the same protocol, which throws an error if provided or returns the test data otherwise:
 

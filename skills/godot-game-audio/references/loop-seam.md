@@ -17,8 +17,10 @@ the last sample of a loop plays next to the first sample.
 3. **Apply the rules.**
    - `loop_seam_ratio` at most 1.0. The seam step is then no larger than a normal step inside
      the file, so the ear does not hear a click.
-   - `edge_step_ratio` under a limit that you set and write in the audio contract (for example
-     1.5, a sample value). This catches a codec ramp or a short glitch near the edges.
+   - `edge_step_ratio` under the limit in the audio contract. This catches a codec ramp or a
+     short glitch near the edges. Start at 1.5 when the contract has no limit yet. The owner
+     of the audio contract (the audio lead, or the operator when the project has no lead)
+     approves the limit and every later change to it, and the contract records the value.
 4. **Fix and measure again.** For a scripted loop, render it as a circular buffer so the end
    flows into the start. For an edited track, move the loop start or cut to a zero crossing.
    For an encoded file that fails while its source passes, encode again (for example at a

@@ -19,7 +19,7 @@ shared script.
 6. Make a repeated call safe. For example, the seam emits an end signal once per window. A
    leftover local copy then does no harm. Tell the units to remove their local copies.
 7. Add the matching term to the balance model, if you keep one, so model and game agree.
-8. List every shared key in 1 place, for example a comment block at the top of the base script.
+8. List every shared key and its default in 1 place: a typed constant table in the base script, or a schema table in `DESIGN.md`.
 9. Commit the seam alone, apart from the row commits.
 
 Tests for a seam:
@@ -50,7 +50,10 @@ identity proof (hash or `cmp` compares, paired runs) that Stage 2 step 3 calls f
 6. If upstream changes a file the proto edits, take the upstream file. Rebuild the proto
    variant with a generator script that applies the proto edits to any upstream copy.
 7. Write the design doc: the assumption map, the measured cost, the stages and real captures.
-   Send the options or measures to the decision maker and wait for the pick.
+   Send the options or measures to the decision maker and wait for the pick. Do not start
+   Stage 2 without a pick. While you wait, do only work that every option needs (the
+   assumption map, tests of the old assumptions). If no pick arrives, report the open
+   decision as blocked, with the options, the measures and the work you held back.
 
 **Stage 2: build behind a flag.**
 

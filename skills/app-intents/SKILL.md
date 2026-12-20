@@ -85,11 +85,21 @@ Match the user's goal to the read order. Load only what you need.
 2. `references/dependencies.md` - `@Dependency`, cross-module `AppIntentsPackage`
 3. `references/entities.md` - entity-as-bridge pattern
 
+### "Change what my app shows while a Focus is on"
+1. `references/fundamentals.md` - section "Focus filters: `SetFocusFilterIntent` (iOS 16+)"
+2. `references/entities.md` - if a filter parameter is a domain entity
+
+### "Route an intent to a UIKit scene"
+1. `references/dependencies.md` - section "UIKit lifecycle: `UISceneAppIntent` and `AppIntentSceneDelegate`"
+
+### "Confirm an action in several steps inside Siri"
+1. `references/open-and-snippet-intents.md` - section "Multi-step interactive confirmation with snippet intents"
+
 ### "Test my App Intents"
 1. `references/testing-intents.md` - the `AppIntentsTesting` framework (out-of-process integration), direct struct unit tests, mocking `@Dependency`, test-only intents, what you can't test
 
 ### "I'm hitting build errors or runtime bugs"
-1. `references/anti-patterns.md` - 35+ catches with before/after fixes
+1. `references/anti-patterns.md` - 43 catches with before/after fixes
 
 
 ## Decision trees
@@ -287,11 +297,15 @@ Example output:
 
 **Line 18: SwiftData `@Model` cannot conform to `AppEntity` (not `Sendable`).**
 
-```swift
-// Before
-extension Article: AppEntity { ... }
+Before:
 
-// After
+```swift
+extension Article: AppEntity { ... }
+```
+
+After:
+
+```swift
 struct ArticleEntity: AppEntity {
     var id: UUID
     var title: String
@@ -305,11 +319,15 @@ struct ArticleEntity: AppEntity {
 
 **Line 42: Siri phrase missing `\(.applicationName)` - will fail to build.**
 
-```swift
-// Before
-AppShortcut(intent: OpenArticleIntent(), phrases: ["Open an article"], ...)
+Before:
 
-// After
+```swift
+AppShortcut(intent: OpenArticleIntent(), phrases: ["Open an article"], ...)
+```
+
+After:
+
+```swift
 AppShortcut(intent: OpenArticleIntent(), phrases: ["Open an article in \(.applicationName)"], ...)
 ```
 

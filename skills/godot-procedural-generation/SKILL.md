@@ -5,7 +5,7 @@ description: Use when implementing procedural generation — noise-based terrain
 
 # Procedural Generation in Godot 4.3+
 
-All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
+Sections 1 to 5 target Godot 4.3+ with no deprecated APIs and show GDScript first, then C#. The references of sections 6 and 7 are GDScript only, target Godot 4.7, and name the Godot version of each behavior they rely on.
 
 > **Related skills:** **godot-2d-essentials** for TileMapLayer usage, **godot-3d-essentials** for 3D terrain meshes, **godot-math-essentials** for vectors and transforms, **godot-optimization** for chunk loading and performance.
 
@@ -28,8 +28,11 @@ func generate_level(level_seed: int) -> void:
     var height: int = rng.randi_range(15, 30)
     var enemy_count: int = rng.randi_range(3, 8)
     var treasure_chance: float = rng.randf_range(0.05, 0.15)
+```
 
-# AVOID: Global randf()/randi() — not reproducible across calls
+Avoid: Global randf()/randi() — not reproducible across calls.
+
+```gdscript
 # USE: rng.randf(), rng.randi(), rng.randf_range(), rng.randi_range()
 ```
 
@@ -85,7 +88,23 @@ WFC is a constraint solver: given a tile set with adjacency rules, pick the lowe
 
 ---
 
-## 6. Common Pitfalls
+## 6. Walks, Even Placement and Graph-First Layout
+
+The drunkard's walk carves tunnels where every floor cell connects. Poisson disk sampling and a jittered grid spread props without clumps. Graph-first layout builds the room graph first, checks reachability and lock-and-key order with `AStar2D`, and places geometry second.
+
+> See [references/placement-and-layout.md](references/placement-and-layout.md) for the GDScript code of each method.
+
+---
+
+## 7. Chunked, Threaded Generation
+
+Give each chunk its own seed from the world seed and the chunk coordinate. Build chunk data on `WorkerThreadPool` and create nodes on the main thread. Save the world seed, the generator version and the player changes, not the world. Build 3D terrain meshes from a height field with `SurfaceTool`.
+
+> See [references/threaded-chunks.md](references/threaded-chunks.md) for the GDScript code and the worker rules.
+
+---
+
+## 8. Common Pitfalls
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
@@ -95,11 +114,11 @@ WFC is a constraint solver: given a tile set with adjacency rules, pick the lowe
 | Caves are all wall or all floor | `fill_chance` too extreme or too few iterations | Use fill_chance 0.40–0.50 and 4–6 iterations |
 | BSP rooms overlap | Split position too close to edge | Ensure `min_room_size` buffer in split calculation |
 | WFC contradiction (no valid tile) | Adjacency rules too restrictive | Add more allowed neighbors or implement backtracking |
-| Generation takes too long | Processing entire map in one frame | Use `await get_tree().process_frame` to spread across frames, or use a thread |
+| Generation takes too long | Processing entire map in one frame | Use `await get_tree().process_frame` to spread across frames, or build chunk data on worker threads as in [references/threaded-chunks.md](references/threaded-chunks.md) |
 
 ---
 
-## 7. Implementation Checklist
+## 9. Implementation Checklist
 
 - [ ] All generation uses a seedable `RandomNumberGenerator`, never global `randf()`/`randi()`
 - [ ] Seeds are stored with save data so levels can be reproduced
@@ -109,8 +128,7 @@ WFC is a constraint solver: given a tile set with adjacency rules, pick the lowe
 - [ ] BSP dungeons verify all rooms are connected before finalizing
 - [ ] Cave generation runs a flood-fill to ensure reachability between key points
 - [ ] Player spawn point is validated to be on a floor tile, not inside a wall
-
-## Fleet additions
-
-- [references/placement-and-layout.md](references/placement-and-layout.md) — drunkard's walk, Poisson disk sampling, jittered grid, graph-first layout with AStar2D checks.
-- [references/threaded-chunks.md](references/threaded-chunks.md) — per-chunk seeds, worker-thread data and main-thread nodes, seed-plus-delta saves, height-field mesh terrain.
+- [ ] A graph-first dungeon passes the `AStar2D` check: every room reaches the start, and each key is reachable with its locked door disabled
+- [ ] Each chunk gets its own seed from the world seed and its coordinate, and a test shows that 2 load orders give the same chunk
+- [ ] Every `WorkerThreadPool` task is waited on with `wait_for_task_completion()`, also in `_exit_tree()`
+- [ ] Saves hold the world seed, the generator version and the player changes, and a bumped version keeps or migrates the old generator

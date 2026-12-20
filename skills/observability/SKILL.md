@@ -7,7 +7,7 @@ metadata:
 
 Write and review Swift code that makes an app observable: emit the right signal (log, signpost, metric, diagnostic) at the right level, keep user data out of the logs, and get the data back from production in a form you can actually read - symbolicated, aggregated, and attributed to the right release.
 
-Review process:
+Review process (14 steps: step 2 uses the decision tree below, and each other step uses 1 of the 13 reference files). This order is for a full review. For a single task, the read order in "Task-based routing" wins.
 
 1. Establish the signal model (three pillars, unified logging architecture, levels and persistence, dev vs production visibility) using `references/fundamentals.md`.
 1. Confirm each emission uses the right signal via the decision tree below; reroute if it does not (print where a Logger belongs, a log where a signpost belongs, a hand-rolled timer where MetricKit already measures).
@@ -177,11 +177,15 @@ Example output:
 
 **Line 31: `print` for a production failure path - invisible and unpersisted.**
 
-```swift
-// Before
-print("Payment failed for \(user.email): \(error)")
+Before:
 
-// After - persisted, categorized, PII kept private
+```swift
+print("Payment failed for \(user.email): \(error)")
+```
+
+After: persisted, categorized, PII kept private.
+
+```swift
 private static let logger = Logger(
     subsystem: Bundle.main.bundleIdentifier!, category: "checkout")
 
@@ -190,13 +194,17 @@ Self.logger.error("Payment failed for \(user.email, privacy: .private(mask: .has
 
 **Line 58: hand-rolled timing log - use a signpost interval.**
 
+Before:
+
 ```swift
-// Before
 let start = Date()
 let receipt = try await submit(order)
 logger.info("submit took \(Date().timeIntervalSince(start))s")
+```
 
-// After
+After:
+
+```swift
 private static let signposter = OSSignposter(
     subsystem: Bundle.main.bundleIdentifier!, category: "checkout")
 

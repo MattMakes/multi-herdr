@@ -40,8 +40,8 @@ Zones need `input.pair_with_output(output)` (spec key `pairs`), plus items on th
 1. Sketch the data flow: source geometry → selection/masks (fields) → generate/instance → transform/randomize → realize/merge → set materials/shading → output.
 2. `--describe` every node type you'll use, then write the spec and build. Check `node_warnings` and the evaluated counts.
 3. Expose only meaningful inputs (density, seed, scale range, materials), with min/max set.
-4. Look at it (`look`), check `blender-asset-qa` if the result will be exported (realized geometry), and check `blender-game-optimization` for instance counts and tris.
-5. Ship: either keep it procedural (the .blend/asset library), or apply the modifier / `visual_geometry_to_objects` for exporters.
+4. Look at it: MCP `look` in a live session, or headless `blender-asset-qa/scripts/review_shots.py` for a contact sheet. Then check `blender-asset-qa` if the result will be exported (realized geometry), and check `blender-game-optimization` for instance counts and tris.
+5. Ship: either keep it procedural (the .blend/asset library), or bake simulation zones and apply the modifier / `visual_geometry_to_objects` for exporters ([recipes.md](references/recipes.md), "Bake a simulation zone, then convert to plain objects").
 
 ## Rules
 - Randomness: always expose a `Seed`, and use `Random Value` with the ID/Index field so results stay stable when counts change.
@@ -50,7 +50,7 @@ Zones need `input.pair_with_output(output)` (spec key `pairs`), plus items on th
 - Shading: GN output loses auto-smooth unless you add `Set Shade Smooth` + (5.x) the `Smooth by Angle` essentials group, or store `sharp_edge`.
 - UVs: primitives output `UVMap` via their UV output. Store it with `Store Named Attribute` (Face Corner, 2D Vector, name `UVMap`) or it's dropped.
 - Performance: avoid realizing millions of instances, prefer Points + instances for scatter, use `Merge by Distance` sparingly, and simulation zones need baking for playback/export (`object.geometry_node_bake_single` or modifier `bakes`).
-- Node tools (`ng.is_tool = True`, `is_mode_edit` etc.) turn a group into an operator in the 3D View menus, for editing workflows.
+- Node tools (`ng.is_tool = True`, `is_mode_edit` etc.) turn a group into an operator in the 3D View menus, for editing workflows. Build one with the spec key `flags` ([recipes.md](references/recipes.md), "Node tool"). The spec key `"scene": true` sets a compositor group as `scene.compositing_node_group`.
 
 ## Gotchas
 - 5.2: `mod["Socket_2"]` no longer works. Use `getattr(mod.properties.inputs, ident).value`, and `.type = "ATTRIBUTE"` + `.attribute_name` for attribute inputs. Compare and Random Value **sockets changed**: Random Value now has single dynamic `Min`/`Max`/`Value` sockets typed by `data_type`. Link by name, and `--describe` when unsure.

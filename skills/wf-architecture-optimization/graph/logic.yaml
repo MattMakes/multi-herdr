@@ -1,0 +1,169 @@
+schema_version: 1
+skill: wf-architecture-optimization
+source_digest: "sha256:4f347cacad68da220f35435390dacda390326cf442068d83532e167c2a4c20c7"
+kind: workflow
+category: general
+intent: >-
+  Make a working but slow or tangled app faster and easier to change in 8
+  ordered stages: safety nets and measurement first, then boundaries, module
+  depth, hot-path refactoring, bottlenecks, the data layer, failure resilience
+  and guards. A speed change stays only when a new measurement with the
+  baseline tool shows a gain, and each decision is recorded in docs/ so a
+  later session resumes the program. As a fleet workflow,
+  references/workflow.md turns the same work into 8 ledger phases through
+  horch workflow plan.
+triggers:
+  - phrase: "make a slow existing app faster"
+    when: "the task names slow endpoints, pages or queries of an app that already runs"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "module boundaries drifted and edits feel risky"
+    when: "the task says the code works but is tangled and hard to change"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the system degrades over time"
+    when: "the task reports a working system that gets slower as load or data grows"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "plan a speed and structure overhaul as fleet phases"
+    when: "the fleet runs the overhaul as a ledger run with 1 ticket per phase"
+    depth: 1
+    source: {file: SKILL.md, section: Fleet run}
+  - phrase: "resume a speed overhaul"
+    when: "docs/SPEED-OVERHAUL-TRACKER.md exists"
+    depth: 1
+    source: {file: SKILL.md, section: Start}
+  - phrase: "skip the safety nets"
+    when: "the requester asks to skip stage 1"
+    depth: 1
+    source: {file: SKILL.md, section: Refusals and guards}
+  - phrase: "rank hotspots with Amdahl's law"
+    when: "a baseline and a target exist and a bottleneck must be chosen"
+    depth: 2
+    source: {file: references/stages.md, section: "Stage 5: Bottlenecks"}
+  - phrase: "slow queries, missing indexes or read-then-write races"
+    when: "the profile shows most time in the database"
+    depth: 2
+    source: {file: references/stages.md, section: "Stage 6: Data layer"}
+  - phrase: "outbound calls need timeouts, breakers and isolated pools"
+    when: "the app depends on outside services"
+    depth: 2
+    source: {file: references/stages.md, section: "Stage 7: Failure resilience"}
+skill_links:
+  - type: similar_to
+    target: wf-design-code-architecture
+    reason: "both record architecture decisions in docs/ in ordered stages; wf-design-code-architecture plans an app that is not built yet, this skill improves one that runs."
+  - type: composes_with
+    target: characterization-tests
+    when: ["stage 1 or phase 01 pins current behavior"]
+    reason: "characterization-tests gives the capture-test method of the behavior net."
+  - type: composes_with
+    target: seams-and-dependency-breaking
+    when: ["hot-path code cannot run under test"]
+    reason: "seams-and-dependency-breaking opens the seams that the behavior net needs."
+  - type: composes_with
+    target: architecture-review
+    when: ["stage 2 or phase 02 audits dependency direction"]
+    reason: "architecture-review finds the boundary violations that stage 2 records."
+  - type: composes_with
+    target: codebase-design
+    when: ["stage 3 or phase 03 deepens hot-path modules"]
+    reason: "codebase-design shapes the deep modules that stage 3 proposes."
+  - type: composes_with
+    target: safe-swap
+    when: ["stage 4 or phase 04 reshapes hot-path code"]
+    reason: "safe-swap keeps each structural step behavior-preserving."
+  - type: composes_with
+    target: system-design
+    when: ["stage 5 or phase 05 sizes pools, caches or replicas"]
+    reason: "system-design sizes the capacity fixes that stage 5 ranks."
+  - type: composes_with
+    target: complexity-sweep
+    when: ["the optional readability stage runs"]
+    reason: "complexity-sweep runs the analyzer pass for the readability stage."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Resume the program or agree a new tracker."
+    entry_conditions: ["the task is a speed or structure overhaul of a running app"]
+    exit_conditions: ["an accepted tracker with a state for each stage exists"]
+    steps:
+      - id: choose-mode
+        when: "the task starts"
+        do: "Use references/workflow.md through horch workflow plan when the fleet runs the work as a ledger run, else run the stages in this session."
+        check: "the mode is stated before any stage starts"
+        source: {file: SKILL.md, section: Fleet run}
+      - id: resume-tracker
+        when: "docs/SPEED-OVERHAUL-TRACKER.md exists"
+        do: "Read the tracker and every file of the Files table, give a 3 to 5 line status, and ask for the next stage."
+        check: "the status names done stages, the active stage and open next actions"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Start}
+      - id: open-program
+        when: "no tracker exists"
+        do: "Ask the 7 opening questions, prepare a tracker with all 8 stages pending, and save it after the requester confirms."
+        check: "the tracker exists with 8 pending rows"
+        needs: [choose-mode]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Start}
+  - id: run-stage
+    type: ACT
+    goal: "Run 1 stage by its method."
+    entry_conditions: ["the requester picked a stage and its gate is open"]
+    exit_conditions: ["the stage row is done, skipped, deferred or awaiting evidence"]
+    steps:
+      - id: open-stage
+        when: "a stage is picked"
+        do: "State the goal, the choice, the document and the effort; offer go ahead, skip or postpone, and set in-progress on go ahead."
+        check: "the tracker row reads in-progress"
+        source: {file: SKILL.md, section: Stage loop}
+      - id: check-gate
+        when: "the stage is 2 to 6"
+        do: "Confirm that the stage 1 net it needs is on record; else set awaiting-evidence with a next-action row."
+        check: "the needed net passes and is recorded, or the row reads awaiting-evidence with a named owner and due date and the method does not start"
+        needs: [open-stage]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Stage order and gates}
+      - id: apply-method
+        when: "the stage 1 net that the stage needs passes"
+        do: "Follow the stage method of references/stages.md and put each listed decision to the requester with a recommendation."
+        check: "each decision has a row in the tracker decision table"
+        needs: [open-stage, check-gate]
+        source: {file: references/stages.md, section: Stage methods}
+      - id: keep-or-revert
+        when: "a speed change was made"
+        do: "Repeat the measurement with the baseline tool, workload and environment, log before, after and spread, and recommend keep only when the gain exceeds the spread and the other targets hold."
+        check: "the PERFORMANCE.md change log has a keep or revert row with before, after and spread"
+        needs: [apply-method]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Keep or revert}
+  - id: close-stage
+    type: VERIFY
+    goal: "Close the stage against its documents."
+    entry_conditions: ["the stage work is done"]
+    exit_conditions: ["the documents are written and the row reads done"]
+    steps:
+      - id: write-documents
+        when: "the stage work is done"
+        do: "Show the proposed text, write or extend only owned sections after approval, and update the tracker."
+        check: "the documents exist, the tracker row reads done, and each speed change of the stage has its keep or revert row"
+        needs: [apply-method, keep-or-revert]
+        source: {file: SKILL.md, section: [Stage loop, Writing a document]}
+  - id: wrap-up
+    type: FINALIZE
+    goal: "Close the program."
+    entry_conditions: ["each chosen stage is done, deferred or skipped with a reason"]
+    exit_conditions: ["the tracker Status reads closed"]
+    steps:
+      - id: exit-checklist
+        when: "every chosen stage is closed"
+        do: "Walk the exit checklist, move open next actions into PERFORMANCE.md and TECH-DEBT.md, and set the tracker Status to closed."
+        check: "each exit item is met and the Status reads closed"
+        needs: [write-documents]
+        source: {file: references/documents.md, section: Exit checklist}
+findings: []

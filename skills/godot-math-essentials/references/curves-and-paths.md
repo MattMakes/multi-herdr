@@ -5,7 +5,6 @@ Reference for `skills/godot-math-essentials/SKILL.md` — `Curve` resources, `Pa
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 4. Curves & Paths
 
 ### Curve Resources
 

@@ -1,7 +1,5 @@
 # UI Signal Patterns
 
-Reference for `skills/godot-ui/SKILL.md` — common Control signals (pressed, gui_input, mouse_entered/exited) and signal-driven UI updates.
-
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---

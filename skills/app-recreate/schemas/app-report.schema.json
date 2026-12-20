@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate final report (C/report.json; C/report.md is the same report for people)",
+  "description": "Contaminated side. recreate report writes it from the GATE 1 decision, the handed-off specs and each C/units/<unit>/verify.json. It holds no source text and no matched excerpt. Every string from the outside app is escaped.",
+  "type": "object",
+  "required": ["schema_version", "task_id", "generation", "created", "final", "counts", "capabilities", "scaffold",
+               "coverage_unknowns"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "generation": {"description": "A random id of 1 report run. C/report.md names the same id in its line Generation. A reader refuses a pair with 2 ids.",
+                   "type": "string", "pattern": "^[0-9a-f]{16}$(?!\\n)"},
+    "created": {"type": "string", "format": "date-time"},
+    "final": {"description": "true when every build unit and the written scaffold are passed, failed or blocked.", "type": "boolean"},
+    "counts": {"description": "Outcomes of the capabilities. The scaffold is not counted.", "type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+    "capabilities": {"type": "array", "items": {"$ref": "#/$defs/row"}},
+    "scaffold": {"description": "1 row for the shared clean scaffold K/out/ when it is written or verified, else empty.", "type": "array", "items": {"$ref": "#/$defs/row"}},
+    "coverage_unknowns": {"type": "array", "items": {"$ref": "#/$defs/line"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"},
+    "line": {"type": "string", "maxLength": 500, "pattern": "^[^\\n\\r]*$(?!\\n)"},
+    "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+    "row": {
+      "type": "object",
+      "required": ["capability_id", "decision", "outcome", "reasons", "blocked_by", "fix_iterations",
+                   "verify_log", "copied_text", "security", "unknowns"],
+      "additionalProperties": false,
+      "properties": {
+        "capability_id": {"$ref": "#/$defs/id"},
+        "clean_id": {"description": "The unit id of the capability on the drafts and clean sides.",
+                     "type": "string", "pattern": "^u-[0-9a-f]{12}$(?!\\n)"},
+        "title": {"type": "string"},
+        "decision": {"enum": ["build", "later", "never"]},
+        "outcome": {"description": "error means the GATE 2 record exists but cannot be read. incident means an incident stops the unit.",
+                    "enum": ["passed", "failed", "blocked", "needs-fix", "unverified", "pending", "error", "incident",
+                             "later", "never"]},
+        "reasons": {"type": "array", "items": {"$ref": "#/$defs/line"}},
+        "blocked_by": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "fix_iterations": {"type": "integer", "minimum": 0, "maximum": 3},
+        "verify_log": {"type": ["string", "null"], "pattern": "^units/[a-z0-9][a-z0-9-]{0,63}/verify\\.json$(?!\\n)"},
+        "copied_text": {"$ref": "#/$defs/counts"},
+        "security": {"$ref": "#/$defs/counts"},
+        "unknowns": {"type": "array", "items": {"$ref": "#/$defs/line"}},
+        "replay": {"description": "Only for a unit whose GATE 2 record has a standin-replay check: the scenario rows of that check. A row that is not passed does not let the unit pass.",
+                   "type": "array", "items": {"$ref": "#/$defs/replay"}},
+        "replay_counts": {"description": "The totals of the standin-replay check: passed, failed, incomplete, and listed, the number of rows in replay.",
+                          "$ref": "#/$defs/counts"}
+      }
+    },
+    "replay": {
+      "type": "object",
+      "required": ["scenario_id", "status", "missing", "missing_count", "excluded", "gaps"],
+      "additionalProperties": false,
+      "properties": {
+        "scenario_id": {"type": "string", "pattern": "^scenario-[1-9][0-9]*$(?!\\n)"},
+        "status": {"enum": ["passed", "failed", "incomplete"]},
+        "missing": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "missing_count": {"type": "integer", "minimum": 0},
+        "excluded": {"type": "integer", "minimum": 0},
+        "gaps": {"type": "array", "items": {"$ref": "#/$defs/line"}}
+      }
+    }
+  }
+}

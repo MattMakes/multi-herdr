@@ -116,7 +116,7 @@ Moved to `references/telegraph-parity.md`.
 
 ## Pitfalls
 
-The 6 costliest faults. `references/pitfalls.md` holds all 100 rows.
+6 of the 12 key faults. `references/pitfalls.md` has the 12 plus 94 rows.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |

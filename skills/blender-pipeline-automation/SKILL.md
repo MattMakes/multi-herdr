@@ -20,7 +20,13 @@ blender -b -P scripts/batch_process.py -- --in "src/*.blend" --op script \
 blender -b -P scripts/batch_process.py -- --in src/ --op script --script ../blender-game-optimization/scripts/make_lods.py \
     --kwargs '{"rename":true}' --save-to processed/                                      # LODs for every file
 ```
-Each file is streamed as one JSON line with `ok`, timing and results. Failures don't stop the batch, and the summary lists them. **Parallel**: start N processes with `--shard 0/N` … `--shard N-1/N` (Blender uses one core for Python, so processes scale with CPU/GPU count).
+Each file is streamed as one JSON line with `ok`, timing and results. Failures don't stop the batch, and the summary lists them. The CLI exits 1 when any file fails, so `--python-exit-code 1` is not needed to fail a CI job.
+- Inputs: `.blend .fbx .glb .gltf .obj .stl .ply .abc .usd .usda .usdc .usdz` (a folder, a glob or a list). `--to`: `glb fbx obj stl usd usdz blend`.
+- `--op convert` needs `--out`, and `--op script` needs `--script`. Outputs keep each file's folder path relative to the common folder of the inputs, so `a/m.fbx` and `b/m.fbx` become `out/a/m.glb` and `out/b/m.glb`. An output that would overwrite its input, or that an earlier file wrote, fails that file.
+- `--set key=value` passes exporter keyword arguments (`true`/`false` become booleans). FBX export defaults to `add_leaf_bones=False`.
+- Python/MCP: `import batch_process; batch_process.run(inp=..., op="report")`. It replaces the open file, so save the user's work first.
+
+**Parallel**: start N processes with `--shard 0/N` … `--shard N-1/N` (Blender uses one core for Python, so processes scale with CPU/GPU count).
 
 ## Headless CLI essentials
 | Flag | Meaning |
@@ -57,4 +63,4 @@ Environment variables: `BLENDER_USER_SCRIPTS`, `BLENDER_USER_EXTENSIONS`, `BLEND
 - GPU in containers: Cycles CUDA/OptiX needs the NVIDIA container runtime. Otherwise use CPU. EEVEE needs a GPU/EGL even headless.
 
 ## CI recipe (GitHub Actions)
-Download the Linux tarball (`https://download.blender.org/release/Blender5.2/blender-5.2.3-linux-x64.tar.xz`), cache it, then `blender -b --factory-startup --python-exit-code 1 -P tests/run_all.py`. This repo's `.github/workflows/ci.yml` is a working example.
+Download the Linux tarball (`https://download.blender.org/release/Blender5.2/blender-5.2.3-linux-x64.tar.xz`), cache it, then run your project's test script: `blender -b --factory-startup --python-exit-code 1 -P <your_tests>.py`. For an asset gate, run `batch_process.py --op script --script ../blender-asset-qa/scripts/qa_check.py` as a step. It exits 1 when a file fails to load or the script raises. A QA verdict is data, not a failure: read `result.pass` of each JSON line.

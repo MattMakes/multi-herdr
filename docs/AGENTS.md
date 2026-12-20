@@ -36,6 +36,11 @@ The contributor handbook and the project's records: where each concern lives, th
 - `scripts/check-req-coverage.sh` after a change to a spec table
 - `cargo test -p horch-core --test all trf_02_ticket_template::` after a change to the ticket format
 
+## User Preferences
+
+- Run specs and run tickets are ideas. They live in `ai_docs/plans/<slug>/`, which git ignores, and do not merge into the code
+- `docs/specs/` and `docs/tickets/` hold only already-tracked reference contracts. Do not commit a new run spec or run ticket there unless the operator explicitly asks to track a permanent contract
+
 ## Child KEYS Index
 
 - None

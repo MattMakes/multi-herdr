@@ -22,6 +22,34 @@ pub fn is_same(pid: u32, started: u64) -> bool {
     start_time(pid) == Some(started)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Identity {
+    Same,
+    Gone,
+    Unknown,
+}
+
+pub fn identity(pid: u32, started: Option<u64>) -> Identity {
+    if !crate::fsx::pid_alive(pid) {
+        return Identity::Gone;
+    }
+    match (started, start_time(pid).or_else(|| foreign_start_time(pid))) {
+        (Some(want), Some(now)) if want == now => Identity::Same,
+        (Some(_), Some(_)) => Identity::Gone,
+        _ => Identity::Unknown,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn foreign_start_time(pid: u32) -> Option<u64> {
+    raw(pid).and_then(imp::sysctl_start_time)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn foreign_start_time(_pid: u32) -> Option<u64> {
+    None
+}
+
 #[cfg(target_os = "macos")]
 pub fn is_same_sandboxed(pid: u32, started: u64) -> bool {
     raw(pid).and_then(imp::sysctl_start_time) == Some(started)
@@ -486,6 +514,24 @@ mod tests {
             "{theirs:?} {before:?}"
         );
         assert!(theirs >= mine);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn rb_04_a_pid_that_another_process_reused_is_gone() {
+        let me = std::process::id();
+        let started = start_time(me).unwrap();
+        assert_eq!(identity(me, Some(started)), Identity::Same);
+        assert_eq!(identity(me, Some(started - 1)), Identity::Gone);
+        assert_eq!(identity(me, None), Identity::Unknown);
+        assert_eq!(identity(0, Some(started)), Identity::Gone);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn rb_04_a_pid_that_a_process_of_another_user_reused_is_gone() {
+        let started = start_time(std::process::id()).unwrap();
+        assert_eq!(identity(1, Some(started)), Identity::Gone);
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]

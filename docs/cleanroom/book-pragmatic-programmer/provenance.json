@@ -1,0 +1,36 @@
+{
+  "task_id": "20261216-004643-0fba40",
+  "fetched_at": "2026-12-16T00:46:43+00:00",
+  "source": {
+    "kind": "local",
+    "name": "eng-1",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "89788ad0231e5aff7a476bf022a449127cbc746e550b572d7d551cf0c2f01519",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "book-pragmatic-programmer",
+      "renamed_from": null,
+      "sha256": "8efbc861aea0f0dce70447746e61dad3d039f28c77d3496feed1f38651354da5"
+    },
+    {
+      "name": "book-refactoring-patterns",
+      "renamed_from": null,
+      "sha256": "7bc4533b6c008599440a97cca189ba5bd78a6590518181769324744a2f21b6dd"
+    },
+    {
+      "name": "book-release-it",
+      "renamed_from": null,
+      "sha256": "0c07923ac2b9ea1023562b71106e25c0c75b5052b5ce0740e00ba34fd74a3644"
+    }
+  ],
+  "gate2": "pass"
+}

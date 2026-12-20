@@ -5,12 +5,251 @@ use anyhow::{bail, Context, Result};
 
 use super::model::{ReviewMode, TaskKind, WorkKind, WorktreeMode, MAX_TASK_SKILLS};
 use super::tasks::NewTask;
-use crate::skills::SkillCatalog;
+use crate::roster::{offered_in, Phase, ProjectFacts, Roster, Teammate};
+use crate::routing::eligible::trains_on_input;
+use crate::skill_graph::schema::{LogicGraph, LOGIC_FILE};
+use crate::skill_graph::search::{SearchRequest, SearchResponse, Searcher};
+use crate::skill_graph::{Category, Inputs, SkillsFrom, TeammatesFrom};
+use crate::skills::{reading, SkillCatalog};
+
+pub const AUTO_PERSONA_ENABLED: bool = false;
+const SHORTLIST_LEN: usize = 3;
+const GENERIC_LADDER: [&str; 3] = ["sonnet", "codex-luna", "opus"];
 
 #[derive(Debug, Clone)]
 pub struct MapItem {
     pub key: String,
+    pub row_key: String,
     pub task: NewTask,
+    pub category_defaulted: bool,
+    pub shortlist: Shortlist,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pick {
+    pub name: String,
+    pub score: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shortlist {
+    pub category: Category,
+    pub unlabelled_hint: Option<String>,
+    pub persona: Option<String>,
+    pub outside: bool,
+    pub picks: Vec<Pick>,
+    pub generic: Option<String>,
+}
+
+impl Shortlist {
+    pub fn candidates(&self) -> String {
+        let picks: Vec<String> = self
+            .picks
+            .iter()
+            .map(|p| format!("{} ({:.1})", p.name, p.score))
+            .collect();
+        let picks = if picks.is_empty() {
+            "none".to_string()
+        } else {
+            picks.join(", ")
+        };
+        let generic = self.generic.as_deref().unwrap_or("none");
+        format!("shortlist: {picks} | generic: {generic}")
+    }
+
+    pub fn line(&self, key: &str) -> String {
+        let warn = self
+            .unlabelled_hint
+            .as_deref()
+            .map(|hint| format!("WARN: no **Category:** or **Skills:** (hint: {hint}) | "))
+            .unwrap_or_default();
+        let outside = if self.outside {
+            format!(" (outside category {})", self.category.as_str())
+        } else {
+            String::new()
+        };
+        format!(
+            "{key} [{}] {warn}persona: {}{outside} | {}",
+            self.category.as_str(),
+            self.persona.as_deref().unwrap_or("none"),
+            self.candidates()
+        )
+    }
+
+    pub fn outside_notice(&self) -> Option<String> {
+        let persona = self.persona.as_deref().filter(|_| self.outside)?;
+        Some(format!(
+            "persona {persona} is outside category {}",
+            self.category.as_str()
+        ))
+    }
+}
+
+pub fn auto_persona(list: &Shortlist, enabled: bool) -> Option<(String, Option<String>)> {
+    if !enabled {
+        return None;
+    }
+    let top = list.picks.first()?;
+    Some((top.name.clone(), list.generic.clone()))
+}
+
+pub struct TicketView<'a> {
+    pub text: &'a str,
+    pub category: Option<Category>,
+    pub skills: &'a [String],
+    pub kind: Option<WorkKind>,
+    pub primary: Option<&'a str>,
+}
+
+pub struct Selector {
+    catalog: SkillCatalog,
+    roster: Roster,
+    searcher: Searcher,
+    project: Option<ProjectFacts>,
+}
+
+fn kind_phases(kind: WorkKind) -> &'static [Phase] {
+    match kind {
+        WorkKind::Feature | WorkKind::Refactor | WorkKind::Docs => &[Phase::Implementation],
+        WorkKind::Quality | WorkKind::Security => &[Phase::Implementation, Phase::Validation],
+        WorkKind::Report => &[Phase::Research, Phase::Plan],
+        WorkKind::Creative => &[
+            Phase::Research,
+            Phase::Plan,
+            Phase::Implementation,
+            Phase::Validation,
+        ],
+    }
+}
+
+fn fits_phase(t: &Teammate, kind: Option<WorkKind>) -> bool {
+    match (t.phase, kind) {
+        (Some(phase), Some(kind)) => kind_phases(kind).contains(&phase),
+        _ => true,
+    }
+}
+
+fn is_outside(t: &Teammate, category: Category) -> bool {
+    !t.generic && category != Category::General && !t.categories.contains(&category)
+}
+
+impl Selector {
+    pub fn new(
+        catalog: SkillCatalog,
+        roster: Roster,
+        project: Option<ProjectFacts>,
+    ) -> Result<Selector> {
+        let inputs = Inputs::load(
+            SkillsFrom::Catalog(&catalog),
+            TeammatesFrom::Roster(&roster),
+        )?;
+        let searcher = Searcher::new(&inputs);
+        Ok(Selector {
+            catalog,
+            roster,
+            searcher,
+            project,
+        })
+    }
+
+    pub fn catalog(&self) -> &SkillCatalog {
+        &self.catalog
+    }
+
+    fn search(&self, text: &str) -> SearchResponse {
+        let mut request = SearchRequest::new(text);
+        request.project = self.project.clone();
+        request.eligibility = true;
+        request.skill_limit = 1;
+        request.teammate_limit = usize::MAX;
+        self.searcher.search(&request).unwrap_or_default()
+    }
+
+    fn picks(
+        &self,
+        found: &SearchResponse,
+        category: Category,
+        kind: Option<WorkKind>,
+    ) -> Vec<Pick> {
+        let mut picks: Vec<Pick> = found
+            .teammates
+            .iter()
+            .filter(|hit| hit.score > 0.0)
+            .filter(|hit| {
+                self.roster
+                    .get(&hit.name)
+                    .is_some_and(|t| t.categories.contains(&category) && fits_phase(t, kind))
+            })
+            .map(|hit| Pick {
+                name: hit.name.clone(),
+                score: hit.score,
+            })
+            .collect();
+        picks.sort_by(|a, b| {
+            b.score
+                .total_cmp(&a.score)
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        picks.truncate(SHORTLIST_LEN);
+        picks
+    }
+
+    fn generic(&self, kind: Option<WorkKind>) -> Option<String> {
+        GENERIC_LADDER
+            .iter()
+            .filter_map(|name| self.roster.get(name))
+            .find(|t| {
+                t.generic
+                    && offered_in(t, self.project.as_ref())
+                    && !trains_on_input(t)
+                    && fits_phase(t, kind)
+            })
+            .map(|t| t.name.clone())
+    }
+
+    fn hint(&self, found: &SearchResponse) -> String {
+        found
+            .skills
+            .first()
+            .and_then(|hit| skill_category(&self.catalog, &hit.id))
+            .map_or("none", Category::as_str)
+            .to_string()
+    }
+
+    pub fn shortlist(&self, ticket: &TicketView) -> Shortlist {
+        let category = resolve_category(ticket.category, ticket.skills, &self.catalog).0;
+        let found = self.search(ticket.text);
+        let unlabelled = ticket.category.is_none() && ticket.skills.is_empty();
+        Shortlist {
+            category,
+            unlabelled_hint: unlabelled.then(|| self.hint(&found)),
+            persona: ticket.primary.map(str::to_string),
+            outside: ticket
+                .primary
+                .and_then(|p| self.roster.get(p))
+                .is_some_and(|t| is_outside(t, category)),
+            picks: self.picks(&found, category, ticket.kind),
+            generic: self.generic(ticket.kind),
+        }
+    }
+
+    pub fn persona_problems(
+        &self,
+        key: &str,
+        primary: Option<&str>,
+        fallback: Option<&str>,
+    ) -> Vec<String> {
+        [("primary", primary), ("fallback", fallback)]
+            .into_iter()
+            .filter_map(|(role, name)| Some((role, name?)))
+            .filter(|(_, name)| self.roster.get(name).is_none())
+            .map(|(role, name)| {
+                format!(
+                    "ticket {key} names the {role} persona '{name}', which is not in the roster; list the teammates with horch teammates"
+                )
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -19,7 +258,7 @@ pub struct Map {
     pub items: Vec<MapItem>,
 }
 
-fn cells(line: &str) -> Option<Vec<String>> {
+pub(crate) fn cells(line: &str) -> Option<Vec<String>> {
     let t = line.trim();
     if !t.starts_with('|') {
         return None;
@@ -28,7 +267,7 @@ fn cells(line: &str) -> Option<Vec<String>> {
     Some(inner.split('|').map(|c| c.trim().to_string()).collect())
 }
 
-fn is_rule(cells: &[String]) -> bool {
+pub(crate) fn is_rule(cells: &[String]) -> bool {
     cells
         .iter()
         .all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
@@ -49,7 +288,7 @@ pub fn links(s: &str) -> Vec<(String, String)> {
     out
 }
 
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     let mut out = s.to_string();
     for (text, target) in links(s) {
         out = out.replace(&format!("[{text}]({target})"), &text);
@@ -163,6 +402,7 @@ pub struct TicketFacts {
     pub no_touch: Vec<String>,
     pub version: Option<String>,
     pub kind: Option<WorkKind>,
+    pub category: Option<Category>,
     pub review: Option<ReviewMode>,
     pub check_none: bool,
     pub skills: Vec<String>,
@@ -246,6 +486,9 @@ pub fn ticket_facts(text: &str) -> TicketFacts {
         if lower.starts_with("**kind:**") {
             f.kind = WorkKind::parse(field_word(&lower, "**kind:**")).ok();
         }
+        if lower.starts_with(CATEGORY_PREFIX) {
+            f.category = Category::parse(field_word(&lower, CATEGORY_PREFIX)).ok();
+        }
         if lower.starts_with("**review:**") {
             f.review = ReviewMode::parse(field_word(&lower, "**review:**")).ok();
         }
@@ -262,9 +505,10 @@ pub fn ticket_facts(text: &str) -> TicketFacts {
     f
 }
 
-const FIELDS: [&str; 7] = [
+const FIELDS: [&str; 8] = [
     "Persona",
     "Kind",
+    "Category",
     "Review",
     "Check",
     "Skills",
@@ -273,7 +517,60 @@ const FIELDS: [&str; 7] = [
 ];
 const PERSONA: usize = 0;
 const KIND: usize = 1;
-const OWN: usize = 5;
+const OWN: usize = 6;
+const CATEGORY_PREFIX: &str = "**category:**";
+
+fn category_problem(line: &str) -> Option<String> {
+    let lower = line.to_lowercase();
+    Category::parse(field_word(&lower, CATEGORY_PREFIX))
+        .err()
+        .map(|e| e.to_string())
+}
+
+fn category_line_problem(text: &str) -> Option<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .find(|(_, l)| l.trim().to_lowercase().starts_with(CATEGORY_PREFIX))
+        .and_then(|(i, l)| category_problem(l.trim()).map(|p| (i + 1, p)))
+}
+
+pub fn derive_category(named: &[Option<Category>]) -> Option<Category> {
+    let known: Vec<Category> = named.iter().flatten().copied().collect();
+    let first = *known.first()?;
+    let mut counts: BTreeMap<Category, usize> = BTreeMap::new();
+    for c in &known {
+        *counts.entry(*c).or_default() += 1;
+    }
+    let majority = counts
+        .into_iter()
+        .find(|&(_, n)| n * 2 > known.len())
+        .map(|(c, _)| c);
+    Some(majority.unwrap_or(first))
+}
+
+pub fn skill_category(catalog: &SkillCatalog, id: &str) -> Option<Category> {
+    let bytes = reading::read(catalog, id, LOGIC_FILE).ok()?;
+    let text = String::from_utf8(bytes).ok()?;
+    Some(serde_yaml::from_str::<LogicGraph>(&text).ok()?.category())
+}
+
+fn resolve_category(
+    category: Option<Category>,
+    skills: &[String],
+    catalog: &SkillCatalog,
+) -> (Category, bool) {
+    if let Some(c) = category {
+        return (c, false);
+    }
+    let named: Vec<Option<Category>> = skills
+        .iter()
+        .map(|id| skill_category(catalog, id))
+        .collect();
+    match derive_category(&named) {
+        Some(c) => (c, false),
+        None => (Category::General, true),
+    }
+}
 
 fn field_name(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("**")?;
@@ -329,6 +626,7 @@ fn field_problem(idx: usize, line: &str, catalog: &SkillCatalog) -> Option<Strin
                 .err()
                 .map(|_| not_one_of("Kind", &w, &all))
         }
+        "Category" => category_problem(line),
         "Review" => {
             let w = word("**review:**");
             let all: Vec<&str> = ReviewMode::ALL.iter().map(|k| k.as_str()).collect();
@@ -425,24 +723,25 @@ pub fn ticket_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String
     }
     let kind = ticket_facts(text).kind;
     let missing = [
-        (PERSONA, true),
+        (PERSONA, !AUTO_PERSONA_ENABLED),
         (KIND, true),
         (OWN, kind != Some(WorkKind::Report)),
     ];
     for (idx, needed) in missing {
         if needed && !seen.contains(&idx) {
-            let only = if idx == OWN {
-                "; only a report ticket omits it"
-            } else {
-                ""
-            };
-            out.push((
-                start + 1,
-                format!("the field block has no **{}:** field{only}", FIELDS[idx]),
-            ));
+            out.push((start + 1, missing_field(idx)));
         }
     }
     out
+}
+
+fn missing_field(idx: usize) -> String {
+    let only = if idx == OWN {
+        "; only a report ticket omits it"
+    } else {
+        ""
+    };
+    format!("the field block has no **{}:** field{only}", FIELDS[idx])
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -520,6 +819,7 @@ struct Columns {
     issue: Option<usize>,
     persona: Option<usize>,
     parallel: Option<usize>,
+    gate: Option<usize>,
 }
 
 fn columns(header: &[String]) -> Option<Columns> {
@@ -532,7 +832,18 @@ fn columns(header: &[String]) -> Option<Columns> {
         issue: col("issue"),
         persona: col("persona"),
         parallel: col("parallel"),
+        gate: col("gate"),
     })
+}
+
+fn gate_question(cell: &str) -> Option<String> {
+    let text = plain(cell);
+    let question = match text.get(..9) {
+        Some(head) if head.eq_ignore_ascii_case("operator:") => &text[9..],
+        _ => text.as_str(),
+    };
+    let question = question.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!question.is_empty() && !question.eq_ignore_ascii_case("none")).then_some(question)
 }
 
 struct RowContext<'a> {
@@ -542,6 +853,7 @@ struct RowContext<'a> {
     map_file: String,
     mode: Mode,
     catalog: &'a SkillCatalog,
+    selector: &'a Selector,
 }
 
 fn cell(row: &[String], i: Option<usize>) -> String {
@@ -589,6 +901,7 @@ fn c1_problems(text: &str, facts: &TicketFacts, ctx: &RowContext) -> Vec<(usize,
             skills_problem(&facts.skills, ctx.catalog)
                 .map(|p| (at.map_or(1, |i| i + 1), p))
                 .into_iter()
+                .chain(category_line_problem(text))
                 .collect()
         }
     }
@@ -633,7 +946,8 @@ fn map_item(
     problems: &mut Vec<Problem>,
 ) -> Option<(MapItem, Vec<String>)> {
     let cols = &ctx.cols;
-    let key = norm(&plain(&cell(row.cells, Some(cols.key))));
+    let row_key = plain(&cell(row.cells, Some(cols.key)));
+    let key = norm(&row_key);
     if key.is_empty() {
         return None;
     }
@@ -644,26 +958,22 @@ fn map_item(
     }
     let (text, file) = read_ticket(row, &key, ctx, problems)?;
     let facts = ticket_facts(&text);
-    let c1 = c1_problems(&text, &facts, ctx);
     let at_ticket = |(line, problem): (usize, String)| Problem {
         file: file.clone(),
         line,
         problem,
     };
-    if !c1.is_empty() {
-        problems.extend(c1.into_iter().map(at_ticket));
-        return None;
-    }
-    let (primary, fallback) = personas(
+    let named = personas(
         &facts,
         cols.persona.map(|i| cell(row.cells, Some(i))).as_deref(),
     );
-    let Some(primary) = primary else {
-        problems.push(at_ticket((
-            1,
-            format!("ticket {key} names no primary persona: add a **Persona:** line"),
-        )));
-        return None;
+    let chosen = chosen_personas(&key, &text, &facts, named, ctx);
+    let (primary, fallback, shortlist) = match chosen {
+        Ok(chosen) => chosen,
+        Err(found) => {
+            problems.extend(found.into_iter().map(at_ticket));
+            return None;
+        }
     };
     let title = Some(plain(&cell(row.cells, cols.title)))
         .filter(|t| !t.is_empty())
@@ -675,6 +985,8 @@ fn map_item(
             .starts_with("no"),
         None => facts.parallel.unwrap_or(true),
     };
+    let (category, category_defaulted) =
+        resolve_category(facts.category, &facts.skills, ctx.catalog);
     let task = NewTask {
         title,
         task_file: file,
@@ -698,9 +1010,75 @@ fn map_item(
         ticket_snapshot: Some(text),
         check_none: facts.check_none,
         skills: facts.skills.clone(),
+        category: Some(category),
+        gate: gate_question(&cell(row.cells, cols.gate)),
     };
     let blockers = blocker_tokens(&cell(row.cells, cols.blocked));
-    Some((MapItem { key, task }, blockers))
+    let item = MapItem {
+        key,
+        row_key,
+        task,
+        category_defaulted,
+        shortlist,
+    };
+    Some((item, blockers))
+}
+
+fn persona_line(text: &str) -> usize {
+    text.lines()
+        .position(|l| l.to_lowercase().contains("**persona:**"))
+        .map_or(1, |i| i + 1)
+}
+
+fn with_candidates((line, problem): (usize, String), list: &Shortlist) -> (usize, String) {
+    if problem == missing_field(PERSONA) {
+        return (line, format!("{problem}; {}", list.candidates()));
+    }
+    (line, problem)
+}
+
+type Chosen = (String, Option<String>, Shortlist);
+
+fn chosen_personas(
+    key: &str,
+    text: &str,
+    facts: &TicketFacts,
+    (primary, fallback): (Option<String>, Option<String>),
+    ctx: &RowContext,
+) -> Result<Chosen, Vec<(usize, String)>> {
+    let mut list = ctx.selector.shortlist(&TicketView {
+        text,
+        category: facts.category,
+        skills: &facts.skills,
+        kind: facts.kind,
+        primary: primary.as_deref(),
+    });
+    let c1 = c1_problems(text, facts, ctx);
+    if !c1.is_empty() {
+        return Err(c1.into_iter().map(|p| with_candidates(p, &list)).collect());
+    }
+    let picked = match primary {
+        Some(p) => Some((p, fallback)),
+        None => auto_persona(&list, AUTO_PERSONA_ENABLED),
+    };
+    let Some((primary, fallback)) = picked else {
+        return Err(vec![(
+            1,
+            format!(
+                "ticket {key} names no primary persona: add a **Persona:** line; {}",
+                list.candidates()
+            ),
+        )]);
+    };
+    let unknown = ctx
+        .selector
+        .persona_problems(key, Some(&primary), fallback.as_deref());
+    if !unknown.is_empty() {
+        let line = persona_line(text);
+        return Err(unknown.into_iter().map(|p| (line, p)).collect());
+    }
+    list.persona = Some(primary.clone());
+    Ok((primary, fallback, list))
 }
 
 fn blocker_key(
@@ -807,7 +1185,7 @@ fn map_problem(map_file: &str, line: usize, problem: String) -> Vec<Problem> {
 fn parse(
     path: &Path,
     relative_to: &Path,
-    catalog: &SkillCatalog,
+    selector: &Selector,
     mode: Mode,
 ) -> Result<(Map, Vec<Problem>)> {
     let text = std::fs::read_to_string(path)
@@ -841,7 +1219,8 @@ fn parse(
         relative_to,
         map_file,
         mode,
-        catalog,
+        catalog: selector.catalog(),
+        selector,
     };
     let mut problems = Vec::new();
     let mut issue_to_key = BTreeMap::new();
@@ -890,32 +1269,32 @@ fn joined(problems: &[Problem]) -> String {
         .join("\n")
 }
 
-pub fn read(path: &Path, relative_to: &Path, catalog: &SkillCatalog) -> Result<Map> {
-    let (map, problems) = parse(path, relative_to, catalog, Mode::Queue)?;
+pub fn read(path: &Path, relative_to: &Path, selector: &Selector) -> Result<Map> {
+    let (map, problems) = parse(path, relative_to, selector, Mode::Queue)?;
     if !problems.is_empty() {
         bail!("{}", joined(&problems));
     }
     Ok(map)
 }
 
-pub fn check(
-    path: &Path,
-    relative_to: &Path,
-    catalog: &SkillCatalog,
-) -> Result<(Map, Vec<Problem>)> {
-    parse(path, relative_to, catalog, Mode::DryRun)
+pub fn check(path: &Path, relative_to: &Path, selector: &Selector) -> Result<(Map, Vec<Problem>)> {
+    parse(path, relative_to, selector, Mode::DryRun)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn selector_with(roster: Roster) -> Selector {
+        Selector::new(SkillCatalog::bundled().unwrap(), roster, None).unwrap()
+    }
+
     fn read(path: &Path, relative_to: &Path) -> Result<Map> {
-        super::read(path, relative_to, &SkillCatalog::bundled()?)
+        super::read(path, relative_to, &selector_with(Roster::builtin()?))
     }
 
     fn check(path: &Path, relative_to: &Path) -> Result<(Map, Vec<Problem>)> {
-        super::check(path, relative_to, &SkillCatalog::bundled()?)
+        super::check(path, relative_to, &selector_with(Roster::builtin()?))
     }
 
     fn ticket_problems(text: &str) -> Vec<(usize, String)> {
@@ -945,7 +1324,7 @@ mod tests {
         let ticket = |skills: &str| {
             std::fs::write(
                 dir.path().join("a.md"),
-                format!("# 01: A\n\n**Persona:** primary `dev`\n**Skills:** {skills}\n"),
+                format!("# 01: A\n\n**Persona:** primary `opus`\n**Skills:** {skills}\n"),
             )
             .unwrap();
             read(&map, dir.path())
@@ -1107,7 +1486,7 @@ mod tests {
         let e = read(&p, dir.path()).unwrap_err();
         assert_eq!(
             e.to_string(),
-            "tickets/a.md:1: ticket 1 names no primary persona: add a **Persona:** line"
+            "tickets/a.md:1: ticket 1 names no primary persona: add a **Persona:** line; shortlist: none | generic: sonnet"
         );
     }
 
@@ -1132,7 +1511,7 @@ mod tests {
         let p = write_map(
             dir.path(),
             "Spec: plain words · more\n\n| Ticket | Title | Persona | Parallel | Wave | Blocked by |\n|---|---|---|---|---|---|\n\
-             | [01](a.md) | | primary `sonnet`, fallback `haiku` | No | 3 | - |\n\
+             | [01](a.md) | | primary `sonnet`, fallback `codex-luna` | No | 3 | - |\n\
              | [02](b.md) | Second | opus (x) | yes | z | 01, T-9, 1 |\n\nafter\n| 03 | ignored |\n",
             &[("a.md", "# 01: From file\n**Persona:** primary `opus`\n"), ("b.md", PERSONA)],
         );
@@ -1142,7 +1521,7 @@ mod tests {
         let (a, b) = (&m.items[0].task, &m.items[1].task);
         assert_eq!(a.title, "From file");
         assert_eq!(a.primary, "sonnet");
-        assert_eq!(a.fallback.as_deref(), Some("haiku"));
+        assert_eq!(a.fallback.as_deref(), Some("codex-luna"));
         assert!(!a.parallel);
         assert_eq!(a.wave, Some(3));
         assert_eq!(a.spec_ref.as_deref(), Some("plain words"));
@@ -1158,7 +1537,7 @@ mod tests {
         format!("# 01: A\n\n<!-- horch-ticket: 1 -->\n{fields}\n\nSpec: x.\n\n## Goal\n\nG.\n")
     }
 
-    const GOOD: &str = "**Persona:** primary `opus`, fallback `dev` · **Parallel:** yes\n**Kind:** feature\n**Check:** `true`\n**Own:** `src/a.rs`";
+    const GOOD: &str = "**Persona:** primary `opus`, fallback `sonnet` · **Parallel:** yes\n**Kind:** feature\n**Check:** `true`\n**Own:** `src/a.rs`";
 
     const ONE_ROW: &str = "| # | Title | Blocked by |\n|---|---|---|\n| [01](a.md) | A | - |\n";
 
@@ -1361,5 +1740,304 @@ mod tests {
         assert!(t.check_none);
         assert_eq!(t.land_check, None);
         assert_eq!(t.ticket_snapshot.as_deref(), Some(text.as_str()));
+    }
+
+    #[test]
+    fn fu_b04_category_follows_kind_and_must_be_known() {
+        let with = |word: &str| {
+            c1(&GOOD.replace("**Check:**", &format!("**Category:** {word}\n**Check:**")))
+        };
+        let good = with("game-design");
+        assert_eq!(ticket_problems(&good), Vec::<(usize, String)>::new());
+        assert_eq!(ticket_facts(&good).category, Some(Category::GameDesign));
+        let got = ticket_problems(&with("cooking"));
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].0, 6, "{got:?}");
+        assert!(got[0].1.contains("'cooking' is not a category"), "{got:?}");
+        let early = c1(&GOOD.replace("**Kind:** feature", "**Category:** rust\n**Kind:** feature"));
+        let got = ticket_problems(&early);
+        assert!(got[0].1.contains("field 'Kind' is out of order"), "{got:?}");
+    }
+
+    #[test]
+    fn fu_b04_add_map_and_dry_run_refuse_an_unknown_category() {
+        let dir = tempfile::tempdir().unwrap();
+        let c1_bad = c1(&GOOD.replace("**Check:**", "**Category:** cooking\n**Check:**"));
+        let p = write_map(dir.path(), ONE_ROW, &[("a.md", &c1_bad)]);
+        let problems = check(&p, dir.path()).unwrap().1;
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].problem.contains("'cooking'"), "{problems:?}");
+        let err = format!("{:#}", read(&p, dir.path()).err().unwrap());
+        assert!(err.contains("'cooking' is not a category"), "{err}");
+        let old = "# 01: A\n\n**Persona:** primary `opus`\n**Category:** cooking\n";
+        let p = write_map(dir.path(), ONE_ROW, &[("a.md", old)]);
+        let err = format!("{:#}", read(&p, dir.path()).err().unwrap());
+        assert!(err.contains("a.md:4: 'cooking' is not a category"), "{err}");
+    }
+
+    #[test]
+    fn fu_b04_a_named_category_is_stored_on_the_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = c1(&GOOD.replace("**Check:**", "**Category:** web\n**Check:**"));
+        let p = write_map(dir.path(), ONE_ROW, &[("a.md", &text)]);
+        let item = read(&p, dir.path()).unwrap().items.remove(0);
+        assert_eq!(item.task.category, Some(Category::Web));
+        assert!(!item.category_defaulted);
+    }
+
+    #[test]
+    fn fu_b04_category_comes_from_the_strict_majority_of_the_skills() {
+        use Category::{Rust, Web};
+        assert_eq!(
+            derive_category(&[Some(Rust), Some(Web), Some(Web)]),
+            Some(Web)
+        );
+        assert_eq!(derive_category(&[Some(Rust), Some(Web)]), Some(Rust));
+        assert_eq!(derive_category(&[None, Some(Web), Some(Rust)]), Some(Web));
+        assert_eq!(derive_category(&[None, Some(Web)]), Some(Web));
+        assert_eq!(derive_category(&[None, None]), None);
+        assert_eq!(derive_category(&[]), None);
+    }
+
+    #[test]
+    fn fu_b04_a_ticket_without_category_or_categorized_skills_is_general() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = write_map(dir.path(), ONE_ROW, &[("a.md", &c1(GOOD))]);
+        let item = read(&p, dir.path()).unwrap().items.remove(0);
+        assert_eq!(item.task.category, Some(Category::General));
+        assert!(item.category_defaulted);
+    }
+
+    fn labelled(name: &str, categories: &[Category]) -> Teammate {
+        let mut t = Roster::builtin().unwrap().get(name).unwrap().clone();
+        t.categories = categories.to_vec();
+        t
+    }
+
+    fn labelled_selector() -> Selector {
+        let mut roster = Roster::builtin().unwrap();
+        roster.insert_for_test(labelled("rust-developer", &[Category::Rust]));
+        roster.insert_for_test(labelled("backend-developer", &[Category::Backend]));
+        selector_with(roster)
+    }
+
+    const RUST_TEXT: &str = "# 01: Add a Rust crate\n\n## Goal\n\nAdd a Rust crate to the cargo workspace, test first with cargo test and cargo clippy.\n";
+
+    fn view<'a>(category: Option<Category>, primary: Option<&'a str>) -> TicketView<'a> {
+        TicketView {
+            text: RUST_TEXT,
+            category,
+            skills: &[],
+            kind: Some(WorkKind::Feature),
+            primary,
+        }
+    }
+
+    fn sample(category: Category, persona: &str, outside: bool, hint: Option<&str>) -> Shortlist {
+        Shortlist {
+            category,
+            unlabelled_hint: hint.map(str::to_string),
+            persona: Some(persona.into()),
+            outside,
+            picks: vec![
+                Pick {
+                    name: "staff-engineer".into(),
+                    score: 12.0,
+                },
+                Pick {
+                    name: "refactor-guru".into(),
+                    score: 9.44,
+                },
+            ],
+            generic: Some("sonnet".into()),
+        }
+    }
+
+    #[test]
+    fn fu_b06_the_shortlist_line_has_the_exact_format() {
+        let plain = sample(Category::Rust, "rust-developer", false, None);
+        assert_eq!(
+            plain.line("01"),
+            "01 [rust] persona: rust-developer | shortlist: staff-engineer (12.0), refactor-guru (9.4) | generic: sonnet"
+        );
+        let outside = sample(Category::Product, "backend-developer", true, None);
+        assert_eq!(
+            outside.line("T-4"),
+            "T-4 [product] persona: backend-developer (outside category product) | shortlist: staff-engineer (12.0), refactor-guru (9.4) | generic: sonnet"
+        );
+        let mut warned = sample(Category::General, "sonnet", false, Some("rust"));
+        warned.picks.clear();
+        warned.generic = None;
+        assert_eq!(
+            warned.line("03"),
+            "03 [general] WARN: no **Category:** or **Skills:** (hint: rust) | persona: sonnet | shortlist: none | generic: none"
+        );
+    }
+
+    #[test]
+    fn fu_b06_the_shortlist_holds_in_category_teammates_and_the_cheapest_generic() {
+        let list =
+            labelled_selector().shortlist(&view(Some(Category::Rust), Some("rust-developer")));
+        assert_eq!(list.category, Category::Rust);
+        assert_eq!(list.unlabelled_hint, None);
+        assert_eq!(
+            list.picks.first().map(|p| p.name.as_str()),
+            Some("rust-developer"),
+            "{list:?}"
+        );
+        assert!(
+            list.picks.iter().all(|p| p.name == "rust-developer"),
+            "{list:?}"
+        );
+        assert_eq!(list.generic.as_deref(), Some("sonnet"));
+        assert!(!list.outside);
+        let report = TicketView {
+            kind: Some(WorkKind::Report),
+            ..view(Some(Category::Rust), None)
+        };
+        let list = labelled_selector().shortlist(&report);
+        assert_eq!(
+            list.picks,
+            Vec::new(),
+            "an implementation teammate fits no report"
+        );
+        assert_eq!(
+            list.generic, None,
+            "no generic of the ladder has a report phase"
+        );
+    }
+
+    #[test]
+    fn fu_b06_a_ticket_with_no_category_and_no_skills_gets_a_warning_hint() {
+        let list = labelled_selector().shortlist(&view(None, Some("sonnet")));
+        assert_eq!(list.category, Category::General);
+        let hint = list
+            .unlabelled_hint
+            .expect("a ticket with no labels has a hint");
+        assert!(hint == "none" || Category::parse(&hint).is_ok(), "{hint}");
+        let skills = ["tdd".to_string()];
+        let named = TicketView {
+            skills: &skills,
+            ..view(None, Some("sonnet"))
+        };
+        assert_eq!(labelled_selector().shortlist(&named).unlabelled_hint, None);
+    }
+
+    #[test]
+    fn fu_b07_a_specialist_outside_the_category_is_noted_and_kept() {
+        let selector = labelled_selector();
+        let outside = selector.shortlist(&view(Some(Category::Rust), Some("backend-developer")));
+        assert!(outside.outside);
+        assert_eq!(
+            outside.outside_notice().as_deref(),
+            Some("persona backend-developer is outside category rust")
+        );
+        let generic = selector.shortlist(&view(Some(Category::Rust), Some("sonnet")));
+        assert_eq!(generic.outside_notice(), None);
+        let general = selector.shortlist(&view(Some(Category::General), Some("backend-developer")));
+        assert_eq!(general.outside_notice(), None);
+    }
+
+    fn rust_ticket(persona_line: &str) -> String {
+        format!("# 01: Add a Rust crate\n\n<!-- horch-ticket: 1 -->\n{persona_line}**Kind:** feature\n**Category:** rust\n**Check:** `true`\n**Own:** `src/a.rs`\n\n## Goal\n\nAdd a Rust crate to the cargo workspace.\n")
+    }
+
+    fn rust_map(dir: &Path, ticket: &str) -> PathBuf {
+        write_map(
+            dir,
+            "| # | Title |\n|---|---|\n| 01 | [A](a.md) |\n",
+            &[("a.md", ticket)],
+        )
+    }
+
+    #[test]
+    fn fu_b05_an_unknown_primary_or_fallback_persona_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = rust_map(
+            dir.path(),
+            &rust_ticket("**Persona:** primary `nobody`, fallback `ghost`\n"),
+        );
+        let problems = check(&p, dir.path()).unwrap().1;
+        let texts: Vec<String> = problems.iter().map(Problem::to_string).collect();
+        assert_eq!(
+            texts,
+            vec![
+                "tickets/a.md:4: ticket 1 names the primary persona 'nobody', which is not in the roster; list the teammates with horch teammates",
+                "tickets/a.md:4: ticket 1 names the fallback persona 'ghost', which is not in the roster; list the teammates with horch teammates",
+            ]
+        );
+        assert!(read(&p, dir.path()).is_err());
+        let p = rust_map(
+            dir.path(),
+            &rust_ticket("**Persona:** primary `rust-developer`, fallback `opus`\n"),
+        );
+        assert_eq!(check(&p, dir.path()).unwrap().1, Vec::<Problem>::new());
+    }
+
+    #[test]
+    fn fu_b07_the_map_keeps_an_outside_persona_and_records_the_notice() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = rust_map(
+            dir.path(),
+            &rust_ticket("**Persona:** primary `backend-developer`\n"),
+        );
+        let item = super::read(&p, dir.path(), &labelled_selector())
+            .unwrap()
+            .items
+            .remove(0);
+        assert_eq!(item.task.primary, "backend-developer");
+        assert_eq!(
+            item.shortlist.outside_notice().as_deref(),
+            Some("persona backend-developer is outside category rust")
+        );
+    }
+
+    #[test]
+    fn fu_b16_a_missing_persona_is_refused_with_the_candidates() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = rust_map(dir.path(), &rust_ticket(""));
+        let (_, problems) = super::check(&p, dir.path(), &labelled_selector()).unwrap();
+        let persona = problems
+            .iter()
+            .find(|p| {
+                p.problem
+                    .starts_with("the field block has no **Persona:** field")
+            })
+            .map(Problem::to_string)
+            .unwrap_or_else(|| panic!("{problems:?}"));
+        assert!(
+            persona.starts_with(
+                "tickets/a.md:3: the field block has no **Persona:** field; shortlist: "
+            ) && persona.contains("rust-developer (")
+                && persona.ends_with(" | generic: sonnet"),
+            "{persona}"
+        );
+        let unversioned = "# 01: Add a Rust crate\n\n**Category:** rust\n\n## Goal\n\nAdd a Rust crate to the cargo workspace.\n";
+        let p = rust_map(dir.path(), unversioned);
+        let err = format!(
+            "{:#}",
+            super::read(&p, dir.path(), &labelled_selector()).unwrap_err()
+        );
+        assert!(
+            err.contains("ticket 1 names no primary persona: add a **Persona:** line; shortlist: ")
+                && err.contains("rust-developer (")
+                && err.ends_with(" | generic: sonnet"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn fu_b16_the_auto_persona_path_picks_the_top_candidate_and_the_generic() {
+        let list = labelled_selector().shortlist(&view(Some(Category::Rust), None));
+        assert_eq!(
+            auto_persona(&list, true),
+            Some(("rust-developer".to_string(), Some("sonnet".to_string())))
+        );
+        assert_eq!(auto_persona(&list, AUTO_PERSONA_ENABLED), None);
+        let empty = Shortlist {
+            picks: Vec::new(),
+            ..list
+        };
+        assert_eq!(auto_persona(&empty, true), None);
     }
 }

@@ -7,7 +7,7 @@ description: Use when working with 2D-specific systems — TileMaps, parallax sc
 
 All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
 
-> **Related skills:** **godot-player-controller** for CharacterBody2D movement patterns, **godot-animation-system** for AnimatedSprite2D and sprite animation, **godot-physics-system** for collision shapes and raycasting, **godot-camera-system** for Camera2D follow and shake, **godot-shader-basics** for 2D shaders and post-processing, **godot-optimization** for rendering and draw call tuning.
+> **Related skills:** **godot-player-controller** for CharacterBody2D movement patterns, **godot-animation-system** for AnimatedSprite2D and sprite animation, **godot-physics-system** for collision shapes and raycasting, **godot-camera-system** for Camera2D follow and shake, **godot-shader-basics** for 2D shaders and post-processing, **godot-optimization** for rendering and draw call tuning, **godot-ai-navigation** for navigation baking on tile maps that change at runtime.
 
 ---
 
@@ -84,9 +84,11 @@ Vector2 screenPos = GetViewport().GetScreenTransform() * GetGlobalTransformWithC
 
 ## 2. TileMap System
 
-`TileMapLayer` (Godot 4.5+) is the modern API — one tilemap = one node = one layer. Drive painting with a `TileSet` resource (atlas + properties + physics + custom data). Use **terrain autotiling** for biome-aware tile selection, **scene collection tiles** for placing scene instances on tiles.
+`TileMapLayer` (Godot 4.3+) is the modern API — one tilemap = one node = one layer. Drive painting with a `TileSet` resource (atlas + properties + physics + custom data). Use **terrain autotiling** for biome-aware tile selection, **scene collection tiles** for placing scene instances on tiles.
 
 > See [references/tilemap.md](references/tilemap.md) for full TileSet setup, atlas / physics / terrain configuration, custom data on tiles, scene collection tiles, and the 4.5+ tile-collision-bump auto-merge fix.
+
+> See [references/tilemap-runtime.md](references/tilemap-runtime.md) when code changes a tile map while the game runs: batch writes, terrain painting from code, pattern stamps, per-cell state outside `TileData`, runtime overrides, collision and navigation after edits, and isometric Y-sort.
 
 ---
 
@@ -219,6 +221,9 @@ For pixel-art games, enable pixel snapping to prevent subpixel jitter:
 - [ ] `queue_redraw()` is called when custom drawing state changes
 - [ ] Collision shapes on tiles use the Physics Layer system, not manual CollisionShape2D nodes
 - [ ] Large transparent sprites are converted to MeshInstance2D on mobile/low-end targets
+- [ ] Runtime tile edits keep per-cell state (such as tile health) in a dictionary keyed by cell, never in the shared `TileData`
+- [ ] Code that raycasts in the same frame as a tile edit calls `update_internals()` first
+- [ ] A layer where the exact hit cell matters has `physics_quadrant_size = 1` (4.5+)
 
 ## Fleet additions
 

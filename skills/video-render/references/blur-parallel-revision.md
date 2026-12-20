@@ -70,6 +70,8 @@ node "<skill-dir>/scripts/render_frames.mjs" --scope-check timeline.json \
 
 ## Self-notes before the critic
 
+`video-critic`, `video-editor` and `video-animator` below are teammates of the horch roster (`horch teammates` lists them), not skills.
+
 Before the hand-off to `video-critic`, watch your own master and write
 `qa/self-notes.md`. Write at least 3 notes that a demanding director would
 give. Each note is 1 list item that starts with a film time:

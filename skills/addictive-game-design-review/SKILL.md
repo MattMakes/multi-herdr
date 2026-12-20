@@ -48,8 +48,8 @@ of a review are places where the loop is solved, and the ways the 6 patterns of 
   assumption. Each finding must serve this promise.
 
 If the `incremental-game-design` skill is in your skill list, its `scripts/scan_godot.py` reads the cost formulas and
-unlock signals of a Godot project, and its timing scripts play a model. Use them for the numbers of steps 2 and 3. If
-it is not there, read the numbers from the code and compute by hand, and mark each time as "estimated".
+unlock signals of a Godot project, and its timing scripts play a model. Use them for the numbers of steps 2 and 3. For
+another engine, or without that skill, read the numbers from the code and compute by hand, and mark each time as "estimated".
 
 ### 2. Map the game
 
@@ -168,7 +168,8 @@ each other, and which 1 change you would make if only 1 was possible.
 ### 7. Write the report
 
 Write to the file the task names, or `ai_docs/game-review/<game>/review.md` when it names none. Keep it outside the
-asset tree of the engine (`res://` in Godot). Use `references/report-template.md`. Reply with the path, the verdict in
+asset tree of the engine (`res://` in Godot). Use `references/report-template.md`, and check the report against its
+"Rules of the report" before you reply. Reply with the path, the verdict in
 1 line, the "do first" list, each check that is `not audited`, and your assumptions.
 
 ## Hand-offs
@@ -176,7 +177,8 @@ asset tree of the engine (`res://` in Godot). Use `references/report-template.md
 - **New numbers** (a cost curve, a wall, a reset): `game-design-incremental-specialist` and the
   `incremental-game-design` skill solve and prove them.
 - **Feedback and feel** (R-16): `game-design-juicer` and the `game-juice` skill.
-- **The build**: the build seats of the engine. Give them the finding, the test and the "keep" list.
+- **The build**: the build seats of the engine (Godot: `godot-gameplay-programmer`, Unreal: `ue-gameplay-engineer`,
+  else `sonnet-feature`). Give them the finding, the test and the "keep" list.
 
 ## References
 

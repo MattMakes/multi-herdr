@@ -14,6 +14,8 @@ rules:
     justification: record progress in the session ledger
   - pattern: '"horch", "skills", "read"'
     justification: read a catalog skill that the bundle does not hold
+  - pattern: '"horch", "skills", "search"'
+    justification: find the skills and teammates that match a task text
   - pattern: '"horch", "skills", "path"'
     justification: print a stable path to a bundled skill or its script
   - pattern: '"horch", "done"'
@@ -32,6 +34,8 @@ rules:
     justification: make, scratch or drop the worker's own worktree
   - pattern: '"horch", "ledger", "progress"'
     justification: record a milestone of the worker's task
+  - pattern: '"horch", "ledger", "step"'
+    justification: report 1 step of a skill the worker's task loaded
   - pattern: '"horch", "ledger", "status"'
     justification: read the board of the run
   - pattern: '"horch", "ledger", "show"'

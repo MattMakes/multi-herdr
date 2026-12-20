@@ -16,7 +16,9 @@ generator, from edited album tracks, or from an AI music web service.
    calmest and the most intense). Measure it against the targets and get approval.
 6. **Tune in small steps.** Change one level or pattern at a time. Measure each stem alone
    before a mix change; a stem can be far too quiet inside the mix. An onset detector reacts
-   strongly near its threshold, so add or remove single hits.
+   strongly near its threshold, so add or remove single hits. Check: each tuned stem meets its
+   row in the targets table of step 3 (tempo, spectral centroid, band energy shares, onset
+   rate) before step 7 renders all tracks.
 7. **Render all.** Use a time stretch that keeps pitch, normalize loudness, then encode. Check
    seams, clipping and DC offset on each file. Match loudness to the old set within a set
    tolerance (for example 1.5 LU).
@@ -28,6 +30,9 @@ generator, from edited album tracks, or from an AI music web service.
 11. **Verify the report.** Check every number in the notes with a script before you report.
     Check that edit scripts only read the source folder, and that no source audio is staged
     for commit.
+12. **Leave the listen pass open.** Write a listen checklist: each new track, the area or
+    fight where it plays, and what to listen for (the loop seam, a switch between cues of one
+    area, loudness next to the old set). Report the human listen pass as open, not as done.
 
 **AI music web service rules.**
 

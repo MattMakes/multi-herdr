@@ -435,6 +435,32 @@ pub fn stop_cancelled(
         .collect()
 }
 
+pub type Stopped = Vec<(String, Result<StopReport>)>;
+
+pub fn hold_and_stop(
+    store: &mut Store,
+    task_id: &str,
+    reason: &str,
+    panes: &dyn Panes,
+    procs: &dyn Processes,
+    opts: &StopOptions,
+) -> Result<(tasks::Task, Stopped)> {
+    let (held, holder) = store.immediate(|tx| {
+        let task = tasks::get(tx, task_id)?;
+        Ok((tasks::hold(tx, &task, reason)?, task.current_worker_id))
+    })?;
+    let why = format!(
+        "task held by the operator: {}",
+        held.held_reason
+            .as_deref()
+            .and_then(|r| r.strip_prefix(super::model::HeldReason::OPERATOR_PREFIX))
+            .unwrap_or_default()
+    );
+    let holders: Vec<String> = holder.into_iter().collect();
+    let stops = stop_cancelled(store, &holders, &why, panes, procs, opts);
+    Ok((held, stops))
+}
+
 #[cfg(test)]
 pub(crate) mod test_processes {
     use std::cell::RefCell;
@@ -1050,6 +1076,40 @@ mod tests {
         let t = tasks::get(s.conn(), &task).unwrap();
         assert_eq!(t.status, "queued");
         assert_eq!(r.requeued, Some(t.short()));
+    }
+
+    #[test]
+    fn fu_a02_a_hold_of_a_running_task_stops_its_worker_and_queues_it_held() {
+        let (_d, mut s) = open();
+        let id = worker(&mut s, 7);
+        let task = hold_task(&mut s, &id, &id, "running");
+        let procs = Scripted::new(true, true, true);
+        let (held, stops) =
+            hold_and_stop(&mut s, &task, "wait\nfor it", &NoPanes, &procs, &fast()).unwrap();
+        assert_eq!(held.status, "queued");
+        assert_eq!(held.held_reason.as_deref(), Some("operator: wait for it"));
+        assert_eq!(held.current_worker_id, None);
+        assert_eq!(stops.len(), 1);
+        let (stopped, report) = &stops[0];
+        assert_eq!(stopped, &id);
+        let report = report.as_ref().unwrap();
+        assert_eq!(report.requeued, None, "the hold is not a requeue");
+        assert_eq!(agent_steps(report), [(Some("TERM"), "sent")]);
+        assert_eq!(workers::get(s.conn(), &id).unwrap().status, "stopped");
+        assert_eq!(event_actors(&s, "requeued"), Vec::<String>::new());
+        assert_eq!(event_actors(&s, "blocked"), ["orchestrator"]);
+    }
+
+    #[test]
+    fn fu_a02_a_refused_hold_stops_no_worker() {
+        let (_d, mut s) = open();
+        let id = worker(&mut s, 7);
+        let task = hold_task(&mut s, &id, &id, "landing");
+        let procs = Scripted::new(true, true, true);
+        let err = hold_and_stop(&mut s, &task, "x", &NoPanes, &procs, &fast()).unwrap_err();
+        assert!(err.to_string().contains("landing"), "{err}");
+        assert!(procs.sent.borrow().is_empty());
+        assert_eq!(workers::get(s.conn(), &id).unwrap().status, "claiming");
     }
 
     #[test]

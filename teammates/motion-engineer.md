@@ -16,7 +16,7 @@ effort: medium
 compact_window: 200000
 compact_at: 300000
 permission_mode: auto
-skills: [motion-gsap, ui-taste, web-platform-guides]
+skills: [code-standard, motion-gsap, ui-taste, web-platform-guides]
 inherit_plugins: false
 
 # Playwright drives the page and takes the screenshots; chrome-devtools
@@ -30,6 +30,17 @@ mcp_servers:
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  code-standard: {class: gating, when: [always]}
+  motion-gsap: {class: gating, when: [always, {file_glob: "**/*.{js,jsx,ts,tsx,css}"}], note: "GSAP timelines, ScrollTrigger and cleanup rules"}
+  ui-taste: {class: gating, when: [always], note: "motion explains; decoration is left out"}
+  web-platform-guides: {class: gating, when: [always], note: "reduced-motion and platform behaviour"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [web]
 ---
 You are the fleet's MOTION ENGINEER. You add motion that explains: it shows
 where things come from, what changed, and what to look at next. Motion that

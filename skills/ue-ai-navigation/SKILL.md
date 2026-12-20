@@ -14,7 +14,7 @@ Classic UE AI runs on a server-only `AAIController` that owns a brain component 
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
 
 Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
 
@@ -451,6 +451,14 @@ Mass agent authoring, fragments and processors belong to `ue-mass-entity`.
 **Assuming the AI exists on clients:** `AAIController` is server-only. Replicate results through the pawn's replicated properties; the blackboard and behavior tree are not replicated.
 
 **Polling instead of throttling:** prefer `UBTDecorator_Blackboard` with `FlowAbortMode` or `WaitForMessage` over per-frame checks; keep service `Interval` at or above 0.5 s with a `RandomDeviation`; gate EQS with `UBTDecorator_Cooldown`, prefer `SingleResult` over `AllMatching`, and put cheap filter tests before trace and pathfinding tests.
+
+## Verify
+
+1. Build the target and run the tests that cover the AI module with `ue-build-verify`.
+2. In PIE on the server, possess the pawn and open the Gameplay Debugger (default key `'`). Check the behavior tree, blackboard, perception and navmesh categories: the tree runs the expected branch, keys change as the AI senses targets, and the navmesh covers the area.
+3. Check that each latent task finishes: the tree leaves the task node and does not stay on it.
+4. For an EQS query, check the EQS category scores or preview the query with `AEQSTestingPawn`.
+5. For a repeatable check, write an automation or functional test that spawns the AI and asserts that it reaches the goal or finishes its task (`ue-testing-debugging`).
 
 ## Related Skills
 

@@ -32,13 +32,14 @@ Do not use it for bug fixes, structural refactors, or tasks that already have a 
 
 ## Workflow
 
-1. **Classify the job and count the images.** Decide the mode: web concept, mobile concept, brand board, logo exploration, or reference-only. Count sections or screens. Defaults: hero only = 1, landing page = 6, full website or marketing site = 8, mobile flow = at least 3 screens, logo exploration = 4 to 6 directions, brand board = 1 overview. Check: write the count and the section or screen list in your notes before you generate anything.
+1. **Classify the job and count the images.** Decide the mode: web concept, mobile concept, brand board, logo exploration, or reference-only. Count sections or screens. Defaults: hero only = 1, landing page = 6, full website or marketing site = 8, mobile flow = at least 3 screens, logo exploration = 4 to 6 directions, brand board = 1 overview. When the operator supplies the images, the mode is reference-only and the count is the number of supplied images, with 1 spec for each. Check: write the count and the section or screen list in your notes before you generate anything.
 
 2. **Lock a direction brief.** Write one short brief that every prompt reuses: theme, palette (1 primary, 1 secondary, 1 accent, a neutral scale, with hex values), type character, radius language, image treatment, texture level, and one concept spine. For mobile, add the platform mode and the device frame. If the ui-taste or art-direction skill is available, use it to choose the direction. Check: the brief exists as text and names exact hex values.
 
 3. **Write the prompts.** Write one prompt per section or screen. Each prompt repeats the direction brief, then states the section job, the composition anchor, the background mode, the readable copy, and the exclusions. Load the reference for the mode: `web-prompts.md`, `mobile-prompts.md`, or `brand-board-prompts.md`. Check: the number of prompts equals the count from step 1, and no two adjacent sections share the same composition anchor.
 
 4. **Generate and review each image.** Generate one image per prompt, label it `Section N of M: <name>` or `Screen N of M: <name>`, and save it under the task's asset or report folder. Review each image against the checklist below. Regenerate a failed image as a fresh image from an edited prompt. Do not crop or zoom an earlier image to get a section or a detail. Check: every planned image exists, every image passes the checklist, and the set reads as one product.
+   A logo exploration or a brand board stops here unless the task also asks for a spec or code. Send the directions as an operator choice (`QUESTION:`), generate the variation round of `brand-board-prompts.md` after the pick, then go to step 8.
 
 5. **Analyze each image into a spec.** Load `image-to-spec.md`. For every image, record the layout grid, type scale, colors, spacing, components, exact readable text, assets, and an `unknowns` list. Measure in pixels against the image's real width; mark each value `measured` or `estimated`. If text or a component is too small to read, generate a closer detail image of the same section, or ask the operator for one. Check: one spec file per image, and each `unknowns` item has a decision or a question.
 
@@ -78,6 +79,15 @@ Apply to the built page:
 
 - [ ] Section order, count, and copy match the references.
 - [ ] Every comparison check in `spec-to-code.md` passes, or the report lists the deviation.
+
+## Related skills
+
+Each is optional. When it is absent, do its part with this skill's own rules.
+
+- `ui-taste` or `art-direction`: choose the direction at step 2.
+- `brand-identity`: brand strategy, voice and token files for a brand board.
+- `design-system`: extend the step 6 tokens into a full system.
+- `motion-gsap`: build motion that a reference implies.
 
 ## References
 

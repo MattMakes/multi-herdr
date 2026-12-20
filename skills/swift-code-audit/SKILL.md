@@ -38,18 +38,18 @@ Read the project's agent docs and README if present. They usually flag central s
 
 Run a build and extract every warning. This becomes the canonical input for the concurrency / deprecation portions of the audit — you should never have to *guess* whether concurrency warnings exist.
 
-Use the MobileBuildMCP build tool if it is connected (`build_sim`; `swift_package_build` for a Swift package, which needs the server's `swift-package` workflow); it returns structured diagnostics. Otherwise use `xcodebuild`:
+Use the MobileBuildMCP build tool if it is connected (`build_sim`; `swift_package_build` for a Swift package, which needs the server's `swift-package` workflow); it returns structured diagnostics. The server is connected when `build_sim` is in your tool list. If it is not there, or the call fails with a connection error, use `xcodebuild`:
 
 ```bash
 xcodebuild -project <Project>.xcodeproj -scheme "<Dev scheme>" -configuration Debug build 2>&1 \
   | grep -E "warning:" | sort -u
 ```
 
-Deduplicate (multi-target compilation produces duplicates) and bucket by root cause. If the build is incremental (returned in <2s), it likely skipped most files. Run `clean build` to get a complete warning set. If the project does not build, message the orchestrator with the first error and audit without the warning list; say so in §11.
+Deduplicate (multi-target compilation produces duplicates) and bucket by root cause. If the build is incremental (returned in <2s), it likely skipped most files. Run `clean build` to get a complete warning set. If the project does not build, message the orchestrator with the first error and audit without the warning list. Write in §11: "Compiler warnings: not captured. The build failed at `path:line`: <first error>." Pass A then works from source reading only. Mark each of its concurrency findings "(from source, no compiler warning)", and do not rate one High only because it would become an error in a future Swift mode.
 
 ### Step 3 — Run the three passes, one after another
 
-Do the passes yourself, in this order. Each pass has a focused checklist in `references/pass-checklists.md`. Finish one pass and write down its findings before you start the next.
+Do the passes yourself, in this order. Each pass has a focused checklist in `references/pass-checklists.md`. Finish one pass and write down its findings before you start the next. Before each pass, fill every `{PLACEHOLDER}` in its checklist from the table in the "Placeholder discovery" section of that file. Leave an optional placeholder blank only where the table allows it.
 
 - **Pass A — Concurrency & API modernity.** Input: the warnings captured in Step 2.
 - **Pass B — Dead code, duplication, refactor candidates.** Input: the hot-spot list and any known-stale files from the project docs.
@@ -66,6 +66,8 @@ Before writing the report, **open the cited lines for every Critical-flagged fin
 - The recommended fix is sensible.
 
 This step has caught hallucinated severity in prior runs. Demote or drop items that don't pan out. **Never propagate a Critical you haven't personally verified.**
+
+Then open the cited range of every High finding. Confirm that the lines exist and show the problem. Correct a wrong range, and demote a High whose lines do not show the problem.
 
 ### Step 5 — Synthesize the report
 
@@ -121,7 +123,7 @@ Aim for 50-80 distinct findings. Group similar occurrences under one heading if 
 - [ ] Every top-level section is numbered `## 1.` through `## 12.` and every finding is `### N.M <title>`.
 - [ ] Executive summary and Verification entries reference findings by §N.M; no `<N.M>` placeholders survived.
 - [ ] Every Critical and High finding has an exact line range.
-- [ ] Concurrency findings cross-reference the actual Step-2 warning list.
+- [ ] Concurrency findings cross-reference the actual Step-2 warning list, or §11 states that the build failed.
 - [ ] Every Critical finding has been verified by opening the cited file.
 - [ ] Findings are grouped by root cause (one annotation → many warnings = one finding).
 - [ ] The "What was NOT audited" section is explicit.

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate readiness record (C/readiness.json)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "created", "journeys_sha256", "timeout", "passed", "journeys"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "journeys_sha256": {
+      "description": "The SHA-256 of the journeys file bytes that readiness read.",
+      "$ref": "#/$defs/sha256"
+    },
+    "timeout": {"type": "integer", "minimum": 1, "maximum": 3600},
+    "passed": {"type": "boolean"},
+    "journeys": {"type": "array", "minItems": 1,"items": {"$ref": "#/$defs/journey"}}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "record": {"type": "string", "pattern": "^[CDK]/[^\\n\\r]+$(?!\\n)"},
+    "stage": {"enum": ["acquire", "capabilities", "graph", "triage", "status", "next"]},
+    "exit": {"type": ["integer", "null"]},
+    "detail": {"type": ["string", "null"]},
+    "journey": {
+      "type": "object",
+      "required": ["name", "source", "passed", "runs", "determinism", "probes"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$(?!\\n)"},
+        "source": {"type": "string", "minLength": 1},
+        "passed": {"type": "boolean"},
+        "runs": {"type": "array", "minItems": 2,"items": {"$ref": "#/$defs/run"}},
+        "determinism": {"$ref": "#/$defs/determinism"},
+        "probes": {"type": "array", "minItems": 5,"items": {"$ref": "#/$defs/probe"}}
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["task_id", "stages"],
+      "additionalProperties": false,
+      "properties": {
+        "task_id": {"type": ["string", "null"], "minLength": 1},
+        "stages": {"type": "array", "minItems": 6,"items": {"$ref": "#/$defs/stage_row"}}
+      }
+    },
+    "stage_row": {
+      "type": "object",
+      "required": ["stage", "expected", "exit", "result", "detail"],
+      "additionalProperties": false,
+      "properties": {
+        "stage": {"$ref": "#/$defs/stage"},
+        "expected": {"type": ["integer", "null"], "minimum": 0, "maximum": 255},
+        "exit": {"$ref": "#/$defs/exit"},
+        "result": {"enum": ["pass", "fail", "not-run"]},
+        "detail": {"$ref": "#/$defs/detail"}
+      }
+    },
+    "determinism": {
+      "description": "The comparison of the normalized records of the 2 runs. unknown names its reason.",
+      "type": "object",
+      "required": ["result", "reason", "records", "differences"],
+      "additionalProperties": false,
+      "properties": {
+        "result": {"enum": ["pass", "fail", "unknown"]},
+        "reason": {"$ref": "#/$defs/detail"},
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "sha256"],
+            "additionalProperties": false,
+            "properties": {"path": {"$ref": "#/$defs/record"}, "sha256": {"$ref": "#/$defs/sha256"}}
+          }
+        },
+        "differences": {"type": "array", "items": {"$ref": "#/$defs/record"}}
+      }
+    },
+    "probe": {
+      "type": "object",
+      "required": ["kind", "path", "stage", "result", "exit", "detail"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["tamper", "stale"]},
+        "path": {"$ref": "#/$defs/record"},
+        "stage": {"$ref": "#/$defs/stage"},
+        "result": {"enum": ["pass", "fail", "not-run", "unknown"]},
+        "exit": {"$ref": "#/$defs/exit"},
+        "detail": {"$ref": "#/$defs/detail"}
+      }
+    }
+  }
+}

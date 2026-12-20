@@ -31,7 +31,7 @@ Do not use it to build components (use the project's build workflow), to define 
 2. **Audit prior work and references.** List the traits of existing or previous pages that a new design would repeat by habit (hero posture, nav posture, card style, palette, section order). Turn them into a shell-ban list. Split each reference into borrowable dimensions with `references/storyboard.md` ("Reference decomposition").
    Check: the shell-ban list has at least 3 items, also when no history exists (ban the common defaults you would drift toward).
 
-3. **Choose the direction.** Shortlist 2 or 3 entries from the catalog below. For each, answer: which concrete visual quality solves this brief's problem; would it fit 3 unrelated briefs equally well (then it is too generic); am I picking it for its reputation. Pick one. Load only its file from `references/directions/`. When two candidates fit equally, pick by a stable hash of the project name, not by preference.
+3. **Choose the direction.** Shortlist 2 or 3 entries from the catalog below. For each, answer: which concrete visual quality solves this brief's problem; would it fit 3 unrelated briefs equally well (then it is too generic); am I picking it for its reputation. Pick one. Load only its file from `references/directions/`. When candidates fit equally, pick by a stable hash of the project name, not by preference: sort the tied file names, run `printf '%s' '<project name>' | cksum`, and take the entry at index (first number mod count of tied entries), counting from 0.
    Check: you can state the choice in one sentence that names a concrete quality (for example "monumental type and vast empty space, because the product sells scale").
 
 4. **Define the tokens.** Start from the direction file's token block and adapt it to the brand: color roles, type families and scale, spacing scale, radius, borders and shadows, imagery treatment, motion character (durations, easing, entrance vocabulary). Apply the floors in `references/perception.md`.
@@ -43,8 +43,10 @@ Do not use it to build components (use the project's build workflow), to define 
 6. **Write the direction contract.** Copy `references/direction-contract-template.md` to the project root as `DESIGN-DIRECTION.md` (or the path the brief names) and fill it. Keep it short: builders read it before every page.
    Check: `grep -nE '<[a-z-]+>|TODO|TBD' DESIGN-DIRECTION.md` returns nothing; the token block parses as CSS custom properties.
 
-7. **Hold the direction.** Report the contract path to the orchestrator. When a build is ready, review it with the checklist below and the contract's checks. Record each approved deviation in the contract's change log; reject unrecorded ones.
+7. **Hold the direction.** Report the contract path to the orchestrator. A build is ready when the orchestrator or the builder sends a `horch tell` message that names the page and its URL or path. Then review it with the checklist below and the contract's checks. Record each approved deviation in the contract's change log; reject unrecorded ones.
    Check: each review names the contract rule each finding breaks, with a screenshot, a measurement or a search result as evidence.
+
+A failed check sends you back to its own step: change the token, the storyboard or the contract, and run the same check again. Do not start the next step until the check passes.
 
 ## Rules
 

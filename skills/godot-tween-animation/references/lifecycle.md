@@ -47,6 +47,18 @@ tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 tween.set_pause_mode(Tween.TWEEN_PAUSE_BOUND)
 ```
 
+`TWEEN_PAUSE_BOUND` needs a bound node. `create_tween()` on a node binds
+that node. A tween from `get_tree().create_tween()` has no bound node until
+you call `bind_node()`:
+
+```gdscript
+var tree_tween := get_tree().create_tween().bind_node(self)
+```
+
+Without `bind_node()`, the tween ignores the node's pause and process mode
+and is not killed when the node is freed. When the bound node is freed, the
+tween is killed and `finished` never fires (measured on 4.7.2).
+
 ### Speed Scale
 
 ```gdscript

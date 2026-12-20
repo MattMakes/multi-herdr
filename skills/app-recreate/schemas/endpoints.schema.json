@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "endpoints.schema.json",
+  "title": "app-recreate API endpoints of the code, paired with recorded requests (C/endpoints.json)",
+  "description": "Contaminated material. It stays on C and crosses no wall.",
+  "type": "object",
+  "required": ["schema_version", "task_id", "captures", "endpoints", "recorded_only", "unresolved", "unread",
+               "unknowns", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "captures": {
+      "description": "Each web capture that the pairing read, with the SHA-256 of its bytes.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {"$ref": "#/$defs/capture"},
+          "sha256": {"$ref": "#/$defs/sha256"}
+        }
+      }
+    },
+    "endpoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["method", "base", "origin", "template", "sites", "status", "match_count", "matches"],
+        "additionalProperties": false,
+        "properties": {
+          "method": {"description": "null when the code does not state a literal method.",
+                     "enum": [null, "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]},
+          "base": {"enum": ["origin", "root", "unknown"]},
+          "origin": {"type": ["string", "null"]},
+          "template": {"type": "string", "minLength": 1},
+          "sites": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/site"}},
+          "status": {"enum": ["paired", "static_only"]},
+          "match_count": {"type": "integer", "minimum": 0},
+          "matches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["capture", "seq", "method", "path", "how"],
+              "additionalProperties": false,
+              "properties": {
+                "capture": {"$ref": "#/$defs/capture"},
+                "seq": {"type": "integer", "minimum": 1},
+                "method": {"type": "string"},
+                "path": {"type": "string"},
+                "how": {"enum": ["exact", "template"]}
+              }
+            }
+          }
+        }
+      }
+    },
+    "recorded_only": {
+      "description": "Recorded requests that pair with no endpoint of the code, grouped by method, origin and id template.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["method", "origin", "template", "count", "requests"],
+        "additionalProperties": false,
+        "properties": {
+          "method": {"type": "string"},
+          "origin": {"type": "string"},
+          "template": {"type": "string"},
+          "count": {"type": "integer", "minimum": 1},
+          "requests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["capture", "seq"],
+              "additionalProperties": false,
+              "properties": {"capture": {"$ref": "#/$defs/capture"}, "seq": {"type": "integer", "minimum": 1}}
+            }
+          }
+        }
+      }
+    },
+    "unresolved": {
+      "description": "Call sites whose URL the code builds at run time. Their endpoint is unknown.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "line", "shape", "source", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "file": {"type": "string", "minLength": 1},
+          "line": {"type": "integer", "minimum": 1},
+          "shape": {"$ref": "#/$defs/shape"},
+          "source": {"$ref": "#/$defs/source"},
+          "reason": {"enum": ["url-not-literal", "url-is-dynamic"]}
+        }
+      }
+    },
+    "unread": {
+      "description": "Files and scripts that a limit kept from the scan. Their call sites are unknown.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "source", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "file": {"type": "string", "minLength": 1},
+          "source": {"$ref": "#/$defs/source"},
+          "reason": {"enum": ["no-digest", "too-large", "total-limit"]}
+        }
+      }
+    },
+    "unknowns": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "summary": {
+      "type": "object",
+      "required": ["files_read", "scripts_read", "captures", "call_sites", "endpoints", "paired", "static_only",
+                   "recorded_only", "recorded_excluded", "unresolved", "unread", "sites_truncated"],
+      "additionalProperties": false,
+      "properties": {
+        "files_read": {"type": "integer", "minimum": 0},
+        "scripts_read": {"type": "integer", "minimum": 0},
+        "captures": {"type": "integer", "minimum": 0},
+        "call_sites": {"type": "integer", "minimum": 0},
+        "endpoints": {"type": "integer", "minimum": 0},
+        "paired": {"type": "integer", "minimum": 0},
+        "static_only": {"type": "integer", "minimum": 0},
+        "recorded_only": {"type": "integer", "minimum": 0},
+        "recorded_excluded": {"type": "integer", "minimum": 0},
+        "unresolved": {"type": "integer", "minimum": 0},
+        "unread": {"type": "integer", "minimum": 0},
+        "sites_truncated": {"type": "boolean"}
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "capture": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/capture\\.json$(?!\\n)"},
+    "shape": {"enum": ["fetch", "xhr", "client", "config"]},
+    "source": {"enum": ["tree", "script"]},
+    "site": {
+      "type": "object",
+      "required": ["file", "line", "shape", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "file": {"type": "string", "minLength": 1},
+        "line": {"type": "integer", "minimum": 1},
+        "shape": {"$ref": "#/$defs/shape"},
+        "source": {"$ref": "#/$defs/source"}
+      }
+    }
+  }
+}

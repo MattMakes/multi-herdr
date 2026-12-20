@@ -122,3 +122,25 @@ one costs power.
 0.0 to 1.0 (`-1.0` uses the device default). Android needs the `VIBRATE`
 permission in the export preset. Keep pulses short (10 to 40 ms for UI
 feedback) and give the player a setting to turn them off.
+
+## Verify on a real device
+
+An editor run or an emulator does not show battery drain, heat or an ANR.
+Run each check on a physical phone with the release export, unplugged.
+
+1. Record the start: on Android, `adb shell dumpsys battery` prints `level`
+   (percent) and `temperature` (tenths of a degree Celsius). On iOS, note
+   the battery percent in Settings.
+2. Play the busiest scene for 10 minutes, then record the same values.
+   Check: the battery drop and the temperature rise are in the notes, next
+   to the same numbers for the previous build.
+3. Leave a static menu open for 2 minutes with the Godot monitor
+   `Performance.TIME_FPS` printed to the log. Check: the frame rate is the
+   lowered menu rate, not the gameplay rate.
+4. Put the app in the background for 1 minute and resume it. Check: the
+   offline progress matches the wall clock, and the game did not run
+   frames while it was in the background.
+5. On Android, run `adb logcat` during a long load and a save. Check: no
+   `ANR in` line for the package.
+6. Turn on each sensor the game reads and confirm its getter returns a
+   value that is not zero when the phone moves.

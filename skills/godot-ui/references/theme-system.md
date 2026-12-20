@@ -1,7 +1,5 @@
 # Theme System
 
-Reference for `skills/godot-ui/SKILL.md` — Theme resources, StyleBoxFlat, font overrides, theme inheritance, per-node `theme_override_*` methods.
-
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---

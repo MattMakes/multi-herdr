@@ -32,6 +32,9 @@ settings values.
     never to the player's real save path.
 11. If you keep stamped reset copies and prune old ones, test the prune with copies made in
     the same second. Give each new stamp a value above the newest kept stamp.
+12. **Wire the store into the game, then run the full suite.** Run the store's failure-case
+    tests from step 2 against the wired game, then the full suite. Check: every failure-case
+    test passes, the full suite passes, and the player's real save path is unchanged (step 10).
 
 ## Save version migration
 

@@ -475,6 +475,111 @@ fn pr_pushes_opens_a_pull_request_and_archives_the_folder() {
     assert_eq!(column(&w, &path, "decision").as_deref(), Some("PR"));
 }
 
+fn origin_and_gh(w: &World) -> (PathBuf, PathBuf) {
+    let bare = w.top.join("remote.git");
+    git(
+        &w.top,
+        &["init", "--quiet", "--bare", &bare.to_string_lossy()],
+    );
+    git(
+        &w.root,
+        &["remote", "add", "origin", &bare.to_string_lossy()],
+    );
+    let gh = w.top.join("fake-gh");
+    let script = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\necho https://example.com/pr/7\n";
+    assert!(warm::write_warmed(&gh, script, &["warm"]).status.success());
+    (bare, gh)
+}
+
+fn feat_of_local_run(w: &mut World) -> (PathBuf, runs::Run) {
+    let path = feat(w);
+    let g = w.git.clone();
+    assert!(decide(w, &g, "feat", "KEEP", "").ok);
+    let root = w.root.clone();
+    let run = w
+        .store
+        .immediate(|tx| {
+            runs::create(
+                tx,
+                &root,
+                &NewRun {
+                    slug: "local".into(),
+                    base_branch: Some("main".into()),
+                    run_branch: Some("main".into()),
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+    w.store
+        .conn()
+        .execute(
+            "INSERT INTO worktree_modes (worktree_id, run_id, name) SELECT worktree_id, ?1, 'feat' FROM worktrees WHERE path = ?2",
+            (&run.run_id, path.to_string_lossy().to_string()),
+        )
+        .unwrap();
+    (path, run)
+}
+
+fn pr_reply(row: &Row) -> String {
+    format!(
+        "| ID | Worktree | Suggested | Decision | Direction |\n|---|---|---|---|---|\n| {} | {} | | PR | Ship it |\n",
+        row.id, row.name
+    )
+}
+
+#[test]
+fn fu_a10_pr_is_withheld_and_refused_for_a_worktree_of_a_local_only_run() {
+    let mut w = World::new();
+    let (bare, gh) = origin_and_gh(&w);
+    let (path, run) = feat_of_local_run(&mut w);
+    let g = w.git.clone();
+    let rows = rows(&w, &g);
+    let local = apply::local_only_runs(w.store.conn(), &rows).unwrap();
+    assert_eq!(local.iter().collect::<Vec<_>>(), [&run.run_id]);
+
+    let problems = reply::parse_with(&pr_reply(&rows[0]), &rows, true, &local)
+        .unwrap_err()
+        .problems;
+    assert!(problems[0].contains("local only"), "{problems:?}");
+
+    let decided = reply::parse(&pr_reply(&rows[0]), &rows, true).unwrap();
+    let evidence = w.top.join("evidence");
+    let env = Env {
+        git: &g,
+        root: &w.root,
+        evidence_root: &evidence,
+        gh: Some(&gh),
+        remote: Some("origin"),
+        primary: "opus",
+    };
+    let a = apply::apply(&mut w.store, &env, &rows, &decided)
+        .unwrap()
+        .remove(0);
+    assert!(!a.ok, "{}", a.line());
+    assert!(a.text.contains("local only"), "{}", a.text);
+    assert_eq!(git(&bare, &["for-each-ref"]), "");
+    assert!(path.exists());
+}
+
+#[test]
+fn fu_a10_a_run_with_a_remote_is_not_local_only() {
+    let mut w = World::new();
+    let (_path, run) = feat_of_local_run(&mut w);
+    w.store
+        .conn()
+        .execute(
+            "UPDATE runs SET remote = 'origin' WHERE run_id = ?1",
+            [&run.run_id],
+        )
+        .unwrap();
+    let g = w.git.clone();
+    let rows = rows(&w, &g);
+    assert!(apply::local_only_runs(w.store.conn(), &rows)
+        .unwrap()
+        .is_empty());
+}
+
 #[test]
 fn pr_is_not_offered_without_gh_or_without_a_remote() {
     let w = World::new();

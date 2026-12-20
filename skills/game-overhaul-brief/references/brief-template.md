@@ -30,6 +30,8 @@ Copy the block below to the plan folder of the run as `brief.md`. Replace each `
 
 ## Look and sound
 
+- Q1 changes the look, so stage 2 writes `design/look.md`: <yes or no>
+- The brief names sound, so stage 2 writes `design/sound.md`: <yes or no>
 - Style direction: <direction, or "the style the game has">
 - Reference images, for direction only: <paths>
 - Art families, 1 worker for each: <list>
@@ -57,7 +59,7 @@ Copy the block below to the plan folder of the run as `brief.md`. Replace each `
 | Stage | File |
 |---|---|
 | 1 Review | `review/gameplay.md`, `review/gaps.md`, `review/fun.md` |
-| 2 Design | `design/juice.md`, `design/look.md`, `design/sound.md`, `docs/specs/<slug>.md` |
+| 2 Design | `design/juice.md`, `design/look.md` (when its line above is yes), `design/sound.md` (when its line above is yes), `docs/specs/<slug>.md` |
 | 3 Balance proof | `balance/report.md` |
 | 4 Tickets | `docs/tickets/<slug>/MAP.md` |
 | 5 Build | commits on the run branch |

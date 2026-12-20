@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate behavior evidence record (C/evidence.json, written by recreate evidence)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "created", "sources", "behaviors", "no_evidence", "problems", "counts",
+               "ids"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["scope", "owner", "sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "scope": {"$ref": "#/$defs/scope"},
+          "owner": {"$ref": "#/$defs/text"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"}
+        }
+      }
+    },
+    "behaviors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["scope", "owner", "behavior", "basis", "confidence", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "scope": {"$ref": "#/$defs/scope"},
+          "owner": {"$ref": "#/$defs/text"},
+          "behavior": {"$ref": "#/$defs/text"},
+          "basis": {"enum": ["observed", "derived", "inferred", "unknown", "unlabeled"]},
+          "confidence": {"enum": ["high", "medium", "low", null]},
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "status"],
+              "additionalProperties": false,
+              "properties": {
+                "id": {"$ref": "#/$defs/text"},
+                "status": {"enum": ["found", "missing", "unchecked"]}
+              }
+            }
+          }
+        }
+      }
+    },
+    "no_evidence": {"type": "array", "items": {"$ref": "#/$defs/place"}},
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["scope", "owner", "problem", "detail"],
+        "additionalProperties": false,
+        "properties": {
+          "scope": {"$ref": "#/$defs/scope"},
+          "owner": {"$ref": "#/$defs/text"},
+          "behavior": {"$ref": "#/$defs/text"},
+          "problem": {"enum": ["missing-id", "unchecked-id", "dangling", "repeated", "too-many-ids",
+                               "observed-without-observation", "derived-without-evidence", "unreadable-draft"]},
+          "detail": {"$ref": "#/$defs/text"}
+        }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "required": ["observed", "derived", "inferred", "unknown", "unlabeled"],
+      "additionalProperties": false,
+      "properties": {
+        "observed": {"$ref": "#/$defs/count"},
+        "derived": {"$ref": "#/$defs/count"},
+        "inferred": {"$ref": "#/$defs/count"},
+        "unknown": {"$ref": "#/$defs/count"},
+        "unlabeled": {"$ref": "#/$defs/count"}
+      }
+    },
+    "ids": {
+      "type": "object",
+      "required": ["found", "missing", "unchecked"],
+      "additionalProperties": false,
+      "properties": {
+        "found": {"$ref": "#/$defs/count"},
+        "missing": {"$ref": "#/$defs/count"},
+        "unchecked": {"$ref": "#/$defs/count"}
+      }
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "count": {"type": "integer", "minimum": 0},
+    "scope": {"enum": ["capability", "unit"]},
+    "place": {
+      "type": "object",
+      "required": ["scope", "owner", "behavior"],
+      "additionalProperties": false,
+      "properties": {
+        "scope": {"$ref": "#/$defs/scope"},
+        "owner": {"$ref": "#/$defs/text"},
+        "behavior": {"$ref": "#/$defs/text"}
+      }
+    }
+  }
+}

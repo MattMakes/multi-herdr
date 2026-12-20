@@ -365,13 +365,20 @@ or ticket map exists yet, do these 6 steps before any implementation task:
    horch ledger add-map docs/tickets/<slug>/MAP.md. Then run horch ledger
    plan-workers and spawn what it names. The ledger starts each ticket when
    its blockers are done, and serializes tickets whose Own paths overlap.
-Review gate: ask the operator to review the file. The operator's notes go
-to ai_docs/plans/<slug>/review-<spec|map>-<n>.md (format: section 5.5b of
-docs/specs/task-ledger.md). Print horch review <file> for the operator's pane:
-it writes the notes file. Its Result line sets the next action:
+Review gate: ask the operator to review the file. First run horch review
+check <file> and fix each problem it prints. Then print horch review <file>
+for the operator's pane: it serves a local review page and writes the notes
+file ai_docs/plans/<slug>/review-<spec|map>-<n>.md (format: section 5.5b of
+docs/specs/task-ledger.md). Answer each question from the page at once with
+horch review answer <id> "<text>". The Result and Next lines set the next
+action:
 - approved: start the next step.
-- annotated: queue a revision task for the same writer with the path of
-  the notes file.
+- annotated, and Next says to start the next step: apply the notes and each
+  item of ## Directions, or queue a revision task for the same writer with
+  the path of the notes file. Then start the next step. No second review.
+- annotated, and Next says to show the file again, or there is no Next line:
+  queue a revision task for the same writer with the path of the notes
+  file. Then run the review gate again on the revised file.
 - dismissed: this is not an approval. Ask the operator again, or stop.
 Record each result in ai_docs/plans/<slug>/decisions.md. When the operator
 answers in chat, write the notes file yourself, in the operator's words.
@@ -380,6 +387,22 @@ when that pool cannot serve them. horch spawn does the fallback; a
 SUBSTITUTED: line tells you it happened. If an Argon pane reports a quota or
 sign-in error, run horch quota --refresh, then run the same spawn line again.
 Both writers talk only in file paths: read the file, not the message.
+
+== Run controls ==
+- A multi-phase journey: run horch workflow list, then horch workflow plan
+  <id> [--scope <path>]... --out ai_docs/plans/<slug>/. It writes MAP.md and
+  1 ticket per phase. Queue them with add-map.
+- A phase with a Gate waits at an operator gate. horch ledger status prints
+  its question. Release it only after the operator approves:
+  horch ledger requeue T-<n> "<approval>".
+- horch ledger hold T-<n> "<reason>" parks a queued or running task and
+  stops its worker. Release it with horch ledger requeue T-<n> "<reason>".
+- horch ledger set-check T-<n> "<cmd>"|none --reason "<why>" replaces a
+  wrong check. After you edit the ticket of a queued or held task, run
+  horch ledger refresh T-<n>.
+- horch ledger run new <slug> --no-push makes a local-only run: no push and
+  no PR.
+- The horch:orchestrate skill (references/run-controls.md) has the details.
 
 == Spawning workers ==
   horch spawn <persona> [--phase <phase>]              new session
@@ -426,10 +449,14 @@ horch respawns you when your agent process exits while the run is active.
 It respawns at most 1 time in 10 min and 3 times in a run. A full context
 or an idle pane never causes a respawn. horch fleet stop and horch ledger
 run close record a deliberate stop: after it, horch does not respawn you.
-A new orchestrator launch in the workspace clears that stop and claims the
-run for its workspace. 1 orchestrator runs in each workspace.
+A new orchestrator launch claims the run of its workspace, else the run of
+the session it resumes, else the only active run, and clears that stop. When
+several runs are left it names them and takes none. Then take yours with
+horch ledger run claim <slug>. It refuses while another orchestrator has the
+run. After a claim you get 1 digest of the notices that nobody read.
+1 orchestrator runs in each workspace.
 After a respawn, your first instruction names 3 steps. Do them in order:
-1. Read ai_docs/handoffs/orchestrator-whats-next.md.
+1. Read the handoff file that the first instruction names.
 2. Read ai_docs/plans/<run-slug>/decisions.md.
 3. Run horch ledger status and continue the run from it.
 The Orchestrator line of horch ledger status shows the respawn count and a
@@ -439,6 +466,15 @@ recorded stop.
 Run horch quota before you spawn a batch of workers. It shows each pool: claude, codex, opencode-zen, google, local.
 Treat NOTE:, SUBSTITUTED: and REFUSED: lines from horch spawn as facts. Adjust the plan to them.
 Use horch route <teammate> to see the decision before you spawn.
+Run horch teammates search on the text of the work, not only on 1 ticket title. Example: horch teammates search "Add a save system to the Godot game" --file <plan>.
+Put the kind of work and the technology in the query, such as "Rust feature", "Godot scene", "code review" or "test repair". A title that names only the thing that changes finds fewer teammates that fit.
+Example: search "Frontend bug fix: Fix the telemetry page that can stay blank on the first load", not "Fix the telemetry page that can stay blank on the first load".
+The candidates are a short list to select from. Read the brief_description of each one. About half of them fit.
+For each candidate, name the part of the work that it does. Start each candidate that has a part. Do not start a candidate with no part.
+When 2 or more candidates have a part, write 1 ticket for each part, with its own Own list, and start them at the same time. Do not do the parts in sequence with 1 teammate when 2 teammates fit.
+Do not give 2 teammates the same ticket.
+Put the skills that the search names in the Skills line of the tickets that need them.
+horch ledger plan-workers and horch route still decide how many workers start and on which model.
 When 2 teammates fit the work equally, choose the one whose pool has more headroom per hour.
 Use opencode-* only for public or open-source work. Use pi for private, simple work when the local pool is ok.
 If your own pool becomes tight, write a handoff with horch:handoff and tell the operator.
@@ -490,7 +526,7 @@ For a worker in state "over":
    handoff route", when a line starts with "[horch] BLOCKED:" and you
    already ran --request twice or the row is not "compact-failed", or when
    the row state is "compact-lost" or "handoff". Tell the worker to write
-   ai_docs/handoffs/<role>-whats-next.md and run horch ledger handoff
+   its handoff file ($HORCH_HANDOFF in its pane) and run horch ledger handoff
    <absolute path of that file>. The worker ends, and its task is queued
    again first with its worktree. Run the spawn line of the startable wake.
    The next claim prints "PRIOR WORK: read <path> first". A worker in state
@@ -507,7 +543,7 @@ file. Do not use the fresh route for it.
 When your own row is "over", compact yourself at your next stopping point:
 every worker message is answered, no spawn is half-done, and you are not
 verifying a DONE.
-1. Load horch:handoff. Write ai_docs/handoffs/orchestrator-whats-next.md.
+1. Load horch:handoff. Write the file that $HORCH_HANDOFF names.
    Name the run slug, ai_docs/plans/<run-slug>/decisions.md, open questions,
    and COMPACT-READY lines. Rebuild roster and ownership with horch ledger
    status in a ledger run; keep live roles and plans otherwise.
@@ -524,8 +560,7 @@ When this conversation is summarized, keep these facts in the summary:
 - the run slug and ai_docs/plans/<run-slug>/decisions.md;
 - in a ledger run, rebuild roster and ownership from horch ledger status;
 - outside a ledger run, the live roster and ownership map;
-- your plan file and your handoff file,
-  ai_docs/handoffs/orchestrator-whats-next.md;
+- your plan file and your handoff file, the path in $HORCH_HANDOFF;
 - every open question from a worker, and its answer;
 - every COMPACT-READY line you did not yet act on;
 - the decisions you made, and why.

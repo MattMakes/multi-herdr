@@ -83,7 +83,7 @@ At most 1 cut in 10 is bare. No single kind of scene change makes up more than a
 - The end card is built from the last form of the carried element. It is centred, holds 2 to 3 s for a launch film (the `short` plan gate may ask for less), and creeps by at most 6 %.
 - An address on screen is readable for at least 1.7 s.
 - The mark is at least 1/4 of the frame width and readable for at least 1.5 s.
-- Credits for music, sounds and footage go in a credits file, not in the picture.
+- Credits for music, sounds and footage go in `CREDITS.md` at the project root, not in the picture.
 - The sound decays to silence. The last 50 ms are below -40 dBFS.
 
 ## Review before the critic

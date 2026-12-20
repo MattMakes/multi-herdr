@@ -2,11 +2,13 @@
 
 ## Create
 
+A child's own `duration` overrides the default duration:
+
 ```javascript
 const tl = gsap.timeline({ defaults: { duration: 0.5, ease: "power2.out" } });
 tl.to(".a", { x: 100 })
   .to(".b", { y: 50 })
-  .to(".c", { autoAlpha: 0, duration: 0.3 });   // overrides the default duration
+  .to(".c", { autoAlpha: 0, duration: 0.3 });
 ```
 
 Children are appended one after another by default. A timeline's duration comes from its children; there is no `duration` var on the constructor.
@@ -31,15 +33,19 @@ The third argument of `.to()`, `.from()`, `.fromTo()`, `.add()`, `.set()` and `.
 | `"label"` | At a label (created if missing, at the end). |
 | `"label+=0.3"` | 0.3 s after a label. |
 
+In the sample, the subtitle starts 0.15 s after the title, and the CTA overlaps the end by 0.2 s:
+
 ```javascript
 tl.to(".title", { y: 0, autoAlpha: 1 })
-  .to(".subtitle", { y: 0, autoAlpha: 1 }, "<0.15")   // overlap: starts 0.15 s after the title
-  .to(".cta", { scale: 1, autoAlpha: 1 }, "-=0.2");    // overlaps the end by 0.2 s
+  .to(".subtitle", { y: 0, autoAlpha: 1 }, "<0.15")
+  .to(".cta", { scale: 1, autoAlpha: 1 }, "-=0.2");
 ```
 
 Overlap beats is the main tool for a fluid sequence. A strict one-after-another chain reads as slow and mechanical.
 
 ## Labels
+
+`tl.play("outro")` jumps to a label and plays. `tl.tweenFromTo()` pauses `tl` and returns a linear tween of its playhead:
 
 ```javascript
 tl.addLabel("intro", 0)
@@ -47,8 +53,8 @@ tl.addLabel("intro", 0)
   .addLabel("outro", "+=0.5")
   .to(".b", { autoAlpha: 0 }, "outro");
 
-tl.play("outro");                       // jump to a label and play
-tl.tweenFromTo("intro", "outro");       // pauses tl, returns a linear tween of its playhead
+tl.play("outro");
+tl.tweenFromTo("intro", "outro");
 tl.tweenTo("outro");
 ```
 

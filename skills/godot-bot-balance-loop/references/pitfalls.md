@@ -5,7 +5,7 @@ grouped by the method section they belong to, in `SKILL.md` or in a reference fi
 
 ## Summary: the costliest faults
 
-These 12 rows are the summary that `SKILL.md` shows in part. The sections below hold the full table.
+These 12 rows are the summary. `SKILL.md` shows 6 of them. The 9 sections below hold 94 rows, grouped by method section. Some summary rows appear there again in other words.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |

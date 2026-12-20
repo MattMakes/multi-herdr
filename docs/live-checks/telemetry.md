@@ -18,6 +18,11 @@ missing tool is `SKIP`. It writes under `.worktrees/_scratch/live-telemetry/`
 (a private `XDG_STATE_HOME` with a copy of the ledgers, the cost and usage
 JSON, the perf log). A full run takes about 6 minutes.
 
+The L10 perf test (`nfr_02_tick_budget`) asserts counts, not time: a cold tick
+holds at most 1 batch of new events, and a steady tick stores none. It prints
+the cold and steady times. The operator reads the limits of the L10 perf rows
+(cold start under 30 s, steady tick under 200 ms) from that printed output.
+
 Paid steps, each a 1-line task: **L6** starts 1 `sonnet` worker, **L8** starts 1
 `researcher` worker that the gate substitutes with `codex-sol`. L3 and L4 run
 the quota probes (no model session). **L7 sends `kill -9` to the shared live

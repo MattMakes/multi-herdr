@@ -25,7 +25,10 @@ The default path is **scan first, then one question**.
    `SceneTree` script that reads `project.godot`, `addons/*/plugin.cfg` and
    `export_presets.cfg` with `ConfigFile`, and prints one `key: value` line per
    fact. It needs no import and does not change the project. If there is no
-   engine, read the files by hand with the table below.
+   engine, or the script exits with `SCAN_ERROR:`, read the files by hand with
+   the table below. After a `SCAN_ERROR:`, first check that `project.godot`
+   exists in the folder you ran from: with no `project.godot`, report that to
+   the orchestrator instead of writing a context file.
 3. Do the file checks the script does not do (table below, "by hand" rows).
 4. Write `[unknown]` for every field no file proves. Never invent a genre, a
    target platform, a team rule or an architecture.
@@ -80,6 +83,11 @@ useful than a plausible invention.
 - Stamp the Godot version from the scan and the date at the top.
 - On a refresh, keep the sections the scan and the orchestrator did not
   revisit. Update the date.
+- Check the saved file against your notes before you report. Each value that
+  is not `[unknown]` must match a scan line, a by-hand check or the
+  orchestrator's reply. Change any other value to `[unknown]`. Then count the
+  unknowns in the saved file with `grep -o '\[unknown\]' .agents/godot-project-context.md | wc -l`
+  and report that number.
 - Report to the orchestrator: the path, the count of `[unknown]` fields, and
   the version. If `config/features` is newer than 4.7, say that the skills
   target 4.7 and that some advice may not apply.
@@ -160,3 +168,6 @@ useful than a plausible invention.
 - `godot-grill`: writes the decision records this file links.
 - `godot-csharp-godot`: applies when the language is C#.
 - `godot-testing`: applies with the framework recorded here.
+- `godot-gdextension`: applies when the scan finds `*.gdextension` files.
+- `godot-project-setup`: creates a new project. Run this skill after it, when
+  the project files exist.

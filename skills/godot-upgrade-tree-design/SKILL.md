@@ -5,7 +5,8 @@ description: Design, price and judge an incremental game's upgrade tree, skill t
 
 # Upgrade tree design: measure the tree with bots, judge it with people
 
-Target engine: **Godot 4.7**. The bundled scripts are Python and use the standard library only.
+Target engine: **Godot 4.7**. The scripts in the references are Python and use the standard library only. A
+bundled skill holds text only, so copy each script block into a file in the project once, and run it from there.
 
 An upgrade tree that is priced by hand drifts into walls, dead nodes and one dominant path, and nobody can say which
 upgrade matters. This method replaces the shipped tree, in a dev-only mode, with the simplest tree that still touches
@@ -72,15 +73,18 @@ contract exists.
 6. **Calibrate the price per chapter.** Fit 1 value per chapter in chapter order: `base` from the first chapter, then
    each stage multiplier from the chapter where that class arrives. Each try resumes from the chapter-start snapshot
    and stops when the next chapter opens. Run 5 tries at once (for example the value x 1/9, 1/3, 1, 3, 9), then 4
-   inside the bracket. Cut a try at a run or time cap, and mark it invalid on any script error line. Check: each
-   chapter is OK (within about 15 % of its target minutes), FAST or WALL. WALL means a fight gates the pace, which is
-   a finding for the designer, not a price to force. Sweep the growth factor 1 value at a time after that.
+   inside the bracket. Cut a try at a run or time cap, and mark it invalid on any script error line. When the owner
+   sets no cap, cut a try at 3 times the chapter's target minutes. Check: each chapter is OK (within about 15 % of
+   its target minutes), FAST or WALL. WALL means a fight gates the pace, which is a finding for the designer, not a
+   price to force. Sweep the growth factor 1 value at a time after that. Check: after each growth value, run the
+   chapter check again, and keep the value with the most OK chapters and no new WALL.
 7. **Run the sweep.** Size it from the smoke run: playthroughs x wall hours / parallel slots. The default set is a
    balanced baseline (all weights 1) on 3 seeds, 4 or 5 themes from the game's verbs, 1 leave-one-out policy per
    shared stat spoke, and 5 seeded random policies. Generate the set with `make_policies.py`
    (`references/script-make-policies.md`; copy the block into a file). Check: every trace exists, every log has 0
    script errors, and the baseline seed spread is known.
-8. **Probe each wall.** A wall is a boss with more failed tries than the owner allows (for example 3 or more).
+8. **Probe each wall.** A wall is a boss with more failed tries than the owner allows. When the owner sets no
+   number, a wall is 3 or more failed tries.
    Replay that try from its snapshot once per spoke with +1 and +3 levels (a probe, not a buy). Check: the baseline replay equals the original try. The spokes with
    the biggest health drop are the spike candidates for that point of the real tree.
 9. **Test a weaker player.** Run the top 3 policies with a seeded skill draw that misses fight verbs. A tree that
@@ -100,20 +104,25 @@ contract exists.
 
 ## Folded methods
 
-8 more methods are in `references/`; see References. A new or removed mechanic, verb, behaviour or cue is a
-proposal for the owner, not a build.
+8 more methods are in `references/`. Start one when its entry condition holds, at any point after step 7. A new or
+removed mechanic, verb, behaviour or cue is a proposal for the owner, not a build.
+
+| Start it when | Read |
+| --- | --- |
+| Someone asks for the best play style or buy order | `references/strategy-advocates.md` |
+| Global tuning must meet a stated fun target | `references/fun-band-sweep.md` |
+| Each upgrade needs a score from replays | `references/measured-buy-order.md` |
+| Nodes may be dead, walled, unfelt or unlike their text | `references/wing-audit.md` |
+| Currency but nothing to buy, or a node maxes out at once | `references/spend-gates.md` |
+| Each upgrade must show on screen and in sound | `references/upgrade-cues.md` |
+| People must play a build beside the bots | `references/human-playtest.md` |
+| A redesign or a new mechanic, verb or cue is asked for | `references/design-research.md` |
 
 ## Pitfalls
 
-The 5 most important rows. The full table is in `references/pitfalls.md`.
-
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| Every theme bought the same first spokes | A `level / weight` score ties at level 0 | Score `(level + 1) / weight`; break a tie by the higher weight |
-| No buy for hundreds of runs | Weight 0 on more than about 20 % of spokes; the cap share can never be met | Keep weights above 0, or report the deadlock as a finding of the cap rule |
-| A spoke takes levels with no effect | A game cap holds the derived stat | Close a spoke when 1 more level changes no derived stat; count it as at the cap; log the closing level |
-| About 100 levels sold in 1 shop | 1 price curve plus an income jump at a class unlock | A stage multiplier per unlocked class, fitted per chapter |
-| A clean trace, but no boss ever rose | A tool script failed to compile; the trace keys still filled | The smoke check proves key events; a `SCRIPT ERROR` line makes a try invalid |
+Read the table in `references/pitfalls.md` for its cause and fix when a run shows 1 of the 5 most common symptoms:
+every theme buys the same first spokes, no buy for hundreds of runs, a spoke takes levels with no effect, about 100
+levels sell in 1 shop, or a clean trace shows no boss ever rose.
 
 ## Artifacts
 
@@ -141,13 +150,6 @@ calibration drivers, the policy files, the report and the wall finder. The full 
 - `references/script-report.md`: `report.py` (step 10); read it to rebuild the report.
 - `references/script-test-report.md`: tests and fixtures of `report.py`.
 - `references/script-make-policies.md`: `make_policies.py` (step 7).
-- `references/strategy-advocates.md`: the best play style or buy order.
-- `references/fun-band-sweep.md`: global tuning against a fun target.
-- `references/measured-buy-order.md`: replays score each upgrade.
-- `references/wing-audit.md`: dead, walled or unfelt nodes.
-- `references/spend-gates.md`: currency but nothing to buy.
-- `references/upgrade-cues.md`: stat-keyed cues on screen and in sound.
-- `references/human-playtest.md`: people play a build.
-- `references/design-research.md`: redesign requests; the owner's call.
+- The 8 folded methods: the table in Folded methods.
 - `references/pitfalls.md`: the full pitfalls table.
 - `references/artifacts.md`: the full list of tools to build.

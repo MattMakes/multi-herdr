@@ -5,7 +5,6 @@ Reference for `skills/godot-responsive-ui/SKILL.md` — touch input, safe-area i
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 6. Mobile Considerations
 
 ### Touch Input
 
@@ -64,18 +63,24 @@ public partial class TouchHandler : Node
 
 Phones with notches, camera cut-outs, or rounded corners report a safe area rectangle. Place interactive UI elements inside it.
 
+`DisplayServer.get_display_safe_area()` returns the rectangle in screen pixels. On Android and iOS the game window fills the screen, so screen pixels and window pixels are the same. Only those 2 platforms implement it. Elsewhere it returns the usable rect of the screen (without the task bar), so skip the insets on desktop. With a stretch mode, a `MarginContainer` works in content units, not screen pixels: divide each inset by the stretch scale, the window width over the visible viewport width.
+
 **GDScript:**
 
 ```gdscript
 func _ready() -> void:
+    if not OS.has_feature("mobile"):
+        return
     var safe_area: Rect2i = DisplayServer.get_display_safe_area()
     var screen_size: Vector2i = DisplayServer.screen_get_size()
+    # Screen pixels per content unit of the stretched viewport
+    var scale: float = get_window().size.x / get_viewport().get_visible_rect().size.x
 
-    # Calculate insets (pixels from each edge)
-    var inset_left   := safe_area.position.x
-    var inset_top    := safe_area.position.y
-    var inset_right  := screen_size.x - (safe_area.position.x + safe_area.size.x)
-    var inset_bottom := screen_size.y - (safe_area.position.y + safe_area.size.y)
+    # Calculate insets (screen pixels from each edge), then convert to content units
+    var inset_left   := int(safe_area.position.x / scale)
+    var inset_top    := int(safe_area.position.y / scale)
+    var inset_right  := int((screen_size.x - (safe_area.position.x + safe_area.size.x)) / scale)
+    var inset_bottom := int((screen_size.y - (safe_area.position.y + safe_area.size.y)) / scale)
 
     # Apply to a MarginContainer wrapping all HUD content
     $SafeAreaMargin.add_theme_constant_override("margin_left",   inset_left)
@@ -89,13 +94,17 @@ func _ready() -> void:
 ```csharp
 public override void _Ready()
 {
+    if (!OS.HasFeature("mobile"))
+        return;
     Rect2I safeArea  = DisplayServer.GetDisplaySafeArea();
     Vector2I screen  = DisplayServer.ScreenGetSize();
+    // Screen pixels per content unit of the stretched viewport
+    float scale = GetWindow().Size.X / GetViewport().GetVisibleRect().Size.X;
 
-    int insetLeft   = safeArea.Position.X;
-    int insetTop    = safeArea.Position.Y;
-    int insetRight  = screen.X - (safeArea.Position.X + safeArea.Size.X);
-    int insetBottom = screen.Y - (safeArea.Position.Y + safeArea.Size.Y);
+    int insetLeft   = (int)(safeArea.Position.X / scale);
+    int insetTop    = (int)(safeArea.Position.Y / scale);
+    int insetRight  = (int)((screen.X - (safeArea.Position.X + safeArea.Size.X)) / scale);
+    int insetBottom = (int)((screen.Y - (safeArea.Position.Y + safeArea.Size.Y)) / scale);
 
     var margin = GetNode<MarginContainer>("SafeAreaMargin");
     margin.AddThemeConstantOverride("margin_left",   insetLeft);

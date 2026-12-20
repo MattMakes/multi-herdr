@@ -118,6 +118,13 @@ Install fills the new teammate's frontmatter. The persona body is
 5. `intake report --task T --gate-result "<the gate result>"`. The report
    records the repo gate only when you pass it.
 
+The source, its licence and its version go only in `docs/cleanroom/<name>/`.
+Install writes no attribution prose in `skills/README.md` or `CHANGELOG.md`.
+
+A sandboxed controller cannot run `cargo`. In the repo target it commits the
+skills and the registration as 2 commits, and an unsandboxed worker blesses
+the oracles and runs the tests.
+
 ### No answer yet
 
 If the mapping answer has not arrived at step 1: run step 1 without

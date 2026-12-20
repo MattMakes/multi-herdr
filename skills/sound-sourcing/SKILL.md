@@ -20,7 +20,8 @@ ffmpeg effects and the video pipeline's beat grid belong to the `video-audio` sk
 
 - `{{PY}}` = `~/.local/state/hark/venv/bin/python`. Run every script as `{{PY}} -I {{SKILL}}/scripts/<name>.py`.
 - The scripts need numpy, scipy and soundfile (and soxr and librosa for some steps). The hark venv Python has them all.
-- `{{HARK}}` = `skills/hark/scripts/hark`, the hark launcher (`{{HARK}} doctor` checks the install).
+- `{{HARK}}` = `{{SKILL}}/../hark/scripts/hark`, the hark launcher of the sibling `hark` skill folder. The path holds in
+  the repository, in a fleet skill bundle and in an installed skill folder. `{{HARK}} doctor` checks the install.
 - `{{SKILL}}` = this folder. `{{ROOT}}` = the film project root (`--root`, default `.`).
 - Every script prints `--help`. Every script has `--self-test` (generated fixtures, no network).
 
@@ -43,6 +44,11 @@ ffmpeg effects and the video pipeline's beat grid belong to the `video-audio` sk
 No 2 parallel agents write 1 file. Each role brief names the only paths the role may write. Fill every placeholder
 before you hand a brief to a sub-agent. The steps, commands per step, placeholders and thresholds are in
 [references/process.md](references/process.md).
+
+Without the right to spawn sub-agents (for example a fleet worker whose ticket does not grant `horch spawn`), run every
+role yourself, 1 at a time, in step order: the sourcing categories 1 after another, then each designer, then the 5
+critics. Read the role brief before each role, write only that role's paths, and finish its gate before the next role
+starts. Run each critic read-only, as if it were a fresh agent: write its issue list before you read the next lens.
 
 Step by step:
 

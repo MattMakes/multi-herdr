@@ -5,7 +5,7 @@ Reference for `skills/godot-csharp-signals/SKILL.md` — basic await, await with
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 5. Awaiting Signals
+## Awaiting Signals
 
 `ToSignal(source, SignalName.SignalName)` returns a `SignalAwaiter` that integrates with C#'s `async`/`await`. The method must be `async` and return `Task` (or `void` for fire-and-forget).
 
@@ -27,7 +27,7 @@ public async void StartCutscene()
 
 ### Await with returned values
 
-`SignalAwaiter` resolves to a `Godot.Collections.Array` containing the signal's parameter values.
+`SignalAwaiter` resolves to a `Variant[]` containing the signal's parameter values (the same type as the `AsTask` helper below returns).
 
 ```csharp
 public async void WaitForPlayerInput()

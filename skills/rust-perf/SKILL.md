@@ -7,7 +7,7 @@ description: Use when Rust code must get faster or use less memory, when a diff 
 
 A performance change is a claim, and a claim needs a number. Measure the current code, find where the time or memory goes, change one thing, and measure again with the same input. Keep a change only when the number moves by more than the noise. Most slow Rust code allocates too much or copies too much. Fix that first. Reach for `unsafe` last, and only with a benchmark that shows the gain.
 
-Use the benchmark and profiling tools that the repository already uses. Check their APIs (`criterion`, `divan`, `dhat`, `iai-callgrind` and others) with the docs tool you have, for the versions in `Cargo.lock`. Do not add a new benchmark crate inside an unrelated task.
+Use the benchmark and profiling tools that the repository already uses. Check their APIs (`criterion`, `divan`, `dhat`, `iai-callgrind` and others) for the versions in `Cargo.lock`: with a docs tool if you have one (for example context7), else in the locked source under `~/.cargo/registry/src/` or with `cargo doc -p <crate> --no-deps`. Do not add a new benchmark crate inside an unrelated task.
 
 ## When to use
 
@@ -15,6 +15,7 @@ Use the benchmark and profiling tools that the repository already uses. Check th
 - A diff says it improves speed but has no measurement.
 - A review finds `clone()`, `to_string()`, `to_vec()`, `collect()` or `format!` inside a loop or a per-frame function.
 - A diff adds `unsafe`, `get_unchecked` or a manual loop and says it is for speed.
+- A task changes `[profile.release]` or `[profile.bench]` settings (`lto`, `codegen-units`, `opt-level`, `target-cpu`) to gain speed. Follow the build settings checklist.
 
 ## Workflow
 
@@ -25,7 +26,7 @@ Use the benchmark and profiling tools that the repository already uses. Check th
    - With Criterion, run `cargo bench --bench <name> -- --save-baseline before` on the current code. After the change, run `cargo bench --bench <name> -- --baseline before`. Criterion prints the change and says whether it is above the noise.
    - Wrap inputs and results in `std::hint::black_box` so the optimizer cannot remove the work.
    - Use input that looks like production: the same sizes, the same shape. A benchmark on 10 items says little about 10 000.
-   - When no benchmark crate exists, a `#[test] #[ignore]` timing test with `std::time::Instant` and many runs is acceptable for a rough number. Say so in the report.
+   - When no benchmark crate exists, a `#[test] #[ignore]` timing test with `std::time::Instant` is acceptable for a rough number. Time at least 100 iterations per run, run it 5 times, and record the median and the spread. Say in the report that the number is rough.
    Check: 2 runs of the baseline on the same code give numbers within a few percent of each other.
 
 3. **Find where the cost is.** Do not guess.

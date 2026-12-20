@@ -25,6 +25,12 @@ An animation named exactly `RESET` holds the rest value of every animated proper
 
 At run time, return to rest by playing it: `anim_player.play(&"RESET")` followed by `anim_player.advance(0)` applies it at once. Add a track to `RESET` for every property that any other animation on the player animates.
 
+Keep `RESET` current when a new animation adds a property:
+
+- In the editor, leave **Create RESET Track(s)** checked in the dialog that opens when you insert the first key of a new track. The editor then adds the property to `RESET` with its current value.
+- For an animation built in code (next section), add the same track to `RESET` with the rest value as one key at time 0.
+- After a new animation is added, play `RESET` and confirm that every property the new animation changed returns to rest.
+
 ## Build an animation in code
 
 Procedural feedback (a bounce whose height depends on damage, a generated cutscene) can build an `Animation` at run time and add it to a library.

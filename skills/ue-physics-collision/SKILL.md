@@ -29,6 +29,9 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Friction, restitution, surface types | [Physical Materials](#physical-materials) |
 | Solver settings, substepping, CVars, physics-thread ticks | [Chaos Solver and Async Physics](#chaos-solver-and-async-physics) |
 | Replicated physics, resimulation, predictive interpolation | [Network Physics](#network-physics) |
+| `PhysicsCore`, `Chaos` and other Build.cs modules | [Module Dependencies](#module-dependencies) |
+| A call that no longer compiles or is marked deprecated | [Deprecated — do not use](#deprecated--do-not-use) |
+| Reviewing finished collision code for known pitfalls | [Common Mistakes](#common-mistakes) |
 
 ## Collision Channels and Profiles
 
@@ -490,6 +493,8 @@ PublicDependencyModuleNames.AddRange(new string[] {
 
 ## Related Skills
 
+- `ue-project-context` — creates `.agents/ue-project-context.md`, which the Context section reads
+- `ue-module-build-system` — Build.cs dependency lists for the modules in Module Dependencies
 - `ue-actor-component-architecture` — component creation, attachment, registration and lifecycle for shape and mesh components
 - `ue-character-movement` — `UCharacterMovementComponent` floor checks, capsule sweeps and step-up logic
 - `ue-networking-replication` — `DOREPLIFETIME`, replication conditions and RPCs for anything you send about a physics result

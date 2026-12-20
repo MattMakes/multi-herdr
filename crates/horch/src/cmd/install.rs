@@ -35,6 +35,7 @@ pub fn install(ctx: &RuntimeContext, dir: Option<&str>) -> Result<()> {
     super::taskledger_watch::restart_if_stale(ctx, &target);
 
     install_siblings(&source, &dir)?;
+    super::analyser::install(&source, &dir)?;
     let git = horch_core::taskledger::git::Git::new(&ctx.bins.harness.git);
     let roster = ctx
         .bins

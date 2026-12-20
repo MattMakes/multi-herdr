@@ -76,12 +76,9 @@ Every entry has 5 parts: when, procedure, why it is safe, limits, debt. For the 
 6. Check that every entry point, including each test `main`, runs the initialization before the first call.
 7. In the test, set the pointer to a fake. Set it back after the test.
 
-```text
-# before:  int store(Record r);
-# after:   int (*store)(Record r);          # same name, now a pointer
-#          int store_production(Record r);  # the old body
-#          at start-up:  store = store_production
-```
+Before: `int store(Record r);`.
+
+After: `int (*store)(Record r);` has the same name and is now a pointer. `int store_production(Record r);` is the old body. At start-up, `store = store_production`.
 
 **Why it is safe:** in C a call through a pointer has the same syntax as a direct call, so no call site changes. The build reports each body that still uses the old name.
 

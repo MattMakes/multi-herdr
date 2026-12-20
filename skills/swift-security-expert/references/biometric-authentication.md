@@ -16,8 +16,9 @@ OWASP MASTG explicitly fails any app relying solely on `evaluatePolicy` (test MA
 
 ### The Dangerous Pattern — Boolean Gate
 
+Avoid (dangerous): Trivially bypassable with Frida — do NOT use for security.
+
 ```swift
-// ❌ DANGEROUS: Trivially bypassable with Frida — do NOT use for security
 import LocalAuthentication
 
 func authenticateUser() {
@@ -116,8 +117,9 @@ func createBiometricAccessControl() throws -> SecAccessControl {
 
 ### Step 2 — Store a Secret Bound to Biometric Auth
 
+Prefer (secure): Secret is encrypted by Secure Enclave, released only on biometric match.
+
 ```swift
-// ✅ SECURE: Secret is encrypted by Secure Enclave, released only on biometric match
 func storeSecretWithBiometric(secret: Data, account: String, service: String) throws {
     let accessControl = try createBiometricAccessControl()
 
@@ -152,8 +154,9 @@ func storeSecretWithBiometric(secret: Data, account: String, service: String) th
 
 ### Step 3 — Retrieve the Secret (Biometric Prompt Appears Automatically)
 
+Prefer (secure): System presents biometric prompt; Secure Enclave gates decryption.
+
 ```swift
-// ✅ SECURE: System presents biometric prompt; Secure Enclave gates decryption
 func retrieveSecretWithBiometric(account: String, service: String) throws -> Data {
     let context = LAContext()
     context.localizedReason = "Authenticate to access your credentials"
@@ -214,8 +217,9 @@ The only legitimate use of `evaluatePolicy` is **non-security-critical UI gating
 
 Ties the keychain item to the **exact biometric enrollment** at time of storage. If the user adds a fingerprint, re-enrolls Face ID, or removes a biometric entry, the item becomes **permanently inaccessible**.
 
+Prefer: Strongest biometric binding — invalidates on enrollment change.
+
 ```swift
-// ✅ Strongest biometric binding — invalidates on enrollment change
 let access = SecAccessControlCreateWithFlags(
     nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
     .biometryCurrentSet, nil
@@ -256,8 +260,9 @@ let access = SecAccessControlCreateWithFlags(
 
 Flags can be combined with `.or` and `.and` conjunctions:
 
+Prefer: Strong biometric binding WITH passcode escape hatch.
+
 ```swift
-// ✅ Strong biometric binding WITH passcode escape hatch
 let access = SecAccessControlCreateWithFlags(
     nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
     [.biometryCurrentSet, .or, .devicePasscode], nil
@@ -272,8 +277,9 @@ This combination is practical for most production apps — strong biometric secu
 
 ### Incomplete Availability Check
 
+Avoid: Ignores WHY biometrics failed — user gets no guidance.
+
 ```swift
-// ❌ WRONG: Ignores WHY biometrics failed — user gets no guidance
 func checkBiometrics() -> Bool {
     let context = LAContext()
     var error: NSError?
@@ -283,8 +289,9 @@ func checkBiometrics() -> Bool {
 
 ### Complete Availability Evaluation
 
+Prefer: Evaluates every failure reason with actionable guidance.
+
 ```swift
-// ✅ CORRECT: Evaluates every failure reason with actionable guidance
 enum BiometricAvailability {
     case available(type: LABiometryType)
     case notEnrolled          // Hardware exists, no biometrics registered
@@ -320,8 +327,9 @@ func evaluateBiometricAvailability() -> BiometricAvailability {
 
 ### Graceful Degradation Flow
 
+Prefer: Degrades from biometric → passcode → password login.
+
 ```swift
-// ✅ Degrades from biometric → passcode → password login
 func authenticateWithGracefulDegradation() async throws -> Data {
     let availability = evaluateBiometricAvailability()
 
@@ -356,8 +364,9 @@ func authenticateWithGracefulDegradation() async throws -> Data {
 
 When using `.biometryCurrentSet`, detect enrollment changes proactively so your app can guide the user through re-enrollment rather than presenting a cryptic keychain error.
 
+Prefer: Detect biometric enrollment changes via domainState.
+
 ```swift
-// ✅ Detect biometric enrollment changes via domainState
 class BiometricEnrollmentMonitor {
     private let domainStateKey = "com.app.biometric.domainState"
 
@@ -476,8 +485,9 @@ class AuthViewModel: ObservableObject {
 
 For asymmetric key operations (signing, key agreement), combine Secure Enclave key generation with biometric access control via CryptoKit. The private key **never leaves the Secure Enclave** — all operations happen in hardware.
 
+Prefer: Secure Enclave P-256 key with biometric protection (WWDC 2019-709).
+
 ```swift
-// ✅ Secure Enclave P-256 key with biometric protection (WWDC 2019-709)
 let accessControl = SecAccessControlCreateWithFlags(
     nil,
     kSecAttrAccessibleWhenUnlockedThisDeviceOnly,

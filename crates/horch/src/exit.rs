@@ -1,4 +1,5 @@
 use horch_core::memory::model::MemoryError;
+use horch_core::skill_graph::SkillGraphValidationError;
 
 pub const SUCCESS: u8 = 0;
 pub const FAILURE: u8 = 1;
@@ -22,5 +23,11 @@ pub fn memory_hint(refusal: &MemoryError) -> Option<&'static str> {
             Some("the operator turns memory on with: horch memory session on")
         }
         _ => None,
+    }
+}
+
+pub fn for_skill_graph(error: &SkillGraphValidationError) -> u8 {
+    match error {
+        SkillGraphValidationError::Invalid { .. } => FAILURE,
     }
 }

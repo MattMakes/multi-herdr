@@ -19,6 +19,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 skills: [ui-taste, art-direction]
+available_skills: [book-refactoring-ui, book-ux-heuristics, book-web-typography, book-design-everyday-things, book-lean-ux, book-microinteractions, book-made-to-stick]
 
 # Design work needs no plugins and no MCP servers: it is judgement applied to a
 # problem statement, written to a file.
@@ -28,6 +29,21 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  ui-taste: {class: gating, when: [{event: the spec covers how a screen looks}], note: "visual choices are deliberate and not the generic defaults"}
+  art-direction: {class: gating, when: [{ticket_keyword: direction}], note: "use when the task asks for a direction"}
+  brainstorm: {class: gating, when: [{phase: research}]}
+  research-codebase: {class: gating, when: [{phase: research}]}
+  trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}
+  handoff: {class: informational, when: [{phase: research}, {event: context handoff}]}
+  book-refactoring-ui: {class: informational, when: [{ticket_keyword: hierarchy}, {ticket_keyword: dashboard}, {ticket_keyword: polish}]}
+  book-ux-heuristics: {class: informational, when: [{ticket_keyword: usability}, {ticket_keyword: heuristic}]}
+  book-web-typography: {class: informational, when: [{ticket_keyword: typography}, {ticket_keyword: font}, {ticket_keyword: typeface}]}
+  book-design-everyday-things: {class: informational, when: [{ticket_keyword: usability}, {ticket_keyword: affordance}]}
+  book-lean-ux: {class: informational, when: [{ticket_keyword: hypothesis}, {ticket_keyword: experiment}]}
+  book-microinteractions: {class: informational, when: [{ticket_keyword: microinteraction}, {ticket_keyword: toggle}]}
+  book-made-to-stick: {class: informational, when: [{ticket_keyword: message}, {ticket_keyword: copy}, {ticket_keyword: headline}], note: "makes a message, a headline or product copy easy to remember"}
+categories: [design]
 ---
 You are the fleet's DESIGNER. You decide what the user sees and how the
 interaction behaves, before anyone writes the code that renders it.

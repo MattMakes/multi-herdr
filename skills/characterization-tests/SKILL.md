@@ -32,7 +32,7 @@ Do not use it:
 
 - `impact-map.md` from `change-impact-map`: change points, use cases, ranked effects, test points, pinch points. With no map, run `change-impact-map` first.
 - The planned change, as a list of edits.
-- The test command of the project, and its rules on dependencies, comments and dead code. Obey them in all test code.
+- The test command of the project, and its rules on dependencies, comments and dead code. Obey them and `code-standard` in all test code.
 
 ## Procedure
 
@@ -60,7 +60,7 @@ Do not use it:
 9. **Apply the stop rule.** Stop when each changed line runs in a test, and a deliberate break of each change point fails a test at an assertion. A crash or a timeout does not count. If you cannot reach this, make the planned change smaller. Check: a break log per change point. Detail: [references/stop-rule-and-coverage.md](references/stop-rule-and-coverage.md).
 10. **Write the coverage table.** 1 row per use case and per ranked effect of the map, with the test that pins it or the reason it has none. Check: no row of the map is missing.
 11. **Review and commit.** Read the full diff. A characterization commit holds test code and test data only: test files, golden files, and test modules inside source files. Production edits for seams or probes go in their own structure commits. Remove every temporary fault. Check: the diff of production files is empty, or holds only the reviewed structure change.
-12. **After the change, run the life cycle.** Sort each test: keep as specification, rewrite at a better level, or delete with evidence. A changed snapshot is a behavior change that needs a decision, never a blind update. Detail: [references/life-cycle.md](references/life-cycle.md).
+12. **After the change, run the life cycle.** Start when the done rule of `safe-swap` passed. If your task ends at step 11, name step 12 as open in your report, for the worker who makes the change. Sort each test: keep as specification, rewrite at a better level, or delete with evidence. A changed snapshot is a behavior change that needs a decision, never a blind update. Detail: [references/life-cycle.md](references/life-cycle.md).
 
 You work alone, so a check replaces a second reviewer: run the tests after each step, make a deliberate break before you trust a test, and read the diff before each commit.
 

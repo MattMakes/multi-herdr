@@ -7,7 +7,7 @@ description: "Use when implementing decoupled communication between nodes — gl
 
 A global signal hub that lets unrelated nodes communicate without holding references to each other. All examples target Godot 4.3+ with no deprecated APIs.
 
-> **Related skills:** **godot-component-system** for direct signal communication between components, **godot-csharp-signals** for C#-specific signal patterns, **godot-dependency-injection** for alternative decoupling approaches, **godot-ability-system** for an EventBus usage example with ability events.
+> **Related skills:** **godot-component-system** for direct signal communication between components, **godot-csharp-signals** for C#-specific signal patterns, **godot-dependency-injection** for alternative decoupling approaches, **godot-ability-system** for an EventBus usage example with ability events, **godot-gdscript-advanced** for a timeout race on an `await` of a bus signal (see [references/connection-lifetime.md](references/connection-lifetime.md)), **godot-testing** for the choice of a test framework.
 
 ---
 
@@ -302,6 +302,8 @@ Use [GUT](https://github.com/bitwes/Gut) to verify both producer-side emission (
 
 See [references/testing.md](references/testing.md) for full producer-side and consumer-side test files plus a GUT-helper reference table.
 
+**No test framework in the project:** prove a bus event in a headless check instead. [references/inspecting-connections.md](references/inspecting-connections.md), section "Prove an emit in a headless check", gives a `SignalRecorder` that counts emits and keeps the last arguments; the check script awaits `process_frame` first and exits with `quit(1)` on a failure.
+
 ---
 
 ## 9. Checklist
@@ -314,7 +316,7 @@ See [references/testing.md](references/testing.md) for full producer-side and co
 - [ ] Complex payloads use a `Resource` subclass, not a raw `Dictionary`
 - [ ] No handler re-emits the same signal it just received (prevents infinite loops)
 - [ ] No event bus signal used where a direct parent-child call or signal is simpler
-- [ ] GUT tests cover both emission (producer) and reception (consumer) for critical signals
+- [ ] GUT tests cover both emission (producer) and reception (consumer) for critical signals; with no test framework, a headless `SignalRecorder` check proves each critical emit (section 8)
 - [ ] C# handlers verified to disconnect in `_ExitTree()` before merging
 
 ## Fleet additions

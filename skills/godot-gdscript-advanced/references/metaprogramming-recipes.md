@@ -58,11 +58,15 @@ func dispatch_mod_event(event_name: String, args: Array) -> void:
 ## 4. `call_deferred` for thread/signal safety
 
 ```gdscript
-# Inside a worker thread or a signal handler that may run during physics:
-func _on_collision(other: Node) -> void:
-    other.queue_free()       # NOT safe inside collision callback
-    queue_free.call_deferred()  # safe — runs on idle frame
+# Inside a collision callback, the physics server is flushing its queries:
+func _on_body_entered(other: Node) -> void:
+    other.free()                                  # NOT safe: frees the body during the flush
+    other.queue_free()                            # safe: deletes at the end of the frame
+    $CollisionShape2D.disabled = true             # NOT safe: changes physics state during the flush
+    $CollisionShape2D.set_deferred("disabled", true)  # safe: applied on the idle frame
 ```
+
+`queue_free()` is already deferred. The calls that need `call_deferred()` or `set_deferred()` in a collision callback are the ones that change physics state at once: `free()`, `add_child()` / `remove_child()` of a physics body, and changes to `disabled`, `monitoring` or collision layers. Godot reports these as "Can't change this state while flushing queries".
 
 ## 5. Callable lifecycle pitfall
 

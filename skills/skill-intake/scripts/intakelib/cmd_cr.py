@@ -130,21 +130,42 @@ def cmd_validate(a) -> int:
     return 1 if failed else 0
 
 
+def _scan_target(t, p: str) -> Path:
+    path = resolve(p)
+    if is_within(path, t.c) or not (is_within(path, t.d) or is_within(path, t.k)):
+        raise tasklib.TaskError(f"cr scan checks files in the drafts or clean root only: {path}")
+    return path
+
+
+def _finding(f: scan.Finding, locate: bool) -> dict:
+    out = {"check": f.check, "severity": f.severity}
+    return out if locate else {**out, "detail": evidence.escape(f.detail)}
+
+
+def _located(t, path: Path) -> dict:
+    leaks, located = scan.write_leaks(path, t)
+    return {"located": located, "leaks": str(leaks)}
+
+
+def _scan_one(t, path: Path, locate: bool) -> dict:
+    findings = scan.scan_file(path, t)
+    result = {"path": str(path), "passed": scan.passed(findings), "findings": [_finding(f, locate) for f in findings]}
+    return {**result, **_located(t, path)} if locate else result
+
+
+def _verdict(r: dict) -> str:
+    located = f", {r['located']} located" if "located" in r else ""
+    return f"{r['path']}: {'clean' if r['passed'] else 'LEAK'}{located}"
+
+
 def cmd_scan(a) -> int:
     t = tasklib.load(a.task)
-    results, bad = [], 0
+    results = []
     for p in a.paths:
-        path = resolve(p)
-        if is_within(path, t.c) or not (is_within(path, t.d) or is_within(path, t.k)):
-            raise tasklib.TaskError(f"cr scan checks files in the drafts or clean root only: {path}")
-        findings = scan.scan_file(path, t)
-        ok = scan.passed(findings)
-        results.append({"path": str(path), "passed": ok, "findings": [
-            {"check": f.check, "severity": f.severity, "detail": evidence.escape(f.detail)} for f in findings]})
-        _err(f"{path}: {'clean' if ok else 'LEAK'}")
-        bad += not ok
+        results.append(_scan_one(t, _scan_target(t, p), a.locate))
+        _err(_verdict(results[-1]))
     _out({"results": results})
-    return 1 if bad else 0
+    return 0 if all(r["passed"] for r in results) else 1
 
 
 def cmd_handoff(a) -> int:
@@ -246,7 +267,10 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     s = task_cmd("role", cmd_role, "set, clear or show the active role for the guard hook (plain mode)", required=False)
     s.add_argument("action", choices=["set", "clear", "show"])
     s.add_argument("role", nargs="?", choices=list(guard.ROLES))
-    task_cmd("scan", cmd_scan, "leakage-scan files headed for the clean side").add_argument("paths", nargs="+")
+    s = task_cmd("scan", cmd_scan, "leakage-scan files headed for the clean side")
+    s.add_argument("--locate", action="store_true",
+                   help="also write C/leaks/<stem>.txt: each field that shares a run or an identifier with the source")
+    s.add_argument("paths", nargs="+")
     task_cmd("handoff", cmd_handoff, "move approved drafts from D/drafts to K/handoff").add_argument("drafts", nargs="+")
     task_cmd("context", cmd_context, "write K/context.json from the preflight").add_argument(
         "--target", choices=targets.TARGETS, help="add the target rules the writer follows (spec 7.3)")

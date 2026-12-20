@@ -5,7 +5,6 @@ Reference for `skills/godot-gdscript-patterns/SKILL.md` — when `super()` is re
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 7. super() in Virtual Methods
 
 In Godot 4, overridden virtual methods (`_ready()`, `_process()`, `_physics_process()`, `_enter_tree()`, `_exit_tree()`, etc.) do **not** automatically call the parent implementation. You must call `super()` explicitly if the parent class has logic in that method.
 

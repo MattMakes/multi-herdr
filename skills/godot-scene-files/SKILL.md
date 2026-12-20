@@ -29,7 +29,9 @@ and command, is in `references/worked-example.md`.
 ## Inputs
 
 - `.agents/godot-project-context.md` (engine version, main scene). If it is
-  missing, send `QUESTION:` and ask for `godot-tech-lead`. Exception: a new
+  missing, send `QUESTION:` to the orchestrator and ask it to run the
+  `godot-tech-lead` teammate, which writes the file with the
+  `godot-project-context` skill. Exception: a new
   project has no context file yet. Use the engine version and the main scene
   that the brief names, and say so in your `DONE:` (`godot-build-verify`,
   "Inputs").
@@ -114,8 +116,11 @@ shape = SubResource("RectangleShape2D_jirdo")
 
 ## Prove the change: the scene check
 
-`references/worked-example.md` holds `scene_check.gd`. It loads each scene
-given after `--`, instantiates it, counts the nodes and tests every signal
+`references/worked-example.md` holds `scene_check.gd` (section 4) and
+`read_back.gd` (section 5) as code blocks, not as files of this skill. Copy
+each block once per worktree into `.godot/horch-home/scene_check.gd` and
+`.godot/horch-home/read_back.gd`. The scene check loads each scene given
+after `--`, instantiates it, counts the nodes and tests every signal
 connection:
 
 ```bash
@@ -150,6 +155,14 @@ Then run `godot-build-verify` (parse check, tests, smoke run) before `DONE:`.
 - [ ] Scene check exit 0, and 0 `ERROR:` or `WARNING:` lines for my scenes.
 - [ ] Changed property values read back as intended.
 - [ ] New `.uid` sidecars are in my commit.
+- [ ] Every changed `.tscn` and `.tres` file is in my commit, added by path.
+
+## Finish
+
+Commit the changed `.tscn` and `.tres` files and the new `.uid` sidecars by
+path, not with `git add -A`. Then `git status --short` must list no scene,
+resource or `.uid` file of this task. Do not commit the scripts in
+`.godot/horch-home/` unless the task asks to keep them.
 
 ## References
 
@@ -160,4 +173,6 @@ Then run `godot-build-verify` (parse check, tests, smoke run) before `DONE:`.
   sources.
 - `godot-build-verify`: the engine lookup, the `gd` helper, the parse check
   and the test run.
-- `godot-scene-organization`: how to split a game into scenes.
+- `godot-scene-organization`: load it when the task decides how to split a
+  game into scenes, or what becomes its own scene, before you build or edit
+  the files.

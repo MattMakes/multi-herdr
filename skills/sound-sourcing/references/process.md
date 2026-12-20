@@ -10,7 +10,7 @@ The lead fills every placeholder before a brief goes to a sub-agent. A sub-agent
 | placeholder | value |
 |---|---|
 | `{{PY}}` | the hark venv Python, `~/.local/state/hark/venv/bin/python` (numpy, scipy, soundfile, soxr, librosa, hark) |
-| `{{HARK}}` | the hark launcher, `skills/hark/scripts/hark` |
+| `{{HARK}}` | the hark launcher, `{{SKILL}}/../hark/scripts/hark` (the sibling `hark` skill folder) |
 | `{{SKILL}}` | this skill's folder |
 | `{{ROOT}}` | the film project root |
 | `{{CATEGORY}}`, `{{PREFIX}}` | the agent's category and its name prefix (`ui.`, `kb.`, `mo.`, `im.`, `am.`, `mu.`) |

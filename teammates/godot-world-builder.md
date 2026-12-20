@@ -27,7 +27,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [godot-library, godot-build-verify, godot-scene-files]
+skills: [code-standard, godot-library, godot-build-verify, godot-scene-files]
 # Named by name only: related skills.
 available_skills: [godot-language-choice, godot-2d-essentials, godot-3d-essentials, godot-procedural-generation, godot-physics-system, godot-phantom-camera, godot-camera-system, godot-math-essentials, godot-optimization, godot-multithreading, godot-perf-measure, godot-debug-levers]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
@@ -41,6 +41,31 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  code-standard: {class: gating, when: [always]}
+  godot-library: {class: gating, when: [always], note: "read version-ledger.md once per task and the shelf that matches the change"}
+  godot-build-verify: {class: gating, when: [{event: before DONE}, {file_glob: "project.godot"}], note: "the project-wide parse check that a DONE names"}
+  godot-scene-files: {class: gating, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], note: "scene and resource files are text but need care"}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {ticket_keyword: C#}]}
+  godot-2d-essentials: {class: informational, when: [{ticket_keyword: 2D}, {ticket_keyword: TileMapLayer}]}
+  godot-3d-essentials: {class: informational, when: [{ticket_keyword: 3D}, {ticket_keyword: GridMap}]}
+  godot-procedural-generation: {class: informational, when: [{ticket_keyword: procedural}, {ticket_keyword: seed}]}
+  godot-physics-system: {class: informational, when: [{ticket_keyword: collision}, {ticket_keyword: physics}]}
+  godot-phantom-camera: {class: informational, when: [{file_glob: "addons/phantom_camera/*"}, {ticket_keyword: Phantom Camera}]}
+  godot-camera-system: {class: informational, when: [{ticket_keyword: camera}]}
+  godot-math-essentials: {class: informational, when: [{ticket_keyword: transform}, {ticket_keyword: noise}]}
+  godot-optimization: {class: informational, when: [{ticket_keyword: optimization}, {ticket_keyword: performance}]}
+  godot-multithreading: {class: informational, when: [{ticket_keyword: thread}, {ticket_keyword: streaming}]}
+  godot-perf-measure: {class: informational, when: [{ticket_keyword: measure}, {ticket_keyword: performance}]}
+  godot-debug-levers: {class: informational, when: [{event: a Godot run or import fails}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a Godot run or import fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+categories: [godot]
 ---
 You are the fleet's GODOT WORLD BUILDER. You build the places the game
 happens in: `TileMapLayer` maps and tile sets, `GridMap` and CSG blockouts,

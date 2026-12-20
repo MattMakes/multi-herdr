@@ -17,10 +17,11 @@ use horch_core::taskledger::git::Git;
 use horch_core::taskledger::import;
 use horch_core::taskledger::map;
 use horch_core::taskledger::model::{
-    Actor, EventKind, ProgressSource, StepName, TaskKind, WorkKind, WorkerKind, WorkerStatus,
-    WorktreeMode, WorktreeStatus,
+    Actor, EventKind, ProgressSource, SkillStepReport, SkillStepStatus, StepName, TaskKind,
+    WorkKind, WorkerKind, WorkerStatus, WorktreeMode, WorktreeStatus,
 };
 use horch_core::taskledger::model::{FindingStatus, StopRequester, VerifyProfile, VERIFY_ENV};
+use horch_core::taskledger::orchestrator::By;
 use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::sql_words::word;
 use horch_core::taskledger::status;
@@ -32,7 +33,13 @@ use serde_json::Value;
 
 use super::sessionscmd::LegacyCommand;
 use super::taskledger_broker::{CommitArgs, ResolvedArgs};
+use super::taskledger_claim::{self, run_to_change};
 use crate::output;
+use horch::project::project_facts;
+use horch_core::skill_graph::render::render_trigger_list;
+use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
+use horch_core::skill_graph::search::{SearchRequest, Searcher};
+use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 
 pub const EXIT_NOT_COMPLETE: u8 = 1;
 
@@ -114,11 +121,42 @@ pub enum LedgerCommand {
         #[command(flatten)]
         run: RunArg,
     },
+    /// (orchestrator) Hold a queued or running task until horch ledger
+    /// requeue releases it. It leaves startable, plan-workers and the
+    /// heartbeat. A running task's worker is stopped by its recorded PIDs.
+    Hold {
+        task: String,
+        reason: String,
+        #[command(flatten)]
+        run: RunArg,
+    },
     /// Queue a held or cancelled task again (orchestrator). It keeps its
-    /// attempt history and gets the run's attempt limit anew.
+    /// attempt history and gets the run's attempt limit anew: attempt_floor
+    /// is set to its attempt count. It also releases an operator hold.
     Requeue {
         task: String,
         reason: String,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// Replace the check command of a task, or set it to none
+    /// (orchestrator). The check and recheck steps run again.
+    SetCheck {
+        task: String,
+        /// The new check command, or the word none.
+        command: String,
+        #[arg(long)]
+        reason: String,
+        /// The check timeout in seconds.
+        #[arg(long, value_name = "SECONDS")]
+        timeout: Option<u64>,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// Read the edited ticket file of a queued or held task again
+    /// (orchestrator).
+    Refresh {
+        task: String,
         #[command(flatten)]
         run: RunArg,
     },
@@ -213,11 +251,28 @@ pub enum LedgerCommand {
     Progress { text: String },
     /// (worker) Record a note; it counts as progress.
     Note { text: String },
-    /// Stop 1 worker by the PIDs and pane its row records. Takes only a
-    /// worker id or role: never a PID, a name or a pattern.
+    /// (worker) Report 1 step of a skill: done, skipped or blocked. It counts
+    /// as progress. A later report of the same step replaces the earlier one.
+    Step {
+        /// The skill id; a `horch:` prefix is allowed.
+        skill: String,
+        /// A step or topic id from the skill's logic graph.
+        step_id: String,
+        #[arg(long, default_value = "done")]
+        status: String,
+        #[arg(long)]
+        note: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stop workers by the PIDs and pane each row records. Takes only
+    /// worker ids or roles: never a PID, a name or a pattern. The last
+    /// argument is the reason, unless --reason gives it.
     Stop {
-        worker: String,
-        reason: String,
+        #[arg(required = true, num_args = 1.., value_name = "WORKER")]
+        targets: Vec<String>,
+        #[arg(long)]
+        reason: Option<String>,
         #[command(flatten)]
         run: RunArg,
         #[arg(long)]
@@ -375,6 +430,28 @@ pub enum RunCommand {
         #[arg(long)]
         check: Option<String>,
     },
+    /// Take a run whose orchestrator is gone, for the orchestrator of this
+    /// pane. Refuses while that orchestrator runs. Sends 1 digest of the
+    /// notices that nobody read.
+    Claim {
+        /// The run: an id or a slug.
+        run: String,
+        /// The operator knows that the old orchestrator is gone, and horch
+        /// cannot tell. Use it only after the operator says so. It never
+        /// takes a run from an orchestrator that runs.
+        #[arg(long)]
+        operator_says_gone: bool,
+    },
+    /// Every notice that the run wrote for its orchestrator, oldest first.
+    Notices {
+        /// The run: an id or a slug. Default: the 1 active run of this project.
+        run: Option<String>,
+        /// Only the notices from this time on (RFC 3339, UTC).
+        #[arg(long, value_name = "TIME")]
+        since: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Every run of this project.
     List {
         #[arg(long)]
@@ -400,6 +477,10 @@ pub struct NewRunArgs {
     /// exists.
     #[arg(long)]
     remote: Option<String>,
+    /// Keep the run local: no push and no PR, even when `origin` exists.
+    /// The `pr` finish step is dropped from the profile.
+    #[arg(long, conflicts_with = "remote")]
+    no_push: bool,
     /// The finish steps, comma-separated. Overrides `--verify`.
     #[arg(long, value_delimiter = ',')]
     steps: Vec<String>,
@@ -644,6 +725,9 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Cancel { .. }
             | C::Unblock { .. }
             | C::Requeue { .. }
+            | C::SetCheck { .. }
+            | C::Refresh { .. }
+            | C::Hold { .. }
             | C::Waive { .. }
             | C::Stop { .. }
             | C::Reap { .. }
@@ -661,6 +745,7 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Handoff { .. }
             | C::Progress { .. }
             | C::Note { .. }
+            | C::Step { .. }
     ) {
         Group::Worker
     } else {
@@ -758,6 +843,27 @@ fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -
     if let LedgerCommand::Requeue { task, reason, run } = command {
         return requeue_cmd(ctx, &mut store, &task, &reason, &run);
     }
+    if let LedgerCommand::SetCheck {
+        task,
+        command,
+        reason,
+        timeout,
+        run,
+    } = command
+    {
+        let change = CheckChange {
+            command: &command,
+            reason: &reason,
+            timeout,
+        };
+        return set_check_cmd(ctx, &mut store, &task, &change, &run);
+    }
+    if let LedgerCommand::Refresh { task, run } = command {
+        return refresh_cmd(ctx, &mut store, &task, &run);
+    }
+    if let LedgerCommand::Hold { task, reason, run } = command {
+        return hold_cmd(ctx, &mut store, &task, &reason, &run);
+    }
     if let LedgerCommand::Waive {
         task,
         finding,
@@ -765,16 +871,17 @@ fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -
         run,
     } = command
     {
-        return waive_cmd(ctx, &store, &task, &finding, &reason, &run);
+        return waive_cmd(ctx, &mut store, &task, &finding, &reason, &run);
     }
     if let LedgerCommand::Stop {
-        worker,
+        targets,
         reason,
         run,
         json: as_json,
     } = command
     {
-        return stop_cmd(ctx, &mut store, &worker, &reason, &run, as_json);
+        let (workers, reason) = stop_targets(targets, reason)?;
+        return stop_cmd(ctx, &mut store, &workers, &reason, &run, as_json);
     }
     if let LedgerCommand::Reap {
         worker,
@@ -846,7 +953,123 @@ fn worker_side_cmd(
     if let LedgerCommand::Note { text } = command {
         return progress(ctx, EventKind::Note, &text);
     }
+    if let LedgerCommand::Step {
+        skill,
+        step_id,
+        status,
+        note,
+        json: as_json,
+    } = command
+    {
+        let report = StepReport {
+            skill,
+            step_id,
+            status,
+            note,
+        };
+        return step_cmd(ctx, &mut store, &report, as_json);
+    }
     unreachable!("not a worker command")
+}
+
+struct StepReport {
+    skill: String,
+    step_id: String,
+    status: String,
+    note: Option<String>,
+}
+
+#[derive(Debug)]
+enum StepRefusal {
+    UnknownSkill {
+        skill: String,
+    },
+    UnknownStep {
+        skill: String,
+        step: String,
+        valid: Vec<String>,
+    },
+}
+
+impl std::fmt::Display for StepRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StepRefusal::UnknownSkill { skill } => write!(
+                f,
+                "'{skill}' is not in the skill catalog; list skills with horch skills"
+            ),
+            StepRefusal::UnknownStep { skill, step, valid } => write!(
+                f,
+                "'{step}' is not a step or topic of skill '{skill}'; valid ids: {}",
+                valid.join(", ")
+            ),
+        }
+    }
+}
+
+impl std::error::Error for StepRefusal {}
+
+fn graph_ids(
+    catalog: &SkillCatalog,
+    entry: &horch_core::skills::catalog::CatalogEntry,
+) -> Result<Option<Vec<String>>> {
+    let skill = entry.id.as_str();
+    let Some(found) = horch_core::skill_graph::logic_of(catalog, skill)
+        .with_context(|| format!("run horch skills graph check for skill '{skill}'"))?
+    else {
+        return Ok(None);
+    };
+    let logic = &found.logic;
+    let steps = logic.steps().map(|s| s.id.clone());
+    let topics = logic.topics.iter().map(|t| t.id.clone());
+    Ok(Some(steps.chain(topics).collect()))
+}
+
+fn checked_skill(catalog: &SkillCatalog, skill: &str, step: &str) -> Result<String> {
+    let skill = skill.strip_prefix("horch:").unwrap_or(skill);
+    let Some(entry) = catalog.lookup(skill) else {
+        return Err(StepRefusal::UnknownSkill {
+            skill: skill.to_string(),
+        }
+        .into());
+    };
+    match graph_ids(catalog, entry)? {
+        Some(valid) if !valid.iter().any(|id| id == step) => Err(StepRefusal::UnknownStep {
+            skill: skill.to_string(),
+            step: step.to_string(),
+            valid,
+        }
+        .into()),
+        _ => Ok(skill.to_string()),
+    }
+}
+
+fn step_cmd(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    report: &StepReport,
+    as_json: bool,
+) -> Result<ExitCode> {
+    let wid = worker_id(ctx)?;
+    let status = SkillStepStatus::parse(&report.status)?;
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let skill_id = checked_skill(&catalog, &report.skill, &report.step_id)?;
+    let step = tasks::NewSkillStep {
+        skill_id: &skill_id,
+        step_id: &report.step_id,
+        status,
+        note: report.note.as_deref(),
+    };
+    let saved = store.immediate(|tx| tasks::record_skill_step(tx, &wid, &step))?;
+    if as_json {
+        json(&saved)?;
+    } else {
+        output::println(&format!(
+            "Recorded step {} {}: {} (attempt {}).",
+            saved.skill_id, saved.step_id, saved.status, saved.attempt
+        ));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn done_exit(ctx: &RuntimeContext, summary: &str, unlanded: Option<&str>) -> Result<ExitCode> {
@@ -920,7 +1143,6 @@ fn plan_workers_cmd(
     as_json: bool,
 ) -> Result<ExitCode> {
     let r = resolve_run(ctx, store, run)?;
-    adopt_workspace(ctx, store, &r)?;
     let plan = tasks::plan_workers(store.conn(), &r.run_id)?;
     if as_json {
         json(&plan)?;
@@ -952,7 +1174,7 @@ fn fallback_cmd(
     reason: &str,
     run: &RunArg,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
         tasks::fallback(tx, &t, reason)
@@ -972,7 +1194,7 @@ fn cancel_cmd(
     reason: &str,
     run: &RunArg,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let herdr = HerdrPanes::new(ctx);
     let t = cancel_and_stop(store, &r, task, reason, &Stopper::real(&herdr))?;
     wake_dependents(ctx, store, &r, &t)
@@ -1032,7 +1254,13 @@ impl<'a> Stopper<'a> {
 }
 
 fn stop_holders(store: &mut Store, holders: &[String], reason: &str, s: &Stopper) -> Result<()> {
-    for (w, r) in stop::stop_cancelled(store, holders, reason, s.panes, s.procs, &s.opts) {
+    print_stopped(stop::stop_cancelled(
+        store, holders, reason, s.panes, s.procs, &s.opts,
+    ))
+}
+
+fn print_stopped(stops: stop::Stopped) -> Result<()> {
+    for (w, r) in stops {
         match r {
             Ok(report) => print_stop(&report, false)?,
             Err(e) => eprintln!(
@@ -1059,7 +1287,7 @@ fn unblock_cmd(
     run: &RunArg,
 ) -> Result<ExitCode> {
     orchestrator_only(ctx, store, "unblock")?;
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
         let b = tasks::resolve(tx, &r.run_id, from)?;
@@ -1079,7 +1307,7 @@ fn requeue_cmd(
     run: &RunArg,
 ) -> Result<ExitCode> {
     orchestrator_only(ctx, store, "requeue")?;
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
         tasks::requeue_by_operator(tx, &t, reason)
@@ -1089,15 +1317,80 @@ fn requeue_cmd(
     Ok(ExitCode::SUCCESS)
 }
 
+struct CheckChange<'a> {
+    command: &'a str,
+    reason: &'a str,
+    timeout: Option<u64>,
+}
+
+fn set_check_cmd(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    task: &str,
+    change: &CheckChange<'_>,
+    run: &RunArg,
+) -> Result<ExitCode> {
+    orchestrator_only(ctx, store, "set-check")?;
+    let r = run_to_change(ctx, store, run)?;
+    let command = Some(change.command.trim()).filter(|c| !c.eq_ignore_ascii_case("none"));
+    let evidence_root = tools(ctx).evidence_root;
+    let t = store.immediate(|tx| {
+        let t = tasks::resolve(tx, &r.run_id, task)?;
+        let t = tasks::set_check(tx, &t, command, change.reason)?;
+        if let Some(secs) = change.timeout {
+            finish::land::set_check_timeout(
+                &evidence_root,
+                &t.task_id,
+                std::time::Duration::from_secs(secs),
+            )?;
+        }
+        Ok(t)
+    })?;
+    output::println(&format!("{} check is now {}.", t.short(), t.check_label()));
+    if let Some(w) = t.current_worker_id.as_deref() {
+        let w = workers::get(store.conn(), w)?;
+        output::println(&format!(
+            "Run next: horch tell {} \"The check of {} is now {}. Run horch ledger finish again.\"",
+            w.role.as_deref().unwrap_or(&w.worker_id),
+            t.short(),
+            t.check_label()
+        ));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn refresh_cmd(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    task: &str,
+    run: &RunArg,
+) -> Result<ExitCode> {
+    orchestrator_only(ctx, store, "refresh")?;
+    let r = run_to_change(ctx, store, run)?;
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let t = store.immediate(|tx| {
+        let t = tasks::resolve(tx, &r.run_id, task)?;
+        tasks::refresh(tx, &t, &catalog)
+    })?;
+    let sha = t.ticket_sha.as_deref().unwrap_or_default();
+    output::println(&format!(
+        "{} reads its ticket again (sha256 {}): {}.",
+        t.short(),
+        &sha[..sha.len().min(12)],
+        t.title
+    ));
+    Ok(ExitCode::SUCCESS)
+}
+
 fn waive_cmd(
     ctx: &RuntimeContext,
-    store: &Store,
+    store: &mut Store,
     task: &str,
     finding: &str,
     reason: &str,
     run: &RunArg,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let pane = ctx.herdr.pane.as_ref().map(|p| p.as_str().to_string());
     let caller = worker_id_opt(ctx)
         .or_else(|| finish::codesweep::worker_in_pane(store.conn(), &r.run_id, pane.as_deref()));
@@ -1346,7 +1639,7 @@ struct ReopenTicket {
 
 fn reopen_plan(
     ctx: &RuntimeContext,
-    store: &Store,
+    store: &mut Store,
     finding: i64,
     ticket: ReopenTicket,
     run: &RunArg,
@@ -1354,7 +1647,7 @@ fn reopen_plan(
     let root = project_root(ctx)?;
     let cwd = ctx.paths.current_dir().unwrap_or_else(|_| root.clone());
     let path = ticket_path(&root, &ticket.file, &cwd)?;
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let f = import::get_finding(store.conn(), finding)?;
     let mut t = NewTask::work(&ticket_title(&root.join(&path)), &path, &ticket.primary);
     t.fallback = ticket.fallback;
@@ -1446,34 +1739,83 @@ fn dismiss_cmd(
     Ok(ExitCode::SUCCESS)
 }
 
+fn stop_targets(mut targets: Vec<String>, reason: Option<String>) -> Result<(Vec<String>, String)> {
+    let reason = match reason {
+        Some(r) => r,
+        None if targets.len() > 1 => targets.pop().unwrap_or_default(),
+        None => bail!(
+            "horch ledger stop needs a worker and a reason: horch ledger stop <worker>... \"<reason>\""
+        ),
+    };
+    Ok((targets, reason))
+}
+
 fn stop_cmd(
     ctx: &RuntimeContext,
     store: &mut Store,
-    worker: &str,
+    targets: &[String],
     reason: &str,
     run: &RunArg,
     as_json: bool,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
-    let w = workers::resolve(store.conn(), &r.run_id, worker)?;
+    let r = run_to_change(ctx, store, run)?;
+    let ids = targets
+        .iter()
+        .map(|t| workers::resolve(store.conn(), &r.run_id, t).map(|w| w.worker_id))
+        .collect::<Result<Vec<_>>>()?;
     let herdr = HerdrPanes::new(ctx);
-    let report = stop::stop_worker(
-        store,
-        &w.worker_id,
-        StopRequester::Orchestrator,
-        reason,
-        &herdr,
-        &stop::Os,
-        &stop::StopOptions {
-            grace: stop_grace(),
-            ..Default::default()
-        },
-    )?;
-    print_stop(&report, as_json)?;
-    if let Some(t) = &report.requeued {
-        super::taskledger_wake::nudge_startable(ctx, store, &r);
-        eprintln!("horch ledger: {t} is queued again.");
+    let opts = stop::StopOptions {
+        grace: stop_grace(),
+        ..Default::default()
+    };
+    let mut requeued = Vec::new();
+    let mut failed = None;
+    for id in &ids {
+        let stopped = stop::stop_worker(
+            store,
+            id,
+            StopRequester::Orchestrator,
+            reason,
+            &herdr,
+            &stop::Os,
+            &opts,
+        );
+        match stopped {
+            Ok(report) => {
+                print_stop(&report, as_json)?;
+                requeued.extend(report.requeued);
+            }
+            Err(e) => {
+                eprintln!("horch ledger: worker {id} was not stopped: {e:#}");
+                failed.get_or_insert(e);
+            }
+        }
     }
+    if !requeued.is_empty() {
+        super::taskledger_wake::nudge_startable(ctx, store, &r);
+        eprintln!("horch ledger: {} queued again.", requeued.join(", "));
+    }
+    failed.map_or(Ok(ExitCode::SUCCESS), Err)
+}
+
+fn hold_cmd(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    task: &str,
+    reason: &str,
+    run: &RunArg,
+) -> Result<ExitCode> {
+    orchestrator_only(ctx, store, "hold")?;
+    let r = run_to_change(ctx, store, run)?;
+    let task_id = tasks::resolve(store.conn(), &r.run_id, task)?.task_id;
+    let herdr = HerdrPanes::new(ctx);
+    let s = Stopper::real(&herdr);
+    let (t, stops) = stop::hold_and_stop(store, &task_id, reason, s.panes, s.procs, &s.opts)?;
+    output::println(&format!(
+        "{t} is held. Release it with horch ledger requeue {t} \"<reason>\".",
+        t = t.short()
+    ));
+    print_stopped(stops)?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1485,7 +1827,7 @@ fn reap_cmd(
     run: &RunArg,
     as_json: bool,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let w = workers::resolve(store.conn(), &r.run_id, worker)?;
     let herdr = HerdrPanes::new(ctx);
     let report = stop::reap(
@@ -1500,29 +1842,6 @@ fn reap_cmd(
     print_stop(&report.stop, as_json)?;
     super::taskledger_wake::after_reap(ctx, store, &r, &report);
     Ok(ExitCode::SUCCESS)
-}
-
-fn adopt_workspace(ctx: &RuntimeContext, store: &Store, run: &Run) -> Result<()> {
-    let (None, Some(ws), Some(_pane)) = (&run.workspace_id, &ctx.herdr.workspace, &ctx.herdr.pane)
-    else {
-        return Ok(());
-    };
-    let role = ctx.worker.as_ref().and_then(|w| w.role.as_deref());
-    if role.is_some_and(|r| r != "orchestrator") {
-        return Ok(());
-    }
-    let changed = store.conn().execute(
-        "UPDATE runs SET workspace_id = ?2 WHERE run_id = ?1 AND workspace_id IS NULL",
-        [&run.run_id, ws.as_str()],
-    )?;
-    if changed == 1 {
-        eprintln!(
-            "NOTE: run {} had no workspace. It now has workspace {}, so wakes go to the orchestrator of this workspace.",
-            run.slug,
-            ws.as_str()
-        );
-    }
-    Ok(())
 }
 
 fn no_runs_to_show(ctx: &RuntimeContext, store: &Store, arg: &RunArg) -> Result<bool> {
@@ -1567,8 +1886,8 @@ fn status_cmd(
         return print_no_runs(as_json);
     }
     let run = resolve_run(ctx, store, arg)?;
-    adopt_workspace(ctx, store, &run)?;
-    let report = status::report(store.conn(), &run)?;
+    let mut report = status::report(store.conn(), &run)?;
+    report.seat = taskledger_claim::status_line(ctx, store, &run)?;
     print_status(&report, as_json)
 }
 
@@ -1606,6 +1925,7 @@ fn show_task(store: &Store, t: &tasks::Task, as_json: bool) -> Result<ExitCode> 
     let events = status::events(conn, "task_id", &t.task_id)?;
     let attempts = workers::attempts_at(conn, &t.task_id)?;
     let blockers = tasks::blockers(conn, &t.task_id)?;
+    let skill_steps = status::list_skill_steps(conn, &t.task_id)?;
     if as_json {
         let own = tasks::files(
             conn,
@@ -1615,12 +1935,27 @@ fn show_task(store: &Store, t: &tasks::Task, as_json: bool) -> Result<ExitCode> 
         json(&serde_json::json!({
             "task": t, "events": events, "attempts": attempts,
             "blocked_by": blockers.iter().map(|b| b.short()).collect::<Vec<_>>(),
-            "own": own,
+            "own": own, "skill_steps": skill_steps,
         }))?;
     } else {
         print_task(t, &blockers, &attempts, &events);
+        print_skill_steps(&skill_steps);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn print_skill_steps(steps: &[SkillStepReport]) {
+    for s in steps {
+        let note = s
+            .note
+            .as_deref()
+            .map(|n| format!(" ({n})"))
+            .unwrap_or_default();
+        output::println(&format!(
+            "Step {} {}: {}{note}. Attempt {}, {}.",
+            s.skill_id, s.step_id, s.status, s.attempt, s.recorded_at
+        ));
+    }
 }
 
 fn print_task(
@@ -1773,7 +2108,7 @@ fn run_cmd(ctx: &RuntimeContext, store: &mut Store, command: RunCommand) -> Resu
             pr_declined,
             defer_memory_review,
         } => {
-            let r = resolve_run(ctx, store, &run)?;
+            let r = run_to_change(ctx, store, &run)?;
             let herdr = HerdrPanes::new(ctx);
             let s = Stopper::real(&herdr);
             let bypass = abandon.is_some() || defer_memory_review;
@@ -1783,9 +2118,25 @@ fn run_cmd(ctx: &RuntimeContext, store: &mut Store, command: RunCommand) -> Resu
             Ok(code)
         }
         RunCommand::Gate { run, check } => {
-            let r = resolve_run(ctx, store, &run)?;
+            let r = run_to_change(ctx, store, &run)?;
             gate_cmd(&tools(ctx), store, &r, check.as_deref())
         }
+        RunCommand::Claim {
+            run,
+            operator_says_gone,
+        } => {
+            let by = if operator_says_gone {
+                By::Operator
+            } else {
+                By::Command
+            };
+            taskledger_claim::claim_cmd(ctx, store, run, by)
+        }
+        RunCommand::Notices {
+            run,
+            since,
+            json: as_json,
+        } => taskledger_claim::notices_cmd(ctx, store, run, since.as_deref(), as_json),
         RunCommand::List { json: as_json } => list_runs(store, &root, as_json),
         RunCommand::New(args) => new_run_cmd(ctx, store, &root, args),
     }
@@ -1919,10 +2270,10 @@ fn new_run_cmd(
     a: NewRunArgs,
 ) -> Result<ExitCode> {
     let env = std::env::var(VERIFY_ENV).ok();
-    let steps = run_steps(&a.steps, a.verify, env.as_deref())?;
+    let steps = local_steps(run_steps(&a.steps, a.verify, env.as_deref())?, &a)?;
     let git = Git::new(&ctx.bins.harness.git);
     let is_repo = git.main_root(root).is_some();
-    let (run_branch, base, remote) = default_branches(&git, root, is_repo, &a);
+    let (run_branch, base, remote) = default_branches(&git, root, is_repo, &a)?;
     runs::refuse_opaque_id(&a.slug)?;
     runs::refuse_opaque_id(&run_branch)?;
     let workspace_id = super::sessionscmd::caller_workspace(ctx);
@@ -1932,10 +2283,14 @@ fn new_run_cmd(
         ..Default::default()
     };
     runs::refuse_a_2nd_workspace_run(store.conn(), root, &probe)?;
-    if is_repo {
+    let base_commit = if is_repo {
         run_branches(&git, root, &run_branch, base.as_deref(), remote.as_deref())?;
-    }
+        Some(git.rev(root, &run_branch)?)
+    } else {
+        None
+    };
     let new = NewRun {
+        base_commit,
         slug: a.slug.clone(),
         title: a.title.clone(),
         workspace_id,
@@ -1992,17 +2347,36 @@ fn parse_steps(steps: &[String]) -> Result<Vec<StepName>> {
         .collect()
 }
 
+fn local_steps(steps: Vec<StepName>, a: &NewRunArgs) -> Result<Vec<StepName>> {
+    if !a.no_push {
+        return Ok(steps);
+    }
+    if parse_steps(&a.steps)?.contains(&StepName::Pr) {
+        bail!("a --no-push run opens no PR, so --steps cannot name pr. Remove pr from --steps");
+    }
+    Ok(steps.into_iter().filter(|s| *s != StepName::Pr).collect())
+}
+
 fn default_branches(
     git: &Git,
     root: &Path,
     is_repo: bool,
     a: &NewRunArgs,
-) -> (String, Option<String>, Option<String>) {
+) -> Result<(String, Option<String>, Option<String>)> {
     let run_branch = (a.branch.clone()).unwrap_or_else(|| format!("fleet/{}", a.slug));
     let base = (a.base.clone()).or_else(|| is_repo.then(|| git.current_branch(root)).flatten());
-    let remote = (a.remote.clone())
-        .or_else(|| (is_repo && git.has_remote(root, "origin")).then(|| "origin".to_string()));
-    (run_branch, base, remote)
+    if let Some(x) = a.remote.as_deref().filter(|x| !git.has_remote(root, x)) {
+        bail!(
+            "--remote {x} is not a configured git remote of {}. --remote takes a remote name, not a path or a URL. Add the remote with git remote add <name> <url>, then pass --remote <name>",
+            root.display()
+        );
+    }
+    let remote = match a.no_push {
+        true => None,
+        false => (a.remote.clone())
+            .or_else(|| (is_repo && git.has_remote(root, "origin")).then(|| "origin".to_string())),
+    };
+    Ok((run_branch, base, remote))
 }
 
 fn stack_check_hint(root: &Path) -> Option<String> {
@@ -2026,8 +2400,8 @@ fn report_created(r: &Run) {
     ));
     if r.workspace_id.is_none() {
         eprintln!(
-            "horch ledger: warning: run {} has no workspace, because this command ran outside a herdr pane. Wakes go only to an orchestrator that runs a ledger command from its pane. Run horch ledger plan-workers in the orchestrator pane to record its workspace.",
-            r.slug
+            "horch ledger: warning: run {slug} has no workspace, because this command ran outside a herdr pane. Its wakes wait until an orchestrator takes it. Run horch ledger run claim {slug} in the orchestrator pane.",
+            slug = r.slug
         );
     }
 }
@@ -2072,6 +2446,11 @@ fn insert_run(
 ) -> Result<Run> {
     let pane = ctx.herdr.pane.as_ref().map(|p| p.as_str().to_string());
     let own = own_orchestrator_harness(ctx);
+    let workspace = new.workspace_id.as_deref();
+    let holder = workspace
+        .map(|ws| taskledger_claim::own_holder(ctx, ws))
+        .transpose()?
+        .flatten();
     store.immediate(|tx| {
         runs::refuse_a_2nd_workspace_run(tx, root, new)?;
         let r = runs::create(tx, root, new)?;
@@ -2099,10 +2478,16 @@ fn insert_run(
         )?;
         tx.execute(
             &format!(
-                "UPDATE workers SET status = {working}, started_at = spawned_at WHERE worker_id = ?1",
+                "UPDATE workers SET status = {working}, started_at = spawned_at,
+                    agent_pid = ?2, agent_started = ?3
+                 WHERE worker_id = ?1",
                 working = word(WorkerStatus::Working)
             ),
-            [&id],
+            rusqlite::params![
+                id,
+                holder.map(|h| h.pid as i64),
+                holder.and_then(|h| h.started).map(|s| s as i64)
+            ],
         )?;
         runs::set_orchestrator(tx, &r.run_id, &id)?;
         runs::get(tx, &r.run_id)
@@ -2198,6 +2583,7 @@ fn new_task(root: &Path, file: String, facts: map::TicketFacts, a: AddArgs) -> N
             WorktreeMode::Worktree
         },
         check_none,
+        category: facts.category,
         skills: if a.skills.is_empty() {
             facts.skills
         } else {
@@ -2216,6 +2602,7 @@ fn new_task(root: &Path, file: String, facts: map::TicketFacts, a: AddArgs) -> N
         work_kind: facts.kind,
         review_mode,
         ticket_snapshot: None,
+        gate: None,
     }
 }
 
@@ -2246,7 +2633,7 @@ fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result<ExitCode> 
     let root = project_root(ctx)?;
     let file = ticket_path(&root, &a.file, &cwd_or_root(ctx, &root))?;
     let facts = facts_of(&root, &file);
-    let run = resolve_run(ctx, store, &a.run)?;
+    let run = run_to_change(ctx, store, &a.run)?;
     let _ = a.parallel;
     let check_timeout = a.check_timeout;
     let new = new_task(&root, file, facts, a);
@@ -2287,6 +2674,7 @@ fn queue_one_off_in(ctx: &RuntimeContext, store: &mut Store, a: TaskArgs) -> Res
     let new = one_off_task(ctx, &root, a)?;
     refuse_bad_skills(ctx, &new)?;
     let run = solo_run(ctx, store, &root, &workspace, &new.title)?;
+    let selector = selector(ctx, &root)?;
     let t = store.immediate(|tx| tasks::add(tx, &run, &new, Actor::Orchestrator))?;
     output::println(&format!(
         "{} queued in run {} for {}: {}.",
@@ -2295,6 +2683,7 @@ fn queue_one_off_in(ctx: &RuntimeContext, store: &mut Store, a: TaskArgs) -> Res
         new.primary,
         t.title
     ));
+    output::println(&one_off_shortlist(&selector, &root, &new).line(&t.short()));
     if new.land_check.is_none() && !new.check_none {
         eprintln!(
             "horch ledger: warning: {} has no check, so it does not land. Queue it with --check \"<cmd>\" to run a check, or with --check none to land it without one.",
@@ -2302,6 +2691,22 @@ fn queue_one_off_in(ctx: &RuntimeContext, store: &mut Store, a: TaskArgs) -> Res
         );
     }
     Ok((run, new.primary))
+}
+
+fn one_off_shortlist(selector: &map::Selector, root: &Path, new: &NewTask) -> map::Shortlist {
+    let text = new
+        .ticket_snapshot
+        .clone()
+        .or_else(|| std::fs::read_to_string(root.join(&new.task_file)).ok())
+        .unwrap_or_else(|| new.title.clone());
+    let facts = facts_of(root, &new.task_file);
+    selector.shortlist(&map::TicketView {
+        text: &text,
+        category: facts.category,
+        skills: &new.skills,
+        kind: new.work_kind,
+        primary: Some(&new.primary),
+    })
 }
 
 fn spawn_line(persona: &str, run: &Run) -> String {
@@ -2380,7 +2785,8 @@ fn solo_run(
     title: &str,
 ) -> Result<Run> {
     if let Some(run) = runs::active_solo(store.conn(), root, workspace)? {
-        return Ok(run);
+        taskledger_claim::keep_owned(ctx, store, &run);
+        return runs::get(store.conn(), &run.run_id);
     }
     let git = Git::new(&ctx.bins.harness.git);
     let is_repo = git.main_root(root).is_some();
@@ -2402,16 +2808,62 @@ fn solo_run(
     Ok(r)
 }
 
+fn top_search_category(ctx: &RuntimeContext, catalog: &SkillCatalog, text: &str) -> String {
+    let searcher = super::load_roster_unwarned(ctx, None).and_then(|roster| {
+        Inputs::load(SkillsFrom::Catalog(catalog), TeammatesFrom::Roster(&roster))
+    });
+    let top = searcher
+        .ok()
+        .and_then(|inputs| {
+            Searcher::new(&inputs)
+                .search(&SearchRequest::new(text))
+                .ok()
+        })
+        .and_then(|r| r.skills.into_iter().next());
+    match top {
+        Some(hit) => match map::skill_category(catalog, &hit.id) {
+            Some(c) => format!("the top search skill {} has category {c}", hit.id),
+            None => format!("the top search skill {} has no category", hit.id),
+        },
+        None => "search finds no skill".into(),
+    }
+}
+
+fn warn_default_categories(ctx: &RuntimeContext, catalog: &SkillCatalog, items: &[map::MapItem]) {
+    for item in items.iter().filter(|i| i.category_defaulted) {
+        let text = item.task.ticket_snapshot.as_deref().unwrap_or_default();
+        eprintln!(
+            "WARN ticket {} names no **Category:** and no skill with a category, so its category is general; {}.",
+            item.key,
+            top_search_category(ctx, catalog, text)
+        );
+    }
+}
+
+fn selector(ctx: &RuntimeContext, root: &Path) -> Result<map::Selector> {
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let roster = super::load_roster_unwarned(ctx, None)?;
+    map::Selector::new(catalog, roster, Some(project_facts(root)))
+}
+
+fn warn_outside_category(items: &[map::MapItem]) {
+    for notice in items.iter().filter_map(|i| i.shortlist.outside_notice()) {
+        eprintln!("horch ledger: {notice}");
+    }
+}
+
 fn add_map_dry_run(ctx: &RuntimeContext, path: &Path) -> Result<ExitCode> {
     let root = project_root(ctx)?;
     let path = cwd_or_root(ctx, &root).join(path);
-    let (parsed, problems) = map::check(
-        &path,
-        &root,
-        &SkillCatalog::installed(&ctx.paths.data_root)?,
-    )?;
+    let selector = selector(ctx, &root)?;
+    let (parsed, problems) = map::check(&path, &root, &selector)?;
+    warn_default_categories(ctx, selector.catalog(), &parsed.items);
+    warn_outside_category(&parsed.items);
     for p in &problems {
         output::println(&p.to_string());
+    }
+    for item in &parsed.items {
+        output::println(&item.shortlist.line(&item.row_key));
     }
     if !problems.is_empty() {
         output::println(&format!(
@@ -2438,12 +2890,11 @@ fn add_map(
 ) -> Result<ExitCode> {
     let root = project_root(ctx)?;
     let path = cwd_or_root(ctx, &root).join(path);
-    let parsed = map::read(
-        &path,
-        &root,
-        &SkillCatalog::installed(&ctx.paths.data_root)?,
-    )?;
-    let run = resolve_run(ctx, store, arg)?;
+    let selector = selector(ctx, &root)?;
+    let parsed = map::read(&path, &root, &selector)?;
+    let run = run_to_change(ctx, store, arg)?;
+    warn_default_categories(ctx, selector.catalog(), &parsed.items);
+    warn_outside_category(&parsed.items);
     let items: Vec<(String, NewTask)> = parsed.items.into_iter().map(|i| (i.key, i.task)).collect();
     let added = store.immediate(|tx| {
         if !again {
@@ -2464,6 +2915,7 @@ fn add_map(
         added.len(),
         path.display()
     ));
+    super::taskledger_wake::gate_ready_wake(ctx, store, &run);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -2481,7 +2933,8 @@ fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> Result<ExitC
         json(&claim_json(&outcome, index.as_ref())?)?;
         return Ok(ExitCode::SUCCESS);
     }
-    print_claim(ctx, outcome, index.as_ref())
+    let persona = workers::get(store.conn(), &wid)?.persona;
+    print_claim(ctx, outcome, persona.as_deref(), index.as_ref())
 }
 
 fn claim_json(outcome: &ClaimOutcome, index: Option<&ClaimRecallResult>) -> Result<Value> {
@@ -2696,6 +3149,7 @@ fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<Cla
 fn print_claim(
     ctx: &RuntimeContext,
     outcome: ClaimOutcome,
+    persona: Option<&str>,
     index: Option<&ClaimRecallResult>,
 ) -> Result<ExitCode> {
     match outcome {
@@ -2706,7 +3160,7 @@ fn print_claim(
             output::println(&format!("horch done \"No task for {persona}.\""));
         }
         ClaimOutcome::Claimed(c) => {
-            output::print(&render_claim(&c));
+            output::print(&render_claim(&c, &claim_delivery(ctx, &c, persona)));
             let facts =
                 horch_core::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?;
             if !facts.is_empty() {
@@ -2801,7 +3255,7 @@ pub fn tools(ctx: &RuntimeContext) -> finish::Tools {
         git: Git::new(&ctx.bins.harness.git),
         gh: tool_bin("HORCH_GH_BIN", "gh"),
         node: tool_bin("HORCH_NODE_BIN", "node"),
-        complexity_cli: complexity_cli(&roots),
+        complexity_cli: complexity_cli(ctx.bins.current_exe.as_deref(), &roots),
         gdcomplexity_cli: gdcomplexity_cli(&evidence_root),
         code_sweep_dir: code_sweep_dir(&roots),
         evidence_root,
@@ -2841,13 +3295,15 @@ fn code_sweep_dir(roots: &[PathBuf]) -> Option<PathBuf> {
     })
 }
 
-fn complexity_cli(roots: &[PathBuf]) -> Option<PathBuf> {
-    env_path("HORCH_COMPLEXITY_CLI").or_else(|| {
-        find_dir(roots, |p| {
-            is_skill_dir(p, "complexity-sweep") && p.join("code/cli/dist/index.js").is_file()
+fn complexity_cli(horch: Option<&Path>, roots: &[PathBuf]) -> Option<PathBuf> {
+    env_path("HORCH_COMPLEXITY_CLI")
+        .or_else(|| super::analyser::shipped_cli(horch))
+        .or_else(|| {
+            find_dir(roots, |p| {
+                is_skill_dir(p, "complexity-sweep") && p.join("code/cli/dist/index.js").is_file()
+            })
+            .map(|d| d.join("code/cli/dist/index.js"))
         })
-        .map(|d| d.join("code/cli/dist/index.js"))
-    })
 }
 
 fn gdcomplexity_cli(evidence_root: &Path) -> Option<PathBuf> {
@@ -3114,7 +3570,71 @@ pub(crate) fn add_ticket_skills(
     Ok(())
 }
 
-pub fn render_claim(c: &Claimed) -> String {
+pub struct ClaimDelivery {
+    pub load_first: Vec<String>,
+    pub load_first_failure: Option<String>,
+    pub triggers: String,
+}
+
+impl ClaimDelivery {
+    pub fn ticket_skills_only(c: &Claimed) -> ClaimDelivery {
+        ClaimDelivery {
+            load_first: c.task.skills.clone(),
+            load_first_failure: None,
+            triggers: String::new(),
+        }
+    }
+}
+
+fn claim_delivery(ctx: &RuntimeContext, c: &Claimed, persona: Option<&str>) -> ClaimDelivery {
+    match graph_delivery(ctx, c, persona) {
+        Ok(delivery) => delivery,
+        Err(e) => {
+            eprintln!("horch ledger claim: NOTE: the skill graph is not available: {e:#}");
+            ClaimDelivery::ticket_skills_only(c)
+        }
+    }
+}
+
+fn graph_delivery(
+    ctx: &RuntimeContext,
+    c: &Claimed,
+    persona: Option<&str>,
+) -> Result<ClaimDelivery> {
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let roster = super::load_roster_unwarned(ctx, None)?;
+    let inputs = Inputs::load(
+        SkillsFrom::Catalog(&catalog),
+        TeammatesFrom::Roster(&roster),
+    )?;
+    let facts = ctx.paths.project().ok().map(|dir| project_facts(&dir));
+    let snapshot = c.ticket_snapshot.as_deref().unwrap_or_default();
+    let searcher = Searcher::new(&inputs);
+    let resolved = resolve_load_first_skills(
+        &c.task.skills,
+        &c.task.title,
+        snapshot,
+        persona,
+        facts.as_ref(),
+        &searcher,
+    );
+    let triggers = persona
+        .map(|p| render_trigger_list(searcher.graph(), p))
+        .unwrap_or_default();
+    let (load_first, load_first_failure) = match resolved {
+        Ok(skills) => (skills, None),
+        Err(e) => (c.task.skills.clone(), Some(e.to_string())),
+    };
+    Ok(ClaimDelivery {
+        load_first,
+        load_first_failure,
+        triggers,
+    })
+}
+
+pub fn render_claim(c: &Claimed, delivery: &ClaimDelivery) -> String {
+    let load_first = &delivery.load_first;
+    let triggers = delivery.triggers.as_str();
     let t = &c.task;
     let mut out = format!(
         "Claimed {} (attempt {}): {}\n",
@@ -3125,11 +3645,20 @@ pub fn render_claim(c: &Claimed) -> String {
     if let Some(path) = &c.handoff_path {
         out.push_str(&format!("PRIOR WORK: read {path} first\n"));
     }
-    if !t.skills.is_empty() {
+    if !load_first.is_empty() {
         out.push_str(&format!(
             "LOAD FIRST: run horch skills read <id> for each of: {}. Do this before your first edit.\n",
-            t.skills.join(", ")
+            load_first.join(", ")
         ));
+    }
+    if let Some(reason) = &delivery.load_first_failure {
+        out.push_str(&format!(
+            "NOTE: {reason}. LOAD FIRST names only the skills of the ticket.\n"
+        ));
+    }
+    if !triggers.is_empty() {
+        out.push_str("Load a skill when its condition holds:\n");
+        out.push_str(triggers);
     }
     render_ticket(c, &mut out);
     if let Some(p) = &t.phase {
@@ -3181,6 +3710,13 @@ fn render_ticket(c: &Claimed, out: &mut String) {
     out.push_str(&format!(
         "Ticket: {file}. The snapshot above is the ticket. Follow it exactly. The file can differ from it.\n"
     ));
+    let facts = map::ticket_facts(snapshot);
+    if facts.check != c.task.land_check || facts.check_none != c.task.check_none {
+        out.push_str(&format!(
+            "Check (changed by horch ledger set-check): {}\n",
+            c.task.check_label()
+        ));
+    }
 }
 
 fn render_workplace(c: &Claimed, out: &mut String) {
@@ -3203,6 +3739,10 @@ fn render_workplace(c: &Claimed, out: &mut String) {
                 ));
             }
         }
+        (None, true) if t.allows_no_worktree() => out.push_str(&format!(
+            "A worktree is optional. Make one with horch ledger worktree new {} only when you commit files.\n",
+            work_name(&t.title)
+        )),
         (None, true) => out.push_str(&format!(
             "Make your worktree first: horch ledger worktree new {}\n",
             work_name(&t.title)
@@ -3293,13 +3833,18 @@ pub(crate) fn note_handoff_warning(ctx: &RuntimeContext) -> Option<String> {
     };
     let workspace = ctx.herdr.workspace.as_ref().map(|w| w.to_string());
     let row = super::context::build_row(&src, record, workspace.as_deref());
-    handoff_warning(row.state, &row.record.role)
+    let file = super::context::record_handoff(ctx, &row.record);
+    handoff_warning(row.state, &row.record.role, &file)
 }
 
-fn handoff_warning(state: horch_core::compaction::policy::RowState, role: &str) -> Option<String> {
-    use horch_core::compaction::policy::{self, RowState};
+fn handoff_warning(
+    state: horch_core::compaction::policy::RowState,
+    role: &str,
+    file: &Path,
+) -> Option<String> {
+    use horch_core::compaction::policy::RowState;
     (state == RowState::Handoff).then(|| {
-        let file = policy::handoff_path(role);
+        let file = file.display();
         format!(
             "NOTE: Context handoff: {role} is still over its threshold after 1 compaction. \
              Do not wait for a compaction. Write {file}, then run: horch ledger handoff {file}"
@@ -3333,7 +3878,7 @@ fn new_worker(
     pane: Option<String>,
     run: &RunArg,
 ) -> Result<ExitCode> {
-    let r = resolve_run(ctx, store, run)?;
+    let r = run_to_change(ctx, store, run)?;
     let id = store.immediate(|tx| {
         workers::insert(
             tx,
@@ -3372,8 +3917,8 @@ fn record_pids(
 #[cfg(test)]
 mod tests {
     use super::{
-        absolute_ticket_if_missing, finish, handoff_warning, render_claim, tools, ExitCode, Git,
-        LedgerCommand, Run,
+        absolute_ticket_if_missing, finish, handoff_warning, render_claim, tools, ClaimDelivery,
+        ExitCode, Git, LedgerCommand, Run,
     };
     use clap::Subcommand;
     use horch_core::execution::plan::{plan_launch, MintedIds, PlanInputs};
@@ -3547,9 +4092,9 @@ mod tests {
         let (_ctx, _store, mut c) = claimed(dir.path(), &root, None, |t| {
             t.ticket_snapshot = Some("# t\n".into());
         });
-        assert!(!render_claim(&c).contains("PRIOR WORK"));
+        assert!(!render_claim(&c, &ClaimDelivery::ticket_skills_only(&c)).contains("PRIOR WORK"));
         c.handoff_path = Some("/w/ai_docs/handoffs/opus-1-whats-next.md".into());
-        let out = render_claim(&c);
+        let out = render_claim(&c, &ClaimDelivery::ticket_skills_only(&c));
         let prior = out
             .find("PRIOR WORK: read /w/ai_docs/handoffs/opus-1-whats-next.md first\n")
             .expect("the PRIOR WORK line");
@@ -3559,17 +4104,18 @@ mod tests {
     #[test]
     fn trf_37_note_warns_once_only_in_the_handoff_state() {
         use horch_core::compaction::policy::RowState;
-        let line = handoff_warning(RowState::Handoff, "opus-1").expect("a warning");
+        let file = Path::new("/st/handoffs/w1/opus-1-whats-next.md");
+        let line = handoff_warning(RowState::Handoff, "opus-1", file).expect("a warning");
         assert_eq!(line.lines().count(), 1, "{line}");
         assert!(
-            line.contains("horch ledger handoff ai_docs/handoffs/opus-1-whats-next.md"),
+            line.contains("horch ledger handoff /st/handoffs/w1/opus-1-whats-next.md"),
             "{line}"
         );
         for s in RowState::ALL
             .into_iter()
             .filter(|s| *s != RowState::Handoff)
         {
-            assert_eq!(handoff_warning(s, "opus-1"), None, "{}", s.as_str());
+            assert_eq!(handoff_warning(s, "opus-1", file), None, "{}", s.as_str());
         }
     }
 
@@ -3700,6 +4246,100 @@ mod tests {
         assert!(
             hint.contains("--check 'cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings'"),
             "{hint}"
+        );
+    }
+
+    const CLAIMS: &[&str] = &[
+        "add",
+        "add-map",
+        "cancel",
+        "fallback",
+        "hold",
+        "reap",
+        "refresh",
+        "reopen",
+        "requeue",
+        "run claim",
+        "run close",
+        "run gate",
+        "set-check",
+        "stop",
+        "task",
+        "unblock",
+        "waive",
+        "worker new",
+    ];
+
+    const WRITES_WITHOUT_A_CLAIM: &[&str] = &[
+        "claim",
+        "commit",
+        "dismiss",
+        "done",
+        "finish",
+        "gc",
+        "handoff",
+        "import",
+        "legacy add",
+        "legacy assign",
+        "legacy done",
+        "legacy note",
+        "legacy resume",
+        "legacy set-session",
+        "note",
+        "pr-note",
+        "progress",
+        "rebase-abort",
+        "rebase-continue",
+        "run new",
+        "step",
+        "unfinished",
+        "watch",
+        "worker pid",
+        "worktree drop",
+        "worktree new",
+        "worktree scratch",
+    ];
+
+    const READS: &[&str] = &[
+        "complexity",
+        "events",
+        "legacy get",
+        "legacy has-session",
+        "legacy list",
+        "legacy path",
+        "path",
+        "plan-workers",
+        "run list",
+        "run notices",
+        "show",
+        "status",
+        "steps",
+    ];
+
+    fn leaves(command: &clap::Command, above: &str) -> Vec<String> {
+        let below = command.get_subcommands().flat_map(|c| {
+            let name = format!("{above} {}", c.get_name());
+            let name = name.trim().to_string();
+            if c.has_subcommands() {
+                leaves(c, &name)
+            } else {
+                vec![name]
+            }
+        });
+        below.collect()
+    }
+
+    #[test]
+    fn rb_f03_every_ledger_command_says_whether_it_writes_and_claims() {
+        let ledger = LedgerCommand::augment_subcommands(clap::Command::new("ledger"));
+        let mut commands = leaves(&ledger, "");
+        commands.sort();
+        let mut listed = [CLAIMS, WRITES_WITHOUT_A_CLAIM, READS].concat();
+        listed.sort();
+        assert_eq!(
+            commands, listed,
+            "put a new ledger command in 1 of the 3 lists. A command that changes a run \
+             resolves it with run_to_change and goes in CLAIMS"
         );
     }
 
@@ -4274,6 +4914,112 @@ mod tests {
         super::new_run_cmd(&other, &mut store, &root, new_run_args("next")).unwrap();
     }
 
+    fn parsed_run_args(argv: &[&str]) -> Result<super::NewRunArgs, clap::Error> {
+        #[derive(clap::Parser)]
+        struct P {
+            #[command(flatten)]
+            a: super::NewRunArgs,
+        }
+        <P as clap::Parser>::try_parse_from(argv).map(|p| p.a)
+    }
+
+    fn repo_with_origin(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let root = git_project(dir);
+        let bare = dir.join("origin.git");
+        git_in(dir, &["init", "-q", "--bare", bare.to_str().unwrap()]);
+        git_in(&root, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        (root, bare)
+    }
+
+    fn new_run_in(dir: &Path, root: &Path, ws: &str, argv: &[&str]) -> anyhow::Result<Run> {
+        let (ctx, mut store) = task_world(dir, root, Some(ws));
+        let mut full = vec!["run-new"];
+        full.extend_from_slice(argv);
+        super::new_run_cmd(&ctx, &mut store, root, parsed_run_args(&full).unwrap())?;
+        Ok(runs::of_project(store.conn(), root)?
+            .into_iter()
+            .find(|r| r.slug == argv[0])
+            .unwrap())
+    }
+
+    #[test]
+    fn fu_a08_no_push_stores_no_remote_drops_pr_and_pushes_nothing() {
+        use horch_core::taskledger::model::{StepName, VerifyProfile};
+        let dir = tempfile::tempdir().unwrap();
+        let (root, bare) = repo_with_origin(dir.path());
+        for (n, p) in ["full", "light", "minimal"].into_iter().enumerate() {
+            let slug = format!("local-{p}");
+            let ws = format!("w{n}");
+            let run =
+                new_run_in(dir.path(), &root, &ws, &[&slug, "--no-push", "--verify", p]).unwrap();
+            assert_eq!(run.remote, None, "{p}");
+            let want: Vec<StepName> = p
+                .parse::<VerifyProfile>()
+                .unwrap()
+                .steps()
+                .into_iter()
+                .filter(|s| *s != StepName::Pr)
+                .collect();
+            assert_eq!(run.steps().unwrap(), want, "{p}");
+        }
+        assert_eq!(git_in(&bare, &["for-each-ref"]), "");
+    }
+
+    #[test]
+    fn fu_a08_no_push_conflicts_with_remote_and_refuses_pr_in_steps() {
+        let err = parsed_run_args(&["run-new", "r", "--no-push", "--remote", "origin"])
+            .err()
+            .unwrap();
+        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
+        let dir = tempfile::tempdir().unwrap();
+        let (root, _bare) = repo_with_origin(dir.path());
+        let err = new_run_in(
+            dir.path(),
+            &root,
+            "w1",
+            &["r", "--no-push", "--steps", "check,land,pr"],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("--no-push"), "{err}");
+        assert!(err.contains("pr"), "{err}");
+        assert!(
+            runs::of_project(task_world(dir.path(), &root, None).1.conn(), &root)
+                .unwrap()
+                .is_empty()
+        );
+        let run = new_run_in(
+            dir.path(),
+            &root,
+            "w1",
+            &["r", "--no-push", "--steps", "check,land"],
+        )
+        .unwrap();
+        assert_eq!(run.finish_steps, ["check", "land"]);
+    }
+
+    #[test]
+    fn fu_a09_run_new_refuses_a_remote_that_is_not_configured() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, bare) = repo_with_origin(dir.path());
+        for (n, x) in [
+            bare.to_str().unwrap(),
+            "https://example.com/x.git",
+            "upstream",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let err = new_run_in(dir.path(), &root, &format!("w{n}"), &["r", "--remote", x])
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("git remote add <name> <url>"), "{x}: {err}");
+            assert!(err.contains(x), "{x}: {err}");
+        }
+        let run = new_run_in(dir.path(), &root, "w9", &["r", "--remote", "origin"]).unwrap();
+        assert_eq!(run.remote.as_deref(), Some("origin"));
+    }
+
     #[test]
     fn trf_34_run_new_ignores_solo_and_workspaceless_runs() {
         let dir = tempfile::tempdir().unwrap();
@@ -4381,7 +5127,7 @@ mod tests {
             t.task_file = super::ONE_OFF_TICKET.into();
             t.ticket_snapshot = Some("# fix a typo\n".into());
         });
-        let out = render_claim(&c);
+        let out = render_claim(&c, &ClaimDelivery::ticket_skills_only(&c));
         assert!(!out.contains("add-map"), "{out}");
         assert!(out.contains("# fix a typo"), "{out}");
     }
@@ -4606,6 +5352,46 @@ mod tests {
         );
         for readable in ["fix-0123456789a", "abcdefabcdef", "r-123456-789abc"] {
             super::new_run_cmd(&ctx, &mut store, &root, new_run_args(readable)).unwrap();
+        }
+    }
+
+    fn created_text(store: &Store, run: &Run) -> String {
+        store
+            .conn()
+            .query_row(
+                "SELECT text FROM events WHERE run_id = ?1 AND kind = ?2",
+                [
+                    &run.run_id,
+                    horch_core::taskledger::model::EventKind::RunCreated.as_str(),
+                ],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn run_new_records_the_commit_of_a_new_or_an_existing_run_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = git_project(dir.path());
+        let (ctx, mut store) = task_world(dir.path(), &root, None);
+        git_in(&root, &["branch", "fleet/had"]);
+        git_in(&root, &["checkout", "-q", "fleet/had"]);
+        std::fs::write(root.join("had.txt"), "had").unwrap();
+        git_in(&root, &["add", "had.txt"]);
+        git_in(&root, &["commit", "-qm", "had"]);
+        let had = git_in(&root, &["rev-parse", "fleet/had"]);
+        git_in(&root, &["checkout", "-q", "main"]);
+        let main = git_in(&root, &["rev-parse", "main"]);
+        let mut existing = new_run_args("had");
+        existing.branch = Some("fleet/had".into());
+        for (args, commit) in [(new_run_args("fresh"), main), (existing, had)] {
+            let slug = args.slug.clone();
+            super::new_run_cmd(&ctx, &mut store, &root, args).unwrap();
+            let run = runs::resolve(store.conn(), &root, Some(&slug), None)
+                .unwrap()
+                .0;
+            let text = created_text(&store, &run);
+            assert!(text.ends_with(&format!("Base commit: {commit}.")), "{text}");
         }
     }
 

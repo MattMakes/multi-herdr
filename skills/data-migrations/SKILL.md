@@ -1,13 +1,13 @@
 ---
 name: data-migrations
-description: Use when a change alters persisted data - a schema change, a new or dropped column or index, a type change, a backfill, a data fix, a file or message format change - to make it safe against existing rows and live traffic. Covers expand/contract order, online-safe DDL, batched backfills, old and new code running side by side, a rollback path and a verified result.
+description: Use when a change alters persisted data - a schema change, a new or dropped column or index, a type change, a backfill, a data fix, a file, cache value, queue or event format change - to make it safe against existing rows and live traffic. Covers expand/contract order, online-safe DDL, batched backfills, old and new code running side by side, a rollback path and a verified result.
 ---
 
 # Data migrations
 
 Change persisted data without downtime, without loss, and with a way back. Code is easy to roll back; data with live readers is not. Every migration must be safe to run against the rows that exist today, while the old code is still serving, and safe to stop halfway.
 
-Use the migration tool the repository already uses (Rails, Django, Alembic, Flyway, Liquibase, Prisma, golang-migrate, sqlx, EF Core, Diesel, or plain SQL files). Check its exact behaviour (transactions, locking, ordering) with the docs tool you have; do not recall it.
+Use the migration tool the repository already uses (Rails, Django, Alembic, Flyway, Liquibase, Prisma, golang-migrate, sqlx, EF Core, Diesel, or plain SQL files). Check its exact behaviour (transactions, locking, ordering) for the version in the repository's lockfile: with a docs tool if you have one (for example context7), else with the tool's own `--help` and the official docs page for that version. Do not recall it.
 
 ## When to use
 
@@ -68,7 +68,7 @@ Small changes can merge steps, but only when you can show that old and new code 
 
 9. **Verify the result.** After the backfill, compare: row counts, a checksum or a sample of old against new values, the count of rows still unconverted (it should be 0), and the constraint validation. Write the queries into the PR or the runbook so that whoever runs the migration in production can repeat them.
 
-10. **Report.** In `DONE:` give the steps and which deploy each belongs to, the lock notes, the backfill command and its dry-run output, the verification queries, and the rollback path. If a step must wait for a release cycle (the contract step), say so; do not do it in the same change.
+10. **Report.** First go through the review checklist below. Fix each unticked item, or name it with its reason in the report. In `DONE:` give the steps and which deploy each belongs to, the lock notes, the backfill command and its dry-run output, the verification queries, and the rollback path. If a step must wait for a release cycle (the contract step), say so; do not do it in the same change.
 
 ## Non-database data
 

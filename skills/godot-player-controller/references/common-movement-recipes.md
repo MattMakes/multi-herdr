@@ -4,6 +4,8 @@
 
 Two recipes that come up in almost every platformer: **Dash** (timer-based velocity override for a short burst, limited by a cooldown and one dash per airtime — without a limit it can be chained forever) and **Wall Jump** (vertical wall slide + bounce off `get_wall_normal()` / `GetWallNormal()` when jump is pressed). Both apply to a `CharacterBody2D` and slot into the standard `_physics_process` loop alongside gravity and horizontal movement.
 
+When a hurtbox must ignore damage during the dash, use "Dash with invulnerability" in [platformer-feel.md](platformer-feel.md) instead of the dash below. It emits a signal at the start and the end of the dash. For a wall slide that still allows a jump just after the player leaves the wall, add "Wall slide and wall-coyote window" from the same file to the wall jump below.
+
 ---
 
 ## Dash (GDScript)

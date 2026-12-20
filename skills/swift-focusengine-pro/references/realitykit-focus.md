@@ -25,13 +25,17 @@ Missing any one of these = the entity is invisible to gaze interaction.
 
 **Collision shape mismatch:** The collision shape must approximate the visual mesh. A tiny collision shape on a large model means gaze only registers on a small area.
 
+Avoid: collision sphere on a box model.
+
 ```swift
-// BAD — collision sphere on a box model
 entity.components.set(CollisionComponent(
     shapes: [ShapeResource.generateSphere(radius: 0.05)]  // Too small
 ))
+```
 
-// GOOD — collision matches visual geometry
+Prefer: collision matches visual geometry.
+
+```swift
 entity.components.set(CollisionComponent(
     shapes: [ShapeResource.generateBox(size: [0.3, 0.3, 0.3])]
 ))

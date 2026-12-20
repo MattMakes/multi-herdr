@@ -13,11 +13,12 @@ The execution model is in `blender-core`. Procedural sim zones are in `blender-g
 
 ## One call
 ```
-scripts/sim_setup.py -- --rigid --active Crate1 Crate2 --passive Floor --density 500 --frames 1 120 --bake --to-keys
-scripts/sim_setup.py -- --cloth Flag --preset cotton --pin Pin --colliders Pole --bake
-scripts/sim_setup.py -- --gn-cloth Sheet --colliders Table --set Bendiness=0.5 Stretchiness=0.1 --bake
+scripts/sim_setup.py -- --rigid --active Crate1 Crate2 --passive Floor --density 500 --frames 1 120 --bake --to-keys --save out.blend
+scripts/sim_setup.py -- --cloth Flag --preset cotton --pin Pin --colliders Pole --bake --save out.blend
+scripts/sim_setup.py -- --gn-cloth Sheet --colliders Table --set Bendiness=0.5 Stretchiness=0.1 "Pin Group=@pin" --bake --save out.blend
 ```
-`--bake` steps through every frame in order (this works headless for point caches **and** GN simulation zones) and reports final positions and `min_z`, so you can verify contact. `--to-keys` turns rigid-body motion into keyframes for engines.
+`--bake` steps through every frame in order (this works headless for point caches **and** GN simulation zones) and reports final positions and `min_z`, so you can verify contact. `--to-keys` turns rigid-body motion into keyframes for engines. It needs `--rigid` and `--bake`, or the script raises `ValueError`. `--rigid` uses only the objects you name with `--active` and `--passive`.
+Other flags: `--friction` (0.5) and `--bounce` (0.1) for rigid bodies, `--shape` (`CONVEX_HULL`, `MESH`, `BOX`, `SPHERE`, `CAPSULE`, `CYLINDER`, `CONE`, `COMPOUND`), and `--set Name=@attr`, which binds a GN cloth input to the mesh attribute `attr`. From Python: `import sim_setup; sim_setup.run(rigid=True, active=[...], passive=[...], bake=True)`, with the flag names as keywords.
 
 ## Choose the solver
 | Need | Use |
@@ -51,14 +52,20 @@ scripts/sim_setup.py -- --gn-cloth Sheet --colliders Table --set Bendiness=0.5 S
 - The solver itself (`GeometryNodeXPBDSolver`) takes a `World` bundle, `Delta Time`, `Substeps`, `Constraint Iterations`. Building directly on it is advanced; start from the assets.
 
 ## Fluids (Mantaflow) quick setup
-Domain object (`FLUID` modifier `fluid_type="DOMAIN"`, `domain_type="LIQUID"|"GAS"`), resolution 64 preview / 128–256 final, cache directory set and `cache_type="ALL"` for headless; flow objects `fluid_type="FLOW"` (`flow_type` LIQUID/SMOKE/FIRE, `flow_behavior` INFLOW/GEOMETRY); obstacles `EFFECTOR`. Bake with `bpy.ops.fluid.bake_all()` under a context override with the domain active. This is slow. Test at low resolution first.
+Domain object (`FLUID` modifier `fluid_type="DOMAIN"`, `domain_type="LIQUID"|"GAS"`), resolution 64 preview / 128–256 final, cache directory set and `cache_type="ALL"` for headless; flow objects `fluid_type="FLOW"` (`flow_type` LIQUID/SMOKE/FIRE, `flow_behavior` INFLOW/GEOMETRY); obstacles `EFFECTOR`. Bake with `bpy.ops.fluid.bake_all()` under a context override with the domain active. This is slow. Test at low resolution first. Check: the cache directory holds files for every frame of the range, and at the last frame the domain's evaluated mesh has vertices (liquid) or `domain_settings.density_grid` has values above 0 (gas).
+
+## Hair Dynamics check
+`sim_setup.py` does not set up hair. After you step the frames, compare the curve points at the last frame with the rest positions. Check: the points moved, no coordinate is NaN, and the roots stay on the surface (distance below the collision radius).
 
 ## Rules
 - Simulations are frame-rate and scale dependent. Set `scene.render.fps` and the scale before tuning.
 - Always bake before rendering/exporting, and never rely on viewport playback order.
 - GN simulation zones: bake per modifier (`mod.bakes`, `object.geometry_node_bake_single`), or step frames sequentially (script) in background.
 - Point caches in background: stepping frames from `frame_start` fills the cache. `ptcache.bake_all(bake=True)` needs a valid context.
-- Verify with `look(mode="frames")` plus the numbers (`min_z` ≈ the collider top = contact, no tunnelling).
+- Verify with the numbers (`min_z` ≈ the collider top = contact, no tunnelling) plus a picture: MCP `look(mode="frames")` (`blender-core`) in a live session. Headless, call both APIs in one background Python run, `sim_setup.run(..., bake=True)` and then `review_shots.run(out=...)` (`blender-asset-qa/scripts/review_shots.py`), so the shot shows the last baked frame.
+
+## Finish
+Save with `--save` (or `save_mainfile`). For an export, check the file: re-import an Alembic cache and compare its frame range and vertex count, count the shape keys after `modifier_apply_as_shapekey`, and count the keyframes of each baked action (one per frame for `--to-keys`). Report the saved path, the frame range, the final `min_z` per object and each exported file.
 
 ## Gotchas
 - Objects tunnelling through colliders: thin colliders, too few substeps, or too-fast motion. Thicken, raise substeps/quality, or use a bigger collision distance.

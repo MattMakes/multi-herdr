@@ -1,0 +1,127 @@
+schema_version: 1
+skill: book-web-typography
+source_digest: "sha256:2fc5388a741d07cd010ef658db43547158bb2eb86869bbda02f4a2083356fdbb"
+kind: workflow
+category: design
+intent: >-
+  Advise on type for websites and apps: sort text by job, then review a page
+  against a 10-item readability checklist with a score, choose 1 or 2 faces,
+  pair them, set body size, measure, leading and heading scale, bound fluid
+  sizes, plan font delivery with a byte budget, preload and fallbacks, and use
+  OpenType features and variable axes. Unverified checklist items never count
+  as passes, and type never hides a fee, a term or an opt-out.
+triggers:
+  - phrase: "which typeface or pair of faces to use"
+    when: "the task chooses fonts for a website or app"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "body size, line length, leading or heading scale"
+    when: "the task sets the size and spacing of text"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "web fonts load with blank or jumping text"
+    when: "text is invisible while fonts load, or the layout shifts when they arrive"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "page text strains the eye"
+    when: "the task asks for a scored readability review"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "fluid text sizes from phone to desktop"
+    when: "the task makes font sizes follow the viewport width"
+    depth: 1
+    source: {file: references/fluid-type.md, section: "Rule: always bound the size"}
+  - phrase: "variable fonts and OpenType features"
+    when: "the task uses ligatures, tabular figures, small caps or variable axes"
+    depth: 1
+    source: {file: references/opentype-and-variable.md}
+  - phrase: "subset a font without losing glyphs"
+    when: "the task cuts font files to save bytes"
+    depth: 1
+    source: {file: references/responsible-use.md, section: Subsets and styles}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["the type work is part of building or reviewing a whole web screen"]
+    reason: "ui-taste owns the type tokens and scale gates of a screen; this skill goes deeper on face choice, pairing and font delivery."
+  - type: composes_with
+    target: book-refactoring-ui
+    when: ["the question moves from type to layout, components or color"]
+    reason: "visual polish beyond type belongs to book-refactoring-ui."
+  - type: composes_with
+    target: book-ux-heuristics
+    when: ["the question is whether people can use the page"]
+    reason: "usability reviews belong to book-ux-heuristics."
+  - type: composes_with
+    target: brand-identity
+    when: ["the faces must express a brand"]
+    reason: "brand-identity sets the brand fonts that override a free choice of face."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know what you are looking at and what each text does."
+    entry_conditions: ["a type question or review is asked"]
+    exit_conditions: ["the material is at hand, or the task asks only for general advice, and the text is sorted by job"]
+    steps:
+      - id: get-material
+        when: "the task starts"
+        do: "Collect the page, stylesheet or written description; when a review is wanted and none is at hand, ask the orchestrator for it."
+        check: "the notes name the material, or the question to the orchestrator is sent"
+        source: {file: SKILL.md, section: Workflow}
+      - id: sort-text-by-job
+        when: "the material is at hand"
+        do: "Split the text into short eye-catching text and text read for minutes."
+        check: "each text role has a job"
+        needs: [get-material]
+        source: {file: references/choosing-faces.md, section: Sort the text by job first}
+  - id: act
+    type: ACT
+    goal: "Do the type task that was asked."
+    entry_conditions: ["the text is sorted by job"]
+    exit_conditions: ["each asked task has concrete values or a score"]
+    steps:
+      - id: review-page
+        when: "only if a review is asked"
+        do: "Run the 10-item checklist, mark an item unverified when its fact is not visible, apply the contrast, resize and reflow blockers, and report the score, each failing item and its fix."
+        check: "every item is pass, fail or unverified, no unverified item counts as a pass, and the score respects the blocker caps"
+        needs: [sort-text-by-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/checklist-and-scoring.md, section: [The 10 items, Report format]}
+      - id: choose-faces
+        when: "only if a face or a pair is asked"
+        do: "Pick from what the text must do, body face first, at most 2 faces unless the user gives a clear reason, and confirm the weights and italics ship."
+        check: "each face has a job and a reason, and any face past 2 has the user's reason"
+        needs: [sort-text-by-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/pairing.md, section: Rules}
+      - id: set-text
+        when: "only if sizes, measure, leading or headings are asked"
+        do: "Give body size, measure, leading and heading sizes in CSS units, and bound any fluid size."
+        check: "each value is in CSS units and every fluid size has a minimum and a maximum"
+        needs: [sort-text-by-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/setting-text.md, section: [Body copy, Heading hierarchy]}
+      - id: plan-delivery
+        when: "only if font loading is asked"
+        do: "Give formats, a byte budget, preload choices, display behavior and a fallback stack."
+        check: "the plan names each of the 5 parts"
+        needs: [sort-text-by-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/font-delivery.md}
+  - id: verify
+    type: VERIFY
+    goal: "Check the answer against the guard rails."
+    entry_conditions: ["the asked tasks are done"]
+    exit_conditions: ["the guard rails hold and real testing is recommended"]
+    steps:
+      - id: apply-guard-rails
+        when: "the answer is drafted"
+        do: "Add a license reminder for each face, refuse type that hides a fee or opt-out, keep needed glyphs in subsets, and tell the reader to test on real devices with real copy."
+        check: "each guard rail is applied or shown not to apply"
+        needs: [sort-text-by-job]
+        source: {file: references/responsible-use.md}
+findings: []

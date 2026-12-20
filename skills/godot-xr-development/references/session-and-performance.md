@@ -77,8 +77,9 @@ supported on every runtime.
 1. **Refresh rate.** `OpenXRInterface.get_available_display_refresh_rates()`
    lists what the headset offers; set `display_refresh_rate` to one of them.
    A steady 72 Hz is better than a 90 Hz target that misses frames.
-2. **Foveation** (Mobile and Compatibility renderers on standalone
-   headsets). `foveation_level` is 0 (off) to 3 (high);
+2. **Foveation** (the Compatibility renderer, or a Vulkan renderer with
+   `Viewport.vrs_mode` set to `VRS_XR`; standalone headsets use the Mobile
+   or Compatibility renderer). `foveation_level` is 0 (off) to 3 (high);
    `foveation_dynamic = true` lets the runtime raise it under load. Check
    `is_foveation_supported()` first. The Godot 4.7 eye-tracked foveation
    settings are in SKILL.md section 7.

@@ -191,6 +191,22 @@ tr.dim { color: var(--muted) }
 .number { text-align: right }
 .badge { display: inline-block; border: 1px solid var(--rule); border-radius: var(--pill); padding: 0 var(--s2); color: var(--accent); font: var(--xs)/1.6 var(--mono) }
 .note { color: var(--muted); font-size: var(--sm) }
+.agent-summary { margin-bottom: var(--s4); font: var(--sm) var(--mono); color: var(--muted) }
+.agent-group h2 { display: flex; align-items: center; gap: var(--s1) }
+.agent-group table { table-layout: fixed; min-width: 880px }
+.agent-group th:nth-child(1) { width: 19% }
+.agent-group th:nth-child(2) { width: 27% }
+.agent-group th:nth-child(3) { width: 11% }
+.agent-group th:nth-child(4) { width: 12% }
+.agent-group th:nth-child(5), .agent-group th:nth-child(6) { width: 7% }
+.agent-group th:nth-child(7) { width: 8% }
+.agent-group td { overflow: hidden; text-overflow: ellipsis }
+.agent-group td:first-child { white-space: normal }
+.agent-task { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.agent-status { display: block }
+[data-group="needs_input"] .agent-status { color: var(--tight) }
+.jump { min-height: 32px; border-radius: var(--pill); font: var(--sm) var(--mono); white-space: nowrap }
+.jump:hover { border-color: var(--accent); color: var(--accent) }
 .empty-chart { display: grid; place-items: center; min-height: 160px }
 .table-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3) }
 .load-state { display: grid; justify-items: start; align-content: center; gap: var(--s3); min-height: 160px }
@@ -290,11 +306,66 @@ dialog::backdrop { background: var(--overlay) }
 .form-error::before { content: "Error: "; font-weight: 700 }
 [aria-invalid=true] { border-color: var(--exhausted) }
 
+h1[tabindex="-1"]:focus { outline: none }
+.graph-toolbar { display: flex; flex-wrap: wrap; gap: var(--s3); margin-block: var(--s4) }
+.graph-picker { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2) }
+.graph-picker input { width: min(22rem, 100%) }
+.graph-stats { padding-bottom: 0 }
+.graph-scroll { overflow: auto; max-width: 100% }
+.graph { display: block; max-width: none; overflow: visible; font-family: var(--mono); font-size: var(--xs) }
+.graph text { fill: var(--ink) }
+.graph .group-label, .graph .scene-goal, .graph .step-rate { fill: var(--muted) }
+.graph .group-label { font-weight: 700; letter-spacing: .04em }
+.graph-edge { fill: none; stroke: var(--muted); stroke-width: 1.25 }
+.graph-edge.edge-strong { stroke: var(--accent) }
+.graph-edge.edge-none { stroke: var(--exhausted) }
+.graph-edge.edge-gating { stroke-width: 2.25 }
+.graph-edge.edge-informational { stroke-dasharray: 5 4 }
+.graph-edge.needs-edge { stroke: var(--cooling); stroke-width: 1.75 }
+.graph .edge-label { fill: var(--muted) }
+.graph .edge-label.no-data { font-style: italic }
+.graph-node rect { fill: var(--control); stroke: var(--input); stroke-width: 1 }
+.graph-center rect { fill: var(--accent); stroke: var(--accent) }
+.graph-center text { fill: var(--accent-ink); font-weight: 700 }
+.graph-node.digest-stale rect { stroke: var(--tight) }
+.graph-node.digest-missing rect { stroke: var(--exhausted); stroke-dasharray: 4 3 }
+.graph-node[data-action] { cursor: pointer }
+.graph-node[data-action]:hover rect { fill: var(--raised); stroke: var(--accent) }
+.graph-node[data-action]:focus-visible { outline: none }
+.graph-node[data-action]:focus-visible rect { stroke: var(--accent); stroke-width: 3 }
+.skill-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) }
+.skill-head h2 { font-family: var(--heading); font-size: var(--xl); overflow-wrap: anywhere }
+.skill-intent { margin-top: var(--s3); max-width: 75ch; color: var(--muted) }
+.digest, .severity { display: inline-block; border: 1px solid currentColor; border-radius: var(--pill); padding: 0 var(--s2); font: var(--xs)/1.6 var(--mono) }
+.digest-fresh { color: var(--ok) }
+.digest-stale, .severity-medium { color: var(--tight) }
+.digest-missing, .severity-high { color: var(--exhausted) }
+.severity-low { color: var(--muted) }
+.trigger-list, .finding-list, .topic-list { display: grid; gap: var(--s2); margin: 0; padding-inline-start: var(--s6) }
+.topic-list { list-style: none; padding: 0; gap: var(--s4) }
+.topic-list li { display: grid; gap: var(--s1); padding-bottom: var(--s3); border-bottom: 1px solid var(--rule) }
+.trigger span:not(.meta) { color: var(--muted) }
+.trigger.deep::marker { color: var(--accent) }
+.trigger.deep strong { color: var(--accent) }
+.finding-code { font-family: var(--mono); font-size: var(--sm) }
+.gap-filters { display: grid; gap: var(--s2); margin-bottom: var(--s4) }
+.chip-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) }
+.chip-group .meta { min-width: 9ch }
+.chip[aria-pressed=false] { background: var(--clear); color: var(--muted); border-color: var(--input) }
+.step-table td:nth-child(n+3):nth-child(-n+5) { white-space: normal; min-width: 24ch }
+tr[id^=skill-graph-step-]:focus { outline: none }
+tr[id^=skill-graph-step-]:focus td { background: var(--control); box-shadow: inset 0 2px var(--accent), inset 0 -2px var(--accent) }
+
 #tip, #toast { position: fixed; z-index: var(--floating); max-width: min(340px, calc(100% - 24px)); border: 1px solid var(--input); border-radius: var(--radius); background: var(--raised); color: var(--ink); padding: var(--s2) var(--s3); font-size: var(--sm) }
 #tip { pointer-events: none }
 #toast { bottom: var(--s4); right: var(--s4); display: flex; align-items: center; gap: var(--s3) }
 #toast[hidden] { display: none }
 #toast button { min-height: 32px; border-color: var(--accent); color: var(--accent) }
+
+@media (max-width: 1340px) {
+  .mast { grid-template-columns: minmax(0, 1fr) auto }
+  .mast nav { grid-column: 1 / -1; grid-row: 2 }
+}
 
 @media (max-width: 1100px) {
   .mast { grid-template-columns: minmax(0, 1fr) auto }
@@ -347,7 +418,7 @@ dialog::backdrop { background: var(--overlay) }
   .segmented button:nth-child(2) { border-start-end-radius: var(--radius) }
   .segmented button:nth-child(3) { border-end-start-radius: var(--radius) }
   .segmented button:nth-child(4) { border-end-end-radius: var(--radius) }
-  .legend button, th button, .text-button, .top-plan, #toast button { min-height: var(--target) }
+  .legend button, th button, .text-button, .jump, .top-plan, #toast button { min-height: var(--target) }
   table:has(td .text-button) td { height: calc(var(--target) + 2 * var(--s2)) }
   #drawer { padding: var(--s4); border-radius: 0 }
   .drawer-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) }
@@ -366,8 +437,16 @@ dialog::backdrop { background: var(--overlay) }
 
 #help-button { min-width: var(--target) }
 
+@media (max-width: 540px) {
+  .page-heading .graph-counts { display: block; margin-top: var(--s2); white-space: normal }
+  .segmented.graph-modes { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .graph-modes button:nth-child(2) { border-radius: 0 }
+  .graph-modes button:first-child { border-radius: var(--radius) 0 0 var(--radius) }
+  .graph-modes button:last-child { border-radius: 0 var(--radius) var(--radius) 0 }
+}
+
 @media (pointer: coarse) {
-  .legend button, th button, .text-button, .top-plan, #toast button { min-height: var(--target) }
+  .legend button, th button, .text-button, .jump, .top-plan, #toast button { min-height: var(--target) }
   table:has(td .text-button) td { height: calc(var(--target) + 2 * var(--s2)) }
 }
 

@@ -88,6 +88,7 @@ pub fn merge(original: &Teammate, fallback: &Teammate) -> Teammate {
         m.system_prompt_text = None;
     }
     m.fallbacks = original.fallbacks.clone();
+    m.categories = original.categories.clone();
     m.effort = match &original.effort {
         Some(e) if effort_problem(fallback.agent, fallback.model.as_deref(), e).is_none() => {
             Some(e.clone())
@@ -658,15 +659,15 @@ mod bal_tables {
     }
 
     macro_rules! owner_rows {
-        ($m:ident, $req:ident, $fb:ident; $($field:ident: $owner:ident),+) => {{
-            let Teammate { $($field,)+ } = &$m;
-            [$((
+        ($m:expr, $req:expr, $fb:expr; $($owner:ident: [$($field:ident),* $(,)?]),* $(,)?) => {{
+            let Teammate { $($($field,)*)* } = $m;
+            [$($((
                 stringify!($field),
-                Owner::$owner,
+                $owner,
                 *$field == $req.$field,
                 *$field == $fb.$field,
                 $req.$field == $fb.$field,
-            )),+]
+            ),)*)*]
         }};
     }
 
@@ -675,25 +676,20 @@ mod bal_tables {
         let req = requested();
         let fb = fallback(HarnessKind::Claude, "opus");
         let m = merge(&req, &fb);
-        let rows = owner_rows!(
-            m, req, fb;
-            name: Requested, brief_description: Requested, generic: Requested,
-            offered: Requested, base: Requested, agent: Fallback, model: Fallback,
-            effort: Requested, subagent_model: Fallback, inherit_plugins: Fallback,
-            plugin_dirs: Fallback, skills: Requested, available_skills: Requested,
-            operator_skills: Requested, phase: Requested, permission_mode: Fallback,
-            tools: Fallback, allowed_tools: Fallback, disallowed_tools: Fallback,
-            allow_subagents: Fallback, setting_sources: Fallback,
-            disable_skills: Fallback, inherit_claudeai_skills: Fallback,
-            disabled_skills: Fallback, plugin_skills: Fallback,
-            remote_control: Fallback, worker_channel: Fallback, settings: Fallback,
-            sandbox: Fallback, horch_access: Fallback, spawn_only: Fallback,
-            mcp_servers: Fallback, mcp_config_files: Fallback, args: Fallback,
-            env: Fallback, trains_on_input: Fallback, first_instruction: Requested,
-            system_prompt: Requested, system_prompt_text: Requested,
-            fallbacks: Requested, offer_when: Fallback, skills_when: Fallback,
-            requires: Fallback, harness_defaults: Fallback, compact_window: Fallback,
-            compact_at: Fallback, creative: Requested, persona: Requested
+        let rows = owner_rows!(&m, req, fb;
+            Requested: [
+                name, brief_description, generic, offered, base, effort, skills, available_skills,
+                operator_skills, phase, first_instruction, system_prompt, system_prompt_text,
+                fallbacks, categories, creative, persona,
+            ],
+            Fallback: [
+                agent, model, subagent_model, inherit_plugins, plugin_dirs, permission_mode, tools,
+                allowed_tools, disallowed_tools, allow_subagents, setting_sources, disable_skills,
+                inherit_claudeai_skills, disabled_skills, plugin_skills, remote_control,
+                worker_channel, settings, sandbox, horch_access, spawn_only, mcp_servers,
+                mcp_config_files, args, env, trains_on_input, offer_when, skills_when, skill_links,
+                requires, harness_defaults, compact_window, compact_at,
+            ],
         );
         let same: Vec<&str> = rows.iter().filter(|r| r.4).map(|r| r.0).collect();
         assert!(same.is_empty(), "the 2 inputs share: {same:?}");

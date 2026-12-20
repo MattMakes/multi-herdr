@@ -34,5 +34,5 @@ The `timeline` unit owns `timeline`, `sheet` and `critique`. `measure` is model-
 ## Mixing to picture
 
 The `video-audio` skill owns the video pipeline's mix: voice-over, ducking, the beat grid in `audio/beats.json` and
-the -14 LUFS / -1 dBTP master. Use its beat grid to place hits and reveals; use hark to check the result (`timeline
+the -14 LUFS master (WAV at most -2 dBTP, so the AAC in the MP4 stays at or under -1 dBTP). Use its beat grid to place hits and reveals; use hark to check the result (`timeline
 --cues`, `sheet`, `critique`). For a soundtrack from real recordings, use the `sound-sourcing` skill.

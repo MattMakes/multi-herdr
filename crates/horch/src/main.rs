@@ -294,6 +294,8 @@ enum ProjectCommand {
 
     /// Inspect, validate, or scaffold the roster in `teammates/`.
     Teammates {
+        #[command(subcommand)]
+        command: Option<cmd::teammatescmd::TeammatesCommand>,
         /// Machine-readable dump of every loaded teammate.
         #[arg(long)]
         json: bool,
@@ -596,16 +598,26 @@ enum ToolCommand {
         check: bool,
     },
 
-    /// Review a spec or a ticket map in this terminal: add notes to line
-    /// ranges, finish as approved, annotated or dismissed, write the notes
-    /// file, and tell the orchestrator.
-    #[command(override_usage = "horch review <FILE> [--slug <SLUG>] [--target <spec|map>]")]
+    /// Review a spec or a ticket map on a local web page: walk its steps,
+    /// add notes and directions, ask the orchestrator questions, submit a
+    /// verdict, write the notes file, and tell the orchestrator.
+    #[command(
+        override_usage = "horch review <FILE> [--slug <SLUG>] [--target <spec|map>] [--no-open] [--port <PORT>]\n       horch review check <FILE>\n       horch review answer <ID> <TEXT> [--slug <SLUG>] [--target <spec|map>]",
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true
+    )]
     Review(cmd::review::ReviewArgs),
 
     #[command(about = "Manage the shared headless Chrome for this fleet")]
     Browser {
         #[command(subcommand)]
         command: cmd::browser::BrowserCommand,
+    },
+
+    /// Plannable workflows: list them, and turn 1 into a ticket map.
+    Workflow {
+        #[command(subcommand)]
+        command: cmd::workflow::WorkflowCommand,
     },
 
     /// Self-verifying checks of the machinery. Run these after installing.
@@ -1079,6 +1091,11 @@ impl ProjectCommand {
                 role.as_deref(),
             )),
             ProjectCommand::Teammates {
+                command: Some(command),
+                ..
+            } => done(cmd::teammatescmd::run(ctx, command)),
+            ProjectCommand::Teammates {
+                command: None,
                 json,
                 check,
                 matrix,
@@ -1236,6 +1253,7 @@ impl ToolCommand {
             ToolCommand::SelfUpdate { check } => cmd::selfupdate::self_update(ctx, check),
             ToolCommand::Review(args) => cmd::review::review(ctx, &args),
             ToolCommand::Browser { command } => cmd::browser::run(ctx, command),
+            ToolCommand::Workflow { command } => cmd::workflow::run(ctx, command),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),
             ToolCommand::PaneLaunch {
@@ -1522,6 +1540,31 @@ mod tests {
     }
 
     #[test]
+    fn review_takes_a_file_or_the_check_and_answer_subcommands() {
+        for argv in [
+            vec!["horch", "review", "docs/specs/x.md"],
+            vec!["horch", "review", "x.md", "--slug", "s", "--target", "map"],
+            vec!["horch", "review", "x.md", "--no-open", "--port", "0"],
+            vec!["horch", "review", "check", "x.md"],
+            vec!["horch", "review", "answer", "q1", "Because."],
+            vec![
+                "horch", "review", "answer", "q1", "Yes", "--slug", "s", "--target", "spec",
+            ],
+        ] {
+            let parsed = Cli::try_parse_from(&argv);
+            assert!(parsed.is_ok(), "{argv:?}: {:?}", parsed.err());
+        }
+        for argv in [
+            vec!["horch", "review"],
+            vec!["horch", "review", "check"],
+            vec!["horch", "review", "answer", "q1"],
+            vec!["horch", "review", "answer", "q1", "t", "--target", "doc"],
+        ] {
+            assert!(Cli::try_parse_from(&argv).is_err(), "{argv:?}");
+        }
+    }
+
+    #[test]
     fn tell_joins_its_trailing_words() {
         let cli = Cli::try_parse_from(["horch", "tell", "sonnet-1", "fix", "the", "bug"]).unwrap();
         match cli.command {
@@ -1751,6 +1794,7 @@ mod tests {
             ("self-update", false),
             ("review", false),
             ("browser", false),
+            ("workflow", false),
             ("smoke", false),
             ("worker", true),
             ("pane-launch", true),

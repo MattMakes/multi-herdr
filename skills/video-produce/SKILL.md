@@ -1,6 +1,6 @@
 ---
 name: video-produce
-description: "Use when a video request arrives and someone must run the production around it - picks the workflow (launch film, app demo to explainer, A/B on 1 brief, batch of films), writes PRODUCTION.md, keeps the blind A/B label map (scripts/ab_blind.py), validates a batch manifest and writes the batch summary (scripts/validate_batch.py), loads and harvests taste notes in .video/NOTES.md (scripts/lint_notes.py), and writes the share kit render/share.md with post text for X and LinkedIn (scripts/check_share.py). Writes no scenes, audio or renders."
+description: "Use when a video request arrives and someone must run the production around it - picks the workflow (launch film, app demo to explainer, A/B on 1 brief, batch of films), writes PRODUCTION.md, gates the viewer-facing script and claims.md before wave 1 (promo brief, scripts/check_claims.py, operator approval), keeps the blind A/B label map (scripts/ab_blind.py), validates a batch manifest and writes the batch summary (scripts/validate_batch.py), loads and harvests taste notes in .video/NOTES.md (scripts/lint_notes.py), and writes the share kit render/share.md with post text for X and LinkedIn (scripts/check_share.py). Project scripts resolve skill scripts with horch skills path and fail when that fails. Writes no scenes, audio or renders."
 ---
 
 # Video produce: workflow, memory, A/B, batch and share kit
@@ -33,11 +33,13 @@ Project tools resolve skill scripts at run time and fail when resolution or exec
 
 1. Read the request. Pick 1 workflow (below). Write `PRODUCTION.md`.
 2. Load the taste notes into `.video/NOTES.md` (section "Taste notes").
-3. Hand the plan values to the orchestrator for wave 1.
-4. After wave 1: record the direction pick (1 direction, or 2 for A/B).
-5. A/B only: run the blind rank (section "A/B on 1 brief").
-6. After the critic loop: harvest the taste notes, then write the share kit.
-7. Batch only: write the summary table after every film.
+3. Gate the viewer-facing script and `claims.md`: `check_claims.py` exits 0, then the operator approves the script. Add both results to "Rounds" in `PRODUCTION.md`.
+4. Hand the plan values to the orchestrator for wave 1.
+5. After wave 1: record the direction pick (1 direction, or 2 for A/B).
+6. A/B only: run the blind rank (section "A/B on 1 brief").
+7. After the critic loop: harvest the taste notes. Write the share kit only after a `VERDICT: PASS` (section "Harvest and share kit").
+8. Batch only: write the summary table after every film.
+9. After you change a script of this skill: run its self-test (section "Self-tests").
 
 ## 1. Pick the workflow
 
@@ -151,7 +153,7 @@ After the critic loop ends (a `VERDICT: PASS`, or round 3):
 
 1. Harvest the taste notes. Follow `references/taste-notes.md`. Lint both
    copies after the change.
-2. Write `render/share.md`. Do it only after a `VERDICT: PASS`.
+2. Write `render/share.md`. Do it only after a `VERDICT: PASS`. When round 3 ends without a pass, write no share kit. Add the row `share kit | none: no VERDICT: PASS | -` to "Rounds" and tell the orchestrator.
 
 ```markdown
 # Share kit: <slug>
@@ -187,6 +189,8 @@ the table again:
 python3 "<skill-dir>/scripts/validate_batch.py" <batch>.json --summary <batch>-summary.md
 ```
 
+`shared.notes` may be an absolute path (the fleet copy) or a path relative to the manifest folder. The validator checks only that it is a non-empty string. A film `folder` must be relative to the manifest folder.
+
 The table has 1 row per film: critic rounds, the last verdict and average,
 the master and the share kit. The manifest format and the weekly start are
 in `references/ab-and-batch.md`.
@@ -201,13 +205,16 @@ python3 "<skill-dir>/scripts/lint_notes.py" --self-test
 python3 "<skill-dir>/scripts/validate_batch.py" --self-test
 python3 "<skill-dir>/scripts/ab_blind.py" --self-test
 python3 "<skill-dir>/scripts/check_share.py" --self-test
+python3 "<skill-dir>/scripts/check_claims.py" --self-test
 ```
 
 ## Done means
 
 - `PRODUCTION.md` names the workflow, the reading and every gate result.
+- `check_claims.py claims.md` exits 0, and `PRODUCTION.md` records the operator's approval of the script, both before wave 1.
 - `lint_notes.py` exits 0 on `.video/NOTES.md` and on the fleet copy.
 - A/B: `ab_blind.py check-rank` exits 0, and `PRODUCTION.md` names the
   preferred direction.
-- After a `VERDICT: PASS`: `check_share.py` exits 0.
+- After a `VERDICT: PASS`: `check_share.py` exits 0. After round 3 without a pass: no `render/share.md`, and the "Rounds" row says so.
 - Batch: `<batch>-summary.md` has 1 row per film.
+- After a script change: the self-test of that script exits 0.

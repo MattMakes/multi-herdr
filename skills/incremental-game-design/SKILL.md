@@ -18,7 +18,8 @@ The numbers serve the game. A first version is simple, lovable and complete (`re
   design with each line, with numbers. A design that breaks the promise is not ready, whatever its rows say.
 - **Complete.** No stub, no empty content slot, a real end, and each selected system in the model.
 
-This copy of the skill has no `tests/` folder, no `tools/` folder and no `assets/fixtures/` folder. A reference that
+This copy of the skill has no top-level `tests/` folder, no `tools/` folder and no `assets/fixtures/` folder. Its only
+tests are the 3 files in `scripts/tests/`, for the bench, the constants and the workbook dashboard. A reference that
 names a file in `tests/`, `tools/skill-v2/` or `assets/fixtures/` names the test set of the skill, which is not in this
 copy. Do not look for those files.
 
@@ -428,7 +429,9 @@ formula cells were not checked.
 | `references/model-schema.md` | You write or change a model by hand. Also holds the players and the command-line options |
 | `references/indicators.md`, `scripts/progression_workbook.py` | You read the workbook, the player lines, or the bands. The script makes the players and the workbook (`--players all`); the `pw_*.py` files beside it are its modules |
 | `references/fun-analysis.md`, `scripts/pw_fun.py` | The fun sheet: the 24 fun metrics, the result rule, the controls, the play test, tuning by hand, the limits |
+| `references/play-data.md`, `scripts/pw_playlog.py` | Real play logs of the game exist: the log contract, and the analysis that relates the marks and quit points to the fun values and proposes band edges |
 | `references/system-archetypes.md` | You look for a system that fixes a symptom |
 | `references/reference-game-patterns.md`, `references/reference-game-math.md`, `references/other-games-math.md` | You diagnose structure against a strong incremental game, or judge formulas, multiplier stacking, premium currency or odds. The last file: what other incremental games use (cost ratios, prestige shapes, softcaps, walls) |
+| `assets/reference_unlock_curve.json` | You judge when the systems of a design open: the unlock order of the reference game by its level, for the shape of the curve and not its values |
 | `assets/example_selection.json`, `assets/example_targets.json`, `assets/example_model.json` | The shape of the 2 input files of the solver (Moss Works, `continuous`), and a small complete model to copy for a hand-written model. `assets/default_targets.json`: the targets of a `continuous` game when no person answers: the default bands, no demo end |
 | `references/examples.md`, `assets/examples/` | 2 worked designs (ready, simulated): selection, targets, content file, model, report |

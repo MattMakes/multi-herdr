@@ -13,7 +13,9 @@ not in a worktree, so put the absolute path in each ticket.
 
 ## Rules for the whole run
 
-1. **1 run, 1 branch.** Do not plan a phase 2. Stages have no operator gate between them.
+1. **1 run, 1 branch.** Do not plan a phase 2. Stages have no operator gate between them. Go to
+   the operator at 3 points only: the questions of step 2, a `REMOVE` finding (rule 3), and the
+   end of the run (the numbered list of stage 6 and the merge of the run PR).
 2. **Fan out.** In a stage, spawn each unit that shares no file with another unit. 1 worker owns
    1 unit: 1 art family, 1 juice idea, 1 feature.
 3. **Do not cut the game back.** Remove a feature only when the operator names it, or when a
@@ -61,8 +63,16 @@ request". Give this path to each worker.
 ## Step 4: run the stages
 
 Put each output at the path in the table. A stage ends when each of its files exists and is not
-empty: `test -s <file>`. Choose the Unreal (`ue-*`) or the generic seat when the game does not use
-Godot.
+empty: `test -s <file>`. When the game does not use Godot, replace each `godot-*` seat of the
+tables below:
+
+| Godot seat | Unreal Engine | Other engine |
+|---|---|---|
+| `godot-tech-lead`, `godot-release-engineer` | `ue-tech-lead` | `opus` |
+| `godot-qa-engineer` | `ue-qa-engineer` | `qa-engineer` |
+| `godot-gameplay-programmer`, `godot-systems-programmer` | `ue-gameplay-engineer` | `sonnet-feature` |
+| `godot-technical-artist` | `ue-technical-artist` | `opus` |
+| `godot-ui-developer` | `ue-ui-engineer` | `frontend-developer` |
 
 | Stage | Teammate | Output |
 |---|---|---|
@@ -92,7 +102,7 @@ Queue the 3 reviews at once. They read the build and edit no game file.
 Queue juice, look and sound at once, with the 3 reviews as inputs. Then queue the spec. Each
 requirement of the spec names its source finding or idea. Each feature that the operator named in
 the brief is a requirement. A problem with no settled direction goes to the creative council
-(`orchestrate` section 10).
+(`orchestrate` section 10, "Creative work").
 
 ### Stage 3: balance proof
 

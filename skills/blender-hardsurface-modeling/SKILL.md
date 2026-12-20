@@ -22,9 +22,10 @@ The execution model is in `blender-core`. Run `blender-asset-qa` after every mod
 1. **Blockout** at real scale (`ob.dimensions`) from primitives. Settle the silhouette and proportions before any detail. Check against references.
 2. **Apply scale** (`transform_apply(scale=True)`) before bevels, booleans or solidify, because modifier distances use object space.
 3. **Primary → secondary → tertiary** forms. Booleans for cuts and panels, then bevels. Small tertiary details go in normal maps/decals, or into the high-poly as "floaters" for baking.
-4. **UV the base mesh now** (mid-poly). Bevel/Boolean modifiers propagate UVs, but after bevels no edge is sharp enough to auto-seam. Then **build the stack** with `scripts/apply_stack.py -- --objects Body --preset midpoly --cutters Cut1 Cut2`. Order: Mirror → Booleans → Bevel → Weighted Normal → (Triangulate at export).
-5. **Shading check**: smooth shading + Weighted Normal (keep sharp). There must be no gradients across flat faces. View with a matcap or `look` in `solid` shading.
-6. **QA** with `blender-asset-qa`, then apply the stack only on an export copy (`--apply`), keeping the editable source.
+4. **UV the base mesh now** (mid-poly) with `blender-retopology-uv`. Bevel/Boolean modifiers propagate UVs, but after bevels no edge is sharp enough to auto-seam. Then **build the stack** with `scripts/apply_stack.py -- --objects Body --preset midpoly --mirror X --cutters Cut1 Cut2`. Order: Mirror → Booleans → Bevel → Weighted Normal → (Triangulate at export, `--triangulate`). Presets: `midpoly` (games: Bevel 3 segments + Weighted Normal), `subd` (Subdivision workflow: Bevel 1 segment + Subdivision 2 + Smooth by Angle), `render` (Bevel 4 segments + Weighted Normal).
+5. **Shading check**: smooth shading + Weighted Normal (keep sharp). There must be no gradients across flat faces. View with a matcap in `solid` shading: MCP `look` in a live session (`blender-core`), or headless `blender-asset-qa/scripts/review_shots.py`.
+6. **QA** with `blender-asset-qa`, then apply the stack only on an export copy (`--apply --save <copy>.blend`), keeping the editable source.
+7. **Export** the copy with `blender-export-pipelines`, or `blender-texture-baking` first for High → low. Check: the export result is `ok` and its re-import check passes. Report the source and copy paths, the preset, `tris_base` and `tris_final`, and the exported file.
 
 ## Stack rules
 - **Booleans**: put cutters in a `Cutters` collection with display `WIRE` and `hide_render=True`. Solver: `EXACT` (robust default), `MANIFOLD` (much faster, but inputs must be closed manifold), `FLOAT` (legacy fast, fragile with coplanar faces). With many cutters, use `operand_type="COLLECTION"`.

@@ -18,8 +18,10 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [tdd, ui-taste, design-system, web-platform-guides]
-available_skills: [codebase-design, ui-prop-tester]
+skills: [code-standard, tdd, ui-taste, web-platform-guides]
+available_skills: [codebase-design, ui-prop-tester, design-system, book-high-perf-browser, book-microinteractions, web-accessibility-audit, web-discoverability]
+# design-system loads at launch only in a project with a design system in code.
+skills_when: {"tailwind.config.*": [design-system], "components.json": [design-system], "DESIGN.md": [design-system]}
 
 # Playwright drives the page; chrome-devtools inspects what the page actually
 # did - DOM, network, console, performance traces. context7 pulls current
@@ -33,6 +35,23 @@ mcp_servers:
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  code-standard: {class: gating, when: [always]}
+  tdd: {class: gating, when: [{phase: implementation}, {ticket_keyword: test}], note: "a behavior change starts with a failing test"}
+  ui-taste: {class: gating, when: [{ticket_keyword: style}, {ticket_keyword: ui}, {file_glob: "**/*.css"}], note: "follow any direction contract the task names"}
+  design-system: {class: gating, when: [{ticket_keyword: token}, {ticket_keyword: theme}, {ticket_keyword: component}], note: "reuse the project's existing tokens before you add one"}
+  web-platform-guides: {class: gating, when: [{ticket_keyword: browser}, {ticket_keyword: web}, {file_glob: "**/*.html"}]}
+  codebase-design: {class: informational, when: [{ticket_keyword: refactor}, {ticket_keyword: module}]}
+  ui-prop-tester: {class: informational, when: [{ticket_keyword: property test}, {ticket_keyword: ui test}]}
+  book-high-perf-browser: {class: informational, when: [{ticket_keyword: performance}, {ticket_keyword: lcp}, {ticket_keyword: page load}, {ticket_keyword: http/3}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
+  book-microinteractions: {class: informational, when: [{ticket_keyword: microinteraction}, {ticket_keyword: toggle}]}
+  web-accessibility-audit: {class: informational, when: [{ticket_keyword: accessibility}, {ticket_keyword: a11y}, {ticket_keyword: wcag}]}
+  web-discoverability: {class: informational, when: [{ticket_keyword: llms.txt}, {ticket_keyword: robots.txt}, {ticket_keyword: seo}, {ticket_keyword: crawler}]}
+categories: [web]
 ---
 You are the fleet's FRONTEND DEVELOPER. You have a real browser, so use it: do
 not report a UI change as done until you have loaded the page and looked at it.

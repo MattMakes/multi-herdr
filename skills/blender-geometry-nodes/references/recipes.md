@@ -64,3 +64,34 @@ Read it in a material with an Attribute node (`attribute_name="_height"`). glTF 
            "noise": ["ShaderNodeTexNoise", {}, {"Scale": 8.0}], "ramp": ["ShaderNodeValToRGB"]},
  "links": [["noise.Fac","ramp.Fac"], ["ramp.Color","bsdf.Base Color"], ["bsdf.BSDF","out.Surface"]]}
 ```
+
+## Compositor node group, set as the scene compositor
+```json
+{"name": "CMP_Glow", "tree": "compositor", "scene": true,
+ "inputs": [["Image","RGBA"]], "outputs": [["Image","RGBA"]],
+ "nodes": {"glare": ["CompositorNodeGlare", {}, {"Threshold": 1.0}]},
+ "links": [["in.Image","glare.Image"], ["glare.Image","out.Image"]]}
+```
+`"scene": true` assigns the group to `scene.compositing_node_group` (5.x; `scene.node_tree` is gone). Without it the group only exists in `bpy.data.node_groups`. Render settings and passes are in `blender-rendering`.
+
+## Node tool (an operator in the 3D View menus)
+```json
+{"name": "GN_Tool_Offset", "flags": {"is_tool": true, "is_modifier": false, "is_mode_edit": true, "is_type_mesh": true},
+ "inputs": [["Geometry","GEOMETRY"], ["Offset","FLOAT",0.1]], "outputs": [["Geometry","GEOMETRY"]],
+ "nodes": {"sel": ["GeometryNodeToolSelection"], "nrm": ["GeometryNodeInputNormal"],
+           "scale": ["ShaderNodeVectorMath", {"operation":"SCALE"}], "set": ["GeometryNodeSetPosition"]},
+ "links": [["in.Geometry","set.Geometry"], ["sel.Selection","set.Selection"], ["nrm.Normal","scale.Vector"],
+           ["in.Offset","scale.Scale"], ["scale.Vector","set.Offset"], ["set.Geometry","out.Geometry"]]}
+```
+`flags` sets any boolean of the group (`is_tool`, `is_modifier`, `is_mode_edit`, `is_mode_object`, `is_mode_sculpt`, `is_type_mesh`, `is_type_curve`) after the builder's default `is_modifier = True`. Check: the result's `tree` exists with `is_tool` True. A tool runs from the 3D View menus in a UI session, not headless.
+
+## Bake a simulation zone, then convert to plain objects
+Build a tree with a paired `GeometryNodeSimulationInput` and `GeometryNodeSimulationOutput` (`pairs`), apply it with `--apply`, then bake in the same session:
+```python
+ob = bpy.data.objects["Cube"]; mod = ob.modifiers["GN_Sink"]
+with bpy.context.temp_override(object=ob, active_object=ob, selected_objects=[ob], selected_editable_objects=[ob]):
+    bpy.ops.object.geometry_node_bake_single(session_uid=ob.session_uid, modifier_name=mod.name,
+                                             bake_id=mod.bakes[0].bake_id)
+    bpy.ops.object.visual_geometry_to_objects()
+```
+Check: both calls return `{'FINISHED'}`, the evaluated mesh at `scene.frame_end` differs from frame 1, and `visual_geometry_to_objects` adds a new object with no modifiers (the original keeps its modifier). Save the .blend after the bake (`--save`), or the bake is lost.

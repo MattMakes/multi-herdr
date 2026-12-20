@@ -13,7 +13,7 @@ Reference for `skills/godot-xr-development/SKILL.md` — physics-based grabbing 
 extends XRController3D
 
 var _held_object: RigidBody3D = null
-var _grab_joint: Generic6DOFJoint3D = null
+var _held_parent: Node = null
 
 @onready var grab_area: Area3D = $GrabArea  # small Area3D at controller position
 
@@ -34,29 +34,33 @@ func _try_grab() -> void:
     for body in bodies:
         if body is RigidBody3D:
             _held_object = body
-            # Create a joint to attach object to controller
-            _grab_joint = Generic6DOFJoint3D.new()
-            add_child(_grab_joint)
-            _grab_joint.node_a = get_path()
-            _grab_joint.node_b = _held_object.get_path()
+            _held_parent = body.get_parent()
+            # Freeze the body so physics stops moving it, then let the
+            # controller carry it. reparent() keeps the global transform.
+            _held_object.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+            _held_object.freeze = true
+            _held_object.reparent(self)
             break
 
 func _release() -> void:
-    if _grab_joint:
-        _grab_joint.queue_free()
-        _grab_joint = null
-    if _held_object:
-        # Apply controller velocity to thrown object
-        _held_object.linear_velocity = get_pose().linear_velocity
-        _held_object.angular_velocity = get_pose().angular_velocity
-        _held_object = null
+    _held_object.reparent(_held_parent)
+    _held_object.freeze = false
+    # Throw with the controller's velocity; the pose is null while untracked
+    var pose: XRPose = get_pose()
+    if pose:
+        _held_object.linear_velocity = pose.linear_velocity
+        _held_object.angular_velocity = pose.angular_velocity
+    _held_object = null
+    _held_parent = null
 ```
+
+A joint cannot do this job: `Joint3D.node_a` must be a `PhysicsBody3D`, and `XRController3D` is not one.
 
 ```csharp
 public partial class XRGrabController : XRController3D
 {
     private RigidBody3D _heldObject = null;
-    private Generic6DofJoint3D _grabJoint = null;
+    private Node _heldParent = null;
 
     [Export] public Area3D GrabArea { get; set; }
 
@@ -85,10 +89,10 @@ public partial class XRGrabController : XRController3D
             if (body is RigidBody3D rigidBody)
             {
                 _heldObject = rigidBody;
-                _grabJoint = new Generic6DofJoint3D();
-                AddChild(_grabJoint);
-                _grabJoint.NodeA = GetPath();
-                _grabJoint.NodeB = _heldObject.GetPath();
+                _heldParent = rigidBody.GetParent();
+                _heldObject.FreezeMode = RigidBody3D.FreezeModeEnum.Kinematic;
+                _heldObject.Freeze = true;
+                _heldObject.Reparent(this);
                 break;
             }
         }
@@ -96,18 +100,16 @@ public partial class XRGrabController : XRController3D
 
     private void Release()
     {
-        if (_grabJoint != null)
+        _heldObject.Reparent(_heldParent);
+        _heldObject.Freeze = false;
+        var pose = GetPose();
+        if (pose != null)
         {
-            _grabJoint.QueueFree();
-            _grabJoint = null;
-        }
-        if (_heldObject != null)
-        {
-            var pose = GetPose();
             _heldObject.LinearVelocity = pose.LinearVelocity;
             _heldObject.AngularVelocity = pose.AngularVelocity;
-            _heldObject = null;
         }
+        _heldObject = null;
+        _heldParent = null;
     }
 }
 ```

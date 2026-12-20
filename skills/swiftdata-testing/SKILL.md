@@ -7,7 +7,7 @@ metadata:
 
 Write and review SwiftData test code so it runs in isolation, never touches the device's persistent store, and catches the failure modes specific to `@Model`, `@ModelActor`, and money-typed data. Report only genuine problems — do not nitpick or invent issues.
 
-Test-writing process:
+## Test-writing process
 
 1. For repository/integration tests, use `references/model-container-fixtures.md` for the in-memory `ModelContainer` setup.
 1. Follow the codebase's architecture. If it already has view models that depend on repository protocols, use `references/mock-repositories.md` for their unit tests — never construct a real `ModelContainer` just to unit test a view model. In an MV codebase (`@Observable` models, `@Query` in views), test the model logic directly and use the in-memory fixtures; do not add view models or repositories only to make code testable.
@@ -35,21 +35,25 @@ If the task asks for a review, organize findings by file. For each issue:
 
 Skip files with no issues. End with a prioritized summary of the most impactful fixes.
 
-If the task asks you to write or fix tests, follow the same rules above but make the changes directly instead of returning a findings report.
+If the task asks you to write or fix tests, follow the same rules above but make the changes directly instead of returning a findings report. Then run the new or fixed tests (`swift test --filter <pattern>` or `xcodebuild test -only-testing:<Target>/<Suite>/<test>`). Each must pass. For a test written to catch a bug, also show that it fails for the intended reason against the code without the fix. Report the commands you ran and the result.
 
 ## Known Gotcha: `migrationPlan` + `isStoredInMemoryOnly` don't mix
 
 Applying a `SchemaMigrationPlan` to an in-memory-only `ModelConfiguration` causes `save()` to fail — sometimes silently, sometimes non-deterministically depending on device load, which makes it look flaky rather than broken. An in-memory store starts fresh on every launch, so there is nothing to migrate.
 
+Before: breaks intermittently under isStoredInMemoryOnly.
+
 ```swift
-// Before — breaks intermittently under isStoredInMemoryOnly
 let container = try ModelContainer(
     for: schema,
     migrationPlan: AppMigrationPlan.self,
     configurations: [config]
 )
+```
 
-// After — branch on isStoredInMemoryOnly before applying the migration plan
+After: branch on isStoredInMemoryOnly before applying the migration plan.
+
+```swift
 if config.isStoredInMemoryOnly {
     return try ModelContainer(for: schema, configurations: [config])
 }

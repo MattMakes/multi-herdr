@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{PermissionMode, Phase, Requirement};
 use crate::harness::HarnessKind;
+use crate::skill_graph::Category;
 
 pub(crate) const ORCHESTRATOR_TIERS: [(&str, &str); 2] =
     [("fable", "opus"), ("astra", "codex-sol")];
@@ -125,6 +126,8 @@ pub struct Teammate {
     pub offer_when: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub skills_when: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skill_links: BTreeMap<String, SkillLinkSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<Requirement>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -135,6 +138,8 @@ pub struct Teammate {
     pub compact_at: Option<u64>,
     #[serde(default)]
     pub creative: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<Category>,
     #[serde(skip)]
     pub persona: String,
 }
@@ -184,11 +189,13 @@ impl Default for Teammate {
             fallbacks: Vec::new(),
             offer_when: Vec::new(),
             skills_when: BTreeMap::new(),
+            skill_links: BTreeMap::new(),
             requires: Vec::new(),
             harness_defaults: Vec::new(),
             compact_window: None,
             compact_at: None,
             creative: false,
+            categories: Vec::new(),
             persona: String::new(),
         }
     }
@@ -209,6 +216,87 @@ impl Teammate {
 pub struct OperatorSkills {
     pub dir: String,
     pub names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillLinkClass {
+    Gating,
+    Informational,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "PredicateRepr", into = "PredicateRepr")]
+pub enum LinkWhenPredicate {
+    FileGlob(String),
+    TicketKeyword(String),
+    Phase(Phase),
+    Event(String),
+    Always,
+}
+
+const ALWAYS: &str = "always";
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum PredicateRepr {
+    Word(String),
+    Keyed(BTreeMap<String, String>),
+}
+
+impl TryFrom<PredicateRepr> for LinkWhenPredicate {
+    type Error = String;
+
+    fn try_from(repr: PredicateRepr) -> Result<Self, Self::Error> {
+        let known = "file_glob, ticket_keyword, phase, event, always";
+        let (key, value) = match repr {
+            PredicateRepr::Word(word) if word == ALWAYS => return Ok(LinkWhenPredicate::Always),
+            PredicateRepr::Word(word) => {
+                return Err(format!("unknown predicate `{word}` ({known})"))
+            }
+            PredicateRepr::Keyed(map) if map.len() == 1 => map.into_iter().next().unwrap(),
+            PredicateRepr::Keyed(map) => {
+                let keys: Vec<String> = map.into_keys().collect();
+                return Err(format!(
+                    "a predicate has exactly 1 key, not [{}]",
+                    keys.join(", ")
+                ));
+            }
+        };
+        match key.as_str() {
+            "file_glob" => Ok(LinkWhenPredicate::FileGlob(value)),
+            "ticket_keyword" => Ok(LinkWhenPredicate::TicketKeyword(value)),
+            "phase" => value.parse().map(LinkWhenPredicate::Phase),
+            "event" => Ok(LinkWhenPredicate::Event(value)),
+            _ => Err(format!("unknown predicate `{key}` ({known})")),
+        }
+    }
+}
+
+impl From<LinkWhenPredicate> for PredicateRepr {
+    fn from(predicate: LinkWhenPredicate) -> Self {
+        let (key, value) = match predicate {
+            LinkWhenPredicate::Always => return PredicateRepr::Word(ALWAYS.to_string()),
+            LinkWhenPredicate::FileGlob(v) => ("file_glob", v),
+            LinkWhenPredicate::TicketKeyword(v) => ("ticket_keyword", v),
+            LinkWhenPredicate::Phase(p) => ("phase", p.as_str().to_string()),
+            LinkWhenPredicate::Event(v) => ("event", v),
+        };
+        PredicateRepr::Keyed(BTreeMap::from([(key.to_string(), value)]))
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkillLinkSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<SkillLinkClass>,
+    #[serde(default)]
+    pub when: Vec<LinkWhenPredicate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -373,6 +461,25 @@ impl Default for HarnessDefault {
 pub(crate) mod testing {
     use super::*;
 
+    fn every_link_field(tag: &str, on: bool) -> SkillLinkSpec {
+        SkillLinkSpec {
+            class: Some(if on {
+                SkillLinkClass::Gating
+            } else {
+                SkillLinkClass::Informational
+            }),
+            when: vec![
+                LinkWhenPredicate::FileGlob(format!("{tag}-glob")),
+                LinkWhenPredicate::TicketKeyword(format!("{tag}-keyword")),
+                LinkWhenPredicate::Phase(Phase::Plan),
+                LinkWhenPredicate::Event(format!("{tag}-event")),
+                LinkWhenPredicate::Always,
+            ],
+            body_source: Some(format!("{tag}-body")),
+            note: Some(format!("{tag} note")),
+        }
+    }
+
     pub(crate) fn every_field(
         tag: &str,
         on: bool,
@@ -446,6 +553,7 @@ pub(crate) mod testing {
             fallbacks: one("fallback"),
             offer_when: one("offer"),
             skills_when: map("when"),
+            skill_links: BTreeMap::from([(format!("{tag}-link"), every_link_field(tag, on))]),
             requires: vec![if on {
                 Requirement::Xcode
             } else {
@@ -464,6 +572,11 @@ pub(crate) mod testing {
             compact_window: Some(if on { 100_000 } else { 200_000 }),
             compact_at: Some(if on { 80_000 } else { 160_000 }),
             creative: on,
+            categories: if on {
+                vec![Category::Rust, Category::Backend]
+            } else {
+                vec![Category::Godot]
+            },
             persona: format!("{tag} persona"),
         }
     }
@@ -475,14 +588,10 @@ mod tests {
     use super::*;
 
     macro_rules! round_trip_rows {
-        ($sent:ident, $back:ident; $($field:ident),+) => {{
-            let Teammate { $($field,)+ persona: _ } = &$back;
+        ($sent:expr, $back:expr; $($field:ident),* $(,)?) => {{
             let default = Teammate::default();
-            [$((
-                stringify!($field),
-                *$field == $sent.$field,
-                $sent.$field != default.$field,
-            )),+]
+            let Teammate { $($field,)* persona: _ } = $back;
+            [$((stringify!($field), *$field == $sent.$field, $sent.$field != default.$field)),*]
         }};
     }
 
@@ -490,17 +599,16 @@ mod tests {
     fn mut_14_a_json_round_trip_keeps_every_field_but_the_persona() {
         let sent = every_field("sent", true, HarnessKind::Codex, "gpt-6.2-sol", "high");
         let back: Teammate = serde_json::from_str(&serde_json::to_string(&sent).unwrap()).unwrap();
-        let rows = round_trip_rows!(
-            sent, back;
+        let rows = round_trip_rows!(sent, &back;
             name, brief_description, generic, offered, base, agent, model, effort,
             subagent_model, inherit_plugins, plugin_dirs, skills, available_skills,
-            operator_skills, phase, permission_mode, tools, allowed_tools,
-            disallowed_tools, allow_subagents, setting_sources, disable_skills,
-            inherit_claudeai_skills, disabled_skills, plugin_skills, remote_control,
-            worker_channel, settings, sandbox, horch_access, spawn_only, mcp_servers,
-            mcp_config_files, args, env, trains_on_input, first_instruction,
-            system_prompt, system_prompt_text, fallbacks, offer_when, skills_when,
-            requires, harness_defaults, compact_window, compact_at, creative
+            operator_skills, phase, permission_mode, tools, allowed_tools, disallowed_tools,
+            allow_subagents, setting_sources, disable_skills, inherit_claudeai_skills,
+            disabled_skills, plugin_skills, remote_control, worker_channel, settings, sandbox,
+            horch_access, spawn_only, mcp_servers, mcp_config_files, args, env,
+            trains_on_input, first_instruction, system_prompt, system_prompt_text, fallbacks,
+            offer_when, skills_when, skill_links, requires, harness_defaults, compact_window,
+            compact_at, categories, creative,
         );
         let defaulted: Vec<&str> = rows.iter().filter(|r| !r.2).map(|r| r.0).collect();
         assert!(defaulted.is_empty(), "set to the default: {defaulted:?}");
@@ -531,5 +639,29 @@ mod tests {
         for name in ["rust-developer", "backend-developer", "sonnet"] {
             assert!(!roster.get(name).unwrap().creative, "{name} is creative");
         }
+    }
+}
+
+#[cfg(test)]
+mod category_tests {
+    use super::*;
+    use crate::skill_graph::Category;
+
+    fn teammate_with(categories: &str) -> Result<Teammate, serde_yaml::Error> {
+        serde_yaml::from_str(&format!(
+            "name: a\nbrief_description: b\nagent: claude\ncategories: {categories}\n"
+        ))
+    }
+
+    #[test]
+    fn fu_b01_a_teammate_takes_every_category_and_refuses_an_unknown_one() {
+        let words: Vec<&str> = Category::ALL.iter().map(|c| c.as_str()).collect();
+        let t = teammate_with(&format!("[{}]", words.join(", "))).unwrap();
+        assert_eq!(t.categories, Category::ALL.to_vec());
+        assert!(teammate_with("[rust, cooking]").is_err());
+        let none: Teammate =
+            serde_yaml::from_str("name: a\nbrief_description: b\nagent: claude\n").unwrap();
+        assert!(none.categories.is_empty());
+        assert!(!serde_json::to_string(&none).unwrap().contains("categories"));
     }
 }

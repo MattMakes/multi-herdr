@@ -5,9 +5,9 @@ description: Build, run and inspect an iOS app on a simulator through the Mobile
 
 # iOS Simulator Run
 
-A short playbook. Use the MobileBuildMCP tools for simulator control, UI inspection and logs. The tool names below are the bare names from MobileBuildMCP 2.7.1 (the npm package `mobilebuildmcp`, formerly `xcodebuildmcp`); your harness may show them with a server prefix, and versions rename tools. Match each step to the tool in the server's tool list that does that job. If the server is not connected, use the `xcrun simctl` commands given here, and say in your report that you did.
+A short playbook. Use the MobileBuildMCP tools for simulator control, UI inspection and logs. The tool names below are the bare names from MobileBuildMCP 2.7.1 (the npm package `mobilebuildmcp`, formerly `xcodebuildmcp`); your harness may show them with a server prefix, and versions rename tools. Match each step to the tool in the server's tool list that does that job. If no tool in the list does that job, use the `xcrun simctl` command given for the step, and name the missing tool in your report. If the server is not connected, use the `xcrun simctl` commands given here, and say in your report that you did.
 
-The server must enable the `simulator` and `ui-automation` workflows (`MOBILEBUILDMCP_ENABLED_WORKFLOWS=simulator,ui-automation` in its environment, or `enabledWorkflows` in `.mobilebuildmcp/config.yaml`). Only `simulator` is on by default. It carries `snapshot_ui` and `screenshot`; `tap`, `type_text`, `gesture` and `batch` come only with `ui-automation` (checked live on 2.7.1, see `docs/live-checks/apple.md` in the horch repository). If those tools are missing, use the `xcrun simctl` fallbacks and say so in your report.
+The server must enable the `simulator` and `ui-automation` workflows (`MOBILEBUILDMCP_ENABLED_WORKFLOWS=simulator,ui-automation` in its environment, or `enabledWorkflows` in `.mobilebuildmcp/config.yaml`). Only `simulator` is on by default. It carries `snapshot_ui` and `screenshot`; `tap`, `type_text`, `gesture` and `batch` come only with `ui-automation` (true of 2.7.1). If those tools are missing, use the `xcrun simctl` fallbacks and say so in your report. `simctl` has no tap or type command: without `ui-automation`, report which UI steps you could not run.
 
 Follow this sequence unless the task asks for a narrower action.
 
@@ -44,7 +44,12 @@ Set the session defaults (`session_set_defaults`) once:
 ## Logs and console output
 
 - `build_run_sim` and `launch_app_sim` capture the app's runtime logs automatically and return the log file path. Read that file and summarize the important lines.
-- Without the server, stream the logs: `xcrun simctl spawn <UDID> log stream --predicate 'subsystem == "<bundle id>"'`. Stop the stream when you have the lines you need.
+- Without the server, stream the logs: `xcrun simctl spawn <UDID> log stream --predicate 'subsystem == "<bundle id>"'`. Run it in the background with its output in a file, and stop it when you have the lines you need: by its process ID (`kill <PID>`), or with Ctrl-C if it runs in the foreground. Never stop it by name or pattern. Stop every stream you started before the report.
+
+## Report
+
+- Stop each log stream you started. Leave the simulator booted and the app running unless the task says to stop them; to stop the app, use `stop_app_sim` or `xcrun simctl terminate <UDID> <bundle id>`.
+- The report holds: the simulator name, UDID and runtime; the scheme and bundle id; whether the build and launch succeeded; what you did in the UI, step by step; what you observed, with the paths of the screenshots and the log lines you cite; and each `simctl` fallback you used or step you could not run.
 
 ## Troubleshooting
 

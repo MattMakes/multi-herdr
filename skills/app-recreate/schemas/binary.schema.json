@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate static reading of native binaries (C/binary.json)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "summary", "binaries", "surface", "unknowns"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "summary": {
+      "type": "object",
+      "required": ["binaries", "slices", "with_problems", "unread", "exports", "libraries", "strings"],
+      "additionalProperties": false,
+      "properties": {
+        "binaries": {"type": "integer", "minimum": 0},
+        "slices": {"type": "integer", "minimum": 0},
+        "with_problems": {"type": "integer", "minimum": 0},
+        "unread": {"type": "integer", "minimum": 0},
+        "exports": {"type": "integer", "minimum": 0},
+        "libraries": {"type": "integer", "minimum": 0},
+        "strings": {"type": "integer", "minimum": 0}
+      }
+    },
+    "binaries": {"type": "array", "items": {"$ref": "#/$defs/binary"}},
+    "surface": {
+      "description": "The feature surface that the facts show. flags and usage_lines are hints from the strings, not facts.",
+      "type": "object",
+      "required": ["exports", "libraries", "flags", "usage_lines", "truncated"],
+      "additionalProperties": false,
+      "properties": {
+        "exports": {"$ref": "#/$defs/names"},
+        "libraries": {"$ref": "#/$defs/names"},
+        "flags": {"$ref": "#/$defs/names"},
+        "usage_lines": {"$ref": "#/$defs/names"},
+        "truncated": {"type": "boolean"}
+      }
+    },
+    "unknowns": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+  },
+  "$defs": {
+    "names": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "problems": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "binary": {
+      "type": "object",
+      "required": ["path", "sha256", "bytes", "format", "slices", "strings", "problems"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+        "bytes": {"type": "integer", "minimum": 0},
+        "format": {"enum": ["elf", "mach-o", "mach-o-fat", "pe"]},
+        "slices": {"type": "array", "items": {"$ref": "#/$defs/slice"}},
+        "strings": {
+          "type": "object",
+          "required": ["items", "truncated", "cut"],
+          "additionalProperties": false,
+          "properties": {
+            "items": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "truncated": {"type": "boolean"},
+            "cut": {"type": "integer", "minimum": 0}
+          }
+        },
+        "problems": {"$ref": "#/$defs/problems"}
+      }
+    },
+    "slice": {
+      "description": "1 architecture of a binary. A part that is null could not be read; problems says why.",
+      "type": "object",
+      "required": ["arch", "machine", "bits", "endian", "kind", "sections", "segments", "symbols", "libraries",
+                   "imports", "exports", "notes", "problems"],
+      "additionalProperties": false,
+      "properties": {
+        "arch": {"type": "string", "minLength": 1},
+        "machine": {"type": "integer"},
+        "bits": {"enum": [32, 64, null]},
+        "endian": {"enum": ["little", "big", null]},
+        "kind": {"enum": ["object", "executable", "shared-library", "shared-object", "bundle", "core", "other",
+                          "unknown"]},
+        "sections": {"type": ["array", "null"], "items": {"$ref": "#/$defs/area"}},
+        "segments": {"type": ["array", "null"], "items": {"$ref": "#/$defs/area"}},
+        "symbols": {
+          "type": ["object", "null"],
+          "required": ["total", "defined", "undefined", "functions", "truncated"],
+          "additionalProperties": false,
+          "properties": {
+            "total": {"type": "integer", "minimum": 0},
+            "defined": {"type": "integer", "minimum": 0},
+            "undefined": {"type": "integer", "minimum": 0},
+            "functions": {"$ref": "#/$defs/names"},
+            "truncated": {"type": "boolean"}
+          }
+        },
+        "libraries": {"type": ["array", "null"], "items": {"type": "string"}},
+        "imports": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["library", "name"],
+            "additionalProperties": false,
+            "properties": {
+              "library": {"type": ["string", "null"]},
+              "name": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "exports": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["name", "kind"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "kind": {"enum": ["function", "data", "unknown"]}
+            }
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "value"],
+            "additionalProperties": false,
+            "properties": {"kind": {"type": "string", "minLength": 1}, "value": {"type": "string"}}
+          }
+        },
+        "problems": {"$ref": "#/$defs/problems"}
+      }
+    },
+    "area": {
+      "type": "object",
+      "required": ["name", "offset", "size", "executable"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "offset": {"type": "integer", "minimum": 0},
+        "size": {"type": "integer", "minimum": 0},
+        "executable": {"type": "boolean"}
+      }
+    }
+  }
+}

@@ -1,0 +1,410 @@
+import { createApi, readToken } from './api.js';
+import { esc } from './escape.js';
+import { barHtml, mainHtml, navHtml, qaHtml, sectionsHtml } from './render.js';
+import {
+  addLineNote,
+  createModel,
+  draftBasis,
+  draftKey,
+  goTo,
+  markRead,
+  pollUpdate,
+  recordSend,
+  restoreDraft,
+  sendNotice,
+  submitPayload
+} from './state.js';
+
+const POLL_MS = 4000;
+const SAVE_MS = 500;
+const TOAST_MS = 4200;
+const FOCUS_KEYS = ['pick', 'flow', 'keep', 'verdict', 'lt', 'lk', 'comment', 'ask', 'go', 'add', 'jump', 'open', 'mode'];
+const STALE_TEXT = 'The document changed. Reload the page to see the new text.';
+const SENT_ELSEWHERE_TEXT = 'This review was sent from another tab or window. Reload the page before you change it.';
+const CONFLICT_TEXT = 'Not sent. The review was sent from another tab, or the document changed. Reload the page, then try again.';
+const SEND_FAILED_TEXT = 'Could not send. Your review is saved in this browser. Check that the review server is running, then try again.';
+
+const $ = selector => document.querySelector(selector);
+const api = createApi((path, init) => fetch(path, init), readToken(document));
+const app = { model: null, draft: null, stale: false, sentElsewhere: false, saveTimer: 0, toastTimer: 0 };
+
+const clearToast = () => $('#live').replaceChildren();
+
+function toast(text) {
+  const box = document.createElement('div');
+  box.className = 'toast';
+  box.textContent = text;
+  $('#live').replaceChildren(box);
+  clearTimeout(app.toastTimer);
+  app.toastTimer = setTimeout(clearToast, TOAST_MS);
+}
+
+function attempt(action, fallback) {
+  let result = fallback;
+  try {
+    result = action();
+  } catch {
+    result = fallback;
+  }
+  return result;
+}
+
+const parseStored = key => JSON.parse(localStorage.getItem(key) ?? 'null');
+
+const store = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+
+const readLocal = key => attempt(parseStored.bind(undefined, key), null);
+
+const writeLocal = (key, value) => attempt(store.bind(undefined, key, value), undefined);
+
+const failedDraft = () => toast('Could not save to disk. Your review is still kept in this browser.');
+
+function warnSentElsewhere() {
+  app.sentElsewhere = true;
+  toast(SENT_ELSEWHERE_TEXT);
+}
+
+const savedToDisk = reply => (reply?.stale && !app.sentElsewhere ? warnSentElsewhere() : undefined);
+
+const saveToDisk = () => api.draft(app.draft).then(savedToDisk, failedDraft);
+
+function save() {
+  writeLocal(draftKey(app.model), app.draft);
+  clearTimeout(app.saveTimer);
+  app.saveTimer = setTimeout(saveToDisk, SAVE_MS);
+}
+
+const hasData = element => name => element.dataset?.[name] !== undefined;
+
+const idSelector = element => `#${CSS.escape(element.id)}`;
+
+function dataSelector(element) {
+  const key = FOCUS_KEYS.find(hasData(element));
+  const attribute = `[data-${key}="${CSS.escape(element.dataset?.[key] ?? '')}"]`;
+  const value = element.type === 'radio' ? `[value="${CSS.escape(element.value)}"]` : '';
+  return key ? `${attribute}${value}` : null;
+}
+
+function focusSelector(element) {
+  const focusable = !!element && element !== document.body;
+  const selector = element?.id ? idSelector : dataSelector;
+  return focusable ? selector(element) : null;
+}
+
+const focusBy = selector => (selector ? document.querySelector(selector)?.focus({ preventScroll: true }) : undefined);
+
+const focusLost = () => !document.activeElement || document.activeElement === document.body;
+
+function drawNav(nav) {
+  $('#prog').textContent = nav.progress;
+  $('#nav').className = nav.className;
+  $('#nav').innerHTML = nav.html;
+}
+
+function drawTabs(mode) {
+  $('#t-walk').setAttribute('aria-pressed', String(mode === 'walk'));
+  $('#t-full').setAttribute('aria-pressed', String(mode === 'full'));
+}
+
+function drawFrame() {
+  const { model, draft } = app;
+  $('#main').className = draft.mode === 'full' ? 'wide' : '';
+  $('#main').innerHTML = mainHtml(model, draft);
+  drawNav(navHtml(model, draft));
+  drawTabs(draft.mode);
+  $('#bar').innerHTML = barHtml(model, draft);
+}
+
+function draw() {
+  const selector = focusSelector(document.activeElement);
+  const y = scrollY;
+  drawFrame();
+  scrollTo(0, y);
+  focusBy(selector);
+}
+
+function drawTop() {
+  drawFrame();
+  $('#nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  scrollTo(0, 0);
+  $('#main').focus({ preventScroll: true });
+}
+
+function refreshChrome() {
+  const selector = focusSelector(document.activeElement);
+  drawNav(navHtml(app.model, app.draft));
+  $('#bar').innerHTML = barHtml(app.model, app.draft);
+  focusBy(focusLost() ? selector : null);
+}
+
+const applyReply = reply => {
+  const update = pollUpdate(app.model, reply, Date.now() / 1000, app.stale);
+  app.model.thread = update.thread;
+  app.stale = app.stale || update.stale;
+  refreshThread(update.changed);
+  announce(update);
+};
+
+const ignore = () => undefined;
+
+const poll = () => api.thread().then(applyReply, ignore);
+
+function refreshThread(changed) {
+  const step = app.model.steps[app.draft.at];
+  const holder = $('#qa');
+  const shown = changed && app.draft.mode === 'walk' && !!step && !!holder;
+  if (shown) holder.innerHTML = qaHtml(app.model.thread, step.id);
+}
+
+const answerNotice = update => (update.answeredStep ? `The orchestrator answered your question on "${update.answeredStep}".` : '');
+
+const staleNotice = update => (update.stale ? STALE_TEXT : '');
+
+const announce = update => [answerNotice(update), staleNotice(update)].filter(Boolean).forEach(toast);
+
+async function askAbout(button, step, text) {
+  button.disabled = true;
+  const reply = await api.ask(step.id, text);
+  app.draft.ask[step.id] = '';
+  save();
+  await poll();
+  $('#aq').value = '';
+  button.disabled = false;
+  toast(reply.ok ? 'Question sent.' : 'Saved, but the terminal did not answer. Tell the orchestrator there.');
+}
+
+function askFailed(button) {
+  button.disabled = false;
+  toast('Could not send. Is the review server still running?');
+}
+
+function sendQuestion(button) {
+  const step = app.model.steps[app.draft.at];
+  const text = $('#aq').value.trim();
+  const failed = askFailed.bind(undefined, button);
+  if (step && text) askAbout(button, step, text).catch(failed);
+}
+
+const failText = error => (String(error?.message).includes('409') ? CONFLICT_TEXT : SEND_FAILED_TEXT);
+
+function sendFailed(button, error) {
+  button.disabled = false;
+  const message = $('#sendmsg');
+  message.className = 'hint err';
+  message.textContent = failText(error);
+}
+
+const keepDraftAfter = reply => (reply.ok ? writeLocal(draftKey(app.model), null) : save());
+
+function submitted(reply) {
+  clearTimeout(app.saveTimer);
+  recordSend(app.model, app.draft, reply);
+  keepDraftAfter(reply);
+  drawTop();
+  toast(sendNotice(reply));
+}
+
+function submit(button) {
+  button.disabled = true;
+  clearTimeout(app.saveTimer);
+  api
+    .submit(submitPayload(app.model, app.draft))
+    .then(submitted)
+    .catch(sendFailed.bind(undefined, button));
+}
+
+function setMode(mode) {
+  app.draft.mode = mode;
+  save();
+  drawTop();
+}
+
+function go(target, data) {
+  goTo(app.model, app.draft, data.go);
+  save();
+  drawTop();
+}
+
+function next() {
+  markRead(app.model, app.draft);
+  save();
+  drawTop();
+}
+
+function discardNote(target, data) {
+  delete app.draft.lines[data.ldel];
+  save();
+  draw();
+}
+
+function addNote(target, data) {
+  const start = +data.add;
+  const end = +data.end;
+  addLineNote(app.draft, start, Number.isInteger(end) ? end : start);
+  save();
+  draw();
+  focusBy(`[data-lt="${start}"]`);
+}
+
+const jump = (target, data) => $(`#L${CSS.escape(data.jump)}`)?.scrollIntoView();
+
+function dismissOlder() {
+  app.draft.older = '';
+  save();
+  draw();
+}
+
+const CLICKS = [
+  [(t, d) => d.go !== undefined, go],
+  [t => t.id === 'next', next],
+  [(t, d) => t.id === 't-walk' || d.mode === 'walk', () => setMode('walk')],
+  [t => t.id === 't-full', () => setMode('full')],
+  [(t, d) => d.jump !== undefined, jump],
+  [(t, d) => d.add !== undefined, addNote],
+  [(t, d) => d.ldel !== undefined, discardNote],
+  [(t, d) => d.older === 'dismiss', dismissOlder],
+  [t => t.id === 'ask', sendQuestion],
+  [t => t.id === 'submit', submit]
+];
+
+const clickMatches = target => ([when]) => when(target, target.dataset);
+
+function onClick(event) {
+  const target = app.model ? event.target.closest?.('button') : null;
+  const match = target ? CLICKS.find(clickMatches(target)) : null;
+  match?.[1](target, target.dataset);
+}
+
+function setPick(target) {
+  app.draft.pick[target.dataset.pick] = target.value;
+  save();
+  refreshChrome();
+}
+
+function setFlow(target) {
+  app.draft.keep[target.dataset.flow] = target.value;
+  save();
+  target.closest('.wf')?.classList.toggle('off', target.value !== 'keep');
+  refreshChrome();
+}
+
+function setKeep(target) {
+  app.draft.keep[target.dataset.keep] = target.checked ? 'keep' : 'drop';
+  save();
+  draw();
+}
+
+function setKind(target) {
+  app.draft.lines[target.dataset.lk].kind = target.value;
+  save();
+}
+
+function setVerdict(target) {
+  app.draft.verdict = target.value;
+  save();
+  draw();
+}
+
+const CHANGES = [
+  ['pick', setPick],
+  ['flow', setFlow],
+  ['keep', setKeep],
+  ['lk', setKind],
+  ['verdict', setVerdict]
+];
+
+const handlerFor = (handlers, target) => handlers.find(([key]) => hasData(target)(key))?.[1];
+
+function onChange(event) {
+  const handler = app.model ? handlerFor(CHANGES, event.target) : null;
+  handler?.(event.target);
+}
+
+const matchesFind = query => element => {
+  element.hidden = !!query && !element.textContent.toLowerCase().includes(query);
+};
+
+const followRow = note => {
+  note.hidden = note.previousElementSibling.hidden;
+};
+
+const hideWhen = hidden => heading => {
+  heading.hidden = hidden;
+};
+
+function find(target) {
+  const query = target.value.trim().toLowerCase();
+  document.querySelectorAll('#full .blk, #full tr[id]').forEach(matchesFind(query));
+  document.querySelectorAll('#full .blk + .inl, #full tr[id] + tr:not([id])').forEach(followRow);
+  document.querySelectorAll('#full h3, #full h4, #full h5, #full h6').forEach(hideWhen(!!query));
+}
+
+function setComment(target) {
+  app.draft.comment[target.dataset.comment] = target.value;
+  save();
+  refreshChrome();
+}
+
+function setAsk(target) {
+  app.draft.ask[target.dataset.ask] = target.value;
+  save();
+}
+
+function setLineText(target) {
+  app.draft.lines[target.dataset.lt].text = target.value;
+  save();
+  refreshChrome();
+}
+
+const INPUTS = [
+  ['comment', setComment],
+  ['ask', setAsk],
+  ['lt', setLineText]
+];
+
+const inputHandler = target => (target.id === 'find' ? find : handlerFor(INPUTS, target));
+
+function onInput(event) {
+  const handler = app.model ? inputHandler(event.target) : null;
+  handler?.(event.target);
+}
+
+function toggleSpec(target) {
+  const step = app.model.steps[app.draft.at];
+  const holder = $('#spt');
+  app.draft.open[`doc:${step.id}`] = target.open;
+  save();
+  if (target.open && !holder.innerHTML) holder.innerHTML = sectionsHtml(app.model, app.draft, app.draft.at);
+}
+
+function toggleDetails(target) {
+  app.draft.open[target.dataset.open] = target.open;
+  save();
+}
+
+const toggleHandler = target => (target.id === 'spx' ? toggleSpec : hasData(target)('open') ? toggleDetails : null);
+
+function onToggle(event) {
+  const handler = app.model ? toggleHandler(event.target) : null;
+  handler?.(event.target);
+}
+
+async function start() {
+  const state = await api.state();
+  app.model = createModel(state);
+  app.draft = restoreDraft(state.draft, readLocal(draftKey(app.model)), { blob: app.model.blob, basis: draftBasis(app.model) });
+  document.title = `${app.model.title}: review`;
+  $('#title').textContent = app.model.title;
+  draw();
+  setInterval(poll, POLL_MS);
+}
+
+function loadFailed(error) {
+  $('#main').innerHTML = `<h2>The document did not load</h2><p class="err">${esc(error.message)}</p>`;
+}
+
+addEventListener('click', onClick);
+addEventListener('change', onChange);
+addEventListener('input', onInput);
+addEventListener('toggle', onToggle, true);
+start().catch(loadFailed);
