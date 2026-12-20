@@ -17,7 +17,7 @@ effort: medium
 compact_window: 200000
 compact_at: 300000
 permission_mode: auto
-skills: [ui-taste, art-direction]
+skills: [ui-taste, art-direction, ui-refine]
 available_skills: [book-refactoring-ui, book-ux-heuristics, book-web-typography, book-design-everyday-things, book-lean-ux, book-microinteractions, book-made-to-stick]
 
 # Design work needs no plugins and no MCP servers: it is judgement applied to a
@@ -31,6 +31,7 @@ disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
   ui-taste: {class: gating, when: [{event: the spec covers how a screen looks}], note: "visual choices are deliberate and not the generic defaults"}
   art-direction: {class: gating, when: [{ticket_keyword: direction}], note: "use when the task asks for a direction"}
+  ui-refine: {class: gating, when: [{ticket_keyword: refine}, {ticket_keyword: critique}, {ticket_keyword: polish}, {ticket_keyword: PRODUCT.md}], note: "scoped refinements, scored critiques and the PRODUCT.md and DESIGN.md files"}
   brainstorm: {class: gating, when: [{phase: research}]}
   research-codebase: {class: gating, when: [{phase: research}]}
   trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}

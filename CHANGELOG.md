@@ -29,6 +29,7 @@
 - The `retro` skill reads its evidence from `horch ledger facts` and links each
   finding to its Run Board screen. The orchestrator gives the operator the
   Triage URL of the run.
+- New clean-room skill `ui-refine`, named by `designer`. Written clean-room with `skill-intake`; specs in `docs/cleanroom/ui-refine/`.
 
 ## v0.7.11 - 2026-12-19
 
