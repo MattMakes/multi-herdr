@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, Utc};
 
 use super::types::{
-    EventRow, FanOutGroup, HeldKind, QueueBatch, RunRow, RunSnapshot, TaskRow, TaskState,
-    WaitKind, WaitSegment, WorkerRow,
+    EventRow, FanOutGroup, HeldKind, QueueBatch, RunRow, RunSnapshot, TaskRow, TaskState, WaitKind,
+    WaitSegment, WorkerRow,
 };
 use crate::taskledger::model::HeldReason;
 
@@ -26,7 +26,12 @@ pub(super) struct StateAt {
     pub(super) held_kind: Option<HeldKind>,
 }
 
-pub(super) fn task_state(task: &TaskRow, events: &[&EventRow], at: DateTime<Utc>, live: bool) -> StateAt {
+pub(super) fn task_state(
+    task: &TaskRow,
+    events: &[&EventRow],
+    at: DateTime<Utc>,
+    live: bool,
+) -> StateAt {
     if at < task.created_at {
         return plain(TaskState::Future);
     }
@@ -148,13 +153,16 @@ pub(super) fn visible_tasks<'a>(
 }
 
 pub(super) fn queue_batches(tasks: &[&TaskRow]) -> Vec<QueueBatch> {
-    let mut batches: Vec<(DateTime<Utc>, i64, String, bool, Vec<String>)> = Vec::new();
+    let mut batches: Vec<(&TaskRow, QueueBatch)> = Vec::new();
     let mut by_date: BTreeMap<String, Vec<&TaskRow>> = BTreeMap::new();
     for run in bursts(tasks) {
         if run.len() >= BURST_MIN {
             let first = run[0];
-            let label = format!("queued together · {}", first.created_at.format("%m-%d %H:%M"));
-            batches.push((first.created_at, first.seq, label, true, ids(&run)));
+            let label = format!(
+                "queued together · {}",
+                first.created_at.format("%m-%d %H:%M")
+            );
+            batches.push((first, batch(label, true, &run)));
         } else {
             for task in run {
                 by_date
@@ -165,21 +173,24 @@ pub(super) fn queue_batches(tasks: &[&TaskRow]) -> Vec<QueueBatch> {
         }
     }
     for (date, members) in by_date {
-        let first = members[0];
         let label = format!("added 1 by 1 · {date}");
-        batches.push((first.created_at, first.seq, label, false, ids(&members)));
+        batches.push((members[0], batch(label, false, &members)));
     }
-    batches.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    batches.sort_by_key(|(first, _)| (first.created_at, first.seq));
     batches
         .into_iter()
         .enumerate()
-        .map(|(index, (_, _, label, burst, tasks))| QueueBatch {
-            index,
-            label,
-            burst,
-            tasks,
-        })
+        .map(|(index, (_, batch))| QueueBatch { index, ..batch })
         .collect()
+}
+
+fn batch(label: String, burst: bool, members: &[&TaskRow]) -> QueueBatch {
+    QueueBatch {
+        index: 0,
+        label,
+        burst,
+        tasks: members.iter().map(|t| t.task_id.clone()).collect(),
+    }
 }
 
 fn bursts<'a>(tasks: &[&'a TaskRow]) -> Vec<Vec<&'a TaskRow>> {
@@ -196,10 +207,6 @@ fn bursts<'a>(tasks: &[&'a TaskRow]) -> Vec<Vec<&'a TaskRow>> {
         }
     }
     runs
-}
-
-fn ids(tasks: &[&TaskRow]) -> Vec<String> {
-    tasks.iter().map(|t| t.task_id.clone()).collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -228,7 +235,13 @@ pub(super) fn columns(
     let in_batch: BTreeSet<&str> = batch.tasks.iter().map(String::as_str).collect();
     let mut depths: BTreeMap<&str, i64> = BTreeMap::new();
     for task in &members {
-        depth(&task.task_id, &in_batch, blockers, &mut depths, &mut BTreeSet::new());
+        depth(
+            &task.task_id,
+            &in_batch,
+            blockers,
+            &mut depths,
+            &mut BTreeSet::new(),
+        );
     }
     depths
         .into_iter()
@@ -270,7 +283,10 @@ fn depth<'a>(
 }
 
 pub(super) fn title_pattern(title: &str) -> String {
-    let words: Vec<&str> = strip_ticket_prefix(title).split_whitespace().take(2).collect();
+    let words: Vec<&str> = strip_ticket_prefix(title)
+        .split_whitespace()
+        .take(2)
+        .collect();
     words.join(" ")
 }
 
@@ -405,7 +421,10 @@ pub(super) fn wait_segments(inputs: &WaitInputs<'_>) -> Vec<WaitSegment> {
         cuts.insert(claim);
         cuts.insert(release);
     }
-    let cuts: Vec<DateTime<Utc>> = cuts.into_iter().filter(|t| *t >= start && *t <= end).collect();
+    let cuts: Vec<DateTime<Utc>> = cuts
+        .into_iter()
+        .filter(|t| *t >= start && *t <= end)
+        .collect();
     let mut segments: Vec<WaitSegment> = Vec::new();
     for pair in cuts.windows(2) {
         let (kind, holders) = classify(inputs, pair[0]);

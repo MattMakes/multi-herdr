@@ -41,7 +41,11 @@ pub(super) fn load_run(conn: &Connection, run: RunRow) -> Result<RunSnapshot> {
     Ok(loaded.remove(0))
 }
 
-pub(super) fn load_history(conn: &Connection, run: &RunRow, limit: usize) -> Result<ProjectHistory> {
+pub(super) fn load_history(
+    conn: &Connection,
+    run: &RunRow,
+    limit: usize,
+) -> Result<ProjectHistory> {
     let past: Vec<RunRow> = list_runs(conn)?
         .into_iter()
         .filter(|r| r.project_id == run.project_id && r.run_id != run.run_id)
@@ -79,12 +83,17 @@ impl Tables {
     fn read(conn: &Connection, ids: &[String]) -> Result<Tables> {
         let runs_in = placeholders(ids.len());
         let tasks_in = format!("(SELECT task_id FROM tasks WHERE run_id IN {runs_in})");
-        let tasks = query(conn, &format!(
+        let tasks = query(
+            conn,
+            &format!(
             "SELECT run_id, task_id, seq, title, task_file, spec_ref, primary_persona, work_kind,
                     parallel, wave, worktree_mode, kind, parent_task_id, status, held_reason,
                     attempts, summary, ticket_snapshot IS NOT NULL, created_at, finished_at
              FROM tasks WHERE run_id IN {runs_in} ORDER BY seq"
-        ), ids, |r| Ok((r.get(0)?, task_row(r)?)))?;
+        ),
+            ids,
+            |r| Ok((r.get(0)?, task_row(r)?)),
+        )?;
         let run_of_task = tasks
             .iter()
             .map(|(run, t): &(String, TaskRow)| (t.task_id.clone(), run.clone()))
@@ -92,39 +101,90 @@ impl Tables {
         Ok(Tables {
             run_of_task,
             tasks,
-            deps: query(conn, &format!(
-                "SELECT task_id, blocked_by FROM task_deps WHERE task_id IN {tasks_in}
+            deps: query(
+                conn,
+                &format!(
+                    "SELECT task_id, blocked_by FROM task_deps WHERE task_id IN {tasks_in}
                  ORDER BY task_id, blocked_by"
-            ), ids, |r| Ok(DepRow { task_id: r.get(0)?, blocked_by: r.get(1)? }))?,
-            files: query(conn, &format!(
-                "SELECT task_id, path, mode FROM task_files WHERE task_id IN {tasks_in}
+                ),
+                ids,
+                |r| {
+                    Ok(DepRow {
+                        task_id: r.get(0)?,
+                        blocked_by: r.get(1)?,
+                    })
+                },
+            )?,
+            files: query(
+                conn,
+                &format!(
+                    "SELECT task_id, path, mode FROM task_files WHERE task_id IN {tasks_in}
                  ORDER BY task_id, path, mode"
-            ), ids, |r| Ok(FileRow { task_id: r.get(0)?, path: r.get(1)?, mode: r.get(2)? }))?,
-            workers: query(conn, &format!(
-                "SELECT run_id, worker_id, kind, persona, role, task_id, attempt, status,
+                ),
+                ids,
+                |r| {
+                    Ok(FileRow {
+                        task_id: r.get(0)?,
+                        path: r.get(1)?,
+                        mode: r.get(2)?,
+                    })
+                },
+            )?,
+            workers: query(
+                conn,
+                &format!(
+                    "SELECT run_id, worker_id, kind, persona, role, task_id, attempt, status,
                         end_reason, handoff_path, legacy_record_id, claimed_at, ended_at
                  FROM workers WHERE run_id IN {runs_in} ORDER BY worker_id"
-            ), ids, |r| Ok((r.get(0)?, worker_row(r)?)))?,
-            worktrees: query(conn, &format!(
-                "SELECT worktree_id, task_id, path, branch, status, landed_commit, landed_at
+                ),
+                ids,
+                |r| Ok((r.get(0)?, worker_row(r)?)),
+            )?,
+            worktrees: query(
+                conn,
+                &format!(
+                    "SELECT worktree_id, task_id, path, branch, status, landed_commit, landed_at
                  FROM worktrees WHERE task_id IN {tasks_in} ORDER BY worktree_id"
-            ), ids, worktree_row)?,
-            steps: query(conn, &format!(
+                ),
+                ids,
+                worktree_row,
+            )?,
+            steps: query(
+                conn,
+                &format!(
                 "SELECT task_id, worker_id, seq, name, status, evidence_path, started_at, ended_at
                  FROM task_steps WHERE task_id IN {tasks_in} ORDER BY task_id, worker_id, seq"
-            ), ids, step_row)?,
-            events: query(conn, &format!(
-                "SELECT run_id, event_id, at, task_id, worker_id, kind, text FROM events
+            ),
+                ids,
+                step_row,
+            )?,
+            events: query(
+                conn,
+                &format!(
+                    "SELECT run_id, event_id, at, task_id, worker_id, kind, text FROM events
                  WHERE run_id IN {runs_in} OR task_id IN {tasks_in} ORDER BY at, event_id"
-            ), &[ids, ids].concat(), |r| Ok((r.get(0)?, event_row(r)?)))?,
-            gates: query(conn, &format!(
-                "SELECT run_id, gate_id, tip_sha, exit_code, log_path, started_at, ended_at
+                ),
+                &[ids, ids].concat(),
+                |r| Ok((r.get(0)?, event_row(r)?)),
+            )?,
+            gates: query(
+                conn,
+                &format!(
+                    "SELECT run_id, gate_id, tip_sha, exit_code, log_path, started_at, ended_at
                  FROM run_gates WHERE run_id IN {runs_in} ORDER BY gate_id"
-            ), ids, |r| Ok((r.get(0)?, gate_row(r)?)))?,
-            outbox: query(conn, &format!(
-                "SELECT run_id, id, event, created_at, delivered_at FROM outbox
+                ),
+                ids,
+                |r| Ok((r.get(0)?, gate_row(r)?)),
+            )?,
+            outbox: query(
+                conn,
+                &format!(
+                    "SELECT run_id, id, event, created_at, delivered_at FROM outbox
                  WHERE run_id IN {runs_in} ORDER BY created_at, id"
-            ), ids, |r| Ok((r.get(0)?, outbox_row(r)?)))?,
+                ),
+                ids,
+                |r| Ok((r.get(0)?, outbox_row(r)?)),
+            )?,
         })
     }
 
@@ -133,8 +193,18 @@ impl Tables {
         let in_run = |task: &str| self.run_of_task.get(task).is_some_and(|r| r == id);
         RunSnapshot {
             tasks: pick(&self.tasks, id),
-            deps: self.deps.iter().filter(|d| in_run(&d.task_id)).cloned().collect(),
-            files: self.files.iter().filter(|f| in_run(&f.task_id)).cloned().collect(),
+            deps: self
+                .deps
+                .iter()
+                .filter(|d| in_run(&d.task_id))
+                .cloned()
+                .collect(),
+            files: self
+                .files
+                .iter()
+                .filter(|f| in_run(&f.task_id))
+                .cloned()
+                .collect(),
             workers: pick(&self.workers, id),
             worktrees: self
                 .worktrees
@@ -142,7 +212,12 @@ impl Tables {
                 .filter(|w| w.task_id.as_deref().is_some_and(in_run))
                 .cloned()
                 .collect(),
-            steps: self.steps.iter().filter(|s| in_run(&s.task_id)).cloned().collect(),
+            steps: self
+                .steps
+                .iter()
+                .filter(|s| in_run(&s.task_id))
+                .cloned()
+                .collect(),
             events: self
                 .events
                 .iter()
@@ -175,7 +250,9 @@ fn query<T>(
     params: &[String],
     map: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
 ) -> Result<Vec<T>> {
-    let mut stmt = conn.prepare(sql).with_context(|| format!("preparing {sql}"))?;
+    let mut stmt = conn
+        .prepare(sql)
+        .with_context(|| format!("preparing {sql}"))?;
     let rows = stmt.query_map(params_from_iter(params.iter()), map)?;
     rows.collect::<rusqlite::Result<Vec<_>>>()
         .with_context(|| format!("reading {sql}"))

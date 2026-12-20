@@ -94,7 +94,11 @@ pub(super) fn fact_milestones_lifecycle(index: &Index<'_>) -> Fact<MilestonesLif
     }));
     recorded.extend(waves_landed(index));
     recorded.extend(index.snapshot.gates.iter().filter_map(|g| {
-        let label = if g.passed() { "run gate green" } else { "run gate red" };
+        let label = if g.passed() {
+            "run gate green"
+        } else {
+            "run gate red"
+        };
         Some(Milestone {
             at: g.ended_at?,
             label: label.to_string(),
@@ -119,9 +123,14 @@ pub(super) fn fact_milestones_lifecycle(index: &Index<'_>) -> Fact<MilestonesLif
     recorded.sort_by(|a, b| (a.at, &a.label).cmp(&(b.at, &b.label)));
     Fact::recorded(MilestonesLifecycle {
         recorded,
-        not_recorded: ["brief confirmed", "spec approved", "PR merged", "MAP.md milestones"]
-            .map(String::from)
-            .to_vec(),
+        not_recorded: [
+            "brief confirmed",
+            "spec approved",
+            "PR merged",
+            "MAP.md milestones",
+        ]
+        .map(String::from)
+        .to_vec(),
     })
 }
 
@@ -164,33 +173,70 @@ pub(super) fn fact_run_allowed_files(snapshot: &RunSnapshot) -> Fact<Vec<Allowed
     let mut files: BTreeSet<AllowedFile> = BTreeSet::new();
     for task in &snapshot.tasks {
         if let Some(path) = &task.task_file {
-            files.insert(allowed(path, AllowedFileKind::Ticket, Some(task), "ticket", task.has_ticket_snapshot));
+            files.insert(allowed(
+                path,
+                AllowedFileKind::Ticket,
+                Some(task),
+                "ticket",
+                task.has_ticket_snapshot,
+            ));
         }
         if let Some(path) = task.spec_ref.as_deref().filter(|p| !p.contains("://")) {
-            files.insert(allowed(path, AllowedFileKind::Spec, Some(task), "spec", false));
+            files.insert(allowed(
+                path,
+                AllowedFileKind::Spec,
+                Some(task),
+                "spec",
+                false,
+            ));
         }
     }
-    let task_of = |id: Option<&str>| id.and_then(|id| snapshot.tasks.iter().find(|t| t.task_id == id));
+    let task_of =
+        |id: Option<&str>| id.and_then(|id| snapshot.tasks.iter().find(|t| t.task_id == id));
     for worker in &snapshot.workers {
         if let Some(path) = &worker.handoff_path {
-            files.insert(allowed(path, AllowedFileKind::Handoff, task_of(worker.task_id.as_deref()), "handoff", false));
+            files.insert(allowed(
+                path,
+                AllowedFileKind::Handoff,
+                task_of(worker.task_id.as_deref()),
+                "handoff",
+                false,
+            ));
         }
     }
     for event in &snapshot.events {
         let is_note = matches!(event.kind.as_str(), "progress" | "note" | "requeued");
         if let Some(path) = event.text.strip_prefix(HANDOFF_PREFIX).filter(|_| is_note) {
-            files.insert(allowed(path.trim(), AllowedFileKind::Handoff, task_of(event.task_id.as_deref()), "handoff", false));
+            files.insert(allowed(
+                path.trim(),
+                AllowedFileKind::Handoff,
+                task_of(event.task_id.as_deref()),
+                "handoff",
+                false,
+            ));
         }
     }
     for step in &snapshot.steps {
         if let Some(path) = &step.evidence_path {
             let label = format!("{} report", step.name);
-            files.insert(allowed(path, AllowedFileKind::Report, task_of(Some(&step.task_id)), &label, false));
+            files.insert(allowed(
+                path,
+                AllowedFileKind::Report,
+                task_of(Some(&step.task_id)),
+                &label,
+                false,
+            ));
         }
     }
     for gate in &snapshot.gates {
         if let Some(path) = &gate.log_path {
-            files.insert(allowed(path, AllowedFileKind::Report, None, "run gate log", false));
+            files.insert(allowed(
+                path,
+                AllowedFileKind::Report,
+                None,
+                "run gate log",
+                false,
+            ));
         }
     }
     Fact::recorded(files.into_iter().collect())
@@ -212,7 +258,10 @@ fn allowed(
     }
 }
 
-pub(super) fn fact_finish_tail_gate(history: &ProjectHistory, index: &Index<'_>) -> Fact<TailEstimate> {
+pub(super) fn fact_finish_tail_gate(
+    history: &ProjectHistory,
+    index: &Index<'_>,
+) -> Fact<TailEstimate> {
     let snapshot = index.snapshot;
     let last_work = snapshot
         .tasks
@@ -259,8 +308,18 @@ pub(super) fn fact_finish_tail_merge_wait(
 
 fn close_wait(run: &RunSnapshot) -> Option<u64> {
     let ended = run.run.ended_at?;
-    let last_work = run.tasks.iter().filter(|t| t.is_work()).filter_map(|t| t.finished_at).max();
-    let last_gate = run.gates.iter().filter(|g| g.passed()).filter_map(|g| g.ended_at).max();
+    let last_work = run
+        .tasks
+        .iter()
+        .filter(|t| t.is_work())
+        .filter_map(|t| t.finished_at)
+        .max();
+    let last_gate = run
+        .gates
+        .iter()
+        .filter(|g| g.passed())
+        .filter_map(|g| g.ended_at)
+        .max();
     let ready = last_work.max(last_gate)?;
     Some(replay::seconds(ready, ended))
 }
@@ -309,7 +368,10 @@ pub(super) fn fact_plan_folder(snapshot: &RunSnapshot, project_root: &Path) -> F
         .collect();
     match plan_folder::resolve(project_root, &snapshot.run.slug, &task_paths) {
         Some(folder) => Fact::recorded(folder),
-        None => Fact::not_recorded(format!("no plan folder found for run `{}`", snapshot.run.slug)),
+        None => Fact::not_recorded(format!(
+            "no plan folder found for run `{}`",
+            snapshot.run.slug
+        )),
     }
 }
 
@@ -329,7 +391,9 @@ pub(super) fn fact_pr_merge_state(index: &Index<'_>) -> Fact<PrMergeState> {
         }),
         (false, Some(_)) => Fact::recorded(PrMergeState {
             state: "closed",
-            merged_at: Fact::not_recorded("PR merge timestamp is not recorded in the task ledger yet"),
+            merged_at: Fact::not_recorded(
+                "PR merge timestamp is not recorded in the task ledger yet",
+            ),
         }),
         (false, None) => {
             Fact::not_recorded("live PR merge state is not recorded in the task ledger yet")

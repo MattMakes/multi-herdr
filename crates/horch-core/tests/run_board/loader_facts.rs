@@ -181,7 +181,10 @@ fn rule_1_live_state_follows_status_and_held_reason() {
         .enumerate()
         .map(|(i, t)| ledger.add(t, "dev", i as i64))
         .collect();
-    ledger.set(&ids[0], "status = 'done', finished_at = '2026-12-01T10:30:00Z'");
+    ledger.set(
+        &ids[0],
+        "status = 'done', finished_at = '2026-12-01T10:30:00Z'",
+    );
     ledger.set(&ids[1], "status = 'cancelled'");
     ledger.set(&ids[2], "held_reason = 'operator: wait'");
     ledger.set(&ids[3], "status = 'landing'");
@@ -190,7 +193,12 @@ fn rule_1_live_state_follows_status_and_held_reason() {
     let board = ledger.board(None);
     let states: Vec<(Value, Value)> = ids
         .iter()
-        .map(|id| (task(&board, id)["state"].clone(), task(&board, id)["held_kind"].clone()))
+        .map(|id| {
+            (
+                task(&board, id)["state"].clone(),
+                task(&board, id)["held_kind"].clone(),
+            )
+        })
         .collect();
     assert_eq!(
         states,
@@ -239,7 +247,10 @@ fn rule_1_replays_events_in_order_for_a_past_as_of() {
 fn rule_1_uses_finished_at_when_an_imported_task_has_no_terminal_event() {
     let mut ledger = ledger();
     let id = ledger.add("alpha", "dev", 0);
-    ledger.set(&id, "status = 'cancelled', finished_at = '2026-12-01T10:30:00Z'");
+    ledger.set(
+        &id,
+        "status = 'cancelled', finished_at = '2026-12-01T10:30:00Z'",
+    );
     assert_eq!(state_at(&ledger, &id, 20), json!("queued"));
     assert_eq!(state_at(&ledger, &id, 40), json!("cancelled"));
 }
@@ -307,22 +318,31 @@ fn columns_use_waves_when_a_batch_has_2_waves_else_blocked_by_depth() {
 #[test]
 fn depth_counts_blockers_inside_the_same_batch() {
     let mut ledger = ledger();
-    let ids: Vec<String> = (0..5).map(|i| ledger.add(&format!("t{i}"), "dev", i)).collect();
+    let ids: Vec<String> = (0..5)
+        .map(|i| ledger.add(&format!("t{i}"), "dev", i))
+        .collect();
     ledger.block(&ids[1], &ids[0]);
     ledger.block(&ids[2], &ids[1]);
     let board = ledger.board(None);
-    let columns: Vec<Value> = ids.iter().map(|id| task(&board, id)["column"].clone()).collect();
+    let columns: Vec<Value> = ids
+        .iter()
+        .map(|id| task(&board, id)["column"].clone())
+        .collect();
     assert_eq!(columns, ["d0", "d1", "d2", "d0", "d0"].map(|c| json!(c)));
 }
 
 #[test]
 fn three_tasks_with_the_same_title_pattern_persona_blockers_and_column_form_a_fan_out_group() {
     let mut ledger = ledger();
-    let ported: Vec<String> = ["A1: Port module alpha", "A2-x: Port  module beta", "Port module gamma"]
-        .iter()
-        .enumerate()
-        .map(|(i, t)| ledger.add(t, "dev", i as i64 * 600))
-        .collect();
+    let ported: Vec<String> = [
+        "A1: Port module alpha",
+        "A2-x: Port  module beta",
+        "Port module gamma",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, t)| ledger.add(t, "dev", i as i64 * 600))
+    .collect();
     ledger.add("Port module delta", "other", 3000);
     ledger.add("Write docs", "dev", 3600);
     let board = ledger.board(None);
@@ -349,8 +369,10 @@ fn the_board_json_is_byte_for_byte_the_same_on_each_build() {
     ledger.worker(&a, 5, None);
     let store = ledger.read_only();
     let params = BoardParams::live(at(90));
-    let first = serde_json::to_string(&query_run_board(store.conn(), "board", &params).unwrap()).unwrap();
-    let second = serde_json::to_string(&query_run_board(store.conn(), "board", &params).unwrap()).unwrap();
+    let first =
+        serde_json::to_string(&query_run_board(store.conn(), "board", &params).unwrap()).unwrap();
+    let second =
+        serde_json::to_string(&query_run_board(store.conn(), "board", &params).unwrap()).unwrap();
     assert_eq!(first, second);
 }
 
@@ -360,7 +382,10 @@ fn a_running_task_carries_the_record_id_of_its_working_worker() {
     let id = ledger.add("alpha", "dev", 0);
     ledger.set(&id, "status = 'running'");
     ledger.worker(&id, 5, None);
-    assert_eq!(task(&ledger.board(None), &id)["record_id"], json!(format!("rec-{id}")));
+    assert_eq!(
+        task(&ledger.board(None), &id)["record_id"],
+        json!(format!("rec-{id}"))
+    );
 }
 
 #[test]
@@ -376,7 +401,10 @@ fn wait_segments_split_a_queued_span_into_blocked_by_then_own_overlap() {
     waiter.own = vec!["src/a/".into()];
     let waiter = ledger.add_task(waiter, 0);
     ledger.block(&waiter, &first);
-    ledger.set(&first, "status = 'done', finished_at = '2026-12-01T10:10:00Z'");
+    ledger.set(
+        &first,
+        "status = 'done', finished_at = '2026-12-01T10:10:00Z'",
+    );
     ledger.worker(&first, 0, Some(10));
     ledger.worker(&holder, 5, Some(30));
     ledger.worker(&waiter, 30, None);
@@ -401,9 +429,20 @@ fn unrecorded_signals_say_not_recorded_with_a_reason() {
         query_task_dive(store.conn(), "board", &id, &BoardParams::live(at(5))).unwrap(),
     )
     .unwrap();
-    for field in ["compactions", "messages", "conflicts", "estimate", "changed_files"] {
+    for field in [
+        "compactions",
+        "messages",
+        "conflicts",
+        "estimate",
+        "changed_files",
+    ] {
         assert_eq!(dive[field]["recorded"], json!(false), "{field}");
-        assert!(dive[field]["reason"].as_str().is_some_and(|r| !r.is_empty()), "{field}");
+        assert!(
+            dive[field]["reason"]
+                .as_str()
+                .is_some_and(|r| !r.is_empty()),
+            "{field}"
+        );
     }
 }
 
@@ -418,6 +457,12 @@ fn the_run_list_groups_by_workspace_and_picks_the_active_run() {
     assert_eq!(list["default_run"], "board");
     assert_eq!(list["default_mode"], "checkin");
     assert_eq!(list["workspaces"][0]["label"], "ws1");
-    assert_eq!(list["workspaces"][0]["runs"][0]["headline"]["text"], "1 of 2 tasks done");
-    assert_eq!(list["workspaces"][0]["runs"][0]["stage_line"]["current"], "build");
+    assert_eq!(
+        list["workspaces"][0]["runs"][0]["headline"]["text"],
+        "1 of 2 tasks done"
+    );
+    assert_eq!(
+        list["workspaces"][0]["runs"][0]["stage_line"]["current"],
+        "build"
+    );
 }

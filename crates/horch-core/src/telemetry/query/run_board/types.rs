@@ -434,8 +434,15 @@ pub struct FinishTail {
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum TailEstimate {
     NotApplicable,
-    NoEstimate { samples: usize },
-    Range { p25: u64, p50: u64, p75: u64, samples: usize },
+    NoEstimate {
+        samples: usize,
+    },
+    Range {
+        p25: u64,
+        p50: u64,
+        p75: u64,
+        samples: usize,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]

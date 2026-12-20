@@ -47,35 +47,49 @@ impl fmt::Display for RunBoardMiss {
 
 impl std::error::Error for RunBoardMiss {}
 
-pub fn query_run_list(conn: &Connection, project: Option<&str>, now: DateTime<Utc>) -> Result<RunList> {
+pub fn query_run_list(
+    conn: &Connection,
+    project: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<RunList> {
     let runs: Vec<RunRow> = loader::list_runs(conn)?
         .into_iter()
         .filter(|r| project.is_none_or(|p| r.project_root == p))
         .collect();
-    let active: Vec<RunSnapshot> =
-        loader::load_runs(conn, runs.iter().filter(|r| r.is_active()).cloned().collect())?;
+    let active: Vec<RunSnapshot> = loader::load_runs(
+        conn,
+        runs.iter().filter(|r| r.is_active()).cloned().collect(),
+    )?;
     let params = BoardParams::live(now);
-    let mut items: BTreeMap<String, (Option<String>, Vec<RunListItem>, Option<OrchestratorRef>)> =
-        BTreeMap::new();
+    let mut groups: BTreeMap<String, WorkspaceGroup> = BTreeMap::new();
     for run in &runs {
         let snapshot = active.iter().find(|s| s.run.run_id == run.run_id);
-        let item = list_item(run, snapshot, &params);
-        let label = run.workspace_id.clone().unwrap_or_else(|| NO_WORKSPACE.to_string());
-        let entry = items
-            .entry(label)
-            .or_insert_with(|| (run.workspace_id.clone(), Vec::new(), None));
-        if entry.2.is_none() {
-            entry.2 = snapshot.and_then(orchestrator);
+        let label = run
+            .workspace_id
+            .clone()
+            .unwrap_or_else(|| NO_WORKSPACE.to_string());
+        let group = groups
+            .entry(label.clone())
+            .or_insert_with(|| WorkspaceGroup {
+                workspace_id: run.workspace_id.clone(),
+                label,
+                orchestrator: None,
+                workspace_total_headline: None,
+                runs: Vec::new(),
+            });
+        if group.orchestrator.is_none() {
+            group.orchestrator = snapshot.and_then(orchestrator);
         }
-        entry.1.push(item);
+        group.runs.push(list_item(run, snapshot, &params));
     }
-    let mut workspaces: Vec<WorkspaceGroup> = items
-        .into_iter()
-        .map(|(label, (workspace_id, runs, orchestrator))| workspace_group(label, workspace_id, runs, orchestrator))
-        .collect();
+    let mut workspaces: Vec<WorkspaceGroup> = groups.into_values().map(finish_group).collect();
     workspaces.sort_by_key(|g| {
         let newest = g.runs.first().map(|r| r.started_at);
-        (!g.runs.iter().any(|r| r.status == "active"), std::cmp::Reverse(newest), g.label.clone())
+        (
+            !g.runs.iter().any(|r| r.status == "active"),
+            std::cmp::Reverse(newest),
+            g.label.clone(),
+        )
     });
     let default_run = default_run(&runs);
     let has_active = runs.iter().any(RunRow::is_active);
@@ -100,7 +114,14 @@ pub fn query_task_dive(
     task: &str,
     params: &BoardParams,
 ) -> Result<TaskDive> {
-    let (snapshot, _) = load(conn, run, &BoardParams { project_runs: 0, ..params.clone() })?;
+    let (snapshot, _) = load(
+        conn,
+        run,
+        &BoardParams {
+            project_runs: 0,
+            ..params.clone()
+        },
+    )?;
     let index = Index::new(&snapshot, params);
     let row = find_task(&snapshot, task).ok_or_else(|| RunBoardMiss::NoTask {
         run: run.to_string(),
@@ -115,8 +136,19 @@ pub fn query_resource_dive(
     path: &str,
     params: &BoardParams,
 ) -> Result<ResourceDive> {
-    let (snapshot, _) = load(conn, run, &BoardParams { project_runs: 0, ..params.clone() })?;
-    Ok(dives::resource_dive(&Index::new(&snapshot, params), path, params))
+    let (snapshot, _) = load(
+        conn,
+        run,
+        &BoardParams {
+            project_runs: 0,
+            ..params.clone()
+        },
+    )?;
+    Ok(dives::resource_dive(
+        &Index::new(&snapshot, params),
+        path,
+        params,
+    ))
 }
 
 pub fn query_chain_dive(
@@ -125,7 +157,14 @@ pub fn query_chain_dive(
     chain: &str,
     params: &BoardParams,
 ) -> Result<ChainDive> {
-    let (snapshot, _) = load(conn, run, &BoardParams { project_runs: 0, ..params.clone() })?;
+    let (snapshot, _) = load(
+        conn,
+        run,
+        &BoardParams {
+            project_runs: 0,
+            ..params.clone()
+        },
+    )?;
     let dive = dives::chain_dive(&Index::new(&snapshot, params), chain, params);
     Ok(dive.ok_or_else(|| RunBoardMiss::NoChain {
         run: run.to_string(),
@@ -133,7 +172,11 @@ pub fn query_chain_dive(
     })?)
 }
 
-fn load(conn: &Connection, run: &str, params: &BoardParams) -> Result<(RunSnapshot, ProjectHistory)> {
+fn load(
+    conn: &Connection,
+    run: &str,
+    params: &BoardParams,
+) -> Result<(RunSnapshot, ProjectHistory)> {
     let row = loader::find_run(conn, run)?.ok_or_else(|| RunBoardMiss::NoRun {
         run: run.to_string(),
     })?;
@@ -168,7 +211,9 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
         batches: index.batches.clone(),
         groups: index.groups.clone(),
         run_files: facts::fact_run_allowed_files(snapshot),
-        auto_spawns: types::Fact::not_recorded("auto spawns are not recorded in the task ledger yet"),
+        auto_spawns: types::Fact::not_recorded(
+            "auto spawns are not recorded in the task ledger yet",
+        ),
         auto_merge: types::Fact::not_recorded("auto merge is not recorded in the task ledger yet"),
         pr_merge_state: facts::fact_pr_merge_state(&index),
         verdicts: Verdicts {
@@ -198,21 +243,21 @@ fn list_item(run: &RunRow, snapshot: Option<&RunSnapshot>, params: &BoardParams)
     }
 }
 
-fn workspace_group(
-    label: String,
-    workspace_id: Option<String>,
-    mut runs: Vec<RunListItem>,
-    orchestrator: Option<OrchestratorRef>,
-) -> WorkspaceGroup {
-    runs.sort_by_key(|r| (r.status != "active", std::cmp::Reverse(r.started_at), r.run_id.clone()));
-    let active: Vec<_> = runs.iter().filter_map(|r| r.headline.as_ref()).collect();
-    WorkspaceGroup {
-        workspace_id,
-        label,
-        orchestrator,
-        workspace_total_headline: (active.len() > 1).then(|| headline::total(&active)),
-        runs,
-    }
+fn finish_group(mut group: WorkspaceGroup) -> WorkspaceGroup {
+    group.runs.sort_by_key(|r| {
+        (
+            r.status != "active",
+            std::cmp::Reverse(r.started_at),
+            r.run_id.clone(),
+        )
+    });
+    let active: Vec<_> = group
+        .runs
+        .iter()
+        .filter_map(|r| r.headline.as_ref())
+        .collect();
+    group.workspace_total_headline = (active.len() > 1).then(|| headline::total(&active));
+    group
 }
 
 fn orchestrator(snapshot: &RunSnapshot) -> Option<OrchestratorRef> {
@@ -230,7 +275,9 @@ fn default_run(runs: &[RunRow]) -> Option<String> {
             .filter(|r| r.is_active() == active)
             .max_by_key(|r| (r.started_at, r.run_id.clone()))
     };
-    newest(true).or_else(|| newest(false)).map(|r| r.slug.clone())
+    newest(true)
+        .or_else(|| newest(false))
+        .map(|r| r.slug.clone())
 }
 
 fn header(run: &RunRow) -> RunHeader {
@@ -264,7 +311,10 @@ fn board_tasks(index: &Index<'_>) -> Vec<BoardTask> {
 
 fn board_task(index: &Index<'_>, task: &TaskRow) -> BoardTask {
     let id = task.task_id.as_str();
-    let place = task.parent_task_id.as_deref().filter(|_| !index.columns.contains_key(id));
+    let place = task
+        .parent_task_id
+        .as_deref()
+        .filter(|_| !index.columns.contains_key(id));
     let place = place.unwrap_or(id);
     let state = index.states.get(id).copied();
     BoardTask {
@@ -277,11 +327,22 @@ fn board_task(index: &Index<'_>, task: &TaskRow) -> BoardTask {
         persona: task.primary_persona.clone(),
         wave: task.wave,
         batch: index.batch_of.get(place).copied().unwrap_or(0),
-        column: index.columns.get(place).map_or_else(|| "d0".to_string(), |c| c.label.clone()),
+        column: index
+            .columns
+            .get(place)
+            .map_or_else(|| "d0".to_string(), |c| c.label.clone()),
         group: index.group_of.get(id).cloned(),
         reviews: index.folded.get(id).cloned().unwrap_or_default(),
-        blocked_by: index.blockers_of(id).into_iter().map(String::from).collect(),
-        own: index.own.get(id).map(|o| o.iter().map(|p| p.to_string()).collect()).unwrap_or_default(),
+        blocked_by: index
+            .blockers_of(id)
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        own: index
+            .own
+            .get(id)
+            .map(|o| o.iter().map(|p| p.to_string()).collect())
+            .unwrap_or_default(),
         attempts: task.attempts,
         summary_preview: task.summary.as_deref().map(preview),
         record_id: index
@@ -318,22 +379,32 @@ impl<'a> Index<'a> {
     fn new(snapshot: &'a RunSnapshot, params: &BoardParams) -> Index<'a> {
         let at = params.as_of.unwrap_or(params.now);
         let live = replay::is_live(&snapshot.run, params.as_of, params.now);
-        let tasks: BTreeMap<&str, &TaskRow> =
-            snapshot.tasks.iter().map(|t| (t.task_id.as_str(), t)).collect();
+        let tasks: BTreeMap<&str, &TaskRow> = snapshot
+            .tasks
+            .iter()
+            .map(|t| (t.task_id.as_str(), t))
+            .collect();
         let mut blockers: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for dep in &snapshot.deps {
-            blockers.entry(dep.task_id.as_str()).or_default().push(dep.blocked_by.as_str());
+            blockers
+                .entry(dep.task_id.as_str())
+                .or_default()
+                .push(dep.blocked_by.as_str());
         }
         let mut own: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for file in snapshot.files.iter().filter(|f| f.mode == "own") {
-            own.entry(file.task_id.as_str()).or_default().push(file.path.as_str());
+            own.entry(file.task_id.as_str())
+                .or_default()
+                .push(file.path.as_str());
         }
         let events = replay::events_by_task(snapshot);
         let states = snapshot
             .tasks
             .iter()
             .map(|t| {
-                let trail = events.get(t.task_id.as_str()).map_or(&[][..], Vec::as_slice);
+                let trail = events
+                    .get(t.task_id.as_str())
+                    .map_or(&[][..], Vec::as_slice);
                 (t.task_id.as_str(), replay::task_state(t, trail, at, live))
             })
             .collect();
@@ -374,7 +445,11 @@ impl<'a> Index<'a> {
             .filter_map(|task| {
                 Some(replay::GroupInput {
                     task,
-                    blockers: self.blockers_of(&task.task_id).into_iter().map(String::from).collect(),
+                    blockers: self
+                        .blockers_of(&task.task_id)
+                        .into_iter()
+                        .map(String::from)
+                        .collect(),
                     column: self.columns.get(&task.task_id)?.clone(),
                 })
             })
@@ -396,7 +471,11 @@ impl<'a> Index<'a> {
             .tasks
             .iter()
             .filter(|t| t.is_work())
-            .filter(|t| self.states.get(t.task_id.as_str()).is_some_and(|s| s.state.is_open()))
+            .filter(|t| {
+                self.states
+                    .get(t.task_id.as_str())
+                    .is_some_and(|s| s.state.is_open())
+            })
             .count()
     }
 }

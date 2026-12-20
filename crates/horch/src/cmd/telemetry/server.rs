@@ -18,6 +18,8 @@ mod agents;
 mod api;
 mod assets;
 pub(crate) mod http;
+mod runs;
+mod runs_file;
 pub(crate) mod security;
 mod snapshot;
 mod sse;
@@ -283,6 +285,8 @@ fn get(ctx: &Arc<Ctx>, request: Request<'_>, path: &str, query: &str) {
         snapshot::reply(ctx)
     } else if path == "/api/agents" {
         agents::list(ctx)
+    } else if runs::is_runs_path(path) {
+        runs::get(&ctx.runtime, path, query)
     } else if let Some(asset) = path.strip_prefix("/assets/") {
         assets::reply(asset)
     } else if let Some(route) = path.strip_prefix("/api/") {
@@ -294,6 +298,9 @@ fn get(ctx: &Arc<Ctx>, request: Request<'_>, path: &str, query: &str) {
 }
 
 fn post(ctx: &Arc<Ctx>, mut request: Request<'_>, path: &str) {
+    if runs::is_runs_path(path) {
+        return respond(request, runs::refuse_write());
+    }
     let body = match security::read_post(&mut request, &ctx.info) {
         Ok(body) => body,
         Err(reply) => return respond(request, reply),

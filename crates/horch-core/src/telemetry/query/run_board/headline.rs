@@ -7,7 +7,10 @@ pub(super) fn headline(tasks: &[BoardTask]) -> Headline {
         .iter()
         .filter(|t| t.kind == "work" && t.state != TaskState::Cancelled)
         .collect();
-    let done = counted.iter().filter(|t| t.state == TaskState::Done).count() as u64;
+    let done = counted
+        .iter()
+        .filter(|t| t.state == TaskState::Done)
+        .count() as u64;
     text(done, counted.len() as u64)
 }
 

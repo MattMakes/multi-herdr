@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use super::replay::paths_overlap;
 use super::types::{
-    BoardParams, ChainDive, DiveStep, DiveWorker, Fact, ResourceDive, TaskDive, TaskRow,
-    TrailItem, SCHEMA_VERSION,
+    BoardParams, ChainDive, DiveStep, DiveWorker, Fact, ResourceDive, TaskDive, TaskRow, TrailItem,
+    SCHEMA_VERSION,
 };
 use super::{board_task, facts, header, Index};
 
@@ -70,7 +70,11 @@ fn trail(index: &Index<'_>, task: &str) -> Vec<TrailItem> {
         .flatten()
         .filter(|e| e.kind != "woke" && e.at <= index.at)
         .map(|e| {
-            let cap = if e.kind == "done" { DONE_CHARS } else { TRAIL_CHARS };
+            let cap = if e.kind == "done" {
+                DONE_CHARS
+            } else {
+                TRAIL_CHARS
+            };
             TrailItem {
                 at: e.at,
                 kind: e.kind.clone(),

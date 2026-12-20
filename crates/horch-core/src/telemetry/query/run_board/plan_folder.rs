@@ -22,7 +22,9 @@ pub(super) fn resolve(project_root: &Path, slug: &str, task_paths: &[&str]) -> O
 
 fn plan_slug(path: &str) -> Option<&str> {
     let rest = path.split_once(PLANS_DIR)?.1.strip_prefix('/')?;
-    rest.split('/').next().filter(|s| !s.is_empty() && *s != "..")
+    rest.split('/')
+        .next()
+        .filter(|s| !s.is_empty() && *s != "..")
 }
 
 fn folder(dir: &Path) -> PlanFolder {
