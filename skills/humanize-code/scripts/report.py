@@ -1,7 +1,7 @@
 from collections import Counter, defaultdict
 import json
 
-from config import FAMILY_MIN_FUNCTIONS, TEMPLATE_RATIO_REFERENCE
+from config import FAMILY_MIN_FUNCTIONS, HISTORY_WEAK_MIN_COMMITS, TEMPLATE_RATIO_REFERENCE
 
 LANE_ORDER = ("A", "S", "C")
 LANE_TITLES = {"A": "Lane A: depth", "S": "Lane S: shape", "C": "Lane C: complexity"}
@@ -105,7 +105,7 @@ def family_index(families):
 
 def summary_lines(sweep2, shown):
     history = sweep2["history"]
-    target = history.get(sweep2["target"], {"commits_read": 0, "truncated": False})
+    target = history.get(sweep2["target"], {"commits_read": 0, "truncated": False, "wide_skipped": 0})
     scope = ", ".join(f"`{folder}`" for folder in sweep2["scope"])
     return [
         f"## {LANE_TITLES['S']}",
@@ -113,10 +113,18 @@ def summary_lines(sweep2, shown):
         f"- Target: `{sweep2['target']}`",
         f"- Scope: {scope}",
         f"- History: {target['commits_read']} commits of the target file; file histories read: {len(history)}",
+        *([WEAK_HISTORY_LINE] if sweep2["history_weak"] else []),
         f"- Cut by --max-commits {sweep2['config']['max_commits']}: {cut_files(history)}",
+        f"- Commits over {sweep2['config']['wide_commit_files']} source files, skipped for co-change: {target['wide_skipped']}",
         f"- Candidates: {len(sweep2['candidates'])}, of which {shown} have a section below",
         "",
     ]
+
+
+WEAK_HISTORY_LINE = (
+    f"- History evidence weak: fewer than {HISTORY_WEAK_MIN_COMMITS} commits of the target file or 1 author. "
+    "History readings rank as static evidence."
+)
 
 
 def cut_files(history):
@@ -295,7 +303,11 @@ def format_h5(value):
 
 def format_h6(value):
     reimplementation = "; it calls the same helpers: a reimplementation signal" if value["reimplementation"] else ""
-    return f"changed together in {value['shared']} commits with similarity {value['similarity']}{reimplementation}"
+    rule = value["confidence"]
+    return (
+        f"support {value['support']} commits; confidence {rule['a_to_b']} (a to b), {rule['b_to_a']} (b to a); "
+        f"similarity {value['similarity']}{reimplementation}"
+    )
 
 
 def format_h7(value):
@@ -324,7 +336,14 @@ def format_per_type(value):
 def rule_lines(sweep2):
     lines = ["### Reading rules", "", "| reading | candidate | rule | proposed outcome |", "|---|---|---|---|"]
     lines += [f"| {r['reading']} | {r['type']} | {r['rule']} | {r['outcome']} |" for r in sweep2["rules"]]
-    return lines + [""] + limit_lines(sweep2["notes"])
+    return lines + ["", *RULE_CAVEATS, ""] + limit_lines(sweep2["notes"])
+
+
+RULE_CAVEATS = [
+    "Base rate: in Java overrides the effect sets differ in most pairs (Maddox 2018). An effect difference is a reason to look, not a verdict.",
+    "",
+    "These readings are heuristics. No study validates them as a combined score.",
+]
 
 
 EVIDENCE_FORMATS = {

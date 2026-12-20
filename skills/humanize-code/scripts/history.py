@@ -12,6 +12,7 @@ COMMIT_MARK = "\x01"
 class FileCommit:
     sha: str
     time: int
+    author: str
     parent: str | None
     path: str
     parent_path: str | None
@@ -81,7 +82,7 @@ class Git:
     def file_log(self, path, max_commits):
         text = self.run([
             "log", "--follow", "--no-merges", "--name-status", f"-n{max_commits + 1}",
-            f"--format={COMMIT_MARK}%H %ct %P", "--", path,
+            f"--format={COMMIT_MARK}%H %ct %ae %P", "--", path,
         ])
         commits = [commit for commit in map(parse_log_block, text.split(COMMIT_MARK)[1:]) if commit]
         truncated = len(commits) > max_commits
@@ -129,9 +130,9 @@ def parse_log_block(block):
 
 
 def file_commit(header, status):
-    parent = header[2] if len(header) > 2 else None
+    parent = header[3] if len(header) > 3 else None
     parent_path = previous_path(status) if parent else None
-    return FileCommit(header[0], int(header[1]), parent, status[-1], parent_path)
+    return FileCommit(header[0], int(header[1]), header[2], parent, status[-1], parent_path)
 
 
 def previous_path(status):

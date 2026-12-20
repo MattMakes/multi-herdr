@@ -3,11 +3,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from history_repo import git
+from history_repo import delta, git, partner
 from support import read_json, run_tool, script_module
 
 report_order = script_module("sweep_two").report_order
 sameness = script_module("sweep_two").sameness
+is_confirmed = script_module("sweep_two").is_confirmed
 
 STEPS = """
 fn parse(text: &str) -> u32 { text.len() as u32 }
@@ -55,19 +56,19 @@ pub fn wrapper(text: &str, extra: bool) -> String {
 """
 
 
-def commit_files(root, files, step):
+def commit_files(root, files, step, author):
     for path, text in files.items():
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text)
     git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", f"c{step}", step=step)
+    git(root, "commit", "-q", "-m", f"c{step}", f"--author={author}", step=step)
 
 
-def build_repo(root, commits):
+def build_repo(root, commits, authors):
     git(root, "init", "-q", "-b", "main")
     for step, files in enumerate(commits, start=1):
-        commit_files(root, files, step)
+        commit_files(root, files, step, authors[step % len(authors)])
     return root
 
 
@@ -79,13 +80,18 @@ def sweeps(root):
     return read_json(root / "s2.json")
 
 
+FIXTURE_AUTHOR = "Fixture <fixture@example.invalid>"
+OTHER_AUTHOR = "Other <other@example.invalid>"
+
+
 class EvidenceRepo(unittest.TestCase):
     commits = []
+    authors = [FIXTURE_AUTHOR]
 
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
-        cls.result = sweeps(build_repo(Path(cls.temp.name), cls.commits))
+        cls.result = sweeps(build_repo(Path(cls.temp.name), cls.commits, cls.authors))
         cls.by_key = {c["key"]: c for c in cls.result["candidates"]}
 
     @classmethod
@@ -140,6 +146,64 @@ class DivergedTwinTest(EvidenceRepo):
         self.assertLess(diverged[0]["ratio_after"], diverged[0]["ratio_before"])
 
 
+def bump(number):
+    return f"\n    total += {number};"
+
+
+def twins_at(number):
+    return {"src/lib.rs": twin("first", bump(number)) + twin("second", bump(number))}
+
+
+WIDE_FILES = {f"src/wide{number}.rs": f"pub fn wide{number}() -> u32 {{ {number} }}\n" for number in range(31)}
+TWINS = "unify:src/lib.rs::first|src/lib.rs::second"
+
+
+class WideCommitTest(EvidenceRepo):
+    commits = [twins_at(0), twins_at(1), {**twins_at(2), **WIDE_FILES}]
+
+    def test_a_commit_over_the_file_limit_does_not_count_as_co_change(self):
+        self.assertEqual(self.by_key[TWINS]["evidence"]["h2"]["shared"], 2)
+
+    def test_the_limit_and_the_skipped_count_are_reported(self):
+        self.assertEqual(self.result["config"]["wide_commit_files"], 30)
+        self.assertEqual(self.result["history"]["src/lib.rs"]["wide_skipped"], 1)
+
+
+class StrongHistoryTest(EvidenceRepo):
+    commits = [twins_at(number) for number in range(20)]
+    authors = [FIXTURE_AUTHOR, OTHER_AUTHOR]
+
+    def test_20_commits_by_2_authors_keep_the_history_tier(self):
+        self.assertFalse(self.result["history_weak"])
+        self.assertEqual((self.by_key[TWINS]["reading"], self.by_key[TWINS]["tier"]), ("same-duck", "history"))
+
+
+CODES = [f"code{number}" for number in range(3)]
+PAIR = "hidden_partner:src/lib.rs::delta|src/other.rs::partner"
+
+
+def codes_commit(lib_codes, other_codes):
+    return {"src/lib.rs": delta(lib_codes), "src/other.rs": partner(other_codes)}
+
+
+class LowConfidencePartnerTest(EvidenceRepo):
+    commits = [
+        *(codes_commit(CODES[:size], CODES[:size]) for size in range(1, 4)),
+        *(codes_commit(CODES + [f"x{number}"], CODES) for number in range(8)),
+        *(codes_commit(CODES + ["x7"], CODES + [f"y{number}"]) for number in range(8)),
+    ]
+
+    def test_3_shared_commits_under_confidence_0_3_both_ways_are_no_hidden_partner(self):
+        self.assertNotIn(PAIR, self.by_key)
+
+
+class TestFilePartnerTest(EvidenceRepo):
+    commits = [{"src/lib.rs": delta(CODES[:size]), "src/codes_test.rs": partner(CODES[:size])} for size in range(1, 4)]
+
+    def test_a_function_in_a_test_file_is_no_co_change_partner(self):
+        self.assertNotIn("hidden_partner:src/lib.rs::delta|src/codes_test.rs::partner", self.by_key)
+
+
 Span = namedtuple("Span", "path start_line end_line")
 SPANS = {
     "a.rs::big": Span("a.rs", 1, 40),
@@ -172,6 +236,14 @@ class SamenessLadderTest(unittest.TestCase):
 
     def test_a_different_signature_reaches_no_rung(self):
         self.assertEqual(sameness(ladder_evidence(False, True, "equal", True))["rung"], 0)
+
+
+class SplitConfirmTest(unittest.TestCase):
+    def test_2_exclusive_commits_per_component_do_not_confirm_a_split(self):
+        self.assertFalse(is_confirmed([["a", "b"], ["c", "d"]]))
+
+    def test_3_exclusive_commits_in_2_components_confirm_a_split(self):
+        self.assertTrue(is_confirmed([["a", "b", "c"], ["d", "e", "f"]]))
 
 
 class TieBreakTest(unittest.TestCase):

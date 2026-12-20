@@ -14,11 +14,12 @@ def unify(number, a, b, reading):
     }
 
 
-def sweep2_with(candidates):
+def sweep2_with(candidates, history_weak=False):
+    history = {"src/x.rs": {"commits_read": 3, "truncated": False, "wide_skipped": 2, "authors": 1}}
     return {
-        "lane": "S", "command": "sweep2", "target": "src/x.rs", "scope": ["src"], "config": {"max_commits": 400},
-        "notes": [], "rules": [], "history": {"src/x.rs": {"commits_read": 3, "truncated": False}},
-        "candidates": candidates,
+        "lane": "S", "command": "sweep2", "target": "src/x.rs", "scope": ["src"],
+        "config": {"max_commits": 400, "wide_commit_files": 30}, "notes": [], "rules": [], "history": history,
+        "history_weak": history_weak, "candidates": candidates,
     }
 
 
@@ -80,6 +81,23 @@ class LaneOrderTest(unittest.TestCase):
         text = render_report([depth_output()])
         self.assertIn("- A1: `{\"pub_items\": 2}`", text)
         self.assertIn("#### A-001. unused-surface: `src/x.rs`", text)
+
+
+class ShapeSummaryTest(unittest.TestCase):
+    def test_wide_commits_skipped_are_counted_with_the_limit(self):
+        self.assertIn("- Commits over 30 source files, skipped for co-change: 2", render_report([sweep2_with([])]))
+
+    def test_weak_history_is_stated(self):
+        self.assertIn("- History evidence weak:", render_report([sweep2_with([], history_weak=True)]))
+        self.assertNotIn("- History evidence weak:", render_report([sweep2_with([])]))
+
+
+class RuleSectionTest(unittest.TestCase):
+    def test_rule_section_states_the_base_rate_and_that_no_score_is_validated(self):
+        text = render_report([sweep2_with([])])
+        rules = text[text.index("### Reading rules"):]
+        self.assertIn("Base rate: in Java overrides the effect sets differ in most pairs (Maddox 2018).", rules)
+        self.assertIn("These readings are heuristics. No study validates them as a combined score.", rules)
 
 
 class ShapeEvidenceTest(unittest.TestCase):

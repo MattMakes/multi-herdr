@@ -14,8 +14,11 @@ DEFAULT_MAX_COMMITS = 400
 DEFAULT_TOP = 20
 SAME_DUCK_MIN_SHARED = 2
 SAME_DUCK_MIN_CALLEE_OVERLAP = 0.5
-SPLIT_CONFIRM_MIN_COMMITS = 2
+SPLIT_CONFIRM_MIN_COMMITS = 3
 HIDDEN_MIN_SHARED = 3
+HIDDEN_MIN_CONFIDENCE = 0.3
+WIDE_COMMIT_FILES = 30
+HISTORY_WEAK_MIN_COMMITS = 20
 HIDDEN_MAX_SIMILARITY = 0.5
 HIDDEN_TOP = 3
 REIMPLEMENT_MIN_CALLEES = 3
@@ -70,7 +73,7 @@ READINGS = [
         "reading": "two-jobs",
         "type": "split",
         "tier": "history",
-        "rule": "2 or more components each have 2 or more exclusive commits (H3)",
+        "rule": "2 or more components each have 3 or more exclusive commits (H3)",
         "outcome": "split",
     },
     {
@@ -98,7 +101,7 @@ READINGS = [
         "reading": "hidden-duplicate",
         "type": "hidden_partner",
         "tier": "history",
-        "rule": "shared 3 or over and M1 under 0.5 (H6)",
+        "rule": "support 3 or over, confidence 0.3 or over in 1 direction, and M1 under 0.5 (H6)",
         "outcome": "look for one piece of knowledge in 2 shapes",
     },
     {
@@ -133,6 +136,16 @@ NOTES = [
     "M2 template ratio: Wrangler uses 0.8 by default. The split into data and structural holes is not validated.",
     "pass_through, the single-caller helper counts and the exemption for 2 or more callers are inference. No study tests them.",
 ]
+HISTORY_NOTES = [
+    "git log --follow follows 1 path only: a function that moved from another file loses its earlier history.",
+    f"H2 and H6 skip a commit that changes more than {WIDE_COMMIT_FILES} source files (code-maat, Zimmermann). A limit of about 8 is an open question.",
+    "H3: HIST validated the split rule at class level only, on 18 instances. The rule for blocks of 1 function is not validated.",
+    "H6 support and confidence are the measures of Zimmermann. Co-change finds hidden coupling. It does not draw module boundaries.",
+]
+WEAK_HISTORY_NOTE = (
+    f"history evidence weak: the target file has fewer than {HISTORY_WEAK_MIN_COMMITS} commits or 1 author, "
+    "so history readings rank as static. The limit of 20 is inference."
+)
 
 THRESHOLDS = {
     "min_tokens": MIN_TOKENS,
@@ -149,6 +162,9 @@ THRESHOLDS = {
     "same_duck_min_callee_overlap": SAME_DUCK_MIN_CALLEE_OVERLAP,
     "split_confirm_min_commits": SPLIT_CONFIRM_MIN_COMMITS,
     "hidden_min_shared": HIDDEN_MIN_SHARED,
+    "hidden_min_confidence": HIDDEN_MIN_CONFIDENCE,
+    "wide_commit_files": WIDE_COMMIT_FILES,
+    "history_weak_min_commits": HISTORY_WEAK_MIN_COMMITS,
     "hidden_max_similarity": HIDDEN_MAX_SIMILARITY,
     "hidden_top": HIDDEN_TOP,
     "reimplement_min_callees": REIMPLEMENT_MIN_CALLEES,

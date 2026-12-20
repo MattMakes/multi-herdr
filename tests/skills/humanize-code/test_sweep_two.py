@@ -48,14 +48,24 @@ class SweepTwoTest(unittest.TestCase):
 
     def test_exclusive_commits_per_component(self):
         h3 = self.candidate("split:src/lib.rs::gamma")["evidence"]["h3"]
-        self.assertEqual([c["exclusive_commits"] for c in h3["components"]], [2, 2])
+        self.assertEqual([c["exclusive_commits"] for c in h3["components"]], [3, 3])
         self.assertTrue(h3["confirmed"])
         self.assertEqual(h3["components"][0]["other_files"], ["src/other.rs"])
 
-    def test_hidden_partner(self):
+    def test_hidden_partner_reports_support_and_confidence(self):
         h6 = self.candidate("hidden_partner:src/lib.rs::delta|src/other.rs::partner")["evidence"]["h6"]
-        self.assertEqual(h6["shared"], 3)
+        self.assertEqual((h6["support"], h6["confidence"]), (3, {"a_to_b": 1.0, "b_to_a": 1.0}))
         self.assertLess(h6["similarity"], 0.5)
+
+    def test_14_commits_by_1_author_make_history_weak(self):
+        self.assertTrue(self.result["history_weak"])
+        self.assertIn("history evidence weak", " ".join(self.result["notes"]))
+        self.assertNotIn("history", {c["tier"] for c in self.result["candidates"]})
+
+    def test_history_limits_are_stated_in_the_notes(self):
+        notes = " ".join(self.result["notes"])
+        self.assertIn("follows 1 path only", notes)
+        self.assertIn("18 instances", notes)
 
     def test_purity_note(self):
         self.assertTrue(self.candidate("unify:src/lib.rs::alpha|src/lib.rs::beta2")["evidence"]["h7"]["pure"])
@@ -87,7 +97,8 @@ class SweepTwoTest(unittest.TestCase):
         self.assertEqual(size, {"lines": 5, "rank": 1 + sum(count > 5 for count in lines), "of": len(rows)})
 
     def test_history_limit_is_reported(self):
-        self.assertEqual(self.result["history"]["src/lib.rs"], {"commits_read": 12, "truncated": False})
+        expected = {"commits_read": 14, "truncated": False, "wide_skipped": 0, "authors": 1}
+        self.assertEqual(self.result["history"]["src/lib.rs"], expected)
 
     def test_max_commits_cuts_history(self):
         cut = run_tool(
@@ -95,7 +106,8 @@ class SweepTwoTest(unittest.TestCase):
             cwd=self.root,
         )
         self.assertEqual(cut.returncode, 0, cut.stderr)
-        self.assertEqual(read_json(self.root / "cut.json")["history"]["src/lib.rs"], {"commits_read": 3, "truncated": True})
+        row = read_json(self.root / "cut.json")["history"]["src/lib.rs"]
+        self.assertEqual((row["commits_read"], row["truncated"]), (3, True))
 
     def test_each_candidate_has_the_envelope_fields_of_the_ab_contract(self):
         fields = {"lane", "id", "type", "path", "start_line", "end_line", "function", "evidence", "reading", "proposed_outcome"}
