@@ -207,10 +207,15 @@ test('chain=1 links the chain tasks and dims every other unit', () => {
   assert.equal(count(on, 'rb-dim'), 1);
 });
 
-test('the Longest chain toggle flips chain in the URL state', () => {
+function recordingContext(chain) {
   const patches = [];
-  lanes.actions['run-chain']({ dataset: {} }, { state: { runs: { chain: true } }, setRuns: (patch, options) => patches.push([patch, options]) });
-  assert.deepEqual(patches, [[{ chain: false }, { push: true }]]);
+  return { patches, state: { runs: { chain } }, setRuns: (patch, options) => patches.push([patch, options]) };
+}
+
+test('the Longest chain toggle flips chain in the URL state', () => {
+  const ctx = recordingContext(true);
+  lanes.actions['run-chain']({ dataset: {} }, ctx);
+  assert.deepEqual(ctx.patches, [[{ chain: false }, { push: true }]]);
 });
 
 test('the lanes say so when the run has no lanes', () => {
