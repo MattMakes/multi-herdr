@@ -166,13 +166,12 @@ const fitsRight = (x, label) => x + 3 + textWidth(label) <= WIDTH;
 const labelSpan = (x, label) => fitsRight(x, label) ? [x + 3, x + 3 + textWidth(label)] : [x - 3 - textWidth(label), x - 3];
 const freeRow = (ends, start) => ends.findIndex(end => end + LABEL_GAP_PX <= start);
 
-function placeLabel(ends, [start, end]) {
-  const row = freeRow(ends, start);
-  if (row >= 0) ends[row] = end;
-  return row;
-}
-
-const labelRows = (labels, rowCount) => labels.map(placeLabel.bind(null, Array(rowCount).fill(-Infinity)));
+const endsAfter = (ends, row, end) => row < 0 ? ends : ends.with(row, end);
+const placeLabel = (placed, [start, end]) => {
+  const row = freeRow(placed.ends, start);
+  return { ends: endsAfter(placed.ends, row, end), rows: [...placed.rows, row] };
+};
+const labelRows = (labels, rowCount) => labels.reduce(placeLabel, { ends: Array(rowCount).fill(-Infinity), rows: [] }).rows;
 
 const idleBox = (x, height) => `x="${x}" y="${AXIS_TOP}" width="${GAP_PX}" height="${height - AXIS_TOP - 4}"`;
 const idleLabel = (x, gap, row) => row < 0 ? '' : `<text x="${x}" y="${AXIS_TOP - 2}">${esc(fmtSeconds(gap.duration_s))}</text>`;

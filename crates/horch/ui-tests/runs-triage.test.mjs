@@ -85,8 +85,9 @@ const MILESTONES = [{ at: at(0), label: 'run created' }, { at: at(4), label: 'wa
 
 const FULL_VERDICT = { hours_by_state: HOURS, problems: PROBLEMS, went_well: WENT_WELL, how_tasks_ended: ENDED, lanes: LANES };
 const triageVerdict = overrides => ({ ...FULL_VERDICT, ...overrides });
+const BASE_BOARD = { run: { slug: 'run-board', status: 'done' }, milestones: MILESTONES, tasks: TASKS, groups: GROUPS };
 const partWith = (overrides = {}, state = {}) => ({
-  board: { run: { slug: 'run-board', status: 'done' }, milestones: MILESTONES, tasks: TASKS, groups: GROUPS, verdicts: { triage: triageVerdict(overrides) } },
+  board: { ...BASE_BOARD, verdicts: { triage: triageVerdict(overrides) } },
   state: { run: 'run-board', mode: 'triage', board: 'verdict', chain: false, dive: [], ...state }
 });
 const page = (overrides, state) => triage.render(partWith(overrides, state), {});
