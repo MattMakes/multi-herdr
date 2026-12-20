@@ -234,7 +234,7 @@ test('g then a letter switches the view', () => {
 const viewId = ([id]) => id;
 
 test('the nav lists Memory between Explore and System', () => {
-  assert.deepEqual(state.VIEWS.map(viewId).slice(-3), ['explore', 'memory', 'system']);
+  assert.deepEqual(state.VIEWS.map(viewId).slice(-4, -1), ['explore', 'memory', 'system']);
   assert.equal(state.decode('?view=memory').view, 'memory');
 });
 
