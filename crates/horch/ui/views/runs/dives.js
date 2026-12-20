@@ -47,9 +47,9 @@ const bar = state => `<nav class="rb-crumbs" aria-label="Deep dive"><button data
 const failed = message => `<section class="card rb-card"><p class="form-error" role="alert">${esc(message)}</p></section>`;
 const count = text => ` <span class="rb-n">${esc(text)}</span>`;
 const card = (id, heading, inner) => `<section class="card rb-card" id="${id}" tabindex="-1"><h2>${heading}</h2>${inner}</section>`;
+const diveHead = (title, actions) => `<div class="rb-dive-full rb-head"><h1>${title}</h1>${actions}</div>`;
 const layout = ({ title, actions = '', main, side, full = '' }) =>
-  `<div class="rb-dive"><header class="rb-dive-full rb-head"><h1>${title}</h1>${actions}</header>`
-  + `<div class="rb-content">${main}</div><div class="rb-content">${side}</div>${full}</div>`;
+  `<div class="rb-dive">${diveHead(title, actions)}<div class="rb-content">${main}</div><div class="rb-content">${side}</div>${full}</div>`;
 const note = text => `<p class="note">${esc(text)}</p>`;
 const seconds = value => Number.isFinite(value) ? fmtSeconds(value) : notRecorded();
 const stamp = text => text ? text.slice(5, 16).replace('T', ' ') : DASH;
@@ -59,8 +59,9 @@ const boardTaskOf = (board, id) => board.tasks.find(task => task.id === id) ?? {
 
 const trailClass = kind => GOOD_TRAIL.has(kind) ? 'rb-good' : (FAILED_TRAIL.has(kind) ? 'rb-failed' : '');
 const trailRow = item =>
-  `<li class="${trailClass(item.kind)}"><span class="rb-k">${esc(stamp(item.at))}</span><span class="rb-k">${esc(item.kind)}</span><span class="rb-k"></span><span>${esc(item.text)}</span></li>`;
-const gapItems = (label, fact) => fact.recorded ? fact.value.map(text => `<li class="rb-trail-gap">${esc(label)}: ${esc(text)}</li>`) : [`<li class="rb-trail-gap">${esc(label)}: ${notRecorded(fact.reason)}</li>`];
+  `<li class="${trailClass(item.kind)}"><span class="rb-k">${esc(stamp(item.at))}</span><span class="rb-k">${esc(item.kind)}</span><span class="rb-k">${esc(item.actor ?? '')}</span><span>${esc(item.text)}</span></li>`;
+const gapItem = (label, value) => `<li class="rb-trail-gap"><span>${esc(label)}: ${value}</span></li>`;
+const gapItems = (label, fact) => fact.recorded ? fact.value.map(text => gapItem(label, esc(text))) : [gapItem(label, notRecorded(fact.reason))];
 const gaps = data => [...gapItems('Messages and questions', data.messages), ...gapItems('Compactions', data.compactions)].join('');
 const trailCard = data => card('rb-dive-trail', `Trail in order${count(`${data.trail.length} records`)}`, `<ol class="rb-trail">${data.trail.map(trailRow).join('')}${gaps(data)}</ol>`);
 
@@ -145,7 +146,7 @@ const filePanel = (run, task) => `<section id="rb-file-panel" tabindex="-1" aria
 
 const taskDive = (data, part) => layout({
   title: `${esc(data.task.id)} · ${esc(data.task.title)}`,
-  actions: `<div class="rb-actions">${copyButton(`horch ledger show ${data.task.id}`)}</div>`,
+  actions: `<div class="rb-actions"><span class="meta">horch ledger show ${esc(data.task.id)}</span>${copyButton(`horch ledger show ${data.task.id}`)}</div>`,
   main: `${trailCard(data)}${filesCard(data)}${filePanel(part.state.run, data.task.id)}`,
   side: `${endedCard(data)}${whereCard(data, part.agents)}${waitsCard(data)}${ownCard(data)}${stepsCard(data)}${reviewsCard(data.task)}`
 });
@@ -163,8 +164,9 @@ const remedyOf = data => data.remedy ?? data.causes[0]?.remedy;
 const remedy = data => remedyOf(data) ? `<p class="rb-say">Remedy: <strong>${esc(remedyOf(data))}</strong></p>` : '';
 const causesCard = data => card('rb-dive-causes', 'Cause and remedy', data.causes ? `${data.causes.map(causeRow).join('')}${remedy(data)}` : notRecorded());
 
+const overlapText = overlaps => overlaps === 1 ? '1 overlap' : `${overlaps} overlaps`;
 const waiterRow = pair =>
-  `<li><button class="rb-linkable" data-action="run-dive" data-dive="${esc(entryOf(pair.waiting))}"><span class="rb-what">${esc(pair.waiting)} waited on ${esc(pair.holding)}<span class="rb-why">${esc(pair.overlaps)} overlaps</span></span><span class="rb-v">${fmtSeconds(pair.wait_s)}</span></button></li>`;
+  `<li><button class="rb-linkable" data-action="run-dive" data-dive="${esc(entryOf(pair.waiting))}"><span class="rb-what">${esc(pair.waiting)} waited on ${esc(pair.holding)}<span class="rb-why">${esc(overlapText(pair.overlaps))}</span></span><span class="rb-v">${fmtSeconds(pair.wait_s)}</span></button></li>`;
 const waiters = list => list.length ? `<ul class="rb-rank">${list.map(waiterRow).join('')}</ul>` : note('No task waited on it in this run.');
 const waitersCard = data => card('rb-dive-waiters', 'Who waited on whom', data.waited_on ? waiters(data.waited_on) : notRecorded());
 
@@ -216,7 +218,7 @@ const blockers = group => group.blocked_by.length ? `blocked by ${group.blocked_
 const groupCard = (group, members) =>
   `<section class="card rb-card rb-dive-full" id="rb-dive-members"><h2>${esc(group.persona ?? DASH)} · ${esc(blockers(group))}${count(`${members.length} tasks`)}</h2>${memberTable(members)}</section>`;
 const groupLayout = (group, members) =>
-  `<div class="rb-dive"><header class="rb-dive-full rb-head"><h1>${esc(group.id)} · fan-out of ${members.length} · ${esc(group.title_pattern)}</h1></header>${groupCard(group, members)}</div>`;
+  `<div class="rb-dive">${diveHead(`${esc(group.id)} · fan-out of ${members.length} · ${esc(group.title_pattern)}`, '')}${groupCard(group, members)}</div>`;
 const groupOf = (board, id) => board.groups.find(group => group.id === id);
 const groupDive = (board, id) => groupOf(board, id) ? groupLayout(groupOf(board, id), membersOf(groupOf(board, id), board)) : failed(`No fan-out group ${id} in this run.`);
 
