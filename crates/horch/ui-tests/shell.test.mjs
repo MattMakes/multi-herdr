@@ -372,16 +372,24 @@ test('Escape pops 1 deep dive level before it clears a filter', () => {
   assert.equal(state.shortcut(key('Escape'), { ...IDLE, dive: true, dialog: 'drawer' }).action, 'close');
 });
 
-test('each Run Board GET route has its path, its query and its abort signal', async () => {
+const RUN_SIGNAL = new AbortController().signal;
+
+async function runRouteCalls() {
   const { calls, fetch } = fakeFetch(() => response(200, '{}'));
   const api = createApi({ fetch, token: 't' });
-  const signal = new AbortController().signal;
-  await api.runsList({ project: '/a b' }, signal);
-  await api.runBoard('run/x', { scope: 'project', as_of: '2026-12-01T10:00:00Z' }, signal);
-  await api.runTask('run-x', 'T-9', signal);
-  await api.runResource('run-x', { path: 'docs/a b.md', scope: 'run' }, signal);
-  await api.runChain('run-x', 'longest', signal);
-  await api.runFile('run-x', { path: 'ai_docs/t.md', task: 'T-9' }, signal);
+  await api.runsList({ project: '/a b' }, RUN_SIGNAL);
+  await api.runBoard('run/x', { scope: 'project', as_of: '2026-12-01T10:00:00Z' }, RUN_SIGNAL);
+  await api.runTask('run-x', 'T-9', RUN_SIGNAL);
+  await api.runResource('run-x', { path: 'docs/a b.md', scope: 'run' }, RUN_SIGNAL);
+  await api.runChain('run-x', 'longest', RUN_SIGNAL);
+  await api.runFile('run-x', { path: 'ai_docs/t.md', task: 'T-9' }, RUN_SIGNAL);
+  return calls;
+}
+
+const isPlainGet = call => call.init.signal === RUN_SIGNAL && call.init.method === 'GET';
+
+test('each Run Board GET route has its path, its query and its abort signal', async () => {
+  const calls = await runRouteCalls();
   assert.deepEqual(calls.map(callUrl), [
     '/api/runs?project=%2Fa+b',
     '/api/runs/run%2Fx/board?scope=project&as_of=2026-12-01T10%3A00%3A00Z',
@@ -390,7 +398,7 @@ test('each Run Board GET route has its path, its query and its abort signal', as
     '/api/runs/run-x/chains/longest',
     '/api/runs/run-x/file?path=ai_docs%2Ft.md&task=T-9'
   ]);
-  assert.ok(calls.every(call => call.init.signal === signal && call.init.method === 'GET'));
+  assert.ok(calls.every(isPlainGet));
 });
 
 class FakeFetch {
@@ -776,12 +784,17 @@ const EMPTY_LIST = { default_run: null, default_mode: 'plan', workspaces: [], pr
 const boardTask = (id, taskState) => ({ id, state: taskState, title: `task ${id}` });
 const boardFor = slug => ({ run: { slug, status: slug === 'old' ? 'done' : 'active', branch: `fleet/${slug}` }, headline: HEADLINE, stage_line: STAGES, tasks: [boardTask('T-1', 'done'), boardTask('T-2', 'done'), boardTask('T-3', 'running'), boardTask('T-4', 'queued')] });
 
-function runsApi(calls, list) {
-  return {
-    runsList: (params, signal) => { calls.push(['runsList', params]); return Promise.resolve(list); },
-    runBoard: (slug, params) => { calls.push(['runBoard', slug, params]); return Promise.resolve(boardFor(slug)); },
-    agents: () => { calls.push(['agents']); return Promise.resolve({ rows: [] }); }
-  };
+function recordCall(calls, name, answer, ...args) {
+  calls.push([name, ...args]);
+  return Promise.resolve(answer(...args));
+}
+
+const recorder = (calls, name, answer) => recordCall.bind(null, calls, name, answer);
+const noRows = () => ({ rows: [] });
+const runsApi = (calls, list) => ({ runsList: recorder(calls, 'runsList', () => list), runBoard: recorder(calls, 'runBoard', boardFor), agents: recorder(calls, 'agents', noRows) });
+
+function pushTagged(list, tag, ...args) {
+  list.push([tag, ...args]);
 }
 
 function runsContext(query, { list = RUN_LIST, stored = {} } = {}) {
@@ -789,7 +802,7 @@ function runsContext(query, { list = RUN_LIST, stored = {} } = {}) {
   const changes = [];
   const ctx = {
     api: runsApi(calls, list), storage: memoryStorage({ ...stored }), state: state.decode(query),
-    navigateToRun: params => changes.push(['open', params]), setRuns: (patch, options) => changes.push(['set', patch, options])
+    navigateToRun: pushTagged.bind(null, changes, 'open'), setRuns: pushTagged.bind(null, changes, 'set')
   };
   return { ctx, calls, changes };
 }
@@ -805,7 +818,7 @@ async function renderedRuns(query, options) {
 test('Runs opens the newest active run in Check-in on the Verdict tab with run scope', async () => {
   const { calls, data, markup } = await renderedRuns('?view=runs');
   assert.deepEqual(data.state, { ...state.DEFAULTS.runs, run: 'alpha', mode: 'checkin', board: 'verdict', scope: 'run' });
-  assert.deepEqual(calls.find(call => call[0] === 'runBoard'), ['runBoard', 'alpha', { scope: 'run', as_of: '' }]);
+  assert.deepEqual(calls.find(call => call[0] === 'runBoard').slice(0, 3), ['runBoard', 'alpha', { scope: 'run', as_of: '' }]);
   assert.match(markup, /<button id="rb-mode-checkin" data-action="run-mode" data-mode="checkin" aria-pressed="true">Check-in<\/button>/);
   assert.match(markup, /<button id="rb-tab-verdict" data-action="run-tab" data-board="verdict" aria-pressed="true">Verdict<\/button>/);
   assert.match(markup, /<strong>4 tasks<\/strong> <span class="rb-count rb-count-done">2 done<\/span> · <span class="rb-count rb-count-running">1 running<\/span> · <span class="rb-count rb-count-queued">1 queued<\/span>/);
@@ -834,9 +847,11 @@ test('the run picker groups runs by workspace with headlines, a workspace total 
   assert.match(markup, /<summary id="rb-ideas" data-action="run-ideas">Ideas before build \(no run yet\) · 1<\/summary>[\s\S]*next-idea[\s\S]*brief · \[spec\][\s\S]*not estimated/);
 });
 
+const closedDetails = () => ({ open: false });
+
 test('the ideas before build group stays open after a repaint', async () => {
   const { view, ctx, data } = await renderedRuns('?view=runs');
-  view.actions['run-ideas']({ closest: () => ({ open: false }) }, ctx);
+  view.actions['run-ideas']({ closest: closedDetails }, ctx);
   assert.match(view.render(data, ctx), /<details class="rb-ideas" open>/);
 });
 
@@ -874,9 +889,11 @@ test('the run board formats durations as seconds, minutes and hours', async () =
   assert.equal(fmtWorkerHours(5400), '1.5 worker-h');
 });
 
+const bold = value => `<b>${value}</b>`;
+
 test('a fact that is not recorded yet shows its reason in the tooltip', async () => {
   const { renderFact } = await import('../ui/views/runs/format.js');
-  assert.equal(renderFact({ recorded: true, value: 3 }, value => `<b>${value}</b>`), '<b>3</b>');
+  assert.equal(renderFact({ recorded: true, value: 3 }, bold), '<b>3</b>');
   assert.match(renderFact({ recorded: false, reason: 'no <Estimate>' }, String), /data-tip="no &lt;Estimate&gt;"[^>]*>not recorded yet</);
 });
 

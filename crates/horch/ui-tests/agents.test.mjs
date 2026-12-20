@@ -261,7 +261,7 @@ const chip = dataset => ({ dataset });
 function navigatingContext() {
   const ctx = fakeContext();
   const opened = [];
-  return { ctx: { ...ctx, navigateToRun: params => opened.push(params) }, opened };
+  return { ctx: { ...ctx, navigateToRun: opened.push.bind(opened) }, opened };
 }
 
 test('the task chip opens Check-in with the task deep dive and the run chip opens Check-in alone', () => {

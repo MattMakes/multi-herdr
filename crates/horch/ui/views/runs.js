@@ -36,11 +36,11 @@ const settle = promise => promise.then(data => ({ data }), error => ({ error }))
 const noAgents = () => ({ rows: [] });
 const agentsFor = (ctx, list, state, signal) => isActive(findRun(list, state.run)) ? ctx.api.agents(signal).catch(noAgents) : Promise.resolve(noAgents());
 
-async function boardOf(ctx, list, state, signal) {
-  if (!state.run) return { board: null, agents: [] };
-  const [board, agents] = await Promise.all([settle(ctx.api.runBoard(state.run, boardParams(state), signal)), agentsFor(ctx, list, state, signal)]);
-  return { board: board.data ?? null, boardError: board.error?.message ?? '', agents: agents.rows ?? [] };
-}
+const NO_BOARD = { board: null, boardError: '', agents: [] };
+const boardResult = ([board, agents]) => ({ board: board.data ?? null, boardError: board.error?.message ?? '', agents: agents.rows ?? [] });
+const loadedBoard = (ctx, list, state, signal) =>
+  Promise.all([settle(ctx.api.runBoard(state.run, boardParams(state), signal)), agentsFor(ctx, list, state, signal)]).then(boardResult);
+const boardOf = (ctx, list, state, signal) => state.run ? loadedBoard(ctx, list, state, signal) : Promise.resolve(NO_BOARD);
 
 const diveOf = async (part, ctx, signal) => part.board && part.state.dive.length ? dives.load(part, ctx, signal) : null;
 
@@ -128,20 +128,21 @@ function rewrite(store, box, markup) {
   refocus(box, id);
 }
 
-function show(store, seq, ctx, root, data) {
-  if (seq !== store.seq) return;
+function showLatest(store, ctx, root, data) {
   store.data = data;
   rewrite(store, root.querySelector('[data-part="runs"]'), body(shown(store), ctx));
 }
 
+const show = (store, seq, ctx, root, data) => seq === store.seq && showLatest(store, ctx, root, data);
 const keepShown = () => undefined;
 const isLive = store => Boolean(store.data?.board) && isActive(store.data.board.run) && !store.data.state.as_of && !store.data.state.dive.length;
 
-function live(store, ctx, root) {
-  if (!isLive(store)) return undefined;
+function refreshLive(store, ctx, root) {
   store.seq += 1;
   return fetchAll(ctx).then(show.bind(null, store, store.seq, ctx, root), keepShown);
 }
+
+const live = (store, ctx, root) => isLive(store) ? refreshLive(store, ctx, root) : undefined;
 
 const pickRun = (element, ctx) => ctx.navigateToRun({ run: element.dataset.run });
 const pickMode = (element, ctx) => ctx.setRuns({ mode: element.dataset.mode, dive: [] }, { push: true });
