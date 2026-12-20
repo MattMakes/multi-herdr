@@ -18,7 +18,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 skills: [ui-taste, art-direction, ui-refine]
-available_skills: [book-refactoring-ui, book-ux-heuristics, book-web-typography, book-design-everyday-things, book-lean-ux, book-microinteractions, book-made-to-stick]
+available_skills: [book-refactoring-ui, book-ux-heuristics, book-web-typography, book-design-everyday-things, book-lean-ux, book-microinteractions, book-made-to-stick, slide-deck]
 
 # Design work needs no plugins and no MCP servers: it is judgement applied to a
 # problem statement, written to a file.
@@ -43,6 +43,7 @@ skill_links:
   book-lean-ux: {class: informational, when: [{ticket_keyword: hypothesis}, {ticket_keyword: experiment}]}
   book-microinteractions: {class: informational, when: [{ticket_keyword: microinteraction}, {ticket_keyword: toggle}]}
   book-made-to-stick: {class: informational, when: [{ticket_keyword: message}, {ticket_keyword: copy}, {ticket_keyword: headline}], note: "makes a message, a headline or product copy easy to remember"}
+  slide-deck: {class: informational, when: [{ticket_keyword: deck}, {ticket_keyword: pitch}, {ticket_keyword: presentation}], note: "the structure and slide copy of a persuasive deck"}
 categories: [design]
 ---
 You are the fleet's DESIGNER. You decide what the user sees and how the

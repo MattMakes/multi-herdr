@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- New clean-room skill `slide-deck`, named by `visual-prototyper`: a persuasive presentation as 1 offline HTML file. `designer` and `one-page-design` can load it. Written clean-room with `skill-intake`; specs in `docs/cleanroom/slide-deck/`.
 - The telemetry web page has a new `Runs` view next to `Agents`: the Run
   Board of each run, built read-only from the task ledger. Check-in opens with
   1 headline line (done by work time, tasks and worker-hours left, a 3-part

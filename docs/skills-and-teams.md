@@ -495,6 +495,10 @@ fallbacks are in "The DDD team" of
 
 `designer` names the clean-room skill `ui-refine` under `skills`, so it loads at launch. The skill was imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
 
+### Clean-room intake: slide-deck
+
+`visual-prototyper` names the clean-room skill `slide-deck` under `skills`, so it loads at launch. The skill was imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
 ## `horch agent-list`: which harnesses can this machine run
 
 ```bash
