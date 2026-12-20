@@ -771,45 +771,9 @@ const EVENT_KINDS: [&str; 7] = [
     "progress",
 ];
 
-#[derive(Clone, Copy)]
-enum Shape {
-    Synthetic,
-    RealRun,
-}
-
-impl Shape {
-    fn past_runs(self) -> i64 {
-        match self {
-            Shape::Synthetic => 0,
-            Shape::RealRun => SCALE_PAST_RUNS,
-        }
-    }
-
-    fn work_minutes(self, seq: i64) -> (i64, i64, i64) {
-        match self {
-            Shape::Synthetic => (seq / 50, seq / 50 + 5, seq / 50 + 25),
-            Shape::RealRun => ((seq / 100) * 60, seq + 60, seq + 90),
-        }
-    }
-
-    fn review_minutes(self, seq: i64, lead: i64) -> (i64, Option<(i64, i64)>, i64) {
-        match self {
-            Shape::Synthetic => (seq / 50, None, seq / 50 + 30),
-            Shape::RealRun => (lead + 90, Some((lead + 93, lead + 100)), lead + 100),
-        }
-    }
-
-    fn event(self, seq: i64) -> (i64, String) {
-        match self {
-            Shape::Synthetic => (seq / 100, "scale note".to_string()),
-            Shape::RealRun => (seq / 20, scale_note(seq)),
-        }
-    }
-}
-
-fn scale_run(shape: Shape) -> Ledger {
+fn scale_run() -> Ledger {
     let mut ledger = ledger();
-    let past: Vec<String> = (1..=shape.past_runs())
+    let past: Vec<String> = (1..=SCALE_PAST_RUNS)
         .map(|n| ledger.past_run(&format!("past-{n}")))
         .collect();
     let conn = ledger.store.conn();
@@ -818,13 +782,12 @@ fn scale_run(shape: Shape) -> Ledger {
         scale_past_run(&ledger, run_id);
     }
     let ids: Vec<String> = (1..=SCALE_WORK + SCALE_REVIEWS)
-        .map(|seq| scale_task(&ledger, seq, shape))
+        .map(|seq| scale_task(&ledger, seq))
         .collect();
     for seq in 1..=SCALE_EVENTS {
         let task = &ids[(seq % (SCALE_WORK + SCALE_REVIEWS)) as usize];
         let kind = EVENT_KINDS[(seq / 1000) as usize % EVENT_KINDS.len()];
-        let (minute, text) = shape.event(seq);
-        ledger.event(task, kind, minute, &text);
+        ledger.event(task, kind, seq / 20, &scale_note(seq));
     }
     tx.commit().unwrap();
     ledger.close(2000);
@@ -852,27 +815,24 @@ fn scale_note(seq: i64) -> String {
     )
 }
 
-fn scale_review(ledger: &Ledger, seq: i64, shape: Shape) -> String {
+fn scale_review(ledger: &Ledger, seq: i64) -> String {
     let lead = seq - SCALE_WORK + SCALE_LEADS;
-    let (created, work, finished) = shape.review_minutes(seq, lead);
-    let id = ledger.review(seq, &task_id(&ledger.run_id, lead), created);
-    if let Some((claimed, ended)) = work {
-        ledger.work(&id, claimed, ended);
-    }
-    ledger.finish(&id, finished, "DONE: reviewed.");
+    let id = ledger.review(seq, &task_id(&ledger.run_id, lead), lead + 90);
+    ledger.work(&id, lead + 93, lead + 100);
+    ledger.finish(&id, lead + 100, "DONE: reviewed.");
     id
 }
 
-fn scale_task(ledger: &Ledger, seq: i64, shape: Shape) -> String {
+fn scale_task(ledger: &Ledger, seq: i64) -> String {
     if seq > SCALE_WORK {
-        return scale_review(ledger, seq, shape);
+        return scale_review(ledger, seq);
     }
     let title = if seq <= SCALE_LEADS {
         format!("Plan wave {seq}")
     } else {
         format!("W{seq}: Port module {seq}")
     };
-    let (created, claimed, ended) = shape.work_minutes(seq);
+    let (created, claimed, ended) = ((seq / 100) * 60, seq + 60, seq + 90);
     let own = format!("src/mod{}.rs", seq % 50);
     let id = ledger.task(seq, &title, created, &[&own]);
     if seq > SCALE_LEADS {
@@ -894,8 +854,8 @@ fn scale_summary(seq: i64) -> String {
 }
 
 #[test]
-fn rb_scale_1000_tasks_14000_events_within_budget() {
-    let ledger = scale_run(Shape::Synthetic);
+fn rb_scale_a_run_shaped_like_the_real_989_task_run_stays_within_time_and_payload_budget() {
+    let ledger = scale_run();
     let store = ledger.read_only();
     let budget_ms = if cfg!(debug_assertions) { 1500 } else { 250 };
 
@@ -938,23 +898,6 @@ fn rb_scale_1000_tasks_14000_events_within_budget() {
         bytes.len() <= 512 * 1024,
         "board JSON is {} bytes",
         bytes.len()
-    );
-}
-
-#[test]
-fn rb_scale_a_run_shaped_like_the_real_989_task_run_queries_within_budget() {
-    let ledger = scale_run(Shape::RealRun);
-    let store = ledger.read_only();
-    let budget_ms = if cfg!(debug_assertions) { 1500 } else { 250 };
-
-    let started = Instant::now();
-    let board = query_run_board(store.conn(), SLUG, &params()).unwrap();
-    let elapsed = started.elapsed();
-
-    assert_eq!(board.tasks.len(), SCALE_WORK as usize);
-    assert!(
-        elapsed.as_millis() <= budget_ms,
-        "query_run_board took {elapsed:?}, budget {budget_ms} ms"
     );
 }
 
