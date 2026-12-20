@@ -50,6 +50,10 @@
 .rb-empty { max-width: 70ch }
 
 .rb-main { display: grid; gap: var(--rb-gap); min-width: 0 }
+#view[aria-busy=true]:has(.rb-main) { opacity: 1 }
+#view[aria-busy=true] .rb-main { cursor: progress }
+#view[aria-busy=true] .rb-main > * { opacity: .4; transition: opacity var(--duration) var(--ease) }
+#view[aria-busy=true] .rb-main::before { content: "Loading the board…"; justify-self: start; font: var(--xs)/1.5 var(--mono); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--pill); padding: 0 var(--s2) }
 .rb-head { display: flex; gap: var(--s3); align-items: baseline; flex-wrap: wrap }
 .rb-head h2 { font-family: var(--heading); font-size: var(--xl) }
 .rb-counts { display: flex; gap: var(--s1) var(--s2); flex-wrap: wrap; align-items: baseline; font-size: var(--sm); color: var(--muted) }

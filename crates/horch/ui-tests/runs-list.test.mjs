@@ -212,3 +212,20 @@ test('the page-made total states minutes of worker time in m, never in min', asy
   assert.match(total, /4 tasks left, about 50 m of worker time ·/);
   assert.doesNotMatch(total, /min\b/);
 });
+
+test('a live refresh that ends after a scope switch does not paint the board of the old scope', async () => {
+  const { api, answers } = countingApi(realList, realBoard);
+  const { view, ctx } = await loadedView(api);
+  const late = pending();
+  answers.runBoard = () => late.promise;
+  const refresh = liveAfter(view, ctx, 6000);
+  const switched = { ...fixture('board-active.json'), scope: 'project', headline: { ...fixture('board-active.json').headline, text: 'project scope board' } };
+  answers.runBoard = () => Promise.resolve(switched);
+  const data = await view.load(contextOf(api, '?view=runs&scope=project'));
+  view.render(data, ctx);
+  late.resolve({ ...fixture('board-active.json'), headline: { ...fixture('board-active.json').headline, text: 'old scope board' } });
+  await refresh;
+  const shown = view.render(undefined, ctx);
+  assert.match(shown, /project scope board/);
+  assert.doesNotMatch(shown, /old scope board/);
+});

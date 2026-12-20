@@ -141,6 +141,7 @@ const emptyCard = () => `<section class="card rb-empty"><p class="note">${esc(EM
 const body = (data, ctx) => isEmpty(data.list) ? emptyCard() : `<div class="rb-layout">${picker(data)}<div class="rb-main">${mainOf(data, ctx)}</div></div>`;
 
 async function load(store, ctx, signal) {
+  store.seq += 1;
   store.data = await fetchAll(store, ctx, signal);
   store.boardAt = Date.now();
   return store.data;
