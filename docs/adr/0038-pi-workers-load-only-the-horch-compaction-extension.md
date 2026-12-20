@@ -1,5 +1,7 @@
 # pi workers load only the horch compaction extension
 
+Superseded by [0234](0234-pi-workers-load-the-horch-compaction-and-journal-extensions.md).
+
 A pi launch is `pi --model <pattern> --thinking <level> -- "<prompt>"`
 (`crates/horch-core/src/harness/pi.rs`). The only extension it loads is
 horch's compaction extension, passed with `--extension`. Nothing else is

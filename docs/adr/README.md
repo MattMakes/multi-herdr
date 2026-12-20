@@ -98,7 +98,8 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0035](0035-horch-writes-the-missing-harness-trust-entry-before-launch.md) horch writes the missing harness trust entry before launch
 - [0036](0036-one-builder-per-agent-derives-every-launch-from-the-teammate-file.md) One builder per agent derives every launch from the teammate file
 - [0037](0037-opencode-effort-goes-through-the-config-overlay.md) OpenCode effort goes through the config overlay
-- [0038](0038-pi-workers-load-only-the-horch-compaction-extension.md) pi workers load only the horch compaction extension
+- [0038](0038-pi-workers-load-only-the-horch-compaction-extension.md) pi workers load only the horch compaction extension (superseded by 0234)
+- [0234](0234-pi-workers-load-the-horch-compaction-and-journal-extensions.md) pi workers load the horch compaction and journal extensions
 - [0039](0039-teammate-paths-and-env-values-expand-tilde-against-the-launch-home.md) Teammate paths and env values expand tilde against the launch home
 - [0040](0040-worker-session-ids-are-minted-by-horch-or-recovered-after-launch.md) Worker session ids are minted by horch or recovered after launch
 
