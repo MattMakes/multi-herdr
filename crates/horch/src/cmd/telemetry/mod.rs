@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
+use clap::ValueEnum;
 use horch_core::clock;
 use horch_core::routing::quota::{self, PoolReading, POOLS};
 use horch_core::runtime::RuntimeContext;
@@ -298,8 +299,27 @@ pub enum TelemetryCommand {
     Run,
     Ensure,
     Url,
-    Open,
+    Open(Option<RunScreen>),
     CollectOnce,
+}
+
+pub struct RunScreen {
+    pub run: String,
+    pub mode: Option<RunMode>,
+    pub board: Option<RunBoard>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum RunMode {
+    Checkin,
+    Triage,
+    Plan,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum RunBoard {
+    Verdict,
+    Map,
 }
 
 pub fn run(ctx: &RuntimeContext, command: TelemetryCommand) -> Result<ExitCode> {
@@ -310,7 +330,7 @@ pub fn run(ctx: &RuntimeContext, command: TelemetryCommand) -> Result<ExitCode> 
             Ok(ExitCode::SUCCESS)
         }
         TelemetryCommand::Url => Ok(print_url(&ctx.paths.state_root)),
-        TelemetryCommand::Open => open(ctx),
+        TelemetryCommand::Open(screen) => open(ctx, screen.as_ref()),
         TelemetryCommand::CollectOnce => collect_once(ctx),
     }
 }
@@ -510,18 +530,47 @@ fn print_url(root: &Path) -> ExitCode {
     }
 }
 
-fn open(ctx: &RuntimeContext) -> Result<ExitCode> {
+fn open(ctx: &RuntimeContext, screen: Option<&RunScreen>) -> Result<ExitCode> {
     let address = match served_url(&ctx.paths.state_root) {
         Some(url) => Address::Served(url),
         None => ensure(ctx, &PaneHost::of(ctx), true)?,
     };
-    let Address::Served(url) = address else {
+    let Address::Served(base) = address else {
         eprintln!("horch: {}", address.line());
         return Ok(ExitCode::FAILURE);
+    };
+    let url = match screen {
+        Some(screen) => run_screen_url(&base, screen),
+        None => base,
     };
     output::println(&url);
     open_in_browser(ctx, &url)?;
     Ok(ExitCode::SUCCESS)
+}
+
+fn run_screen_url(base: &str, screen: &RunScreen) -> String {
+    let mut url = format!("{base}?view=runs&run={}", percent_encoded(&screen.run));
+    let choices = [
+        ("mode", screen.mode.and_then(|m| m.to_possible_value())),
+        ("board", screen.board.and_then(|b| b.to_possible_value())),
+    ];
+    for (key, value) in choices {
+        if let Some(value) = value {
+            url.push_str(&format!("&{key}={}", value.get_name()));
+        }
+    }
+    url
+}
+
+fn percent_encoded(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
 }
 
 pub fn open_in_browser(ctx: &RuntimeContext, url: &str) -> Result<()> {

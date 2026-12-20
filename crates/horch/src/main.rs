@@ -727,7 +727,17 @@ enum TelemetrySub {
     Url,
     /// Open the telemetry web page in the browser, and start the collector
     /// first when none is live.
-    Open,
+    Open {
+        /// Open the Run Board of this run.
+        #[arg(long, value_name = "SLUG")]
+        run: Option<String>,
+        /// The Run Board mode to open. Needs --run.
+        #[arg(long, value_enum, requires = "run")]
+        mode: Option<cmd::telemetry::RunMode>,
+        /// The Run Board board to open. Needs --run.
+        #[arg(long, value_enum, requires = "run")]
+        board: Option<cmd::telemetry::RunBoard>,
+    },
     /// Run exactly one collector tick, with no HTTP server. Exit 2 when a
     /// live collector holds the lock.
     Collect {
@@ -1342,7 +1352,9 @@ fn telemetry_command(
         None => T::Run,
         Some(TelemetrySub::Ensure) => T::Ensure,
         Some(TelemetrySub::Url) => T::Url,
-        Some(TelemetrySub::Open) => T::Open,
+        Some(TelemetrySub::Open { run, mode, board }) => {
+            T::Open(run.map(|run| cmd::telemetry::RunScreen { run, mode, board }))
+        }
         Some(TelemetrySub::Collect { once: false }) => anyhow::bail!(
             "`horch telemetry collect` needs --once; the long-running \
              collector is plain `horch telemetry`"
