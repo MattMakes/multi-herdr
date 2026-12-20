@@ -1,0 +1,179 @@
+import { pageHeading } from '../format.js';
+import { boardChoice, rememberBoard } from '../state.js';
+import { esc, formatActions } from './runs/format.js';
+import checkin from './runs/checkin.js';
+import triage from './runs/triage.js';
+import plan from './runs/plan.js';
+import strip from './runs/strip.js';
+import lanes from './runs/lanes.js';
+import treemap from './runs/treemap.js';
+import dives from './runs/dives.js';
+import fileViewer from './runs/file-viewer.js';
+
+const HEAD = { title: 'Runs', intro: 'Each task-ledger run: is it moving, where did the time go, and what to break down next.' };
+const MODES = [['checkin', 'Check-in', checkin], ['triage', 'Triage', triage], ['plan', 'Plan', plan]];
+const MODE_MODULES = Object.fromEntries(MODES.map(([id, , module]) => [id, module]));
+const TABS = [['verdict', 'Verdict'], ['map', 'Map']];
+const TASK_STATES = ['done', 'running', 'landing', 'queued', 'held', 'future', 'cancelled'];
+const CHILDREN = [checkin, triage, plan, strip, lanes, treemap, dives, fileViewer];
+const EMPTY = 'No task-ledger run yet. A run shows here once the orchestrator starts one with horch ledger run new, or a worker queues a solo task with horch ledger task.';
+const NO_RUN = 'Pick a run from the list.';
+
+const runsOf = list => (list.workspaces ?? []).flatMap(group => group.runs ?? []);
+const findRun = (list, slug) => runsOf(list).find(run => run.slug === slug);
+const isActive = run => run?.status === 'active';
+const defaultMode = (list, slug) => isActive(findRun(list, slug)) ? 'checkin' : 'plan';
+const defaultScope = mode => mode === 'plan' ? 'project' : 'run';
+
+function resolve(runs, list, storage) {
+  const run = runs.run || list.default_run || '';
+  const mode = runs.mode || defaultMode(list, run);
+  return { ...runs, run, mode, board: boardChoice(runs.board, storage), scope: runs.scope || defaultScope(mode) };
+}
+
+const boardParams = state => ({ scope: state.scope, as_of: state.as_of });
+const settle = promise => promise.then(data => ({ data }), error => ({ error }));
+const noAgents = () => ({ rows: [] });
+const agentsFor = (ctx, list, state, signal) => isActive(findRun(list, state.run)) ? ctx.api.agents(signal).catch(noAgents) : Promise.resolve(noAgents());
+
+async function boardOf(ctx, list, state, signal) {
+  if (!state.run) return { board: null, agents: [] };
+  const [board, agents] = await Promise.all([settle(ctx.api.runBoard(state.run, boardParams(state), signal)), agentsFor(ctx, list, state, signal)]);
+  return { board: board.data ?? null, boardError: board.error?.message ?? '', agents: agents.rows ?? [] };
+}
+
+const diveOf = async (part, ctx, signal) => part.board && part.state.dive.length ? dives.load(part, ctx, signal) : null;
+
+async function fetchAll(ctx, signal) {
+  const list = await ctx.api.runsList({}, signal);
+  const state = resolve(ctx.state.runs, list, ctx.storage);
+  const part = { list, state, ...await boardOf(ctx, list, state, signal) };
+  return { ...part, diveData: await diveOf(part, ctx, signal) };
+}
+
+const pressed = (value, current) => `aria-pressed="${value === current}"`;
+const modeButton = current => ([id, title]) =>
+  `<button id="rb-mode-${id}" data-action="run-mode" data-mode="${id}" ${pressed(id, current)}>${title}</button>`;
+const tabButton = current => ([id, title]) =>
+  `<button id="rb-tab-${id}" data-action="run-tab" data-board="${id}" ${pressed(id, current)}>${title}</button>`;
+const modeBar = state =>
+  `<div class="rb-bar"><div class="segmented rb-modes" role="group" aria-label="Mode">${MODES.map(modeButton(state.mode)).join('')}</div>`
+  + `<div class="segmented rb-tabs" role="group" aria-label="Board">${TABS.map(tabButton(state.board)).join('')}</div></div>`;
+
+const stageText = stageLine => (stageLine?.stages ?? []).map(stage => stage.name === stageLine.current ? `[${stage.name}]` : stage.name).join(' · ');
+const stageBadge = stageLine => stageLine?.current ? `<span class="rb-pill">${esc(stageLine.current)}</span>` : '';
+const headlineLine = headline => headline?.text ? `<span class="rb-run-headline">${esc(headline.text)}</span>` : '';
+const runLabel = run => run.title ? `${run.slug} · ${run.title}` : run.slug;
+
+const runItem = current => run =>
+  `<li><button class="rb-run" id="rb-run-${esc(run.slug)}" data-action="run-pick" data-run="${esc(run.slug)}" ${pressed(run.slug, current)}>`
+  + `<span class="rb-run-title"><span class="rb-run-slug">${esc(runLabel(run))}</span>${stageBadge(run.stage_line)}<span class="rb-status rb-status-${esc(run.status)}">${esc(run.status)}</span></span>`
+  + `${headlineLine(run.headline)}</button></li>`;
+
+const totalRow = group => group.workspace_total_headline?.text
+  ? `<p class="rb-ws-total"><strong>Workspace total</strong> <span>${esc(group.workspace_total_headline.text)}</span></p>` : '';
+const orchestratorOf = group => group.orchestrator?.role ? `<small class="meta" data-tip="Live orchestrator of this workspace">● ${esc(group.orchestrator.role)}</small>` : '';
+const workspace = current => group =>
+  `<section class="rb-ws"><h2>${esc(group.label)} ${orchestratorOf(group)}</h2>${totalRow(group)}<ul class="rb-runs">${(group.runs ?? []).map(runItem(current)).join('')}</ul></section>`;
+
+const ideaItem = idea =>
+  `<li class="rb-idea"><span class="rb-run-slug">${esc(idea.slug)}</span><span class="meta">${esc(stageText(idea.stage_line))}</span><span class="rb-pill rb-pill-dim">${esc(idea.estimate || 'not estimated')}</span></li>`;
+const openAttribute = isOpen => isOpen ? ' open' : '';
+const ideaGroup = (items, isOpen) =>
+  `<details class="rb-ideas"${openAttribute(isOpen)}><summary id="rb-ideas" data-action="run-ideas">Ideas before build (no run yet) · ${items.length}</summary><ul class="rb-runs">${items.map(ideaItem).join('')}</ul></details>`;
+const ideas = data => data.list.pre_run_ideas?.length ? ideaGroup(data.list.pre_run_ideas, data.ideasOpen) : '';
+
+const picker = data => `<div class="rb-picker" role="navigation" aria-label="Runs">${(data.list.workspaces ?? []).map(workspace(data.state.run)).join('')}${ideas(data)}</div>`;
+
+const countOf = tasks => state => [state, tasks.filter(task => task.state === state).length];
+const hasCount = ([, count]) => count > 0;
+const countText = ([state, count]) => `<span class="rb-count rb-count-${state}">${count} ${state}</span>`;
+const counts = tasks => `<p class="rb-counts" role="status"><strong>${tasks.length} tasks</strong> ${TASK_STATES.map(countOf(tasks)).filter(hasCount).map(countText).join(' · ')}</p>`;
+const branchOf = run => run.branch ? `<span class="meta">${esc(run.branch)}</span>` : '';
+const runHead = board =>
+  `<div class="rb-head"><h2>${esc(board.run.slug)}</h2><span class="rb-status rb-status-${esc(board.run.status)}">${esc(board.run.status)}</span>${branchOf(board.run)}</div>${counts(board.tasks ?? [])}`;
+
+const mapTab = (part, ctx, module) => `${module.banner?.(part, ctx) ?? ''}${strip.render(part, ctx)}${treemap.render(part, ctx)}`;
+const verdictOrMap = (part, ctx, module) => part.state.board === 'map' ? mapTab(part, ctx, module) : module.render(part, ctx);
+const content = (part, ctx) => part.state.dive.length ? dives.render(part, ctx) : verdictOrMap(part, ctx, MODE_MODULES[part.state.mode]);
+const boardFailed = data => `<section class="card rb-card"><p class="form-error" role="alert">Could not load run ${esc(data.state.run)}: ${esc(data.boardError)}</p><button data-command="retry-view">Retry</button></section>`;
+const noRun = () => `<section class="card rb-card"><p class="note">${esc(NO_RUN)}</p></section>`;
+const boardPart = (data, ctx) => `${runHead(data.board)}${modeBar(data.state)}<div class="rb-content">${content(data, ctx)}</div>`;
+const mainOf = (data, ctx) => data.board ? boardPart(data, ctx) : (data.boardError ? boardFailed(data) : noRun());
+const isEmpty = list => !runsOf(list).length && !list.pre_run_ideas?.length;
+const emptyCard = () => `<section class="card rb-empty"><p class="note">${esc(EMPTY)}</p></section>`;
+const body = (data, ctx) => isEmpty(data.list) ? emptyCard() : `<div class="rb-layout">${picker(data)}<div class="rb-main">${mainOf(data, ctx)}</div></div>`;
+
+async function load(store, ctx, signal) {
+  store.data = await fetchAll(ctx, signal);
+  return store.data;
+}
+
+const shown = store => ({ ...store.data, ideasOpen: store.ideasOpen });
+
+function render(store, data, ctx) {
+  store.data = data ?? store.data;
+  store.markup = body(shown(store), ctx);
+  return `${pageHeading(HEAD.title, HEAD.intro)}<div data-part="runs">${store.markup}</div>`;
+}
+
+const focusedId = box => box.ownerDocument?.activeElement?.closest?.('[data-part="runs"] [id]')?.id;
+const refocus = (box, id) => id && box.querySelector(`#${CSS.escape(id)}`)?.focus({ preventScroll: true });
+
+function rewrite(store, box, markup) {
+  if (!box || markup === store.markup) return;
+  const id = focusedId(box);
+  store.markup = markup;
+  box.innerHTML = markup;
+  refocus(box, id);
+}
+
+function show(store, seq, ctx, root, data) {
+  if (seq !== store.seq) return;
+  store.data = data;
+  rewrite(store, root.querySelector('[data-part="runs"]'), body(shown(store), ctx));
+}
+
+const keepShown = () => undefined;
+const isLive = store => Boolean(store.data?.board) && isActive(store.data.board.run) && !store.data.state.as_of && !store.data.state.dive.length;
+
+function live(store, ctx, root) {
+  if (!isLive(store)) return undefined;
+  store.seq += 1;
+  return fetchAll(ctx).then(show.bind(null, store, store.seq, ctx, root), keepShown);
+}
+
+const pickRun = (element, ctx) => ctx.navigateToRun({ run: element.dataset.run });
+const pickMode = (element, ctx) => ctx.setRuns({ mode: element.dataset.mode, dive: [] }, { push: true });
+
+function pickTab(element, ctx) {
+  rememberBoard(ctx.storage, element.dataset.board);
+  ctx.setRuns({ board: element.dataset.board }, { push: true });
+}
+
+const ownActions = {
+  'run-pick': pickRun,
+  'run-mode': pickMode,
+  'run-tab': pickTab,
+  'run-dive': (element, ctx) => ctx.pushDive(element.dataset.dive),
+  'run-back': (element, ctx) => ctx.popDive()
+};
+
+const childActions = () => Object.assign({}, ...CHILDREN.map(child => child.actions ?? {}));
+
+function toggleIdeas(store, element) {
+  store.ideasOpen = !element.closest('details').open;
+}
+
+export function createRunsView() {
+  const store = { data: null, markup: '', seq: 0, ideasOpen: false };
+  return {
+    ...HEAD,
+    load: load.bind(null, store),
+    render: render.bind(null, store),
+    live: live.bind(null, store),
+    actions: { ...childActions(), ...formatActions, ...ownActions, 'run-ideas': toggleIdeas.bind(null, store) }
+  };
+}
+
+export default createRunsView();

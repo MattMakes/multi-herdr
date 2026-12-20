@@ -7,6 +7,7 @@ const MIN_SELECTION = 15 * MINUTE;
 export const VIEWS = [
   ['overview', 'Overview'],
   ['agents', 'Agents'],
+  ['runs', 'Runs'],
   ['pools', 'Pools'],
   ['teammates', 'Teammates'],
   ['sessions', 'Sessions'],
@@ -28,8 +29,16 @@ const GRAPH_SETTINGS = { mode: 'teammate', teammate: '', skill: '', severity: ''
 const SETTINGS = { stack: 'teammate', metric: 'cost', rows: 'teammate', cols: 'project', bucket: 'all', plot: 'table', ...GRAPH_SETTINGS };
 const SETTING_KEYS = Object.keys(SETTINGS);
 const SETTING_CHOICES = { mode: new Set(['teammate', 'skill', 'gaps']), severity: new Set(['high', 'medium', 'low']) };
+const GRAPH_KEYS = new Set(Object.keys(GRAPH_SETTINGS));
 
-export const DEFAULTS = Object.freeze({ view: 'overview', range: '30d', custom: null, filters: [], ...SETTINGS });
+const RUN_MODES = new Set(['checkin', 'triage', 'plan']);
+const RUN_BOARDS = new Set(['verdict', 'map']);
+const RUN_SCOPES = new Set(['run', 'project']);
+const DIVE_KINDS = new Set(['task', 'file', 'chain', 'group']);
+const BOARD_KEY = 'horch.telemetry.runBoard.view';
+const RUN_DEFAULTS = Object.freeze({ run: '', mode: '', board: '', scope: '', as_of: '', chain: false, unfold: [], dive: [] });
+
+export const DEFAULTS = Object.freeze({ view: 'overview', range: '30d', custom: null, filters: [], ...SETTINGS, runs: RUN_DEFAULTS });
 
 const utcMidnight = now => Math.floor(now / DAY) * DAY;
 const RANGE_STARTS = {
@@ -65,16 +74,40 @@ const pick = (value, allowed, fallback) => allowed.has(value) ? value : fallback
 const isChoice = (key, value) => SETTING_CHOICES[key]?.has(value) ?? true;
 const validSetting = (key, value) => value && isChoice(key, value) ? value : SETTINGS[key];
 const readSetting = (params, key) => validSetting(key, params.get(key));
-const readSettings = params => Object.fromEntries(SETTING_KEYS.map(key => [key, readSetting(params, key)]));
+const isForeignGraphKey = (key, view) => GRAPH_KEYS.has(key) && view !== 'skill-graph';
+const settingIn = (params, view) => key => [key, isForeignGraphKey(key, view) ? SETTINGS[key] : readSetting(params, key)];
+const readSettings = (params, view) => Object.fromEntries(SETTING_KEYS.map(settingIn(params, view)));
+
+const isDive = entry => DIVE_KINDS.has(splitPair(entry)?.[0]) && Boolean(splitPair(entry)[1]);
+const textIf = accepts => value => typeof value === 'string' && accepts(value) ? value : '';
+const RUN_TEXT = {
+  run: textIf(Boolean),
+  mode: textIf(value => RUN_MODES.has(value)),
+  board: textIf(value => RUN_BOARDS.has(value)),
+  scope: textIf(value => RUN_SCOPES.has(value)),
+  as_of: textIf(value => Number.isFinite(Date.parse(value)))
+};
+const RUN_TEXT_KEYS = Object.keys(RUN_TEXT);
+const RUN_LISTS = { unfold: textIf(Boolean), dive: textIf(isDive) };
+
+const cleanText = raw => Object.fromEntries(RUN_TEXT_KEYS.map(key => [key, RUN_TEXT[key](raw[key])]));
+const cleanList = (raw, key) => (raw[key] ?? []).filter(RUN_LISTS[key]);
+const cleanRuns = raw => ({ ...cleanText(raw), chain: raw.chain === true, unfold: cleanList(raw, 'unfold'), dive: cleanList(raw, 'dive') });
+
+const runTextParams = params => Object.fromEntries(RUN_TEXT_KEYS.map(key => [key, params.get(key)]));
+const runParams = params => ({ ...runTextParams(params), chain: params.get('chain') === '1', unfold: params.getAll('unfold'), dive: params.getAll('dive') });
+const readRuns = (params, view) => view === 'runs' ? cleanRuns(runParams(params)) : RUN_DEFAULTS;
 
 export function decode(search) {
   const params = new URLSearchParams(search);
+  const view = pick(params.get('view'), VIEW_IDS, DEFAULTS.view);
   return {
-    view: pick(params.get('view'), VIEW_IDS, DEFAULTS.view),
+    view,
     range: pick(params.get('range'), RANGE_IDS, DEFAULTS.range),
     custom: readCustom(params),
     filters: readFilters(params),
-    ...readSettings(params)
+    ...readSettings(params, view),
+    runs: readRuns(params, view)
   };
 }
 
@@ -82,9 +115,14 @@ const timeEntries = value => value.custom ? [['from', iso(value.custom[0])], ['t
 const filterEntry = ([key, value]) => ['filter', `${key}:${value}`];
 const isChanged = ([key, value]) => DEFAULTS[key] !== value;
 const settingEntries = value => SETTING_KEYS.map(key => [key, value[key]]);
+const runTextEntries = runs => RUN_TEXT_KEYS.filter(key => runs[key]).map(key => [key, runs[key]]);
+const chainEntries = runs => runs.chain ? [['chain', '1']] : [];
+const listEntries = (runs, key) => runs[key].map(item => [key, item]);
+const allRunEntries = runs => [...runTextEntries(runs), ...chainEntries(runs), ...listEntries(runs, 'unfold'), ...listEntries(runs, 'dive')];
+const runEntries = value => value.view === 'runs' ? allRunEntries(value.runs) : [];
 
 export function encode(value) {
-  const entries = [['view', value.view], ...timeEntries(value), ...value.filters.map(filterEntry), ...settingEntries(value)];
+  const entries = [['view', value.view], ...timeEntries(value), ...value.filters.map(filterEntry), ...settingEntries(value), ...runEntries(value)];
   const query = new URLSearchParams(entries.filter(isChanged)).toString();
   return query ? `?${query}` : '';
 }
@@ -106,8 +144,20 @@ export const clearNewest = value => value.filters.length ? dropNewest(value) : d
 
 export const setRange = (value, range) => RANGE_IDS.has(range) ? { ...value, range, custom: null } : value;
 export const setCustom = (value, custom) => custom ? { ...value, custom } : value;
-export const setView = (value, view) => VIEW_IDS.has(view) && view !== value.view ? { ...value, view } : value;
+const LEAVE_RESETS = { 'skill-graph': GRAPH_SETTINGS, runs: { runs: RUN_DEFAULTS } };
+const switchView = (value, view) => ({ ...value, ...LEAVE_RESETS[value.view], view });
+export const setView = (value, view) => VIEW_IDS.has(view) && view !== value.view ? switchView(value, view) : value;
 export const setSetting = (value, key, text) => SETTING_KEYS.includes(key) ? { ...value, [key]: validSetting(key, text) } : value;
+
+export const setRuns = (value, patch) => ({ ...value, runs: cleanRuns({ ...value.runs, ...patch }) });
+const withDive = (value, entry) => ({ ...value, runs: { ...value.runs, dive: [...value.runs.dive, entry] } });
+export const pushDive = (value, entry) => isDive(entry) ? withDive(value, entry) : value;
+export const popDive = value => ({ ...value, runs: { ...value.runs, dive: value.runs.dive.slice(0, -1) } });
+export const openRun = (value, params) => ({ ...setView(value, 'runs'), runs: cleanRuns({ ...RUN_DEFAULTS, ...params }) });
+export const runHref = params => encode(openRun(decode(''), params));
+
+export const boardChoice = (board, storage) => RUN_BOARDS.has(board) ? board : pick(storage?.getItem(BOARD_KEY), RUN_BOARDS, 'verdict');
+export const rememberBoard = (storage, board) => RUN_BOARDS.has(board) && storage.setItem(BOARD_KEY, board);
 
 const encodePair = ([key, value]) => `${key}:${encodeURIComponent(value)}`;
 export const apiFilter = (filters, keys) => filters.filter(([key]) => keys.has(key)).map(encodePair);
@@ -133,13 +183,14 @@ export function brushShift([from, to], direction, domain) {
   return [from + shift, to + shift];
 }
 
-const VIEW_KEYS = { o: 'overview', a: 'agents', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system', S: 'system' };
+const VIEW_KEYS = { o: 'overview', a: 'agents', r: 'runs', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system', S: 'system' };
 const PLAIN_KEYS = { '/': 'focus-filters', r: 'refresh', '?': 'help' };
 const NONE = Object.freeze({ action: null, pending: false });
 
 const hasModifier = event => event.ctrlKey || event.metaKey || event.altKey;
 const viewAfterG = event => VIEW_KEYS[event.shiftKey ? event.key : event.key.toLowerCase()];
-const escapeAction = context => context.dialog ? 'close' : 'clear-newest';
+const unDialogEscape = context => context.dive ? 'pop-dive' : 'clear-newest';
+const escapeAction = context => context.dialog ? 'close' : unDialogEscape(context);
 
 function goTo(event) {
   const view = viewAfterG(event);

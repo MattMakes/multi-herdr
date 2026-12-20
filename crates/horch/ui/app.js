@@ -5,6 +5,7 @@ import { clock, esc, loadFailed, loadingFrame, portLabel, projectNames, shortDat
 import * as model from './state.js';
 import overview, { fleetCount } from './views/overview.js';
 import agents from './views/agents.js';
+import runs from './views/runs.js';
 import pools from './views/pools.js';
 import teammates from './views/teammates.js';
 import sessions from './views/sessions.js';
@@ -14,7 +15,7 @@ import skillGraph from './views/skill-graph.js';
 import sessionDrawer from './drawers/session.js';
 import teammateDrawer from './drawers/teammate.js';
 
-const VIEW_MODULES = { overview, agents, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph };
+const VIEW_MODULES = { overview, agents, runs, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph };
 const DRAWERS = { session: sessionDrawer, teammate: teammateDrawer };
 const DRAWER_TITLES = { session: 'Session detail', teammate: 'Teammate' };
 const THEME_KEY = 'horch.telemetry.theme';
@@ -23,7 +24,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FILTER_SELECTS = [['project', 'Project', 'All projects'], ['pool', 'Pool', 'All pools'], ['teammate', 'Teammate', 'All teammates']];
 const OPTION_LISTS = { project: 'projects', pool: 'pools', teammate: 'teammates' };
 const TYPING = 'input,select,textarea,[contenteditable="true"]';
-const NATIVE = 'button,a,input,select,textarea';
+const NATIVE = 'button,a,input,select,textarea,summary';
 const WAITING = 'Waiting for the collector';
 
 const $ = (doc, selector) => doc.querySelector(selector);
@@ -63,8 +64,27 @@ function ctxNavigate(app, pairs) {
   commit(app, withSettings(app.state, pairs), { push: true });
 }
 
+function ctxNavigateToRun(app, params) {
+  app.focusHeading = true;
+  commit(app, model.openRun(app.state, params), { push: true });
+}
+
+const ctxSetRuns = (app, patch, options) => commit(app, model.setRuns(app.state, patch), options);
+const ctxPushDive = (app, entry) => commit(app, model.pushDive(app.state, entry), { push: true });
+const ctxPopDive = app => commit(app, model.popDive(app.state), { push: true });
+const ctxCopy = (app, text) => app.win.navigator.clipboard.writeText(text);
+
+const runActions = app => ({
+  navigateToRun: ctxNavigateToRun.bind(null, app),
+  setRuns: ctxSetRuns.bind(null, app),
+  pushDive: ctxPushDive.bind(null, app),
+  popDive: ctxPopDive.bind(null, app),
+  copy: ctxCopy.bind(null, app)
+});
+
 function contextActions(app) {
   return {
+    ...runActions(app),
     setFilter: ctxSetFilter.bind(null, app),
     setSettings: ctxSettings.bind(null, app),
     navigate: ctxNavigate.bind(null, app),
@@ -79,6 +99,7 @@ function contextActions(app) {
 function contextOf(app) {
   return {
     api: app.api,
+    storage: app.win.localStorage,
     state: { ...app.state, sorts: app.sorts, expanded: app.expanded },
     snapshot: app.snapshot,
     ...contextActions(app)
@@ -233,7 +254,14 @@ function moveWindow(app, event, direction) {
 
 const shiftBrush = (app, event) => ARROWS[event.key] && moveWindow(app, event, ARROWS[event.key]);
 
+function showTimeBars(app) {
+  const hidden = app.state.view === 'runs';
+  $(app.doc, '#brush-wrap').hidden = hidden;
+  $(app.doc, '#filters').hidden = hidden;
+}
+
 function renderChrome(app) {
+  showTimeBars(app);
   renderNav(app);
   renderFilters(app);
   renderBrush(app);
@@ -269,14 +297,19 @@ function focusHeading(app, root) {
   root.querySelector('h1[tabindex]')?.focus({ preventScroll: true });
 }
 
+const focusedIdIn = (app, root) => root.contains(app.doc.activeElement) ? app.doc.activeElement.id : '';
+const refocusId = (app, id) => id && app.doc.getElementById(id)?.focus({ preventScroll: true });
+
 function paintView(app, animate = false) {
   const root = $(app.doc, '#view');
+  const focused = focusedIdIn(app, root);
   root.classList.remove('animate');
   root.innerHTML = viewHtml(app, viewModule(app));
   root.classList.toggle('animate', animate);
   app.view.ready = true;
   hideTip(app);
   if (app.focusHeading) focusHeading(app, root);
+  else refocusId(app, focused);
 }
 
 function paintViewError(app, error) {
@@ -466,7 +499,8 @@ const onSubmit = (app, event) => submitForm(app, event, event.target.closest('fo
 const OPEN_DIALOG_NAMES = { drawer: 'drawer', modal: 'modal', help: 'help' };
 const openDialogName = app => OPEN_DIALOG_NAMES[app.dialogs.openDialog()?.id] ?? null;
 const isTyping = target => Boolean(target.closest?.(TYPING)) || target.isContentEditable === true;
-const keyContext = (app, event) => ({ typing: isTyping(event.target), dialog: openDialogName(app), pending: app.pending });
+const inDive = app => app.state.view === 'runs' && app.state.runs.dive.length > 0;
+const keyContext = (app, event) => ({ typing: isTyping(event.target), dialog: openDialogName(app), pending: app.pending, dive: inDive(app) });
 
 const SHORTCUT_ACTIONS = {
   view: (app, result) => commit(app, model.setView(app.state, result.view), { push: true }),
@@ -474,7 +508,8 @@ const SHORTCUT_ACTIONS = {
   refresh,
   help: app => app.dialogs.toggleHelp(),
   close: keepState,
-  'clear-newest': app => commit(app, model.clearNewest(app.state))
+  'clear-newest': app => commit(app, model.clearNewest(app.state)),
+  'pop-dive': ctxPopDive
 };
 
 const PREVENT = new Set(['focus-filters', 'help']);

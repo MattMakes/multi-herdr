@@ -237,3 +237,45 @@ test('the API reads /api/agents and posts /api/focus with the token', async () =
   assert.deepEqual(calls[0].slice(0, 2), ['/api/agents', 'GET']);
   assert.deepEqual(calls[1], ['/api/focus', 'POST', '{"record_id":"p3"}', 'tok']);
 });
+
+const RUN_ROWS = [
+  row('w1', 'working', { run: 'run-board', task_id: 'T-7' }),
+  row('w2', 'working', { run: 'run-board', task_id: null }),
+  row('o1', 'working', { kind: 'orchestrator', run: 'run-board', task_id: null }),
+  row('o2', 'idle', { kind: 'orchestrator', run: null })
+];
+
+test('a session row of a ledger task links to the task deep dive on Runs', async () => {
+  const { markup } = await loaded({ rows: RUN_ROWS });
+  assert.match(markup, /<button class="run-chip" data-action="open-run" data-run="run-board" data-task="T-7" aria-label="Open task T-7 of run run-board on Runs">T-7<\/button>/);
+  assert.equal(markup.match(/data-action="open-run"/g).length, 2);
+});
+
+test('an orchestrator row of a run links to the Check-in of the run', async () => {
+  const { markup } = await loaded({ rows: RUN_ROWS });
+  assert.match(markup, /<button class="run-chip" data-action="open-run" data-run="run-board" aria-label="Open run run-board on Runs">run-board<\/button>/);
+});
+
+const chip = dataset => ({ dataset });
+
+function navigatingContext() {
+  const ctx = fakeContext();
+  const opened = [];
+  return { ctx: { ...ctx, navigateToRun: params => opened.push(params) }, opened };
+}
+
+test('the task chip opens Check-in with the task deep dive and the run chip opens Check-in alone', () => {
+  const { ctx, opened } = navigatingContext();
+  agents.actions['open-run'](chip({ run: 'run-board', task: 'T-7' }), ctx);
+  agents.actions['open-run'](chip({ run: 'run-board' }), ctx);
+  assert.deepEqual(opened, [
+    { run: 'run-board', mode: 'checkin', dive: ['task:T-7'] },
+    { run: 'run-board', mode: 'checkin', dive: [] }
+  ]);
+});
+
+test('a run chip escapes the run and the task', async () => {
+  const { markup } = await loaded({ rows: [row('w9', 'working', { run: HOSTILE, task_id: HOSTILE })] });
+  assert.doesNotMatch(markup, /<img/);
+  assert.match(markup, /data-run="&lt;img src=x&gt;"/);
+});
