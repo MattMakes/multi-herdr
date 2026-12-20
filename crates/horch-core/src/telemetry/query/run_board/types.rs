@@ -260,7 +260,7 @@ pub struct WorkspaceGroup {
     pub workspace_id: Option<String>,
     pub label: String,
     pub orchestrator: Option<OrchestratorRef>,
-    pub workspace_total_headline: Option<Headline>,
+    pub workspace_total_headline: Option<super::headline::Headline>,
     pub runs: Vec<RunListItem>,
 }
 
@@ -281,7 +281,7 @@ pub struct RunListItem {
     pub started_at: DateTime<Utc>,
     #[serde(serialize_with = "maybe_time")]
     pub ended_at: Option<DateTime<Utc>>,
-    pub headline: Option<Headline>,
+    pub headline: Option<super::headline::Headline>,
     pub stage_line: Option<StageLine>,
 }
 
@@ -316,8 +316,8 @@ pub struct RunBoard {
     pub as_of: Option<DateTime<Utc>>,
     pub scope: BoardScope,
     pub run: RunHeader,
-    pub headline: Headline,
-    pub time_to_land: TimeToLand,
+    pub headline: super::headline::Headline,
+    pub time_to_land: super::headline::TimeToLand,
     pub stage_line: StageLine,
     pub plan_folder: Fact<PlanFolder>,
     pub milestones: Vec<Milestone>,
@@ -407,28 +407,6 @@ pub struct FanOutGroup {
     pub tasks: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Headline {
-    pub text: String,
-    pub done: u64,
-    pub total: u64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct TimeToLand {
-    pub target: String,
-    pub task_work: Fact<[u64; 3]>,
-    pub finish_tail: FinishTail,
-    pub expected_waiting: Fact<ExpectedWaiting>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct FinishTail {
-    pub run_gate: Fact<TailEstimate>,
-    pub ci: Fact<TailEstimate>,
-    pub merge_wait: Fact<TailEstimate>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum TailEstimate {
@@ -442,14 +420,6 @@ pub enum TailEstimate {
         p75: u64,
         samples: usize,
     },
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ExpectedWaiting {
-    pub live_workers: u64,
-    pub wait_reasons_recorded: bool,
-    pub source_label: &'static str,
-    pub recorded_wait_reasons: Fact<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize)]

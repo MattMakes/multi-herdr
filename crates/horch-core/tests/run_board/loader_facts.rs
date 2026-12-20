@@ -459,7 +459,7 @@ fn the_run_list_groups_by_workspace_and_picks_the_active_run() {
     assert_eq!(list["workspaces"][0]["label"], "ws1");
     assert_eq!(
         list["workspaces"][0]["runs"][0]["headline"]["text"],
-        "1 of 2 tasks done"
+        "no estimate (1/2 tasks) · 1 task left, no estimate · lands in: no estimate · waits on you: 0 held (questions/gates not recorded yet)"
     );
     assert_eq!(
         list["workspaces"][0]["runs"][0]["stage_line"]["current"],

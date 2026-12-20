@@ -5,9 +5,9 @@ use chrono::{DateTime, Utc};
 
 use super::replay::{self, WaitInputs};
 use super::types::{
-    AllowedFile, AllowedFileKind, ExpectedWaiting, Fact, HeldKind, HeldTask, Milestone,
-    MilestonesLifecycle, OperatorGates, PlanFolder, PrMergeState, ProjectHistory, RunSnapshot,
-    TailEstimate, TaskRow, TaskState, TaskWaits,
+    AllowedFile, AllowedFileKind, Fact, HeldKind, HeldTask, Milestone, MilestonesLifecycle,
+    OperatorGates, PlanFolder, PrMergeState, ProjectHistory, RunSnapshot, TailEstimate, TaskRow,
+    TaskState, TaskWaits,
 };
 use super::{git, plan_folder, Index};
 use crate::clock;
@@ -271,15 +271,47 @@ pub(super) fn fact_finish_tail_gate(
         .iter()
         .filter(|g| g.passed() && g.ended_at <= Some(index.at))
         .any(|g| last_work.is_none_or(|w| g.started_at >= w));
-    let nothing_lands = !snapshot.tasks.iter().any(TaskRow::is_work);
+    let nothing_lands =
+        snapshot.run.run_branch.is_none() || !snapshot.tasks.iter().any(TaskRow::is_work);
     if nothing_lands || (gate_after_work && index.open_work() == 0) {
-        return Fact::recorded(TailEstimate::NotApplicable);
+        return Fact::recorded(TailEstimate::Range {
+            p25: 0,
+            p50: 0,
+            p75: 0,
+            samples: 0,
+        });
     }
-    let samples: Vec<u64> = done_runs(history)
-        .flat_map(|run| run.gates.iter().filter(|g| g.passed()))
-        .filter_map(|g| Some(replay::seconds(g.started_at, g.ended_at?)))
-        .collect();
-    Fact::recorded(estimate(&samples))
+    let samples: Vec<u64> = done_runs(history).filter_map(gate_seconds).collect();
+    let running_s = snapshot
+        .gates
+        .iter()
+        .filter(|g| g.started_at <= index.at && g.ended_at.is_none_or(|end| end > index.at))
+        .map(|g| replay::seconds(g.started_at, index.at))
+        .max()
+        .unwrap_or(0);
+    Fact::recorded(match estimate(&samples) {
+        TailEstimate::Range {
+            p25,
+            p50,
+            p75,
+            samples,
+        } => TailEstimate::Range {
+            p25: p25.saturating_sub(running_s),
+            p50: p50.saturating_sub(running_s),
+            p75: p75.saturating_sub(running_s),
+            samples,
+        },
+        other => other,
+    })
+}
+
+fn gate_seconds(run: &RunSnapshot) -> Option<u64> {
+    run.gates.iter().any(|g| g.passed()).then(|| {
+        run.gates
+            .iter()
+            .filter_map(|g| Some(replay::seconds(g.started_at, g.ended_at?)))
+            .sum()
+    })
 }
 
 pub(super) fn fact_finish_tail_ci(index: &Index<'_>) -> Fact<TailEstimate> {
@@ -337,23 +369,6 @@ fn estimate(samples: &[u64]) -> TailEstimate {
             samples: samples.len(),
         },
     }
-}
-
-pub(super) fn fact_expected_waiting(index: &Index<'_>) -> Fact<ExpectedWaiting> {
-    let live_workers = index
-        .snapshot
-        .workers
-        .iter()
-        .filter(|w| w.kind == "worker" && w.status == "working")
-        .count() as u64;
-    Fact::recorded(ExpectedWaiting {
-        live_workers,
-        wait_reasons_recorded: false,
-        source_label: "from past runs",
-        recorded_wait_reasons: Fact::not_recorded(
-            "task wait reasons and capacity/orchestrator run states are not recorded yet",
-        ),
-    })
 }
 
 pub(super) fn fact_plan_folder(snapshot: &RunSnapshot, project_root: &Path) -> Fact<PlanFolder> {

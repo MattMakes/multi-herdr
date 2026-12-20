@@ -17,7 +17,7 @@ pub mod checkin;
 mod dives;
 mod facts;
 mod git;
-mod headline;
+pub mod headline;
 mod loader;
 pub mod plan;
 mod plan_folder;
@@ -61,9 +61,17 @@ pub fn query_run_list(
         runs.iter().filter(|r| r.is_active()).cloned().collect(),
     )?;
     let params = BoardParams::live(now);
+    let histories = active
+        .iter()
+        .map(|s| loader::load_history(conn, &s.run, params.project_runs))
+        .collect::<Result<Vec<ProjectHistory>>>()?;
     let mut groups: BTreeMap<String, WorkspaceGroup> = BTreeMap::new();
     for run in &runs {
-        let snapshot = active.iter().find(|s| s.run.run_id == run.run_id);
+        let found = active
+            .iter()
+            .zip(&histories)
+            .find(|(s, _)| s.run.run_id == run.run_id);
+        let snapshot = found.map(|(s, _)| s);
         let label = run
             .workspace_id
             .clone()
@@ -80,7 +88,7 @@ pub fn query_run_list(
         if group.orchestrator.is_none() {
             group.orchestrator = snapshot.and_then(orchestrator);
         }
-        group.runs.push(list_item(run, snapshot, &params));
+        group.runs.push(list_item(run, found, &params));
     }
     let mut workspaces: Vec<WorkspaceGroup> = groups.into_values().map(finish_group).collect();
     workspaces.sort_by_key(|g| {
@@ -196,15 +204,17 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
         types::Fact::Recorded { value } => (value.recorded, value.not_recorded),
         types::Fact::NotRecorded { reason } => (Vec::new(), vec![reason]),
     };
+    let stage_line = plan_folder::stage_line(&index, &plan_folder);
+    let (headline, time_to_land) = headline::check_in_line(&index, history, &stage_line, params);
     RunBoard {
         schema_version: SCHEMA_VERSION,
         generated_at: params.now,
         as_of: params.as_of,
         scope: params.scope,
         run: header(&snapshot.run),
-        headline: headline::headline(&tasks),
-        time_to_land: headline::time_to_land(history, &index),
-        stage_line: plan_folder::stage_line(&index, &plan_folder),
+        headline,
+        time_to_land,
+        stage_line,
         plan_folder,
         milestones,
         milestones_not_recorded,
@@ -225,11 +235,19 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
     }
 }
 
-fn list_item(run: &RunRow, snapshot: Option<&RunSnapshot>, params: &BoardParams) -> RunListItem {
-    let headline = snapshot.map(|s| {
+fn list_item(
+    run: &RunRow,
+    found: Option<(&RunSnapshot, &ProjectHistory)>,
+    params: &BoardParams,
+) -> RunListItem {
+    let lines = found.map(|(s, history)| {
         let index = Index::new(s, params);
-        headline::headline(&board_tasks(&index))
+        let folder = facts::fact_plan_folder(s, Path::new(&s.run.project_root));
+        let stage_line = plan_folder::stage_line(&index, &folder);
+        let (headline, _) = headline::check_in_line(&index, history, &stage_line, params);
+        (headline, stage_line)
     });
+    let (headline, stage_line) = lines.unzip();
     RunListItem {
         run_id: run.run_id.clone(),
         slug: run.slug.clone(),
@@ -238,10 +256,7 @@ fn list_item(run: &RunRow, snapshot: Option<&RunSnapshot>, params: &BoardParams)
         branch: run.run_branch.clone(),
         started_at: run.started_at,
         ended_at: run.ended_at,
-        stage_line: snapshot.map(|s| {
-            let folder = facts::fact_plan_folder(s, Path::new(&s.run.project_root));
-            plan_folder::stage_line(&Index::new(s, params), &folder)
-        }),
+        stage_line,
         headline,
     }
 }
