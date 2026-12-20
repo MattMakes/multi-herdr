@@ -47,11 +47,10 @@ const hoursSay = rows => `<p class="rb-say"><strong>${fmtHours(recordedSeconds(r
   + `<strong>${fmtHours(recordedSeconds(rows.at(-1)))}</strong> waited with no recorded cause.</p>`;
 const hoursBody = rows => totalOf(rows) > 0 ? `${hoursSay(rows)}${stateBar(rows, totalOf(rows))}${legend(rows)}` : legend(rows);
 
-function hoursCard(hours) {
-  if (hours?.recorded !== true) return card('rb-triage-hours', '1 · Hours by state', '', `<p>${notRecorded(hours?.reason)}</p>`, true);
-  const rows = stateRows(hours.value);
-  return card('rb-triage-hours', '1 · Hours by state', `${fmtHours(totalOf(rows))} elapsed`, hoursBody(rows), true);
-}
+const HOURS_TITLE = '1 · Hours by state';
+const unrecordedHours = hours => card('rb-triage-hours', HOURS_TITLE, '', `<p>${notRecorded(hours?.reason)}</p>`, true);
+const recordedHours = rows => card('rb-triage-hours', HOURS_TITLE, `${fmtHours(totalOf(rows))} elapsed`, hoursBody(rows), true);
+const hoursCard = hours => hours?.recorded === true ? recordedHours(stateRows(hours.value)) : unrecordedHours(hours);
 
 const amount = problem => `${(problem.duration_s / HOUR).toFixed(1)} ${esc(problem.unit)}`;
 const problemText = problem =>

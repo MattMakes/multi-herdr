@@ -12,8 +12,10 @@ const ROW = 10;
 const ROW_GAP = 4;
 const LANE_PAD = 6;
 const LANE_MIN = 36;
+const BOTTOM_PAD = 8;
 const NAME_CHARS = 30;
 const MILESTONE_CHARS = 24;
+const MILESTONE_ROWS = [{ line: 6, text: 16 }, { line: 20, text: 30 }];
 const WAIT_FILLS = { blocked_by: 'rb-fill-dep', own_overlap: 'rb-fill-own', exclusive: 'rb-fill-excl', shared_checkout: 'rb-fill-checkout', no_worker: 'rb-fill-noworker' };
 const KIND_FILLS = { work: 'rb-fill-work', land: 'rb-fill-landing-seg' };
 const LEGEND = [
@@ -27,138 +29,148 @@ export function render(part) {
   const data = part.board.verdicts?.triage?.lanes;
   const chainShown = part.state.chain === true;
   return `<section class="rb-picture" id="rb-triage-lanes"><div class="rb-picture-title">Timeline lanes · waits coloured by cause ${chainToggle(chainShown)}</div>`
-    + `${legend()}${data?.lanes?.length ? diagram(data, part.board.milestones ?? [], chainShown) : NO_LANES}</section>`;
+    + `${legend()}${data?.lanes?.length ? diagram(data, part.board.milestones ?? [], chainIds(data, chainShown)) : NO_LANES}</section>`;
 }
 
 const chainToggle = shown =>
   `<button class="rb-small" data-action="run-chain" aria-pressed="${shown}">Longest chain: ${shown ? 'shown' : 'show'}</button>`;
+const chainIds = (data, shown) => shown ? data.chain ?? [] : [];
 
 export const swatch = fill => `<svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="5" class="${fill}"></circle></svg>`;
-const legend = () => `<div class="rb-legend">${LEGEND.map(([label, fill]) => `<span>${swatch(fill)}${esc(label)}</span>`).join('')}</div>`;
+const legendItem = ([label, fill]) => `<span>${swatch(fill)}${esc(label)}</span>`;
+const legend = () => `<div class="rb-legend">${LEGEND.map(legendItem).join('')}</div>`;
 
-const ms = text => Date.parse(text);
-const longGaps = data => (data.idle_gaps ?? []).filter(gap => gap.duration_s > IDLE_S);
-const activeMs = (start, end, gaps) => end - start - gaps.reduce((sum, gap) => sum + ms(gap.end) - ms(gap.start), 0);
-
-function breakpoints(start, end, gaps) {
-  const perMs = (X1 - X0 - gaps.length * GAP_PX) / Math.max(1, activeMs(start, end, gaps));
-  const points = [{ t: start, x: X0 }];
-  for (const gap of gaps) {
-    const before = points.at(-1);
-    const x = before.x + (ms(gap.start) - before.t) * perMs;
-    points.push({ t: ms(gap.start), x }, { t: ms(gap.end), x: x + GAP_PX });
-  }
-  return [...points, { t: end, x: X1 }];
-}
-
-const interpolate = (from, to, t) => to.t === from.t ? from.x : from.x + ((t - from.t) / (to.t - from.t)) * (to.x - from.x);
-const pieceIndex = (points, t) => Math.max(0, points.findIndex((point, index) => index > 0 && t <= point.t) - 1);
-const clampIndex = (points, index) => Math.min(index, points.length - 2);
-
-function timeScale(start, end, gaps) {
-  const points = breakpoints(start, end, gaps);
-  return text => {
-    const index = clampIndex(points, pieceIndex(points, ms(text)));
-    return interpolate(points[index], points[index + 1], ms(text));
-  };
-}
-
-function diagram(data, milestones, chainShown) {
+function diagram(data, milestones, chain) {
   const gaps = longGaps(data);
   const scale = timeScale(ms(data.start), ms(data.end), gaps);
   const placed = placeLanes(data.lanes, scale);
-  const height = placed.bottom + 8;
-  const chain = new Set(chainShown ? data.chain ?? [] : []);
-  const body = placed.lanes.map(lane => laneMarkup(lane, scale, chain)).join('');
-  return `<svg class="rb-svg" viewBox="0 0 ${WIDTH} ${height}" role="group" aria-label="Timeline lanes">${HATCH}`
-    + `${gaps.map(gap => idleColumn(gap, height, scale)).join('')}${milestones.map(milestoneMark(scale, height)).join('')}`
-    + `${body}${chainShown ? chainEdges(data.chain ?? [], placed.rows, scale) : ''}</svg>`;
+  const backdrop = gaps.map(idleColumn(placed.height, scale)).join('') + milestones.map(milestoneMark(scale, placed.height)).join('');
+  return `<svg class="rb-svg" viewBox="0 0 ${WIDTH} ${placed.height}" role="group" aria-label="Timeline lanes">${HATCH}${backdrop}`
+    + `${placed.lanes.map(laneMarkup(scale, new Set(chain))).join('')}${chainEdges(chain, placed.rows, scale)}</svg>`;
 }
 
-const unitStart = unit => unit.segments[0]?.start;
-const unitEnd = unit => unit.segments.at(-1)?.end;
+const ms = text => Date.parse(text);
+const isLong = gap => gap.duration_s > IDLE_S;
+const longGaps = data => (data.idle_gaps ?? []).filter(isLong);
+const gapMs = gap => ms(gap.end) - ms(gap.start);
+const activeMs = (start, end, gaps) => end - start - gaps.reduce((sum, gap) => sum + gapMs(gap), 0);
+const pixelsPerMs = (start, end, gaps) => (X1 - X0 - gaps.length * GAP_PX) / Math.max(1, activeMs(start, end, gaps));
+
+const pointAt = (before, t, perMs) => ({ t, x: before.x + (t - before.t) * perMs });
+const afterGap = (entry, gap) => ({ t: ms(gap.end), x: entry.x + GAP_PX });
+const withGap = perMs => (points, gap) => {
+  const entry = pointAt(points.at(-1), ms(gap.start), perMs);
+  return [...points, entry, afterGap(entry, gap)];
+};
+const breakpoints = (start, end, gaps) => [...gaps.reduce(withGap(pixelsPerMs(start, end, gaps)), [{ t: start, x: X0 }]), { t: end, x: X1 }];
+
+const interpolate = (from, to, t) => to.t === from.t ? from.x : from.x + ((t - from.t) / (to.t - from.t)) * (to.x - from.x);
+const endsAtOrAfter = t => (point, index) => index > 0 && t <= point.t;
+const pieceIndex = (points, t) => Math.min(Math.max(0, points.findIndex(endsAtOrAfter(t)) - 1), points.length - 2);
+
+function positionOn(points, text) {
+  const index = pieceIndex(points, ms(text));
+  return interpolate(points[index], points[index + 1], ms(text));
+}
+
+const timeScale = (start, end, gaps) => positionOn.bind(null, breakpoints(start, end, gaps));
+
+const unitStart = unit => unit.segments[0].start;
+const unitEnd = unit => unit.segments.at(-1).end;
+const hasSegments = unit => Boolean(unit.segments?.length);
 const byStart = (a, b) => ms(unitStart(a)) - ms(unitStart(b));
-const freeRow = (ends, x) => ends.findIndex(end => end + 2 <= x);
+const fitsAfter = x => end => end + 2 <= x;
+
+function rowFor(ends, x) {
+  const found = ends.findIndex(fitsAfter(x));
+  return found < 0 ? ends.length : found;
+}
+
+function placeUnit(ends, scale, unit) {
+  const row = rowFor(ends, scale(unitStart(unit)));
+  ends[row] = Math.max(scale(unitEnd(unit)), scale(unitStart(unit)) + 3);
+  return { unit, row };
+}
 
 function packRows(units, scale) {
   const ends = [];
-  const rows = units.filter(unit => unit.segments?.length).sort(byStart).map(unit => {
-    const found = freeRow(ends, scale(unitStart(unit)));
-    const row = found < 0 ? ends.push(0) - 1 : found;
-    ends[row] = Math.max(scale(unitEnd(unit)), scale(unitStart(unit)) + 3);
-    return { unit, row };
-  });
+  const rows = units.filter(hasSegments).sort(byStart).map(placeUnit.bind(null, ends, scale));
   return { rows, count: ends.length };
 }
 
 const laneHeight = rowCount => Math.max(LANE_MIN, rowCount * (ROW + ROW_GAP) + 2 * LANE_PAD);
+const unitRow = top => ({ unit, row }) => ({ unit, y: top + LANE_PAD + row * (ROW + ROW_GAP) });
+
+function placeLane(scale, placed, lane) {
+  const pack = packRows(lane.units ?? [], scale);
+  const entry = { lane, top: placed.bottom, height: laneHeight(pack.count), units: pack.rows.map(unitRow(placed.bottom)) };
+  return { lanes: [...placed.lanes, entry], bottom: placed.bottom + entry.height };
+}
+
+const unitEntries = lanes => lanes.flatMap(lane => lane.units).map(entry => [entry.unit.id, entry]);
 
 function placeLanes(lanes, scale) {
-  const rows = new Map();
-  let top = LANE_TOP;
-  const placed = lanes.map(lane => {
-    const pack = packRows(lane.units ?? [], scale);
-    const units = pack.rows.map(({ unit, row }) => ({ unit, y: top + LANE_PAD + row * (ROW + ROW_GAP) }));
-    units.forEach(({ unit, y }) => rows.set(unit.id, { unit, y }));
-    const result = { lane, top, height: laneHeight(pack.count), units };
-    top += result.height;
-    return result;
-  });
-  return { lanes: placed, rows, bottom: top };
+  const placed = lanes.reduce(placeLane.bind(null, scale), { lanes: [], bottom: LANE_TOP });
+  return { lanes: placed.lanes, rows: new Map(unitEntries(placed.lanes)), height: placed.bottom + BOTTOM_PAD };
 }
 
 const shortName = name => name.length > NAME_CHARS ? `…${name.slice(-(NAME_CHARS - 1))}` : name;
+const headDetail = lane => lane.resource ? `${esc(fmtSeconds(lane.wait_s ?? 0))} wait` : `${(lane.units ?? []).length} units`;
 const headText = (lane, top) =>
-  `<text x="16" y="${top + 15}" class="rb-label-ink">${esc(shortName(lane.resource ?? lane.label ?? ''))}</text>`
-  + `<text x="16" y="${top + 28}">${lane.resource ? `${esc(fmtSeconds(lane.wait_s ?? 0))} wait` : `${(lane.units ?? []).length} units`}</text>`;
+  `<text x="16" y="${top + 15}" class="rb-label-ink">${esc(shortName(lane.resource ?? lane.label ?? ''))}</text><text x="16" y="${top + 28}">${headDetail(lane)}</text>`;
 const headBox = (top, height) => `<rect class="rb-hit rb-fill-future" x="8" y="${top + 2}" width="${HEAD - 12}" height="${height - 4}" rx="6"></rect>`;
+const resourceTip = lane => `${lane.resource}\n${fmtSeconds(lane.wait_s ?? 0)} wait on it. Click for its deep dive.`;
 const resourceHead = ({ lane, top, height }) =>
-  `<g data-action="run-dive" data-dive="${esc(`file:${lane.resource}`)}" tabindex="0" role="button" aria-label="${esc(`Open ${lane.resource}`)}" data-tip="${esc(`${lane.resource}\n${fmtSeconds(lane.wait_s ?? 0)} wait on it. Click for its deep dive.`)}">${headBox(top, height)}${headText(lane, top)}</g>`;
+  `<g data-action="run-dive" data-dive="${esc(`file:${lane.resource}`)}" tabindex="0" role="button" aria-label="${esc(`Open ${lane.resource}`)}" data-tip="${esc(resourceTip(lane))}">`
+  + `${headBox(top, height)}${headText(lane, top)}</g>`;
 const plainHead = ({ lane, top, height }) => `<g>${headBox(top, height)}${headText(lane, top)}</g>`;
 const laneHead = placed => placed.lane.resource ? resourceHead(placed) : plainHead(placed);
 const laneRule = ({ top, height }) => `<line class="rb-lane-rule" x1="8" x2="${X1}" y1="${top + height}" y2="${top + height}"></line>`;
 
-const segmentFill = segment => segment.kind === 'wait' ? WAIT_FILLS[segment.cause] ?? 'rb-fill-unrec' : KIND_FILLS[segment.kind] ?? 'rb-fill-unrec';
-const segmentBox = (segment, y, scale) => {
-  const x = scale(segment.start);
-  return `x="${x.toFixed(2)}" y="${y}" width="${Math.max(1.5, scale(segment.end) - x).toFixed(2)}" height="${ROW}"`;
-};
+const waitFill = segment => WAIT_FILLS[segment.cause] ?? 'rb-fill-unrec';
+const segmentFill = segment => segment.kind === 'wait' ? waitFill(segment) : KIND_FILLS[segment.kind] ?? 'rb-fill-unrec';
+const segmentWidth = (segment, scale) => Math.max(1.5, scale(segment.end) - scale(segment.start));
+const segmentBox = (segment, y, scale) =>
+  `x="${scale(segment.start).toFixed(2)}" y="${y}" width="${segmentWidth(segment, scale).toFixed(2)}" height="${ROW}"`;
 const hatchOver = (segment, y, scale) => segment.kind === 'land' ? `<rect ${segmentBox(segment, y, scale)} fill="url(#rb-hatch)"></rect>` : '';
 const segmentMarkup = (y, scale) => segment => `<rect class="${segmentFill(segment)}" ${segmentBox(segment, y, scale)}></rect>${hatchOver(segment, y, scale)}`;
 
 const diveOf = unit => `${unit.kind === 'group' ? 'group' : 'task'}:${unit.id}`;
 const dimmed = (unit, chain) => chain.size && !chain.has(unit.id) ? ' class="rb-dim"' : '';
-const unitTip = unit => `${unit.id} ${unit.label ?? ''}\n${unit.segments.map(segment => `${segment.cause ?? segment.kind}`).join(' → ')}\nClick for its deep dive.`;
+const segmentName = segment => segment.cause ?? segment.kind;
+const unitName = unit => `${unit.id} ${unit.label ?? ''}`;
+const unitTip = unit => `${unitName(unit)}\n${unit.segments.map(segmentName).join(' → ')}\nClick for its deep dive.`;
 const unitMarkup = (scale, chain) => ({ unit, y }) =>
-  `<g${dimmed(unit, chain)} data-action="run-dive" data-dive="${esc(diveOf(unit))}" tabindex="0" role="button" aria-label="${esc(`${unit.id} ${unit.label ?? ''}`)}" data-tip="${esc(unitTip(unit))}">`
+  `<g${dimmed(unit, chain)} data-action="run-dive" data-dive="${esc(diveOf(unit))}" tabindex="0" role="button" aria-label="${esc(unitName(unit))}" data-tip="${esc(unitTip(unit))}">`
   + `${unit.segments.map(segmentMarkup(y, scale)).join('')}</g>`;
 
-const laneMarkup = (placed, scale, chain) => `${laneRule(placed)}${laneHead(placed)}${placed.units.map(unitMarkup(scale, chain)).join('')}`;
+const laneMarkup = (scale, chain) => placed => `${laneRule(placed)}${laneHead(placed)}${placed.units.map(unitMarkup(scale, chain)).join('')}`;
 
-const idleColumn = (gap, height, scale) => {
+const idleTip = gap => `Run idle ${fmtSeconds(gap.duration_s)}: no worker held a claim.\n${gap.start} to ${gap.end}. The cause is not recorded yet.`;
+const idleBox = (x, height) => `x="${x}" y="${AXIS_TOP}" width="${GAP_PX}" height="${height - AXIS_TOP - 4}"`;
+const idleColumn = (height, scale) => gap => {
   const x = scale(gap.start).toFixed(2);
-  const tip = `Run idle ${fmtSeconds(gap.duration_s)}: no worker held a claim.\n${gap.start} to ${gap.end}. The cause is not recorded yet.`;
-  const box = `x="${x}" y="${AXIS_TOP}" width="${GAP_PX}" height="${height - AXIS_TOP - 4}"`;
-  return `<g tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}"><rect class="rb-idle" ${box}></rect><rect ${box} fill="url(#rb-hatch)"></rect>`
-    + `<text x="${x}" y="${AXIS_TOP - 2}">${esc(fmtSeconds(gap.duration_s))}</text></g>`;
+  return `<g tabindex="0" data-tip="${esc(idleTip(gap))}" aria-label="${esc(idleTip(gap))}"><rect class="rb-idle" ${idleBox(x, height)}></rect>`
+    + `<rect ${idleBox(x, height)} fill="url(#rb-hatch)"></rect><text x="${x}" y="${AXIS_TOP - 2}">${esc(fmtSeconds(gap.duration_s))}</text></g>`;
 };
 
 const shortMilestone = label => label.length > MILESTONE_CHARS ? `${label.slice(0, MILESTONE_CHARS - 1)}…` : label;
+const milestoneTip = milestone => `${milestone.label}\n${milestone.at}`;
 const milestoneMark = (scale, height) => (milestone, index) => {
-  const x = scale(milestone.at).toFixed(2);
-  const tip = `${milestone.label}\n${milestone.at}`;
-  return `<g tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}"><line class="rb-ms-line" x1="${x}" x2="${x}" y1="${index % 2 ? 20 : 6}" y2="${height - 4}"></line>`
-    + `<text x="${x}" y="${index % 2 ? 30 : 16}" class="rb-label-ink">${esc(shortMilestone(milestone.label))}</text></g>`;
+  const [x, row] = [scale(milestone.at).toFixed(2), MILESTONE_ROWS[index % 2]];
+  return `<g tabindex="0" data-tip="${esc(milestoneTip(milestone))}" aria-label="${esc(milestoneTip(milestone))}">`
+    + `<line class="rb-ms-line" x1="${x}" x2="${x}" y1="${row.line}" y2="${height - 4}"></line>`
+    + `<text x="${x}" y="${row.text}" class="rb-label-ink">${esc(shortMilestone(milestone.label))}</text></g>`;
 };
 
-const edge = (rows, scale) => (id, index, ids) => {
-  const from = rows.get(ids[index - 1]);
-  const to = rows.get(id);
-  if (!from || !to) return '';
-  const [x1, y1, x2, y2] = [scale(unitEnd(from.unit)), from.y + ROW / 2, scale(unitStart(to.unit)), to.y + ROW / 2];
-  return `<path class="rb-edge rb-edge-chain" d="M${x1.toFixed(2)},${y1} C${(x1 + 30).toFixed(2)},${y1} ${(x2 - 30).toFixed(2)},${y2} ${x2.toFixed(2)},${y2}"></path>`;
-};
-const chainEdges = (ids, rows, scale) => `<g role="img" aria-label="Longest blocked-by chain">${ids.map(edge(rows, scale)).slice(1).join('')}</g>`;
+const curve = (x1, y1, x2, y2) => `M${x1.toFixed(2)},${y1} C${(x1 + 30).toFixed(2)},${y1} ${(x2 - 30).toFixed(2)},${y2} ${x2.toFixed(2)},${y2}`;
+const edgePath = scale => ([from, to]) =>
+  `<path class="rb-edge rb-edge-chain" d="${curve(scale(unitEnd(from.unit)), from.y + ROW / 2, scale(unitStart(to.unit)), to.y + ROW / 2)}"></path>`;
+const linkOf = rows => (id, index, ids) => [rows.get(ids[index - 1]), rows.get(id)];
+const isDrawn = ([from, to]) => Boolean(from && to);
+const chainLinks = (ids, rows) => ids.map(linkOf(rows)).slice(1).filter(isDrawn);
+const chainEdges = (ids, rows, scale) =>
+  ids.length ? `<g role="img" aria-label="Longest blocked-by chain">${chainLinks(ids, rows).map(edgePath(scale)).join('')}</g>` : '';
 
 const toggleChain = (element, ctx) => ctx.setRuns({ chain: !ctx.state.runs.chain }, { push: true });
 
