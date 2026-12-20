@@ -98,7 +98,17 @@ impl World {
             "# 01: Change a\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `dev`\n**Kind:** quality\n**Check:** none\n{own_line}\n## Goal\n\nChange a.\n"
         );
         std::fs::write(self.project().join("tickets/a.md"), text).unwrap();
-        self.ok("", &["ledger", "add", "--file", "tickets/a.md", "--primary", "dev"]);
+        self.ok(
+            "",
+            &[
+                "ledger",
+                "add",
+                "--file",
+                "tickets/a.md",
+                "--primary",
+                "dev",
+            ],
+        );
         let id = self.ok("", &["ledger", "worker", "new", "--persona", "dev"]);
         self.horch(id.trim(), &["ledger", "claim"])
     }
@@ -118,7 +128,11 @@ const OWN_SRC: &str = "**Own:** `src/`\n";
 fn assert_no_rules_block(claim: &Claim) {
     assert_eq!(claim.code, 0, "{}", claim.text);
     assert!(claim.text.contains("Claimed T-1"), "{}", claim.text);
-    assert!(!claim.text.contains("== Language rules =="), "{}", claim.text);
+    assert!(
+        !claim.text.contains("== Language rules =="),
+        "{}",
+        claim.text
+    );
 }
 
 fn ids(line: &serde_json::Value) -> &Vec<serde_json::Value> {
@@ -132,7 +146,11 @@ fn a_claim_prints_the_rules_of_the_own_paths() {
     world.write_rule("python-a.md", &rule("python-a", "**/*.py"));
     let claim = world.claim_task(OWN_SRC);
     assert_eq!(claim.code, 0, "{}", claim.text);
-    assert!(claim.text.contains("== Language rules =="), "{}", claim.text);
+    assert!(
+        claim.text.contains("== Language rules =="),
+        "{}",
+        claim.text
+    );
     assert!(claim.text.contains("[rust-a]"), "{}", claim.text);
     assert!(!claim.text.contains("python-a"), "{}", claim.text);
     let lines = world.injected_lines();

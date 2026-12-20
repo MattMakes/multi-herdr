@@ -276,7 +276,10 @@ mod tests {
     #[test]
     fn no_rules_leaves_the_brief_unchanged() {
         assert_eq!(with_language_rules(sonnet_brief(), None), sonnet_brief());
-        assert_eq!(with_language_rules(sonnet_brief(), Some("")), sonnet_brief());
+        assert_eq!(
+            with_language_rules(sonnet_brief(), Some("")),
+            sonnet_brief()
+        );
     }
 
     #[test]

@@ -5,12 +5,12 @@ use std::process::ExitCode;
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
 use horch_core::execution::ExecutionPlan;
-use horch_core::messaging::delivery;
 use horch_core::langrules::{
     self, deliver,
     injections::{self, Channel, Injection},
     select::Scope,
 };
+use horch_core::messaging::delivery;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{SkillCatalog, SkillResolution};
 use horch_core::taskledger::finish::{self, land};

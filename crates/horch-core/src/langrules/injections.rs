@@ -66,8 +66,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         append(state.path(), &injection(Some("T-3"))).unwrap();
         append(state.path(), &injection(None)).unwrap();
-        let text =
-            std::fs::read_to_string(state.path().join("langrules/injected.jsonl")).unwrap();
+        let text = std::fs::read_to_string(state.path().join("langrules/injected.jsonl")).unwrap();
         let lines: Vec<serde_json::Value> = text
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
