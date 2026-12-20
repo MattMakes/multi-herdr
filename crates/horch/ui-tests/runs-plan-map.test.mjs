@@ -305,13 +305,13 @@ test('the Map tab draws the full map of the map route, not the folded treemap of
   assert.doesNotMatch(html, /data-dive="file:crates\//);
 });
 
-function fakeMapContext(calls) {
-  const runMap = (slug, params, signal) => {
-    calls.push([slug, params, signal]);
-    return Promise.resolve({ treemap: FULL_MAP });
-  };
-  return { api: { runMap } };
+function recordMapCall(calls, slug, params, signal) {
+  calls.push([slug, params, signal]);
+  return Promise.resolve({ treemap: FULL_MAP });
 }
+
+const fakeMapContext = calls => ({ api: { runMap: recordMapCall.bind(null, calls) } });
+const failingMap = () => Promise.reject(new Error('down'));
 
 test('the Map tab loads the full map with the run and scope, and the Verdict tab loads nothing', async () => {
   const calls = [];
@@ -324,7 +324,7 @@ test('the Map tab loads the full map with the run and scope, and the Verdict tab
 });
 
 test('the Map tab keeps the board treemap when the map route fails', async () => {
-  const ctx = { api: { runMap: () => Promise.reject(new Error('down')) } };
+  const ctx = { api: { runMap: failingMap } };
   assert.equal(await treemap.load(partOf({ board: 'map' }), ctx, null), null);
 });
 
@@ -334,21 +334,28 @@ test('a group with 1 box draws its key as a header, so a root file is not read a
   assert.match(html, /<text[^>]*>\(root\)<\/text>/);
 });
 
+function assertTwoMinutes(html) {
+  assert.match(html, /2 m false wait/);
+  assert.doesNotMatch(html, /0\.0 h/);
+}
+
+const twoMinuteVerdict = () => planVerdict({ resources: [resource('lib.rs', { wait_s: 120 })], treemap: [{ key: '(root)', boxes: [box('lib.rs', { wait_s: 120 })] }] });
+
 test('a 2 minute false wait reads 2 m in the cost column and the map, not 0.0 h', () => {
-  const verdict = planVerdict({ resources: [resource('lib.rs', { wait_s: 120 })], treemap: [{ key: '(root)', boxes: [box('lib.rs', { wait_s: 120 })] }] });
-  for (const html of [verdictHtml({ verdict }), mapHtml({ verdict })]) {
-    assert.match(html, /2 m false wait/);
-    assert.doesNotMatch(html, /0\.0 h/);
-  }
+  const verdict = twoMinuteVerdict();
+  [verdictHtml({ verdict }), mapHtml({ verdict })].forEach(assertTwoMinutes);
 });
 
 const REAL_MAP = new URL('./fixtures/run-board/map-active.json', import.meta.url);
+const pathOf = item => item.path;
+const boxPaths = group => group.boxes.map(pathOf);
+const assertHasBox = (html, path) => assert.match(html, new RegExp(`data-dive="file:${path.replaceAll('.', '\\.')}"`));
 
 test('the Map tab renders the real JSON of the map route with every resource box', () => {
   const map = JSON.parse(readFileSync(REAL_MAP, 'utf8'));
   const html = treemap.render({ ...realPart('plan'), mapData: map }, {});
   assertClean(html);
-  const paths = map.treemap.flatMap(group => group.boxes.map(item => item.path));
+  const paths = map.treemap.flatMap(boxPaths);
   assert.ok(paths.length > 0);
-  for (const path of paths) assert.match(html, new RegExp(`data-dive="file:${path.replaceAll('.', '\\.')}"`));
+  paths.forEach(assertHasBox.bind(null, html));
 });
