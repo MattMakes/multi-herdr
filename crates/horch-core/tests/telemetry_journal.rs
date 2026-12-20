@@ -749,3 +749,39 @@ fn the_summary_store_prunes_months_older_than_400_days() {
     assert_eq!(summaries::prune(state, now()).unwrap(), 1);
     assert_eq!(summaries::load(state), vec![kept]);
 }
+
+#[test]
+fn load_and_load_with_hooks_give_the_same_inputs_for_the_same_hook_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let telemetry = horch_core::telemetry::dir(&state);
+    std::fs::create_dir_all(&telemetry).unwrap();
+    let events = [
+        prompt("s-op", "2026-12-12T10:00:00Z", "fix the login"),
+        tool("s-op", "2026-12-12T10:05:00Z", "Bash"),
+    ];
+    let lines: Vec<String> = events
+        .iter()
+        .map(|e| serde_json::to_string(e).unwrap())
+        .collect();
+    std::fs::write(
+        telemetry.join("hooks-2026-12.jsonl"),
+        lines.join("\n") + "\n",
+    )
+    .unwrap();
+    let env = horch_core::runtime::MapEnv::new(dir.path())
+        .with("HOME", &dir.path().join("home").to_string_lossy())
+        .with("HORCH_STATE_DIR", &state.to_string_lossy())
+        .with(
+            "HORCH_LEDGER_DB",
+            &dir.path().join("ledger.db").to_string_lossy(),
+        );
+    let ctx = horch_core::runtime::RuntimeContext::from_env(&env).unwrap();
+    let req = request("2026-12-12", "+00:00");
+    let from_disk = JournalInputs::load(&ctx, &req).unwrap();
+    let given = JournalInputs::load_with_hooks(&ctx, &req, events.to_vec()).unwrap();
+    assert_eq!(from_disk.hooks, events.to_vec());
+    assert_eq!(given.hooks, from_disk.hooks);
+    assert_eq!(given.day(&req), from_disk.day(&req));
+    assert_eq!(from_disk.day(&req).operator.len(), 1);
+}

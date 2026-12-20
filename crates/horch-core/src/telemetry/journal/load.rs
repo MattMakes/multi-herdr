@@ -8,15 +8,29 @@ use super::{summaries, time, DayRequest, JournalInputs, ProgressNote, Window};
 use crate::execution::store as execution_store;
 use crate::runtime::RuntimeContext;
 use crate::taskledger::{self, model::EventKind, runs, tasks::Task, workers::Worker};
-use crate::telemetry::hooks;
+use crate::telemetry::hooks::{self, HookEvent};
 
 const HOOK_REACH_DAYS: i64 = 35;
 
 impl JournalInputs {
     pub fn load(ctx: &RuntimeContext, req: &DayRequest) -> Result<JournalInputs> {
         let window = Window::of(req);
-        let state_root = &ctx.paths.state_root;
         let reach = Duration::days(HOOK_REACH_DAYS);
+        let hooks = hooks::read_between(
+            &ctx.paths.state_root,
+            window.from - reach,
+            window.to + reach,
+        );
+        JournalInputs::load_with_hooks(ctx, req, hooks)
+    }
+
+    pub fn load_with_hooks(
+        ctx: &RuntimeContext,
+        req: &DayRequest,
+        hooks: Vec<HookEvent>,
+    ) -> Result<JournalInputs> {
+        let window = Window::of(req);
+        let state_root = &ctx.paths.state_root;
         let mut inputs = JournalInputs {
             records: execution_store::read_all_sessions(
                 state_root,
@@ -26,7 +40,7 @@ impl JournalInputs {
             .into_iter()
             .flat_map(|(_, records)| records)
             .collect(),
-            hooks: hooks::read_between(state_root, window.from - reach, window.to + reach),
+            hooks,
             summaries: summaries::load(state_root),
             ..JournalInputs::default()
         };

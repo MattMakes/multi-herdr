@@ -663,7 +663,7 @@ fn the_quota_history_route_lists_the_manual_step() {
     assert!(none["entries"].as_array().unwrap().is_empty());
 }
 
-const BAD_VALUES: [(&str, &str); 14] = [
+const BAD_VALUES: [(&str, &str); 17] = [
     ("/api/series?metric=joules", "joules"),
     ("/api/series?bucket=2h", "2h"),
     ("/api/series?by=colour", "colour"),
@@ -681,6 +681,9 @@ const BAD_VALUES: [(&str, &str); 14] = [
     ("/api/session/%zz", "%zz"),
     ("/api/quota/history?from=yesterday", "yesterday"),
     ("/api/quota/history?to=tomorrow", "tomorrow"),
+    ("/api/journal?date=28-09-2026", "28-09-2026"),
+    ("/api/journal?tz_offset=later", "later"),
+    ("/api/journal?filter=colour:red", "colour"),
 ];
 
 const MISSING: [&str; 9] = [
@@ -710,6 +713,105 @@ fn a_bad_value_answers_400_and_an_unknown_route_answers_404_in_json() {
         assert!(got.json()["error"].is_string(), "{path}: {}", got.body);
     }
     assert_eq!(status_of(&s, "/api/session/rec-a2"), 200);
+}
+
+fn hook_line(id: &str, ts: &str, session: &str, kind: &str, project: &str) -> String {
+    serde_json::json!({
+        "event_id": format!("{id:0>24}"),
+        "ts": ts,
+        "harness": "claude",
+        "session_id": session,
+        "kind": kind,
+        "project": project,
+        "prompt_preview": format!("work in {project}"),
+    })
+    .to_string()
+}
+
+fn write_hooks(h: &Harness, month: &str, lines: &[String]) {
+    let dir = horch_core::telemetry::dir(&h.state);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("hooks-{month}.jsonl"));
+    std::fs::write(file, lines.join("\n") + "\n").unwrap();
+}
+
+fn operator_sessions(day: &Value) -> Vec<&str> {
+    let list = day["operator"].as_array().unwrap();
+    list.iter()
+        .map(|o| o["session_id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn the_journal_route_answers_the_same_json_as_horch_journal_for_recent_and_old_days() {
+    let mut h = world("tapi-journal");
+    h.set("HORCH_TZ_OFFSET", "+02:00");
+    write_hooks(
+        &h,
+        "2026-09",
+        &[
+            hook_line(
+                "t1",
+                "2026-09-28T09:00:00Z",
+                "s-today",
+                "prompt",
+                "/work/alpha",
+            ),
+            hook_line(
+                "t2",
+                "2026-09-28T09:30:00Z",
+                "s-today",
+                "session_end",
+                "/work/alpha",
+            ),
+        ],
+    );
+    write_hooks(
+        &h,
+        "2026-08",
+        &[
+            hook_line(
+                "o1",
+                "2026-08-01T10:00:00Z",
+                "s-old",
+                "prompt",
+                "/work/beta",
+            ),
+            hook_line(
+                "o2",
+                "2026-08-01T11:00:00Z",
+                "s-old",
+                "session_end",
+                "/work/beta",
+            ),
+        ],
+    );
+    let s = serve(&h);
+    let cases = [
+        (
+            "date=2026-09-28",
+            vec!["--date", "2026-09-28"],
+            vec!["s-today"],
+        ),
+        (
+            "date=2026-08-01",
+            vec!["--date", "2026-08-01"],
+            vec!["s-old"],
+        ),
+        (
+            "date=2026-09-28&filter=project:/work/beta",
+            vec!["--date", "2026-09-28", "--project", "/work/beta"],
+            vec![],
+        ),
+        ("", vec![], vec!["s-today"]),
+    ];
+    for (query, args, sessions) in cases {
+        let served = ok(&s, &format!("/api/journal?{query}"));
+        let cli = [&["journal", "--json"], args.as_slice()].concat();
+        let printed: Value = serde_json::from_str(&run_ok(&h, &cli)).unwrap();
+        assert_eq!(served, printed, "{query}");
+        assert_eq!(operator_sessions(&served), sessions, "{query}");
+    }
 }
 
 fn first_name(list: &Value) -> String {

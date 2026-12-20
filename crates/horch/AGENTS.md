@@ -42,6 +42,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `docs/command-flow.md` shows each command as a diagram, and which commands need herdr, a fleet or model money
 - The spec of the web page and its HTTP API is `docs/specs/telemetry-ui.md`
 - The Skill Graph view (`ui/views/skill-graph.js`) reads `GET /api/skill-graph/*` from the same server. It joins the graph of `horch_core::skill_graph` with the `skill_loads` that the collector tails from `skill-loads-*.jsonl` and the `skill_steps` rows of the task ledger. It renders with no sessions
+- `GET /api/journal` (in `src/cmd/telemetry/server/api.rs`) returns the same `JournalDay` JSON as `horch journal --json`. A day that starts within `HOOK_MEMORY_DAYS` reads the collector's `SharedState::hooks`; an older day reads the month files. A bad `date`, `tz_offset` or `filter`, or a filter key other than 1 `project`, gives `400`
 - `horch skills graph check`, `graph gaps` and `search` (in `src/cmd/skillscmd.rs`) only print what `skill_graph` returns. `horch skills read <id>` appends the step map and records 1 skill load; `--raw` and a named file print exact bytes
 
 ## Verification
