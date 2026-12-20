@@ -12,6 +12,10 @@ use crate::taskledger::model::HeldReason;
 const BURST_GAP_S: i64 = 120;
 const BURST_MIN: usize = 5;
 const FAN_OUT_MIN: usize = 3;
+const GROUP_TITLE_MIN_WORDS: usize = 3;
+const LINK_WORDS: [&str; 13] = [
+    "a", "an", "and", "for", "from", "in", "into", "of", "on", "or", "the", "to", "with",
+];
 
 pub(super) fn is_live(run: &RunRow, as_of: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
     match (as_of, run.ended_at) {
@@ -291,6 +295,35 @@ pub(super) fn title_pattern(title: &str) -> String {
     words.join(" ")
 }
 
+fn group_title(titles: &[&str]) -> String {
+    let common = common_words(titles);
+    if common.len() >= GROUP_TITLE_MIN_WORDS {
+        return common.join(" ");
+    }
+    let first = strip_ticket_prefix(titles[0]).split_whitespace();
+    format!("{} +{}", first.collect::<Vec<_>>().join(" "), titles.len() - 1)
+}
+
+fn common_words<'a>(titles: &[&'a str]) -> Vec<&'a str> {
+    let words: Vec<Vec<&str>> = titles
+        .iter()
+        .map(|t| strip_ticket_prefix(t).split_whitespace().collect())
+        .collect();
+    let mut common: Vec<&str> = words[0]
+        .iter()
+        .enumerate()
+        .take_while(|(i, word)| words.iter().all(|w| w.get(*i) == Some(word)))
+        .map(|(_, word)| *word)
+        .collect();
+    while common
+        .last()
+        .is_some_and(|w| LINK_WORDS.contains(&w.trim_end_matches(',')))
+    {
+        common.pop();
+    }
+    common
+}
+
 fn strip_ticket_prefix(title: &str) -> &str {
     let mut chars = title.char_indices();
     let starts_with_code = matches!(chars.next(), Some((_, c)) if c.is_ascii_uppercase())
@@ -337,11 +370,12 @@ pub(super) fn fan_out_groups(inputs: &[GroupInput<'_>]) -> Vec<FanOutGroup> {
     let mut groups: Vec<(i64, FanOutGroup)> = buckets
         .into_iter()
         .filter(|(_, members)| members.len() >= FAN_OUT_MIN)
-        .map(|((_, _, pattern, persona, blocked_by), mut members)| {
+        .map(|((_, _, _, persona, blocked_by), mut members)| {
             members.sort_by_key(|m| m.task.seq);
+            let titles: Vec<&str> = members.iter().map(|m| m.task.title.as_str()).collect();
             let group = FanOutGroup {
                 id: String::new(),
-                title_pattern: pattern,
+                title_pattern: group_title(&titles),
                 persona,
                 blocked_by,
                 column: members[0].column.label.clone(),
@@ -652,5 +686,34 @@ mod tests {
         assert_eq!(title_pattern("Port module alpha"), "Port module");
         assert_eq!(title_pattern("Fix: crash on start"), "Fix: crash");
         assert_eq!(title_pattern("solo"), "solo");
+    }
+
+    #[test]
+    fn group_title_is_the_common_words_of_the_titles_without_a_trailing_link_word() {
+        let titles = [
+            "Write the tickets of run-board",
+            "Write the tickets of run-facts",
+            "Write the tickets of parallel-map",
+        ];
+        assert_eq!(group_title(&titles), "Write the tickets");
+        let parts = [
+            "Run cargo mutants on the skill graph files, part A: inputs",
+            "Run cargo mutants on the skill graph files, part B: search",
+            "K3-x: Run cargo mutants on the skill graph files, part C: load",
+        ];
+        assert_eq!(
+            group_title(&parts),
+            "Run cargo mutants on the skill graph files, part"
+        );
+    }
+
+    #[test]
+    fn group_title_is_the_first_title_plus_the_others_when_under_3_words_are_common() {
+        let titles = [
+            "T1-a: Analyze skill alpha into graph",
+            "Analyze skill beta into graph",
+            "Analyze skill gamma into graph",
+        ];
+        assert_eq!(group_title(&titles), "Analyze skill alpha into graph +2");
     }
 }

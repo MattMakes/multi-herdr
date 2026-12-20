@@ -146,7 +146,7 @@ async function load(store, ctx, signal) {
   return store.data;
 }
 
-const isBoardRun = (run, board) => run.slug === board.run.slug;
+const isBoardRun = (run, board) => run.run_id === board.run.run_id;
 const withBoardHeadline = board => run => isBoardRun(run, board) ? { ...run, headline: board.headline } : run;
 const headlinesOf = runs => runs.map(run => run.headline).filter(Boolean);
 const totalOf = runs => headlinesOf(runs).length > 1 ? { text: workspaceTotalText(headlinesOf(runs)) } : null;

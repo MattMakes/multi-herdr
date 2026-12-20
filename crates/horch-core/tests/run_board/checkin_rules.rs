@@ -756,7 +756,7 @@ fn card_4_folds_running_members_of_a_fan_out_group_into_1_row() {
     let rows = ledger.checkin(None)["who_works"].clone();
     assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
     assert_eq!(rows[0]["id"], "G1");
-    assert_eq!(rows[0]["title"], "Port module");
+    assert_eq!(rows[0]["title"], "Port module a +2");
     assert_eq!(ids(&rows[0]["members"], "id"), members[..2].to_vec());
 }
 

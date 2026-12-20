@@ -212,7 +212,7 @@
   "groups": [
     {
       "id": "G1",
-      "title_pattern": "Write skill",
+      "title_pattern": "Write skill alpha +2",
       "persona": "rust-developer",
       "blocked_by": [
         "00000002-0000-4000-8000-000000000001"
@@ -471,7 +471,7 @@
           {
             "kind": "still",
             "unblocker": "orchestrator",
-            "text": "no progress for 20 min",
+            "text": "no progress for 20 m",
             "tasks": [
               "00000002-0000-4000-8000-000000000008"
             ],

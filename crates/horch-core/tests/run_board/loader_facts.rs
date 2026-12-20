@@ -350,7 +350,7 @@ fn three_tasks_with_the_same_title_pattern_persona_blockers_and_column_form_a_fa
         board["groups"],
         json!([{
             "id": "G1",
-            "title_pattern": "Port module",
+            "title_pattern": "Port module alpha +2",
             "persona": "dev",
             "blocked_by": [],
             "column": "d0",

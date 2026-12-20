@@ -841,11 +841,11 @@ test('Runs shows how runs appear when the task ledger has none', async () => {
 });
 
 test('the run picker groups runs by workspace with headlines, a workspace total and the ideas before build', async () => {
-  const { markup } = await renderedRuns('?view=runs');
+  const { markup } = await renderedRuns('?view=runs&run=solo-x');
   const order = [...markup.matchAll(/data-run="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(order, ['alpha', 'beta', 'old', 'solo-x']);
   assert.match(markup, /<h2>multi-herdr <small class="meta" data-tip="Live orchestrator of this workspace">● orchestrator<\/small><\/h2><p class="rb-ws-total"><strong>Workspace total<\/strong> <span>workspace total text<\/span><\/p>/);
-  assert.match(markup, /data-run="alpha" aria-pressed="true">[\s\S]*?<span class="rb-run-headline">62 % done by work time/);
+  assert.match(markup, /data-run="alpha" aria-pressed="false">[\s\S]*?<span class="rb-run-headline">62 % done by work time/);
   assert.match(markup, /<summary id="rb-ideas" data-action="run-ideas">Ideas before build \(no run yet\) · 1<\/summary>[\s\S]*next-idea[\s\S]*brief · \[spec\][\s\S]*not estimated/);
 });
 
