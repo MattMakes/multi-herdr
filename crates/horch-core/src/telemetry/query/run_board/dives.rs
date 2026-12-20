@@ -455,7 +455,7 @@ impl ResourceWaits {
                 overlaps,
             })
             .collect();
-        ranked.sort_by(|a, b| (b.wait_s, b.overlaps).cmp(&(a.wait_s, a.overlaps)));
+        ranked.sort_by_key(|a| std::cmp::Reverse((a.wait_s, a.overlaps)));
         ranked
     }
 }

@@ -548,7 +548,10 @@ fn resource_dive_lists_tasks_in_creation_order_with_who_each_waited_on() {
     let ids: Vec<&str> = tasks.iter().map(|t| t["id"].as_str().unwrap()).collect();
     assert_eq!(ids, [&run.a, &run.b, &run.c]);
     assert_eq!(strings(&tasks[0]["waited_on"]), Vec::<String>::new());
-    assert_eq!(strings(&tasks[1]["waited_on"]), [run.a.clone()]);
+    assert_eq!(
+        strings(&tasks[1]["waited_on"]),
+        std::slice::from_ref(&run.a)
+    );
     assert_eq!(
         strings(&tasks[2]["waited_on"]),
         [run.a.clone(), run.b.clone()]

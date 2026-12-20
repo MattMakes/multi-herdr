@@ -165,6 +165,10 @@ test('card 4 lists every DONE summary, highlights not done and gotcha sentences 
   assert.match(card, />yes</);
   assert.match(card, />no check</);
   assert.match(card, /3<\/strong> DONE summaries/);
+});
+
+test('card 4 takes each summary preview from the board tasks and folds nothing when every row is shown', () => {
+  const card = sectionOf(page(), 'rb-triage-ended');
   assert.ok(card.includes('Added the loader.'));
   assert.doesNotMatch(card, /more tasks/);
 });
