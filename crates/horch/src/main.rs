@@ -542,6 +542,12 @@ enum GridCommand {
         json: bool,
     },
 
+    /// Language rules: the rule stores, what applies to a file, and the text a teammate gets.
+    Rules {
+        #[command(subcommand)]
+        command: cmd::rulescmd::RulesCommand,
+    },
+
     /// The installed marketplace skills under
     /// `${XDG_DATA_HOME:-~/.local/share}/horch/`.
     Marketplace {
@@ -1208,6 +1214,7 @@ impl GridCommand {
                 phase,
                 json,
             } => cmd::skillscmd::run(ctx, command, phase, json),
+            GridCommand::Rules { command } => cmd::rulescmd::run(ctx, command),
             GridCommand::Marketplace { command } => cmd::marketplacecmd::run(ctx, command),
         }
     }

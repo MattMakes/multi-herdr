@@ -30,6 +30,8 @@ mod r_cli_cmds_ledger;
 mod r_cli_cmds_selfupdate;
 #[path = "roster_resilience.rs"]
 mod roster_resilience;
+#[path = "rules_cli.rs"]
+mod rules_cli;
 #[path = "self_update_cli.rs"]
 mod self_update_cli;
 #[path = "skills_cli.rs"]
