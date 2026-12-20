@@ -60,11 +60,13 @@ pub fn native(caps: &Capabilities, setting_sources: Option<&[String]>, config: &
         && setting_sources.is_none_or(|sources| sources.iter().any(|s| s == "project"))
 }
 
+pub fn mirror_config(git: &Git, user_root: &Path, checkout: &Path) -> Result<Config> {
+    let target = mirror_root(git, checkout);
+    store::load_config(user_root, Some(&target.join(".fleet").join("rules")))
+}
+
 pub fn sync_mirror(git: &Git, user_root: &Path, checkout: &Path) -> Result<Option<SyncReport>> {
-    let checkout = checkout
-        .canonicalize()
-        .unwrap_or_else(|_| checkout.to_path_buf());
-    let target = mirror_target(git.main_root(&checkout).as_deref(), &checkout);
+    let target = mirror_root(git, checkout);
     let project_store = target.join(".fleet").join("rules");
     if !store::load_config(user_root, Some(&project_store))?.claude_mirror {
         return Ok(None);
@@ -74,6 +76,13 @@ pub fn sync_mirror(git: &Git, user_root: &Path, checkout: &Path) -> Result<Optio
     let scope = Scope::of_workspace(&tracked);
     let selection = select(&loaded.rules, &BTreeMap::new(), &scope, None);
     mirror::sync(git, &target, &selection.chosen).map(Some)
+}
+
+fn mirror_root(git: &Git, checkout: &Path) -> PathBuf {
+    let checkout = checkout
+        .canonicalize()
+        .unwrap_or_else(|_| checkout.to_path_buf());
+    mirror_target(git.main_root(&checkout).as_deref(), &checkout)
 }
 
 pub fn mirror_target(main_root: Option<&Path>, checkout: &Path) -> PathBuf {

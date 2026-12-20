@@ -9,6 +9,8 @@ use std::time::{Duration, SystemTime};
 use anyhow::{bail, Context, Result};
 
 use crate::compaction::window::{self, WindowDecision, WindowSource};
+use crate::langrules::deliver;
+use crate::langrules::mirror::SyncReport;
 use crate::execution::legacy::LedgerWindow;
 use crate::execution::records::SessionLedger;
 use crate::execution::SessionMode;
@@ -21,6 +23,7 @@ use crate::runtime::context::DEFAULT_ENV_YIELD;
 #[cfg(test)]
 use crate::runtime::BinOverrides;
 use crate::runtime::{HarnessBins, RuntimeContext};
+use crate::taskledger::git::Git;
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::host::PaneHost;
 
@@ -568,6 +571,7 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
     if super::trust::asks_for_trust(req.teammate.agent) {
         trust_workdir(ctx, req.teammate.agent, &workdir);
     }
+    sync_rules_mirror(ctx, req, &workdir);
     let v1_catalog_ready = codex_v1_catalog_ready(ctx, req.teammate);
     let decision = window_decision(ctx, req.teammate, model, &workdir, req.fleet_window.clone());
     let shell_env = agent_shell_env(ctx, req);
@@ -590,6 +594,31 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
         decision,
         v1_catalog_ready,
     })
+}
+
+fn sync_rules_mirror(ctx: &RuntimeContext, req: &LaunchRequest<'_>, workdir: &Path) {
+    let git = Git::new(&ctx.bins.harness.git);
+    let user_root = ctx.paths.config_root.join("rules");
+    let caps = req.teammate.agent.adapter().capabilities();
+    let synced = deliver::mirror_config(&git, &user_root, workdir).and_then(|config| {
+        if deliver::native(caps, req.teammate.setting_sources.as_deref(), &config) {
+            deliver::sync_mirror(&git, &user_root, workdir)
+        } else {
+            Ok(None)
+        }
+    });
+    let reason = match synced {
+        Ok(Some(SyncReport {
+            skipped: Some(reason),
+            ..
+        })) => reason,
+        Ok(_) => return,
+        Err(e) => format!("{e:#}"),
+    };
+    eprintln!(
+        "horch[{}]: NOTE: language rules are not delivered: {reason}",
+        req.role
+    );
 }
 
 fn launch_workdir(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> PathBuf {
