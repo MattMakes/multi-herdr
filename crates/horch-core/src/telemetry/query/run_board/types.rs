@@ -305,6 +305,13 @@ pub struct RunListItem {
     pub ended_at: Option<DateTime<Utc>>,
     pub headline: Option<super::headline::Headline>,
     pub stage_line: Option<StageLine>,
+    pub stale_days: Option<u64>,
+}
+
+impl RunListItem {
+    pub fn is_live(&self) -> bool {
+        self.status == "active" && self.stale_days.is_none()
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

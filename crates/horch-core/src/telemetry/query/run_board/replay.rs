@@ -418,20 +418,71 @@ pub(super) fn wait_segments(inputs: &WaitInputs<'_>) -> Vec<WaitSegment> {
             cuts.insert(done);
         }
     }
-    for (_, claim, release) in claims(inputs) {
-        cuts.insert(claim);
-        cuts.insert(release);
+    let holders = holders(inputs, start, end);
+    for holder in &holders {
+        cuts.insert(holder.claim);
+        cuts.insert(holder.release);
     }
     let cuts: Vec<DateTime<Utc>> = cuts
         .into_iter()
         .filter(|t| *t >= start && *t <= end)
         .collect();
+    let mut sweep = Sweep::new(&holders);
     let mut segments: Vec<WaitSegment> = Vec::new();
     for pair in cuts.windows(2) {
-        let (kind, holders) = classify(inputs, pair[0]);
+        sweep.advance(pair[0]);
+        let (kind, holders) = classify(inputs, &sweep.active(), pair[0]);
         push_segment(&mut segments, kind, holders, pair[0], pair[1]);
     }
     segments
+}
+
+struct Sweep<'h, 'a> {
+    starts: Vec<&'h Holder<'a>>,
+    ends: Vec<&'h Holder<'a>>,
+    next_start: usize,
+    next_end: usize,
+    active: BTreeMap<&'a str, (usize, &'h Holder<'a>)>,
+}
+
+impl<'h, 'a> Sweep<'h, 'a> {
+    fn new(holders: &'h [Holder<'a>]) -> Sweep<'h, 'a> {
+        let mut starts: Vec<&Holder<'a>> = holders.iter().collect();
+        starts.sort_by_key(|h| h.claim);
+        let mut ends = starts.clone();
+        ends.sort_by_key(|h| h.release);
+        Sweep {
+            starts,
+            ends,
+            next_start: 0,
+            next_end: 0,
+            active: BTreeMap::new(),
+        }
+    }
+
+    fn advance(&mut self, at: DateTime<Utc>) {
+        while let Some(h) = self.starts.get(self.next_start).filter(|h| h.claim <= at) {
+            self.active
+                .entry(h.task.task_id.as_str())
+                .or_insert((0, h))
+                .0 += 1;
+            self.next_start += 1;
+        }
+        while let Some(h) = self.ends.get(self.next_end).filter(|h| h.release <= at) {
+            let id = h.task.task_id.as_str();
+            if let Some(entry) = self.active.get_mut(id) {
+                entry.0 -= 1;
+                if entry.0 == 0 {
+                    self.active.remove(id);
+                }
+            }
+            self.next_end += 1;
+        }
+    }
+
+    fn active(&self) -> Vec<&'h Holder<'a>> {
+        self.active.values().map(|(_, h)| *h).collect()
+    }
 }
 
 fn queued_until(inputs: &WaitInputs<'_>) -> DateTime<Utc> {
@@ -446,26 +497,48 @@ fn queued_until(inputs: &WaitInputs<'_>) -> DateTime<Utc> {
         .min(inputs.as_of)
 }
 
-fn claims<'a>(inputs: &'a WaitInputs<'a>) -> Vec<(&'a str, DateTime<Utc>, DateTime<Utc>)> {
-    inputs
-        .workers
-        .iter()
-        .filter_map(|w| {
-            let task = w.task_id.as_deref()?;
-            if task == inputs.task.task_id {
-                return None;
-            }
-            let claim = w.claimed_at?;
-            let release = w
-                .ended_at
-                .or_else(|| inputs.tasks.get(task).and_then(|t| t.finished_at))
-                .unwrap_or(inputs.as_of);
-            Some((task, claim, release))
-        })
-        .collect()
+struct Holder<'a> {
+    task: &'a TaskRow,
+    claim: DateTime<Utc>,
+    release: DateTime<Utc>,
+    overlaps: bool,
 }
 
-fn classify(inputs: &WaitInputs<'_>, at: DateTime<Utc>) -> (WaitKind, Vec<String>) {
+fn holders<'a>(
+    inputs: &WaitInputs<'a>,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> Vec<Holder<'a>> {
+    let mine = own_paths(inputs.own, &inputs.task.task_id);
+    let holders: Vec<Holder<'a>> = inputs
+        .workers
+        .iter()
+        .filter(|w| w.claimed_at.is_some_and(|claim| claim < end))
+        .filter(|w| w.ended_at.is_none_or(|ended| ended > start))
+        .filter_map(|w| {
+            let task = *inputs.tasks.get(w.task_id.as_deref()?)?;
+            let claim = w.claimed_at?;
+            let release = w.ended_at.or(task.finished_at).unwrap_or(inputs.as_of);
+            let other = task.task_id != inputs.task.task_id && task.is_work();
+            (other && claim < release && release > start).then_some((task, claim, release))
+        })
+        .map(|(task, claim, release)| Holder {
+            task,
+            claim,
+            release,
+            overlaps: own_paths(inputs.own, &task.task_id)
+                .iter()
+                .any(|p| mine.iter().any(|m| paths_overlap(m, p))),
+        })
+        .collect();
+    holders
+}
+
+fn classify(
+    inputs: &WaitInputs<'_>,
+    active: &[&Holder<'_>],
+    at: DateTime<Utc>,
+) -> (WaitKind, Vec<String>) {
     let open_blockers: Vec<String> = inputs
         .blockers
         .iter()
@@ -481,45 +554,31 @@ fn classify(inputs: &WaitInputs<'_>, at: DateTime<Utc>) -> (WaitKind, Vec<String
     if !open_blockers.is_empty() {
         return (WaitKind::BlockedBy, open_blockers);
     }
-    let active: BTreeSet<&str> = claims(inputs)
-        .into_iter()
-        .filter(|(_, claim, release)| *claim <= at && at < *release)
-        .map(|(task, _, _)| task)
-        .collect();
-    let active: Vec<&TaskRow> = active
-        .into_iter()
-        .filter_map(|id| inputs.tasks.get(id).copied())
-        .filter(|t| t.is_work())
-        .collect();
-    let holders = |pred: &dyn Fn(&TaskRow) -> bool| -> Vec<String> {
+    let pick = |pred: &dyn Fn(&Holder<'_>) -> bool| -> Vec<String> {
         active
             .iter()
-            .filter(|t| pred(t))
-            .map(|t| t.task_id.clone())
+            .filter(|h| pred(h))
+            .map(|h| h.task.task_id.clone())
             .collect()
     };
-    let mine = own_paths(inputs, &inputs.task.task_id);
-    let overlap = holders(&|t| {
-        own_paths(inputs, &t.task_id)
-            .iter()
-            .any(|p| mine.iter().any(|m| paths_overlap(m, p)))
-    });
+    let overlap = pick(&|h| h.overlaps);
     if !overlap.is_empty() {
         return (WaitKind::OwnOverlap, overlap);
     }
-    let exclusive = holders(&|t| !t.parallel || !inputs.task.parallel);
+    let exclusive = pick(&|h| !h.task.parallel || !inputs.task.parallel);
     if !exclusive.is_empty() {
         return (WaitKind::Exclusive, exclusive);
     }
-    let shared = holders(&|t| t.worktree_mode == "shared" && inputs.task.worktree_mode == "shared");
+    let shared =
+        pick(&|h| h.task.worktree_mode == "shared" && inputs.task.worktree_mode == "shared");
     if !shared.is_empty() {
         return (WaitKind::SharedCheckout, shared);
     }
     (WaitKind::NoWorker, Vec::new())
 }
 
-fn own_paths<'a>(inputs: &'a WaitInputs<'a>, task: &str) -> &'a [&'a str] {
-    inputs.own.get(task).map_or(&[], Vec::as_slice)
+fn own_paths<'a>(own: &'a BTreeMap<&'a str, Vec<&'a str>>, task: &str) -> &'a [&'a str] {
+    own.get(task).map_or(&[], Vec::as_slice)
 }
 
 fn push_segment(

@@ -286,7 +286,7 @@ fn get(ctx: &Arc<Ctx>, request: Request<'_>, path: &str, query: &str) {
     } else if path == "/api/agents" {
         agents::list(ctx)
     } else if runs::is_runs_path(path) {
-        runs::get(&ctx.runtime, path, query)
+        runs::get(ctx, path, query)
     } else if let Some(asset) = path.strip_prefix("/assets/") {
         assets::reply(asset)
     } else if let Some(route) = path.strip_prefix("/api/") {

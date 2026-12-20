@@ -16,26 +16,35 @@ const RUN_COLUMNS: &str = "r.run_id, r.project_id, p.root, r.slug, r.title, r.wo
     r.status, r.started_at, r.ended_at";
 
 const RUNS_SLOT: &str = "{runs}";
-const TASKS_SLOT: &str = "{tasks}";
 
 const TASKS_SQL: &str = "SELECT run_id, task_id, seq, title, task_file, spec_ref,
     primary_persona, work_kind, parallel, wave, worktree_mode, kind, parent_task_id, status,
     held_reason, attempts, summary, ticket_snapshot IS NOT NULL, created_at, finished_at
     FROM tasks WHERE run_id IN {runs} ORDER BY seq";
-const DEPS_SQL: &str = "SELECT task_id, blocked_by FROM task_deps
-    WHERE task_id IN {tasks} ORDER BY task_id, blocked_by";
-const FILES_SQL: &str = "SELECT task_id, path, mode FROM task_files
-    WHERE task_id IN {tasks} ORDER BY task_id, path, mode";
+const DEPS_SQL: &str = "SELECT t.run_id, d.task_id, d.blocked_by FROM task_deps d
+    JOIN tasks t ON t.task_id = d.task_id WHERE t.run_id IN {runs}
+    ORDER BY d.task_id, d.blocked_by";
+const FILES_SQL: &str = "SELECT t.run_id, f.task_id, f.path, f.mode FROM task_files f
+    JOIN tasks t ON t.task_id = f.task_id WHERE t.run_id IN {runs}
+    ORDER BY f.task_id, f.path, f.mode";
 const WORKERS_SQL: &str = "SELECT run_id, worker_id, kind, persona, role, task_id, attempt,
     status, end_reason, handoff_path, legacy_record_id, claimed_at, ended_at
     FROM workers WHERE run_id IN {runs} ORDER BY worker_id";
-const WORKTREES_SQL: &str = "SELECT worktree_id, task_id, path, branch, status, landed_commit,
-    landed_at FROM worktrees WHERE task_id IN {tasks} ORDER BY worktree_id";
-const STEPS_SQL: &str = "SELECT task_id, worker_id, seq, name, status, evidence_path,
-    started_at, ended_at FROM task_steps WHERE task_id IN {tasks}
-    ORDER BY task_id, worker_id, seq";
-const EVENTS_SQL: &str = "SELECT run_id, event_id, at, task_id, worker_id, kind, text
-    FROM events WHERE run_id IN {runs} OR task_id IN {tasks} ORDER BY at, event_id";
+const WORKTREES_SQL: &str = "SELECT t.run_id, w.worktree_id, w.task_id, w.path, w.branch,
+    w.status, w.landed_commit, w.landed_at FROM worktrees w
+    JOIN tasks t ON t.task_id = w.task_id WHERE t.run_id IN {runs} ORDER BY w.worktree_id";
+const STEPS_SQL: &str = "SELECT t.run_id, s.task_id, s.worker_id, s.seq, s.name, s.status,
+    s.evidence_path, s.started_at, s.ended_at FROM task_steps s
+    JOIN tasks t ON t.task_id = s.task_id WHERE t.run_id IN {runs}
+    ORDER BY s.task_id, s.worker_id, s.seq";
+const EVENTS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id, e.worker_id, e.kind,
+    e.text FROM events e JOIN tasks t ON t.task_id = e.task_id WHERE t.run_id IN {runs}
+    UNION ALL SELECT run_id, event_id, at, task_id, worker_id, kind, text FROM events
+    WHERE task_id IS NULL AND run_id IN {runs} ORDER BY 3, 2";
+const EVENT_KINDS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id, e.worker_id,
+    e.kind, '' FROM events e JOIN tasks t ON t.task_id = e.task_id WHERE t.run_id IN {runs}
+    UNION ALL SELECT run_id, event_id, at, task_id, worker_id, kind, '' FROM events
+    WHERE task_id IS NULL AND run_id IN {runs} ORDER BY 3, 2";
 const GATES_SQL: &str = "SELECT run_id, gate_id, tip_sha, exit_code, log_path, started_at,
     ended_at FROM run_gates WHERE run_id IN {runs} ORDER BY gate_id";
 const OUTBOX_SQL: &str = "SELECT run_id, id, event, created_at, delivered_at FROM outbox
@@ -63,7 +72,7 @@ pub(super) fn find_run(conn: &Connection, key: &str) -> Result<Option<RunRow>> {
 }
 
 pub(super) fn load_run(conn: &Connection, run: RunRow) -> Result<RunSnapshot> {
-    let mut loaded = load_runs(conn, vec![run])?;
+    let mut loaded = load_runs(conn, vec![run], EventText::Full)?;
     Ok(loaded.remove(0))
 }
 
@@ -72,111 +81,137 @@ pub(super) fn load_history(
     run: &RunRow,
     limit: usize,
 ) -> Result<ProjectHistory> {
-    let past: Vec<RunRow> = list_runs(conn)?
-        .into_iter()
+    let mut histories = load_histories(conn, std::slice::from_ref(run), limit)?;
+    Ok(histories.remove(0))
+}
+
+pub(super) fn load_histories(
+    conn: &Connection,
+    runs: &[RunRow],
+    limit: usize,
+) -> Result<Vec<ProjectHistory>> {
+    let all = list_runs(conn)?;
+    let pasts: Vec<Vec<&RunRow>> = runs.iter().map(|run| past_runs(&all, run, limit)).collect();
+    let needed: BTreeMap<&str, &RunRow> = pasts
+        .iter()
+        .flatten()
+        .map(|r| (r.run_id.as_str(), *r))
+        .collect();
+    let loaded = load_runs(
+        conn,
+        needed.values().map(|r| (*r).clone()).collect(),
+        EventText::Skip,
+    )?;
+    let by_id: BTreeMap<&str, &RunSnapshot> =
+        loaded.iter().map(|s| (s.run.run_id.as_str(), s)).collect();
+    Ok(pasts
+        .iter()
+        .map(|past| ProjectHistory {
+            runs: past
+                .iter()
+                .filter_map(|r| by_id.get(r.run_id.as_str()).map(|s| (*s).clone()))
+                .collect(),
+        })
+        .collect())
+}
+
+fn past_runs<'a>(all: &'a [RunRow], run: &RunRow, limit: usize) -> Vec<&'a RunRow> {
+    all.iter()
         .filter(|r| r.project_id == run.project_id && r.run_id != run.run_id)
         .filter(|r| r.started_at <= run.started_at)
         .take(limit)
-        .collect();
-    if past.is_empty() {
-        return Ok(ProjectHistory::default());
-    }
-    Ok(ProjectHistory {
-        runs: load_runs(conn, past)?,
-    })
+        .collect()
 }
 
-pub(super) fn load_runs(conn: &Connection, runs: Vec<RunRow>) -> Result<Vec<RunSnapshot>> {
+#[derive(Clone, Copy)]
+pub(super) enum EventText {
+    Full,
+    Skip,
+}
+
+impl EventText {
+    fn sql(self) -> &'static str {
+        match self {
+            EventText::Full => EVENTS_SQL,
+            EventText::Skip => EVENT_KINDS_SQL,
+        }
+    }
+}
+
+pub(super) fn load_runs(
+    conn: &Connection,
+    runs: Vec<RunRow>,
+    text: EventText,
+) -> Result<Vec<RunSnapshot>> {
     let ids: Vec<String> = runs.iter().map(|r| r.run_id.clone()).collect();
-    let tables = Tables::read(conn, &ids)?;
+    let mut tables = Tables::read(conn, &ids, text)?;
     Ok(runs.into_iter().map(|run| tables.snapshot(run)).collect())
 }
 
+type ByRun<T> = BTreeMap<String, Vec<T>>;
+
 struct Tables {
-    run_of_task: BTreeMap<String, String>,
-    tasks: Vec<(String, TaskRow)>,
-    deps: Vec<DepRow>,
-    files: Vec<FileRow>,
-    workers: Vec<(String, WorkerRow)>,
-    worktrees: Vec<WorktreeRow>,
-    steps: Vec<StepRow>,
-    events: Vec<(Option<String>, EventRow)>,
-    gates: Vec<(String, GateRow)>,
-    outbox: Vec<(String, OutboxRow)>,
+    tasks: ByRun<TaskRow>,
+    deps: ByRun<DepRow>,
+    files: ByRun<FileRow>,
+    workers: ByRun<WorkerRow>,
+    worktrees: ByRun<WorktreeRow>,
+    steps: ByRun<StepRow>,
+    events: ByRun<EventRow>,
+    gates: ByRun<GateRow>,
+    outbox: ByRun<OutboxRow>,
 }
 
 impl Tables {
-    fn read(conn: &Connection, ids: &[String]) -> Result<Tables> {
-        let tasks: Vec<(String, TaskRow)> =
-            query(conn, TASKS_SQL, ids, |r| Ok((r.get(0)?, task_row(r)?)))?;
-        let run_of_task = tasks
-            .iter()
-            .map(|(run, t)| (t.task_id.clone(), run.clone()))
-            .collect();
+    fn read(conn: &Connection, ids: &[String], text: EventText) -> Result<Tables> {
         Ok(Tables {
-            run_of_task,
-            tasks,
-            deps: query(conn, DEPS_SQL, ids, dep_row)?,
-            files: query(conn, FILES_SQL, ids, file_row)?,
-            workers: query(conn, WORKERS_SQL, ids, |r| Ok((r.get(0)?, worker_row(r)?)))?,
-            worktrees: query(conn, WORKTREES_SQL, ids, worktree_row)?,
-            steps: query(conn, STEPS_SQL, ids, step_row)?,
-            events: query(conn, EVENTS_SQL, ids, |r| Ok((r.get(0)?, event_row(r)?)))?,
-            gates: query(conn, GATES_SQL, ids, |r| Ok((r.get(0)?, gate_row(r)?)))?,
-            outbox: query(conn, OUTBOX_SQL, ids, |r| Ok((r.get(0)?, outbox_row(r)?)))?,
+            tasks: by_run(conn, TASKS_SQL, ids, task_row)?,
+            deps: by_run(conn, DEPS_SQL, ids, dep_row)?,
+            files: by_run(conn, FILES_SQL, ids, file_row)?,
+            workers: by_run(conn, WORKERS_SQL, ids, worker_row)?,
+            worktrees: by_run(conn, WORKTREES_SQL, ids, worktree_row)?,
+            steps: by_run(conn, STEPS_SQL, ids, step_row)?,
+            events: by_run(conn, text.sql(), ids, event_row)?,
+            gates: by_run(conn, GATES_SQL, ids, gate_row)?,
+            outbox: by_run(conn, OUTBOX_SQL, ids, outbox_row)?,
         })
     }
 
-    fn snapshot(&self, run: RunRow) -> RunSnapshot {
+    fn snapshot(&mut self, run: RunRow) -> RunSnapshot {
         let id = run.run_id.as_str();
-        let in_run = |task: &str| self.run_of_task.get(task).is_some_and(|r| r == id);
         RunSnapshot {
-            tasks: pick(&self.tasks, id),
-            deps: self
-                .deps
-                .iter()
-                .filter(|d| in_run(&d.task_id))
-                .cloned()
-                .collect(),
-            files: self
-                .files
-                .iter()
-                .filter(|f| in_run(&f.task_id))
-                .cloned()
-                .collect(),
-            workers: pick(&self.workers, id),
-            worktrees: self
-                .worktrees
-                .iter()
-                .filter(|w| w.task_id.as_deref().is_some_and(in_run))
-                .cloned()
-                .collect(),
-            steps: self
-                .steps
-                .iter()
-                .filter(|s| in_run(&s.task_id))
-                .cloned()
-                .collect(),
-            events: self
-                .events
-                .iter()
-                .filter(|(run_id, e)| {
-                    run_id.as_deref() == Some(id) || e.task_id.as_deref().is_some_and(in_run)
-                })
-                .map(|(_, e)| e.clone())
-                .collect(),
-            gates: pick(&self.gates, id),
-            outbox: pick(&self.outbox, id),
+            tasks: take(&mut self.tasks, id),
+            deps: take(&mut self.deps, id),
+            files: take(&mut self.files, id),
+            workers: take(&mut self.workers, id),
+            worktrees: take(&mut self.worktrees, id),
+            steps: take(&mut self.steps, id),
+            events: take(&mut self.events, id),
+            gates: take(&mut self.gates, id),
+            outbox: take(&mut self.outbox, id),
             run,
         }
     }
 }
 
-fn pick<T: Clone>(rows: &[(String, T)], run_id: &str) -> Vec<T> {
-    rows.iter()
-        .filter(|(run, _)| run == run_id)
-        .map(|(_, row)| row.clone())
-        .collect()
+fn take<T>(rows: &mut ByRun<T>, run_id: &str) -> Vec<T> {
+    rows.remove(run_id).unwrap_or_default()
+}
+
+fn by_run<T>(
+    conn: &Connection,
+    template: &str,
+    ids: &[String],
+    row: fn(&Row<'_>) -> rusqlite::Result<T>,
+) -> Result<ByRun<T>> {
+    let rows = query(conn, template, ids, |r| {
+        Ok((r.get::<_, String>(0)?, row(r)?))
+    })?;
+    let mut grouped: ByRun<T> = BTreeMap::new();
+    for (run_id, value) in rows {
+        grouped.entry(run_id).or_default().push(value);
+    }
+    Ok(grouped)
 }
 
 fn query<T>(
@@ -186,11 +221,8 @@ fn query<T>(
     map: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
 ) -> Result<Vec<T>> {
     let runs_in = format!("({})", vec!["?"; ids.len()].join(", "));
-    let tasks_in = format!("(SELECT task_id FROM tasks WHERE run_id IN {runs_in})");
-    let slots = template.matches(RUNS_SLOT).count() + template.matches(TASKS_SLOT).count();
-    let sql = template
-        .replace(RUNS_SLOT, &runs_in)
-        .replace(TASKS_SLOT, &tasks_in);
+    let slots = template.matches(RUNS_SLOT).count();
+    let sql = template.replace(RUNS_SLOT, &runs_in);
     let params = ids.iter().cycle().take(ids.len() * slots);
     let mut stmt = conn
         .prepare(&sql)
@@ -263,16 +295,16 @@ fn task_row(r: &Row<'_>) -> rusqlite::Result<TaskRow> {
 
 fn dep_row(r: &Row<'_>) -> rusqlite::Result<DepRow> {
     Ok(DepRow {
-        task_id: r.get(0)?,
-        blocked_by: r.get(1)?,
+        task_id: r.get(1)?,
+        blocked_by: r.get(2)?,
     })
 }
 
 fn file_row(r: &Row<'_>) -> rusqlite::Result<FileRow> {
     Ok(FileRow {
-        task_id: r.get(0)?,
-        path: r.get(1)?,
-        mode: r.get(2)?,
+        task_id: r.get(1)?,
+        path: r.get(2)?,
+        mode: r.get(3)?,
     })
 }
 
@@ -295,26 +327,26 @@ fn worker_row(r: &Row<'_>) -> rusqlite::Result<WorkerRow> {
 
 fn worktree_row(r: &Row<'_>) -> rusqlite::Result<WorktreeRow> {
     Ok(WorktreeRow {
-        worktree_id: r.get(0)?,
-        task_id: r.get(1)?,
-        path: r.get(2)?,
-        branch: r.get(3)?,
-        status: r.get(4)?,
-        landed_commit: r.get(5)?,
-        landed_at: maybe_stamp(r, 6)?,
+        worktree_id: r.get(1)?,
+        task_id: r.get(2)?,
+        path: r.get(3)?,
+        branch: r.get(4)?,
+        status: r.get(5)?,
+        landed_commit: r.get(6)?,
+        landed_at: maybe_stamp(r, 7)?,
     })
 }
 
 fn step_row(r: &Row<'_>) -> rusqlite::Result<StepRow> {
     Ok(StepRow {
-        task_id: r.get(0)?,
-        worker_id: r.get(1)?,
-        seq: r.get(2)?,
-        name: r.get(3)?,
-        status: r.get(4)?,
-        evidence_path: r.get(5)?,
-        started_at: maybe_stamp(r, 6)?,
-        ended_at: maybe_stamp(r, 7)?,
+        task_id: r.get(1)?,
+        worker_id: r.get(2)?,
+        seq: r.get(3)?,
+        name: r.get(4)?,
+        status: r.get(5)?,
+        evidence_path: r.get(6)?,
+        started_at: maybe_stamp(r, 7)?,
+        ended_at: maybe_stamp(r, 8)?,
     })
 }
 

@@ -18,6 +18,7 @@ const TASK_STATES = ['done', 'running', 'landing', 'queued', 'held', 'future', '
 const CHILDREN = [checkin, triage, plan, strip, lanes, treemap, dives, fileViewer];
 const EMPTY = 'No task-ledger run yet. A run shows here once the orchestrator starts one with horch ledger run new, or a worker queues a solo task with horch ledger task.';
 const NO_RUN = 'Pick a run from the list.';
+const LIST_REFRESH_MS = 30000;
 
 const runsOf = list => (list.workspaces ?? []).flatMap(group => group.runs ?? []);
 const findRun = (list, slug) => runsOf(list).find(run => run.slug === slug);
@@ -44,12 +45,30 @@ const boardOf = (ctx, list, state, signal) => state.run ? loadedBoard(ctx, list,
 
 const diveOf = async (part, ctx, signal) => part.board && part.state.dive.length ? dives.load(part, ctx, signal) : null;
 
-async function fetchAll(ctx, signal) {
-  const list = await ctx.api.runsList({}, signal);
+function keepList(store, list) {
+  store.list = list;
+  store.listAt = Date.now();
+  return list;
+}
+
+function endListRequest(store) {
+  store.listRequest = null;
+}
+
+function requestList(store, ctx) {
+  store.listRequest ??= ctx.api.runsList({}).then(keepList.bind(null, store)).finally(endListRequest.bind(null, store));
+  return store.listRequest;
+}
+
+const listOf = (store, ctx) => store.list ? Promise.resolve(store.list) : requestList(store, ctx);
+
+async function fetchBoard(ctx, list, signal) {
   const state = resolve(ctx.state.runs, list, ctx.storage);
   const part = { list, state, ...await boardOf(ctx, list, state, signal) };
   return { ...part, diveData: await diveOf(part, ctx, signal) };
 }
+
+const fetchAll = async (store, ctx, signal) => fetchBoard(ctx, await listOf(store, ctx), signal);
 
 const pressed = (value, current) => `aria-pressed="${value === current}"`;
 const modeButton = current => ([id, title]) =>
@@ -64,32 +83,47 @@ const stageText = stageLine => (stageLine?.stages ?? []).map(stage => stage.name
 const stageBadge = stageLine => stageLine?.current ? `<span class="rb-pill">${esc(stageLine.current)}</span>` : '';
 const headlineLine = headline => headline?.text ? `<span class="rb-run-headline">${esc(headline.text)}</span>` : '';
 const runLabel = run => run.title ? `${run.slug} · ${run.title}` : run.slug;
+const isStale = run => run.stale_days != null;
+const isShown = run => !isStale(run);
+const staleText = run => `stale · no activity for ${run.stale_days} d`;
+const runNote = run => isStale(run) ? `<span class="rb-run-headline">${esc(staleText(run))}</span>` : headlineLine(run.headline);
 
 const runItem = current => run =>
   `<li><button class="rb-run" id="rb-run-${esc(run.slug)}" data-action="run-pick" data-run="${esc(run.slug)}" ${pressed(run.slug, current)}>`
   + `<span class="rb-run-title"><span class="rb-run-slug">${esc(runLabel(run))}</span>${stageBadge(run.stage_line)}<span class="rb-status rb-status-${esc(run.status)}">${esc(run.status)}</span></span>`
-  + `${headlineLine(run.headline)}</button></li>`;
+  + `${runNote(run)}</button></li>`;
 
 const totalRow = group => group.workspace_total_headline?.text
   ? `<p class="rb-ws-total"><strong>Workspace total</strong> <span>${esc(group.workspace_total_headline.text)}</span></p>` : '';
 const orchestratorOf = group => group.orchestrator?.role ? `<small class="meta" data-tip="Live orchestrator of this workspace">● ${esc(group.orchestrator.role)}</small>` : '';
-const workspace = current => group =>
-  `<section class="rb-ws"><h2>${esc(group.label)} ${orchestratorOf(group)}</h2>${totalRow(group)}<ul class="rb-runs">${(group.runs ?? []).map(runItem(current)).join('')}</ul></section>`;
+const isRawId = group => Boolean(group.workspace_id) && group.label === group.workspace_id;
+const readableLabel = (group, runs) => `<span data-tip="Herdr workspace ${esc(group.workspace_id)}">${esc(runs[0].slug)} workspace</span>`;
+const labelOf = (group, runs) => isRawId(group) ? readableLabel(group, runs) : esc(group.label);
+const workspaceSection = (group, runs, current) =>
+  `<section class="rb-ws"><h2>${labelOf(group, runs)} ${orchestratorOf(group)}</h2>${totalRow(group)}<ul class="rb-runs">${runs.map(runItem(current)).join('')}</ul></section>`;
+const shownRuns = group => (group.runs ?? []).filter(isShown);
+const workspace = current => group => shownRuns(group).length ? workspaceSection(group, shownRuns(group), current) : '';
+
+const staleRuns = list => runsOf(list).filter(isStale);
+const staleOpen = (data, runs) => data.staleOpen || runs.some(run => run.slug === data.state.run);
+const staleGroup = (data, runs) =>
+  `<details class="rb-ideas rb-stale"${openAttribute(staleOpen(data, runs))}><summary id="rb-stale" data-action="run-stale">Active runs with no activity for 24 h · ${runs.length}</summary><ul class="rb-runs">${runs.map(runItem(data.state.run)).join('')}</ul></details>`;
+const stale = data => staleRuns(data.list).length ? staleGroup(data, staleRuns(data.list)) : '';
 
 const ideaItem = idea =>
   `<li class="rb-idea"><span class="rb-run-slug">${esc(idea.slug)}</span><span class="meta">${esc(stageText(idea.stage_line))}</span><span class="rb-pill rb-pill-dim">${esc(idea.estimate || 'not estimated')}</span></li>`;
-const openAttribute = isOpen => isOpen ? ' open' : '';
 const ideaGroup = (items, isOpen) =>
   `<details class="rb-ideas"${openAttribute(isOpen)}><summary id="rb-ideas" data-action="run-ideas">Ideas before build (no run yet) · ${items.length}</summary><ul class="rb-runs">${items.map(ideaItem).join('')}</ul></details>`;
 const ideas = data => data.list.pre_run_ideas?.length ? ideaGroup(data.list.pre_run_ideas, data.ideasOpen) : '';
 
-const picker = data => `<div class="rb-picker" role="navigation" aria-label="Runs">${(data.list.workspaces ?? []).map(workspace(data.state.run)).join('')}${ideas(data)}</div>`;
+const picker = data => `<div class="rb-picker" role="navigation" aria-label="Runs">${(data.list.workspaces ?? []).map(workspace(data.state.run)).join('')}${stale(data)}${ideas(data)}</div>`;
 
 const countOf = tasks => state => [state, tasks.filter(task => task.state === state).length];
 const hasCount = ([, count]) => count > 0;
 const countText = ([state, count]) => `<span class="rb-count rb-count-${state}">${count} ${state}</span>`;
 const counts = tasks => `<p class="rb-counts" role="status"><strong>${tasks.length} tasks</strong> ${TASK_STATES.map(countOf(tasks)).filter(hasCount).map(countText).join(' · ')}</p>`;
 const branchOf = run => run.branch ? `<span class="meta">${esc(run.branch)}</span>` : '';
+const openAttribute = isOpen => isOpen ? ' open' : '';
 const runHead = board =>
   `<div class="rb-head"><h2>${esc(board.run.slug)}</h2><span class="rb-status rb-status-${esc(board.run.status)}">${esc(board.run.status)}</span>${branchOf(board.run)}</div>${counts(board.tasks ?? [])}`;
 
@@ -105,11 +139,11 @@ const emptyCard = () => `<section class="card rb-empty"><p class="note">${esc(EM
 const body = (data, ctx) => isEmpty(data.list) ? emptyCard() : `<div class="rb-layout">${picker(data)}<div class="rb-main">${mainOf(data, ctx)}</div></div>`;
 
 async function load(store, ctx, signal) {
-  store.data = await fetchAll(ctx, signal);
+  store.data = await fetchAll(store, ctx, signal);
   return store.data;
 }
 
-const shown = store => ({ ...store.data, ideasOpen: store.ideasOpen });
+const shown = store => ({ ...store.data, list: store.list ?? store.data.list, ideasOpen: store.ideasOpen, staleOpen: store.staleOpen });
 
 function render(store, data, ctx) {
   store.data = data ?? store.data;
@@ -137,12 +171,27 @@ const show = (store, seq, ctx, root, data) => seq === store.seq && showLatest(st
 const keepShown = () => undefined;
 const isLive = store => Boolean(store.data?.board) && isActive(store.data.board.run) && !store.data.state.as_of && !store.data.state.dive.length;
 
-function refreshLive(store, ctx, root) {
-  store.seq += 1;
-  return fetchAll(ctx).then(show.bind(null, store, store.seq, ctx, root), keepShown);
+function endBoardRequest(store) {
+  store.boardRequest = null;
 }
 
-const live = (store, ctx, root) => isLive(store) ? refreshLive(store, ctx, root) : undefined;
+function refreshBoard(store, ctx, root) {
+  store.seq += 1;
+  const shownLatest = show.bind(null, store, store.seq, ctx, root);
+  store.boardRequest = fetchBoard(ctx, store.list ?? store.data.list).then(shownLatest, keepShown).finally(endBoardRequest.bind(null, store));
+  return store.boardRequest;
+}
+
+const repaintList = (store, ctx, root) => store.data && showLatest(store, ctx, root, store.data);
+const listIsOld = store => !store.listRequest && Date.now() - (store.listAt ?? 0) >= LIST_REFRESH_MS;
+const refreshList = (store, ctx, root) => requestList(store, ctx).then(repaintList.bind(null, store, ctx, root), keepShown);
+const boardDue = store => isLive(store) && !store.boardRequest;
+
+function live(store, ctx, root) {
+  const list = listIsOld(store) ? refreshList(store, ctx, root) : undefined;
+  const board = boardDue(store) ? refreshBoard(store, ctx, root) : undefined;
+  return Promise.all([list, board]);
+}
 
 const pickRun = (element, ctx) => ctx.navigateToRun({ run: element.dataset.run });
 const pickMode = (element, ctx) => ctx.setRuns({ mode: element.dataset.mode, dive: [] }, { push: true });
@@ -166,14 +215,18 @@ function toggleIdeas(store, element) {
   store.ideasOpen = !element.closest('details').open;
 }
 
+function toggleStale(store, element) {
+  store.staleOpen = !element.closest('details').open;
+}
+
 export function createRunsView() {
-  const store = { data: null, markup: '', seq: 0, ideasOpen: false };
+  const store = { data: null, markup: '', seq: 0, ideasOpen: false, staleOpen: false, list: null, listAt: 0, listRequest: null, boardRequest: null };
   return {
     ...HEAD,
     load: load.bind(null, store),
     render: render.bind(null, store),
     live: live.bind(null, store),
-    actions: { ...childActions(), ...formatActions, ...ownActions, 'run-ideas': toggleIdeas.bind(null, store) }
+    actions: { ...childActions(), ...formatActions, ...ownActions, 'run-ideas': toggleIdeas.bind(null, store), 'run-stale': toggleStale.bind(null, store) }
   };
 }
 

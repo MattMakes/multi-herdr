@@ -27,6 +27,7 @@ pub mod types;
 
 const SUMMARY_PREVIEW_CHARS: usize = 120;
 const NO_WORKSPACE: &str = "(no workspace)";
+const FRESH_HOURS: i64 = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunBoardMiss {
@@ -59,19 +60,20 @@ pub fn query_run_list(
     let active: Vec<RunSnapshot> = loader::load_runs(
         conn,
         runs.iter().filter(|r| r.is_active()).cloned().collect(),
+        loader::EventText::Skip,
     )?;
     let params = BoardParams::live(now);
-    let histories = active
-        .iter()
-        .map(|s| loader::load_history(conn, &s.run, params.project_runs))
-        .collect::<Result<Vec<ProjectHistory>>>()?;
+    let fresh: Vec<&RunSnapshot> = active.iter().filter(|s| is_fresh(s, now)).collect();
+    let fresh_runs: Vec<RunRow> = fresh.iter().map(|s| s.run.clone()).collect();
+    let histories = loader::load_histories(conn, &fresh_runs, params.project_runs)?;
     let mut groups: BTreeMap<String, WorkspaceGroup> = BTreeMap::new();
     for run in &runs {
-        let found = active
+        let snapshot = active.iter().find(|s| s.run.run_id == run.run_id);
+        let found = fresh
             .iter()
             .zip(&histories)
-            .find(|(s, _)| s.run.run_id == run.run_id);
-        let snapshot = found.map(|(s, _)| s);
+            .find(|(s, _)| s.run.run_id == run.run_id)
+            .map(|(s, h)| (*s, h));
         let label = run
             .workspace_id
             .clone()
@@ -86,15 +88,18 @@ pub fn query_run_list(
                 runs: Vec::new(),
             });
         if group.orchestrator.is_none() {
-            group.orchestrator = snapshot.and_then(orchestrator);
+            group.orchestrator = found.and_then(|(s, _)| orchestrator(s));
         }
-        group.runs.push(list_item(run, found, &params));
+        let stale = snapshot
+            .filter(|_| found.is_none())
+            .map(|s| stale_days(s, now));
+        group.runs.push(list_item(run, found, stale, &params));
     }
     let mut workspaces: Vec<WorkspaceGroup> = groups.into_values().map(finish_group).collect();
     workspaces.sort_by_key(|g| {
         let newest = g.runs.first().map(|r| r.started_at);
         (
-            !g.runs.iter().any(|r| r.status == "active"),
+            !g.runs.iter().any(RunListItem::is_live),
             std::cmp::Reverse(newest),
             g.label.clone(),
         )
@@ -109,6 +114,25 @@ pub fn query_run_list(
         workspaces,
         pre_run_ideas: plan_folder::pre_run_ideas(&runs, &active),
     })
+}
+
+fn is_fresh(snapshot: &RunSnapshot, now: DateTime<Utc>) -> bool {
+    let live = snapshot
+        .workers
+        .iter()
+        .any(|w| w.status == "working" && w.kind != "orchestrator");
+    live || now - last_activity(snapshot) <= chrono::Duration::hours(FRESH_HOURS)
+}
+
+fn last_activity(snapshot: &RunSnapshot) -> DateTime<Utc> {
+    let last_event = snapshot.events.iter().map(|e| e.at).max();
+    last_event.map_or(snapshot.run.started_at, |at| {
+        at.max(snapshot.run.started_at)
+    })
+}
+
+fn stale_days(snapshot: &RunSnapshot, now: DateTime<Utc>) -> u64 {
+    u64::try_from((now - last_activity(snapshot)).num_days()).unwrap_or(0)
 }
 
 pub fn query_run_board(conn: &Connection, run: &str, params: &BoardParams) -> Result<RunBoard> {
@@ -237,6 +261,7 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
 fn list_item(
     run: &RunRow,
     found: Option<(&RunSnapshot, &ProjectHistory)>,
+    stale_days: Option<u64>,
     params: &BoardParams,
 ) -> RunListItem {
     let lines = found.map(|(s, history)| {
@@ -257,6 +282,7 @@ fn list_item(
         ended_at: run.ended_at,
         stage_line,
         headline,
+        stale_days,
     }
 }
 

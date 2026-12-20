@@ -7,7 +7,8 @@ use horch_core::taskledger::runs::{self, NewRun};
 use horch_core::taskledger::Store;
 use horch_core::telemetry::query::run_board::types::{BoardParams, BoardScope};
 use horch_core::telemetry::query::run_board::{
-    query_chain_dive, query_resource_dive, query_run_board, query_task_dive, RunBoardMiss,
+    query_chain_dive, query_resource_dive, query_run_board, query_run_list, query_task_dive,
+    RunBoardMiss,
 };
 use serde_json::{json, Value};
 
@@ -171,9 +172,13 @@ impl Ledger {
     }
 
     fn event(&self, task: &str, kind: &str, minute: i64, text: &str) {
+        self.event_in(&self.run_id, task, kind, minute, text);
+    }
+
+    fn event_in(&self, run_id: &str, task: &str, kind: &str, minute: i64, text: &str) {
         self.sql(
             "INSERT INTO events (at, run_id, task_id, actor, kind, text) VALUES (?1, ?2, ?3, 'horch', ?4, ?5)",
-            &[&stamp(minute), &self.run_id, &task, &kind, &text],
+            &[&stamp(minute), &run_id, &task, &kind, &text],
         );
     }
 
@@ -753,6 +758,9 @@ const SCALE_LEADS: i64 = 20;
 const SCALE_WORK: i64 = 620;
 const SCALE_REVIEWS: i64 = 380;
 const SCALE_EVENTS: i64 = 14_000;
+const SCALE_PAST_RUNS: i64 = 20;
+const SCALE_PAST_TASKS: i64 = 60;
+const SCALE_PAST_EVENTS: i64 = 10;
 const EVENT_KINDS: [&str; 7] = [
     "claimed",
     "progress",
@@ -763,36 +771,108 @@ const EVENT_KINDS: [&str; 7] = [
     "progress",
 ];
 
-fn scale_run() -> Ledger {
-    let ledger = ledger();
+#[derive(Clone, Copy)]
+enum Shape {
+    Synthetic,
+    RealRun,
+}
+
+impl Shape {
+    fn past_runs(self) -> i64 {
+        match self {
+            Shape::Synthetic => 0,
+            Shape::RealRun => SCALE_PAST_RUNS,
+        }
+    }
+
+    fn work_minutes(self, seq: i64) -> (i64, i64, i64) {
+        match self {
+            Shape::Synthetic => (seq / 50, seq / 50 + 5, seq / 50 + 25),
+            Shape::RealRun => ((seq / 100) * 60, seq + 60, seq + 90),
+        }
+    }
+
+    fn review_minutes(self, seq: i64, lead: i64) -> (i64, Option<(i64, i64)>, i64) {
+        match self {
+            Shape::Synthetic => (seq / 50, None, seq / 50 + 30),
+            Shape::RealRun => (lead + 90, Some((lead + 93, lead + 100)), lead + 100),
+        }
+    }
+
+    fn event(self, seq: i64) -> (i64, String) {
+        match self {
+            Shape::Synthetic => (seq / 100, "scale note".to_string()),
+            Shape::RealRun => (seq / 20, scale_note(seq)),
+        }
+    }
+}
+
+fn scale_run(shape: Shape) -> Ledger {
+    let mut ledger = ledger();
+    let past: Vec<String> = (1..=shape.past_runs())
+        .map(|n| ledger.past_run(&format!("past-{n}")))
+        .collect();
     let conn = ledger.store.conn();
     let tx = conn.unchecked_transaction().unwrap();
+    for run_id in &past {
+        scale_past_run(&ledger, run_id);
+    }
     let ids: Vec<String> = (1..=SCALE_WORK + SCALE_REVIEWS)
-        .map(|seq| scale_task(&ledger, seq))
+        .map(|seq| scale_task(&ledger, seq, shape))
         .collect();
     for seq in 1..=SCALE_EVENTS {
         let task = &ids[(seq % (SCALE_WORK + SCALE_REVIEWS)) as usize];
         let kind = EVENT_KINDS[(seq / 1000) as usize % EVENT_KINDS.len()];
-        ledger.event(task, kind, seq / 100, "scale note");
+        let (minute, text) = shape.event(seq);
+        ledger.event(task, kind, minute, &text);
     }
     tx.commit().unwrap();
     ledger.close(2000);
     ledger
 }
 
-fn scale_task(ledger: &Ledger, seq: i64) -> String {
-    let created = seq / 50;
+fn scale_past_run(ledger: &Ledger, run_id: &str) {
+    for seq in 1..=SCALE_PAST_TASKS {
+        let own = format!("src/mod{}.rs", seq % 10);
+        let title = format!("W{seq}: Past port {seq}");
+        let id = ledger.task_in(run_id, seq, &title, -1000, &[&own]);
+        ledger.work(&id, -1000 + seq * 3, -1000 + seq * 3 + 30);
+        for n in 0..SCALE_PAST_EVENTS {
+            let minute = -1000 + seq * 3 + n;
+            ledger.event_in(run_id, &id, "progress", minute, &scale_note(seq + n));
+        }
+    }
+}
+
+fn scale_note(seq: i64) -> String {
+    format!(
+        "Progress of step {seq}: ran cargo test -p horch-core --test all run_board:: and read the \
+         failures, then changed the loader so that a run loads in 1 batched read-only pass. Next: \
+         rerun the gate, check clippy with -D warnings and write the pr note for the change {seq}."
+    )
+}
+
+fn scale_review(ledger: &Ledger, seq: i64, shape: Shape) -> String {
+    let lead = seq - SCALE_WORK + SCALE_LEADS;
+    let (created, work, finished) = shape.review_minutes(seq, lead);
+    let id = ledger.review(seq, &task_id(&ledger.run_id, lead), created);
+    if let Some((claimed, ended)) = work {
+        ledger.work(&id, claimed, ended);
+    }
+    ledger.finish(&id, finished, "DONE: reviewed.");
+    id
+}
+
+fn scale_task(ledger: &Ledger, seq: i64, shape: Shape) -> String {
     if seq > SCALE_WORK {
-        let parent = task_id(&ledger.run_id, seq - SCALE_WORK + SCALE_LEADS);
-        let id = ledger.review(seq, &parent, created);
-        ledger.finish(&id, created + 30, "DONE: reviewed.");
-        return id;
+        return scale_review(ledger, seq, shape);
     }
     let title = if seq <= SCALE_LEADS {
         format!("Plan wave {seq}")
     } else {
         format!("W{seq}: Port module {seq}")
     };
+    let (created, claimed, ended) = shape.work_minutes(seq);
     let own = format!("src/mod{}.rs", seq % 50);
     let id = ledger.task(seq, &title, created, &[&own]);
     if seq > SCALE_LEADS {
@@ -800,8 +880,8 @@ fn scale_task(ledger: &Ledger, seq: i64) -> String {
     } else if seq > 1 {
         ledger.block(&id, &task_id(&ledger.run_id, seq - 1));
     }
-    ledger.work(&id, created + 5, created + 25);
-    ledger.finish(&id, created + 25, &scale_summary(seq));
+    ledger.work(&id, claimed, ended);
+    ledger.finish(&id, ended, &scale_summary(seq));
     id
 }
 
@@ -815,7 +895,7 @@ fn scale_summary(seq: i64) -> String {
 
 #[test]
 fn rb_scale_1000_tasks_14000_events_within_budget() {
-    let ledger = scale_run();
+    let ledger = scale_run(Shape::Synthetic);
     let store = ledger.read_only();
     let budget_ms = if cfg!(debug_assertions) { 1500 } else { 250 };
 
@@ -859,4 +939,87 @@ fn rb_scale_1000_tasks_14000_events_within_budget() {
         "board JSON is {} bytes",
         bytes.len()
     );
+}
+
+#[test]
+fn rb_scale_a_run_shaped_like_the_real_989_task_run_queries_within_budget() {
+    let ledger = scale_run(Shape::RealRun);
+    let store = ledger.read_only();
+    let budget_ms = if cfg!(debug_assertions) { 1500 } else { 250 };
+
+    let started = Instant::now();
+    let board = query_run_board(store.conn(), SLUG, &params()).unwrap();
+    let elapsed = started.elapsed();
+
+    assert_eq!(board.tasks.len(), SCALE_WORK as usize);
+    assert!(
+        elapsed.as_millis() <= budget_ms,
+        "query_run_board took {elapsed:?}, budget {budget_ms} ms"
+    );
+}
+
+fn active_run(ledger: &mut Ledger, slug: &str, started: i64) -> String {
+    let run_id = ledger.past_run(slug);
+    ledger.sql(
+        "UPDATE runs SET status = 'active', ended_at = NULL, started_at = ?2 WHERE run_id = ?1",
+        &[&run_id, &stamp(started)],
+    );
+    run_id
+}
+
+fn listed(ledger: &Ledger, now: i64) -> Vec<Value> {
+    ledger.sql(
+        "UPDATE events SET at = (SELECT started_at FROM runs WHERE runs.run_id = events.run_id)
+         WHERE kind = 'run_created'",
+        &[],
+    );
+    let store = ledger.read_only();
+    let list = query_run_list(store.conn(), None, at(now)).unwrap();
+    let list = serde_json::to_value(list).unwrap();
+    let workspaces = list["workspaces"].as_array().unwrap();
+    workspaces
+        .iter()
+        .flat_map(|w| w["runs"].as_array().unwrap().clone())
+        .collect()
+}
+
+fn listed_run<'a>(runs: &'a [Value], slug: &str) -> &'a Value {
+    runs.iter().find(|r| r["slug"] == slug).unwrap()
+}
+
+#[test]
+fn the_run_list_gives_a_headline_only_to_an_active_run_with_activity_in_24_h() {
+    let mut ledger = ledger();
+    let old = ledger.task(1, "W1: Old work", 0, &["src/a.rs"]);
+    ledger.event(&old, "progress", 10, "old note");
+    let fresh_run = active_run(&mut ledger, "fresh", 9_000);
+    let fresh = ledger.task_in(&fresh_run, 1, "W1: New work", 9_000, &["src/b.rs"]);
+    ledger.event_in(&fresh_run, &fresh, "progress", 9_990, "new note");
+
+    let runs = listed(&ledger, 10_000);
+
+    let stale = listed_run(&runs, SLUG);
+    assert_eq!(stale["headline"], Value::Null);
+    assert_eq!(stale["stage_line"], Value::Null);
+    assert_eq!(stale["stale_days"], json!(6));
+    let fresh = listed_run(&runs, "fresh");
+    assert!(fresh["headline"]["text"].is_string(), "{fresh}");
+    assert_eq!(fresh["stale_days"], Value::Null);
+}
+
+#[test]
+fn the_run_list_keeps_a_quiet_run_with_a_working_worker_fresh() {
+    let ledger = ledger();
+    let task = ledger.task(1, "W1: Long work", 0, &["src/a.rs"]);
+    let worker = ledger.worker(&task, 5, 6);
+    ledger.sql(
+        "UPDATE workers SET status = 'working', ended_at = NULL WHERE worker_id = ?1",
+        &[&worker],
+    );
+
+    let runs = listed(&ledger, 10_000);
+
+    let run = listed_run(&runs, SLUG);
+    assert_eq!(run["stale_days"], Value::Null);
+    assert!(run["headline"]["text"].is_string(), "{run}");
 }
