@@ -15,6 +15,7 @@ const NO_WORKER_MIN_S: u64 = 600;
 const TOP_PROBLEMS: usize = 5;
 const TOP_LANE_RESOURCES: usize = 5;
 const FAN_OUT_MIN: usize = 3;
+const ENDINGS_SHOWN: usize = 100;
 
 const WORKING: &str = "working";
 const ON_OPERATOR: &str = "waiting_on_operator";
@@ -93,11 +94,18 @@ pub struct CleanFanOut {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskEndings {
+    pub total: usize,
+    pub not_done: usize,
+    pub gotcha: usize,
+    pub check_first_pass: usize,
+    pub checked: usize,
+    pub rows: Vec<TaskEnding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskEnding {
-    pub id: String,
     pub task: String,
-    pub title: String,
-    pub summary_preview: String,
     pub not_done: Option<String>,
     pub gotcha: Option<String>,
     pub check_first_pass: Option<bool>,
@@ -124,6 +132,7 @@ pub struct LaneItem {
     pub id: String,
     pub label: String,
     pub tasks: Vec<String>,
+    pub folded_waits: usize,
     pub waits: Vec<WaitSegment>,
     pub work: Option<Span>,
     pub landing: Option<Span>,
@@ -779,14 +788,23 @@ fn clean(run: &Run<'_, '_>, id: &str) -> bool {
         .is_some_and(|t| t.status == "done" && t.attempts == 1 && !run.has_failed_step(id))
 }
 
-fn how_tasks_ended(run: &Run<'_, '_>) -> Vec<TaskEnding> {
+fn how_tasks_ended(run: &Run<'_, '_>) -> TaskEndings {
     let mut rows: Vec<(i64, TaskEnding)> = run
         .work()
         .filter(|t| ended(run, t))
         .map(|t| (t.seq, task_ending(run, t)))
         .collect();
     rows.sort_by_key(|(seq, row)| (row.not_done.is_none(), row.gotcha.is_none(), *seq));
-    rows.into_iter().map(|(_, row)| row).collect()
+    let rows: Vec<TaskEnding> = rows.into_iter().map(|(_, row)| row).collect();
+    let checked: Vec<bool> = rows.iter().filter_map(|r| r.check_first_pass).collect();
+    TaskEndings {
+        total: rows.len(),
+        not_done: rows.iter().filter(|r| r.not_done.is_some()).count(),
+        gotcha: rows.iter().filter(|r| r.gotcha.is_some()).count(),
+        check_first_pass: checked.iter().filter(|passed| **passed).count(),
+        checked: checked.len(),
+        rows: rows.into_iter().take(ENDINGS_SHOWN).collect(),
+    }
 }
 
 fn ended(run: &Run<'_, '_>, task: &TaskRow) -> bool {
@@ -800,10 +818,7 @@ fn ended(run: &Run<'_, '_>, task: &TaskRow) -> bool {
 fn task_ending(run: &Run<'_, '_>, task: &TaskRow) -> TaskEnding {
     let summary = task.summary.as_deref().unwrap_or("");
     TaskEnding {
-        id: task.task_id.clone(),
         task: label(task),
-        title: task.title.clone(),
-        summary_preview: super::preview(summary),
         not_done: telling_sentence(summary, "not done"),
         gotcha: telling_sentence(summary, "gotcha"),
         check_first_pass: check_first_pass(run, &task.task_id),
@@ -956,6 +971,10 @@ fn lane_item(run: &Run<'_, '_>, members: &[&TaskRow]) -> LaneItem {
                 .unwrap_or_default()
         })
         .collect();
+    let member_waits = waits.len();
+    if group.is_some() {
+        waits = merge_waits(waits);
+    }
     waits.sort_by_key(|s| (s.start, s.kind));
     let ends = |t: &TaskRow| t.finished_at.unwrap_or(run.end);
     let landed_from = |t: &TaskRow| run.first_event(&t.task_id, "land_started");
@@ -972,10 +991,29 @@ fn lane_item(run: &Run<'_, '_>, members: &[&TaskRow]) -> LaneItem {
         id,
         label,
         tasks: members.iter().map(|t| t.task_id.clone()).collect(),
+        folded_waits: member_waits - waits.len(),
         waits,
         work: hull(work),
         landing: hull(landing),
     }
+}
+
+fn merge_waits(mut waits: Vec<WaitSegment>) -> Vec<WaitSegment> {
+    waits.sort_by_key(|s| (s.kind, s.start));
+    let mut merged: Vec<WaitSegment> = Vec::new();
+    for segment in waits {
+        match merged.last_mut() {
+            Some(last) if last.kind == segment.kind && segment.start <= last.end => {
+                last.end = last.end.max(segment.end);
+                last.duration_s = seconds(last.start, last.end);
+                last.holders.extend(segment.holders);
+                last.holders.sort();
+                last.holders.dedup();
+            }
+            _ => merged.push(segment),
+        }
+    }
+    merged
 }
 
 fn hull(spans: impl Iterator<Item = (DateTime<Utc>, DateTime<Utc>)>) -> Option<Span> {

@@ -355,6 +355,11 @@ fn three_tasks_with_the_same_title_pattern_persona_blockers_and_column_form_a_fa
             "blocked_by": [],
             "column": "d0",
             "tasks": ported,
+            "members": [
+                { "state": "queued", "wait_s": 36000, "work_s": 0 },
+                { "state": "queued", "wait_s": 0, "work_s": 0 },
+                { "state": "future", "wait_s": 0, "work_s": 0 },
+            ],
         }])
     );
     assert_eq!(task(&board, &ported[2])["group"], json!("G1"));

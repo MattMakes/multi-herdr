@@ -18,7 +18,7 @@ const STATES = [
 export function render(part, ctx) {
   const verdict = part.board.verdicts?.triage ?? {};
   return `<div class="rb-grid rb-grid-2">${hoursCard(verdict.hours_by_state)}${problemsCard(verdict.problems ?? [])}`
-    + `${wellCard(verdict.went_well ?? {})}${endedCard(verdict.how_tasks_ended ?? [])}</div>${lanes.render(part, ctx)}`;
+    + `${wellCard(verdict.went_well ?? {})}${endedCard(verdict.how_tasks_ended ?? NO_ENDED, part.board.tasks ?? [])}</div>${lanes.render(part, ctx)}`;
 }
 
 const card = (id, title, aside, body, wide = false) =>
@@ -87,20 +87,24 @@ function wellCard(well) {
 const CHECK_MARKS = new Map([[true, '<span class="rb-ok">yes</span>'], [false, '<span class="rb-bad">no</span>']]);
 const checkMark = value => CHECK_MARKS.get(value) ?? '<span class="meta">no check</span>';
 const flagged = (text, flag, highlight) => text ? `<span class="rb-why"><strong${highlight} data-flag="${flag}">${esc(text)}</strong></span>` : '';
-const endedRow = row =>
-  `<tr><td>${diveButton(`task:${row.task}`, row.task)}</td><td class="rb-wrap">${esc(row.summary_preview)}`
+const NO_ENDED = { total: 0, not_done: 0, gotcha: 0, check_first_pass: 0, checked: 0, rows: [] };
+const previewEntry = task => [`T-${task.seq}`, task.summary_preview ?? ''];
+const previewsOf = tasks => new Map(tasks.map(previewEntry));
+const endedRow = previews => row =>
+  `<tr><td>${diveButton(`task:${row.task}`, row.task)}</td><td class="rb-wrap">${esc(previews.get(row.task) ?? '')}`
   + `${flagged(row.not_done, 'not-done', ' class="rb-bad"')}${flagged(row.gotcha, 'gotcha', '')}</td><td>${checkMark(row.check_first_pass)}</td></tr>`;
 const ENDED_COLUMNS = '<colgroup><col width="64"><col><col width="80"></colgroup>';
 const ENDED_HEAD = '<thead><tr><th>task</th><th>DONE summary</th><th>1st check</th></tr></thead>';
-const endedTable = rows => `<div class="rb-table-box"><table class="rb-table">${ENDED_COLUMNS}${ENDED_HEAD}<tbody>${rows.map(endedRow).join('')}</tbody></table></div>`;
+const endedTable = (rows, previews) =>
+  `<div class="rb-table-box"><table class="rb-table">${ENDED_COLUMNS}${ENDED_HEAD}<tbody>${rows.map(endedRow(previews)).join('')}</tbody></table></div>`;
 
-const withCheck = rows => rows.filter(row => typeof row.check_first_pass === 'boolean');
-const endedSay = rows =>
-  `<p class="rb-say"><strong>${rows.length}</strong> DONE summaries · <strong>${rows.filter(row => row.not_done).length}</strong> name something not done · `
-  + `<strong>${rows.filter(row => row.gotcha).length}</strong> name a gotcha · check passed on round 1 in `
-  + `<strong>${withCheck(rows).filter(row => row.check_first_pass).length} of ${withCheck(rows).length}</strong>.</p>`;
+const endedSay = ended =>
+  `<p class="rb-say"><strong>${ended.total}</strong> DONE summaries · <strong>${ended.not_done}</strong> name something not done · `
+  + `<strong>${ended.gotcha}</strong> name a gotcha · check passed on round 1 in <strong>${ended.check_first_pass} of ${ended.checked}</strong>.</p>`;
+const hiddenRows = ended => ended.total - ended.rows.length;
+const moreNote = ended => hiddenRows(ended) > 0 ? `<p class="note">+${hiddenRows(ended)} more tasks. Open a task for its DONE summary.</p>` : '';
 const NO_ENDINGS = '<p class="note">No task has a DONE summary yet.</p>';
-const endedBody = rows => rows.length ? `${endedSay(rows)}${endedTable(rows)}` : NO_ENDINGS;
-const endedCard = rows => card('rb-triage-ended', '4 · How tasks ended', '', endedBody(rows), true);
+const endedBody = (ended, tasks) => ended.rows.length ? `${endedSay(ended)}${endedTable(ended.rows, previewsOf(tasks))}${moreNote(ended)}` : NO_ENDINGS;
+const endedCard = (ended, tasks) => card('rb-triage-ended', '4 · How tasks ended', '', endedBody(ended, tasks), true);
 
 export default { render, actions: {} };

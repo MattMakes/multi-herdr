@@ -34,10 +34,16 @@ const WENT_WELL = {
   on_or_under_estimate: notRecorded('Tickets carry no Estimate yet')
 };
 
-const ENDED = [
-  { task: 'T-4', summary_preview: `Built the lanes. ${HOSTILE}`, not_done: 'Not done: the Map tab colours.', gotcha: 'Gotcha: idle gaps hide milestones.', check_first_pass: false },
-  { task: 'T-2', summary_preview: 'Added the loader.', not_done: '', gotcha: 'Gotcha: the ledger is read-only.', check_first_pass: true },
-  { task: 'T-1', summary_preview: 'Wrote the contract.', not_done: '', gotcha: '', check_first_pass: null }
+const ENDED_ROWS = [
+  { task: 'T-4', not_done: 'Not done: the Map tab colours.', gotcha: 'Gotcha: idle gaps hide milestones.', check_first_pass: false },
+  { task: 'T-2', not_done: null, gotcha: 'Gotcha: the ledger is read-only.', check_first_pass: true },
+  { task: 'T-1', not_done: null, gotcha: null, check_first_pass: null }
+];
+const ENDED = { total: 3, not_done: 1, gotcha: 2, check_first_pass: 1, checked: 2, rows: ENDED_ROWS };
+const TASKS = [
+  { id: 'id-4', seq: 4, summary_preview: `Built the lanes. ${HOSTILE}` },
+  { id: 'id-2', seq: 2, summary_preview: 'Added the loader.' },
+  { id: 'id-1', seq: 1, summary_preview: 'Wrote the contract.' }
 ];
 
 const segment = (kind, start, end, cause) => ({ kind, cause, start: at(start), end: at(end) });
@@ -72,7 +78,7 @@ const MILESTONES = [{ at: at(0), label: 'run created' }, { at: at(4), label: 'wa
 const FULL_VERDICT = { hours_by_state: { recorded: true, value: HOURS }, problems: PROBLEMS, went_well: WENT_WELL, how_tasks_ended: ENDED, lanes: LANES };
 const triageVerdict = overrides => ({ ...FULL_VERDICT, ...overrides });
 const partWith = (overrides = {}, state = {}) => ({
-  board: { run: { slug: 'run-board', status: 'done' }, milestones: MILESTONES, verdicts: { triage: triageVerdict(overrides) } },
+  board: { run: { slug: 'run-board', status: 'done' }, milestones: MILESTONES, tasks: TASKS, verdicts: { triage: triageVerdict(overrides) } },
   state: { run: 'run-board', mode: 'triage', board: 'verdict', chain: false, dive: [], ...state }
 });
 const page = (overrides, state) => triage.render(partWith(overrides, state), {});
@@ -159,10 +165,20 @@ test('card 4 lists every DONE summary, highlights not done and gotcha sentences 
   assert.match(card, />yes</);
   assert.match(card, />no check</);
   assert.match(card, /3<\/strong> DONE summaries/);
+  assert.ok(card.includes('Added the loader.'));
+  assert.doesNotMatch(card, /more tasks/);
+});
+
+test('card 4 counts every ended task and names the rows the board folded away', () => {
+  const card = sectionOf(page({ how_tasks_ended: { ...ENDED, total: 250, not_done: 40, gotcha: 90, check_first_pass: 7, checked: 9 } }), 'rb-triage-ended');
+  assert.match(card, /250<\/strong> DONE summaries · <strong>40<\/strong> name something not done · <strong>90<\/strong> name a gotcha/);
+  assert.match(card, /7 of 9<\/strong>/);
+  assert.match(card, /\+247 more tasks/);
 });
 
 test('card 4 says so when no task has ended', () => {
-  assert.match(sectionOf(page({ how_tasks_ended: [] }), 'rb-triage-ended'), /No task has a DONE summary yet/);
+  const none = { total: 0, not_done: 0, gotcha: 0, check_first_pass: 0, checked: 0, rows: [] };
+  assert.match(sectionOf(page({ how_tasks_ended: none }), 'rb-triage-ended'), /No task has a DONE summary yet/);
 });
 
 test('the lanes draw 1 header per lane, a dive link to each contended resource and each unit', () => {

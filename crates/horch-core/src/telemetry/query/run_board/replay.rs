@@ -343,6 +343,7 @@ pub(super) fn fan_out_groups(inputs: &[GroupInput<'_>]) -> Vec<FanOutGroup> {
                 blocked_by,
                 column: members[0].column.label.clone(),
                 tasks: members.iter().map(|m| m.task.task_id.clone()).collect(),
+                members: Vec::new(),
             };
             (members[0].task.seq, group)
         })

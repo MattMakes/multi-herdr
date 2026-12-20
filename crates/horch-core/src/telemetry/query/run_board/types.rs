@@ -18,6 +18,24 @@ fn maybe_time<S: Serializer>(t: &Option<DateTime<Utc>>, serializer: S) -> Result
     }
 }
 
+fn run_level_files<S: Serializer>(
+    files: &Fact<Vec<AllowedFile>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match files {
+        Fact::Recorded { value } => Fact::recorded(
+            value
+                .iter()
+                .filter(|f| f.task.is_none())
+                .collect::<Vec<_>>(),
+        )
+        .serialize(serializer),
+        Fact::NotRecorded { reason } => {
+            Fact::<()>::not_recorded(reason.clone()).serialize(serializer)
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fact<T> {
     Recorded { value: T },
@@ -325,6 +343,7 @@ pub struct RunBoard {
     pub batches: Vec<QueueBatch>,
     pub groups: Vec<FanOutGroup>,
     pub tasks: Vec<BoardTask>,
+    #[serde(serialize_with = "run_level_files")]
     pub run_files: Fact<Vec<AllowedFile>>,
     pub auto_spawns: Fact<Vec<String>>,
     pub auto_merge: Fact<String>,
@@ -375,17 +394,21 @@ pub struct BoardTask {
     pub title: String,
     pub kind: String,
     pub state: TaskState,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub held_kind: Option<HeldKind>,
     pub persona: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub wave: Option<i64>,
     pub batch: usize,
     pub column: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     pub reviews: Vec<String>,
     pub blocked_by: Vec<String>,
     pub own: Vec<String>,
     pub attempts: i64,
     pub summary_preview: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub record_id: Option<String>,
 }
 
@@ -405,6 +428,7 @@ pub struct FanOutGroup {
     pub blocked_by: Vec<String>,
     pub column: String,
     pub tasks: Vec<String>,
+    pub members: Vec<super::dives::GroupMember>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -492,7 +516,7 @@ pub struct TriageVerdict {
     pub hours_by_state: super::triage::HoursByState,
     pub problems: Vec<super::triage::Problem>,
     pub went_well: super::triage::WentWell,
-    pub how_tasks_ended: Vec<super::triage::TaskEnding>,
+    pub how_tasks_ended: super::triage::TaskEndings,
     pub lanes: super::triage::TimelineLanes,
 }
 
@@ -544,8 +568,13 @@ pub struct TaskDive {
     pub trail: Vec<TrailItem>,
     pub workers: Vec<DiveWorker>,
     pub steps: Vec<DiveStep>,
+    pub summary: Option<String>,
+    pub timing: super::dives::TimingSplit,
+    pub worktree: Option<super::dives::DiveWorktree>,
     pub waits: Fact<TaskWaits>,
     pub changed_files: Fact<Vec<String>>,
+    pub changed_total: Option<usize>,
+    pub own_use: Fact<super::dives::OwnUse>,
     pub conflicts: Fact<Vec<String>>,
     pub compactions: Fact<Vec<String>>,
     pub messages: Fact<Vec<String>>,
@@ -592,7 +621,11 @@ pub struct ResourceDive {
     pub run: RunHeader,
     pub path: String,
     pub scope: BoardScope,
-    pub tasks: Vec<String>,
+    pub tasks: Vec<super::dives::ResourceTask>,
+    pub causes: Vec<super::dives::DiveCause>,
+    pub remedy: Option<&'static str>,
+    pub waited_on: Vec<super::dives::WaitPair>,
+    pub hotspot: Fact<super::dives::Hotspot>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -603,6 +636,10 @@ pub struct ChainDive {
     pub run: RunHeader,
     pub id: String,
     pub tasks: Vec<String>,
+    pub items: Vec<super::dives::ChainItem>,
+    pub links: Vec<super::dives::DiveLink>,
+    pub total_wait_s: u64,
+    pub shared: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]

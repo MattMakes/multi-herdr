@@ -210,7 +210,8 @@ const chainDive = (data, part) => layout({
 
 const memberOf = board => member => ({ ...boardTaskOf(board, member.id), ...member });
 const bySeq = (left, right) => left.seq - right.seq;
-const membersOf = (group, board) => (group.members ?? group.tasks.map(id => ({ id }))).map(memberOf(board)).sort(bySeq);
+const withId = group => (id, index) => ({ ...group.members?.[index], id });
+const membersOf = (group, board) => group.tasks.map(withId(group)).map(memberOf(board)).sort(bySeq);
 const memberRow = task =>
   `<tr><td>${unitButton(task.id)}</td><td class="rb-clip">${esc(task.title)}</td><td>${esc(task.state)}</td><td class="rb-num">${seconds(task.wait_s)}</td><td class="rb-num">${seconds(task.work_s)}</td></tr>`;
 const memberTable = members => table('<th>task</th><th>title</th><th>state</th><th class="rb-num">wait</th><th class="rb-num">work</th>', members.map(memberRow).join(''));

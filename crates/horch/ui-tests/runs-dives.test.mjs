@@ -243,7 +243,7 @@ test('the Fan-out deep dive lists every member in creation order with its state 
 });
 
 test('the Fan-out deep dive shows the wait and work time of each member when the board carries them', () => {
-  const board = { ...BOARD, groups: [{ ...BOARD.groups[0], members: [{ id: 'T-4', state: 'running', wait_s: 120, work_s: 3600 }] }] };
+  const board = { ...BOARD, groups: [{ ...BOARD.groups[0], members: [{}, { state: 'running', wait_s: 120, work_s: 3600 }, {}] }] };
   const markup = dives.render(partOf(['group:G1'], null, { board }), fakeContext());
   assert.match(markup, /<td class="rb-num">2 min<\/td><td class="rb-num">1 h<\/td>/);
 });

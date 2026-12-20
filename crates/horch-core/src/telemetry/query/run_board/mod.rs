@@ -14,7 +14,7 @@ use self::types::{
 };
 
 pub mod checkin;
-mod dives;
+pub mod dives;
 mod facts;
 mod git;
 pub mod headline;
@@ -144,17 +144,11 @@ pub fn query_resource_dive(
     path: &str,
     params: &BoardParams,
 ) -> Result<ResourceDive> {
-    let (snapshot, _) = load(
-        conn,
-        run,
-        &BoardParams {
-            project_runs: 0,
-            ..params.clone()
-        },
-    )?;
+    let (snapshot, history) = load(conn, run, params)?;
     Ok(dives::resource_dive(
         &Index::new(&snapshot, params),
         path,
+        &history,
         params,
     ))
 }
@@ -219,7 +213,7 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
         milestones,
         milestones_not_recorded,
         batches: index.batches.clone(),
-        groups: index.groups.clone(),
+        groups: dives::fan_out_groups(&index),
         run_files: facts::fact_run_allowed_files(snapshot),
         auto_spawns: types::Fact::not_recorded(
             "auto spawns are not recorded in the task ledger yet",

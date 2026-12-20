@@ -400,7 +400,10 @@ fn went_well_omits_percentages_when_no_task_is_done() {
     );
     assert_eq!(went_well["best_clean_fanout"], Value::Null);
     assert_eq!(went_well["on_or_under_estimate"]["recorded"], false);
-    assert_eq!(triage["how_tasks_ended"], json!([]));
+    assert_eq!(
+        triage["how_tasks_ended"],
+        json!({"total": 0, "not_done": 0, "gotcha": 0, "check_first_pass": 0, "checked": 0, "rows": []})
+    );
 }
 
 fn fanout_run() -> (Ledger, Vec<String>) {
@@ -475,7 +478,7 @@ fn ended_run() -> Ledger {
 #[test]
 fn how_tasks_ended_skips_vacuous_sentences_and_sorts_open_items_first() {
     let triage = ended_run().triage();
-    let rows = triage["how_tasks_ended"].as_array().unwrap();
+    let rows = triage["how_tasks_ended"]["rows"].as_array().unwrap();
     let ids: Vec<&str> = rows.iter().map(|r| r["task"].as_str().unwrap()).collect();
     assert_eq!(ids, ["T-2", "T-3", "T-1", "T-4", "T-6"]);
     assert_eq!(rows[0]["not_done"], "Not done: the docs page.");
@@ -493,7 +496,12 @@ fn how_tasks_ended_skips_vacuous_sentences_and_sorts_open_items_first() {
         (rows[3]["not_done"].clone(), rows[3]["gotcha"].clone()),
         (Value::Null, Value::Null)
     );
-    assert_eq!(rows[4]["summary_preview"], "é".repeat(120));
+    let counts = &triage["how_tasks_ended"];
+    assert_eq!(
+        [&counts["total"], &counts["not_done"], &counts["gotcha"]],
+        [5, 1, 2]
+    );
+    assert_eq!([&counts["check_first_pass"], &counts["checked"]], [1, 2]);
 }
 
 #[test]
