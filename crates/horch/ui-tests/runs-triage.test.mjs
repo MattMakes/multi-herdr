@@ -117,7 +117,7 @@ test('card 1 draws an SVG bar whose segments share the full width by hours, with
   assert.ok(Math.abs(sumOf(widths) - 1000) < 0.01);
   assert.ok(Math.abs(widths[0] - 600) < 0.01);
   assert.match(card, /10 h elapsed/);
-  assert.deepEqual(missing(card, ['working', 'waiting on the operator', 'waiting on the orchestrator', 'waiting on capacity', 'waiting on a dependency', 'finished but not closed', 'cause not recorded yet', '<b>6 h</b>', '<b>2 h</b>', '<b>30 min</b>']), []);
+  assert.deepEqual(missing(card, ['working', 'waiting on the operator', 'waiting on the orchestrator', 'waiting on capacity', 'waiting on a dependency', 'finished but not closed', 'cause not recorded yet', '<b>6 h</b>', '<b>2 h</b>', '<b>30 m</b>']), []);
 });
 
 test('card 1 marks unrecorded states with a not recorded yet badge that carries its reason', () => {
@@ -281,7 +281,7 @@ const renderTriage = name => () => triage.render(triagePart(name), {});
 test('the Triage verdict renders the real active board JSON clean, with hours, went-well counts and named problems', () => {
   const html = assertCleanRender(renderTriage('board-active.json'));
   const hours = sectionOf(html, 'rb-triage-hours');
-  assert.deepEqual(missing(hours, ['5 h 10 elapsed', '<b>5 h</b>', '<b>10 min</b>']), []);
+  assert.deepEqual(missing(hours, ['5 h 10 elapsed', '<b>5 h</b>', '<b>10 m</b>']), []);
   assert.doesNotMatch(hours, />not recorded yet<\/span> *<\/p>/);
   assert.deepEqual(missing(sectionOf(html, 'rb-triage-well'), ['6 of 6', '100%', 'G1 ×3', 'Write skill', 'rust-developer']), []);
   const problems = sectionOf(html, 'rb-triage-problems');
