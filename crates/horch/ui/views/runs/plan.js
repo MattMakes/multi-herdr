@@ -1,4 +1,4 @@
-import { esc, fmtHours, notRecorded } from './format.js';
+import { esc, fmtSeconds, notRecorded } from './format.js';
 import { foldedMap } from './treemap.js';
 
 const CAUSES = {
@@ -35,7 +35,7 @@ const resourceLink = path => `<button class="rb-link" data-action="run-dive" dat
 const counted = (value, one, many) => `${value} ${plural(value, one, many)}`;
 const count = list => (list ?? []).length;
 const costLines = resource => [
-  `<strong>${esc(fmtHours(resource.wait_s))} false wait</strong>`,
+  `<strong>${esc(fmtSeconds(resource.wait_s))} false wait</strong>`,
   esc(counted(count(resource.tasks), 'task', 'tasks')),
   esc(counted(resource.overlap_pairs ?? 0, 'open overlap', 'open overlaps')),
   esc(counted(count(resource.runs), 'run', 'runs'))
@@ -64,7 +64,7 @@ const chainLabel = chain => (chain.items ?? []).join(' → ');
 const chainItem = chain =>
   `<li><button class="rb-linkable" data-action="run-dive" data-dive="${esc(chain.id)}">`
   + `<span class="rb-what">${esc(chainLabel(chain))}<span class="rb-why">shares ${esc((chain.shared_paths ?? []).join(', '))}</span></span>`
-  + `<span class="rb-v">${esc(fmtHours(chain.cost_s))}</span></button></li>`;
+  + `<span class="rb-v">${esc(fmtSeconds(chain.cost_s))}</span></button></li>`;
 const chainList = chains => chains.length ? `<div class="rb-table-box"><ol class="rb-rank">${chains.map(chainItem).join('')}</ol></div>` : `<p class="note">${NO_CHAIN}</p>`;
 const plainLine = plain => Number.isFinite(plain)
   ? `<p class="meta">${plain} ${plural(plain, 'chain', 'chains')} of 3 or more tasks ${plural(plain, 'shares', 'share')} no file. Their order is real work order, not a file conflict.</p>`

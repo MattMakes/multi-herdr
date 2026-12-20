@@ -68,6 +68,7 @@ const runNamed = (get, kind) => (slug, name, signal) => get(runPath(slug, `${kin
 const runRoutes = get => ({
   runsList: (params, signal) => get('runs', params, signal),
   runBoard: runQuery(get, 'board'),
+  runMap: runQuery(get, 'map'),
   runTask: runNamed(get, 'tasks'),
   runResource: runQuery(get, 'resource'),
   runChain: runNamed(get, 'chains'),

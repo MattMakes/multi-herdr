@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use chrono::{DateTime, Duration, Utc};
 use horch_core::telemetry::query::run_board::plan::{
-    on_the_board, plan_verdict, BoxKind, CauseTag, ChangedFiles, ContendedResource, TreemapGroup,
+    full_map, on_the_board, plan_verdict, BoxKind, CauseTag, ChangedFiles, ContendedResource, TreemapGroup,
 };
 use horch_core::telemetry::query::run_board::types::{
     BoardParams, BoardScope, DepRow, EventRow, FileRow, PlanVerdict, ProjectHistory, RunRow,
@@ -199,7 +199,7 @@ fn concurrent_owners_of_a_file_without_diffs_are_a_shared_edit_with_exact_false_
     assert_eq!(lib.remedy, "Split the file, or run 1 task first.");
     assert_eq!(
         verdict.verdict.text,
-        "1 resource and 0 exclusive or shared-checkout tasks caused 0.8 hours of false waiting in this run."
+        "1 resource and 0 exclusive or shared-checkout tasks caused 50 m of false waiting in this run."
     );
 }
 
@@ -399,7 +399,7 @@ fn project_scope_sums_a_resource_over_recent_runs_and_names_each_run() {
     assert_eq!(project.project_runs, 2);
     assert_eq!(
         project.verdict.text,
-        "1 resource and 0 exclusive or shared-checkout tasks caused 2.0 hours of false waiting across the last 2 runs of this project."
+        "1 resource and 0 exclusive or shared-checkout tasks caused 2 h of false waiting across the last 2 runs of this project."
     );
     assert_eq!(resource(&single, "lib.rs").wait_s, 3600);
     assert_eq!(resource(&capped, "lib.rs").runs, vec!["now"]);
@@ -661,4 +661,124 @@ fn the_board_keeps_the_top_resources_and_counts_the_rest() {
     assert_eq!(board.resources.len(), 20);
     assert_eq!(board.resources[..], full.resources[..20]);
     assert_eq!(board.resources[0].path, "src/f29.rs");
+}
+
+fn one_wait_on_three_paths() -> Run {
+    let mut run = run("union");
+    let own = ["a.rs", "b.rs", "c.rs"];
+    run.plain(1, &own, 0, (0, 60));
+    run.row(1).parallel = false;
+    run.plain(2, &own, 0, (60, 90));
+    run
+}
+
+#[test]
+fn the_verdict_total_counts_each_waiting_task_second_once_over_all_resources() {
+    let verdict = one_wait_on_three_paths().verdict();
+
+    assert_eq!(resource(&verdict, "a.rs").wait_s, 3600);
+    assert_eq!(resource(&verdict, EXCLUSIVE).wait_s, 3600);
+    assert_eq!(verdict.false_wait_s, 3600);
+    assert_eq!(
+        verdict.verdict.text,
+        "3 resources and 1 exclusive or shared-checkout task caused 1 h of false waiting in this run."
+    );
+}
+
+#[test]
+fn a_short_false_wait_reads_in_minutes_not_in_tenths_of_an_hour() {
+    let mut run = run("short");
+    run.plain(1, &["lib.rs"], 0, (0, 2));
+    run.plain(2, &["lib.rs"], 0, (2, 5));
+
+    let verdict = run.verdict();
+
+    assert_eq!(
+        verdict.verdict.text,
+        "1 resource and 0 exclusive or shared-checkout tasks caused 2 m of false waiting in this run."
+    );
+}
+
+#[test]
+fn cause_evidence_says_what_a_pair_count_includes_with_durations_and_plurals() {
+    let mut run = run("evidence");
+    run.plain(1, &["src/lib.rs"], 0, (0, 60));
+    run.plain(2, &["src/"], 0, (60, 90));
+    run.plain(3, &["src/lib.rs"], 0, (90, 95));
+    run.row(3).parallel = false;
+
+    let verdict = run.verdict();
+
+    let evidence = |path: &str| resource(&verdict, path).causes[0].evidence.clone();
+    assert_eq!(
+        evidence("src/lib.rs"),
+        "2 tasks own it; 3 open overlap pairs, counting tasks that own a path inside it or a folder above it; 1 h 30 false wait"
+    );
+    assert_eq!(evidence(EXCLUSIVE), "1 exclusive task; 1 h 30 false wait");
+    assert_eq!(verdict.false_wait_s, 150 * 60);
+}
+
+#[test]
+fn a_root_file_is_drawn_in_the_root_group_and_not_in_its_own_column() {
+    let mut run = run("root");
+    run.plain(1, &["CHANGELOG.md"], 0, (0, 10));
+    run.plain(2, &["justfile"], 0, (0, 10));
+    run.plain(3, &["docs/a.md"], 0, (0, 10));
+
+    let verdict = run.verdict();
+
+    let keys: Vec<&str> = verdict.treemap.iter().map(|g| g.key.as_str()).collect();
+    assert_eq!(keys, vec!["(root)", "docs/"]);
+    let root: Vec<&str> = group(&verdict, "(root)")
+        .boxes
+        .iter()
+        .map(|b| b.path.as_str())
+        .collect();
+    assert_eq!(root, vec!["CHANGELOG.md", "justfile"]);
+}
+
+#[test]
+fn a_box_label_is_the_shortest_unique_suffix_of_its_path() {
+    let mut run = run("labels");
+    let paths = [
+        "skills/a/graph/",
+        "skills/b/graph/",
+        "crates/a/graph/",
+        "docs/readme.md",
+    ];
+    for (seq, path) in (1..).zip(paths) {
+        run.plain(seq, &[path], 0, (0, 10));
+    }
+
+    let verdict = run.verdict();
+
+    let label = |key: &str, path: &str| {
+        group(&verdict, key)
+            .boxes
+            .iter()
+            .find(|b| b.path == path)
+            .map(|b| b.label.clone())
+            .unwrap()
+    };
+    assert_eq!(label("skills/", "skills/a/graph/"), "skills/a/graph/");
+    assert_eq!(label("skills/", "skills/b/graph/"), "b/graph/");
+    assert_eq!(label("crates/", "crates/a/graph/"), "crates/a/graph/");
+    assert_eq!(label("docs/", "docs/readme.md"), "readme.md");
+}
+
+#[test]
+fn the_full_map_draws_every_resource_without_shape_or_other_boxes() {
+    let run = treemap_run();
+
+    let map = full_map(
+        &run.snapshot,
+        &ProjectHistory::default(),
+        &run.changed,
+        &params(BoardScope::Run, 20),
+    );
+
+    let skills = map.treemap.iter().find(|g| g.key == "skills/").unwrap();
+    assert_eq!(skills.boxes.len(), 21);
+    assert!(skills.boxes.iter().all(|b| b.kind == BoxKind::Resource));
+    assert_eq!(skills.weight, 21);
 }

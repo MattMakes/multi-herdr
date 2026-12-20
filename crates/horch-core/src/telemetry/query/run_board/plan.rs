@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use super::facts;
+use super::headline::duration_text;
 use super::replay::{paths_overlap, seconds};
 use super::types::{
     BoardParams, BoardScope, Fact, PlanVerdict, ProjectHistory, RunSnapshot, TaskRow, TaskState,
@@ -13,6 +14,7 @@ use super::Index;
 const EXCLUSIVE_KEY: &str = "(exclusive task, parallel=0)";
 const SHARED_CHECKOUT_KEY: &str = "(shared checkout)";
 const ABSOLUTE_GROUP: &str = "(absolute paths)";
+const ROOT_GROUP: &str = "(root)";
 const SHARED_MODE: &str = "shared";
 const MIN_CHAIN_ITEMS: usize = 3;
 const DFS_EXPANSION_CAP: usize = 10_000;
@@ -146,6 +148,11 @@ pub struct TreemapGroup {
     pub folded: FoldedGroup,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ResourceMap {
+    pub treemap: Vec<TreemapGroup>,
+}
+
 pub fn plan_verdict(
     snapshot: &RunSnapshot,
     history: &ProjectHistory,
@@ -153,35 +160,79 @@ pub fn plan_verdict(
     params: &BoardParams,
 ) -> PlanVerdict {
     let index = Index::new(snapshot, params);
-    let limit = params.project_runs.clamp(1, BoardParams::MAX_PROJECT_RUNS);
-    let project_runs = (1 + history.runs.len()).min(limit);
-    let current = RunPlan::new(&index, changed);
-    let mut tallies = current.tallies.clone();
-    if params.scope == BoardScope::Project {
-        for snapshot in history.runs.iter().take(project_runs - 1) {
-            let other_run = RunPlan::new(&Index::new(snapshot, params), changed).tallies;
-            tallies.extend(other_run.into_iter().map(|t| Tally { chain: None, ..t }));
-        }
-    }
-    let all = classify_all(merge(tallies));
-    let mut resources: Vec<ContendedResource> =
-        all.iter().filter(|r| r.is_contended()).cloned().collect();
+    let survey = Survey::new(&index, history, changed, params);
+    let mut resources: Vec<ContendedResource> = survey
+        .all
+        .iter()
+        .filter(|r| r.is_contended())
+        .cloned()
+        .collect();
     resources.sort_by(|a, b| {
         (b.wait_s, b.overlap_pairs, &a.path).cmp(&(a.wait_s, a.overlap_pairs, &b.path))
     });
     let runs_counted = match params.scope {
         BoardScope::Run => 1,
-        BoardScope::Project => project_runs,
+        BoardScope::Project => survey.project_runs,
     };
     PlanVerdict {
-        verdict: sentence(&resources, runs_counted),
-        project_runs,
-        treemap: treemap(&all, &TaskLooks::new(&index)),
+        verdict: sentence(&resources, runs_counted, survey.false_wait_s),
+        project_runs: survey.project_runs,
+        false_wait_s: survey.false_wait_s,
+        treemap: treemap(&survey.all, &TaskLooks::new(&index), BOX_CAP),
         resources_total: resources.len(),
         resources,
-        chains: current.chains,
-        plain_chains: current.plain_chains,
-        longest_chain: current.longest_chain,
+        chains: survey.current.chains,
+        plain_chains: survey.current.plain_chains,
+        longest_chain: survey.current.longest_chain,
+    }
+}
+
+pub fn full_map(
+    snapshot: &RunSnapshot,
+    history: &ProjectHistory,
+    changed: &ChangedFiles,
+    params: &BoardParams,
+) -> ResourceMap {
+    let index = Index::new(snapshot, params);
+    let survey = Survey::new(&index, history, changed, params);
+    ResourceMap {
+        treemap: treemap(&survey.all, &TaskLooks::new(&index), usize::MAX),
+    }
+}
+
+struct Survey {
+    current: RunPlan,
+    all: Vec<ContendedResource>,
+    project_runs: usize,
+    false_wait_s: u64,
+}
+
+impl Survey {
+    fn new(
+        index: &Index<'_>,
+        history: &ProjectHistory,
+        changed: &ChangedFiles,
+        params: &BoardParams,
+    ) -> Survey {
+        let limit = params.project_runs.clamp(1, BoardParams::MAX_PROJECT_RUNS);
+        let project_runs = (1 + history.runs.len()).min(limit);
+        let current = RunPlan::new(index, changed);
+        let mut tallies = current.tallies.clone();
+        let mut false_wait_s = current.false_wait_s;
+        if params.scope == BoardScope::Project {
+            for snapshot in history.runs.iter().take(project_runs - 1) {
+                let other_run = RunPlan::new(&Index::new(snapshot, params), changed);
+                false_wait_s += other_run.false_wait_s;
+                let tallies_of_run = other_run.tallies.into_iter();
+                tallies.extend(tallies_of_run.map(|t| Tally { chain: None, ..t }));
+            }
+        }
+        Survey {
+            all: classify_all(merge(tallies)),
+            current,
+            project_runs,
+            false_wait_s,
+        }
     }
 }
 
@@ -198,7 +249,7 @@ impl ContendedResource {
     }
 }
 
-fn sentence(resources: &[ContendedResource], runs: usize) -> VerdictLine {
+fn sentence(resources: &[ContendedResource], runs: usize, false_wait_s: u64) -> VerdictLine {
     let place = if runs == 1 {
         "in this run".to_string()
     } else {
@@ -216,13 +267,12 @@ fn sentence(resources: &[ContendedResource], runs: usize) -> VerdictLine {
         .filter(|r| r.synthetic)
         .map(|r| r.tasks.len())
         .sum();
-    let wait_s: u64 = waiting.iter().map(|r| r.wait_s).sum();
     VerdictLine {
         text: format!(
-            "{paths} {} and {tasks} exclusive or shared-checkout {} caused {} hours of false waiting {place}.",
+            "{paths} {} and {tasks} exclusive or shared-checkout {} caused {} of false waiting {place}.",
             plural(paths, "resource", "resources"),
             plural(tasks, "task", "tasks"),
-            tenths_of_hours(wait_s),
+            duration_text(false_wait_s),
         ),
     }
 }
@@ -235,9 +285,8 @@ fn plural(count: usize, one: &'static str, many: &'static str) -> &'static str {
     }
 }
 
-fn tenths_of_hours(seconds: u64) -> String {
-    let tenths = (seconds * 10 + 1800) / 3600;
-    format!("{}.{}", tenths / 10, tenths % 10)
+fn counted(count: usize, one: &'static str, many: &'static str) -> String {
+    format!("{count} {}", plural(count, one, many))
 }
 
 #[derive(Debug, Clone)]
@@ -304,9 +353,17 @@ fn classify(tally: Tally) -> ContendedResource {
 
 fn causes(tally: &Tally) -> Vec<Cause> {
     if let Some(tag) = tally.synthetic {
+        let (one, many) = match tag {
+            CauseTag::SharedCheckout => ("shared-checkout task", "shared-checkout tasks"),
+            _ => ("exclusive task", "exclusive tasks"),
+        };
         return vec![Cause {
             tag,
-            evidence: format!("{} tasks waited {} s", tally.tasks.len(), tally.wait_s),
+            evidence: format!(
+                "{}; {}",
+                counted(tally.tasks.len(), one, many),
+                false_wait_text(tally.wait_s)
+            ),
         }];
     }
     let found: Vec<Cause> = [
@@ -323,12 +380,24 @@ fn causes(tally: &Tally) -> Vec<Cause> {
     vec![Cause {
         tag: CauseTag::SharedEdit,
         evidence: format!(
-            "{} tasks own it; {} open overlap pairs; {} s false wait",
+            "{} {}; {}, counting tasks that own a path inside it or a folder above it; {}",
             tally.tasks.len(),
-            tally.overlap_pairs,
-            tally.wait_s
+            plural(tally.tasks.len(), "task owns it", "tasks own it"),
+            counted(
+                usize::try_from(tally.overlap_pairs).unwrap_or(usize::MAX),
+                "open overlap pair",
+                "open overlap pairs"
+            ),
+            false_wait_text(tally.wait_s)
         ),
     }]
+}
+
+fn false_wait_text(wait_s: u64) -> String {
+    match wait_s {
+        0 => "no false wait".to_string(),
+        wait_s => format!("{} false wait", duration_text(wait_s)),
+    }
 }
 
 fn append_collision(tally: &Tally) -> Option<Cause> {
@@ -338,8 +407,9 @@ fn append_collision(tally: &Tally) -> Option<Cause> {
     collides.then(|| Cause {
         tag: CauseTag::AppendCollision,
         evidence: format!(
-            "{} flow items own it; median {} files changed per task",
+            "{} {}; median {} files changed per task",
             tally.flow_items,
+            plural(tally.flow_items, "flow item owns it", "flow items own it"),
             median.text()
         ),
     })
@@ -398,6 +468,7 @@ struct RunPlan {
     chains: Vec<SerialChain>,
     plain_chains: usize,
     longest_chain: Vec<String>,
+    false_wait_s: u64,
 }
 
 impl RunPlan {
@@ -406,13 +477,16 @@ impl RunPlan {
         let links = facts.flow_links();
         let chains = serial_chains(&links);
         let plain_chains = plain_chain_count(&links);
-        let mut tallies = facts.path_tallies(&chains);
+        let owners = facts.owners();
+        let overlapping = RunFacts::overlapping_owners(&owners);
+        let mut tallies = facts.path_tallies(&owners, &overlapping, &chains);
         tallies.extend(facts.synthetic_tallies());
         RunPlan {
             tallies,
             chains,
             plain_chains,
             longest_chain: facts.longest_chain(),
+            false_wait_s: facts.false_wait_total(&overlapping),
         }
     }
 }
@@ -429,6 +503,10 @@ struct Timing {
 }
 
 impl Timing {
+    fn can_wait(&self) -> bool {
+        self.ready.is_some_and(|ready| ready < self.wait_end)
+    }
+
     fn false_wait(&self, holders: &[&Timing]) -> u64 {
         let Some(ready) = self.ready.filter(|r| *r < self.wait_end) else {
             return 0;
@@ -631,8 +709,8 @@ fn ancestors_of<'a>(
     found
 }
 
-impl RunFacts<'_> {
-    fn path_tallies(&self, chains: &[SerialChain]) -> Vec<Tally> {
+impl<'a> RunFacts<'a> {
+    fn owners(&self) -> BTreeMap<&'a str, Vec<&'a str>> {
         let mut owners: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for task in &self.work {
             for path in self.own(&task.task_id) {
@@ -640,17 +718,33 @@ impl RunFacts<'_> {
             }
         }
         owners
-            .iter()
-            .map(|(path, direct)| {
-                let overlapping: Vec<&str> = owners
+    }
+
+    fn overlapping_owners(
+        owners: &BTreeMap<&'a str, Vec<&'a str>>,
+    ) -> BTreeMap<&'a str, Vec<&'a str>> {
+        owners
+            .keys()
+            .map(|path| {
+                let overlapping: BTreeSet<&str> = owners
                     .iter()
                     .filter(|(other, _)| paths_overlap(path, other))
                     .flat_map(|(_, tasks)| tasks.iter().copied())
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
                     .collect();
-                self.path_tally(path, direct, &overlapping, chains)
+                (*path, overlapping.into_iter().collect())
             })
+            .collect()
+    }
+
+    fn path_tallies(
+        &self,
+        owners: &BTreeMap<&'a str, Vec<&'a str>>,
+        overlapping: &BTreeMap<&'a str, Vec<&'a str>>,
+        chains: &[SerialChain],
+    ) -> Vec<Tally> {
+        owners
+            .iter()
+            .map(|(path, direct)| self.path_tally(path, direct, &overlapping[path], chains))
             .collect()
     }
 
@@ -751,6 +845,41 @@ impl RunFacts<'_> {
         .into_iter()
         .flatten()
         .collect()
+    }
+
+    fn false_wait_total(&self, overlapping: &BTreeMap<&str, Vec<&'a str>>) -> u64 {
+        let all: Vec<&str> = self.work.iter().map(|t| t.task_id.as_str()).collect();
+        let exclusive = self.tasks_where(|t| !t.parallel);
+        let shared = self.tasks_where(|t| t.worktree_mode == SHARED_MODE);
+        let mut total = 0;
+        for task in &self.work {
+            let timing = &self.timing[task.task_id.as_str()];
+            if !timing.can_wait() {
+                continue;
+            }
+            let mut holders: BTreeSet<&str> = self
+                .own(&task.task_id)
+                .iter()
+                .filter_map(|path| overlapping.get(path))
+                .flatten()
+                .copied()
+                .collect();
+            holders.extend(if task.parallel { &exclusive } else { &all });
+            if task.worktree_mode == SHARED_MODE {
+                holders.extend(&shared);
+            }
+            let holders: Vec<&str> = holders.into_iter().collect();
+            total += timing.false_wait(&self.timings(&holders, &task.task_id));
+        }
+        total
+    }
+
+    fn tasks_where(&self, keep: impl Fn(&TaskRow) -> bool) -> Vec<&'a str> {
+        self.work
+            .iter()
+            .filter(|t| keep(t))
+            .map(|t| t.task_id.as_str())
+            .collect()
     }
 
     fn synthetic(&self, key: &str, tag: CauseTag, tasks: &[&str], wait_s: u64) -> Option<Tally> {
@@ -1025,16 +1154,21 @@ fn friction_event_tasks<'i, 'a>(index: &'i Index<'a>) -> impl Iterator<Item = &'
     })
 }
 
-fn treemap(resources: &[ContendedResource], looks: &TaskLooks<'_>) -> Vec<TreemapGroup> {
+fn treemap(
+    resources: &[ContendedResource],
+    looks: &TaskLooks<'_>,
+    box_cap: usize,
+) -> Vec<TreemapGroup> {
     let mut groups: BTreeMap<String, Vec<&ContendedResource>> = BTreeMap::new();
     for resource in resources.iter().filter(|r| !r.tasks.is_empty()) {
         groups.entry(top_of(resource)).or_default().push(resource);
     }
     let mut groups: Vec<TreemapGroup> = groups
         .into_iter()
-        .map(|(key, children)| treemap_group(key, children, looks))
+        .map(|(key, children)| treemap_group(key, children, looks, box_cap))
         .collect();
     groups.sort_by(|a, b| b.weight.cmp(&a.weight).then_with(|| a.key.cmp(&b.key)));
+    label_by_shortest_unique_suffix(&mut groups);
     groups
 }
 
@@ -1048,19 +1182,57 @@ fn top_of(resource: &ContendedResource) -> String {
     }
     match path.split_once('/') {
         Some((first, _)) => format!("{first}/"),
-        None => path.to_string(),
+        None if resource.folder => format!("{path}/"),
+        None => ROOT_GROUP.to_string(),
     }
+}
+
+fn label_by_shortest_unique_suffix(groups: &mut [TreemapGroup]) {
+    let resource_boxes = || {
+        groups
+            .iter()
+            .flat_map(|g| g.boxes.iter())
+            .filter(|b| b.kind == BoxKind::Resource)
+    };
+    let mut suffix_count: BTreeMap<String, usize> = BTreeMap::new();
+    for resource_box in resource_boxes() {
+        for suffix in suffixes(&resource_box.path) {
+            *suffix_count.entry(suffix).or_default() += 1;
+        }
+    }
+    for resource_box in groups
+        .iter_mut()
+        .flat_map(|g| g.boxes.iter_mut())
+        .filter(|b| b.kind == BoxKind::Resource)
+    {
+        resource_box.label = suffixes(&resource_box.path)
+            .into_iter()
+            .find(|suffix| suffix_count[suffix] == 1)
+            .unwrap_or_else(|| resource_box.path.clone());
+    }
+}
+
+fn suffixes(path: &str) -> Vec<String> {
+    let folder_mark = if path.ends_with('/') { "/" } else { "" };
+    let segments: Vec<&str> = path.trim_end_matches('/').split('/').collect();
+    (1..=segments.len())
+        .map(|count| {
+            let suffix = segments[segments.len() - count..].join("/");
+            format!("{suffix}{folder_mark}")
+        })
+        .collect()
 }
 
 fn treemap_group(
     key: String,
     mut children: Vec<&ContendedResource>,
     looks: &TaskLooks<'_>,
+    box_cap: usize,
 ) -> TreemapGroup {
     children.sort_by(|a, b| {
         (b.wait_s, b.tasks.len(), &a.path).cmp(&(a.wait_s, a.tasks.len(), &b.path))
     });
-    let rest = children.split_off(children.len().min(BOX_CAP));
+    let rest = children.split_off(children.len().min(box_cap));
     let mut boxes: Vec<TreemapBox> = children
         .into_iter()
         .map(|r| resource_box(r, looks))
@@ -1080,22 +1252,13 @@ fn treemap_group(
 fn resource_box(resource: &ContendedResource, looks: &TaskLooks<'_>) -> TreemapBox {
     let mut resource_box = combined_box(
         resource.path.clone(),
-        last_segment(&resource.path),
+        resource.path.clone(),
         BoxKind::Resource,
         &[resource],
         looks,
     );
     resource_box.break_down_first = resource.break_down_first;
     resource_box
-}
-
-fn last_segment(path: &str) -> String {
-    let trimmed = path.trim_end_matches('/');
-    match trimmed.rsplit('/').next().filter(|name| !name.is_empty()) {
-        Some(name) if path.ends_with('/') => format!("{name}/"),
-        Some(name) => name.to_string(),
-        None => path.to_string(),
-    }
 }
 
 fn rest_boxes(

@@ -472,6 +472,7 @@
         "text": "No task waited on a resource that another task held in this run."
       },
       "project_runs": 1,
+      "false_wait_s": 0,
       "resources_total": 1,
       "resources": [
         {
@@ -491,7 +492,7 @@
           "causes": [
             {
               "tag": "shared_edit",
-              "evidence": "2 tasks own it; 1 open overlap pairs; 0 s false wait"
+              "evidence": "2 tasks own it; 1 open overlap pair, counting tasks that own a path inside it or a folder above it; no false wait"
             }
           ],
           "remedy": "Split the file, or run 1 task first.",

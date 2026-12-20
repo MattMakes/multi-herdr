@@ -5,7 +5,8 @@ use horch_core::taskledger::runs::{self, NewRun};
 use horch_core::taskledger::Store;
 use horch_core::telemetry::query::run_board::types::BoardParams;
 use horch_core::telemetry::query::run_board::{
-    query_chain_dive, query_resource_dive, query_run_board, query_run_list, query_task_dive,
+    query_chain_dive, query_resource_dive, query_run_board, query_run_list, query_run_map,
+    query_task_dive,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -18,9 +19,10 @@ const CHAINED: &str = "src/core.rs";
 const FIXTURE_ROOT: &str = "/repo";
 const TASK_ID_MIDDLE: &str = "-0000-4000-8000-";
 
-const FIXTURES: [&str; 8] = [
+const FIXTURES: [&str; 9] = [
     "runs.json",
     "board-active.json",
+    "map-active.json",
     "board-closed.json",
     "task-T-8.json",
     "task-T-9.json",
@@ -260,7 +262,7 @@ impl Ledger {
         let store = Store::open_read_only(&self.dir.path().join("ledger.sqlite3")).unwrap();
         let conn = store.conn();
         let p = params();
-        let pairs: [(&str, String); 8] = [
+        let pairs: [(&str, String); 9] = [
             (
                 "runs.json",
                 self.normalize(pretty(&query_run_list(conn, None, p.now).unwrap())),
@@ -268,6 +270,10 @@ impl Ledger {
             (
                 "board-active.json",
                 self.normalize(pretty(&query_run_board(conn, ACTIVE, &p).unwrap())),
+            ),
+            (
+                "map-active.json",
+                self.normalize(pretty(&query_run_map(conn, ACTIVE, &p).unwrap())),
             ),
             (
                 "board-closed.json",

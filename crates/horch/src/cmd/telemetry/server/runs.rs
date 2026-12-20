@@ -12,7 +12,8 @@ use horch_core::telemetry::query::run_board::types::{
     BoardParams, BoardScope, RunList, SCHEMA_VERSION,
 };
 use horch_core::telemetry::query::run_board::{
-    query_chain_dive, query_resource_dive, query_run_board, query_run_list, query_task_dive,
+    query_chain_dive, query_resource_dive, query_run_board, query_run_list, query_run_map,
+    query_task_dive,
     RunBoardMiss,
 };
 use rusqlite::Connection;
@@ -64,6 +65,7 @@ enum Target {
 enum Route {
     List,
     Board(String),
+    Map(String),
     Task(String, String),
     Resource(String, String),
     Chain(String, String),
@@ -143,6 +145,7 @@ fn parse_target(rest: &str) -> Option<Target> {
     let route = match parts.get(1..)? {
         [view] if view == "file" => return Some(Target::File(slug)),
         [view] if view == "board" => Route::Board(slug),
+        [view] if view == "map" => Route::Map(slug),
         [view] if view == "resource" => Route::Resource(slug, String::new()),
         [view, task] if view == "tasks" => Route::Task(slug, task.clone()),
         [view, chain] if view == "chains" => Route::Chain(slug, chain.clone()),
@@ -206,6 +209,7 @@ fn answer(
             json(with_live_orchestrators(list, source.live))
         }
         Route::Board(slug) => json(query_run_board(conn, slug, params)?),
+        Route::Map(slug) => json(query_run_map(conn, slug, params)?),
         Route::Task(slug, task) => json(query_task_dive(conn, slug, task, params)?),
         Route::Resource(slug, path) => json(query_resource_dive(conn, slug, path, params)?),
         Route::Chain(slug, chain) => json(query_chain_dive(conn, slug, chain, params)?),
@@ -223,6 +227,7 @@ fn without_ledger(route: &Route, now: DateTime<Utc>) -> Result<serde_json::Value
             pre_run_ideas: Vec::new(),
         }),
         Route::Board(run)
+        | Route::Map(run)
         | Route::Task(run, _)
         | Route::Resource(run, _)
         | Route::Chain(run, _) => Err(RunBoardMiss::NoRun { run: run.clone() }.into()),
@@ -282,7 +287,7 @@ impl Query {
                 })?,
         };
         let project_runs = match route {
-            Route::Board(_) => project_runs,
+            Route::Board(_) | Route::Map(_) => project_runs,
             _ => 0,
         };
         Ok(BoardParams {
@@ -407,6 +412,15 @@ mod tests {
         assert_eq!(body["run"]["branch"], "fleet/board");
         assert_eq!(body["tasks"][0]["title"], "alpha");
         assert_eq!(body["tasks"][0]["state"], "queued");
+    }
+
+    #[test]
+    fn get_map_serves_the_resource_map_of_a_run_and_404_for_an_unknown_run() {
+        let f = fixture(true);
+        let (status, body) = call(&f, "/api/runs/board/map", "scope=project");
+        assert_eq!(status, 200);
+        assert_eq!(body["treemap"], serde_json::json!([]));
+        assert_eq!(call(&f, "/api/runs/nope/map", "").0, 404);
     }
 
     #[test]

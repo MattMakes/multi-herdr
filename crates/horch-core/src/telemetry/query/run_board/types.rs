@@ -535,6 +535,7 @@ pub struct TriageVerdict {
 pub struct PlanVerdict {
     pub verdict: super::plan::VerdictLine,
     pub project_runs: usize,
+    pub false_wait_s: u64,
     pub resources_total: usize,
     pub resources: Vec<super::plan::ContendedResource>,
     pub chains: Vec<super::plan::SerialChain>,

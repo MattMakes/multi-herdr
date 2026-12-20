@@ -925,9 +925,10 @@
     },
     "plan": {
       "verdict": {
-        "text": "1 resource and 0 exclusive or shared-checkout tasks caused 2.5 hours of false waiting in this run."
+        "text": "1 resource and 0 exclusive or shared-checkout tasks caused 2 h 30 of false waiting in this run."
       },
       "project_runs": 2,
+      "false_wait_s": 9000,
       "resources_total": 2,
       "resources": [
         {
@@ -948,7 +949,7 @@
           "causes": [
             {
               "tag": "shared_edit",
-              "evidence": "3 tasks own it; 3 open overlap pairs; 9000 s false wait"
+              "evidence": "3 tasks own it; 3 open overlap pairs, counting tasks that own a path inside it or a folder above it; 2 h 30 false wait"
             }
           ],
           "remedy": "Split the file, or run 1 task first.",

@@ -50,7 +50,7 @@
   "causes": [
     {
       "name": "shared_edit",
-      "evidence": "3 tasks own it; 3 open overlap pairs; 9000 s false wait",
+      "evidence": "3 tasks own it; 3 open overlap pairs, counting tasks that own a path inside it or a folder above it; 2 h 30 false wait",
       "remedy": "Split the file, or run 1 task first."
     }
   ],

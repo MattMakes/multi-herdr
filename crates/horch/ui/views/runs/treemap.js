@@ -1,4 +1,4 @@
-import { esc, fmtHours } from './format.js';
+import { esc, fmtSeconds } from './format.js';
 
 const WIDTH = 960;
 const HEIGHTS = { verdict: 300, map: 420 };
@@ -15,7 +15,7 @@ const LIVE_ORDER = ['held', 'running', 'landing', 'queued', 'future', 'done', 'c
 const WAIT_STEPS = [1, 1800, 7200];
 const FRICTION_STEPS = [Number.MIN_VALUE, 0.25, 0.5];
 const HEAT_LEGENDS = {
-  plan: ['No false wait', 'Under 30 min', '30 min to 2 h', '2 h or more'],
+  plan: ['No false wait', 'Under 30 m', '30 m to 2 h', '2 h or more'],
   triage: ['No friction sign', 'Under 25 % of tasks', '25 to 50 %', '50 % or more']
 };
 const MAP_TITLES = {
@@ -96,7 +96,7 @@ const sorted = items => [...items].sort(byWeight);
 const areaWeight = item => Math.sqrt(item.weight);
 const groupWeight = group => total(group.items.map(areaWeight));
 const byGroupWeight = (left, right) => groupWeight(right) - groupWeight(left);
-const hasHeader = (group, rect) => group.items.length > 1 && rect.h >= HEADER_MIN_HEIGHT;
+const hasHeader = (group, rect) => rect.h >= HEADER_MIN_HEIGHT;
 const bodyOf = (group, rect) => hasHeader(group, rect) ? { ...rect, y: rect.y + HEADER, h: rect.h - HEADER } : rect;
 const placedItem = ([item, rect]) => ({ item, rect });
 
@@ -143,7 +143,7 @@ function mixBar(box, rect) {
 }
 
 const godNote = box => box.break_down_first ? ' · break down first' : '';
-const boxText = box => `${box.path}: ${fmtHours(box.wait_s)} false wait${godNote(box)}`;
+const boxText = box => `${box.path}: ${fmtSeconds(box.wait_s)} false wait${godNote(box)}`;
 const godClass = box => box.break_down_first ? ' rb-box-god' : '';
 const quietClass = (box, look) => look.dimQuiet && !isHot(box) ? ' rb-box-folded' : '';
 const boxClass = (box, look) => `rb-box rb-hit ${look.fill(box)}${godClass(box)}${quietClass(box, look)}`;
@@ -190,15 +190,22 @@ export function foldedMap(part) {
   return picture('Resource map · false-wait heat, quiet folders folded', 'plan', withGroups(groups, draw));
 }
 
+const fullGroupsOf = part => part.mapData?.treemap ?? groupsOf(part);
+
 function render(part) {
-  const groups = groupsOf(part);
+  const groups = fullGroupsOf(part);
   const mode = part.state.mode;
   const draw = () => svg(groups.map(openGroup), HEIGHTS.map, mapLook(mode), MAP_TITLES[mode] ?? MAP_TITLES.plan);
   return picture(MAP_TITLES[mode] ?? MAP_TITLES.plan, mode, withGroups(groups, draw));
 }
 
+const showsMap = part => part.state.board === 'map' && !part.state.dive.length;
+const mapParams = state => ({ scope: state.scope, as_of: state.as_of });
+const noMap = () => null;
+const load = (part, ctx, signal) => showsMap(part) ? ctx.api.runMap(part.state.run, mapParams(part.state), signal).catch(noMap) : Promise.resolve(null);
+
 const unfoldKeys = ctx => ctx.state.runs.unfold ?? [];
 const unfold = (element, ctx) => ctx.setRuns({ unfold: [...new Set([...unfoldKeys(ctx), element.dataset.key])] }, { push: true });
 const refold = (element, ctx) => ctx.setRuns({ unfold: unfoldKeys(ctx).filter(key => key !== element.dataset.key) }, { push: true });
 
-export default { render, actions: { 'run-unfold': unfold, 'run-refold': refold } };
+export default { render, load, actions: { 'run-unfold': unfold, 'run-refold': refold } };

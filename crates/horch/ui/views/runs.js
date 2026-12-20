@@ -66,7 +66,8 @@ const listOf = (store, ctx) => store.list ? Promise.resolve(store.list) : reques
 async function fetchBoard(ctx, list, signal) {
   const state = resolve(ctx.state.runs, list, ctx.storage);
   const part = { list, state, ...await boardOf(ctx, list, state, signal) };
-  return { ...part, diveData: await diveOf(part, ctx, signal) };
+  const [diveData, mapData] = await Promise.all([diveOf(part, ctx, signal), part.board ? treemap.load(part, ctx, signal) : null]);
+  return { ...part, diveData, mapData };
 }
 
 const fetchAll = async (store, ctx, signal) => fetchBoard(ctx, await listOf(store, ctx), signal);

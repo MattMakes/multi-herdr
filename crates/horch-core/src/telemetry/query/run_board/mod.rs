@@ -140,6 +140,20 @@ pub fn query_run_board(conn: &Connection, run: &str, params: &BoardParams) -> Re
     Ok(board(&snapshot, &history, params))
 }
 
+pub fn query_run_map(
+    conn: &Connection,
+    run: &str,
+    params: &BoardParams,
+) -> Result<plan::ResourceMap> {
+    let (snapshot, history) = load(conn, run, params)?;
+    Ok(plan::full_map(
+        &snapshot,
+        &history,
+        &plan::ChangedFiles::new(),
+        params,
+    ))
+}
+
 pub fn query_task_dive(
     conn: &Connection,
     run: &str,
