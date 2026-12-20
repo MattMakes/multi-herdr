@@ -42,6 +42,17 @@ RUNNER_TAG = "APP_RECREATE_RUN_ID"
 RUN_FILES = ["cwd", "mark-allow", "mark-deny", "run.json", "stderr.log", "stdout.log", "tmp"]
 
 
+def wait_for_zombie(pid: int, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    state = ""
+    while time.monotonic() < deadline:
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        if state.startswith("Z"):
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"pid {pid} is not a zombie after {timeout} s: last ps state {state!r}")
+
+
 def probe() -> dict:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("APP_RECREATE_", "SKILL_INTAKE_"))}
     r = subprocess.run([sys.executable, "-I", "-B", str(RECREATE), "observe-run", "--probe"],
@@ -770,7 +781,7 @@ class RunnerTests(RecreateCase):
     def test_a_leader_that_exits_after_the_probe_is_not_a_cleanup_error(self) -> None:
         proc = subprocess.Popen(["/usr/bin/true"], process_group=0)
         self.addCleanup(proc.wait)
-        os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
+        wait_for_zombie(proc.pid)
         real, stale = runner._group_gone, [False]
         with mock.patch.object(runner, "_group_gone", lambda p: stale.pop() if stale else real(p)):
             signals, error = runner._signal_group(proc)

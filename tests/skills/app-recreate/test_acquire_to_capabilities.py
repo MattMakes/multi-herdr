@@ -333,6 +333,17 @@ def quarantine_files(c: Path) -> list[Path]:
     return [p for p in (c / "quarantine").rglob("*") if p.is_file()]
 
 
+def wait_for_zombie(pid: int, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    state = ""
+    while time.monotonic() < deadline:
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        if state.startswith("Z"):
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"pid {pid} is not a zombie after {timeout} s: last ps state {state!r}")
+
+
 class RecordedPopen:
     def __init__(self) -> None:
         self.real = subprocess.Popen
@@ -449,7 +460,7 @@ class GitAcquisitionTest(RecreateTestCase):
         from intakelib.recreate import acquire_app
 
         proc = subprocess.Popen(["/usr/bin/true"], process_group=0)
-        os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
+        wait_for_zombie(proc.pid)
         acquire_app._stop_group(proc)
         self.assertEqual(proc.returncode, 0)
 
