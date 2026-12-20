@@ -9,18 +9,20 @@ const MIN_BAR = 8;
 const BAR_RANGE = 34;
 const LABEL_MIN_WIDTH = 14;
 const STATE_ORDER = ['held', 'running', 'landing', 'queued', 'future', 'done', 'cancelled'];
+const WAVE_LANDED = /^wave (\d+) landed$/;
 
 const render = part => part.board.tasks?.length ? picture(part.board, replayTime(part)) : '';
 
 const picture = (board, asOf) => {
   const columns = columnsOf(board);
   const layout = { columnWidth: (WIDTH - 2 * LEFT) / columns.length, tallest: Math.max(...columns.map(taskCount)) };
+  const place = placement(board.milestones ?? [], columns, layout);
   return `<div class="rb-picture"><p class="rb-picture-title">Flow strip <span class="meta">queue batches, then wave or blocked-by depth</span></p>`
     + `<svg class="rb-svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="group" aria-label="Flow strip of the run">`
-    + `${columns.map(drawColumn(layout)).join('')}${batchRules(columns, layout)}${milestones(board.milestones ?? [], columns, layout, asOf)}${asOfMarker(asOf, columns, layout)}</svg></div>`;
+    + `${columns.map(drawColumn(layout)).join('')}${batchRules(columns, layout)}${milestones(board.milestones ?? [], place, asOf)}${asOfMarker(asOf, place)}</svg></div>`;
 };
 
-const replayTime = part => part.board.as_of || part.state.as_of || '';
+const replayTime = part => part.board.as_of || part.state.as_of || part.board.verdicts?.checkin?.flow_strip?.as_of || part.board.generated_at || '';
 const taskCount = column => column.tasks.length;
 const timeOf = text => Date.parse(text);
 
@@ -46,12 +48,10 @@ const newColumn = placed => ({ batch: placed.batch.index, batchLabel: placed.bat
 const addToColumn = (columns, placed) => columns.set(columnKey(placed), withTask(columns.get(columnKey(placed)) ?? newColumn(placed), placed.task));
 const withItems = titles => column => ({ ...column, items: flowItems(column.tasks, titles) });
 
-const columnStart = column => Math.min(...column.tasks.map(task => timeOf(task.created_at)).filter(Number.isFinite));
-
 const itemKey = task => task.group ?? task.id;
 const newItem = (task, titles) => task.group
-  ? { id: task.group, kind: 'group', title: titles.get(task.group) ?? '', tasks: [] }
-  : { id: task.id, kind: 'task', title: task.title, tasks: [] };
+  ? { id: task.group, label: task.group, kind: 'group', title: titles.get(task.group) ?? '', tasks: [] }
+  : { id: task.id, label: task.label ?? task.id, kind: 'task', title: task.title, tasks: [] };
 const addToItem = titles => (items, task) => items.set(itemKey(task), withTask(items.get(itemKey(task)) ?? newItem(task, titles), task));
 const flowItems = (tasks, titles) => [...tasks.reduce(addToItem(titles), new Map()).values()].map(withState).sort(byState);
 
@@ -78,7 +78,7 @@ const markBox = (column, box) => (item, index, items) =>
 const stackedMarks = (column, box) => column.items.map((item, index, items) => flowMark(item, markBox(column, box)(item, index, items))).join('');
 
 const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
-const itemName = item => item.kind === 'group' ? `${item.id} ${item.title} · ${plural(item.tasks.length, 'task')}` : `${item.id} ${item.title}`;
+const itemName = item => item.kind === 'group' ? `${item.label} ${item.title} · ${plural(item.tasks.length, 'task')}` : `${item.label} ${item.title}`;
 const itemLabel = item => `${itemName(item)} · ${item.state}`;
 const rounded = value => Math.round(value * 10) / 10;
 
@@ -93,17 +93,29 @@ const startsBatch = (column, index, columns) => index > 0 && columns[index - 1].
 const batchRule = layout => index => `<line class="rb-lane-rule" x1="${rounded(columnX(layout, index))}" x2="${rounded(columnX(layout, index))}" y1="${TOP - 4}" y2="${BAR_FLOOR + 14}"/>`;
 const batchRules = (columns, layout) => columns.map((column, index) => startsBatch(column, index, columns) ? index : -1).filter(index => index >= 0).map(batchRule(layout)).join('');
 
-const reachedColumn = at => column => columnStart(column) >= at;
-const indexOrEnd = (index, columns) => index < 0 ? columns.length : index;
-const xAt = (columns, layout, at) => rounded(columnX(layout, indexOrEnd(columns.findIndex(reachedColumn(at)), columns)));
+const waveColumn = (columns, label) => columns.findIndex(column => column.label === `W${WAVE_LANDED.exec(label)?.[1]}`);
+const waveX = (columns, layout) => milestone => {
+  const index = waveColumn(columns, milestone.label);
+  return index < 0 ? null : rounded(columnX(layout, index + 1));
+};
+const anchorOf = xOf => milestone => ({ at: timeOf(milestone.at), x: xOf(milestone) });
+const hasX = anchor => anchor.x !== null;
+const furthestBefore = at => (x, anchor) => anchor.at <= at ? Math.max(x, anchor.x) : x;
+const xAtTime = anchors => at => anchors.reduce(furthestBefore(at), LEFT);
 
-const groupByX = (columns, layout) => (byX, milestone) => {
-  const x = xAt(columns, layout, timeOf(milestone.at));
+function placement(list, columns, layout) {
+  const xOf = waveX(columns, layout);
+  const atTime = xAtTime(list.map(anchorOf(xOf)).filter(hasX));
+  return { atTime, ofMilestone: milestone => xOf(milestone) ?? atTime(timeOf(milestone.at)) };
+}
+
+const groupByX = place => (byX, milestone) => {
+  const x = place.ofMilestone(milestone);
   return byX.set(x, [...(byX.get(x) ?? []), milestone]);
 };
 
-const milestones = (list, columns, layout, asOf) =>
-  [...list.reduce(groupByX(columns, layout), new Map())].map(([x, group]) => milestoneMark(x, group, asOf)).join('');
+const milestones = (list, place, asOf) =>
+  [...list.reduce(groupByX(place), new Map())].map(([x, group]) => milestoneMark(x, group, asOf)).join('');
 
 const stampOf = milestone => `${milestone.at.slice(5, 16).replace('T', ' ')} ${milestone.label}`;
 const isReached = (group, asOf) => !asOf || timeOf(group[0].at) <= timeOf(asOf);
@@ -118,7 +130,7 @@ const milestoneMark = (x, group, asOf) =>
 
 const clockOf = iso => new Date(iso).toISOString().slice(11, 16);
 
-const asOfMarker = (asOf, columns, layout) => asOf ? markerAt(xAt(columns, layout, timeOf(asOf)), asOf) : '';
+const asOfMarker = (asOf, place) => asOf ? markerAt(place.atTime(timeOf(asOf)), asOf) : '';
 const markerAt = (x, asOf) =>
   `<line class="rb-asof-line" x1="${x}" x2="${x}" y1="${TOP - 14}" y2="${BAR_FLOOR + 14}"/><text x="${Math.min(x + 4, WIDTH - 72)}" y="${HEIGHT - 2}">as of ${clockOf(asOf)}</text>`;
 

@@ -2,9 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import checkin from '../ui/views/runs/checkin.js';
 import strip from '../ui/views/runs/strip.js';
+import { assertCleanRender, fixture } from './runs-real-shape.test.mjs';
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const HEADLINE_TEXT = '62 % done by work time (11/18 tasks) · 7 tasks left, about 9 worker-hours · lands in 2 h 10 to 3 h 40 · waits on you: 2';
+
+const HEADLINE_TARGETS = ['checkin-card-3', 'checkin-card-3', 'checkin-time-to-land', 'checkin-card-1'];
+const HEADLINE_KEYS = ['done_by_work_time', 'left', 'lands_in', 'waits_on_you'];
+const headlinePartOf = texts => (key, index) => [key, { text: texts[index], target: HEADLINE_TARGETS[index] }];
+const headlineOf = text => ({ text, ...Object.fromEntries(HEADLINE_KEYS.map(headlinePartOf(text.split(' · ')))) });
 
 const fact = value => ({ recorded: true, value });
 const unrecorded = reason => ({ recorded: false, reason });
@@ -15,19 +21,19 @@ const STAGES_BUILD = {
   stages: [stage('brief', 'present'), stage('spec', 'present'), stage('tickets', 'present'), stage('build', 'active'), stage('PR', 'pending'), stage('merged', 'pending')]
 };
 
-const task = (id, state, extra = {}) => ({ id, seq: Number(id.slice(2)), title: `task ${id}`, kind: 'work', state, batch: 0, column: 'W1', group: null, created_at: '2026-12-01T10:00:00Z', ...extra });
+const task = (id, state, extra = {}) => ({ id, label: id, seq: Number(id.slice(2)), title: `task ${id}`, kind: 'work', state, batch: 0, column: 'W1', group: null, ...extra });
 const TASKS = [
   task('T-1', 'done'), task('T-2', 'done'), task('T-3', 'running', { column: 'W2', created_at: '2026-12-01T11:00:00Z' }),
   task('T-4', 'held', { column: 'W2', created_at: '2026-12-01T11:00:00Z' }), task('T-5', 'queued', { column: 'W3', group: 'G1', created_at: '2026-12-01T12:00:00Z' }),
   task('T-6', 'running', { column: 'W3', group: 'G1', created_at: '2026-12-01T12:00:00Z' })
 ];
 
-const worker = (id, extra = {}) => ({ id, title: `task ${id}`, state: 'running', role: 'frontend-developer-2', record_id: `rec-${id}`, worktree: `/repo/.worktrees/${id}`, note: `progress of ${id}`, note_age_s: 300, ...extra });
+const worker = (id, extra = {}) => ({ id, label: id, command: `horch ledger show ${id}`, title: `task ${id}`, state: 'running', role: 'frontend-developer-2', record_id: `rec-${id}`, worktree: `/repo/.worktrees/${id}`, note: `progress of ${id}`, note_age_s: 300, ...extra });
 const stuckRow = (unblocker, ids, extra = {}) => ({ kind: 'blocked_by', unblocker, text: `waits on ${ids.join(', ')}`, tasks: ids, age_s: 1800, ...extra });
 
 const CHECKIN = {
   needs_you: {
-    held: [{ id: 'T-4', title: 'task T-4', held_kind: 'unlanded', reason: 'land conflict in CHANGELOG.md', age_s: 7500 }],
+    held: [{ id: 'T-4', label: 'T-4', title: 'task T-4', held_kind: 'unlanded', reason: 'land conflict in CHANGELOG.md', age_s: 7500 }],
     open_operator_questions: unrecorded('QUESTION and answer events with mail_id are not recorded yet'),
     operator_gates: unrecorded('review gates are not recorded yet')
   },
@@ -42,13 +48,17 @@ const TIME_TO_LAND = {
   task_work: fact(range(3600, 5400, 7200)),
   finish_tail: { run_gate: fact(range(600, 900, 1200)), ci: unrecorded('CI run duration is not recorded in the task ledger yet'), merge_wait: unrecorded('PR merge timestamp is not recorded in the task ledger yet') },
   expected_waiting: fact({ live_workers: 3, wait_reasons_recorded: false, source_label: 'from past runs', estimate: range(1200, 1800, 2400) }),
-  total: { status: 'at_least', low_s: 7800, high_s: 13200 }
+  total: { status: 'at_least', low_s: 7800, high_s: 13200 },
+  text: {
+    task_work: '1 h to 2 h', finish_tail: 'at least 10 m to 20 m', run_gate: '10 m to 20 m', ci: 'not recorded yet',
+    merge_wait: 'not recorded yet', expected_waiting: '20 m to 40 m', total: 'at least 2 h 10 to 3 h 40'
+  }
 };
 
 const BASE_BOARD = {
   generated_at: '2026-12-01T18:00:00Z', as_of: null,
   run: { slug: 'alpha', status: 'active', branch: 'fleet/alpha', started_at: '2026-12-01T10:00:00Z', ended_at: null },
-  headline: { text: HEADLINE_TEXT, done: 11, total: 18 },
+  headline: headlineOf(HEADLINE_TEXT),
   stage_line: STAGES_BUILD, time_to_land: TIME_TO_LAND,
   milestones: [{ at: '2026-12-01T11:30:00Z', label: 'wave 1 landed' }],
   batches: [{ index: 0, label: '6 tasks queued', burst: true, tasks: TASKS.map(item => item.id) }],
@@ -63,22 +73,22 @@ const part = (boardValue = board(), state = {}) => ({ board: boardValue, agents:
 const rendered = (boardValue, state) => checkin.render(part(boardValue, state));
 
 const PRE_BUILD = board({
-  headline: { text: 'not estimated · not estimated · not estimated · waits on you: 0', done: 0, total: 0 },
+  headline: headlineOf('not estimated · not estimated · not estimated · waits on you: 0'),
   stage_line: { current: 'tickets', is_pre_build: true, stages: [stage('brief', 'present'), stage('spec', 'present'), stage('tickets', 'present'), stage('build', 'pending'), stage('PR', 'pending'), stage('merged', 'pending')] },
-  time_to_land: { ...TIME_TO_LAND, total: { status: 'not_estimated' } },
+  time_to_land: { ...TIME_TO_LAND, total: { status: 'not_estimated' }, text: { ...TIME_TO_LAND.text, total: 'not estimated' } },
   tasks: [], batches: [], groups: [], milestones: [],
   verdicts: { checkin: { ...CHECKIN, needs_you: { ...CHECKIN.needs_you, held: [] }, stuck: { rows: [], more_rows: 0, more_tasks: 0 }, who_works: [] } }
 });
 
 const LOCAL_CLOSED = board({
   run: { slug: 'solo', status: 'done', branch: null, started_at: '2026-12-01T10:00:00Z', ended_at: '2026-12-01T16:00:00Z' },
-  headline: { text: '100 % done by work time (6/6 tasks) · 0 tasks left · closed · waits on you: 0', done: 6, total: 6 },
+  headline: headlineOf('100 % done by work time (6/6 tasks) · 0 tasks left · closed · waits on you: 0'),
   stage_line: { current: 'closed', is_pre_build: false, stages: [stage('brief', 'not_found'), stage('spec', 'not_found'), stage('tickets', 'not_found'), stage('build', 'done'), stage('PR', 'not_applicable'), stage('closed', 'done')] },
-  time_to_land: { ...TIME_TO_LAND, target: 'run_closed', finish_tail: { run_gate: fact(range(0, 0, 0)), ci: fact({ status: 'not_applicable' }), merge_wait: fact({ status: 'no_estimate', samples: 1 }) }, total: { status: 'landed' } }
+  time_to_land: { ...TIME_TO_LAND, target: 'run_closed', finish_tail: { run_gate: fact(range(0, 0, 0)), ci: fact({ status: 'not_applicable' }), merge_wait: fact({ status: 'no_estimate', samples: 1 }) }, total: { status: 'landed' },
+    text: { ...TIME_TO_LAND.text, run_gate: '0 s', ci: 'not applicable', merge_wait: 'no estimate', total: 'closed' } }
 });
 
-const HEADLINE_TARGETS = ['checkin-card-3', 'checkin-card-3', 'checkin-time-to-land', 'checkin-card-1'];
-const HEADLINE_PART = /<button class="rb-headline-part" data-action="run-focus" data-target="([^"]+)">([^<]+)<\/button>/g;
+const HEADLINE_PART =/<button class="rb-headline-part" data-action="run-focus" data-target="([^"]+)">([^<]+)<\/button>/g;
 const headlineParts = markup => [...markup.matchAll(HEADLINE_PART)].map(([, target, text]) => ({ target, text }));
 const isFocusableIn = markup => id => new RegExp(`id="${id}"[^>]*tabindex="-1"`).test(markup);
 const bannerOrder = markup => ['class="rb-stages"', 'id="checkin-headline"', 'id="checkin-card-1"'].map(needle => markup.indexOf(needle));
@@ -145,9 +155,9 @@ test('a run without a plan folder dims brief, spec and tickets with the reason',
 test('a local-only run ends its stage line with closed and its total with run closed', () => {
   const markup = rendered(LOCAL_CLOSED);
   assert.match(markup, /aria-current="step">closed<\/li>/);
-  assert.match(markup, /<td class="rb-wrap">Total to run closed<\/td><td class="rb-num rb-wrap">landed<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">Total to run closed<\/td><td class="rb-num rb-wrap">closed<\/td>/);
   assert.match(markup, /<td class="rb-wrap">close wait<\/td><td class="rb-num rb-wrap">no estimate<\/td>/);
-  assert.match(markup, /<td class="rb-wrap">CI<\/td><td class="rb-num rb-wrap">n\/a<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">CI<\/td><td class="rb-num rb-wrap">not applicable<\/td>/);
   assert.doesNotMatch(markup, /merge wait/);
 });
 
@@ -161,7 +171,7 @@ test('the time-to-land table shows 3 parts, the finish tail sub-rows and a parti
   assert.match(markup, /<table class="rb-table rb-ttl" id="checkin-time-to-land" tabindex="-1"/);
   assert.match(markup, /<td class="rb-wrap">1\. Task work \(critical path\)<\/td><td class="rb-num rb-wrap">1 h to 2 h<\/td>/);
   assert.match(markup, /<td class="rb-wrap">2\. Finish tail<\/td>/);
-  assert.match(markup, /<td class="rb-wrap">run gate<\/td><td class="rb-num rb-wrap">10 min to 20 min<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">run gate<\/td><td class="rb-num rb-wrap">10 m to 20 m<\/td>/);
   assert.match(markup, /<td class="rb-wrap">CI<\/td><td class="rb-num rb-wrap"><span class="rb-nr" data-tip="CI run duration is not recorded in the task ledger yet" tabindex="0">not recorded yet<\/span><\/td>/);
   assert.match(markup, /<td class="rb-wrap">merge wait<\/td>/);
   assert.match(markup, /<td class="rb-wrap">Total to PR merged<\/td><td class="rb-num rb-wrap">at least 2 h 10 to 3 h 40<\/td>/);
@@ -169,13 +179,13 @@ test('the time-to-land table shows 3 parts, the finish tail sub-rows and a parti
 
 test('expected waiting names the live workers and carries from past runs while wait reasons are not recorded', () => {
   const markup = rendered();
-  assert.match(markup, /<td class="rb-wrap">3\. Expected waiting \(3 live workers\) <span class="rb-pill rb-pill-past"[^>]*>from past runs<\/span><\/td><td class="rb-num rb-wrap">20 min to 40 min<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">3\. Expected waiting \(3 live workers\) <span class="rb-pill rb-pill-past"[^>]*>from past runs<\/span><\/td><td class="rb-num rb-wrap">20 m to 40 m<\/td>/);
   const recorded = { ...TIME_TO_LAND, expected_waiting: fact({ ...TIME_TO_LAND.expected_waiting.value, wait_reasons_recorded: true }) };
   assert.doesNotMatch(rendered(board({ time_to_land: recorded })), /from past runs/);
 });
 
 test('a time-to-land total with no known part says no estimate', () => {
-  const none = { ...TIME_TO_LAND, total: { status: 'no_estimate' } };
+  const none = { ...TIME_TO_LAND, total: { status: 'no_estimate' }, text: { ...TIME_TO_LAND.text, total: 'no estimate' } };
   assert.match(rendered(board({ time_to_land: none })), /<td class="rb-wrap">Total to PR merged<\/td><td class="rb-num rb-wrap">no estimate<\/td>/);
 });
 
@@ -217,7 +227,7 @@ test('Card 4 folds a fan-out into an expandable group row and hides its members'
   assert.match(markup, /<tr class="rb-member" data-member-of="G1" hidden>/);
   assert.match(markup, /<span class="rb-why">\/<wbr>repo\/<wbr>\.worktrees\/<wbr>T-3<\/span>/);
   assert.match(markup, /T-3 task T-3<\/button><span class="rb-why">frontend-developer-2<\/span>/);
-  assert.match(markup, /progress of T-3 <span class="meta">5 min ago<\/span>/);
+  assert.match(markup, /progress of T-3 <span class="meta">5 m ago<\/span>/);
 });
 
 const memberRow = group => ({ hidden: true, dataset: { memberOf: group } });
@@ -333,8 +343,23 @@ test('the flow strip plots milestones and the as-of marker, dimming milestones a
   assert.match(markup, /<g class="rb-ms-chip rb-dim" tabindex="0" role="img" aria-label="wave 1 landed"><title>12-01 11:30 wave 1 landed<\/title>/);
   assert.match(markup, /<line class="rb-asof-line"/);
   assert.match(markup, /as of 11:15/);
-  assert.doesNotMatch(strip.render(part()), /rb-asof-line/);
   assert.doesNotMatch(strip.render(part()), /rb-ms-chip rb-dim/);
+});
+
+test('the live flow strip shows an as-of marker at the generated time', () => {
+  assert.match(strip.render(part()), /<line class="rb-asof-line"[^>]*\/><text [^>]*>as of 18:00<\/text>/);
+});
+
+const milestoneLineX = markup => [...markup.matchAll(/<line class="rb-ms-line[^"]*" x1="([\d.]+)"/g)].map(([, x]) => Number(x));
+
+test('each wave milestone sits at the right edge of its wave column', () => {
+  const waves = board({ milestones: [{ at: '2026-12-01T11:30:00Z', label: 'wave 1 landed' }, { at: '2026-12-01T12:30:00Z', label: 'wave 2 landed' }] });
+  assert.deepEqual(milestoneLineX(strip.render(part(waves))), [325.3, 634.7]);
+});
+
+test('a milestone that is not a wave sits at the last wave milestone before it', () => {
+  const mixed = board({ milestones: [{ at: '2026-12-01T09:00:00Z', label: 'run created' }, { at: '2026-12-01T11:30:00Z', label: 'wave 1 landed' }, { at: '2026-12-01T11:40:00Z', label: 'PR opened' }] });
+  assert.deepEqual(milestoneLineX(strip.render(part(mixed))), [16, 325.3]);
 });
 
 test('the flow strip is empty for a run with no tasks', () => {
@@ -367,4 +392,38 @@ test('hostile text from the task ledger is escaped everywhere', () => {
   const markup = rendered(HOSTILE_BOARD) + strip.render(part(HOSTILE_BOARD));
   assert.doesNotMatch(markup, /<img/);
   assert.match(markup, /&lt;img src=x onerror=alert\(1\)&gt;/);
+});
+
+const REAL_ACTIVE = fixture('board-active.json');
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+const realCheckin = () => checkin.render(part(REAL_ACTIVE));
+const visibleText = markup => markup.replace(/<[^>]*>/g, ' ');
+
+test('Check-in renders the real board JSON clean', () => {
+  assertCleanRender(realCheckin);
+});
+
+test('the headline prints the 4 part texts that the server sends, each with its own target', () => {
+  const parts = headlineParts(realCheckin());
+  assert.deepEqual(parts.map(textOf), HEADLINE_KEYS.map(key => REAL_ACTIVE.headline[key].text));
+  assert.deepEqual(parts.map(targetOf), HEADLINE_KEYS.map(key => REAL_ACTIVE.headline[key].target));
+});
+
+test('the time-to-land table prints the duration text of the server and does not round again', () => {
+  const markup = realCheckin();
+  assert.match(markup, new RegExp(`Total to [^<]+</td><td class="rb-num rb-wrap">${REAL_ACTIVE.time_to_land.text.total}</td>`));
+  assert.match(markup, new RegExp(`Task work \\(critical path\\)</td><td class="rb-num rb-wrap">${REAL_ACTIVE.time_to_land.text.task_work}</td>`));
+});
+
+test('Check-in and the flow strip show task labels, never a task UUID', () => {
+  const markup = realCheckin();
+  assert.doesNotMatch(visibleText(markup), UUID);
+  assert.doesNotMatch(markup, /<title>[^<]*[0-9a-f]{8}-[0-9a-f]{4}-/);
+  assert.match(markup, /data-copy="horch ledger show T-8"/);
+});
+
+test('the flow strip of the real board places the wave milestones apart and shows the as-of marker', () => {
+  const markup = strip.render(part(REAL_ACTIVE));
+  assert.ok(new Set(milestoneLineX(markup)).size >= 3, markup);
+  assert.match(markup, /as of 15:30/);
 });

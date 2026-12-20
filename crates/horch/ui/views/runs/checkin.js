@@ -1,7 +1,7 @@
 import { copyButton, diveButton, esc, fmtSeconds, fromPastRuns, jumpButton, notEstimated, notRecorded, renderFact, unblockerPill } from './format.js';
 import strip from './strip.js';
 
-const HEADLINE_TARGETS = ['checkin-card-3', 'checkin-card-3', 'checkin-time-to-land', 'checkin-card-1'];
+const HEADLINE_PARTS = ['done_by_work_time', 'left', 'lands_in', 'waits_on_you'];
 const SCRUB_MS = 120;
 const HELD_KINDS = { unlanded: 'unlanded', operator_hold: 'operator hold', workflow_gate: 'workflow gate' };
 const STUCK_KINDS = {
@@ -9,21 +9,6 @@ const STUCK_KINDS = {
   capacity: 'no capacity', no_worker: 'no worker', ready_unrecorded: 'ready, why is not recorded yet', blocked_by: 'blocked by'
 };
 const KPIS = [['done', ['done']], ['running', ['running', 'landing']], ['queued', ['queued']], ['held', ['held']]];
-const ESTIMATES = {
-  range: estimate => span(estimate.p25, estimate.p75),
-  at_least: estimate => `at least ${span(estimate.p25, estimate.p75)}`,
-  no_estimate: () => 'no estimate',
-  not_applicable: () => 'n/a',
-  not_estimated: notEstimated
-};
-const TOTALS = {
-  range: total => span(total.low_s, total.high_s),
-  at_least: total => `at least ${span(total.low_s, total.high_s)}`,
-  no_estimate: () => 'no estimate',
-  not_estimated: notEstimated,
-  landed: () => 'landed',
-  abandoned: () => 'abandoned'
-};
 const STAGE_ATTRIBUTES = { not_found: ' data-tip="no plan folder found" tabindex="0"' };
 const STAGE_NOTES = { not_recorded: stage => ` ${notRecorded(stage.reason)}` };
 const STAGE_SEPARATOR = '<li class="rb-stage-sep" aria-hidden="true">·</li>';
@@ -45,7 +30,6 @@ const card = (number, title, body, className = 'card rb-card') =>
   + `<h2 id="checkin-card-${number}-title">${number} · ${title}</h2>${body}</section>`;
 
 const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
-const span = (low, high) => low === high ? fmtSeconds(low) : `${fmtSeconds(low)} to ${fmtSeconds(high)}`;
 
 const stageLine = line => line?.stages?.length ? `<ol class="rb-stages" aria-label="Stage of the idea">${line.stages.map(stageItem(line)).join(STAGE_SEPARATOR)}</ol>` : '';
 const isPresent = (line, stage) => stage.name === line.current;
@@ -55,9 +39,9 @@ const stageNote = stage => STAGE_NOTES[stage.state]?.(stage) ?? '';
 const stageItem = line => stage =>
   `<li class="rb-stage rb-stage-${esc(stage.state)}"${currentMark(line, stage)}${STAGE_ATTRIBUTES[stage.state] ?? ''}>${esc(stage.name)}${stageNote(stage)}</li>${preBuildNote(line, stage)}`;
 
-const headlineParts = value => (value?.text ?? '').split(' · ').filter(Boolean);
-const headlinePart = (text, index) =>
-  `<button class="rb-headline-part" data-action="run-focus" data-target="${HEADLINE_TARGETS[index] ?? HEADLINE_TARGETS[0]}">${esc(text)}</button>`;
+const headlineParts = value => HEADLINE_PARTS.map(key => value?.[key]).filter(Boolean);
+const headlinePart = part =>
+  `<button class="rb-headline-part" data-action="run-focus" data-target="${esc(part.target)}">${esc(part.text)}</button>`;
 const headline = value => `<p class="rb-headline" id="checkin-headline">${headlineParts(value).map(headlinePart).join(HEADLINE_SEPARATOR)}</p>`;
 
 const toSeconds = text => Math.floor(Date.parse(text) / 1000);
@@ -84,7 +68,7 @@ const needsYou = verdict => card(1, 'Needs you',
 const heldRows = held => held.length ? held.map(heldItem).join('') : '<li><span class="rb-what meta">No held task.</span></li>';
 const heldKind = item => HELD_KINDS[item.held_kind] ?? item.held_kind;
 const heldItem = item =>
-  `<li><button class="rb-linkable" data-action="run-dive" data-dive="task:${esc(item.id)}"><span class="rb-what">${esc(item.id)} ${esc(item.title)}`
+  `<li><button class="rb-linkable" data-action="run-dive" data-dive="task:${esc(item.id)}"><span class="rb-what">${esc(item.label)} ${esc(item.title)}`
   + `<span class="rb-why">${esc(heldKind(item))} · ${esc(item.reason)}</span></span><span class="rb-v">${fmtSeconds(item.age_s)}</span></button></li>`;
 
 const operatorItem = item => `<li><span class="rb-what">${esc(item.text)}</span><span class="rb-v">${fmtSeconds(item.age_s)}</span></li>`;
@@ -109,35 +93,32 @@ const kpis = tasks => `<div class="rb-kpis">${KPIS.map(kpi(tasks)).join('')}</di
 
 const fact = ([term, value]) => `<div><dt>${term}</dt><dd>${value}</dd></div>`;
 const progressFacts = (board, verdict) => `<dl class="rb-facts">${[
-  ['Done by work time', esc(headlineParts(board.headline)[0])],
-  ['Worker-hours left (effort, not wall time)', esc(headlineParts(board.headline)[1])],
+  ['Done by work time', esc(board.headline?.done_by_work_time?.text ?? '—')],
+  ['Worker-hours left (effort, not wall time)', esc(board.headline?.left?.text ?? '—')],
   ['Next milestone', esc(verdict.next_milestone ?? '—')],
   ['Actual against estimate', renderFact(verdict.actual_against_estimate, esc)]
 ].map(fact).join('')}</dl>`;
 
-const asEstimate = value => Array.isArray(value) ? { status: 'range', p25: value[0], p50: value[1], p75: value[2] } : value;
-const estimateText = value => ESTIMATES[asEstimate(value)?.status]?.(asEstimate(value)) ?? 'no estimate';
-const estimateCell = value => renderFact(value, estimateText);
+const textCell = (fact, text) => renderFact(fact, () => esc(text ?? '—'));
 const isLocalOnly = ttl => ttl.target === 'run_closed';
-const totalText = total => TOTALS[total?.status]?.(total) ?? 'no estimate';
 
 const ttlRow = (className, label, value) => `<tr${className ? ` class="${className}"` : ''}><td class="rb-wrap">${label}</td><td class="rb-num rb-wrap">${value}</td></tr>`;
 
 const timeToLand = ttl =>
   `<table class="rb-table rb-ttl" id="checkin-time-to-land" tabindex="-1" aria-label="Time to land"><thead><tr><th>Time to land</th><th class="rb-num">Range</th></tr></thead><tbody>`
-  + ttlRow('', '1. Task work (critical path)', estimateCell(ttl.task_work))
+  + ttlRow('', '1. Task work (critical path)', textCell(ttl.task_work, ttl.text?.task_work))
   + ttlRow('', '2. Finish tail', '')
-  + ttlRow('rb-sub', 'run gate', estimateCell(ttl.finish_tail?.run_gate))
-  + ttlRow('rb-sub', 'CI', estimateCell(ttl.finish_tail?.ci))
-  + ttlRow('rb-sub', isLocalOnly(ttl) ? 'close wait' : 'merge wait', estimateCell(ttl.finish_tail?.merge_wait))
-  + expectedWaiting(ttl.expected_waiting)
-  + ttlRow('rb-total', `Total to ${isLocalOnly(ttl) ? 'run closed' : 'PR merged'}`, totalText(ttl.total))
+  + ttlRow('rb-sub', 'run gate', textCell(ttl.finish_tail?.run_gate, ttl.text?.run_gate))
+  + ttlRow('rb-sub', 'CI', textCell(ttl.finish_tail?.ci, ttl.text?.ci))
+  + ttlRow('rb-sub', isLocalOnly(ttl) ? 'close wait' : 'merge wait', textCell(ttl.finish_tail?.merge_wait, ttl.text?.merge_wait))
+  + expectedWaiting(ttl.expected_waiting, ttl.text?.expected_waiting)
+  + ttlRow('rb-total', `Total to ${isLocalOnly(ttl) ? 'run closed' : 'PR merged'}`, esc(ttl.text?.total ?? '—'))
   + '</tbody></table>';
 
 const pastRunsBadge = waiting => waiting.wait_reasons_recorded === false ? ` ${fromPastRuns()}` : '';
 const waitingLabel = waiting => `3. Expected waiting (${plural(Number(waiting.live_workers), 'live worker')})${pastRunsBadge(waiting)}`;
-const expectedWaiting = value => value?.recorded === true
-  ? ttlRow('', waitingLabel(value.value), estimateText(value.value.estimate))
+const expectedWaiting = (value, text) => value?.recorded === true
+  ? ttlRow('', waitingLabel(value.value), esc(text ?? '—'))
   : ttlRow('', '3. Expected waiting', notRecorded(value?.reason));
 
 const whoWorks = part => card(4, 'Who works on what, where', workTable(verdictOf(part).who_works ?? [], part.agents));
@@ -152,9 +133,9 @@ const workRows = agents => row => row.members ? fanOutRows(row, agents) : taskRo
 const noteCell = row => row.note ? `${esc(row.note)} <span class="meta">${fmtSeconds(row.note_age_s)} ago</span>` : '<span class="meta">no progress note yet</span>';
 const breakablePath = path => esc(path).replaceAll('/', '/<wbr>');
 const taskRow = (row, agents, prefix) =>
-  `<tr${prefix}><td class="rb-wrap">${diveButton(`task:${row.id}`, `${row.id} ${row.title}`)}<span class="rb-why">${esc(row.role)}</span></td>`
+  `<tr${prefix}><td class="rb-wrap">${diveButton(`task:${row.id}`, `${row.label} ${row.title}`)}<span class="rb-why">${esc(row.role)}</span></td>`
   + `<td class="rb-wrap">${noteCell(row)}<span class="rb-why">${breakablePath(row.worktree)}</span></td>`
-  + `<td><div class="rb-actions">${jumpButton(row.record_id, agents)}${copyButton(`horch ledger show ${row.id}`)}</div></td></tr>`;
+  + `<td><div class="rb-actions">${jumpButton(row.record_id, agents)}${copyButton(`horch ledger show ${row.label}`)}</div></td></tr>`;
 
 const isOpen = group => openGroups.has(group);
 const disclosure = group => isOpen(group) ? '▾' : '▸';

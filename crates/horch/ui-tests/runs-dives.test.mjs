@@ -222,15 +222,15 @@ const chainLineOf = markup => markup.slice(markup.indexOf('class="rb-chainline"'
 
 test('the Chain deep dive draws the flow items in order with the wait of each link', () => {
   const line = chainLineOf(chainMarkup());
-  assert.ok(line.indexOf('T-1') < line.indexOf('15 min') && line.indexOf('15 min') < line.indexOf('G1 ×3'));
+  assert.ok(line.indexOf('T-1') < line.indexOf('15 m') && line.indexOf('15 m') < line.indexOf('G1 ×3'));
   assert.match(line, /data-dive="group:G1"/);
 });
 
 test('the Chain deep dive interleaves the links with their shared paths, the total cost and the resource links', () => {
   const markup = chainMarkup();
-  assert.match(markup, /waited 15 min · shares <span class="meta">CHANGELOG.md<\/span>/);
-  assert.match(markup, /waited 2 min · shares no resource/);
-  assert.match(markup, /The links cost <strong>17 min<\/strong> of blocked-by wait/);
+  assert.match(markup, /waited 15 m · shares <span class="meta">CHANGELOG.md<\/span>/);
+  assert.match(markup, /waited 2 m · shares no resource/);
+  assert.match(markup, /The links cost <strong>17 m<\/strong> of blocked-by wait/);
   assert.match(markup, /data-dive="file:CHANGELOG.md"/);
   assert.ok(markup.includes(`End ${ESCAPED}`));
 });
@@ -245,7 +245,7 @@ test('the Fan-out deep dive lists every member in creation order with its state 
 test('the Fan-out deep dive shows the wait and work time of each member when the board carries them', () => {
   const board = { ...BOARD, groups: [{ ...BOARD.groups[0], members: [{}, { state: 'running', wait_s: 120, work_s: 3600 }, {}] }] };
   const markup = dives.render(partOf(['group:G1'], null, { board }), fakeContext());
-  assert.match(markup, /<td class="rb-num">2 min<\/td><td class="rb-num">1 h<\/td>/);
+  assert.match(markup, /<td class="rb-num">2 m<\/td><td class="rb-num">1 h<\/td>/);
 });
 
 test('the file viewer shows disk content as escaped text in a pre with a disk badge', () => {

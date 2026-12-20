@@ -10,8 +10,8 @@ const UNBLOCKERS = new Set(['operator', 'orchestrator', 'capacity', 'dependency'
 
 const twoDigits = value => String(value).padStart(2, '0');
 const hoursText = (hours, minutes) => minutes ? `${hours} h ${twoDigits(minutes)}` : `${hours} h`;
-const minutesText = minutes => minutes < MINUTE ? `${minutes} min` : hoursText(Math.floor(minutes / MINUTE), minutes % MINUTE);
-const secondsText = seconds => seconds < MINUTE ? `${Math.round(seconds)} s` : minutesText(Math.round(seconds / MINUTE));
+const minutesText = minutes => minutes < MINUTE ? `${minutes} m` : hoursText(Math.floor(minutes / MINUTE), minutes % MINUTE);
+const secondsText = seconds => seconds < MINUTE ? `${Math.floor(seconds)} s` : minutesText(Math.floor(seconds / MINUTE));
 const finite = write => value => Number.isFinite(value) && value >= 0 ? write(value) : DASH;
 
 export const fmtSeconds = finite(secondsText);
