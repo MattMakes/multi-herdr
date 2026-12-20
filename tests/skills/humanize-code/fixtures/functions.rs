@@ -34,3 +34,10 @@ mod tests {
         assert_eq!(free_function(1), 2);
     }
 }
+
+pub fn bounded<T>(value: T) -> T
+where
+    T: Clone,
+{
+    value.clone()
+}

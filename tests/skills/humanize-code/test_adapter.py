@@ -71,6 +71,7 @@ class FunctionRecordTest(unittest.TestCase):
                 "Counter::increment",
                 "Counter::outer",
                 "Counter::outer::inner",
+                "bounded",
                 "free_function",
                 "tests::counts_up",
             ],
@@ -101,6 +102,11 @@ class FunctionRecordTest(unittest.TestCase):
         self.assertEqual(
             self.functions["Counter::fmt"].params[1], ("f", "&mut std::fmt::Formatter<'_>")
         )
+
+    def test_where_clause_does_not_hide_the_function(self):
+        bounded = self.functions["bounded"]
+        self.assertEqual((bounded.start_line, bounded.end_line), (38, 43))
+        self.assertEqual((bounded.generics, bounded.return_type), (["T"], "T"))
 
     def test_ids_carry_the_path(self):
         self.assertEqual(self.functions["free_function"].id, "functions.rs::free_function")
