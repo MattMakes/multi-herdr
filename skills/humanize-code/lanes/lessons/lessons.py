@@ -73,15 +73,24 @@ class Entry:
 
 def main(argv=None):
     args = parse_args(argv)
-    try:
-        return args.command(args)
-    except (LessonError, *UNREADABLE) as error:
-        return report(error)
+    with ExitCode() as exit_code:
+        exit_code.value = args.command(args)
+    return exit_code.value
+
+
+class ExitCode:
+    value = 1
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, error, trace):
+        return isinstance(error, (LessonError, *UNREADABLE)) and report(error)
 
 
 def report(error):
     print(error if isinstance(error, LessonError) else f"file-format: {error}")
-    return 1
+    return True
 
 
 def parse_args(argv):
