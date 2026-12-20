@@ -40,6 +40,8 @@ mod heartbeat_watch;
 mod i308_fleet_steward;
 #[path = "i308_triage.rs"]
 mod i308_triage;
+#[path = "journal_summary.rs"]
+mod journal_summary;
 #[path = "lifecycle.rs"]
 mod lifecycle;
 #[path = "mail.rs"]

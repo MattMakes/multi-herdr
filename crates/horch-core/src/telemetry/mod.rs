@@ -11,6 +11,7 @@ pub(crate) mod refresh;
 pub mod skill_loads;
 pub mod start;
 pub mod store;
+pub mod summarize;
 pub mod timing;
 
 use std::collections::BTreeMap;

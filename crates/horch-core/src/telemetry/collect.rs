@@ -10,11 +10,12 @@ use serde::{Deserialize, Serialize};
 use super::cursor::{Cursor, SkillLoadTail};
 use super::hooks::{self, HookEvent, HookTail};
 use super::invocations::{self, Invocation, InvocationTail};
-use super::journal::summaries;
+use super::journal::{summaries, IdleClose};
 use super::query::skill_graph::MeasuredLoad;
 use super::readers::{self, Cursors, Located, Polled, Unreadable};
 use super::refresh::{self, AccountWatch};
 use super::store::{self, GroupSums, Kept, Rollup, SharedTable, Store, Table, UnpricedRow};
+use super::summarize::Summarizer;
 use super::timing::{TickSample, TickTiming};
 use super::{Event, Observation, QuotaSignal, TokenClasses, Unread};
 use crate::clock;
@@ -234,6 +235,7 @@ pub struct Collector {
     skill_loads: SkillLoadTail,
     hooks: HookTail,
     hooks_pruned_on: Option<NaiveDate>,
+    summarizer: Option<Summarizer>,
     overrides: QuotaOverrides,
     shared: SharedHandle,
 }
@@ -349,6 +351,7 @@ impl Collector {
             skill_loads: SkillLoadTail::default(),
             hooks: HookTail::default(),
             hooks_pruned_on: None,
+            summarizer: None,
             overrides: QuotaOverrides::default(),
             shared: Arc::new(RwLock::new(shared)),
         })
@@ -413,6 +416,22 @@ impl Collector {
         self.hooks.tick(&self.state_root, now)
     }
 
+    pub fn start_summaries(
+        &mut self,
+        ctx: &crate::runtime::RuntimeContext,
+        notify: Box<dyn Fn() + Send>,
+    ) -> std::io::Result<()> {
+        self.summarizer = Some(Summarizer::start(ctx, notify)?);
+        Ok(())
+    }
+
+    fn tick_summaries(&mut self, now: DateTime<Utc>) {
+        let idle = IdleClose::from(&self.policy);
+        if let Some(summarizer) = self.summarizer.as_mut() {
+            summarizer.tick(now, idle);
+        }
+    }
+
     pub(crate) fn with_faults(mut self, faults: &crate::runtime::Faults) -> Collector {
         self.fail_after_append = faults.has("after-append");
         self.abort_after_append = faults.has("abort-after-append");
@@ -473,6 +492,7 @@ impl Collector {
         let invocations = self.tick_invocations(&merged, now);
         self.skill_loads.tick(&self.state_root);
         let hooks = self.tick_hooks(now);
+        self.tick_summaries(now);
         self.timing.lap("invocations", at);
         let records: Vec<&Record> = merged.iter().collect();
         let probing = if force_probe {

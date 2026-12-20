@@ -17,6 +17,16 @@ fn main() {
     if call.argv == ["update"] {
         update(&call);
     }
+    if call.argv == ["--help"] {
+        say("  --no-session-persistence  Disable session persistence");
+        call.flush();
+        return;
+    }
+    let summary = call.argv.first().is_some_and(|a| a == "-p")
+        && call.argv.windows(2).any(|w| w == ["--tools", ""]);
+    if summary {
+        summarize(call);
+    }
     let probe = call
         .argv
         .windows(2)
@@ -122,6 +132,33 @@ fn inspect_skills(argv: &[String]) {
         &dirs,
         json!({"flags": flags, "plugins": plugins, "settings": settings}),
     );
+}
+
+const SUMMARY_LINE: &str = "Fixed the login redirect loop and added a regression test.";
+
+fn summarize(mut call: Call) -> ! {
+    let mut input = String::new();
+    let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
+    let cwd_entries = std::fs::read_dir(".").map_or(-1, |d| d.count() as i64);
+    call.extra.insert(
+        "hook_skip".into(),
+        json!(std::env::var("HORCH_HOOK_SKIP").ok()),
+    );
+    call.extra.insert("cwd_entries".into(), json!(cwd_entries));
+    call.extra.insert("digest".into(), json!(input));
+    call.flush();
+    if std::env::var_os("ANTHROPIC_API_KEY").is_some() {
+        eprintln!("ANTHROPIC_API_KEY must not reach a summary call");
+        std::process::exit(2);
+    }
+    if scenario_has("summary_fail") {
+        std::process::exit(1);
+    }
+    if scenario_has("summary_hang") {
+        hang();
+    }
+    say(SUMMARY_LINE);
+    std::process::exit(0);
 }
 
 fn update(call: &Call) -> ! {

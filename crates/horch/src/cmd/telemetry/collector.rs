@@ -277,6 +277,13 @@ impl Running {
             clock::now(),
         )?;
         let mut running = Running::new(collector, lock);
+        let wake = Arc::clone(&running.live.wake);
+        running.collector.start_summaries(
+            ctx,
+            Box::new(move || {
+                wake.bump();
+            }),
+        )?;
         running.ledger_db = Some(ctx.paths.ledger_db.clone());
         running.ctx = Some(ctx.clone());
         load_skill_graph_aside(ctx, &running.live.wake);

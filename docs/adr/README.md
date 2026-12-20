@@ -193,6 +193,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0210](0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md) The collector focuses a pane only when the operator clicks Jump
 - [0232](0232-hook-logs-and-journal-summaries-are-bounded-local-stores-separate-from-the-tel-11-token-and-quota-files.md) Hook logs and journal summaries are bounded local stores separate from the TEL-11 token and quota files
 - [0233](0233-live-work-detail-comes-from-harness-hooks-never-from-native-otel-export.md) Live work detail comes from harness hooks, never from native OTel export
+- [0235](0235-ended-operator-sessions-get-a-background-model-written-summary.md) Ended operator sessions get a background model-written summary
 
 ## Workspace and pane layout
 
