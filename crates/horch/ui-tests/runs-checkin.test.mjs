@@ -166,8 +166,10 @@ test('a stage whose state is not recorded says so', () => {
   assert.match(rendered(board({ stage_line: stages })), /<li class="rb-stage rb-stage-not_recorded">merged <span class="rb-nr"[^>]*>not recorded yet<\/span><\/li>/);
 });
 
+const plainDurations = html => html.replace(/<span class="rb-dur">([^<]*)<\/span>/g, '$1');
+
 test('the time-to-land table shows 3 parts, the finish tail sub-rows and a partial total', () => {
-  const markup = rendered();
+  const markup = plainDurations(rendered());
   assert.match(markup, /<table class="rb-table rb-ttl" id="checkin-time-to-land" tabindex="-1"/);
   assert.match(markup, /<td class="rb-wrap">1\. Task work \(critical path\)<\/td><td class="rb-num rb-wrap">1 h to 2 h<\/td>/);
   assert.match(markup, /<td class="rb-wrap">2\. Finish tail<\/td>/);
@@ -178,7 +180,7 @@ test('the time-to-land table shows 3 parts, the finish tail sub-rows and a parti
 });
 
 test('expected waiting names the live workers and carries from past runs while wait reasons are not recorded', () => {
-  const markup = rendered();
+  const markup = plainDurations(rendered());
   assert.match(markup, /<td class="rb-wrap">3\. Expected waiting \(3 live workers\) <span class="rb-pill rb-pill-past"[^>]*>from past runs<\/span><\/td><td class="rb-num rb-wrap">20 m to 40 m<\/td>/);
   const recorded = { ...TIME_TO_LAND, expected_waiting: fact({ ...TIME_TO_LAND.expected_waiting.value, wait_reasons_recorded: true }) };
   assert.doesNotMatch(rendered(board({ time_to_land: recorded })), /from past runs/);
@@ -411,7 +413,7 @@ test('the headline prints the 4 part texts that the server sends, each with its 
 });
 
 test('the time-to-land table prints the duration text of the server and does not round again', () => {
-  const markup = realCheckin();
+  const markup = plainDurations(realCheckin());
   assert.match(markup, new RegExp(`Total to [^<]+</td><td class="rb-num rb-wrap">${REAL_ACTIVE.time_to_land.text.total}</td>`));
   assert.match(markup, new RegExp(`Task work \\(critical path\\)</td><td class="rb-num rb-wrap">${REAL_ACTIVE.time_to_land.text.task_work}</td>`));
 });
@@ -459,4 +461,10 @@ test('the Stuck card names its still rows in m, never in min', () => {
   const markup = rendered(board({ verdicts: { checkin: { ...CHECKIN, stuck: { rows: [still], more_rows: 0, more_tasks: 0 } } } }));
   assert.match(markup, /no progress for 10 m or more/);
   assert.doesNotMatch(markup, /\d min\b|min or more/);
+});
+
+test('Card 3 keeps each duration of a range on 1 line', () => {
+  const ttl = { ...TIME_TO_LAND, text: { ...TIME_TO_LAND.text, total: 'at least 13 m to 1 h 34' } };
+  const total = rendered(board({ time_to_land: ttl })).match(/<tr class="rb-total">[\s\S]*?<\/tr>/)[0];
+  assert.match(total, /at least <span class="rb-dur">13 m<\/span> to <span class="rb-dur">1 h 34<\/span>/);
 });

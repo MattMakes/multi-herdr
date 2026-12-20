@@ -130,7 +130,8 @@ const inside = (file, own) => file === own || file.startsWith(own.endsWith('/') 
 const changedIn = (changed, own) => changed.filter(file => inside(file, own)).length;
 const isOutside = ownList => file => !ownList.some(own => inside(file, own));
 const usage = used => used ? '<span class="rb-ok">changed</span>' : '<span class="rb-tag rb-tag-warn">not changed</span>';
-const ownRow = changed => own => `<tr><td class="meta">${esc(own)}</td><td class="rb-num">${changedIn(changed, own)}</td><td>${usage(changedIn(changed, own) > 0)}</td></tr>`;
+const breakablePath = path => esc(path).replaceAll('/', '/<wbr>');
+const ownRow = changed => own => `<tr><td class="rb-path">${breakablePath(own)}</td><td class="rb-num">${changedIn(changed, own)}</td><td>${usage(changedIn(changed, own) > 0)}</td></tr>`;
 const ownTable = (ownList, changed) => ownList.length
   ? table('<th>Own path</th><th class="rb-num">files changed in it</th><th></th>', ownList.map(ownRow(changed)).join('')) : note('Own is empty.');
 const outsideText = outside => outside.length

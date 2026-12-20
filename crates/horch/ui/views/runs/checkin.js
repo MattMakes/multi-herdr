@@ -103,7 +103,10 @@ const progressFacts = (board, verdict) => `<dl class="rb-facts">${[
   ['Actual against estimate', renderFact(verdict.actual_against_estimate, esc)]
 ].map(fact).join('')}</dl>`;
 
-const textCell = (fact, text) => renderFact(fact, () => esc(text ?? '—'));
+const DURATION = /\d+ h \d{2}\b|\d+ [hms]\b/g;
+const keepDurations = html => html.replace(DURATION, '<span class="rb-dur">$&</span>');
+const durationText = text => keepDurations(esc(text ?? '—'));
+const textCell = (fact, text) => renderFact(fact, () => durationText(text));
 const isLocalOnly = ttl => ttl.target === 'run_closed';
 
 const ttlRow = (className, label, value) => `<tr${className ? ` class="${className}"` : ''}><td class="rb-wrap">${label}</td><td class="rb-num rb-wrap">${value}</td></tr>`;
@@ -118,13 +121,13 @@ const timeToLand = ttl =>
   + ttlRow('', '1. Task work (critical path)', textCell(ttl.task_work, ttl.text?.task_work))
   + finishTailRows(ttl)
   + expectedWaiting(ttl.expected_waiting, ttl.text?.expected_waiting)
-  + ttlRow('rb-total', `Total to ${isLocalOnly(ttl) ? 'run closed' : 'PR merged'}`, esc(ttl.text?.total ?? '—'))
+  + ttlRow('rb-total', `Total to ${isLocalOnly(ttl) ? 'run closed' : 'PR merged'}`, durationText(ttl.text?.total))
   + '</tbody></table>';
 
 const pastRunsBadge = waiting => waiting.wait_reasons_recorded === false ? ` ${fromPastRuns()}` : '';
 const waitingLabel = waiting => `3. Expected waiting (${plural(Number(waiting.live_workers), 'live worker')})${pastRunsBadge(waiting)}`;
 const expectedWaiting = (value, text) => value?.recorded === true
-  ? ttlRow('', waitingLabel(value.value), esc(text ?? '—'))
+  ? ttlRow('', waitingLabel(value.value), durationText(text))
   : ttlRow('', '3. Expected waiting', notRecorded(value?.reason));
 
 const whoWorks = part => card(4, 'Who works on what, where', workTable(verdictOf(part).who_works ?? [], part.agents));

@@ -416,3 +416,10 @@ test('the Task dive writes a not applicable step in words, never as a raw tag', 
   assert.match(visible(between(html, 'id="rb-dive-ended"', '</section>')), /First check:\s+not applicable/);
   assert.match(visible(between(html, 'id="rb-dive-steps"', '</section>')), /check\s+not applicable/);
 });
+
+test('the Own table of the Task dive lets a path wrap only after a slash', () => {
+  const data = withFoldedReview();
+  data.task.own = ['skills/copied.json'];
+  const own = between(renderReal([`task:${data.task.id}`], data), 'id="rb-dive-own"', '</section>');
+  assert.match(own, /<td class="rb-path">skills\/<wbr>copied\.json<\/td>/);
+});
