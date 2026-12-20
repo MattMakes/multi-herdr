@@ -165,3 +165,210 @@ fn rules_show_of_an_unknown_id_exits_1() {
         "horch: no rule 'rust-nope'; list rules with horch rules list\n"
     );
 }
+
+impl World {
+    fn input(&self, name: &str, text: &str) -> String {
+        let path = self.root.join("in").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path.display().to_string()
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let run = self.run(args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        run.stdout
+    }
+
+    fn last_evidence(&self, id: &str) -> serde_json::Value {
+        let show = self.ok(&["show", id, "--evidence"]);
+        serde_json::from_str(show.lines().last().unwrap()).unwrap()
+    }
+}
+
+fn assert_line(line: &serde_json::Value, event: &str, fields: &[(&str, &str)]) {
+    assert_eq!(line["v"], 1, "{line}");
+    assert_eq!(line["event"], event, "{line}");
+    assert!(line["run"].is_null(), "{line}");
+    assert!(line["at"].as_str().unwrap().ends_with('Z'), "{line}");
+    for (key, value) in fields {
+        assert_eq!(line[*key], *value, "{key} in {line}");
+    }
+}
+
+#[test]
+fn rules_cli_adds_lists_archives_restores_and_removes() {
+    let world = World::new();
+    let file = world.input("rust-one-job.md", RULE);
+    assert_eq!(
+        world.ok(&["add", &file]),
+        "added rust-one-job (user, rust)\n"
+    );
+    let created = world.last_evidence("rust-one-job");
+    assert_line(&created, "created", &[("from", "operator")]);
+    assert_eq!(created["text_sha"].as_str().unwrap().len(), 64);
+    assert_eq!(
+        world.ok(&["list"]),
+        "rust-one-job  user  rust  active  found 0  clean 0\n"
+    );
+    assert_eq!(
+        world.ok(&["archive", "rust-one-job", "--reason", "too noisy"]),
+        "archived rust-one-job\n"
+    );
+    let archived = world.last_evidence("rust-one-job");
+    assert_line(
+        &archived,
+        "state",
+        &[
+            ("to", "archived"),
+            ("by", "operator"),
+            ("reason", "too noisy"),
+        ],
+    );
+    assert_eq!(world.ok(&["match", "src/a.rs"]), "");
+    assert_eq!(world.ok(&["archive", "rust-one-job"]), "already archived\n");
+    assert_eq!(
+        world.ok(&["restore", "rust-one-job"]),
+        "restored rust-one-job\n"
+    );
+    let restored = world.last_evidence("rust-one-job");
+    assert_line(&restored, "state", &[("to", "active"), ("by", "operator")]);
+    assert_eq!(
+        world.ok(&["match", "src/a.rs"]),
+        "rust-one-job  user  rust\n"
+    );
+    assert_eq!(
+        world.ok(&["remove", "rust-one-job"]),
+        "removed rust-one-job\n"
+    );
+    assert!(!world.user_store().join("rust-one-job.md").exists());
+    let evidence =
+        std::fs::read_to_string(world.user_store().join("evidence/rust-one-job.jsonl")).unwrap();
+    assert_eq!(evidence.lines().count(), 4);
+    let removed: serde_json::Value =
+        serde_json::from_str(evidence.lines().last().unwrap()).unwrap();
+    assert_line(&removed, "state", &[("to", "removed"), ("by", "operator")]);
+    assert_eq!(world.ok(&["list"]), "no rules\n");
+}
+
+#[test]
+fn rules_add_fills_the_keys_of_a_plain_claude_rule_file() {
+    let world = World::new();
+    let plain = world.input(
+        "rust-plain.md",
+        "---\npaths:\n  - \"**/src/*.rs\"\nalwaysApply: false\n---\n\n# Keep it short.\n\nShort code reads fast.\n",
+    );
+    let refused = world.run(&["add", &plain]);
+    assert_eq!(
+        (refused.code, refused.stderr.as_str()),
+        (1, "horch: give --language\n")
+    );
+    let bare = world.input("odd-rule.md", "---\nalwaysApply: false\n---\n\n# Odd.\n");
+    let refused = world.run(&["add", &bare, "--language", "cobol"]);
+    assert_eq!(
+        (refused.code, refused.stderr.as_str()),
+        (1, "horch: give --paths for the language 'cobol'\n")
+    );
+    assert!(!world.user_store().exists());
+    assert_eq!(
+        world.ok(&["add", &plain, "--language", "rust"]),
+        "added rust-plain (user, rust)\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(world.user_store().join("rust-plain.md")).unwrap(),
+        "---\nhorch-rule: 1\nid: rust-plain\nlanguage: rust\npaths:\n- '**/src/*.rs'\nstate: active\nalwaysApply: false\n---\n\n# Keep it short.\n\nShort code reads fast.\n"
+    );
+    world.ok(&["add", &bare, "--language", "shell", "--id", "shell-odd"]);
+    let odd = std::fs::read_to_string(world.user_store().join("shell-odd.md")).unwrap();
+    assert!(
+        odd.contains("id: shell-odd\nlanguage: shell\npaths:\n- '**/*.sh'\n"),
+        "{odd}"
+    );
+    assert_eq!(world.ok(&["check"]), "rules: OK (2 rules)\n");
+}
+
+#[test]
+fn rules_add_refuses_an_id_that_exists() {
+    let world = World::new();
+    let file = world.input("rust-one-job.md", RULE);
+    world.ok(&["add", &file]);
+    let before = std::fs::read_to_string(world.user_store().join("rust-one-job.md")).unwrap();
+    let again = world.run(&["add", &file]);
+    assert_eq!(
+        (again.code, again.stderr.as_str()),
+        (
+            1,
+            "horch: rule 'rust-one-job' exists; use horch rules edit\n"
+        )
+    );
+    let after = std::fs::read_to_string(world.user_store().join("rust-one-job.md")).unwrap();
+    assert_eq!(before, after);
+    let evidence =
+        std::fs::read_to_string(world.user_store().join("evidence/rust-one-job.jsonl")).unwrap();
+    assert_eq!(evidence.lines().count(), 1);
+}
+
+#[test]
+fn rules_edit_writes_reworded_and_keeps_the_state() {
+    let world = World::new();
+    world.ok(&["add", &world.input("rust-one-job.md", RULE)]);
+    let created_sha = world.last_evidence("rust-one-job")["text_sha"].clone();
+    world.ok(&["archive", "rust-one-job"]);
+    let new_text = RULE
+        .replace("state: active", "state: active\nowner: team-a")
+        .replace(
+            "A reader can then trust the name.",
+            "A reader trusts the name.",
+        );
+    let file = world.input("new.md", &new_text);
+    assert_eq!(
+        world.ok(&["edit", "rust-one-job", "--from", &file]),
+        "reworded rust-one-job\n"
+    );
+    let reworded = world.last_evidence("rust-one-job");
+    assert_line(&reworded, "reworded", &[("by", "operator")]);
+    assert_ne!(reworded["text_sha"], created_sha);
+    let stored = std::fs::read_to_string(world.user_store().join("rust-one-job.md")).unwrap();
+    assert!(
+        stored.contains("state: archived\nkind: do\nowner: team-a\n"),
+        "{stored}"
+    );
+    assert!(
+        stored.ends_with("\nA reader trusts the name.\n"),
+        "{stored}"
+    );
+    assert_eq!(
+        world.ok(&["edit", "rust-one-job", "--from", &file]),
+        "no change\n"
+    );
+    let evidence =
+        std::fs::read_to_string(world.user_store().join("evidence/rust-one-job.jsonl")).unwrap();
+    assert_eq!(evidence.lines().count(), 3);
+    let unknown = world.run(&["edit", "rust-nope", "--from", &file]);
+    assert_eq!(
+        (unknown.code, unknown.stderr.as_str()),
+        (
+            1,
+            "horch: no rule 'rust-nope'; list rules with horch rules list\n"
+        )
+    );
+}
+
+#[test]
+fn rules_add_with_level_project_writes_dot_fleet_rules() {
+    let world = World::new();
+    git(&world.project(), &["init", "-q"]);
+    let file = world.input("rust-one-job.md", RULE);
+    assert_eq!(
+        world.ok(&["add", &file, "--level", "project"]),
+        "added rust-one-job (project, rust)\n"
+    );
+    let store = world.project().join(".fleet/rules");
+    assert!(store.join("rust-one-job.md").is_file());
+    assert!(store.join("evidence/rust-one-job.jsonl").is_file());
+    assert!(!world.user_store().exists());
+    assert_eq!(
+        world.ok(&["list"]),
+        "rust-one-job  project  rust  active  found 0  clean 0\n"
+    );
+}

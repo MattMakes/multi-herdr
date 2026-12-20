@@ -113,8 +113,8 @@ pub fn parse(stem: &str, level: Level, source: &Path, text: &str) -> Result<Rule
     } else {
         serde_yaml::from_str(front_text).context("parsing the frontmatter")?
     };
-    let front: Front = serde_yaml::from_value(Value::Mapping(extra.clone()))
-        .context("parsing the frontmatter")?;
+    let front: Front =
+        serde_yaml::from_value(Value::Mapping(extra.clone())).context("parsing the frontmatter")?;
     extra.retain(|key, _| !key.as_str().is_some_and(|k| KNOWN_KEYS.contains(&k)));
     if let Some(format) = front.format.filter(|f| *f > FORMAT) {
         bail!("this horch is too old for rule format {format}");

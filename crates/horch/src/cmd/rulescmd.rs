@@ -2,10 +2,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use clap::Subcommand;
-use horch_core::langrules::evidence::{self, Summary};
-use horch_core::langrules::rule::{self, Rule};
+use horch_core::clock;
+use horch_core::langrules::evidence::{self, Event, EventKind, Summary};
+use horch_core::langrules::rule::{self, Level, Rule, State};
 use horch_core::langrules::select::{select, Scope, MAX_WORKSPACE_PATHS};
 use horch_core::langrules::{deliver, store};
 use horch_core::runtime::RuntimeContext;
@@ -56,7 +57,49 @@ pub enum RulesCommand {
         #[arg(long, value_name = "T-<n>")]
         task: Option<String>,
     },
+    /// Add a rule file to a store as active. Fills each absent key.
+    Add {
+        file: PathBuf,
+        #[arg(long, value_parser = ["user", "project"], default_value = "user")]
+        level: String,
+        /// The language when the file names none.
+        #[arg(long)]
+        language: Option<String>,
+        /// A glob when the file names none. Default: the globs of the language.
+        #[arg(long)]
+        paths: Vec<String>,
+        /// The id when the file names none. Default: the file stem.
+        #[arg(long)]
+        id: Option<String>,
+    },
+    /// Replace the text and the keys of a rule with those of a file. Keeps
+    /// the id and the state.
+    Edit {
+        id: String,
+        #[arg(long)]
+        from: PathBuf,
+    },
+    /// Set the state of a rule to archived. No teammate gets it then.
+    Archive {
+        id: String,
+        #[arg(long)]
+        reason: Option<String>,
+    },
+    /// Set the state of an archived rule to active.
+    Restore { id: String },
+    /// Delete the rule file. The evidence file stays.
+    Remove { id: String },
 }
+
+struct AddArgs {
+    file: PathBuf,
+    level: Level,
+    language: Option<String>,
+    paths: Vec<String>,
+    id: Option<String>,
+}
+
+const BY_OPERATOR: &str = "operator";
 
 pub fn run(ctx: &RuntimeContext, command: RulesCommand) -> Result<ExitCode> {
     let stores = Stores::of(ctx);
@@ -79,7 +122,201 @@ pub fn run(ctx: &RuntimeContext, command: RulesCommand) -> Result<ExitCode> {
         RulesCommand::Check => Ok(check(&stores)),
         RulesCommand::Match { paths } => matching(&stores, &paths),
         RulesCommand::Brief { task } => brief(ctx, &stores, task.as_deref()),
+        RulesCommand::Add {
+            file,
+            level,
+            language,
+            paths,
+            id,
+        } => add(
+            &stores,
+            &AddArgs {
+                file,
+                level: level_of(&level),
+                language,
+                paths,
+                id,
+            },
+        ),
+        RulesCommand::Edit { id, from } => edit(&stores, &id, &from),
+        RulesCommand::Archive { id, reason } => {
+            set_state(&stores, &id, State::Archived, reason, "archived")
+        }
+        RulesCommand::Restore { id } => set_state(&stores, &id, State::Active, None, "restored"),
+        RulesCommand::Remove { id } => remove(&stores, &id),
     }
+}
+
+fn level_of(name: &str) -> Level {
+    if name == "project" {
+        Level::Project
+    } else {
+        Level::User
+    }
+}
+
+fn add(stores: &Stores, args: &AddArgs) -> Result<ExitCode> {
+    let root = stores.write_root(args.level)?;
+    let rule = filled(read_input(&args.file, args.level)?, args)?;
+    if root.join(format!("{}.md", rule.id)).exists() {
+        bail!("rule '{}' exists; use horch rules edit", rule.id);
+    }
+    let written = store::write_rule(root, &rule)?;
+    record(
+        root,
+        &written.id,
+        EventKind::Created {
+            from: BY_OPERATOR.into(),
+            candidates: Vec::new(),
+            lanes: Vec::new(),
+            text_sha: written.text_sha.clone(),
+        },
+    )?;
+    output::println(&format!(
+        "added {} ({}, {})",
+        written.id,
+        written.level.as_str(),
+        written.language
+    ));
+    Ok(ExitCode::SUCCESS)
+}
+
+fn read_input(path: &Path, level: Level) -> Result<Rule> {
+    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    rule::parse(stem, level, path, &text).with_context(|| format!("reading {}", path.display()))
+}
+
+fn filled(mut rule: Rule, args: &AddArgs) -> Result<Rule> {
+    let absent = |key: &str| rule.missing.iter().any(|m| m == key);
+    let (no_id, no_language, no_paths) = (absent("id"), absent("language"), absent("paths"));
+    if let Some(id) = args.id.as_ref().filter(|_| no_id) {
+        rule.id.clone_from(id);
+    }
+    if no_language {
+        rule.language = args.language.clone().context("give --language")?;
+    }
+    if no_paths {
+        rule.paths = paths_for(&rule.language, &args.paths)?;
+    }
+    Ok(rule)
+}
+
+fn paths_for(language: &str, given: &[String]) -> Result<Vec<String>> {
+    if !given.is_empty() {
+        return Ok(given.to_vec());
+    }
+    let defaults = rule::default_paths(language)
+        .with_context(|| format!("give --paths for the language '{language}'"))?;
+    Ok(defaults.iter().map(ToString::to_string).collect())
+}
+
+fn edit(stores: &Stores, id: &str, from: &Path) -> Result<ExitCode> {
+    let old = stored(stores, id)?;
+    let new = reworded(&old, read_input(from, old.level)?);
+    if rule::to_text(&new, &new.extra) == rule::to_text(&old, &old.extra) {
+        output::println("no change");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let root = stores.root_of(&old);
+    let written = store::write_rule(root, &new)?;
+    record(
+        root,
+        id,
+        EventKind::Reworded {
+            text_sha: written.text_sha,
+            by: BY_OPERATOR.into(),
+        },
+    )?;
+    output::println(&format!("reworded {id}"));
+    Ok(ExitCode::SUCCESS)
+}
+
+fn reworded(old: &Rule, input: Rule) -> Rule {
+    let absent = |key: &str| input.missing.iter().any(|m| m == key);
+    let language = if absent("language") {
+        old.language.clone()
+    } else {
+        input.language.clone()
+    };
+    let paths = if absent("paths") {
+        old.paths.clone()
+    } else {
+        input.paths.clone()
+    };
+    Rule {
+        id: old.id.clone(),
+        level: old.level,
+        state: old.state,
+        language,
+        paths,
+        ..input
+    }
+}
+
+fn set_state(
+    stores: &Stores,
+    id: &str,
+    to: State,
+    reason: Option<String>,
+    done: &str,
+) -> Result<ExitCode> {
+    let mut rule = stored(stores, id)?;
+    if rule.state == to {
+        output::println(&format!("already {}", to.as_str()));
+        return Ok(ExitCode::SUCCESS);
+    }
+    rule.state = to;
+    let root = stores.root_of(&rule);
+    store::write_rule(root, &rule)?;
+    record(
+        root,
+        id,
+        EventKind::State {
+            to: to.as_str().into(),
+            by: BY_OPERATOR.into(),
+            reason,
+        },
+    )?;
+    output::println(&format!("{done} {id}"));
+    Ok(ExitCode::SUCCESS)
+}
+
+fn remove(stores: &Stores, id: &str) -> Result<ExitCode> {
+    let rule = stored(stores, id)?;
+    let root = stores.root_of(&rule);
+    store::delete_rule(root, id)?;
+    record(
+        root,
+        id,
+        EventKind::State {
+            to: "removed".into(),
+            by: BY_OPERATOR.into(),
+            reason: None,
+        },
+    )?;
+    output::println(&format!("removed {id}"));
+    Ok(ExitCode::SUCCESS)
+}
+
+fn stored(stores: &Stores, id: &str) -> Result<Rule> {
+    stores
+        .load()
+        .into_iter()
+        .find(|r| r.id == id && r.state != State::Proposed)
+        .with_context(|| format!("no rule '{id}'; list rules with horch rules list"))
+}
+
+fn record(root: &Path, id: &str, kind: EventKind) -> Result<()> {
+    let event = Event {
+        at: clock::now_stamp(),
+        run: None,
+        kind,
+    };
+    evidence::append(root, id, &event)
 }
 
 struct Stores {
@@ -106,6 +343,15 @@ impl Stores {
 
     fn project(&self) -> Option<&Path> {
         self.project.as_deref()
+    }
+
+    fn write_root(&self, level: Level) -> Result<&Path> {
+        match level {
+            Level::User => Ok(&self.user),
+            Level::Project => self
+                .project()
+                .context("no project folder; run the command in a project or give --level user"),
+        }
     }
 
     fn load(&self) -> Vec<Rule> {

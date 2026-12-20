@@ -216,7 +216,10 @@ mod tests {
     fn write_rule_refuses_a_rule_with_problems_and_writes_nothing() {
         let home = tempfile::tempdir().unwrap();
         let bad = rule_text("rust-b").replace("**/*.rs", "src/*.rs");
-        let err = format!("{:#}", write_rule(home.path(), &parsed("rust-b", &bad)).unwrap_err());
+        let err = format!(
+            "{:#}",
+            write_rule(home.path(), &parsed("rust-b", &bad)).unwrap_err()
+        );
         assert!(err.contains("pattern 'src/*.rs'"), "{err}");
         assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
     }
