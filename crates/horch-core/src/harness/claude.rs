@@ -288,7 +288,10 @@ pub(crate) fn hook_identity(role: &str, pane_env: &[(String, String)]) -> Vec<St
 pub(crate) fn hook_args(identity: &[String], state_root: Option<&Path>) -> Vec<String> {
     let mut args = identity.to_vec();
     if let Some(root) = state_root {
-        args.extend(["--state-dir".to_owned(), root.to_string_lossy().into_owned()]);
+        args.extend([
+            "--state-dir".to_owned(),
+            root.to_string_lossy().into_owned(),
+        ]);
     }
     args
 }
@@ -2287,9 +2290,8 @@ mod tests {
             ..with_roots.clone()
         };
         let argv = |env: &LaunchEnv| -> Vec<String> {
-            let cmd =
-                super::super::launch::command_in(env, &t, Session::Fresh("id"), "go", None)
-                    .unwrap();
+            let cmd = super::super::launch::command_in(env, &t, Session::Fresh("id"), "go", None)
+                .unwrap();
             let overlay = sans_hooks(settings_arg(&cmd)).to_string();
             let mut args = command_args(&cmd);
             let at = args.iter().position(|a| a == "--settings").unwrap();
@@ -3136,8 +3138,7 @@ mod tests {
         horch[0].to_owned()
     }
 
-    const IDENTITY: &str =
-        "--record-id r-7 --worker-id w-9 --role opus-5 --state-dir /state/horch";
+    const IDENTITY: &str = "--record-id r-7 --worker-id w-9 --role opus-5 --state-dir /state/horch";
 
     #[test]
     fn a_worker_without_settings_gets_the_hook_entries_in_its_overlay() {
@@ -3174,9 +3175,7 @@ mod tests {
         let mine = json!({"hooks": [{"type": "command", "command": "echo mine"}]});
         let teammate = Teammate {
             model: Some("opus".into()),
-            settings: Some(
-                json!({"theme": "dark", "hooks": {"Stop": [mine]}}).to_string(),
-            ),
+            settings: Some(json!({"theme": "dark", "hooks": {"Stop": [mine]}}).to_string()),
             ..Default::default()
         };
         let cmd = claude_command(&hooked_env(), &teammate, Session::Unmanaged, "go", None).unwrap();
