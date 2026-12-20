@@ -289,6 +289,19 @@ through `horch hook` into `<state root>/telemetry/hooks-YYYY-MM.jsonl`.
 Code: `horch_core::telemetry::hooks`. Kept 400 days.
 _Avoid_: OTel event, trace
 
+**Journal**:
+The per-day list of finished and in-flight work across every project on the
+machine, built from the task ledger, session records, and hook events. 1 day
+runs from local midnight to the next local midnight. Code:
+`horch_core::telemetry::journal`.
+_Avoid_: daily log, report
+
+**Journal entry**:
+1 fleet task (grouped under its run) or 1 operator session on 1 local
+calendar day. Every attempt of 1 task is 1 entry. An entry that spans
+midnight is on each local day where it was active.
+_Avoid_: row, item
+
 **Manual override**:
 A use value that the operator sets for 1 pool window with
 `horch quota set <pool> --window <w> --used <v>` or the Set usage dialog of

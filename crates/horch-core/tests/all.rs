@@ -100,6 +100,8 @@ mod telemetry_executions;
 mod telemetry_hooks;
 #[path = "telemetry_invocations.rs"]
 mod telemetry_invocations;
+#[path = "telemetry_journal.rs"]
+mod telemetry_journal;
 #[path = "telemetry_query_agents.rs"]
 mod telemetry_query_agents;
 #[path = "telemetry_query_events.rs"]

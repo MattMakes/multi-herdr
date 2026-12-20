@@ -10,6 +10,7 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 - `context.rs`: the current context of a pane
 - `invocations.rs`, `store.rs`: the invocation log and the store
 - `hooks.rs`: the hook event log `hooks-YYYY-MM.jsonl`. It parses each harness payload through an allowlist, derives the stable `event_id`, appends 1 line, reads month files with dedupe by `event_id`, and prunes after `HOOK_RETENTION_DAYS` (400). It opens no SQLite, takes no lock and starts no process
+- `journal.rs`, `journal/`: the journal. `JournalInputs::day` is a pure query: it takes the runs, tasks, workers, progress notes, session records, hook events and operator-session summaries, 1 local date, the `FixedOffset` and `now`, and returns a `JournalDay` that serializes to JSON and renders to Markdown (`journal/markdown.rs`). It reads no disk. `journal/correlate.rs` links each hook event to a worker by `worker_id`, then `record_id`, then `session_id`; a session that links to nothing is 1 operator session. `journal/summaries.rs` is the summary store `journal-summaries-YYYY-MM.jsonl` (mode `0600`, latest line per `session_id` wins, pruned after `HOOK_RETENTION_DAYS`). The idle close of an operator session reads `journal_idle_after_turn_min` (30) and `journal_idle_without_turn_min` (60) from `policy.json`
 - `query.rs`, `query/`: the queries behind the HTTP API
 - The server and the page live in `crates/horch/src/cmd/telemetry/` and `crates/horch/ui/`
 - The specs are `docs/specs/telemetry.md` and `docs/specs/telemetry-ui.md`. State lives in `<state root>/telemetry/`
@@ -37,7 +38,7 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 ## Verification
 
 - `cargo test -p horch-core --test all -- telemetry_collect:: telemetry_readers:: telemetry_invocations:: telemetry_shared:: telemetry_hooks::`
-- `cargo test -p horch-core --test all -- telemetry_query_events:: telemetry_query_invocations:: telemetry_query_sessions::`
+- `cargo test -p horch-core --test all -- telemetry_query_events:: telemetry_query_invocations:: telemetry_query_sessions:: telemetry_journal::`
 - `scripts/check-req-coverage.sh` and `scripts/verify-telemetry-e2e.sh`
 - Slow, outside the gate: `just verify-perf` (the collector budgets over a 1 GB corpus)
 
