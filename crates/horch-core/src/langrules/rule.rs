@@ -1,0 +1,262 @@
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+
+use super::glob::pattern_problem;
+use crate::digest::sha256_bytes;
+use crate::roster::parser::split_frontmatter;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Project,
+    User,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Proposed,
+    Active,
+    Archived,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rule {
+    pub id: String,
+    pub level: Level,
+    pub language: String,
+    pub paths: Vec<String>,
+    pub state: State,
+    pub kind: Option<String>,
+    pub detects: Vec<String>,
+    pub replaces: Option<String>,
+    pub title: String,
+    pub body: String,
+    pub source: PathBuf,
+    pub text_sha: String,
+    pub missing: Vec<String>,
+    pub bytes: usize,
+}
+
+const FORMAT: u64 = 1;
+const KINDS: [&str; 2] = ["do", "do-not"];
+
+impl Level {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Level::Project => "project",
+            Level::User => "user",
+        }
+    }
+}
+
+impl State {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            State::Proposed => "proposed",
+            State::Active => "active",
+            State::Archived => "archived",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum StateKey {
+    Proposed,
+    Active,
+    Archived,
+}
+
+#[derive(Deserialize, Default)]
+struct Front {
+    #[serde(rename = "horch-rule")]
+    format: Option<u64>,
+    id: Option<String>,
+    language: Option<String>,
+    paths: Option<Vec<String>>,
+    state: Option<StateKey>,
+    kind: Option<String>,
+    #[serde(default)]
+    detects: Vec<String>,
+    replaces: Option<String>,
+}
+
+pub fn parse(stem: &str, level: Level, source: &Path, text: &str) -> Result<Rule> {
+    let (front_text, after) = split_frontmatter(text)?;
+    let front: Front = if front_text.trim().is_empty() {
+        Front::default()
+    } else {
+        serde_yaml::from_str(front_text).context("parsing the frontmatter")?
+    };
+    if let Some(format) = front.format.filter(|f| *f > FORMAT) {
+        bail!("this horch is too old for rule format {format}");
+    }
+    let missing = missing_keys(&front);
+    let (title, body) = title_and_body(after);
+    Ok(Rule {
+        id: front.id.unwrap_or_else(|| stem.to_string()),
+        level,
+        language: front.language.unwrap_or_default(),
+        paths: front.paths.unwrap_or_default(),
+        state: match front.state {
+            Some(StateKey::Proposed) => State::Proposed,
+            Some(StateKey::Archived) => State::Archived,
+            Some(StateKey::Active) | None => State::Active,
+        },
+        kind: front.kind,
+        detects: front.detects,
+        replaces: front.replaces,
+        title,
+        body,
+        source: source.to_path_buf(),
+        text_sha: sha256_bytes(after.as_bytes()).hex(),
+        missing,
+        bytes: text.len(),
+    })
+}
+
+pub fn problems(rule: &Rule, max_rule_bytes: usize) -> Vec<String> {
+    let mut found: Vec<String> = rule
+        .missing
+        .iter()
+        .map(|key| format!("the required key '{key}' is absent"))
+        .collect();
+    if !is_kebab_case(&rule.id) {
+        found.push(format!("id '{}' is not kebab-case", rule.id));
+    }
+    let stem = rule.source.file_stem().and_then(|s| s.to_str());
+    if stem != Some(rule.id.as_str()) {
+        found.push(format!(
+            "id '{}' differs from the file stem '{}'",
+            rule.id,
+            stem.unwrap_or_default()
+        ));
+    }
+    if rule.paths.is_empty() && !rule.missing.iter().any(|k| k == "paths") {
+        found.push("'paths' lists no pattern".to_string());
+    }
+    found.extend(rule.paths.iter().filter_map(|p| pattern_problem(p)));
+    if rule.title.is_empty() {
+        found.push("no title line: the text must have a line that starts with '# '".to_string());
+    }
+    if rule.bytes > max_rule_bytes {
+        found.push(format!(
+            "the file is {} bytes, over {max_rule_bytes} bytes",
+            rule.bytes
+        ));
+    }
+    if let Some(kind) = rule.kind.as_deref().filter(|k| !KINDS.contains(k)) {
+        found.push(format!("kind '{kind}' is not 'do' or 'do-not'"));
+    }
+    found
+}
+
+fn missing_keys(front: &Front) -> Vec<String> {
+    let present = [
+        ("horch-rule", front.format.is_some()),
+        ("id", front.id.is_some()),
+        ("language", front.language.is_some()),
+        ("paths", front.paths.is_some()),
+        ("state", front.state.is_some()),
+    ];
+    present
+        .iter()
+        .filter(|(_, is_set)| !is_set)
+        .map(|(key, _)| (*key).to_string())
+        .collect()
+}
+
+fn title_and_body(text: &str) -> (String, String) {
+    let mut lines = text.lines();
+    let title = lines
+        .by_ref()
+        .find_map(|line| line.strip_prefix("# "))
+        .map(|t| t.trim().to_string());
+    match title {
+        Some(title) => (
+            title,
+            lines.collect::<Vec<_>>().join("\n").trim().to_string(),
+        ),
+        None => (String::new(), text.trim().to_string()),
+    }
+}
+
+fn is_kebab_case(id: &str) -> bool {
+    !id.is_empty()
+        && id.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CLAUDE_RULE: &str = "---\npaths:\n  - \"**/*.rs\"\nalwaysApply: false\n---\n\n# Give each function 1 job.\n\nA reader trusts the name.\n";
+
+    #[test]
+    fn a_claude_rule_file_parses_and_keeps_unknown_keys() {
+        let rule = parse(
+            "rust-one-job",
+            Level::User,
+            Path::new("/r/rust-one-job.md"),
+            CLAUDE_RULE,
+        )
+        .unwrap();
+        assert_eq!(rule.id, "rust-one-job");
+        assert_eq!(rule.language, "");
+        assert_eq!(rule.paths, ["**/*.rs"]);
+        assert_eq!(rule.title, "Give each function 1 job.");
+        assert_eq!(rule.body, "A reader trusts the name.");
+        let found = problems(&rule, 2000);
+        for key in ["horch-rule", "id", "language", "state"] {
+            assert!(
+                found.iter().any(|p| p.contains(&format!("'{key}'"))),
+                "{key} not named in {found:?}"
+            );
+        }
+        assert!(!found.iter().any(|p| p.contains("'paths'")), "{found:?}");
+    }
+
+    #[test]
+    fn a_higher_format_version_is_refused() {
+        let text = "---\nhorch-rule: 2\nid: a\n---\n# A\n";
+        let err = parse("a", Level::User, Path::new("a.md"), text).unwrap_err();
+        assert_eq!(err.to_string(), "this horch is too old for rule format 2");
+    }
+
+    #[test]
+    fn the_text_sha_ignores_the_frontmatter() {
+        let active = "---\nhorch-rule: 1\nid: a\nstate: active\n---\n# A\n";
+        let archived = "---\nhorch-rule: 1\nid: a\nstate: archived\n---\n# A\n";
+        let one = parse("a", Level::User, Path::new("a.md"), active).unwrap();
+        let two = parse("a", Level::User, Path::new("a.md"), archived).unwrap();
+        assert_eq!(one.text_sha, two.text_sha);
+        assert_eq!(two.state, State::Archived);
+    }
+
+    #[test]
+    fn problems_name_each_fault_of_a_full_rule() {
+        let text = "---\nhorch-rule: 1\nid: Bad_Id\nlanguage: rust\npaths: [\"src/*.rs\"]\nstate: active\nkind: maybe\n---\nno title\n";
+        let rule = parse("other", Level::Project, Path::new("other.md"), text).unwrap();
+        let found = problems(&rule, 10);
+        let expected = [
+            "kebab-case",
+            "file stem",
+            "'**/'",
+            "no title line",
+            "over 10 bytes",
+            "kind",
+        ];
+        for part in expected {
+            assert!(
+                found.iter().any(|p| p.contains(part)),
+                "{part} not in {found:?}"
+            );
+        }
+    }
+}
