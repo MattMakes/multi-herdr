@@ -1,9 +1,229 @@
-import { esc } from './format.js';
+import { esc, fmtSeconds, notRecorded, renderFact, diveButton, copyButton, jumpButton } from './format.js';
+import fileViewer from './file-viewer.js';
 
-const crumb = entry => `<span class="rb-crumb">${esc(entry)}</span>`;
-const crumbs = part => [part.state.mode, ...part.state.dive].map(crumb).join('<span class="rb-crumb-sep">/</span>');
-const bar = part => `<div class="rb-crumbs" role="navigation" aria-label="Deep dive"><button data-action="run-back">← Back</button>${crumbs(part)}</div>`;
-const render = part => `${bar(part)}<section class="card rb-card"><p class="note">Deep dives are not built yet.</p></section>`;
-const load = async () => null;
+const MODE_LABELS = { checkin: 'Check-in', triage: 'Triage', plan: 'Plan' };
+const DASH = '—';
+const GOOD_TRAIL = new Set(['done', 'unlanded']);
+const FAILED_TRAIL = new Set(['step_failed', 'land_red', 'cancelled', 'stopped']);
+const STATUS_CLASSES = { passed: 'rb-ok', failed: 'rb-bad' };
+const WAIT_LABELS = {
+  blocked_by: 'blocked by',
+  own_overlap: 'Own overlaps with',
+  exclusive: 'waited on the exclusive task',
+  shared_checkout: 'shared the checkout with',
+  no_worker: 'no worker for it'
+};
 
-export default { load, render, actions: {} };
+const splitEntry = entry => [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)];
+const entryOf = id => id.startsWith('G') ? `group:${id}` : `task:${id}`;
+const unitButton = id => diveButton(entryOf(id), id);
+
+const settle = promise => promise.then(data => ({ data }), error => ({ error: error.message }));
+const LOADERS = {
+  task: (ctx, part, id, signal) => ctx.api.runTask(part.state.run, id, signal),
+  file: (ctx, part, path, signal) => ctx.api.runResource(part.state.run, { path, scope: part.state.scope }, signal),
+  chain: (ctx, part, id, signal) => ctx.api.runChain(part.state.run, id, signal)
+};
+
+async function load(part, ctx, signal) {
+  const [kind, id] = splitEntry(part.state.dive.at(-1));
+  return LOADERS[kind] ? settle(LOADERS[kind](ctx, part, id, signal)) : null;
+}
+
+const CRUMB_LABELS = {
+  task: id => id,
+  file: path => path,
+  chain: id => id === 'longest' ? 'Longest chain' : `Chain #${id}`,
+  group: id => `Fan-out ${id}`
+};
+const crumbLabel = entry => CRUMB_LABELS[splitEntry(entry)[0]](splitEntry(entry)[1]);
+const crumbButton = (label, depth) => `<button class="rb-link" data-action="run-crumb" data-depth="${depth}">${esc(label)}</button>`;
+const currentCrumb = label => `<span class="rb-crumb" aria-current="page">${esc(label)}</span>`;
+const crumbAt = last => (label, depth) => depth === last ? currentCrumb(label) : crumbButton(label, depth);
+const crumbLabels = state => [MODE_LABELS[state.mode], ...state.dive.map(crumbLabel)];
+const crumbs = state => crumbLabels(state).map(crumbAt(state.dive.length)).join('<span class="rb-crumb-sep" aria-hidden="true">/</span>');
+const bar = state => `<nav class="rb-crumbs" aria-label="Deep dive"><button data-action="run-back">← Back</button>${crumbs(state)}</nav>`;
+
+const failed = message => `<section class="card rb-card"><p class="form-error" role="alert">${esc(message)}</p></section>`;
+const count = text => ` <span class="rb-n">${esc(text)}</span>`;
+const card = (id, heading, inner) => `<section class="card rb-card" id="${id}" tabindex="-1"><h2>${heading}</h2>${inner}</section>`;
+const layout = ({ title, actions = '', main, side, full = '' }) =>
+  `<div class="rb-dive"><header class="rb-dive-full rb-head"><h1>${title}</h1>${actions}</header>`
+  + `<div class="rb-content">${main}</div><div class="rb-content">${side}</div>${full}</div>`;
+const note = text => `<p class="note">${esc(text)}</p>`;
+const seconds = value => Number.isFinite(value) ? fmtSeconds(value) : notRecorded();
+const stamp = text => text ? text.slice(5, 16).replace('T', ' ') : DASH;
+const table = (heads, rows) => `<div class="rb-table-box"><table class="rb-table"><thead><tr>${heads}</tr></thead><tbody>${rows}</tbody></table></div>`;
+const listOr = (items, draw, empty) => items.length ? items.map(draw).join('') : note(empty);
+const boardTaskOf = (board, id) => board.tasks.find(task => task.id === id) ?? { id };
+
+const trailClass = kind => GOOD_TRAIL.has(kind) ? 'rb-good' : (FAILED_TRAIL.has(kind) ? 'rb-failed' : '');
+const trailRow = item =>
+  `<li class="${trailClass(item.kind)}"><span class="rb-k">${esc(stamp(item.at))}</span><span class="rb-k">${esc(item.kind)}</span><span class="rb-k"></span><span>${esc(item.text)}</span></li>`;
+const gapItems = (label, fact) => fact.recorded ? fact.value.map(text => `<li class="rb-trail-gap">${esc(label)}: ${esc(text)}</li>`) : [`<li class="rb-trail-gap">${esc(label)}: ${notRecorded(fact.reason)}</li>`];
+const gaps = data => [...gapItems('Messages and questions', data.messages), ...gapItems('Compactions', data.compactions)].join('');
+const trailCard = data => card('rb-dive-trail', `Trail in order${count(`${data.trail.length} records`)}`, `<ol class="rb-trail">${data.trail.map(trailRow).join('')}${gaps(data)}</ol>`);
+
+const firstCheck = steps => steps.find(step => step.name === 'check');
+const checkText = step => step ? `<strong class="${STATUS_CLASSES[step.status] ?? ''}">${esc(step.status)}</strong>` : 'no check step';
+const summaryText = data => data.summary ?? data.task.summary_preview;
+const summary = data => summaryText(data) ? `<p class="rb-say">${esc(summaryText(data))}</p>` : note(`State ${data.task.state}. No DONE summary yet.`);
+const endedCard = data => card('rb-dive-ended', 'How it ended',
+  `${summary(data)}<p class="note">First check: ${checkText(firstCheck(data.steps))} · Attempts: <strong>${esc(data.task.attempts)}</strong></p>`);
+
+const SPLIT = [['wait_s', 'rb-fill-dep', 'wait'], ['work_s', 'rb-fill-work', 'work'], ['landing_s', 'rb-fill-landing-seg', 'landing']];
+const tenths = value => Math.round(value * 10) / 10;
+const splitTotal = timing => SPLIT.reduce((sum, [key]) => sum + timing[key], 0);
+const splitLabel = timing => SPLIT.map(([key, , label]) => `${label} ${fmtSeconds(timing[key])}`).join(', ');
+function splitRects(timing) {
+  const total = splitTotal(timing);
+  const widths = SPLIT.map(([key]) => tenths(100 * timing[key] / total));
+  const starts = widths.map((_, index) => tenths(widths.slice(0, index).reduce((sum, width) => sum + width, 0)));
+  return SPLIT.map(([, fill], index) => `<rect class="${fill}" x="${starts[index]}" y="0" width="${widths[index]}" height="6"/>`).join('');
+}
+const splitBar = timing => timing && splitTotal(timing) > 0
+  ? `<svg class="rb-svg" viewBox="0 0 100 6" preserveAspectRatio="none" role="img" aria-label="${esc(splitLabel(timing))}">${splitRects(timing)}</svg>` : '';
+const timingText = timing => timing ? esc(SPLIT.map(([key]) => fmtSeconds(timing[key])).join(' · ')) : notRecorded();
+
+const worktreeText = worktree => worktree ? `${esc(worktree.path)} <span class="meta">${esc(worktree.branch)}</span>` : notRecorded();
+const personaLink = persona => persona ? `<button class="rb-link" data-action="run-teammate" data-name="${esc(persona)}">${esc(persona)}</button>` : DASH;
+const recordOf = data => data.task.record_id ?? data.workers.at(-1)?.record_id;
+const groupText = task => task.group ? unitButton(task.group) : DASH;
+const fact = (term, value, wide = false) => `<div${wide ? ' class="rb-span-all"' : ''}><dt>${term}</dt><dd>${value}</dd></div>`;
+const whereFacts = (data, agents) => `<dl class="rb-facts">${[
+  fact('worktree', worktreeText(data.worktree), true),
+  fact('pane', jumpButton(recordOf(data), agents)),
+  fact('persona', personaLink(data.task.persona)),
+  fact('wave · group', `${esc(data.task.wave ?? DASH)} · ${groupText(data.task)}`),
+  fact('wait · work · landing', timingText(data.timing), true)
+].join('')}</dl>`;
+const workerRow = worker =>
+  `<tr><td class="meta">${esc(worker.role ?? worker.worker_id)}</td><td class="rb-num">${esc(worker.attempt ?? DASH)}</td><td>${esc(worker.status)}</td><td>${esc(stamp(worker.claimed_at))}</td><td>${esc(stamp(worker.ended_at))}</td></tr>`;
+const workers = list => list.length
+  ? table('<th>worker</th><th class="rb-num">attempt</th><th>status</th><th>claimed</th><th>ended</th>', list.map(workerRow).join('')) : note('No worker claimed it yet.');
+const whereCard = (data, agents) => card('rb-dive-where', 'Where it ran', `${whereFacts(data, agents)}${splitBar(data.timing)}${workers(data.workers)}`);
+
+const waitRow = segment => `<li>${esc(WAIT_LABELS[segment.kind] ?? segment.kind)} ${segment.holders.map(unitButton).join(' ')} · ${fmtSeconds(segment.duration_s)}</li>`;
+const waitList = waits =>
+  `${waits.segments.length ? `<ul class="rb-plain">${waits.segments.map(waitRow).join('')}</ul>` : note('It did not wait on another task.')}`
+  + `<p class="note">Ready without a conflict: ${renderFact(waits.ready_cause, esc)}</p>`;
+const waitsCard = data => card('rb-dive-waits', 'Each wait and its cause', renderFact(data.waits, waitList));
+
+const inside = (file, own) => file === own || file.startsWith(own.endsWith('/') ? own : `${own}/`);
+const changedIn = (changed, own) => changed.filter(file => inside(file, own)).length;
+const isOutside = ownList => file => !ownList.some(own => inside(file, own));
+const usage = used => used ? '<span class="rb-ok">changed</span>' : '<span class="rb-tag rb-tag-warn">not changed</span>';
+const ownRow = changed => own => `<tr><td class="meta">${esc(own)}</td><td class="rb-num">${changedIn(changed, own)}</td><td>${usage(changedIn(changed, own) > 0)}</td></tr>`;
+const ownTable = (ownList, changed) => ownList.length
+  ? table('<th>Own path</th><th class="rb-num">files changed in it</th><th></th>', ownList.map(ownRow(changed)).join('')) : note('Own is empty.');
+const outsideText = outside => outside.length
+  ? `<span class="rb-tag rb-tag-bad">${outside.length} changed outside Own</span> <span class="meta">${esc(outside.join(', '))}</span>`
+  : '<span class="rb-tag rb-tag-good">no change outside Own</span>';
+const capNote = (data, changed) => data.changed_total > changed.length ? note(`The first ${changed.length} of ${data.changed_total} changed files are compared.`) : '';
+const comparedOwn = (data, changed) => `${ownTable(data.task.own, changed)}${capNote(data, changed)}<p class="rb-say">${outsideText(changed.filter(isOutside(data.task.own)))}</p>`;
+const ownOnly = data => `${listOr(data.task.own, own => `<li class="meta">${esc(own)}</li>`, 'Own is empty.')}<p class="note">Changed files: ${notRecorded(data.changed_files.reason)}</p>`;
+const ownBody = data => data.changed_files.recorded ? comparedOwn(data, data.changed_files.value) : `<ul class="rb-plain">${ownOnly(data)}</ul>`;
+const ownCard = data => card('rb-dive-own', `Own against the files it changed${count(`${data.task.own.length} Own`)}`, ownBody(data));
+
+const stepTime = step => step.started_at && step.ended_at ? fmtSeconds((Date.parse(step.ended_at) - Date.parse(step.started_at)) / 1000) : notRecorded();
+const stepRow = step => `<tr><td class="meta">${esc(step.name)}</td><td class="${STATUS_CLASSES[step.status] ?? ''}">${esc(step.status)}</td><td class="rb-num">${stepTime(step)}</td></tr>`;
+const stepsCard = data => card('rb-dive-steps', 'Finish steps',
+  data.steps.length ? table('<th>step</th><th>result</th><th class="rb-num">time</th>', data.steps.map(stepRow).join('')) : note('No finish step yet.'));
+const reviewsCard = task => task.reviews.length ? card('rb-dive-reviews', `Folded review tasks${count(task.reviews.length)}`, `<p class="rb-actions">${task.reviews.map(unitButton).join('')}</p>`) : '';
+
+const openButton = (file, task, source, label) =>
+  `<button class="rb-small" data-action="run-file-open" data-path="${esc(file.path)}" data-task="${esc(task)}" data-source="${source}">${label}</button>`;
+const snapshotButton = (file, task) => file.has_snapshot ? openButton(file, task, 'snapshot', 'Open snapshot') : '';
+const fileRow = task => file =>
+  `<li><span class="rb-what">${esc(file.label)} <span class="rb-pill rb-pill-dim">${esc(file.kind)}</span><span class="rb-why">${esc(file.path)}</span></span>`
+  + `<span class="rb-actions">${openButton(file, task, '', 'Open')}${snapshotButton(file, task)}</span></li>`;
+const filesCard = data => card('rb-dive-files', `Files to read${count(data.files.length)}`,
+  data.files.length ? `<ul class="rb-rank">${data.files.map(fileRow(data.task.id)).join('')}</ul>` : note('The run names no readable file for this task.'));
+const filePanel = (run, task) => `<section id="rb-file-panel" tabindex="-1" aria-label="File">${fileViewer.panel(run, task)}</section>`;
+
+const taskDive = (data, part) => layout({
+  title: `${esc(data.task.id)} · ${esc(data.task.title)}`,
+  actions: `<div class="rb-actions">${copyButton(`horch ledger show ${data.task.id}`)}</div>`,
+  main: `${trailCard(data)}${filesCard(data)}${filePanel(part.state.run, data.task.id)}`,
+  side: `${endedCard(data)}${whereCard(data, part.agents)}${waitsCard(data)}${ownCard(data)}${stepsCard(data)}${reviewsCard(data.task)}`
+});
+
+const resourceTask = board => entry => typeof entry === 'string' ? boardTaskOf(board, entry) : { ...boardTaskOf(board, entry.id), ...entry };
+const changedCount = value => Number.isFinite(value) ? esc(value) : notRecorded();
+const waitedOn = list => list?.length ? list.map(unitButton).join(' ') : (list ? DASH : notRecorded());
+const resourceRow = task =>
+  `<tr><td>${unitButton(task.id)}</td><td class="rb-clip">${esc(task.title)}</td><td>${esc(task.persona ?? DASH)}</td><td class="rb-num">${changedCount(task.changed_in_path)}</td><td>${waitedOn(task.waited_on)}</td></tr>`;
+const resourceTasks = (data, board) => card('rb-dive-needs', `Every task that needed it, in order${count(`${data.tasks.length} tasks`)}`,
+  table('<th>task</th><th>title</th><th>persona</th><th class="rb-num">changed in it</th><th>waited on</th>', data.tasks.map(resourceTask(board)).map(resourceRow).join('')));
+
+const causeRow = cause => `<p class="rb-say"><span class="rb-tag rb-tag-bad">${esc(cause.name)}</span> ${esc(cause.evidence)}</p>`;
+const remedyOf = data => data.remedy ?? data.causes[0]?.remedy;
+const remedy = data => remedyOf(data) ? `<p class="rb-say">Remedy: <strong>${esc(remedyOf(data))}</strong></p>` : '';
+const causesCard = data => card('rb-dive-causes', 'Cause and remedy', data.causes ? `${data.causes.map(causeRow).join('')}${remedy(data)}` : notRecorded());
+
+const waiterRow = pair =>
+  `<li><button class="rb-linkable" data-action="run-dive" data-dive="${esc(entryOf(pair.waiting))}"><span class="rb-what">${esc(pair.waiting)} waited on ${esc(pair.holding)}<span class="rb-why">${esc(pair.overlaps)} overlaps</span></span><span class="rb-v">${fmtSeconds(pair.wait_s)}</span></button></li>`;
+const waiters = list => list.length ? `<ul class="rb-rank">${list.map(waiterRow).join('')}</ul>` : note('No task waited on it in this run.');
+const waitersCard = data => card('rb-dive-waiters', 'Who waited on whom', data.waited_on ? waiters(data.waited_on) : notRecorded());
+
+const hotspotFacts = spot => `<dl class="rb-facts">${[
+  fact('recent runs', esc(spot.runs)), fact('runs that touch it', esc(spot.runs_touching)),
+  fact('tasks that need it', esc(spot.tasks)), fact('wait on it', fmtSeconds(spot.wait_s))
+].join('')}</dl>`;
+const hotspotCard = data => card('rb-dive-hotspot', 'Across recent runs', data.hotspot ? renderFact(data.hotspot, hotspotFacts) : notRecorded());
+
+const resourceDive = (data, part) => layout({
+  title: `${esc(data.path)} <span class="rb-pill rb-pill-dim">${esc(data.scope)}</span>`,
+  main: resourceTasks(data, part.board),
+  side: `${causesCard(data)}${waitersCard(data)}${hotspotCard(data)}`
+});
+
+const chainItems = data => data.items ?? data.tasks.map(id => ({ id }));
+const nodeLabel = item => item.count ? `${item.id} ×${item.count}` : item.id;
+const node = item => `<button class="rb-node" data-action="run-dive" data-dive="${esc(entryOf(item.id))}">${esc(nodeLabel(item))}</button>`;
+const arrow = link => `<span class="rb-arrow">→ ${link ? fmtSeconds(link.wait_s) : ''} →</span>`;
+const flowPart = links => (item, index) => `${index ? arrow(links[index - 1]) : ''}${node(item)}`;
+const chainLine = (items, links) => `<div class="rb-chainline">${items.map(flowPart(links)).join('')}</div>`;
+const shares = link => link.shared.length ? `<span class="meta">${esc(link.shared.join(', '))}</span>` : 'no resource';
+const linkRow = link => link ? `<tr class="rb-sub"><td colspan="2">↓ waited ${fmtSeconds(link.wait_s)} · shares ${shares(link)}</td></tr>` : '';
+const itemTitle = (item, board) => item.title ?? boardTaskOf(board, item.id).title ?? '';
+const itemRow = board => item => `<tr><td>${unitButton(item.id)}</td><td class="rb-wrap">${esc(itemTitle(item, board))}</td></tr>`;
+const chainRow = (links, board) => (item, index) => `${index ? linkRow(links[index - 1]) : ''}${itemRow(board)(item)}`;
+const chainTable = (items, links, board) => table('<th>task</th><th>title</th>', items.map(chainRow(links, board)).join(''));
+const chainFlow = (data, board) => card('rb-dive-flow', 'Tasks in order, with the resource of each link',
+  `${chainLine(chainItems(data), data.links ?? [])}${chainTable(chainItems(data), data.links ?? [], board)}`);
+const costCard = data => card('rb-dive-cost', 'What it cost',
+  Number.isFinite(data.total_wait_s) ? `<p class="rb-say">The links cost <strong>${fmtSeconds(data.total_wait_s)}</strong> of blocked-by wait.</p>` : notRecorded());
+const sharedRow = path => `<li>${diveButton(`file:${path}`, path)}</li>`;
+const sharedCard = data => card('rb-dive-shared', 'Shared resources',
+  data.shared ? (data.shared.length ? `<ul class="rb-plain">${data.shared.map(sharedRow).join('')}</ul>` : note('The links share no resource.')) : notRecorded());
+
+const chainDive = (data, part) => layout({
+  title: `${esc(crumbLabel(`chain:${data.id}`))} · ${chainItems(data).length} steps`,
+  main: chainFlow(data, part.board),
+  side: `${costCard(data)}${sharedCard(data)}`
+});
+
+const memberOf = board => member => ({ ...boardTaskOf(board, member.id), ...member });
+const bySeq = (left, right) => left.seq - right.seq;
+const membersOf = (group, board) => (group.members ?? group.tasks.map(id => ({ id }))).map(memberOf(board)).sort(bySeq);
+const memberRow = task =>
+  `<tr><td>${unitButton(task.id)}</td><td class="rb-clip">${esc(task.title)}</td><td>${esc(task.state)}</td><td class="rb-num">${seconds(task.wait_s)}</td><td class="rb-num">${seconds(task.work_s)}</td></tr>`;
+const memberTable = members => table('<th>task</th><th>title</th><th>state</th><th class="rb-num">wait</th><th class="rb-num">work</th>', members.map(memberRow).join(''));
+const blockers = group => group.blocked_by.length ? `blocked by ${group.blocked_by.join(', ')}` : 'no blocker';
+const groupCard = (group, members) =>
+  `<section class="card rb-card rb-dive-full" id="rb-dive-members"><h2>${esc(group.persona ?? DASH)} · ${esc(blockers(group))}${count(`${members.length} tasks`)}</h2>${memberTable(members)}</section>`;
+const groupLayout = (group, members) =>
+  `<div class="rb-dive"><header class="rb-dive-full rb-head"><h1>${esc(group.id)} · fan-out of ${members.length} · ${esc(group.title_pattern)}</h1></header>${groupCard(group, members)}</div>`;
+const groupOf = (board, id) => board.groups.find(group => group.id === id);
+const groupDive = (board, id) => groupOf(board, id) ? groupLayout(groupOf(board, id), membersOf(groupOf(board, id), board)) : failed(`No fan-out group ${id} in this run.`);
+
+const RENDERERS = { task: taskDive, file: resourceDive, chain: chainDive };
+const fetched = (part, kind) => part.diveData.error ? failed(part.diveData.error) : RENDERERS[kind](part.diveData.data, part);
+const body = (part, [kind, id]) => kind === 'group' ? groupDive(part.board, id) : fetched(part, kind);
+const render = part => `${bar(part.state)}${body(part, splitEntry(part.state.dive.at(-1)))}`;
+
+const popTo = (element, ctx) => ctx.setRuns({ dive: ctx.state.runs.dive.slice(0, Number(element.dataset.depth)) }, { push: true });
+const openTeammate = (element, ctx) => ctx.openTeammate(element.dataset.name);
+
+export default { load, render, actions: { 'run-crumb': popTo, 'run-teammate': openTeammate } };

@@ -791,7 +791,8 @@ function recordCall(calls, name, answer, ...args) {
 
 const recorder = (calls, name, answer) => recordCall.bind(null, calls, name, answer);
 const noRows = () => ({ rows: [] });
-const runsApi = (calls, list) => ({ runsList: recorder(calls, 'runsList', () => list), runBoard: recorder(calls, 'runBoard', boardFor), agents: recorder(calls, 'agents', noRows) });
+const noTask = () => Promise.reject(new Error('no task'));
+const runsApi = (calls, list) => ({ runsList: recorder(calls, 'runsList', () => list), runBoard: recorder(calls, 'runBoard', boardFor), runTask: recorder(calls, 'runTask', noTask), agents: recorder(calls, 'agents', noRows) });
 
 function pushTagged(list, tag, ...args) {
   list.push([tag, ...args]);
@@ -873,7 +874,7 @@ test('a mode, tab and run click change the URL state and the tab click is rememb
 test('a deep dive in the URL shows the breadcrumb bar with a Back button', async () => {
   const { markup } = await renderedRuns('?view=runs&run=alpha&mode=checkin&dive=task:T-3');
   assert.match(markup, /<button data-action="run-back">← Back<\/button>/);
-  assert.match(markup, /task:T-3/);
+  assert.match(markup, /aria-current="page">T-3</);
 });
 
 test('run picker text from the server is escaped', async () => {

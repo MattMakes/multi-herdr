@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import dives from '../ui/views/runs/dives.js';
+import fileViewer from '../ui/views/runs/file-viewer.js';
+import { ApiError } from '../ui/api.js';
+
+const HOSTILE = '<img src=x onerror=alert(1)>';
+const ESCAPED = '&lt;img src=x onerror=alert(1)&gt;';
+const RUN = { slug: 'run-board', status: 'active' };
+const recorded = value => ({ recorded: true, value });
+const notRecorded = reason => ({ recorded: false, reason });
+
+const boardTask = (id, extra = {}) => ({ id, seq: Number(id.slice(2)), title: `Task ${id}`, kind: 'work', state: 'done', persona: 'frontend-developer', own: [], reviews: [], blocked_by: [], attempts: 1, record_id: null, group: null, ...extra });
+
+const BOARD = {
+  run: RUN,
+  tasks: [boardTask('T-4', { group: 'G1', state: 'running' }), boardTask('T-5', { group: 'G1' }), boardTask('T-6', { group: 'G1', state: 'queued' })],
+  groups: [{ id: 'G1', title_pattern: 'Add tests', persona: 'frontend-developer', blocked_by: ['T-1'], column: 'd1', tasks: ['T-6', 'T-4', 'T-5'] }]
+};
+
+const TASK_DIVE = {
+  run: RUN,
+  task: boardTask('T-9', { title: `Fix ${HOSTILE}`, state: 'running', persona: 'frontend-developer', attempts: 2, own: ['crates/horch/ui', 'docs/unused.md'], reviews: ['T-10'], record_id: 'rec-9' }),
+  summary: `All done ${HOSTILE}`,
+  worktree: { path: `/repo/.worktrees/${HOSTILE}`, branch: 'fleet/t9', status: 'active' },
+  timing: { wait_s: 600, work_s: 1800, landing_s: 600 },
+  trail: [
+    { at: '2026-12-01T10:00:00Z', kind: 'ticket', text: 'tickets/09.md' },
+    { at: '2026-12-01T10:05:00Z', kind: 'claimed', text: `claimed by ${HOSTILE}` },
+    { at: '2026-12-01T11:00:00Z', kind: 'done', text: 'finished' }
+  ],
+  workers: [{ worker_id: 'w1', role: 'frontend-developer-3', attempt: 1, status: 'active', record_id: 'rec-9', claimed_at: '2026-12-01T10:05:00Z', ended_at: null }],
+  steps: [{ name: 'check', status: 'failed', started_at: '2026-12-01T10:50:00Z', ended_at: '2026-12-01T10:52:00Z' }, { name: 'check', status: 'passed', started_at: null, ended_at: null }],
+  waits: recorded({ segments: [{ kind: 'blocked_by', start: '2026-12-01T09:50:00Z', end: '2026-12-01T10:00:00Z', duration_s: 600, holders: ['T-3'] }], ready_cause: notRecorded('ready cause is not recorded yet') }),
+  changed_files: recorded(['crates/horch/ui/app.js', `src/${HOSTILE}.rs`]),
+  conflicts: notRecorded('conflict files are not recorded yet'),
+  compactions: notRecorded('compactions are not recorded in the task ledger yet'),
+  messages: notRecorded('horch tell messages are not recorded yet'),
+  estimate: notRecorded('no Estimate line'),
+  files: [
+    { path: 'ai_docs/plans/run-board/tickets/09.md', kind: 'ticket', task: 'T-9', label: 'Ticket', has_snapshot: true },
+    { path: `reports/${HOSTILE}.md`, kind: 'report', task: 'T-9', label: `Check ${HOSTILE}`, has_snapshot: false }
+  ]
+};
+
+const RESOURCE_DIVE = {
+  run: RUN,
+  path: `crates/${HOSTILE}`,
+  scope: 'run',
+  tasks: [{ id: 'T-2', title: 'First', persona: 'rust-developer', changed_in_path: 4, waited_on: [] }, { id: 'T-7', title: `Later ${HOSTILE}`, persona: 'rust-developer', changed_in_path: 1, waited_on: ['T-2'] }],
+  causes: [{ name: 'wide Own', evidence: `3 tasks changed a median of 2 files ${HOSTILE}`, remedy: 'Narrow Own to the files' }, { name: 'serial chain', evidence: '1 chain passes it', remedy: 'Split the file' }],
+  remedy: 'Narrow Own to the files',
+  waited_on: [{ waiting: 'T-7', holding: 'T-2', wait_s: 1200, overlaps: 1 }, { waiting: 'G1', holding: 'T-2', wait_s: 300, overlaps: 3 }],
+  hotspot: recorded({ runs: 4, runs_touching: 3, tasks: 11, wait_s: 7200 })
+};
+
+const CHAIN_DIVE = {
+  run: RUN,
+  id: '0',
+  items: [{ id: 'T-1', title: 'Contract' }, { id: 'G1', title: 'Add tests', count: 3 }, { id: 'T-8', title: `End ${HOSTILE}` }],
+  links: [{ wait_s: 900, shared: ['CHANGELOG.md'] }, { wait_s: 120, shared: [] }],
+  total_wait_s: 1020,
+  shared: ['CHANGELOG.md', `crates/${HOSTILE}`]
+};
+
+const partOf = (dive, diveData, extra = {}) => ({ board: BOARD, agents: [], state: { run: 'run-board', mode: 'plan', scope: 'run', dive }, diveData, ...extra });
+
+function fakeContext(answers = {}) {
+  const calls = [];
+  const record = name => (...args) => {
+    calls.push([name, ...args]);
+    return answers[name]?.(...args);
+  };
+  const api = { runTask: record('runTask'), runResource: record('runResource'), runChain: record('runChain'), runFile: record('runFile'), focus: record('focus') };
+  return { calls, api, state: { runs: { run: 'run-board', dive: [] } }, openTeammate: record('openTeammate'), setRuns: record('setRuns'), popDive: record('popDive'), toast: record('toast') };
+}
+
+const fakePanel = innerHTML => ({ innerHTML, focus: () => undefined });
+const fakeElement = (dataset, panel = fakePanel('')) => ({ dataset, panel, closest: () => ({ querySelector: () => panel }) });
+
+test('the crumb bar shows the mode and each dive level, and the last level is the current page', () => {
+  const markup = dives.render(partOf(['chain:0', 'file:CHANGELOG.md', 'task:T-9'], { data: TASK_DIVE }), fakeContext());
+  const bar = markup.slice(0, markup.indexOf('</nav>'));
+  assert.match(bar, /data-action="run-back"[^>]*>← Back</);
+  assert.match(bar, /data-action="run-crumb" data-depth="0"[^>]*>Plan</);
+  assert.match(bar, /data-action="run-crumb" data-depth="1"[^>]*>Chain #0</);
+  assert.match(bar, /data-action="run-crumb" data-depth="2"[^>]*>CHANGELOG.md</);
+  assert.match(bar, /<span class="rb-crumb" aria-current="page">T-9<\/span>/);
+});
+
+test('a click on an earlier crumb cuts the dive stack to that depth and pushes the URL', () => {
+  const ctx = fakeContext();
+  ctx.state.runs.dive = ['chain:0', 'file:CHANGELOG.md', 'task:T-9'];
+  dives.actions['run-crumb'](fakeElement({ depth: '1' }), ctx);
+  dives.actions['run-crumb'](fakeElement({ depth: '0' }), ctx);
+  assert.deepEqual(ctx.calls, [['setRuns', { dive: ['chain:0'] }, { push: true }], ['setRuns', { dive: [] }, { push: true }]]);
+});
+
+test('load fetches the top dive entry from its route and returns a refusal as an error', async () => {
+  const ctx = fakeContext({ runTask: () => Promise.resolve(TASK_DIVE), runChain: () => Promise.reject(new ApiError('no chain `9`', 404)), runResource: () => Promise.resolve(RESOURCE_DIVE) });
+  const task = await dives.load(partOf(['chain:0', 'task:T-9']), ctx);
+  const chain = await dives.load(partOf(['chain:9']), ctx);
+  await dives.load(partOf(['file:crates/horch']), ctx);
+  assert.equal(task.data, TASK_DIVE);
+  assert.equal(chain.error, 'no chain `9`');
+  assert.deepEqual(ctx.calls.map(call => call.slice(0, 3)), [['runTask', 'run-board', 'T-9'], ['runChain', 'run-board', '9'], ['runResource', 'run-board', { path: 'crates/horch', scope: 'run' }]]);
+});
+
+test('a dive that failed to load names the error and keeps the Back button', () => {
+  const markup = dives.render(partOf(['task:T-99'], { error: `no task ${HOSTILE}` }), fakeContext());
+  assert.match(markup, /role="alert"/);
+  assert.ok(markup.includes(`no task ${ESCAPED}`));
+  assert.match(markup, /data-action="run-back"/);
+});
+
+test('the Task deep dive shows the trail in order with not recorded yet markers for messages and compactions', () => {
+  const markup = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), fakeContext());
+  const trail = markup.slice(markup.indexOf('class="rb-trail"'), markup.indexOf('</ol>'));
+  assert.ok(trail.indexOf('tickets/09.md') < trail.indexOf('claimed by') && trail.indexOf('claimed by') < trail.indexOf('finished'));
+  assert.ok(trail.includes('horch tell messages are not recorded yet'));
+  assert.ok(trail.includes('compactions are not recorded in the task ledger yet'));
+  assert.ok(trail.includes(`claimed by ${ESCAPED}`));
+});
+
+test('the Task deep dive shows how it ended: the full DONE summary, the first check result and the attempts', () => {
+  const markup = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), fakeContext());
+  assert.ok(markup.includes(`All done ${ESCAPED}`));
+  assert.match(markup, /First check: <strong class="rb-bad">failed<\/strong>/);
+  assert.match(markup, /Attempts: <strong>2<\/strong>/);
+});
+
+test('the Task deep dive offers Jump only for a pane that the Agents list can reach', () => {
+  const reachable = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }, { agents: [{ record_id: 'rec-9', pane_id: 'p7', reachable: true }] }), fakeContext());
+  const closed = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }, { agents: [{ record_id: 'rec-9', pane_id: 'p7', reachable: false }] }), fakeContext());
+  assert.match(reachable, /data-action="run-jump" data-record="rec-9"[^>]*>Jump p7</);
+  assert.doesNotMatch(closed, /data-action="run-jump"/);
+  assert.match(closed, /Pane p7 is not open/);
+});
+
+test('the persona name opens the Teammate drawer', () => {
+  const markup = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), fakeContext());
+  assert.match(markup, /data-action="run-teammate" data-name="frontend-developer"/);
+  const ctx = fakeContext();
+  dives.actions['run-teammate'](fakeElement({ name: 'frontend-developer' }), ctx);
+  assert.deepEqual(ctx.calls, [['openTeammate', 'frontend-developer']]);
+});
+
+test('the Task deep dive flags an unused Own path and a change outside Own', () => {
+  const markup = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), fakeContext());
+  const own = markup.slice(markup.indexOf('id="rb-dive-own"'));
+  assert.match(own, /crates\/horch\/ui<\/td><td class="rb-num">1<\/td><td><span class="rb-ok">changed<\/span>/);
+  assert.match(own, /docs\/unused.md<\/td><td class="rb-num">0<\/td><td><span class="rb-tag rb-tag-warn">not changed<\/span>/);
+  assert.match(own, /<span class="rb-tag rb-tag-bad">1 changed outside Own<\/span>/);
+  assert.ok(own.includes(`src/${ESCAPED}.rs`));
+});
+
+test('the Task deep dive shows not recorded yet when the changed files are unknown', () => {
+  const data = { ...TASK_DIVE, changed_files: notRecorded('the task has not landed') };
+  const own = dives.render(partOf(['task:T-9'], { data }), fakeContext()).split('id="rb-dive-own"')[1];
+  assert.match(own, /data-tip="the task has not landed"/);
+  assert.doesNotMatch(own, /changed outside Own/);
+});
+
+test('the Task deep dive lists each wait with its cause, the finish steps, the folded reviews and a Copy command', () => {
+  const markup = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), fakeContext());
+  assert.match(markup, /blocked by.*T-3/s);
+  assert.ok(markup.includes('ready cause is not recorded yet'));
+  assert.equal(markup.match(/<td class="meta">check<\/td>/g).length, 2);
+  assert.match(markup, /data-action="run-dive" data-dive="task:T-10"/);
+  assert.match(markup, /data-action="run-copy" data-copy="horch ledger show T-9"/);
+});
+
+test('the Task deep dive draws the wait, work and landing split as an SVG bar', () => {
+  const markup = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), fakeContext());
+  const svg = markup.slice(markup.indexOf('<svg'), markup.indexOf('</svg>'));
+  assert.match(svg, /class="rb-fill-dep" x="0" y="0" width="20"/);
+  assert.match(svg, /class="rb-fill-work" x="20" y="0" width="60"/);
+  assert.match(svg, /class="rb-fill-landing-seg" x="80" y="0" width="20"/);
+});
+
+test('each readable file gets an Open button, and a ticket with a ledger copy also gets Open snapshot', () => {
+  const markup = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), fakeContext());
+  assert.match(markup, /data-action="run-file-open" data-path="ai_docs\/plans\/run-board\/tickets\/09.md" data-task="T-9" data-source="">Open</);
+  assert.match(markup, /data-action="run-file-open" data-path="ai_docs\/plans\/run-board\/tickets\/09.md" data-task="T-9" data-source="snapshot">Open snapshot</);
+  assert.equal(markup.match(/Open snapshot/g).length, 1);
+  assert.ok(markup.includes(`Check ${ESCAPED}`));
+});
+
+test('the File or folder deep dive lists the tasks in creation order, the causes, the remedy, who waited on whom and the hotspot', () => {
+  const markup = dives.render(partOf(['file:crates/x'], { data: RESOURCE_DIVE }), fakeContext());
+  assert.ok(markup.indexOf('data-dive="task:T-2"') < markup.indexOf('data-dive="task:T-7"'));
+  assert.match(markup, /<td class="rb-num">4<\/td>/);
+  assert.match(markup, /wide Own.*serial chain/s);
+  assert.ok(markup.includes(`3 tasks changed a median of 2 files ${ESCAPED}`));
+  assert.match(markup, /Remedy: <strong>Narrow Own to the files<\/strong>/);
+  assert.ok(markup.indexOf('T-7 waited on T-2') < markup.indexOf('G1 waited on T-2'));
+  assert.match(markup, /<dd>11<\/dd>/);
+  assert.ok(markup.includes(`crates/${ESCAPED}`));
+});
+
+test('the File or folder deep dive accepts the bare task ids of the current route', () => {
+  const markup = dives.render(partOf(['file:crates/x'], { data: { run: RUN, path: 'crates/x', scope: 'run', tasks: ['T-2', 'T-7'] } }), fakeContext());
+  assert.match(markup, /data-dive="task:T-2"/);
+  assert.match(markup, /data-dive="task:T-7"/);
+  assert.match(markup, /rb-nr/);
+});
+
+test('the Chain deep dive shows the flow line, the links with wait and shared paths, the total and the resource links', () => {
+  const markup = dives.render(partOf(['chain:0'], { data: CHAIN_DIVE }), fakeContext());
+  const line = markup.slice(markup.indexOf('class="rb-chainline"'), markup.indexOf('</div>', markup.indexOf('class="rb-chainline"')));
+  assert.ok(line.indexOf('T-1') < line.indexOf('15 min') && line.indexOf('15 min') < line.indexOf('G1 ×3'));
+  assert.match(line, /data-dive="group:G1"/);
+  assert.match(markup, /waited 15 min · shares <span class="meta">CHANGELOG.md<\/span>/);
+  assert.match(markup, /waited 2 min · shares no resource/);
+  assert.match(markup, /The links cost <strong>17 min<\/strong> of blocked-by wait/);
+  assert.match(markup, /data-dive="file:CHANGELOG.md"/);
+  assert.ok(markup.includes(`End ${ESCAPED}`));
+});
+
+test('the Fan-out deep dive lists every member in creation order with its state and opens each Task deep dive', () => {
+  const markup = dives.render(partOf(['group:G1'], null), fakeContext());
+  assert.ok(markup.indexOf('task:T-4') < markup.indexOf('task:T-5') && markup.indexOf('task:T-5') < markup.indexOf('task:T-6'));
+  assert.match(markup, /task:T-4.*running/s);
+  assert.match(markup, /3 tasks/);
+});
+
+test('the Fan-out deep dive shows the wait and work time of each member when the board carries them', () => {
+  const board = { ...BOARD, groups: [{ ...BOARD.groups[0], members: [{ id: 'T-4', state: 'running', wait_s: 120, work_s: 3600 }] }] };
+  const markup = dives.render(partOf(['group:G1'], null, { board }), fakeContext());
+  assert.match(markup, /<td class="rb-num">2 min<\/td><td class="rb-num">1 h<\/td>/);
+});
+
+test('the file viewer shows disk content as escaped text in a pre with a disk badge', () => {
+  const markup = fileViewer.render({ path: 'a.md', data: { path: 'a.md', kind: 'ticket', source: 'disk', content: `# T ${HOSTILE}</pre>`, truncated: false, total_bytes: 40 } });
+  assert.match(markup, /<pre class="rb-file">/);
+  assert.ok(markup.includes(`# T ${ESCAPED}&lt;/pre&gt;</pre>`));
+  assert.match(markup, /rb-pill">disk</);
+  assert.doesNotMatch(markup, /showing first/i);
+});
+
+test('the file viewer marks a ledger snapshot and a truncated file', () => {
+  const markup = fileViewer.render({ path: 'a.md', data: { path: 'a.md', kind: 'ticket', source: 'snapshot', content: 'x', truncated: true, total_bytes: 1048576 } });
+  assert.match(markup, /rb-pill">snapshot</);
+  assert.match(markup, /Showing the first 256 KiB of 1024 KiB/);
+});
+
+test('the file viewer explains a 403 and a 404 refusal without a pre', () => {
+  const refused = fileViewer.render({ path: 'x', error: { status: 403, message: 'file is not referenced by run `r`' } });
+  const missing = fileViewer.render({ path: 'x', error: { status: 404, message: 'recorded file is no longer on disk' } });
+  assert.match(refused, /role="alert"/);
+  assert.match(refused, /The run board does not show this file\./);
+  assert.match(missing, /The file is not on disk, and the task ledger has no copy of it\./);
+  assert.doesNotMatch(refused + missing, /<pre/);
+});
+
+test('Open fetches the file with its task and source and writes the viewer into the panel', async () => {
+  const ctx = fakeContext({ runFile: () => Promise.resolve({ path: 'a.md', kind: 'ticket', source: 'snapshot', content: HOSTILE, truncated: false, total_bytes: 3 }) });
+  const element = fakeElement({ path: 'a.md', task: 'T-9', source: 'snapshot' });
+  await fileViewer.actions['run-file-open'](element, ctx);
+  assert.deepEqual(ctx.calls[0].slice(0, 3), ['runFile', 'run-board', { path: 'a.md', task: 'T-9', source: 'snapshot' }]);
+  assert.ok(element.panel.innerHTML.includes(ESCAPED));
+  assert.ok(fileViewer.panel('run-board', 'T-9').includes(ESCAPED));
+});
+
+test('Open shows a refusal from the server in the panel', async () => {
+  const ctx = fakeContext({ runFile: () => Promise.reject(new ApiError('file kind is not allowed on the run board', 403)) });
+  const element = fakeElement({ path: '/etc/passwd', task: 'T-9', source: '' });
+  await fileViewer.actions['run-file-open'](element, ctx);
+  assert.deepEqual(ctx.calls[0][2], { path: '/etc/passwd', task: 'T-9' });
+  assert.match(element.panel.innerHTML, /file kind is not allowed on the run board/);
+});
+
+test('Close empties the panel', () => {
+  const element = fakeElement({}, fakePanel('old'));
+  fileViewer.actions['run-file-close'](element, fakeContext());
+  assert.equal(element.panel.innerHTML, '');
+  assert.equal(fileViewer.panel('run-board', 'T-9'), '');
+});
