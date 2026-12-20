@@ -455,6 +455,7 @@ fn tester(walk: &Walk) -> Command {
         "browser",
         "test",
         "--headless",
+        "--own-chrome",
         "--seed",
         &walk.seed.to_string(),
     ])
