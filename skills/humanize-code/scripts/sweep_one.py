@@ -111,7 +111,7 @@ def unify_candidate(population, pair, target_path):
 
 def unify_evidence(a, b, ratio):
     return {
-        "m1": {"ratio": ratio, "band": shape.band(ratio)},
+        "m1": {"alpha_equal": shape.alpha_hash(a) == shape.alpha_hash(b), "ratio": ratio, "band": shape.band(ratio)},
         "m2": shape.unification(a, b),
         "m3": {"same_bucket": shape.signature_bucket(a) == shape.signature_bucket(b)},
         "m6": {"a": shape.effects(a), "b": shape.effects(b)},

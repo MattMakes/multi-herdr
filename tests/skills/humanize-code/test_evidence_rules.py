@@ -1,9 +1,13 @@
+from collections import namedtuple
 from pathlib import Path
 import tempfile
 import unittest
 
 from history_repo import git
-from support import read_json, run_tool
+from support import read_json, run_tool, script_module
+
+report_order = script_module("sweep_two").report_order
+sameness = script_module("sweep_two").sameness
 
 STEPS = """
 fn parse(text: &str) -> u32 { text.len() as u32 }
@@ -134,6 +138,51 @@ class DivergedTwinTest(EvidenceRepo):
         diverged = found["evidence"]["h2"]["diverged"]
         self.assertEqual([row["changed"] for row in diverged], ["a"])
         self.assertLess(diverged[0]["ratio_after"], diverged[0]["ratio_before"])
+
+
+Span = namedtuple("Span", "path start_line end_line")
+SPANS = {
+    "a.rs::big": Span("a.rs", 1, 40),
+    "a.rs::small": Span("a.rs", 50, 55),
+    "b.rs::small": Span("b.rs", 1, 6),
+}
+
+
+class SpanContext:
+    def record(self, function_id):
+        return SPANS[function_id]
+
+
+def pass_through(key, *functions):
+    path = SPANS[functions[0]].path
+    evidence = {"m7": {"callers": 1}}
+    return {"key": key, "type": "pass_through", "tier": "static", "functions": list(functions), "path": path, "start_line": 1, "evidence": evidence}
+
+
+def ladder_evidence(same_bucket, alpha_equal, relation, pure):
+    return {"m3": {"same_bucket": same_bucket}, "m1": {"alpha_equal": alpha_equal}, "h4": {"relation": relation}, "h7": {"pure": pure}}
+
+
+class SamenessLadderTest(unittest.TestCase):
+    def test_every_rung_held_reaches_testable_as_pure(self):
+        self.assertEqual(sameness(ladder_evidence(True, True, "equal", True)), {"rung": 4, "of": 4, "name": "testable as pure"})
+
+    def test_the_ladder_stops_at_the_first_rung_that_fails(self):
+        self.assertEqual(sameness(ladder_evidence(True, False, "equal", True))["name"], "signature bucket")
+
+    def test_a_different_signature_reaches_no_rung(self):
+        self.assertEqual(sameness(ladder_evidence(False, True, "equal", True))["rung"], 0)
+
+
+class TieBreakTest(unittest.TestCase):
+    def test_equal_evidence_puts_same_file_before_other_files_then_smaller_functions(self):
+        found = [
+            pass_through("cross", "a.rs::small", "b.rs::small"),
+            pass_through("big", "a.rs::big"),
+            pass_through("small", "a.rs::small"),
+        ]
+        ordered = sorted(found, key=lambda item: report_order(item, SpanContext()))
+        self.assertEqual([item["key"] for item in ordered], ["small", "big", "cross"])
 
 
 if __name__ == "__main__":

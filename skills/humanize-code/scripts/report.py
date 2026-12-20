@@ -205,7 +205,8 @@ def function_name(function_id):
 
 
 def format_m1(value):
-    return f"similarity {value['ratio']} (band {value['band']})"
+    alpha = "equal after local renames" if value["alpha_equal"] else "not equal after local renames"
+    return f"alpha hash {alpha}; similarity {value['ratio']} (band {value['band']})"
 
 
 def format_m2(value):
@@ -298,7 +299,17 @@ def format_h6(value):
 
 
 def format_h7(value):
-    return "pure: a differential test can compare them" if value["pure"] else "has effects: no differential test"
+    return PURE_TEXT if value["pure"] else "direct effects found: no property test of the pair"
+
+
+def format_sameness(value):
+    return f"rung {value['rung']} of {value['of']} ({value['name']}). The ladder never proves that 2 functions are equivalent"
+
+
+PURE_TEXT = (
+    "pure: no direct effect found by the M6 patterns, which does not prove purity. "
+    "A property test can run both on generated input and shrink a failure. It finds a counterexample or finds none"
+)
 
 
 def format_per_type(value):
@@ -328,6 +339,7 @@ EVIDENCE_FORMATS = {
     "h6": format_h6,
     "h7": format_h7,
     "per_type": format_per_type,
+    "sameness": format_sameness,
 }
 
 LANE_RENDERERS = {"A": depth_lines, "S": shape_lines, "C": complexity_lines}

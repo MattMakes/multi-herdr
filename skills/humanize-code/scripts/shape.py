@@ -1,6 +1,7 @@
 from collections import defaultdict, namedtuple
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+import hashlib
 from itertools import accumulate
 from operator import attrgetter
 import re
@@ -14,6 +15,8 @@ FORWARD_ARGUMENT_TOKENS = frozenset({"&", "mut", "*"})
 CALL_PREFIX_TOKENS = frozenset({".", "::", "self", "Self", "super", "crate"})
 FORWARD_SUFFIXES = (("?",), (".", "await"), (";",))
 IDENTIFIER_SPLIT = re.compile(r"\b([A-Za-z_]\w*)\b")
+ALPHA_HASH_DIGITS = 16
+BRACKET_DEPTH = {"(": 1, "[": 1, "<": 1, ")": -1, "]": -1, ">": -1}
 Opcode = namedtuple("Opcode", "tag a_start a_end b_start b_end")
 
 
@@ -174,10 +177,31 @@ def skeleton(nodes):
     return tuple(("group", node.open.text) if isinstance(node, Group) else NORMAL_FORMS.get(node.kind, node.text) for node in nodes)
 
 
+def alpha_hash(record):
+    bound = local_names(record.tree.children, False) | {name for name, _ in record.params}
+    renames = {}
+    texts = [alpha_text(token, bound, renames) for token in flatten(record.tree.children)]
+    return hashlib.sha256("\x1f".join(texts).encode()).hexdigest()[:ALPHA_HASH_DIGITS]
+
+
 def signature_bucket(record):
     renames = {name: f"T{index}" for index, name in enumerate(record.generics)}
-    types = sorted(rename_generics(kind, renames) for _, kind in record.params)
+    types = sorted(rename_generics(kind, renames) for _, tuple_kind in record.params for kind in tuple_fields(tuple_kind))
     return f"({', '.join(types)}) -> {rename_generics(record.return_type or '()', renames)}"
+
+
+def alpha_text(token, bound, renames):
+    is_bound = is_identifier(token) and token.text in bound
+    return renames.setdefault(token.text, f"v{len(renames)}") if is_bound else token.text
+
+
+def tuple_fields(kind):
+    if not (kind.startswith("(") and kind.endswith(")")):
+        return [kind]
+    depths = list(accumulate(BRACKET_DEPTH.get(character, 0) for character in kind[1:-1]))
+    cuts = [index for index, character in enumerate(kind[1:-1]) if character == "," and depths[index] == 0]
+    parts = [kind[1:-1][start + 1:end].strip() for start, end in zip([-1] + cuts, cuts + [len(kind) - 2])]
+    return [part for part in parts if part]
 
 
 def rename_generics(text, renames):

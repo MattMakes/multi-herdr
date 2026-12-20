@@ -42,6 +42,41 @@ class UnificationTest(unittest.TestCase):
         self.assertGreater(data["template_ratio"], structural["template_ratio"])
 
 
+def functions_in(text):
+    import rust_adapter
+
+    return {f.name: f for f in rust_adapter.extract_functions(text, "x.rs")}
+
+
+class SignatureBucketTest(unittest.TestCase):
+    def test_a_tuple_parameter_shares_the_bucket_of_its_fields(self):
+        found = functions_in("fn f(pair: (Name, Age)) -> u8 { 1 }\nfn g(age: Age, name: Name) -> u8 { 2 }\n")
+        self.assertEqual(shape.signature_bucket(found["f"]), shape.signature_bucket(found["g"]))
+
+
+class AlphaEqualTest(unittest.TestCase):
+    def test_bodies_that_differ_only_in_local_names_are_alpha_equal(self):
+        found = functions_in(
+            "fn f(items: &[u32]) -> u32 { let total = items.len(); total + 1 }\n"
+            "fn g(values: &[u32]) -> u32 { let count = values.len(); count + 1 }\n"
+        )
+        self.assertEqual(shape.alpha_hash(found["f"]), shape.alpha_hash(found["g"]))
+
+    def test_a_different_free_name_breaks_alpha_equality(self):
+        found = functions_in(
+            "fn f(items: &[u32]) -> u32 { let total = items.len(); total + 1 }\n"
+            "fn g(items: &[u32]) -> u32 { let total = items.capacity(); total + 1 }\n"
+        )
+        self.assertNotEqual(shape.alpha_hash(found["f"]), shape.alpha_hash(found["g"]))
+
+    def test_a_different_literal_breaks_alpha_equality(self):
+        found = functions_in(
+            "fn f(items: &[u32]) -> u32 { items.len() as u32 + 1 }\n"
+            "fn g(items: &[u32]) -> u32 { items.len() as u32 + 2 }\n"
+        )
+        self.assertNotEqual(shape.alpha_hash(found["f"]), shape.alpha_hash(found["g"]))
+
+
 class ComponentTest(unittest.TestCase):
     def setUp(self):
         self.functions = functions_of("components.rs")

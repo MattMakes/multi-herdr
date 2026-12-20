@@ -12,6 +12,7 @@ from workspace import adapter_for, fail, load_population, scope_files
 SHORT_SHA = 10
 READING_BY_NAME = {rule["reading"]: rule for rule in config.READINGS}
 SWEEP1_FIELDS = ("target", "scope", "notes")
+SAMENESS_RUNGS = ("none", "signature bucket", "alpha hash", "effects equal", "testable as pure")
 
 
 class Evidence:
@@ -101,7 +102,19 @@ def with_evidence(candidate, context):
     builder = EVIDENCE_BUILDERS.get(candidate["type"], no_history)
     history = builder(candidate, context)
     evidence = {**candidate["evidence"], **history, "h7": purity(candidate["functions"], context)}
-    return {**candidate, "evidence": evidence}
+    ladder = {"sameness": sameness(evidence)} if candidate["type"] == "unify" else {}
+    return {**candidate, "evidence": {**evidence, **ladder}}
+
+
+def sameness(evidence):
+    reached = [
+        evidence["m3"]["same_bucket"],
+        evidence["m1"]["alpha_equal"],
+        evidence["h4"]["relation"] == "equal",
+        evidence["h7"]["pure"],
+    ]
+    rung = next((index for index, holds in enumerate(reached) if not holds), len(reached))
+    return {"rung": rung, "of": len(reached), "name": SAMENESS_RUNGS[rung]}
 
 
 def no_history(candidate, context):
