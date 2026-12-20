@@ -77,6 +77,19 @@ class LaneOrderTest(unittest.TestCase):
         text = render_report([complexity_output()])
         self.assertIn("- cyclomaticComplexity: 12, threshold 10, severity error", text)
 
+    def test_complexity_value_stands_beside_the_size_and_rank_of_the_function(self):
+        found = complexity_output()
+        found["candidates"][0]["evidence"]["size"] = {"lines": 30, "rank": 2, "of": 9}
+        self.assertIn(
+            "- cyclomaticComplexity: 12, threshold 10, severity error; 30 lines, rank 2 of 9 functions in the file by lines",
+            render_report([found]),
+        )
+
+    def test_complexity_value_without_a_measured_size_says_so(self):
+        found = complexity_output()
+        found["candidates"][0]["evidence"]["size"] = None
+        self.assertIn("- cyclomaticComplexity: 12, threshold 10, severity error; size not measured", render_report([found]))
+
     def test_depth_section_shows_the_numbers_panel_and_the_candidate(self):
         text = render_report([depth_output()])
         self.assertIn("- A1: `{\"pub_items\": 2}`", text)

@@ -91,7 +91,9 @@ def depth_evidence(evidence):
 
 
 def complexity_evidence(evidence):
-    return [f"- {evidence['metric']}: {evidence['value']}, threshold {evidence['threshold']}, severity {evidence['severity']}"]
+    size = evidence.get("size")
+    size_text = format_size(size) if size else "size not measured"
+    return [f"- {evidence['metric']}: {evidence['value']}, threshold {evidence['threshold']}, severity {evidence['severity']}; {size_text}"]
 
 
 def compact(value):

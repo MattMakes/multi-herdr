@@ -33,6 +33,7 @@ Run all 3 lanes unless the ticket names a subset. The order is always A, then S,
 
 - Similar text is a question, never an answer. History, effects and callers decide what a candidate means.
 - "Leave as it is and record why" is a good outcome. "Flag for the human" is a good outcome. Do not edit to make a candidate go away.
+- A threshold is not a target. Never extract a helper only to bring a number under its threshold: mechanical splitting is the expected way to game a complexity metric. A lane C `error` opens a cycle that ends with a fix or with a "leave" row that states a fact of the code.
 - Name the refactoring before the edit, for example "Extract Function", "Inline Function", "Split Phase", "Replace Flag Argument with Explicit Functions" or "Remove Middle Man".
 - Never edit or delete a test to make it pass. A failing test means that the edit changed behavior. Undo the edit or flag it.
 - There is no single score. Each finding has 1 candidate at 1 place. Do not add numbers together.
@@ -119,7 +120,7 @@ Check: the diff touches only the target file, or only the files of a lane A outc
 2. Run the tests of the project that cover the file.
 3. Run `HC verify_tests_unchanged --repo . --base $(cat $WORK/base.txt)`. It exits 1 and names each test that changed. Undo that change, or flag it for the human.
 4. Run the analyser of each chosen lane again, to new files (`a-after.json`, `sweep1-after.json`, `c-after.json`). Each edited candidate is gone, or its reading changed as the named refactoring said.
-5. Lane S: `HC guard --before $WORK/before.rs --after <target> --scope <dir>... --out $WORK/guard.json`. Lane A: the `pub` item count and each A5 count do not go up. Lane C: no `error` finding is left, in at most 3 cycles.
+5. Lane S or lane C: `HC guard --before $WORK/before.rs --after <target> --scope <dir>... --out $WORK/guard.json`, after each edit. Lane A: the `pub` item count and each A5 count do not go up. Lane C: in at most 3 cycles, each `error` finding has a fix or a "leave" row that states a fact of the code.
 
 Check: the build, the tests and `verify_tests_unchanged` pass, and each worse row has a decision.
 

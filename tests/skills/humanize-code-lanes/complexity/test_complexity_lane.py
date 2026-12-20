@@ -35,6 +35,31 @@ TANGLED_RUST = """pub fn tangle(a: u32, b: u32, c: u32) -> u32 {
 """
 
 
+SIZED_RUST = """fn first() {
+    work();
+}
+
+fn tangle(a: u32) -> u32 {
+    let b = a + 1;
+    let c = b + 1;
+    let d = c + 1;
+    let e = d + 1;
+    let f = e + 1;
+    let g = f + 1;
+    let h = g + 1;
+    h
+}
+
+
+
+
+#[inline]
+fn tidy() {
+    work();
+}
+"""
+
+
 def run_lane(repo, *args):
     return subprocess.run(
         [sys.executable, "-I", str(LANE), *args],
@@ -81,7 +106,7 @@ class FakeAnalyserTests(unittest.TestCase):
                         "start_line": 5,
                         "end_line": None,
                         "function": "tangle",
-                        "evidence": {"metric": "cyclomaticComplexity", "value": 14, "threshold": 10, "severity": "error"},
+                        "evidence": {"metric": "cyclomaticComplexity", "value": 14, "threshold": 10, "severity": "error", "size": None},
                         "reading": "cyclomaticComplexity",
                         "proposed_outcome": "Extract method",
                     },
@@ -93,7 +118,7 @@ class FakeAnalyserTests(unittest.TestCase):
                         "start_line": 20,
                         "end_line": None,
                         "function": "tidy",
-                        "evidence": {"metric": "maintainabilityIndex", "value": 55.5, "threshold": 60, "severity": "warn"},
+                        "evidence": {"metric": "maintainabilityIndex", "value": 55.5, "threshold": 60, "severity": "warn", "size": None},
                         "reading": "maintainabilityIndex",
                         "proposed_outcome": "Reduce Halstead Volume",
                     },
@@ -114,6 +139,23 @@ class FakeAnalyserTests(unittest.TestCase):
         first = (repo / "c.json").read_bytes()
         analyse_with_fake(repo, "a.rs", "b.rs")
         self.assertEqual((repo / "c.json").read_bytes(), first)
+
+    def test_each_value_carries_the_size_and_rank_of_its_rust_function(self):
+        repo = make_repo(self.top, {"src/a.rs": SIZED_RUST})
+        done, out = analyse_with_fake(repo, "src/a.rs")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        found = {c["function"]: (c["end_line"], c["evidence"]["size"]) for c in json.loads(out.read_text())["candidates"]}
+        self.assertEqual(found, {
+            "tangle": (14, {"lines": 10, "rank": 1, "of": 3}),
+            "tidy": (22, {"lines": 3, "rank": 2, "of": 3}),
+        })
+
+    def test_a_function_that_the_source_does_not_hold_at_that_line_has_no_size(self):
+        repo = make_repo(self.top, {"src/a.rs": "fn tangle() {}\n"})
+        done, out = analyse_with_fake(repo, "src/a.rs")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        sizes = [c["evidence"]["size"] for c in json.loads(out.read_text())["candidates"]]
+        self.assertEqual(sizes, [None, None])
 
     def test_the_nearest_config_sets_the_threshold_of_the_files_below_it(self):
         config = json.dumps({"thresholds": {"cyclomaticComplexity": {"error": 7}}})

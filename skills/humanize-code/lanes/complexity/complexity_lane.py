@@ -8,7 +8,12 @@ from itertools import groupby
 from operator import itemgetter
 from pathlib import Path
 
-CLI = Path("code/cli/dist/index.js")
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+from workspace import adapter_for
+
+CLI =Path("code/cli/dist/index.js")
 NO_SOURCES = "No source files found matching the provided patterns"
 
 CONFIG_SEARCH_PLACES = (
@@ -99,7 +104,36 @@ def lane_candidates(args):
     root = git_root(Path.cwd().resolve())
     files = [relative_to_root(root, Path(name)) for name in args.file]
     violations = analyse_groups(analyser_command(args.analyser), root, config_groups(root, files, args.config))
-    return numbered(sorted((candidate(root, v) for v in violations), key=sort_key))
+    return numbered(sorted(with_sizes(root, [candidate(root, v) for v in violations]), key=sort_key))
+
+
+def with_sizes(root, found):
+    records = {path: function_records(root, path) for path in {c["path"] for c in found}}
+    return [sized(c, records[c["path"]]) for c in found]
+
+
+def function_records(root, path):
+    adapter = adapter_for(path)
+    functions = adapter.extract_functions((root / path).read_text(errors="replace"), path) if adapter else []
+    return [record for record in functions if not record.is_test]
+
+
+def sized(found, records):
+    owner = owning_record(found, records)
+    if owner is None:
+        return {**found, "evidence": {**found["evidence"], "size": None}}
+    own = line_count(owner)
+    size = {"lines": own, "rank": 1 + sum(line_count(record) > own for record in records), "of": len(records)}
+    return {**found, "end_line": owner.end_line, "evidence": {**found["evidence"], "size": size}}
+
+
+def owning_record(found, records):
+    holders = [r for r in records if r.name == found["function"] and r.start_line <= found["start_line"] <= r.end_line]
+    return min(holders, key=line_count, default=None)
+
+
+def line_count(record):
+    return record.end_line - record.start_line + 1
 
 
 def require(condition, exit_code, message):
