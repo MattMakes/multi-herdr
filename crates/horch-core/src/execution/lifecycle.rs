@@ -656,7 +656,7 @@ impl<'a> PaneWorker<'a> {
             },
         )?;
         let prompt = add_broker_rules(ctx, brief, teammate, prompt);
-        let rules = self.brief_rules();
+        let rules = self.brief_rules(teammate);
         if let Some(delivered) = &rules {
             if let Err(e) = self.record_injection(delivered) {
                 rules_note(self.role, &e);
@@ -668,7 +668,7 @@ impl<'a> PaneWorker<'a> {
         ))
     }
 
-    fn brief_rules(&self) -> Option<Delivered> {
+    fn brief_rules(&self, teammate: &Teammate) -> Option<Delivered> {
         let ctx: &RuntimeContext = self.ctx;
         let delivered = ctx.paths.project().and_then(|project| {
             rules_for_brief(
@@ -676,6 +676,7 @@ impl<'a> PaneWorker<'a> {
                 &ctx.paths.config_root.join("rules"),
                 &project,
                 self.ledger.is_some(),
+                teammate,
             )
         });
         delivered.unwrap_or_else(|e| {
@@ -951,8 +952,14 @@ fn rules_for_brief(
     user_store: &Path,
     project: &Path,
     has_ledger_row: bool,
+    teammate: &Teammate,
 ) -> Result<Option<Delivered>> {
     if has_ledger_row {
+        return Ok(None);
+    }
+    let config = deliver::mirror_config(git, user_store, project)?;
+    let sources = teammate.setting_sources.as_deref();
+    if deliver::native(teammate.agent.capabilities(), sources, &config) {
         return Ok(None);
     }
     let tracked = crate::langrules::tracked_files(git, project)?;
@@ -1735,12 +1742,35 @@ mod tests {
         let store = user_store_with_a_rust_rule(tmp.path());
         let git = Git::new("git");
 
-        let delivered = rules_for_brief(&git, &store, &project, false)
+        let codex = Teammate {
+            agent: HarnessKind::Codex,
+            ..Teammate::default()
+        };
+
+        let delivered = rules_for_brief(&git, &store, &project, false, &codex)
             .unwrap()
             .unwrap();
         assert_eq!(delivered.rules, ["rust-a"]);
         assert!(delivered.text.starts_with("== Language rules =="));
-        assert_eq!(rules_for_brief(&git, &store, &project, true).unwrap(), None);
+        assert_eq!(
+            rules_for_brief(&git, &store, &project, true, &codex).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_claude_worker_gets_no_rules_block_in_its_brief() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = project_with_a_rust_file(tmp.path());
+        let store = user_store_with_a_rust_rule(tmp.path());
+        let claude = Teammate {
+            agent: HarnessKind::Claude,
+            ..Teammate::default()
+        };
+
+        let delivered = rules_for_brief(&Git::new("git"), &store, &project, false, &claude);
+
+        assert_eq!(delivered.unwrap(), None);
     }
 
     #[cfg(unix)]
