@@ -428,6 +428,22 @@ enum MeasureCommand {
         window: Option<String>,
     },
 
+    /// One local day of fleet runs, tasks and operator sessions, read from
+    /// disk. Needs no running collector and writes no file.
+    Journal {
+        /// The local day to print. Default: today at the local offset.
+        #[arg(long, value_name = "YYYY-MM-DD", value_parser = cmd::journal::parse_date)]
+        date: Option<chrono::NaiveDate>,
+        /// Only this project: its path, or its folder name.
+        #[arg(long, value_name = "PATH-OR-NAME")]
+        project: Option<String>,
+        #[arg(long)]
+        json: bool,
+        /// Print the day again every 5 seconds until interrupted.
+        #[arg(long)]
+        watch: bool,
+    },
+
     /// Every agent harness horch can drive: binary, version, efforts,
     /// capabilities, the models the roster runs on it, and its usage pool.
     AgentList {
@@ -1151,6 +1167,20 @@ impl MeasureCommand {
                     project,
                     by,
                     window,
+                },
+            )),
+            MeasureCommand::Journal {
+                date,
+                project,
+                json,
+                watch,
+            } => done(cmd::journal::run(
+                ctx,
+                &cmd::journal::JournalArgs {
+                    date,
+                    project,
+                    json,
+                    watch,
                 },
             )),
             MeasureCommand::AgentList { json, no_probe } => {

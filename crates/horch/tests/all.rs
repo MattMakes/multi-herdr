@@ -22,6 +22,8 @@ mod done_exit;
 mod fleet_compete_briefing;
 #[path = "hook_cli.rs"]
 mod hook_cli;
+#[path = "journal_cli.rs"]
+mod journal_cli;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
 #[path = "quota_override_cli.rs"]

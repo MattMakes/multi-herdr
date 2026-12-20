@@ -68,7 +68,7 @@ open first.
 | `compaction` | context windows, thresholds, row states and the compaction job | `crates/horch-core/src/compaction/policy.rs`, `crates/horch-core/src/compaction/job.rs` |
 | `browser` | the shared headless `chrome-headless-shell` of each fleet: `<state root>/browser/`, `<state root>/browser-bin/`, the `BrowserRuntime` seam, binary install, start and verification, status | `crates/horch-core/src/browser/install.rs`, `crates/horch-core/src/browser/endpoint.rs`, `crates/horch-core/src/browser/mod.rs` |
 | `workspace` | the `PaneHost` handle (`herdr` and `hc` + `herdr-app` clients), bounded CLI command runner, spawn placement, layout, tiling and balancing | `crates/horch-core/src/workspace/host.rs`, `crates/horch-core/src/workspace/herdr.rs`, `crates/horch-core/src/workspace/hc.rs`, `crates/horch-core/src/workspace/exec.rs`, `crates/horch-core/src/workspace/place.rs`, `crates/horch-core/src/workspace/tile.rs` |
-| `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the hook event log (`hooks`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/hooks.rs`, `crates/horch-core/src/telemetry/query.rs` |
+| `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the hook event log (`hooks`); the daily work journal, its disk loader and its summary store (`journal`, `journal/`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/hooks.rs`, `crates/horch-core/src/telemetry/journal.rs`, `crates/horch-core/src/telemetry/query.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |
 | `digest` | sha256 digests | `crates/horch-core/src/digest.rs` |
@@ -98,6 +98,7 @@ in `harness/capabilities.rs`.
 | `doctor.rs` | `horch doctor` |
 | `hook.rs` | `horch hook` (hidden; a harness hook appends 1 hook event, writes the no-op stdout of the harness and always exits `0` within 500 ms) |
 | `install.rs` | `horch install` (copies `horch`, and deletes a retired `multi-herdr-dataset`) |
+| `journal.rs` | `horch journal` (prints 1 local day as Markdown or `--json`, read from disk with no collector; `--watch` prints it again every 5 s; writes no file) |
 | `layoutcmd.rs` | `horch layout` |
 | `sessionscmd.rs` | `horch sessions`, `horch ledger legacy` (the old session-ledger plumbing) |
 | `mail.rs` | `horch mail courier` (hidden; delivers durable worker mail) |
