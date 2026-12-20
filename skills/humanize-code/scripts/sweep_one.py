@@ -6,6 +6,7 @@ import shape
 from workspace import load_population, relative, require_file, scope_files
 
 CANDIDATE_TYPES = ("unify", "split", "flag", "entangled", "pass_through")
+SCAN_UNIFY_NOTE = "scan counts unify pairs inside each file only; sweep1 compares the target file with the whole scope."
 
 
 class Population:
@@ -70,8 +71,14 @@ def unify_candidates(pairs, population, target_path):
     for a_id, b_id, ratio in pairs:
         if shape.band(ratio) in config.UNIFY_BANDS:
             a, b = population.by_id[a_id], population.by_id[b_id]
-            candidates.append(unify_candidate(a, b, ratio, a if a.path == target_path else b))
+            candidate = unify_candidate(a, b, ratio, a if a.path == target_path else b)
+            if has_unify_template(candidate["evidence"]["m2"]):
+                candidates.append(candidate)
     return candidates
+
+
+def has_unify_template(unification):
+    return unification["template_ratio"] >= config.UNIFY_MIN_TEMPLATE_RATIO
 
 
 def unify_candidate(a, b, ratio, anchor):
@@ -126,9 +133,11 @@ def scan(scope_dirs, root, top):
     population = Population(scope_files(scope_dirs, root), root)
     counts = {path: Counter({kind: 0 for kind in CANDIDATE_TYPES}) for path in population.paths}
     floor = min(dict(config.BANDS)[name] for name in config.UNIFY_BANDS)
-    for a_id, b_id, _ in shape.similar_pairs(population.records, population.records, floor):
-        for path in {population.by_id[a_id].path, population.by_id[b_id].path}:
-            counts[path]["unify"] += 1
+    for path, records in population.by_path.items():
+        pairs = shape.similar_pairs(records, records, floor)
+        counts[path]["unify"] = sum(
+            has_unify_template(shape.unification(population.by_id[a], population.by_id[b])) for a, b, _ in pairs
+        )
     for record in population.records:
         for candidate in function_candidates(record, population):
             counts[record.path][candidate["type"]] += 1
@@ -136,6 +145,7 @@ def scan(scope_dirs, root, top):
     rows.sort(key=lambda row: (-row["total"], row["path"]))
     return {
         "command": "scan",
+        "notes": [SCAN_UNIFY_NOTE],
         "scope": scope_names(scope_dirs, root),
         "population": {"files": len(population.paths), "functions": len(population.records)},
         "files": rows[:top],
@@ -154,7 +164,7 @@ def scan_row(path, counts, root):
 def scan_table(result):
     header = f"scope: {', '.join(result['scope'])}  files: {result['population']['files']}  functions: {result['population']['functions']}"
     columns = ["rank", "total", *CANDIDATE_TYPES, "lines", "path"]
-    lines = [header, "  ".join(columns)]
+    lines = [header, *(f"note: {note}" for note in result["notes"]), "  ".join(columns)]
     for rank, row in enumerate(result["files"], start=1):
         cells = [rank, row["total"], *(row["counts"][kind] for kind in CANDIDATE_TYPES), row["lines"], row["path"]]
         lines.append("  ".join(str(cell) for cell in cells))

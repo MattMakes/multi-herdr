@@ -62,6 +62,15 @@ class SweepOneTest(unittest.TestCase):
         self.assertEqual(result["target"], "src/similar.rs")
         self.assertNotIn(str(self.root), (self.root / "one.json").read_text())
 
+    def test_similar_pair_without_a_shared_template_is_not_a_candidate(self):
+        shutil.copy(FIXTURES / "template.rs", self.root / "src/template.rs")
+        done = run_tool("sweep1", "--file", "src/template.rs", "--scope", "src", "--out", "t.json", cwd=self.root)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = read_json(self.root / "t.json")
+        twins = [p for p in result["similar_pairs"] if p["a"].endswith("doubled_count") and p["b"].endswith("doubled_sum")]
+        self.assertEqual([p["band"] for p in twins], ["same"])
+        self.assertEqual([c for c in result["candidates"] if c["type"] == "unify"], [])
+
     def test_sweep_one_is_deterministic(self):
         self.sweep("one.json")
         self.sweep("two.json")
@@ -76,7 +85,7 @@ class ScanTest(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             rows = json.loads(done.stdout)["files"]
             self.assertEqual(rows[0]["path"], "src/fanin.rs")
-            self.assertEqual(rows[0]["counts"], {"entangled": 1, "flag": 0, "pass_through": 2, "split": 0, "unify": 1})
+            self.assertEqual(rows[0]["counts"], {"entangled": 1, "flag": 0, "pass_through": 2, "split": 0, "unify": 0})
 
 
 class GuardTest(unittest.TestCase):

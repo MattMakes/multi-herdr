@@ -1,3 +1,4 @@
+import importlib
 import json
 from pathlib import Path
 import subprocess
@@ -9,6 +10,10 @@ SCRIPTS = REPO / "skills/humanize-code/scripts"
 ENTRY = SCRIPTS / "humanize_code.py"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 sys.path.insert(0, str(SCRIPTS))
+
+
+def script_module(name):
+    return importlib.import_module(name)
 
 
 def fixture_text(name):

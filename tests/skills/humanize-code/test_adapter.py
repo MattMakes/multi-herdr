@@ -4,10 +4,23 @@ from support import fixture_text, functions_of
 
 import rust_adapter
 
+LEXER_SAMPLE = r"""fn lexer_sample<'a>(input: &'a str) -> Vec<Vec<u8>> {
+    let plain = "a \"quoted\" } brace";
+    let raw = r#"raw "with" quotes { and } braces"#;
+    let ch = '}';
+    let escaped = '\'';
+    // a line comment with fn hidden() { }
+    /* a block /* nested */ comment with { */
+    let byte = b'x';
+    let nested: Vec<Vec<u8>> = Vec::new();
+    nested
+}
+"""
+
 
 class TokenizerTest(unittest.TestCase):
     def setUp(self):
-        self.tokens = rust_adapter.tokenize(fixture_text("tokens.rs"))
+        self.tokens = rust_adapter.tokenize(LEXER_SAMPLE)
         self.texts = [t.text for t in self.tokens]
 
     def kinds_of(self, text):

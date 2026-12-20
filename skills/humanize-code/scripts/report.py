@@ -1,3 +1,7 @@
+from collections import Counter
+
+from config import FAMILY_MIN_FUNCTIONS
+
 TIER_TITLES = {
     "history": "Confirmed or contradicted by history",
     "static": "Static evidence only",
@@ -6,30 +10,76 @@ TIER_TITLES = {
 
 
 def render_report(sweep2):
+    families = shape_families(sweep2["candidates"])
+    family_of = {function_id: number for number, members in enumerate(families, start=1) for function_id in members}
+    shown = [c for c in sweep2["candidates"] if not is_folded(c, family_of)]
     lines = [f"# humanize-code report: `{sweep2['target']}`", ""]
-    lines += summary_lines(sweep2)
-    current_tier, number = None, 0
-    for candidate in sweep2["candidates"]:
+    lines += summary_lines(sweep2, len(shown))
+    lines += family_lines(families, family_of, sweep2["candidates"])
+    current_tier = None
+    for number, candidate in enumerate(shown, start=1):
         if candidate["tier"] != current_tier:
             current_tier = candidate["tier"]
             lines += [f"## {TIER_TITLES[current_tier]}", ""]
-        number += 1
         lines += candidate_lines(number, candidate)
     lines += rule_lines(sweep2["rules"]) + note_lines(sweep2)
     return "\n".join(lines).rstrip() + "\n"
 
 
-def summary_lines(sweep2):
-    history = ", ".join(
-        f"`{path}` {row['commits_read']} commits{' (cut by --max-commits)' if row['truncated'] else ''}"
-        for path, row in sweep2["history"].items()
-    )
+def summary_lines(sweep2, shown):
+    history = sweep2["history"]
+    target = history.get(sweep2["target"], {"commits_read": 0, "truncated": False})
+    cut = [f"`{path}`" for path, row in history.items() if row["truncated"]]
     return [
         f"- Scope: {', '.join(f'`{folder}`' for folder in sweep2['scope'])}",
-        f"- History read: {history or 'none'}",
-        f"- Candidates: {len(sweep2['candidates'])}",
+        f"- History: {target['commits_read']} commits of the target file; file histories read: {len(history)}",
+        f"- Cut by --max-commits {sweep2['config']['max_commits']}: {', '.join(cut) or 'none'}",
+        f"- Candidates: {len(sweep2['candidates'])}, of which {shown} have a section below",
         "",
     ]
+
+
+def shape_families(candidates):
+    neighbours = {}
+    for candidate in candidates:
+        if candidate["type"] == "unify":
+            a, b = candidate["functions"]
+            neighbours.setdefault(a, set()).add(b)
+            neighbours.setdefault(b, set()).add(a)
+    families, seen = [], set()
+    for start in sorted(neighbours):
+        if start in seen:
+            continue
+        members, frontier = {start}, [start]
+        while frontier:
+            for other in neighbours[frontier.pop()] - members:
+                members.add(other)
+                frontier.append(other)
+        seen |= members
+        if len(members) >= FAMILY_MIN_FUNCTIONS:
+            families.append(sorted(members))
+    return sorted(families, key=lambda members: (-len(members), members[0]))
+
+
+def is_folded(candidate, family_of):
+    if candidate["type"] != "unify" or candidate["reading"] != "young-twin":
+        return False
+    a, b = candidate["functions"]
+    return family_of.get(a) is not None and family_of.get(a) == family_of.get(b)
+
+
+def family_lines(families, family_of, candidates):
+    if not families:
+        return []
+    lines = ["## Shape families", "", "Functions linked by unify pairs. Young-twin pairs inside a family have no section below.", ""]
+    for number, members in enumerate(families, start=1):
+        readings = Counter(
+            c["reading"] for c in candidates if c["type"] == "unify" and family_of.get(c["functions"][0]) == number
+        )
+        counts = ", ".join(f"{reading} {count}" for reading, count in sorted(readings.items()))
+        names = ", ".join(f"`{function_name(member)}`" for member in members)
+        lines += [f"### Family {number}: {len(members)} functions, {sum(readings.values())} pairs ({counts})", "", names, ""]
+    return lines
 
 
 def candidate_lines(number, candidate):
