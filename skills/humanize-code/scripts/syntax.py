@@ -76,5 +76,9 @@ def is_identifier(node):
     return isinstance(node, Token) and node.kind == "ident"
 
 
+def node_at(nodes, index):
+    return nodes[index] if 0 <= index < len(nodes) else None
+
+
 def node_end_line(node):
     return node.end_line if isinstance(node, Group) else node.line

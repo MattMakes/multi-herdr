@@ -5,13 +5,6 @@ from support import functions_of
 import shape
 
 
-def all_functions(*names):
-    found = {}
-    for name in names:
-        found.update(functions_of(name))
-    return found
-
-
 class SimilarityTest(unittest.TestCase):
     def setUp(self):
         self.functions = functions_of("similar.rs")

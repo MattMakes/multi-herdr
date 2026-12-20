@@ -147,19 +147,25 @@ fn double(x: u32) -> u32 {
 
 
 def lib_source(state):
-    parts = [
+    young_parts = [young("young_a", ","), young("young_b", "|")] if state["young"] else []
+    return "".join([*twin_parts(state), *changing_parts(state), STATIC_PART, *young_parts])
+
+
+def twin_parts(state):
+    return [
         twin("alpha", "items", "limit", "total", state["a_k"], state["a_off"]),
         twin(state["beta"], "values", "bound", "sum", state["b_k"], state["b_off"]),
+    ]
+
+
+def changing_parts(state):
+    return [
         splitter("gamma", "path", "limit", state["gamma_l"], state["gamma_b"]),
         splitter("gamma2", "file", "cap", 1, 1),
         loader("load_a", 'println!("{}", count)', state["load_a"]),
         loader("load_b", "store_count(count)", state["load_b"]),
         delta(state["codes"]),
-        STATIC_PART,
     ]
-    if state["young"]:
-        parts += [young("young_a", ","), young("young_b", "|")]
-    return "".join(parts)
 
 
 def git(root, *args, step=0):
@@ -179,12 +185,14 @@ def build_history_repo(root):
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
     state = dict(START)
-    write_state(root, state)
-    git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", "c1", step=1)
+    commit_state(root, state, 1)
     for number, change in enumerate(STEPS, start=2):
         state.update(change)
-        write_state(root, state)
-        git(root, "add", "-A")
-        git(root, "commit", "-q", "-m", f"c{number}", step=number)
+        commit_state(root, state, number)
     return root
+
+
+def commit_state(root, state, number):
+    write_state(root, state)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", f"c{number}", step=number)

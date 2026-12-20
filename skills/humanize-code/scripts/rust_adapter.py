@@ -12,10 +12,10 @@ from syntax import (
     is_identifier,
     is_keyword,
     is_punct,
+    node_at,
     node_end_line,
 )
 
-LANGUAGE = "rust"
 SUFFIX = ".rs"
 CONDITION_KEYWORDS = frozenset({"if", "while", "match"})
 
@@ -210,10 +210,6 @@ def needs_space(before, after):
 
 def find(nodes, start, predicate):
     return next((index for index in range(start, len(nodes)) if predicate(nodes[index])), len(nodes))
-
-
-def node_at(nodes, index):
-    return nodes[index] if index < len(nodes) else None
 
 
 def collect_items(nodes, context, records):
