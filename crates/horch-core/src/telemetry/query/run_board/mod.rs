@@ -13,7 +13,7 @@ use self::types::{
     TaskRow, Verdicts, WorkspaceGroup, SCHEMA_VERSION,
 };
 
-mod checkin;
+pub mod checkin;
 mod dives;
 mod facts;
 mod git;
@@ -217,7 +217,7 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
         auto_merge: types::Fact::not_recorded("auto merge is not recorded in the task ledger yet"),
         pr_merge_state: facts::fact_pr_merge_state(&index),
         verdicts: Verdicts {
-            checkin: checkin::verdict(&index),
+            checkin: checkin::verdict(&index, history),
             triage: triage::verdict(&index),
             plan: plan::verdict(&index),
         },

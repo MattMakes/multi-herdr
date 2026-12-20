@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 
+use super::checkin;
 use crate::clock;
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -495,8 +496,14 @@ pub struct PrMergeState {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CheckinVerdict {
-    pub needs_you: Fact<OperatorGates>,
-    pub open_questions: Fact<Vec<String>>,
+    pub needs_you: checkin::NeedsYou,
+    pub stuck: checkin::StuckCard,
+    pub counts: checkin::TaskCounts,
+    pub time_left: checkin::TimeLeft,
+    pub next_milestone: String,
+    pub actual_against_estimate: Fact<checkin::ActualAgainstEstimate>,
+    pub who_works: Vec<checkin::WhoRow>,
+    pub flow_strip: checkin::FlowStrip,
 }
 
 #[derive(Debug, Clone, Serialize)]
