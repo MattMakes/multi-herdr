@@ -223,7 +223,12 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
         verdicts: Verdicts {
             checkin: checkin::verdict(&index, history),
             triage: triage::verdict(&index),
-            plan: plan::plan_verdict(snapshot, history, &plan::ChangedFiles::new(), params),
+            plan: plan::on_the_board(plan::plan_verdict(
+                snapshot,
+                history,
+                &plan::ChangedFiles::new(),
+                params,
+            )),
         },
         tasks,
     }

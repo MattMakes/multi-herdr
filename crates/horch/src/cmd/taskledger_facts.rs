@@ -203,7 +203,10 @@ fn went_well(well: &WentWell) -> String {
 
 fn contended_resources(board: &RunBoard) -> Vec<String> {
     let resources = &board.verdicts.plan.resources;
-    let mut lines = vec![format!("Contended resources ({}):", resources.len())];
+    let mut lines = vec![format!(
+        "Contended resources ({}):",
+        board.verdicts.plan.resources_total
+    )];
     lines.extend(resources.iter().take(TOP_RESOURCES).map(|r| {
         format!(
             "  {}: waited {} · tasks {} · {}",

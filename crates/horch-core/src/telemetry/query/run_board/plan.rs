@@ -6,7 +6,7 @@ use serde::Serialize;
 use super::facts;
 use super::replay::{paths_overlap, seconds};
 use super::types::{
-    BoardParams, BoardScope, Fact, PlanVerdict, ProjectHistory, RunSnapshot, TaskRow,
+    BoardParams, BoardScope, Fact, PlanVerdict, ProjectHistory, RunSnapshot, TaskRow, TaskState,
 };
 use super::Index;
 
@@ -25,6 +25,9 @@ const GOD_OVERLAP_PAIRS: u64 = 30;
 const BOX_CAP: usize = 16;
 const SHAPE_MIN: usize = 3;
 const QUIET_SHARE: f64 = 0.05;
+const RESOURCES_ON_BOARD: usize = 20;
+const FAILED_STEP: &str = "failed";
+const FRICTION_EVENTS: [&str; 5] = ["step_failed", "blocked", "unlanded", "land_red", "requeued"];
 
 pub type ChangedFiles = BTreeMap<String, Vec<String>>;
 
@@ -117,6 +120,8 @@ pub struct TreemapBox {
     pub wait_s: u64,
     pub members: usize,
     pub break_down_first: bool,
+    pub mix: BTreeMap<TaskState, usize>,
+    pub friction_share: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -154,7 +159,8 @@ pub fn plan_verdict(
     let mut tallies = current.tallies.clone();
     if params.scope == BoardScope::Project {
         for snapshot in history.runs.iter().take(project_runs - 1) {
-            tallies.extend(RunPlan::new(&Index::new(snapshot, params), changed).tallies);
+            let other_run = RunPlan::new(&Index::new(snapshot, params), changed).tallies;
+            tallies.extend(other_run.into_iter().map(|t| Tally { chain: None, ..t }));
         }
     }
     let all = classify_all(merge(tallies));
@@ -170,12 +176,18 @@ pub fn plan_verdict(
     PlanVerdict {
         verdict: sentence(&resources, runs_counted),
         project_runs,
-        treemap: treemap(&all),
+        treemap: treemap(&all, &TaskLooks::new(&index)),
+        resources_total: resources.len(),
         resources,
         chains: current.chains,
         plain_chains: current.plain_chains,
         longest_chain: current.longest_chain,
     }
+}
+
+pub fn on_the_board(mut verdict: PlanVerdict) -> PlanVerdict {
+    verdict.resources.truncate(RESOURCES_ON_BOARD);
+    verdict
 }
 
 impl ContendedResource {
@@ -952,14 +964,75 @@ impl<'a> PathWalk<'a> {
     }
 }
 
-fn treemap(resources: &[ContendedResource]) -> Vec<TreemapGroup> {
+struct TaskLooks<'a> {
+    states: BTreeMap<&'a str, TaskState>,
+    friction: BTreeSet<&'a str>,
+}
+
+impl<'a> TaskLooks<'a> {
+    fn new(index: &Index<'a>) -> TaskLooks<'a> {
+        let failed_steps: BTreeSet<&str> = index
+            .snapshot
+            .steps
+            .iter()
+            .filter(|s| s.status == FAILED_STEP)
+            .map(|s| s.task_id.as_str())
+            .collect();
+        let friction = index
+            .snapshot
+            .tasks
+            .iter()
+            .filter(|t| t.attempts > 1 || failed_steps.contains(t.task_id.as_str()))
+            .map(|t| t.task_id.as_str())
+            .chain(friction_event_tasks(index))
+            .collect();
+        TaskLooks {
+            states: index.states.iter().map(|(id, s)| (*id, s.state)).collect(),
+            friction,
+        }
+    }
+
+    fn mix(&self, tasks: &BTreeSet<&str>) -> BTreeMap<TaskState, usize> {
+        let mut mix = BTreeMap::new();
+        for state in tasks.iter().filter_map(|t| self.states.get(t)) {
+            *mix.entry(*state).or_default() += 1;
+        }
+        mix
+    }
+
+    fn friction_share(&self, tasks: &BTreeSet<&str>) -> f64 {
+        let known: Vec<&&str> = tasks
+            .iter()
+            .filter(|t| self.states.contains_key(**t))
+            .collect();
+        if known.is_empty() {
+            return 0.0;
+        }
+        let rough = known
+            .iter()
+            .filter(|t| self.friction.contains(***t))
+            .count();
+        rough as f64 / known.len() as f64
+    }
+}
+
+fn friction_event_tasks<'i, 'a>(index: &'i Index<'a>) -> impl Iterator<Item = &'a str> + 'i {
+    index.events.iter().filter_map(|(task, events)| {
+        events
+            .iter()
+            .any(|e| e.at <= index.at && FRICTION_EVENTS.contains(&e.kind.as_str()))
+            .then_some(*task)
+    })
+}
+
+fn treemap(resources: &[ContendedResource], looks: &TaskLooks<'_>) -> Vec<TreemapGroup> {
     let mut groups: BTreeMap<String, Vec<&ContendedResource>> = BTreeMap::new();
     for resource in resources.iter().filter(|r| !r.tasks.is_empty()) {
         groups.entry(top_of(resource)).or_default().push(resource);
     }
     let mut groups: Vec<TreemapGroup> = groups
         .into_iter()
-        .map(|(key, children)| treemap_group(key, children))
+        .map(|(key, children)| treemap_group(key, children, looks))
         .collect();
     groups.sort_by(|a, b| b.weight.cmp(&a.weight).then_with(|| a.key.cmp(&b.key)));
     groups
@@ -979,13 +1052,21 @@ fn top_of(resource: &ContendedResource) -> String {
     }
 }
 
-fn treemap_group(key: String, mut children: Vec<&ContendedResource>) -> TreemapGroup {
+fn treemap_group(
+    key: String,
+    mut children: Vec<&ContendedResource>,
+    looks: &TaskLooks<'_>,
+) -> TreemapGroup {
     children.sort_by(|a, b| {
         (b.wait_s, b.tasks.len(), &a.path).cmp(&(a.wait_s, a.tasks.len(), &b.path))
     });
     let rest = children.split_off(children.len().min(BOX_CAP));
-    let mut boxes: Vec<TreemapBox> = children.into_iter().map(resource_box).collect();
-    boxes.extend(rest_boxes(rest));
+    let mut boxes: Vec<TreemapBox> = children
+        .into_iter()
+        .map(|r| resource_box(r, looks))
+        .collect();
+    let largest = boxes.iter().map(|b| b.weight).max().unwrap_or(0);
+    boxes.extend(rest_boxes(&key, rest, largest, looks));
     let weight: u64 = boxes.iter().map(|b| b.weight).sum();
     TreemapGroup {
         folded: fold(&boxes, weight),
@@ -996,21 +1077,33 @@ fn treemap_group(key: String, mut children: Vec<&ContendedResource>) -> TreemapG
     }
 }
 
-fn resource_box(resource: &ContendedResource) -> TreemapBox {
-    let weight = resource.tasks.len() as u64;
-    TreemapBox {
-        path: resource.path.clone(),
-        label: resource.path.clone(),
-        kind: BoxKind::Resource,
-        weight,
-        area: (weight as f64).sqrt(),
-        wait_s: resource.wait_s,
-        members: 1,
-        break_down_first: resource.break_down_first,
+fn resource_box(resource: &ContendedResource, looks: &TaskLooks<'_>) -> TreemapBox {
+    let mut resource_box = combined_box(
+        resource.path.clone(),
+        last_segment(&resource.path),
+        BoxKind::Resource,
+        &[resource],
+        looks,
+    );
+    resource_box.break_down_first = resource.break_down_first;
+    resource_box
+}
+
+fn last_segment(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    match trimmed.rsplit('/').next().filter(|name| !name.is_empty()) {
+        Some(name) if path.ends_with('/') => format!("{name}/"),
+        Some(name) => name.to_string(),
+        None => path.to_string(),
     }
 }
 
-fn rest_boxes(rest: Vec<&ContendedResource>) -> Vec<TreemapBox> {
+fn rest_boxes(
+    key: &str,
+    rest: Vec<&ContendedResource>,
+    largest: u64,
+    looks: &TaskLooks<'_>,
+) -> Vec<TreemapBox> {
     let mut shapes: BTreeMap<String, Vec<&ContendedResource>> = BTreeMap::new();
     let mut others: Vec<&ContendedResource> = Vec::new();
     for resource in rest {
@@ -1022,7 +1115,8 @@ fn rest_boxes(rest: Vec<&ContendedResource>) -> Vec<TreemapBox> {
     let mut boxes: Vec<TreemapBox> = Vec::new();
     for (shape, members) in shapes {
         if members.len() >= SHAPE_MIN {
-            boxes.push(combined_box(shape.clone(), shape, BoxKind::Shape, &members));
+            let label = shape.strip_prefix(key).unwrap_or(&shape).to_string();
+            boxes.push(combined_box(shape, label, BoxKind::Shape, &members, looks));
         } else {
             others.extend(members);
         }
@@ -1030,7 +1124,10 @@ fn rest_boxes(rest: Vec<&ContendedResource>) -> Vec<TreemapBox> {
     boxes.sort_by(|a, b| (b.wait_s, b.weight, &a.path).cmp(&(a.wait_s, a.weight, &b.path)));
     if !others.is_empty() {
         let label = format!("+{} other paths", others.len());
-        boxes.push(combined_box(label.clone(), label, BoxKind::Other, &others));
+        let mut other = combined_box(label.clone(), label, BoxKind::Other, &others, looks);
+        other.weight = other.weight.min(largest);
+        other.area = (other.weight as f64).sqrt();
+        boxes.push(other);
     }
     boxes
 }
@@ -1053,9 +1150,16 @@ fn combined_box(
     label: String,
     kind: BoxKind,
     members: &[&ContendedResource],
+    looks: &TaskLooks<'_>,
 ) -> TreemapBox {
     let weight: u64 = members.iter().map(|m| m.tasks.len() as u64).sum();
+    let tasks: BTreeSet<&str> = members
+        .iter()
+        .flat_map(|m| m.tasks.iter().map(String::as_str))
+        .collect();
     TreemapBox {
+        mix: looks.mix(&tasks),
+        friction_share: looks.friction_share(&tasks),
         path,
         label,
         kind,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import plan from '../ui/views/runs/plan.js';
 import treemap, { squarify } from '../ui/views/runs/treemap.js';
 
@@ -243,4 +244,50 @@ test('hostile text in paths, chains, causes and the verdict is escaped', () => {
     assert.doesNotMatch(html, /<img/);
     assert.match(html, /&lt;img src=x&gt;/);
   }
+});
+
+const REAL_BOARD = new URL('./fixtures/run-board/board-active.json', import.meta.url);
+const DIRTY_TEXT = ['[object Object]', 'NaN', 'undefined'];
+const realBoard = () => JSON.parse(readFileSync(REAL_BOARD, 'utf8'));
+const realPart = mode => ({
+  board: realBoard(),
+  state: { run: 'run-board-demo', mode, board: 'map', scope: 'run', unfold: [], dive: [] },
+  agents: []
+});
+const realMapHtml = mode => treemap.render(realPart(mode), {});
+const assertClean = html => DIRTY_TEXT.forEach(dirty => assert.ok(!html.includes(dirty), `renders ${dirty}`));
+
+test('the Check-in Map of the real board colours the box of a running task and draws its task-mix bar', () => {
+  const html = realMapHtml('checkin');
+  assertClean(html);
+  const core = boxOf(html, 'src/core.rs');
+  assert.match(rectOf(core), /rb-fill-running/);
+  assert.match(core, /rb-mix-bar rb-fill-running/);
+  assert.match(core, /rb-mix-bar rb-fill-done/);
+  assert.match(rectOf(boxOf(html, 'docs/')), /rb-fill-held/);
+});
+
+test('the Triage Map of the real board colours a box by the share of its tasks with a friction sign', () => {
+  const html = realMapHtml('triage');
+  assertClean(html);
+  assert.match(rectOf(boxOf(html, 'src/core.rs')), /rb-fill-heat2/);
+  assert.match(rectOf(boxOf(html, 'src/skills.rs')), /rb-fill-heat0/);
+});
+
+test('a Map box of the real board shows its short label and keeps the full path in its tooltip', () => {
+  const core = boxOf(realMapHtml('plan'), 'src/core.rs');
+  assert.match(core, /<text[^>]*>core\.rs<\/text>/);
+  assert.match(core, /<title>src\/core\.rs: /);
+});
+
+test('card 2 counts every contended resource and says that it shows only the top ones', () => {
+  const html = verdictHtml({ verdict: planVerdict({ resources_total: 30 }) });
+  assert.match(html, /2 · Break down first <span class="rb-n">30<\/span>/);
+  assert.match(html, /Top 4 of 30\. Open a box of the resource map for the rest\./);
+});
+
+test('card 2 adds no top note when the board shows every contended resource', () => {
+  const html = verdictHtml({ verdict: planVerdict({ resources_total: 4 }) });
+  assert.match(html, /2 · Break down first <span class="rb-n">4<\/span>/);
+  assert.doesNotMatch(html, /Top 4 of/);
 });

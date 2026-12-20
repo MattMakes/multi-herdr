@@ -920,6 +920,7 @@
         "text": "1 resource and 0 exclusive or shared-checkout tasks caused 2.5 hours of false waiting in this run."
       },
       "project_runs": 2,
+      "resources_total": 2,
       "resources": [
         {
           "path": "src/skills.rs",
@@ -1016,33 +1017,46 @@
           "boxes": [
             {
               "path": "src/skills.rs",
-              "label": "src/skills.rs",
+              "label": "skills.rs",
               "kind": "resource",
               "weight": 3,
               "area": 1.7320508075688772,
               "wait_s": 9000,
               "members": 1,
-              "break_down_first": false
+              "break_down_first": false,
+              "mix": {
+                "done": 3
+              },
+              "friction_share": 0.0
             },
             {
               "path": "src/core.rs",
-              "label": "src/core.rs",
+              "label": "core.rs",
               "kind": "resource",
               "weight": 3,
               "area": 1.7320508075688772,
               "wait_s": 0,
               "members": 1,
-              "break_down_first": false
+              "break_down_first": false,
+              "mix": {
+                "running": 1,
+                "done": 2
+              },
+              "friction_share": 0.3333333333333333
             },
             {
               "path": "src/contract.rs",
-              "label": "src/contract.rs",
+              "label": "contract.rs",
               "kind": "resource",
               "weight": 1,
               "area": 1.0,
               "wait_s": 0,
               "members": 1,
-              "break_down_first": false
+              "break_down_first": false,
+              "mix": {
+                "done": 1
+              },
+              "friction_share": 0.0
             }
           ],
           "folded": {
@@ -1069,7 +1083,11 @@
               "area": 1.0,
               "wait_s": 0,
               "members": 1,
-              "break_down_first": false
+              "break_down_first": false,
+              "mix": {
+                "held": 1
+              },
+              "friction_share": 0.0
             }
           ],
           "folded": {

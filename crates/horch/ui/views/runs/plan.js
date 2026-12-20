@@ -50,9 +50,14 @@ const headRow = () => `<tr>${COLUMNS.map(name => `<th scope="col">${name}</th>`)
 const resourceTable = resources =>
   `<div class="rb-table-box"><table class="rb-table"><thead>${headRow()}</thead><tbody>${resources.map(resourceRow).join('')}</tbody></table></div>`;
 const resourceBody = resources => resources.length ? resourceTable(resources) : `<p class="note">${NO_WAIT}</p>`;
+const totalOf = (plan, resources) => Number.isFinite(plan.resources_total) ? plan.resources_total : resources.length;
+const moreNote = (shown, total) => total > shown
+  ? `<p class="meta">Top ${shown} of ${total}. Open a box of the resource map for the rest.</p>`
+  : '';
 const breakDownCard = plan => {
   const resources = plan.resources ?? [];
-  return `<section class="card rb-card" id="plan-card-2"><h2>2 · Break down first <span class="rb-n">${resources.length}</span></h2>${resourceBody(resources)}</section>`;
+  const total = totalOf(plan, resources);
+  return `<section class="card rb-card" id="plan-card-2"><h2>2 · Break down first <span class="rb-n">${total}</span></h2>${resourceBody(resources)}${moreNote(resources.length, total)}</section>`;
 };
 
 const chainLabel = chain => (chain.items ?? []).join(' → ');

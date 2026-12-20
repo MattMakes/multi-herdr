@@ -2,11 +2,11 @@ use std::time::Instant;
 
 use chrono::{DateTime, Duration, Utc};
 use horch_core::telemetry::query::run_board::plan::{
-    plan_verdict, BoxKind, CauseTag, ChangedFiles, ContendedResource, TreemapGroup,
+    on_the_board, plan_verdict, BoxKind, CauseTag, ChangedFiles, ContendedResource, TreemapGroup,
 };
 use horch_core::telemetry::query::run_board::types::{
-    BoardParams, BoardScope, DepRow, FileRow, PlanVerdict, ProjectHistory, RunRow, RunSnapshot,
-    TaskRow, WorkerRow,
+    BoardParams, BoardScope, DepRow, EventRow, FileRow, PlanVerdict, ProjectHistory, RunRow,
+    RunSnapshot, TaskRow, TaskState, WorkerRow,
 };
 
 const EXCLUSIVE: &str = "(exclusive task, parallel=0)";
@@ -510,7 +510,9 @@ fn a_treemap_group_keeps_16_boxes_then_groups_by_shape_and_folds_the_rest() {
     assert_eq!(skills.boxes[16].weight, 3);
     assert_eq!(skills.boxes[17].kind, BoxKind::Other);
     assert_eq!(skills.boxes[17].label, "+2 other paths");
-    assert_eq!(skills.weight, 21);
+    assert_eq!(skills.boxes[17].members, 2);
+    assert_eq!(skills.boxes[17].weight, 1);
+    assert_eq!(skills.weight, 20);
 }
 
 fn folding_run() -> Run {
@@ -541,4 +543,112 @@ fn plan_folding_dims_quiet_groups_and_caps_the_fold_box_at_the_hot_weight() {
     let docs = group(&verdict, "docs/");
     assert!(docs.folded.hot.is_empty());
     assert!((docs.folded.weight - 0.2).abs() < 1e-9);
+}
+
+fn live_mix_run() -> Run {
+    let mut run = run("live");
+    run.snapshot.run.status = "active".into();
+    run.snapshot.run.ended_at = None;
+    run.plain(1, &["src/lib.rs"], 0, (0, 10));
+    run.plain(2, &["src/lib.rs"], 0, (10, 20));
+    run.plain(3, &["src/lib.rs"], 0, (20, 30));
+    let running = run.row(2);
+    running.status = "running".into();
+    running.finished_at = None;
+    running.attempts = 2;
+    let queued = run.row(3);
+    queued.status = "queued".into();
+    queued.finished_at = None;
+    run
+}
+
+#[test]
+fn a_map_box_carries_the_live_task_mix_and_the_share_of_tasks_with_a_friction_sign() {
+    let verdict = live_mix_run().verdict();
+
+    let lib = &group(&verdict, "src/").boxes[0];
+    let mix: Vec<(TaskState, usize)> = lib.mix.iter().map(|(s, n)| (*s, *n)).collect();
+    assert_eq!(
+        mix,
+        vec![
+            (TaskState::Queued, 1),
+            (TaskState::Running, 1),
+            (TaskState::Done, 1)
+        ]
+    );
+    assert!((lib.friction_share - 1.0 / 3.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_failed_step_event_is_a_friction_sign() {
+    let mut run = live_mix_run();
+    run.row(2).attempts = 1;
+    run.snapshot.events.push(EventRow {
+        event_id: 1,
+        at: at(15),
+        task_id: Some(run.id(3)),
+        worker_id: None,
+        kind: "step_failed".into(),
+        text: "check".into(),
+    });
+
+    let verdict = run.verdict();
+
+    let lib = &group(&verdict, "src/").boxes[0];
+    assert!((lib.friction_share - 1.0 / 3.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_resource_box_is_labelled_with_its_last_path_segment_and_a_shape_box_without_its_group() {
+    let verdict = treemap_run().verdict();
+
+    let skills = group(&verdict, "skills/");
+    assert_eq!(skills.boxes[0].label, "a01.md");
+    assert_eq!(skills.boxes[0].path, "skills/a01.md");
+    assert_eq!(skills.boxes[16].label, "*/graph/");
+}
+
+#[test]
+fn a_project_scope_cause_names_no_chain_of_another_run() {
+    let current = contended_run("now", 1000);
+    let mut before = run("before");
+    before.plain(1, &["lib.rs"], 0, (0, 30));
+    before.plain(2, &["lib.rs"], 0, (30, 60));
+    before.plain(3, &["lib.rs"], 0, (60, 100));
+    before.block(2, 1);
+    before.block(3, 2);
+    let history = ProjectHistory {
+        runs: vec![before.snapshot],
+    };
+
+    let project = plan_verdict(
+        &current,
+        &history,
+        &ChangedFiles::new(),
+        &params(BoardScope::Project, 20),
+    );
+
+    let lib = resource(&project, "lib.rs");
+    assert!(!tags(lib).contains(&CauseTag::SerialChain), "{lib:?}");
+    assert!(project.chains.is_empty());
+}
+
+#[test]
+fn the_board_keeps_the_top_resources_and_counts_the_rest() {
+    let mut run = run("many");
+    for file in 0..30 {
+        let seq = file * 2 + 1;
+        let path = format!("src/f{file:02}.rs");
+        run.plain(seq, &[&path], 0, (0, 10 + file));
+        run.plain(seq + 1, &[&path], 0, (10 + file, 100));
+    }
+
+    let full = run.verdict();
+    let board = on_the_board(full.clone());
+
+    assert_eq!(full.resources.len(), 30);
+    assert_eq!(board.resources_total, 30);
+    assert_eq!(board.resources.len(), 20);
+    assert_eq!(board.resources[..], full.resources[..20]);
+    assert_eq!(board.resources[0].path, "src/f29.rs");
 }

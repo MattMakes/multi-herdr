@@ -462,6 +462,7 @@
         "text": "No task waited on a resource that another task held in this run."
       },
       "project_runs": 1,
+      "resources_total": 1,
       "resources": [
         {
           "path": "src/skills.rs",
@@ -500,13 +501,17 @@
           "boxes": [
             {
               "path": "src/skills.rs",
-              "label": "src/skills.rs",
+              "label": "skills.rs",
               "kind": "resource",
               "weight": 2,
               "area": 1.4142135623730951,
               "wait_s": 0,
               "members": 1,
-              "break_down_first": false
+              "break_down_first": false,
+              "mix": {
+                "done": 2
+              },
+              "friction_share": 0.0
             }
           ],
           "folded": {
