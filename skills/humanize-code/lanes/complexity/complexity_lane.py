@@ -98,34 +98,31 @@ def doctor(args):
 def lane_candidates(args):
     root = git_root(Path.cwd().resolve())
     files = [relative_to_root(root, Path(name)) for name in args.file]
-    command = analyser_command(args.analyser)
-    groups = [(str(Path(args.config).resolve()), files)] if args.config else grouped_by_nearest_config(root, files)
-    violations = [v for config, group in groups for v in run_analyser(command, root, group, config)]
+    violations = analyse_groups(analyser_command(args.analyser), root, config_groups(root, files, args.config))
     return numbered(sorted((candidate(root, v) for v in violations), key=sort_key))
 
 
-def fail(exit_code, message):
+def require(condition, exit_code, message):
+    if condition:
+        return
     print(f"complexity_lane: {message}", file=sys.stderr)
     raise SystemExit(exit_code)
 
 
 def analyser_command(flag):
     missing = absent_parts(flag)
-    if missing:
-        fail(3, "missing: " + "; ".join(missing))
+    require(not missing, 3, "missing: " + "; ".join(missing))
     return [shutil.which("node"), str(analyser_folder(flag).resolve() / CLI)]
 
 
 def absent_parts(flag):
     folder = analyser_folder(flag)
-    node = [] if shutil.which("node") else ["node on PATH"]
-    return node + absent_analyser(folder)
-
-
-def absent_analyser(folder):
-    if folder is None:
-        return ["analyser folder: no --analyser, no HUMANIZE_CODE_ANALYSER and no horch on PATH"]
-    return [] if (folder / CLI).is_file() else [f"analyser folder: {folder} holds no {CLI}"]
+    checks = [
+        (shutil.which("node") is not None, "node on PATH"),
+        (folder is not None, "analyser folder: no --analyser, no HUMANIZE_CODE_ANALYSER and no horch on PATH"),
+        (folder is None or (folder / CLI).is_file(), f"analyser folder: {folder} holds no {CLI}"),
+    ]
+    return [message for present, message in checks if not present]
 
 
 def analyser_folder(flag):
@@ -138,16 +135,22 @@ def analyser_folder(flag):
 
 def git_root(folder):
     root = next((f for f in (folder, *folder.parents) if (f / ".git").exists()), None)
-    if root is None:
-        fail(2, f"{folder} is not inside a git work tree")
+    require(root is not None, 2, f"{folder} is not inside a git work tree")
     return root
 
 
 def relative_to_root(root, path):
     absolute = path.resolve()
-    if not absolute.is_relative_to(root):
-        fail(2, f"{path} is outside the git root {root}")
+    require(absolute.is_relative_to(root), 2, f"{path} is outside the git root {root}")
     return absolute.relative_to(root)
+
+
+def config_groups(root, files, explicit_config):
+    return [(str(Path(explicit_config).resolve()), files)] if explicit_config else grouped_by_nearest_config(root, files)
+
+
+def analyse_groups(command, root, groups):
+    return [violation for config, group in groups for violation in run_analyser(command, root, group, config)]
 
 
 def grouped_by_nearest_config(root, files):
@@ -177,8 +180,7 @@ def run_analyser(command, root, files, config):
 
 
 def violations_of(done):
-    if done.returncode != 0:
-        fail(1, f"the analyser exited {done.returncode}: {first_line(done.stderr)}")
+    require(done.returncode == 0, 1, f"the analyser exited {done.returncode}: {first_line(done.stderr)}")
     return json.loads(done.stdout)["violations"]
 
 
@@ -206,8 +208,7 @@ def evidence(violation):
 
 
 def first_strategy(metric):
-    if metric not in FIRST_STRATEGY:
-        fail(1, f"the analyser reported the unknown metric {metric}")
+    require(metric in FIRST_STRATEGY, 1, f"the analyser reported the unknown metric {metric}")
     return FIRST_STRATEGY[metric]
 
 
