@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
@@ -433,10 +434,24 @@ pub(super) fn wait_segments(inputs: &WaitInputs<'_>) -> Vec<WaitSegment> {
     let mut segments: Vec<WaitSegment> = Vec::new();
     for pair in cuts.windows(2) {
         sweep.advance(pair[0]);
-        let (kind, holders) = classify(inputs, &sweep.active(), pair[0]);
+        let active = sweep.active();
+        count_sweep_steps(1 + active.len());
+        let (kind, holders) = classify(inputs, &active, pair[0]);
         push_segment(&mut segments, kind, holders, pair[0], pair[1]);
     }
     segments
+}
+
+thread_local! {
+    static SWEEP_STEPS: Cell<u64> = const { Cell::new(0) };
+}
+
+pub(super) fn sweep_steps() -> u64 {
+    SWEEP_STEPS.with(Cell::get)
+}
+
+fn count_sweep_steps(steps: usize) {
+    SWEEP_STEPS.with(|count| count.set(count.get() + steps as u64));
 }
 
 struct Sweep<'h, 'a> {

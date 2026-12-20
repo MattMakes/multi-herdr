@@ -1,4 +1,5 @@
 use std::process::ExitCode;
+use std::time::Instant;
 
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
@@ -11,9 +12,11 @@ use horch_core::telemetry::query::run_board::headline::{
 };
 use horch_core::telemetry::query::run_board::triage::{HoursByState, Share, WentWell};
 use horch_core::telemetry::query::run_board::types::{
-    BoardParams, BoardScope, Fact, RunBoard, StageLine, TriageVerdict,
+    BoardParams, BoardScope, Fact, QueryWork, RunBoard, StageLine, TriageVerdict,
 };
-use horch_core::telemetry::query::run_board::{query_run_board, query_task_dive};
+use horch_core::telemetry::query::run_board::{
+    query_run_board, query_run_board_work, query_task_dive,
+};
 use serde::Serialize;
 
 use super::taskledger::{resolve_run, RunArg};
@@ -46,6 +49,16 @@ pub struct FactsArgs {
     /// Print the JSON of `GET /api/runs/<slug>/board` (or `/tasks/T-<n>`).
     #[arg(long)]
     json: bool,
+    /// Print the time and the work of 1 board query as JSON, not the board.
+    #[arg(long, conflicts_with_all = ["task", "json"])]
+    work: bool,
+}
+
+#[derive(Serialize)]
+struct BoardWork {
+    elapsed_ms: u128,
+    #[serde(flatten)]
+    work: QueryWork,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -62,6 +75,13 @@ pub fn facts_cmd(ctx: &RuntimeContext, args: &FactsArgs) -> Result<ExitCode> {
     let conn = store.conn();
     if let Some(task) = &args.task {
         print_json(query_task_dive(conn, &run.run_id, task, &params)?)?;
+    } else if args.work {
+        let started = Instant::now();
+        let (_, work) = query_run_board_work(conn, &run.run_id, &params)?;
+        print_json(BoardWork {
+            elapsed_ms: started.elapsed().as_millis(),
+            work,
+        })?;
     } else if args.json {
         print_json(query_run_board(conn, &run.run_id, &params)?)?;
     } else {

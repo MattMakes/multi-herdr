@@ -1,15 +1,16 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::{DateTime, Duration, Utc};
 use horch_core::taskledger::runs::{self, NewRun};
 use horch_core::taskledger::Store;
-use horch_core::telemetry::query::run_board::types::{BoardParams, BoardScope};
+use horch_core::telemetry::query::run_board::types::{BoardParams, BoardScope, QueryWork};
 use horch_core::telemetry::query::run_board::{
-    query_chain_dive, query_resource_dive, query_run_board, query_run_list, query_task_dive,
-    RunBoardMiss,
+    query_chain_dive, query_resource_dive, query_run_board, query_run_board_work, query_run_list,
+    query_task_dive, RunBoardMiss,
 };
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{json, Value};
 
 const SLUG: &str = "dives";
@@ -880,7 +881,25 @@ const EVENT_KINDS: [&str; 7] = [
     "progress",
 ];
 
-fn scale_run() -> Ledger {
+const SCALE_TASKS: i64 = SCALE_WORK + SCALE_REVIEWS;
+const SCALE_SHIFT: i64 = 2000;
+
+#[derive(Clone, Copy)]
+struct Wave {
+    base: i64,
+    shift: i64,
+}
+
+impl Wave {
+    fn new(copy: i64) -> Wave {
+        Wave {
+            base: copy * SCALE_TASKS,
+            shift: copy * SCALE_SHIFT,
+        }
+    }
+}
+
+fn scale_run(copies: i64) -> Ledger {
     let mut ledger = ledger();
     let past: Vec<String> = (1..=SCALE_PAST_RUNS)
         .map(|n| ledger.past_run(&format!("past-{n}")))
@@ -890,17 +909,23 @@ fn scale_run() -> Ledger {
     for run_id in &past {
         scale_past_run(&ledger, run_id);
     }
-    let ids: Vec<String> = (1..=SCALE_WORK + SCALE_REVIEWS)
-        .map(|seq| scale_task(&ledger, seq))
-        .collect();
-    for seq in 1..=SCALE_EVENTS {
-        let task = &ids[(seq % (SCALE_WORK + SCALE_REVIEWS)) as usize];
-        let kind = EVENT_KINDS[(seq / 1000) as usize % EVENT_KINDS.len()];
-        ledger.event(task, kind, seq / 20, &scale_note(seq));
+    for copy in 0..copies {
+        scale_copy(&ledger, Wave::new(copy));
     }
     tx.commit().unwrap();
-    ledger.close(2000);
+    ledger.close(copies * SCALE_SHIFT);
     ledger
+}
+
+fn scale_copy(ledger: &Ledger, wave: Wave) {
+    let ids: Vec<String> = (1..=SCALE_TASKS)
+        .map(|seq| scale_task(ledger, wave, seq))
+        .collect();
+    for seq in 1..=SCALE_EVENTS {
+        let task = &ids[(seq % SCALE_TASKS) as usize];
+        let kind = EVENT_KINDS[(seq / 1000) as usize % EVENT_KINDS.len()];
+        ledger.event(task, kind, wave.shift + seq / 20, &scale_note(seq));
+    }
 }
 
 fn scale_past_run(ledger: &Ledger, run_id: &str) {
@@ -924,17 +949,19 @@ fn scale_note(seq: i64) -> String {
     )
 }
 
-fn scale_review(ledger: &Ledger, seq: i64) -> String {
+fn scale_review(ledger: &Ledger, wave: Wave, seq: i64) -> String {
     let lead = seq - SCALE_WORK + SCALE_LEADS;
-    let id = ledger.review(seq, &task_id(&ledger.run_id, lead), lead + 90);
-    ledger.work(&id, lead + 93, lead + 100);
-    ledger.finish(&id, lead + 100, "DONE: reviewed.");
+    let at = wave.shift + lead;
+    let parent = task_id(&ledger.run_id, wave.base + lead);
+    let id = ledger.review(wave.base + seq, &parent, at + 90);
+    ledger.work(&id, at + 93, at + 100);
+    ledger.finish(&id, at + 100, "DONE: reviewed.");
     id
 }
 
-fn scale_task(ledger: &Ledger, seq: i64) -> String {
+fn scale_task(ledger: &Ledger, wave: Wave, seq: i64) -> String {
     if seq > SCALE_WORK {
-        return scale_review(ledger, seq);
+        return scale_review(ledger, wave, seq);
     }
     let module = seq % 50;
     let title = if seq <= SCALE_LEADS {
@@ -942,14 +969,18 @@ fn scale_task(ledger: &Ledger, seq: i64) -> String {
     } else {
         format!("W{seq}: Port module {module} to the batched loader and add its tests")
     };
-    let (created, claimed, ended) = ((seq / 100) * 60, seq + 60, seq + 90);
+    let created = wave.shift + (seq / 100) * 60;
+    let (claimed, ended) = (wave.shift + seq + 60, wave.shift + seq + 90);
     let own = scale_own(seq, module);
     let own: Vec<&str> = own.iter().map(String::as_str).collect();
-    let id = ledger.task(seq, &title, created, &own);
+    let id = ledger.task(wave.base + seq, &title, created, &own);
     if seq > SCALE_LEADS {
-        ledger.block(&id, &task_id(&ledger.run_id, scale_lead_of(seq)));
+        ledger.block(
+            &id,
+            &task_id(&ledger.run_id, wave.base + scale_lead_of(seq)),
+        );
     } else if seq > 1 {
-        ledger.block(&id, &task_id(&ledger.run_id, seq - 1));
+        ledger.block(&id, &task_id(&ledger.run_id, wave.base + seq - 1));
     }
     ledger.work(&id, claimed, ended);
     ledger.finish(&id, ended, &scale_summary(seq));
@@ -988,14 +1019,11 @@ fn scale_summary(seq: i64) -> String {
 }
 
 #[test]
-fn rb_scale_a_run_shaped_like_the_real_989_task_run_stays_within_time_and_payload_budget() {
-    let ledger = scale_run();
+fn rb_scale_a_run_shaped_like_the_real_989_task_run_stays_within_the_payload_budget() {
+    let ledger = scale_run(1);
     let store = ledger.read_only();
-    let budget_ms = if cfg!(debug_assertions) { 1500 } else { 250 };
 
-    let started = Instant::now();
     let board = query_run_board(store.conn(), SLUG, &params()).unwrap();
-    let elapsed = started.elapsed();
     let bytes = serde_json::to_vec(&board).unwrap();
 
     let board: Value = serde_json::from_slice(&bytes).unwrap();
@@ -1025,13 +1053,55 @@ fn rb_scale_a_run_shaped_like_the_real_989_task_run_stays_within_time_and_payloa
         .flat_map(|lane| lane["items"].as_array().unwrap())
         .any(|item| item["folded_waits"].as_u64().unwrap() > 0));
     assert!(
-        elapsed.as_millis() <= budget_ms,
-        "query_run_board took {elapsed:?}, budget {budget_ms} ms"
-    );
-    assert!(
         bytes.len() <= 512 * 1024,
         "board JSON is {} bytes",
         bytes.len()
+    );
+}
+
+static STATEMENTS: AtomicU64 = AtomicU64::new(0);
+
+fn count_statement(_: TraceEvent<'_>) {
+    STATEMENTS.fetch_add(1, Ordering::Relaxed);
+}
+
+#[derive(Debug)]
+struct Measured {
+    statements: u64,
+    work: QueryWork,
+}
+
+fn measure(ledger: &Ledger) -> Measured {
+    let store = ledger.read_only();
+    store
+        .conn()
+        .trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(count_statement));
+    let before = STATEMENTS.load(Ordering::Relaxed);
+    let (_, work) = query_run_board_work(store.conn(), SLUG, &params()).unwrap();
+    Measured {
+        statements: STATEMENTS.load(Ordering::Relaxed) - before,
+        work,
+    }
+}
+
+fn at_most_twice(small: u64, large: u64) -> bool {
+    large * 100 <= small * 210
+}
+
+#[test]
+fn rb_scale_twice_the_tasks_reads_with_the_same_statements_and_at_most_twice_the_work() {
+    let one = measure(&scale_run(1));
+    let two = measure(&scale_run(2));
+
+    assert!(one.statements > 0 && one.work.sweep_steps > 0, "{one:?}");
+    assert_eq!(two.statements, one.statements, "{one:?} {two:?}");
+    assert!(
+        at_most_twice(one.work.rows_read, two.work.rows_read),
+        "{one:?} {two:?}"
+    );
+    assert!(
+        at_most_twice(one.work.sweep_steps, two.work.sweep_steps),
+        "{one:?} {two:?}"
     );
 }
 

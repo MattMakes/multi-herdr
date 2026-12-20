@@ -336,6 +336,21 @@ pub struct RunHeader {
     pub ended_at: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct QueryWork {
+    pub rows_read: u64,
+    pub sweep_steps: u64,
+}
+
+impl QueryWork {
+    pub(super) fn since(self, before: QueryWork) -> QueryWork {
+        QueryWork {
+            rows_read: self.rows_read - before.rows_read,
+            sweep_steps: self.sweep_steps - before.sweep_steps,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct RunBoard {
     pub schema_version: u32,

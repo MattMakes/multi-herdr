@@ -8,9 +8,9 @@ use rusqlite::Connection;
 
 use self::replay::{Column, StateAt};
 use self::types::{
-    BoardParams, BoardTask, ChainDive, EventRow, OrchestratorRef, ProjectHistory, QueueBatch,
-    ResourceDive, RunBoard, RunHeader, RunList, RunListItem, RunRow, RunSnapshot, TaskDive,
-    TaskRow, Verdicts, WorkspaceGroup, SCHEMA_VERSION,
+    BoardParams, BoardTask, ChainDive, EventRow, OrchestratorRef, ProjectHistory, QueryWork,
+    QueueBatch, ResourceDive, RunBoard, RunHeader, RunList, RunListItem, RunRow, RunSnapshot,
+    TaskDive, TaskRow, Verdicts, WorkspaceGroup, SCHEMA_VERSION,
 };
 
 pub mod checkin;
@@ -138,6 +138,23 @@ fn stale_days(snapshot: &RunSnapshot, now: DateTime<Utc>) -> u64 {
 pub fn query_run_board(conn: &Connection, run: &str, params: &BoardParams) -> Result<RunBoard> {
     let (snapshot, history) = load(conn, run, params)?;
     Ok(board(&snapshot, &history, params))
+}
+
+pub fn query_run_board_work(
+    conn: &Connection,
+    run: &str,
+    params: &BoardParams,
+) -> Result<(RunBoard, QueryWork)> {
+    let before = work_so_far();
+    let board = query_run_board(conn, run, params)?;
+    Ok((board, work_so_far().since(before)))
+}
+
+fn work_so_far() -> QueryWork {
+    QueryWork {
+        rows_read: loader::rows_read(),
+        sweep_steps: replay::sweep_steps(),
+    }
 }
 
 pub fn query_run_map(

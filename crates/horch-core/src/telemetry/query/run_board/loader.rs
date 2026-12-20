@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
@@ -57,8 +58,11 @@ pub(super) fn list_runs(conn: &Connection) -> Result<Vec<RunRow>> {
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], run_row)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .context("reading runs")
+    let rows = rows
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .context("reading runs")?;
+    count_rows(rows.len());
+    Ok(rows)
 }
 
 pub(super) fn find_run(conn: &Connection, key: &str) -> Result<Option<RunRow>> {
@@ -228,8 +232,23 @@ fn query<T>(
         .prepare(&sql)
         .with_context(|| format!("preparing {sql}"))?;
     let rows = stmt.query_map(params_from_iter(params), map)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .with_context(|| format!("reading {sql}"))
+    let rows = rows
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .with_context(|| format!("reading {sql}"))?;
+    count_rows(rows.len());
+    Ok(rows)
+}
+
+thread_local! {
+    static ROWS_READ: Cell<u64> = const { Cell::new(0) };
+}
+
+pub(super) fn rows_read() -> u64 {
+    ROWS_READ.with(Cell::get)
+}
+
+fn count_rows(rows: usize) {
+    ROWS_READ.with(|count| count.set(count.get() + rows as u64));
 }
 
 fn stamp(row: &Row<'_>, idx: usize) -> rusqlite::Result<DateTime<Utc>> {
