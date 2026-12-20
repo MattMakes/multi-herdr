@@ -1,0 +1,40 @@
+{
+  "lessons": [
+    {
+      "id": "one-job-per-function",
+      "rule": "Give each function 1 job that its name states.",
+      "kind": "do",
+      "why": "A reader can then trust the name and skip the body.",
+      "bad": "fn save_and_notify(order: &Order) {\n    db.insert(order);\n    mail.send(order.owner);\n}",
+      "good": "fn save(order: &Order) {\n    db.insert(order);\n}\n\nfn notify(order: &Order) {\n    mail.send(order.owner);\n}",
+      "language": "rust",
+      "lanes": ["S"],
+      "candidates": ["S-001"],
+      "seen": 1
+    },
+    {
+      "id": "no-flag-arguments",
+      "rule": "Do not pass a boolean that picks what a function does.",
+      "kind": "do-not",
+      "why": "A call such as draw(true) does not tell the reader what true means.",
+      "bad": "fn draw(shape: &Shape, outline: bool) { /* 2 behaviors */ }\n\ndraw(&circle, true);",
+      "good": "fn draw_outline(shape: &Shape) { /* 1 behavior */ }\n\ndraw_outline(&circle);",
+      "language": "rust",
+      "lanes": ["S"],
+      "candidates": ["S-002"],
+      "seen": 1
+    },
+    {
+      "id": "return-early-on-errors",
+      "rule": "Return early on an error so that the main path stays at 1 level of indentation.",
+      "kind": "do",
+      "why": "Each nested match adds 1 more case that the reader must hold.",
+      "bad": "match read(path) {\n    Ok(text) => match parse(&text) {\n        Ok(config) => Ok(config),\n        Err(error) => Err(error),\n    },\n    Err(error) => Err(error.into()),\n}",
+      "good": "let text = read(path)?;\nlet config = parse(&text)?;\nOk(config)",
+      "language": "rust",
+      "lanes": ["C"],
+      "candidates": ["C-001"],
+      "seen": 1
+    }
+  ]
+}
