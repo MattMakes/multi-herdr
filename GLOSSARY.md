@@ -306,6 +306,51 @@ or a manual action, in `<state root>/telemetry/quota-history-YYYY-MM.jsonl`.
 The Pools view draws its burn-down charts from it. Kept 400 days.
 _Avoid_: quota log, usage history
 
+## Run board
+
+The run board shows 1 **Run**. An orchestrated session is a Run grouped under
+its workspace. **Session** keeps its meaning of 1 worker's record.
+
+**Run board**:
+The read-only Runs view of the telemetry page and the data behind it from
+`horch ledger facts`: 1 run in 3 modes (Check-in, Triage, Plan), a Verdict and
+a Map view, and deep dives for a task, a file or folder, a chain and a fan-out
+group.
+_Avoid_: dashboard, orchestrated session
+
+**Trail**:
+The ordered files and task-ledger records of 1 task: ticket, claim, progress
+notes, events, finish steps, handoffs and `DONE` summary.
+_Avoid_: history, transcript
+
+**Milestone**:
+A labelled marker across the run board: an automatic run stage (run created,
+queue burst, wave landed, run gate, PR opened, run closed) or a named
+`MAP.md` milestone.
+
+**Resource**:
+A file or folder that a ticket names in `Own`.
+
+**Contention**:
+2 or more open tasks that need the same resource, which causes an `Own`
+overlap wait or a landing conflict.
+
+**Fan-out group**:
+3 or more work tasks in the same queue column with the same first 2 title
+words, persona and blockers, folded into 1 `G<n>` item on the run board.
+_Avoid_: batch, swarm
+
+**Finish tail**:
+The part of a run's time to land on the base branch that follows the task
+work: run gate, CI and the wait for the PR merge (or run gate and close wait
+for a local-only run).
+
+**Stage line**:
+The 6-stage indicator `brief · spec · tickets · build · PR · merged` (`closed`
+for a local-only run) that shows where an idea is, from brief file to landed
+change.
+_Avoid_: pipeline, progress bar
+
 ## Skill graph
 
 The skill graph is built from teammate files and skill files, so a teammate is

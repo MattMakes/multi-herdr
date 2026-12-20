@@ -26,7 +26,7 @@
 
 All architectural and product decisions below are final:
 
-- **UI design**: Mockup D (`ai_docs/designs/telemetry-ui/mock-d.html`) is the visual and interaction reference: 6 views (`Overview`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`), 2 right-edge fly-out drawers (`Session detail`, `Teammate detail`), 1 modal dialog (`Set usage`), global 35-day time brush, global filter bar with removable chips, dark default theme with light theme toggle.
+- **UI design**: Mockup D (`ai_docs/designs/telemetry-ui/mock-d.html`) is the visual and interaction reference: 6 views (`Overview`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`), 2 right-edge fly-out drawers (`Session detail`, `Teammate detail`), 1 modal dialog (`Set usage`), global 35-day time brush, global filter bar with removable chips, dark default theme with light theme toggle. The page also has the `Agents` and `Runs` views (Section 7.3), which the mockup does not show.
 - **Server host & concurrency**: The HTTP server runs inside the singleton telemetry collector process. An own HTTP/1.1 server on `std::net::TcpListener` (1 thread per connection, SSE for live updates, [ADR 0207](../adr/0207-the-telemetry-server-serves-each-connection-on-its-own-thread.md)). No HTTP server crate. No async runtime (`tokio`, `async-std`, `smol`, `futures` remain forbidden by `crates/horch-core/tests/nfr.rs` `nfr_09_no_async_runtime_deps`).
 - **Front-end stack**: Plain ES modules and CSS under `crates/horch/ui/`, embedded into the `horch` binary via `include_bytes!`. No Node/npm/Vite build step. All charts are rendered with own SVG (zero vendored JS libraries), matching `mock-d.html` directly so the binary ships zero third-party JS and all charts inherit CSS custom property themes.
 - **Teammate invocations**: `horch spawn` and `horch fleet` append 1 JSON line per launch attempt to `<state_root>/telemetry/invocations-YYYY-MM.jsonl`. Outcomes: `spawned`, `substituted`, `refused`, `launch_failed`. Retention: 400 days.
@@ -76,7 +76,8 @@ All architectural and product decisions below are final:
       ├─ GET  /api/session/<id>      single session turns, context, task, invocation
       ├─ GET  /api/quota/history     quota window/override history time series
       ├─ POST /api/quota/override    set window override(s), force state, or clear
-      └─ POST /api/refresh           trigger immediate tick + quota probe
+      ├─ POST /api/refresh           trigger immediate tick + quota probe
+      └─ GET  /api/runs*             Run Board reads (list, board, deep dives, file); reads the task ledger per request
 ```
 
 ### 2.1 File and module inventory
@@ -103,7 +104,9 @@ All architectural and product decisions below are final:
 | `crates/horch/src/main.rs` | Modified | Add `Quota` subcommands (`set`, `clear`) and `TelemetrySub` variants (`Url`, `Open`); remove `Render` in final TUI removal unit |
 | `crates/horch-core/src/telemetry/query/agents.rs` | New | `agent_rows` and `agent_workspaces`: the pure rows of the Agents view from the live rows, their records and the panes the pane host listed |
 | `crates/horch/src/cmd/telemetry/server/agents.rs` | New | `GET /api/agents` and `POST /api/focus`: the only server code that calls a pane host |
-| `crates/horch/ui/**` | New | Embedded web application: `index.html`, `styles.css`, `app.js`, `api.js`, `state.js`, `charts.js`, `format.js`, `views/*.js`, `drawers/*.js` |
+| `crates/horch/ui/**` | New | Embedded web application: `index.html`, `styles.css`, `runs.css`, `app.js`, `api.js`, `state.js`, `charts.js`, `format.js`, `views/*.js`, `views/runs/*.js`, `drawers/*.js` |
+| `crates/horch-core/src/telemetry/query/run_board/` | New | Pure Run Board query engine, its `Fact<T>` extractors (`facts.rs`) and the read-only task-ledger loader |
+| `crates/horch/src/cmd/telemetry/server/runs.rs`, `runs_file.rs` | New | The `GET /api/runs*` routes and the read-only file route |
 | `crates/horch/Cargo.toml` | Modified | Remove `ratatui` and `crossterm` in final TUI removal unit |
 | `crates/horch-core/tests/nfr.rs` & `scripts/check-deps.sh` | Modified | Remove `ratatui` and `crossterm` in final TUI removal unit |
 | `teammates/_base/fleet-orchestrator.md` & `crates/horch/tests/golden_prompts.rs` | Modified | Add telemetry URL note & sanctioned golden block; note in worker base that workers do not run `horch quota set` |
@@ -443,6 +446,8 @@ Preserves `SPC-03` (`docs/specs/telemetry.md` §12.1.1) while guaranteeing the s
 | `horch telemetry ensure` | Ensures a live collector on the current binary and prints `telemetry: http://127.0.0.1:<port>/` (or starting notice). |
 | `horch telemetry url` | Reads `telemetry/server.json`, verifies the collector `pid` is live, prints `http://127.0.0.1:<port>/` on stdout, exits `0`. If no live collector or no `server.json`, prints an error to stderr (`no live telemetry server; run 'horch telemetry ensure'`) and exits `1`. |
 | `horch telemetry open` | Calls `ensure` if no live collector is running (waiting up to 2 s for `server.json`), then opens the URL in the default browser via `HORCH_BROWSER_BIN` (if set, test seam), else `open` (macOS), `xdg-open` (Linux), or `cmd /C start "" <url>` (Windows). Prints the URL to stdout. |
+| `horch telemetry open --run <slug> [--mode checkin\|triage\|plan] [--board verdict\|map]` | Same, but opens `<url>?view=runs&run=<slug>` plus `&mode=` and `&board=` for each flag given. The slug is percent-encoded. `--mode` and `--board` need `--run`. |
+| `horch ledger facts [--run <slug\|id>] [--scope run\|project] [--as-of <rfc3339>] [--task T-<n>] [--json]` | Read-only. Prints the Run Board of a run as text, headline line first. `--json` prints the same bytes as `GET /api/runs/<slug>/board`; with `--task`, the same bytes as `GET /api/runs/<slug>/tasks/T-<n>` ([ADR 0233](../adr/0233-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md)). |
 | `horch telemetry collect --once` | Unchanged (`SPC-01`, exits `2` if locked; does not start the HTTP server). |
 | `horch quota [--json] [--refresh]` | Unchanged flags; now reflects active manual overrides with `(manual)` marker in text output and override metadata fields in `--json`. |
 | `horch quota set ...` | Writes window override and/or forced state to `quota-overrides.json`, appends `source: "manual"` to `quota-history-YYYY-MM.jsonl`, prints the updated pool row. |
@@ -524,6 +529,17 @@ Every query entry point in `horch_core::telemetry::query` is a pure function tak
   - `context_tokens`: for non-subagent turns, `tokens.input + tokens.cache_write_5m + tokens.cache_write_1h + tokens.cache_read + tokens.output` (matching `telemetry::context::claude_usable`); `null` on subagent turns so subagent calls do not distort the main context curve.
 - Current authoritative context & threshold: computed via `horch_core::telemetry::context::read_current()` + `horch_core::compaction::window` (`BASE_THRESHOLD` / `model_window` / `record.compact_window`). If the transcript is unreadable or gone, `context.current_tokens` is `null` and `context.threshold` still reports the resolved threshold when known.
 
+### 5.5 Run Board queries (`crates/horch-core/src/telemetry/query/run_board/`)
+
+The Run Board shows 1 task-ledger run. Its queries read the task ledger, not the telemetry store.
+
+- Entry points: `query_run_list`, `query_run_board`, `query_task_dive`, `query_resource_dive`, `query_chain_dive`. Each takes a read-only SQLite connection and explicit `now` and `as_of` times.
+- A run loads in 1 batched read-only pass (1 query per table, filtered by run). The queries make no network or `gh` call.
+- Every response has `schema_version: 1` and `generated_at`. Durations are integer seconds, maps are ordered and every list has a total order, so the same records and clock give the same bytes.
+- A signal the task ledger may lack is a `Fact<T>`: `{"recorded": true, "value": ...}` or `{"recorded": false, "reason": "..."}` ([ADR 0233](../adr/0233-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md)).
+- Folding: a review task folds into its parent work task. 3 or more work tasks with the same first 2 title words (a ticket code prefix such as `T12-a:` is dropped), persona, blockers and queue column fold into a fan-out group `G<n>`. Full task trails load only for a deep dive.
+- Scale budget, on a synthetic run of 1,000 tasks and 14,000 events: `query_run_board` takes at most 250 ms in release (1,500 ms in debug) and its JSON is at most 512 KiB.
+
 ---
 
 ## 6. HTTP server and API contract (`crates/horch/src/cmd/telemetry/server.rs`)
@@ -551,6 +567,8 @@ Every query entry point in `horch_core::telemetry::query` is a pure function tak
 4. Any failure returns `403 Forbidden` with `{"error":"forbidden"}`.
 5. Request body size capped at `64 KiB` (`413 Payload Too Large` if exceeded).
 
+A `POST` to `/api/runs` or any path under it answers `405` with `{"error":"the run board is read-only: use GET"}` after the `Host` check, before the write protection. A method other than `GET` and `POST` answers `405` on every path.
+
 **Security headers**:
 - All responses include `X-Content-Type-Options: nosniff` and `Cache-Control: no-store` (except `/api/stream` which sets `Cache-Control: no-cache`).
 - `GET /` includes:
@@ -568,8 +586,8 @@ Every query entry point in `horch_core::telemetry::query` is a pure function tak
 
 #### `GET /assets/<path>`
 - Serves embedded static files via a compile-time match table (`include_bytes!`):
-  - `styles.css` -> `text/css; charset=utf-8`
-  - `app.js`, `api.js`, `state.js`, `charts.js`, `format.js`, `views/*.js`, `drawers/*.js` -> `text/javascript; charset=utf-8`
+  - `styles.css`, `runs.css` -> `text/css; charset=utf-8`
+  - `app.js`, `api.js`, `state.js`, `charts.js`, `format.js`, `views/*.js`, `views/runs/*.js`, `drawers/*.js` -> `text/javascript; charset=utf-8`
 - Rejects any path containing `..` or unknown asset with `404 Not Found`.
 
 #### `GET /api/snapshot`
@@ -815,10 +833,31 @@ Returns `200 OK`, `application/json`:
 - Side effects: atomically writes `quota-overrides.json`, appends `source: "manual"` line(s) to `quota-history-YYYY-MM.jsonl`, immediately refreshes `SharedState.snapshot` with merged pools, and broadcasts an SSE `snapshot` event.
 - Response (`200 OK`): `{"ok": true, "pool": "claude", "reading": { "...merged PoolReading..." }, "overrides": { "...QuotaOverrides..." }}`.
 
+#### Run Board routes (`GET /api/runs*`)
+
+All are read-only `GET` routes ([ADR 0232](../adr/0232-the-run-board-is-read-only-and-serves-only-run-referenced-files.md)). `<slug>` names a task-ledger run. Path and query values are percent-decoded. An unknown run answers `404` `{"error":"no run `<slug>`"}`; an unknown task or chain answers `404` in the same form. A bad parameter answers `400` and names it. Without a task ledger, `/api/runs` answers an empty list and each run route answers `404`; a read never creates the ledger.
+
+| Route | Answer |
+|---|---|
+| `GET /api/runs[?project=<root>]` | Runs grouped by Herdr workspace (`(no workspace)` for none), active first then newest, with the live orchestrator, `default_run` (newest active, else newest), `default_mode` (`checkin` when a run is active, else `plan`) and `pre_run_ideas`. An active run carries `headline` and `stage_line`; a workspace with more than 1 active run carries `workspace_total_headline`. `pre_run_ideas` lists plan folders that hold a brief, spec or ticket map and match no run; it reads no file content. |
+| `GET /api/runs/<slug>/board` | The board: `run`, `headline`, `time_to_land`, `stage_line`, `plan_folder`, `milestones`, `batches`, `groups`, `tasks`, `run_files`, `pr_merge_state` and the `verdicts` for `checkin`, `triage` and `plan`. Query: `scope=run\|project` (default `run`), `as_of=<RFC 3339>` (omitted: live), `project_runs=1..50` (default 20). A running task carries its worker's `record_id`; the page reads pane reachability from `GET /api/agents`. |
+| `GET /api/runs/<slug>/tasks/<task>` | Task deep dive: trail (no `woke` events; text capped at 240 characters, `DONE` at 4,000), workers, finish steps, waits, changed files, conflicts, compactions, messages, estimate and the files the run names for the task. `<task>` is `T-<n>` or a task id. |
+| `GET /api/runs/<slug>/resource?path=<encoded>[&scope=]` | File or folder deep dive: the tasks whose `Own` overlaps `path`, their waits and the matching causes with a remedy. A missing `path` answers `400`. |
+| `GET /api/runs/<slug>/chains/<id>` | Chain deep dive: the ordered items of a serial chain with link waits and shared paths. `<id>` is `longest` or an index. |
+| `GET /api/runs/<slug>/file?path=<encoded>[&task=T-<n>]` | Read-only file viewer, below. |
+
+**File route.** The allowed set comes only from the rows of the run: `tasks.task_file` and local `tasks.spec_ref`, worker and `handoff: ` event paths, finish-step evidence and run-gate logs. A ticket that is missing on disk is served from `ticket_snapshot` (`source: "snapshot"`). The route refuses, also when a row names the path: a transcript or `*.jsonl` file, a harness transcript directory, a spawn prompt, brief, bundle or pane screen, a path with `..` or a symlink that leaves the project root, `<state_root>/handoffs/` or `<ledger_dir>/evidence/`, a non-regular file and a binary file. The answer is JSON `{"path", "kind", "source", "content", "truncated", "total_bytes"}` with at most 256 KiB of UTF-8 text.
+
+| Case | Status and `error` |
+|---|---|
+| Path not named by the run | `403` `file is not referenced by run `<slug>`` |
+| Refused kind, root escape or binary | `403` `file kind is not allowed on the run board` |
+| Named file gone, no snapshot | `404` `recorded file is no longer on disk` |
+
 #### `GET /api/agents`
 Returns `200 OK`: `{"rows": [...]}`, 1 row per row of `snapshot.live` that has a record, sorted by state (`needs_input`, `working`, `idle`, `finished`), then project, role and record id.
 
-- Row fields: `record_id`, `role`, `teammate`, `via`, `kind`, `agent`, `model`, `project`, `run`, `phase`, `pool`, `task_head`, `cost_usd`, `unpriced_events`, `started_at`, `last_event_at`, `state`, `agent_status`, `backend`, `workspace_id`, `pane_id`, `reachable`.
+- Row fields: `record_id`, `role`, `teammate`, `via`, `kind`, `agent`, `model`, `project`, `run`, `task_id` (the task-ledger task of the record, else `null`), `phase`, `pool`, `task_head`, `cost_usd`, `unpriced_events`, `started_at`, `last_event_at`, `state`, `agent_status`, `backend`, `workspace_id`, `pane_id`, `reachable`.
 - The server asks the pane host of each record for 1 pane list per workspace (3 s limit per call). `reachable` is true when that list holds the record's pane. `agent_status` is the status the pane host reports for it (`idle`, `working`, `blocked`, `done`, `unknown`), else `null`.
 - `state`: `finished` when the execution is no longer live. Else `needs_input` for `blocked`, `working` for `working`, `idle` for `idle` and `done`. With no such status, the live row decides: `idle` when it is idle, else `working`.
 - A pane host that does not answer gives rows with `reachable: false`. The route still answers 200.
@@ -888,7 +927,7 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
 
 1. **Masthead (`<header>`)**: a 3-column grid (`1fr auto 1fr`) with `--s3` vertical padding, so the nav is centered on the page. The header holds the masthead, then the scope bar: the brush and, under it, the filter bar.
    - Left: Observatory SVG mark + `Observatory by horch` + live fleet/pane count summary (`N fleets · M live panes · HH:MMZ`).
-   - Center: `<nav aria-label="Telemetry views">` pill buttons: `Overview`, `Agents`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`. At `<= 1340px` the nav takes its own row under the masthead.
+   - Center: `<nav aria-label="Telemetry views">` pill buttons: `Overview`, `Agents`, `Runs`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`, `Skill Graph`. The `Runs` view hides the time brush and the filter bar. At `<= 1340px` the nav takes its own row under the masthead.
    - Right (`.connection`): server URL (`http://127.0.0.1:<port>`), live SSE status pill (`collector live` green / `reconnecting…` amber / `disconnected` red), `Refresh` button (`POST /api/refresh`, shows `Refreshing…` while in flight), and `Light`/`Dark` theme button, and the `?` help button.
 2. **Global 35-day time brush (`.brush-wrap`)**:
    - Label `Time range` + `Drag to select · UTC`.
@@ -899,14 +938,15 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
    - Selectors: `Time` (`5h`, `Today`, `7d`, `30d`, plus `Brush selection` when custom), `Project` (`All projects` + disambiguated project names), `Pool` (`All pools` + pools), `Teammate` (`All teammates` + teammates).
    - Active filter chips (`.chips`): 1 removable chip (`<label> ×`) per active filter (including cross-filters like `date`, `hour`, `weekday`, `model`, `phase`, `run`, `plan`, `outcome`, `requested`, `ran_as`) and custom brush range.
    - **URL state sync**: View, time range (`range` or `from`/`to`), all active `filter` pairs, `stack`, and Explore pivot parameters (`metric`, `rows`, `cols`, `bucket`, `plot`) live in `window.location.search` (updated via `history.replaceState` / `pushState` on view change) so any view or pivot is bookmarkable and shareable across tabs.
+   - **Run Board state** (read only on `view=runs`; leaving the view drops it): `run`, `mode=checkin|triage|plan`, `board=verdict|map`, `scope=run|project`, `as_of=<RFC 3339>`, `chain=1` (longest-chain overlay), `unfold` (repeated) and `dive` (repeated, in stack order: `task:`, `file:`, `chain:`, `group:`). Graph parameters such as `mode=skill` apply only to `view=skill-graph`, so the 2 `mode` values do not collide. A slider move replaces the history entry; a view change or a deep-dive push or pop adds one.
 4. **Cross-filtering**:
    - Clicking any chart segment (stream layer, stacked bar, heat map cell, calendar day cell, Sankey node/ribbon, pool name, model row, legend pill) adds that `key:value` filter to the global filter bar.
 5. **Keyboard shortcuts**:
    - `/` focuses the global filter bar (`#range`), when no input/select/textarea or modal dialog is focused.
-   - `g` followed by `o` (Overview), `a` (Agents), `p` (Pools), `t` (Teammates), `s` (Sessions), `e` (Explore), `Shift+S` or `y` (System) switches views.
+   - `g` followed by `o` (Overview), `a` (Agents), `r` (Runs), `p` (Pools), `t` (Teammates), `s` (Sessions), `e` (Explore), `Shift+S` or `y` (System) switches views.
    - `r` triggers `POST /api/refresh` (when no input/dialog is focused).
    - `?` opens/closes a compact keyboard shortcuts help modal. It lists the shortcuts in 2 groups, `Views` and `Actions`, with 1 `<kbd>` for each key of a sequence.
-   - `Esc` closes any open dialog/drawer; if none is open, clears the newest/all active cross-filters.
+   - `Esc` closes any open dialog/drawer; if none is open, it pops 1 level of a Run Board deep dive, else clears the newest/all active cross-filters.
    - `Enter` on any focusable SVG mark (`tabindex="0"`) activates its click/filter/drawer action.
 6. **Tooltips, unpriced markers, and live SSE updates**:
    - Every KPI tile and metric carries its exact definition (`docs/specs/telemetry.md` §9.1) in `data-tip` / `aria-label` shown on hover and keyboard focus.
@@ -1046,9 +1086,24 @@ Answers: *Which pane needs me now, and how do I get to it?* It is the 2nd button
 - A summary line counts each state: `<N> need input · <N> working · <N> idle · <N> finished`.
 - 1 card per state that has a row, in that order, titled `Needs input · <N>`, `Working · <N>`, `Idle · <N>`, `Finished · <N>`. No row at all gives 1 note.
 - Each card holds a sortable table with fixed column widths, so the columns of all cards line up:
-  Columns: `Session` (swatch + `role`, with `>via` badge; opens the Session detail drawer), `Task` (`task_head`, and under it what the pane host reports: `Waiting at an approval or a question`, `Working`, `At the prompt`, `At the prompt, not seen yet`), `Project`, `Model`, `Cost` (`*` if unpriced), `Age` (since `started_at`), `Last event`, `Pane`.
+  Columns: `Session` (swatch + `role`, with `>via` badge; opens the Session detail drawer), `Task` (`task_head`, and under it what the pane host reports: `Waiting at an approval or a question`, `Working`, `At the prompt`, `At the prompt, not seen yet`), `Project`, `Model`, `Cost` (`*` if unpriced), `Age` (since `started_at`), `Last event`, `Pane`. A session with `run` and `task_id` shows a `T-<n>` chip in `Task` that opens its task deep dive on `Runs`; an orchestrator of a run shows a run chip that opens the run in Check-in mode.
 - `Pane` holds a pill button `<pane id> ↗` when `reachable` is true. A click sends `POST /api/focus` and shows the toast `Herdr focused pane <id>. Switch to your terminal window.`, or `Jump failed: <error>`. A row that is not reachable shows the pane id as text with the reason in its tooltip.
 - On each SSE `snapshot` the view reads `/api/agents` again. It rewrites its part only when the markup changed, keeps the keyboard focus on the same Jump button, and drops an answer that is older than the newest request.
+
+#### View 8: Runs
+Answers: *Is the run moving, where did the time go, and what to break down next?* It is the 3rd button of the nav. The reference is mockup D of the run board; the run board is read-only, and `Jump` is its only action on the machine.
+
+- **Run picker**: runs grouped by Herdr workspace, active first, each with its slug, stage badge, status and, when active, headline line. A workspace with more than 1 active run shows a `Workspace total` line. Plan folders with no run fold into `Ideas before build (no run yet)` with `not estimated`.
+- **Empty state**: without a task-ledger run, 1 note says that a run shows once the orchestrator starts one with `horch ledger run new`, or a worker queues a solo task with `horch ledger task`.
+- **Defaults**: the newest active run, mode `Check-in`; without an active run, `Plan`. Scope is `project` in `Plan`, else `run`. The `Verdict | Map` choice persists in `localStorage` under `horch.telemetry.runBoard.view`; `board` in the URL wins.
+- **Run header**: slug, status, run branch and task counts by state. A live active run reloads on each SSE `snapshot`, except with `as_of` set or a deep dive open.
+- **Verdict and Map**: each of the 3 modes has a `Verdict` view (answer first, evidence below) and a `Map` view (flow strip and the unfolded resource treemap, colored for the mode).
+- **Check-in**: the stage line and the headline line (done by work time, tasks and worker-hours left, time to land, waits on you), then `1 · Needs you` (held tasks), `2 · Stuck or blocked` (top 5 rows with who can unblock), `3 · Progress and time left` (with the 3-part time to land: task work, finish tail, expected waiting, labelled `from past runs` while wait reasons are not recorded), the flow strip and `4 · Who works on what, where` with `Jump` and `Copy`. An `as of` slider replays the run.
+- **Triage**: `1 · Hours by state`, `2 · The 5 costliest problems`, `3 · What went well`, `4 · How tasks ended`, and timeline lanes by contended resource with a longest-chain overlay.
+- **Plan**: `1 · Verdict`, `2 · Break down first`, `3 · Serial chains`, a folded resource treemap and a `scope` control (this run, or the recent runs of the project).
+- **Deep dives** (full page, with a breadcrumb stack; `← Back` and `Esc` pop 1 level): task (trail, workers, finish steps, waits, `Own` against changed files, read-only view of the files the run names), file or folder, chain, and fan-out group.
+- **Missing signals** show `not recorded yet` with the reason in a tooltip; a total without a part says `at least` or `no estimate`.
+- No inline `style` attribute: proportional bars and diagrams are SVG.
 
 ### 7.4 Fly-out drawers (`<dialog id="drawer">`)
 
