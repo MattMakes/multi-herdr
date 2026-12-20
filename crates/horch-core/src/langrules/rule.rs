@@ -4,7 +4,7 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_yaml::{Mapping, Value};
 
-use super::glob::pattern_problem;
+use super::glob::{self, pattern_problem};
 use crate::digest::sha256_bytes;
 use crate::roster::parser::split_frontmatter;
 
@@ -40,6 +40,8 @@ pub struct Rule {
     pub extra: Mapping,
 }
 
+pub const GENERAL: &str = "all";
+
 const FORMAT: u64 = 1;
 const KINDS: [&str; 2] = ["do", "do-not"];
 const KNOWN_KEYS: [&str; 8] = [
@@ -71,6 +73,24 @@ impl Level {
             Level::Project => "project",
             Level::User => "user",
         }
+    }
+}
+
+impl Rule {
+    pub fn is_general(&self) -> bool {
+        self.language == GENERAL
+    }
+
+    pub fn covers_every_file(&self) -> bool {
+        self.is_general() && self.paths.is_empty()
+    }
+
+    pub fn applies_to(&self, path: &str) -> bool {
+        self.covers_every_file()
+            || self
+                .paths
+                .iter()
+                .any(|pattern| glob::matches(pattern, path))
     }
 }
 
@@ -149,7 +169,9 @@ pub fn to_text(rule: &Rule, extra: &Mapping) -> String {
     front.insert("horch-rule".into(), FORMAT.into());
     front.insert("id".into(), rule.id.as_str().into());
     front.insert("language".into(), rule.language.as_str().into());
-    front.insert("paths".into(), strings(&rule.paths));
+    if !rule.covers_every_file() {
+        front.insert("paths".into(), strings(&rule.paths));
+    }
     front.insert("state".into(), rule.state.as_str().into());
     if let Some(kind) = &rule.kind {
         front.insert("kind".into(), kind.as_str().into());
@@ -198,7 +220,8 @@ pub fn problems(rule: &Rule, max_rule_bytes: usize) -> Vec<String> {
             stem.unwrap_or_default()
         ));
     }
-    if rule.paths.is_empty() && !rule.missing.iter().any(|k| k == "paths") {
+    let absent = rule.missing.iter().any(|k| k == "paths");
+    if rule.paths.is_empty() && !absent && !rule.is_general() {
         found.push("'paths' lists no pattern".to_string());
     }
     found.extend(rule.paths.iter().filter_map(|p| pattern_problem(p)));
@@ -222,7 +245,10 @@ fn missing_keys(front: &Front) -> Vec<String> {
         ("horch-rule", front.format.is_some()),
         ("id", front.id.is_some()),
         ("language", front.language.is_some()),
-        ("paths", front.paths.is_some()),
+        (
+            "paths",
+            front.paths.is_some() || front.language.as_deref() == Some(GENERAL),
+        ),
         ("state", front.state.is_some()),
     ];
     present
@@ -345,6 +371,46 @@ mod tests {
         let two = parse("a", Level::User, Path::new("a.md"), archived).unwrap();
         assert_eq!(one.text_sha, two.text_sha);
         assert_eq!(two.state, State::Archived);
+    }
+
+    const GENERAL_RULE: &str = "---\nhorch-rule: 1\nid: all-short-names\nlanguage: all\nstate: active\n---\n\n# Name a thing for its job.\n";
+
+    #[test]
+    fn a_general_rule_needs_no_paths_and_is_written_without_them() {
+        let source = Path::new("/r/all-short-names.md");
+        let rule = parse("all-short-names", Level::User, source, GENERAL_RULE).unwrap();
+        assert!(rule.is_general());
+        assert!(rule.paths.is_empty());
+        assert_eq!(problems(&rule, 2000), Vec::<String>::new());
+        assert_eq!(to_text(&rule, &rule.extra), GENERAL_RULE);
+    }
+
+    #[test]
+    fn a_general_rule_without_paths_applies_to_every_file() {
+        let rule = parse("all-a", Level::User, Path::new("all-a.md"), GENERAL_RULE).unwrap();
+        assert!(rule.applies_to("src/a.py"));
+        assert!(rule.applies_to("README.md"));
+        let narrowed = Rule {
+            paths: vec!["**/*.rs".into()],
+            ..rule
+        };
+        assert!(narrowed.applies_to("src/a.rs"));
+        assert!(!narrowed.applies_to("src/a.py"));
+    }
+
+    #[test]
+    fn a_language_rule_without_paths_still_names_the_absent_key() {
+        let text = GENERAL_RULE.replace("language: all", "language: rust");
+        let rule = parse(
+            "all-short-names",
+            Level::User,
+            Path::new("all-short-names.md"),
+            &text,
+        )
+        .unwrap();
+        assert!(!rule.is_general());
+        assert!(!rule.applies_to("src/a.rs"));
+        assert!(problems(&rule, 2000).iter().any(|p| p.contains("'paths'")));
     }
 
     #[test]

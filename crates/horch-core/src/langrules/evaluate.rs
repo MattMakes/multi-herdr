@@ -6,7 +6,6 @@ use serde::Deserialize;
 
 use super::candidates::Candidate;
 use super::evidence::{EventKind, Summary};
-use super::glob;
 use super::rule::{Level, Rule, State};
 use super::store::Config;
 
@@ -186,7 +185,7 @@ pub fn matched<'a>(rule: &Rule, facts: &'a RunFacts) -> Vec<&'a ChangedFile> {
     facts
         .changed
         .iter()
-        .filter(|file| applies(rule, &file.path))
+        .filter(|file| rule.applies_to(&file.path))
         .collect()
 }
 
@@ -314,7 +313,7 @@ fn active_row(
             Row::new(Action::Keep, true, "needed", "found in this run".into())
         };
     }
-    if rule.level == Level::Project && !facts.tracked.iter().any(|p| applies(rule, p)) {
+    if rule.level == Level::Project && !facts.tracked.iter().any(|p| rule.applies_to(p)) {
         return Row::new(
             Action::Archive,
             true,
@@ -396,12 +395,6 @@ fn archived_row(summary: &Summary, result: RunResult, config: &Config, today: &s
 fn days_between(stamp: &str, today: &str) -> Option<i64> {
     let date = |text: &str| NaiveDate::parse_from_str(text.get(..10)?, "%Y-%m-%d").ok();
     Some((date(today)? - date(stamp)?).num_days())
-}
-
-fn applies(rule: &Rule, path: &str) -> bool {
-    rule.paths
-        .iter()
-        .any(|pattern| glob::matches(pattern, path))
 }
 
 fn overlaps(ranges: &[(u32, u32)], start: u32, end: u32) -> bool {
@@ -814,6 +807,56 @@ new file mode 100644
                 },
             ]
         );
+    }
+
+    fn general_rule() -> Rule {
+        Rule {
+            language: "all".into(),
+            paths: Vec::new(),
+            ..active()
+        }
+    }
+
+    fn python_run() -> RunFacts {
+        let mut facts = injected(facts_with(vec![]));
+        facts.changed[0].path = "web/a.py".into();
+        facts.tracked = vec!["web/a.py".into()];
+        facts
+    }
+
+    #[test]
+    fn a_general_rule_matches_each_changed_file_and_gets_evidence() {
+        let facts = python_run();
+        assert_eq!(matched(&general_rule(), &facts).len(), 1);
+        let result = run_result(&general_rule(), &facts);
+        assert_eq!(result, clean());
+        assert!(matches!(
+            run_event(&general_rule(), &facts, result),
+            Some(EventKind::Clean {
+                injected: true,
+                matched_files: 1,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_general_rule_is_archived_by_the_same_clean_streak() {
+        let summary = Summary {
+            clean_injected_streak: 5,
+            ..Summary::default()
+        };
+        let got = decide(&general_rule(), &summary, clean(), &python_run());
+        assert_eq!(
+            (got.action, got.auto, got.test),
+            (Action::Archive, true, "clean-streak")
+        );
+        let project = Rule {
+            level: Level::Project,
+            ..general_rule()
+        };
+        let got = decide(&project, &Summary::default(), clean(), &python_run());
+        assert_eq!(got.test, "keep");
     }
 
     #[test]

@@ -1,7 +1,6 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::glob;
 use super::rule::{Level, Rule, State};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -11,7 +10,9 @@ pub struct Scope {
 
 pub const MAX_WORKSPACE_PATHS: usize = 20_000;
 
-const HEADER: &str = "== Language rules ==\nThese rules are from the rule store. The project's AGENTS.md and linters win over them.\nAfter a compaction, run: horch rules brief\n";
+const GENERAL_HEADING: &str = "== General rules ==\n";
+const LANGUAGE_HEADING: &str = "== Language rules ==\n";
+const PREAMBLE: &str = "These rules are from the rule store. The project's AGENTS.md and linters win over them.\nAfter a compaction, run: horch rules brief\n";
 
 impl Scope {
     pub fn of_task(own: &[String], tracked: &[String]) -> Scope {
@@ -38,9 +39,7 @@ impl Scope {
     }
 
     fn touches(&self, rule: &Rule) -> bool {
-        rule.paths
-            .iter()
-            .any(|pattern| self.paths.iter().any(|path| glob::matches(pattern, path)))
+        rule.covers_every_file() || self.paths.iter().any(|path| rule.applies_to(path))
     }
 }
 
@@ -67,9 +66,8 @@ pub fn select<'a>(
         .filter(|r| r.level == Level::Project || !shadowing.contains(r.id.as_str()))
         .collect();
     let count = |r: &Rule| needed.get(&r.id).copied().unwrap_or(0);
-    ordered.sort_by(|a, b| {
-        (a.level, Reverse(count(a)), &a.id).cmp(&(b.level, Reverse(count(b)), &b.id))
-    });
+    let key = |r: &'a Rule| (!r.is_general(), r.level, Reverse(count(r)), &r.id);
+    ordered.sort_by(|a, b| key(a).cmp(&key(b)));
     match max_bytes {
         None => Selection {
             chosen: ordered,
@@ -83,13 +81,11 @@ pub fn render(selection: &Selection<'_>) -> String {
     if selection.chosen.is_empty() {
         return String::new();
     }
-    let mut text = HEADER.to_string();
-    for rule in &selection.chosen {
-        text.push_str(&format!("\n### {} [{}]\n", rule.title, rule.id));
-        if !rule.body.is_empty() {
-            text.push_str(&format!("{}\n", rule.body));
-        }
-    }
+    let (general, language): (Vec<&Rule>, Vec<&Rule>) =
+        selection.chosen.iter().partition(|r| r.is_general());
+    let mut text = String::new();
+    push_section(&mut text, GENERAL_HEADING, &general);
+    push_section(&mut text, LANGUAGE_HEADING, &language);
     if !selection.dropped.is_empty() {
         text.push_str(&format!(
             "\nNot shown (size limit): {}. Read one with: horch rules show <id>\n",
@@ -97,6 +93,26 @@ pub fn render(selection: &Selection<'_>) -> String {
         ));
     }
     text
+}
+
+fn push_section(text: &mut String, heading: &str, rules: &[&Rule]) {
+    if rules.is_empty() {
+        return;
+    }
+    let first = text.is_empty();
+    if !first {
+        text.push('\n');
+    }
+    text.push_str(heading);
+    if first {
+        text.push_str(PREAMBLE);
+    }
+    for rule in rules {
+        text.push_str(&format!("\n### {} [{}]\n", rule.title, rule.id));
+        if !rule.body.is_empty() {
+            text.push_str(&format!("{}\n", rule.body));
+        }
+    }
 }
 
 fn fit(ordered: Vec<&Rule>, max_bytes: usize) -> Selection<'_> {
@@ -209,6 +225,71 @@ mod tests {
             ),
             "{text}"
         );
+    }
+
+    fn general(id: &str, paths: &str, body: &str) -> Rule {
+        let text = format!(
+            "---\nhorch-rule: 1\nid: {id}\nlanguage: all\n{paths}state: active\n---\n# Rule {id}.\n\n{body}\n"
+        );
+        parse(id, Level::User, Path::new(&format!("{id}.md")), &text).unwrap()
+    }
+
+    #[test]
+    fn a_general_rule_is_selected_for_every_scope_even_an_empty_one() {
+        let rules = [
+            general("all-a", "", ""),
+            rule("rust-a", Level::Project, "active", ""),
+        ];
+        for scope in [
+            Scope::of_task(&[], &[]),
+            Scope::of_files(&["web/a.py".to_string()]),
+        ] {
+            let selection = select(&rules, &BTreeMap::new(), &scope, None);
+            assert_eq!(ids(&selection), [("all-a".to_string(), Level::User)]);
+        }
+    }
+
+    #[test]
+    fn a_general_rule_with_paths_is_selected_as_a_language_rule_is() {
+        let rules = [general("all-a", "paths: [\"**/*.rs\"]\n", "")];
+        let python = Scope::of_files(&["a.py".to_string()]);
+        assert!(select(&rules, &BTreeMap::new(), &python, None)
+            .chosen
+            .is_empty());
+        assert_eq!(
+            select(&rules, &BTreeMap::new(), &rust_files(), None)
+                .chosen
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn general_rules_come_first_under_their_own_heading() {
+        let rules = [
+            rule("rust-a", Level::Project, "active", "Rust body."),
+            general("all-a", "", "General body."),
+        ];
+        let selection = select(&rules, &BTreeMap::new(), &rust_files(), None);
+        assert_eq!(
+            render(&selection),
+            "== General rules ==\nThese rules are from the rule store. The project's AGENTS.md and linters win over them.\nAfter a compaction, run: horch rules brief\n\n### Rule all-a. [all-a]\nGeneral body.\n\n== Language rules ==\n\n### Rule rust-a. [rust-a]\nRust body.\n"
+        );
+    }
+
+    #[test]
+    fn the_size_limit_cuts_language_rules_before_general_rules() {
+        let long = "x".repeat(300);
+        let rules = [
+            rule("rust-a", Level::Project, "active", &long),
+            general("all-a", "", &long),
+            general("all-b", "", &long),
+        ];
+        let needed = BTreeMap::from([("rust-a".to_string(), 9)]);
+        let limited = select(&rules, &needed, &rust_files(), Some(900));
+        let kept: Vec<&str> = limited.chosen.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(kept, ["all-a", "all-b"]);
+        assert_eq!(limited.dropped, ["rust-a"]);
     }
 
     #[test]

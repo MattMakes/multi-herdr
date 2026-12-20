@@ -201,6 +201,22 @@ mod tests {
     }
 
     #[test]
+    fn sync_mirror_copies_a_general_rule_with_no_paths_key() {
+        let home = tempfile::tempdir().unwrap();
+        let user = home.path().join("user");
+        fs::create_dir_all(&user).unwrap();
+        let text =
+            "---\nhorch-rule: 1\nid: all-a\nlanguage: all\nstate: active\n---\n\n# Rule all-a.\n";
+        fs::write(user.join("all-a.md"), text).unwrap();
+        let dir = rust_only_project(home.path());
+        let report = sync_mirror(&Git::new("git"), &user, &dir).unwrap().unwrap();
+        assert_eq!(report.written, ["all-a"]);
+        let copy = fs::read_to_string(dir.join(mirror::DIR).join("all-a.md")).unwrap();
+        assert_eq!(copy, text);
+        assert!(!copy.contains("paths"));
+    }
+
+    #[test]
     fn sync_mirror_copies_only_the_rules_that_match_a_tracked_file() {
         let home = tempfile::tempdir().unwrap();
         let user = home.path().join("user");

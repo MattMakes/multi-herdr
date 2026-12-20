@@ -36,6 +36,8 @@ mod rules_claim;
 mod rules_cli;
 #[path = "rules_evaluate.rs"]
 mod rules_evaluate;
+#[path = "rules_general.rs"]
+mod rules_general;
 #[path = "rules_proposals.rs"]
 mod rules_proposals;
 #[path = "self_update_cli.rs"]

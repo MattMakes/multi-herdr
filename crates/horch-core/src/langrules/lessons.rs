@@ -48,13 +48,7 @@ pub fn rule_id(lesson: &Lesson) -> String {
 }
 
 pub fn to_rule(lesson: &Lesson, candidates: &[Candidate], level: Level) -> Result<Rule> {
-    let Some(paths) = rule::default_paths(&lesson.language) else {
-        bail!(
-            "lesson '{}': no file globs for the language '{}'",
-            lesson.id,
-            lesson.language
-        );
-    };
+    let paths = lesson_paths(lesson)?;
     let id = rule_id(lesson);
     let mut extra = Mapping::new();
     if let Some(check) = &lesson.check {
@@ -64,7 +58,7 @@ pub fn to_rule(lesson: &Lesson, candidates: &[Candidate], level: Level) -> Resul
         id: id.clone(),
         level,
         language: lesson.language.clone(),
-        paths: paths.iter().map(ToString::to_string).collect(),
+        paths,
         state: State::Proposed,
         kind: Some(lesson.kind.clone()),
         detects: detects(lesson, candidates),
@@ -79,6 +73,20 @@ pub fn to_rule(lesson: &Lesson, candidates: &[Candidate], level: Level) -> Resul
     };
     let text = rule::to_text(&draft, &draft.extra);
     rule::parse(&id, level, &draft.source, &text)
+}
+
+fn lesson_paths(lesson: &Lesson) -> Result<Vec<String>> {
+    if lesson.language == rule::GENERAL {
+        return Ok(Vec::new());
+    }
+    let Some(paths) = rule::default_paths(&lesson.language) else {
+        bail!(
+            "lesson '{}': no file globs for the language '{}'",
+            lesson.id,
+            lesson.language
+        );
+    };
+    Ok(paths.iter().map(ToString::to_string).collect())
 }
 
 pub fn plan(
@@ -137,7 +145,12 @@ fn detects(lesson: &Lesson, candidates: &[Candidate]) -> Vec<String> {
 }
 
 fn body(lesson: &Lesson) -> String {
-    let fence = |code: &str| format!("```{}\n{code}\n```", lesson.language);
+    let tag = if lesson.language == rule::GENERAL {
+        ""
+    } else {
+        lesson.language.as_str()
+    };
+    let fence = |code: &str| format!("```{tag}\n{code}\n```");
     format!(
         "{}\n\nBad:\n\n{}\n\nGood:\n\n{}",
         lesson.why,
@@ -279,6 +292,21 @@ mod tests {
             planned(&[], &BTreeSet::new()),
             Import::Propose(Box::new(proposal()))
         );
+    }
+
+    #[test]
+    fn a_lesson_for_all_languages_becomes_a_general_rule_proposal() {
+        let lesson = Lesson {
+            language: "all".into(),
+            ..lesson()
+        };
+        let rule = to_rule(&lesson, &[], Level::User).unwrap();
+        assert_eq!(rule.id, "all-one-job-per-function");
+        assert!(rule.is_general());
+        assert!(rule.paths.is_empty());
+        assert_eq!(rule.state, State::Proposed);
+        assert_eq!(rule.body, BODY.replace("```rust", "```"));
+        assert_eq!(rule::problems(&rule, 2000), Vec::<String>::new());
     }
 
     #[test]

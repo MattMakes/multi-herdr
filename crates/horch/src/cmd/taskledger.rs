@@ -3397,9 +3397,6 @@ fn claim_delivery(ctx: &RuntimeContext, c: &Claimed, claimant: &Claimant) -> Cla
 }
 
 fn claim_rules(ctx: &RuntimeContext, c: &Claimed, claimant: &Claimant) -> Option<String> {
-    if c.own.is_empty() {
-        return None;
-    }
     let delivered = deliver_claim_rules(ctx, c, claimant);
     delivered.unwrap_or_else(|e| {
         eprintln!("horch ledger claim: NOTE: language rules are not delivered: {e:#}");

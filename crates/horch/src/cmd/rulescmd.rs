@@ -74,6 +74,7 @@ pub enum RulesCommand {
         #[arg(long)]
         language: Option<String>,
         /// A glob when the file names none. Default: the globs of the language.
+        /// A rule of the language "all" applies to every file without one.
         #[arg(long)]
         paths: Vec<String>,
         /// The id when the file names none. Default: the file stem.
@@ -417,7 +418,7 @@ fn filled(mut rule: Rule, args: &AddArgs) -> Result<Rule> {
 }
 
 fn paths_for(language: &str, given: &[String]) -> Result<Vec<String>> {
-    if !given.is_empty() {
+    if !given.is_empty() || language == rule::GENERAL {
         return Ok(given.to_vec());
     }
     let defaults = rule::default_paths(language)
@@ -1257,11 +1258,12 @@ impl Filter {
 }
 
 fn list(stores: &Stores, filter: &Filter, as_json: bool) -> Result<ExitCode> {
-    let rules: Vec<Rule> = stores
+    let mut rules: Vec<Rule> = stores
         .load()
         .into_iter()
         .filter(|r| filter.keeps(r))
         .collect();
+    rules.sort_by_key(|r| !r.is_general());
     let mut rows = Vec::new();
     for rule in &rules {
         let summary = evidence::summary(&stores.evidence(rule)?.events);
