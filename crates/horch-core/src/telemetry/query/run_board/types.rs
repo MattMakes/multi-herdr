@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use chrono::{DateTime, Utc};
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
@@ -521,7 +519,11 @@ pub struct HeldTask {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TriageVerdict {
-    pub hours_by_state: Fact<BTreeMap<String, u64>>,
+    pub hours_by_state: super::triage::HoursByState,
+    pub problems: Vec<super::triage::Problem>,
+    pub went_well: super::triage::WentWell,
+    pub how_tasks_ended: Vec<super::triage::TaskEnding>,
+    pub lanes: super::triage::TimelineLanes,
 }
 
 #[derive(Debug, Clone, Serialize)]

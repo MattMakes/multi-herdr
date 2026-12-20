@@ -9,7 +9,7 @@ use super::{board_task, facts, header, Index};
 
 const TRAIL_CHARS: usize = 240;
 const DONE_CHARS: usize = 4000;
-const LONGEST: &str = "longest";
+pub(super) const LONGEST: &str = "longest";
 
 pub(super) fn task_dive(index: &Index<'_>, task: &TaskRow, params: &BoardParams) -> TaskDive {
     let id = task.task_id.as_str();
@@ -119,7 +119,7 @@ pub(super) fn chain_dive(index: &Index<'_>, id: &str, params: &BoardParams) -> O
     })
 }
 
-fn longest_chain(index: &Index<'_>) -> Vec<String> {
+pub(super) fn longest_chain(index: &Index<'_>) -> Vec<String> {
     let mut memo: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let mut best: Vec<String> = Vec::new();
     for task in index.visible.iter().filter(|t| t.is_work()) {

@@ -22,7 +22,7 @@ mod loader;
 mod plan;
 mod plan_folder;
 mod replay;
-mod triage;
+pub mod triage;
 pub mod types;
 
 const SUMMARY_PREVIEW_CHARS: usize = 120;
