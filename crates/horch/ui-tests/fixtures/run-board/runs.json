@@ -35,6 +35,7 @@
               "status": "known",
               "open_tasks": 2,
               "thin_open_count": 0,
+              "rough_open_count": 0,
               "open_p50_s": 2400
             },
             "lands_in": {

@@ -126,6 +126,7 @@ pub enum TimeLeft {
         chain_length: usize,
         tasks: Vec<String>,
         thin_count: usize,
+        rough_count: usize,
         caveat: &'static str,
     },
 }
@@ -174,7 +175,29 @@ pub struct StripColumn {
     pub done: usize,
 }
 
-pub(super) type Estimates<'a> = BTreeMap<&'a str, Option<[u64; 3]>>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TaskEstimate {
+    pub(super) quartiles: [u64; 3],
+    pub(super) rough: bool,
+}
+
+impl TaskEstimate {
+    pub(super) fn firm(quartiles: [u64; 3]) -> TaskEstimate {
+        TaskEstimate {
+            quartiles,
+            rough: false,
+        }
+    }
+
+    fn rough(quartiles: [u64; 3]) -> TaskEstimate {
+        TaskEstimate {
+            quartiles,
+            rough: true,
+        }
+    }
+}
+
+pub(super) type Estimates<'a> = BTreeMap<&'a str, Option<TaskEstimate>>;
 
 pub(super) fn verdict(index: &Index<'_>, history: &ProjectHistory) -> CheckinVerdict {
     let estimates = open_task_estimates(index, history);
@@ -210,7 +233,10 @@ pub(super) fn open_task_estimates<'a>(
                 [&run_samples, &project_samples],
             );
             let elapsed = elapsed_s(index, task, &claims);
-            let remaining = quartiles.map(|q| q.map(|v| v.saturating_sub(elapsed)));
+            let remaining = quartiles.map(|found| TaskEstimate {
+                quartiles: found.quartiles.map(|v| v.saturating_sub(elapsed)),
+                ..found
+            });
             (task.task_id.as_str(), remaining)
         })
         .collect()
@@ -239,6 +265,7 @@ pub(super) fn critical_path(index: &Index<'_>, estimates: &Estimates<'_>) -> Tim
         chain_length: tasks.len(),
         tasks,
         thin_count: best.thin,
+        rough_count: best.rough,
         caveat: CAPACITY_CAVEAT,
     }
 }
@@ -505,8 +532,10 @@ fn next_milestone(index: &Index<'_>) -> String {
     if let Some(((_, wave), (done, total))) = waves.iter().find(|(_, (d, t))| d < t) {
         return format!("wave {wave} landed · {done} of {total} done");
     }
-    if open_work(index).next().is_some() {
-        return "all tasks done".to_string();
+    match open_work(index).count() {
+        0 => {}
+        1 => return "1 open task done".to_string(),
+        open => return format!("{open} open tasks done"),
     }
     let gate_green = index
         .snapshot
@@ -722,29 +751,46 @@ fn first_claims(snapshot: &RunSnapshot) -> BTreeMap<&str, DateTime<Utc>> {
     first
 }
 
-fn lookup(recorded: Fact<u64>, task: &TaskRow, pools: [&[Sample<'_>]; 2]) -> Option<[u64; 3]> {
+fn lookup(
+    recorded: Fact<u64>,
+    task: &TaskRow,
+    pools: [&[Sample<'_>]; 2],
+) -> Option<TaskEstimate> {
     if let Fact::Recorded { value } = recorded {
-        return Some([value; 3]);
+        return Some(TaskEstimate::firm([value; 3]));
     }
-    let persona = task.primary_persona.as_deref()?;
-    let kind = task.work_kind.as_deref();
-    for pool in pools {
-        let same_kind = kind.and_then(|k| quartiles_of(pool, persona, Some(k)));
-        if let Some(found) = same_kind.or_else(|| quartiles_of(pool, persona, None)) {
-            return Some(found);
-        }
-    }
-    None
+    same_persona(task, pools)
+        .map(TaskEstimate::firm)
+        .or_else(|| {
+            pools
+                .iter()
+                .find_map(|pool| quartiles_of(pool, None, None, 1))
+                .map(TaskEstimate::rough)
+        })
 }
 
-fn quartiles_of(pool: &[Sample<'_>], persona: &str, kind: Option<&str>) -> Option<[u64; 3]> {
+fn same_persona(task: &TaskRow, pools: [&[Sample<'_>]; 2]) -> Option<[u64; 3]> {
+    let persona = task.primary_persona.as_deref()?;
+    let kind = task.work_kind.as_deref();
+    pools.iter().find_map(|pool| {
+        kind.and_then(|k| quartiles_of(pool, Some(persona), Some(k), MIN_SAMPLES))
+            .or_else(|| quartiles_of(pool, Some(persona), None, MIN_SAMPLES))
+    })
+}
+
+fn quartiles_of(
+    pool: &[Sample<'_>],
+    persona: Option<&str>,
+    kind: Option<&str>,
+    min_samples: usize,
+) -> Option<[u64; 3]> {
     let seconds: Vec<u64> = pool
         .iter()
-        .filter(|s| s.persona == Some(persona))
+        .filter(|s| persona.is_none() || s.persona == persona)
         .filter(|s| kind.is_none() || s.work_kind == kind)
         .map(|s| s.seconds)
         .collect();
-    (seconds.len() >= MIN_SAMPLES)
+    (seconds.len() >= min_samples)
         .then(|| replay::quartiles(&seconds))
         .flatten()
 }
@@ -764,6 +810,7 @@ fn elapsed_s(index: &Index<'_>, task: &TaskRow, claims: &BTreeMap<&str, DateTime
 struct Chain<'a> {
     sum: [u64; 3],
     thin: usize,
+    rough: usize,
     tasks: Vec<&'a str>,
     tail_seq: i64,
 }
@@ -798,11 +845,12 @@ fn chain_to<'a>(
         .max_by_key(Chain::rank)
         .unwrap_or_default();
     let estimate = estimates.get(id).copied().flatten();
-    let own = estimate.unwrap_or([0; 3]);
+    let own = estimate.map_or([0; 3], |e| e.quartiles);
     for (total, part) in chain.sum.iter_mut().zip(own) {
         *total += part;
     }
     chain.thin += usize::from(estimate.is_none());
+    chain.rough += usize::from(estimate.is_some_and(|e| e.rough));
     chain.tasks.push(id);
     chain.tail_seq = index.tasks.get(id).map_or(0, |t| t.seq);
     visiting.remove(id);
@@ -914,15 +962,36 @@ mod tests {
             &task("dev", Some("feature")),
             [&run, &[]],
         );
-        assert_eq!(found, Some([900, 900, 900]));
+        assert_eq!(found, Some(TaskEstimate::firm([900, 900, 900])));
     }
 
     #[test]
-    fn lookup_without_a_persona_is_thin_history() {
+    fn lookup_level_7_without_a_persona_takes_every_finished_task_of_the_run_as_rough() {
         let mut nobody = task("dev", None);
         nobody.primary_persona = None;
-        let run = [sample("dev", 10), sample("dev", 20), sample("dev", 30)];
-        assert_eq!(lookup(Fact::not_recorded("x"), &nobody, [&run, &[]]), None);
+        let run = [sample("dev", 10), sample("ops", 20), sample("dev", 30)];
+        let project = [sample("dev", 900)];
+        assert_eq!(
+            lookup(Fact::not_recorded("x"), &nobody, [&run, &project]),
+            Some(TaskEstimate::rough([15, 20, 25]))
+        );
+    }
+
+    #[test]
+    fn lookup_level_8_takes_1_finished_task_of_a_past_run_as_rough() {
+        let project = [sample("ops", 600)];
+        assert_eq!(
+            lookup(Fact::not_recorded("x"), &task("dev", None), [&[], &project]),
+            Some(TaskEstimate::rough([600, 600, 600]))
+        );
+    }
+
+    #[test]
+    fn lookup_without_any_finished_task_is_thin_history() {
+        assert_eq!(
+            lookup(Fact::not_recorded("x"), &task("dev", None), [&[], &[]]),
+            None
+        );
     }
 
     #[test]

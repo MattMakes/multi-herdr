@@ -3,12 +3,13 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use super::checkin::{self, Estimates, TimeLeft};
+use super::checkin::{self, Estimates, TaskEstimate, TimeLeft};
 use super::replay;
 use super::types::{
-    BoardParams, Fact, ProjectHistory, RunSnapshot, StageLine, TailEstimate, TaskRow, TaskState,
+    BoardParams, Fact, ProjectHistory, RunRow, RunSnapshot, StageLine, TailEstimate, TaskRow,
+    TaskState,
 };
-use super::{facts, triage, Index};
+use super::{facts, Index};
 
 const MIN_PAST_RUNS: usize = 3;
 const RATIO_SCALE: u128 = 1_000_000;
@@ -25,6 +26,8 @@ const CI: &str = "CI";
 const MERGE_WAIT: &str = "merge wait";
 const CLOSE_WAIT: &str = "close wait";
 const EXPECTED_WAITING: &str = "expected waiting";
+const WAITING_HISTORY: &str = "waiting history";
+const NOT_RECORDED_YET: &str = "not recorded yet";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Headline {
@@ -39,6 +42,7 @@ pub struct Headline {
 #[serde(rename_all = "snake_case")]
 pub enum PartStatus {
     Known,
+    About,
     AtLeast,
     NoEstimate,
     NotEstimated,
@@ -62,6 +66,7 @@ pub struct Left {
     pub status: PartStatus,
     pub open_tasks: u64,
     pub thin_open_count: u64,
+    pub rough_open_count: u64,
     pub open_p50_s: u64,
 }
 
@@ -87,6 +92,18 @@ pub struct TimeToLand {
     pub finish_tail: FinishTail,
     pub expected_waiting: Fact<ExpectedWaiting>,
     pub total: Total,
+    pub text: TimeToLandText,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TimeToLandText {
+    pub task_work: String,
+    pub finish_tail: String,
+    pub run_gate: String,
+    pub ci: String,
+    pub merge_wait: String,
+    pub expected_waiting: String,
+    pub total: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -116,6 +133,12 @@ pub enum Estimate {
         p50: u64,
         p75: u64,
     },
+    About {
+        p25: u64,
+        p50: u64,
+        p75: u64,
+        rough_tasks: u64,
+    },
     AtLeast {
         p25: u64,
         p50: u64,
@@ -136,6 +159,11 @@ pub enum Total {
         low_s: u64,
         high_s: u64,
     },
+    About {
+        low_s: u64,
+        high_s: u64,
+        rough_tasks: u64,
+    },
     AtLeast {
         low_s: u64,
         high_s: u64,
@@ -145,6 +173,9 @@ pub enum Total {
         missing: Vec<String>,
     },
     NotEstimated,
+    TasksDone {
+        waits_for: &'static str,
+    },
     Landed,
     Abandoned,
 }
@@ -189,6 +220,7 @@ pub(super) fn total(headlines: &[&Headline]) -> Headline {
             .sum(),
         open_tasks: headlines.iter().map(|h| h.left.open_tasks).sum(),
         thin_open_count: headlines.iter().map(|h| h.left.thin_open_count).sum(),
+        rough_open_count: headlines.iter().map(|h| h.left.rough_open_count).sum(),
         open_p50_s: headlines.iter().map(|h| h.left.open_p50_s).sum(),
     };
     let waits = WaitsOnYou::new(
@@ -238,6 +270,7 @@ struct Effort {
     done_work_s: u64,
     open_tasks: u64,
     thin_open_count: u64,
+    rough_open_count: u64,
     open_p50_s: u64,
 }
 
@@ -245,13 +278,17 @@ impl Effort {
     fn done_by_work_time(&self) -> DoneByWorkTime {
         let total_tasks = self.done_tasks + self.open_tasks;
         let pct = self.percent_done(total_tasks);
-        let count = format!("({}/{total_tasks} tasks)", self.done_tasks);
-        let (status, text) = match pct {
-            Some(pct) => (
+        let count = format!("{}/{total_tasks} tasks", self.done_tasks);
+        let (status, text) = match (pct, self.rough_open_count) {
+            (None, _) => (PartStatus::NoEstimate, format!("no estimate ({count})")),
+            (Some(pct), 0) => (
                 PartStatus::Known,
-                format!("{pct} % done by work time {count}"),
+                format!("{pct} % done by work time ({count})"),
             ),
-            None => (PartStatus::NoEstimate, format!("no estimate {count}")),
+            (Some(pct), rough) => (
+                PartStatus::About,
+                format!("about {pct} % done by work time ({count}, {})", rough_tasks(rough)),
+            ),
         };
         DoneByWorkTime {
             text,
@@ -293,6 +330,14 @@ impl Effort {
                     self.thin_open_count
                 ),
             )
+        } else if self.rough_open_count > 0 {
+            (
+                PartStatus::About,
+                format!(
+                    "{tasks}, about {hours} ({})",
+                    rough_tasks(self.rough_open_count)
+                ),
+            )
         } else {
             (PartStatus::Known, format!("{tasks}, about {hours}"))
         };
@@ -302,6 +347,7 @@ impl Effort {
             status,
             open_tasks: self.open_tasks,
             thin_open_count: self.thin_open_count,
+            rough_open_count: self.rough_open_count,
             open_p50_s: self.open_p50_s,
         }
     }
@@ -331,17 +377,11 @@ impl Left {
 impl LandsIn {
     fn new(total: Total, local_only: bool) -> LandsIn {
         let text = match &total {
-            Total::Range { low_s, high_s } => {
-                format!("lands in {} to {}", wall(*low_s), wall(*high_s))
-            }
-            Total::AtLeast { low_s, high_s, .. } => {
-                format!("lands in at least {} to {}", wall(*low_s), wall(*high_s))
+            Total::Range { .. } | Total::About { .. } | Total::AtLeast { .. } => {
+                format!("lands in {}", total_text(&total, local_only))
             }
             Total::NoEstimate { .. } => "lands in: no estimate".to_string(),
-            Total::NotEstimated => NOT_ESTIMATED.to_string(),
-            Total::Landed if local_only => "closed".to_string(),
-            Total::Landed => "landed".to_string(),
-            Total::Abandoned => "abandoned".to_string(),
+            _ => total_text(&total, local_only),
         };
         LandsIn {
             text,
@@ -386,15 +426,36 @@ fn recorded_len<T>(fact: &Fact<Vec<T>>) -> Option<u64> {
     }
 }
 
+#[derive(Default)]
+struct ParallelTotal {
+    bound: Option<(u64, u64)>,
+    partial: bool,
+    unlanded: bool,
+    rough_tasks: u64,
+    missing: BTreeSet<String>,
+}
+
 fn parallel_total<'a>(totals: impl Iterator<Item = &'a Total>) -> Total {
-    let mut bound: Option<(u64, u64)> = None;
-    let mut partial = false;
-    let mut unlanded = false;
-    let mut missing: BTreeSet<String> = BTreeSet::new();
+    let mut acc = ParallelTotal::default();
     for total in totals {
-        unlanded |= *total != Total::Landed;
+        acc.add(total);
+    }
+    acc.total()
+}
+
+impl ParallelTotal {
+    fn add(&mut self, total: &Total) {
+        self.unlanded |= *total != Total::Landed;
         let (known, gaps) = match total {
             Total::Range { low_s, high_s } => (Some((*low_s, *high_s)), None),
+            Total::About {
+                low_s,
+                high_s,
+                rough_tasks,
+            } => {
+                self.rough_tasks += rough_tasks;
+                (Some((*low_s, *high_s)), None)
+            }
             Total::AtLeast {
                 low_s,
                 high_s,
@@ -402,26 +463,37 @@ fn parallel_total<'a>(totals: impl Iterator<Item = &'a Total>) -> Total {
             } => (Some((*low_s, *high_s)), Some(missing.as_slice())),
             Total::NoEstimate { missing } => (None, Some(missing.as_slice())),
             Total::NotEstimated | Total::Abandoned => (None, Some(&[][..])),
-            Total::Landed => (None, None),
+            Total::TasksDone { .. } | Total::Landed => (None, None),
         };
         if let Some(gaps) = gaps {
-            partial = true;
-            missing.extend(gaps.iter().cloned());
+            self.partial = true;
+            self.missing.extend(gaps.iter().cloned());
         }
         if let Some((low, high)) = known {
-            bound = Some(bound.map_or((low, high), |(l, h)| (l.max(low), h.max(high))));
+            self.bound = Some(
+                self.bound
+                    .map_or((low, high), |(l, h)| (l.max(low), h.max(high))),
+            );
         }
     }
-    let missing: Vec<String> = missing.into_iter().collect();
-    match bound {
-        _ if !unlanded => Total::Landed,
-        None => Total::NoEstimate { missing },
-        Some((low_s, high_s)) if partial => Total::AtLeast {
-            low_s,
-            high_s,
-            missing,
-        },
-        Some((low_s, high_s)) => Total::Range { low_s, high_s },
+
+    fn total(self) -> Total {
+        let missing: Vec<String> = self.missing.into_iter().collect();
+        match self.bound {
+            _ if !self.unlanded => Total::Landed,
+            None => Total::NoEstimate { missing },
+            Some((low_s, high_s)) if self.partial => Total::AtLeast {
+                low_s,
+                high_s,
+                missing,
+            },
+            Some((low_s, high_s)) if self.rough_tasks > 0 => Total::About {
+                low_s,
+                high_s,
+                rough_tasks: self.rough_tasks,
+            },
+            Some((low_s, high_s)) => Total::Range { low_s, high_s },
+        }
     }
 }
 
@@ -456,6 +528,7 @@ impl<'a> Work<'a> {
             done_work_s: self.done_work_s,
             open_tasks: self.open_tasks(),
             thin_open_count: self.thin_open_count(),
+            rough_open_count: self.rough_open_count(),
             open_p50_s: self.remaining()[1],
         }
     }
@@ -468,15 +541,38 @@ impl<'a> Work<'a> {
         self.estimates.values().filter(|e| e.is_none()).count() as u64
     }
 
-    fn remaining(&self) -> [u64; 3] {
-        self.estimates.values().flatten().fold([0; 3], add)
+    fn rough_open_count(&self) -> u64 {
+        self.estimates.values().flatten().filter(|e| e.rough).count() as u64
     }
 
-    fn critical_path_quartiles(&self) -> [u64; 3] {
-        match self.critical_path {
-            TimeLeft::Range { p25, p50, p75, .. } => [p25, p50, p75],
-            TimeLeft::Zero | TimeLeft::NoEstimate { .. } => [0; 3],
+    fn remaining(&self) -> [u64; 3] {
+        self.estimates
+            .values()
+            .flatten()
+            .fold([0; 3], |sum, e| add(sum, &e.quartiles))
+    }
+
+    fn qualified(&self, quartiles: [u64; 3], missing: &str) -> Estimate {
+        match (self.thin_open_count(), self.rough_open_count()) {
+            (0, 0) => range(quartiles),
+            (0, rough_tasks) => {
+                let [p25, p50, p75] = quartiles;
+                Estimate::About {
+                    p25,
+                    p50,
+                    p75,
+                    rough_tasks,
+                }
+            }
+            _ => at_least(quartiles, missing),
         }
+    }
+}
+
+fn path_quartiles(path: &TimeLeft) -> [u64; 3] {
+    match path {
+        TimeLeft::Range { p25, p50, p75, .. } => [*p25, *p50, *p75],
+        TimeLeft::Zero | TimeLeft::NoEstimate { .. } => [0; 3],
     }
 }
 
@@ -541,25 +637,125 @@ fn time_to_land(
             Total::NotEstimated,
         );
     }
-    let task_work = task_work(&work.critical_path);
+    let task_work = task_work(work);
     let finish_tail = finish_tail(history, index);
     let expected_waiting = expected_waiting(work, live_workers, &wait_ratios(index, history));
     let merge_name = merge_wait_name(run.is_local_only());
     let waiting = Fact::recorded(expected_waiting.estimate.clone());
-    let total = roll_up(&[
-        (TASK_WORK, &task_work),
-        (RUN_GATE, &finish_tail.run_gate),
-        (CI, &finish_tail.ci),
-        (merge_name, &finish_tail.merge_wait),
-        (EXPECTED_WAITING, &waiting),
-    ])
-    .total();
+    let total = match work.open_tasks() {
+        0 => Total::TasksDone {
+            waits_for: waits_for(run),
+        },
+        _ => roll_up(&[
+            (TASK_WORK, &task_work),
+            (RUN_GATE, &finish_tail.run_gate),
+            (CI, &finish_tail.ci),
+            (merge_name, &finish_tail.merge_wait),
+            (EXPECTED_WAITING, &waiting),
+        ])
+        .total(),
+    };
+    let expected_waiting = Fact::recorded(expected_waiting.ordered());
     TimeToLand {
         target: target(run.is_local_only()),
+        text: TimeToLandText::new(
+            &task_work,
+            &finish_tail,
+            &expected_waiting,
+            &total,
+            run.is_local_only(),
+        ),
         task_work,
         finish_tail,
-        expected_waiting: Fact::recorded(expected_waiting.ordered()),
+        expected_waiting,
         total,
+    }
+}
+
+fn waits_for(run: &RunRow) -> &'static str {
+    match (run.is_local_only(), run.pr_number) {
+        (true, _) => "run not closed yet",
+        (false, Some(_)) => "PR open, merge not recorded yet",
+        (false, None) => "PR not opened yet",
+    }
+}
+
+impl TimeToLandText {
+    fn new(
+        task_work: &Fact<Estimate>,
+        tail: &FinishTail,
+        waiting: &Fact<ExpectedWaiting>,
+        total: &Total,
+        local_only: bool,
+    ) -> TimeToLandText {
+        let waiting = match waiting {
+            Fact::Recorded { value } => estimate_text(&value.estimate),
+            Fact::NotRecorded { .. } => NOT_RECORDED_YET.to_string(),
+        };
+        TimeToLandText {
+            task_work: fact_text(task_work),
+            finish_tail: fact_text(&tail.total),
+            run_gate: fact_text(&tail.run_gate),
+            ci: fact_text(&tail.ci),
+            merge_wait: fact_text(&tail.merge_wait),
+            expected_waiting: waiting,
+            total: total_text(total, local_only),
+        }
+    }
+}
+
+fn fact_text(fact: &Fact<Estimate>) -> String {
+    match fact {
+        Fact::Recorded { value } => estimate_text(value),
+        Fact::NotRecorded { .. } => NOT_RECORDED_YET.to_string(),
+    }
+}
+
+pub fn estimate_text(estimate: &Estimate) -> String {
+    match estimate {
+        Estimate::Range { p25, p75, .. } => span(*p25, *p75),
+        Estimate::About {
+            p25,
+            p75,
+            rough_tasks: rough,
+            ..
+        } => format!("about {} ({})", span(*p25, *p75), rough_tasks(*rough)),
+        Estimate::AtLeast { p25, p75, .. } => format!("at least {}", span(*p25, *p75)),
+        Estimate::NoEstimate { .. } => "no estimate".to_string(),
+        Estimate::NotApplicable => "not applicable".to_string(),
+        Estimate::NotEstimated => NOT_ESTIMATED.to_string(),
+    }
+}
+
+fn total_text(total: &Total, local_only: bool) -> String {
+    match total {
+        Total::Range { low_s, high_s } => span(*low_s, *high_s),
+        Total::About {
+            low_s,
+            high_s,
+            rough_tasks: rough,
+        } => format!("about {} ({})", span(*low_s, *high_s), rough_tasks(*rough)),
+        Total::AtLeast { low_s, high_s, .. } => format!("at least {}", span(*low_s, *high_s)),
+        Total::NoEstimate { .. } => "no estimate".to_string(),
+        Total::NotEstimated => NOT_ESTIMATED.to_string(),
+        Total::TasksDone { waits_for } => format!("all tasks done{PART_SEPARATOR}{waits_for}"),
+        Total::Landed if local_only => "closed".to_string(),
+        Total::Landed => "merged".to_string(),
+        Total::Abandoned => "abandoned".to_string(),
+    }
+}
+
+fn span(low_s: u64, high_s: u64) -> String {
+    match low_s == high_s {
+        true => duration_text(low_s),
+        false => format!("{} to {}", duration_text(low_s), duration_text(high_s)),
+    }
+}
+
+fn rough_tasks(count: u64) -> String {
+    match count {
+        1 => "1 task rough".to_string(),
+        n => format!("{n} tasks rough"),
     }
 }
 
@@ -577,6 +773,20 @@ impl Estimate {
     fn ordered(self) -> Estimate {
         match self {
             Estimate::Range { p25, p50, p75 } => range(sorted([p25, p50, p75])),
+            Estimate::About {
+                p25,
+                p50,
+                p75,
+                rough_tasks,
+            } => {
+                let [p25, p50, p75] = sorted([p25, p50, p75]);
+                Estimate::About {
+                    p25,
+                    p50,
+                    p75,
+                    rough_tasks,
+                }
+            }
             Estimate::AtLeast {
                 p25,
                 p50,
@@ -619,24 +829,34 @@ fn merge_wait_name(local_only: bool) -> &'static str {
 
 fn settled(local_only: bool, live_workers: u64, part: Estimate, total: Total) -> TimeToLand {
     let fact = || Fact::recorded(part.clone());
+    let task_work = fact();
+    let finish_tail = FinishTail {
+        total: fact(),
+        run_gate: fact(),
+        ci: fact(),
+        merge_wait: fact(),
+    };
+    let expected_waiting = Fact::recorded(ExpectedWaiting {
+        live_workers,
+        capacity_queue: None,
+        historical_wait: None,
+        past_runs: 0,
+        wait_reasons_recorded: false,
+        source_label: Some(FROM_PAST_RUNS),
+        estimate: part.clone(),
+    });
     TimeToLand {
         target: target(local_only),
-        task_work: fact(),
-        finish_tail: FinishTail {
-            total: fact(),
-            run_gate: fact(),
-            ci: fact(),
-            merge_wait: fact(),
-        },
-        expected_waiting: Fact::recorded(ExpectedWaiting {
-            live_workers,
-            capacity_queue: None,
-            historical_wait: None,
-            past_runs: 0,
-            wait_reasons_recorded: false,
-            source_label: Some(FROM_PAST_RUNS),
-            estimate: part.clone(),
-        }),
+        text: TimeToLandText::new(
+            &task_work,
+            &finish_tail,
+            &expected_waiting,
+            &total,
+            local_only,
+        ),
+        task_work,
+        finish_tail,
+        expected_waiting,
         total,
     }
 }
@@ -658,20 +878,13 @@ fn at_least([p25, p50, p75]: [u64; 3], part: &str) -> Estimate {
     }
 }
 
-fn task_work(critical_path: &TimeLeft) -> Fact<Estimate> {
-    Fact::recorded(match critical_path {
+fn task_work(work: &Work<'_>) -> Fact<Estimate> {
+    Fact::recorded(match &work.critical_path {
         TimeLeft::Zero => zero(),
         TimeLeft::NoEstimate { .. } => Estimate::NoEstimate {
             reason: "no task history on the critical path".to_string(),
         },
-        TimeLeft::Range {
-            p25,
-            p50,
-            p75,
-            thin_count,
-            ..
-        } if *thin_count > 0 => at_least([*p25, *p50, *p75], TASK_WORK),
-        TimeLeft::Range { p25, p50, p75, .. } => range([*p25, *p50, *p75]),
+        path @ TimeLeft::Range { .. } => work.qualified(path_quartiles(path), TASK_WORK),
     })
 }
 
@@ -707,6 +920,7 @@ struct Rollup {
     known: bool,
     missing: Vec<String>,
     has_no_estimate: bool,
+    rough_tasks: u64,
 }
 
 fn roll_up(parts: &[(&str, &Fact<Estimate>)]) -> Rollup {
@@ -715,11 +929,12 @@ fn roll_up(parts: &[(&str, &Fact<Estimate>)]) -> Rollup {
         known: false,
         missing: Vec::new(),
         has_no_estimate: false,
+        rough_tasks: 0,
     };
     for (name, fact) in parts {
         match fact {
             Fact::Recorded { value } => rollup.add(name, value),
-            Fact::NotRecorded { .. } => rollup.missing.push(name.to_string()),
+            Fact::NotRecorded { .. } => rollup.miss(name),
         }
     }
     rollup
@@ -728,9 +943,15 @@ fn roll_up(parts: &[(&str, &Fact<Estimate>)]) -> Rollup {
 impl Rollup {
     fn add(&mut self, name: &str, estimate: &Estimate) {
         match estimate {
-            Estimate::Range { p25, p50, p75 } => {
-                self.sum = add(self.sum, &[*p25, *p50, *p75]);
-                self.known = true;
+            Estimate::Range { p25, p50, p75 } => self.known([*p25, *p50, *p75]),
+            Estimate::About {
+                p25,
+                p50,
+                p75,
+                rough_tasks,
+            } => {
+                self.known([*p25, *p50, *p75]);
+                self.rough_tasks = self.rough_tasks.max(*rough_tasks);
             }
             Estimate::AtLeast {
                 p25,
@@ -738,21 +959,40 @@ impl Rollup {
                 p75,
                 missing,
             } => {
-                self.sum = add(self.sum, &[*p25, *p50, *p75]);
-                self.known = true;
-                self.missing.extend(missing.iter().cloned());
+                self.known([*p25, *p50, *p75]);
+                missing.iter().for_each(|m| self.miss(m));
             }
             Estimate::NoEstimate { .. } | Estimate::NotEstimated => {
-                self.missing.push(name.to_string());
+                self.miss(name);
                 self.has_no_estimate = true;
             }
             Estimate::NotApplicable => {}
         }
     }
 
+    fn known(&mut self, quartiles: [u64; 3]) {
+        self.sum = add(self.sum, &quartiles);
+        self.known = true;
+    }
+
+    fn miss(&mut self, name: &str) {
+        if !self.missing.iter().any(|m| m == name) {
+            self.missing.push(name.to_string());
+        }
+    }
+
     fn part(self) -> Fact<Estimate> {
         let list = self.missing.join(", ");
         match (self.missing.is_empty(), self.known) {
+            (true, _) if self.rough_tasks > 0 => {
+                let [p25, p50, p75] = self.sum;
+                Fact::recorded(Estimate::About {
+                    p25,
+                    p50,
+                    p75,
+                    rough_tasks: self.rough_tasks,
+                })
+            }
             (true, _) => Fact::recorded(range(self.sum)),
             (false, true) => {
                 let [p25, p50, p75] = self.sum;
@@ -773,6 +1013,11 @@ impl Rollup {
     fn total(self) -> Total {
         let [low_s, _, high_s] = self.sum;
         match (self.missing.is_empty(), self.known) {
+            (true, _) if self.rough_tasks > 0 => Total::About {
+                low_s,
+                high_s,
+                rough_tasks: self.rough_tasks,
+            },
             (true, _) => Total::Range { low_s, high_s },
             (false, true) => Total::AtLeast {
                 low_s,
@@ -832,27 +1077,27 @@ fn expected_waiting(work: &Work<'_>, live_workers: u64, ratios: &[u64]) -> Expec
         waiting.estimate = no_estimate("no task history for the open tasks");
         return waiting;
     }
-    let critical = work.critical_path_quartiles();
+    let critical = path_quartiles(&work.critical_path);
     let remaining = work.remaining();
-    let work_wall: [u64; 3] =
-        std::array::from_fn(|q| critical[q].max(remaining[q].div_ceil(live_workers)));
-    let queue: [u64; 3] = std::array::from_fn(|q| work_wall[q] - critical[q]);
+    let queue: [u64; 3] = std::array::from_fn(|q| {
+        critical[q]
+            .max(remaining[q].div_ceil(live_workers))
+            .saturating_sub(critical[q])
+    });
     waiting.capacity_queue = Some(queue);
     let ratio = (ratios.len() >= MIN_PAST_RUNS)
         .then(|| replay::quartiles(ratios))
         .flatten();
     waiting.estimate = match ratio {
         Some(ratio) => {
-            let historical: [u64; 3] = std::array::from_fn(|q| scale(work_wall[q], ratio[q]));
+            let historical: [u64; 3] = std::array::from_fn(|q| scale(critical[q], ratio[q]));
             waiting.historical_wait = Some(historical);
-            let part = add(queue, &historical);
-            if thin > 0 {
-                at_least(part, EXPECTED_WAITING)
-            } else {
-                range(part)
-            }
+            work.qualified(
+                std::array::from_fn(|q| queue[q].max(historical[q])),
+                TASK_WORK,
+            )
         }
-        None if queue[1] > 0 => at_least(queue, EXPECTED_WAITING),
+        None if queue[1] > 0 => at_least(queue, WAITING_HISTORY),
         None => no_estimate("fewer than 3 past runs for waiting history"),
     };
     waiting
@@ -879,18 +1124,24 @@ fn wait_ratios(index: &Index<'_>, history: &ProjectHistory) -> Vec<u64> {
 }
 
 fn wait_ratio(run: &RunSnapshot, now: DateTime<Utc>) -> Option<u64> {
-    let last_work = run
+    let done: Vec<&TaskRow> = run
         .tasks
         .iter()
-        .filter(|t| t.is_work())
-        .filter_map(|t| t.finished_at)
-        .max()?;
+        .filter(|t| t.is_work() && t.status == "done")
+        .collect();
+    let last_work = done.iter().filter_map(|t| t.finished_at).max()?;
     let past = Index::new(run, &BoardParams::live(now));
-    let states = triage::sweep_window_states(&past, run.run.started_at, last_work);
-    let state = |name: &str| u128::from(states.get(name).copied().unwrap_or(0));
-    let working = state("working");
-    let waiting = state("waiting_on_operator") + state("cause_not_recorded");
-    (working > 0).then(|| ((waiting * RATIO_SCALE + working / 2) / working) as u64)
+    let estimates: Estimates<'_> = done
+        .iter()
+        .map(|t| {
+            let seconds = work_seconds(&past, t);
+            (t.task_id.as_str(), Some(TaskEstimate::firm([seconds; 3])))
+        })
+        .collect();
+    let critical = u128::from(path_quartiles(&checkin::critical_path(&past, &estimates))[1]);
+    let build = u128::from(replay::seconds(run.run.started_at, last_work));
+    let waiting = build.saturating_sub(critical);
+    (critical > 0).then(|| ((waiting * RATIO_SCALE + critical / 2) / critical) as u64)
 }
 
 fn tasks_left(open_tasks: u64) -> String {
@@ -911,9 +1162,10 @@ fn worker_hours(seconds: u64) -> String {
     }
 }
 
-fn wall(seconds: u64) -> String {
+pub fn duration_text(seconds: u64) -> String {
     let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
     match (hours, minutes) {
+        (0, 0) => format!("{seconds} s"),
         (0, minutes) => format!("{minutes} m"),
         (hours, 0) => format!("{hours} h"),
         (hours, minutes) => format!("{hours} h {minutes:02}"),

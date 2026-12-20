@@ -244,14 +244,18 @@ fn two_huge_open_tasks_keep_eight_small_done_tasks_far_from_80_percent() {
 }
 
 #[test]
-fn a_thin_history_open_task_turns_done_by_work_time_into_no_estimate() {
+fn an_open_task_without_persona_history_is_rough_and_keeps_the_percent() {
     let board = small_done_and_big_open(["big", "nobody"]).board();
     let parts = headline_parts(&board);
-    assert_eq!(parts[0], "no estimate (8/10 tasks)");
+    assert_eq!(
+        parts[0],
+        "about 21 % done by work time (8/10 tasks, 1 task rough)"
+    );
     assert_eq!(
         parts[1],
-        "2 tasks left, at least 5 worker-hours (1 no estimate)"
+        "2 tasks left, about 5.2 worker-hours (1 task rough)"
     );
+    assert_eq!(board["headline"]["done_by_work_time"]["status"], "about");
     assert_eq!(
         board["headline"]["done_by_work_time"]["target"],
         "checkin-card-3"
@@ -260,9 +264,29 @@ fn a_thin_history_open_task_turns_done_by_work_time_into_no_estimate() {
 }
 
 #[test]
-fn open_tasks_with_no_history_at_all_say_no_estimate_for_worker_hours() {
-    let board = small_done_and_big_open(["nobody", "nobody"]).board();
-    assert_eq!(headline_parts(&board)[1], "2 tasks left, no estimate");
+fn a_rough_open_task_makes_task_work_about_and_never_a_plain_range() {
+    let mut ledger = ledger();
+    ledger.three_past_runs();
+    one_running_one_queued(&mut ledger, true);
+    ledger.add("nobody", 500);
+    let ttl = ledger.board()["time_to_land"].clone();
+    assert_eq!(estimate_of(&ttl["task_work"])["status"], "about");
+    assert_eq!(estimate_of(&ttl["task_work"])["rough_tasks"], 1);
+    assert_eq!(ttl["total"]["status"], "about");
+    assert!(
+        ttl["text"]["total"].as_str().unwrap().ends_with("(1 task rough)"),
+        "{ttl}"
+    );
+}
+
+#[test]
+fn open_tasks_with_no_finished_task_anywhere_say_no_estimate() {
+    let mut ledger = ledger();
+    ledger.add("nobody", 100);
+    ledger.add("nobody", 100);
+    let parts = headline_parts(&ledger.board());
+    assert_eq!(parts[0], "no estimate (0/2 tasks)");
+    assert_eq!(parts[1], "2 tasks left, no estimate");
 }
 
 #[test]
@@ -287,22 +311,43 @@ fn a_local_only_run_with_3_past_runs_lands_in_a_full_range() {
     );
     assert_eq!(
         ttl["total"],
-        json!({ "status": "range", "low_s": 12450, "high_s": 15750 })
+        json!({ "status": "range", "low_s": 7500, "high_s": 9000 })
     );
 }
 
 #[test]
-fn expected_waiting_adds_the_capacity_queue_to_the_waiting_ratio_of_past_runs() {
+fn expected_waiting_is_the_larger_of_the_capacity_queue_and_the_waiting_ratio_of_past_runs() {
     let mut ledger = ledger();
     ledger.three_past_runs();
     one_running_one_queued(&mut ledger, true);
     let waiting = estimate_of(&ledger.board()["time_to_land"]["expected_waiting"]);
     assert_eq!(waiting["live_workers"], 1);
     assert_eq!(waiting["capacity_queue"], json!([3000, 3000, 3000]));
-    assert_eq!(waiting["historical_wait"], json!([4950, 6600, 8250]));
+    assert_eq!(waiting["historical_wait"], json!([2700, 3600, 4500]));
     assert_eq!(waiting["wait_reasons_recorded"], false);
     assert_eq!(waiting["source_label"], "from past runs");
-    assert_eq!(waiting["estimate"], range(7950, 9600, 11250));
+    assert_eq!(waiting["estimate"], range(3000, 3600, 4500));
+}
+
+fn past_run_of_2_serial_tasks_without_a_dependency(ledger: &mut Ledger, slug: &str, start: i64) {
+    let past = ledger.run_in(slug, start);
+    for n in 0..2 {
+        let task = ledger.add_in(&past, "dev", start);
+        ledger.finished(&task, start + n * 60, start + n * 60 + 60);
+    }
+    ledger.close(&past, start + 200);
+}
+
+#[test]
+fn build_time_that_the_critical_path_does_not_explain_is_waiting_even_while_a_worker_is_claimed()
+{
+    let mut ledger = ledger();
+    for (n, slug) in ["past-a", "past-b", "past-c"].iter().enumerate() {
+        past_run_of_2_serial_tasks_without_a_dependency(&mut ledger, slug, -3000 + n as i64 * 500);
+    }
+    one_running_one_queued(&mut ledger, true);
+    let waiting = estimate_of(&ledger.board()["time_to_land"]["expected_waiting"]);
+    assert_eq!(waiting["historical_wait"], json!([3600, 3600, 3600]));
 }
 
 #[test]
@@ -311,7 +356,11 @@ fn the_headline_formats_the_wall_time_to_land_and_links_to_the_breakdown() {
     ledger.three_past_runs();
     one_running_one_queued(&mut ledger, true);
     let board = ledger.board();
-    assert_eq!(headline_parts(&board)[2], "lands in 3 h 27 to 4 h 22");
+    assert_eq!(headline_parts(&board)[2], "lands in 2 h 05 to 2 h 30");
+    assert_eq!(
+        board["time_to_land"]["text"]["expected_waiting"],
+        "50 m to 1 h 15"
+    );
     assert_eq!(
         board["headline"]["lands_in"]["target"],
         "checkin-time-to-land"
@@ -347,11 +396,11 @@ fn a_pr_run_has_ci_and_merge_wait_not_recorded_and_lands_in_at_least() {
     assert_eq!(ttl["finish_tail"]["merge_wait"]["recorded"], false);
     assert_eq!(
         ttl["total"],
-        json!({ "status": "at_least", "low_s": 11850, "high_s": 15150, "missing": ["CI", "merge wait"] })
+        json!({ "status": "at_least", "low_s": 6900, "high_s": 8400, "missing": ["CI", "merge wait"] })
     );
     assert_eq!(
         headline_parts(&board)[2],
-        "lands in at least 3 h 17 to 4 h 12"
+        "lands in at least 1 h 55 to 2 h 20"
     );
 }
 
@@ -371,7 +420,7 @@ fn fewer_than_3_past_runs_give_no_gate_estimate_and_at_least_the_capacity_queue(
     );
     assert_eq!(
         estimate_of(&ttl["expected_waiting"])["estimate"],
-        json!({ "status": "at_least", "p25": 3000, "p50": 3000, "p75": 3000, "missing": ["expected waiting"] })
+        json!({ "status": "at_least", "p25": 3000, "p50": 3000, "p75": 3000, "missing": ["waiting history"] })
     );
 }
 
@@ -391,14 +440,19 @@ fn a_gate_that_runs_now_subtracts_its_elapsed_time_from_the_gate_estimate() {
     );
 }
 
-#[test]
-fn zero_open_tasks_wait_0_s_and_a_passing_gate_needs_no_more_gate_time() {
+fn all_tasks_done() -> Ledger {
     let mut ledger = ledger();
     ledger.three_past_runs();
     let task = ledger.add("dev", 500);
     ledger.finished(&task, 500, 560);
     ledger.gate(&ledger.run.clone(), 570, 575);
-    let ttl = ledger.board()["time_to_land"].clone();
+    ledger
+}
+
+#[test]
+fn zero_open_tasks_show_no_time_range_and_wait_for_the_run_to_close() {
+    let board = all_tasks_done().board();
+    let ttl = &board["time_to_land"];
     assert_eq!(estimate_of(&ttl["task_work"]), range(0, 0, 0));
     assert_eq!(estimate_of(&ttl["finish_tail"]["run_gate"]), range(0, 0, 0));
     assert_eq!(
@@ -407,8 +461,34 @@ fn zero_open_tasks_wait_0_s_and_a_passing_gate_needs_no_more_gate_time() {
     );
     assert_eq!(
         ttl["total"],
-        json!({ "status": "range", "low_s": 600, "high_s": 600 })
+        json!({ "status": "tasks_done", "waits_for": "run not closed yet" })
     );
+    assert_eq!(
+        board["headline"]["lands_in"]["text"],
+        "all tasks done · run not closed yet"
+    );
+}
+
+#[test]
+fn zero_open_tasks_on_a_pr_run_say_the_merge_is_not_recorded_yet() {
+    let ledger = all_tasks_done();
+    ledger.open_pr();
+    ledger.sql(
+        "UPDATE runs SET pr_number = 7 WHERE run_id = ?1",
+        &[&ledger.run.run_id],
+    );
+    assert_eq!(
+        ledger.board()["headline"]["lands_in"]["text"],
+        "all tasks done · PR open, merge not recorded yet"
+    );
+}
+
+#[test]
+fn a_merged_pr_run_says_merged() {
+    let ledger = all_tasks_done();
+    ledger.open_pr();
+    ledger.close(&ledger.run, 590);
+    assert_eq!(ledger.board()["headline"]["lands_in"]["text"], "merged");
 }
 
 #[test]
@@ -472,10 +552,10 @@ fn a_workspace_with_2_active_runs_sums_effort_and_takes_the_longer_landing() {
     let total = ledger.workspace()["workspace_total_headline"].clone();
     assert_eq!(
         total["text"],
-        "no estimate (0/3 tasks) · 3 tasks left, at least 1.8 worker-hours (1 no estimate) · lands in at least 3 h 27 to 4 h 22 · waits on you: 0 held (questions/gates not recorded yet)"
+        "about 0 % done by work time (0/3 tasks, 1 task rough) · 3 tasks left, about 2.8 worker-hours (1 task rough) · lands in at least 2 h 05 to 2 h 30 · waits on you: 0 held (questions/gates not recorded yet)"
     );
-    assert_eq!(total["lands_in"]["total"]["low_s"], 12450);
-    assert_eq!(total["lands_in"]["total"]["high_s"], 15750);
+    assert_eq!(total["lands_in"]["total"]["low_s"], 7500);
+    assert_eq!(total["lands_in"]["total"]["high_s"], 9000);
 }
 
 fn a_wide_task_beside_3_short_tasks_on_2_live_workers() -> Ledger {
@@ -531,18 +611,19 @@ fn each_part_of_the_time_to_land_is_ordered_when_the_queue_is_only_in_one_scenar
 }
 
 #[test]
-fn the_total_to_land_sums_each_scenario_and_not_the_ordered_parts() {
+fn the_total_to_land_adds_the_larger_of_queue_and_history_in_each_scenario() {
     let ttl = a_wide_task_beside_3_short_tasks_on_2_live_workers().board()["time_to_land"].clone();
     let waiting = estimate_of(&ttl["expected_waiting"]);
     let historical = triple(&waiting["historical_wait"]);
     let tail = triple(&estimate_of(&ttl["finish_tail"]["total"]));
-    let work_and_queue = [8400, 11400, 17700];
+    let (critical, queue) = ([6000, 11400, 17700], [2400, 0, 0]);
+    assert_eq!(historical, [2250, 8550, 19913]);
     assert_eq!(
         ttl["total"],
         json!({
             "status": "range",
-            "low_s": work_and_queue[0] + tail[0] + historical[0],
-            "high_s": work_and_queue[2] + tail[2] + historical[2],
+            "low_s": critical[0] + tail[0] + queue[0].max(historical[0]),
+            "high_s": critical[2] + tail[2] + queue[2].max(historical[2]),
         })
     );
 }

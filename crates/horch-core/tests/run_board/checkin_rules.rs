@@ -528,14 +528,54 @@ fn rule_3_level_5_falls_back_to_project_persona() {
 }
 
 #[test]
-fn rule_3_level_6_thin_history_gives_no_estimate() {
+fn rule_3_level_7_every_finished_task_of_the_run_gives_a_rough_estimate() {
     let mut ledger = ledger();
     done_history(&mut ledger, "dev", "feature", &[10, 20]);
+    done_history(&mut ledger, "ops", "docs", &[30]);
+    open_task(&mut ledger, "dev", "feature");
+    let left = time_left(&ledger);
+    assert_eq!(left["p50"], 20 * 60, "{left}");
+    assert_eq!(left["rough_count"], 1);
+    assert_eq!(left["thin_count"], 0);
+}
+
+#[test]
+fn rule_3_level_8_every_finished_task_of_a_past_run_gives_a_rough_estimate() {
+    let mut ledger = ledger_with_past_run(|ledger, past| {
+        let task = ledger.add_in(past, "past ops", "ops", -1900);
+        ledger.finished(&task, -1900, -1900 + 45);
+    });
+    open_task(&mut ledger, "dev", "feature");
+    let left = time_left(&ledger);
+    assert_eq!(left["p50"], 45 * 60, "{left}");
+    assert_eq!(left["rough_count"], 1);
+}
+
+#[test]
+fn rule_3_no_finished_task_anywhere_gives_no_estimate() {
+    let mut ledger = ledger();
     let open = open_task(&mut ledger, "dev", "feature");
     let left = time_left(&ledger);
     assert_eq!(left["status"], "no_estimate", "{left}");
     assert_eq!(left["thin_count"], 1);
     assert_eq!(left["tasks"], json!([open]));
+}
+
+#[test]
+fn rule_3_a_serial_chain_of_3_rough_tasks_beats_1_task_with_firm_history() {
+    let mut ledger = ledger();
+    done_history(&mut ledger, "dev", "feature", &[40, 40, 40]);
+    done_history(&mut ledger, "ops", "docs", &[20]);
+    open_task(&mut ledger, "dev", "feature");
+    let chain: Vec<String> = (0..3)
+        .map(|_| open_task(&mut ledger, "importer", "report"))
+        .collect();
+    ledger.block(&chain[1], &chain[0]);
+    ledger.block(&chain[2], &chain[1]);
+    let left = time_left(&ledger);
+    assert_eq!(left["tasks"], json!(chain), "{left}");
+    assert_eq!(left["rough_count"], 3);
+    assert_eq!(left["p50"], 3 * 40 * 60, "{left}");
 }
 
 #[test]
@@ -638,10 +678,12 @@ fn next_milestone_is_the_lowest_unfinished_wave() {
 }
 
 #[test]
-fn next_milestone_without_waves_is_all_tasks_done() {
+fn next_milestone_without_waves_counts_the_open_tasks() {
     let mut ledger = ledger();
     ledger.add("one", "dev", 0);
-    assert_eq!(ledger.checkin(None)["next_milestone"], "all tasks done");
+    assert_eq!(ledger.checkin(None)["next_milestone"], "1 open task done");
+    ledger.add("two", "dev", 0);
+    assert_eq!(ledger.checkin(None)["next_milestone"], "2 open tasks done");
 }
 
 #[test]

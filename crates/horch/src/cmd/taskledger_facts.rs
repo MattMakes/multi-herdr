@@ -6,7 +6,9 @@ use clap::{Args, ValueEnum};
 use horch_core::clock;
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger;
-use horch_core::telemetry::query::run_board::headline::{Estimate, TimeToLand};
+use horch_core::telemetry::query::run_board::headline::{
+    duration_text, estimate_text, Estimate, TimeToLand,
+};
 use horch_core::telemetry::query::run_board::triage::{HoursByState, Share, WentWell};
 use horch_core::telemetry::query::run_board::types::{
     BoardParams, BoardScope, Fact, RunBoard, StageLine, TriageVerdict,
@@ -170,7 +172,7 @@ fn triage(verdict: &TriageVerdict) -> Vec<String> {
                     "  {}. {}: {} ({}) - {}",
                     i + 1,
                     p.kind,
-                    duration(p.duration_s),
+                    duration_text(p.duration_s),
                     p.unit,
                     p.evidence
                 )
@@ -184,7 +186,7 @@ fn hours_by_state(hours: &HoursByState) -> String {
     let states: Vec<String> = hours
         .states
         .iter()
-        .map(|(state, seconds)| format!("{state} {}", fact(seconds, |s| duration(*s))))
+        .map(|(state, seconds)| format!("{state} {}", fact(seconds, |s| duration_text(*s))))
         .collect();
     format!("Hours by state: {}", states.join(" · "))
 }
@@ -211,7 +213,7 @@ fn contended_resources(board: &RunBoard) -> Vec<String> {
         format!(
             "  {}: waited {} · tasks {} · {}",
             r.path,
-            duration(r.wait_s),
+            duration_text(r.wait_s),
             task_labels(board, &r.tasks).join(", "),
             r.remedy
         )
@@ -239,7 +241,7 @@ fn serial_chains(board: &RunBoard) -> Vec<String> {
             "  {}: {} · cost {}",
             c.id,
             c.items.join(" -> "),
-            duration(c.cost_s)
+            duration_text(c.cost_s)
         )
     }));
     lines
@@ -258,17 +260,13 @@ fn not_recorded(reason: &str) -> String {
 
 fn estimate(estimate: &Estimate) -> String {
     match estimate {
-        Estimate::Range { p25, p75, .. } => span(*p25, *p75),
-        Estimate::AtLeast {
-            p25, p75, missing, ..
-        } => format!(
-            "at least {} (missing: {})",
-            span(*p25, *p75),
+        Estimate::AtLeast { missing, .. } => format!(
+            "{} (missing: {})",
+            estimate_text(estimate),
             missing.join(", ")
         ),
         Estimate::NoEstimate { reason } => format!("no estimate ({reason})"),
-        Estimate::NotApplicable => "not applicable".to_string(),
-        Estimate::NotEstimated => "not estimated".to_string(),
+        _ => estimate_text(estimate),
     }
 }
 
@@ -279,28 +277,16 @@ fn share(share: &Share) -> String {
     }
 }
 
-fn span(low_s: u64, high_s: u64) -> String {
-    format!("{} to {}", duration(low_s), duration(high_s))
-}
-
-fn duration(seconds: u64) -> String {
-    let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
-    match (hours, minutes) {
-        (0, m) => format!("{m} m"),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m:02}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::duration;
+    use super::duration_text;
 
     #[test]
     fn duration_reads_as_hours_and_2_digit_minutes() {
-        assert_eq!(duration(59), "0 m");
-        assert_eq!(duration(45 * 60), "45 m");
-        assert_eq!(duration(2 * 3600), "2 h");
-        assert_eq!(duration(2 * 3600 + 5 * 60), "2 h 05");
+        assert_eq!(duration_text(59), "59 s");
+        assert_eq!(duration_text(60), "1 m");
+        assert_eq!(duration_text(45 * 60 + 59), "45 m");
+        assert_eq!(duration_text(2 * 3600), "2 h");
+        assert_eq!(duration_text(2 * 3600 + 5 * 60), "2 h 05");
     }
 }

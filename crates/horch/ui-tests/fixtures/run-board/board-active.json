@@ -30,6 +30,7 @@
       "status": "known",
       "open_tasks": 2,
       "thin_open_count": 0,
+      "rough_open_count": 0,
       "open_p50_s": 2400
     },
     "lands_in": {
@@ -121,6 +122,15 @@
         "close wait",
         "expected waiting"
       ]
+    },
+    "text": {
+      "task_work": "30 m to 50 m",
+      "finish_tail": "no estimate",
+      "run_gate": "no estimate",
+      "ci": "not applicable",
+      "merge_wait": "no estimate",
+      "expected_waiting": "no estimate",
+      "total": "at least 30 m to 50 m"
     }
   },
   "stage_line": {
@@ -499,6 +509,7 @@
           "00000002-0000-4000-8000-000000000009"
         ],
         "thin_count": 0,
+        "rough_count": 0,
         "caveat": "assumes a free worker for every ready task"
       },
       "next_milestone": "wave 3 landed · 2 of 3 done",
