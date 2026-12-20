@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T15:30:00Z",
+  "run": {
+    "run_id": "run-id-run-board-demo",
+    "slug": "run-board-demo",
+    "title": null,
+    "status": "active",
+    "branch": "fleet/run-board-demo",
+    "workspace_id": "ws-demo",
+    "started_at": "2026-12-01T10:00:00Z",
+    "ended_at": null
+  },
+  "path": "src/skills.rs",
+  "scope": "run",
+  "tasks": [
+    {
+      "id": "00000002-0000-4000-8000-000000000003",
+      "label": "T-3",
+      "seq": 3,
+      "title": "Write skill alpha",
+      "persona": "rust-developer",
+      "changed_in_path": null,
+      "waited_on": []
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000004",
+      "label": "T-4",
+      "seq": 4,
+      "title": "Write skill beta",
+      "persona": "rust-developer",
+      "changed_in_path": null,
+      "waited_on": [
+        "00000002-0000-4000-8000-000000000003"
+      ]
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000005",
+      "label": "T-5",
+      "seq": 5,
+      "title": "Write skill gamma",
+      "persona": "rust-developer",
+      "changed_in_path": null,
+      "waited_on": [
+        "00000002-0000-4000-8000-000000000003",
+        "00000002-0000-4000-8000-000000000004"
+      ]
+    }
+  ],
+  "causes": [
+    {
+      "name": "shared_edit",
+      "evidence": "3 tasks own it; 3 open overlap pairs; 9000 s false wait",
+      "remedy": "Split the file, or run 1 task first."
+    }
+  ],
+  "remedy": "Split the file, or run 1 task first.",
+  "waited_on": [],
+  "hotspot": {
+    "recorded": true,
+    "value": {
+      "runs": 2,
+      "runs_touching": 2,
+      "tasks": 5,
+      "wait_s": 9000
+    }
+  }
+}

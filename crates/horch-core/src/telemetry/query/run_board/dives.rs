@@ -54,6 +54,7 @@ pub struct OwnUse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ResourceTask {
     pub id: String,
+    pub label: String,
     pub seq: i64,
     pub title: String,
     pub persona: Option<String>,
@@ -471,6 +472,7 @@ fn resource_tasks(index: &Index<'_>, path: &str, waits: &ResourceWaits) -> Vec<R
         .filter(|t| needs(index, &t.task_id, path))
         .map(|t| ResourceTask {
             id: t.task_id.clone(),
+            label: t.label(),
             seq: t.seq,
             title: t.title.clone(),
             persona: t.primary_persona.clone(),

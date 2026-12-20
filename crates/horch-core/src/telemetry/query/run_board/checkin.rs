@@ -37,6 +37,7 @@ pub struct NeedsYou {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HeldRow {
     pub id: String,
+    pub label: String,
     pub seq: i64,
     pub title: String,
     pub held_kind: HeldKind,
@@ -139,6 +140,7 @@ pub struct ActualAgainstEstimate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WhoRow {
     pub id: String,
+    pub label: String,
     pub title: String,
     pub state: Option<TaskState>,
     pub role: Option<String>,
@@ -252,6 +254,7 @@ fn needs_you(index: &Index<'_>) -> NeedsYou {
             let task = index.tasks.get(hold.id.as_str())?;
             let since = last_event_at(index, task, &HOLD_EVENTS).unwrap_or(task.created_at);
             Some(HeldRow {
+                label: task.label(),
                 seq: task.seq,
                 title: task.title.clone(),
                 held_kind: hold.held_kind,
@@ -582,6 +585,7 @@ fn group_row(index: &Index<'_>, group: &str) -> WhoRow {
         .unwrap_or_default();
     WhoRow {
         id: group.to_string(),
+        label: group.to_string(),
         title,
         state: None,
         role: None,
@@ -602,6 +606,7 @@ fn who_row(index: &Index<'_>, task: &TaskRow) -> WhoRow {
         .find(|e| e.kind == "progress");
     WhoRow {
         id: task.task_id.clone(),
+        label: task.label(),
         title: task.title.clone(),
         state: Some(state_of(index, &task.task_id)),
         role: worker.and_then(|w| w.role.clone()),

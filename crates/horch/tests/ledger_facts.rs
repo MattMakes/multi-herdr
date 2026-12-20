@@ -188,6 +188,46 @@ fn text_prints_the_headline_line_first_then_the_stage_line_and_time_to_land() {
     assert!(at[0] >= 2 && at[0] < at[1] && at[1] < at[2], "{text}");
 }
 
+fn seed_contended(world: &World) {
+    let store = Store::open(&world.db()).unwrap();
+    let run_id = store
+        .conn()
+        .query_row("SELECT run_id FROM runs WHERE slug = 'board'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap();
+    for (seq, claimed, ended) in [(2, "10:00", "11:00"), (3, "11:00", "12:00")] {
+        let task = format!("contended-task-uuid-{seq}");
+        store
+            .conn()
+            .execute_batch(&format!(
+                "INSERT INTO tasks (task_id, run_id, seq, title, task_file, primary_persona, claimable_by, kind,
+                    status, attempts, created_at, updated_at, finished_at)
+                 VALUES ('{task}', '{run_id}', {seq}, 'Edit lib {seq}', 'tickets/{seq}.md', 'dev', 'dev', 'work', 'done', 1,
+                    '2029-12-30T10:00:00Z', '2029-12-30T10:00:00Z', '2029-12-30T{ended}:00Z');
+                 INSERT INTO task_files (task_id, path, mode) VALUES ('{task}', 'src/lib.rs', 'own');
+                 INSERT INTO workers (worker_id, run_id, persona, host, task_id, attempt, status,
+                    claimed_at, ended_at)
+                 VALUES ('w-{seq}', '{run_id}', 'dev', 'local', '{task}', 1, 'done',
+                    '2029-12-30T{claimed}:00Z', '2029-12-30T{ended}:00Z');"
+            ))
+            .unwrap();
+    }
+}
+
+#[test]
+fn text_names_the_tasks_of_a_contended_resource_by_label_not_by_id() {
+    let world = World::seeded();
+    seed_contended(&world);
+    let text = world.facts_ok(&["--run", "board"]);
+    let line = text
+        .lines()
+        .find(|l| l.trim_start().starts_with("src/lib.rs:"))
+        .unwrap_or_else(|| panic!("no src/lib.rs resource line:\n{text}"));
+    assert!(line.contains("tasks T-2, T-3 ·"), "{line}");
+    assert!(!line.contains("contended-task-uuid"), "{line}");
+}
+
 #[test]
 fn json_matches_the_http_board_and_task_routes_byte_for_byte() {
     let world = World::seeded();

@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T15:30:00Z",
+  "run": {
+    "run_id": "run-id-run-board-demo",
+    "slug": "run-board-demo",
+    "title": null,
+    "status": "active",
+    "branch": "fleet/run-board-demo",
+    "workspace_id": "ws-demo",
+    "started_at": "2026-12-01T10:00:00Z",
+    "ended_at": null
+  },
+  "task": {
+    "id": "00000002-0000-4000-8000-000000000008",
+    "label": "T-8",
+    "seq": 8,
+    "title": "Wire the page",
+    "kind": "work",
+    "state": "running",
+    "persona": "rust-developer",
+    "wave": 3,
+    "batch": 0,
+    "column": "W3",
+    "reviews": [],
+    "blocked_by": [
+      "00000002-0000-4000-8000-000000000007"
+    ],
+    "own": [
+      "src/core.rs"
+    ],
+    "attempts": 2,
+    "summary_preview": null,
+    "record_id": "rec-00000002-0000-4000-8000-000000000008-2"
+  },
+  "trail": [
+    {
+      "at": "2026-12-01T10:00:00Z",
+      "kind": "ticket",
+      "text": "tickets/8.md"
+    },
+    {
+      "at": "2026-12-01T15:10:00Z",
+      "kind": "progress",
+      "text": "the page renders the board"
+    }
+  ],
+  "workers": [
+    {
+      "worker_id": "w-00000002-0000-4000-8000-000000000008-1",
+      "role": "rust-developer-1",
+      "attempt": 1,
+      "status": "incomplete",
+      "record_id": "rec-00000002-0000-4000-8000-000000000008-1",
+      "claimed_at": "2026-12-01T14:20:00Z",
+      "ended_at": "2026-12-01T15:00:00Z"
+    },
+    {
+      "worker_id": "w-00000002-0000-4000-8000-000000000008-2",
+      "role": "rust-developer-2",
+      "attempt": 2,
+      "status": "working",
+      "record_id": "rec-00000002-0000-4000-8000-000000000008-2",
+      "claimed_at": "2026-12-01T15:00:00Z",
+      "ended_at": null
+    }
+  ],
+  "steps": [],
+  "summary": null,
+  "timing": {
+    "wait_s": 15600,
+    "work_s": 4200,
+    "landing_s": 0
+  },
+  "worktree": null,
+  "waits": {
+    "recorded": true,
+    "value": {
+      "segments": [
+        {
+          "kind": "blocked_by",
+          "start": "2026-12-01T10:00:00Z",
+          "end": "2026-12-01T14:20:00Z",
+          "duration_s": 15600,
+          "holders": [
+            "00000002-0000-4000-8000-000000000007"
+          ]
+        }
+      ],
+      "ready_cause": {
+        "recorded": false,
+        "reason": "why a ready task waited for a worker is not recorded yet"
+      }
+    }
+  },
+  "changed_files": {
+    "recorded": false,
+    "reason": "the task has not landed"
+  },
+  "changed_total": null,
+  "own_use": {
+    "recorded": false,
+    "reason": "the task has not landed"
+  },
+  "conflicts": {
+    "recorded": false,
+    "reason": "landing conflict file names are not recorded yet"
+  },
+  "compactions": {
+    "recorded": false,
+    "reason": "compactions are not recorded in the task ledger yet"
+  },
+  "messages": {
+    "recorded": false,
+    "reason": "horch tell messages and answers are not recorded in the task ledger yet"
+  },
+  "estimate": {
+    "recorded": false,
+    "reason": "no Estimate line in tickets"
+  },
+  "files": [
+    {
+      "path": "tickets/8.md",
+      "kind": "ticket",
+      "task": "00000002-0000-4000-8000-000000000008",
+      "label": "ticket",
+      "has_snapshot": false
+    }
+  ]
+}

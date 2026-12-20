@@ -209,11 +209,23 @@ fn contended_resources(board: &RunBoard) -> Vec<String> {
             "  {}: waited {} · tasks {} · {}",
             r.path,
             duration(r.wait_s),
-            r.tasks.join(", "),
+            task_labels(board, &r.tasks).join(", "),
             r.remedy
         )
     }));
     lines
+}
+
+fn task_labels<'a>(board: &'a RunBoard, ids: &'a [String]) -> Vec<&'a str> {
+    ids.iter()
+        .map(|id| {
+            board
+                .tasks
+                .iter()
+                .find(|t| &t.id == id)
+                .map_or(id.as_str(), |t| t.label.as_str())
+        })
+        .collect()
 }
 
 fn serial_chains(board: &RunBoard) -> Vec<String> {

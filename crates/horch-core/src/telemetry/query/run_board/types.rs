@@ -126,6 +126,10 @@ impl TaskRow {
     pub fn is_work(&self) -> bool {
         self.kind == "work"
     }
+
+    pub fn label(&self) -> String {
+        format!("T-{}", self.seq)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -390,6 +394,7 @@ pub enum HeldKind {
 #[derive(Debug, Clone, Serialize)]
 pub struct BoardTask {
     pub id: String,
+    pub label: String,
     pub seq: i64,
     pub title: String,
     pub kind: String,

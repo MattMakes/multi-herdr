@@ -675,6 +675,7 @@ fn card_4_shows_each_running_task_with_its_worker_note_and_worktree() {
         rows,
         json!([{
             "id": task,
+            "label": short,
             "title": "solo",
             "state": "running",
             "role": format!("dev-{task}"),

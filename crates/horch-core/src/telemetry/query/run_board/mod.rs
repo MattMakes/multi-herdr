@@ -331,6 +331,7 @@ fn board_task(index: &Index<'_>, task: &TaskRow) -> BoardTask {
     let state = index.states.get(id).copied();
     BoardTask {
         id: task.task_id.clone(),
+        label: task.label(),
         seq: task.seq,
         title: task.title.clone(),
         kind: task.kind.clone(),
