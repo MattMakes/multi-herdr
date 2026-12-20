@@ -2,6 +2,7 @@ pub mod deliver;
 pub mod evidence;
 pub mod glob;
 pub mod injections;
+pub mod mirror;
 pub mod rule;
 pub mod select;
 pub mod store;

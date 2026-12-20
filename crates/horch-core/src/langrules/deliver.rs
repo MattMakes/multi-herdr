@@ -5,9 +5,11 @@ use anyhow::Result;
 
 use super::rule::{Rule, State};
 use super::select::{render, select, Scope};
+use super::mirror::{self, SyncReport};
 use super::store::Config;
 use super::{evidence, store};
 use crate::harness::capabilities::{Capabilities, RulesChannel};
+use crate::taskledger::git::Git;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Delivered {
@@ -56,6 +58,22 @@ pub fn native(caps: &Capabilities, setting_sources: Option<&[String]>, config: &
     caps.rules_channel == RulesChannel::NativeFiles
         && config.claude_mirror
         && setting_sources.is_none_or(|sources| sources.iter().any(|s| s == "project"))
+}
+
+pub fn sync_mirror(git: &Git, user_root: &Path, checkout: &Path) -> Result<Option<SyncReport>> {
+    let checkout = checkout
+        .canonicalize()
+        .unwrap_or_else(|_| checkout.to_path_buf());
+    let target = mirror_target(git.main_root(&checkout).as_deref(), &checkout);
+    let project_store = target.join(".fleet").join("rules");
+    if !store::load_config(user_root, Some(&project_store))?.claude_mirror {
+        return Ok(None);
+    }
+    let loaded = store::load(user_root, Some(&project_store));
+    let tracked = super::tracked_files(git, &target)?;
+    let scope = Scope::of_workspace(&tracked);
+    let selection = select(&loaded.rules, &BTreeMap::new(), &scope, None);
+    mirror::sync(git, &target, &selection.chosen).map(Some)
 }
 
 pub fn mirror_target(main_root: Option<&Path>, checkout: &Path) -> PathBuf {
@@ -146,5 +164,44 @@ mod tests {
         assert_eq!(mirror_target(Some(main), main), main);
         assert_eq!(mirror_target(Some(main), outside), outside);
         assert_eq!(mirror_target(None, inside), inside);
+    }
+
+    fn git_in(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+
+    fn rust_only_project(root: &Path) -> PathBuf {
+        let dir = root.join("project");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        git_in(&dir, &["init", "-q"]);
+        fs::write(dir.join("src/a.rs"), "fn a() {}\n").unwrap();
+        git_in(&dir, &["add", "src/a.rs"]);
+        dir
+    }
+
+    #[test]
+    fn sync_mirror_copies_only_the_rules_that_match_a_tracked_file() {
+        let home = tempfile::tempdir().unwrap();
+        let user = home.path().join("user");
+        write_rule(&user, "rust-a", "Rust.");
+        let python = fs::read_to_string(user.join("rust-a.md"))
+            .unwrap()
+            .replace("rust-a", "python-a")
+            .replace("language: rust", "language: python")
+            .replace("**/*.rs", "**/*.py");
+        fs::write(user.join("python-a.md"), python).unwrap();
+        let dir = rust_only_project(home.path());
+        let report = sync_mirror(&Git::new("git"), &user, &dir)
+            .unwrap()
+            .unwrap();
+        assert_eq!(report.written, ["rust-a"]);
+        assert!(dir.join(mirror::DIR).join("rust-a.md").exists());
+        assert!(!dir.join(mirror::DIR).join("python-a.md").exists());
     }
 }
