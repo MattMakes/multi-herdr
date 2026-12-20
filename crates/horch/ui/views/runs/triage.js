@@ -53,9 +53,10 @@ const recordedHours = rows => card('rb-triage-hours', HOURS_TITLE, `${fmtHours(t
 const hoursCard = hours => hours?.recorded === true ? recordedHours(stateRows(hours.value)) : unrecordedHours(hours);
 
 const amount = problem => `${(problem.duration_s / HOUR).toFixed(1)} ${esc(problem.unit)}`;
+const preventers = problem => `<span class="rb-why">Preventable by ${(problem.preventable_by ?? []).map(unblockerPill).join(' ')}</span>`;
 const problemText = problem =>
-  `<span class="rb-what">${esc(problem.title)}<span class="rb-why">${esc(problem.evidence)}</span></span>`
-  + `<span class="rb-v">${amount(problem)} ${(problem.preventable_by ?? []).map(unblockerPill).join(' ')}</span>`;
+  `<span class="rb-what">${esc(problem.title)}<span class="rb-why">${esc(problem.evidence)}</span>${preventers(problem)}</span>`
+  + `<span class="rb-v">${amount(problem)}</span>`;
 const linked = (target, inner) => `<button class="rb-linkable" data-action="run-dive" data-dive="${esc(target)}">${inner}</button>`;
 const rankRow = (inner, target) => `<li>${target ? linked(target, inner) : inner}</li>`;
 const problemRow = problem => rankRow(problemText(problem), problem.target);
@@ -85,14 +86,13 @@ function wellCard(well) {
 
 const CHECK_MARKS = new Map([[true, '<span class="rb-ok">yes</span>'], [false, '<span class="rb-bad">no</span>']]);
 const checkMark = value => CHECK_MARKS.get(value) ?? '<span class="meta">no check</span>';
-const NONE = '<span class="meta">-</span>';
-const flagged = (text, flag, highlight) => text ? `<strong${highlight} data-flag="${flag}">${esc(text)}</strong>` : NONE;
-const clipCell = inner => `<td class="rb-clip">${inner}</td>`;
+const flagged = (text, flag, highlight) => text ? `<span class="rb-why"><strong${highlight} data-flag="${flag}">${esc(text)}</strong></span>` : '';
 const endedRow = row =>
-  `<tr><td>${diveButton(`task:${row.task}`, row.task)}</td><td class="rb-clip" title="${esc(row.summary_preview)}">${esc(row.summary_preview)}</td>`
-  + `${clipCell(flagged(row.not_done, 'not-done', ' class="rb-bad"'))}${clipCell(flagged(row.gotcha, 'gotcha', ''))}<td>${checkMark(row.check_first_pass)}</td></tr>`;
-const ENDED_HEAD = '<thead><tr><th>task</th><th>DONE summary (120 chars)</th><th>not done</th><th>gotcha</th><th>check on round 1</th></tr></thead>';
-const endedTable = rows => `<div class="rb-table-box"><table class="rb-table">${ENDED_HEAD}<tbody>${rows.map(endedRow).join('')}</tbody></table></div>`;
+  `<tr><td>${diveButton(`task:${row.task}`, row.task)}</td><td class="rb-wrap">${esc(row.summary_preview)}`
+  + `${flagged(row.not_done, 'not-done', ' class="rb-bad"')}${flagged(row.gotcha, 'gotcha', '')}</td><td>${checkMark(row.check_first_pass)}</td></tr>`;
+const ENDED_COLUMNS = '<colgroup><col width="64"><col><col width="80"></colgroup>';
+const ENDED_HEAD = '<thead><tr><th>task</th><th>DONE summary</th><th>1st check</th></tr></thead>';
+const endedTable = rows => `<div class="rb-table-box"><table class="rb-table">${ENDED_COLUMNS}${ENDED_HEAD}<tbody>${rows.map(endedRow).join('')}</tbody></table></div>`;
 
 const withCheck = rows => rows.filter(row => typeof row.check_first_pass === 'boolean');
 const endedSay = rows =>

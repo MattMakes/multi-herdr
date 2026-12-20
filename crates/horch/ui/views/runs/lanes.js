@@ -6,8 +6,9 @@ const HEAD = 200;
 const X0 = HEAD + 8;
 const X1 = WIDTH - 8;
 const GAP_PX = 24;
-const AXIS_TOP = 40;
-const LANE_TOP = 48;
+const AXIS_TOP = 46;
+const LANE_TOP = 54;
+const CHAR_PX = 6.1;
 const ROW = 10;
 const ROW_GAP = 4;
 const LANE_PAD = 6;
@@ -15,7 +16,7 @@ const LANE_MIN = 36;
 const BOTTOM_PAD = 8;
 const NAME_CHARS = 30;
 const MILESTONE_CHARS = 24;
-const MILESTONE_ROWS = [{ line: 6, text: 16 }, { line: 20, text: 30 }];
+const MILESTONE_ROWS = [{ line: 4, text: 13 }, { line: 18, text: 27 }];
 const WAIT_FILLS = { blocked_by: 'rb-fill-dep', own_overlap: 'rb-fill-own', exclusive: 'rb-fill-excl', shared_checkout: 'rb-fill-checkout', no_worker: 'rb-fill-noworker' };
 const KIND_FILLS = { work: 'rb-fill-work', land: 'rb-fill-landing-seg' };
 const LEGEND = [
@@ -45,8 +46,8 @@ function diagram(data, milestones, chain) {
   const scale = timeScale(ms(data.start), ms(data.end), gaps);
   const placed = placeLanes(data.lanes, scale);
   const backdrop = gaps.map(idleColumn(placed.height, scale)).join('') + milestones.map(milestoneMark(scale, placed.height)).join('');
-  return `<svg class="rb-svg" viewBox="0 0 ${WIDTH} ${placed.height}" role="group" aria-label="Timeline lanes">${HATCH}${backdrop}`
-    + `${placed.lanes.map(laneMarkup(scale, new Set(chain))).join('')}${chainEdges(chain, placed.rows, scale)}</svg>`;
+  return `<div class="chart-scroll"><svg class="rb-svg" viewBox="0 0 ${WIDTH} ${placed.height}" role="group" aria-label="Timeline lanes">${HATCH}${backdrop}`
+    + `${placed.lanes.map(laneMarkup(scale, new Set(chain))).join('')}${chainEdges(chain, placed.rows, scale)}</svg></div>`;
 }
 
 const ms = text => Date.parse(text);
@@ -155,12 +156,14 @@ const idleColumn = (height, scale) => gap => {
 };
 
 const shortMilestone = label => label.length > MILESTONE_CHARS ? `${label.slice(0, MILESTONE_CHARS - 1)}…` : label;
-const milestoneTip = milestone => `${milestone.label}\n${milestone.at}`;
+const fitsRight = (x, label) => x + 3 + label.length * CHAR_PX <= WIDTH;
+const labelPlace = (x, label) => fitsRight(x, label) ? `x="${x + 3}"` : `x="${x - 3}" text-anchor="end"`;
+const milestoneTip =milestone => `${milestone.label}\n${milestone.at}`;
 const milestoneMark = (scale, height) => (milestone, index) => {
   const [x, row] = [scale(milestone.at).toFixed(2), MILESTONE_ROWS[index % 2]];
   return `<g tabindex="0" data-tip="${esc(milestoneTip(milestone))}" aria-label="${esc(milestoneTip(milestone))}">`
     + `<line class="rb-ms-line" x1="${x}" x2="${x}" y1="${row.line}" y2="${height - 4}"></line>`
-    + `<text x="${x}" y="${row.text}" class="rb-label-ink">${esc(shortMilestone(milestone.label))}</text></g>`;
+    + `<text ${labelPlace(Number(x), shortMilestone(milestone.label))} y="${row.text}" class="rb-label-ink">${esc(shortMilestone(milestone.label))}</text></g>`;
 };
 
 const curve = (x1, y1, x2, y2) => `M${x1.toFixed(2)},${y1} C${(x1 + 30).toFixed(2)},${y1} ${(x2 - 30).toFixed(2)},${y2} ${x2.toFixed(2)},${y2}`;
