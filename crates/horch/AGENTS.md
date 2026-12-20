@@ -15,6 +15,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `ui/`: the telemetry web page, in plain ES modules and CSS with no build step
 - `review-ui/`: the review page, in plain ES modules and CSS with no build step
 - `ui-tests/`: the `node --test` suites of the page's modules, 1 `<module>.test.mjs` per area
+- `ui-tests/fixtures/run-board/`: the real JSON of each Run Board route. `crates/horch-core/tests/run_board/ui_fixture.rs` writes it with `HORCH_BLESS=1` and fails when a route sends other JSON. A `Runs` view test renders from it and calls `assertCleanRender` of `ui-tests/runs-real-shape.test.mjs`
 - `tests/`: integration tests that run the real binary, and `tests/oracles/` for `horch skills` and `horch sessions` output
 - The domain logic belongs to `crates/horch-core`. Keep this crate thin
 
