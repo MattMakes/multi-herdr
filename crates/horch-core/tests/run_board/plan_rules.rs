@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use chrono::{DateTime, Duration, Utc};
 use horch_core::telemetry::query::run_board::plan::{
     full_map, on_the_board, plan_verdict, BoxKind, CauseTag, ChangedFiles, ContendedResource,
@@ -455,15 +453,14 @@ fn chains_sharing_no_path_count_as_plain_and_the_longest_chain_is_kept() {
     assert_eq!(verdict.longest_chain, vec![run.id(1), run.id(2), run.id(3)]);
 }
 
-#[test]
-fn a_dense_dag_stops_at_the_expansion_cap_and_keeps_the_top_100_chains() {
+fn dense_dag(own: impl Fn(i64) -> String) -> Run {
     let mut run = run("dense");
     let width = 3;
     let layers = 12;
     for layer in 0..layers {
         for column in 0..width {
             let seq = layer * width + column + 1;
-            run.plain(seq, &["x.rs"], 0, (layer * 10, layer * 10 + 10));
+            run.plain(seq, &[&own(seq)], 0, (layer * 10, layer * 10 + 10));
             if layer > 0 {
                 for blocker in 0..width {
                     run.block(seq, (layer - 1) * width + blocker + 1);
@@ -471,13 +468,31 @@ fn a_dense_dag_stops_at_the_expansion_cap_and_keeps_the_top_100_chains() {
             }
         }
     }
+    run
+}
 
-    let started = Instant::now();
+#[test]
+fn a_dense_dag_stops_at_the_expansion_cap_and_keeps_the_top_100_chains() {
+    let run = dense_dag(|_| "x.rs".into());
+
     let verdict = run.verdict();
 
     assert_eq!(verdict.chains.len(), 100);
     assert_eq!(verdict.chains[99].id, "chain:99");
-    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_dense_dag_of_531441_paths_counts_fewer_than_10000_plain_chains() {
+    let run = dense_dag(|seq| format!("f{seq}.rs"));
+
+    let verdict = run.verdict();
+
+    assert!(verdict.chains.is_empty());
+    assert!(
+        (100..10_000).contains(&verdict.plain_chains),
+        "{}",
+        verdict.plain_chains
+    );
 }
 
 fn treemap_run() -> Run {

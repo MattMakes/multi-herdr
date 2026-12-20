@@ -280,6 +280,35 @@ fn an_empty_run_still_prints_its_headline_first() {
 }
 
 #[test]
+fn work_prints_the_time_and_the_work_of_1_board_query_instead_of_the_board() {
+    let world = World::seeded();
+    let work: Value = serde_json::from_str(&world.facts_ok(&["--run", "board", "--work"])).unwrap();
+    let keys: Vec<&str> = work
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys, ["elapsed_ms", "rows_read", "sweep_steps"]);
+    assert!(work["elapsed_ms"].is_u64(), "{work}");
+    assert!(work["rows_read"].as_u64().unwrap() > 0, "{work}");
+    assert!(work["sweep_steps"].as_u64().unwrap() > 0, "{work}");
+}
+
+#[test]
+fn work_refuses_the_json_and_task_flags() {
+    let world = World::seeded();
+    assert!(!world
+        .facts(&["--run", "board", "--work", "--json"])
+        .status
+        .success());
+    assert!(!world
+        .facts(&["--run", "board", "--work", "--task", "T-1"])
+        .status
+        .success());
+}
+
+#[test]
 fn an_unknown_run_exits_non_zero_and_names_the_run() {
     let world = World::seeded();
     let out = world.facts(&["--run", "nope"]);
