@@ -1911,6 +1911,11 @@
       "budget_exempt": "clean-room engine package under engine/"
     },
     {
+      "name": "humanize-code",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "improve-codebase-architecture",
       "copied_files": [
         "HTML-REPORT.md",

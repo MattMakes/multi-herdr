@@ -1,0 +1,154 @@
+schema_version: 1
+skill: humanize-code
+source_digest: "sha256:5757a837ceae977d3d92bec445346e0edba5c61f77135856a3f44f18b3b34a50"
+kind: procedure
+category: rust
+intent: >-
+  Make 1 Rust file easier for a human to read by functional decomposition:
+  a shape sweep nominates unify, split, flag, entangled and pass-through
+  candidates, an evidence sweep adds git history and effect relations and a
+  reading, the worker judges 1 outcome per candidate (leave and flag for the
+  human are good outcomes), names the refactoring, makes the smallest edit,
+  verifies with build, tests, a new sweep and the guard, and writes a
+  decision log.
+triggers:
+  - phrase: "make a Rust file easier to read"
+    when: "1 Rust source file is hard for a human to read and must be decomposed"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "merge duplicate functions or split a function with 2 jobs"
+    when: "similar functions may be 1 function, or 1 function may hold 2 jobs"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "remove a flag argument or a forwarding function"
+    when: "a bool parameter selects a behavior, or a function only forwards a call"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "read a humanize-code report"
+    when: "a report section, a reading or an evidence id must be understood"
+    depth: 1
+    source: {file: references/measurements.md, section: [Readings, How to read a report]}
+  - phrase: "a guard row got worse"
+    when: "humanize_code.py guard exits 1"
+    depth: 1
+    source: {file: references/measurements.md, section: Guard rows}
+  - phrase: "pure core and effectful edge in Rust"
+    when: "the edit must choose the shape of the new Rust code"
+    depth: 1
+    source: {file: references/functional-rules.md}
+  - phrase: "humanize-code decision log"
+    when: "the run must record 1 outcome per candidate"
+    depth: 1
+    source: {file: references/decision-log.md}
+skill_links:
+  - type: depends_on
+    target: code-standard
+    class: gating
+    reason: "code-standard holds the code rules that every edit of this skill follows."
+  - type: composes_with
+    target: characterization-tests
+    when: ["the tests of the project do not cover the target file"]
+    reason: "characterization-tests pins the behavior before the edit."
+  - type: similar_to
+    target: complexity-sweep
+    reason: "complexity-sweep lowers per-function complexity; humanize-code decides merges and splits from shape and history."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Resolve the scripts, choose the target and keep a copy of it."
+    entry_conditions: ["a Rust file must become easier to read"]
+    exit_conditions: ["the target and scope are named and before.rs exists"]
+    steps:
+      - id: setup
+        when: "the skill starts"
+        do: "Resolve the script folder with horch skills path humanize-code and choose a work folder that git does not track."
+        check: "humanize_code.py --help lists scan, sweep1, sweep2, report and guard"
+        source: {file: SKILL.md, section: Setup}
+      - id: scope
+        when: "the script folder is resolved"
+        do: "Name 1 target file and the scope folders; run scan when no target is given; copy the target to $WORK/before.rs."
+        check: "$WORK/before.rs exists and equals the target file"
+        needs: [setup]
+        source: {file: SKILL.md, section: 1. Scope}
+  - id: measure
+    type: ACQUIRE
+    goal: "Measure shape, then history and effects."
+    entry_conditions: ["before.rs exists"]
+    exit_conditions: ["report.md exists and was read"]
+    steps:
+      - id: first-sweep
+        when: "the target is copied"
+        do: "Run humanize_code.py sweep1 on the target and the scope."
+        check: "sweep1.json has a candidates list"
+        needs: [scope]
+        source: {file: SKILL.md, section: "2. First sweep: shape"}
+      - id: second-sweep
+        when: "sweep1.json exists and the target is not edited yet"
+        do: "Run sweep2 with the git root, then report; read the whole report with references/measurements.md."
+        check: "the report header states the commits read and any cut by --max-commits"
+        needs: [first-sweep]
+        source: {file: SKILL.md, section: "3. Second sweep: evidence"}
+  - id: decide
+    type: REASON
+    goal: "Choose 1 outcome per candidate from evidence, not from similar text."
+    entry_conditions: ["the report is read"]
+    exit_conditions: ["each candidate has 1 outcome and each edit has a refactoring name"]
+    steps:
+      - id: judge
+        when: "the report is read"
+        do: "In report order, choose extract fully, extract core, split, leave and record why, or flag for the human; name the refactoring before each edit."
+        check: "each candidate has 1 outcome and each edit outcome names a refactoring"
+        needs: [second-sweep]
+        source: {file: SKILL.md, section: [Rules, 4. Judge]}
+  - id: change
+    type: ACT
+    goal: "Make the smallest edit that fits each chosen outcome."
+    entry_conditions: ["outcomes are chosen"]
+    exit_conditions: ["the target file holds the edits"]
+    steps:
+      - id: edit
+        when: "at least 1 outcome is an edit"
+        do: "Make the smallest change that fits now, shaped by references/functional-rules.md; edit only the target file."
+        check: "the diff touches only the target file"
+        needs: [judge]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 5. Edit}
+  - id: verify
+    type: VERIFY
+    goal: "Prove behavior is kept and the shape improved."
+    entry_conditions: ["the edit is made"]
+    exit_conditions: ["build and tests pass and each worse guard row has a decision"]
+    steps:
+      - id: build-and-test
+        when: "the target file changed"
+        do: "Build and type-check the project and run the tests that cover the file; never edit a test to make it pass."
+        check: "the build and the tests exit 0"
+        needs: [edit]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 6. Verify}
+      - id: re-sweep-and-guard
+        when: "the build and the tests pass"
+        do: "Run sweep1 again and guard with before.rs; for each worse row keep the change with a reason or undo it."
+        check: "each edited candidate is gone or has a new reading, and each worse row has a decision"
+        needs: [build-and-test]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 6. Verify}
+  - id: report
+    type: FINALIZE
+    goal: "Record every decision with its evidence."
+    entry_conditions: ["the candidates are judged"]
+    exit_conditions: ["the decision log is written"]
+    steps:
+      - id: decision-log
+        when: "every candidate has an outcome and the verification is done"
+        do: "Write the decision log from references/decision-log.md with 1 row per candidate, the guard rows and the file paths."
+        check: "the log has 1 row per candidate of sweep2.json and each reason cites an evidence id"
+        needs: [judge]
+        source: {file: SKILL.md, section: 7. Report}
+findings:
+  - code: conflict
+    severity: low
+    detail: "The young-twin rule text says no history evidence, but scripts/sweep_two.py also gives young-twin to a unify pair with different effects and more shared commits than separate ones."

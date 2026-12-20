@@ -20,7 +20,7 @@ inherit_plugins: false
 # seams when a pin cannot be written, tdd for a decided behavior change,
 # mutation-testing to prove a pin can fail.
 skills: [change-impact-map, characterization-tests, safe-swap, code-standard]
-available_skills: [seams-and-dependency-breaking, tdd, mutation-testing, book-pragmatic-programmer, book-refactoring-patterns, book-clean-code]
+available_skills: [seams-and-dependency-breaking, tdd, mutation-testing, humanize-code, book-pragmatic-programmer, book-refactoring-patterns, book-clean-code]
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
@@ -34,6 +34,7 @@ skill_links:
   safe-swap: {class: gating, when: [{ticket_keyword: refactor}, {ticket_keyword: replace}], note: "part 3: change the code while every pin stays green"}
   tdd: {class: gating, when: [{ticket_keyword: test}, {event: a decided behavior change}], note: "write the new behavior test first"}
   mutation-testing: {class: gating, when: [{event: prove a pin can fail}], note: "trust a test only after a deliberate break"}
+  humanize-code: {class: gating, when: [{ticket_keyword: humanize}, {ticket_keyword: readable}], note: "measure 1 Rust file, judge each candidate, edit, verify"}
   book-refactoring-patterns: {class: informational, when: [{ticket_keyword: smell}, {ticket_keyword: refactor}]}
   book-pragmatic-programmer: {class: informational, when: [{ticket_keyword: duplication}, {ticket_keyword: coupling}]}
   book-clean-code: {class: informational, when: [{ticket_keyword: readability}, {ticket_keyword: clean}]}
