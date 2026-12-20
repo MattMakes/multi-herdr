@@ -603,7 +603,10 @@ fn resource_dive_leaves_a_blocked_by_wait_out_of_who_waited_on_whom() {
     let dive = ledger.resource("lib.rs", BoardScope::Run);
 
     assert_eq!(dive["waited_on"], json!([]));
-    assert_eq!(strings(&dive["tasks"][1]["waited_on"]), Vec::<String>::new());
+    assert_eq!(
+        strings(&dive["tasks"][1]["waited_on"]),
+        Vec::<String>::new()
+    );
     assert_eq!(recorded(&dive["hotspot"])["wait_s"], json!(0));
 }
 
@@ -829,7 +832,12 @@ fn a_fan_out_group_never_spans_2_queue_batches() {
     ledger.task(1, "Port module 1", 0, &[]);
     ledger.task(2, "Port module 2", 10, &[]);
     ledger.task(3, "Port module 3", 30, &[]);
-    for (seq, title) in [(4, "Write docs"), (5, "Fix lint"), (6, "Tune gate"), (7, "Add flag")] {
+    for (seq, title) in [
+        (4, "Write docs"),
+        (5, "Fix lint"),
+        (6, "Tune gate"),
+        (7, "Add flag"),
+    ] {
         ledger.task(seq, title, 26 + seq, &[]);
     }
 

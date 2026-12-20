@@ -8,8 +8,7 @@ use super::replay::{paths_overlap, seconds};
 use super::types::{
     AllowedFile, BoardParams, BoardScope, ChainDive, DiveStep, DiveWorker, Fact, FanOutGroup,
     ProjectHistory, ResourceDive, RunSnapshot, TaskDive, TaskRow, TaskState, TrailItem, WaitKind,
-    WaitSegment,
-    SCHEMA_VERSION,
+    WaitSegment, SCHEMA_VERSION,
 };
 use super::{board_task, facts, header, Index};
 
@@ -418,7 +417,11 @@ impl ResourceWaits {
             let Fact::Recorded { value } = facts::fact_task_wait_reasons(index, task) else {
                 continue;
             };
-            for segment in value.segments.iter().filter(|s| s.kind == WaitKind::OwnOverlap) {
+            for segment in value
+                .segments
+                .iter()
+                .filter(|s| s.kind == WaitKind::OwnOverlap)
+            {
                 edges.extend(segment_edges(index, &task.task_id, segment, path));
             }
         }
