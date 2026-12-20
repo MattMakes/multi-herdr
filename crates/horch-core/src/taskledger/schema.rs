@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use super::model::*;
 
-pub const VERSION: i64 = 13;
+pub const VERSION: i64 = 14;
 
 fn native(expr: &str) -> String {
     format!("CHECK (origin = 'import' OR ({expr}))")
@@ -407,6 +407,9 @@ ALTER TABLE worktrees_v5 RENAME TO worktrees;"
 const V6: &str = "ALTER TABLE worktrees ADD COLUMN bytes INTEGER;
              ALTER TABLE worktrees ADD COLUMN bytes_measured_at TEXT;";
 
+const V7_WORK_KIND: &str =
+    "CHECK (work_kind IN ('feature', 'quality', 'refactor', 'security', 'docs', 'report'))";
+
 fn v7() -> String {
     format!(
         "ALTER TABLE tasks ADD COLUMN work_kind TEXT {work_kind};
@@ -451,7 +454,7 @@ CREATE TABLE session_records (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX session_records_by_slug ON session_records(slug);",
-        work_kind = WorkKind::check("work_kind"),
+        work_kind = V7_WORK_KIND,
         review_mode = ReviewMode::check("review_mode"),
         event = OutboxEvent::check("event"),
     )
@@ -487,6 +490,36 @@ fn v13() -> String {
     format!(
         "ALTER TABLE tasks ADD COLUMN category TEXT {};",
         crate::skill_graph::Category::check("category")
+    )
+}
+
+fn v14() -> String {
+    let columns = "task_id, run_id, seq, title, task_file, issue_url, spec_ref, primary_persona, \
+        fallback_persona, claimable_by, fallback_reason, phase, parallel, priority, wave, \
+        worktree_mode, land_check, kind, parent_task_id, status, attempts, current_worker_id, \
+        summary, origin, import_raw_id, created_at, updated_at, finished_at, held_reason, \
+        attempt_floor, work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills, \
+        category";
+    let table = tasks_table()
+        .replace("CREATE TABLE tasks (", "CREATE TABLE tasks_v14 (")
+        .replace(
+            "\n    finished_at TEXT,\n",
+            &format!(
+                "\n    finished_at TEXT,\n    held_reason TEXT,\n    attempt_floor INTEGER NOT NULL DEFAULT 0,\n    \
+                 work_kind TEXT {work_kind},\n    review_mode TEXT {review_mode},\n    ticket_snapshot TEXT,\n    \
+                 ticket_sha TEXT,\n    check_none INTEGER NOT NULL DEFAULT 0 CHECK (check_none IN (0, 1)),\n    \
+                 skills TEXT NOT NULL DEFAULT '[]',\n    category TEXT {category},\n",
+                work_kind = WorkKind::check("work_kind"),
+                review_mode = ReviewMode::check("review_mode"),
+                category = crate::skill_graph::Category::check("category"),
+            ),
+        );
+    format!(
+        "ALTER TABLE runs ADD COLUMN memory_enabled INTEGER NOT NULL DEFAULT 0 CHECK (memory_enabled IN (0, 1));
+{table}
+INSERT INTO tasks_v14 ({columns}) SELECT {columns} FROM tasks;
+DROP TABLE tasks;
+ALTER TABLE tasks_v14 RENAME TO tasks;"
     )
 }
 
@@ -784,6 +817,17 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
     if current < 13 {
         tx.execute_batch(&v13())
             .context("adding the category of a task")?;
+    }
+    if current < 14 {
+        tx.execute_batch(&v14())
+            .context("adding run memory and the creative work kind")?;
+        let broken: i64 =
+            tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })?;
+        if broken > 0 {
+            bail!("the version 14 migration left {broken} rows with a broken reference");
+        }
     }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()?;
@@ -1261,6 +1305,7 @@ mod v7_tests {
             V11.into(),
             v12(),
             v13(),
+            v14(),
         ];
         assert_eq!(steps.len() as i64, VERSION, "add the new step here");
         for sql in &steps[..version as usize] {
@@ -1347,6 +1392,103 @@ mod v7_tests {
 }
 
 #[cfg(test)]
+mod v14_tests {
+    use super::*;
+
+    fn version_13_ledger() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        let steps = [
+            v1(),
+            V2.into(),
+            V3.into(),
+            V4.into(),
+            v5(),
+            V6.into(),
+            v7(),
+            v8(),
+            V9.into(),
+            V10.into(),
+            V11.into(),
+            v12(),
+            v13(),
+        ];
+        for sql in &steps {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 13).unwrap();
+        conn.execute_batch(
+            "INSERT INTO projects VALUES ('p', '/r', 'now');
+             INSERT INTO runs (run_id, project_id, slug, status, started_at)
+                VALUES ('r1', 'p', 's', 'active', 'now');
+             INSERT INTO tasks (task_id, run_id, seq, title, task_file, primary_persona,
+                claimable_by, status, created_at, updated_at, work_kind, review_mode, skills,
+                category)
+                VALUES ('t1', 'r1', 1, 'A', 'a.md', 'opus', '[]', 'queued', 'now', 'now',
+                'feature', 'none', '[\"tdd\"]', 'rust'),
+                ('t2', 'r1', 2, 'B', 'b.md', 'opus', '[]', 'queued', 'now', 'now',
+                'docs', NULL, '[]', NULL);
+             INSERT INTO skill_steps (task_id, attempt, skill_id, step_id, status, recorded_at)
+                VALUES ('t1', 1, 'tdd', 'red', 'done', 'now');
+             INSERT INTO task_deps VALUES ('t2', 't1');
+             INSERT INTO task_files VALUES ('t1', 'src/a.rs', 'own');
+             INSERT INTO workers (worker_id, run_id, persona, host, status, task_id)
+                VALUES ('w1', 'r1', 'opus', 'h', 'working', 't1');
+             INSERT INTO task_steps (task_id, worker_id, seq, name, status)
+                VALUES ('t1', 'w1', 1, 'check', 'passed');",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn count(conn: &Connection, sql: &str) -> i64 {
+        conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn migrate_from_version_13_adds_memory_and_accepts_the_creative_kind() {
+        let mut conn = version_13_ledger();
+        migrate(&mut conn).unwrap();
+        assert_eq!(count(&conn, "PRAGMA user_version"), 14);
+        assert_eq!(count(&conn, "SELECT memory_enabled FROM runs"), 0);
+        assert_eq!(count(&conn, "SELECT count(*) FROM tasks"), 2);
+        assert_eq!(count(&conn, "SELECT count(*) FROM task_deps"), 1);
+        assert_eq!(count(&conn, "SELECT count(*) FROM task_files"), 1);
+        assert_eq!(count(&conn, "SELECT count(*) FROM task_steps"), 1);
+        assert_eq!(count(&conn, "SELECT count(*) FROM skill_steps"), 1);
+        assert_eq!(
+            count(&conn, "SELECT count(*) FROM pragma_foreign_key_check"),
+            0
+        );
+        let kept: (String, String, String, String) = conn
+            .query_row(
+                "SELECT work_kind, review_mode, skills, category FROM tasks WHERE task_id = 't1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            kept,
+            (
+                "feature".into(),
+                "none".into(),
+                "[\"tdd\"]".into(),
+                "rust".into()
+            )
+        );
+        conn.execute(
+            "INSERT INTO tasks (task_id, run_id, seq, title, task_file, primary_persona,
+                claimable_by, status, created_at, updated_at, work_kind)
+             VALUES ('t3', 'r1', 3, 'C', 'c.md', 'opus', '[]', 'queued', 'now', 'now', 'creative')",
+            [],
+        )
+        .unwrap();
+        assert!(conn
+            .execute("UPDATE runs SET memory_enabled = 2 WHERE run_id = 'r1'", [])
+            .is_err());
+    }
+}
+
+#[cfg(test)]
 mod category_tests {
     use super::v7_tests::file_at;
     use super::*;
@@ -1373,7 +1515,7 @@ mod category_tests {
 
     #[test]
     fn fu_b04_version_12_migrates_to_13_with_a_checked_nullable_category() {
-        assert_eq!(VERSION, 13);
+        assert_eq!(VERSION, 14);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ledger.sqlite3");
         version_12_file_with_a_task(&path);

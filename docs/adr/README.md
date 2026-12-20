@@ -258,6 +258,11 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0160](0160-the-telemetry-collector-holds-its-lock-for-its-whole-life.md) The telemetry collector holds its lock for its whole life
 - [0161](0161-undelivered-lines-wait-as-durable-mail-for-a-courier.md) Undelivered lines wait as durable mail for a courier
 
+## Fleet memory
+
+- [0232](0232-memory-is-opt-in-per-fleet-session-and-separate-from-the-skill-graph.md) Memory is opt-in per fleet session and separate from the skill graph
+- [0233](0233-a-memory-is-never-recalled-without-operator-approval-and-never-deleted.md) A memory is never recalled without operator approval and never deleted
+
 ## Installer, docs sync, marketplace and CI
 
 - [0162](0162-git-children-select-their-repository-only-by-the-c-directory.md) Git children select their repository only by the -C directory

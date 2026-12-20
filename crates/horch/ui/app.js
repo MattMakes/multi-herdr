@@ -10,13 +10,15 @@ import teammates from './views/teammates.js';
 import sessions from './views/sessions.js';
 import explore from './views/explore.js';
 import system from './views/system.js';
+import memory from './views/memory.js';
 import skillGraph from './views/skill-graph.js';
 import sessionDrawer from './drawers/session.js';
 import teammateDrawer from './drawers/teammate.js';
+import memoryDrawer from './drawers/memory.js';
 
-const VIEW_MODULES = { overview, agents, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph };
-const DRAWERS = { session: sessionDrawer, teammate: teammateDrawer };
-const DRAWER_TITLES = { session: 'Session detail', teammate: 'Teammate' };
+const VIEW_MODULES = { overview, agents, pools, teammates, sessions, explore, memory, system, 'skill-graph': skillGraph };
+const DRAWERS = { session: sessionDrawer, teammate: teammateDrawer, memory: memoryDrawer };
+const DRAWER_TITLES = { session: 'Session detail', teammate: 'Teammate', memory: 'Memory detail' };
 const THEME_KEY = 'horch.telemetry.theme';
 const STATUS_TEXT = { live: 'collector live', reconnecting: 'reconnecting…', disconnected: 'disconnected' };
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -53,7 +55,8 @@ function toggleTheme(app) {
 const ctxSetFilter = (app, key, value) => crossFilter(app, [[key, value]]);
 const ctxSession = (app, id, back) => openDrawer(app, { type: 'session', id, back });
 const ctxTeammate = (app, name) => openDrawer(app, { type: 'teammate', id: name });
-const ctxDialog = (app, html) => app.dialogs.openModal(html);
+const ctxMemory = (app, id) => openDrawer(app, { type: 'memory', id: String(id) });
+const ctxDialog =(app, html) => app.dialogs.openModal(html);
 const ctxToast = (app, message, options) => app.dialogs.toast(message, options);
 const withSettings = (state, pairs) => pairs.reduce((s, [k, v]) => model.setSetting(s, k, v), state);
 const ctxSettings = (app, pairs) => commit(app, withSettings(app.state, pairs));
@@ -70,6 +73,7 @@ function contextActions(app) {
     navigate: ctxNavigate.bind(null, app),
     openSession: ctxSession.bind(null, app),
     openTeammate: ctxTeammate.bind(null, app),
+    openMemory: ctxMemory.bind(null, app),
     openDialog: ctxDialog.bind(null, app),
     toast: ctxToast.bind(null, app),
     refresh: reload.bind(null, app)
@@ -435,6 +439,7 @@ const HANDLERS = [
   ['sort', sortTable],
   ['expand', expandTable],
   ['teammateDrawer', (app, element) => openDrawer(app, { type: 'teammate', id: element.dataset.teammateDrawer })],
+  ['memoryDrawer', (app, element) => ctxMemory(app, element.dataset.memoryDrawer)],
   ['session', (app, element) => openDrawer(app, { type: 'session', id: element.dataset.session, back: backFrom(app, element) })],
   ['filter', filterFrom]
 ];

@@ -136,6 +136,8 @@ pub struct Teammate {
     pub compact_window: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compact_at: Option<u64>,
+    #[serde(default)]
+    pub creative: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<Category>,
     #[serde(skip)]
@@ -192,6 +194,7 @@ impl Default for Teammate {
             harness_defaults: Vec::new(),
             compact_window: None,
             compact_at: None,
+            creative: false,
             categories: Vec::new(),
             persona: String::new(),
         }
@@ -568,6 +571,7 @@ pub(crate) mod testing {
             }],
             compact_window: Some(if on { 100_000 } else { 200_000 }),
             compact_at: Some(if on { 80_000 } else { 160_000 }),
+            creative: on,
             categories: if on {
                 vec![Category::Rust, Category::Backend]
             } else {
@@ -604,7 +608,7 @@ mod tests {
             horch_access, spawn_only, mcp_servers, mcp_config_files, args, env,
             trains_on_input, first_instruction, system_prompt, system_prompt_text, fallbacks,
             offer_when, skills_when, skill_links, requires, harness_defaults, compact_window,
-            compact_at, categories,
+            compact_at, categories, creative,
         );
         let defaulted: Vec<&str> = rows.iter().filter(|r| !r.2).map(|r| r.0).collect();
         assert!(defaulted.is_empty(), "set to the default: {defaulted:?}");
@@ -612,6 +616,29 @@ mod tests {
         assert!(lost.is_empty(), "lost in the JSON round trip: {lost:?}");
         assert!(!sent.persona.is_empty());
         assert_eq!(back.persona, "", "the persona does not cross JSON");
+    }
+
+    const CREATIVE: [&str; 9] = [
+        "astra-creative",
+        "fable-creative",
+        "opus-creative",
+        "design-critic",
+        "design-director",
+        "designer",
+        "one-page-design",
+        "visual-prototyper",
+        "sonnet-sketch",
+    ];
+
+    #[test]
+    fn the_creative_teammates_are_flagged_and_the_others_are_not() {
+        let roster = crate::roster::Roster::builtin().unwrap();
+        for name in CREATIVE {
+            assert!(roster.get(name).unwrap().creative, "{name} is not creative");
+        }
+        for name in ["rust-developer", "backend-developer", "sonnet"] {
+            assert!(!roster.get(name).unwrap().creative, "{name} is creative");
+        }
     }
 }
 

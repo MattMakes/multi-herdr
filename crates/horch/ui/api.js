@@ -63,6 +63,7 @@ const graphRoutes = get => ({
 
 const routes = (get, post) => ({
   ...listRoutes(get), ...graphRoutes(get), snapshot: snapshotRoute(get), agents: agentsRoute(get), session: sessionRoute(get),
+  memory: (params, signal) => get('memory', params, signal), memoryDetail: (id, signal) => get('memory/detail', { id }, signal),
   override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh'), focus: postRoute(post, 'focus')
 });
 

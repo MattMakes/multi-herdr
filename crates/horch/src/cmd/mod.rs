@@ -12,6 +12,7 @@ pub mod install;
 pub mod layoutcmd;
 pub mod mail;
 pub mod marketplacecmd;
+pub mod memory;
 pub mod messaging;
 pub mod mode;
 pub mod quotacmd;

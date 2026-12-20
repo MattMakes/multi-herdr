@@ -74,6 +74,7 @@ ledger_enum!(
         Security = "security",
         Docs = "docs",
         Report = "report",
+        Creative = "creative",
     }
 );
 

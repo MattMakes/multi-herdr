@@ -78,6 +78,7 @@ pub fn merge(original: &Teammate, fallback: &Teammate) -> Teammate {
     m.operator_skills = original.operator_skills.clone();
     m.generic = original.generic;
     m.offered = original.offered;
+    m.creative = original.creative;
     m.first_instruction = original.first_instruction.clone();
     if fallback.agent == HarnessKind::Claude {
         m.system_prompt = original.system_prompt.clone();
@@ -679,7 +680,7 @@ mod bal_tables {
             Requested: [
                 name, brief_description, generic, offered, base, effort, skills, available_skills,
                 operator_skills, phase, first_instruction, system_prompt, system_prompt_text,
-                fallbacks, categories, persona,
+                fallbacks, categories, creative, persona,
             ],
             Fallback: [
                 agent, model, subagent_model, inherit_plugins, plugin_dirs, permission_mode, tools,

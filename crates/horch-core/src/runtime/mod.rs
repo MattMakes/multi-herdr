@@ -8,6 +8,8 @@ pub mod process;
 
 pub use backend::{Backend, BackendError};
 pub use bins::{BinOverrides, HarnessBins};
-pub use context::{EnvSource, Inherited, MapEnv, ProcessEnv, RuntimeContext, Settings, WorkerEnv};
+pub use context::{
+    EnvSource, Inherited, MapEnv, ProcessEnv, RuntimeContext, Settings, WorkerEnv, MEMORY_ENV,
+};
 pub use fault::Faults;
 pub use paths::Paths;

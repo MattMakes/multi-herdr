@@ -42,6 +42,12 @@ fn phases_of(kind: WorkKind) -> &'static [Phase] {
         WorkKind::Feature | WorkKind::Refactor | WorkKind::Docs => &[Phase::Implementation],
         WorkKind::Quality | WorkKind::Security => &[Phase::Implementation, Phase::Validation],
         WorkKind::Report => &[Phase::Research, Phase::Plan],
+        WorkKind::Creative => &[
+            Phase::Research,
+            Phase::Plan,
+            Phase::Implementation,
+            Phase::Validation,
+        ],
     }
 }
 

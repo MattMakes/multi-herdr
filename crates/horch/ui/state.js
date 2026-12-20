@@ -11,6 +11,7 @@ export const VIEWS = [
   ['teammates', 'Teammates'],
   ['sessions', 'Sessions'],
   ['explore', 'Explore'],
+  ['memory', 'Memory'],
   ['system', 'System'],
   ['skill-graph', 'Skill Graph']
 ];
@@ -133,7 +134,7 @@ export function brushShift([from, to], direction, domain) {
   return [from + shift, to + shift];
 }
 
-const VIEW_KEYS = { o: 'overview', a: 'agents', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system', S: 'system' };
+const VIEW_KEYS = { o: 'overview', a: 'agents', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', m: 'memory', y: 'system', S: 'system' };
 const PLAIN_KEYS = { '/': 'focus-filters', r: 'refresh', '?': 'help' };
 const NONE = Object.freeze({ action: null, pending: false });
 

@@ -148,6 +148,17 @@ pub struct Settings {
     pub telemetry_port: Option<u16>,
     pub browser_bin: Option<PathBuf>,
     pub invoked_by: Option<String>,
+    pub memory: Option<bool>,
+}
+
+pub const MEMORY_ENV: &str = "HORCH_MEMORY";
+
+fn memory_choice(raw: Option<&str>) -> Option<bool> {
+    match raw?.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -390,6 +401,7 @@ impl RuntimeContext {
                 .and_then(|port| port.parse::<u16>().ok()),
             browser_bin: nonempty_path(env, "HORCH_BROWSER_BIN"),
             invoked_by: nonempty("HORCH_INVOKED_BY"),
+            memory: memory_choice(env.var(MEMORY_ENV).as_deref()),
         };
 
         Ok(RuntimeContext {
@@ -629,6 +641,27 @@ mod tests {
         assert!(ctx.settings.faults.is_empty());
         assert_eq!(ctx.inherited, Inherited::default());
         assert_eq!(ctx.worker, None);
+    }
+
+    #[test]
+    fn horch_memory_parses_strictly() {
+        let parse = |value: Option<&str>| {
+            let env = match value {
+                Some(v) => full_env().with(MEMORY_ENV, v),
+                None => full_env(),
+            };
+            RuntimeContext::from_env(&env).unwrap().settings.memory
+        };
+        for on in ["1", "true", "yes", "on", "ON", " True "] {
+            assert_eq!(parse(Some(on)), Some(true), "{on:?}");
+        }
+        for off in ["0", "false", "no", "off", "OFF", " False "] {
+            assert_eq!(parse(Some(off)), Some(false), "{off:?}");
+        }
+        for unknown in ["", "  ", "maybe", "2"] {
+            assert_eq!(parse(Some(unknown)), None, "{unknown:?}");
+        }
+        assert_eq!(parse(None), None);
     }
 
     #[test]

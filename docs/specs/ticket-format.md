@@ -20,7 +20,7 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 ```
 <!-- horch-ticket: 1 -->
 **Persona:** primary `<teammate>`, fallback `<teammate>` · **Parallel:** yes|no
-**Kind:** feature|quality|refactor|security|docs|report
+**Kind:** feature|quality|refactor|security|docs|report|creative
 **Category:** <category>           (optional, 1 of the 16 category words)
 **Review:** none|light|full
 **Check:** `<command>`            (or the word none, meaning "this ticket has no check")
@@ -32,8 +32,8 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 - `horch-ticket` is the format version. The parser refuses a version it does not know, instead of
   misreading it.
 - `Persona`: the primary is required. The fallback is optional. `Parallel` defaults to `yes`.
-- `Kind` sets the default `Review`: `feature`, `docs` and `report` give `none`. `quality`,
-  `refactor` and `security` give `full`. An explicit `Review` wins.
+- `Kind` sets the default `Review`: `feature`, `docs`, `report` and `creative` give `none`.
+  `quality`, `refactor` and `security` give `full`. An explicit `Review` wins.
 - `Category`: 1 of `godot`, `unreal`, `blender`, `apple`, `video`, `ddd`, `rust`, `backend`,
   `web`, `design`, `art`, `game-design`, `audio`, `product`, `fleet`, `general`. `add-map` and
   `add-map --dry-run` refuse any other word. When the line is absent, the task takes the category
