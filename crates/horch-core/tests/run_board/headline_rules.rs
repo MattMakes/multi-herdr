@@ -274,7 +274,10 @@ fn a_rough_open_task_makes_task_work_about_and_never_a_plain_range() {
     assert_eq!(estimate_of(&ttl["task_work"])["rough_tasks"], 1);
     assert_eq!(ttl["total"]["status"], "about");
     assert!(
-        ttl["text"]["total"].as_str().unwrap().ends_with("(1 task rough)"),
+        ttl["text"]["total"]
+            .as_str()
+            .unwrap()
+            .ends_with("(1 task rough)"),
         "{ttl}"
     );
 }
@@ -339,8 +342,7 @@ fn past_run_of_2_serial_tasks_without_a_dependency(ledger: &mut Ledger, slug: &s
 }
 
 #[test]
-fn build_time_that_the_critical_path_does_not_explain_is_waiting_even_while_a_worker_is_claimed()
-{
+fn build_time_that_the_critical_path_does_not_explain_is_waiting_even_while_a_worker_is_claimed() {
     let mut ledger = ledger();
     for (n, slug) in ["past-a", "past-b", "past-c"].iter().enumerate() {
         past_run_of_2_serial_tasks_without_a_dependency(&mut ledger, slug, -3000 + n as i64 * 500);
@@ -480,6 +482,111 @@ fn zero_open_tasks_on_a_pr_run_say_the_merge_is_not_recorded_yet() {
     assert_eq!(
         ledger.board()["headline"]["lands_in"]["text"],
         "all tasks done · PR open, merge not recorded yet"
+    );
+}
+
+fn all_tasks_done_without_a_gate(past_runs: bool) -> Ledger {
+    let mut ledger = ledger();
+    if past_runs {
+        ledger.three_past_runs();
+    }
+    let task = ledger.add("dev", 500);
+    ledger.finished(&task, 500, 560);
+    ledger
+}
+
+#[test]
+fn zero_open_tasks_without_a_passed_gate_say_the_run_gate_has_not_run_and_give_its_range() {
+    let board = all_tasks_done_without_a_gate(true).board();
+    assert_eq!(
+        board["time_to_land"]["total"],
+        json!({ "status": "run_gate_not_run", "gate": { "status": "range", "low_s": 300, "high_s": 300 } })
+    );
+    assert_eq!(
+        board["headline"]["lands_in"]["text"],
+        "all tasks done · run gate not run yet, lands in 5 m"
+    );
+}
+
+#[test]
+fn a_pr_run_with_an_open_pr_and_no_passed_gate_does_not_say_only_pr_open() {
+    let ledger = all_tasks_done_without_a_gate(true);
+    ledger.open_pr();
+    ledger.sql(
+        "UPDATE runs SET pr_number = 7 WHERE run_id = ?1",
+        &[&ledger.run.run_id],
+    );
+    assert_eq!(
+        ledger.board()["time_to_land"]["text"]["total"],
+        "all tasks done · run gate not run yet, lands in 5 m"
+    );
+}
+
+#[test]
+fn a_gate_not_run_without_past_runs_has_no_estimate_for_its_time() {
+    let board = all_tasks_done_without_a_gate(false).board();
+    assert_eq!(
+        board["headline"]["lands_in"]["text"],
+        "all tasks done · run gate not run yet, lands in: no estimate"
+    );
+}
+
+fn three_done_and_one_running_past_its_estimate() -> Ledger {
+    let mut ledger = ledger();
+    for n in 0..3 {
+        let done = ledger.add("dev", n);
+        ledger.finished(&done, n * 10, n * 10 + 10);
+    }
+    let open = ledger.add("dev", 100);
+    ledger.running(&open, 500);
+    ledger
+}
+
+#[test]
+fn an_open_task_caps_the_percent_at_99_and_its_zero_time_left_reads_under_1_m() {
+    let board = three_done_and_one_running_past_its_estimate().board();
+    let parts = headline_parts(&board);
+    assert_eq!(parts[0], "99 % done by work time (3/4 tasks)");
+    assert_eq!(parts[1], "1 task left, under 1 m");
+    assert_eq!(board["headline"]["done_by_work_time"]["pct"], 99);
+}
+
+#[test]
+fn the_workspace_total_caps_the_percent_at_99_while_a_task_is_open() {
+    let mut ledger = three_done_and_one_running_past_its_estimate();
+    let other = ledger.run_in("other", 10);
+    let task = ledger.add_in(&other, "dev", 20);
+    ledger.finished(&task, 20, 30);
+    let total = ledger.workspace()["workspace_total_headline"].clone();
+    assert_eq!(total["done_by_work_time"]["pct"], 99);
+    assert_eq!(total["left"]["text"], "1 task left, under 1 m");
+}
+
+#[test]
+fn a_workspace_whose_runs_are_all_done_says_all_tasks_done_and_never_no_estimate() {
+    let mut ledger = all_tasks_done();
+    let other = ledger.run_in("other", 10);
+    let task = ledger.add_in(&other, "dev", 20);
+    ledger.finished(&task, 20, 30);
+    ledger.gate(&other, 40, 45);
+    let total = ledger.workspace()["workspace_total_headline"].clone();
+    assert_eq!(
+        total["lands_in"]["text"],
+        "all tasks done · run not closed yet"
+    );
+}
+
+#[test]
+fn a_workspace_total_takes_the_run_furthest_from_landing_when_all_tasks_are_done() {
+    let mut ledger = all_tasks_done_without_a_gate(true);
+    let other = ledger.run_in("other", 10);
+    let task = ledger.add_in(&other, "dev", 20);
+    ledger.finished(&task, 20, 30);
+    ledger.gate(&other, 40, 45);
+    let total = ledger.workspace()["workspace_total_headline"].clone();
+    assert_eq!(
+        total["lands_in"]["text"],
+        "all tasks done · run gate not run yet, lands in 5 m"
     );
 }
 

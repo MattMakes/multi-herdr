@@ -28,6 +28,10 @@ const CLOSE_WAIT: &str = "close wait";
 const EXPECTED_WAITING: &str = "expected waiting";
 const WAITING_HISTORY: &str = "waiting history";
 const NOT_RECORDED_YET: &str = "not recorded yet";
+const PR_NOT_OPENED: &str = "PR not opened yet";
+const PR_OPEN: &str = "PR open, merge not recorded yet";
+const RUN_NOT_CLOSED: &str = "run not closed yet";
+const FURTHEST_FROM_LANDING_FIRST: [&str; 3] = [PR_NOT_OPENED, PR_OPEN, RUN_NOT_CLOSED];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Headline {
@@ -173,6 +177,9 @@ pub enum Total {
         missing: Vec<String>,
     },
     NotEstimated,
+    RunGateNotRun {
+        gate: Box<Total>,
+    },
     TasksDone {
         waits_for: &'static str,
     },
@@ -287,7 +294,10 @@ impl Effort {
             ),
             (Some(pct), rough) => (
                 PartStatus::About,
-                format!("about {pct} % done by work time ({count}, {})", rough_tasks(rough)),
+                format!(
+                    "about {pct} % done by work time ({count}, {})",
+                    rough_tasks(rough)
+                ),
             ),
         };
         DoneByWorkTime {
@@ -311,13 +321,14 @@ impl Effort {
             None
         } else {
             let rounded = (u128::from(self.done_work_s) * 200 + denominator) / (2 * denominator);
-            Some(rounded.min(100) as u8)
+            Some(rounded.min(99) as u8)
         }
     }
 
     fn left(&self) -> Left {
         let tasks = tasks_left(self.open_tasks);
         let hours = worker_hours(self.open_p50_s);
+        let about = about_worker_time(self.open_p50_s);
         let (status, text) = if self.open_tasks == 0 {
             (PartStatus::Known, tasks)
         } else if self.thin_open_count == self.open_tasks {
@@ -333,13 +344,10 @@ impl Effort {
         } else if self.rough_open_count > 0 {
             (
                 PartStatus::About,
-                format!(
-                    "{tasks}, about {hours} ({})",
-                    rough_tasks(self.rough_open_count)
-                ),
+                format!("{tasks}, {about} ({})", rough_tasks(self.rough_open_count)),
             )
         } else {
-            (PartStatus::Known, format!("{tasks}, about {hours}"))
+            (PartStatus::Known, format!("{tasks}, {about}"))
         };
         Left {
             text,
@@ -376,15 +384,8 @@ impl Left {
 
 impl LandsIn {
     fn new(total: Total, local_only: bool) -> LandsIn {
-        let text = match &total {
-            Total::Range { .. } | Total::About { .. } | Total::AtLeast { .. } => {
-                format!("lands in {}", total_text(&total, local_only))
-            }
-            Total::NoEstimate { .. } => "lands in: no estimate".to_string(),
-            _ => total_text(&total, local_only),
-        };
         LandsIn {
-            text,
+            text: lands_in_text(&total, local_only),
             target: TIME_TO_LAND_TABLE,
             total,
         }
@@ -430,22 +431,51 @@ fn recorded_len<T>(fact: &Fact<Vec<T>>) -> Option<u64> {
 struct ParallelTotal {
     bound: Option<(u64, u64)>,
     partial: bool,
-    unlanded: bool,
     rough_tasks: u64,
     missing: BTreeSet<String>,
 }
 
 fn parallel_total<'a>(totals: impl Iterator<Item = &'a Total>) -> Total {
+    let unlanded: Vec<&Total> = totals.filter(|t| **t != Total::Landed).collect();
+    if unlanded.is_empty() {
+        return Total::Landed;
+    }
+    if let Some(done) = all_tasks_done(&unlanded) {
+        return done;
+    }
     let mut acc = ParallelTotal::default();
-    for total in totals {
+    for total in unlanded {
         acc.add(total);
     }
     acc.total()
 }
 
+fn all_tasks_done(totals: &[&Total]) -> Option<Total> {
+    let mut gates = Vec::new();
+    let mut waits = Vec::new();
+    for total in totals {
+        match total {
+            Total::RunGateNotRun { gate } => gates.push(gate.as_ref()),
+            Total::TasksDone { waits_for } => waits.push(*waits_for),
+            _ => return None,
+        }
+    }
+    if gates.is_empty() {
+        let waits_for = waits
+            .into_iter()
+            .min_by_key(|w| FURTHEST_FROM_LANDING_FIRST.iter().position(|f| f == w))?;
+        return Some(Total::TasksDone { waits_for });
+    }
+    Some(Total::RunGateNotRun {
+        gate: Box::new(parallel_total(gates.into_iter())),
+    })
+}
+
 impl ParallelTotal {
     fn add(&mut self, total: &Total) {
-        self.unlanded |= *total != Total::Landed;
+        if let Total::RunGateNotRun { gate } = total {
+            return self.add(gate);
+        }
         let (known, gaps) = match total {
             Total::Range { low_s, high_s } => (Some((*low_s, *high_s)), None),
             Total::About {
@@ -463,7 +493,7 @@ impl ParallelTotal {
             } => (Some((*low_s, *high_s)), Some(missing.as_slice())),
             Total::NoEstimate { missing } => (None, Some(missing.as_slice())),
             Total::NotEstimated | Total::Abandoned => (None, Some(&[][..])),
-            Total::TasksDone { .. } | Total::Landed => (None, None),
+            Total::TasksDone { .. } | Total::Landed | Total::RunGateNotRun { .. } => (None, None),
         };
         if let Some(gaps) = gaps {
             self.partial = true;
@@ -480,7 +510,6 @@ impl ParallelTotal {
     fn total(self) -> Total {
         let missing: Vec<String> = self.missing.into_iter().collect();
         match self.bound {
-            _ if !self.unlanded => Total::Landed,
             None => Total::NoEstimate { missing },
             Some((low_s, high_s)) if self.partial => Total::AtLeast {
                 low_s,
@@ -542,7 +571,11 @@ impl<'a> Work<'a> {
     }
 
     fn rough_open_count(&self) -> u64 {
-        self.estimates.values().flatten().filter(|e| e.rough).count() as u64
+        self.estimates
+            .values()
+            .flatten()
+            .filter(|e| e.rough)
+            .count() as u64
     }
 
     fn remaining(&self) -> [u64; 3] {
@@ -643,9 +676,14 @@ fn time_to_land(
     let merge_name = merge_wait_name(run.is_local_only());
     let waiting = Fact::recorded(expected_waiting.estimate.clone());
     let total = match work.open_tasks() {
-        0 => Total::TasksDone {
-            waits_for: waits_for(run),
-        },
+        0 => pending_gate(&finish_tail.run_gate).map_or_else(
+            || Total::TasksDone {
+                waits_for: waits_for(run),
+            },
+            |gate| Total::RunGateNotRun {
+                gate: Box::new(gate),
+            },
+        ),
         _ => roll_up(&[
             (TASK_WORK, &task_work),
             (RUN_GATE, &finish_tail.run_gate),
@@ -672,11 +710,28 @@ fn time_to_land(
     }
 }
 
+fn pending_gate(run_gate: &Fact<Estimate>) -> Option<Total> {
+    match run_gate {
+        Fact::Recorded {
+            value: Estimate::NotApplicable | Estimate::Range { p75: 0, .. },
+        } => None,
+        Fact::Recorded {
+            value: Estimate::Range { p25, p75, .. },
+        } => Some(Total::Range {
+            low_s: *p25,
+            high_s: *p75,
+        }),
+        _ => Some(Total::NoEstimate {
+            missing: vec![RUN_GATE.to_string()],
+        }),
+    }
+}
+
 fn waits_for(run: &RunRow) -> &'static str {
     match (run.is_local_only(), run.pr_number) {
-        (true, _) => "run not closed yet",
-        (false, Some(_)) => "PR open, merge not recorded yet",
-        (false, None) => "PR not opened yet",
+        (true, _) => RUN_NOT_CLOSED,
+        (false, Some(_)) => PR_OPEN,
+        (false, None) => PR_NOT_OPENED,
     }
 }
 
@@ -727,8 +782,22 @@ pub fn estimate_text(estimate: &Estimate) -> String {
     }
 }
 
+fn lands_in_text(total: &Total, local_only: bool) -> String {
+    match total {
+        Total::Range { .. } | Total::About { .. } | Total::AtLeast { .. } => {
+            format!("lands in {}", total_text(total, local_only))
+        }
+        Total::NoEstimate { .. } => "lands in: no estimate".to_string(),
+        _ => total_text(total, local_only),
+    }
+}
+
 fn total_text(total: &Total, local_only: bool) -> String {
     match total {
+        Total::RunGateNotRun { gate } => format!(
+            "all tasks done{PART_SEPARATOR}run gate not run yet, {}",
+            lands_in_text(gate, local_only)
+        ),
         Total::Range { low_s, high_s } => span(*low_s, *high_s),
         Total::About {
             low_s,
@@ -1148,6 +1217,13 @@ fn tasks_left(open_tasks: u64) -> String {
     match open_tasks {
         1 => "1 task left".to_string(),
         n => format!("{n} tasks left"),
+    }
+}
+
+fn about_worker_time(seconds: u64) -> String {
+    match seconds {
+        0 => "under 1 m".to_string(),
+        _ => format!("about {}", worker_hours(seconds)),
     }
 }
 
