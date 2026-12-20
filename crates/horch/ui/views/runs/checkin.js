@@ -1,4 +1,4 @@
-import { copyButton, diveButton, esc, fmtSeconds, fromPastRuns, jumpButton, notEstimated, notRecorded, renderFact, unblockerPill } from './format.js';
+import { breakablePath, copyButton, diveButton, esc, fmtSeconds, fromPastRuns, jumpButton, notEstimated, notRecorded, renderFact, unblockerPill } from './format.js';
 import strip from './strip.js';
 
 const HEADLINE_PARTS = ['done_by_work_time', 'left', 'lands_in', 'waits_on_you'];
@@ -140,7 +140,6 @@ const workTable = (rows, agents) => rows.length
 const workRows = agents => row => row.members ? fanOutRows(row, agents) : taskRow(row, agents, '');
 
 const noteCell = row => row.note ? `${esc(row.note)} <span class="meta">${fmtSeconds(row.note_age_s)} ago</span>` : '<span class="meta">no progress note yet</span>';
-const breakablePath = path => esc(path).replaceAll('/', '/<wbr>');
 const taskRow = (row, agents, prefix) =>
   `<tr${prefix}><td class="rb-wrap">${diveButton(`task:${row.id}`, `${row.label} ${row.title}`)}<span class="rb-why">${esc(row.role)}</span></td>`
   + `<td class="rb-wrap">${noteCell(row)}<span class="rb-why">${breakablePath(row.worktree)}</span></td>`

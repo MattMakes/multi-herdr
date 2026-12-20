@@ -26,7 +26,10 @@ export const notEstimated = () => '<span class="rb-pill rb-pill-dim">not estimat
 const unblockerClass = who => UNBLOCKERS.has(who) ? `rb-who-${who.replaceAll(' ', '-')}` : 'rb-who-unknown';
 export const unblockerPill = who => `<span class="rb-who ${unblockerClass(who)}">${esc(who)}</span>`;
 
-export const diveHref = (run, mode, dive) => runHref({ run, mode, dive });
+const pathSegment = part => `<span class="rb-seg">${part}</span>`;
+export const breakablePath = path => esc(path).replaceAll('/', '/\n').split('\n').map(pathSegment).join('<wbr>');
+
+export const diveHref =(run, mode, dive) => runHref({ run, mode, dive });
 export const diveButton = (entry, label) =>
   `<button class="rb-link" data-action="run-dive" data-dive="${esc(entry)}">${esc(label)}</button>`;
 

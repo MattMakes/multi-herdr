@@ -227,7 +227,7 @@ test('Card 4 folds a fan-out into an expandable group row and hides its members'
   const markup = rendered();
   assert.match(markup, /<tr class="rb-group"><td><button class="rb-link" data-action="run-fanout" data-group="G1" aria-expanded="false"><span aria-hidden="true">▸<\/span> G1 · 1 task<\/button>/);
   assert.match(markup, /<tr class="rb-member" data-member-of="G1" hidden>/);
-  assert.match(markup, /<span class="rb-why">\/<wbr>repo\/<wbr>\.worktrees\/<wbr>T-3<\/span>/);
+  assert.match(markup, /<span class="rb-why"><span class="rb-seg">\/<\/span><wbr><span class="rb-seg">repo\/<\/span><wbr><span class="rb-seg">\.worktrees\/<\/span><wbr><span class="rb-seg">T-3<\/span><\/span>/);
   assert.match(markup, /T-3 task T-3<\/button><span class="rb-why">frontend-developer-2<\/span>/);
   assert.match(markup, /progress of T-3 <span class="meta">5 m ago<\/span>/);
 });
