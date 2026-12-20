@@ -680,10 +680,10 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
         )
         .replace(OLD_BLOCKED_WAIT, NEW_BLOCKED_WAIT);
     assert_eq!(
-        review_page_run_controls_orchestrator_block(state_root_handoff_orchestrator_block(
-            teammates_search_orchestrator_block(grill_retro_orchestrator_blocks(
-                telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(
-                    expected
+        run_board_retro_orchestrator_block(review_page_run_controls_orchestrator_block(
+            state_root_handoff_orchestrator_block(teammates_search_orchestrator_block(
+                grill_retro_orchestrator_blocks(telemetry_ui_orchestrator_block(heartbeat_blocks(
+                    fleet18_orchestrator_blocks(expected)
                 )))
             ))
         )),
@@ -2446,6 +2446,74 @@ const FRICTION_RULE: &str = r###"- When you hit durable friction, record it at o
   When the fix is small and inside your scope, fix it and say so in the
   note. Put no secret in a note.
 "###;
+
+const RUN_BOARD_RETRO_OLD_STEPS: &str = r###"A closed run keeps its ledger records, so a retro of a closed run works.
+1. Write ai_docs/plans/<slug>/retro-brief.md: "Load the retro skill. Do a
+   retro of the run <slug>. Write ai_docs/reflections/<slug>/retro.md."
+   Queue it for staff-engineer with --check none, and run the spawn line.
+2. On DONE:, show the operator each finding with its proposal, 1 time.
+3. For each proposal the operator approves:
+"###;
+const RUN_BOARD_RETRO_NEW_STEPS: &str = r###"A closed run keeps its ledger records, so a retro of a closed run works.
+The operator and the retro worker read the same run board: its Triage mode
+on the telemetry page, and horch ledger facts.
+1. Run horch telemetry url. When it prints the base address, give the
+   operator the Triage verdict of the run:
+   <base_url>?view=runs&run=<slug>&mode=triage&board=verdict
+   When it exits 1, the telemetry server is not running: tell the operator.
+   When the operator asks to open the board, run horch telemetry open --run
+   <slug> --mode triage.
+2. Write ai_docs/plans/<slug>/retro-brief.md: "Load the retro skill. Do a
+   retro of the run <slug>. Read the ledger evidence from horch ledger
+   facts --run <slug> --json. Cite a Run Board URL in every finding. Write
+   ai_docs/reflections/<slug>/retro.md." Queue it for staff-engineer with
+   --check none, and run the spawn line.
+3. To answer a question of the operator about progress or time to land,
+   run horch ledger facts --run <slug>. It prints the numbers of the board.
+4. On DONE:, show the operator each finding with its proposal, 1 time.
+5. For each proposal the operator approves:
+"###;
+const RUN_BOARD_RETRO_OLD_RECORD: &str =
+    "4. Record each approved and each declined proposal in decisions.md.\n";
+const RUN_BOARD_RETRO_NEW_RECORD: &str =
+    "6. Record each approved and each declined proposal in decisions.md.\n";
+
+fn run_board_retro_orchestrator_block(expected: String) -> String {
+    let expected = replace_sanctioned(
+        expected,
+        RUN_BOARD_RETRO_OLD_STEPS,
+        RUN_BOARD_RETRO_NEW_STEPS,
+    );
+    replace_sanctioned(
+        expected,
+        RUN_BOARD_RETRO_OLD_RECORD,
+        RUN_BOARD_RETRO_NEW_RECORD,
+    )
+}
+
+#[test]
+fn the_operator_and_the_retro_read_the_same_run_board() {
+    let skill = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/retro/SKILL.md"),
+    )
+    .unwrap();
+    for cited in [
+        "horch ledger facts --run <slug> --json",
+        "Board: <base_url>?view=runs&run=<slug>&mode=triage&board=verdict",
+        "Evidence, ledger: <task ids, events, review findings>, <Run Board URL>",
+        "`dive=task:T-<n>`",
+        "`fallback: board unavailable`",
+    ] {
+        assert!(
+            skill.contains(cited),
+            "the retro skill must cite the run board the operator reads: {cited}"
+        );
+    }
+    assert!(
+        !skill.contains("horch ledger show T-<n> --run <slug>"),
+        "the retro skill reads the board, not ad-hoc ledger calls"
+    );
+}
 
 fn replace_sanctioned(expected: String, old: &str, new: &str) -> String {
     assert_eq!(

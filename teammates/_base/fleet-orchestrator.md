@@ -277,11 +277,23 @@ Use the question tool of your harness when it has one. Otherwise print the
 A retro looks back over 1 run and proposes changes to checks, standards,
 briefings, skills and teammate files. Do it when the operator asks for it.
 A closed run keeps its ledger records, so a retro of a closed run works.
-1. Write ai_docs/plans/<slug>/retro-brief.md: "Load the retro skill. Do a
-   retro of the run <slug>. Write ai_docs/reflections/<slug>/retro.md."
-   Queue it for staff-engineer with --check none, and run the spawn line.
-2. On DONE:, show the operator each finding with its proposal, 1 time.
-3. For each proposal the operator approves:
+The operator and the retro worker read the same run board: its Triage mode
+on the telemetry page, and horch ledger facts.
+1. Run horch telemetry url. When it prints the base address, give the
+   operator the Triage verdict of the run:
+   <base_url>?view=runs&run=<slug>&mode=triage&board=verdict
+   When it exits 1, the telemetry server is not running: tell the operator.
+   When the operator asks to open the board, run horch telemetry open --run
+   <slug> --mode triage.
+2. Write ai_docs/plans/<slug>/retro-brief.md: "Load the retro skill. Do a
+   retro of the run <slug>. Read the ledger evidence from horch ledger
+   facts --run <slug> --json. Cite a Run Board URL in every finding. Write
+   ai_docs/reflections/<slug>/retro.md." Queue it for staff-engineer with
+   --check none, and run the spawn line.
+3. To answer a question of the operator about progress or time to land,
+   run horch ledger facts --run <slug>. It prints the numbers of the board.
+4. On DONE:, show the operator each finding with its proposal, 1 time.
+5. For each proposal the operator approves:
    - a check, a ticket or a teammate change: queue a ledger task, or write
      a ticket map when there are many;
    - a standard that is a project fact: run horch note --fact yourself;
@@ -289,7 +301,7 @@ A closed run keeps its ledger records, so a retro of a closed run works.
      the label friction, or adds a comment to the open issue that matches.
      The issue gives the severity, what happened, what was wanted, how to
      reproduce it, the cost, what was already checked and the files.
-4. Record each approved and each declined proposal in decisions.md.
+6. Record each approved and each declined proposal in decisions.md.
 
 == Core loop ==
 1. Survey the repo only enough to decompose the work. Do not read it all.
