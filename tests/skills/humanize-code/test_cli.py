@@ -109,6 +109,29 @@ class GuardTest(unittest.TestCase):
         )
         self.assertIn("bool_params format_name", done.stdout)
 
+    def guard_texts(self, before, after):
+        paths = [Path(self.temp.name) / name for name in ("before.rs", "after.rs")]
+        for path, text in zip(paths, (before, after)):
+            path.write_text(text)
+        done = self.guard(str(paths[0]), str(paths[1]))
+        return done, [r for r in read_json(self.out)["rows"] if r["worse"]]
+
+    def test_a_body_that_became_todo_is_worse(self):
+        body = "pub fn total(items: &[u32]) -> u32 {\n    items.iter().sum()\n}\n"
+        done, worse = self.guard_texts(body, body.replace("items.iter().sum()", "todo!()"))
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual([(r["metric"], r["scope"], r["before"], r["after"]) for r in worse], [("stub_body", "total", 0, 1)])
+
+    def test_a_body_that_became_default_is_worse(self):
+        body = "fn empty() -> Vec<u32> {\n    vec![1, 2]\n}\n"
+        _, worse = self.guard_texts(body, body.replace("vec![1, 2]", "Default::default()"))
+        self.assertIn("stub_body", [r["metric"] for r in worse])
+
+    def test_a_body_that_was_already_a_stub_is_not_worse(self):
+        body = "fn later() -> u32 {\n    unimplemented!()\n}\n"
+        done, worse = self.guard_texts(body, body)
+        self.assertEqual((done.returncode, worse), (0, []))
+
     def test_each_row_has_the_fields_of_the_ab_contract(self):
         self.guard("guard_before.rs", "guard_after.rs")
         rows = read_json(self.out)["rows"]

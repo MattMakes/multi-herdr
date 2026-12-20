@@ -1,10 +1,13 @@
 from pathlib import Path
 
 import shape
+from syntax import flatten
 from workspace import functions_in_text, load_population, relative, require_file, scope_files
 
 SHARED_MIN_CALLERS = 2
-FUNCTION_METRICS = ("params", "bool_params", "lines", "max_depth", "statements", "callers")
+FUNCTION_METRICS = ("params", "bool_params", "lines", "max_depth", "statements", "callers", "stub_body")
+STUB_MACROS = (["todo", "!"], ["unimplemented", "!"])
+DEFAULT_CALL = ["Default", "::", "default", "(", ")"]
 GUARDED_FUNCTION_METRICS = ("params", "bool_params")
 
 
@@ -33,6 +36,7 @@ def function_metrics(record, fan_row):
         "callers": fan_row["callers"],
         "single_caller_private": fan_row["single_caller_private"],
         "pass_through": fan_row["pass_through"],
+        "stub_body": int(is_stub(record)),
         "is_shared": record.visibility == "pub" or fan_row["callers"] >= SHARED_MIN_CALLERS,
     }
 
@@ -79,7 +83,13 @@ def function_changes(name, old, new):
 
 
 def is_worse_function(metric, old, new):
-    return metric in GUARDED_FUNCTION_METRICS and old["is_shared"] and new[metric] > old[metric]
+    guarded = metric == "stub_body" or (metric in GUARDED_FUNCTION_METRICS and old["is_shared"])
+    return guarded and new[metric] > old[metric]
+
+
+def is_stub(record):
+    texts = [token.text for token in flatten(record.tree.children) if token.text != ";"]
+    return not texts or texts[:2] in STUB_MACROS or texts == DEFAULT_CALL
 
 
 def row(metric, scope, before, after, worse):
