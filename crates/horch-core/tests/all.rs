@@ -80,8 +80,6 @@ mod r_telemetry_core_context;
 mod r_workspace_arrange;
 #[path = "routing.rs"]
 mod routing;
-#[path = "run_board/mod.rs"]
-mod run_board;
 #[path = "skill_graph/mod.rs"]
 mod skill_graph;
 #[path = "skill_search_rank.rs"]

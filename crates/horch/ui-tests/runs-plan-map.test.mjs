@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import plan from '../ui/views/runs/plan.js';
+import treemap, { squarify } from '../ui/views/runs/treemap.js';
+
+const HOSTILE = '<img src=x>';
+const VIEW = { x: 0, y: 0, w: 960, h: 360 };
+
+const resource = (path, extra = {}) => ({
+  path, kind: 'file', wait_s: 0, tasks: ['T-1', 'T-2'], overlap_pairs: 1, runs: ['run-a'],
+  causes: [{ tag: 'shared_edit', evidence: '2 tasks edit it' }], remedy: 'Split the file, or run 1 task first.', break_down_first: false, ...extra
+});
+
+const RESOURCES = [
+  resource('CHANGELOG.md', {
+    wait_s: 9000, tasks: ['T-1', 'T-2', 'T-3', 'T-4'], overlap_pairs: 34, runs: ['run-a', 'run-b', 'run-c'], break_down_first: true,
+    causes: [{ tag: 'append_collision', evidence: '4 flow items' }, { tag: 'serial_chain', evidence: 'chain:0' }],
+    remedy: 'Use fragments: 1 new file per task, merged at release.'
+  }),
+  resource('crates/horch/ui/', { wait_s: 1800, causes: [{ tag: 'own_too_wide', evidence: 'median 1 file' }], remedy: 'Narrow Own to the exact files each task changes.' }),
+  resource('(exclusive task, parallel=0)', { kind: 'synthetic', wait_s: 600, causes: [{ tag: 'exclusive_task', evidence: 'T-9' }], remedy: 'Drop parallel=0, or give the task a narrow Own list.' }),
+  resource('(shared checkout)', { kind: 'synthetic', wait_s: 300, causes: [{ tag: 'shared_checkout', evidence: 'T-7' }], remedy: 'Use isolated task worktrees unless large assets require shared checkout.' })
+];
+
+const CHAINS = [
+  { id: 'chain:0', items: ['T-1', 'G2', 'T-6'], shared_paths: ['CHANGELOG.md'], cost_s: 5400 },
+  { id: 'chain:1', items: ['T-3', 'T-4', 'T-5', 'T-8'], shared_paths: ['crates/horch/ui/'], cost_s: 1800 }
+];
+
+const box = (path, extra = {}) => ({
+  path, label: path, kind: 'file', weight: 4, wait_s: 0, break_down_first: false, mix: { done: 2, queued: 2 }, friction_share: 0, ...extra
+});
+
+const TREEMAP = [
+  { key: 'CHANGELOG.md', boxes: [box('CHANGELOG.md', { weight: 9, wait_s: 9000, break_down_first: true, mix: { running: 3, done: 1 }, friction_share: 0.6 })] },
+  { key: 'crates/', boxes: [box('crates/horch/ui/app.js', { wait_s: 1200, friction_share: 0.3 }), box('crates/horch/ui/state.js'), box('crates/horch/ui/api.js')] },
+  { key: 'docs/', boxes: [box('docs/README.md'), box('docs/adr/README.md')] }
+];
+
+const PLAN = {
+  verdict: { text: '2 resources and 1 exclusive task caused 3.0 h of false waiting.' },
+  project_runs: 7, resources: RESOURCES, chains: CHAINS, plain_chains: 3, treemap: TREEMAP
+};
+
+const planVerdict = (extra = {}) => ({ ...PLAN, ...extra });
+
+const partOf = ({ mode = 'plan', board = 'verdict', scope = 'run', unfold = [], verdict = planVerdict() } = {}) => ({
+  board: { run: { slug: 'run-a', status: 'done' }, scope, tasks: [], verdicts: { plan: verdict } },
+  state: { run: 'run-a', mode, board, scope, unfold, dive: [] },
+  agents: []
+});
+
+function recordCall(calls, patch, options) {
+  calls.push([patch, options]);
+}
+
+function fakeContext(unfold = []) {
+  const calls = [];
+  return { calls, setRuns: recordCall.bind(null, calls), state: { runs: { unfold } } };
+}
+
+const fakeElement = (dataset, value) => ({ dataset, value });
+const verdictHtml = options => plan.render(partOf(options), {});
+const mapHtml = options => treemap.render(partOf({ board: 'map', ...options }), {});
+const boxOf = (html, path) => html.match(new RegExp(`<g[^>]*data-dive="file:${path.replaceAll('.', '\\.')}"[\\s\\S]*?</g>`))?.[0] ?? '';
+const rectOf = html => html.match(/<rect [^>]*>/)?.[0] ?? '';
+const numberAttribute = (tag, name) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1]);
+const areaOf = tag => numberAttribute(tag, 'width') * numberAttribute(tag, 'height');
+const EPSILON = 1e-9;
+const boxArea = (sum, item) => sum + item.w * item.h;
+const insideView = item => item.x >= -EPSILON && item.y >= -EPSILON && item.x + item.w <= VIEW.w + EPSILON && item.y + item.h <= VIEW.h + EPSILON;
+const aspectRatio = item => Math.max(item.w / item.h, item.h / item.w);
+const tableRows = html => html.match(/<tbody>[\s\S]*?<\/tbody>/)[0].match(/<tr>[\s\S]*?<\/tr>/g);
+
+test('the scope selector offers this run and the project with its run count, and marks the URL scope', () => {
+  const html = verdictHtml({ scope: 'project' });
+  assert.match(html, /<select id="rb-scope" data-action="run-scope"[^>]*>/);
+  assert.match(html, /<option value="run">this run<\/option>/);
+  assert.match(html, /<option value="project" selected>project, 7 runs<\/option>/);
+});
+
+test('picking a scope pushes scope into the URL state', () => {
+  const ctx = fakeContext();
+  plan.actions['run-scope'](fakeElement({}, 'project'), ctx);
+  assert.deepEqual(ctx.calls, [[{ scope: 'project', dive: [] }, { push: true }]]);
+});
+
+test('card 1 states the verdict sentence of the board', () => {
+  const html = verdictHtml();
+  assert.match(html, /1 · Verdict[\s\S]*2 resources and 1 exclusive task caused 3\.0 h of false waiting\./);
+});
+
+test('card 1 says not recorded yet when the board has no verdict sentence', () => {
+  assert.match(verdictHtml({ verdict: planVerdict({ verdict: undefined }) }), /1 · Verdict[\s\S]*not recorded yet/);
+});
+
+test('card 2 lists every contended resource with wait, tasks, overlap pairs, runs, causes and the remedy', () => {
+  const rows = tableRows(verdictHtml());
+  assert.equal(rows.length, 4);
+  assert.match(rows[0], /CHANGELOG\.md[\s\S]*2\.5 h false wait[\s\S]*4 tasks[\s\S]*34 open overlaps[\s\S]*3 runs[\s\S]*Use fragments: 1 new file per task, merged at release\.[\s\S]*append collision[\s\S]*serial chain/);
+  assert.match(rows[1], /Narrow Own to the exact files each task changes\.[\s\S]*Own too wide/);
+  assert.match(rows[2], /Drop parallel=0[\s\S]*exclusive task/);
+  assert.match(rows[3], /Use isolated task worktrees[\s\S]*shared checkout/);
+});
+
+test('card 2 marks a god-file candidate with a break down first badge and links each resource to its deep dive', () => {
+  const rows = tableRows(verdictHtml());
+  assert.match(rows[0], /break down first/);
+  assert.doesNotMatch(rows[1], /break down first/);
+  assert.match(rows[0], /data-action="run-dive" data-dive="file:CHANGELOG\.md"/);
+  assert.match(rows[1], /data-dive="file:crates\/horch\/ui\/"/);
+});
+
+test('card 2 says that no task waited when the board has no contended resource', () => {
+  assert.match(verdictHtml({ verdict: planVerdict({ resources: [] }) }), /2 · Break down first[\s\S]*No task waited for a file that another task held\./);
+});
+
+test('card 3 ranks the serial chains with their wait cost and a chain deep dive', () => {
+  const html = verdictHtml();
+  const first = html.indexOf('data-dive="chain:0"');
+  const second = html.indexOf('data-dive="chain:1"');
+  assert.ok(first > 0 && second > first);
+  assert.match(html, /T-1 → G2 → T-6[\s\S]*CHANGELOG\.md[\s\S]*1\.5 h/);
+});
+
+test('card 3 counts the plain chains that share no resource', () => {
+  assert.match(verdictHtml(), /3 chains of 3 or more tasks share no file\./);
+  assert.match(verdictHtml({ verdict: planVerdict({ plain_chains: 1 }) }), /1 chain of 3 or more tasks shares no file\./);
+});
+
+test('squarify fills the whole rectangle with boxes that stay inside it', () => {
+  const boxes = squarify([9, 4, 4, 2, 1, 1], VIEW);
+  const area = boxes.reduce(boxArea, 0);
+  assert.ok(Math.abs(area - VIEW.w * VIEW.h) < 1e-6);
+  assert.ok(boxes.every(insideView));
+});
+
+test('squarify keeps every box close to square', () => {
+  const ratios = squarify([6, 6, 4, 3, 2, 2, 1], VIEW).map(aspectRatio);
+  assert.ok(Math.max(...ratios) < 3, `worst aspect ratio ${Math.max(...ratios)}`);
+});
+
+test('a box area scales with the square root of its weight', () => {
+  const groups = [{ key: 'a.md', boxes: [box('a.md', { weight: 1 })] }, { key: 'b.md', boxes: [box('b.md', { weight: 4 })] }];
+  const html = mapHtml({ verdict: planVerdict({ treemap: groups }) });
+  const ratio = areaOf(rectOf(boxOf(html, 'b.md'))) / areaOf(rectOf(boxOf(html, 'a.md')));
+  assert.ok(Math.abs(ratio - 2) < 0.01, `area ratio ${ratio}`);
+});
+
+test('the Plan verdict folds a quiet folder into 1 dimmed dashed box at 0.05 of its weight', () => {
+  const html = verdictHtml();
+  assert.doesNotMatch(html, /data-dive="file:docs\//);
+  const folded = html.match(/<g[^>]*data-action="run-unfold" data-key="docs\/"[\s\S]*?<\/g>/)?.[0] ?? '';
+  assert.match(folded, /class="[^"]*rb-box-folded[^"]*"/);
+  assert.match(folded, /stroke-dasharray=/);
+  const quietArea = areaOf(rectOf(folded));
+  const changelogArea = areaOf(rectOf(boxOf(html, 'CHANGELOG.md')));
+  assert.ok(Math.abs(quietArea / changelogArea - Math.sqrt(0.05 * 8) / 3) < 0.01, `area ratio ${quietArea / changelogArea}`);
+});
+
+test('the Plan verdict keeps hot boxes of a mixed folder and folds its quiet boxes into 1 fold box', () => {
+  const html = verdictHtml();
+  assert.match(html, /data-dive="file:crates\/horch\/ui\/app\.js"/);
+  assert.doesNotMatch(html, /data-dive="file:crates\/horch\/ui\/state\.js"/);
+  assert.match(html, /<g[^>]*data-action="run-unfold" data-key="crates\/"[\s\S]*?fold · 2 quiet/);
+});
+
+test('an unfolded folder shows every box with quiet boxes dimmed, and a fold toggle', () => {
+  const html = verdictHtml({ unfold: ['crates/'] });
+  assert.match(rectOf(boxOf(html, 'crates/horch/ui/state.js')), /rb-box-folded/);
+  assert.doesNotMatch(rectOf(boxOf(html, 'crates/horch/ui/app.js')), /rb-box-folded/);
+  assert.match(html, /<button[^>]*data-action="run-refold" data-key="crates\/"[^>]*>fold crates\/<\/button>/);
+});
+
+test('clicking a folded box adds its top-level key to unfold in the URL state', () => {
+  const ctx = fakeContext(['docs/']);
+  treemap.actions['run-unfold'](fakeElement({ key: 'crates/' }), ctx);
+  assert.deepEqual(ctx.calls, [[{ unfold: ['docs/', 'crates/'] }, { push: true }]]);
+});
+
+test('the fold toggle removes its key from unfold in the URL state', () => {
+  const ctx = fakeContext(['docs/', 'crates/']);
+  treemap.actions['run-refold'](fakeElement({ key: 'docs/' }), ctx);
+  assert.deepEqual(ctx.calls, [[{ unfold: ['crates/'] }, { push: true }]]);
+});
+
+test('a god-file candidate box carries the dashed break down first border', () => {
+  const changelog = boxOf(verdictHtml(), 'CHANGELOG.md');
+  assert.match(rectOf(changelog), /rb-box-god/);
+  assert.match(changelog, /break down first/);
+  assert.doesNotMatch(rectOf(boxOf(mapHtml(), 'docs/README.md')), /rb-box-god/);
+});
+
+test('the Map tab shows every box unfolded, also in a folder that is quiet', () => {
+  const html = mapHtml({ unfold: [] });
+  assert.doesNotMatch(html, /run-unfold/);
+  assert.match(html, /data-dive="file:docs\/README\.md"/);
+  assert.match(html, /data-dive="file:docs\/adr\/README\.md"/);
+  assert.match(html, /data-dive="file:crates\/horch\/ui\/state\.js"/);
+});
+
+test('the Map tab colours boxes by false-wait heat in Plan mode', () => {
+  const html = mapHtml({ mode: 'plan' });
+  assert.match(rectOf(boxOf(html, 'CHANGELOG.md')), /rb-fill-heat3/);
+  assert.match(rectOf(boxOf(html, 'crates/horch/ui/app.js')), /rb-fill-heat1/);
+  assert.match(rectOf(boxOf(html, 'docs/README.md')), /rb-fill-heat0/);
+});
+
+test('the Map tab colours boxes by friction sign share in Triage mode', () => {
+  const html = mapHtml({ mode: 'triage' });
+  assert.match(rectOf(boxOf(html, 'CHANGELOG.md')), /rb-fill-heat3/);
+  assert.match(rectOf(boxOf(html, 'crates/horch/ui/app.js')), /rb-fill-heat2/);
+  assert.match(rectOf(boxOf(html, 'docs/README.md')), /rb-fill-heat0/);
+});
+
+test('the Map tab colours boxes by live task state in Check-in mode', () => {
+  const html = mapHtml({ mode: 'checkin' });
+  assert.match(rectOf(boxOf(html, 'CHANGELOG.md')), /rb-fill-running/);
+  assert.match(rectOf(boxOf(html, 'docs/README.md')), /rb-fill-queued/);
+});
+
+test('each Map box has a task-mix bar split by task state', () => {
+  const changelog = boxOf(mapHtml(), 'CHANGELOG.md');
+  const box = rectOf(changelog);
+  const running = changelog.match(/<rect [^>]*rb-mix-bar rb-fill-running[^>]*>/)[0];
+  const done = changelog.match(/<rect [^>]*rb-mix-bar rb-fill-done[^>]*>/)[0];
+  assert.ok(Math.abs(numberAttribute(running, 'width') - 3 * numberAttribute(done, 'width')) < 0.2);
+  assert.ok(Math.abs(numberAttribute(running, 'width') + numberAttribute(done, 'width') - numberAttribute(box, 'width')) < 0.2);
+});
+
+test('the Plan verdict has no task-mix bar', () => {
+  assert.doesNotMatch(verdictHtml(), /rb-mix-bar/);
+});
+
+test('hostile text in paths, chains, causes and the verdict is escaped', () => {
+  const verdict = planVerdict({
+    verdict: { text: HOSTILE },
+    resources: [resource(HOSTILE, { causes: [{ tag: HOSTILE, evidence: HOSTILE }], remedy: HOSTILE, runs: [HOSTILE] })],
+    chains: [{ id: HOSTILE, items: [HOSTILE, 'T-2', 'T-3'], shared_paths: [HOSTILE], cost_s: 60 }],
+    treemap: [{ key: HOSTILE, boxes: [box(HOSTILE, { wait_s: 60 }), box(`${HOSTILE}2`)] }]
+  });
+  for (const html of [verdictHtml({ verdict, unfold: [HOSTILE] }), mapHtml({ verdict })]) {
+    assert.doesNotMatch(html, /<img/);
+    assert.match(html, /&lt;img src=x&gt;/);
+  }
+});
