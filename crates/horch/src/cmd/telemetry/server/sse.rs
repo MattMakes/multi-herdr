@@ -188,6 +188,7 @@ mod tests {
             records: Vec::new(),
             invocations: Vec::new(),
             invocations_complete_since: None,
+            hooks: Vec::new(),
             tick_count: 0,
             tick_samples: Default::default(),
             last_error: error.map(str::to_owned),

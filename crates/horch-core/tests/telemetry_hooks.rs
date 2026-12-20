@@ -591,3 +591,65 @@ fn prune_deletes_each_month_whose_last_day_is_over_400_days_old() {
     );
     assert_eq!(hooks::prune(&dir.path().join("missing"), now()).unwrap(), 0);
 }
+
+fn prompt_at(state: &Path, session: &str, when: &str) -> HookEvent {
+    let payload = json!({"hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": "go"});
+    record_at(state, HookHarness::Claude, None, &payload, at(when)).unwrap()
+}
+
+fn ids(tail: &hooks::HookTail) -> Vec<&str> {
+    tail.rows().iter().map(|e| e.event_id.as_str()).collect()
+}
+
+#[test]
+fn a_restarted_tail_reads_each_event_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = prompt_at(dir.path(), "s-1", "2026-12-10T10:00:00Z");
+    let second = prompt_at(dir.path(), "s-1", "2026-12-10T11:00:00Z");
+    let line = serde_json::to_string(&first).unwrap() + "\n";
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(month(dir.path(), "2026-12"))
+        .unwrap();
+    std::io::Write::write_all(&mut f, line.as_bytes()).unwrap();
+    let mut tail = hooks::HookTail::default();
+    assert!(tail.tick(dir.path(), now()));
+    assert_eq!(ids(&tail), [first.event_id.as_str(), &second.event_id]);
+    assert!(!tail.tick(dir.path(), now()), "no new byte, no change");
+    let mut restarted = hooks::HookTail::default();
+    restarted.tick(dir.path(), now());
+    assert_eq!(ids(&restarted), ids(&tail));
+}
+
+#[test]
+fn a_line_written_after_the_last_tick_shows_on_the_next_tick() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = prompt_at(dir.path(), "s-1", "2026-12-10T10:00:00Z");
+    let mut tail = hooks::HookTail::default();
+    tail.tick(dir.path(), now());
+    let later = prompt_at(dir.path(), "s-2", "2026-12-10T11:00:00Z");
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(month(dir.path(), "2026-12"))
+        .unwrap();
+    std::io::Write::write_all(&mut f, b"{\"event_id\":\"half").unwrap();
+    assert!(tail.tick(dir.path(), now()));
+    assert_eq!(ids(&tail), [first.event_id.as_str(), &later.event_id]);
+    std::io::Write::write_all(&mut f, b"\"}\n").unwrap();
+    assert!(!tail.tick(dir.path(), now()), "a broken line adds no row");
+}
+
+#[test]
+fn an_event_older_than_35_days_leaves_memory_and_stays_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = prompt_at(dir.path(), "s-old", "2026-11-04T11:00:00Z");
+    let kept = prompt_at(dir.path(), "s-new", "2026-11-06T11:00:00Z");
+    assert_eq!(hooks::HOOK_MEMORY_DAYS, 35);
+    let mut tail = hooks::HookTail::default();
+    tail.tick(dir.path(), at("2026-12-01T12:00:00Z"));
+    assert_eq!(ids(&tail), [old.event_id.as_str(), &kept.event_id]);
+    assert!(tail.tick(dir.path(), now()), "the eviction is a change");
+    assert_eq!(ids(&tail), [kept.event_id.as_str()]);
+    let on_disk: Vec<String> = all(dir.path()).into_iter().map(|e| e.event_id).collect();
+    assert_eq!(on_disk, [old.event_id, kept.event_id]);
+}

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -13,6 +13,7 @@ use crate::digest::sha256_bytes;
 use crate::taskledger::runs::root_key;
 
 pub const HOOK_RETENTION_DAYS: i64 = 400;
+pub const HOOK_MEMORY_DAYS: i64 = 35;
 
 const MAX_LINE_BYTES: usize = 4096;
 const MAX_TOOL_CHARS: usize = 80;
@@ -460,6 +461,88 @@ pub fn read_between(state_root: &Path, from: DateTime<Utc>, to: DateTime<Utc>) -
         }
     }
     out
+}
+
+#[derive(Debug)]
+struct Tailed {
+    identity: (u64, u64),
+    offset: u64,
+}
+
+#[derive(Debug, Default)]
+pub struct HookTail {
+    files: BTreeMap<PathBuf, Tailed>,
+    rows: Vec<HookEvent>,
+    ids: HashSet<String>,
+}
+
+fn read_complete(path: &Path, offset: u64) -> std::io::Result<(Vec<HookEvent>, u64)> {
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    let complete = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    Ok((parse_lines(&bytes[..complete]).collect(), complete as u64))
+}
+
+impl HookTail {
+    pub fn rows(&self) -> &[HookEvent] {
+        &self.rows
+    }
+
+    pub fn tick(&mut self, state_root: &Path, now: DateTime<Utc>) -> bool {
+        let since = now - Duration::days(HOOK_MEMORY_DAYS);
+        let paths = month_paths(state_root, since, now);
+        self.files.retain(|p, _| paths.contains(p));
+        let mut changed = false;
+        for path in paths {
+            changed |= self.follow(path, since);
+        }
+        self.evict(since) || changed
+    }
+
+    fn follow(&mut self, path: PathBuf, since: DateTime<Utc>) -> bool {
+        let Ok(meta) = std::fs::metadata(&path) else {
+            self.files.remove(&path);
+            return false;
+        };
+        let identity = super::cursor::file_identity(&meta);
+        let start = match self.files.get(&path) {
+            Some(t) if t.identity == identity && t.offset == meta.len() => return false,
+            Some(t) if t.identity == identity && t.offset < meta.len() => t.offset,
+            _ => 0,
+        };
+        let Ok((rows, read)) = read_complete(&path, start) else {
+            return false;
+        };
+        let offset = start + read;
+        self.files.insert(path, Tailed { identity, offset });
+        self.add(rows, since)
+    }
+
+    fn add(&mut self, rows: Vec<HookEvent>, since: DateTime<Utc>) -> bool {
+        let before = self.rows.len();
+        for row in rows {
+            let recent = clock::parse(&row.ts).is_some_and(|t| t >= since);
+            if recent && self.ids.insert(row.event_id.clone()) {
+                self.rows.push(row);
+            }
+        }
+        self.rows.len() != before
+    }
+
+    fn evict(&mut self, since: DateTime<Utc>) -> bool {
+        let before = self.rows.len();
+        let ids = &mut self.ids;
+        self.rows.retain(|r| {
+            let keep = clock::parse(&r.ts).is_some_and(|t| t >= since);
+            if !keep {
+                ids.remove(&r.event_id);
+            }
+            keep
+        });
+        self.rows.len() != before
+    }
 }
 
 fn month_of(name: &str) -> Option<NaiveDate> {

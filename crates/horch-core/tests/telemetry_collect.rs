@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use common::*;
 use horch_core::clock;
 use horch_core::telemetry::collect::{self, Collector, Probing, Snapshot, QUIET_RECENT_IDS};
+use horch_core::telemetry::hooks::{self, Hints, HookHarness};
+use horch_core::telemetry::lock::{self, LockInfo};
 use horch_core::telemetry::store;
 use horch_core::telemetry::Event;
 
@@ -913,4 +915,72 @@ fn transcript_skill_loads_are_read_through_the_cost_reader_and_cached_by_stamp()
         cache.refresh(&w.loc, &[]).is_empty(),
         "a gone record drops its loads"
     );
+}
+
+fn hook_prompt(state: &std::path::Path, session: &str, when: chrono::DateTime<chrono::Utc>) {
+    let payload = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": session});
+    let bytes = serde_json::to_vec(&payload).unwrap();
+    hooks::record(state, HookHarness::Claude, None, &bytes, &Hints::default(), when).unwrap();
+}
+
+fn shared_hook_sessions(c: &Collector) -> Vec<String> {
+    let shared = c.shared();
+    let shared = shared.read().unwrap();
+    shared.hooks.iter().map(|e| e.session_id.clone()).collect()
+}
+
+#[test]
+fn the_collector_tails_hook_events_into_the_shared_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    hook_prompt(&state, "s-1", now() - chrono::Duration::hours(1));
+    let mut c = Collector::open_at(&state, locations(tmp.path()), Probing::Never, now()).unwrap();
+    c.tick(now()).unwrap();
+    assert_eq!(shared_hook_sessions(&c), ["s-1"]);
+    hook_prompt(&state, "s-2", now());
+    c.tick(now() + chrono::Duration::seconds(2)).unwrap();
+    assert_eq!(shared_hook_sessions(&c), ["s-1", "s-2"]);
+}
+
+fn this_process() -> LockInfo {
+    let pid = std::process::id();
+    LockInfo {
+        pid,
+        pid_start: horch_core::procid::start_time(pid),
+        ..LockInfo::default()
+    }
+}
+
+fn telemetry_files(state: &std::path::Path) -> BTreeSet<String> {
+    std::fs::read_dir(horch_core::telemetry::dir(state))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("hooks-") || n.starts_with("journal-summaries-"))
+        .collect()
+}
+
+#[test]
+fn the_lock_holder_prunes_hook_and_summary_months_at_start_and_once_per_utc_day() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let dir = horch_core::telemetry::dir(&state);
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = ["hooks-2025-07.jsonl", "journal-summaries-2025-07.jsonl"];
+    let kept = ["hooks-2025-08.jsonl", "journal-summaries-2025-08.jsonl"];
+    for name in old.iter().chain(&kept) {
+        std::fs::write(dir.join(name), "").unwrap();
+    }
+    let held = lock::acquire(&state, &this_process()).unwrap().unwrap();
+    let mut c = Collector::open_at(&state, locations(tmp.path()), Probing::Never, now()).unwrap();
+    c.tick(now()).unwrap();
+    assert_eq!(telemetry_files(&state), kept.map(String::from).into());
+
+    for name in old {
+        std::fs::write(dir.join(name), "").unwrap();
+    }
+    c.tick(now() + chrono::Duration::hours(5)).unwrap();
+    assert_eq!(telemetry_files(&state).len(), 4, "1 prune per UTC day");
+    c.tick(now() + chrono::Duration::hours(6)).unwrap();
+    held.release();
+    assert_eq!(telemetry_files(&state), kept.map(String::from).into());
 }

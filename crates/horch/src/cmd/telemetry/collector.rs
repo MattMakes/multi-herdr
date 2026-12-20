@@ -491,4 +491,28 @@ mod tests {
         );
         assert_eq!(usage.telemetry.loads.len(), 2);
     }
+
+    #[test]
+    fn a_new_hook_event_reaches_the_live_state_and_wakes_subscribers() {
+        use horch_core::telemetry::hooks::{record, Hints, HookHarness};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, home) = (tmp.path().join("state"), tmp.path().join("home"));
+        let mut running = running_over(&state, &home);
+        let live = running.live().clone();
+        let mut sub = live.wake.subscribe().unwrap();
+        running.tick(clock::now()).unwrap();
+        assert!(matches!(sub.wait(Duration::from_secs(1)), Waited::Changed(_)));
+        assert!(live.shared.read().unwrap().hooks.is_empty());
+
+        let payload = br#"{"hook_event_name":"Stop","session_id":"s-live"}"#;
+        record(&state, HookHarness::Codex, None, payload, &Hints::default(), clock::now()).unwrap();
+        running.tick(clock::now()).unwrap();
+
+        assert!(matches!(sub.wait(Duration::from_secs(1)), Waited::Changed(_)));
+        let sessions: Vec<String> = (live.shared.read().unwrap().hooks.iter())
+            .map(|e| e.session_id.clone())
+            .collect();
+        assert_eq!(sessions, ["s-live"]);
+    }
 }

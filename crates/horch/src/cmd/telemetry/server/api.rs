@@ -654,6 +654,7 @@ mod tests {
             records: seed.records,
             invocations: seed.invocations,
             invocations_complete_since: Some("2026-11-01T00:00:00Z".into()),
+            hooks: Vec::new(),
             tick_count: 0,
             tick_samples: VecDeque::new(),
             last_error: None,
