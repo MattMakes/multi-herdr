@@ -101,5 +101,40 @@ class ReimplementationTest(EvidenceRepo):
         self.assertNotIn("hidden_partner:src/lib.rs::build|src/other.rs::wrapper", self.by_key)
 
 
+def twin(name, extra=""):
+    return f"""
+pub fn {name}(items: &[u32], limit: u32) -> u32 {{
+    let mut total = 0;
+    for item in items {{
+        if *item > limit {{
+            total += item * 2;
+        }}
+    }}{extra}
+    let shown = total + 10;
+    shown
+}}
+"""
+
+
+FIX = """
+    if total > 1000 {
+        total = 1000;
+    }"""
+
+
+class DivergedTwinTest(EvidenceRepo):
+    commits = [
+        {"src/lib.rs": twin("first") + twin("second")},
+        {"src/lib.rs": twin("first", FIX) + twin("second")},
+    ]
+
+    def test_a_pair_where_1_copy_changed_alone_and_drifted_is_a_diverged_twin(self):
+        found = self.by_key["unify:src/lib.rs::first|src/lib.rs::second"]
+        self.assertEqual(found["reading"], "diverged-twin")
+        diverged = found["evidence"]["h2"]["diverged"]
+        self.assertEqual([row["changed"] for row in diverged], ["a"])
+        self.assertLess(diverged[0]["ratio_after"], diverged[0]["ratio_before"])
+
+
 if __name__ == "__main__":
     unittest.main()

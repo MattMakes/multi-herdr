@@ -260,7 +260,13 @@ def format_h2(value):
     return (
         f"shared {value['shared']}, only a {value['only_a']}, only b {value['only_b']}; "
         f"confidence a {value['confidence_a']}, b {value['confidence_b']}; age {value['age_commits']} commits"
+        f"{drift_text(value['diverged'])}"
     )
+
+
+def drift_text(rows):
+    drifted = ", ".join(f"{row['changed']} alone in {row['commit']} ({row['ratio_before']} to {row['ratio_after']})" for row in rows)
+    return f"; drifted apart: {drifted}" if rows else ""
 
 
 def format_h3(value):

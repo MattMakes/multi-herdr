@@ -124,11 +124,26 @@ def unify_evidence(candidate, context):
     a_id, b_id = candidate["functions"]
     lineage_a = context.lineage(a_id)
     lineage_b = context.lineage(b_id)
+    h2 = co_change(lineage_a, lineage_b, context.age(a_id, b_id))
+    diverged = drifts("a", lineage_a, lineage_b, context.record(b_id), context) + drifts("b", lineage_b, lineage_a, context.record(a_id), context)
     return {
         "h1": {a_id: lineage_row(lineage_a), b_id: lineage_row(lineage_b)},
-        "h2": co_change(lineage_a, lineage_b, context.age(a_id, b_id)),
+        "h2": {**h2, "diverged": sorted(diverged, key=lambda row: (row["commit"], row["changed"]))},
         **shape_relations(context.record(a_id), context.record(b_id), context),
     }
+
+
+def drifts(side, changed, other, other_record, context):
+    alone = [version for version in changed.versions if version.old is not None and version.sha not in other.commits]
+    rows = [drift_row(side, version, context.git.functions_at(version.sha, other_record.path).get(other_record.qualified_name)) for version in alone]
+    return [row for row in rows if row and row["ratio_after"] < row["ratio_before"]]
+
+
+def drift_row(side, version, twin):
+    if twin is None:
+        return None
+    before, after = shape.similarity(version.old, twin), shape.similarity(version.new, twin)
+    return {"commit": short(version.sha), "changed": side, "ratio_before": before, "ratio_after": after}
 
 
 def shape_relations(a, b, context):
@@ -323,7 +338,7 @@ def unify_reading(evidence):
         return "same-duck"
     if not (same_effects and same_callees) and h2["only_a"] + h2["only_b"] > h2["shared"]:
         return "battery-duck"
-    return "young-twin"
+    return "diverged-twin" if h2["diverged"] else "young-twin"
 
 
 def split_reading(evidence):

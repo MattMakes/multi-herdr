@@ -53,6 +53,13 @@ READINGS = [
         "outcome": "leave separate, or extract the common core and keep the effect at the edge",
     },
     {
+        "reading": "diverged-twin",
+        "type": "unify",
+        "tier": "history",
+        "rule": "a commit changed 1 copy and not the other after both existed, and M1 dropped across that commit",
+        "outcome": "flag for the human: a possible missed fix in the other copy",
+    },
+    {
         "reading": "young-twin",
         "type": "unify",
         "tier": "low",
