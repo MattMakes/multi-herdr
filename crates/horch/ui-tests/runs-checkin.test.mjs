@@ -428,3 +428,21 @@ test('the flow strip of the real board places the wave milestones apart and show
   assert.ok(new Set(milestoneLineX(markup)).size >= 3, markup);
   assert.match(markup, /as of 15:30/);
 });
+
+const asOfLineX = markup => Number(markup.match(/<line class="rb-asof-line" x1="([\d.]+)"/)[1]);
+
+test('the live as-of marker sits at the right end of the flow strip', () => {
+  assert.equal(asOfLineX(strip.render(part())), 944);
+  assert.equal(asOfLineX(strip.render(part(REAL_ACTIVE))), 944);
+});
+
+test('a past as-of marker sits at its time on the flow strip', () => {
+  const past = board({ as_of: '2026-12-01T11:45:00Z' });
+  assert.equal(asOfLineX(strip.render(part(past, { as_of: past.as_of }))), 325.3);
+});
+
+test('the stage line of a run with no plan folder says no plan folder found', () => {
+  const noFolder = board({ ...LOCAL_CLOSED, plan_folder: unrecorded('no plan folder found for run `solo`') });
+  assert.match(visibleText(rendered(noFolder)), /no plan folder found/);
+  assert.doesNotMatch(visibleText(rendered(board({ plan_folder: fact({ plan_dir: '/repo/ai_docs/plans/alpha' }) }))), /no plan folder found/);
+});

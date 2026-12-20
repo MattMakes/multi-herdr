@@ -19,6 +19,7 @@ const CHILDREN = [checkin, triage, plan, strip, lanes, treemap, dives, fileViewe
 const EMPTY = 'No task-ledger run yet. A run shows here once the orchestrator starts one with horch ledger run new, or a worker queues a solo task with horch ledger task.';
 const NO_RUN = 'Pick a run from the list.';
 const LIST_REFRESH_MS = 30000;
+const BOARD_REFRESH_MS = 5000;
 
 const runsOf = list => (list.workspaces ?? []).flatMap(group => group.runs ?? []);
 const findRun = (list, slug) => runsOf(list).find(run => run.slug === slug);
@@ -140,10 +141,15 @@ const body = (data, ctx) => isEmpty(data.list) ? emptyCard() : `<div class="rb-l
 
 async function load(store, ctx, signal) {
   store.data = await fetchAll(store, ctx, signal);
+  store.boardAt = Date.now();
   return store.data;
 }
 
-const shown = store => ({ ...store.data, list: store.list ?? store.data.list, ideasOpen: store.ideasOpen, staleOpen: store.staleOpen });
+const isBoardRun = (run, board) => run.slug === board?.run?.slug && Boolean(board.headline?.text);
+const withBoardHeadline = board => run => isBoardRun(run, board) ? { ...run, headline: board.headline } : run;
+const groupWithBoardHeadline = board => group => ({ ...group, runs: (group.runs ?? []).map(withBoardHeadline(board)) });
+const listWithBoardHeadline = (list, board) => ({ ...list, workspaces: (list.workspaces ?? []).map(groupWithBoardHeadline(board)) });
+const shown = store => ({ ...store.data, list: listWithBoardHeadline(store.list ?? store.data.list, store.data.board), ideasOpen: store.ideasOpen, staleOpen: store.staleOpen });
 
 function render(store, data, ctx) {
   store.data = data ?? store.data;
@@ -169,7 +175,8 @@ function showLatest(store, ctx, root, data) {
 
 const show = (store, seq, ctx, root, data) => seq === store.seq && showLatest(store, ctx, root, data);
 const keepShown = () => undefined;
-const isLive = store => Boolean(store.data?.board) && isActive(store.data.board.run) && !store.data.state.as_of && !store.data.state.dive.length;
+const isFresh = run => isActive(run) && !isStale(run);
+const isLive = store => Boolean(store.data?.board) && isFresh(findRun(store.list ?? store.data.list, store.data.state.run)) && !store.data.state.as_of && !store.data.state.dive.length;
 
 function endBoardRequest(store) {
   store.boardRequest = null;
@@ -177,6 +184,7 @@ function endBoardRequest(store) {
 
 function refreshBoard(store, ctx, root) {
   store.seq += 1;
+  store.boardAt = Date.now();
   const shownLatest = show.bind(null, store, store.seq, ctx, root);
   store.boardRequest = fetchBoard(ctx, store.list ?? store.data.list).then(shownLatest, keepShown).finally(endBoardRequest.bind(null, store));
   return store.boardRequest;
@@ -185,7 +193,8 @@ function refreshBoard(store, ctx, root) {
 const repaintList = (store, ctx, root) => store.data && showLatest(store, ctx, root, store.data);
 const listIsOld = store => !store.listRequest && Date.now() - (store.listAt ?? 0) >= LIST_REFRESH_MS;
 const refreshList = (store, ctx, root) => requestList(store, ctx).then(repaintList.bind(null, store, ctx, root), keepShown);
-const boardDue = store => isLive(store) && !store.boardRequest;
+const boardIsOld = store => Date.now() - store.boardAt >= BOARD_REFRESH_MS;
+const boardDue = store => isLive(store) && !store.boardRequest && boardIsOld(store);
 
 function live(store, ctx, root) {
   const list = listIsOld(store) ? refreshList(store, ctx, root) : undefined;
@@ -220,7 +229,7 @@ function toggleStale(store, element) {
 }
 
 export function createRunsView() {
-  const store = { data: null, markup: '', seq: 0, ideasOpen: false, staleOpen: false, list: null, listAt: 0, listRequest: null, boardRequest: null };
+  const store = { data: null, markup: '', seq: 0, ideasOpen: false, staleOpen: false, list: null, listAt: 0, listRequest: null, boardRequest: null, boardAt: 0 };
   return {
     ...HEAD,
     load: load.bind(null, store),

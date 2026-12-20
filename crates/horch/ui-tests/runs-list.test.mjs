@@ -110,3 +110,48 @@ test('the picker names a workspace by its run, not by its raw Herdr id', async (
   assert.match(markup, /<h2><span data-tip="Herdr workspace ws-demo">run-board-demo workspace<\/span> <\/h2>/);
   assert.doesNotMatch(markup, /● orchestrator/);
 });
+
+const shiftedNow = (realNow, ms) => () => realNow() + ms;
+
+function liveAfter(view, ctx, ms) {
+  const realNow = Date.now;
+  Date.now = shiftedNow(realNow, ms);
+  const run = view.live(ctx, fakeRoot());
+  Date.now = realNow;
+  return run;
+}
+
+const withOpenRun = change => () => {
+  const list = fixture('runs.json');
+  Object.assign(list.workspaces[0].runs[0], change);
+  return Promise.resolve(list);
+};
+
+test('a stale active run loads its board once and the live tick does not fetch it again', async () => {
+  const { api, calls } = countingApi(withOpenRun({ stale_days: 5 }), realBoard);
+  const { view, ctx } = await loadedView(api);
+  await liveAfter(view, ctx, 60000);
+  assert.equal(calls.runBoard, 1);
+});
+
+test('a live run fetches its board again no more often than each 5 s', async () => {
+  const { api, calls } = countingApi(realList, realBoard);
+  const { view, ctx } = await loadedView(api);
+  await liveAfter(view, ctx, 1000);
+  assert.equal(calls.runBoard, 1);
+  await liveAfter(view, ctx, 6000);
+  assert.equal(calls.runBoard, 2);
+});
+
+test('the picker row of the open run shows the headline of the board on screen', async () => {
+  const boardText = '86 % done by work time (6/8 tasks) · 2 tasks left, about 40 worker-min · lands in at least 29 m to 49 m · waits on you: 1';
+  const newerBoard = () => Promise.resolve({ ...fixture('board-active.json'), headline: { ...fixture('board-active.json').headline, text: boardText } });
+  const { api } = countingApi(realList, newerBoard);
+  const view = createRunsView();
+  const ctx = contextOf(api);
+  const data = await view.load(ctx);
+  const markup = assertCleanRender(() => view.render(data, ctx));
+  const row = markup.match(/data-run="run-board-demo"[\s\S]*?<\/button>/)[0];
+  assert.match(row, /lands in at least 29 m to 49 m/);
+  assert.doesNotMatch(row, /30 m to 50 m/);
+});

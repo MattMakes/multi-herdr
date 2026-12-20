@@ -74,6 +74,8 @@
 .rb-stage-not_found { opacity: .45; border-style: dashed }
 .rb-stage-not_recorded { border-style: dashed }
 .rb-stage-sep { color: var(--muted) }
+.rb-stage-note { color: var(--muted); padding-inline-start: var(--s1) }
+#checkin-card-4 .rb-table td { overflow-wrap: anywhere }
 .rb-headline { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: baseline; padding: var(--s3) var(--s4); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--raised); font-size: var(--base) }
 .rb-headline-part { background: var(--clear); border: 0; padding: 0; min-height: 0; color: var(--ink); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px }
 .rb-headline-part:hover:not(:disabled) { background: var(--clear); color: var(--accent); text-decoration-color: var(--accent) }
@@ -259,6 +261,7 @@
 
 @media (max-width: 540px) {
   .rb-dive .rb-table :is(th, td) { padding-inline: var(--s1) }
+  .rb-strip .rb-svg text { display: none }
   .segmented.rb-modes { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .segmented.rb-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .rb-modes button:nth-child(2) { border-radius: 0 }

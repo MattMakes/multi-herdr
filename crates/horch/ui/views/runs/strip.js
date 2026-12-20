@@ -11,17 +11,18 @@ const LABEL_MIN_WIDTH = 14;
 const STATE_ORDER = ['held', 'running', 'landing', 'queued', 'future', 'done', 'cancelled'];
 const WAVE_LANDED = /^wave (\d+) landed$/;
 
-const render = part => part.board.tasks?.length ? picture(part.board, replayTime(part)) : '';
+const render = part => part.board.tasks?.length ? picture(part.board, replayTime(part), isReplay(part)) : '';
 
-const picture = (board, asOf) => {
+const picture = (board, asOf, replaying) => {
   const columns = columnsOf(board);
   const layout = { columnWidth: (WIDTH - 2 * LEFT) / columns.length, tallest: Math.max(...columns.map(taskCount)) };
   const place = placement(board.milestones ?? [], columns, layout);
-  return `<div class="rb-picture"><p class="rb-picture-title">Flow strip <span class="meta">queue batches, then wave or blocked-by depth</span></p>`
+  return `<div class="rb-picture rb-strip"><p class="rb-picture-title">Flow strip <span class="meta">queue batches, then wave or blocked-by depth</span></p>`
     + `<svg class="rb-svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="group" aria-label="Flow strip of the run">`
-    + `${columns.map(drawColumn(layout)).join('')}${batchRules(columns, layout)}${milestones(board.milestones ?? [], place, asOf)}${asOfMarker(asOf, place)}</svg></div>`;
+    + `${columns.map(drawColumn(layout)).join('')}${batchRules(columns, layout)}${milestones(board.milestones ?? [], place, asOf)}${asOfMarker(asOf, markerX(asOf, place, replaying))}</svg></div>`;
 };
 
+const isReplay = part => Boolean(part.board.as_of || part.state.as_of);
 const replayTime = part => part.board.as_of || part.state.as_of || part.board.verdicts?.checkin?.flow_strip?.as_of || part.board.generated_at || '';
 const taskCount = column => column.tasks.length;
 const timeOf = text => Date.parse(text);
@@ -132,8 +133,10 @@ const milestoneMark = (x, group, asOf) =>
 
 const clockOf = iso => new Date(iso).toISOString().slice(11, 16);
 
-const asOfMarker = (asOf, place) => asOf ? markerAt(place.atTime(timeOf(asOf)), asOf) : '';
+const markerX = (asOf, place, replaying) => replaying ? place.atTime(timeOf(asOf)) : WIDTH - LEFT;
+const asOfMarker = (asOf, x) => asOf ? markerAt(x, asOf) : '';
+const labelPlace = x => x + 4 > WIDTH - 72 ? `x="${x - 4}" text-anchor="end"` : `x="${x + 4}"`;
 const markerAt = (x, asOf) =>
-  `<line class="rb-asof-line" x1="${x}" x2="${x}" y1="${TOP - 14}" y2="${BAR_FLOOR + 14}"/><text x="${Math.min(x + 4, WIDTH - 72)}" y="${HEIGHT - 2}">as of ${clockOf(asOf)}</text>`;
+  `<line class="rb-asof-line" x1="${x}" x2="${x}" y1="${TOP - 14}" y2="${BAR_FLOOR + 14}"/><text ${labelPlace(x)} y="${HEIGHT - 2}">as of ${clockOf(asOf)}</text>`;
 
 export default { render, actions: {} };

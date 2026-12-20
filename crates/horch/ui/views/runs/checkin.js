@@ -9,7 +9,8 @@ const STUCK_KINDS = {
   capacity: 'no capacity', no_worker: 'no worker', ready_unrecorded: 'ready, why is not recorded yet', blocked_by: 'blocked by'
 };
 const KPIS = [['done', ['done']], ['running', ['running', 'landing']], ['queued', ['queued']], ['held', ['held']]];
-const STAGE_ATTRIBUTES = { not_found: ' data-tip="no plan folder found" tabindex="0"' };
+const NO_PLAN_FOLDER = 'no plan folder found';
+const STAGE_ATTRIBUTES = { not_found: ` data-tip="${NO_PLAN_FOLDER}" tabindex="0"` };
 const STAGE_NOTES = { not_recorded: stage => ` ${notRecorded(stage.reason)}` };
 const STAGE_SEPARATOR = '<li class="rb-stage-sep" aria-hidden="true">·</li>';
 const HEADLINE_SEPARATOR = '<span class="rb-headline-sep" aria-hidden="true">·</span>';
@@ -17,7 +18,7 @@ const HEADLINE_SEPARATOR = '<span class="rb-headline-sep" aria-hidden="true">·<
 const openGroups = new Set();
 const scrub = { timer: null };
 
-const banner = part => `${stageLine(part.board.stage_line)}${headline(part.board.headline)}${asOfSlider(part)}`;
+const banner = part => `${stageLine(part.board)}${headline(part.board.headline)}${asOfSlider(part)}`;
 
 const render = part =>
   `${banner(part)}<div class="rb-grid rb-grid-2">${needsYou(verdictOf(part))}${stuck(verdictOf(part))}${progress(part)}</div>`
@@ -31,7 +32,9 @@ const card = (number, title, body, className = 'card rb-card') =>
 
 const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
-const stageLine = line => line?.stages?.length ? `<ol class="rb-stages" aria-label="Stage of the idea">${line.stages.map(stageItem(line)).join(STAGE_SEPARATOR)}</ol>` : '';
+const stageLine = board => board.stage_line?.stages?.length ? stageList(board.stage_line, folderNote(board.plan_folder)) : '';
+const stageList = (line, note) => `<ol class="rb-stages" aria-label="Stage of the idea">${line.stages.map(stageItem(line)).join(STAGE_SEPARATOR)}${note}</ol>`;
+const folderNote = folder => folder?.recorded === false ? `<li class="rb-stage-note">${NO_PLAN_FOLDER}</li>` : '';
 const isPresent = (line, stage) => stage.name === line.current;
 const currentMark = (line, stage) => isPresent(line, stage) ? ' aria-current="step"' : '';
 const preBuildNote = (line, stage) => isPresent(line, stage) && line.is_pre_build ? `<li>${notEstimated()}</li>` : '';
