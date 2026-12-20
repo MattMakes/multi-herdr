@@ -751,11 +751,7 @@ fn first_claims(snapshot: &RunSnapshot) -> BTreeMap<&str, DateTime<Utc>> {
     first
 }
 
-fn lookup(
-    recorded: Fact<u64>,
-    task: &TaskRow,
-    pools: [&[Sample<'_>]; 2],
-) -> Option<TaskEstimate> {
+fn lookup(recorded: Fact<u64>, task: &TaskRow, pools: [&[Sample<'_>]; 2]) -> Option<TaskEstimate> {
     if let Fact::Recorded { value } = recorded {
         return Some(TaskEstimate::firm([value; 3]));
     }
