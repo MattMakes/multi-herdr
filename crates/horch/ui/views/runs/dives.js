@@ -130,12 +130,13 @@ const inside = (file, own) => file === own || file.startsWith(own.endsWith('/') 
 const changedIn = (changed, own) => changed.filter(file => inside(file, own)).length;
 const isOutside = ownList => file => !ownList.some(own => inside(file, own));
 const usage = used => used ? '<span class="rb-ok">changed</span>' : '<span class="rb-tag rb-tag-warn">not changed</span>';
-const breakablePath = path => esc(path).replaceAll('/', '/<wbr>');
+const pathSegment = part => `<span class="rb-seg">${part}</span>`;
+const breakablePath = path => esc(path).replaceAll('/', '/\n').split('\n').map(pathSegment).join('<wbr>');
 const ownRow = changed => own => `<tr><td class="rb-path">${breakablePath(own)}</td><td class="rb-num">${changedIn(changed, own)}</td><td>${usage(changedIn(changed, own) > 0)}</td></tr>`;
 const ownTable = (ownList, changed) => ownList.length
   ? table('<th>Own path</th><th class="rb-num">files changed in it</th><th></th>', ownList.map(ownRow(changed)).join('')) : note('Own is empty.');
 const outsideText = outside => outside.length
-  ? `<span class="rb-tag rb-tag-bad">${outside.length} changed outside Own</span> <span class="meta">${esc(outside.join(', '))}</span>`
+  ? `<span class="rb-tag rb-tag-bad">${outside.length} changed outside Own</span> <span class="meta">${outside.map(breakablePath).join(', ')}</span>`
   : '<span class="rb-tag rb-tag-good">no change outside Own</span>';
 const capNote = (data, changed) => data.changed_total > changed.length ? note(`The first ${changed.length} of ${data.changed_total} changed files are compared.`) : '';
 const comparedOwn = (data, changed) => `${ownTable(data.task.own, changed)}${capNote(data, changed)}<p class="rb-say">${outsideText(changed.filter(isOutside(data.task.own)))}</p>`;

@@ -150,7 +150,7 @@
 .rb-table tr.rb-sub td:first-child { padding-inline-start: var(--s6); color: var(--muted) }
 .rb-table tr.rb-total td { font-weight: 600; border-top: 1px solid var(--input) }
 .rb-ttl { scroll-margin-top: var(--s4) }
-.rb-dur { white-space: nowrap }
+.rb-dur, .rb-seg { white-space: nowrap }
 #rb-triage-ended .rb-table td.rb-wrap { overflow-wrap: anywhere }
 
 .rb-picture { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--radius); padding: var(--s3); overflow-x: auto; display: grid; gap: var(--s2) }

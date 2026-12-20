@@ -148,11 +148,13 @@ test('the persona name opens the Teammate drawer', () => {
   assert.deepEqual(ctx.calls, [['openTeammate', 'frontend-developer']]);
 });
 
+const plainPaths = html => html.replace(/<span class="rb-seg">([^<]*)<\/span>/g, '$1').replaceAll('<wbr>', '');
+
 test('the Task deep dive flags an unused Own path and a change outside Own', () => {
-  const markup = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), fakeContext());
+  const markup = plainPaths(dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), fakeContext()));
   const own = markup.slice(markup.indexOf('id="rb-dive-own"'));
-  assert.match(own, /crates\/<wbr>horch\/<wbr>ui<\/td><td class="rb-num">1<\/td><td><span class="rb-ok">changed<\/span>/);
-  assert.match(own, /docs\/<wbr>unused.md<\/td><td class="rb-num">0<\/td><td><span class="rb-tag rb-tag-warn">not changed<\/span>/);
+  assert.match(own, /crates\/horch\/ui<\/td><td class="rb-num">1<\/td><td><span class="rb-ok">changed<\/span>/);
+  assert.match(own, /docs\/unused.md<\/td><td class="rb-num">0<\/td><td><span class="rb-tag rb-tag-warn">not changed<\/span>/);
   assert.match(own, /<span class="rb-tag rb-tag-bad">1 changed outside Own<\/span>/);
   assert.ok(own.includes(`src/${ESCAPED}.rs`));
 });
@@ -422,5 +424,5 @@ test('the Own table of the Task dive lets a path wrap only after a slash', () =>
   data.task.own = ['skills/copied.json'];
   data.changed_files = { recorded: true, value: ['skills/copied.json'] };
   const own = between(renderReal([`task:${data.task.id}`], data), 'id="rb-dive-own"', '</section>');
-  assert.match(own, /<td class="rb-path">skills\/<wbr>copied\.json<\/td>/);
+  assert.match(own, /<td class="rb-path"><span class="rb-seg">skills\/<\/span><wbr><span class="rb-seg">copied\.json<\/span><\/td>/);
 });
