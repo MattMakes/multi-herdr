@@ -670,6 +670,23 @@ fn the_file_route_refuses_each_denied_kind_even_when_the_run_names_it() {
 }
 
 #[test]
+fn the_file_route_refuses_the_gate_log_of_another_run() {
+    let w = seeded("rbapi-gate");
+    let s = serve(&w.h);
+    let board = ok(&s, "/api/runs/shipped/board");
+    let gate = row(&board["run_files"]["value"], "label", "run gate log");
+    let log = gate["path"].as_str().unwrap();
+    name_as_handoff(&w, log);
+    assert_refused(&s, &file_url("alpha", log), 403, NOT_ALLOWED);
+    let mut sibling = PathBuf::from(log);
+    sibling.set_file_name("gate-unrecorded.log");
+    write(&sibling, "# exit: Some(0)\n");
+    let sibling = sibling.to_string_lossy().into_owned();
+    name_as_handoff(&w, &sibling);
+    assert_refused(&s, &file_url("alpha", &sibling), 403, NOT_ALLOWED);
+}
+
+#[test]
 fn the_file_route_gets_404_for_a_named_file_that_is_gone_and_has_no_snapshot() {
     let w = seeded("rbapi-gone");
     name_as_handoff(&w, "notes/never-written.md");

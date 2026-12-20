@@ -292,14 +292,14 @@ impl Guard {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err(Refusal::NotAllowed),
         };
-        let allowed = self.is_step_evidence(resolved) || self.inside_roots(&canonical);
+        let allowed = self.is_recorded_evidence(resolved) || self.inside_roots(&canonical);
         if !allowed || self.denied(&canonical) {
             return Err(Refusal::NotAllowed);
         }
         read_text(&canonical).map(Some)
     }
 
-    fn is_step_evidence(&self, resolved: &Path) -> bool {
+    fn is_recorded_evidence(&self, resolved: &Path) -> bool {
         let plain = std::fs::symlink_metadata(resolved).is_ok_and(|m| !m.is_symlink());
         plain && self.evidence.iter().any(|e| e == resolved)
     }
@@ -313,12 +313,14 @@ impl Guard {
 fn evidence(conn: &Connection, run_id: &str) -> Result<Vec<PathBuf>> {
     let mut stmt = conn.prepare(
         "SELECT s.evidence_path FROM task_steps s JOIN tasks t ON t.task_id = s.task_id
-         WHERE t.run_id = ?1 AND s.evidence_path IS NOT NULL",
+         WHERE t.run_id = ?1 AND s.evidence_path IS NOT NULL
+         UNION
+         SELECT log_path FROM run_gates WHERE run_id = ?1 AND log_path IS NOT NULL",
     )?;
     let rows = stmt.query_map([run_id], |r| r.get::<_, String>(0))?;
     rows.map(|r| r.map(PathBuf::from))
         .collect::<rusqlite::Result<_>>()
-        .context("reading the step evidence paths of the run")
+        .context("reading the step evidence and gate log paths of the run")
 }
 
 fn transcripts(conn: &Connection, run_id: &str) -> Result<Vec<PathBuf>> {
@@ -473,6 +475,39 @@ mod tests {
                     Ok(())
                 })
                 .unwrap();
+        }
+
+        fn gate_log(&self, run_id: &str, path: &Path) {
+            let mut store = Store::open(&self.db).unwrap();
+            store
+                .immediate(|tx| {
+                    tx.execute(
+                        "INSERT INTO run_gates (run_id, tip_sha, command, exit_code, log_path,
+                         started_at, ended_at)
+                         VALUES (?1, 'abc', 'just gate', 0, ?2, '2026-12-19T00:00:00Z',
+                         '2026-12-19T00:01:00Z')",
+                        rusqlite::params![run_id, path.to_string_lossy()],
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+        }
+
+        fn other_run(&self) -> String {
+            let mut store = Store::open(&self.db).unwrap();
+            store
+                .immediate(|tx| {
+                    let run = runs::create(
+                        tx,
+                        &self.tmp.path().join("other"),
+                        &NewRun {
+                            slug: "other".into(),
+                            ..Default::default()
+                        },
+                    )?;
+                    Ok(run.run_id)
+                })
+                .unwrap()
         }
 
         fn get(&self, slug: &str, pairs: &[(&str, &str)]) -> (u16, Value) {
@@ -739,6 +774,35 @@ mod tests {
         f.write(&other, b"not a step report");
         f.reference(&other.to_string_lossy());
         let (status, body) = f.file(&other.to_string_lossy());
+        assert_eq!((status, error(&body)), (403, NOT_ALLOWED));
+    }
+
+    #[test]
+    fn the_gate_log_of_the_shown_run_is_served_as_a_report() {
+        let f = fixture();
+        let log = f.path(&format!(
+            "ledger/evidence/gates/{}/gate-board-abc.log",
+            f.run_id
+        ));
+        f.write(&log, b"# exit: Some(0)\n");
+        f.gate_log(&f.run_id, &log);
+        let (status, body) = f.file(&log.to_string_lossy());
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(
+            (body["kind"].as_str(), body["content"].as_str()),
+            (Some("report"), Some("# exit: Some(0)\n"))
+        );
+    }
+
+    #[test]
+    fn the_gate_log_of_another_run_is_refused() {
+        let f = fixture();
+        let other = f.other_run();
+        let log = f.path(&format!("ledger/evidence/gates/{other}/gate-other-abc.log"));
+        f.write(&log, b"# exit: Some(0)\n");
+        f.gate_log(&other, &log);
+        f.reference(&log.to_string_lossy());
+        let (status, body) = f.file(&log.to_string_lossy());
         assert_eq!((status, error(&body)), (403, NOT_ALLOWED));
     }
 
