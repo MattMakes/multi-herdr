@@ -58,10 +58,6 @@ class LessonError(Exception):
     def __init__(self, problems):
         super().__init__("\n".join(problems))
 
-    def report(self):
-        print(self)
-        return 1
-
 
 @dataclass(frozen=True)
 class Entry:
@@ -79,10 +75,13 @@ def main(argv=None):
     args = parse_args(argv)
     try:
         return args.command(args)
-    except LessonError as error:
-        return error.report()
-    except UNREADABLE as error:
-        return LessonError([f"file-format: {error}"]).report()
+    except (LessonError, *UNREADABLE) as error:
+        return report(error)
+
+
+def report(error):
+    print(error if isinstance(error, LessonError) else f"file-format: {error}")
+    return 1
 
 
 def parse_args(argv):
