@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 from pathlib import Path
@@ -35,9 +35,32 @@ BLOCK = re.compile(
 )
 
 
+BLOCK_TEMPLATE = """<!-- lesson {id} runs {runs} -->
+### {rule}
+
+{why} (seen {seen} {times})
+
+Bad:
+
+```{language}
+{bad}
+```
+
+Good:
+
+```{language}
+{good}
+```"""
+UNREADABLE = (OSError, UnicodeDecodeError, json.JSONDecodeError)
+
+
 class LessonError(Exception):
     def __init__(self, problems):
         super().__init__("\n".join(problems))
+
+    def report(self):
+        print(self)
+        return 1
 
 
 @dataclass(frozen=True)
@@ -57,25 +80,27 @@ def main(argv=None):
     try:
         return args.command(args)
     except LessonError as error:
-        print(error)
-        return 1
+        return error.report()
+    except UNREADABLE as error:
+        return LessonError([f"file-format: {error}"]).report()
 
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog="lessons.py", description="Check lessons.json and merge it into an AGENTS.md.")
     commands = parser.add_subparsers(dest="name", required=True)
-    check = commands.add_parser("check", help="print 1 line per problem and exit 1 when there is one")
-    check.add_argument("--lessons", required=True)
-    check.set_defaults(command=check_command)
-    merge = commands.add_parser("merge", help="write the lessons section into an AGENTS.md")
-    merge.add_argument("--lessons", required=True)
+    add_command(commands, "check", check_command, "print 1 line per problem and exit 1 when there is one")
+    merge = add_command(commands, "merge", merge_command, "write the lessons section into an AGENTS.md")
     merge.add_argument("--agents", required=True)
     merge.add_argument("--max", type=positive_count, default=DEFAULT_MAX)
-    merge.set_defaults(command=merge_command)
-    render = commands.add_parser("render", help="print the lessons section")
-    render.add_argument("--lessons", required=True)
-    render.set_defaults(command=render_command)
+    add_command(commands, "render", render_command, "print the lessons section")
     return parser.parse_args(argv)
+
+
+def add_command(commands, name, handler, summary):
+    command = commands.add_parser(name, help=summary)
+    command.add_argument("--lessons", required=True)
+    command.set_defaults(command=handler)
+    return command
 
 
 def positive_count(text):
@@ -107,10 +132,7 @@ def merge_command(args):
 
 
 def read_text(path):
-    try:
-        return path.read_bytes().decode("utf-8")
-    except (OSError, ValueError) as error:
-        raise LessonError([f"{path}: file-format: {error}"]) from error
+    return path.read_bytes().decode("utf-8")
 
 
 def load_checked(path):
@@ -122,10 +144,7 @@ def load_checked(path):
 
 
 def load_items(path):
-    try:
-        data = json.loads(read_text(Path(path)))
-    except ValueError as error:
-        raise LessonError([f"{path}: file-format: {error}"]) from error
+    data = json.loads(read_text(Path(path)))
     if not isinstance(data, dict) or not isinstance(data.get("lessons"), list):
         raise LessonError([f'{path}: file-format: the top level must be {{"lessons": [...]}}'])
     return data["lessons"]
@@ -135,29 +154,33 @@ def check_lessons(items):
     problems = []
     for index, item in enumerate(items):
         problems += [f"{label(item, index)}: {problem}" for problem in check_lesson(item)]
-    ids = Counter(item["id"] for item in items if isinstance(item, dict) and isinstance(item.get("id"), str))
+    ids = Counter(item["id"] for item in items if has_text_id(item))
     problems += [f"{lesson_id}: id-unique: the id appears {count} times" for lesson_id, count in sorted(ids.items()) if count > 1]
     return problems
 
 
+def has_text_id(item):
+    return isinstance(item, dict) and isinstance(item.get("id"), str)
+
+
 def label(item, index):
-    if isinstance(item, dict) and isinstance(item.get("id"), str):
-        return item["id"]
-    return f"#{index + 1}"
+    return item["id"] if has_text_id(item) else f"#{index + 1}"
 
 
 def check_lesson(item):
-    problems = field_type_problems(item)
-    if problems:
-        return problems
-    for check in (id_problems, rule_problems, why_problems, example_problems, kind_problems, candidate_problems, em_dash_problems):
-        problems += check(item)
-    return problems
+    return field_type_problems(item) or content_problems(item)
+
+
+def content_problems(item):
+    checks = (id_problems, rule_problems, why_problems, example_problems, kind_problems, candidate_problems, em_dash_problems)
+    return [problem for check in checks for problem in check(item)]
 
 
 def field_type_problems(item):
-    if not isinstance(item, dict):
-        return ["field-type: a lesson must be an object"]
+    return misfit_fields(item) if isinstance(item, dict) else ["field-type: a lesson must be an object"]
+
+
+def misfit_fields(item):
     return [f"field-type: {name} must be {expected}" for name, (fits, expected) in FIELDS.items() if not fits(item.get(name))]
 
 
@@ -196,21 +219,21 @@ FIELDS = {
 
 
 def id_problems(item):
-    if KEBAB.fullmatch(item["id"]):
-        return []
-    return ["id-kebab-case: id must be kebab-case"]
+    return [] if KEBAB.fullmatch(item["id"]) else ["id-kebab-case: id must be kebab-case"]
 
 
 def rule_problems(item):
     rule = item["rule"]
-    problems = sentence_problems("rule", rule)
-    if not starts_with_verb(rule):
-        problems.append('rule-starts-with-verb: rule must start with a verb or with "Do not"')
-    if IDENTIFIER.search(rule):
-        problems.append("rule-names-no-identifier: rule must name no file, function or type")
-    if item["kind"] in KINDS and rule.startswith("Do not ") != (item["kind"] == "do-not"):
-        problems.append('rule-matches-kind: a do-not rule starts with "Do not", a do rule does not')
-    return problems
+    failures = [
+        (not starts_with_verb(rule), 'rule-starts-with-verb: rule must start with a verb or with "Do not"'),
+        (IDENTIFIER.search(rule) is not None, "rule-names-no-identifier: rule must name no file, function or type"),
+        (contradicts_kind(rule, item["kind"]), 'rule-matches-kind: a do-not rule starts with "Do not", a do rule does not'),
+    ]
+    return sentence_problems("rule", rule) + [message for failed, message in failures if failed]
+
+
+def contradicts_kind(rule, kind):
+    return kind in KINDS and rule.startswith("Do not ") != (kind == "do-not")
 
 
 def starts_with_verb(rule):
@@ -254,9 +277,7 @@ def example_text_problems(name, text):
 
 
 def kind_problems(item):
-    if item["kind"] in KINDS:
-        return []
-    return ["kind-value: kind must be do or do-not"]
+    return [] if item["kind"] in KINDS else ["kind-value: kind must be do or do-not"]
 
 
 def candidate_problems(item):
@@ -320,11 +341,8 @@ def insert_section(text, section):
 
 
 def separator_before_end(text):
-    if not text or text.endswith("\n\n"):
-        return ""
-    if text.endswith("\n"):
-        return "\n"
-    return "\n\n"
+    trailing_newlines = len(text) - len(text.rstrip("\n"))
+    return "\n" * max(0, 2 - trailing_newlines) if text else ""
 
 
 def parse_section(section):
@@ -350,46 +368,27 @@ def entry_from_match(match):
 def combine(existing, incoming, maximum):
     by_id = {entry.id: entry for entry in existing}
     for entry in incoming:
-        by_id[entry.id] = absorb(by_id.get(entry.id), entry)
-    ranked = sorted(by_id.values(), key=lambda entry: (-entry.seen, entry.id))
-    return ranked[:maximum]
+        by_id[entry.id] = absorb(by_id[entry.id], entry) if entry.id in by_id else entry
+    return sorted(by_id.values(), key=rank)[:maximum]
+
+
+def rank(entry):
+    return (-entry.seen, entry.id)
 
 
 def absorb(known, entry):
-    if known is None:
-        return entry
-    if entry.runs[0] in known.runs:
-        return known
-    return replace(known, seen=known.seen + entry.seen, runs=tuple(sorted(known.runs + entry.runs)))
+    already_merged = entry.runs[0] in known.runs
+    return known if already_merged else replace(known, seen=known.seen + entry.seen, runs=tuple(sorted(known.runs + entry.runs)))
 
 
 def render_section(entries):
-    lines = [START, HEADING, ""]
-    for entry in entries:
-        lines += render_entry(entry) + [""]
-    return "\n".join(lines + [END])
+    blocks = [render_entry(entry) + "\n" for entry in entries]
+    return "\n".join([START, HEADING, "", *blocks, END])
 
 
 def render_entry(entry):
     times = "time" if entry.seen == 1 else "times"
-    return [
-        f"<!-- lesson {entry.id} runs {','.join(entry.runs)} -->",
-        f"### {entry.rule}",
-        "",
-        f"{entry.why} (seen {entry.seen} {times})",
-        "",
-        "Bad:",
-        "",
-        f"```{entry.language}",
-        entry.bad,
-        "```",
-        "",
-        "Good:",
-        "",
-        f"```{entry.language}",
-        entry.good,
-        "```",
-    ]
+    return BLOCK_TEMPLATE.format(**{**asdict(entry), "runs": ",".join(entry.runs), "times": times})
 
 
 if __name__ == "__main__":
