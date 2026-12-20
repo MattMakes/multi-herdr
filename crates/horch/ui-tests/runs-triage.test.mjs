@@ -301,3 +301,23 @@ test('the Triage verdict renders the real closed board JSON clean, with its idle
   assert.ok(sectionOf(html, 'rb-triage-problems').includes('Run idle: no worker held a claim for over 1 h'));
   assert.ok(html.includes('>15 h</text>'));
 });
+
+const CROWDED_MILESTONES = [{ at: at(0), label: 'run created' }, { at: at(0.05), label: 'PR opened' }, { at: at(0.1), label: 'queued 19 tasks' }, { at: at(6), label: 'wave 1 landed' }];
+const crowdedPart = () => ({ ...partWith(), board: { ...partWith().board, milestones: CROWDED_MILESTONES } });
+const milestoneLabels = markup => [...markup.matchAll(/<text[^>]*y="(?:13|27)" class="rb-label-ink"[^>]*>([^<]*)<\/text>/g)].map(match => match[1]);
+
+test('the lanes leave out a milestone label that would overlap the label before it in both rows, and keep its line', () => {
+  const markup = lanes.render(crowdedPart(), {});
+  assert.equal(count(markup, 'class="rb-ms-line"'), 4);
+  assert.deepEqual(milestoneLabels(markup), ['run created', 'PR opened', 'wave 1 landed']);
+  assert.ok(markup.includes('data-tip="queued 19 tasks'));
+});
+
+const CLOSE_GAPS = [{ start: at(1), end: at(2.5), duration_s: 1.5 * HOUR }, { start: at(2.6), end: at(4), duration_s: 1.4 * HOUR }];
+
+test('the lanes leave out an idle gap duration that would overlap the one before it', () => {
+  const markup = lanes.render(partWith({ lanes: { ...LANES, idle_gaps: CLOSE_GAPS } }), {});
+  assert.equal(count(markup, '<rect class="rb-idle"'), 2);
+  assert.equal(count(markup, '>1 h 30</text>'), 1);
+  assert.equal(count(markup, '>1 h 24</text>'), 0);
+});

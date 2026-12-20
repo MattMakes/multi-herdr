@@ -16,7 +16,8 @@ const LANE_MIN = 36;
 const BOTTOM_PAD = 8;
 const NAME_CHARS = 30;
 const MILESTONE_CHARS = 24;
-const MILESTONE_ROWS = [{ line: 4, text: 13 }, { line: 18, text: 27 }];
+const LABEL_GAP_PX = 6;
+const MILESTONE_ROWS =[{ line: 4, text: 13 }, { line: 18, text: 27 }];
 const WAIT_FILLS = { blocked_by: 'rb-fill-dep', own_overlap: 'rb-fill-own', exclusive: 'rb-fill-excl', shared_checkout: 'rb-fill-checkout', no_worker: 'rb-fill-noworker' };
 const KIND_FILLS = { work: 'rb-fill-work', land: 'rb-fill-landing-seg' };
 const LEGEND = [
@@ -45,7 +46,7 @@ function diagram(data, milestones, chain) {
   const gaps = longGaps(data);
   const scale = timeScale(ms(data.window.start), ms(data.window.end), gaps);
   const placed = placeLanes(data.lanes, scale);
-  const backdrop = gaps.map(idleColumn(placed.height, scale)).join('') + milestones.map(milestoneMark(scale, placed.height)).join('');
+  const backdrop = idleColumns(gaps, placed.height, scale) + milestoneMarks(milestones, placed.height, scale);
   return `<div class="chart-scroll"><svg class="rb-svg" viewBox="0 0 ${WIDTH} ${placed.height}" role="group" aria-label="Timeline lanes">${HATCH}${backdrop}`
     + `${placed.lanes.map(laneMarkup(scale, new Set(chain))).join('')}${chainEdges(chain, placed.rows, scale)}</svg></div>`;
 }
@@ -160,23 +161,44 @@ const unitMarkup = (scale, chain) => ({ unit, y }) =>
 const laneMarkup = (scale, chain) => placed => `${laneRule(placed)}${laneHead(placed)}${placed.units.map(unitMarkup(scale, chain)).join('')}`;
 
 const idleTip = gap => `Run idle ${fmtSeconds(gap.duration_s)}: no worker held a claim.\n${gap.start} to ${gap.end}. The cause is not recorded yet.`;
+const textWidth = text => text.length * CHAR_PX;
+const fitsRight = (x, label) => x + 3 + textWidth(label) <= WIDTH;
+const labelSpan = (x, label) => fitsRight(x, label) ? [x + 3, x + 3 + textWidth(label)] : [x - 3 - textWidth(label), x - 3];
+const freeRow = (ends, start) => ends.findIndex(end => end + LABEL_GAP_PX <= start);
+
+function placeLabel(ends, [start, end]) {
+  const row = freeRow(ends, start);
+  if (row >= 0) ends[row] = end;
+  return row;
+}
+
+const labelRows = (labels, rowCount) => labels.map(placeLabel.bind(null, Array(rowCount).fill(-Infinity)));
+
 const idleBox = (x, height) => `x="${x}" y="${AXIS_TOP}" width="${GAP_PX}" height="${height - AXIS_TOP - 4}"`;
-const idleColumn = (height, scale) => gap => {
+const idleLabel = (x, gap, row) => row < 0 ? '' : `<text x="${x}" y="${AXIS_TOP - 2}">${esc(fmtSeconds(gap.duration_s))}</text>`;
+const idleColumn = (height, scale, rows) => (gap, index) => {
   const x = scale(gap.start).toFixed(2);
   return `<g tabindex="0" data-tip="${esc(idleTip(gap))}" aria-label="${esc(idleTip(gap))}"><rect class="rb-idle" ${idleBox(x, height)}></rect>`
-    + `<rect ${idleBox(x, height)} fill="url(#rb-hatch)"></rect><text x="${x}" y="${AXIS_TOP - 2}">${esc(fmtSeconds(gap.duration_s))}</text></g>`;
+    + `<rect ${idleBox(x, height)} fill="url(#rb-hatch)"></rect>${idleLabel(x, gap, rows[index])}</g>`;
 };
+const idleLabelSpan = scale => gap => [scale(gap.start), scale(gap.start) + textWidth(fmtSeconds(gap.duration_s))];
+const idleColumns = (gaps, height, scale) => gaps.map(idleColumn(height, scale, labelRows(gaps.map(idleLabelSpan(scale)), 1))).join('');
 
 const shortMilestone = label => label.length > MILESTONE_CHARS ? `${label.slice(0, MILESTONE_CHARS - 1)}…` : label;
-const fitsRight = (x, label) => x + 3 + label.length * CHAR_PX <= WIDTH;
 const labelPlace = (x, label) => fitsRight(x, label) ? `x="${x + 3}"` : `x="${x - 3}" text-anchor="end"`;
-const milestoneTip =milestone => `${milestone.label}\n${milestone.at}`;
-const milestoneMark = (scale, height) => (milestone, index) => {
-  const [x, row] = [scale(milestone.at).toFixed(2), MILESTONE_ROWS[index % 2]];
+const milestoneTip = milestone => `${milestone.label}\n${milestone.at}`;
+const milestoneText = (x, label, row) => row ? `<text ${labelPlace(x, label)} y="${row.text}" class="rb-label-ink">${esc(label)}</text>` : '';
+const milestoneMark = (scale, height, rows) => (milestone, index) => {
+  const [x, row] = [scale(milestone.at).toFixed(2), MILESTONE_ROWS[rows[index]]];
   return `<g tabindex="0" data-tip="${esc(milestoneTip(milestone))}" aria-label="${esc(milestoneTip(milestone))}">`
-    + `<line class="rb-ms-line" x1="${x}" x2="${x}" y1="${row.line}" y2="${height - 4}"></line>`
-    + `<text ${labelPlace(Number(x), shortMilestone(milestone.label))} y="${row.text}" class="rb-label-ink">${esc(shortMilestone(milestone.label))}</text></g>`;
+    + `<line class="rb-ms-line" x1="${x}" x2="${x}" y1="${(row ?? MILESTONE_ROWS[0]).line}" y2="${height - 4}"></line>`
+    + `${milestoneText(Number(x), shortMilestone(milestone.label), row)}</g>`;
 };
+const milestoneSpan = scale => milestone => labelSpan(Number(scale(milestone.at).toFixed(2)), shortMilestone(milestone.label));
+const byAt = (a, b) => ms(a.at) - ms(b.at);
+const markAll = (sorted, height, scale) =>
+  sorted.map(milestoneMark(scale, height, labelRows(sorted.map(milestoneSpan(scale)), MILESTONE_ROWS.length))).join('');
+const milestoneMarks = (milestones, height, scale) => markAll([...milestones].sort(byAt), height, scale);
 
 const curve = (x1, y1, x2, y2) => `M${x1.toFixed(2)},${y1} C${(x1 + 30).toFixed(2)},${y1} ${(x2 - 30).toFixed(2)},${y2} ${x2.toFixed(2)},${y2}`;
 const edgePath = scale => ([from, to]) =>
