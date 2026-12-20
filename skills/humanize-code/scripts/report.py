@@ -1,7 +1,13 @@
-from collections import Counter
+from collections import Counter, defaultdict
 
 from config import FAMILY_MIN_FUNCTIONS
 
+FAMILY_INTRO = [
+    "## Shape families",
+    "",
+    "Functions linked by unify pairs. Young-twin pairs inside a family have no section below.",
+    "",
+]
 TIER_TITLES = {
     "history": "Confirmed or contradicted by history",
     "static": "Static evidence only",
@@ -11,54 +17,70 @@ TIER_TITLES = {
 
 def render_report(sweep2):
     families = shape_families(sweep2["candidates"])
-    family_of = {function_id: number for number, members in enumerate(families, start=1) for function_id in members}
-    shown = [c for c in sweep2["candidates"] if not is_folded(c, family_of)]
-    lines = [f"# humanize-code report: `{sweep2['target']}`", ""]
-    lines += summary_lines(sweep2, len(shown))
-    lines += family_lines(families, family_of, sweep2["candidates"])
-    current_tier = None
-    for number, candidate in enumerate(shown, start=1):
-        if candidate["tier"] != current_tier:
-            current_tier = candidate["tier"]
-            lines += [f"## {TIER_TITLES[current_tier]}", ""]
-        lines += candidate_lines(number, candidate)
-    lines += rule_lines(sweep2["rules"]) + note_lines(sweep2)
+    family_of = family_index(families)
+    shown = [candidate for candidate in sweep2["candidates"] if not is_folded(candidate, family_of)]
+    lines = [
+        *summary_lines(sweep2, len(shown)),
+        *family_lines(families, family_readings(family_of, sweep2["candidates"])),
+        *section_lines(shown),
+        *rule_lines(sweep2),
+    ]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def family_index(families):
+    return {function_id: number for number, members in enumerate(families, start=1) for function_id in members}
 
 
 def summary_lines(sweep2, shown):
     history = sweep2["history"]
     target = history.get(sweep2["target"], {"commits_read": 0, "truncated": False})
-    cut = [f"`{path}`" for path, row in history.items() if row["truncated"]]
+    scope = ", ".join(f"`{folder}`" for folder in sweep2["scope"])
     return [
-        f"- Scope: {', '.join(f'`{folder}`' for folder in sweep2['scope'])}",
+        f"# humanize-code report: `{sweep2['target']}`",
+        "",
+        f"- Scope: {scope}",
         f"- History: {target['commits_read']} commits of the target file; file histories read: {len(history)}",
-        f"- Cut by --max-commits {sweep2['config']['max_commits']}: {', '.join(cut) or 'none'}",
+        f"- Cut by --max-commits {sweep2['config']['max_commits']}: {cut_files(history)}",
         f"- Candidates: {len(sweep2['candidates'])}, of which {shown} have a section below",
         "",
     ]
 
 
+def cut_files(history):
+    return ", ".join(f"`{path}`" for path, row in history.items() if row["truncated"]) or "none"
+
+
 def shape_families(candidates):
-    neighbours = {}
-    for candidate in candidates:
-        if candidate["type"] == "unify":
-            a, b = candidate["functions"]
-            neighbours.setdefault(a, set()).add(b)
-            neighbours.setdefault(b, set()).add(a)
-    families, seen = [], set()
-    for start in sorted(neighbours):
-        if start in seen:
-            continue
-        members, frontier = {start}, [start]
-        while frontier:
-            for other in neighbours[frontier.pop()] - members:
-                members.add(other)
-                frontier.append(other)
-        seen |= members
-        if len(members) >= FAMILY_MIN_FUNCTIONS:
-            families.append(sorted(members))
+    neighbours = unify_neighbours(candidates)
+    groups = {frozenset(connected({node}, neighbours)) for node in neighbours}
+    families = [sorted(group) for group in groups if len(group) >= FAMILY_MIN_FUNCTIONS]
     return sorted(families, key=lambda members: (-len(members), members[0]))
+
+
+def unify_neighbours(candidates):
+    pairs = [candidate["functions"] for candidate in candidates if candidate["type"] == "unify"]
+    links = {(a, b) for a, b in pairs} | {(b, a) for a, b in pairs}
+    neighbours = defaultdict(set)
+    for node, other in links:
+        neighbours[node].add(other)
+    return neighbours
+
+
+def connected(members, neighbours):
+    grown = members.union(*(neighbours[node] for node in members))
+    return members if grown == members else connected(grown, neighbours)
+
+
+def section_lines(shown):
+    tiers = [None] + [candidate["tier"] for candidate in shown]
+    numbered = enumerate(shown, start=1)
+    return [line for number, found in numbered for line in numbered_lines(number, found, tiers[number - 1])]
+
+
+def numbered_lines(number, candidate, previous_tier):
+    heading = [f"## {TIER_TITLES[candidate['tier']]}", ""] if candidate["tier"] != previous_tier else []
+    return heading + candidate_lines(number, candidate)
 
 
 def is_folded(candidate, family_of):
@@ -68,33 +90,43 @@ def is_folded(candidate, family_of):
     return family_of.get(a) is not None and family_of.get(a) == family_of.get(b)
 
 
-def family_lines(families, family_of, candidates):
-    if not families:
-        return []
-    lines = ["## Shape families", "", "Functions linked by unify pairs. Young-twin pairs inside a family have no section below.", ""]
-    for number, members in enumerate(families, start=1):
-        readings = Counter(
-            c["reading"] for c in candidates if c["type"] == "unify" and family_of.get(c["functions"][0]) == number
-        )
-        counts = ", ".join(f"{reading} {count}" for reading, count in sorted(readings.items()))
-        names = ", ".join(f"`{function_name(member)}`" for member in members)
-        lines += [f"### Family {number}: {len(members)} functions, {sum(readings.values())} pairs ({counts})", "", names, ""]
-    return lines
+def family_readings(family_of, candidates):
+    readings = defaultdict(Counter)
+    unify = [candidate for candidate in candidates if candidate["type"] == "unify"]
+    for candidate in unify:
+        readings[family_of.get(candidate["functions"][0])][candidate["reading"]] += 1
+    return readings
+
+
+def family_lines(families, readings):
+    sections = [
+        line
+        for number, members in enumerate(families, start=1)
+        for line in family_section(number, members, readings[number])
+    ]
+    return FAMILY_INTRO + sections if families else []
+
+
+def family_section(number, members, readings):
+    counts = ", ".join(f"{reading} {count}" for reading, count in sorted(readings.items()))
+    names = ", ".join(f"`{function_name(member)}`" for member in members)
+    return [f"### Family {number}: {len(members)} functions, {sum(readings.values())} pairs ({counts})", "", names, ""]
 
 
 def candidate_lines(number, candidate):
     names = " and ".join(f"`{function_name(function_id)}`" for function_id in candidate["functions"])
-    lines = [
+    head = [
         f"### {number}. {candidate['reading']}: {candidate['type']} {names}",
         "",
         f"- Where: `{candidate['path']}` line {candidate['line']}",
         f"- Proposed outcome: {candidate['outcome']}",
     ]
-    for key in sorted(candidate["evidence"]):
-        formatter = EVIDENCE_FORMATS.get(key)
-        if formatter:
-            lines.append(f"- {key.upper()}: {formatter(candidate['evidence'][key])}")
-    return lines + [""]
+    return head + evidence_lines(candidate["evidence"]) + [""]
+
+
+def evidence_lines(evidence):
+    keys = [key for key in sorted(evidence) if key in EVIDENCE_FORMATS]
+    return [f"- {key.upper()}: {EVIDENCE_FORMATS[key](evidence[key])}" for key in keys]
 
 
 def function_name(function_id):
@@ -127,9 +159,11 @@ def format_m5(value):
 
 
 def format_m6(value):
-    if isinstance(value, dict):
-        return f"effects a {effect_text(value['a'])}, b {effect_text(value['b'])}"
-    return f"effects {effect_text(value)}"
+    return (
+        f"effects a {effect_text(value['a'])}, b {effect_text(value['b'])}"
+        if isinstance(value, dict)
+        else f"effects {effect_text(value)}"
+    )
 
 
 def effect_text(effects):
@@ -137,9 +171,11 @@ def effect_text(effects):
 
 
 def format_m7(value):
-    if "private_helpers" in value:
-        return "private single-caller helpers: " + ", ".join(f"`{function_name(h)}`" for h in value["private_helpers"])
-    return f"{value['callers']} callers; forwards to {', '.join(value['forwards_to'])}"
+    return (
+        "private single-caller helpers: " + ", ".join(f"`{function_name(h)}`" for h in value["private_helpers"])
+        if "private_helpers" in value
+        else f"{value['callers']} callers; forwards to {', '.join(value['forwards_to'])}"
+    )
 
 
 def format_h1(value):
@@ -157,12 +193,15 @@ def format_h2(value):
 
 
 def format_h3(value):
-    parts = []
-    for row in value["components"]:
-        others = f" (also touched {', '.join(f'`{name}`' for name in row['other_files'])})" if row["other_files"] else ""
-        parts.append(f"statements {row['statements']}: {row['exclusive_commits']} exclusive commits{others}")
+    parts = [component_text(row) for row in value["components"]]
     verdict = "confirmed" if value["confirmed"] else "not confirmed"
     return f"{verdict}; " + "; ".join(parts)
+
+
+def component_text(row):
+    names = ", ".join(f"`{name}`" for name in row["other_files"])
+    others = f" (also touched {names})" if names else ""
+    return f"statements {row['statements']}: {row['exclusive_commits']} exclusive commits{others}"
 
 
 def format_h4(value):
@@ -181,14 +220,10 @@ def format_h7(value):
     return "pure: a differential test can compare them" if value["pure"] else "has effects: no differential test"
 
 
-def rule_lines(rules):
+def rule_lines(sweep2):
     lines = ["## Reading rules", "", "| reading | candidate | rule | proposed outcome |", "|---|---|---|---|"]
-    lines += [f"| {r['reading']} | {r['type']} | {r['rule']} | {r['outcome']} |" for r in rules]
-    return lines + [""]
-
-
-def note_lines(sweep2):
-    return ["## Limits", ""] + [f"- {note}" for note in sweep2["notes"]] + [""]
+    lines += [f"| {r['reading']} | {r['type']} | {r['rule']} | {r['outcome']} |" for r in sweep2["rules"]]
+    return lines + ["", "## Limits", ""] + [f"- {note}" for note in sweep2["notes"]] + [""]
 
 
 EVIDENCE_FORMATS = {

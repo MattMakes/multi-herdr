@@ -12,53 +12,61 @@ from guard import guard, worse_lines
 from report import render_report
 from sweep_one import scan, scan_table, sweep_one
 from sweep_two import sweep_two
-from workspace import InputError, git_root, require_file
+from workspace import fail, git_root, require_file
 
 
 class OneLineParser(argparse.ArgumentParser):
     def error(self, message):
-        raise InputError(message)
+        fail(message)
 
 
 def main(argv):
-    try:
-        args = build_parser().parse_args(argv)
-        return args.run(args)
-    except InputError as error:
-        print(f"humanize_code: error: {error}", file=sys.stderr)
-        return 2
+    args = build_parser().parse_args(argv)
+    return args.run(args)
 
 
 def build_parser():
     parser = OneLineParser(prog="humanize_code.py")
     commands = parser.add_subparsers(dest="command", required=True)
-    scan_parser = commands.add_parser("scan")
-    scan_parser.add_argument("--scope", nargs="+", required=True)
-    scan_parser.add_argument("--top", type=int, default=config.DEFAULT_TOP)
-    scan_parser.add_argument("--json", action="store_true")
-    scan_parser.set_defaults(run=run_scan)
-    sweep1_parser = commands.add_parser("sweep1")
-    sweep1_parser.add_argument("--file", required=True)
-    sweep1_parser.add_argument("--scope", nargs="+", required=True)
-    sweep1_parser.add_argument("--out", required=True)
-    sweep1_parser.set_defaults(run=run_sweep1)
-    sweep2_parser = commands.add_parser("sweep2")
-    sweep2_parser.add_argument("--sweep1", required=True)
-    sweep2_parser.add_argument("--repo", required=True)
-    sweep2_parser.add_argument("--out", required=True)
-    sweep2_parser.add_argument("--max-commits", type=int, default=config.DEFAULT_MAX_COMMITS)
-    sweep2_parser.set_defaults(run=run_sweep2)
-    report_parser = commands.add_parser("report")
-    report_parser.add_argument("--sweep2", required=True)
-    report_parser.add_argument("--out", required=True)
-    report_parser.set_defaults(run=run_report)
-    guard_parser = commands.add_parser("guard")
-    guard_parser.add_argument("--before", required=True)
-    guard_parser.add_argument("--after", required=True)
-    guard_parser.add_argument("--scope", nargs="+", default=[])
-    guard_parser.add_argument("--out", required=True)
-    guard_parser.set_defaults(run=run_guard)
+    for name, add_arguments in COMMANDS.items():
+        add_arguments(commands.add_parser(name))
     return parser
+
+
+def scan_arguments(parser):
+    parser.add_argument("--scope", nargs="+", required=True)
+    parser.add_argument("--top", type=int, default=config.DEFAULT_TOP)
+    parser.add_argument("--json", action="store_true")
+    parser.set_defaults(run=run_scan)
+
+
+def sweep1_arguments(parser):
+    parser.add_argument("--file", required=True)
+    parser.add_argument("--scope", nargs="+", required=True)
+    parser.add_argument("--out", required=True)
+    parser.set_defaults(run=run_sweep1)
+
+
+def sweep2_arguments(parser):
+    parser.add_argument("--sweep1", required=True)
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--max-commits", type=int, default=config.DEFAULT_MAX_COMMITS)
+    parser.set_defaults(run=run_sweep2)
+
+
+def report_arguments(parser):
+    parser.add_argument("--sweep2", required=True)
+    parser.add_argument("--out", required=True)
+    parser.set_defaults(run=run_report)
+
+
+def guard_arguments(parser):
+    parser.add_argument("--before", required=True)
+    parser.add_argument("--after", required=True)
+    parser.add_argument("--scope", nargs="+", default=[])
+    parser.add_argument("--out", required=True)
+    parser.set_defaults(run=run_guard)
 
 
 def run_scan(args):
@@ -74,7 +82,7 @@ def run_sweep1(args):
 
 def run_sweep2(args):
     if args.max_commits < 1:
-        raise InputError("--max-commits must be 1 or more")
+        fail("--max-commits must be 1 or more")
     write_text(args.out, json_text(sweep_two(read_output(args.sweep1, "sweep1"), args.repo, args.max_commits)))
     return 0
 
@@ -92,13 +100,13 @@ def run_guard(args):
 
 
 def read_output(path, command):
+    text = require_file(path).read_text(errors="replace")
     try:
-        data = json.loads(require_file(path).read_text())
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        raise InputError(f"not a JSON file: {path}") from None
-    if not isinstance(data, dict) or data.get("command") != command:
-        raise InputError(f"not a {command} output: {path}")
-    return data
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        data = None
+    is_output = isinstance(data, dict) and data.get("command") == command
+    return data if is_output else fail(f"not a {command} output: {path}")
 
 
 def json_text(data):
@@ -109,6 +117,14 @@ def write_text(path, text):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(text)
 
+
+COMMANDS = {
+    "scan": scan_arguments,
+    "sweep1": sweep1_arguments,
+    "sweep2": sweep2_arguments,
+    "report": report_arguments,
+    "guard": guard_arguments,
+}
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

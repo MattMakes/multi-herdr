@@ -1,14 +1,16 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 import rust_adapter
 
 ADAPTERS = {rust_adapter.SUFFIX: rust_adapter}
 
 
-class InputError(Exception):
-    pass
+def fail(message):
+    print(f"humanize_code: error: {message}", file=sys.stderr)
+    raise SystemExit(2)
 
 
 def adapter_for(path):
@@ -27,26 +29,24 @@ def relative(path, root):
 
 
 def require_file(path):
-    if not Path(path).is_file():
-        raise InputError(f"no such file: {path}")
-    return Path(path)
+    path = Path(path)
+    if not path.is_file():
+        fail(f"no such file: {path}")
+    return path
 
 
 def scope_files(dirs, root):
-    found = set()
-    for folder in dirs:
-        if not Path(folder).is_dir():
-            raise InputError(f"no such scope folder: {folder}")
-        found.update(
-            relative(path, root) for path in Path(folder).rglob("*") if path.is_file() and adapter_for(path)
-        )
-    return sorted(found)
+    missing = [folder for folder in dirs if not Path(folder).is_dir()]
+    if missing:
+        fail(f"no such scope folder: {missing[0]}")
+    paths = (path for folder in dirs for path in Path(folder).rglob("*"))
+    return sorted({relative(path, root) for path in paths if path.is_file() and adapter_for(path)})
 
 
 def functions_in_text(text, path):
     adapter = adapter_for(path)
     if adapter is None:
-        raise InputError(f"no language adapter for: {path}")
+        fail(f"no language adapter for: {path}")
     return adapter.extract_functions(text, path)
 
 

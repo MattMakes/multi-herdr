@@ -6,10 +6,11 @@ import subprocess
 import config
 import shape
 from history import Git, Lineage, changed_functions, file_history
-from workspace import InputError, adapter_for, load_population, scope_files
+from workspace import adapter_for, fail, load_population, scope_files
 
 SHORT_SHA = 10
 READING_BY_NAME = {rule["reading"]: rule for rule in config.READINGS}
+SWEEP1_FIELDS = ("target", "scope", "notes")
 
 
 class Evidence:
@@ -19,21 +20,22 @@ class Evidence:
         self.max_commits = max_commits
         self.target = sweep1["target"]
         self.scope = sweep1["scope"]
-        paths = sorted(set(scope_files([self.root / folder for folder in self.scope], self.root)) | {self.target})
-        self.records = [record for records in load_population(paths, self.root).values() for record in records]
+        self.records = scope_records(self.root, self.scope, self.target)
         self.by_id = {record.id: record for record in self.records}
         self.histories = {}
 
     def record(self, function_id):
-        if function_id not in self.by_id:
-            raise InputError(f"sweep1 output is stale: {function_id} is not in the working tree")
-        return self.by_id[function_id]
+        found = self.by_id.get(function_id)
+        return found if found else fail(f"sweep1 output is stale: {function_id} is not in the working tree")
 
     def history(self, path):
-        if path not in self.histories:
-            names = [record.qualified_name for record in self.records if record.path == path]
-            self.histories[path] = file_history(self.git, path, names, self.max_commits)
-        return self.histories[path]
+        found = self.histories.get(path) or self.read_history(path)
+        self.histories[path] = found
+        return found
+
+    def read_history(self, path):
+        names = [record.qualified_name for record in self.records if record.path == path]
+        return file_history(self.git, path, names, self.max_commits)
 
     def lineage(self, function_id):
         record = self.record(function_id)
@@ -54,39 +56,45 @@ class Evidence:
 def repository_root(repo):
     done = subprocess.run(["git", "-C", str(repo), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     if done.returncode != 0:
-        raise InputError(f"not a git repository: {repo}")
+        fail(f"not a git repository: {repo}")
     return Path(done.stdout.strip()).resolve()
+
+
+def scope_records(root, scope, target):
+    paths = sorted(set(scope_files([root / folder for folder in scope], root)) | {target})
+    return [record for records in load_population(paths, root).values() for record in records]
 
 
 def sweep_two(sweep1, repo, max_commits):
     context = Evidence(sweep1, repo, max_commits)
-    context.history(context.target)
-    candidates = [with_evidence(candidate, context) for candidate in sweep1["candidates"]]
-    candidates += hidden_partner_candidates(sweep1, context)
-    for candidate in candidates:
-        add_reading(candidate)
+    found = [with_evidence(candidate, context) for candidate in sweep1["candidates"]]
+    found += hidden_partner_candidates(sweep1, context)
     return {
+        **{key: sweep1[key] for key in SWEEP1_FIELDS},
         "command": "sweep2",
-        "target": sweep1["target"],
-        "scope": sweep1["scope"],
         "config": {**sweep1["config"], "max_commits": max_commits},
-        "notes": sweep1["notes"],
-        "history": {
-            path: {"commits_read": len(history.commits), "truncated": history.truncated}
-            for path, history in sorted(context.histories.items())
-        },
+        "history": history_rows(context.histories),
         "rules": config.READINGS,
-        "candidates": sorted(candidates, key=report_order),
+        "candidates": sorted(map(with_reading, found), key=report_order),
+    }
+
+
+def history_rows(histories):
+    return {
+        path: {"commits_read": len(history.commits), "truncated": history.truncated}
+        for path, history in sorted(histories.items())
     }
 
 
 def with_evidence(candidate, context):
-    candidate = {**candidate, "evidence": dict(candidate["evidence"])}
-    builder = EVIDENCE_BUILDERS.get(candidate["type"])
-    if builder:
-        candidate["evidence"].update(builder(candidate, context))
-    candidate["evidence"]["h7"] = purity(candidate["functions"], context)
-    return candidate
+    builder = EVIDENCE_BUILDERS.get(candidate["type"], no_history)
+    history = builder(candidate, context)
+    evidence = {**candidate["evidence"], **history, "h7": purity(candidate["functions"], context)}
+    return {**candidate, "evidence": evidence}
+
+
+def no_history(candidate, context):
+    return {}
 
 
 def purity(function_ids, context):
@@ -103,38 +111,55 @@ def lineage_row(lineage):
 
 def unify_evidence(candidate, context):
     a_id, b_id = candidate["functions"]
-    a, b = context.record(a_id), context.record(b_id)
-    lineage_a, lineage_b = context.lineage(a_id), context.lineage(b_id)
-    effects_a, effects_b = shape.effects(a), shape.effects(b)
+    lineage_a = context.lineage(a_id)
+    lineage_b = context.lineage(b_id)
     return {
         "h1": {a_id: lineage_row(lineage_a), b_id: lineage_row(lineage_b)},
         "h2": co_change(lineage_a, lineage_b, context.age(a_id, b_id)),
+        **shape_relations(context.record(a_id), context.record(b_id)),
+    }
+
+
+def shape_relations(a, b):
+    effects_a = shape.effects(a)
+    effects_b = shape.effects(b)
+    return {
         "h4": {"relation": effect_relation(set(effects_a), set(effects_b)), "a": effects_a, "b": effects_b},
         "h5": {"callee_overlap": jaccard(set(shape.callee_names(a)), set(shape.callee_names(b)))},
     }
 
 
 def co_change(lineage_a, lineage_b, age):
-    commits_a, commits_b = set(lineage_a.commits), set(lineage_b.commits)
-    shared = len(commits_a & commits_b)
     return {
-        "shared": shared,
-        "only_a": len(commits_a - commits_b),
-        "only_b": len(commits_b - commits_a),
-        "confidence_a": round(shared / len(commits_a), 3) if commits_a else 0.0,
-        "confidence_b": round(shared / len(commits_b), 3) if commits_b else 0.0,
+        **commit_overlap(set(lineage_a.commits), set(lineage_b.commits)),
         "first_seen_a": short(lineage_a.first_seen),
         "first_seen_b": short(lineage_b.first_seen),
         "age_commits": age,
     }
 
 
+def commit_overlap(commits_a, commits_b):
+    shared = len(commits_a & commits_b)
+    return {
+        "shared": shared,
+        "only_a": len(commits_a - commits_b),
+        "only_b": len(commits_b - commits_a),
+        "confidence_a": confidence(shared, commits_a),
+        "confidence_b": confidence(shared, commits_b),
+    }
+
+
+def confidence(shared, commits):
+    return round(shared / len(commits), 3) if commits else 0.0
+
+
 def effect_relation(a, b):
-    if a == b:
-        return "equal"
-    if a <= b or b <= a:
-        return "subset"
-    return "overlap" if a & b else "disjoint"
+    return (
+        "equal" if a == b
+        else "subset" if a <= b or b <= a
+        else "overlap" if a & b
+        else "disjoint"
+    )
 
 
 def jaccard(a, b):
@@ -144,25 +169,39 @@ def jaccard(a, b):
 def split_evidence(candidate, context):
     function_id = candidate["functions"][0]
     lineage = context.lineage(function_id)
-    component_names = [set(component["names"]) for component in candidate["evidence"]["m4"]["components"]]
-    exclusive = [[] for _ in component_names]
-    for version in lineage.versions:
-        hit = touched_components(version, component_names)
-        if len(hit) == 1:
-            exclusive[hit[0]].append(version.sha)
+    h3 = split_history(candidate["evidence"]["m4"]["components"], lineage.versions, context, function_id)
+    return {"h1": {function_id: lineage_row(lineage)}, "h3": h3}
+
+
+def split_history(components, versions, context, function_id):
+    exclusive = exclusive_commits(versions, components)
+    elsewhere = touched_elsewhere(context, exclusive, context.record(function_id).path)
+    rows = [component_row(component, shas, elsewhere) for component, shas in zip(components, exclusive)]
+    return {"components": rows, "confirmed": is_confirmed(exclusive)}
+
+
+def exclusive_commits(versions, components):
+    names = [set(component["names"]) for component in components]
+    hits = {version.sha: touched_components(version, names) for version in versions}
+    return [[sha for sha, hit in hits.items() if hit == [index]] for index in range(len(names))]
+
+
+def touched_elsewhere(context, exclusive, path):
     touched = context.git.files_touched([sha for shas in exclusive for sha in shas])
-    path = context.record(function_id).path
-    rows = [component_row(component, shas, touched, path) for component, shas in zip(candidate["evidence"]["m4"]["components"], exclusive)]
-    confirmed = sum(len(shas) >= config.SPLIT_CONFIRM_MIN_COMMITS for shas in exclusive) >= config.SPLIT_MIN_COMPONENTS
-    return {"h1": {function_id: lineage_row(lineage)}, "h3": {"components": rows, "confirmed": confirmed}}
+    return {sha: files - {path} for sha, files in touched.items()}
 
 
-def component_row(component, shas, touched, path):
+def is_confirmed(exclusive):
+    confirmed = sum(len(shas) >= config.SPLIT_CONFIRM_MIN_COMMITS for shas in exclusive)
+    return confirmed >= config.SPLIT_MIN_COMPONENTS
+
+
+def component_row(component, shas, elsewhere):
     return {
         "statements": component["statements"],
         "exclusive_commits": len(shas),
         "commits": [short(sha) for sha in shas],
-        "other_files": sorted({name for sha in shas for name in touched.get(sha, ()) if name != path}),
+        "other_files": sorted(set().union(*(elsewhere.get(sha, set()) for sha in shas))),
     }
 
 
@@ -172,28 +211,32 @@ def touched_components(version, component_names):
 
 
 def changed_statement_names(old, new):
-    if old is None:
-        changed = new.statements
-    else:
-        before = [tuple(token.text for token in statement.tokens) for statement in old.statements]
-        after = [tuple(token.text for token in statement.tokens) for statement in new.statements]
-        changed = []
-        for tag, i1, i2, j1, j2 in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
-            if tag != "equal":
-                changed += old.statements[i1:i2] + new.statements[j1:j2]
+    changed = new.statements if old is None else changed_statements(old.statements, new.statements)
     return set().union(*(shape.local_names(statement.nodes, False) for statement in changed))
 
 
+def changed_statements(before, after):
+    matcher = SequenceMatcher(None, statement_keys(before), statement_keys(after), autojunk=False)
+    blocks = matcher.get_matching_blocks()
+    kept_before = [range(block.a, block.a + block.size) for block in blocks]
+    kept_after = [range(block.b, block.b + block.size) for block in blocks]
+    return unmatched(before, kept_before) + unmatched(after, kept_after)
+
+
+def statement_keys(statements):
+    return [tuple(token.text for token in statement.tokens) for statement in statements]
+
+
+def unmatched(statements, kept_ranges):
+    kept = {index for kept_range in kept_ranges for index in kept_range}
+    return [statement for index, statement in enumerate(statements) if index not in kept]
+
+
 def hidden_partner_candidates(sweep1, context):
-    history = context.history(context.target)
-    commits = {commit.sha: commit for commit in history.commits}
-    touched = context.git.files_touched(commits)
-    co_changes = changed_in_scope(context, commits, touched)
-    candidates = []
-    for row in sweep1["functions"]:
-        if not row["is_test"]:
-            candidates += partners_of(context.record(row["id"]), context, co_changes)
-    return candidates
+    commits = {commit.sha: commit for commit in context.history(context.target).commits}
+    co_changes = changed_in_scope(context, commits, context.git.files_touched(commits))
+    records = [context.record(row["id"]) for row in sweep1["functions"] if not row["is_test"]]
+    return [found for record in records for found in partners_of(record, context, co_changes)]
 
 
 def changed_in_scope(context, commits, touched):
@@ -206,53 +249,49 @@ def changed_in_scope(context, commits, touched):
 
 
 def partners_of(record, context, co_changes):
-    shared = defaultdict(list)
-    for sha in context.lineage(record.id).commits:
-        for partner in co_changes.get(sha, ()):
-            if partner != record.id:
-                shared[partner].append(sha)
-    found = []
-    for partner_id, shas in shared.items():
-        partner = context.by_id.get(partner_id)
-        if partner is None or partner.is_test or len(shas) < config.HIDDEN_MIN_SHARED:
-            continue
-        ratio = shape.similarity(record, partner)
-        if ratio < config.HIDDEN_MAX_SIMILARITY:
-            found.append(hidden_candidate(record, partner, shas, ratio, context))
-    found.sort(key=lambda candidate: (-candidate["evidence"]["h6"]["shared"], candidate["id"]))
-    return found[:config.HIDDEN_TOP]
+    shared = shared_commits(record, context.lineage(record.id).commits, co_changes)
+    partners = [context.by_id[key] for key in shared if is_partner(context.by_id.get(key), shared[key])]
+    built = [hidden_candidate(record, partner, shared[partner.id], context) for partner in partners]
+    found = [item for item in built if item["evidence"]["h6"]["similarity"] < config.HIDDEN_MAX_SIMILARITY]
+    return sorted(found, key=hidden_order)[:config.HIDDEN_TOP]
 
 
-def hidden_candidate(record, partner, shas, ratio, context):
+def shared_commits(record, commits, co_changes):
+    partners = set().union(*(co_changes.get(sha, set()) for sha in commits)) - {record.id}
+    return {partner: [sha for sha in commits if partner in co_changes.get(sha, ())] for partner in sorted(partners)}
+
+
+def is_partner(partner, shas):
+    return partner is not None and not partner.is_test and len(shas) >= config.HIDDEN_MIN_SHARED
+
+
+def hidden_order(candidate):
+    return (-candidate["evidence"]["h6"]["shared"], candidate["id"])
+
+
+def hidden_candidate(record, partner, shas, context):
+    h6 = {"shared": len(shas), "similarity": shape.similarity(record, partner), "commits": [short(sha) for sha in shas]}
     return {
         "id": f"hidden_partner:{record.id}|{partner.id}",
         "type": "hidden_partner",
         "functions": [record.id, partner.id],
         "path": record.path,
         "line": record.start_line,
-        "evidence": {
-            "h6": {"shared": len(shas), "similarity": ratio, "commits": [short(sha) for sha in shas]},
-            "h7": purity([record.id, partner.id], context),
-        },
+        "evidence": {"h6": h6, "h7": purity([record.id, partner.id], context)},
     }
 
 
-def add_reading(candidate):
-    reading = reading_of(candidate)
-    rule = READING_BY_NAME[reading]
-    candidate.update({"reading": reading, "outcome": rule["outcome"], "tier": rule["tier"], "score": score_of(candidate)})
+def with_reading(candidate):
+    rule = READING_BY_NAME[reading_of(candidate)]
+    return {**candidate, "reading": rule["reading"], "outcome": rule["outcome"], "tier": rule["tier"], "score": score_of(candidate)}
 
 
 def reading_of(candidate):
-    evidence = candidate["evidence"]
-    kind = candidate["type"]
-    if kind == "unify":
-        return unify_reading(evidence)
-    if kind == "split":
-        return "two-jobs" if evidence["h3"]["confirmed"] else "two-shapes"
-    if kind == "flag":
-        return "flag-switch" if evidence["m5"]["literal_call_sites"] else "flag-variable"
-    return {"hidden_partner": "hidden-duplicate", "entangled": "entangled", "pass_through": "forwarder"}[kind]
+    return READING_RULES[candidate["type"]](candidate["evidence"])
+
+
+def score_of(candidate):
+    return SCORES[candidate["type"]](candidate["evidence"])
 
 
 def unify_reading(evidence):
@@ -266,17 +305,20 @@ def unify_reading(evidence):
     return "young-twin"
 
 
-def score_of(candidate):
-    evidence = candidate["evidence"]
-    scores = {
-        "unify": lambda: sum(evidence["h2"][key] for key in ("shared", "only_a", "only_b")),
-        "split": lambda: sum(row["exclusive_commits"] for row in evidence["h3"]["components"]),
-        "hidden_partner": lambda: evidence["h6"]["shared"],
-        "flag": lambda: len(evidence["m5"]["literal_call_sites"]),
-        "entangled": lambda: len(evidence["m7"]["private_helpers"]),
-        "pass_through": lambda: evidence["m7"]["callers"],
-    }
-    return scores[candidate["type"]]()
+def split_reading(evidence):
+    return "two-jobs" if evidence["h3"]["confirmed"] else "two-shapes"
+
+
+def flag_reading(evidence):
+    return "flag-switch" if evidence["m5"]["literal_call_sites"] else "flag-variable"
+
+
+def unify_score(evidence):
+    return sum(evidence["h2"][key] for key in ("shared", "only_a", "only_b"))
+
+
+def split_score(evidence):
+    return sum(row["exclusive_commits"] for row in evidence["h3"]["components"])
 
 
 def report_order(candidate):
@@ -284,3 +326,19 @@ def report_order(candidate):
 
 
 EVIDENCE_BUILDERS = {"unify": unify_evidence, "split": split_evidence}
+READING_RULES = {
+    "unify": unify_reading,
+    "split": split_reading,
+    "flag": flag_reading,
+    "hidden_partner": lambda evidence: "hidden-duplicate",
+    "entangled": lambda evidence: "entangled",
+    "pass_through": lambda evidence: "forwarder",
+}
+SCORES = {
+    "unify": unify_score,
+    "split": split_score,
+    "hidden_partner": lambda evidence: evidence["h6"]["shared"],
+    "flag": lambda evidence: len(evidence["m5"]["literal_call_sites"]),
+    "entangled": lambda evidence: len(evidence["m7"]["private_helpers"]),
+    "pass_through": lambda evidence: evidence["m7"]["callers"],
+}

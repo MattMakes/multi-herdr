@@ -53,15 +53,11 @@ class FunctionRecord:
 
 
 def flatten(nodes):
-    tokens = []
-    for node in nodes:
-        if isinstance(node, Group):
-            tokens.append(node.open)
-            tokens.extend(flatten(node.children))
-            tokens.append(node.close)
-        else:
-            tokens.append(node)
-    return tokens
+    return [token for node in nodes for token in node_tokens(node)]
+
+
+def node_tokens(node):
+    return [node.open, *flatten(node.children), node.close] if isinstance(node, Group) else [node]
 
 
 def is_group(node, opener):

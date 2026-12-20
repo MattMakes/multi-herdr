@@ -2,6 +2,7 @@ MIN_TOKENS = 40
 MIN_SIZE_RATIO = 0.5
 BANDS = (("same", 0.9), ("gap", 0.7), ("related", 0.5))
 UNIFY_BANDS = ("same", "gap")
+UNIFY_FLOOR = min(dict(BANDS)[name] for name in UNIFY_BANDS)
 UNIFY_MIN_TEMPLATE_RATIO = 0.5
 FAMILY_MIN_FUNCTIONS = 3
 SPLIT_MIN_COMPONENTS = 2
@@ -113,22 +114,20 @@ NOTES = [
     "Test functions are measured but are never candidates and never count as callers.",
 ]
 
-
-def thresholds():
-    return {
-        "min_tokens": MIN_TOKENS,
-        "min_size_ratio": MIN_SIZE_RATIO,
-        "bands": {name: floor for name, floor in BANDS},
-        "unify_min_template_ratio": UNIFY_MIN_TEMPLATE_RATIO,
-        "family_min_functions": FAMILY_MIN_FUNCTIONS,
-        "split_min_components": SPLIT_MIN_COMPONENTS,
-        "split_min_statements": SPLIT_MIN_STATEMENTS,
-        "entangled_min_helpers": ENTANGLED_MIN_HELPERS,
-        "rename_min_similarity": RENAME_MIN_SIMILARITY,
-        "same_duck_min_shared": SAME_DUCK_MIN_SHARED,
-        "same_duck_min_callee_overlap": SAME_DUCK_MIN_CALLEE_OVERLAP,
-        "split_confirm_min_commits": SPLIT_CONFIRM_MIN_COMMITS,
-        "hidden_min_shared": HIDDEN_MIN_SHARED,
-        "hidden_max_similarity": HIDDEN_MAX_SIMILARITY,
-        "hidden_top": HIDDEN_TOP,
-    }
+THRESHOLDS = {
+    "min_tokens": MIN_TOKENS,
+    "min_size_ratio": MIN_SIZE_RATIO,
+    "bands": dict(BANDS),
+    "unify_min_template_ratio": UNIFY_MIN_TEMPLATE_RATIO,
+    "family_min_functions": FAMILY_MIN_FUNCTIONS,
+    "split_min_components": SPLIT_MIN_COMPONENTS,
+    "split_min_statements": SPLIT_MIN_STATEMENTS,
+    "entangled_min_helpers": ENTANGLED_MIN_HELPERS,
+    "rename_min_similarity": RENAME_MIN_SIMILARITY,
+    "same_duck_min_shared": SAME_DUCK_MIN_SHARED,
+    "same_duck_min_callee_overlap": SAME_DUCK_MIN_CALLEE_OVERLAP,
+    "split_confirm_min_commits": SPLIT_CONFIRM_MIN_COMMITS,
+    "hidden_min_shared": HIDDEN_MIN_SHARED,
+    "hidden_max_similarity": HIDDEN_MAX_SIMILARITY,
+    "hidden_top": HIDDEN_TOP,
+}

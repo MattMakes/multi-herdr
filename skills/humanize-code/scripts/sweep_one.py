@@ -17,30 +17,41 @@ class Population:
         self.by_id = {record.id: record for record in self.records}
         self.fan_in = shape.fan_in(self.records)
 
+    def summary(self):
+        return {"files": len(self.paths), "functions": len(self.records)}
+
 
 def sweep_one(target, scope_dirs, root):
     target_path = relative(require_file(target), root)
     population = Population(sorted(set(scope_files(scope_dirs, root)) | {target_path}), root)
-    targets = population.by_path[target_path]
-    pairs = shape.similar_pairs(targets, population.records, config.BANDS[-1][1])
-    candidates = unify_candidates(pairs, population, target_path)
-    for record in targets:
-        candidates += function_candidates(record, population)
+    pairs = shape.similar_pairs(population.by_path[target_path], population.records, config.BANDS[-1][1])
+    header = output_header("sweep1", scope_dirs, root, population)
+    return {**header, **target_findings(target_path, pairs, population)}
+
+
+def target_findings(target_path, pairs, population):
     return {
-        "command": "sweep1",
         "target": target_path,
-        "scope": scope_names(scope_dirs, root),
-        "config": config.thresholds(),
+        "config": config.THRESHOLDS,
         "notes": config.NOTES,
-        "population": {"files": len(population.paths), "functions": len(population.records)},
-        "functions": [function_row(record, population) for record in targets],
-        "similar_pairs": [{"a": a, "b": b, "ratio": ratio, "band": shape.band(ratio)} for a, b, ratio in pairs],
-        "candidates": sorted(candidates, key=candidate_order),
+        "functions": [function_row(record, population) for record in population.by_path[target_path]],
+        "similar_pairs": [pair_row(*pair) for pair in pairs],
+        "candidates": sweep_candidates(pairs, population, target_path),
     }
 
 
-def scope_names(scope_dirs, root):
-    return sorted({relative(folder, root) for folder in scope_dirs})
+def pair_row(a, b, ratio):
+    return {"a": a, "b": b, "ratio": ratio, "band": shape.band(ratio)}
+
+
+def output_header(command, scope_dirs, root, population):
+    scope = sorted({relative(folder, root) for folder in scope_dirs})
+    return {"command": command, "scope": scope, "population": population.summary()}
+
+
+def sweep_candidates(pairs, population, target_path):
+    found = [item for record in population.by_path[target_path] for item in function_candidates(record, population)]
+    return sorted(unify_candidates(pairs, population, target_path) + found, key=candidate_order)
 
 
 def candidate_order(candidate):
@@ -55,101 +66,115 @@ def function_row(record, population):
         "end_line": record.end_line,
         "visibility": record.visibility,
         "is_test": record.is_test,
+    }
+    return {**row, **function_measures(record, population)}
+
+
+def function_measures(record, population):
+    measures = {
         "m3": shape.signature_bucket(record),
         "m6": shape.effects(record),
         "m7": population.fan_in[record.id],
         "m8": shape.size(record),
     }
-    if not record.is_test:
-        row["m4"] = shape.components(record)
-        row["m5"] = shape.flag_parameters(record, population.records)
-    return row
+    return measures if record.is_test else {**measures, **shape_measures(record, population)}
+
+
+def shape_measures(record, population):
+    return {"m4": shape.components(record), "m5": shape.flag_parameters(record, population.records)}
 
 
 def unify_candidates(pairs, population, target_path):
-    candidates = []
-    for a_id, b_id, ratio in pairs:
-        if shape.band(ratio) in config.UNIFY_BANDS:
-            a, b = population.by_id[a_id], population.by_id[b_id]
-            candidate = unify_candidate(a, b, ratio, a if a.path == target_path else b)
-            if has_unify_template(candidate["evidence"]["m2"]):
-                candidates.append(candidate)
-    return candidates
+    close = [pair for pair in pairs if shape.band(pair[2]) in config.UNIFY_BANDS]
+    built = [unify_candidate(population, pair, target_path) for pair in close]
+    return [found for found in built if has_unify_template(found["evidence"]["m2"])]
 
 
 def has_unify_template(unification):
     return unification["template_ratio"] >= config.UNIFY_MIN_TEMPLATE_RATIO
 
 
-def unify_candidate(a, b, ratio, anchor):
+def unify_candidate(population, pair, target_path):
+    a, b = population.by_id[pair[0]], population.by_id[pair[1]]
+    anchor = a if a.path == target_path else b
+    return candidate("unify", f"{a.id}|{b.id}", [a, b], anchor, unify_evidence(a, b, pair[2]))
+
+
+def unify_evidence(a, b, ratio):
     return {
-        "id": f"unify:{a.id}|{b.id}",
-        "type": "unify",
-        "functions": [a.id, b.id],
-        "path": anchor.path,
-        "line": anchor.start_line,
-        "evidence": {
-            "m1": {"ratio": ratio, "band": shape.band(ratio)},
-            "m2": shape.unification(a, b),
-            "m3": {"same_bucket": shape.signature_bucket(a) == shape.signature_bucket(b)},
-            "m6": {"a": shape.effects(a), "b": shape.effects(b)},
-            "callees": {"a": shape.callee_names(a), "b": shape.callee_names(b)},
-        },
+        "m1": {"ratio": ratio, "band": shape.band(ratio)},
+        "m2": shape.unification(a, b),
+        "m3": {"same_bucket": shape.signature_bucket(a) == shape.signature_bucket(b)},
+        "m6": {"a": shape.effects(a), "b": shape.effects(b)},
+        "callees": {"a": shape.callee_names(a), "b": shape.callee_names(b)},
     }
 
 
-def function_candidates(record, population):
-    if record.is_test:
-        return []
-    fan_row = population.fan_in[record.id]
-    found = []
-    rows = shape.components(record)
-    if shape.is_split_candidate(rows):
-        found.append(single_candidate("split", record, {"m4": {"components": rows}}))
-    for flag in shape.flag_parameters(record, population.records):
-        found.append(single_candidate("flag", record, {"m5": flag}, suffix=":" + flag["param"]))
-    if shape.is_entangled(record, fan_row):
-        found.append(single_candidate("entangled", record, {"m7": {"private_helpers": fan_row["private_helpers"]}}))
-    if fan_row["pass_through"]:
-        evidence = {"callers": fan_row["callers"], "forwards_to": shape.callee_names(record)}
-        found.append(single_candidate("pass_through", record, {"m7": evidence}))
-    for candidate in found:
-        candidate["evidence"]["m6"] = shape.effects(record)
-    return found
-
-
-def single_candidate(kind, record, evidence, suffix=""):
+def candidate(kind, key, records, anchor, evidence):
     return {
-        "id": f"{kind}:{record.id}{suffix}",
+        "id": f"{kind}:{key}",
         "type": kind,
-        "functions": [record.id],
-        "path": record.path,
-        "line": record.start_line,
+        "functions": [record.id for record in records],
+        "path": anchor.path,
+        "line": anchor.start_line,
         "evidence": evidence,
     }
 
 
+def function_candidates(record, population):
+    finders = () if record.is_test else CANDIDATE_FINDERS
+    return [found for finder in finders for found in finder(record, population)]
+
+
+def single_candidate(kind, record, evidence, suffix=""):
+    return candidate(kind, record.id + suffix, [record], record, {**evidence, "m6": shape.effects(record)})
+
+
+def split_candidates(record, population):
+    rows = shape.components(record)
+    found = single_candidate("split", record, {"m4": {"components": rows}})
+    return [found] if shape.is_split_candidate(rows) else []
+
+
+def flag_candidates(record, population):
+    flags = shape.flag_parameters(record, population.records)
+    return [single_candidate("flag", record, {"m5": flag}, ":" + flag["param"]) for flag in flags]
+
+
+def entangled_candidates(record, population):
+    fan_row = population.fan_in[record.id]
+    found = single_candidate("entangled", record, {"m7": {"private_helpers": fan_row["private_helpers"]}})
+    return [found] if shape.is_entangled(record, fan_row) else []
+
+
+def pass_through_candidates(record, population):
+    fan_row = population.fan_in[record.id]
+    evidence = {"callers": fan_row["callers"], "forwards_to": shape.callee_names(record)}
+    return [single_candidate("pass_through", record, {"m7": evidence})] if fan_row["pass_through"] else []
+
+
+CANDIDATE_FINDERS = (split_candidates, flag_candidates, entangled_candidates, pass_through_candidates)
+
+
 def scan(scope_dirs, root, top):
     population = Population(scope_files(scope_dirs, root), root)
-    counts = {path: Counter({kind: 0 for kind in CANDIDATE_TYPES}) for path in population.paths}
-    floor = min(dict(config.BANDS)[name] for name in config.UNIFY_BANDS)
-    for path, records in population.by_path.items():
-        pairs = shape.similar_pairs(records, records, floor)
-        counts[path]["unify"] = sum(
-            has_unify_template(shape.unification(population.by_id[a], population.by_id[b])) for a, b, _ in pairs
-        )
-    for record in population.records:
-        for candidate in function_candidates(record, population):
-            counts[record.path][candidate["type"]] += 1
-    rows = [scan_row(path, counts[path], root) for path in population.paths]
+    rows = [scan_row(path, file_counts(path, population), root) for path in population.paths]
     rows.sort(key=lambda row: (-row["total"], row["path"]))
-    return {
-        "command": "scan",
-        "notes": [SCAN_UNIFY_NOTE],
-        "scope": scope_names(scope_dirs, root),
-        "population": {"files": len(population.paths), "functions": len(population.records)},
-        "files": rows[:top],
-    }
+    return {**output_header("scan", scope_dirs, root, population), "notes": [SCAN_UNIFY_NOTE], "files": rows[:top]}
+
+
+def file_counts(path, population):
+    records = population.by_path[path]
+    counts = Counter({kind: 0 for kind in CANDIDATE_TYPES})
+    counts.update(found["type"] for record in records for found in function_candidates(record, population))
+    counts["unify"] = within_file_unify_count(records)
+    return counts
+
+
+def within_file_unify_count(records):
+    by_id = {record.id: record for record in records}
+    pairs = shape.similar_pairs(records, records, config.UNIFY_FLOOR)
+    return sum(has_unify_template(shape.unification(by_id[a], by_id[b])) for a, b, _ in pairs)
 
 
 def scan_row(path, counts, root):

@@ -69,23 +69,21 @@ def file_rows(before, after):
 
 
 def function_rows(before, after):
-    rows = []
-    for name in sorted(set(before.rows) & set(after.rows)):
-        old, new = before.rows[name], after.rows[name]
-        for metric in FUNCTION_METRICS:
-            if old[metric] != new[metric]:
-                worse = metric in GUARDED_FUNCTION_METRICS and old["is_shared"] and new[metric] > old[metric]
-                rows.append(row(metric, name, old[metric], new[metric], worse))
-    return rows
+    names = sorted(set(before.rows) & set(after.rows))
+    return [found for name in names for found in function_changes(name, before.rows[name], after.rows[name])]
+
+
+def function_changes(name, old, new):
+    changed = [metric for metric in FUNCTION_METRICS if old[metric] != new[metric]]
+    return [row(metric, name, old[metric], new[metric], is_worse_function(metric, old, new)) for metric in changed]
+
+
+def is_worse_function(metric, old, new):
+    return metric in GUARDED_FUNCTION_METRICS and old["is_shared"] and new[metric] > old[metric]
 
 
 def row(metric, scope, before, after, worse):
-    if worse:
-        direction = "worse"
-    elif before == after:
-        direction = "same"
-    else:
-        direction = "changed"
+    direction = "worse" if worse else "same" if before == after else "changed"
     return {"metric": metric, "scope": scope, "before": before, "after": after, "direction": direction}
 
 
