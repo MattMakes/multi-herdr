@@ -352,29 +352,44 @@ test('the Task dive names each trail record kind in words, not by its raw tag', 
   assert.doesNotMatch(trail, RAW_TAG);
 });
 
-test('the dives count 1 task, 1 record and 1 member in the singular', () => {
-  const resource = { ...RESOURCE_DIVE, tasks: RESOURCE_DIVE.tasks.slice(0, 1) };
-  const task = { ...TASK_DIVE, trail: TASK_DIVE.trail.slice(0, 1) };
-  const board = { ...BOARD, groups: [{ ...BOARD.groups[0], tasks: ['T-4'] }] };
-  const html = [
-    dives.render(partOf(['file:crates/x'], { data: resource }), fakeContext()),
-    dives.render(partOf(['task:T-9'], { data: task }), fakeContext()),
-    dives.render(partOf(['group:G1'], null, { board }), fakeContext())
-  ].map(visible).join(' ');
+const SINGULAR_ERROR = /\b1 (tasks|records)\b/;
+const oneTaskResource = () => ({ ...RESOURCE_DIVE, tasks: RESOURCE_DIVE.tasks.slice(0, 1) });
+const oneRecordTask = () => ({ ...TASK_DIVE, trail: TASK_DIVE.trail.slice(0, 1) });
+const oneMemberBoard = () => ({ ...BOARD, groups: [{ ...BOARD.groups[0], tasks: ['T-4'] }] });
+const fileMarkup = data => dives.render(partOf(['file:crates/x'], { data }), fakeContext());
+const groupMarkup = board => dives.render(partOf(['group:G1'], null, { board }), fakeContext());
+
+test('the File dive counts 1 task in the singular', () => {
+  const html = visible(fileMarkup(oneTaskResource()));
   assert.match(html, /1 task\b/);
-  assert.match(html, /1 record\b/);
-  assert.match(html, /fan-out of 1 task\b/);
-  assert.doesNotMatch(html, /\b1 (tasks|records)\b/);
+  assert.doesNotMatch(html, SINGULAR_ERROR);
 });
 
-test('the File and Fan-out dives wrap a task title in full instead of cutting it', () => {
-  const long = 'Write the CHANGELOG line of the run board release';
-  const resource = { ...RESOURCE_DIVE, tasks: [{ ...RESOURCE_DIVE.tasks[0], title: long }] };
-  const board = { ...BOARD, tasks: BOARD.tasks.map(task => ({ ...task, title: long })) };
-  const file = dives.render(partOf(['file:crates/x'], { data: resource }), fakeContext());
-  const group = dives.render(partOf(['group:G1'], null, { board }), fakeContext());
-  for (const html of [file, group]) {
-    assert.ok(html.includes(`<td class="rb-wrap">${long}</td>`), html);
-    assert.doesNotMatch(html, /rb-clip/);
-  }
+test('the Task dive counts 1 trail record in the singular', () => {
+  const html = visible(dives.render(partOf(['task:T-9'], { data: oneRecordTask() }), fakeContext()));
+  assert.match(html, /1 record\b/);
+  assert.doesNotMatch(html, SINGULAR_ERROR);
+});
+
+test('the Fan-out dive counts 1 member task in the singular', () => {
+  const html = visible(groupMarkup(oneMemberBoard()));
+  assert.match(html, /fan-out of 1 task\b/);
+  assert.doesNotMatch(html, SINGULAR_ERROR);
+});
+
+const LONG_TITLE = 'Write the CHANGELOG line of the run board release';
+const longTitleResource = () => ({ ...RESOURCE_DIVE, tasks: [{ ...RESOURCE_DIVE.tasks[0], title: LONG_TITLE }] });
+const longTitleTask = task => ({ ...task, title: LONG_TITLE });
+const longTitleBoard = () => ({ ...BOARD, tasks: BOARD.tasks.map(longTitleTask) });
+const assertWrapsTitle = html => {
+  assert.ok(html.includes(`<td class="rb-wrap">${LONG_TITLE}</td>`), html);
+  assert.doesNotMatch(html, /rb-clip/);
+};
+
+test('the File dive wraps a task title in full instead of cutting it', () => {
+  assertWrapsTitle(fileMarkup(longTitleResource()));
+});
+
+test('the Fan-out dive wraps a member title in full instead of cutting it', () => {
+  assertWrapsTitle(groupMarkup(longTitleBoard()));
 });
