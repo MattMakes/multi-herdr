@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import dives from '../ui/views/runs/dives.js';
 import fileViewer from '../ui/views/runs/file-viewer.js';
 import { ApiError } from '../ui/api.js';
+import { assertCleanRender, fixture, partOf as realShapePart } from './runs-real-shape.test.mjs';
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const ESCAPED = '&lt;img src=x onerror=alert(1)&gt;';
@@ -293,4 +294,44 @@ test('Close empties the panel', () => {
   fileViewer.actions['run-file-close'](element, fakeContext());
   assert.equal(element.panel.innerHTML, '');
   assert.equal(fileViewer.panel('run-board', 'T-9'), '');
+});
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+const visible = html => html.replace(/<[^>]*>/g, ' ');
+const between = (html, start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+const realBoard = () => fixture('board-active.json');
+const realPart = (dive, data) => ({ ...realShapePart(realBoard(), { dive }), diveData: { data } });
+const renderReal = (dive, data) => assertCleanRender(() => dives.render(realPart(dive, data), fakeContext()));
+
+test('the Task dive of real JSON names the task and its waits by label, not by UUID', () => {
+  const data = fixture('task-T-8.json');
+  const html = renderReal([`task:${data.task.id}`], data);
+  assert.match(between(html, '<h1>', '</h1>'), /^<h1>T-8 · /);
+  assert.doesNotMatch(visible(between(html, '<nav', '</nav>')), UUID);
+  const waits = visible(between(html, 'id="rb-dive-waits"', '</section>'));
+  assert.match(waits, /blocked by\s+T-7/);
+  assert.doesNotMatch(waits, UUID);
+});
+
+test('the File dive of real JSON names every task and every waited-on task by label', () => {
+  const data = fixture('resource-skills.json');
+  const table = visible(between(renderReal(['file:src/skills.rs'], data), 'id="rb-dive-needs"', '</section>'));
+  assert.match(table, /T-3[\s\S]*T-4[\s\S]*T-5/);
+  assert.doesNotMatch(table, UUID);
+});
+
+test('the File dive of real JSON names who waited on whom by label', () => {
+  const data = fixture('resource-skills.json');
+  const [holder, waiter] = data.tasks;
+  const pairs = { ...data, waited_on: [{ waiting: waiter.id, holding: holder.id, overlaps: 1, wait_s: 600 }] };
+  const card = visible(between(renderReal(['file:src/skills.rs'], pairs), 'id="rb-dive-waiters"', '</section>'));
+  assert.match(card, /T-4 waited on T-3/);
+  assert.doesNotMatch(card, UUID);
+});
+
+test('the Fan-out dive of real JSON names its blocker and its members by label', () => {
+  const html = visible(renderReal(['group:G1'], null));
+  assert.match(html, /blocked by T-1/);
+  assert.match(html, /T-3[\s\S]*T-4[\s\S]*T-5/);
+  assert.doesNotMatch(html, UUID);
 });

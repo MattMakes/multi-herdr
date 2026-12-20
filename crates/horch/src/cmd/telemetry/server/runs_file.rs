@@ -237,6 +237,8 @@ fn cut_text(mut text: String) -> Text {
 struct Guard {
     root: PathBuf,
     roots: Vec<PathBuf>,
+    evidence_dir: Vec<PathBuf>,
+    evidence: Vec<PathBuf>,
     transcripts: Vec<PathBuf>,
     transcript_dirs: Vec<PathBuf>,
 }
@@ -254,14 +256,12 @@ impl Guard {
         let root = PathBuf::from(root);
         let paths = &runtime.paths;
         let ledger_dir = paths.ledger_db.parent().unwrap_or(Path::new("/"));
-        let roots = [
-            root.clone(),
-            paths.state_root.join("handoffs"),
-            ledger_dir.join("evidence"),
-        ];
+        let roots = [root.clone(), paths.state_root.join("handoffs")];
         let dirs = TRANSCRIPT_DIRS.iter().map(|d| paths.home.join(d));
         Ok(Guard {
             roots: roots.iter().filter_map(|r| r.canonicalize().ok()).collect(),
+            evidence_dir: both(&ledger_dir.join("evidence")),
+            evidence: evidence(conn, run_id)?,
             transcripts: transcripts(conn, run_id)?
                 .iter()
                 .flat_map(|p| both(p))
@@ -278,6 +278,7 @@ impl Guard {
     fn denied(&self, path: &Path) -> bool {
         let below = std::iter::once(&self.root)
             .chain(&self.roots)
+            .chain(&self.evidence_dir)
             .find_map(|root| path.strip_prefix(root).ok())
             .unwrap_or(path);
         denied_name(below)
@@ -291,12 +292,33 @@ impl Guard {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err(Refusal::NotAllowed),
         };
-        let inside = self.roots.iter().any(|r| canonical.starts_with(r));
-        if !inside || self.denied(&canonical) {
+        let allowed = self.is_step_evidence(resolved) || self.inside_roots(&canonical);
+        if !allowed || self.denied(&canonical) {
             return Err(Refusal::NotAllowed);
         }
         read_text(&canonical).map(Some)
     }
+
+    fn is_step_evidence(&self, resolved: &Path) -> bool {
+        let plain = std::fs::symlink_metadata(resolved).is_ok_and(|m| !m.is_symlink());
+        plain && self.evidence.iter().any(|e| e == resolved)
+    }
+
+    fn inside_roots(&self, canonical: &Path) -> bool {
+        let in_evidence = self.evidence_dir.iter().any(|d| canonical.starts_with(d));
+        !in_evidence && self.roots.iter().any(|r| canonical.starts_with(r))
+    }
+}
+
+fn evidence(conn: &Connection, run_id: &str) -> Result<Vec<PathBuf>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.evidence_path FROM task_steps s JOIN tasks t ON t.task_id = s.task_id
+         WHERE t.run_id = ?1 AND s.evidence_path IS NOT NULL",
+    )?;
+    let rows = stmt.query_map([run_id], |r| r.get::<_, String>(0))?;
+    rows.map(|r| r.map(PathBuf::from))
+        .collect::<rusqlite::Result<_>>()
+        .context("reading the step evidence paths of the run")
 }
 
 fn transcripts(conn: &Connection, run_id: &str) -> Result<Vec<PathBuf>> {
@@ -432,6 +454,21 @@ mod tests {
                         "INSERT INTO events (at, run_id, actor, kind, text)
                          VALUES ('2026-12-19T00:00:00Z', ?1, 'worker', 'progress', ?2)",
                         rusqlite::params![self.run_id, format!("handoff: {path}")],
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+        }
+
+        fn step_evidence(&self, path: &Path) {
+            let mut store = Store::open(&self.db).unwrap();
+            store
+                .immediate(|tx| {
+                    tx.execute(
+                        "INSERT INTO task_steps (task_id, worker_id, seq, name, status, evidence_path)
+                         SELECT task_id, 'w1', 2, 'land', 'passed', ?2 FROM tasks
+                         WHERE run_id = ?1 AND seq = 1",
+                        rusqlite::params![self.run_id, path.to_string_lossy()],
                     )?;
                     Ok(())
                 })
@@ -679,6 +716,30 @@ mod tests {
             let (status, body) = f.file(&path);
             assert_eq!((status, error(&body)), (403, NOT_ALLOWED), "{path}");
         }
+    }
+
+    #[test]
+    fn a_step_evidence_path_outside_every_root_is_served_as_a_report() {
+        let f = fixture();
+        let report = f.path("elsewhere/evidence/run/task/1-check.log");
+        f.write(&report, b"check passed");
+        f.step_evidence(&report);
+        let (status, body) = f.file(&report.to_string_lossy());
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(
+            (body["kind"].as_str(), body["content"].as_str()),
+            (Some("report"), Some("check passed"))
+        );
+    }
+
+    #[test]
+    fn a_file_under_the_evidence_folder_that_no_step_names_is_refused() {
+        let f = fixture();
+        let other = f.path("ledger/evidence/other/secret.log");
+        f.write(&other, b"not a step report");
+        f.reference(&other.to_string_lossy());
+        let (status, body) = f.file(&other.to_string_lossy());
+        assert_eq!((status, error(&body)), (403, NOT_ALLOWED));
     }
 
     #[test]

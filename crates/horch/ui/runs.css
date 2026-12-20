@@ -216,7 +216,13 @@
 .rb-crumb-sep { color: var(--input) }
 .rb-dive { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--rb-gap); align-items: start }
 .rb-dive-full { grid-column: 1 / -1 }
-.rb-dive h1 { font-size: var(--xl) }
+.rb-dive h1 { font-size: var(--xl); overflow-wrap: anywhere }
+.rb-dive .rb-table { table-layout: auto }
+.rb-dive .rb-table th { white-space: normal }
+.rb-dive .rb-table td:not(.rb-clip), .rb-dive .rb-table .rb-nr { white-space: normal }
+.rb-dive .rb-table td.rb-clip { min-width: 8ch }
+.rb-dive .rb-table .rb-link { white-space: nowrap }
+.rb-dive .rb-table .meta { overflow-wrap: anywhere }
 .rb-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2) var(--s4); margin: 0; padding: var(--s3); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--raised) }
 .rb-facts dt { color: var(--muted); font-size: var(--xs) }
 .rb-facts dd { margin: 0; font-size: var(--sm); overflow-wrap: anywhere }
@@ -252,6 +258,7 @@
 }
 
 @media (max-width: 540px) {
+  .rb-dive .rb-table :is(th, td) { padding-inline: var(--s1) }
   .segmented.rb-modes { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .segmented.rb-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .rb-modes button:nth-child(2) { border-radius: 0 }

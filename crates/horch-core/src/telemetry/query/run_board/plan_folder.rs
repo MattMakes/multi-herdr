@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use super::types::{
@@ -17,6 +17,7 @@ const NOT_APPLICABLE: &str = "not_applicable";
 const NOT_RECORDED: &str = "not_recorded";
 const ABANDONED: &str = "abandoned";
 const UNKNOWN: &str = "unknown";
+const CANCELLED: &str = "cancelled";
 const PRE_BUILD: [&str; 4] = ["brief", "spec", "tickets", UNKNOWN];
 
 pub(super) fn resolve(project_root: &Path, slug: &str, tasks: &[TaskRow]) -> Option<PlanFolder> {
@@ -24,7 +25,7 @@ pub(super) fn resolve(project_root: &Path, slug: &str, tasks: &[TaskRow]) -> Opt
     if let Some(dir) = plan_dir(&plans, slug) {
         return Some(folder(&dir));
     }
-    most_referenced_slug(project_root, &plans, tasks)
+    shared_slug(project_root, tasks)
         .and_then(|slug| plan_dir(&plans, &slug))
         .map(|dir| folder(&dir))
 }
@@ -216,25 +217,16 @@ fn has_planned_task(index: &Index<'_>) -> bool {
         })
 }
 
-fn most_referenced_slug(project_root: &Path, plans: &Path, tasks: &[TaskRow]) -> Option<String> {
-    let mut counts: BTreeMap<String, (usize, i64)> = BTreeMap::new();
-    for task in tasks {
-        let slugs: BTreeSet<String> = task_paths(task)
-            .filter_map(|p| referenced_slug(project_root, p))
-            .collect();
-        for slug in slugs {
-            let (tasks, first_seq) = counts.entry(slug).or_insert((0, task.seq));
-            *tasks += 1;
-            *first_seq = (*first_seq).min(task.seq);
-        }
-    }
-    counts
-        .into_iter()
-        .filter(|(slug, _)| plan_dir(plans, slug).is_some())
-        .max_by(|(a, (a_tasks, a_seq)), (b, (b_tasks, b_seq))| {
-            a_tasks.cmp(b_tasks).then(b_seq.cmp(a_seq)).then(b.cmp(a))
-        })
-        .map(|(slug, _)| slug)
+fn shared_slug(project_root: &Path, tasks: &[TaskRow]) -> Option<String> {
+    let slugs: Option<BTreeSet<String>> = tasks
+        .iter()
+        .filter(|t| t.status != CANCELLED)
+        .flat_map(task_paths)
+        .map(|p| referenced_slug(project_root, p))
+        .collect();
+    let mut slugs = slugs?.into_iter();
+    let slug = slugs.next()?;
+    slugs.next().is_none().then_some(slug)
 }
 
 fn task_paths(task: &TaskRow) -> impl Iterator<Item = &str> {

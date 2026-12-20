@@ -16,7 +16,9 @@ const WAIT_LABELS = {
 
 const splitEntry = entry => [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)];
 const entryOf = id => id.startsWith('G') ? `group:${id}` : `task:${id}`;
-const unitButton = id => diveButton(entryOf(id), id);
+const isTask = id => task => task.id === id;
+const labelOf = (board, id) => board?.tasks?.find(isTask(id))?.label ?? id;
+const unitButton = board => id => diveButton(entryOf(id), labelOf(board, id));
 
 const settle = promise => promise.then(data => ({ data }), error => ({ error: error.message }));
 const LOADERS = {
@@ -31,18 +33,19 @@ async function load(part, ctx, signal) {
 }
 
 const CRUMB_LABELS = {
-  task: id => id,
+  task: (id, board) => labelOf(board, id),
   file: path => path,
   chain: id => id === 'longest' ? 'Longest chain' : `Chain #${id}`,
   group: id => `Fan-out ${id}`
 };
-const crumbLabel = entry => CRUMB_LABELS[splitEntry(entry)[0]](splitEntry(entry)[1]);
+const crumbLabel = (entry, board) => CRUMB_LABELS[splitEntry(entry)[0]](splitEntry(entry)[1], board);
+const crumbOf = board => entry => crumbLabel(entry, board);
 const crumbButton = (label, depth) => `<button class="rb-link" data-action="run-crumb" data-depth="${depth}">${esc(label)}</button>`;
 const currentCrumb = label => `<span class="rb-crumb" aria-current="page">${esc(label)}</span>`;
 const crumbAt = last => (label, depth) => depth === last ? currentCrumb(label) : crumbButton(label, depth);
-const crumbLabels = state => [MODE_LABELS[state.mode], ...state.dive.map(crumbLabel)];
-const crumbs = state => crumbLabels(state).map(crumbAt(state.dive.length)).join('<span class="rb-crumb-sep" aria-hidden="true">/</span>');
-const bar = state => `<nav class="rb-crumbs" aria-label="Deep dive"><button data-action="run-back">← Back</button>${crumbs(state)}</nav>`;
+const crumbLabels = (state, board) => [MODE_LABELS[state.mode], ...state.dive.map(crumbOf(board))];
+const crumbs = (state, board) => crumbLabels(state, board).map(crumbAt(state.dive.length)).join('<span class="rb-crumb-sep" aria-hidden="true">/</span>');
+const bar = (state, board) => `<nav class="rb-crumbs" aria-label="Deep dive"><button data-action="run-back">← Back</button>${crumbs(state, board)}</nav>`;
 
 const failed = message => `<section class="card rb-card"><p class="form-error" role="alert">${esc(message)}</p></section>`;
 const count = text => ` <span class="rb-n">${esc(text)}</span>`;
@@ -91,7 +94,7 @@ const timingText = timing => timing ? esc(SPLIT.map(([key]) => fmtSeconds(timing
 const worktreeText = worktree => worktree ? `${esc(worktree.path)} <span class="meta">${esc(worktree.branch)}</span>` : notRecorded();
 const personaLink = persona => persona ? `<button class="rb-link" data-action="run-teammate" data-name="${esc(persona)}">${esc(persona)}</button>` : DASH;
 const recordOf = data => data.task.record_id ?? data.workers.at(-1)?.record_id;
-const groupText = task => task.group ? unitButton(task.group) : DASH;
+const groupText = task => task.group ? unitButton(null)(task.group) : DASH;
 const fact = (term, value, wide = false) => `<div${wide ? ' class="rb-span-all"' : ''}><dt>${term}</dt><dd>${value}</dd></div>`;
 const whereFacts = (data, agents) => `<dl class="rb-facts">${[
   fact('worktree', worktreeText(data.worktree), true),
@@ -106,11 +109,11 @@ const workers = list => list.length
   ? table('<th>worker</th><th class="rb-num">attempt</th><th>status</th><th>claimed</th><th>ended</th>', list.map(workerRow).join('')) : note('No worker claimed it yet.');
 const whereCard = (data, agents) => card('rb-dive-where', 'Where it ran', `${whereFacts(data, agents)}${splitBar(data.timing)}${workers(data.workers)}`);
 
-const waitRow = segment => `<li>${esc(WAIT_LABELS[segment.kind] ?? segment.kind)} ${segment.holders.map(unitButton).join(' ')} · ${fmtSeconds(segment.duration_s)}</li>`;
-const waitList = waits =>
-  `${waits.segments.length ? `<ul class="rb-plain">${waits.segments.map(waitRow).join('')}</ul>` : note('It did not wait on another task.')}`
+const waitRow = board => segment => `<li>${esc(WAIT_LABELS[segment.kind] ?? segment.kind)} ${segment.holders.map(unitButton(board)).join(' ')} · ${fmtSeconds(segment.duration_s)}</li>`;
+const waitList = board => waits =>
+  `${waits.segments.length ? `<ul class="rb-plain">${waits.segments.map(waitRow(board)).join('')}</ul>` : note('It did not wait on another task.')}`
   + `<p class="note">Ready without a conflict: ${renderFact(waits.ready_cause, esc)}</p>`;
-const waitsCard = data => card('rb-dive-waits', 'Each wait and its cause', renderFact(data.waits, waitList));
+const waitsCard = (data, board) => card('rb-dive-waits', 'Each wait and its cause', renderFact(data.waits, waitList(board)));
 
 const inside = (file, own) => file === own || file.startsWith(own.endsWith('/') ? own : `${own}/`);
 const changedIn = (changed, own) => changed.filter(file => inside(file, own)).length;
@@ -132,7 +135,7 @@ const stepTime = step => step.started_at && step.ended_at ? fmtSeconds((Date.par
 const stepRow = step => `<tr><td class="meta">${esc(step.name)}</td><td class="${STATUS_CLASSES[step.status] ?? ''}">${esc(step.status)}</td><td class="rb-num">${stepTime(step)}</td></tr>`;
 const stepsCard = data => card('rb-dive-steps', 'Finish steps',
   data.steps.length ? table('<th>step</th><th>result</th><th class="rb-num">time</th>', data.steps.map(stepRow).join('')) : note('No finish step yet.'));
-const reviewsCard = task => task.reviews.length ? card('rb-dive-reviews', `Folded review tasks${count(task.reviews.length)}`, `<p class="rb-actions">${task.reviews.map(unitButton).join('')}</p>`) : '';
+const reviewsCard = (task, board) => task.reviews.length ? card('rb-dive-reviews', `Folded review tasks${count(task.reviews.length)}`, `<p class="rb-actions">${task.reviews.map(unitButton(board)).join('')}</p>`) : '';
 
 const openButton = (file, task, source, label) =>
   `<button class="rb-small" data-action="run-file-open" data-path="${esc(file.path)}" data-task="${esc(task)}" data-source="${source}">${label}</button>`;
@@ -145,19 +148,19 @@ const filesCard = data => card('rb-dive-files', `Files to read${count(data.files
 const filePanel = (run, task) => `<section id="rb-file-panel" tabindex="-1" aria-label="File">${fileViewer.panel(run, task)}</section>`;
 
 const taskDive = (data, part) => layout({
-  title: `${esc(data.task.id)} · ${esc(data.task.title)}`,
+  title: `${esc(data.task.label ?? data.task.id)} · ${esc(data.task.title)}`,
   actions: `<div class="rb-actions"><span class="meta">horch ledger show ${esc(data.task.id)}</span>${copyButton(`horch ledger show ${data.task.id}`)}</div>`,
   main: `${trailCard(data)}${filesCard(data)}${filePanel(part.state.run, data.task.id)}`,
-  side: `${endedCard(data)}${whereCard(data, part.agents)}${waitsCard(data)}${ownCard(data)}${stepsCard(data)}${reviewsCard(data.task)}`
+  side: `${endedCard(data)}${whereCard(data, part.agents)}${waitsCard(data, part.board)}${ownCard(data)}${stepsCard(data)}${reviewsCard(data.task, part.board)}`
 });
 
 const resourceTask = board => entry => typeof entry === 'string' ? boardTaskOf(board, entry) : { ...boardTaskOf(board, entry.id), ...entry };
 const changedCount = value => Number.isFinite(value) ? esc(value) : notRecorded();
-const waitedOn = list => list?.length ? list.map(unitButton).join(' ') : (list ? DASH : notRecorded());
-const resourceRow = task =>
-  `<tr><td>${unitButton(task.id)}</td><td class="rb-clip">${esc(task.title)}</td><td>${esc(task.persona ?? DASH)}</td><td class="rb-num">${changedCount(task.changed_in_path)}</td><td>${waitedOn(task.waited_on)}</td></tr>`;
+const waitedOn = (list, board) => list?.length ? list.map(unitButton(board)).join(' ') : (list ? DASH : notRecorded());
+const resourceRow = board => task =>
+  `<tr><td>${unitButton(board)(task.id)}</td><td class="rb-clip">${esc(task.title)}</td><td>${esc(task.persona ?? DASH)}</td><td class="rb-num">${changedCount(task.changed_in_path)}</td><td>${waitedOn(task.waited_on, board)}</td></tr>`;
 const resourceTasks = (data, board) => card('rb-dive-needs', `Every task that needed it, in order${count(`${data.tasks.length} tasks`)}`,
-  table('<th>task</th><th>title</th><th>persona</th><th class="rb-num">changed in it</th><th>waited on</th>', data.tasks.map(resourceTask(board)).map(resourceRow).join('')));
+  table('<th>task</th><th>title</th><th>persona</th><th class="rb-num">changed in it</th><th>waited on</th>', data.tasks.map(resourceTask(board)).map(resourceRow(board)).join('')));
 
 const causeRow = cause => `<p class="rb-say"><span class="rb-tag rb-tag-bad">${esc(cause.name)}</span> ${esc(cause.evidence)}</p>`;
 const remedyOf = data => data.remedy ?? data.causes[0]?.remedy;
@@ -165,10 +168,10 @@ const remedy = data => remedyOf(data) ? `<p class="rb-say">Remedy: <strong>${esc
 const causesCard = data => card('rb-dive-causes', 'Cause and remedy', data.causes ? `${data.causes.map(causeRow).join('')}${remedy(data)}` : notRecorded());
 
 const overlapText = overlaps => overlaps === 1 ? '1 overlap' : `${overlaps} overlaps`;
-const waiterRow = pair =>
-  `<li><button class="rb-linkable" data-action="run-dive" data-dive="${esc(entryOf(pair.waiting))}"><span class="rb-what">${esc(pair.waiting)} waited on ${esc(pair.holding)}<span class="rb-why">${esc(overlapText(pair.overlaps))}</span></span><span class="rb-v">${fmtSeconds(pair.wait_s)}</span></button></li>`;
-const waiters = list => list.length ? `<ul class="rb-rank">${list.map(waiterRow).join('')}</ul>` : note('No task waited on it in this run.');
-const waitersCard = data => card('rb-dive-waiters', 'Who waited on whom', data.waited_on ? waiters(data.waited_on) : notRecorded());
+const waiterRow = board => pair =>
+  `<li><button class="rb-linkable" data-action="run-dive" data-dive="${esc(entryOf(pair.waiting))}"><span class="rb-what">${esc(labelOf(board, pair.waiting))} waited on ${esc(labelOf(board, pair.holding))}<span class="rb-why">${esc(overlapText(pair.overlaps))}</span></span><span class="rb-v">${fmtSeconds(pair.wait_s)}</span></button></li>`;
+const waiters = (list, board) => list.length ? `<ul class="rb-rank">${list.map(waiterRow(board)).join('')}</ul>` : note('No task waited on it in this run.');
+const waitersCard = (data, board) => card('rb-dive-waiters', 'Who waited on whom', data.waited_on ? waiters(data.waited_on, board) : notRecorded());
 
 const hotspotFacts = spot => `<dl class="rb-facts">${[
   fact('recent runs', esc(spot.runs)), fact('runs that touch it', esc(spot.runs_touching)),
@@ -179,7 +182,7 @@ const hotspotCard = data => card('rb-dive-hotspot', 'Across recent runs', data.h
 const resourceDive = (data, part) => layout({
   title: `${esc(data.path)} <span class="rb-pill rb-pill-dim">${esc(data.scope)}</span>`,
   main: resourceTasks(data, part.board),
-  side: `${causesCard(data)}${waitersCard(data)}${hotspotCard(data)}`
+  side: `${causesCard(data)}${waitersCard(data, part.board)}${hotspotCard(data)}`
 });
 
 const chainItems = data => data.items ?? data.tasks.map(id => ({ id }));
@@ -191,7 +194,7 @@ const chainLine = (items, links) => `<div class="rb-chainline">${items.map(flowP
 const shares = link => link.shared.length ? `<span class="meta">${esc(link.shared.join(', '))}</span>` : 'no resource';
 const linkRow = link => link ? `<tr class="rb-sub"><td colspan="2">↓ waited ${fmtSeconds(link.wait_s)} · shares ${shares(link)}</td></tr>` : '';
 const itemTitle = (item, board) => item.title ?? boardTaskOf(board, item.id).title ?? '';
-const itemRow = board => item => `<tr><td>${unitButton(item.id)}</td><td class="rb-wrap">${esc(itemTitle(item, board))}</td></tr>`;
+const itemRow = board => item => `<tr><td>${unitButton(board)(item.id)}</td><td class="rb-wrap">${esc(itemTitle(item, board))}</td></tr>`;
 const chainRow = (links, board) => (item, index) => `${index ? linkRow(links[index - 1]) : ''}${itemRow(board)(item)}`;
 const chainTable = (items, links, board) => table('<th>task</th><th>title</th>', items.map(chainRow(links, board)).join(''));
 const chainFlow = (data, board) => card('rb-dive-flow', 'Tasks in order, with the resource of each link',
@@ -212,21 +215,22 @@ const memberOf = board => member => ({ ...boardTaskOf(board, member.id), ...memb
 const bySeq = (left, right) => left.seq - right.seq;
 const withId = group => (id, index) => ({ ...group.members?.[index], id });
 const membersOf = (group, board) => group.tasks.map(withId(group)).map(memberOf(board)).sort(bySeq);
-const memberRow = task =>
-  `<tr><td>${unitButton(task.id)}</td><td class="rb-clip">${esc(task.title)}</td><td>${esc(task.state)}</td><td class="rb-num">${seconds(task.wait_s)}</td><td class="rb-num">${seconds(task.work_s)}</td></tr>`;
-const memberTable = members => table('<th>task</th><th>title</th><th>state</th><th class="rb-num">wait</th><th class="rb-num">work</th>', members.map(memberRow).join(''));
-const blockers = group => group.blocked_by.length ? `blocked by ${group.blocked_by.join(', ')}` : 'no blocker';
-const groupCard = (group, members) =>
-  `<section class="card rb-card rb-dive-full" id="rb-dive-members"><h2>${esc(group.persona ?? DASH)} · ${esc(blockers(group))}${count(`${members.length} tasks`)}</h2>${memberTable(members)}</section>`;
-const groupLayout = (group, members) =>
-  `<div class="rb-dive">${diveHead(`${esc(group.id)} · fan-out of ${members.length} · ${esc(group.title_pattern)}`, '')}${groupCard(group, members)}</div>`;
+const memberRow = board => task =>
+  `<tr><td>${unitButton(board)(task.id)}</td><td class="rb-clip">${esc(task.title)}</td><td>${esc(task.state)}</td><td class="rb-num">${seconds(task.wait_s)}</td><td class="rb-num">${seconds(task.work_s)}</td></tr>`;
+const memberTable = (members, board) => table('<th>task</th><th>title</th><th>state</th><th class="rb-num">wait</th><th class="rb-num">work</th>', members.map(memberRow(board)).join(''));
+const labelsOf = (ids, board) => ids.map(id => labelOf(board, id)).join(', ');
+const blockers = (group, board) => group.blocked_by.length ? `blocked by ${labelsOf(group.blocked_by, board)}` : 'no blocker';
+const groupCard = (group, members, board) =>
+  `<section class="card rb-card rb-dive-full" id="rb-dive-members"><h2>${esc(group.persona ?? DASH)} · ${esc(blockers(group, board))}${count(`${members.length} tasks`)}</h2>${memberTable(members, board)}</section>`;
+const groupLayout = (group, members, board) =>
+  `<div class="rb-dive">${diveHead(`${esc(group.id)} · fan-out of ${members.length} · ${esc(group.title_pattern)}`, '')}${groupCard(group, members, board)}</div>`;
 const groupOf = (board, id) => board.groups.find(group => group.id === id);
-const groupDive = (board, id) => groupOf(board, id) ? groupLayout(groupOf(board, id), membersOf(groupOf(board, id), board)) : failed(`No fan-out group ${id} in this run.`);
+const groupDive = (board, id) => groupOf(board, id) ? groupLayout(groupOf(board, id), membersOf(groupOf(board, id), board), board) : failed(`No fan-out group ${id} in this run.`);
 
 const RENDERERS = { task: taskDive, file: resourceDive, chain: chainDive };
 const fetched = (part, kind) => part.diveData.error ? failed(part.diveData.error) : RENDERERS[kind](part.diveData.data, part);
 const body = (part, [kind, id]) => kind === 'group' ? groupDive(part.board, id) : fetched(part, kind);
-const render = part => `${bar(part.state)}${body(part, splitEntry(part.state.dive.at(-1)))}`;
+const render = part => `${bar(part.state, part.board)}${body(part, splitEntry(part.state.dive.at(-1)))}`;
 
 const popTo = (element, ctx) => ctx.setRuns({ dive: ctx.state.runs.dive.slice(0, Number(element.dataset.depth)) }, { push: true });
 const openTeammate = (element, ctx) => ctx.openTeammate(element.dataset.name);

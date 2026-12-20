@@ -133,9 +133,20 @@ impl Project {
         Store::open_read_only(&self.dir.path().join("ledger.sqlite3")).unwrap()
     }
 
+    fn cancel(&self, task: &str) {
+        self.sql(
+            "UPDATE tasks SET status = 'cancelled', finished_at = ?2 WHERE task_id = ?1",
+            &[&task, &stamp(20)],
+        );
+    }
+
     fn board(&self) -> Value {
+        self.board_of(SLUG)
+    }
+
+    fn board_of(&self, slug: &str) -> Value {
         let store = self.read_only();
-        let board = query_run_board(store.conn(), SLUG, &BoardParams::live(at(600))).unwrap();
+        let board = query_run_board(store.conn(), slug, &BoardParams::live(at(600))).unwrap();
         serde_json::to_value(board).unwrap()
     }
 
@@ -342,20 +353,14 @@ fn the_plan_folder_resolves_by_the_run_slug_first() {
 }
 
 #[test]
-fn the_plan_folder_falls_back_to_the_slug_most_tasks_reference() {
+fn the_plan_folder_falls_back_to_the_one_folder_that_every_task_file_names() {
     let mut project = project();
-    project.plan_file("third/spec.md");
     project.plan_file("other/spec.md");
     let absolute = project.root.join("ai_docs/plans/other/spec.md");
-    project.add("alpha", "ai_docs/plans/third/tickets/01.md", None);
+    project.add("alpha", "ai_docs/plans/other/tickets/01.md", None);
     project.add(
         "beta",
-        "tickets/beta.md",
-        Some("ai_docs/plans/other/spec.md"),
-    );
-    project.add(
-        "gamma",
-        "tickets/gamma.md",
+        "ai_docs/plans/other/tickets/02.md",
         Some(&absolute.to_string_lossy()),
     );
     let folder = recorded(&project.board()["plan_folder"]);
@@ -366,17 +371,57 @@ fn the_plan_folder_falls_back_to_the_slug_most_tasks_reference() {
 }
 
 #[test]
-fn a_tie_between_referenced_plan_folders_goes_to_the_earliest_task() {
+fn task_files_in_2_plan_folders_give_no_plan_folder() {
     let mut project = project();
     project.plan_file("zeta/spec.md");
     project.plan_file("alpha/spec.md");
     project.add("first", "ai_docs/plans/zeta/tickets/01.md", None);
-    project.add("second", "ai_docs/plans/alpha/tickets/01.md", None);
-    let folder = recorded(&project.board()["plan_folder"]);
+    project.add("second", "ai_docs/plans/zeta/tickets/02.md", None);
+    project.add("third", "ai_docs/plans/alpha/tickets/01.md", None);
+    assert!(
+        reason(&project.board()["plan_folder"]).contains("no plan folder found for run `board`")
+    );
+}
+
+#[test]
+fn a_task_file_outside_every_plan_folder_gives_no_plan_folder() {
+    let mut project = project();
+    project.plan_file("other/spec.md");
+    project.add("alpha", "ai_docs/plans/other/tickets/01.md", None);
+    project.add("beta", "tickets/beta.md", None);
+    assert!(
+        reason(&project.board()["plan_folder"]).contains("no plan folder found for run `board`")
+    );
+}
+
+#[test]
+fn cancelled_tasks_do_not_count_toward_the_plan_folder() {
+    let mut project = project_with("solo-build-a-mockup", Some(RUN_BRANCH));
+    project.plan_file("stale/spec.md");
+    project.plan_file("live/spec.md");
+    for title in ["one", "two", "three"] {
+        let task = project.add(title, "ai_docs/plans/stale/tickets/01.md", None);
+        project.cancel(&task);
+    }
+    project.add("kept", "ai_docs/plans/live/tickets/01.md", None);
+    let board = project.board_of("solo-build-a-mockup");
+    let folder = recorded(&board["plan_folder"]);
     assert!(folder["plan_dir"]
         .as_str()
         .unwrap()
-        .ends_with("ai_docs/plans/zeta"));
+        .ends_with("ai_docs/plans/live"));
+}
+
+#[test]
+fn a_solo_run_whose_cancelled_tasks_name_a_folder_and_live_tasks_name_none_has_no_plan_folder() {
+    let mut project = project_with("solo-build-a-mockup", Some(RUN_BRANCH));
+    project.plan_file("stale/spec.md");
+    let cancelled = project.add("old", "ai_docs/plans/stale/tickets/01.md", None);
+    project.cancel(&cancelled);
+    project.add("kept", "tickets/kept.md", None);
+    let board = project.board_of("solo-build-a-mockup");
+    assert!(reason(&board["plan_folder"]).contains("no plan folder found"));
+    assert_eq!(stage(&board, "brief"), "not_found");
 }
 
 #[test]
