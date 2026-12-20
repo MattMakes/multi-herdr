@@ -242,10 +242,6 @@ pub fn merge_entries(kind: HarnessKind, doc: &mut Value, call: &HookCall<'_>) ->
     Ok(())
 }
 
-pub fn strip_entries(kind: HarnessKind, doc: &mut Value) -> Result<bool> {
-    Ok(strip(shape(kind)?, doc))
-}
-
 fn strip(shape: Shape, doc: &mut Value) -> bool {
     let Some(root) = doc.as_object_mut() else {
         return false;
@@ -636,6 +632,10 @@ mod tests {
         }
     }
 
+    fn strip_kind(kind: HarnessKind, doc: &mut Value) -> Result<bool> {
+        Ok(strip(shape(kind)?, doc))
+    }
+
     fn read_json(path: &Path) -> Value {
         serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
     }
@@ -696,8 +696,8 @@ mod tests {
             rig.install(kind);
             let mut doc = read_json(&fixture);
             let mut original: Value = serde_json::from_str(body).unwrap();
-            assert!(strip_entries(kind, &mut doc).unwrap(), "{kind}");
-            assert!(!strip_entries(kind, &mut original).unwrap(), "{kind}");
+            assert!(strip_kind(kind, &mut doc).unwrap(), "{kind}");
+            assert!(!strip_kind(kind, &mut original).unwrap(), "{kind}");
             assert_eq!(doc, original, "{kind}");
         }
     }
@@ -791,7 +791,7 @@ mod tests {
         rig.install(HarnessKind::Claude);
         let first = load_state(&rig.state).unwrap()["claude"].clone();
         let mut doc = read_json(&fixture);
-        strip_entries(HarnessKind::Claude, &mut doc).unwrap();
+        strip_kind(HarnessKind::Claude, &mut doc).unwrap();
         std::fs::write(&fixture, serde_json::to_vec(&doc).unwrap()).unwrap();
         assert_eq!(rig.install(HarnessKind::Claude), Installed::Written);
         let second = load_state(&rig.state).unwrap()["claude"].clone();
@@ -967,7 +967,7 @@ mod tests {
         let cmds = horch_commands(&doc);
         assert_eq!(cmds.len(), CLAUDE_HOOKS.len());
         assert!(cmds.iter().all(|c| c.starts_with("/b/horch ")));
-        assert!(strip_entries(HarnessKind::Claude, &mut doc).unwrap());
+        assert!(strip_kind(HarnessKind::Claude, &mut doc).unwrap());
         assert_eq!(doc, json!({}));
     }
 
@@ -980,7 +980,7 @@ mod tests {
                 {"type": "command", "command": "/bin/not-horch hook --harness claude"},
             ]},
         ]}});
-        assert!(strip_entries(HarnessKind::Claude, &mut doc).unwrap());
+        assert!(strip_kind(HarnessKind::Claude, &mut doc).unwrap());
         assert_eq!(
             doc["hooks"]["Stop"][0]["hooks"].as_array().unwrap().len(),
             2
@@ -1022,8 +1022,8 @@ mod tests {
         for needle in [
             "detached: true",
             "SHUTDOWN_CAP_MS = 500",
-            "event?.reason === \"reload\"",
-            "event?.source === \"extension\"",
+            "e?.reason === \"reload\"",
+            "e?.source === \"extension\"",
             "\"--harness\", \"pi\"",
         ] {
             assert!(text.contains(needle), "{needle}");
