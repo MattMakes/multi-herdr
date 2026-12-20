@@ -1762,6 +1762,7 @@ mod tests {
             ("balance", false),
             ("ledger", false),
             ("skills", false),
+            ("rules", false),
             ("marketplace", false),
             ("doctor", false),
             ("install", false),
