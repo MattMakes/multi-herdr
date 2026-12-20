@@ -572,6 +572,17 @@ The specs the writer worked from and the sweep result are in [docs/cleanroom/ui-
 | [ui-refine](ui-refine/SKILL.md) | own text (clean-room) |
 
 
+## Clean-room intake: slide-deck
+
+`slide-deck` belongs to no phase. It is own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/slide-deck/](../docs/cleanroom/slide-deck/).
+
+| Skill | Kind |
+| --- | --- |
+| [slide-deck](slide-deck/SKILL.md) | own text (clean-room) |
+
+
 ## Skill graph
 
 Each skill has a logic graph in `skills/<skill-name>/graph/logic.yaml`: its triggers, scenes with steps (or topics), typed links to other skills and findings. `horch skills read <id>` prints it after `SKILL.md` as a step map, and `--raw` prints `SKILL.md` alone. `horch skills graph check` validates every graph and `horch skills graph gaps` ranks what is missing. [docs/recipes/add-skill-graph.md](../docs/recipes/add-skill-graph.md) has the steps.

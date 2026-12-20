@@ -1,0 +1,26 @@
+{
+  "task_id": "20261220-023103-f82d75",
+  "fetched_at": "2026-12-20T02:31:03+00:00",
+  "source": {
+    "kind": "github",
+    "name": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git",
+    "ref": null,
+    "commit": "80fd422b1306cf0f0680810561858a2c22d9f877",
+    "subdir": ".claude/skills/slides"
+  },
+  "content_sha256": "2a6b3b94aaeacfb42dacf4ee706701ea639430f928a7250f63b2391ed0b37bad",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "slide-deck",
+      "renamed_from": null,
+      "sha256": "f24c5d61052a612a60661c06ef06dbbacfb408e2d8299a0132ec60e344714845"
+    }
+  ],
+  "gate2": "pass"
+}

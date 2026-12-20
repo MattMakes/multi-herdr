@@ -131,6 +131,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "seams-and-dependency-breaking",
     "service-observability",
     "ship-run",
+    "slide-deck",
     "sound-sourcing",
     "system-design",
     "test-oracle-audit",
