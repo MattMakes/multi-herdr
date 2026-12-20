@@ -112,11 +112,10 @@ impl World {
     }
 
     fn point_at(&self, chrome: &MockChrome) {
-        std::fs::write(
-            self.browser().join("profile/DevToolsActivePort"),
-            format!("{}\n{WS_PATH}", chrome.port),
-        )
-        .unwrap();
+        let port_file = self.browser().join("profile/DevToolsActivePort");
+        let staged = port_file.with_extension("staged");
+        std::fs::write(&staged, format!("{}\n{WS_PATH}", chrome.port)).unwrap();
+        std::fs::rename(&staged, &port_file).unwrap();
     }
 
     fn browser(&self) -> PathBuf {
@@ -380,7 +379,12 @@ fn initialized() -> Value {
 }
 
 fn pid_of(reply: &Value) -> i32 {
-    i32::try_from(reply["result"]["pid"].as_i64().unwrap()).unwrap()
+    i32::try_from(
+        reply["result"]["pid"]
+            .as_i64()
+            .unwrap_or_else(|| panic!("{reply}")),
+    )
+    .unwrap()
 }
 
 fn await_gone(pid: i32) {
