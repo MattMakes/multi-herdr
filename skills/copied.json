@@ -1913,7 +1913,8 @@
     {
       "name": "humanize-code",
       "copied_files": [],
-      "verbatim": false
+      "verbatim": false,
+      "budget_exempt": "ships its tools: the shape and history analyser scripts and the complexity, lessons and depth lanes"
     },
     {
       "name": "improve-codebase-architecture",

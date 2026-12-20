@@ -1,6 +1,6 @@
 schema_version: 1
 skill: humanize-code
-source_digest: "sha256:5757a837ceae977d3d92bec445346e0edba5c61f77135856a3f44f18b3b34a50"
+source_digest: "sha256:f9cf50058763e5d4dfb7f74ecad02bc82c6b9062d12097ed5ba6b6e5aabcbeb3"
 kind: procedure
 category: rust
 intent: >-
