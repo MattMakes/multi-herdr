@@ -148,7 +148,13 @@ pub fn summary(events: &[Event]) -> Summary {
         }),
         clean_not_injected_since_archive: archive.map_or(0, |i| {
             trailing(&events[i + 1..], |k| {
-                matches!(k, EventKind::Clean { injected: false, .. })
+                matches!(
+                    k,
+                    EventKind::Clean {
+                        injected: false,
+                        ..
+                    }
+                )
             })
         }),
         last_text_sha: last_text_sha(events),
@@ -477,7 +483,10 @@ mod tests {
     fn unmeasured_streak_counts_the_unmeasured_runs_at_the_end() {
         let events = of(vec![unmeasured(), clean(true), unmeasured(), unmeasured()]);
         assert_eq!(summary(&events).unmeasured_streak, 2);
-        assert_eq!(summary(&of(vec![unmeasured(), clean(true)])).unmeasured_streak, 0);
+        assert_eq!(
+            summary(&of(vec![unmeasured(), clean(true)])).unmeasured_streak,
+            0
+        );
     }
 
     #[test]
@@ -533,7 +542,11 @@ mod tests {
             clean(false),
         ]);
         assert_eq!(summary(&events).clean_not_injected_since_archive, 2);
-        let active = of(vec![state("archived", "horch"), state("active", "horch"), clean(false)]);
+        let active = of(vec![
+            state("archived", "horch"),
+            state("active", "horch"),
+            clean(false),
+        ]);
         assert_eq!(summary(&active).clean_not_injected_since_archive, 0);
     }
 

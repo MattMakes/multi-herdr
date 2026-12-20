@@ -1,12 +1,12 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
-use horch_core::clock;
 use horch_core::langrules::candidates;
+use horch_core::langrules::evaluate::{self, Action, Judgement, RunFacts, RunResult, Verdict};
 use horch_core::langrules::evidence::{self, Event, EventKind, Summary};
 use horch_core::langrules::injections::{self, Injection};
 use horch_core::langrules::lessons::{self, Import, Lesson};
@@ -17,7 +17,10 @@ use horch_core::langrules::{deliver, store};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::FileMode;
+use horch_core::taskledger::runs::Run;
 use horch_core::taskledger::{self, tasks};
+use horch_core::{clock, fsx};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::taskledger::{project_root, resolve_run, RunArg};
@@ -115,10 +118,42 @@ pub enum RulesCommand {
         #[arg(long, value_parser = ["humanize-code", "retro"], default_value = "humanize-code")]
         from: String,
     },
-    /// The proposals of both stores that wait for approval.
+    /// The proposals of both stores that wait for approval. With --run, first
+    /// the verdicts of that run: applied by script, waiting, and kept.
     Pending {
         #[arg(long)]
         run: Option<String>,
+    },
+    /// Give every rule that matches the files a run changed 1 verdict:
+    /// keep, reword, archive, restore or remove.
+    Evaluate {
+        /// The run: a slug or an id.
+        #[arg(long)]
+        run: String,
+        /// A candidate file of a lane.
+        #[arg(long)]
+        candidates: Vec<PathBuf>,
+        /// A lane that could not run. Its rules are unmeasured, never clean.
+        #[arg(long = "lane-unavailable", value_parser = ["A", "S", "C"])]
+        lane_unavailable: Vec<String>,
+        /// The judgement file of the retro worker.
+        #[arg(long)]
+        judgements: Option<PathBuf>,
+        /// Default: the base branch of the run.
+        #[arg(long)]
+        base: Option<String>,
+        /// Default: the run branch.
+        #[arg(long)]
+        head: Option<String>,
+        /// Also write the evaluation JSON to this file.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Write the evidence and apply each verdict that needs no approval.
+        #[arg(long, conflicts_with = "check")]
+        apply: bool,
+        /// Exit 0 only when the run has an applied evaluation or no rule exists.
+        #[arg(long)]
+        check: bool,
     },
     /// Make each proposal an active rule, or the new text of the rule it
     /// replaces.
@@ -163,6 +198,7 @@ pub fn run(ctx: &RuntimeContext, command: RulesCommand) -> Result<ExitCode> {
             | RulesCommand::Restore { .. }
             | RulesCommand::Remove { .. }
             | RulesCommand::Approve { .. }
+            | RulesCommand::Evaluate { apply: true, .. }
     );
     let code = handle(ctx, &stores, command)?;
     if changes_a_store {
@@ -230,7 +266,36 @@ fn handle(ctx: &RuntimeContext, stores: &Stores, command: RulesCommand) -> Resul
                 from,
             },
         ),
-        RulesCommand::Pending { run: _ } => Ok(pending(stores)),
+        RulesCommand::Pending { run } => pending(stores, run.as_deref()),
+        RulesCommand::Evaluate {
+            run,
+            candidates,
+            lane_unavailable,
+            judgements,
+            base,
+            head,
+            out,
+            apply,
+            check,
+        } => {
+            if check {
+                return evaluate_check(stores, &run);
+            }
+            evaluate(
+                ctx,
+                stores,
+                &EvaluateArgs {
+                    run,
+                    candidates,
+                    lanes_unavailable: lane_unavailable,
+                    judgements,
+                    base,
+                    head,
+                    out,
+                    apply,
+                },
+            )
+        }
         RulesCommand::Approve { ids } => each_proposal(stores, &ids, |p| approve(stores, p)),
         RulesCommand::Decline { ids, reason } => {
             each_proposal(stores, &ids, |p| decline(stores, p, reason.clone()))
@@ -477,13 +542,7 @@ fn import_lessons(stores: &Stores, args: &ImportArgs) -> Result<ExitCode> {
     let root = stores.write_root(args.level)?;
     let lessons = lessons::parse(&read_text(&args.lessons)?)
         .with_context(|| format!("reading {}", args.lessons.display()))?;
-    let mut found = Vec::new();
-    for path in &args.candidates {
-        found.extend(
-            candidates::parse(&read_text(path)?)
-                .with_context(|| format!("reading {}", path.display()))?,
-        );
-    }
+    let found = read_candidates(&args.candidates)?;
     let declined = declined_shas(root, &lessons)?;
     let plan = lessons::plan(&lessons, &found, &stores.load(), &declined, args.level);
     let mut failed = false;
@@ -541,17 +600,29 @@ fn propose(root: &Path, lesson: &Lesson, rule: &Rule, args: &ImportArgs) -> Resu
     )
 }
 
-fn pending(stores: &Stores) -> ExitCode {
+fn pending(stores: &Stores, run: Option<&str>) -> Result<ExitCode> {
+    if let Some(slug) = run {
+        print_run_verdicts(stores, slug)?;
+    }
     let proposals: Vec<Rule> = stores
         .load()
         .into_iter()
         .filter(|r| r.state == State::Proposed)
         .collect();
     if proposals.is_empty() {
-        output::println("nothing waits for approval");
-        return ExitCode::SUCCESS;
+        output::println(if run.is_some() {
+            "no proposals"
+        } else {
+            "nothing waits for approval"
+        });
+        return Ok(ExitCode::SUCCESS);
     }
-    for rule in &proposals {
+    print_proposals(&proposals);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_proposals(proposals: &[Rule]) {
+    for rule in proposals {
         let what = if rule.replaces.is_some() {
             "new text"
         } else {
@@ -566,7 +637,445 @@ fn pending(stores: &Stores) -> ExitCode {
         ));
     }
     output::println("Approve: horch rules approve <id>...   Decline: horch rules decline <id>...");
-    ExitCode::SUCCESS
+}
+
+struct EvaluateArgs {
+    run: String,
+    candidates: Vec<PathBuf>,
+    lanes_unavailable: Vec<String>,
+    judgements: Option<PathBuf>,
+    base: Option<String>,
+    head: Option<String>,
+    out: Option<PathBuf>,
+    apply: bool,
+}
+
+struct Evaluated {
+    rule: Rule,
+    result: RunResult,
+    verdict: Verdict,
+    new: Vec<Event>,
+    status: &'static str,
+}
+
+#[derive(Serialize, Deserialize)]
+struct EvaluationFile {
+    v: u64,
+    run: String,
+    applied: bool,
+    verdicts: Vec<VerdictRecord>,
+    contradicts: Vec<(String, String)>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct VerdictRecord {
+    id: String,
+    level: String,
+    state: String,
+    result: String,
+    action: String,
+    test: String,
+    auto: bool,
+    needs_judgement: bool,
+    reason: String,
+    status: String,
+}
+
+const BY_HORCH: &str = "horch";
+const STATUS_KEPT: &str = "kept";
+const STATUS_APPLIED: &str = "applied";
+const STATUS_WAITS: &str = "waits";
+const EVALUATION_FORMAT: u64 = 1;
+const EVALUATION_FILE_MODE: u32 = 0o644;
+
+fn evaluate_check(stores: &Stores, slug: &str) -> Result<ExitCode> {
+    if evaluated_rules(stores).is_empty() || evaluation_applied(stores, slug)? {
+        return Ok(ExitCode::SUCCESS);
+    }
+    bail!(
+        "the rules of run {slug} are not evaluated; run horch rules evaluate --run {slug} --apply"
+    )
+}
+
+fn evaluate(ctx: &RuntimeContext, stores: &Stores, args: &EvaluateArgs) -> Result<ExitCode> {
+    let run = {
+        let store = taskledger::open(ctx)?;
+        resolve_run(
+            ctx,
+            &store,
+            &RunArg {
+                run: Some(args.run.clone()),
+            },
+        )?
+    };
+    if args.apply && evaluation_applied(stores, &run.slug)? {
+        output::println("already evaluated");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let facts = run_facts(ctx, stores, &run, args)?;
+    let config = store::load_config(&stores.user, stores.project())?;
+    let today = clock::now().format("%Y-%m-%d").to_string();
+    let rules = evaluated_rules(stores);
+    let mut rows = Vec::new();
+    for rule in &rules {
+        rows.extend(evaluate_rule(stores, rule, &facts, &config, &today)?);
+    }
+    let pairs = evaluate::contradicts(&rules);
+    if args.apply {
+        refuse_missing_judgements(&rows)?;
+        apply_verdicts(stores, &facts.run, &rows)?;
+    }
+    print_evaluation(&rows, &pairs);
+    write_evaluation(stores, args, &facts.run, &rows, pairs)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn evaluated_rules(stores: &Stores) -> Vec<Rule> {
+    let rules = stores.load();
+    let in_project: BTreeSet<String> = rules
+        .iter()
+        .filter(|r| r.level == Level::Project && r.state != State::Proposed)
+        .map(|r| r.id.clone())
+        .collect();
+    rules
+        .into_iter()
+        .filter(|r| matches!(r.state, State::Active | State::Archived))
+        .filter(|r| r.level == Level::Project || !in_project.contains(&r.id))
+        .collect()
+}
+
+fn run_facts(
+    ctx: &RuntimeContext,
+    stores: &Stores,
+    run: &Run,
+    args: &EvaluateArgs,
+) -> Result<RunFacts> {
+    let root = PathBuf::from(&run.project_root);
+    let git = Git::new(&ctx.bins.harness.git);
+    let base = existing_ref(&git, &root, args.base.as_ref().or(run.base_branch.as_ref()))?;
+    let head = existing_ref(&git, &root, args.head.as_ref().or(run.run_branch.as_ref()))?;
+    let range = format!("{base}...{head}");
+    let diff = git.run(
+        &root,
+        &[
+            "diff",
+            "--unified=0",
+            "--no-color",
+            "--no-ext-diff",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            &range,
+        ],
+    )?;
+    Ok(RunFacts {
+        run: run.slug.clone(),
+        changed: evaluate::changed_from_diff(&diff),
+        candidates: read_candidates(&args.candidates)?,
+        lanes_unavailable: args.lanes_unavailable.clone(),
+        injected: injections::injected_in_run(
+            &stores.state_root,
+            &root.to_string_lossy(),
+            &run.slug,
+        )?,
+        tracked: tracked_files(ctx, Some(&root))?,
+        judgements: read_judgements(args.judgements.as_deref())?,
+    })
+}
+
+fn existing_ref(git: &Git, root: &Path, name: Option<&String>) -> Result<String> {
+    let name = name.context("the run names no branch; give --base and --head")?;
+    let commit = format!("{name}^{{commit}}");
+    if !git
+        .try_run(root, &["rev-parse", "--verify", "--quiet", &commit])?
+        .ok
+    {
+        bail!("the branch '{name}' is gone; give --base and --head");
+    }
+    Ok(name.clone())
+}
+
+fn read_candidates(paths: &[PathBuf]) -> Result<Vec<candidates::Candidate>> {
+    let mut found = Vec::new();
+    for path in paths {
+        found.extend(
+            candidates::parse(&read_text(path)?)
+                .with_context(|| format!("reading {}", path.display()))?,
+        );
+    }
+    Ok(found)
+}
+
+fn read_judgements(path: Option<&Path>) -> Result<BTreeMap<String, Judgement>> {
+    match path {
+        Some(path) => evaluate::parse_judgements(&read_text(path)?)
+            .with_context(|| format!("reading {}", path.display())),
+        None => Ok(BTreeMap::new()),
+    }
+}
+
+fn evaluate_rule(
+    stores: &Stores,
+    rule: &Rule,
+    facts: &RunFacts,
+    config: &store::Config,
+    today: &str,
+) -> Result<Option<Evaluated>> {
+    let result = evaluate::run_result(rule, facts);
+    let no_match = result == RunResult::NoMatch;
+    if no_match && rule.level != Level::Project {
+        return Ok(None);
+    }
+    let mut events = stores.evidence(rule)?.events;
+    let new = new_events(rule, facts, result, &evidence::summary(&events));
+    events.extend(new.iter().cloned());
+    let summary = evidence::summary(&events);
+    let verdict = evaluate::verdict(rule, &summary, &result, facts, config, today);
+    if no_match && verdict.action == Action::Keep {
+        return Ok(None);
+    }
+    let status = status_of(&verdict, config);
+    Ok(Some(Evaluated {
+        rule: rule.clone(),
+        result,
+        verdict,
+        new,
+        status,
+    }))
+}
+
+fn new_events(rule: &Rule, facts: &RunFacts, result: RunResult, summary: &Summary) -> Vec<Event> {
+    let mut new = Vec::new();
+    let in_run = |kind| Event {
+        at: clock::now_stamp(),
+        run: Some(facts.run.clone()),
+        kind,
+    };
+    if summary.last_text_sha.as_deref() != Some(rule.text_sha.as_str()) {
+        new.push(in_run(EventKind::Reworded {
+            text_sha: rule.text_sha.clone(),
+            by: BY_OPERATOR.into(),
+        }));
+    }
+    if !summary.runs.contains(&facts.run) {
+        new.extend(evaluate::run_event(rule, facts, result).map(in_run));
+    }
+    new
+}
+
+fn status_of(verdict: &Verdict, config: &store::Config) -> &'static str {
+    match verdict.action {
+        Action::Keep => STATUS_KEPT,
+        Action::Archive | Action::Restore if verdict.auto && config.auto_apply => STATUS_APPLIED,
+        _ => STATUS_WAITS,
+    }
+}
+
+fn refuse_missing_judgements(rows: &[Evaluated]) -> Result<()> {
+    let missing: Vec<&str> = rows
+        .iter()
+        .filter(|r| r.verdict.needs_judgement)
+        .map(|r| r.rule.id.as_str())
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    bail!("give --judgements for: {}", missing.join(", "))
+}
+
+fn apply_verdicts(stores: &Stores, run: &str, rows: &[Evaluated]) -> Result<()> {
+    for row in rows {
+        let root = stores.root_of(&row.rule);
+        for event in &row.new {
+            evidence::append(root, &row.rule.id, event)?;
+        }
+        if row.status == STATUS_APPLIED {
+            apply_state(root, run, row)?;
+        }
+    }
+    Ok(())
+}
+
+fn apply_state(root: &Path, run: &str, row: &Evaluated) -> Result<()> {
+    let to = if row.verdict.action == Action::Restore {
+        State::Active
+    } else {
+        State::Archived
+    };
+    store::write_rule(
+        root,
+        &Rule {
+            state: to,
+            ..row.rule.clone()
+        },
+    )?;
+    record_in_run(
+        root,
+        &row.rule.id,
+        Some(run.to_string()),
+        EventKind::State {
+            to: to.as_str().into(),
+            by: BY_HORCH.into(),
+            reason: Some(row.verdict.test.into()),
+        },
+    )
+}
+
+fn print_evaluation(rows: &[Evaluated], pairs: &[(String, String)]) {
+    for row in rows {
+        let verdict = &row.verdict;
+        let mut line = format!(
+            "{} {} -> {} [{}] {}",
+            verdict.id,
+            row.rule.state.as_str(),
+            verdict.action.as_str(),
+            verdict.test,
+            verdict.reason
+        );
+        if verdict.needs_judgement {
+            line.push_str(" (needs judgement)");
+        }
+        if row.status == STATUS_WAITS {
+            line.push_str(" (needs approval)");
+        }
+        output::println(&line);
+    }
+    if !pairs.is_empty() {
+        output::println("Read these pairs for a contradiction:");
+        for (a, b) in pairs {
+            output::println(&format!("  {a} {b}"));
+        }
+    }
+}
+
+fn write_evaluation(
+    stores: &Stores,
+    args: &EvaluateArgs,
+    run: &str,
+    rows: &[Evaluated],
+    contradicts: Vec<(String, String)>,
+) -> Result<()> {
+    let file = EvaluationFile {
+        v: EVALUATION_FORMAT,
+        run: run.to_string(),
+        applied: args.apply,
+        verdicts: rows.iter().map(record_of).collect(),
+        contradicts,
+    };
+    let text = serde_json::to_string_pretty(&file)? + "\n";
+    let path = evaluation_path(stores, run);
+    for target in std::iter::once(&path).chain(args.out.as_ref()) {
+        if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+            fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        }
+        fsx::write_atomic(target, text.as_bytes(), EVALUATION_FILE_MODE)?;
+    }
+    Ok(())
+}
+
+fn record_of(row: &Evaluated) -> VerdictRecord {
+    VerdictRecord {
+        id: row.rule.id.clone(),
+        level: row.rule.level.as_str().into(),
+        state: row.rule.state.as_str().into(),
+        result: row.result.as_str().into(),
+        action: row.verdict.action.as_str().into(),
+        test: row.verdict.test.into(),
+        auto: row.verdict.auto,
+        needs_judgement: row.verdict.needs_judgement,
+        reason: row.verdict.reason.clone(),
+        status: row.status.into(),
+    }
+}
+
+fn evaluation_path(stores: &Stores, run: &str) -> PathBuf {
+    stores
+        .state_root
+        .join("langrules")
+        .join("evaluations")
+        .join(format!("{run}.json"))
+}
+
+fn read_evaluation(stores: &Stores, run: &str) -> Result<Option<EvaluationFile>> {
+    let path = evaluation_path(stores, run);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    serde_json::from_str(&text)
+        .map(Some)
+        .with_context(|| format!("reading {}", path.display()))
+}
+
+fn evaluation_applied(stores: &Stores, run: &str) -> Result<bool> {
+    Ok(read_evaluation(stores, run)?.is_some_and(|e| e.applied))
+}
+
+fn print_run_verdicts(stores: &Stores, run: &str) -> Result<()> {
+    let Some(evaluation) = read_evaluation(stores, run)? else {
+        output::println(&format!("the rules of run {run} are not evaluated"));
+        return Ok(());
+    };
+    let with = |status: &str| -> Vec<&VerdictRecord> {
+        evaluation
+            .verdicts
+            .iter()
+            .filter(|v| v.status == status)
+            .collect()
+    };
+    print_group(
+        "Applied by script:",
+        &with(STATUS_APPLIED),
+        "undo",
+        undo_command,
+    );
+    print_group(
+        "Waits for your approval:",
+        &with(STATUS_WAITS),
+        "apply",
+        apply_command,
+    );
+    output::println(&format!("Kept: {}", with(STATUS_KEPT).len()));
+    Ok(())
+}
+
+fn print_group(
+    title: &str,
+    verdicts: &[&VerdictRecord],
+    label: &str,
+    command: fn(&VerdictRecord) -> String,
+) {
+    if verdicts.is_empty() {
+        output::println(&format!("{title} none"));
+        return;
+    }
+    output::println(title);
+    for v in verdicts {
+        output::println(&format!(
+            "  {} {} [{}] {}; {label}: {}",
+            v.id,
+            v.action,
+            v.test,
+            v.reason,
+            command(v)
+        ));
+    }
+}
+
+fn undo_command(verdict: &VerdictRecord) -> String {
+    let undo = if verdict.action == Action::Restore.as_str() {
+        "archive"
+    } else {
+        "restore"
+    };
+    format!("horch rules {undo} {}", verdict.id)
+}
+
+fn apply_command(verdict: &VerdictRecord) -> String {
+    if verdict.action == Action::Reword.as_str() {
+        return "approve the proposal with the new text".into();
+    }
+    format!("horch rules {} {}", verdict.action, verdict.id)
 }
 
 fn each_proposal(

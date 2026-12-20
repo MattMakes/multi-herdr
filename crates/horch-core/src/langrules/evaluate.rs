@@ -119,7 +119,10 @@ pub fn changed_from_diff(diff: &str) -> Vec<ChangedFile> {
     let mut in_file = false;
     let mut previous = "";
     for line in diff.lines() {
-        if let Some(target) = line.strip_prefix("+++ ").filter(|_| previous.starts_with("--- ")) {
+        if let Some(target) = line
+            .strip_prefix("+++ ")
+            .filter(|_| previous.starts_with("--- "))
+        {
             in_file = target.strip_prefix("b/").is_some_and(|path| {
                 files.push(ChangedFile {
                     path: path.to_string(),
@@ -232,7 +235,11 @@ pub fn run_event(rule: &Rule, facts: &RunFacts, result: RunResult) -> Option<Eve
             let files: BTreeSet<&str> = hits.iter().map(|c| c.path.as_str()).collect();
             Some(EventKind::Found {
                 injected,
-                files: files.into_iter().take(MAX_LISTED).map(str::to_string).collect(),
+                files: files
+                    .into_iter()
+                    .take(MAX_LISTED)
+                    .map(str::to_string)
+                    .collect(),
                 candidates: hits.iter().take(MAX_LISTED).map(|c| c.id.clone()).collect(),
                 by: by(by_script),
             })
@@ -278,7 +285,12 @@ fn judged(judgement: &Judgement) -> Option<Row> {
         REMOVE => Action::Remove,
         _ => return None,
     };
-    Some(Row::new(action, false, BY_JUDGEMENT, judgement.note.clone()))
+    Some(Row::new(
+        action,
+        false,
+        BY_JUDGEMENT,
+        judgement.note.clone(),
+    ))
 }
 
 fn active_row(
@@ -387,7 +399,9 @@ fn days_between(stamp: &str, today: &str) -> Option<i64> {
 }
 
 fn applies(rule: &Rule, path: &str) -> bool {
-    rule.paths.iter().any(|pattern| glob::matches(pattern, path))
+    rule.paths
+        .iter()
+        .any(|pattern| glob::matches(pattern, path))
 }
 
 fn overlaps(ranges: &[(u32, u32)], start: u32, end: u32) -> bool {
@@ -399,9 +413,12 @@ fn lane_of(key: &str) -> &str {
 }
 
 fn every_lane_unavailable(rule: &Rule, facts: &RunFacts) -> bool {
-    rule.detects
-        .iter()
-        .all(|key| facts.lanes_unavailable.iter().any(|lane| lane == lane_of(key)))
+    rule.detects.iter().all(|key| {
+        facts
+            .lanes_unavailable
+            .iter()
+            .any(|lane| lane == lane_of(key))
+    })
 }
 
 fn unmeasured_reason(rule: &Rule, facts: &RunFacts) -> String {

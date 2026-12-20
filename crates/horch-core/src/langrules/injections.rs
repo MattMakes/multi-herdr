@@ -155,7 +155,9 @@ mod tests {
     #[test]
     fn injected_in_run_collects_the_ids_of_the_run() {
         let state = tempfile::tempdir().unwrap();
-        assert!(injected_in_run(state.path(), "/p", "run-a").unwrap().is_empty());
+        assert!(injected_in_run(state.path(), "/p", "run-a")
+            .unwrap()
+            .is_empty());
         let second = Injection {
             rules: vec!["rust-c".into(), "rust-a".into()],
             ..injection(Some("T-2"))
