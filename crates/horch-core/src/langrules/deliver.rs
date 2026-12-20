@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use super::mirror::{self, SyncReport};
 use super::rule::{Rule, State};
 use super::select::{render, select, Scope};
-use super::mirror::{self, SyncReport};
 use super::store::Config;
 use super::{evidence, store};
 use crate::harness::capabilities::{Capabilities, RulesChannel};
@@ -37,11 +37,7 @@ pub fn prompt_text(
     }))
 }
 
-pub fn matching_ids(
-    user_root: &Path,
-    project_root: Option<&Path>,
-    scope: &Scope,
-) -> Vec<String> {
+pub fn matching_ids(user_root: &Path, project_root: Option<&Path>, scope: &Scope) -> Vec<String> {
     let loaded = store::load(user_root, project_root);
     let selection = select(&loaded.rules, &BTreeMap::new(), scope, None);
     selection.chosen.iter().map(|r| r.id.clone()).collect()
@@ -88,7 +84,7 @@ pub fn sync_mirror(git: &Git, user_root: &Path, checkout: &Path) -> Result<Optio
     mirror::sync(git, &target, &selection.chosen).map(Some)
 }
 
-fn mirror_root(git: &Git, checkout: &Path) -> PathBuf {
+pub fn mirror_root(git: &Git, checkout: &Path) -> PathBuf {
     let checkout = checkout
         .canonicalize()
         .unwrap_or_else(|_| checkout.to_path_buf());
@@ -216,9 +212,7 @@ mod tests {
             .replace("**/*.rs", "**/*.py");
         fs::write(user.join("python-a.md"), python).unwrap();
         let dir = rust_only_project(home.path());
-        let report = sync_mirror(&Git::new("git"), &user, &dir)
-            .unwrap()
-            .unwrap();
+        let report = sync_mirror(&Git::new("git"), &user, &dir).unwrap().unwrap();
         assert_eq!(report.written, ["rust-a"]);
         assert!(dir.join(mirror::DIR).join("rust-a.md").exists());
         assert!(!dir.join(mirror::DIR).join("python-a.md").exists());

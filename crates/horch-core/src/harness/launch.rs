@@ -9,11 +9,11 @@ use std::time::{Duration, SystemTime};
 use anyhow::{bail, Context, Result};
 
 use crate::compaction::window::{self, WindowDecision, WindowSource};
-use crate::langrules::deliver;
-use crate::langrules::mirror::SyncReport;
 use crate::execution::legacy::LedgerWindow;
 use crate::execution::records::SessionLedger;
 use crate::execution::SessionMode;
+use crate::langrules::deliver;
+use crate::langrules::mirror::SyncReport;
 use crate::messaging::delivery::{self, Readiness, Timing};
 use crate::messaging::mail;
 use crate::messaging::mailbox::Mailbox;

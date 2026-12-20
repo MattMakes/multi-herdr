@@ -219,7 +219,11 @@ fn a_claude_claim_with_claude_mirror_false_prints_the_text() {
     world.write_rule("rust-a.md", &rule("rust-a", "**/*.rs"));
     world.write_rule("config.yaml", "claude_mirror: false\n");
     let claim = world.claim_task_as("rust-developer", OWN_SRC);
-    assert!(claim.text.contains("== Language rules =="), "{}", claim.text);
+    assert!(
+        claim.text.contains("== Language rules =="),
+        "{}",
+        claim.text
+    );
     assert!(!claim.text.contains("LANGUAGE RULES:"), "{}", claim.text);
     assert_eq!(world.injected_lines()[0]["channel"], "prompt");
 }

@@ -3419,7 +3419,11 @@ fn deliver_claim_rules(
     let tracked = langrules::tracked_files(&git, &project)?;
     let scope = Scope::of_task(&c.own, &tracked);
     let delivered = if claims_natively(ctx, &git, &project, claimant.persona.as_deref())? {
-        native_claim_line(&deliver::matching_ids(&user_store, Some(&project_store), &scope))
+        native_claim_line(&deliver::matching_ids(
+            &user_store,
+            Some(&project_store),
+            &scope,
+        ))
     } else {
         deliver::prompt_text(&user_store, Some(&project_store), &scope)?
             .map(|d| (d.text, Channel::Prompt, d.rules, d.dropped))
@@ -3472,7 +3476,11 @@ fn claims_natively(
     };
     let config = deliver::mirror_config(git, &ctx.paths.config_root.join("rules"), project)?;
     let sources = teammate.setting_sources.as_deref();
-    Ok(deliver::native(teammate.agent.capabilities(), sources, &config))
+    Ok(deliver::native(
+        teammate.agent.capabilities(),
+        sources,
+        &config,
+    ))
 }
 
 fn graph_delivery(

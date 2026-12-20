@@ -6,6 +6,8 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use horch_core::clock;
 use horch_core::langrules::evidence::{self, Event, EventKind, Summary};
+use horch_core::langrules::injections::{self, Injection};
+use horch_core::langrules::mirror::{self, SyncReport};
 use horch_core::langrules::rule::{self, Level, Rule, State};
 use horch_core::langrules::select::{select, Scope, MAX_WORKSPACE_PATHS};
 use horch_core::langrules::{deliver, store};
@@ -89,6 +91,12 @@ pub enum RulesCommand {
     Restore { id: String },
     /// Delete the rule file. The evidence file stays.
     Remove { id: String },
+    /// Write the copies that Claude loads to .claude/rules/horch/ of the
+    /// project, or remove them.
+    Sync {
+        #[arg(long)]
+        remove: bool,
+    },
 }
 
 struct AddArgs {
@@ -103,6 +111,22 @@ const BY_OPERATOR: &str = "operator";
 
 pub fn run(ctx: &RuntimeContext, command: RulesCommand) -> Result<ExitCode> {
     let stores = Stores::of(ctx);
+    let changes_a_store = matches!(
+        command,
+        RulesCommand::Add { .. }
+            | RulesCommand::Edit { .. }
+            | RulesCommand::Archive { .. }
+            | RulesCommand::Restore { .. }
+            | RulesCommand::Remove { .. }
+    );
+    let code = handle(ctx, &stores, command)?;
+    if changes_a_store {
+        after_store_change(ctx, &stores);
+    }
+    Ok(code)
+}
+
+fn handle(ctx: &RuntimeContext, stores: &Stores, command: RulesCommand) -> Result<ExitCode> {
     match command {
         RulesCommand::List {
             level,
@@ -110,7 +134,7 @@ pub fn run(ctx: &RuntimeContext, command: RulesCommand) -> Result<ExitCode> {
             state,
             json,
         } => list(
-            &stores,
+            stores,
             &Filter {
                 level,
                 language,
@@ -118,10 +142,10 @@ pub fn run(ctx: &RuntimeContext, command: RulesCommand) -> Result<ExitCode> {
             },
             json,
         ),
-        RulesCommand::Show { id, evidence, json } => show(&stores, &id, evidence, json),
-        RulesCommand::Check => Ok(check(&stores)),
-        RulesCommand::Match { paths } => matching(&stores, &paths),
-        RulesCommand::Brief { task } => brief(ctx, &stores, task.as_deref()),
+        RulesCommand::Show { id, evidence, json } => show(stores, &id, evidence, json),
+        RulesCommand::Check => Ok(check(stores)),
+        RulesCommand::Match { paths } => matching(stores, &paths),
+        RulesCommand::Brief { task } => brief(ctx, stores, task.as_deref()),
         RulesCommand::Add {
             file,
             level,
@@ -129,7 +153,7 @@ pub fn run(ctx: &RuntimeContext, command: RulesCommand) -> Result<ExitCode> {
             paths,
             id,
         } => add(
-            &stores,
+            stores,
             &AddArgs {
                 file,
                 level: level_of(&level),
@@ -138,13 +162,69 @@ pub fn run(ctx: &RuntimeContext, command: RulesCommand) -> Result<ExitCode> {
                 id,
             },
         ),
-        RulesCommand::Edit { id, from } => edit(&stores, &id, &from),
+        RulesCommand::Edit { id, from } => edit(stores, &id, &from),
         RulesCommand::Archive { id, reason } => {
-            set_state(&stores, &id, State::Archived, reason, "archived")
+            set_state(stores, &id, State::Archived, reason, "archived")
         }
-        RulesCommand::Restore { id } => set_state(&stores, &id, State::Active, None, "restored"),
-        RulesCommand::Remove { id } => remove(&stores, &id),
+        RulesCommand::Restore { id } => set_state(stores, &id, State::Active, None, "restored"),
+        RulesCommand::Remove { id } => remove(stores, &id),
+        RulesCommand::Sync { remove } => sync(ctx, stores, remove),
     }
+}
+
+fn sync(ctx: &RuntimeContext, stores: &Stores, remove: bool) -> Result<ExitCode> {
+    let dir = stores
+        .project_dir
+        .as_deref()
+        .context("no project folder; run the command in a project")?;
+    let git = Git::new(&ctx.bins.harness.git);
+    let report = if remove {
+        mirror::remove(&deliver::mirror_root(&git, dir))?
+    } else {
+        match deliver::sync_mirror(&git, &stores.user, dir)? {
+            Some(report) => report,
+            None => {
+                output::println("skipped: claude_mirror is false");
+                return Ok(ExitCode::SUCCESS);
+            }
+        }
+    };
+    output::println(&format!(
+        "written: {}, removed: {}",
+        report.written.len(),
+        report.removed.len()
+    ));
+    for name in &report.kept_foreign {
+        output::println(&format!("kept (not from horch): {name}"));
+    }
+    if let Some(reason) = &report.skipped {
+        output::println(&format!("skipped: {reason}"));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn after_store_change(ctx: &RuntimeContext, stores: &Stores) {
+    let Some(dir) = stores.project_dir.as_deref() else {
+        return;
+    };
+    let git = Git::new(&ctx.bins.harness.git);
+    let has_mirror = deliver::mirror_root(&git, dir).join(mirror::DIR).exists();
+    let has_active = store::load(&stores.user, stores.project())
+        .rules
+        .iter()
+        .any(|r| r.state == State::Active);
+    if !has_mirror && !has_active {
+        return;
+    }
+    let reason = match deliver::sync_mirror(&git, &stores.user, dir) {
+        Ok(Some(SyncReport {
+            skipped: Some(reason),
+            ..
+        })) => reason,
+        Ok(_) => return,
+        Err(e) => format!("{e:#}"),
+    };
+    eprintln!("horch rules: NOTE: language rules are not delivered: {reason}");
 }
 
 fn level_of(name: &str) -> Level {
@@ -323,6 +403,7 @@ struct Stores {
     user: PathBuf,
     project: Option<PathBuf>,
     project_dir: Option<PathBuf>,
+    state_root: PathBuf,
 }
 
 struct Filter {
@@ -338,7 +419,15 @@ impl Stores {
             user: ctx.paths.config_root.join("rules"),
             project: project_dir.as_ref().map(|d| d.join(".fleet").join("rules")),
             project_dir,
+            state_root: ctx.paths.state_root.clone(),
         }
+    }
+
+    fn last_injected(&self, rule: &Rule) -> Result<Option<Injection>> {
+        let Some(dir) = &self.project_dir else {
+            return Ok(None);
+        };
+        injections::last(&self.state_root, &dir.to_string_lossy(), &rule.id)
     }
 
     fn project(&self) -> Option<&Path> {
@@ -394,31 +483,37 @@ fn list(stores: &Stores, filter: &Filter, as_json: bool) -> Result<ExitCode> {
         .collect();
     let mut rows = Vec::new();
     for rule in &rules {
-        rows.push((rule, evidence::summary(&stores.evidence(rule)?.events)));
+        let summary = evidence::summary(&stores.evidence(rule)?.events);
+        rows.push((rule, summary, stores.last_injected(rule)?));
     }
     if as_json {
-        let items: Vec<serde_json::Value> = rows.iter().map(|(r, s)| list_item(r, s)).collect();
+        let items: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(r, s, last)| list_item(r, s, last.as_ref()))
+            .collect();
         output::println(&serde_json::to_string_pretty(&items)?);
     } else if rows.is_empty() {
         output::println("no rules");
     } else {
-        for (rule, summary) in &rows {
+        for (rule, summary, last) in &rows {
             output::println(&format!(
-                "{}  {}  {}  {}  found {}  clean {}",
+                "{}  {}  {}  {}  found {}  clean {}  {}",
                 rule.id,
                 rule.level.as_str(),
                 language_of(rule),
                 rule.state.as_str(),
                 summary.found,
-                summary.clean
+                summary.clean,
+                last.as_ref().map_or("never", |i| i.at.as_str())
             ));
         }
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn list_item(rule: &Rule, summary: &Summary) -> serde_json::Value {
+fn list_item(rule: &Rule, summary: &Summary, last: Option<&Injection>) -> serde_json::Value {
     json!({
+        "last_injected": last.map(|i| &i.at),
         "id": rule.id,
         "level": rule.level.as_str(),
         "language": rule.language,
@@ -439,9 +534,10 @@ fn show(stores: &Stores, id: &str, with_evidence: bool, as_json: bool) -> Result
         .with_context(|| format!("reading {}", rule.source.display()))?;
     let read = stores.evidence(rule)?;
     let summary = evidence::summary(&read.events);
+    let last = stores.last_injected(rule)?;
     if as_json {
         output::println(&serde_json::to_string_pretty(&json!({
-            "rule": list_item(rule, &summary),
+            "rule": list_item(rule, &summary, last.as_ref()),
             "text": text,
             "summary": summary,
             "skipped": read.skipped,
@@ -451,6 +547,15 @@ fn show(stores: &Stores, id: &str, with_evidence: bool, as_json: bool) -> Result
     }
     output::print(&text);
     print_summary(rule, &summary, read.skipped);
+    output::println(&match &last {
+        Some(i) => format!(
+            "last injected: {} ({}, {})",
+            i.at,
+            i.worker,
+            i.channel.as_str()
+        ),
+        None => "last injected: never".to_string(),
+    });
     if with_evidence {
         print_evidence_lines(&evidence::file(stores.root_of(rule), &rule.id))?;
     }

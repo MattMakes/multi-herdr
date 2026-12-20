@@ -443,7 +443,16 @@ mod tests {
         git.run(&root, &["add", "a.rs"]).unwrap();
         git.run(
             &root,
-            &["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "rs"],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-q",
+                "-m",
+                "rs",
+            ],
         )
         .unwrap();
         let commit = git.rev(&root, "HEAD").unwrap();
@@ -478,9 +487,23 @@ mod tests {
     fn a_worktree_outside_the_main_checkout_gets_its_own_rule_mirror() {
         let (tmp, root, git, commit, user) = rust_repo_with_rule();
         let outside = tmp.path().canonicalize().unwrap().join("outside");
-        add_worktree(&git, &root, "fleet-T1-o", &outside.to_string_lossy(), &commit).unwrap();
+        add_worktree(
+            &git,
+            &root,
+            "fleet-T1-o",
+            &outside.to_string_lossy(),
+            &commit,
+        )
+        .unwrap();
         let inside = root.join(".worktrees").join("T2-i");
-        add_worktree(&git, &root, "fleet-T2-i", &inside.to_string_lossy(), &commit).unwrap();
+        add_worktree(
+            &git,
+            &root,
+            "fleet-T2-i",
+            &inside.to_string_lossy(),
+            &commit,
+        )
+        .unwrap();
 
         sync_rules_mirror(&git, &user, &row(&root, &outside));
         sync_rules_mirror(&git, &user, &row(&root, &inside));

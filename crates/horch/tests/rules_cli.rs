@@ -88,7 +88,7 @@ fn rules_list_show_and_match_read_a_user_rule() {
     world.write_rule("rust-one-job.md", RULE);
     let list = world.run(&["list"]);
     assert_eq!(
-        list.stdout, "rust-one-job  user  rust  active  found 0  clean 0\n",
+        list.stdout, "rust-one-job  user  rust  active  found 0  clean 0  never\n",
         "{}",
         list.stderr
     );
@@ -209,7 +209,7 @@ fn rules_cli_adds_lists_archives_restores_and_removes() {
     assert_eq!(created["text_sha"].as_str().unwrap().len(), 64);
     assert_eq!(
         world.ok(&["list"]),
-        "rust-one-job  user  rust  active  found 0  clean 0\n"
+        "rust-one-job  user  rust  active  found 0  clean 0  never\n"
     );
     assert_eq!(
         world.ok(&["archive", "rust-one-job", "--reason", "too noisy"]),
@@ -369,6 +369,125 @@ fn rules_add_with_level_project_writes_dot_fleet_rules() {
     assert!(!world.user_store().exists());
     assert_eq!(
         world.ok(&["list"]),
-        "rust-one-job  project  rust  active  found 0  clean 0\n"
+        "rust-one-job  project  rust  active  found 0  clean 0  never\n"
+    );
+}
+
+const MIRROR: &str = ".claude/rules/horch";
+
+impl World {
+    fn git_project_with_a_rust_file(&self) {
+        let dir = self.project();
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/a.rs"), "fn a() {}\n").unwrap();
+        git(&dir, &["init", "-q"]);
+        git(&dir, &["add", "src/a.rs"]);
+        git(
+            &dir,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-q",
+                "-m",
+                "init",
+            ],
+        );
+    }
+
+    fn porcelain(&self) -> String {
+        let out = Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(self.project())
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn copy(&self, id: &str) -> PathBuf {
+        self.project().join(MIRROR).join(format!("{id}.md"))
+    }
+}
+
+#[test]
+fn rules_sync_writes_the_mirror_and_git_status_stays_clean() {
+    let world = World::new();
+    world.git_project_with_a_rust_file();
+    let file = world.input("rust-one-job.md", RULE);
+    world.ok(&["add", &file]);
+    assert_eq!(
+        std::fs::read(world.copy("rust-one-job")).unwrap(),
+        std::fs::read(world.user_store().join("rust-one-job.md")).unwrap()
+    );
+    assert_eq!(world.porcelain(), "");
+    assert_eq!(world.ok(&["sync"]), "written: 0, removed: 0\n");
+    assert_eq!(world.porcelain(), "");
+}
+
+#[test]
+fn rules_archive_removes_the_copy_from_the_mirror() {
+    let world = World::new();
+    world.git_project_with_a_rust_file();
+    let file = world.input("rust-one-job.md", RULE);
+    world.ok(&["add", &file]);
+    assert!(world.copy("rust-one-job").exists());
+    world.ok(&["archive", "rust-one-job"]);
+    assert!(!world.project().join(MIRROR).exists());
+}
+
+#[test]
+fn rules_sync_remove_deletes_the_mirror_folder() {
+    let world = World::new();
+    world.git_project_with_a_rust_file();
+    world.write_rule("rust-one-job.md", RULE);
+    assert_eq!(world.ok(&["sync"]), "written: 1, removed: 0\n");
+    std::fs::write(world.project().join(MIRROR).join("mine.md"), "# Mine.\n").unwrap();
+    assert_eq!(
+        world.ok(&["sync", "--remove"]),
+        "written: 0, removed: 1\nkept (not from horch): mine.md\n"
+    );
+    std::fs::remove_file(world.project().join(MIRROR).join("mine.md")).unwrap();
+    world.ok(&["sync", "--remove"]);
+    assert!(!world.project().join(MIRROR).exists());
+}
+
+#[test]
+fn rules_sync_with_claude_mirror_false_writes_nothing() {
+    let world = World::new();
+    world.git_project_with_a_rust_file();
+    world.write_rule("config.yaml", "claude_mirror: false\n");
+    let file = world.input("rust-one-job.md", RULE);
+    world.ok(&["add", &file]);
+    assert_eq!(world.ok(&["sync"]), "skipped: claude_mirror is false\n");
+    assert!(!world.project().join(".claude").exists());
+    assert_eq!(world.porcelain(), "");
+}
+
+#[test]
+fn rules_show_and_list_name_the_last_injection() {
+    let world = World::new();
+    world.write_rule("rust-one-job.md", RULE);
+    assert!(world
+        .ok(&["show", "rust-one-job"])
+        .ends_with("last injected: never\n"));
+    let project = world.project().display().to_string();
+    let line = |at: &str, worker: &str, channel: &str| {
+        format!(
+            "{{\"v\":1,\"at\":\"{at}\",\"project\":\"{project}\",\"run\":null,\"task\":null,\"worker\":\"{worker}\",\"channel\":\"{channel}\",\"rules\":[\"rust-one-job\"],\"dropped\":[]}}\n"
+        )
+    };
+    let log = world.root.join("state/langrules/injected.jsonl");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let text =
+        line("2026-12-01T00:00:00Z", "a", "prompt") + &line("2026-12-02T00:00:00Z", "b", "native");
+    std::fs::write(&log, text).unwrap();
+    assert!(world
+        .ok(&["show", "rust-one-job"])
+        .ends_with("last injected: 2026-12-02T00:00:00Z (b, native)\n"));
+    assert_eq!(
+        world.ok(&["list"]),
+        "rust-one-job  user  rust  active  found 0  clean 0  2026-12-02T00:00:00Z\n"
     );
 }

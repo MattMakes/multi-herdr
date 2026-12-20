@@ -90,8 +90,8 @@ fn add_exclude_line(common: &Path) -> Result<()> {
 fn write_copies(dir: &Path, rules: &[&Rule]) -> Result<Vec<String>> {
     let mut written = Vec::new();
     for rule in rules {
-        let bytes = fs::read(&rule.source)
-            .with_context(|| format!("reading {}", rule.source.display()))?;
+        let bytes =
+            fs::read(&rule.source).with_context(|| format!("reading {}", rule.source.display()))?;
         let path = dir.join(file_name(&rule.id));
         if fs::read(&path).is_ok_and(|old| old == bytes) {
             continue;
@@ -266,7 +266,11 @@ mod tests {
         let dir = project(tmp.path());
         let rules = store_with(tmp.path(), &["rust-a", "rust-b"]);
         sync(&Git::new("git"), &dir, &refs(&rules)).unwrap();
-        fs::write(dir.join(DIR).join("mine.md"), "---\npaths: [\"**/*.rs\"]\n---\nMine.\n").unwrap();
+        fs::write(
+            dir.join(DIR).join("mine.md"),
+            "---\npaths: [\"**/*.rs\"]\n---\nMine.\n",
+        )
+        .unwrap();
         let report = sync(&Git::new("git"), &dir, &refs(&rules[..1])).unwrap();
         assert_eq!(report.removed, ["rust-b"]);
         assert_eq!(report.kept_foreign, ["mine.md"]);
