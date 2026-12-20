@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
 use super::rule::{Rule, State};
 use super::select::{render, select, Scope};
+use super::store::Config;
 use super::{evidence, store};
+use crate::harness::capabilities::{Capabilities, RulesChannel};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Delivered {
@@ -50,11 +52,25 @@ pub fn needed(
     Ok(needed)
 }
 
+pub fn native(caps: &Capabilities, setting_sources: Option<&[String]>, config: &Config) -> bool {
+    caps.rules_channel == RulesChannel::NativeFiles
+        && config.claude_mirror
+        && setting_sources.is_none_or(|sources| sources.iter().any(|s| s == "project"))
+}
+
+pub fn mirror_target(main_root: Option<&Path>, checkout: &Path) -> PathBuf {
+    match main_root {
+        Some(root) if checkout.starts_with(root) => root.to_path_buf(),
+        _ => checkout.to_path_buf(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
 
     use super::*;
+    use crate::harness::HarnessKind;
 
     fn write_rule(root: &Path, id: &str, body: &str) {
         fs::create_dir_all(root).unwrap();
@@ -102,5 +118,33 @@ mod tests {
         assert_eq!(delivered.dropped, ["rust-a"]);
         assert!(delivered.text.contains("[rust-b]"));
         assert!(delivered.text.contains("Not shown (size limit): rust-a."));
+    }
+
+    #[test]
+    fn native_needs_the_capability_the_setting_and_the_project_source() {
+        let claude = HarnessKind::Claude.capabilities();
+        let on = Config::default();
+        let off = Config {
+            claude_mirror: false,
+            ..Config::default()
+        };
+        let project = ["user".to_string(), "project".to_string()];
+        let user_only = ["user".to_string()];
+        assert!(native(claude, None, &on));
+        assert!(native(claude, Some(&project), &on));
+        assert!(!native(claude, Some(&user_only), &on));
+        assert!(!native(claude, None, &off));
+        assert!(!native(HarnessKind::Codex.capabilities(), None, &on));
+    }
+
+    #[test]
+    fn a_worktree_below_the_main_checkout_uses_the_mirror_of_the_main_checkout() {
+        let main = Path::new("/p/main");
+        let inside = Path::new("/p/main/.worktrees/t1");
+        let outside = Path::new("/p/other/t2");
+        assert_eq!(mirror_target(Some(main), inside), main);
+        assert_eq!(mirror_target(Some(main), main), main);
+        assert_eq!(mirror_target(Some(main), outside), outside);
+        assert_eq!(mirror_target(None, inside), inside);
     }
 }
