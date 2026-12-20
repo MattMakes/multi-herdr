@@ -37,6 +37,19 @@ LL merge --lessons $WORK/lessons.json --agents <path>/AGENTS.md [--max 12] [--in
 
 `lanes/lessons/example-lessons.json` holds 3 lessons that pass `check`.
 
+## The rule store
+
+`horch rules import-lessons` turns each lesson into a proposal in the rule store of horch. A proposal is a rule that waits for the operator. No teammate gets it before the operator approves it. After the approval, horch gives the rule to each teammate whose task is in the language of the rule.
+
+```
+horch rules pending
+horch rules approve <id>
+horch rules decline <id>
+```
+
+- `pending` lists the proposals. `approve` puts 1 proposal into the store. `decline` removes it.
+- A declined text is not proposed again.
+
 ## Rules of check
 
 - Every field is present with its type. `id` is kebab-case and unique.

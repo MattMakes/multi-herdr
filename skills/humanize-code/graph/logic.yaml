@@ -1,6 +1,6 @@
 schema_version: 1
 skill: humanize-code
-source_digest: "sha256:b45a81c91f7a88d8b59622dd1a24a50dd9df5b0dba2f26dcbbb0bccd703ac29b"
+source_digest: "sha256:da1e9a6843409cf141d34a309d52c9f30e953af4c9d12f24784d69e862cf700c"
 kind: procedure
 category: rust
 intent: >-
@@ -64,6 +64,10 @@ triggers:
     when: "the run must turn its fixes into general rules"
     depth: 1
     source: {file: references/lessons.md}
+  - phrase: "propose a lesson to the rule store"
+    when: "a lesson must wait in the rule store for the operator to approve or decline it"
+    depth: 1
+    source: {file: references/lessons.md, section: The rule store}
 skill_links:
   - type: depends_on
     target: code-standard
@@ -163,13 +167,13 @@ scenes:
     steps:
       - id: decision-log
         when: "every candidate has an outcome and the verification is done"
-        do: "Write the decision log from references/decision-log.md with 1 row per candidate of each lane, then render report-after.md."
-        check: "the log has 1 row per candidate and each reason cites an evidence id"
+        do: "Write the decision log from references/decision-log.md with 1 row per candidate of each lane, then render report-after.md. Name each chosen lane that did not run and why, with the line of LC doctor for lane C; when python3 is absent no lane runs and the worker sends BLOCKED."
+        check: "the log has 1 row per candidate, each reason cites an evidence id, and the report names each lane that did not run"
         needs: [judge]
         source: {file: SKILL.md, section: 6. Report}
       - id: teach
         when: "the decision log is written"
-        do: "Write at most 5 general lessons with references/lessons.md, each with a check field that names the lint, guard row or horch rules check that enforces it, or none; run LL check and LL render; merge into an AGENTS.md only when the operator or the ticket says so. LL merge takes only lessons seen 2 or more times unless the operator passes --include-seen-once."
-        check: "LL check exits 0, each lesson has a check, and no lesson names a file, function or type of the project"
+        do: "Write at most 5 general lessons with references/lessons.md, each with a check field that names the lint, guard row or horch rules check that enforces it, or none; run LL check and LL render; run horch rules import-lessons with lessons.json, 1 --candidates for the candidate file of each lane that ran, and --run for a ledger task, then name the proposal ids to the operator or the orchestrator, because a proposal waits for approval; merge into an AGENTS.md only when the operator or the ticket says so. LL merge takes only lessons seen 2 or more times unless the operator passes --include-seen-once."
+        check: "LL check exits 0, each lesson has a check, no lesson names a file, function or type of the project, and import-lessons prints 1 proposed or skipped line per lesson"
         needs: [decision-log]
         source: {file: SKILL.md, section: 7. Teach}

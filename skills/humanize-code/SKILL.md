@@ -126,9 +126,9 @@ Check: the build, the tests and `verify_tests_unchanged` pass, and each worse ro
 
 ### 6. Report
 
-Write the decision log with the template in `references/decision-log.md`: 1 row for each candidate of each lane, with its lane, id, outcome, refactoring name, reason and evidence ids. Then run `HC report` again with the after files to `$WORK/report-after.md`.
+Write the decision log with the template in `references/decision-log.md`: 1 row for each candidate of each lane, with its lane, id, outcome, refactoring name, reason and evidence ids. Then run `HC report` again with the after files to `$WORK/report-after.md`. Name each chosen lane that did not run and why. For lane C, quote the 1 line that `LC doctor` printed when it exited 3. When `python3` is absent, no lane runs: send `BLOCKED:` to the orchestrator.
 
-Check: the log has 1 row for each candidate, and each reason cites at least 1 evidence id.
+Check: the log has 1 row for each candidate, each reason cites at least 1 evidence id, and the report names each lane that did not run.
 
 ### 7. Teach
 
@@ -137,11 +137,14 @@ Write at most 5 general lessons to `$WORK/lessons.json` with `references/lessons
 ```
 LL check --lessons $WORK/lessons.json
 LL render --lessons $WORK/lessons.json > $WORK/lessons-preview.md
+horch rules import-lessons --lessons $WORK/lessons.json --candidates <file>
 ```
+
+Give `--candidates` 1 time for the candidate file of each lane that ran: `$WORK/a.json`, `$WORK/sweep2.json`, `$WORK/c.json`. Add `--run <slug>` when the work is a ledger task. A proposal waits for the operator, so name its ids to the operator or the orchestrator in your report (`references/lessons.md`, "The rule store").
 
 Each lesson names in `check` the lint, guard row or `horch rules` check that enforces it, or `none`. Merge with `LL merge` into an `AGENTS.md` only when the operator or the ticket says so. By default `LL merge` takes only lessons with `seen` 2 or more; the operator flag `--include-seen-once` overrides it (a design choice, not a research result).
 
-Check: `LL check` exits 0, and each lesson names no file, function or type of the project.
+Check: `LL check` exits 0, each lesson names no file, function or type of the project, and `import-lessons` prints 1 line `proposed <id>` or `skipped <id>: <reason>` for each lesson.
 
 ## References
 
