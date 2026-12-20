@@ -117,7 +117,7 @@ test('the stage line marks the present stage and badges a pre-build run not esti
   const active = rendered();
   assert.match(active, /<li class="rb-stage rb-stage-active" aria-current="step">build<\/li>/);
   const prebuild = rendered(PRE_BUILD);
-  assert.match(prebuild, /<li class="rb-stage rb-stage-present" aria-current="step">tickets <span class="rb-pill rb-pill-dim">not estimated<\/span><\/li>/);
+  assert.match(prebuild, /<li class="rb-stage rb-stage-present" aria-current="step">tickets<\/li><li><span class="rb-pill rb-pill-dim">not estimated<\/span><\/li>/);
   assert.match(prebuild, /data-target="checkin-time-to-land">not estimated</);
 });
 
@@ -131,9 +131,9 @@ test('a run without a plan folder dims brief, spec and tickets with the reason',
 test('a local-only run ends its stage line with closed and its total with run closed', () => {
   const markup = rendered(LOCAL_CLOSED);
   assert.match(markup, /aria-current="step">closed<\/li>/);
-  assert.match(markup, /<td>Total to run closed<\/td><td class="rb-num">landed<\/td>/);
-  assert.match(markup, /<td>close wait<\/td><td class="rb-num">no estimate<\/td>/);
-  assert.match(markup, /<td>CI<\/td><td class="rb-num">n\/a<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">Total to run closed<\/td><td class="rb-num rb-wrap">landed<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">close wait<\/td><td class="rb-num rb-wrap">no estimate<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">CI<\/td><td class="rb-num rb-wrap">n\/a<\/td>/);
   assert.doesNotMatch(markup, /merge wait/);
 });
 
@@ -145,31 +145,31 @@ test('a stage whose state is not recorded says so', () => {
 test('the time-to-land table shows 3 parts, the finish tail sub-rows and a partial total', () => {
   const markup = rendered();
   assert.match(markup, /<table class="rb-table rb-ttl" id="checkin-time-to-land" tabindex="-1"/);
-  assert.match(markup, /<td>1\. Task work \(critical path\)<\/td><td class="rb-num">1 h to 2 h<\/td>/);
-  assert.match(markup, /<td>2\. Finish tail<\/td>/);
-  assert.match(markup, /<td>run gate<\/td><td class="rb-num">10 min to 20 min<\/td>/);
-  assert.match(markup, /<td>CI<\/td><td class="rb-num"><span class="rb-nr" data-tip="CI run duration is not recorded in the task ledger yet" tabindex="0">not recorded yet<\/span><\/td>/);
-  assert.match(markup, /<td>merge wait<\/td>/);
-  assert.match(markup, /<td>Total to PR merged<\/td><td class="rb-num">at least 2 h 10 to 3 h 40<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">1\. Task work \(critical path\)<\/td><td class="rb-num rb-wrap">1 h to 2 h<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">2\. Finish tail<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">run gate<\/td><td class="rb-num rb-wrap">10 min to 20 min<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">CI<\/td><td class="rb-num rb-wrap"><span class="rb-nr" data-tip="CI run duration is not recorded in the task ledger yet" tabindex="0">not recorded yet<\/span><\/td>/);
+  assert.match(markup, /<td class="rb-wrap">merge wait<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">Total to PR merged<\/td><td class="rb-num rb-wrap">at least 2 h 10 to 3 h 40<\/td>/);
 });
 
 test('expected waiting names the live workers and carries from past runs while wait reasons are not recorded', () => {
   const markup = rendered();
-  assert.match(markup, /<td>3\. Expected waiting \(3 live workers\) <span class="rb-pill rb-pill-past"[^>]*>from past runs<\/span><\/td><td class="rb-num">20 min to 40 min<\/td>/);
+  assert.match(markup, /<td class="rb-wrap">3\. Expected waiting \(3 live workers\) <span class="rb-pill rb-pill-past"[^>]*>from past runs<\/span><\/td><td class="rb-num rb-wrap">20 min to 40 min<\/td>/);
   const recorded = { ...TIME_TO_LAND, expected_waiting: fact({ ...TIME_TO_LAND.expected_waiting.value, wait_reasons_recorded: true }) };
   assert.doesNotMatch(rendered(board({ time_to_land: recorded })), /from past runs/);
 });
 
 test('a time-to-land total with no known part says no estimate', () => {
   const none = { ...TIME_TO_LAND, total: { status: 'no_estimate' } };
-  assert.match(rendered(board({ time_to_land: none })), /<td>Total to PR merged<\/td><td class="rb-num">no estimate<\/td>/);
+  assert.match(rendered(board({ time_to_land: none })), /<td class="rb-wrap">Total to PR merged<\/td><td class="rb-num rb-wrap">no estimate<\/td>/);
 });
 
 test('Card 1 lists held tasks with age and shows unrecorded questions and gates with their reasons', () => {
   const markup = rendered();
   assert.match(markup, /<button class="rb-linkable" data-action="run-dive" data-dive="task:T-4"><span class="rb-what">T-4 task T-4<span class="rb-why">unlanded · land conflict in CHANGELOG\.md<\/span><\/span><span class="rb-v">2 h 05<\/span><\/button>/);
-  assert.match(markup, /Operator questions<\/span><span class="rb-nr" data-tip="QUESTION and answer events with mail_id are not recorded yet" tabindex="0">not recorded yet<\/span>/);
-  assert.match(markup, /Review, PR and install gates<\/span><span class="rb-nr" data-tip="review gates are not recorded yet" tabindex="0">not recorded yet<\/span>/);
+  assert.match(markup, /Questions<span class="rb-why">open questions to you<\/span><\/span><span class="rb-nr" data-tip="QUESTION and answer events with mail_id are not recorded yet" tabindex="0">not recorded yet<\/span>/);
+  assert.match(markup, /Gates<span class="rb-why">review, PR merge and install approvals<\/span><\/span><span class="rb-nr" data-tip="review gates are not recorded yet" tabindex="0">not recorded yet<\/span>/);
 });
 
 test('Card 2 shows its rows with the blameless unblocker and the overflow line', () => {
@@ -199,20 +199,23 @@ test('Card 3 counts tasks, keeps worker-hours apart from wall time and shows the
 
 test('Card 4 folds a fan-out into an expandable group row and hides its members', () => {
   const markup = rendered();
-  assert.match(markup, /<tr class="rb-group"><td><button class="rb-link" data-action="run-fanout" data-group="G1" aria-expanded="false">G1 · 1 task<\/button>/);
+  assert.match(markup, /<tr class="rb-group"><td><button class="rb-link" data-action="run-fanout" data-group="G1" aria-expanded="false"><span aria-hidden="true">▸<\/span> G1 · 1 task<\/button>/);
   assert.match(markup, /<tr class="rb-member" data-member-of="G1" hidden>/);
-  assert.match(markup, /<td class="rb-clip">\/repo\/\.worktrees\/T-3<\/td>/);
+  assert.match(markup, /<span class="rb-why">\/<wbr>repo\/<wbr>\.worktrees\/<wbr>T-3<\/span>/);
+  assert.match(markup, /T-3 task T-3<\/button><span class="rb-why">frontend-developer-2<\/span>/);
   assert.match(markup, /progress of T-3 <span class="meta">5 min ago<\/span>/);
 });
 
 test('expanding a fan-out shows its members now and after the next render', () => {
   const rows = [{ hidden: true, dataset: { memberOf: 'G1' } }, { hidden: true, dataset: { memberOf: 'G2' } }];
-  const button = { dataset: { group: 'G1' }, attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, closest: () => ({ querySelectorAll: () => rows }) };
+  const glyph = { textContent: '▸' };
+  const button = { dataset: { group: 'G1' }, attributes: {}, firstElementChild: glyph, setAttribute(name, value) { this.attributes[name] = value; }, closest: () => ({ querySelectorAll: () => rows }) };
   checkin.actions['run-fanout'](button);
   assert.equal(rows[0].hidden, false);
+  assert.equal(glyph.textContent, '▾');
   assert.equal(rows[1].hidden, true);
   assert.equal(button.attributes['aria-expanded'], 'true');
-  assert.match(rendered(), /aria-expanded="true">G1 · 1 task/);
+  assert.match(rendered(), /aria-expanded="true"><span aria-hidden="true">▾<\/span> G1 · 1 task/);
   assert.match(rendered(), /<tr class="rb-member" data-member-of="G1">/);
   checkin.actions['run-fanout'](button);
   assert.equal(rows[0].hidden, true);

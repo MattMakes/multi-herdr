@@ -35,13 +35,13 @@ const scrub = { timer: null };
 const banner = part => `${stageLine(part.board.stage_line)}${headline(part.board.headline)}${asOfSlider(part)}`;
 
 const render = part =>
-  `${banner(part)}<div class="rb-grid rb-grid-3">${needsYou(verdictOf(part))}${stuck(verdictOf(part))}${progress(part)}</div>`
+  `${banner(part)}<div class="rb-grid rb-grid-2">${needsYou(verdictOf(part))}${stuck(verdictOf(part))}${progress(part)}</div>`
   + `${strip.render(part)}${whoWorks(part)}`;
 
 const verdictOf = part => part.board.verdicts?.checkin ?? {};
 
-const card = (number, title, body) =>
-  `<section class="card rb-card" id="checkin-card-${number}" tabindex="-1" aria-labelledby="checkin-card-${number}-title">`
+const card = (number, title, body, className = 'card rb-card') =>
+  `<section class="${className}" id="checkin-card-${number}" tabindex="-1" aria-labelledby="checkin-card-${number}-title">`
   + `<h2 id="checkin-card-${number}-title">${number} · ${title}</h2>${body}</section>`;
 
 const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
@@ -50,10 +50,10 @@ const span = (low, high) => low === high ? fmtSeconds(low) : `${fmtSeconds(low)}
 const stageLine = line => line?.stages?.length ? `<ol class="rb-stages" aria-label="Stage of the idea">${line.stages.map(stageItem(line)).join(STAGE_SEPARATOR)}</ol>` : '';
 const isPresent = (line, stage) => stage.name === line.current;
 const currentMark = (line, stage) => isPresent(line, stage) ? ' aria-current="step"' : '';
-const preBuildNote = (line, stage) => isPresent(line, stage) && line.is_pre_build ? ` ${notEstimated()}` : '';
+const preBuildNote = (line, stage) => isPresent(line, stage) && line.is_pre_build ? `<li>${notEstimated()}</li>` : '';
 const stageNote = stage => STAGE_NOTES[stage.state]?.(stage) ?? '';
 const stageItem = line => stage =>
-  `<li class="rb-stage rb-stage-${esc(stage.state)}"${currentMark(line, stage)}${STAGE_ATTRIBUTES[stage.state] ?? ''}>${esc(stage.name)}${stageNote(stage)}${preBuildNote(line, stage)}</li>`;
+  `<li class="rb-stage rb-stage-${esc(stage.state)}"${currentMark(line, stage)}${STAGE_ATTRIBUTES[stage.state] ?? ''}>${esc(stage.name)}${stageNote(stage)}</li>${preBuildNote(line, stage)}`;
 
 const headlineParts = value => (value?.text ?? '').split(' · ').filter(Boolean);
 const headlinePart = (text, index) =>
@@ -76,8 +76,10 @@ function asOfSlider(part) {
     + `<output for="rb-asof">${sliderLabel(asOf)}</output>${liveButton(asOf)}</div>`;
 }
 
-const needsYou = verdict => card(1, 'Needs you', `<ul class="rb-rank">${heldRows(verdict.needs_you?.held ?? [])}`
-  + `${operatorRows('Operator questions', verdict.needs_you?.open_operator_questions)}${operatorRows('Review, PR and install gates', verdict.needs_you?.operator_gates)}</ul>`);
+const OPERATOR_SOURCES = [['Questions', 'open questions to you', 'open_operator_questions'], ['Gates', 'review, PR merge and install approvals', 'operator_gates']];
+const operatorSource = needs => ([label, detail, key]) => operatorRows(`${label}<span class="rb-why">${detail}</span>`, needs?.[key]);
+const needsYou = verdict => card(1, 'Needs you',
+  `<ul class="rb-rank">${heldRows(verdict.needs_you?.held ?? [])}${OPERATOR_SOURCES.map(operatorSource(verdict.needs_you)).join('')}</ul>`);
 
 const heldRows = held => held.length ? held.map(heldItem).join('') : '<li><span class="rb-what meta">No held task.</span></li>';
 const heldKind = item => HELD_KINDS[item.held_kind] ?? item.held_kind;
@@ -99,14 +101,14 @@ const stuckItem = row =>
   + `<span class="rb-why">${esc(stuckKind(row))} · ${plural(row.tasks?.length ?? 0, 'task')}</span></span><span class="rb-v">${fmtSeconds(row.age_s)}</span></button></li>`;
 
 const progress = part => card(3, 'Progress and time left',
-  `${kpis(part.board.tasks ?? [])}${progressFacts(part.board, verdictOf(part))}${timeToLand(part.board.time_to_land ?? {})}`);
+  `${kpis(part.board.tasks ?? [])}${progressFacts(part.board, verdictOf(part))}${timeToLand(part.board.time_to_land ?? {})}`, 'card rb-card rb-span-all');
 
 const countIn = (tasks, states) => tasks.filter(task => states.includes(task.state)).length;
 const kpi = tasks => ([label, states]) => `<div class="rb-kpi"><strong>${countIn(tasks, states)}</strong><small>${label}</small></div>`;
 const kpis = tasks => `<div class="rb-kpis">${KPIS.map(kpi(tasks)).join('')}</div>`;
 
-const fact = ([term, value]) => `<dt>${term}</dt><dd>${value}</dd>`;
-const progressFacts = (board, verdict) => `<dl class="rb-facts rb-span-all">${[
+const fact = ([term, value]) => `<div><dt>${term}</dt><dd>${value}</dd></div>`;
+const progressFacts = (board, verdict) => `<dl class="rb-facts">${[
   ['Done by work time', esc(headlineParts(board.headline)[0])],
   ['Worker-hours left (effort, not wall time)', esc(headlineParts(board.headline)[1])],
   ['Next milestone', esc(verdict.next_milestone ?? '—')],
@@ -119,7 +121,7 @@ const estimateCell = value => renderFact(value, estimateText);
 const isLocalOnly = ttl => ttl.target === 'run_closed';
 const totalText = total => TOTALS[total?.status]?.(total) ?? 'no estimate';
 
-const ttlRow = (className, label, value) => `<tr${className ? ` class="${className}"` : ''}><td>${label}</td><td class="rb-num">${value}</td></tr>`;
+const ttlRow = (className, label, value) => `<tr${className ? ` class="${className}"` : ''}><td class="rb-wrap">${label}</td><td class="rb-num rb-wrap">${value}</td></tr>`;
 
 const timeToLand = ttl =>
   `<table class="rb-table rb-ttl" id="checkin-time-to-land" tabindex="-1" aria-label="Time to land"><thead><tr><th>Time to land</th><th class="rb-num">Range</th></tr></thead><tbody>`
@@ -141,22 +143,25 @@ const expectedWaiting = value => value?.recorded === true
 const whoWorks = part => card(4, 'Who works on what, where', workTable(verdictOf(part).who_works ?? [], part.agents));
 
 const workTable = (rows, agents) => rows.length
-  ? `<div class="rb-table-box"><table class="rb-table" aria-label="Running and landing tasks"><thead><tr><th>Task</th><th>Teammate</th><th>Last progress</th><th>Worktree</th><th>Pane</th><th>Command</th></tr></thead>`
+  ? `<div class="rb-table-box"><table class="rb-table" aria-label="Running and landing tasks"><thead><tr><th>Task</th><th>Progress</th><th>Pane</th></tr></thead>`
     + `<tbody>${rows.map(workRows(agents)).join('')}</tbody></table></div>`
   : '<p class="note">No task is running or landing.</p>';
 
 const workRows = agents => row => row.members ? fanOutRows(row, agents) : taskRow(row, agents, '');
 
 const noteCell = row => row.note ? `${esc(row.note)} <span class="meta">${fmtSeconds(row.note_age_s)} ago</span>` : '<span class="meta">no progress note yet</span>';
+const breakablePath = path => esc(path).replaceAll('/', '/<wbr>');
 const taskRow = (row, agents, prefix) =>
-  `<tr${prefix}><td class="rb-clip">${diveButton(`task:${row.id}`, `${row.id} ${row.title}`)}</td><td>${esc(row.role)}</td><td class="rb-wrap">${noteCell(row)}</td>`
-  + `<td class="rb-clip">${esc(row.worktree)}</td><td>${jumpButton(row.record_id, agents)}</td><td>${copyButton(`horch ledger show ${row.id}`)}</td></tr>`;
+  `<tr${prefix}><td class="rb-wrap">${diveButton(`task:${row.id}`, `${row.id} ${row.title}`)}<span class="rb-why">${esc(row.role)}</span></td>`
+  + `<td class="rb-wrap">${noteCell(row)}<span class="rb-why">${breakablePath(row.worktree)}</span></td>`
+  + `<td><div class="rb-actions">${jumpButton(row.record_id, agents)}${copyButton(`horch ledger show ${row.id}`)}</div></td></tr>`;
 
 const isOpen = group => openGroups.has(group);
+const disclosure = group => isOpen(group) ? '▾' : '▸';
 const memberPrefix = group => ` class="rb-member" data-member-of="${esc(group)}"${isOpen(group) ? '' : ' hidden'}`;
 const fanOutRows = (row, agents) =>
-  `<tr class="rb-group"><td><button class="rb-link" data-action="run-fanout" data-group="${esc(row.id)}" aria-expanded="${isOpen(row.id)}">${esc(row.id)} · ${plural(row.members.length, 'task')}</button></td>`
-  + `<td>${esc(row.role)}</td><td class="rb-wrap" colspan="4">${diveButton(`group:${row.id}`, row.title)}</td></tr>`
+  `<tr class="rb-group"><td><button class="rb-link" data-action="run-fanout" data-group="${esc(row.id)}" aria-expanded="${isOpen(row.id)}"><span aria-hidden="true">${disclosure(row.id)}</span> ${esc(row.id)} · ${plural(row.members.length, 'task')}</button></td>`
+  + `<td class="rb-wrap" colspan="2">${diveButton(`group:${row.id}`, row.title)}<span class="rb-why">${esc(row.role)}</span></td></tr>`
   + row.members.map(member => taskRow(member, agents, memberPrefix(row.id))).join('');
 
 function focusTarget(element, ctx) {
@@ -180,6 +185,7 @@ function toggleFanOut(element) {
   if (isOpen(group)) openGroups.delete(group);
   else openGroups.add(group);
   element.setAttribute('aria-expanded', String(isOpen(group)));
+  element.firstElementChild.textContent = disclosure(group);
   for (const row of membersOf(element, group)) row.hidden = !isOpen(group);
 }
 
