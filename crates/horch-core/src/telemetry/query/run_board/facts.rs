@@ -69,10 +69,7 @@ pub(super) fn fact_task_estimate(_task: &TaskRow) -> Fact<u64> {
 }
 
 pub(super) fn fact_task_changed_files(index: &Index<'_>, task: &TaskRow) -> Fact<Vec<String>> {
-    match git::landed_commit(index.snapshot, &task.task_id) {
-        None => Fact::not_recorded("the task has not landed"),
-        Some(_) => Fact::not_recorded("changed files are not read from git yet"),
-    }
+    git::changed_files(index.snapshot, &task.task_id)
 }
 
 pub(super) fn fact_conflict_files(_task: &TaskRow) -> Fact<Vec<String>> {
@@ -360,13 +357,7 @@ pub(super) fn fact_expected_waiting(index: &Index<'_>) -> Fact<ExpectedWaiting> 
 }
 
 pub(super) fn fact_plan_folder(snapshot: &RunSnapshot, project_root: &Path) -> Fact<PlanFolder> {
-    let task_paths: Vec<&str> = snapshot
-        .tasks
-        .iter()
-        .flat_map(|t| [t.spec_ref.as_deref(), t.task_file.as_deref()])
-        .flatten()
-        .collect();
-    match plan_folder::resolve(project_root, &snapshot.run.slug, &task_paths) {
+    match plan_folder::resolve(project_root, &snapshot.run.slug, &snapshot.tasks) {
         Some(folder) => Fact::recorded(folder),
         None => Fact::not_recorded(format!(
             "no plan folder found for run `{}`",

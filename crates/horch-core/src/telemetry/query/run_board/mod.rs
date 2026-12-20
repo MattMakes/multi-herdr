@@ -99,7 +99,7 @@ pub fn query_run_list(
         default_run,
         default_mode: if has_active { "checkin" } else { "plan" },
         workspaces,
-        pre_run_ideas: plan_folder::pre_run_ideas(&runs),
+        pre_run_ideas: plan_folder::pre_run_ideas(&runs, &active),
     })
 }
 
@@ -204,7 +204,7 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
         run: header(&snapshot.run),
         headline: headline::headline(&tasks),
         time_to_land: headline::time_to_land(history, &index),
-        stage_line: plan_folder::stage_line(&snapshot.run),
+        stage_line: plan_folder::stage_line(&index, &plan_folder),
         plan_folder,
         milestones,
         milestones_not_recorded,
@@ -238,7 +238,10 @@ fn list_item(run: &RunRow, snapshot: Option<&RunSnapshot>, params: &BoardParams)
         branch: run.run_branch.clone(),
         started_at: run.started_at,
         ended_at: run.ended_at,
-        stage_line: snapshot.map(|s| plan_folder::stage_line(&s.run)),
+        stage_line: snapshot.map(|s| {
+            let folder = facts::fact_plan_folder(s, Path::new(&s.run.project_root));
+            plan_folder::stage_line(&Index::new(s, params), &folder)
+        }),
         headline,
     }
 }
