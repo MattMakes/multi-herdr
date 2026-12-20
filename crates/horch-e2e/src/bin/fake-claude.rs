@@ -35,6 +35,13 @@ fn main() {
         if scenario_has("inspect_skills") {
             inspect_skills(&call.argv);
         }
+        if scenario_has("run_hook") {
+            run_hook(&mut call);
+            if scenario_has("stay") {
+                call.flush();
+                hang();
+            }
+        }
         call.flush();
         return;
     }
@@ -132,6 +139,48 @@ fn inspect_skills(argv: &[String]) {
         &dirs,
         json!({"flags": flags, "plugins": plugins, "settings": settings}),
     );
+}
+
+fn run_hook(call: &mut Call) {
+    let settings: Value = call
+        .argv
+        .windows(2)
+        .find(|w| w[0] == "--settings")
+        .and_then(|w| serde_json::from_str(&w[1]).ok())
+        .unwrap_or(Value::Null);
+    let command = settings["hooks"]["PreToolUse"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|g| g["hooks"].as_array().into_iter().flatten())
+        .filter_map(|h| h["command"].as_str())
+        .find(|c| c.contains(" hook --harness claude "))
+        .map(str::to_string);
+    let Some(command) = command else {
+        call.violate("run_hook: no horch PreToolUse hook in --settings");
+        return;
+    };
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let payload = json!({"hook_event_name": "PreToolUse", "session_id": "fake-claude-session",
+                         "cwd": cwd, "tool_name": "Bash", "tool_use_id": "fake-claude-call"});
+    let mut sh = std::process::Command::new("/bin/sh");
+    sh.arg("-c").arg(&command);
+    call.extra.insert("hook_command".into(), json!(command));
+    call.extra
+        .insert("hook_status".into(), json!(feed(sh, &payload)));
+}
+
+fn feed(mut cmd: std::process::Command, payload: &Value) -> Option<i32> {
+    let mut child = cmd
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let _ = std::io::Write::write_all(&mut stdin, payload.to_string().as_bytes());
+    drop(stdin);
+    child.wait().ok()?.code()
 }
 
 const SUMMARY_LINE: &str = "Fixed the login redirect loop and added a regression test.";

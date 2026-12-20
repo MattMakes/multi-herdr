@@ -30,6 +30,9 @@ fn main() {
         if scenario_has("inspect_skills") {
             inspect_skills();
         }
+        if scenario_has("run_hook") {
+            run_hook(&mut call);
+        }
         if scenario_has("stay") {
             stay(&mut call);
         }
@@ -115,6 +118,46 @@ fn inspect_skills() {
         json!({"env": {"CODEX_HOME": home.map(|h| h.to_string_lossy().into_owned())},
                "files": files}),
     );
+}
+
+fn run_hook(call: &mut Call) {
+    let hooks: Value = std::env::var_os("CODEX_HOME")
+        .and_then(|home| std::fs::read_to_string(PathBuf::from(home).join("hooks.json")).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null);
+    let command = hooks["hooks"]["PreToolUse"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|g| g["hooks"].as_array().into_iter().flatten())
+        .filter_map(|h| h["command"].as_str())
+        .find(|c| c.contains(" hook --harness codex "))
+        .map(str::to_string);
+    let Some(command) = command else {
+        call.violate("run_hook: no horch PreToolUse hook in CODEX_HOME/hooks.json");
+        return;
+    };
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let payload = json!({"hook_event_name": "PreToolUse", "session_id": "fake-codex-session",
+                         "cwd": cwd, "tool_name": "apply_patch", "tool_use_id": "fake-codex-call"});
+    let mut sh = std::process::Command::new("/bin/sh");
+    sh.arg("-c").arg(&command);
+    call.extra.insert("hook_command".into(), json!(command));
+    call.extra
+        .insert("hook_status".into(), json!(feed(sh, &payload)));
+}
+
+fn feed(mut cmd: std::process::Command, payload: &Value) -> Option<i32> {
+    let mut child = cmd
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let _ = std::io::Write::write_all(&mut stdin, payload.to_string().as_bytes());
+    drop(stdin);
+    child.wait().ok()?.code()
 }
 
 fn list_files(root: &Path, dir: &Path, out: &mut Vec<String>) {

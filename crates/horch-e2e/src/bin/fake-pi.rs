@@ -1,10 +1,12 @@
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::Stdio;
 
-use horch_e2e::{say, scenario, scenario_has, write_skills_report, Call};
-use serde_json::json;
+use horch_e2e::{hang, say, scenario, scenario_has, write_skills_report, Call};
+use serde_json::{json, Value};
 
 fn main() {
-    let call = Call::start("pi");
+    let mut call = Call::start("pi");
     let code = if scenario() == "crash" {
         eprintln!("pi: Node.js 22.19 or newer is required");
         1
@@ -28,10 +30,76 @@ fn main() {
             }
             write_skills_report("pi", &dirs, json!({ "flags": flags }));
         }
+        if scenario_has("run_hook") {
+            run_hook(&mut call);
+            if scenario_has("stay") {
+                call.flush();
+                hang();
+            }
+        }
         0
     };
     call.flush();
     std::process::exit(code);
+}
+
+fn constant(source: &str, prefix: &str) -> Option<Value> {
+    let line = source.lines().find_map(|l| l.strip_prefix(prefix))?;
+    serde_json::from_str(line.trim_end().strip_suffix(';')?).ok()
+}
+
+fn run_hook(call: &mut Call) {
+    let source = call
+        .argv
+        .windows(2)
+        .filter(|w| w[0] == "--extension")
+        .map(|w| PathBuf::from(&w[1]))
+        .find(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("horch-journal-"))
+        })
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let horch =
+        constant(&source, "const HORCH: string = ").and_then(|v| v.as_str().map(str::to_string));
+    let extra = constant(&source, "const EXTRA: string[] = ").and_then(|v| {
+        v.as_array()?
+            .iter()
+            .map(|a| a.as_str().map(str::to_string))
+            .collect::<Option<Vec<String>>>()
+    });
+    let (Some(horch), Some(extra)) = (horch, extra) else {
+        call.violate("run_hook: no horch journal --extension with HORCH and EXTRA");
+        return;
+    };
+    let mut args = vec!["hook", "--harness", "pi", "--event", "tool_start"]
+        .into_iter()
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    args.extend(extra);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let payload = json!({"type": "tool_execution_start", "tool_call_id": "fake-pi-call",
+                         "tool_name": "read", "session_id": "fake-pi-session", "cwd": cwd});
+    let mut child = match std::process::Command::new(&horch)
+        .args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(e) => {
+            call.violate(format!("run_hook: cannot start {horch}: {e}"));
+            return;
+        }
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(payload.to_string().as_bytes());
+    }
+    let status = child.wait().ok().and_then(|s| s.code());
+    call.extra
+        .insert("hook_command".into(), json!([vec![horch], args].concat()));
+    call.extra.insert("hook_status".into(), json!(status));
 }
 
 fn update(call: &Call) -> ! {
