@@ -106,7 +106,7 @@ READINGS = [
         "type": "entangled",
         "tier": "static",
         "rule": "a pub function with 3 or more private single-caller helpers",
-        "outcome": "inline helpers that have no name worth reading",
+        "outcome": "read the helpers with their caller; inline those you cannot understand alone",
     },
     {
         "reading": "forwarder",

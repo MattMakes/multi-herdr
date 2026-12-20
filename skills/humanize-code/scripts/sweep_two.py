@@ -79,7 +79,8 @@ def sweep_two(sweep1, repo, max_commits):
     context = Evidence(sweep1, repo, max_commits)
     found = [with_evidence(candidate, context) for candidate in sweep1["candidates"]]
     found += hidden_partner_candidates(sweep1, context)
-    ordered = sorted(map(with_reading, found), key=lambda item: report_order(item, context))
+    sized = [with_size(item, context) for item in found]
+    ordered = sorted(map(with_reading, sized), key=lambda item: report_order(item, context))
     return {
         **{key: sweep1[key] for key in SWEEP1_FIELDS},
         "lane": "S",
@@ -104,6 +105,17 @@ def with_evidence(candidate, context):
     evidence = {**candidate["evidence"], **history, "h7": purity(candidate["functions"], context)}
     ladder = {"sameness": sameness(evidence)} if candidate["type"] == "unify" else {}
     return {**candidate, "evidence": {**evidence, **ladder}}
+
+
+def with_size(found, context):
+    lines = [line_count(record) for record in context.records if record.path == found["path"] and not record.is_test]
+    own = found["end_line"] - found["start_line"] + 1
+    size = {"lines": own, "rank": 1 + sum(count > own for count in lines), "of": len(lines)}
+    return {**found, "evidence": {**found["evidence"], "size": size}}
+
+
+def line_count(record):
+    return record.end_line - record.start_line + 1
 
 
 def sameness(evidence):
@@ -373,7 +385,7 @@ def split_score(evidence):
 def report_order(found, context):
     records = [context.record(function_id) for function_id in found["functions"]]
     across_files = len({record.path for record in records}) > 1
-    lines = sum(record.end_line - record.start_line + 1 for record in records)
+    lines = sum(map(line_count, records))
     rank = (config.TIER_ORDER.index(found["tier"]), -score_of(found), across_files, lines)
     return (*rank, found["path"], found["start_line"], found["key"])
 

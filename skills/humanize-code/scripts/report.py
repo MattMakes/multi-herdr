@@ -312,6 +312,10 @@ PURE_TEXT = (
 )
 
 
+def format_size(value):
+    return f"{value['lines']} lines, rank {value['rank']} of {value['of']} functions in the file by lines"
+
+
 def format_per_type(value):
     copies = ", ".join(f"`{function_name(copy)}`" for copy in value["copies"])
     return f"`{value['trait']}` method copied in {copies}; the holes are only type names"
@@ -340,6 +344,7 @@ EVIDENCE_FORMATS = {
     "h7": format_h7,
     "per_type": format_per_type,
     "sameness": format_sameness,
+    "size": format_size,
 }
 
 LANE_RENDERERS = {"A": depth_lines, "S": shape_lines, "C": complexity_lines}

@@ -76,6 +76,16 @@ class SweepTwoTest(unittest.TestCase):
         actual = {cid: self.candidate(cid)["reading"] for cid in expected}
         self.assertEqual(actual, expected)
 
+    def test_entangled_outcome_is_a_question(self):
+        outcome = self.candidate("entangled:src/lib.rs::entry")["proposed_outcome"]
+        self.assertEqual(outcome, "read the helpers with their caller; inline those you cannot understand alone")
+
+    def test_size_is_the_line_count_and_rank_in_the_target_file(self):
+        rows = [row for row in read_json(self.sweep1)["functions"] if not row["is_test"]]
+        lines = [row["end_line"] - row["start_line"] + 1 for row in rows]
+        size = self.candidate("entangled:src/lib.rs::entry")["evidence"]["size"]
+        self.assertEqual(size, {"lines": 5, "rank": 1 + sum(count > 5 for count in lines), "of": len(rows)})
+
     def test_history_limit_is_reported(self):
         self.assertEqual(self.result["history"]["src/lib.rs"], {"commits_read": 12, "truncated": False})
 

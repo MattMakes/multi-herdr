@@ -82,5 +82,11 @@ class LaneOrderTest(unittest.TestCase):
         self.assertIn("#### A-001. unused-surface: `src/x.rs`", text)
 
 
+class ShapeEvidenceTest(unittest.TestCase):
+    def test_size_row_states_lines_and_rank_in_the_file(self):
+        found = {**unify(1, "src/x.rs::a", "src/x.rs::b", "same-duck"), "evidence": {"size": {"lines": 12, "rank": 2, "of": 7}}}
+        self.assertIn("- SIZE: 12 lines, rank 2 of 7 functions in the file by lines", render_report([sweep2_with([found])]))
+
+
 if __name__ == "__main__":
     unittest.main()
