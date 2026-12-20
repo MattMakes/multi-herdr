@@ -741,6 +741,10 @@ fn joined(parts: &[String]) -> String {
 }
 
 fn main() -> std::process::ExitCode {
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if argv.first().is_some_and(|a| a == "hook") {
+        return cmd::hook::main(argv);
+    }
     match run() {
         Ok(code) => code,
         Err(e)
