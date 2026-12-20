@@ -158,6 +158,15 @@ class GuardTest(unittest.TestCase):
         done, worse = self.guard_texts(body, body)
         self.assertEqual((done.returncode, worse), (0, []))
 
+    def test_diff_shape_is_reported_and_never_worse(self):
+        before = "".join(f"const C{n}: u32 = {n};\n" for n in range(7))
+        after = before.replace("C1: u32 = 1", "C1: u32 = 10").replace("C5: u32 = 5", "C5: u32 = 50")
+        done, _ = self.guard_texts(before, after)
+        rows = {r["metric"]: r for r in read_json(self.out)["rows"] if r["scope"] == "diff"}
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual({m: (r["after"], r["worse"], r["direction"]) for m, r in rows.items()},
+                         {"hunks": (2, False, "reported"), "mean_gap_lines": (3.0, False, "reported")})
+
     def test_each_row_has_the_fields_of_the_ab_contract(self):
         self.guard("guard_before.rs", "guard_after.rs")
         rows = read_json(self.out)["rows"]

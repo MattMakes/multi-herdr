@@ -1,3 +1,4 @@
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import shape
@@ -14,7 +15,9 @@ GUARDED_FUNCTION_METRICS = ("params", "bool_params")
 class Version:
     def __init__(self, path, root, others):
         self.path = relative(require_file(path), root)
-        records = functions_in_text(Path(path).read_text(errors="replace"), self.path)
+        text = Path(path).read_text(errors="replace")
+        self.lines = text.splitlines()
+        records = functions_in_text(text, self.path)
         self.records = {record.qualified_name: record for record in records if not record.is_test}
         fan_in = shape.fan_in(records + others)
         self.rows = {name: function_metrics(record, fan_in[record.id]) for name, record in self.records.items()}
@@ -44,7 +47,7 @@ def function_metrics(record, fan_row):
 def guard(before_path, after_path, scope_dirs, root):
     others = scope_records(scope_dirs, root, before_path, after_path)
     before, after = Version(before_path, root, others), Version(after_path, root, others)
-    rows = file_rows(before, after) + function_rows(before, after)
+    rows = file_rows(before, after) + function_rows(before, after) + diff_rows(before.lines, after.lines)
     return {
         "command": "guard",
         "before": before.path,
@@ -85,6 +88,14 @@ def function_changes(name, old, new):
 def is_worse_function(metric, old, new):
     guarded = metric == "stub_body" or (metric in GUARDED_FUNCTION_METRICS and old["is_shared"])
     return guarded and new[metric] > old[metric]
+
+
+def diff_rows(before, after):
+    hunks = list(SequenceMatcher(None, before, after, autojunk=False).get_grouped_opcodes(0))
+    gaps = [later[0][1] - earlier[-1][2] for earlier, later in zip(hunks, hunks[1:])]
+    measured = {"hunks": len(hunks), "mean_gap_lines": round(sum(gaps) / len(gaps), 1) if gaps else 0.0}
+    return [{"metric": metric, "scope": "diff", "before": None, "after": value, "direction": "reported", "worse": False}
+            for metric, value in measured.items()]
 
 
 def is_stub(record):
