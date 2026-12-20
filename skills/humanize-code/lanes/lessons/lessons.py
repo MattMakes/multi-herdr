@@ -140,13 +140,15 @@ def merge_command(args):
     path = Path(args.agents)
     text = read_text(path)
     taken = seen_enough(incoming, existing_entries(text), args.include_seen_once)
-    for entry in incoming:
-        if entry not in taken:
-            print(f"{entry.id}: seen-below-{MIN_SEEN}: seen {entry.seen}; --include-seen-once takes it")
+    print_left_out([entry for entry in incoming if entry not in taken])
     merged = merge_text(text, taken, args.max) if taken else text
     if merged != text:
         path.write_bytes(merged.encode("utf-8"))
     return 0
+
+
+def print_left_out(entries):
+    sys.stdout.write("".join(f"{entry.id}: seen-below-{MIN_SEEN}: seen {entry.seen}; --include-seen-once takes it\n" for entry in entries))
 
 
 def existing_entries(text):
