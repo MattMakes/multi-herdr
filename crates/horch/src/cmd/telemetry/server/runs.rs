@@ -13,8 +13,7 @@ use horch_core::telemetry::query::run_board::types::{
 };
 use horch_core::telemetry::query::run_board::{
     query_chain_dive, query_resource_dive, query_run_board, query_run_list, query_run_map,
-    query_task_dive,
-    RunBoardMiss,
+    query_task_dive, RunBoardMiss,
 };
 use rusqlite::Connection;
 use serde::Serialize;

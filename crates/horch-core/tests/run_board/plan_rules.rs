@@ -2,7 +2,8 @@ use std::time::Instant;
 
 use chrono::{DateTime, Duration, Utc};
 use horch_core::telemetry::query::run_board::plan::{
-    full_map, on_the_board, plan_verdict, BoxKind, CauseTag, ChangedFiles, ContendedResource, TreemapGroup,
+    full_map, on_the_board, plan_verdict, BoxKind, CauseTag, ChangedFiles, ContendedResource,
+    TreemapGroup,
 };
 use horch_core::telemetry::query::run_board::types::{
     BoardParams, BoardScope, DepRow, EventRow, FileRow, PlanVerdict, ProjectHistory, RunRow,
