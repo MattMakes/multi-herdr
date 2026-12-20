@@ -53,9 +53,9 @@ pub fn last(state_root: &Path, project: &str, id: &str) -> Result<Option<Injecti
     };
     Ok(text
         .lines()
+        .rev()
         .filter_map(|line| serde_json::from_str::<Injection>(line).ok())
-        .filter(|i| i.project == project && i.rules.iter().any(|r| r == id))
-        .last())
+        .find(|i| i.project == project && i.rules.iter().any(|r| r == id)))
 }
 
 pub fn append(state_root: &Path, injection: &Injection) -> Result<()> {
