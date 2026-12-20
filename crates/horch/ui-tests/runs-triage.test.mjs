@@ -207,10 +207,8 @@ test('chain=1 links the chain tasks and dims every other unit', () => {
   assert.equal(count(on, 'rb-dim'), 1);
 });
 
-function recordingContext(chain) {
-  const patches = [];
-  return { patches, state: { runs: { chain } }, setRuns: (patch, options) => patches.push([patch, options]) };
-}
+const recordInto = patches => (patch, options) => patches.push([patch, options]);
+const recordingContext = (chain, patches = []) => ({ patches, state: { runs: { chain } }, setRuns: recordInto(patches) });
 
 test('the Longest chain toggle flips chain in the URL state', () => {
   const ctx = recordingContext(true);
