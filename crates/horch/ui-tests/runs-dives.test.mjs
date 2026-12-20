@@ -217,11 +217,17 @@ test('the File or folder deep dive accepts the bare task ids of the current rout
   assert.match(markup, /rb-nr/);
 });
 
-test('the Chain deep dive shows the flow line, the links with wait and shared paths, the total and the resource links', () => {
-  const markup = dives.render(partOf(['chain:0'], { data: CHAIN_DIVE }), fakeContext());
-  const line = markup.slice(markup.indexOf('class="rb-chainline"'), markup.indexOf('</div>', markup.indexOf('class="rb-chainline"')));
+const chainMarkup = () => dives.render(partOf(['chain:0'], { data: CHAIN_DIVE }), fakeContext());
+const chainLineOf = markup => markup.slice(markup.indexOf('class="rb-chainline"'), markup.indexOf('</div>', markup.indexOf('class="rb-chainline"')));
+
+test('the Chain deep dive draws the flow items in order with the wait of each link', () => {
+  const line = chainLineOf(chainMarkup());
   assert.ok(line.indexOf('T-1') < line.indexOf('15 min') && line.indexOf('15 min') < line.indexOf('G1 ×3'));
   assert.match(line, /data-dive="group:G1"/);
+});
+
+test('the Chain deep dive interleaves the links with their shared paths, the total cost and the resource links', () => {
+  const markup = chainMarkup();
   assert.match(markup, /waited 15 min · shares <span class="meta">CHANGELOG.md<\/span>/);
   assert.match(markup, /waited 2 min · shares no resource/);
   assert.match(markup, /The links cost <strong>17 min<\/strong> of blocked-by wait/);

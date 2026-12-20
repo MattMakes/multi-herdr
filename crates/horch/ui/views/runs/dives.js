@@ -79,11 +79,10 @@ const splitTotal = timing => splitValues(timing).reduce(add, 0);
 const splitLabel = timing => SPLIT.map(([key, , label]) => `${label} ${fmtSeconds(timing[key])}`).join(', ');
 const startsOf = widths => widths.map((_, index) => tenths(widths.slice(0, index).reduce(add, 0)));
 const splitRect = (widths, starts) => ([, fill], index) => `<rect class="${fill}" x="${starts[index]}" y="0" width="${widths[index]}" height="6"/>`;
-function splitRects(timing) {
-  const total = splitTotal(timing);
-  const widths = splitValues(timing).map(value => tenths(100 * value / total));
-  return SPLIT.map(splitRect(widths, startsOf(widths))).join('');
-}
+const shareOf = total => value => tenths(100 * value / total);
+const widthsOf = timing => splitValues(timing).map(shareOf(splitTotal(timing)));
+const rectsOf = widths => SPLIT.map(splitRect(widths, startsOf(widths))).join('');
+const splitRects = timing => rectsOf(widthsOf(timing));
 const splitBar = timing => timing && splitTotal(timing) > 0
   ? `<svg class="rb-svg" viewBox="0 0 100 6" preserveAspectRatio="none" role="img" aria-label="${esc(splitLabel(timing))}">${splitRects(timing)}</svg>` : '';
 const timingText = timing => timing ? esc(SPLIT.map(([key]) => fmtSeconds(timing[key])).join(' · ')) : notRecorded();
