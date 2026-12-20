@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -45,17 +46,29 @@ fn log_path(state_root: &Path) -> PathBuf {
 }
 
 pub fn last(state_root: &Path, project: &str, id: &str) -> Result<Option<Injection>> {
-    let path = log_path(state_root);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
-    };
-    Ok(text
+    Ok(log_text(state_root)?
         .lines()
         .rev()
         .filter_map(|line| serde_json::from_str::<Injection>(line).ok())
         .find(|i| i.project == project && i.rules.iter().any(|r| r == id)))
+}
+
+pub fn injected_in_run(state_root: &Path, project: &str, run: &str) -> Result<BTreeSet<String>> {
+    Ok(log_text(state_root)?
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Injection>(line).ok())
+        .filter(|i| i.project == project && i.run.as_deref() == Some(run))
+        .flat_map(|i| i.rules)
+        .collect())
+}
+
+fn log_text(state_root: &Path) -> Result<String> {
+    let path = log_path(state_root);
+    match fs::read_to_string(&path) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    }
 }
 
 pub fn append(state_root: &Path, injection: &Injection) -> Result<()> {
@@ -137,5 +150,33 @@ mod tests {
         file.write_all(b"not json\n").unwrap();
         assert_eq!(last(state.path(), "/p", "rust-a").unwrap(), Some(newer));
         assert_eq!(last(state.path(), "/p", "rust-z").unwrap(), None);
+    }
+
+    #[test]
+    fn injected_in_run_collects_the_ids_of_the_run() {
+        let state = tempfile::tempdir().unwrap();
+        assert!(injected_in_run(state.path(), "/p", "run-a").unwrap().is_empty());
+        let second = Injection {
+            rules: vec!["rust-c".into(), "rust-a".into()],
+            ..injection(Some("T-2"))
+        };
+        let other_run = Injection {
+            run: Some("run-b".into()),
+            rules: vec!["rust-x".into()],
+            ..injection(Some("T-3"))
+        };
+        let other_project = Injection {
+            project: "/q".into(),
+            rules: vec!["rust-y".into()],
+            ..injection(Some("T-4"))
+        };
+        for line in [&injection(Some("T-1")), &second, &other_run, &other_project] {
+            append(state.path(), line).unwrap();
+        }
+        let ids: Vec<String> = injected_in_run(state.path(), "/p", "run-a")
+            .unwrap()
+            .into_iter()
+            .collect();
+        assert_eq!(ids, ["rust-a", "rust-c"]);
     }
 }
