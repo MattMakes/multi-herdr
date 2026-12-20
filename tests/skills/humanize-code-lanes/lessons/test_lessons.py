@@ -29,7 +29,8 @@ def lesson(**changes):
         "language": "rust",
         "lanes": ["S"],
         "candidates": ["S-004"],
-        "seen": 1,
+        "seen": 2,
+        "check": "guard row: a shared function gained a parameter",
     }
     base.update(changes)
     return base
@@ -71,10 +72,12 @@ class Workspace:
         path.write_bytes(text.encode())
         return path
 
-    def merge(self, agents, *items, maximum=None):
+    def merge(self, agents, *items, maximum=None, include_seen_once=False):
         argv = ["merge", "--lessons", self.lessons_file(*items), "--agents", str(agents)]
         if maximum is not None:
             argv += ["--max", str(maximum)]
+        if include_seen_once:
+            argv.append("--include-seen-once")
         return run(*argv)
 
 
@@ -165,6 +168,20 @@ class CheckRules(unittest.TestCase):
     def test_candidates_present_rejects_a_word(self):
         self.assert_names_rule("candidates-present", lesson(candidates=["some"]))
 
+    def test_field_type_rejects_a_lesson_without_a_check(self):
+        broken = lesson()
+        del broken["check"]
+        self.assert_names_rule("field-type: check", broken)
+
+    def test_check_present_rejects_an_empty_check(self):
+        self.assert_names_rule("check-present", lesson(check=" "))
+
+    def test_check_present_rejects_a_check_of_2_lines(self):
+        self.assert_names_rule("check-present", lesson(check="clippy\nguard"))
+
+    def test_check_none_is_accepted(self):
+        self.assertEqual(lessons.check_lessons([lesson(check="none")]), [])
+
     def test_no_em_dash_rejects_an_em_dash(self):
         self.assert_names_rule("no-em-dash", lesson(why="A reader holds 1 idea \u2014 at a time."))
 
@@ -212,6 +229,7 @@ class Render(unittest.TestCase):
         self.assertIn(
             "### Give each function 1 job.\n\n"
             "A reader holds 1 idea at a time. (seen 3 times)\n\n"
+            "Check: guard row: a shared function gained a parameter\n\n"
             "Bad:\n\n```rust\nfn save_and_notify() {}\n```\n\n"
             "Good:\n\n```rust\nfn save() {}\nfn notify() {}\n```\n",
             out,
@@ -221,8 +239,13 @@ class Render(unittest.TestCase):
 
     @with_workspace
     def test_render_says_1_time_for_a_lesson_seen_once(self, workspace):
-        _, out, _ = run("render", "--lessons", workspace.lessons_file(lesson()))
+        _, out, _ = run("render", "--lessons", workspace.lessons_file(lesson(seen=1)))
         self.assertIn("(seen 1 time)\n", out)
+
+    @with_workspace
+    def test_render_shows_none_when_no_check_enforces_the_lesson(self, workspace):
+        _, out, _ = run("render", "--lessons", workspace.lessons_file(lesson(check="none")))
+        self.assertIn("\n\nCheck: none\n\n", out)
 
     @with_workspace
     def test_render_refuses_a_lesson_that_fails_check(self, workspace):
@@ -289,9 +312,31 @@ class Merge(unittest.TestCase):
     def test_merge_max_keeps_the_highest_seen_then_id(self, workspace):
         agents = workspace.agents_file("")
         third = lesson(id="name-what-it-is-for", rule="Name a value for its purpose.", seen=2)
-        workspace.merge(agents, lesson(seen=1), other_lesson(seen=1), third, maximum=2)
+        workspace.merge(agents, lesson(seen=1), other_lesson(seen=1), third, maximum=2, include_seen_once=True)
         rules = [line for line in agents.read_text().splitlines() if line.startswith("### ")]
         self.assertEqual(rules, ["### Name a value for its purpose.", "### Do not pass a boolean that picks the behavior."])
+
+    @with_workspace
+    def test_merge_by_default_leaves_out_a_lesson_seen_once_and_names_it(self, workspace):
+        agents = workspace.agents_file("# Title\n")
+        code, out, _ = workspace.merge(agents, lesson(seen=1), other_lesson(seen=2))
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines(), ["one-job-per-function: seen-below-2: seen 1; --include-seen-once takes it"])
+        rules = [line for line in agents.read_text().splitlines() if line.startswith("### ")]
+        self.assertEqual(rules, ["### Do not pass a boolean that picks the behavior."])
+
+    @with_workspace
+    def test_merge_with_no_lesson_seen_twice_changes_no_byte(self, workspace):
+        agents = workspace.agents_file("# Title\n")
+        workspace.merge(agents, lesson(seen=1))
+        self.assertEqual(agents.read_text(), "# Title\n")
+
+    @with_workspace
+    def test_the_operator_flag_takes_a_lesson_seen_once(self, workspace):
+        agents = workspace.agents_file("# Title\n")
+        code, out, _ = workspace.merge(agents, lesson(seen=1), include_seen_once=True)
+        self.assertEqual((code, out), (0, ""))
+        self.assertIn("(seen 1 time)", agents.read_text())
 
     @with_workspace
     def test_merge_refuses_lessons_that_fail_check_and_leaves_the_file(self, workspace):

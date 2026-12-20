@@ -6,6 +6,8 @@ After the report, turn what the run fixed into at most 5 general rules. A rule h
 
 Write `$WORK/lessons.json` and the preview. Then stop. Merge into an `AGENTS.md` only when the operator or the ticket says so. Then use the `AGENTS.md` nearest to the target file, or the file that they name.
 
+Why the merge is guarded: the research found that model-written context files lowered agent success and raised cost, and that short human-written ones helped (`references/sources.md`). A lesson that a check enforces is worth more than a line of text. Prefer a lint, a guard row or a `horch rules` check, and name it in `check`.
+
 ## Commands
 
 `LL` is `python3 -I <skill folder>/lanes/lessons/lessons.py`.
@@ -13,12 +15,12 @@ Write `$WORK/lessons.json` and the preview. Then stop. Merge into an `AGENTS.md`
 ```
 LL check --lessons $WORK/lessons.json
 LL render --lessons $WORK/lessons.json > $WORK/lessons-preview.md
-LL merge --lessons $WORK/lessons.json --agents <path>/AGENTS.md [--max 12]
+LL merge --lessons $WORK/lessons.json --agents <path>/AGENTS.md [--max 12] [--include-seen-once]
 ```
 
 - `check` prints 1 line for each problem, as `<id>: <rule>: <detail>`, and exits 1. When all is correct, it prints nothing and exits 0.
 - `render` checks, then prints the section.
-- `merge` checks, then writes the section between `<!-- humanize-code:lessons:start -->` and `<!-- humanize-code:lessons:end -->`. With no markers, it puts the section before `## Child KEYS Index`, or at the end. It changes no other byte. It exits 1 and writes nothing when the markers are broken or someone edited the section by hand.
+- `merge` checks, then takes each lesson whose `seen`, plus the `seen` of the same id already in the section, is 2 or more. It prints 1 line for each lesson it leaves out, as `<id>: seen-below-2: seen <n>; --include-seen-once takes it`. `--include-seen-once` takes every lesson; only the operator passes it. The limit of 2 is a design choice, not a research result. When it takes no lesson, it changes no byte. Then it writes the section between `<!-- humanize-code:lessons:start -->` and `<!-- humanize-code:lessons:end -->`. With no markers, it puts the section before `## Child KEYS Index`, or at the end. It changes no other byte. It exits 1 and writes nothing when the markers are broken or someone edited the section by hand.
 - A usage error exits 2.
 
 ## lessons.json
@@ -27,8 +29,11 @@ LL merge --lessons $WORK/lessons.json --agents <path>/AGENTS.md [--max 12]
 {"lessons": [{"id": "one-job-per-function", "rule": "Give each function 1 job.",
   "kind": "do", "why": "A reader holds 1 idea at a time.",
   "bad": "fn save_and_notify(order: &Order) { ... }", "good": "fn save(order: &Order) { ... }\nfn notify(order: &Order) { ... }",
-  "language": "rust", "lanes": ["S"], "candidates": ["S-004"], "seen": 1}]}
+  "language": "rust", "lanes": ["S"], "candidates": ["S-004"], "seen": 2, "check": "none"}]}
 ```
+
+- `seen`: the count of candidates or runs that taught the lesson.
+- `check`: the lint, guard row or `horch rules` check that enforces the lesson, for example `clippy::needless_bool` or `guard row: pass_through`, or `none`. `render` and the merged section show it as `Check: <check>`.
 
 `lanes/lessons/example-lessons.json` holds 3 lessons that pass `check`.
 
@@ -39,9 +44,11 @@ LL merge --lessons $WORK/lessons.json --agents <path>/AGENTS.md [--max 12]
 - `why` is 1 sentence of at most 20 words.
 - `bad` and `good` have 1 to 12 lines each, no code fence, and differ.
 - `kind` is `do` or `do-not`. `candidates` names 1 or more candidate ids. No em dash.
+- `check` is 1 line that is not empty: a check name or `none`.
 
 ## Merge behavior
 
+- A section written before the `Check:` line existed fails with `section-format`. Remove it and merge again.
 - A lesson whose `id` is already in the section adds its `seen` and keeps the older text.
 - The same lesson merged again changes nothing.
 - The section keeps the `--max` lessons with the highest `seen`, then by `id`.

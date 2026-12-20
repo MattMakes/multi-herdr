@@ -13,6 +13,7 @@ END = "<!-- humanize-code:lessons:end -->"
 HEADING = "## Lessons"
 KEYS_INDEX = re.compile(r"^## Child KEYS Index[ \t]*$", re.M)
 DEFAULT_MAX = 12
+MIN_SEEN = 2
 MAX_WORDS = 20
 MAX_EXAMPLE_LINES = 12
 KINDS = ("do", "do-not")
@@ -30,6 +31,7 @@ BLOCK = re.compile(
     r"<!-- lesson (?P<id>\S+) runs (?P<runs>\S+) -->\n"
     r"### (?P<rule>.+)\n\n"
     r"(?P<why>.+) \(seen (?P<seen>[0-9]+) times?\)\n\n"
+    r"Check: (?P<check>.+)\n\n"
     r"Bad:\n\n```(?P<language>\S+)\n(?P<bad>[\s\S]*?)\n```\n\n"
     r"Good:\n\n```(?P=language)\n(?P<good>[\s\S]*?)\n```\n"
 )
@@ -39,6 +41,8 @@ BLOCK_TEMPLATE = """<!-- lesson {id} runs {runs} -->
 ### {rule}
 
 {why} (seen {seen} {times})
+
+Check: {check}
 
 Bad:
 
@@ -68,6 +72,7 @@ class Entry:
     good: str
     language: str
     seen: int
+    check: str
     runs: tuple
 
 
@@ -100,6 +105,7 @@ def parse_args(argv):
     merge = add_command(commands, "merge", merge_command, "write the lessons section into an AGENTS.md")
     merge.add_argument("--agents", required=True)
     merge.add_argument("--max", type=positive_count, default=DEFAULT_MAX)
+    merge.add_argument("--include-seen-once", action="store_true", help="also take lessons seen fewer than 2 times")
     add_command(commands, "render", render_command, "print the lessons section")
     return parser.parse_args(argv)
 
@@ -133,10 +139,24 @@ def merge_command(args):
     incoming = entries_from(load_checked(args.lessons))
     path = Path(args.agents)
     text = read_text(path)
-    merged = merge_text(text, incoming, args.max)
+    taken = seen_enough(incoming, existing_entries(text), args.include_seen_once)
+    for entry in incoming:
+        if entry not in taken:
+            print(f"{entry.id}: seen-below-{MIN_SEEN}: seen {entry.seen}; --include-seen-once takes it")
+    merged = merge_text(text, taken, args.max) if taken else text
     if merged != text:
         path.write_bytes(merged.encode("utf-8"))
     return 0
+
+
+def existing_entries(text):
+    span = section_span(text)
+    return [] if span is None else parse_section(text[span[0] : span[1]])
+
+
+def seen_enough(incoming, existing, include_seen_once):
+    known = {entry.id: entry.seen for entry in existing}
+    return [entry for entry in incoming if include_seen_once or entry.seen + known.get(entry.id, 0) >= MIN_SEEN]
 
 
 def read_text(path):
@@ -180,7 +200,7 @@ def check_lesson(item):
 
 
 def content_problems(item):
-    checks = (id_problems, rule_problems, why_problems, example_problems, kind_problems, candidate_problems, em_dash_problems)
+    checks = (id_problems, rule_problems, why_problems, example_problems, kind_problems, candidate_problems, check_problems, em_dash_problems)
     return [problem for check in checks for problem in check(item)]
 
 
@@ -223,6 +243,7 @@ FIELDS = {
     "lanes": (is_lane_list, "a list of A, S or C"),
     "candidates": (is_text_list, "a list of strings"),
     "seen": (is_positive_count, "an integer of 1 or more"),
+    "check": (is_text, "a string"),
 }
 
 
@@ -295,6 +316,13 @@ def candidate_problems(item):
     return ["candidates-present: candidates must name 1 or more candidate ids such as S-004"]
 
 
+def check_problems(item):
+    check = item["check"]
+    if check.strip() and check.strip() == check and "\n" not in check:
+        return []
+    return ["check-present: check must be 1 line that names the lint, guard row or horch rules check that enforces the lesson, or none"]
+
+
 def em_dash_problems(item):
     fields = sorted(name for name, value in item.items() if EM_DASH in json.dumps(value, ensure_ascii=False))
     return [f"no-em-dash: {name} holds an em dash" for name in fields]
@@ -313,6 +341,7 @@ def entry_from(item):
         good=item["good"].strip("\n"),
         language=item["language"],
         seen=item["seen"],
+        check=item["check"],
         runs=(fingerprint(item),),
     )
 
@@ -369,6 +398,7 @@ def entry_from_match(match):
         good=match["good"],
         language=match["language"],
         seen=int(match["seen"]),
+        check=match["check"],
         runs=tuple(match["runs"].split(",")),
     )
 

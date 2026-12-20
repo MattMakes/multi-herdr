@@ -10,7 +10,8 @@
       "language": "rust",
       "lanes": ["S"],
       "candidates": ["S-001"],
-      "seen": 1
+      "seen": 1,
+      "check": "none"
     },
     {
       "id": "no-flag-arguments",
@@ -22,7 +23,8 @@
       "language": "rust",
       "lanes": ["S"],
       "candidates": ["S-002"],
-      "seen": 1
+      "seen": 1,
+      "check": "none"
     },
     {
       "id": "return-early-on-errors",
@@ -34,7 +36,8 @@
       "language": "rust",
       "lanes": ["C"],
       "candidates": ["C-001"],
-      "seen": 1
+      "seen": 1,
+      "check": "none"
     }
   ]
 }

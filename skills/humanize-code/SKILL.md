@@ -139,7 +139,7 @@ LL check --lessons $WORK/lessons.json
 LL render --lessons $WORK/lessons.json > $WORK/lessons-preview.md
 ```
 
-Merge with `LL merge` into an `AGENTS.md` only when the operator or the ticket says so.
+Each lesson names in `check` the lint, guard row or `horch rules` check that enforces it, or `none`. Merge with `LL merge` into an `AGENTS.md` only when the operator or the ticket says so. By default `LL merge` takes only lessons with `seen` 2 or more; the operator flag `--include-seen-once` overrides it (a design choice, not a research result).
 
 Check: `LL check` exits 0, and each lesson names no file, function or type of the project.
 
