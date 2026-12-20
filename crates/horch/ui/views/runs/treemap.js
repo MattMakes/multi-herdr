@@ -8,7 +8,8 @@ const MIX_HEIGHT = 4;
 const QUIET_SHARE = 0.05;
 const CHAR_WIDTH = 6.2;
 const LABEL_PAD = 4;
-const LABEL_MIN_WIDTH = 36;
+const MAP_MAX_HEIGHT = 960;
+const MAP_HEIGHT_PER_ROOT = 32;
 const LABEL_MIN_HEIGHT = 16;
 const MIX_STATES = ['done', 'running', 'landing', 'queued', 'held', 'future', 'cancelled'];
 const LIVE_ORDER = ['held', 'running', 'landing', 'queued', 'future', 'done', 'cancelled'];
@@ -100,10 +101,31 @@ const hasHeader = (group, rect) => rect.h >= HEADER_MIN_HEIGHT;
 const bodyOf = (group, rect) => hasHeader(group, rect) ? { ...rect, y: rect.y + HEADER, h: rect.h - HEADER } : rect;
 const placedItem = ([item, rect]) => ({ item, rect });
 
+const relativeTo = (key, path) => path.startsWith(key) ? path.slice(key.length) : path;
+const isInnerSlash = (rest, cut) => cut > 0 && cut < rest.length - 1;
+function firstFolder(key, path) {
+  const rest = relativeTo(key, path);
+  const cut = rest.indexOf('/');
+  return isInnerSlash(rest, cut) ? `${key}${rest.slice(0, cut + 1)}` : path;
+}
+const clusterKey = (groupKey, item) => item.type === 'fold' ? `fold:${item.key}` : firstFolder(groupKey, item.box.path);
+
+const addToCluster = groupKey => (byKey, item) => byKey.set(clusterKey(groupKey, item), [...(byKey.get(clusterKey(groupKey, item)) ?? []), item]);
+const asCluster = ([key, items]) => ({ key, items });
+const clustersOf = group => [...sorted(group.items).reduce(addToCluster(group.key), new Map())].map(asCluster);
+
+const clusterWeight = cluster => total(cluster.items.map(areaWeight));
+const byClusterWeight = (left, right) => clusterWeight(right) - clusterWeight(left);
+
+function placeCluster([cluster, rect]) {
+  const boxes = squarify(cluster.items.map(areaWeight), rect);
+  return { cluster, rect, items: zip(cluster.items, boxes).map(placedItem) };
+}
+
 function placeGroup([group, rect]) {
-  const items = sorted(group.items);
-  const boxes = squarify(items.map(areaWeight), bodyOf(group, rect));
-  return { group, rect, header: hasHeader(group, rect), items: zip(items, boxes).map(placedItem) };
+  const clusters = clustersOf(group).sort(byClusterWeight);
+  const rects = squarify(clusters.map(clusterWeight), bodyOf(group, rect));
+  return { group, rect, header: hasHeader(group, rect), clusters: zip(clusters, rects).map(placeCluster) };
 }
 
 function placeGroups(groups, view) {
@@ -124,9 +146,26 @@ const FILLS = {
   plan: box => heatClass(box.wait_s, WAIT_STEPS)
 };
 
-const fits = rect => rect.w >= LABEL_MIN_WIDTH && rect.h >= LABEL_MIN_HEIGHT;
-const clipped = (text, width) => text.length * CHAR_WIDTH <= width ? text : `${text.slice(0, Math.max(1, Math.floor(width / CHAR_WIDTH) - 1))}…`;
-const label = (text, rect) => fits(rect) ? `<text class="rb-label-ink" x="${at(rect.x + LABEL_PAD)}" y="${at(rect.y + 12)}">${esc(clipped(text, rect.w - 2 * LABEL_PAD))}</text>` : '';
+const labelFits = (text, rect) => rect.h >= LABEL_MIN_HEIGHT && text.length * CHAR_WIDTH <= rect.w - 2 * LABEL_PAD;
+const labelMarkup = ({ text, rect }) => `<text class="rb-label-ink rb-map-label" x="${at(rect.x + LABEL_PAD)}" y="${at(rect.y + 12)}">${esc(text)}</text>`;
+const fittingLabel = (text, rect) => labelFits(text, rect) ? [{ text, rect }] : [];
+const itemText = item => item.type === 'fold' ? item.label : (item.box.label ?? item.box.path);
+const itemLabel = ({ item, rect }) => fittingLabel(itemText(item), rect);
+const allLabelsFit = placed => placed.items.every(entry => labelFits(itemText(entry.item), entry.rect));
+
+const folderParts = path => path.split('/').slice(0, -1);
+const mismatchAt = (left, right) => left.findIndex((part, index) => part !== right[index]);
+const sharedParts = (left, right) => mismatchAt(left, right) < 0 ? left : left.slice(0, mismatchAt(left, right));
+const itemPath = entry => entry.item.box.path;
+const commonFolder = placed => placed.items.map(itemPath).map(folderParts).reduce(sharedParts).map(part => `${part}/`).join('');
+const folderTexts = (groupKey, placed) => [commonFolder(placed), placed.cluster.key].map(folder => relativeTo(groupKey, folder)).filter(Boolean);
+const folderLabel = (groupKey, placed) => folderTexts(groupKey, placed).flatMap(text => fittingLabel(text, placed.rect)).slice(0, 1);
+const isFolderOfSmallBoxes = placed => placed.items.length > 1 && !allLabelsFit(placed);
+const clusterLabels = groupKey => placed => isFolderOfSmallBoxes(placed) ? folderLabel(groupKey, placed) : placed.items.flatMap(itemLabel);
+const headerLabel = placed => placed.header ? fittingLabel(placed.group.key, { ...placed.rect, h: HEADER }) : [];
+const groupLabels = placed => [...headerLabel(placed), ...placed.clusters.flatMap(clusterLabels(placed.group.key))];
+const isFirstOfItsText = (label, index, labels) => labels.findIndex(other => other.text === label.text) === index;
+const labelsMarkup = placedGroups => placedGroups.flatMap(groupLabels).filter(isFirstOfItsText).map(labelMarkup).join('');
 
 const mixEntry = (box, state) => [state, box.mix?.[state] ?? 0];
 const hasTasks = ([, count]) => count > 0;
@@ -151,20 +190,23 @@ const mixOf = (box, rect, look) => look.mix ? mixBar(box, rect) : '';
 
 const resourceBox = (box, rect, look) =>
   `<g data-action="run-dive" data-dive="file:${esc(box.path)}" tabindex="0" role="link" aria-label="${esc(boxText(box))}">`
-  + `<rect class="${boxClass(box, look)}" ${rectAttributes(rect)}/><title>${esc(boxText(box))}</title>${label(box.label ?? box.path, rect)}${mixOf(box, rect, look)}</g>`;
+  + `<rect class="${boxClass(box, look)}" ${rectAttributes(rect)}/><title>${esc(boxText(box))}</title>${mixOf(box, rect, look)}</g>`;
 
 const foldText = item => `Unfold ${item.key}: ${item.count} paths with no false wait`;
 const foldBox = (item, rect) =>
   `<g data-action="run-unfold" data-key="${esc(item.key)}" tabindex="0" role="button" aria-label="${esc(foldText(item))}">`
-  + `<rect class="rb-box-folded rb-unrecorded rb-hit rb-fill-heat0" ${rectAttributes(rect)} stroke-dasharray="4 3"/><title>${esc(foldText(item))}</title>${label(item.label, rect)}</g>`;
+  + `<rect class="rb-box-folded rb-unrecorded rb-hit rb-fill-heat0" ${rectAttributes(rect)} stroke-dasharray="4 3"/><title>${esc(foldText(item))}</title></g>`;
 
 const itemMarkup = look => ({ item, rect }) => item.type === 'fold' ? foldBox(item, rect) : resourceBox(item.box, rect, look);
-const headerMarkup = placed => placed.header ? label(placed.group.key, { ...placed.rect, h: HEADER }) : '';
 const groupFrame = rect => `<rect class="rb-lane-rule" fill="none" ${rectAttributes(rect)}/>`;
-const groupMarkup = look => placed => `${groupFrame(placed.rect)}${headerMarkup(placed)}${placed.items.map(itemMarkup(look)).join('')}`;
+const clusterFrame = placed => placed.items.length > 1 ? `<rect class="rb-cluster-rule" fill="none" ${rectAttributes(placed.rect)}/>` : '';
+const clusterMarkup = look => placed => `${placed.items.map(itemMarkup(look)).join('')}${clusterFrame(placed)}`;
+const groupMarkup = look => placed => `${groupFrame(placed.rect)}${placed.clusters.map(clusterMarkup(look)).join('')}`;
 
-const svg = (groups, height, look, name) =>
-  `<svg class="rb-svg" viewBox="0 0 ${WIDTH} ${height}" role="group" aria-label="${esc(name)}">${placeGroups(groups, { x: 0, y: 0, w: WIDTH, h: height }).map(groupMarkup(look)).join('')}</svg>`;
+function svg(groups, height, look, name) {
+  const placed = placeGroups(groups, { x: 0, y: 0, w: WIDTH, h: height });
+  return `<svg class="rb-svg" viewBox="0 0 ${WIDTH} ${height}" role="group" aria-label="${esc(name)}">${placed.map(groupMarkup(look)).join('')}${labelsMarkup(placed)}</svg>`;
+}
 
 const swatch = (fillClass, text) => `<span><svg width="10" height="10" aria-hidden="true"><rect width="10" height="10" class="${fillClass}"/></svg>${esc(text)}</span>`;
 const heatLegend = texts => texts.map((text, index) => swatch(`rb-fill-heat${index}`, text)).join('');
@@ -190,12 +232,14 @@ export function foldedMap(part) {
   return picture('Resource map · false-wait heat, quiet folders folded', 'plan', withGroups(groups, draw));
 }
 
+const boxCount = groups => total(groups.map(group => group.boxes.length));
+const mapHeight = groups => Math.min(MAP_MAX_HEIGHT, Math.max(HEIGHTS.map, Math.round(Math.sqrt(boxCount(groups)) * MAP_HEIGHT_PER_ROOT)));
 const fullGroupsOf = part => part.mapData?.treemap ?? groupsOf(part);
 
 function render(part) {
   const groups = fullGroupsOf(part);
   const mode = part.state.mode;
-  const draw = () => svg(groups.map(openGroup), HEIGHTS.map, mapLook(mode), MAP_TITLES[mode] ?? MAP_TITLES.plan);
+  const draw = () => svg(groups.map(openGroup), mapHeight(groups), mapLook(mode), MAP_TITLES[mode] ?? MAP_TITLES.plan);
   return picture(MAP_TITLES[mode] ?? MAP_TITLES.plan, mode, withGroups(groups, draw));
 }
 

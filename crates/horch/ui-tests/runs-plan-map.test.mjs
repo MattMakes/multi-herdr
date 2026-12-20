@@ -276,7 +276,7 @@ test('the Triage Map of the real board colours a box by the share of its tasks w
 
 test('a Map box of the real board shows its short label and keeps the full path in its tooltip', () => {
   const core = boxOf(realMapHtml('plan'), 'src/core.rs');
-  assert.match(core, /<text[^>]*>core\.rs<\/text>/);
+  assert.match(realMapHtml('plan'), /<text[^>]*>core\.rs<\/text>/);
   assert.match(core, /<title>src\/core\.rs: /);
 });
 
@@ -358,4 +358,36 @@ test('the Map tab renders the real JSON of the map route with every resource box
   const paths = map.treemap.flatMap(boxPaths);
   assert.ok(paths.length > 0);
   paths.forEach(assertHasBox.bind(null, html));
+});
+
+const skillBox = (name, file) => box(`skills/${name}/${file}`, { label: `${name}/${file}`, weight: 2 });
+const SKILL_NAMES = Array.from({ length: 40 }, (_, index) => `sk${index}`);
+const skillFiles = name => [skillBox(name, 'SKILL.md'), skillBox(name, 'graph/logic.yaml'), skillBox(name, 'references/')];
+const LARGE_MAP = [
+  { key: 'skills/', boxes: SKILL_NAMES.flatMap(skillFiles) },
+  { key: 'crates/', boxes: [box('crates/horch/src/telemetry/a.rs', { label: 'telemetry/query/run_board/alpha_part.rs', weight: 12 }), box('crates/horch/src/telemetry/b.rs', { label: 'telemetry/query/run_board/beta_part.rs', weight: 12 })] }
+];
+const largeMapHtml = () => treemap.render(withMap(partOf({ board: 'map' }), LARGE_MAP), {});
+const drawnLabels = html => [...html.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(match => match[1]);
+
+const PART_NAMES = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota', 'kappa', 'lambda', 'mu'];
+const partBox = name => box(`crates/horch/src/telemetry/query/run_board/${name}_part.rs`, { label: `telemetry/query/run_board/${name}_part.rs` });
+const NARROW_MAP = [{ key: 'crates/', boxes: PART_NAMES.map(partBox) }];
+const narrowMapHtml = () => treemap.render(withMap(partOf({ board: 'map' }), NARROW_MAP), {});
+
+test('the full Map draws no cut label', () => {
+  const labels = [...drawnLabels(largeMapHtml()), ...drawnLabels(narrowMapHtml())];
+  assert.ok(labels.length > 0);
+  assert.deepEqual(labels.filter(text => text.endsWith('…')), []);
+});
+
+test('the full Map draws no 2 labels with the same text', () => {
+  const labels = drawnLabels(narrowMapHtml());
+  assert.deepEqual(labels.filter((text, index) => labels.indexOf(text) !== index), []);
+});
+
+test('the full Map groups the small boxes of 1 folder under that folder label', () => {
+  const html = largeMapHtml();
+  assert.ok(drawnLabels(html).some(text => SKILL_NAMES.some(name => text === `${name}/`)));
+  SKILL_NAMES.flatMap(skillFiles).forEach(item => assertHasBox(html, item.path));
 });

@@ -202,6 +202,8 @@
 .rb-edge-chain { stroke: var(--accent); stroke-width: 1.6 }
 .rb-edge-false { stroke: var(--rb-w-own); stroke-dasharray: 3 2 }
 .rb-lane-rule { stroke: var(--rule); stroke-width: 1 }
+.rb-cluster-rule { stroke: var(--rb-line-strong); stroke-width: 1; pointer-events: none }
+.rb-svg .rb-map-label { pointer-events: none; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round }
 .rb-box { stroke: var(--bg); stroke-width: 1 }
 .rb-box-folded { opacity: .4 }
 .rb-box-god { stroke: var(--exhausted); stroke-width: 1.5; stroke-dasharray: 4 3 }
