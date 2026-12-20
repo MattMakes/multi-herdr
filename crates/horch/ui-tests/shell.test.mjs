@@ -108,8 +108,10 @@ test('the decoder drops an unknown view, key, range and a reversed custom range'
   assert.equal(decoded.custom, null);
 });
 
+const viewName = ([, name]) => name;
+
 test('the navigation bar lists every view in order', () => {
-  assert.deepEqual(state.VIEWS.map(([, name]) => name), ['Overview', 'Journal', 'Agents', 'Pools', 'Teammates', 'Sessions', 'Explore', 'System', 'Skill Graph']);
+  assert.deepEqual(state.VIEWS.map(viewName),['Overview', 'Journal', 'Agents', 'Pools', 'Teammates', 'Sessions', 'Explore', 'System', 'Skill Graph']);
   assert.equal(state.decode('?view=skill-graph').view, 'skill-graph');
   assert.equal(state.decode('?view=journal').view, 'journal');
 });

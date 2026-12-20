@@ -87,29 +87,30 @@ const flightLine = text => `<p class="flight-line" data-tip="${esc(dash(text))}"
 const flightHead = (kind, harness) => `<div class="flight-head"><span class="meta">${esc(kind)}</span>${badge(dash(harness))}</div>`;
 
 const taskLabel = entry => [entry.task_id, entry.title].filter(Boolean).join(' ');
-const fleetCard = (entry, data) => `<article class="flight-card">${flightHead('Fleet task', entry.harness)}` +
-  `<h3>${openButton(fleetRecord(entry, data), taskLabel(entry), esc(taskLabel(entry)))}</h3>` +
+const fleetCard = (entry, i, scope) => `<article class="flight-card">${flightHead('Fleet task', entry.harness)}` +
+  `<h3>${openButton(fleetRecord(entry, scope.data), taskLabel(entry), esc(taskLabel(entry)))}</h3>` +
   `<p class="meta">${esc(dash(entry.role))}</p>${liveFacts(entry.started_at, entry.live)}${flightLine(entry.live?.progress_line)}</article>`;
 
-const operatorCard = (entry, data, names) => `<article class="flight-card">${flightHead('Operator session', entry.harness)}` +
-  `<h3>${openButton(operatorRecord(entry, data), entry.session_id, esc(dash(names.get(entry.project) ?? entry.project)))}</h3>` +
+const projectLabel = (project, names) => names.get(project) ?? project;
+const operatorCard = (entry, i, scope) => `<article class="flight-card">${flightHead('Operator session', entry.harness)}` +
+  `<h3>${openButton(operatorRecord(entry, scope.data), entry.session_id, esc(dash(projectLabel(entry.project, scope.names))))}</h3>` +
   `<p class="meta">${esc(entry.session_id)}</p>${liveFacts(entry.started_at, entry.live)}${flightLine(entry.live?.prompt_line)}</article>`;
 
-function flightSection(data, names) {
-  const cards = [...openFleet(data.day).map(entry => fleetCard(entry, data)), ...openOperator(data.day).map(entry => operatorCard(entry, data, names))];
-  const body = cards.length ? `<div class="flight-grid">${cards.join('')}</div>` : emptyState('Nothing is in flight.');
-  return `<section class="card" data-part="flight">${head('In Flight', 'Open fleet tasks and operator sessions · ages update live')}${body}</section>`;
-}
+const flightBody = cards => cards ? `<div class="flight-grid">${cards}</div>` : emptyState('Nothing is in flight.');
+const flightCards = scope => join(openFleet(scope.data.day), fleetCard, scope) + join(openOperator(scope.data.day), operatorCard, scope);
+const flightSection = scope =>
+  `<section class="card" data-part="flight">${head('In Flight', 'Open fleet tasks and operator sessions · ages update live')}${flightBody(flightCards(scope))}</section>`;
 
 const rowOpen = record => record ? rowSession(record) : '';
+const headCell = text => `<th>${esc(text)}</th>`;
 const tableOf = (label, headings, rows) =>
-  `<div class="table-scroll journal-table" aria-label="${esc(label)}"><table><thead><tr>${headings.map(text => `<th>${esc(text)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  `<div class="table-scroll journal-table" aria-label="${esc(label)}"><table><thead><tr>${join(headings, headCell)}</tr></thead><tbody>${rows}</tbody></table></div>`;
 
 const TASK_HEADINGS = ['Task', 'Title', 'Role', 'Harness', 'Start', 'End', 'Status', 'Summary'];
-const taskRow = (entry, data) => `<tr ${rowOpen(fleetRecord(entry, data))}><td>${esc(dash(entry.task_id))}</td><td>${clipped(entry.title, ' clip-wide')}</td>` +
+const taskRow = (entry, i, data) => `<tr ${rowOpen(fleetRecord(entry, data))}><td>${esc(dash(entry.task_id))}</td><td>${clipped(entry.title, ' clip-wide')}</td>` +
   `<td>${clipped(entry.role)}</td><td>${esc(dash(entry.harness))}</td><td>${esc(clockOf(entry.started_at, data.day))}</td>` +
   `<td>${esc(untilOf(entry, data.day))}</td><td>${esc(dash(entry.status))}</td><td>${clipped(entry.summary, ' clip-wide')}</td></tr>`;
-const taskTable = (tasks, data) => tableOf('fleet tasks table', TASK_HEADINGS, tasks.map(entry => taskRow(entry, data)).join(''));
+const taskTable = (tasks, data) => tableOf('fleet tasks table', TASK_HEADINGS, join(tasks, taskRow, data));
 
 const counted = (count, word) => `${integer(count)} ${word}${count === 1 ? '' : 's'}`;
 const isWebUrl = text => /^https?:\/\//.test(text ?? '');
@@ -117,40 +118,38 @@ const prLink = url => isWebUrl(url) ? ` · <a href="${esc(url)}" rel="noreferrer
 const runMeta = (run, names) => `<p class="meta run-meta">${esc(names.get(run.project) ?? run.project)} · ${esc(dash(run.branch))}${prLink(run.pr_url)}</p>`;
 const openAttr = (id, closed) => closed.has(id) ? '' : ' open';
 
-const runCard = (run, data, ctx) => `<details class="card run-card"${openAttr(run.run_id, ctx.closed)} data-run="${esc(run.run_id)}">` +
+const runCard = (run, i, scope) => `<details class="card run-card"${openAttr(run.run_id, scope.closed)} data-run="${esc(run.run_id)}">` +
   `<summary><h3>${esc(run.title || run.slug)}</h3>${badge(run.status)}<span class="meta">${esc(counted(run.tasks.length, 'task'))}</span></summary>` +
-  `${runMeta(run, ctx.names)}${taskTable(run.tasks, data)}</details>`;
+  `${runMeta(run, scope.names)}${taskTable(run.tasks, scope.data)}</details>`;
 
-const standaloneCard = (data, ctx) => data.day.standalone.length ? `<details class="card run-card"${openAttr('standalone', ctx.closed)} data-run="standalone">` +
-  `<summary><h3>Standalone sessions</h3><span class="meta">${esc(counted(data.day.standalone.length, 'session'))}</span></summary>${taskTable(data.day.standalone, data)}</details>` : '';
+const standaloneDetails = (entries, scope) => `<details class="card run-card"${openAttr('standalone', scope.closed)} data-run="standalone">` +
+  `<summary><h3>Standalone sessions</h3><span class="meta">${esc(counted(entries.length, 'session'))}</span></summary>${taskTable(entries, scope.data)}</details>`;
+const standaloneCard = scope => scope.data.day.standalone.length ? standaloneDetails(scope.data.day.standalone, scope) : '';
 
-function runsSection(data, ctx) {
-  const cards = data.day.runs.map(run => runCard(run, data, ctx)).join('') + standaloneCard(data, ctx);
-  return `<section class="stack" data-part="runs">${head('Fleet Runs', 'Each run with its tasks · open a row for its session')}${cards || emptyState('No fleet runs on this day.')}</section>`;
-}
+const runCards = scope => join(scope.data.day.runs, runCard, scope) + standaloneCard(scope);
+const runsSection = scope =>
+  `<section class="stack" data-part="runs">${head('Fleet Runs', 'Each run with its tasks · open a row for its session')}${runCards(scope) || emptyState('No fleet runs on this day.')}</section>`;
 
 const summaryMark = source => SUMMARY_MARKS[source] ? ` <span class="summary-mark" ${tipAttrs(SUMMARY_MARKS[source][1])}>${esc(SUMMARY_MARKS[source][0])}</span>` : '';
 const sessionCell = (entry, record) => record ? shortId(entry.session_id) : `${shortId(entry.session_id)} <span class="meta" ${tipAttrs(NO_RECORD)}>no record</span>`;
 
 const OPERATOR_HEADINGS = ['Harness', 'Project', 'Start', 'End', 'Session', 'Summary'];
-const operatorRow = (entry, data, names) => `<tr ${rowOpen(operatorRecord(entry, data))}><td>${badge(entry.harness)}</td>` +
-  `<td>${clipped(names.get(entry.project) ?? entry.project, ' clip-wide')}</td><td>${esc(clockOf(entry.started_at, data.day))}</td><td>${esc(untilOf(entry, data.day))}</td>` +
+const operatorRow = (entry, i, { data, names }) => `<tr ${rowOpen(operatorRecord(entry, data))}><td>${badge(entry.harness)}</td>` +
+  `<td>${clipped(projectLabel(entry.project, names), ' clip-wide')}</td><td>${esc(clockOf(entry.started_at, data.day))}</td><td>${esc(untilOf(entry, data.day))}</td>` +
   `<td>${sessionCell(entry, operatorRecord(entry, data))}</td><td class="summary-cell">${clipped(entry.summary, ' clip-wide')}${summaryMark(entry.summary_source)}</td></tr>`;
 
-function operatorSection(data, names) {
-  const rows = data.day.operator.map(entry => operatorRow(entry, data, names)).join('');
-  const body = rows ? tableOf('operator sessions table', OPERATOR_HEADINGS, rows) : emptyState('No operator sessions on this day.');
-  return `<section class="card" data-part="operator">${head('Operator Sessions', 'Sessions you ran yourself · a mark shows a first prompt in place of a summary')}${body}</section>`;
-}
+const operatorBody = rows => rows ? tableOf('operator sessions table', OPERATOR_HEADINGS, rows) : emptyState('No operator sessions on this day.');
+const operatorSection = scope =>
+  `<section class="card" data-part="operator">${head('Operator Sessions', 'Sessions you ran yourself · a mark shows a first prompt in place of a summary')}${operatorBody(join(scope.data.day.operator, operatorRow, scope))}</section>`;
 
 const knownProjects = ctx => ctx.snapshot?.filter_options?.projects ?? [];
-const dayProjects = day => [...day.runs.map(run => run.project), ...day.operator.map(entry => entry.project)].filter(Boolean);
+const projectOf = item => item.project;
+const dayProjects = day => [...day.runs.map(projectOf), ...day.operator.map(projectOf)].filter(Boolean);
 const namesOf = (ctx, day) => projectNames([...knownProjects(ctx), ...dayProjects(day)]);
 
-const bodyHtml = (data, ctx, closed = new Set()) => {
-  const names = namesOf(ctx, data.day);
-  return [summaryStrip(data.day), flightSection(data, names), runsSection(data, { closed, names }), operatorSection(data, names)].join('');
-};
+const scopeOf = (data, ctx, closed) => ({ data, closed, names: namesOf(ctx, data.day) });
+const sections = scope => [summaryStrip(scope.data.day), flightSection(scope), runsSection(scope), operatorSection(scope)].join('');
+const bodyHtml = (data, ctx, closed = new Set()) => sections(scopeOf(data, ctx, closed));
 
 const nextAttr = day => isToday(day) ? ' disabled' : '';
 const dayBar = day => `<div class="day-bar" data-part="day-bar" role="group" aria-label="Journal day">` +
@@ -181,9 +180,11 @@ function paintBody(root, data, ctx) {
   refocus(body, focused);
 }
 
+const isTyping = (root, input) => root.ownerDocument?.activeElement === input;
+
 function paintBar(root, day) {
   const input = root.querySelector('#journal-day');
-  if (root.ownerDocument?.activeElement !== input) input.value = day.date;
+  input.value = isTyping(root, input) ? input.value : day.date;
   root.querySelector('#journal-next').disabled = isToday(day);
 }
 
@@ -203,27 +204,28 @@ function begin(store) {
 
 const settle = promise => promise.then(data => ({ data }), error => ({ error }));
 
-async function request(store, ctx, root, onError) {
+const deliver = (store, plan, outcome) => outcome.error ? plan.onError(outcome.error) : paint(store, plan.root, outcome.data, plan.ctx);
+
+async function request(store, plan) {
   const seq = begin(store);
-  const outcome = await settle(fetchDay(ctx, store.day, store.controller.signal));
+  const outcome = await settle(fetchDay(plan.ctx, store.day, store.controller.signal));
   store.inflight -= 1;
-  if (seq !== store.seq) return;
-  if (outcome.error) return onError(outcome.error);
-  paint(store, root, outcome.data, ctx);
+  return seq === store.seq ? deliver(store, plan, outcome) : undefined;
+}
+
+function restoreDay(store, ctx, previous, error) {
+  store.day = previous;
+  ctx.toast(`Journal failed: ${error.message}`);
 }
 
 function change(store, ctx, element, day) {
-  const previous = store.day;
+  const onError = restoreDay.bind(null, store, ctx, store.day);
   store.day = day;
-  const failed = error => {
-    store.day = previous;
-    ctx.toast(`Journal failed: ${error.message}`);
-  };
-  return request(store, ctx, element.closest('#view'), failed);
+  return request(store, { ctx, root: element.closest('#view'), onError });
 }
 
 const ignore = () => {};
-const live = (store, ctx, root) => store.data && !store.inflight ? request(store, ctx, root, ignore) : undefined;
+const live = (store, ctx, root) => store.data && !store.inflight ? request(store, { ctx, root, onError: ignore }) : undefined;
 
 const shiftDay = (date, step) => new Date(Date.parse(`${date}T00:00:00Z`) + step * DAY).toISOString().slice(0, 10);
 const shownDay = store => store.data?.day.date ?? store.day;
