@@ -6,7 +6,7 @@
 - `python3 -I lanes/complexity/complexity_lane.py doctor [--analyser <dir>]`
 - Run from inside the git work tree. Paths in the output are relative to the git root (the nearest folder above the working folder that holds `.git`).
 - Analyser folder, first match wins: `--analyser <dir>`, `HUMANIZE_CODE_ANALYSER`, then `complexity-sweep/` next to `horch` on `PATH`. The lane runs `node <dir>/code/cli/dist/index.js --format json --threshold-action none`.
-- Config: `--config` applies to every file. Without it, each file uses its nearest config, as `horch ledger complexity` does: walk up from the file's folder to the git root, take the first of `package.json` (only with a `static-analysis` field), `.static-analysisrc[.json|.yaml|.yml|.js|.ts|.cjs|.mjs]`, `.config/static-analysisrc[...]`, `static-analysis.config.[js|ts|cjs|mjs]`. Files group by config, 1 analyser run per group.
+- Config: `--config` applies to every file. Without it, each file uses its nearest config, as `horch ledger complexity` does: walk up from the file's folder to the git root, take the first of `package.json` (only when its text holds `"static-analysis"`), `.static-analysisrc[.json|.yaml|.yml|.js|.ts|.cjs|.mjs]`, `.config/static-analysisrc[...]`, `static-analysis.config.[js|ts|cjs|mjs]`. Files group by config, 1 analyser run per group.
 
 ## Output
 
@@ -15,9 +15,10 @@
 ## Exit codes
 
 - 0: report written.
-- 1: the analyser failed (non-zero exit or no JSON); stderr has its first line. Unknown metric id also exits 1.
+- 1: the analyser exited non-zero; stderr has its first stderr line. An unknown metric id also exits 1.
 - 2: usage error, a file outside the git root, or no git root.
-- 3: `node` or the analyser folder is absent; 1 line names what.
+- 3: `node` or the analyser folder is absent; 1 stderr line names what. `doctor` prints `ok: <node> <cli>` and exits 0 otherwise.
+- Every error message is 1 line on stderr that starts `complexity_lane:`.
 
 ## Lane rules (from improve-code-quality)
 
