@@ -98,7 +98,8 @@ const areaWeight = item => Math.sqrt(item.weight);
 const groupWeight = group => total(group.items.map(areaWeight));
 const byGroupWeight = (left, right) => groupWeight(right) - groupWeight(left);
 const hasHeader = (group, rect) => rect.h >= HEADER_MIN_HEIGHT;
-const bodyOf = (group, rect) => hasHeader(group, rect) ? { ...rect, y: rect.y + HEADER, h: rect.h - HEADER } : rect;
+const belowHeader = rect => ({ ...rect, y: rect.y + HEADER, h: rect.h - HEADER });
+const bodyOf = (group, rect) => hasHeader(group, rect) ? belowHeader(rect) : rect;
 const placedItem = ([item, rect]) => ({ item, rect });
 
 const relativeTo = (key, path) => path.startsWith(key) ? path.slice(key.length) : path;
@@ -117,15 +118,26 @@ const clustersOf = group => [...sorted(group.items).reduce(addToCluster(group.ke
 const clusterWeight = cluster => total(cluster.items.map(areaWeight));
 const byClusterWeight = (left, right) => clusterWeight(right) - clusterWeight(left);
 
-function placeCluster([cluster, rect]) {
-  const boxes = squarify(cluster.items.map(areaWeight), rect);
-  return { cluster, rect, items: zip(cluster.items, boxes).map(placedItem) };
-}
+const folderParts = path => path.split('/').slice(0, -1);
+const mismatchAt = (left, right) => left.findIndex((part, index) => part !== right[index]);
+const sharedParts = (left, right) => mismatchAt(left, right) < 0 ? left : left.slice(0, mismatchAt(left, right));
+const itemPath = item => item.box.path;
+const commonFolder = cluster => cluster.items.map(itemPath).map(folderParts).reduce(sharedParts).map(part => `${part}/`).join('');
+const folderTexts = (groupKey, cluster) => [commonFolder(cluster), cluster.key].map(folder => relativeTo(groupKey, folder)).filter(Boolean);
+const folderText = (groupKey, cluster, rect) => cluster.items.length > 1 ? folderTexts(groupKey, cluster).find(text => labelFits(text, rect)) ?? '' : '';
+const hasFolderHeader = (folder, rect) => Boolean(folder) && rect.h >= HEADER_MIN_HEIGHT;
+
+const placeCluster = groupKey => ([cluster, rect]) => {
+  const folder = folderText(groupKey, cluster, rect);
+  const header = hasFolderHeader(folder, rect);
+  const boxes = squarify(cluster.items.map(areaWeight), header ? belowHeader(rect) : rect);
+  return { cluster, rect, folder, header, items: zip(cluster.items, boxes).map(placedItem) };
+};
 
 function placeGroup([group, rect]) {
   const clusters = clustersOf(group).sort(byClusterWeight);
   const rects = squarify(clusters.map(clusterWeight), bodyOf(group, rect));
-  return { group, rect, header: hasHeader(group, rect), clusters: zip(clusters, rects).map(placeCluster) };
+  return { group, rect, header: hasHeader(group, rect), clusters: zip(clusters, rects).map(placeCluster(group.key)) };
 }
 
 function placeGroups(groups, view) {
@@ -153,17 +165,16 @@ const itemText = item => item.type === 'fold' ? item.label : (item.box.label ?? 
 const itemLabel = ({ item, rect }) => fittingLabel(itemText(item), rect);
 const allLabelsFit = placed => placed.items.every(entry => labelFits(itemText(entry.item), entry.rect));
 
-const folderParts = path => path.split('/').slice(0, -1);
-const mismatchAt = (left, right) => left.findIndex((part, index) => part !== right[index]);
-const sharedParts = (left, right) => mismatchAt(left, right) < 0 ? left : left.slice(0, mismatchAt(left, right));
-const itemPath = entry => entry.item.box.path;
-const commonFolder = placed => placed.items.map(itemPath).map(folderParts).reduce(sharedParts).map(part => `${part}/`).join('');
-const folderTexts = (groupKey, placed) => [commonFolder(placed), placed.cluster.key].map(folder => relativeTo(groupKey, folder)).filter(Boolean);
-const folderLabel = (groupKey, placed) => folderTexts(groupKey, placed).flatMap(text => fittingLabel(text, placed.rect)).slice(0, 1);
+const folderLabel = placed => placed.folder ? [{ text: placed.folder, rect: placed.rect }] : [];
 const isFolderOfSmallBoxes = placed => placed.items.length > 1 && !allLabelsFit(placed);
-const clusterLabels = groupKey => placed => isFolderOfSmallBoxes(placed) ? folderLabel(groupKey, placed) : placed.items.flatMap(itemLabel);
+const CLUSTER_LABELS = [
+  [placed => placed.header, placed => [...folderLabel(placed), ...placed.items.flatMap(itemLabel)]],
+  [isFolderOfSmallBoxes, folderLabel],
+  [() => true, placed => placed.items.flatMap(itemLabel)]
+];
+const clusterLabels = placed => CLUSTER_LABELS.find(([applies]) => applies(placed))[1](placed);
 const headerLabel = placed => placed.header ? fittingLabel(placed.group.key, { ...placed.rect, h: HEADER }) : [];
-const groupLabels = placed => [...headerLabel(placed), ...placed.clusters.flatMap(clusterLabels(placed.group.key))];
+const groupLabels = placed => [...headerLabel(placed), ...placed.clusters.flatMap(clusterLabels)];
 const isFirstOfItsText = (label, index, labels) => labels.findIndex(other => other.text === label.text) === index;
 const labelsMarkup = placedGroups => placedGroups.flatMap(groupLabels).filter(isFirstOfItsText).map(labelMarkup).join('');
 

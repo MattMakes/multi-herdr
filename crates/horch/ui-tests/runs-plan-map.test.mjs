@@ -391,3 +391,13 @@ test('the full Map groups the small boxes of 1 folder under that folder label', 
   assert.ok(drawnLabels(html).some(text => SKILL_NAMES.some(name => text === `${name}/`)));
   SKILL_NAMES.flatMap(skillFiles).forEach(item => assertHasBox(html, item.path));
 });
+
+const shortBox = name => box(`crates/horch/ui/${name}.js`, { label: `${name}.js`, weight: 6 });
+const SHORT_NAMES = ['app', 'api', 'state', 'tables', 'charts', 'dialogs'];
+const tallClusterHtml = () => treemap.render(withMap(partOf({ board: 'map' }), [{ key: 'crates/', boxes: [...SHORT_NAMES.map(shortBox), box('crates/horch/ui/a_very_long_file_name_that_never_fits_anywhere.js', { weight: 1 })] }]), {});
+
+test('a tall folder keeps its own label and the labels of the boxes that fit below it', () => {
+  const labels = drawnLabels(tallClusterHtml());
+  assert.ok(labels.includes('horch/ui/'), labels.join(','));
+  SHORT_NAMES.forEach(name => assert.ok(labels.includes(`${name}.js`), labels.join(',')));
+});
