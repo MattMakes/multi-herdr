@@ -2695,6 +2695,11 @@
       "verbatim": false
     },
     {
+      "name": "ui-refine",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "ui-taste",
       "copied_files": [
         "SKILL.md",

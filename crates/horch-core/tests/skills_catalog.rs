@@ -138,6 +138,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "ue-build-verify",
     "ue-editor-scripting",
     "ui-prop-tester",
+    "ui-refine",
     "video-art-motion",
     "video-audio",
     "video-capture",
