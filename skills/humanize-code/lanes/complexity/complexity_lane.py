@@ -4,6 +4,8 @@ import os
 import shutil
 import subprocess
 import sys
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 
 CLI = Path("code/cli/dist/index.js")
@@ -51,44 +53,36 @@ FIRST_STRATEGY = {
 }
 
 
-class LaneError(Exception):
-    def __init__(self, exit_code, message):
-        super().__init__(message)
-        self.exit_code = exit_code
-
-
 def main(argv):
     args = parse_arguments(argv)
-    try:
-        return args.command(args)
-    except LaneError as error:
-        print(f"complexity_lane: {error}", file=sys.stderr)
-        return error.exit_code
+    return args.command(args)
 
 
 def parse_arguments(argv):
     parser = argparse.ArgumentParser(prog="complexity_lane.py")
     commands = parser.add_subparsers(required=True)
+    add_analyze_command(commands)
+    add_doctor_command(commands)
+    return parser.parse_args(argv)
+
+
+def add_analyze_command(commands):
     analyze_parser = commands.add_parser("analyze")
     analyze_parser.add_argument("--file", action="append", required=True)
     analyze_parser.add_argument("--out", required=True)
     analyze_parser.add_argument("--config")
     analyze_parser.add_argument("--analyser")
     analyze_parser.set_defaults(command=analyze)
+
+
+def add_doctor_command(commands):
     doctor_parser = commands.add_parser("doctor")
     doctor_parser.add_argument("--analyser")
     doctor_parser.set_defaults(command=doctor)
-    return parser.parse_args(argv)
 
 
 def analyze(args):
-    root = git_root(Path.cwd().resolve())
-    files = [relative_to_root(root, Path(name)) for name in args.file]
-    command = analyser_command(args.analyser)
-    violations = []
-    for config, group in config_groups(root, files, args.config):
-        violations += run_analyser(command, root, group, config)
-    candidates = numbered(sorted((candidate(root, v) for v in violations), key=sort_key))
+    candidates = lane_candidates(args)
     report = {"lane": "C", "candidates": candidates}
     Path(args.out).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     errors = sum(c["evidence"]["severity"] == "error" for c in candidates)
@@ -97,97 +91,95 @@ def analyze(args):
 
 
 def doctor(args):
-    missing = absent_parts(args.analyser)
-    if missing:
-        print("missing: " + "; ".join(missing))
-        return 3
-    print(f"ok: node {shutil.which('node')}, analyser {analyser_folder(args.analyser)}")
+    print("ok: " + " ".join(analyser_command(args.analyser)))
     return 0
 
 
-def absent_parts(flag):
-    missing = [] if shutil.which("node") else ["node on PATH"]
-    folder = analyser_folder(flag)
-    if folder is None:
-        missing.append("analyser folder: no --analyser, no HUMANIZE_CODE_ANALYSER and no horch on PATH")
-    elif not (folder / CLI).is_file():
-        missing.append(f"analyser folder: {folder} holds no {CLI}")
-    return missing
+def lane_candidates(args):
+    root = git_root(Path.cwd().resolve())
+    files = [relative_to_root(root, Path(name)) for name in args.file]
+    command = analyser_command(args.analyser)
+    groups = [(str(Path(args.config).resolve()), files)] if args.config else grouped_by_nearest_config(root, files)
+    violations = [v for config, group in groups for v in run_analyser(command, root, group, config)]
+    return numbered(sorted((candidate(root, v) for v in violations), key=sort_key))
 
 
-def analyser_folder(flag):
-    chosen = flag or os.environ.get("HUMANIZE_CODE_ANALYSER")
-    if chosen:
-        return Path(chosen)
-    horch = shutil.which("horch")
-    return Path(horch).parent / "complexity-sweep" if horch else None
+def fail(exit_code, message):
+    print(f"complexity_lane: {message}", file=sys.stderr)
+    raise SystemExit(exit_code)
 
 
 def analyser_command(flag):
     missing = absent_parts(flag)
     if missing:
-        raise LaneError(3, "missing: " + "; ".join(missing))
+        fail(3, "missing: " + "; ".join(missing))
     return [shutil.which("node"), str(analyser_folder(flag).resolve() / CLI)]
 
 
+def absent_parts(flag):
+    folder = analyser_folder(flag)
+    node = [] if shutil.which("node") else ["node on PATH"]
+    return node + absent_analyser(folder)
+
+
+def absent_analyser(folder):
+    if folder is None:
+        return ["analyser folder: no --analyser, no HUMANIZE_CODE_ANALYSER and no horch on PATH"]
+    return [] if (folder / CLI).is_file() else [f"analyser folder: {folder} holds no {CLI}"]
+
+
+def analyser_folder(flag):
+    chosen = flag or os.environ.get("HUMANIZE_CODE_ANALYSER")
+    horch = shutil.which("horch")
+    if chosen:
+        return Path(chosen)
+    return Path(horch).parent / "complexity-sweep" if horch else None
+
+
 def git_root(folder):
-    for candidate_root in (folder, *folder.parents):
-        if (candidate_root / ".git").exists():
-            return candidate_root
-    raise LaneError(2, f"{folder} is not inside a git work tree")
+    root = next((f for f in (folder, *folder.parents) if (f / ".git").exists()), None)
+    if root is None:
+        fail(2, f"{folder} is not inside a git work tree")
+    return root
 
 
 def relative_to_root(root, path):
     absolute = path.resolve()
     if not absolute.is_relative_to(root):
-        raise LaneError(2, f"{path} is outside the git root {root}")
+        fail(2, f"{path} is outside the git root {root}")
     return absolute.relative_to(root)
 
 
-def config_groups(root, files, explicit_config):
-    if explicit_config:
-        return [(Path(explicit_config).resolve(), files)]
-    groups = {}
-    for file in files:
-        groups.setdefault(nearest_config(root, file), []).append(file)
-    return sorted(groups.items(), key=lambda item: str(item[0]))
+def grouped_by_nearest_config(root, files):
+    pairs = sorted((nearest_config(root, file), file) for file in files)
+    return [(config, [file for _, file in group]) for config, group in groupby(pairs, key=itemgetter(0))]
 
 
 def nearest_config(root, file):
-    for folder in (root / file).parents:
-        found = config_in(folder)
-        if found or folder == root:
-            return found
-    return None
+    folders = [folder for folder in (root / file).parents if folder.is_relative_to(root)]
+    return next((config for config in map(config_in, folders) if config), "")
 
 
 def config_in(folder):
-    for name in CONFIG_SEARCH_PLACES:
-        path = folder / name
-        if path.is_file() and (name != "package.json" or names_static_analysis(path)):
-            return path
-    return None
+    places = (folder / name for name in CONFIG_SEARCH_PLACES)
+    return next((str(path) for path in places if is_config(path)), "")
 
 
-def names_static_analysis(package_json):
-    try:
-        return "static-analysis" in json.loads(package_json.read_text())
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return False
+def is_config(path):
+    return path.is_file() and (path.name != "package.json" or '"static-analysis"' in path.read_text())
 
 
 def run_analyser(command, root, files, config):
-    config_flag = ["--config", str(config)] if config else []
+    config_flag = ["--config", config] if config else []
     argv = [*command, "--format", "json", "--threshold-action", "none", *config_flag, *map(str, files)]
     done = subprocess.run(argv, cwd=root, capture_output=True, text=True)
-    if NO_SOURCES in done.stderr:
-        return []
+    return [] if NO_SOURCES in done.stderr else violations_of(done)
+
+
+def violations_of(done):
     if done.returncode != 0:
-        raise LaneError(1, f"the analyser exited {done.returncode}: {first_line(done.stderr)}")
-    try:
-        return json.loads(done.stdout)["violations"]
-    except (json.JSONDecodeError, KeyError):
-        raise LaneError(1, f"the analyser printed no JSON report: {first_line(done.stderr)}") from None
+        fail(1, f"the analyser exited {done.returncode}: {first_line(done.stderr)}")
+    return json.loads(done.stdout)["violations"]
 
 
 def first_line(text):
@@ -196,9 +188,6 @@ def first_line(text):
 
 
 def candidate(root, violation):
-    metric = violation["metric"]
-    if metric not in FIRST_STRATEGY:
-        raise LaneError(1, f"the analyser reported the unknown metric {metric}")
     return {
         "lane": "C",
         "type": "complex",
@@ -206,15 +195,20 @@ def candidate(root, violation):
         "start_line": violation["line"],
         "end_line": None,
         "function": violation["functionName"],
-        "evidence": {
-            "metric": metric,
-            "value": violation["value"],
-            "threshold": violation["threshold"],
-            "severity": violation["severity"],
-        },
-        "reading": metric,
-        "proposed_outcome": FIRST_STRATEGY[metric],
+        "evidence": evidence(violation),
+        "reading": violation["metric"],
+        "proposed_outcome": first_strategy(violation["metric"]),
     }
+
+
+def evidence(violation):
+    return {key: violation[key] for key in ("metric", "value", "threshold", "severity")}
+
+
+def first_strategy(metric):
+    if metric not in FIRST_STRATEGY:
+        fail(1, f"the analyser reported the unknown metric {metric}")
+    return FIRST_STRATEGY[metric]
 
 
 def numbered(candidates):

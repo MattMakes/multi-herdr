@@ -141,8 +141,8 @@ class CommandLineTests(unittest.TestCase):
         repo = make_repo(self.top, {})
         done = run_lane(repo, "doctor", "--analyser", str(Path(self.top) / "absent"))
         self.assertEqual(done.returncode, 3)
-        self.assertEqual(len(done.stdout.splitlines()), 1)
-        self.assertIn("absent", done.stdout)
+        self.assertEqual(len(done.stderr.splitlines()), 1)
+        self.assertIn("absent", done.stderr)
 
     def test_analyze_without_out_is_a_usage_error(self):
         repo = make_repo(self.top, {"a.rs": ""})
