@@ -83,6 +83,26 @@ const STAGED_DIFF: [&str; 11] = [
     "--",
 ];
 
+const FILES_OF_OWN_COMMITS: [&str; 8] = [
+    "log",
+    "--first-parent",
+    "--no-merges",
+    "--no-show-signature",
+    "--no-renames",
+    "--name-only",
+    "--format=",
+    "-z",
+];
+
+const IGNORED_FILES: [&str; 6] = [
+    "ls-files",
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+    "-z",
+    "--",
+];
+
 const DIFF_HEADER: &str = "diff --git ";
 
 const CONFLICT_START: &str = "+<<<<<<<";
@@ -700,8 +720,35 @@ impl Git {
     }
 
     pub fn conflicts(&self, dir: &Path) -> Result<Vec<String>> {
-        let names = ["diff", "--name-only", "--diff-filter=U", "-z"];
-        let out = self.run(dir, &names)?;
+        self.listed(dir, &["diff", "--name-only", "--diff-filter=U", "-z"])
+    }
+
+    pub fn changed_files_range(&self, dir: &Path, from: &str, to: &str) -> Result<Vec<String>> {
+        let range = format!("{from}..{to}");
+        let args = ["diff", "--name-only", "--no-renames", "-z", &range, "--"];
+        self.listed(dir, &args)
+    }
+
+    pub fn changed_files_without_merges(
+        &self,
+        dir: &Path,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<String>> {
+        let range = format!("{from}..{to}");
+        let mut args = FILES_OF_OWN_COMMITS.to_vec();
+        args.extend([range.as_str(), "--"]);
+        self.listed(dir, &args)
+    }
+
+    pub fn ignored_files_under(&self, dir: &Path, folder: &str) -> Result<Vec<String>> {
+        let mut args = IGNORED_FILES.to_vec();
+        args.push(folder);
+        self.listed(dir, &args)
+    }
+
+    fn listed(&self, dir: &Path, args: &[&str]) -> Result<Vec<String>> {
+        let out = self.run(dir, args)?;
         Ok(out
             .split('\0')
             .filter(|f| !f.is_empty())
