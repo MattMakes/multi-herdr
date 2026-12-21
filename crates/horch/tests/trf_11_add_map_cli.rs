@@ -145,8 +145,9 @@ fn trf_11_dry_run_names_each_problem_and_writes_nothing() {
         "{}",
         o.out
     );
+    let last = lines.last().unwrap();
     assert!(
-        lines[3].starts_with("3 problems in ") && lines[3].ends_with("Nothing was queued."),
+        last.starts_with("3 problems in ") && last.ends_with("Nothing was queued."),
         "{}",
         o.out
     );
@@ -562,7 +563,6 @@ fn fu_b06_dry_run_prints_the_shortlist_line_before_the_summary() {
     let o = dry_run(&w);
     assert_eq!(o.code, 0, "{}{}", o.out, o.err);
     let lines: Vec<&str> = o.out.lines().collect();
-    assert_eq!(lines.len(), 2, "{}", o.out);
     let line = lines[0];
     assert!(
         line.starts_with("01 [rust] persona: rust-developer | shortlist: rust-developer (")
@@ -575,7 +575,11 @@ fn fu_b06_dry_run_prints_the_shortlist_line_before_the_summary() {
         .unwrap();
     let decimals = score.split_once('.').map(|(_, d)| d.len());
     assert_eq!(decimals, Some(1), "a score has 1 decimal: {line}");
-    assert!(lines[1].starts_with("1 tickets in "), "{}", o.out);
+    assert!(
+        lines.last().unwrap().starts_with("1 tickets in "),
+        "{}",
+        o.out
+    );
 
     std::fs::remove_file(w.proj().join("Cargo.toml")).unwrap();
     let o = dry_run(&w);

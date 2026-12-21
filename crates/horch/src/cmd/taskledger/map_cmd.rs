@@ -9,13 +9,16 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::search::{SearchRequest, Searcher};
 use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use horch_core::skills::SkillCatalog;
+use horch_core::taskledger::contention::git_history::{scan_project_window, GodFileHistory};
+use horch_core::taskledger::contention::load_god_file_history;
 use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::map;
+use horch_core::taskledger::map::report::{self, ParallelismReport};
 use horch_core::taskledger::model::{Actor, RunFileKind};
 use horch_core::taskledger::runs::Run;
 use horch_core::taskledger::searches::NewHit;
-use horch_core::taskledger::tasks::{self, NewTask};
-use horch_core::taskledger::Store;
+use horch_core::taskledger::tasks::{self, NewTask, Task};
+use horch_core::taskledger::{self, Store};
 use rusqlite::Connection;
 use serde::Serialize;
 
@@ -33,24 +36,46 @@ pub(super) fn add_map_dry_run(
     let root = project_root(ctx)?;
     let path = cwd_or_root(ctx, &root).join(path);
     let selector = selector(ctx, &root)?;
-    let (parsed, problems) = map::check(&path, &root, &selector)?;
+    let history = history_from_existing_ledger(ctx, &root)?;
+    let (parsed, problems, report) = map::check_with_history(&path, &root, &selector, &history)?;
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
     warn_outside_category(&parsed.items);
     if as_json {
-        json(&DryRunReport::new(&path, &parsed.items, &problems))?;
+        json(&DryRunReport::new(&path, &parsed.items, &problems, &report))?;
     } else {
-        print_dry_run(&path, &parsed.items, &problems);
+        print_dry_run(&path, &parsed.items, &problems, &report);
     }
     Ok(exit_of(problems.is_empty()))
 }
 
-fn print_dry_run(path: &Path, items: &[map::MapItem], problems: &[map::Problem]) {
+fn history_from_existing_ledger(ctx: &RuntimeContext, root: &Path) -> Result<GodFileHistory> {
+    match taskledger::open_existing_read_only(ctx)? {
+        Some(store) => project_history(ctx, &store, root),
+        None => Ok(GodFileHistory {
+            git: scan_project_window(root, None, &[])?,
+            ..GodFileHistory::default()
+        }),
+    }
+}
+
+fn project_history(ctx: &RuntimeContext, store: &Store, root: &Path) -> Result<GodFileHistory> {
+    load_god_file_history(store.conn(), root, Some(&ctx.paths.state_root))
+        .context("reading the past runs of the project for the god-file evidence")
+}
+
+fn print_dry_run(
+    path: &Path,
+    items: &[map::MapItem],
+    problems: &[map::Problem],
+    report: &ParallelismReport,
+) {
     for p in problems {
         output::println(&p.to_string());
     }
     for item in items {
         output::println(&item.shortlist.line(&item.row_key));
     }
+    output::print(&report::render_parallelism_report(report));
     if problems.is_empty() {
         output::println(&format!(
             "{} tickets in {} follow the ticket format. Nothing was queued.",
@@ -72,6 +97,7 @@ struct DryRunReport<'a> {
     map_path: String,
     problems: Vec<ProblemRow<'a>>,
     shortlists: Vec<ShortlistRow<'a>>,
+    report: &'a ParallelismReport,
 }
 
 #[derive(Serialize)]
@@ -99,12 +125,18 @@ struct PickRow<'a> {
 }
 
 impl<'a> DryRunReport<'a> {
-    fn new(path: &Path, items: &'a [map::MapItem], problems: &'a [map::Problem]) -> Self {
+    fn new(
+        path: &Path,
+        items: &'a [map::MapItem],
+        problems: &'a [map::Problem],
+        report: &'a ParallelismReport,
+    ) -> Self {
         DryRunReport {
             schema_version: 1,
             map_path: path.display().to_string(),
             problems: problems.iter().map(ProblemRow::from).collect(),
             shortlists: items.iter().map(ShortlistRow::from).collect(),
+            report,
         }
     }
 }
@@ -153,7 +185,9 @@ pub(super) fn add_map(
     let root = project_root(ctx)?;
     let path = cwd_or_root(ctx, &root).join(path);
     let selector = selector(ctx, &root)?;
-    let parsed = map::read(&path, &root, &selector)?;
+    let history = project_history(ctx, store, &root)?;
+    let parsed = map::read_with_history(&path, &root, &selector, &history)?;
+    let report = report::analyze_map(&parsed, &history);
     let run = run_to_change(ctx, store, arg)?;
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
     warn_outside_category(&parsed.items);
@@ -180,7 +214,13 @@ pub(super) fn add_map(
             record_shortlist(ctx, store, task, hits);
         }
     }
-    for t in &added {
+    print_queued(&path, &added, &report);
+    taskledger_wake::gate_ready_wake(ctx, store, &run);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_queued(path: &Path, added: &[Task], report: &ParallelismReport) {
+    for t in added {
         output::println(&format!(
             "{} queued for {}: {}.",
             t.short(),
@@ -188,13 +228,12 @@ pub(super) fn add_map(
             t.title
         ));
     }
+    output::print(&report::render_add_map_judgement_summary(report));
     output::println(&format!(
         "{} tasks queued from {}.",
         added.len(),
         path.display()
     ));
-    taskledger_wake::gate_ready_wake(ctx, store, &run);
-    Ok(ExitCode::SUCCESS)
 }
 
 pub(super) fn selector(ctx: &RuntimeContext, root: &Path) -> Result<map::Selector> {
