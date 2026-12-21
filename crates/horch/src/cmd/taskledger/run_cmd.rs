@@ -3,13 +3,16 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
+use horch_core::digest;
 use horch_core::runtime::RuntimeContext;
+use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{
-    StepName, VerifyProfile, WorkerKind, WorkerStatus, VERIFY_ENV,
+    MergeOutcome, RunFileKind, StepName, VerifyProfile, WorkerKind, WorkerStatus, VERIFY_ENV,
 };
 use horch_core::taskledger::orchestrator::By;
+use horch_core::taskledger::run_merge;
 use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::sql_words::word;
 use horch_core::taskledger::status;
@@ -48,6 +51,19 @@ pub enum RunCommand {
         /// The check command; default the run's check (`run new --check`).
         #[arg(long)]
         check: Option<String>,
+    },
+    /// Merge the run PR when auto-merge is on for the run and all 6 merge
+    /// conditions hold: run gate, CI, PR, questions, held tasks and review
+    /// findings. Records every attempt. WARNING: a merge to main with a
+    /// CHANGELOG.md line publishes a release.
+    Merge {
+        #[command(flatten)]
+        run: RunArg,
+        /// Check and record the 6 conditions, and do not merge.
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        json: bool,
     },
     /// Take a run whose orchestrator is gone, for the orchestrator of this
     /// pane. Refuses while that orchestrator runs. Sends 1 digest of the
@@ -150,6 +166,14 @@ pub(super) fn run_cmd(
             let r = run_to_change(ctx, store, &run)?;
             gate_cmd(&tools(ctx), store, &r, check.as_deref())
         }
+        RunCommand::Merge {
+            run,
+            dry_run,
+            json: as_json,
+        } => {
+            let r = run_to_change(ctx, store, &run)?;
+            merge_cmd(ctx, store, &r, dry_run, as_json)
+        }
         RunCommand::Claim {
             run,
             operator_says_gone,
@@ -207,8 +231,51 @@ fn close_run_cmd(
             runs::parked_message(r, &closed.parked)
         );
     }
+    if let Err(e) = keep_decisions(store.conn(), &t.evidence_root, r) {
+        eprintln!(
+            "horch ledger: warning: run {} has no copy of its decisions file: {e:#}",
+            r.slug
+        );
+    }
     output::println(&format!("Run {} closed as {}.", r.slug, closed.status));
     Ok(ExitCode::SUCCESS)
+}
+
+fn keep_decisions(conn: &rusqlite::Connection, evidence_root: &Path, r: &Run) -> Result<()> {
+    let source = Path::new(&r.project_root)
+        .join("ai_docs/plans")
+        .join(&r.slug)
+        .join("decisions.md");
+    if !source.exists() {
+        return Ok(());
+    }
+    let bytes = std::fs::read(&source).with_context(|| format!("reading {}", source.display()))?;
+    let sha256 = digest::sha256_bytes(&bytes).hex();
+    let kind = RunFileKind::Decisions;
+    let recorded: Option<String> = taskledger::store::optional(conn.query_row(
+        "SELECT sha256 FROM run_files WHERE run_id = ?1 AND kind = ?2
+         ORDER BY rowid DESC LIMIT 1",
+        [r.run_id.as_str(), kind.as_str()],
+        |row| row.get(0),
+    ))?;
+    if recorded == Some(sha256) {
+        return Ok(());
+    }
+    let relative = Path::new(&format!("run-{}", r.run_id)).join("decisions.md");
+    let copy = evidence::archive_file(evidence_root, &relative, &source)?;
+    evidence::record_run_file(
+        conn,
+        &NewRunFile {
+            run_id: &r.run_id,
+            task_id: None,
+            worker_id: None,
+            kind,
+            original_path: &source,
+            evidence_path: Some(&copy.path),
+            sha256: &copy.sha256,
+        },
+    )?;
+    Ok(())
 }
 
 fn close_guards(
@@ -270,6 +337,33 @@ fn gate_cmd(
     Ok(ExitCode::FAILURE)
 }
 
+fn merge_cmd(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    r: &Run,
+    dry_run: bool,
+    as_json: bool,
+) -> Result<ExitCode> {
+    let attempt =
+        run_merge::verify_and_merge(store, &tools(ctx), &ctx.paths.state_root, r, dry_run)?;
+    let succeeded = matches!(
+        attempt.outcome,
+        MergeOutcome::Merged | MergeOutcome::DryRunReady
+    );
+    if as_json {
+        json(&attempt)?;
+    } else if succeeded {
+        output::println(&attempt.summary());
+    } else {
+        eprintln!("horch ledger: {}", attempt.summary());
+    }
+    Ok(if succeeded {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
 fn list_runs(store: &Store, root: &Path, as_json: bool) -> Result<ExitCode> {
     let all = runs::of_project(store.conn(), root)?;
     if as_json {
@@ -305,6 +399,7 @@ fn new_run_cmd(
     let (run_branch, base, remote) = default_branches(&git, root, is_repo, &a)?;
     runs::refuse_opaque_id(&a.slug)?;
     runs::refuse_opaque_id(&run_branch)?;
+    let merge_method = operator_merge_method(ctx, remote.as_deref())?;
     let workspace_id = sessionscmd::caller_workspace(ctx);
     let probe = NewRun {
         slug: a.slug.clone(),
@@ -335,8 +430,8 @@ fn new_run_cmd(
             timer_tolerance_s: a.timer_tolerance,
             max_attempts: a.max_attempts,
         },
-        auto_merge: false,
-        merge_method: None,
+        auto_merge: merge_method.is_some(),
+        merge_method,
     };
     let check = a.check.as_deref().filter(|c| !c.trim().is_empty());
     let r = insert_run(ctx, store, root, &new, check)?;
@@ -347,6 +442,16 @@ fn new_run_cmd(
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn operator_merge_method(ctx: &RuntimeContext, remote: Option<&str>) -> Result<Option<String>> {
+    if !ctx.settings.auto_merge || remote.is_none() {
+        return Ok(None);
+    }
+    let method = ctx.settings.merge_method.as_deref();
+    let method = method.unwrap_or(run_merge::DEFAULT_METHOD);
+    run_merge::method_flag(method)?;
+    Ok(Some(method.to_string()))
 }
 
 fn run_steps(
@@ -554,7 +659,7 @@ fn workspace_orchestrator_harness(
 }
 
 #[cfg(test)]
-pub(super) const CLAIMS: &[&str] = &["run claim", "run close", "run gate"];
+pub(super) const CLAIMS: &[&str] = &["run claim", "run close", "run gate", "run merge"];
 
 #[cfg(test)]
 pub(super) const WRITES_WITHOUT_A_CLAIM: &[&str] = &["run new"];
