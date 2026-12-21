@@ -9,12 +9,15 @@ use std::time::{Duration, Instant};
 use horch_core::taskledger::model::Actor;
 use horch_core::taskledger::runs::{self, NewRun};
 use horch_core::taskledger::tasks::{self, NewTask};
-use horch_core::taskledger::Store;
+use horch_core::taskledger::{schema, Store};
+use rusqlite::Connection;
 use serde_json::Value;
 
 const PATH: &str = "/usr/bin:/bin";
 const NOW: &str = "2030-01-01T00:00:00Z";
 const AS_OF: &str = "2029-12-31T00:00:00Z";
+const SCHEMA_13_LEDGER: &str =
+    include_str!("../../horch-core/tests/fixtures/taskledger/version-13.sql");
 
 struct World {
     _tmp: tempfile::TempDir,
@@ -27,6 +30,71 @@ impl World {
         std::fs::create_dir_all(world.project()).unwrap();
         seed(&world.db(), &world.project());
         world
+    }
+
+    fn of_schema_13() -> World {
+        let world = World::empty();
+        let conn = Connection::open(world.db()).unwrap();
+        conn.execute_batch(SCHEMA_13_LEDGER).unwrap();
+        conn.execute(
+            "UPDATE projects SET root = ?1",
+            [world.project().to_str().unwrap()],
+        )
+        .unwrap();
+        conn.execute("UPDATE tasks SET status = 'running'", [])
+            .unwrap();
+        world
+    }
+
+    fn of_a_newer_schema() -> World {
+        let world = World::seeded();
+        Connection::open(world.db())
+            .unwrap()
+            .pragma_update(None, "user_version", schema::VERSION + 1)
+            .unwrap();
+        world
+    }
+
+    fn make_ledger_read_only(&self) {
+        let mut mode = std::fs::metadata(self.db()).unwrap().permissions();
+        mode.set_readonly(true);
+        std::fs::set_permissions(self.db(), mode).unwrap();
+    }
+
+    fn schema_version(&self) -> i64 {
+        Connection::open(self.db())
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    fn names_with(&self, part: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut folders = vec![self.root.clone()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap().map(Result::unwrap) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.contains(part) {
+                    found.push(name);
+                }
+                if entry.file_type().unwrap().is_dir() {
+                    folders.push(entry.path());
+                }
+            }
+        }
+        found
+    }
+
+    fn assert_upgraded_with_1_backup_and_no_background_process(&self) {
+        assert_eq!(self.schema_version(), schema::VERSION);
+        assert_eq!(self.names_with("ledger.v13-backup-").len(), 1);
+        assert_eq!(self.names_with("watchdog-"), Vec::<String>::new());
+        assert_eq!(self.names_with("courier"), Vec::<String>::new());
+        let watchdog: Option<i64> = Connection::open(self.db())
+            .unwrap()
+            .query_row("SELECT watchdog_pid FROM runs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(watchdog, None);
     }
 
     fn empty() -> World {
@@ -120,6 +188,7 @@ impl Server {
     fn start(world: &World) -> Server {
         let child = world
             .horch(&["telemetry"])
+            .env_remove("HORCH_NO_WATCHDOG")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -140,6 +209,12 @@ impl Server {
     }
 
     fn body(&self, path: &str) -> String {
+        let (head, body) = self.answer(path);
+        assert!(head.starts_with("HTTP/1.1 200"), "{path}: {head}\n{body}");
+        body
+    }
+
+    fn answer(&self, path: &str) -> (String, String) {
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         let host = format!("127.0.0.1:{}", self.port);
         let raw = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
@@ -147,8 +222,7 @@ impl Server {
         let mut text = String::new();
         stream.read_to_string(&mut text).unwrap();
         let (head, body) = text.split_once("\r\n\r\n").unwrap();
-        assert!(head.starts_with("HTTP/1.1 200"), "{path}: {head}\n{body}");
-        body.to_string()
+        (head.to_string(), body.to_string())
     }
 }
 
@@ -357,4 +431,82 @@ fn without_a_ledger_facts_fails_and_creates_none() {
     let out = world.facts(&["--run", "board"]);
     assert!(!out.status.success());
     assert!(!world.db().exists(), "a read must not create the ledger");
+}
+
+#[test]
+fn facts_upgrades_a_ledger_of_schema_13_and_prints_the_board() {
+    for flags in [&[][..], &["--json"], &["--records"]] {
+        let world = World::of_schema_13();
+        let args = [&["ledger", "facts", "--run", "board"], flags].concat();
+        let out = world
+            .horch(&args)
+            .env_remove("HORCH_NO_WATCHDOG")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{flags:?}: {}", stderr(&out));
+        assert!(!out.stdout.is_empty(), "{flags:?}");
+        world.assert_upgraded_with_1_backup_and_no_background_process();
+    }
+}
+
+#[test]
+fn the_board_routes_upgrade_a_ledger_of_schema_13_once() {
+    let world = World::of_schema_13();
+    let server = Server::start(&world);
+    let board: Value = serde_json::from_str(&server.body("/api/runs/board/board")).unwrap();
+    assert_eq!(board["tasks"][0]["title"], "alpha");
+    let list: Value = serde_json::from_str(&server.body("/api/runs")).unwrap();
+    assert_eq!(list["workspaces"][0]["runs"][0]["slug"], "board");
+    drop(server);
+    world.assert_upgraded_with_1_backup_and_no_background_process();
+}
+
+fn assert_refused_with(world: &World, sentence: &str) {
+    let before = std::fs::read(world.db()).unwrap();
+    for flags in [&[][..], &["--json"], &["--records"]] {
+        let out = world.facts(&[&["--run", "board"], flags].concat());
+        assert_eq!(out.status.code(), Some(1), "{flags:?}");
+        let text = stderr(&out);
+        assert_eq!(
+            text.lines().last(),
+            Some(format!("horch: {sentence}").as_str()),
+            "{text}"
+        );
+    }
+    let server = Server::start(world);
+    for path in ["/api/runs", "/api/runs/board/board", "/api/runs/board/map"] {
+        let (head, body) = server.answer(path);
+        assert!(head.starts_with("HTTP/1.1 500"), "{path}: {head}");
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["error"], sentence, "{path}");
+    }
+    assert_eq!(std::fs::read(world.db()).unwrap(), before);
+    assert_eq!(world.names_with("-backup-"), Vec::<String>::new());
+}
+
+#[test]
+fn a_read_only_ledger_of_schema_13_is_refused_with_the_versions_and_what_to_do() {
+    let world = World::of_schema_13();
+    world.make_ledger_read_only();
+    let sentence = format!(
+        "the task ledger {} is schema version 13 and this horch needs schema version {}, but \
+         horch cannot upgrade the file: make the file and its folder writable, then run \
+         `horch ledger status`, which upgrades the ledger or prints the cause",
+        world.db().display(),
+        schema::VERSION
+    );
+    assert_refused_with(&world, &sentence);
+}
+
+#[test]
+fn a_ledger_of_a_newer_schema_is_refused_with_the_versions_and_what_to_do() {
+    let world = World::of_a_newer_schema();
+    let sentence = format!(
+        "the task ledger {} is schema version {} and this horch reads only up to schema version \
+         {}: run `horch self-update`, then try again",
+        world.db().display(),
+        schema::VERSION + 1,
+        schema::VERSION
+    );
+    assert_refused_with(&world, &sentence);
 }

@@ -839,7 +839,7 @@ Returns `200 OK`, `application/json`:
 
 #### Run Board routes (`GET /api/runs*`)
 
-All are read-only `GET` routes ([ADR 0232](../adr/0232-the-run-board-is-read-only-and-serves-only-run-referenced-files.md)). `<slug>` names a task-ledger run. Path and query values are percent-decoded. An unknown run answers `404` `{"error":"no run `<slug>`"}`; an unknown task or chain answers `404` in the same form. A bad parameter answers `400` and names it. Without a task ledger, `/api/runs` answers an empty list and each run route answers `404`; a read never creates the ledger.
+All are read-only `GET` routes ([ADR 0232](../adr/0232-the-run-board-is-read-only-and-serves-only-run-referenced-files.md)). `<slug>` names a task-ledger run. Path and query values are percent-decoded. An unknown run answers `404` `{"error":"no run `<slug>`"}`; an unknown task or chain answers `404` in the same form. A bad parameter answers `400` and names it. Without a task ledger, `/api/runs` answers an empty list and each run route answers `404`; a read never creates the ledger. The first read upgrades a ledger of an older schema, with a backup. When that upgrade cannot run, or the ledger is newer than this horch, each route answers `500` with 1 sentence that names both schema versions and what to do.
 
 | Route | Answer |
 |---|---|
