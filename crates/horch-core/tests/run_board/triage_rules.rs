@@ -5,7 +5,7 @@ use horch_core::taskledger::model::Actor;
 use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::tasks::{self, NewTask};
 use horch_core::taskledger::Store;
-use horch_core::telemetry::query::run_board::query_run_board;
+use horch_core::telemetry::query::run_board::{query_run_board, query_task_dive};
 use horch_core::telemetry::query::run_board::types::BoardParams;
 use serde_json::{json, Value};
 
@@ -115,6 +115,15 @@ impl Ledger {
         id
     }
 
+    fn open_worker(&self, task: &str, claimed_min: i64) {
+        let id = self.worker(task, "working", claimed_min, claimed_min);
+        self.sql(
+            "UPDATE workers SET ended_at = NULL WHERE worker_id = ?1",
+            &[&id],
+        );
+        self.set(task, "status = 'running'");
+    }
+
     fn step(&self, task: &str, worker: &str, name: &str, status: &str, minutes: (i64, i64)) {
         self.sql(
             "INSERT INTO task_steps (task_id, worker_id, seq, name, status, started_at, ended_at)
@@ -163,10 +172,28 @@ impl Ledger {
         );
     }
 
-    fn triage(&self) -> Value {
+    fn board(&self, as_of: Option<i64>) -> Value {
         let store = Store::open_read_only(&self.dir.path().join("ledger.sqlite3")).unwrap();
-        let board = query_run_board(store.conn(), "board", &BoardParams::live(at(600))).unwrap();
-        let mut json = serde_json::to_value(board).unwrap();
+        let params = BoardParams {
+            as_of: as_of.map(at),
+            ..BoardParams::live(at(600))
+        };
+        serde_json::to_value(query_run_board(store.conn(), "board", &params).unwrap()).unwrap()
+    }
+
+    fn task_dive(&self, task: &str) -> Value {
+        let store = Store::open_read_only(&self.dir.path().join("ledger.sqlite3")).unwrap();
+        let params = BoardParams::live(at(600));
+        let dive = query_task_dive(store.conn(), "board", task, &params).unwrap();
+        serde_json::to_value(dive).unwrap()
+    }
+
+    fn triage(&self) -> Value {
+        self.triage_at(None)
+    }
+
+    fn triage_at(&self, as_of: Option<i64>) -> Value {
+        let mut json = self.board(as_of);
         let mut triage = json["verdicts"]["triage"].take();
         triage["batches"] = json["batches"].take();
         triage
@@ -976,4 +1003,160 @@ fn only_the_24_costliest_single_task_lanes_are_sent_and_the_rest_are_counted() {
     assert_eq!(labels[0], "G-ui (2 tasks, 1 land)");
     assert_eq!(labels[1..], costliest);
     assert_eq!(lanes["worktree_lanes_hidden"], 7);
+}
+
+fn cancelled_overlap_run() -> Ledger {
+    let mut ledger = ledger();
+    let first = ledger.add("first", 0);
+    let second = ledger.add("second", 0);
+    let dropped = ledger.add("dropped", 0);
+    let behind_dropped = ledger.add("behind dropped", 40);
+    for task in [&first, &second, &dropped] {
+        ledger.own(task, "src/a.rs");
+    }
+    ledger.worker(&first, "done", 0, 30);
+    ledger.finish(&first, "done", 30);
+    ledger.worker(&second, "done", 30, 40);
+    ledger.finish(&second, "done", 40);
+    ledger.own(&dropped, "src/b.rs");
+    ledger.own(&behind_dropped, "src/b.rs");
+    ledger.worker(&dropped, "done", 40, 55);
+    ledger.finish(&dropped, "cancelled", 55);
+    ledger.worker(&behind_dropped, "done", 55, 60);
+    ledger.finish(&behind_dropped, "done", 60);
+    ledger
+}
+
+#[test]
+fn triage_and_plan_give_the_same_false_waiting_and_leave_out_cancelled_tasks() {
+    let ledger = cancelled_overlap_run();
+    ledger.close(60);
+    let board = ledger.board(None);
+    let verdicts = &board["verdicts"];
+    assert_eq!(verdicts["plan"]["false_wait_s"], 30 * 60);
+    let false_waits = problem(&verdicts["triage"], "false_waits");
+    assert_eq!(false_waits["duration_s"], 30 * 60);
+    assert_eq!(false_waits["link"], "file:src/a.rs");
+}
+
+#[test]
+fn triage_and_plan_count_an_open_false_wait_up_to_the_time_of_the_board() {
+    let mut ledger = ledger();
+    let holder = ledger.add("holder", 0);
+    let waiter = ledger.add("waiter", 0);
+    ledger.own(&holder, "src/a.rs");
+    ledger.own(&waiter, "src/a.rs");
+    ledger.open_worker(&holder, 10);
+    for (as_of, waited_min) in [(None, 590), (Some(300), 290)] {
+        let board = ledger.board(as_of);
+        let verdicts = &board["verdicts"];
+        let false_waits = problem(&verdicts["triage"], "false_waits");
+        assert_eq!(false_waits["duration_s"], waited_min * 60);
+        assert_eq!(verdicts["plan"]["false_wait_s"], waited_min * 60);
+    }
+}
+
+#[test]
+fn an_open_hold_of_an_active_run_grows_up_to_the_time_of_the_board() {
+    let mut ledger = ledger();
+    let held = ledger.add("held", 0);
+    ledger.event(&held, "blocked", 100, "held by the operator");
+    for (as_of, held_min) in [(None, 500), (Some(300), 200)] {
+        let triage = ledger.triage_at(as_of);
+        assert_eq!(problem(&triage, "held_tasks")["duration_s"], held_min * 60);
+        assert_eq!(
+            hours(&triage)["waiting_on_operator"],
+            recorded(held_min as u64 * 60)
+        );
+    }
+}
+
+#[test]
+fn an_open_wait_ends_at_the_right_edge_of_the_lanes() {
+    let mut ledger = ledger();
+    ledger.add("waiter", 0);
+    for close_min in [None, Some(200)] {
+        if let Some(minute) = close_min {
+            ledger.close(minute);
+        }
+        let triage = ledger.triage();
+        let edge = stamp(close_min.unwrap_or(600));
+        assert_eq!(triage["lanes"]["window"]["end"], edge);
+        assert_eq!(lane_item(&triage, "T-1")["waits"][0]["end"], edge);
+    }
+}
+
+#[test]
+fn only_a_check_that_passed_on_round_1_is_a_first_pass() {
+    let mut ledger = ledger();
+    for (title, status, rounds) in [
+        ("first round", "passed", 1),
+        ("third round", "passed", 3),
+        ("no check to run", "not_applicable", 1),
+    ] {
+        let task = ledger.add(title, 0);
+        ledger.set(&task, "summary = 'Built it.'");
+        let worker = ledger.worker(&task, "done", 0, 10);
+        ledger.step(&task, &worker, "check", status, (8, 9));
+        ledger.sql(
+            "UPDATE task_steps SET rounds = ?2 WHERE task_id = ?1",
+            &[&task, &rounds],
+        );
+        ledger.finish(&task, "done", 10);
+    }
+    let ended = ledger.triage()["how_tasks_ended"].clone();
+    let marks: Vec<&Value> = ended["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row["check_first_pass"])
+        .collect();
+    assert_eq!(marks, [&json!(true), &json!(false), &Value::Null]);
+    assert_eq!([&ended["check_first_pass"], &ended["checked"]], [1, 2]);
+    let dives: Vec<Value> = (1..=3)
+        .map(|seq| ledger.task_dive(&format!("T-{seq}"))["check_first_pass"].clone())
+        .collect();
+    assert_eq!(dives, [json!(true), json!(false), Value::Null]);
+}
+
+fn gotcha_of(summary: &str) -> Value {
+    let mut ledger = ledger();
+    let task = ledger.add("alpha", 0);
+    ledger.sql(
+        "UPDATE tasks SET summary = ?2 WHERE task_id = ?1",
+        &[&task, &summary],
+    );
+    ledger.triage()["how_tasks_ended"]["rows"][0]["gotcha"].clone()
+}
+
+#[test]
+fn a_gotcha_heading_shows_the_text_that_follows_it() {
+    for (summary, gotcha) in [
+        (
+            "DECISIONS: none. GOTCHAS: 1. The cache needs a reset. 2. It is slow.",
+            "GOTCHAS: The cache needs a reset.",
+        ),
+        (
+            "Gotchas:\n- Remove the old line by hand.\nNot done: the docs.",
+            "Gotchas: Remove the old line by hand.",
+        ),
+        (
+            "Gotchas:\nG1: The caller filters the owners.",
+            "Gotchas: G1: The caller filters the owners.",
+        ),
+    ] {
+        assert_eq!(gotcha_of(summary), gotcha, "{summary}");
+    }
+}
+
+#[test]
+fn a_gotcha_heading_without_text_gives_no_gotcha() {
+    for summary in [
+        "Built it. Gotchas:",
+        "Gotchas:\n- None.",
+        "GOTCHAS: 1. none",
+        "Gotchas:\nNot done: the docs.",
+    ] {
+        assert_eq!(gotcha_of(summary), Value::Null, "{summary}");
+    }
 }

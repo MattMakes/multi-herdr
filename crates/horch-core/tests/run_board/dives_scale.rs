@@ -735,6 +735,25 @@ fn resource_dive_counts_the_hotspot_across_recent_project_runs() {
     );
 }
 
+#[test]
+fn resource_dive_counts_as_many_recent_runs_as_the_plan_scope_names() {
+    let mut run = contention();
+    for slug in ["past-1", "past-2", "past-3"] {
+        run.ledger.past_run(slug);
+    }
+    let params = BoardParams {
+        scope: BoardScope::Project,
+        project_runs: 3,
+        ..params()
+    };
+    let store = run.ledger.read_only();
+    let dive = query_resource_dive(store.conn(), SLUG, "lib.rs", &params).unwrap();
+    let board = query_run_board(store.conn(), SLUG, &params).unwrap();
+    let dive = serde_json::to_value(dive).unwrap();
+    assert_eq!(board.verdicts.plan.project_runs, 3);
+    assert_eq!(recorded(&dive["hotspot"])["runs"], json!(3));
+}
+
 fn chained() -> Ledger {
     let ledger = ledger();
     let a = ledger.task(1, "First step", 0, &["lib.rs"]);

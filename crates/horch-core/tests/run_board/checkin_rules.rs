@@ -1035,25 +1035,25 @@ fn card_2_a_ready_task_shows_the_recorded_reason_it_has_no_worker() {
             "spawn_refused",
             Some("load_limit"),
             "capacity",
-            "ready, no worker: load_limit",
+            "T-1: ready, but the machine load is over its limit",
         ),
         (
             "no_worker_spawned",
             None,
             "orchestrator",
-            "ready, no worker: no_worker_spawned",
+            "T-1: ready, but the orchestrator has not started a worker for it",
         ),
         (
             "worker_on_its_way",
             None,
             "capacity",
-            "ready, a worker is on its way",
+            "T-1: ready, and a worker is on its way",
         ),
         (
             "own_overlap",
             None,
             "dependency",
-            "ready, another task is in the way: own_overlap",
+            "T-1: ready, but another task holds the same Own files",
         ),
     ] {
         let mut ledger = ledger();
