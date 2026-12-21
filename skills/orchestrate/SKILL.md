@@ -12,17 +12,17 @@ Direct independent workers. Each unit has 1 owner, precise instructions and evid
 1. Before planning, check `horch ledger status` for active runs, spawn notes for live orchestrators, and open project PRs. With the operator, reopen (`horch ledger reopen`) or dismiss with a reason (`horch ledger dismiss`) each item of `horch ledger unfinished`.
 2. Vet each idea with the operator. It becomes a spec and a ticket map (§1-§2, and "From a rough idea to tickets" in the briefing).
 3. Run the briefing's "Review gate" on the spec and the map. Run `horch review check <file>`, then print `horch review <file>`; answer page questions with `horch review answer <id> "<text>"`; act on `Result:`, `Next:` and `## Directions` of `review-<target>-<n>.md`.
-4. Create the run once: `horch ledger run new <slug> [--check "<cmd>"] [--no-push]`. It makes the run branch every task lands on; `--no-push` keeps it local. A task with no check lands only if its ticket says `**Check:** none`. Without `--check`, `run new` prints the stack check for the project; the table is in `references/stack-checks.md`.
+4. Create the run once: `horch ledger run new <slug> [--check "<cmd>"] [--no-push]`. It makes the run branch every task lands on; `--no-push` keeps it local. A task with no check lands only if its ticket says `**Check:** none`. Without `--check`, `run new` prints the stack check for the project (`references/stack-checks.md`).
 5. Check the map with `horch ledger add-map --dry-run <MAP.md>`. Review its `God-file evidence` and `Worktree groups` with the operator, unjudged lines first; adjust the judgements in `MAP.md`. Then queue it with `horch ledger add-map <MAP.md>`. For a multi-phase engineering, design, testing or release journey, use `horch workflow list` and `horch workflow plan <id> [--scope ...] [--out ...]`; release a `gate:` hold with `horch ledger requeue` after the operator approves.
 6. Queue a one-off with `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"|none]`, then run the spawn line it prints. Its solo run pushes to `origin` by default.
-7. Spawn what `horch ledger plan-workers` says, with no task text: `horch spawn <persona>`. Never type a task into a worker.
+7. Spawn what `horch ledger plan-workers` says: `horch spawn <persona>`. Never type a task into a worker.
 8. End your turn. horch wakes you for questions, stalls, deaths, newly startable tasks and a settled run. Act on each list of the heartbeat each 10 minutes as the briefing says. `horch ledger status` exits 0 only when the run is settled.
-9. A worker is done only after `horch ledger finish` passed every step of its run (§5). finish spawns the code-sweep reviewers itself; do not spawn them.
+9. A worker is done only after `horch ledger finish` passed every step of its run (§5). finish spawns the code-sweep reviewers; you do not.
 10. Stop a worker only with `horch ledger stop <worker> "<reason>"`. It signals the PIDs the ledger recorded, never a name or a pattern.
 11. Park a task with `horch ledger hold T-<n> "<reason>"`, not repeated heartbeats or an early cancel. For a held task choose reassign, decompose, revise approach, accept with documented limits, or defer; record it in `decisions.md`. Repair with `horch ledger set-check` or `refresh`; never `sqlite3` on `~/.horch/ledger.sqlite3` or hand-edited `.git/config` remotes. Details: `references/run-controls.md`.
 12. Close a settled run: `horch ledger run gate`, the operator merges the run PR, then `horch ledger run close [--pr-declined|--abandon "<reason>"]`.
 
-Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejected options. Read it before proposing designs. Use `horch inbox`, `horch peek` or `ledger show/events`, never pane-reading loops, cron jobs or monitors. Never put `git worktree add` in a plan; use `horch ledger worktree new --from <ref>`, `scratch`, or `drop --reason`.
+Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejected options. Read it before proposing designs. Label operator claims verified (with evidence) or not verified; report failed commands and deliveries as failed. Use `horch inbox`, `horch peek` or `ledger show/events`, never pane-reading loops, cron jobs or monitors. Never put `git worktree add` in a plan; use `horch ledger worktree new --from <ref>`, `scratch`, or `drop --reason`.
 
 ## 1. Decompose
 
@@ -36,16 +36,16 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 1. Write one ticket per unit under `docs/tickets/<slug>/`, starting with the field block of `docs/specs/ticket-format.md`.
 2. Then use the sections `GOAL` (1 sentence: what done means), `CONTEXT` (why, work in flight, settled decisions), `PRIOR WORK` (summaries, decisions, gotchas from `horch sessions`), `STEPS` (each with the check that proves it), `CONSTRAINTS` (style, tests to keep green, commands, things to avoid), `DONE WHEN` (verifiable criteria) and `REPORT` (milestones and the `horch ledger done` summary, the only DONE path).
    Write 'end your turn' where a worker must wait for a reply. Never write 'wait': a worker then polls.
-3. Put every long passage, code sample and quoting-hostile string in the ticket, not on the command line. Never summarize a ticket into a title: the worker acts on the summary.
+3. Put each long passage, code sample and quoting-hostile string in the ticket, not on the command line. Never summarize a ticket into a title: the worker acts on the summary.
 
 ## 3. Choose the teammate
 
-1. Give each ticket a `**Category:**` line. Read the shortlist `horch ledger add-map --dry-run` prints for it: the top 3 specialists of the category and a generic. Never pick a persona from memory. `horch teammates --json` shows every field.
+1. Give each ticket a `**Category:**` line. Read the shortlist `horch ledger add-map --dry-run` prints for it: the top 3 specialists and a generic. Never pick a persona from memory. `horch teammates --json` shows every field.
 2. Choose a shortlisted specialist when its `brief_description` fits the work. Choose the generic otherwise. Before a new or reshaped data model, schema, save format or persistence layer, spawn `database-dojo`.
 3. The generics are 3 ladders. Choose by cost, confidentiality and capability:
-   - Paid: `sonnet`, `opus`, `codex-sol`, `codex-terra`, `codex-luna`, `prime`. For work the project trusts these providers with. Cost falls from `opus`/`codex-sol` to `sonnet`/`codex-terra` to `codex-luna`: give a complete, mechanical plan to the cheapest one that can follow it.
+   - Paid: `sonnet`, `opus`, `codex-sol`, `codex-terra`, `codex-luna`, `prime`. For work these providers may see. Cost falls from `opus`/`codex-sol` to `sonnet`/`codex-terra` to `codex-luna`: give a complete, mechanical plan to the cheapest one that can follow it.
    - Free, and trains on input: `opencode-ultra`, `opencode-pickle`, `opencode-lightning`. Public and open-source work only. Never proprietary source, credentials, customer data, or unreleased plans.
-   - Local: `pi`. Use for anything that must not leave the machine.
+   - Local: `pi`. For anything that must not leave the machine.
 4. A teammate's frontmatter sets its effort. `horch spawn <teammate> --effort <level>` overrides it once: raise it for a fix that failed review, lower it for a mechanical task. For a different kind of reasoning, spawn a stronger teammate.
 5. Give Codex a writing ticket only in fleet_write mode (project/.git, network); plan mode only reads.
 6. The top tier is reserved. `horch spawn` refuses Fable and Astra for any worker but the 2 council seats (§10). Add `--model fable` ONLY when the operator asks; say so in the spawn report.
@@ -67,7 +67,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 2. Read `horch ledger steps T-<n>` and its evidence. Accept no DONE that skipped a step it lists. Do not re-run the tests.
 3. Read the worker's diff. Confirm it touched only its ticket's files.
 4. Confirm with `horch sessions` that the ledger holds the summary. Copy its gotchas and decisions into the next unit's `PRIOR WORK`. `horch ledger done` closed the pane.
-5. Act on every `UNLANDED:` or `UNREGISTERED:` part of the line. Requeue a parked task by `horch ledger requeue T-<n> "<reason>"`, or cancel it. Work that is not on the base is not done.
+5. Act on each `UNLANDED:` or `UNREGISTERED:` part of the line. Requeue a parked task by `horch ledger requeue T-<n> "<reason>"`, or cancel it. Work that is not on the base is not done.
 
 ## 6. Resume versus fresh
 
@@ -76,7 +76,7 @@ Spawn fresh by default, with the summary, notes, files touched and gotchas from 
 ## 7. Wrap up
 
 1. Confirm `horch inbox` shows no worker mid-task and no pending message, and `horch worktree list` no open or unlanded claim.
-2. Confirm every unit is finished or deliberately dropped; name the dropped ones.
+2. Confirm every unit is finished or dropped on purpose; name the dropped ones.
 3. Before the run PR merges, give `horch ledger run gate` to 1 worker.
 4. Report to the human what was built, which teammate built it, and what is undone.
 
@@ -88,7 +88,7 @@ Spawn fresh by default, with the summary, notes, files touched and gotchas from 
 
 ## 9. Design work
 
-1. Run visual work as a pipeline, not as one build task:
+1. Run visual work as a pipeline:
    - `design-director` writes the direction contract and the storyboard. It writes no production code.
    - Builders work from those 2 files: `landing-page-builder` for marketing pages, `design-system-engineer` for tokens and components, `motion-engineer` for animation, `frontend-developer` for application screens.
    - `design-critic` reviews the built pages with screenshots at 390, 768 and 1440 px and writes a scored critique file.
@@ -106,7 +106,7 @@ Convene the creative council when the problem has no settled direction and the a
 
 ## 11. When the operator is absent
 
-1. A PR merge, a "go" and a decision with a clear recommendation do not stop work. Open the run PR. Record the recommendation and each open question in `decisions.md`. Continue with the next work that does not need the answer.
+1. A PR merge, a "go" and a decision with a clear recommendation do not stop work. Open the run PR. Record the recommendation and each open question in `decisions.md`. Continue with work that does not need the answer.
 2. Stop only for: a credential, a paid run, an action that deletes data, a product direction with no recommendation, an install, a public post or a message to people outside the fleet.
 3. `BLOCKED: hark-deps-missing: ... Fix: <cmd>` is an install: ask the operator with that fix command. If yes: `horch tell <role> --answers <id> "The operator approved. Run: <cmd>"`. If no: the worker drops the hark part.
 4. End each turn with the counts: done, running, queued, not started.
@@ -117,7 +117,7 @@ Load `ddd-orchestrate` for a Domain-Driven Design (DDD) run, or when the project
 
 ## 13. Launch pipeline
 
-1. Run a launch as a pipeline, stage by stage:
+1. Run a launch stage by stage:
    - Audience and positioning: `product-lead` writes the audience, the problem, the claims and the proof.
    - Site, copy and discoverability: `designer` writes the copy; `landing-page-builder` builds the page with titles, descriptions, social cards and a sitemap. §9 sets the look.
    - Release readiness: `app-release-preparer` or `godot-release-engineer` audits the build and the notes.
