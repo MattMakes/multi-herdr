@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use super::model::*;
 
-pub const VERSION: i64 = 14;
+pub const VERSION: i64 = 15;
 
 fn native(expr: &str) -> String {
     format!("CHECK (origin = 'import' OR ({expr}))")
@@ -59,6 +59,8 @@ fn runs_table() -> String {
     )
 }
 
+const V1_WORKTREE_MODE: &str = "CHECK (worktree_mode IN ('shared', 'worktree'))";
+
 fn tasks_table() -> String {
     let origin = origin_columns();
     format!(
@@ -95,7 +97,7 @@ fn tasks_table() -> String {
     {persona_rule},
     {claimable_rule}
 );"#,
-        worktree_mode = WorktreeMode::check("worktree_mode"),
+        worktree_mode = V1_WORKTREE_MODE,
         task_kind = TaskKind::check("kind"),
         task_status = TaskStatus::check("status"),
         task_file_rule = native("task_file IS NOT NULL"),
@@ -697,6 +699,79 @@ fn v14_run_merges() -> String {
     )
 }
 
+fn v15() -> String {
+    [
+        v15_tasks(),
+        V15_GROUP_WORKTREES.to_string(),
+        v15_group_members(),
+        V15_TASK_COMMITS.to_string(),
+    ]
+    .join("\n")
+}
+
+fn v15_tasks() -> String {
+    let columns = "task_id, run_id, seq, title, task_file, issue_url, spec_ref, primary_persona, \
+        fallback_persona, claimable_by, fallback_reason, phase, parallel, priority, wave, \
+        worktree_mode, land_check, kind, parent_task_id, status, attempts, current_worker_id, \
+        summary, origin, import_raw_id, created_at, updated_at, finished_at, held_reason, \
+        attempt_floor, work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills, \
+        category, supersedes_task_id";
+    let added = format!(
+        "    held_reason TEXT,
+    attempt_floor INTEGER NOT NULL DEFAULT 0,
+    work_kind TEXT {work_kind},
+    review_mode TEXT {review_mode},
+    ticket_snapshot TEXT,
+    ticket_sha TEXT,
+    check_none INTEGER NOT NULL DEFAULT 0 CHECK (check_none IN (0, 1)),
+    skills TEXT NOT NULL DEFAULT '[]',
+    category TEXT {category},
+    supersedes_task_id TEXT REFERENCES tasks(task_id),
+    worktree_group TEXT,
+    UNIQUE (run_id, seq),",
+        work_kind = WorkKind::check("work_kind"),
+        review_mode = ReviewMode::check("review_mode"),
+        category = crate::skill_graph::Category::check("category"),
+    );
+    let table = tasks_table()
+        .replace("CREATE TABLE tasks (", "CREATE TABLE tasks_v15 (")
+        .replace(V1_WORKTREE_MODE, &WorktreeMode::check("worktree_mode"))
+        .replace("    UNIQUE (run_id, seq),", &added);
+    format!(
+        "{table}
+INSERT INTO tasks_v15 ({columns}) SELECT {columns} FROM tasks;
+DROP TABLE tasks;
+ALTER TABLE tasks_v15 RENAME TO tasks;"
+    )
+}
+
+const V15_GROUP_WORKTREES: &str = "ALTER TABLE worktrees ADD COLUMN group_name TEXT;
+CREATE UNIQUE INDEX worktrees_one_open_group ON worktrees(repo_root, branch)
+    WHERE group_name IS NOT NULL AND status IN ('open', 'landing');";
+
+fn v15_group_members() -> String {
+    format!(
+        "CREATE TABLE worktree_group_tasks (
+    worktree_id TEXT NOT NULL REFERENCES worktrees(worktree_id),
+    task_id TEXT NOT NULL REFERENCES tasks(task_id),
+    worker_id TEXT,
+    start_commit TEXT NOT NULL,
+    member_status TEXT NOT NULL {member_status},
+    ready_at TEXT,
+    PRIMARY KEY (worktree_id, task_id)
+);",
+        member_status = GroupMemberStatus::check("member_status"),
+    )
+}
+
+const V15_TASK_COMMITS: &str = "CREATE TABLE task_commits (
+    task_id TEXT NOT NULL REFERENCES tasks(task_id),
+    worker_id TEXT NOT NULL,
+    commit_sha TEXT NOT NULL,
+    committed_at TEXT NOT NULL,
+    PRIMARY KEY (task_id, commit_sha)
+);";
+
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     migrate_guarded(conn, &|_| Ok(()))
 }
@@ -954,13 +1029,7 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
     if current < 5 {
         tx.execute_batch(&v5())
             .context("adding the worktree triage columns")?;
-        let broken: i64 =
-            tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
-                r.get(0)
-            })?;
-        if broken > 0 {
-            bail!("the version 5 migration left {broken} rows with a broken reference");
-        }
+        require_whole_references(&tx, 5)?;
     }
     if current < 6 {
         tx.execute_batch(V6)?;
@@ -996,8 +1065,23 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
         tx.execute_batch(&v14())
             .context("adding the run-facts columns and tables")?;
     }
+    if current < 15 {
+        tx.execute_batch(&v15())
+            .context("adding the shared worktree groups")?;
+        require_whole_references(&tx, 15)?;
+    }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()?;
+    Ok(())
+}
+
+fn require_whole_references(conn: &Connection, version: i64) -> Result<()> {
+    let broken: i64 = conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+        r.get(0)
+    })?;
+    if broken > 0 {
+        bail!("the version {version} migration left {broken} rows with a broken reference");
+    }
     Ok(())
 }
 
@@ -1032,7 +1116,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 28);
+        assert_eq!(tables, 30);
     }
 
     fn version_3_ledger() -> Connection {
@@ -1306,9 +1390,9 @@ mod v7_tests {
         .unwrap();
     }
 
-    type Dump = Vec<(String, Vec<String>, Vec<Vec<Value>>)>;
+    pub(super) type Dump = Vec<(String, Vec<String>, Vec<Vec<Value>>)>;
 
-    fn dump(conn: &Connection, only: Option<&Dump>) -> Dump {
+    pub(super) fn dump(conn: &Connection, only: Option<&Dump>) -> Dump {
         let tables: Vec<String> = match only {
             Some(d) => d.iter().map(|(t, _, _)| t.clone()).collect(),
             None => conn
@@ -1473,6 +1557,7 @@ mod v7_tests {
             v12(),
             v13(),
             v14(),
+            v15(),
         ];
         assert_eq!(steps.len() as i64, VERSION, "add the new step here");
         for sql in &steps[..version as usize] {
@@ -1856,6 +1941,120 @@ mod v14_tests {
                 [],
             )
             .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod v15_tests {
+    use super::v7_tests::{dump, file_at};
+    use super::*;
+    use rusqlite::types::Value;
+
+    const ROWS: &str = "INSERT INTO runs (run_id, project_id, slug, status, started_at)
+            VALUES ('r1', 'p', 's', 'active', 'now');
+         INSERT INTO tasks (task_id, run_id, seq, title, task_file, primary_persona, claimable_by,
+                status, created_at, updated_at)
+            VALUES ('t1', 'r1', 1, 'first', 'a.md', 'dev', 'dev', 'done', 'now', 'now');
+         INSERT INTO tasks VALUES ('t2', 'r1', 2, 'second', 'b.md', 'url', 'spec', 'dev', 'opus',
+            'opus', 'busy', 'build', 0, 7, 3, 'shared', 'just check', 'review', 't1', 'queued', 2,
+            'w1', 'half', 'native', 11, 'c', 'u', 'f', 'held', 1, 'security', 'full', 'text', 'sha',
+            1, '[\"tdd\"]', 'rust', 't1');
+         INSERT INTO task_deps VALUES ('t2', 't1');
+         INSERT INTO task_files VALUES ('t2', 'src/a.rs', 'own');
+         INSERT INTO workers (worker_id, run_id, persona, host, task_id, status)
+            VALUES ('w1', 'r1', 'dev', 'h', 't2', 'working');
+         INSERT INTO worktrees (worktree_id, task_id, repo_root, path, branch, base, status, created_at)
+            VALUES ('wt1', 't2', '/r', '/r/.worktrees/a', 'a', 'main', 'open', 'now');";
+
+    fn version_14_file() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite3");
+        file_at(&path, 14);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(ROWS)
+            .unwrap();
+        (dir, path)
+    }
+
+    fn full_task_values(conn: &Connection) -> Vec<Value> {
+        conn.query_row("SELECT * FROM tasks WHERE task_id = 't2'", [], |r| {
+            (0..r.as_ref().column_count()).map(|i| r.get(i)).collect()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn migrate_from_version_14_keeps_every_row_and_every_task_column() {
+        let (_dir, path) = version_14_file();
+        let old = Connection::open(&path).unwrap();
+        assert!(!full_task_values(&old).contains(&Value::Null));
+        let before = dump(&old, None);
+        drop(old);
+
+        let store = crate::taskledger::Store::open(&path).unwrap();
+
+        assert_eq!(dump(store.conn(), Some(&before)), before);
+        let task = crate::taskledger::tasks::get(store.conn(), "t2").unwrap();
+        assert_eq!(task.worktree_group, None);
+    }
+
+    #[test]
+    fn migrate_from_version_14_keeps_the_references_to_a_task() {
+        let (_dir, path) = version_14_file();
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        for sql in [
+            "INSERT INTO task_files VALUES ('gone', 'src/b.rs', 'own')",
+            "UPDATE tasks SET parent_task_id = 'gone'",
+            "UPDATE tasks SET supersedes_task_id = 'gone'",
+            "DELETE FROM tasks WHERE task_id = 't1'",
+        ] {
+            assert!(store.conn().execute(sql, []).is_err(), "{sql}");
+        }
+    }
+
+    #[test]
+    fn version_15_takes_the_group_words_and_no_other() {
+        let (_dir, path) = version_14_file();
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        let conn = store.conn();
+        let mode = "UPDATE tasks SET worktree_mode = ?1, worktree_group = 'g'";
+        assert_eq!(conn.execute(mode, ["group"]).unwrap(), 2);
+        assert!(conn.execute(mode, ["pair"]).is_err());
+        let member = "INSERT INTO worktree_group_tasks VALUES ('wt1', 't2', 'w1', 'sha', ?1, NULL)
+                      ON CONFLICT DO UPDATE SET member_status = excluded.member_status";
+        for status in GroupMemberStatus::ALL {
+            assert_eq!(conn.execute(member, [status.as_str()]).unwrap(), 1);
+        }
+        assert!(conn.execute(member, ["queued"]).is_err());
+    }
+
+    #[test]
+    fn version_15_takes_1_open_group_worktree_for_each_branch() {
+        let (_dir, path) = version_14_file();
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        let conn = store.conn();
+        let insert = "INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, status,
+                          created_at, group_name)
+                      VALUES (?1, '/r', '/r/.worktrees/' || ?1, 'run-G-g', 'run', 'open', 'now', 'g')";
+        conn.execute(insert, ["g1"]).unwrap();
+        assert!(conn.execute(insert, ["g2"]).is_err());
+        conn.execute(
+            "UPDATE worktrees SET status = 'cleaned' WHERE worktree_id = 'g1'",
+            [],
+        )
+        .unwrap();
+        conn.execute(insert, ["g2"]).unwrap();
+    }
+
+    #[test]
+    fn a_task_records_a_commit_1_time() {
+        let (_dir, path) = version_14_file();
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        let insert = "INSERT INTO task_commits VALUES (?1, 'w1', 'sha', 'now')";
+        store.conn().execute(insert, ["t2"]).unwrap();
+        assert!(store.conn().execute(insert, ["t2"]).is_err());
+        assert!(store.conn().execute(insert, ["gone"]).is_err());
     }
 }
 

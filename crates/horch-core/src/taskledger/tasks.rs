@@ -41,6 +41,7 @@ pub struct Task {
     pub priority: i64,
     pub wave: Option<i64>,
     pub worktree_mode: String,
+    pub worktree_group: Option<String>,
     pub land_check: Option<String>,
     pub kind: String,
     pub parent_task_id: Option<String>,
@@ -81,7 +82,11 @@ impl Task {
     }
 
     pub fn uses_worktree(&self) -> bool {
-        self.worktree_mode == WorktreeMode::Worktree.as_str()
+        self.worktree_mode != WorktreeMode::Shared.as_str()
+    }
+
+    pub fn is_grouped_worktree(&self) -> bool {
+        self.worktree_mode == WorktreeMode::Group.as_str()
     }
 
     pub fn is_no_change_one_off(&self) -> bool {
@@ -153,6 +158,7 @@ impl Task {
             priority: r.get("priority")?,
             wave: r.get("wave")?,
             worktree_mode: r.get("worktree_mode")?,
+            worktree_group: r.get("worktree_group")?,
             land_check: r.get("land_check")?,
             kind: r.get("kind")?,
             parent_task_id: r.get("parent_task_id")?,
@@ -555,7 +561,17 @@ fn validate(new: &NewTask) -> Result<()> {
             new.skills.len()
         );
     }
+    if new.worktree_mode == WorktreeMode::Group && new.worktree_group.is_none() {
+        bail!("a task in a shared worktree needs the name of its group");
+    }
     Ok(())
+}
+
+fn worktree_mode(new: &NewTask) -> WorktreeMode {
+    match new.worktree_group {
+        Some(_) => WorktreeMode::Group,
+        None => new.worktree_mode,
+    }
 }
 
 fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
@@ -576,9 +592,9 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
             primary_persona, fallback_persona, claimable_by, phase, parallel, priority, wave,
             worktree_mode, land_check, kind, parent_task_id, status, origin, created_at, updated_at,
             work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills, category,
-            held_reason, supersedes_task_id)
+            held_reason, supersedes_task_id, worktree_group)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
+            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
         params![
             id,
             run.run_id,
@@ -593,7 +609,7 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
             new.parallel as i64,
             new.priority,
             new.wave,
-            new.worktree_mode.as_str(),
+            worktree_mode(new).as_str(),
             new.land_check,
             new.kind.as_str(),
             new.parent_task_id,
@@ -611,6 +627,7 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
                 .as_deref()
                 .map(|q| format!("{}{q}", HeldReason::GATE_PREFIX)),
             superseded.map(|t| t.task_id),
+            new.worktree_group,
         ],
     )?;
     for (paths, mode) in [
@@ -953,7 +970,7 @@ pub fn reserve_for_worktree(conn: &Connection, worker_id: &str) -> Result<Option
     let Some(task) = pick_task(conn, &w, &run_id, &persona)? else {
         return Ok(None);
     };
-    if !task.uses_worktree() || task.is_review() {
+    if !task.uses_worktree() || task.is_grouped_worktree() || task.is_review() {
         return Ok(None);
     }
     let others = reservations(conn, &run_id, Some(worker_id))?;

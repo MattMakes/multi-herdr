@@ -1,15 +1,25 @@
 use super::{
+    evidence,
     finish::{self, WorktreeRow},
     git::Git,
-    model::WorktreeStatus,
-    runs,
+    group,
+    model::{Actor, EventKind, WorktreeStatus},
+    runs::{self, Run},
     sql_words::{self, word},
     store::Store,
-    tasks, util, workers,
+    tasks::{self, Task},
+    util::{self, About},
+    workers,
 };
+use crate::fsx::{DirLock, DirLockGuard};
 use anyhow::{bail, Context, Result};
-use rusqlite::params;
+use rusqlite::{params, Connection, Transaction};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const GROUP_LOCK_STALE_AFTER: Duration = Duration::from_secs(10 * 60);
+
+const GROUP_LOCK_WAIT: Duration = Duration::from_secs(5 * 60);
 
 pub(crate) fn valid_name(name: &str) -> Result<()> {
     if name.is_empty()
@@ -104,8 +114,13 @@ pub fn create(
     scratch: bool,
     outside: Option<&Path>,
 ) -> Result<WorktreeRow> {
-    if !scratch && from.is_none() {
-        return finish::worktree_new_in(store, git, worker_id, name, outside);
+    if !scratch {
+        if let Some(task) = grouped_task(store.conn(), worker_id)? {
+            return create_or_join_group(store, git, worker_id, &task, from);
+        }
+        if from.is_none() {
+            return finish::worktree_new_in(store, git, worker_id, name, outside);
+        }
     }
     valid_name(name)?;
     let worker = workers::get(store.conn(), worker_id)?;
@@ -164,23 +179,202 @@ pub fn create(
     if taken(&path) || git.branch_exists(root, &branch) {
         bail!("worktree path or branch already exists; pick another name");
     }
-    let id = util::new_id();
-    let path_text = path.to_string_lossy().into_owned();
+    let row = WorktreeRow {
+        task_id: task.filter(|_| !scratch).map(|t| t.task_id),
+        worker_id: Some(worker_id.to_string()),
+        ..open_row(&run, &path, branch, base.to_string(), commit)
+    };
     store.immediate(|tx| {
-        add_worktree(git, root, &branch, &path_text, &commit)?;
-        let persisted=(|| -> Result<()> {
-            tx.execute(&format!("INSERT INTO worktrees (worktree_id,task_id,worker_id,repo_root,path,branch,base,base_commit,status,origin,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,{open},'native',?9)",open=word(WorktreeStatus::Open)),params![id,if scratch {None}else{task.as_ref().map(|t|t.task_id.as_str())},worker_id,run.project_root,path_text,branch,base,commit,util::now()])?;
-            tx.execute("INSERT INTO worktree_modes(worktree_id,run_id,name,scratch) VALUES (?1,?2,?3,?4)",params![id,run.run_id,name,scratch])?;
-            Ok(())
-        })();
-        if let Err(err)=persisted {
-            let _=git.remove_worktree(root,&path_text);
-            let _=git.try_run(root,&["branch","-d",&branch]);
-            return Err(err);
-        }
-        Ok(())
+        add_and_record(git, &row, || {
+            insert_open_row(tx, &row, &run.run_id, name, scratch)
+        })
     })?;
+    finish::worktree(store.conn(), &row.worktree_id)
+}
+
+fn open_row(run: &Run, path: &Path, branch: String, base: String, commit: String) -> WorktreeRow {
+    WorktreeRow {
+        worktree_id: util::new_id(),
+        task_id: None,
+        worker_id: None,
+        repo_root: run.project_root.clone(),
+        path: path.to_string_lossy().into_owned(),
+        branch,
+        base,
+        base_commit: Some(commit),
+        status: WorktreeStatus::Open.as_str().to_string(),
+        landed_commit: None,
+        bytes_on_disk: None,
+        reason: None,
+        group_name: None,
+    }
+}
+
+fn add_and_record(git: &Git, row: &WorktreeRow, record: impl FnOnce() -> Result<()>) -> Result<()> {
+    let root = Path::new(&row.repo_root);
+    let commit = row.base_commit.as_deref().context("no base commit")?;
+    add_worktree(git, root, &row.branch, &row.path, commit)?;
+    record().inspect_err(|_| {
+        let _ = git.remove_worktree(root, &row.path);
+        let reference = format!("refs/heads/{}", row.branch);
+        let _ = git.try_run(root, &["update-ref", "-d", &reference, commit]);
+    })
+}
+
+fn insert_open_row(
+    tx: &Transaction,
+    row: &WorktreeRow,
+    run_id: &str,
+    name: &str,
+    scratch: bool,
+) -> Result<()> {
+    tx.execute(
+        &format!(
+            "INSERT INTO worktrees (worktree_id, task_id, worker_id, repo_root, path, branch, base,
+                base_commit, status, group_name, origin, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, {open}, ?9, 'native', ?10)",
+            open = word(WorktreeStatus::Open)
+        ),
+        params![
+            row.worktree_id,
+            row.task_id,
+            row.worker_id,
+            row.repo_root,
+            row.path,
+            row.branch,
+            row.base,
+            row.base_commit,
+            row.group_name,
+            util::now()
+        ],
+    )?;
+    tx.execute(
+        "INSERT INTO worktree_modes (worktree_id, run_id, name, scratch) VALUES (?1, ?2, ?3, ?4)",
+        params![row.worktree_id, run_id, name, scratch],
+    )?;
+    Ok(())
+}
+
+fn grouped_task(conn: &Connection, worker_id: &str) -> Result<Option<Task>> {
+    let Some(task_id) = workers::get(conn, worker_id)?.task_id else {
+        return Ok(None);
+    };
+    let task = tasks::get(conn, &task_id)?;
+    Ok(task.is_grouped_worktree().then_some(task))
+}
+
+fn create_or_join_group(
+    store: &mut Store,
+    git: &Git,
+    worker_id: &str,
+    task: &Task,
+    from: Option<&str>,
+) -> Result<WorktreeRow> {
+    let group = task
+        .worktree_group
+        .as_deref()
+        .with_context(|| format!("{} names no worktree group", task.short()))?;
+    valid_name(group)?;
+    let run = runs::get(store.conn(), &task.run_id)?;
+    let base = finish::worktree_base(&run)?;
+    if from.is_some_and(|f| f != base) {
+        bail!("the worktree of group {group} starts from {base}; leave out --from");
+    }
+    let _lock = group_lock(store.conn(), &run.run_id, group)?;
+    require_owner(store.conn(), &task.task_id, worker_id)?;
+    let id = match group::open_group_worktree(store.conn(), &run.run_id, group)? {
+        Some(wt) => join_group(store, git, worker_id, task, wt)?,
+        None => create_group(store, git, worker_id, task, &run, group, base)?,
+    };
     finish::worktree(store.conn(), &id)
+}
+
+fn group_lock(conn: &Connection, run_id: &str, group: &str) -> Result<DirLockGuard> {
+    let dir = evidence::root_of(conn)?.join("locks");
+    let name = format!("wt-group-{run_id}-{group}");
+    DirLock::acquire(&dir, &name, GROUP_LOCK_STALE_AFTER, GROUP_LOCK_WAIT)
+        .with_context(|| format!("waiting for the worktree of group {group}"))
+}
+
+fn require_owner(conn: &Connection, task_id: &str, worker_id: &str) -> Result<()> {
+    if tasks::get(conn, task_id)?.current_worker_id.as_deref() != Some(worker_id) {
+        bail!("this worker no longer owns the task");
+    }
+    Ok(())
+}
+
+fn join_group(
+    store: &mut Store,
+    git: &Git,
+    worker_id: &str,
+    task: &Task,
+    wt: WorktreeRow,
+) -> Result<String> {
+    if wt.status != WorktreeStatus::Open.as_str() {
+        bail!("the worktree {} is {}", wt.path, wt.status);
+    }
+    let head = finish::land::require_recorded_branch(git, &wt)?;
+    store.immediate(|tx| record_member(tx, &wt, task, worker_id, &head))?;
+    Ok(wt.worktree_id)
+}
+
+fn create_group(
+    store: &mut Store,
+    git: &Git,
+    worker_id: &str,
+    task: &Task,
+    run: &Run,
+    group: &str,
+    base: String,
+) -> Result<String> {
+    let root = Path::new(&run.project_root);
+    let path = folder(root, None).join(format!("G-{group}"));
+    let branch = format!("{}-G-{group}", run.run_branch.as_deref().unwrap_or("fleet"));
+    if taken(&path) || git.branch_exists(root, &branch) {
+        bail!(
+            "{} or branch {branch} exists but group {group} has no open worktree; nothing changed",
+            path.display()
+        );
+    }
+    let commit = git.rev(root, &base)?;
+    let row = WorktreeRow {
+        group_name: Some(group.to_string()),
+        ..open_row(run, &path, branch, base, commit.clone())
+    };
+    add_and_record(git, &row, || {
+        store.immediate(|tx| {
+            insert_open_row(tx, &row, &run.run_id, group, false)?;
+            record_member(tx, &row, task, worker_id, &commit)
+        })
+    })?;
+    Ok(row.worktree_id)
+}
+
+fn record_member(
+    tx: &Transaction,
+    wt: &WorktreeRow,
+    task: &Task,
+    worker_id: &str,
+    start_commit: &str,
+) -> Result<()> {
+    require_owner(tx, &task.task_id, worker_id)?;
+    group::join_group_member(tx, &wt.worktree_id, &task.task_id, worker_id, start_commit)?;
+    util::event(
+        tx,
+        &About {
+            run: Some(&task.run_id),
+            task: Some(&task.task_id),
+            worker: Some(worker_id),
+        },
+        Actor::Worker,
+        EventKind::Progress,
+        &format!(
+            "{} works in the shared worktree {} on branch {}.",
+            task.short(),
+            wt.path,
+            wt.branch
+        ),
+    )
 }
 
 pub fn find(store: &Store, run_id: &str, name: &str) -> Result<WorktreeRow> {

@@ -204,7 +204,8 @@ contract; the row is the routing and state around it.
 | `parallel` | INTEGER 0/1 | 1: may run at the same time as other tasks. 0: runs alone - no other task of the run may be `running` while it runs. |
 | `priority` | INTEGER | lower runs first among claimable tasks. Default 100. A requeued task gets its old priority minus 1000, so a retry goes first. |
 | `wave` | INTEGER NULL | copied from `MAP.md`, for display only. Order comes from `task_deps`. |
-| `worktree_mode` | TEXT | `shared` (shared-checkout mode, `add --shared`) or `worktree` (own branch and worktree) |
+| `worktree_mode` | TEXT | `shared` (shared-checkout mode, `add --shared`), `worktree` (own branch and worktree) or `group` (1 worktree with the other tasks of `worktree_group`) |
+| `worktree_group` | TEXT NULL | the group whose worktree the task shares. Set exactly when `worktree_mode` is `group`. Added by schema v15 ([ADR 0240](../adr/0240-disjoint-tasks-share-a-worktree-with-isolated-index-commits-and-group-close.md)). |
 | `land_check` | TEXT NULL | the gate command the `check`, `recheck` and `land` finish steps run, e.g. `cargo test -p horch-core` |
 | `status` | TEXT | see below |
 | `attempts` | INTEGER | how many `workers` rows have claimed it. Starts 0. |
@@ -383,6 +384,15 @@ disk.
 | `bytes_on_disk` | INTEGER NULL | measured just before removal |
 | `created_at`, `landed_at`, `cleaned_at` | TEXT | audit |
 | `reason` | TEXT NULL | why `unlanded`, `cleanup_failed` or `abandoned` |
+| `group_name` | TEXT NULL | the group that shares this worktree, at `<repo>/.worktrees/G-<group>`. `task_id` and `worker_id` are then NULL: the members are in `worktree_group_tasks`. Added by schema v15. |
+
+Schema v15 adds 2 tables for a shared worktree:
+
+- `worktree_group_tasks`: 1 row for each member task of a group worktree, with
+  its `worker_id`, its `start_commit`, its `member_status` (`active`, `ready`,
+  `landed` or `cancelled`) and `ready_at`.
+- `task_commits`: the commits of a task, by `task_id` and `commit_sha`, with
+  the `worker_id` and `committed_at`.
 
 ### 4.10 `events`
 

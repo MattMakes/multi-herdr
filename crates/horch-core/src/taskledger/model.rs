@@ -110,7 +110,16 @@ ledger_enum!(
 );
 
 ledger_enum!(
-    WorktreeMode { Shared = "shared", Worktree = "worktree" }
+    WorktreeMode { Shared = "shared", Worktree = "worktree", Group = "group" }
+);
+
+ledger_enum!(
+    GroupMemberStatus {
+        Active = "active",
+        Ready = "ready",
+        Landed = "landed",
+        Cancelled = "cancelled",
+    }
 );
 
 ledger_enum!(

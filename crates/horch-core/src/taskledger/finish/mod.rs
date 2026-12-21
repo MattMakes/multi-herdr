@@ -191,13 +191,15 @@ pub struct WorktreeRow {
     pub landed_commit: Option<String>,
     pub bytes_on_disk: Option<i64>,
     pub reason: Option<String>,
+    pub group_name: Option<String>,
 }
 
-const WORKTREE_COLUMNS: &str = "worktree_id, task_id, worker_id, repo_root, path, branch, base, \
-     base_commit, status, landed_commit, bytes_on_disk, reason";
+pub(crate) const WORKTREE_COLUMNS: &str =
+    "worktree_id, task_id, worker_id, repo_root, path, branch, base, \
+     base_commit, status, landed_commit, bytes_on_disk, reason, group_name";
 
 impl WorktreeRow {
-    fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorktreeRow> {
+    pub(crate) fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorktreeRow> {
         Ok(WorktreeRow {
             worktree_id: r.get("worktree_id")?,
             task_id: r.get("task_id")?,
@@ -211,6 +213,7 @@ impl WorktreeRow {
             landed_commit: r.get("landed_commit")?,
             bytes_on_disk: r.get("bytes_on_disk")?,
             reason: r.get("reason")?,
+            group_name: r.get("group_name")?,
         })
     }
 }
@@ -417,6 +420,7 @@ fn create_worktree(
         landed_commit: None,
         bytes_on_disk: None,
         reason: None,
+        group_name: None,
     };
     insert_worktree(store, &row, &task.run_id, Actor::Worker)
 }
@@ -1267,14 +1271,15 @@ mod tests {
             landed_commit: Some("f00d".into()),
             bytes_on_disk: Some(4096),
             reason: Some("kept".into()),
+            group_name: Some("split".into()),
         }
     }
 
     fn insert_recorded(conn: &Connection, row: &WorktreeRow) {
         conn.execute(
             "INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, base_commit,
-                status, landed_commit, bytes_on_disk, reason, origin, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'native', ?11)",
+                status, landed_commit, bytes_on_disk, reason, group_name, origin, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'native', ?12)",
             params![
                 row.worktree_id,
                 row.repo_root,
@@ -1286,6 +1291,7 @@ mod tests {
                 row.landed_commit,
                 row.bytes_on_disk,
                 row.reason,
+                row.group_name,
                 util::now()
             ],
         )
