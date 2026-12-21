@@ -1,6 +1,6 @@
 schema_version: 1
 skill: audio-review
-source_digest: "sha256:f211d2e388e71d9d1b8b71402e1278d843b3fb37f5e3c98ca9c4c9754fc47396"
+source_digest: "sha256:8f77c823790eadfa9a164ea714bb6df01e6c18ebda185f99e34a354657b20a90"
 kind: workflow
 category: audio
 intent: >-
@@ -92,7 +92,7 @@ scenes:
         source: {file: SKILL.md, section: "Step 2: listen"}
       - id: standalone-listen
         when: "the session cannot attach the audio"
-        do: "Run the standalone agy invocation with --model gemini-4-argon-high and --print-timeout 240s; accept only status SUCCESS with no finished_reason."
+        do: "Run the standalone agy invocation with --model gemini-4-neon-high and --print-timeout 240s; accept only status SUCCESS with no finished_reason."
         check: "the agy JSON answer has status SUCCESS and no finished_reason field"
         needs: [check-format]
         optional: true

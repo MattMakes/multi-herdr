@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCR="$ROOT/.worktrees/_scratch/live-harnesses"
 AGY_HOME_DIR="$HOME/.gemini/antigravity-cli"
 OC_MODEL="${OC_MODEL:-opencode/nemotron-3.5-lightning-free}"
-AGY_MODEL="${AGY_MODEL:-gemini-3.8-flash}"
+AGY_MODEL="${AGY_MODEL:-gemini-4-hydrogen}"
 AGY_TRUST_SCRATCH="${AGY_TRUST_SCRATCH:-0}"
 FAILS=0
 

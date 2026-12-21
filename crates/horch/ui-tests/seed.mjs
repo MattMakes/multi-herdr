@@ -16,7 +16,7 @@ const ROSTER = [
   { teammate: 'frontend-developer', agent: 'claude', model: 'claude-sonnet-5-5', pool: 'claude', kind: 'worker' },
   { teammate: 'codex-sol', agent: 'codex', model: 'gpt-6.2-sol', pool: 'codex', kind: 'worker' },
   { teammate: 'codex-terra', agent: 'codex', model: 'gpt-6.2-terra', pool: 'codex', kind: 'worker' },
-  { teammate: 'antigravity', agent: 'antigravity', model: 'gemini-3.8-flash', pool: 'google', kind: 'worker' },
+  { teammate: 'antigravity', agent: 'antigravity', model: 'gemini-4-hydrogen-medium', pool: 'google', kind: 'worker' },
   { teammate: 'local-pi', agent: 'pi', model: 'seed-unpriced-model', pool: 'local', kind: 'worker' }
 ];
 const OUTCOMES = ['spawned', 'spawned', 'spawned', 'spawned', 'substituted', 'refused', 'launch_failed'];
