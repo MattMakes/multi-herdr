@@ -13,6 +13,7 @@ use horch_core::taskledger::model::{
 };
 use horch_core::taskledger::orchestrator::By;
 use horch_core::taskledger::run_merge;
+use horch_core::taskledger::run_state;
 use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::sql_words::word;
 use horch_core::taskledger::status;
@@ -204,14 +205,20 @@ fn close_run_cmd(
     s: &Stopper,
 ) -> Result<ExitCode> {
     let settled = status::unsettled(store.conn(), &r.run_id)?.is_empty();
-    let closed = match abandon {
-        Some(_) => store.immediate(|tx| runs::close_run(tx, &t.git, r, abandon))?,
-        None if !settled => store.immediate(|tx| runs::close_run(tx, &t.git, r, None))?,
-        None => {
-            let guards = close_guards(t, r, pr_declined)?;
-            store.immediate(|tx| runs::close_run_with(tx, &t.git, r, None, &guards))?
-        }
+    let guards = match abandon {
+        None if settled => Some(close_guards(t, r, pr_declined)?),
+        _ => None,
     };
+    let closed = store.immediate(|tx| {
+        let closed = match &guards {
+            Some(guards) => runs::close_run_with(tx, &t.git, r, None, guards)?,
+            None => runs::close_run(tx, &t.git, r, abandon)?,
+        };
+        if closed.parked.is_empty() {
+            run_state::close_open(tx, &r.run_id, &horch_core::clock::now_stamp())?;
+        }
+        Ok(closed)
+    })?;
     for note in &closed.notes {
         output::println(note);
     }

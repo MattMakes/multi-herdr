@@ -17,7 +17,8 @@ use horch_core::telemetry::invocations::{
     Invocation, InvocationMode, InvocationOutcome, InvokedBy,
 };
 use horch_core::telemetry::query::skill_graph::{
-    enrich_follow_ups, read_searches, LoadSource, MeasuredLoad, SkillTelemetry,
+    enrich_follow_ups, read_searches, search_offers, LoadSource, MeasuredLoad, SearchOffers,
+    SkillTelemetry,
 };
 use horch_core::telemetry::query::TimeWindow;
 use horch_core::usage::SkillLoad;
@@ -558,4 +559,25 @@ fn a_spawn_of_the_run_or_the_workspace_follows_the_teammate_hit_in_memory() {
     let via = rows[1].hits[0].followed_via.as_deref();
     assert_eq!(via, Some("worker_spawned"));
     assert_eq!(l.followed(), []);
+}
+
+#[test]
+fn offers_count_the_searches_of_the_window_and_the_offers_that_were_followed() {
+    let mut l = Ledger::new();
+    let w = l.claimed_worker("r1", "sonnet-1");
+    let caller = worker(&w.worker_id);
+    l.search(&caller, &skills("2026-11-30T10:00:00Z", &["tdd"]));
+    l.search(&caller, &skills("2026-12-01T09:00:00Z", &["check", "tdd"]));
+    l.search(&caller, &skills(TEN, &["tdd"]));
+    l.search(&caller, &teammates(TEN, &["tdd"]));
+    let load = transcript_load("sonnet-1", &w.task_id, "tdd", "2026-12-01T10:02:00Z");
+    let telemetry = SkillTelemetry::new(&[], [load], &[LoadSource::Transcript]);
+    let day = window("2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z");
+    let rows = read_searches(&l.db()).unwrap();
+    let offers = |id| search_offers(&rows, &telemetry, &[], (SearchKind::Skill, id), &day);
+
+    let counts = |offered, followed| SearchOffers { offered, followed };
+    assert_eq!(offers("tdd"), counts(2, 1));
+    assert_eq!(offers("check"), counts(1, 0));
+    assert_eq!(offers("debug"), counts(0, 0));
 }

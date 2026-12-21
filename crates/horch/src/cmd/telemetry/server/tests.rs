@@ -6,8 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use horch_core::runtime::{MapEnv, RuntimeContext};
-use horch_core::taskledger::model::SkillStepReport;
+use horch_core::taskledger::model::{SearchKind, SkillStepReport};
+use horch_core::taskledger::searches::{SearchHit, SearchRecord};
 use horch_core::telemetry::collect::{Collector, Probing};
+use horch_core::telemetry::invocations::{
+    Invocation, InvocationMode, InvocationOutcome, InvokedBy,
+};
 use horch_core::telemetry::query::skill_graph::{LoadSource, MeasuredLoad, SkillTelemetry};
 use horch_core::usage::Locations;
 use serde_json::Value;
@@ -482,8 +486,65 @@ fn serve_skill_usage() -> Fixture {
     f.live.wake.skill_graph.set_usage(SkillUsage {
         telemetry: SkillTelemetry::new(&[skill_record()], [tdd_load()], &sources),
         steps: vec![write_test_done()],
+        searches: vec![
+            offer(SearchKind::Skill, "tdd"),
+            offer(SearchKind::Teammate, "rust-developer"),
+        ],
     });
     f
+}
+
+fn offer(kind: SearchKind, result_id: &str) -> SearchRecord {
+    SearchRecord {
+        search_id: 1,
+        at: "2026-11-30T10:20:00Z".into(),
+        kind: kind.as_str().into(),
+        source: "skills_search".into(),
+        run_id: None,
+        run_slug: None,
+        task_id: Some("T-1".into()),
+        worker_id: None,
+        role: Some("rust-developer-1".into()),
+        persona: None,
+        project: None,
+        workspace: Some("w1".into()),
+        query_terms: 1,
+        query_sha256: "0".into(),
+        hits: vec![SearchHit {
+            rank: 1,
+            result_id: result_id.into(),
+            score: 1.0,
+            hit_class: None,
+            in_start_together: false,
+            followed_at: None,
+            followed_via: None,
+        }],
+    }
+}
+
+#[test]
+fn the_skill_graph_routes_count_the_searches_that_offered_and_the_ones_followed() {
+    let f = serve_skill_usage();
+    let mut spawn = Invocation::new(
+        "rust-developer".into(),
+        InvocationMode::Fresh,
+        InvokedBy::Orchestrator,
+    );
+    spawn.ts = "2026-11-30T10:25:00Z".into();
+    spawn.outcome = InvocationOutcome::Spawned;
+    spawn.workspace = Some("w1".into());
+    f.live.shared.write().unwrap().invocations = vec![spawn];
+    let followed = serde_json::json!({ "offered": 1, "followed": 1 });
+    let ignored = serde_json::json!({ "offered": 0, "followed": 0 });
+    for (route, expected) in [
+        ("skill/tdd", &followed),
+        ("skill/check", &ignored),
+        ("teammate/rust%2Ddeveloper", &followed),
+        ("teammate/sonnet", &ignored),
+    ] {
+        let body = ok_json(&f, &format!("/api/skill-graph/{route}?{RANGE}"));
+        assert_eq!(&body["searches"], expected, "{route}");
+    }
 }
 
 fn ok_json(f: &Fixture, path: &str) -> Value {

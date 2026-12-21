@@ -172,6 +172,36 @@ pub fn read_searches(ledger_db: &Path) -> Result<Vec<SearchRecord>> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SearchOffers {
+    pub offered: u64,
+    pub followed: u64,
+}
+
+pub fn search_offers(
+    searches: &[SearchRecord],
+    telemetry: &SkillTelemetry,
+    invocations: &[Invocation],
+    (kind, result_id): (SearchKind, &str),
+    window: &TimeWindow,
+) -> SearchOffers {
+    let mut offering: Vec<SearchRecord> = searches
+        .iter()
+        .filter(|s| s.kind == kind.as_str() && s.hits.iter().any(|h| h.result_id == result_id))
+        .cloned()
+        .collect();
+    enrich_follow_ups(&mut offering, telemetry, invocations);
+    let hits: Vec<&SearchHit> = offering
+        .iter()
+        .filter(|s| in_window(&s.at, window))
+        .flat_map(|s| s.hits.iter().filter(|h| h.result_id == result_id))
+        .collect();
+    SearchOffers {
+        offered: hits.len() as u64,
+        followed: hits.iter().filter(|h| h.followed_at.is_some()).count() as u64,
+    }
+}
+
 pub fn enrich_follow_ups(
     searches: &mut [SearchRecord],
     telemetry: &SkillTelemetry,

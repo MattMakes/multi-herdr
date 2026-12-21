@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -13,8 +14,12 @@ use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::map;
-use horch_core::taskledger::model::{Actor, RunFileKind, TaskKind, WorkerKind, WorktreeMode};
+use horch_core::taskledger::model::{
+    Actor, RunFileKind, SearchFollowVia, SearchKind, SearchSource, TaskKind, WorkerKind,
+    WorktreeMode,
+};
 use horch_core::taskledger::runs::{self, Run};
+use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch, TeammateFollowUp};
 use horch_core::taskledger::stop;
 use horch_core::taskledger::tasks::{self, NewTask, ONE_OFF_TICKET};
 use horch_core::taskledger::workers;
@@ -27,6 +32,7 @@ use super::{
     json, orchestrator_only, project_root, resolve_run, worker_id_opt, HerdrPanes, RunArg,
 };
 use crate::cmd::taskledger_claim::{self, run_to_change};
+use crate::cmd::taskledger_spawn::follow_teammate_offer;
 use crate::cmd::{load_roster_unwarned, sessionscmd, taskledger_wake};
 use crate::output;
 
@@ -524,6 +530,7 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
     let new = new_task(&root, file, text, a);
     refuse_bad_skills(ctx, &new)?;
     let t = add_with_ticket(store, &run, &new)?;
+    follow_queued_persona(ctx, store, &t);
     if let Some(secs) = check_timeout {
         finish::land::set_check_timeout(
             &tools(ctx).evidence_root,
@@ -573,7 +580,9 @@ pub(super) fn queue_one_off_in(
         new.primary,
         t.title
     ));
-    output::println(&one_off_shortlist(&selector, &new).line(&t.short()));
+    let shortlist = one_off_shortlist(&selector, &new);
+    output::println(&shortlist.line(&t.short()));
+    record_shortlist(ctx, store, &t, &shortlist.hits);
     if new.land_check.is_none() && !new.check_none {
         eprintln!(
             "horch ledger: warning: {} has no check, so it does not land. Queue it with --check \"<cmd>\" to run a check, or with --check none to land it without one.",
@@ -606,6 +615,42 @@ fn one_off_shortlist(selector: &map::Selector, new: &NewTask) -> map::Shortlist 
         kind: new.work_kind,
         primary: Some(&new.primary),
     })
+}
+
+fn record_shortlist(ctx: &RuntimeContext, store: &mut Store, task: &tasks::Task, hits: &[NewHit]) {
+    let caller = Caller {
+        run_key: Some(task.run_id.clone()),
+        ..Caller::of(ctx)
+    };
+    let search = NewSearch {
+        caller: &caller,
+        kind: SearchKind::Teammate,
+        source: SearchSource::MapSelector,
+        query: task.ticket_snapshot.as_deref().unwrap_or(&task.title),
+        hits,
+        at: &horch_core::clock::now_stamp(),
+    };
+    if let Err(e) = searches::record_search(store, &search) {
+        eprintln!(
+            "horch ledger: warning: the teammate search for {} is not recorded: {e:#}",
+            task.short()
+        );
+    }
+    follow_queued_persona(ctx, store, task);
+}
+
+fn follow_queued_persona(ctx: &RuntimeContext, store: &mut Store, task: &tasks::Task) {
+    let Some(persona) = &task.primary_persona else {
+        return;
+    };
+    let follow = TeammateFollowUp {
+        run_id: Some(&task.run_id),
+        workspace: ctx.herdr.workspace.as_ref().map(|w| w.as_str()),
+        persona,
+        via: SearchFollowVia::TaskQueued,
+        at: &horch_core::clock::now_stamp(),
+    };
+    follow_teammate_offer(store, &follow);
 }
 
 fn spawn_line(persona: &str, run: &Run) -> String {
@@ -797,6 +842,11 @@ pub(super) fn add_map(
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
     warn_outside_category(&parsed.items);
     let plan = plan_files(&root, &path, parsed.spec_ref.as_deref(), &run)?;
+    let offers: HashMap<String, Vec<NewHit>> = parsed
+        .items
+        .iter()
+        .map(|i| (i.task.task_file.clone(), i.shortlist.hits.clone()))
+        .collect();
     let items: Vec<(String, NewTask)> = parsed.items.into_iter().map(|i| (i.key, i.task)).collect();
     let added = store.immediate(|tx| {
         if !again {
@@ -809,6 +859,11 @@ pub(super) fn add_map(
         }
         Ok(added)
     })?;
+    for task in &added {
+        if let Some(hits) = task.task_file.as_ref().and_then(|file| offers.get(file)) {
+            record_shortlist(ctx, store, task, hits);
+        }
+    }
     for t in &added {
         output::println(&format!(
             "{} queued for {}: {}.",

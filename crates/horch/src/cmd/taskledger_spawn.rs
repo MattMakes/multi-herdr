@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Result};
@@ -9,10 +10,11 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{
-    Actor, EventKind, RunFileKind, RunStatus, TaskStatus, WorkerKind,
+    Actor, EventKind, RunFileKind, RunStatus, SearchFollowVia, TaskStatus, WorkerKind,
 };
 use horch_core::taskledger::prestage::{self, Prestaged};
 use horch_core::taskledger::runs::{self, Run};
+use horch_core::taskledger::searches::{self, TeammateFollowUp};
 use horch_core::taskledger::tasks::{self, Task};
 use horch_core::taskledger::util::{self, About};
 use horch_core::taskledger::workers::{self, NewWorker, Worker};
@@ -32,6 +34,7 @@ const INVOKED_BY_ENV: &str = "HORCH_INVOKED_BY";
 pub struct LedgerSpawn {
     store: std::cell::RefCell<Store>,
     prestaged: std::cell::RefCell<Option<(Git, Prestaged)>>,
+    ran_as: std::cell::OnceCell<String>,
     pub run: Run,
     pub worker_id: String,
 }
@@ -64,6 +67,7 @@ pub fn prepare(
     Ok(Some(LedgerSpawn {
         store: std::cell::RefCell::new(store),
         prestaged: std::cell::RefCell::new(None),
+        ran_as: std::cell::OnceCell::new(),
         run,
         worker_id: id,
     }))
@@ -229,6 +233,15 @@ fn insert_row(
     })
 }
 
+pub(super) fn follow_teammate_offer(store: &mut Store, follow: &TeammateFollowUp<'_>) {
+    if let Err(e) = searches::attribute_teammate_follow_up(store, follow) {
+        eprintln!(
+            "warning: the task ledger does not show that a search offered {}: {e:#}",
+            follow.persona
+        );
+    }
+}
+
 fn controller_in_run(store: &Store, run: &Run, controller: Option<&str>) -> Result<Option<String>> {
     let Some(id) = controller else {
         return Ok(None);
@@ -311,13 +324,40 @@ impl LedgerSpawn {
         if let Err(e) = r {
             eprintln!("horch spawn: the task ledger did not record pane {pane}: {e:#}");
         }
+        if let Err(e) = self.follow_search_offers() {
+            eprintln!("horch spawn: the task ledger did not read the spawned worker: {e:#}");
+        }
         eprintln!(
             "horch spawn: task ledger worker {} (run {}).",
             self.worker_id, self.run.slug
         );
     }
 
+    fn follow_search_offers(&self) -> Result<()> {
+        let mut store = self.store.borrow_mut();
+        let worker = workers::get(store.conn(), &self.worker_id)?;
+        let personas: BTreeSet<&String> = [&worker.requested_persona, &worker.persona]
+            .into_iter()
+            .flatten()
+            .chain(self.ran_as.get())
+            .collect();
+        for persona in personas {
+            let follow = TeammateFollowUp {
+                run_id: Some(&self.run.run_id),
+                workspace: worker.workspace_id.as_deref(),
+                persona,
+                via: SearchFollowVia::WorkerSpawned,
+                at: &horch_core::clock::now_stamp(),
+            };
+            follow_teammate_offer(&mut store, &follow);
+        }
+        Ok(())
+    }
+
     pub fn record_substitution(&self, routing: Option<&RoutingProvenance>) {
+        if let Some(routing) = routing {
+            self.ran_as.get_or_init(|| routing.resolved.to_string());
+        }
         let r = self.store.borrow_mut().immediate(|tx| {
             let worker = workers::get(tx, &self.worker_id)?;
             let fallback = fallback_task(tx, &worker)?;
@@ -1140,7 +1180,9 @@ mod spawn_provenance_tests {
     use horch_core::routing::decision::RoutingMode;
     use horch_core::routing::quota::State;
     use horch_core::runtime::MapEnv;
+    use horch_core::taskledger::model::{SearchKind, SearchSource};
     use horch_core::taskledger::runs::NewRun;
+    use horch_core::taskledger::searches::{Caller, NewHit, NewSearch};
     use horch_core::taskledger::tasks::NewTask;
     use horch_core::telemetry::invocations::{Invocation, InvocationMode};
 
@@ -1204,6 +1246,7 @@ mod spawn_provenance_tests {
             LedgerSpawn {
                 store: std::cell::RefCell::new(taskledger::open(&self.ctx).unwrap()),
                 prestaged: std::cell::RefCell::new(None),
+                ran_as: std::cell::OnceCell::new(),
                 run: self.run.clone(),
                 worker_id: worker_id.into(),
             }
@@ -1406,6 +1449,47 @@ mod spawn_provenance_tests {
             w.row(&moved).persona.as_deref(),
             Some("codex-sol"),
             "the claim still matches the persona of the queue"
+        );
+    }
+
+    #[test]
+    fn a_substituted_spawn_follows_the_requested_and_the_resolved_teammate() {
+        let mut w = World::new();
+        let worker = w.worker("codex-sol", None);
+        let hits = ["opus", "codex-sol", "sonnet"].map(|name| NewHit {
+            result_id: name.into(),
+            score: 1.0,
+            hit_class: None,
+            in_start_together: false,
+        });
+        let search = NewSearch {
+            caller: &Caller {
+                run_key: Some(w.run.run_id.clone()),
+                ..Caller::default()
+            },
+            kind: SearchKind::Teammate,
+            source: SearchSource::TeammatesSearch,
+            query: "q",
+            hits: &hits,
+            at: &horch_core::clock::now_stamp(),
+        };
+        searches::record_search(&mut w.store, &search).unwrap();
+        let spawn = w.spawn_of(&worker);
+        spawn.record_substitution(Some(&routing("opus")));
+        spawn.spawned("codex-sol-1", "w1:p2", "claude", "opus", None);
+        let followed: Vec<_> = searches::list_searches(w.store.conn(), None).unwrap()[0]
+            .hits
+            .iter()
+            .map(|h| (h.result_id.clone(), h.followed_via.clone()))
+            .collect();
+        let spawned = Some("worker_spawned".to_string());
+        assert_eq!(
+            followed,
+            [
+                ("opus".into(), spawned.clone()),
+                ("codex-sol".into(), spawned),
+                ("sonnet".into(), None)
+            ]
         );
     }
 

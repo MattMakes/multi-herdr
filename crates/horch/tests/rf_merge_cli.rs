@@ -618,3 +618,19 @@ fn run_close_works_without_a_decisions_file() {
     assert!(out.status.success(), "{}", err_of(&out));
     assert!(decisions_rows(&w).is_empty());
 }
+
+#[test]
+fn a_merge_moves_the_run_from_waiting_for_the_merge_to_finished() {
+    let w = World::ready_to_merge(None);
+    w.sql(
+        "INSERT INTO run_states (run_id, state, item_kind, item_ref, started_at)
+         VALUES (?1, 'waiting_on_orchestrator', 'auto_merge', 'PR #7', ?2)",
+        &[&w.run_row().run_id, &w.run_row().started_at],
+    );
+    let open = "SELECT state FROM run_states WHERE ended_at IS NULL";
+    assert!(w.merge(&["--dry-run"]).status.success());
+    assert_eq!(w.texts(open), ["waiting_on_orchestrator"]);
+    let out = w.merge(&[]);
+    assert!(out.status.success(), "{}", err_of(&out));
+    assert_eq!(w.texts(open), ["finished_but_not_closed"]);
+}
