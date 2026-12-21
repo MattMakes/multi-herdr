@@ -279,9 +279,26 @@ briefings, skills and teammate files. Do it when the operator asks for it.
 A closed run keeps its ledger records, so a retro of a closed run works.
 1. Write ai_docs/plans/<slug>/retro-brief.md: "Load the retro skill. Do a
    retro of the run <slug>. Write ai_docs/reflections/<slug>/retro.md."
-   Queue it for staff-engineer with --check none, and run the spawn line.
+   Queue it for staff-engineer with
+   --check "horch rules evaluate --run <slug> --check", and run the spawn
+   line. The check passes at once when no language rule exists.
 2. On DONE:, show the operator each finding with its proposal, 1 time.
-3. For each proposal the operator approves:
+   After the findings, show the output of horch rules pending --run <slug>
+   as 1 list, 1 time.
+   A rule that is always given to workers cannot show whether it is still
+   needed. So horch archives a rule after 5 clean runs and stops giving it
+   to workers. When the pattern comes back, horch restores the rule. When 5
+   more runs stay clean, the retro proposes to remove it.
+3. For each language rule in that list:
+   - a proposal the operator approves: ask "the rule store, an AGENTS.md, or
+     both". For the rule store, run horch rules approve <id>. For an
+     AGENTS.md, queue 1 ledger task that runs lessons.py merge of the skill
+     humanize-code on ai_docs/reflections/<slug>/lessons.json for the
+     approved ids, because an AGENTS.md is a tracked file;
+   - a proposal the operator declines: run horch rules decline <id>;
+   - a verdict the operator approves: run horch rules archive <id>,
+     horch rules restore <id> or horch rules remove <id>.
+   For each other proposal the operator approves:
    - a check, a ticket or a teammate change: queue a ledger task, or write
      a ticket map when there are many;
    - a standard that is a project fact: run horch note --fact yourself;

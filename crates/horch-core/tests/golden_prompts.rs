@@ -681,9 +681,9 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
         .replace(OLD_BLOCKED_WAIT, NEW_BLOCKED_WAIT);
     assert_eq!(
         review_page_run_controls_orchestrator_block(state_root_handoff_orchestrator_block(
-            teammates_search_orchestrator_block(grill_retro_orchestrator_blocks(
-                telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(
-                    expected
+            teammates_search_orchestrator_block(language_rules_retro_orchestrator_block(
+                grill_retro_orchestrator_blocks(telemetry_ui_orchestrator_block(heartbeat_blocks(
+                    fleet18_orchestrator_blocks(expected)
                 )))
             ))
         )),
@@ -2461,6 +2461,45 @@ fn grill_retro_orchestrator_blocks(expected: String) -> String {
     let expected = replace_sanctioned(expected, GRILL_CORE_LOOP, &start);
     let expected = replace_sanctioned(expected, GRILL_OLD_IDEA, GRILL_NEW_IDEA);
     replace_sanctioned(expected, GRILL_OLD_CLOSE, GRILL_NEW_CLOSE)
+}
+
+const LANGUAGE_RULES_RETRO_REASON: &str =
+    "the retro tests each language rule (design ai_docs/plans/humanize-code/rules, addendum 1)";
+const LANGUAGE_RULES_RETRO_OLD: &str = "\
+   Queue it for staff-engineer with --check none, and run the spawn line.
+2. On DONE:, show the operator each finding with its proposal, 1 time.
+3. For each proposal the operator approves:
+";
+const LANGUAGE_RULES_RETRO_NEW: &str = "\
+   Queue it for staff-engineer with
+   --check \"horch rules evaluate --run <slug> --check\", and run the spawn
+   line. The check passes at once when no language rule exists.
+2. On DONE:, show the operator each finding with its proposal, 1 time.
+   After the findings, show the output of horch rules pending --run <slug>
+   as 1 list, 1 time.
+   A rule that is always given to workers cannot show whether it is still
+   needed. So horch archives a rule after 5 clean runs and stops giving it
+   to workers. When the pattern comes back, horch restores the rule. When 5
+   more runs stay clean, the retro proposes to remove it.
+3. For each language rule in that list:
+   - a proposal the operator approves: ask \"the rule store, an AGENTS.md, or
+     both\". For the rule store, run horch rules approve <id>. For an
+     AGENTS.md, queue 1 ledger task that runs lessons.py merge of the skill
+     humanize-code on ai_docs/reflections/<slug>/lessons.json for the
+     approved ids, because an AGENTS.md is a tracked file;
+   - a proposal the operator declines: run horch rules decline <id>;
+   - a verdict the operator approves: run horch rules archive <id>,
+     horch rules restore <id> or horch rules remove <id>.
+   For each other proposal the operator approves:
+";
+
+fn language_rules_retro_orchestrator_block(expected: String) -> String {
+    assert_eq!(
+        expected.matches(LANGUAGE_RULES_RETRO_OLD).count(),
+        1,
+        "sanctioned block preimage missing: {LANGUAGE_RULES_RETRO_REASON}"
+    );
+    expected.replace(LANGUAGE_RULES_RETRO_OLD, LANGUAGE_RULES_RETRO_NEW)
 }
 
 const SKILLS_READ_LINE: &str =
