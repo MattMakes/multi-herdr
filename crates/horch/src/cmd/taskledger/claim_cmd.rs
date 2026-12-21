@@ -7,15 +7,19 @@ use horch::project::project_facts;
 use horch_core::execution::ExecutionPlan;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::render::render_trigger_list;
-use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
-use horch_core::skill_graph::search::Searcher;
+use horch_core::skill_graph::search::load_first::{resolve_load_first_skills, LOAD_FIRST_MAX};
+use horch_core::skill_graph::search::{SearchRequest, Searcher};
 use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use horch_core::skills::{SkillCatalog, SkillResolution};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::map;
-use horch_core::taskledger::model::{EventKind, ProgressSource, SkillStepStatus, WorkerKind};
+use horch_core::taskledger::model::{
+    EventKind, ProgressSource, SearchFollowVia, SearchKind, SearchSource, SkillStepStatus,
+    WorkerKind,
+};
 use horch_core::taskledger::runs::{self, Run};
+use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch};
 use horch_core::taskledger::tasks::{self, ClaimOutcome, Claimed, ONE_OFF_TICKET};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{self, Store};
@@ -24,7 +28,7 @@ use super::finish_cmd::tools;
 use super::queue_cmd::work_name;
 use super::{json, worker_id, worker_id_opt, RunArg};
 use crate::cmd::taskledger_claim::run_to_change;
-use crate::cmd::{context, load_roster_unwarned, messaging};
+use crate::cmd::{context, load_roster_unwarned, messaging, skillscmd};
 use crate::output;
 
 #[derive(Subcommand)]
@@ -142,6 +146,7 @@ pub(super) fn step_cmd(
         note: report.note.as_deref(),
     };
     let saved = store.immediate(|tx| tasks::record_skill_step(tx, &wid, &step))?;
+    skillscmd::follow_skill_offer(ctx, store, &skill_id, SearchFollowVia::SkillStep);
     if as_json {
         json(&saved)?;
     } else {
@@ -164,7 +169,7 @@ pub(super) fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> R
         return Ok(ExitCode::SUCCESS);
     }
     let persona = workers::get(store.conn(), &wid)?.persona;
-    print_claim(ctx, outcome, persona.as_deref())
+    print_claim(ctx, store, outcome, persona.as_deref())
 }
 
 fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<ClaimOutcome> {
@@ -179,6 +184,7 @@ fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<Cla
 
 fn print_claim(
     ctx: &RuntimeContext,
+    store: &mut Store,
     outcome: ClaimOutcome,
     persona: Option<&str>,
 ) -> Result<ExitCode> {
@@ -190,7 +196,7 @@ fn print_claim(
             output::println(&format!("horch done \"No task for {persona}.\""));
         }
         ClaimOutcome::Claimed(c) => {
-            output::print(&render_claim(&c, &claim_delivery(ctx, &c, persona)));
+            output::print(&render_claim(&c, &claim_delivery(ctx, store, &c, persona)));
             let facts =
                 horch_core::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?;
             if !facts.is_empty() {
@@ -279,8 +285,13 @@ impl ClaimDelivery {
     }
 }
 
-fn claim_delivery(ctx: &RuntimeContext, c: &Claimed, persona: Option<&str>) -> ClaimDelivery {
-    match graph_delivery(ctx, c, persona) {
+fn claim_delivery(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    c: &Claimed,
+    persona: Option<&str>,
+) -> ClaimDelivery {
+    match graph_delivery(ctx, store, c, persona) {
         Ok(delivery) => delivery,
         Err(e) => {
             eprintln!("horch ledger claim: NOTE: the skill graph is not available: {e:#}");
@@ -291,6 +302,7 @@ fn claim_delivery(ctx: &RuntimeContext, c: &Claimed, persona: Option<&str>) -> C
 
 fn graph_delivery(
     ctx: &RuntimeContext,
+    store: &mut Store,
     c: &Claimed,
     persona: Option<&str>,
 ) -> Result<ClaimDelivery> {
@@ -314,6 +326,14 @@ fn graph_delivery(
     let triggers = persona
         .map(|p| render_trigger_list(searcher.graph(), p))
         .unwrap_or_default();
+    if resolved.is_ok() && c.task.skills.len() < LOAD_FIRST_MAX {
+        let mut request = SearchRequest::new(&c.task.title);
+        request.persona = persona.map(str::to_owned);
+        request.project = facts;
+        if let Err(e) = record_title_search(ctx, store, &searcher, &request) {
+            eprintln!("horch ledger claim: NOTE: the skill search is not recorded: {e:#}");
+        }
+    }
     let (load_first, load_first_failure) = match resolved {
         Ok(skills) => (skills, None),
         Err(e) => (c.task.skills.clone(), Some(e.to_string())),
@@ -323,6 +343,30 @@ fn graph_delivery(
         load_first_failure,
         triggers,
     })
+}
+
+fn record_title_search(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    searcher: &Searcher,
+    request: &SearchRequest,
+) -> Result<()> {
+    let hits: Vec<NewHit> = searcher
+        .search(request)?
+        .skills
+        .iter()
+        .map(NewHit::from)
+        .collect();
+    let search = NewSearch {
+        caller: &Caller::of(ctx),
+        kind: SearchKind::Skill,
+        source: SearchSource::ClaimLoadFirst,
+        query: &request.query,
+        hits: &hits,
+        at: &horch_core::clock::now_stamp(),
+    };
+    searches::record_search(store, &search)?;
+    Ok(())
 }
 
 pub fn render_claim(c: &Claimed, delivery: &ClaimDelivery) -> String {

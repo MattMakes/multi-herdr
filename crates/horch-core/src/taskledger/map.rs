@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
-use super::model::{ReviewMode, TaskKind, WorkKind, WorktreeMode, MAX_TASK_SKILLS};
+use super::model::{ReviewMode, SearchHitClass, TaskKind, WorkKind, WorktreeMode, MAX_TASK_SKILLS};
+use super::searches::NewHit;
 use super::tasks::NewTask;
 use crate::roster::{offered_in, Phase, ProjectFacts, Roster, Teammate};
 use crate::routing::eligible::trains_on_input;
@@ -39,6 +40,7 @@ pub struct Shortlist {
     pub outside: bool,
     pub picks: Vec<Pick>,
     pub generic: Option<String>,
+    pub hits: Vec<NewHit>,
 }
 
 impl Shortlist {
@@ -125,6 +127,24 @@ fn fits_phase(t: &Teammate, kind: Option<WorkKind>) -> bool {
 
 fn is_outside(t: &Teammate, category: Category) -> bool {
     !t.generic && category != Category::General && !t.categories.contains(&category)
+}
+
+fn shortlist_hits(found: &SearchResponse, picks: &[Pick], generic: Option<&str>) -> Vec<NewHit> {
+    let picked = picks
+        .iter()
+        .filter_map(|pick| found.teammates.iter().find(|hit| hit.name == pick.name))
+        .map(NewHit::from);
+    let fallback = generic.map(|name| NewHit {
+        result_id: name.to_string(),
+        score: found
+            .fallbacks
+            .iter()
+            .find(|hit| hit.name == name)
+            .map_or(0.0, |hit| hit.score),
+        hit_class: Some(SearchHitClass::Fallback),
+        in_start_together: false,
+    });
+    picked.chain(fallback).collect()
 }
 
 impl Selector {
@@ -214,6 +234,8 @@ impl Selector {
         let category = resolve_category(ticket.category, ticket.skills, &self.catalog).0;
         let found = self.search(ticket.text);
         let unlabelled = ticket.category.is_none() && ticket.skills.is_empty();
+        let picks = self.picks(&found, category, ticket.kind);
+        let generic = self.generic(ticket.kind);
         Shortlist {
             category,
             unlabelled_hint: unlabelled.then(|| self.hint(&found)),
@@ -222,8 +244,9 @@ impl Selector {
                 .primary
                 .and_then(|p| self.roster.get(p))
                 .is_some_and(|t| is_outside(t, category)),
-            picks: self.picks(&found, category, ticket.kind),
-            generic: self.generic(ticket.kind),
+            hits: shortlist_hits(&found, &picks, generic.as_deref()),
+            picks,
+            generic,
         }
     }
 
@@ -1834,6 +1857,7 @@ mod tests {
                 },
             ],
             generic: Some("sonnet".into()),
+            hits: Vec::new(),
         }
     }
 
@@ -1874,6 +1898,18 @@ mod tests {
             "{list:?}"
         );
         assert_eq!(list.generic.as_deref(), Some("sonnet"));
+        assert_eq!(
+            list.hits
+                .iter()
+                .map(|h| (h.result_id.as_str(), h.hit_class))
+                .collect::<Vec<_>>(),
+            [
+                ("rust-developer", Some(SearchHitClass::Eligible)),
+                ("sonnet", Some(SearchHitClass::Fallback)),
+            ],
+            "the hits name each offered teammate with its class"
+        );
+        assert_eq!(list.hits[0].score, list.picks[0].score);
         assert!(!list.outside);
         let report = TicketView {
             kind: Some(WorkKind::Report),

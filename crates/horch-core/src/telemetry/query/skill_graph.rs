@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 
 use super::TimeWindow;
@@ -17,9 +17,14 @@ use crate::skill_graph::schema::{
     SkillEdgeType, SkillKind, Step, Topic, Trigger,
 };
 use crate::skill_graph::{build_gap_report, GapEntry, SkillGraph, TelemetrySummary};
-use crate::taskledger::model::SkillStepReport;
+use crate::taskledger::model::{SearchFollowVia, SearchKind, SkillStepReport};
+use crate::taskledger::searches::{
+    list_searches, SearchHit, SearchRecord, FOLLOW_UP_WINDOW_MINUTES,
+};
 use crate::taskledger::status::{skill_step_row, SKILL_STEP_COLUMNS};
+use crate::taskledger::Store;
 use crate::telemetry::cursor::SkillLoadTail;
+use crate::telemetry::invocations::{Invocation, InvocationOutcome};
 use crate::telemetry::skill_loads::SkillLoadRecord;
 use crate::usage::{self, Locations};
 
@@ -144,22 +149,120 @@ impl TranscriptLoads {
     }
 }
 
-pub fn read_step_reports(ledger_db: &Path) -> Result<Vec<SkillStepReport>> {
+fn open_ledger_with(ledger_db: &Path, table: &str) -> Result<Option<Store>> {
     if !ledger_db.is_file() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
-    let store = crate::taskledger::store::Store::open_read_only(ledger_db)?;
-    let conn = store.conn();
-    let has_table: bool = conn
+    let store = Store::open_read_only(ledger_db)?;
+    let has_table: bool = store
+        .conn()
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'skill_steps')",
-            [],
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+            [table],
             |r| r.get(0),
         )
         .context("reading the task ledger tables")?;
-    if !has_table {
-        return Ok(Vec::new());
+    Ok(has_table.then_some(store))
+}
+
+pub fn read_searches(ledger_db: &Path) -> Result<Vec<SearchRecord>> {
+    match open_ledger_with(ledger_db, "searches")? {
+        Some(store) => list_searches(store.conn(), None).context("reading the recorded searches"),
+        None => Ok(Vec::new()),
     }
+}
+
+pub fn enrich_follow_ups(
+    searches: &mut [SearchRecord],
+    telemetry: &SkillTelemetry,
+    invocations: &[Invocation],
+) {
+    for load in &telemetry.loads {
+        let Some(at) = clock::parse(&load.ts) else {
+            continue;
+        };
+        let offer = latest_offer(searches, at, |search, hit| {
+            search.kind == SearchKind::Skill.as_str()
+                && hit.result_id == load.skill
+                && loaded_by_searcher(load, search)
+        });
+        let via = match load.source {
+            LoadSource::SkillsRead => Some(SearchFollowVia::SkillsRead),
+            LoadSource::Transcript => None,
+        };
+        mark_followed(offer, at, via);
+    }
+    let mut spawned: Vec<(DateTime<Utc>, &Invocation)> = invocations
+        .iter()
+        .filter(|i| started_a_worker(i.outcome))
+        .filter_map(|i| Some((clock::parse(&i.ts)?, i)))
+        .collect();
+    spawned.sort_by_key(|(at, i)| (*at, i.invocation_id.as_str()));
+    for (at, invocation) in spawned {
+        let offer = latest_offer(searches, at, |search, hit| {
+            search.kind == SearchKind::Teammate.as_str()
+                && names_teammate(invocation, &hit.result_id)
+                && spawned_for_search(invocation, at, search)
+        });
+        mark_followed(offer, at, Some(SearchFollowVia::WorkerSpawned));
+    }
+}
+
+fn latest_offer(
+    searches: &mut [SearchRecord],
+    at: DateTime<Utc>,
+    offers: impl Fn(&SearchRecord, &SearchHit) -> bool,
+) -> Option<&mut SearchHit> {
+    let latest = searches
+        .iter()
+        .enumerate()
+        .filter_map(|(index, search)| {
+            let searched_at = clock::parse(&search.at).filter(|t| *t <= at)?;
+            let hit = search.hits.iter().position(|hit| offers(search, hit))?;
+            Some(((searched_at, search.search_id), index, hit))
+        })
+        .max_by_key(|(order, _, _)| *order);
+    let (_, index, hit) = latest?;
+    Some(&mut searches[index].hits[hit])
+}
+
+fn mark_followed(hit: Option<&mut SearchHit>, at: DateTime<Utc>, via: Option<SearchFollowVia>) {
+    if let Some(hit) = hit.filter(|hit| hit.followed_at.is_none()) {
+        hit.followed_at = Some(clock::stamp(at));
+        hit.followed_via = via.map(|via| via.as_str().to_owned());
+    }
+}
+
+fn loaded_by_searcher(load: &MeasuredLoad, search: &SearchRecord) -> bool {
+    load.task_id.is_some() && load.task_id == search.task_id && load.role == search.role
+}
+
+fn started_a_worker(outcome: InvocationOutcome) -> bool {
+    matches!(
+        outcome,
+        InvocationOutcome::Spawned | InvocationOutcome::Substituted
+    )
+}
+
+fn names_teammate(invocation: &Invocation, teammate: &str) -> bool {
+    invocation.requested == teammate || invocation.ran_as.as_deref() == Some(teammate)
+}
+
+fn spawned_for_search(invocation: &Invocation, at: DateTime<Utc>, search: &SearchRecord) -> bool {
+    let in_time = clock::parse(&search.at)
+        .is_some_and(|searched_at| at - searched_at <= Duration::minutes(FOLLOW_UP_WINDOW_MINUTES));
+    let same_scope = match &search.run_slug {
+        Some(run) => invocation.run.as_ref() == Some(run),
+        None => search.workspace.is_some() && invocation.workspace == search.workspace,
+    };
+    in_time && same_scope
+}
+
+pub fn read_step_reports(ledger_db: &Path) -> Result<Vec<SkillStepReport>> {
+    let Some(store) = open_ledger_with(ledger_db, "skill_steps")? else {
+        return Ok(Vec::new());
+    };
+    let conn = store.conn();
     let mut stmt = conn.prepare(&format!(
         "SELECT {SKILL_STEP_COLUMNS} FROM skill_steps ORDER BY id"
     ))?;
