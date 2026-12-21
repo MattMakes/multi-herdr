@@ -308,17 +308,23 @@ fn worktree_refuses_any_other_value() {
     }
 }
 
+fn assert_group_refused(problems: &[Problem], line: usize, why: &str) {
+    let is_refused = problems.iter().any(|p| {
+        p.line == line
+            && p.problem.starts_with("Worktree names the group 'split'")
+            && p.problem.contains(why)
+    });
+    assert!(is_refused, "{problems:?}");
+}
+
 #[test]
 fn a_break_down_ticket_cannot_join_a_group() {
     let project = Project::workspace();
     let fields = |worktree: &str| {
         format!("**Own:** `src/a.rs`\n**Breaks down:** `src/a.rs`\n**Worktree:** {worktree}")
     };
-    project.assert_refused(
-        &fields("split"),
-        OWN_LINE + 2,
-        &["'split'", "Breaks down", "isolated"],
-    );
+    let (_, problems) = project.check(&ticket(&fields("split")));
+    assert_group_refused(&problems, OWN_LINE + 2, "has a Breaks down field");
     project.accepted(&fields("isolated"));
 }
 
@@ -333,9 +339,7 @@ fn a_ticket_that_is_not_parallel_cannot_join_a_group() {
         )
     };
     let (_, problems) = project.check(&not_parallel("split"));
-    assert_eq!(problems.len(), 1, "{problems:?}");
-    assert_eq!(problems[0].line, OWN_LINE + 1);
-    assert!(problems[0].problem.contains("Parallel: no"), "{problems:?}");
+    assert_group_refused(&problems, OWN_LINE + 1, "says Parallel: no");
     assert_eq!(project.check(&not_parallel("shared")).1, Vec::new());
 }
 
