@@ -96,9 +96,10 @@ pub(super) fn claim_group_briefing(c: &Claimed) -> Option<String> {
     let group = c.task.worktree_group.as_deref()?;
     let own = c.own.join(", ");
     Some(format!(
-        "Shared worktree: you work in .worktrees/G-{group}/ with the other tasks of group {group}.
+        "Shared worktree: you work in 1 worktree with the other tasks of group {group}.
   Your Own list: {own}
   Create or join it: horch ledger worktree new {group}
+  Work in the path that this command prints.
   Commit only with: horch ledger commit -m \"<msg>\" -- <paths>
   That command commits only the paths you name, and refuses a path outside your Own list.
   Never run git add -A, git commit -a, git stash or git reset --hard: they change the work of the other workers.

@@ -241,7 +241,7 @@ fn a_claim_of_a_grouped_task_explains_the_shared_worktree() {
         let (_, briefing) = claimed.split_once("Shared worktree: ").expect(&claimed);
         for part in [
             "group pair",
-            ".worktrees/G-pair/",
+            "Work in the path that this command prints.",
             &format!("Your Own list: {own}\n"),
             "horch ledger worktree new pair",
             "horch ledger commit -m \"<msg>\" -- <paths>",
