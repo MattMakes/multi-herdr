@@ -1024,7 +1024,7 @@ pub fn render_ticket(id: &str, p: &PlannedPhase) -> String {
         if p.parallel { "yes" } else { "no" },
         ph.category,
         ticked(&ph.skills),
-        ticked(&p.own),
+        owned_paths(&p.own),
         spec_path(id),
         ph.id,
         ph.brief.purpose,
@@ -1032,6 +1032,21 @@ pub fn render_ticket(id: &str, p: &PlannedPhase) -> String {
         ticked(&ph.artifacts),
         ph.brief.done_when,
     )
+}
+
+fn owned_paths(paths: &[String]) -> String {
+    paths
+        .iter()
+        .map(|path| {
+            let reason = if path.ends_with('/') {
+                " (workflow --scope)"
+            } else {
+                ""
+            };
+            format!("`{path}`{reason}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub fn written_by_plan(text: &str) -> bool {
@@ -1574,6 +1589,21 @@ mod tests {
             (true, owned(&["docs/debt/02.md", "src", "lib/"]))
         );
         assert_eq!(explicit[2], (true, owned(&["docs/ARCH.md"])));
+    }
+
+    #[test]
+    fn a_ticket_gives_a_reason_for_each_owned_folder_and_none_for_a_file() {
+        let o = PlanOptions {
+            scope: vec!["lib/".into(), "src/main.rs".into()],
+            ..opts()
+        };
+        let planned = plan(&workflow(), &o).unwrap();
+        let ticket = render_ticket("wf-test", &planned[0]);
+        assert!(
+            ticket
+                .contains("**Own:** `docs/TESTING.md`, `lib/` (workflow --scope), `src/main.rs`\n"),
+            "{ticket}"
+        );
     }
 
     fn write_plan(dir: &std::path::Path, wf: &Workflow, o: &PlanOptions) -> std::path::PathBuf {
