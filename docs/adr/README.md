@@ -181,6 +181,9 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0234](0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md) Pull-request auto-merge is operator opt-in and gated on 6 conditions
 - [0235](0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md) No-commit tasks with `--check none` finish as `done` with recorded outputs
 - [0236](0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md) A ledger copy starts no watchdog and spawns no worker
+- [0237](0237-one-shared-contention-rules-module-serves-add-map-and-run-board.md) One shared contention-rules module serves `add-map` and the run board
+- [0238](0238-god-file-detection-supplies-three-source-evidence-for-judgement.md) God-file detection supplies 3-source evidence for a judgement and never refuses a map
+- [0240](0240-disjoint-tasks-share-a-worktree-with-isolated-index-commits-and-group-close.md) Disjoint tasks share a worktree with isolated index commits and 1 group close
 
 ## Telemetry and version control
 
@@ -293,6 +296,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0181](0181-releases-build-from-the-tip-of-main-and-lint-the-release-profile.md) Releases build from the tip of main and lint the release profile
 - [0182](0182-remove-zsh-fleet-function-edits-the-startup-file-only-when-safe.md) remove-zsh-fleet-function edits the startup file only when safe
 - [0183](0183-repository-scripts-pin-the-environment-that-git-and-horch-read.md) Repository scripts pin the environment that git and horch read
+- [0239](0239-release-notes-use-changelog-fragments-joined-at-release.md) Release notes use changelog fragments that are joined at release
 - [0184](0184-scripts-run-unchanged-on-macos-and-gnu-hosts.md) Scripts run unchanged on macOS and GNU hosts
 - [0185](0185-skill-intake-data-flows-one-way-from-c-to-d-to-k.md) skill-intake data flows one way from C to D to K
 - [0186](0186-skill-intake-passes-git-and-its-tests-only-the-environment-they-need.md) skill-intake passes git and its tests only the environment they need

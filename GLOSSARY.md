@@ -373,6 +373,57 @@ for a local-only run) that shows where an idea is, from brief file to landed
 change.
 _Avoid_: pipeline, progress bar
 
+**Parallel ratio**:
+How many tasks run at the same time on average. In a run it is the sum of task
+work time divided by elapsed time. In a static ticket map it is the task count
+divided by the effective conflict-free rounds (`N / W_eff`), shown beside the
+count that uses `Blocked by` edges only (`N / W_dep`). `1.00` is strictly
+serial.
+
+**False wait**:
+Time or a task slot that a rule delays without a `Blocked by` edge: an `Own`
+overlap, an exclusive `Parallel: no` task, a shared main checkout or a landing
+conflict.
+
+**Serial chain**:
+A maximal chain of 3 or more tasks (or fan-out groups) whose consecutive
+`Blocked by` links share an overlapping resource. It is evidence of a
+god-file candidate.
+
+**Hotspot**:
+A resource that 3 or more tasks own or overlap in 1 map or across runs.
+
+**God-file candidate**:
+A file that `detect_god_files` shows from 3 sources: the map under check,
+recent task-ledger runs and cached offline git history. It is evidence for the
+judgement of the ticket-writer, the orchestrator and the operator. It is never
+an automatic refusal, and `horch ledger add-map` never changes its exit code
+for it.
+_Avoid_: god file rule, banned file
+
+**Break-down task**:
+An early-wave refactor ticket with the field `**Breaks down:** <path>`. It owns
+`<path>`, splits it or puts a contract in front of it, and lands before the
+follow-up tasks of a shared-worktree group start.
+
+**Shared-worktree group**:
+2 to 4 tasks that serve 1 end and have pairwise disjoint `Own` sets
+(`WorktreeMode::Group`). They work in 1 `.worktrees/G-<group>/` checkout with 1
+Cargo `target/`. Each worker commits only its own files, through its own
+temporary `GIT_INDEX_FILE`. The group lands once, at the group close.
+
+**Group close**:
+The 1-time `recheck`, `land`, `pr` and `cleanup` pass of a shared-worktree
+group. It runs when the last remaining member finishes, or when the operator
+runs `horch ledger group land`.
+
+**Changelog fragment**:
+A Markdown file `changelog.d/<kebab-slug>.md` with 1 operator-visible release
+note. Parallel tasks add fragments and never edit `CHANGELOG.md`.
+`scripts/release-prepare.sh` joins the fragments into it and removes them at
+release.
+_Avoid_: unreleased entry
+
 ## Skill graph
 
 The skill graph is built from teammate files and skill files, so a teammate is
