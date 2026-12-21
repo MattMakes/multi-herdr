@@ -34,3 +34,8 @@ computed group with `**Worktree:** isolated` or a group name.
 - A failed member blocks the group close. The other members stay committed in
   the shared worktree.
 - The run board shows the lanes `By worktree`.
+- A sandboxed pane with a git broker cannot write `.worktrees`. When such a pane
+  makes the shared worktree, it is in `<state root>-worktrees/<key>/G-<group>/`.
+  A task whose pane cannot write in the folder of the group leaves the group and
+  gets an isolated worktree, with the reason in an event of the task. The rules
+  are in `docs/security/sandboxed-pane-horch-access.md`.

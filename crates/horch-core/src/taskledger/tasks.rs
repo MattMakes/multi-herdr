@@ -966,20 +966,34 @@ pub fn claim(conn: &Connection, worker_id: &str) -> Result<ClaimOutcome> {
 
 pub fn reserve_for_worktree(conn: &Connection, worker_id: &str) -> Result<Option<Task>> {
     let w = workers::get(conn, worker_id)?;
-    let (run_id, persona) = check_claimer(&w)?;
-    let Some(task) = pick_task(conn, &w, &run_id, &persona)? else {
+    reserve(conn, &w, |t| t.uses_worktree() && !t.is_grouped_worktree())
+}
+
+pub fn reserve_for_group(conn: &Connection, worker_id: &str) -> Result<Option<Task>> {
+    let Some(w) = workers::find(conn, worker_id)? else {
         return Ok(None);
     };
-    if !task.uses_worktree() || task.is_grouped_worktree() || task.is_review() {
+    match held_task(conn, &w)? {
+        Some(task) => Ok(Some(task).filter(Task::is_grouped_worktree)),
+        None => reserve(conn, &w, Task::is_grouped_worktree),
+    }
+}
+
+fn reserve(conn: &Connection, w: &Worker, wanted: fn(&Task) -> bool) -> Result<Option<Task>> {
+    let (run_id, persona) = check_claimer(w)?;
+    let Some(task) = pick_task(conn, w, &run_id, &persona)? else {
+        return Ok(None);
+    };
+    if !wanted(&task) || task.is_review() {
         return Ok(None);
     }
-    let others = reservations(conn, &run_id, Some(worker_id))?;
+    let others = reservations(conn, &run_id, Some(&w.worker_id))?;
     if others.values().any(|t| *t == task.task_id) {
         bail!("{} is reserved by another worker", task.short());
     }
     conn.execute(
         "UPDATE workers SET target_task_id = ?2 WHERE worker_id = ?1",
-        params![worker_id, task.task_id],
+        params![w.worker_id, task.task_id],
     )?;
     Ok(Some(task))
 }

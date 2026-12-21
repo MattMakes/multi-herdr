@@ -1120,6 +1120,7 @@ pub fn pane_launch(
                 model.or(teammate.model.as_deref()).unwrap_or_default(),
             ),
             briefing_skill: kind.is_fleet().then_some(prompt.as_str()),
+            group_worktrees: None,
         },
     )
 }

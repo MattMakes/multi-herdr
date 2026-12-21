@@ -3,7 +3,7 @@ use super::{
     finish::{self, WorktreeRow},
     git::Git,
     group,
-    model::{Actor, EventKind, WorktreeStatus},
+    model::{Actor, EventKind, WorktreeMode, WorktreeStatus},
     runs::{self, Run},
     sql_words::{self, word},
     store::Store,
@@ -12,8 +12,10 @@ use super::{
     workers,
 };
 use crate::fsx::{DirLock, DirLockGuard};
+use crate::vcs::outside_root::PaneRoots;
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, Transaction};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -112,11 +114,15 @@ pub fn create(
     name: &str,
     from: Option<&str>,
     scratch: bool,
-    outside: Option<&Path>,
+    roots: Option<&PaneRoots>,
 ) -> Result<WorktreeRow> {
+    let outside = roots.map(|r| r.own.as_path());
     if !scratch {
         if let Some(task) = grouped_task(store.conn(), worker_id)? {
-            return create_or_join_group(store, git, worker_id, &task, from);
+            let shared = create_or_join_group(store, git, worker_id, &task, from, roots)?;
+            if let Some(shared) = shared {
+                return Ok(shared);
+            }
         }
         if from.is_none() {
             return finish::worktree_new_in(store, git, worker_id, name, outside);
@@ -269,7 +275,8 @@ fn create_or_join_group(
     worker_id: &str,
     task: &Task,
     from: Option<&str>,
-) -> Result<WorktreeRow> {
+    roots: Option<&PaneRoots>,
+) -> Result<Option<WorktreeRow>> {
     let group = task
         .worktree_group
         .as_deref()
@@ -282,11 +289,91 @@ fn create_or_join_group(
     }
     let _lock = group_lock(store.conn(), &run.run_id, group)?;
     require_owner(store.conn(), &task.task_id, worker_id)?;
-    let id = match group::open_group_worktree(store.conn(), &run.run_id, group)? {
-        Some(wt) => join_group(store, git, worker_id, task, wt)?,
-        None => create_group(store, git, worker_id, task, &run, group, base)?,
+    let open = group::open_group_worktree(store.conn(), &run.run_id, group)?;
+    let place = match &open {
+        Some(wt) => Path::new(&wt.path).parent().map(Path::to_path_buf),
+        None => roots.map_or(Some(folder(Path::new(&run.project_root), None)), |r| {
+            r.group.clone()
+        }),
     };
-    finish::worktree(store.conn(), &id)
+    let place = match reachable(place, roots) {
+        Ok(place) => place,
+        Err(why) => {
+            work_alone(store, task, worker_id, group, &why)?;
+            return Ok(None);
+        }
+    };
+    let id = match open {
+        Some(wt) => join_group(store, git, worker_id, task, wt)?,
+        None => create_group(store, git, worker_id, task, &run, (group, &place), base)?,
+    };
+    finish::worktree(store.conn(), &id).map(Some)
+}
+
+fn reachable(
+    place: Option<PathBuf>,
+    roots: Option<&PaneRoots>,
+) -> std::result::Result<PathBuf, String> {
+    let place = place.ok_or("its pane started without the folder of the group")?;
+    let is_open = match roots {
+        Some(roots) => {
+            let group = roots.group.as_ref().and_then(|g| g.canonicalize().ok());
+            group.is_some() && place.canonicalize().ok() == group
+        }
+        None => !is_write_denied(&place),
+    };
+    if is_open {
+        return Ok(place);
+    }
+    Err(format!("its pane cannot write in {}", place.display()))
+}
+
+fn is_write_denied(folder: &Path) -> bool {
+    let probe = folder.join(format!(".horch-probe-{}", util::new_id()));
+    let made = std::fs::File::create_new(&probe);
+    let _ = std::fs::remove_file(&probe);
+    let denied = [ErrorKind::PermissionDenied, ErrorKind::ReadOnlyFilesystem];
+    made.is_err_and(|e| denied.contains(&e.kind()))
+}
+
+fn work_alone(
+    store: &mut Store,
+    task: &Task,
+    worker_id: &str,
+    group: &str,
+    why: &str,
+) -> Result<()> {
+    let short = task.short();
+    store.immediate(|tx| {
+        require_owner(tx, &task.task_id, worker_id)?;
+        if group::member_worktree_for_worker(tx, &task.task_id)?.is_some() {
+            bail!(
+                "{short} has work in the shared worktree of group {group}, and {why}. \
+                 Send a QUESTION: to the orchestrator: another persona must continue {short}"
+            );
+        }
+        tx.execute(
+            &format!(
+                "UPDATE tasks SET worktree_mode = {alone}, worktree_group = NULL, updated_at = ?2
+                 WHERE task_id = ?1",
+                alone = word(WorktreeMode::Worktree)
+            ),
+            params![task.task_id, util::now()],
+        )?;
+        let mut text =
+            format!("{short} left group {group} and works in an isolated worktree: {why}.");
+        if finish::group::waits_for_no_task(tx, &task.run_id, group)? {
+            text.push_str(&format!(
+                " No open task is left to land the group: run horch ledger group land {group}."
+            ));
+        }
+        let about = About {
+            run: Some(&task.run_id),
+            task: Some(&task.task_id),
+            worker: Some(worker_id),
+        };
+        util::event(tx, &about, Actor::Horch, EventKind::Note, &text)
+    })
 }
 
 fn group_lock(conn: &Connection, run_id: &str, group: &str) -> Result<DirLockGuard> {
@@ -324,11 +411,11 @@ fn create_group(
     worker_id: &str,
     task: &Task,
     run: &Run,
-    group: &str,
+    (group, place): (&str, &Path),
     base: String,
 ) -> Result<String> {
     let root = Path::new(&run.project_root);
-    let path = folder(root, None).join(format!("G-{group}"));
+    let path = place.join(format!("G-{group}"));
     let branch = format!("{}-G-{group}", run.run_branch.as_deref().unwrap_or("fleet"));
     if taken(&path) || git.branch_exists(root, &branch) {
         bail!(

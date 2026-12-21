@@ -21,7 +21,7 @@ use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::util::About;
 use crate::taskledger::workers;
 use crate::taskledger::worktree_ops::{self, valid_name};
-use crate::vcs::outside_root;
+use crate::vcs::outside_root::{self, PaneRoots};
 
 pub const ENV: &str = "HORCH_BROKER_SOCKET";
 
@@ -379,7 +379,7 @@ pub struct LedgerExecutor {
     pub git: PathBuf,
     pub evidence_root: PathBuf,
     pub hooks: PathBuf,
-    pub worktrees: Option<PathBuf>,
+    pub worktrees: Option<PaneRoots>,
     pub env: Arc<dyn EnvSource + Send + Sync>,
 }
 
@@ -403,14 +403,11 @@ impl Executor for LedgerExecutor {
         require_owner(identity, &held.claim())?;
         let root = PathBuf::from(&held.run.project_root);
         let env = self.env.as_ref();
-        let git = Git::hardened(&self.git, &root, &self.hooks, env, stop.clone())?;
-        let git = match held.outside() {
-            Some(folder) => {
-                open_outside(&folder)?;
-                git.with_outside(&folder)?
-            }
-            None => git,
-        };
+        let mut git = Git::hardened(&self.git, &root, &self.hooks, env, stop.clone())?;
+        for folder in held.outside() {
+            open_outside(&folder)?;
+            git = git.with_outside(&folder)?;
+        }
         match request {
             Request::WorktreeNew { name, from } => held.create(&git, name, from.as_deref()),
             Request::WorktreeDrop {
@@ -456,13 +453,16 @@ impl<'a> Held<'a> {
         })
     }
 
-    fn outside(&self) -> Option<PathBuf> {
-        let recorded = || {
-            let path = Path::new(&self.worktree.as_ref()?.path);
+    fn outside(&self) -> Vec<PathBuf> {
+        if let Some(roots) = &self.exec.worktrees {
+            return roots.folders();
+        }
+        let recorded = self.workplace().and_then(|wt| {
+            let path = Path::new(&wt.path);
             outside_root::name(path)?;
             path.parent().map(Path::to_path_buf)
-        };
-        self.exec.worktrees.clone().or_else(recorded)
+        });
+        recorded.into_iter().collect()
     }
 
     fn claim(&self) -> Claim {
@@ -525,7 +525,7 @@ impl<'a> Held<'a> {
             name,
             from,
             false,
-            self.exec.worktrees.as_deref(),
+            self.exec.worktrees.as_ref(),
         )?;
         Ok(Reply {
             path: Some(wt.path),
@@ -817,7 +817,7 @@ mod ledger_tests {
             git: "git".into(),
             evidence_root: top.join("evidence"),
             hooks: top.join("hooks"),
-            worktrees: Some(top.join(OUTSIDE)),
+            worktrees: Some(top.join(OUTSIDE).into()),
             env: Arc::new(env),
         };
         World {
@@ -1401,7 +1401,9 @@ mod ledger_tests {
             std::fs::create_dir_all(root).unwrap();
         }
         let id = w.me.worker_id.clone();
-        let made = worktree_ops::create(&mut w.store, &w.git, &id, "feat", None, false, at);
+        let at = at.map(|root| PaneRoots::from(root.to_path_buf()));
+        let made =
+            worktree_ops::create(&mut w.store, &w.git, &id, "feat", None, false, at.as_ref());
         let wt = PathBuf::from(made.unwrap().path);
         std::fs::write(wt.join("left.txt"), "left\n").unwrap();
         wt

@@ -601,6 +601,7 @@ Claude, `horch_access: full` (`overlay_horch_paths`, `harness/claude.rs`):
 | git common directory (`git rev-parse --git-common-dir` in the project) | write; denied for a pane with a broker | objects and refs of a commit |
 | `<repository root>/.worktrees` | write, and `permissions.additionalDirectories`; denied for a pane with a broker | the files of the ledger worktrees |
 | `<state root>-worktrees/<key of the record>` | only for a pane with a broker: write, and `permissions.additionalDirectories` | the files of its own ledger worktree (see "Worktree root of a pane") |
+| `<state root>-worktrees/<key of the run and the group>` | only for a pane with a broker whose task is in a worktree group: write, and `permissions.additionalDirectories` | the files of the shared worktree of that group (see "Worktree root of a group") |
 | the project folder (the cwd of the pane) | write: Claude Code lets a pane write its cwd | not a grant of horch |
 | the roster folder and the skill bundle | read only | the pane reads them; it must not change them |
 | `<state root>/messages` | Read tool (`permissions.additionalDirectories`), Edit and Write tools denied | the pane reads a truncated horch message from its spool file; Bash already reads the state root |
@@ -737,6 +738,8 @@ questions").
 | `land_rebase` | none | rebase its own worktree branch on the base | `head` |
 | `land_advance` | `tested` (commit id) | fast-forward the base to `tested` | `landed` |
 | `worktree_remove` | none | remove its own landed worktree (cleanup step) | none |
+| `clean_copy_new` | `of` (`head` or `own_commits`) | make a detached copy of the shared worktree of its group in the evidence folder of its own task | `path`, or `conflict` |
+| `clean_copy_remove` | none | remove that copy | none |
 
 The finish steps that run code (`check`, `recheck`, the check inside
 `land`) stay in the agent's sandbox. With `HORCH_BROKER_SOCKET` set,
@@ -915,6 +918,46 @@ pane's role. Built, see "O1 as built".
 - agy has no broker.
 - The worktree of a pane with a broker is outside the project, in a root of
   its own (below). `.worktrees` is closed for that pane.
+
+### Shared worktree of a group
+
+- `land_rebase`, `land_advance` and `worktree_remove` of a task in a worktree
+  group act on the shared worktree of the group. The rule is the rule of
+  `horch ledger group land` (`closer` in `finish/group.rs`): only the last open
+  member, with its other finish steps done, or the last ready member. Each
+  other member gets "group <name> still has open tasks".
+- `rebase_continue` and `rebase_abort` need only that no other member is open,
+  because a red check must not lock a stopped rebase.
+- `worktree_remove` also removes a shared worktree with no commit.
+- The check of a member can need a clean copy of `HEAD`, or of its own commits
+  on the base. The request names only `of`. The parent computes the path and
+  the commits from the ledger, and refuses an evidence folder that goes through
+  a symlink. When the parent cannot make the copy, the check fails with the
+  reason.
+
+### Worktree root of a group
+
+- Location: `<state root>-worktrees/<key>/G-<group>`. The key is made from the
+  run id and the group name, so each member of the group has the same root.
+- `horch worker` reserves the next task of the worker before the agent starts.
+  When that task is in a group, the launch opens the root of that group beside
+  the root of the pane, with the same settings. A pane never opens the root of
+  another group. The Edit deny rules then match every key except these 2: at
+  most 15 rules in place of 8. No real `claude` session has measured the form
+  with 2 roots.
+- The first member decides the place. A pane with a broker makes the shared
+  worktree in the root of the group. A pane without a broker makes it in
+  `<project>/.worktrees/G-<group>`.
+- A pane that cannot write in the folder of the shared worktree does not join.
+  This is a pane with a broker and a group in `.worktrees`, or a sandboxed pane
+  without a broker and a group in the root of the group. For the second case
+  `horch ledger worktree new` tries to make a file in that folder. The task
+  then leaves the group, gets an isolated worktree, and has a `note` event with
+  the reason. The note also says when no open task is left to land the group.
+- A task that already has work in the shared worktree does not leave the group.
+  `horch ledger worktree new` refuses with the reason.
+- The parent removes the root of the group when its agent exits and the root is
+  empty.
 
 ### Worktree root of a pane
 
@@ -1185,7 +1228,10 @@ The design seams and their tests:
 - Server: `messaging/report.rs` and `messaging/broker.rs` `tests`.
 - Claude overlay: `harness/claude.rs`
   `a_broker_opens_only_its_socket_and_the_worktree_root_of_the_pane`,
-  `a_launch_with_a_broker_and_no_worktree_root_is_refused`.
+  `a_launch_with_a_broker_and_no_worktree_root_is_refused`,
+  `a_broker_pane_of_a_group_member_opens_the_root_of_that_group_and_no_other`.
+- Worktree groups: `tests/parallel_map/shared_worktree_broker.rs`, and
+  `execution/lifecycle.rs` (`_group_` in the name).
 - Worktree root: `vcs/outside_root.rs` `tests`, `taskledger/git.rs`
   (`_outside_` in the name), `messaging/broker.rs` `ledger_tests` (`_root_of_`
   in the name), `execution/lifecycle.rs`
@@ -1233,7 +1279,8 @@ result that the parent can trust.
 
 ### F3
 
-A pane with a broker can write 1 worktree root, which is its own. The claim is
+A pane with a broker can write its own worktree root and, when its task is in a
+worktree group, the root of that group. The claim is
 for macOS, with the ledger intact. Residual:
 
 - The main checkout stays writable for a pane with a broker, except `.git` and

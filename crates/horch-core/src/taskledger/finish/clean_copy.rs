@@ -81,7 +81,7 @@ impl<'a> Place<'a> {
 }
 
 enum Maker<'a> {
-    Here(Place<'a>),
+    Here(Box<Place<'a>>),
     Broker(&'a Path),
 }
 
@@ -92,7 +92,8 @@ impl<'a> Maker<'a> {
         }
         let ids = (&cx.task.task_id, &cx.worker.worker_id);
         let evidence_root = &cx.tools.evidence_root;
-        Place::of(&cx.tools.git, &cx.root, evidence_root, ids.0, ids.1).map(Maker::Here)
+        let place = Place::of(&cx.tools.git, &cx.root, evidence_root, ids.0, ids.1)?;
+        Ok(Maker::Here(Box::new(place)))
     }
 
     fn make(&self, of: CopyOf, source: &Source<'_>) -> Result<Option<PathBuf>> {

@@ -138,6 +138,11 @@ pub(crate) fn rebasing_worktree(conn: &Connection, run: &Run, task: &Task) -> Re
     joined_worktree(conn, task)
 }
 
+pub(crate) fn waits_for_no_task(conn: &Connection, run_id: &str, group: &str) -> Result<bool> {
+    let members = group_members(conn, run_id, group)?;
+    Ok(members.iter().any(GroupMember::is_ready) && members.iter().all(GroupMember::is_settled))
+}
+
 fn joined_worktree(conn: &Connection, task: &Task) -> Result<WorktreeRow> {
     let joined = membership(conn, &task.task_id)?.map(|m| m.worktree);
     joined.with_context(|| format!("{} did not join the shared worktree", task.short()))

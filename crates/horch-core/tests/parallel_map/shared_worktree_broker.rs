@@ -1,5 +1,5 @@
 use std::os::unix::fs::{symlink, PermissionsExt};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use horch_core::messaging::broker::{self, Identity, LedgerExecutor, Reply, Request};
@@ -8,7 +8,8 @@ use horch_core::runtime::MapEnv;
 use horch_core::taskledger::finish::{clean_copy::CopyOf, FinishReport};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::StepName;
-use horch_core::taskledger::tasks::NewTask;
+use horch_core::taskledger::tasks::{NewTask, Task};
+use horch_core::vcs::outside_root::{self, PaneRoots};
 
 use super::shared_worktree_finish::{
     grouped, note, sh, statuses, world, write, Member, World, CLEAN_TREE, RUN_BRANCH,
@@ -50,6 +51,11 @@ fn sandboxed(steps: &[StepName]) -> World {
 }
 
 fn serve_with(w: &mut World, member: &Member, git: PathBuf) -> Server {
+    let roots = w.top.join("horch-worktrees/0a1b2c3d").into();
+    serve_in(w, member, git, roots)
+}
+
+fn serve_in(w: &mut World, member: &Member, git: PathBuf, roots: PaneRoots) -> Server {
     let env = MapEnv::default()
         .with("PATH", &std::env::var("PATH").unwrap())
         .with("HOME", "/nonexistent");
@@ -58,7 +64,7 @@ fn serve_with(w: &mut World, member: &Member, git: PathBuf) -> Server {
         git,
         evidence_root: w.tools.evidence_root.clone(),
         hooks: w.top.join("hooks"),
-        worktrees: Some(w.top.join("horch-worktrees/0a1b2c3d")),
+        worktrees: Some(roots),
         env: Arc::new(env),
     };
     let identity = Identity {
@@ -301,4 +307,170 @@ fn the_last_member_resolves_a_group_conflict_through_the_broker() {
         "pub fn both() {}"
     );
     assert_eq!(w.task(&b).status, "done");
+}
+
+fn group_root(w: &World, group: &str) -> PathBuf {
+    outside_root::of_group(&w.top.join("horch"), &w.run.run_id, group).unwrap()
+}
+
+fn pane_of(w: &mut World, member: &Member, group: Option<&str>) -> Server {
+    let roots = PaneRoots {
+        own: outside_root::of_record(&w.top.join("horch"), &member.worker).unwrap(),
+        group: group.map(|g| group_root(w, g)),
+    };
+    serve_in(w, member, "git".into(), roots)
+}
+
+fn new_worktree(pane: &Server) -> anyhow::Result<PathBuf> {
+    let request = Request::WorktreeNew {
+        name: "feat".into(),
+        from: None,
+    };
+    Ok(broker::send(pane.path(), &request)?.path.unwrap().into())
+}
+
+fn commit_in(pane: &Server, dir: &Path, file: &str) -> anyhow::Result<Reply> {
+    write(dir, file, "pub fn made() {}\n");
+    let request = Request::Commit {
+        message: "work".into(),
+        paths: vec![file.into()],
+    };
+    broker::send(pane.path(), &request)
+}
+
+fn why_alone(w: &World, task: &Task) -> String {
+    let sql = "SELECT text FROM events WHERE kind = 'note' AND task_id = ?1";
+    w.text(sql, &task.task_id)
+}
+
+#[test]
+fn members_in_broker_panes_share_1_worktree_in_the_root_of_the_group_and_land_it() {
+    let mut w = sandboxed(&CLOSING_STEPS);
+    w.add(&grouped("src/a.rs", "true"));
+    w.add(&grouped("src/b.rs", "true"));
+    let members = [w.claim(), w.claim()];
+    let shared = group_root(&w, "pair").join("G-pair");
+    for (member, file) in members.iter().zip(["src/a.rs", "src/b.rs"]) {
+        let pane = pane_of(&mut w, member, Some("pair"));
+        assert_eq!(new_worktree(&pane).unwrap(), shared);
+        commit_in(&pane, &shared, file).unwrap();
+    }
+
+    for member in &members {
+        let _pane = pane_of(&mut w, member, Some("pair"));
+        let report = w.finish(member);
+        assert!(report.complete, "{report:?}");
+    }
+
+    assert_eq!(w.on_run_branch(), ["src/a.rs", "src/b.rs"]);
+    assert!(!shared.exists());
+    assert_eq!(w.task(&members[0]).status, "done");
+}
+
+#[test]
+fn a_pane_of_another_task_or_group_does_not_write_in_the_group_worktree() {
+    let mut w = sandboxed(&CLOSING_STEPS);
+    w.add(&grouped("src/a.rs", "true"));
+    w.add(&NewTask {
+        worktree_group: Some("other".into()),
+        ..grouped("src/c.rs", "true")
+    });
+    w.add(&NewTask::work("alone", "alone.md", "dev"));
+    let member = w.claim();
+    let pane = pane_of(&mut w, &member, Some("pair"));
+    let shared = new_worktree(&pane).unwrap();
+    let head = sh(&shared, &["rev-parse", "HEAD"]);
+
+    for group in [Some("other"), None] {
+        let outsider = w.claim();
+        let pane = pane_of(&mut w, &outsider, group);
+        let theirs = new_worktree(&pane).unwrap();
+        assert!(!theirs.starts_with(group_root(&w, "pair")), "{theirs:?}");
+        write(&shared, "src/c.rs", "pub fn c() {}\n");
+        assert!(commit_in(&pane, &theirs, "src/c.rs").is_ok());
+    }
+
+    assert_eq!(sh(&shared, &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
+fn a_broker_pane_that_cannot_write_the_group_worktree_works_alone_with_the_reason() {
+    let mut w = sandboxed(&[StepName::Check, StepName::Land, StepName::Cleanup]);
+    w.add(&grouped("src/a.rs", "true"));
+    w.add(&grouped("src/b.rs", "true"));
+    let a = w.join();
+    let b = w.claim();
+    let pane = pane_of(&mut w, &b, Some("pair"));
+
+    let alone = new_worktree(&pane).unwrap();
+
+    assert_ne!(alone, w.shared());
+    let task = w.task(&b);
+    assert_eq!(
+        (task.worktree_mode.as_str(), task.worktree_group),
+        ("worktree", None)
+    );
+    let why = why_alone(&w, &b.task);
+    let folder = w.root.join(".worktrees");
+    assert!(
+        why.contains(&format!("cannot write in {}", folder.display())),
+        "{why}"
+    );
+    assert!(!why.contains("group land"), "{why}");
+    assert_eq!(new_worktree(&pane).unwrap(), alone);
+    commit_in(&pane, &alone, "src/b.rs").unwrap();
+    assert!(w.finish(&b).complete);
+    drop(pane);
+    w.tools.broker = None;
+    w.tools.git = Git::new("git");
+    w.commit(&a, "src/a.rs", "pub fn a() {}\n");
+    assert!(w.finish(&a).complete);
+    assert_eq!(w.on_run_branch(), ["src/a.rs", "src/b.rs"]);
+}
+
+#[test]
+fn a_broker_pane_without_the_folder_of_the_group_works_alone() {
+    let mut w = sandboxed(&[StepName::Land]);
+    w.add(&grouped("src/a.rs", "true"));
+    let a = w.claim();
+    let pane = pane_of(&mut w, &a, None);
+
+    let alone = new_worktree(&pane).unwrap();
+
+    assert!(!alone.ends_with("G-pair"), "{alone:?}");
+    assert!(why_alone(&w, &a.task).contains("without the folder"));
+}
+
+#[test]
+fn a_pane_without_a_broker_works_alone_when_its_sandbox_closes_the_group_folder() {
+    let mut w = sandboxed(&[StepName::Land]);
+    w.add(&grouped("src/a.rs", "true"));
+    w.add(&grouped("src/b.rs", "true"));
+    let a = w.claim();
+    let pane = pane_of(&mut w, &a, Some("pair"));
+    new_worktree(&pane).unwrap();
+    assert!(w.finish(&a).complete);
+    let root = group_root(&w, "pair");
+    let mode = |bits| std::fs::set_permissions(&root, std::fs::Permissions::from_mode(bits));
+    mode(0o500).unwrap();
+
+    let b = w.join();
+
+    mode(0o700).unwrap();
+    let why = why_alone(&w, &b.task);
+    assert!(why.contains("horch ledger group land pair"), "{why}");
+    assert_eq!(w.task(&b).worktree_group, None);
+    assert!(w.root.join(".worktrees/T2-pair").is_dir());
+}
+
+#[test]
+fn a_task_with_work_in_the_group_worktree_keeps_its_group() {
+    let mut w = sandboxed(&[StepName::Land]);
+    let (a, _b) = w.pair("true");
+    let pane = pane_of(&mut w, &a, Some("pair"));
+
+    let why = new_worktree(&pane).unwrap_err().to_string();
+
+    assert!(why.contains("has work in the shared worktree"), "{why}");
+    assert_eq!(w.task(&a).worktree_group.as_deref(), Some("pair"));
 }
