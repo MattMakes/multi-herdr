@@ -77,6 +77,7 @@ fn fleet(name: &str) -> Harness {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", text(&o));
+    std::fs::create_dir_all(h.state.join("herdr-orchestration-w1")).unwrap();
     ok(&h, &["ledger", "run", "new", "alpha"]);
     h
 }
