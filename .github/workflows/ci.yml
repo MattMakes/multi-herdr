@@ -43,6 +43,7 @@ jobs:
           version: 0.11.6
       - run: python3 scripts/comments/comment_lint.py check
       - run: python3 scripts/deadcode/dead_lint.py check
+      - run: scripts/check-changelog-fragments.sh
       - run: scripts/script-tests.sh
 
   docs:
