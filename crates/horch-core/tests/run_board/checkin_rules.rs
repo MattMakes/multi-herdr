@@ -265,6 +265,21 @@ fn card_1_lists_every_held_kind_oldest_hold_first_with_its_age() {
 }
 
 #[test]
+fn card_1_a_blocked_message_does_not_restart_the_hold_age() {
+    let mut ledger = ledger();
+    let task = ledger.add("operator", "dev", 1);
+    ledger.set(&task, "held_reason = 'operator: wait for design'");
+    ledger.event(&task, "blocked", 300, "held by the operator");
+    ledger.event(&task, "blocked", 500, "BLOCKED: no key");
+    ledger.sql(
+        "UPDATE events SET mail_id = '0a1b2c3d' WHERE text LIKE 'BLOCKED:%'",
+        &[],
+    );
+    let card = ledger.checkin(None)["needs_you"].clone();
+    assert_eq!(card["held"][0]["age_s"], 300 * 60);
+}
+
+#[test]
 fn card_1_equal_hold_ages_sort_by_lowest_seq() {
     let mut ledger = ledger();
     let first = ledger.add("first", "dev", 0);

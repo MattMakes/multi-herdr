@@ -207,6 +207,19 @@ fn hours_by_state_sweep_splits_the_run_window_into_states_that_sum_to_it_exactly
 }
 
 #[test]
+fn a_blocked_message_does_not_start_a_held_span() {
+    let ledger = sweep_run();
+    let before = hours(&ledger.triage());
+    ledger.sql(
+        "INSERT INTO events (at, run_id, task_id, actor, kind, text, mail_id)
+         SELECT ?1, run_id, task_id, 'worker', 'blocked', 'BLOCKED: no key', '0a1b2c3d'
+         FROM tasks WHERE title = 'alpha'",
+        &[&stamp(6)],
+    );
+    assert_eq!(hours(&ledger.triage()), before);
+}
+
+#[test]
 fn a_held_span_without_requeue_closes_at_the_task_finish() {
     let mut ledger = ledger();
     let a = ledger.add("alpha", 0);

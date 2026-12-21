@@ -887,7 +887,7 @@ fn last_event_at(index: &Index<'_>, task: &TaskRow, kinds: &[&str]) -> Option<Da
     task_events(index, &task.task_id)
         .iter()
         .rev()
-        .find(|e| kinds.contains(&e.kind.as_str()))
+        .find(|e| e.mail_id.is_none() && kinds.contains(&e.kind.as_str()))
         .map(|e| e.at)
 }
 

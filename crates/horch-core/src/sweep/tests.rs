@@ -133,6 +133,30 @@ fn a_spool_file_goes_after_7_days_unless_pending_mail_names_it() {
     assert_eq!(applied.removed.get(&Kind::Spool), Some(&1));
 }
 
+#[test]
+fn a_30_day_old_message_in_the_evidence_folder_stays() {
+    let w = World::new();
+    let root = crate::taskledger::evidence::evidence_root(&w.state().join("ledger.sqlite3"));
+    let kept = crate::messaging::message::spool_evidence(
+        &root,
+        "t1",
+        "w1",
+        "opus-1",
+        "orchestrator",
+        "long",
+    )
+    .unwrap()
+    .path;
+    let expired = touch(&crate::messaging::message::spool_dir(&w.state(), "w1").join("old.md"));
+    set_age(&kept, 30 * DAY);
+    set_age(&expired, 30 * DAY);
+
+    w.sweep(Duration::ZERO);
+
+    assert!(!expired.exists(), "the sweep ran");
+    assert!(kept.exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_socket_without_a_relay_goes_and_a_live_relay_keeps_its_socket() {

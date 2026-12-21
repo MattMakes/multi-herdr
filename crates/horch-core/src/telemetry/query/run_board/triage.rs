@@ -255,7 +255,7 @@ fn held_spans(
     let mut since: Option<DateTime<Utc>> = None;
     for event in task_events(index, &task.task_id) {
         match event.kind.as_str() {
-            "blocked" | "unlanded" => {
+            "blocked" | "unlanded" if event.mail_id.is_none() => {
                 since.get_or_insert(event.at);
             }
             "requeued" => spans.extend(since.take().map(|from| (from, event.at))),

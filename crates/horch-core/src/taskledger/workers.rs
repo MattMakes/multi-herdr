@@ -2,7 +2,10 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, Row};
 use serde::Serialize;
 
-use super::model::{Actor, EndReason, EventKind, Origin, ProgressSource, WorkerKind, WorkerStatus};
+use super::model::{
+    Actor, EndReason, EventKind, Origin, ProgressSource, RunStatus, WorkerKind, WorkerStatus,
+};
+use super::runs;
 use super::sql_words::{self, word};
 use super::store::optional;
 use super::util::{self, About};
@@ -712,6 +715,135 @@ pub fn waiting(conn: &Connection, worker: &str) -> Result<Vec<Wait>> {
     Ok(out)
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Subject {
+    pub run_id: String,
+    pub task_id: Option<String>,
+    pub worker_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MessageEnds<'a> {
+    pub workspace: &'a str,
+    pub sender_worker: Option<&'a str>,
+    pub from: &'a str,
+    pub to: &'a str,
+    pub answers: Option<&'a str>,
+}
+
+pub fn message_subject(conn: &Connection, ends: &MessageEnds<'_>) -> Result<Option<Subject>> {
+    if let Some(mail_id) = ends.answers {
+        if let Some(asked) = question_subject(conn, ends.workspace, mail_id)? {
+            return Ok(Some(asked));
+        }
+    }
+    for role in [ends.from, ends.to] {
+        if role == super::orchestrator::ROLE {
+            continue;
+        }
+        let worker = match ends.sender_worker.filter(|_| role == ends.from) {
+            Some(id) => find(conn, id)?,
+            None => latest_of_role(conn, ends.workspace, role)?,
+        };
+        if let Some(subject) = worker.map(|w| worker_subject(conn, &w)).transpose()? {
+            if subject.is_some() {
+                return Ok(subject);
+            }
+        }
+    }
+    orchestrator_subject(conn, ends.workspace)
+}
+
+pub fn worker_subject(conn: &Connection, worker: &Worker) -> Result<Option<Subject>> {
+    let Some(run_id) = &worker.run_id else {
+        return Ok(None);
+    };
+    if runs::get(conn, run_id)?.status != RunStatus::Active.as_str() {
+        return Ok(None);
+    }
+    let controller = match &worker.controller_worker_id {
+        Some(id) => find(conn, id)?,
+        None => None,
+    };
+    Ok(Some(Subject {
+        run_id: run_id.clone(),
+        task_id: controller
+            .and_then(|c| c.task_id)
+            .or_else(|| worker.task_id.clone()),
+        worker_id: Some(worker.worker_id.clone()),
+    }))
+}
+
+pub fn orchestrator_subject(conn: &Connection, workspace: &str) -> Result<Option<Subject>> {
+    let active = runs::active_in(conn, workspace)?;
+    Ok(runs::planned_first(active.iter().collect())
+        .first()
+        .map(|run| Subject {
+            run_id: run.run_id.clone(),
+            task_id: None,
+            worker_id: run.orchestrator_worker_id.clone(),
+        }))
+}
+
+fn question_subject(conn: &Connection, workspace: &str, mail_id: &str) -> Result<Option<Subject>> {
+    optional(conn.query_row(
+        "SELECT e.run_id, e.task_id, e.worker_id FROM events e JOIN runs r ON r.run_id = e.run_id
+         WHERE r.workspace_id = ?1 AND r.status = ?2 AND e.mail_id = ?3 AND e.kind IN (?4, ?5)
+         ORDER BY e.event_id DESC LIMIT 1",
+        params![
+            workspace,
+            RunStatus::Active.as_str(),
+            mail_id,
+            EventKind::Question.as_str(),
+            EventKind::Blocked.as_str()
+        ],
+        |r| {
+            Ok(Subject {
+                run_id: r.get(0)?,
+                task_id: r.get(1)?,
+                worker_id: r.get(2)?,
+            })
+        },
+    ))
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MessageEvent<'a> {
+    pub subject: &'a Subject,
+    pub actor: Actor,
+    pub kind: EventKind,
+    pub mail_id: &'a str,
+    pub from: &'a str,
+    pub to: &'a str,
+    pub text: &'a str,
+    pub ref_path: Option<&'a str>,
+}
+
+pub fn record_message(conn: &Connection, message: &MessageEvent<'_>) -> Result<()> {
+    conn.execute(
+        "INSERT INTO events (at, run_id, task_id, worker_id, actor, kind, text, mail_id,
+            from_role, to_role, ref_path)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
+         WHERE ?6 <> ?12 OR NOT EXISTS (
+            SELECT 1 FROM events WHERE run_id = ?2 AND mail_id = ?8 AND kind = ?12)",
+        params![
+            util::now(),
+            message.subject.run_id,
+            message.subject.task_id,
+            message.subject.worker_id,
+            message.actor.as_str(),
+            message.kind.as_str(),
+            message.text,
+            message.mail_id,
+            message.from,
+            message.to,
+            message.ref_path,
+            EventKind::Answered.as_str()
+        ],
+    )?;
+    Ok(())
+}
+
 pub fn closing_event(verb: &str) -> Option<EventKind> {
     match verb {
         "requeue" => Some(EventKind::Requeued),
@@ -742,9 +874,23 @@ fn close_acted_questions(
             }
         };
         let asked = crate::clock::stamp(q.created_at.into());
-        if acted_since(conn, runs, &q.closes_on, &asked)? {
-            mail.close_question(&q.id.short())?;
-        }
+        let Some((subject, action)) = acted_since(conn, runs, &q.closes_on, &asked)? else {
+            continue;
+        };
+        record_message(
+            conn,
+            &MessageEvent {
+                subject: &subject,
+                actor: Actor::Horch,
+                kind: EventKind::Answered,
+                mail_id: &q.id.short(),
+                from: "horch",
+                to: &q.from,
+                text: &format!("Closed by horch ledger {action}."),
+                ref_path: None,
+            },
+        )?;
+        mail.close_question(&q.id.short())?;
     }
     Ok(())
 }
@@ -754,7 +900,7 @@ fn acted_since(
     runs: &[String],
     actions: &[String],
     since: &str,
-) -> Result<bool> {
+) -> Result<Option<(Subject, String)>> {
     for action in actions {
         let Some((verb, key)) = action.split_once(' ') else {
             continue;
@@ -767,16 +913,22 @@ fn acted_since(
                 continue;
             };
             let seen: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM events WHERE task_id = ?1 AND kind = ?2 AND at >= ?3",
+                "SELECT COUNT(*) FROM events
+                 WHERE task_id = ?1 AND kind = ?2 AND at >= ?3 AND mail_id IS NULL",
                 params![task.task_id, kind.as_str(), since],
                 |r| r.get(0),
             )?;
             if seen > 0 {
-                return Ok(true);
+                let subject = Subject {
+                    run_id: run.clone(),
+                    task_id: Some(task.task_id),
+                    worker_id: task.current_worker_id,
+                };
+                return Ok(Some((subject, action.clone())));
             }
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 pub fn sync_questions(conn: &Connection, state: &std::path::Path, workspace: &str) -> Result<()> {
@@ -863,7 +1015,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::taskledger::runs::{self, NewRun};
+    use crate::taskledger::runs::NewRun;
     use crate::taskledger::store::Store;
 
     fn author(store: &mut Store) -> String {
@@ -985,6 +1137,84 @@ mod tests {
         )
         .unwrap();
         crate::taskledger::tasks::resolve(conn, run, "T-1").unwrap()
+    }
+
+    #[test]
+    fn a_closing_action_answers_the_question_1_time_and_names_the_action() {
+        use crate::messaging::mail::Mail;
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run, _) = asker(&mut s);
+        let task = hold(s.conn(), &run);
+        let mail = Mail::under(dir.path(), "w1");
+        held_question(&mail, "T-1");
+        let question = mail.open_questions().unwrap().remove(0);
+        crate::taskledger::tasks::requeue_by_operator(s.conn(), &task, "go").unwrap();
+
+        sync_questions(s.conn(), dir.path(), "w1").unwrap();
+        mail.put_question(question.id.as_str(), &question.text, question.created_at)
+            .unwrap();
+        sync_questions(s.conn(), dir.path(), "w1").unwrap();
+
+        let answers: Vec<[String; 5]> = s
+            .conn()
+            .prepare(
+                "SELECT actor, run_id, task_id, mail_id, text FROM events WHERE kind = 'answered'",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?])
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            answers,
+            [[
+                "horch".to_string(),
+                run,
+                task.task_id,
+                question.id.short(),
+                "Closed by horch ledger requeue T-1.".to_string()
+            ]]
+        );
+    }
+
+    #[test]
+    fn a_blocked_message_about_a_task_is_not_a_hold_of_it() {
+        use crate::messaging::mail::Mail;
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run, worker) = asker(&mut s);
+        let mail = Mail::under(dir.path(), "w1");
+        mail.enqueue(
+            "horch",
+            "[horch] QUESTION: Hold it (horch ledger hold T-1 \"<reason>\")?",
+        )
+        .unwrap();
+        let task = crate::taskledger::tasks::resolve(s.conn(), &run, "T-1").unwrap();
+        record_message(
+            s.conn(),
+            &MessageEvent {
+                subject: &Subject {
+                    run_id: run,
+                    task_id: Some(task.task_id),
+                    worker_id: Some(worker),
+                },
+                actor: Actor::Worker,
+                kind: EventKind::Blocked,
+                mail_id: "0a1b2c3d",
+                from: "worker-1",
+                to: "orchestrator",
+                text: "BLOCKED: no key",
+                ref_path: None,
+            },
+        )
+        .unwrap();
+
+        sync_questions(s.conn(), dir.path(), "w1").unwrap();
+
+        assert_eq!(mail.open_questions().unwrap().len(), 1);
     }
 
     #[test]

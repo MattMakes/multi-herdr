@@ -39,12 +39,12 @@ const STEPS_SQL: &str = "SELECT t.run_id, s.task_id, s.worker_id, s.seq, s.name,
     JOIN tasks t ON t.task_id = s.task_id WHERE t.run_id IN {runs}
     ORDER BY s.task_id, s.worker_id, s.seq";
 const EVENTS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id, e.worker_id, e.kind,
-    e.text FROM events e JOIN tasks t ON t.task_id = e.task_id WHERE t.run_id IN {runs}
-    UNION ALL SELECT run_id, event_id, at, task_id, worker_id, kind, text FROM events
+    e.text, e.mail_id FROM events e JOIN tasks t ON t.task_id = e.task_id WHERE t.run_id IN {runs}
+    UNION ALL SELECT run_id, event_id, at, task_id, worker_id, kind, text, mail_id FROM events
     WHERE task_id IS NULL AND run_id IN {runs} ORDER BY 3, 2";
 const EVENT_KINDS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id, e.worker_id,
-    e.kind, '' FROM events e JOIN tasks t ON t.task_id = e.task_id WHERE t.run_id IN {runs}
-    UNION ALL SELECT run_id, event_id, at, task_id, worker_id, kind, '' FROM events
+    e.kind, '', e.mail_id FROM events e JOIN tasks t ON t.task_id = e.task_id WHERE t.run_id IN {runs}
+    UNION ALL SELECT run_id, event_id, at, task_id, worker_id, kind, '', mail_id FROM events
     WHERE task_id IS NULL AND run_id IN {runs} ORDER BY 3, 2";
 const GATES_SQL: &str = "SELECT run_id, gate_id, tip_sha, exit_code, log_path, started_at,
     ended_at FROM run_gates WHERE run_id IN {runs} ORDER BY gate_id";
@@ -377,6 +377,7 @@ fn event_row(r: &Row<'_>) -> rusqlite::Result<EventRow> {
         worker_id: r.get(4)?,
         kind: r.get(5)?,
         text: r.get(6)?,
+        mail_id: r.get(7)?,
     })
 }
 

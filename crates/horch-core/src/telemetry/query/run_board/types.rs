@@ -192,6 +192,7 @@ pub struct EventRow {
     pub worker_id: Option<String>,
     pub kind: String,
     pub text: String,
+    pub mail_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]

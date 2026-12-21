@@ -1284,14 +1284,7 @@ fn note_command(ctx: &mut Ctx, text: &str, fact: bool) -> Result<ExitCode> {
     if !fact {
         return cmd::messaging::note(ctx, text);
     }
-    let added =
-        horch_core::project_notes::record(&ctx.paths.state_root, &ctx.paths.project()?, text)?;
-    output::println(if added {
-        "Project fact recorded."
-    } else {
-        "Project fact already recorded."
-    });
-    Ok(ExitCode::SUCCESS)
+    cmd::messaging::note_fact(ctx, text)
 }
 
 fn mode_command(ctx: &mut Ctx, role: String, mode: &str, timeout: Option<u64>) -> Result<ExitCode> {

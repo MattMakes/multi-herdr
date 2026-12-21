@@ -4,9 +4,13 @@ use anyhow::Result;
 #[cfg(unix)]
 use anyhow::{bail, Context};
 
+use crate::taskledger::evidence::{self, Evidence};
+
 pub const MAX_INLINE: usize = 600;
 
 const HEAD: usize = 240;
+
+const EVIDENCE_MESSAGES: &str = "messages";
 
 #[cfg(unix)]
 const MAX_SPOOLED: u64 = 1024 * 1024;
@@ -52,17 +56,40 @@ pub fn spool_dir(state_root: &Path, workspace: &str) -> PathBuf {
 
 pub fn spool(dir: &Path, workspace: &str, from: &str, to: &str, message: &str) -> Result<PathBuf> {
     crate::messaging::private::ensure_dir(dir)?;
+    let path = dir.join(spool_name(from, to));
+    let contents = spool_contents(workspace, from, to, message);
+    crate::messaging::private::write(&path, contents.as_bytes())?;
+    Ok(path)
+}
+
+pub fn spool_evidence(
+    root: &Path,
+    owner: &str,
+    workspace: &str,
+    from: &str,
+    to: &str,
+    message: &str,
+) -> evidence::Result<Evidence> {
+    let relative = Path::new(owner)
+        .join(EVIDENCE_MESSAGES)
+        .join(spool_name(from, to));
+    let contents = spool_contents(workspace, from, to, message);
+    evidence::write_evidence(root, &relative, contents.as_bytes())
+}
+
+fn spool_name(from: &str, to: &str) -> String {
     let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
     let id = uuid::Uuid::new_v4().simple().to_string();
-    let path = dir.join(format!(
+    format!(
         "{stamp}-{}-to-{}-{}.md",
         super::file_safe(from),
         super::file_safe(to),
         &id[..8]
-    ));
-    let contents = format!("<!-- horch workspace={workspace} from={from} to={to} -->\n{message}");
-    crate::messaging::private::write(&path, contents.as_bytes())?;
-    Ok(path)
+    )
+}
+
+fn spool_contents(workspace: &str, from: &str, to: &str, message: &str) -> String {
+    format!("<!-- horch workspace={workspace} from={from} to={to} -->\n{message}")
 }
 
 pub fn mail_spool_dir(state_root: &Path, workspace: &str) -> PathBuf {
@@ -111,15 +138,26 @@ pub fn read_spooled_in(
     role: &str,
     name: &str,
 ) -> Result<String> {
+    let evidence = crate::execution::store::session_files(state_root)
+        .1
+        .map(|ledger_db| evidence::evidence_root(&ledger_db));
     read_spooled(&spool_dir(state_root, workspace), workspace, role, name).or_else(|error| {
-        read_spooled(
-            &mail_spool_dir(state_root, workspace),
-            workspace,
-            role,
-            name,
-        )
-        .map_err(|_| error)
+        [mail_spool_dir(state_root, workspace)]
+            .into_iter()
+            .chain(evidence.iter().flat_map(|root| evidence_spool_dirs(root)))
+            .find_map(|dir| read_spooled(&dir, workspace, role, name).ok())
+            .ok_or(error)
     })
+}
+
+#[cfg(unix)]
+fn evidence_spool_dirs(root: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|owner| owner.path().join(EVIDENCE_MESSAGES))
+        .collect()
 }
 
 #[cfg(unix)]
@@ -227,6 +265,20 @@ mod tests {
     }
 
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_addressed_role_reads_a_message_from_the_evidence_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let kept = spool_evidence(root.path(), "t1", "w1", "dev-1", "auditor-1", "full text");
+        let name = kept.unwrap().path;
+        let name = name.file_name().unwrap().to_str().unwrap();
+        let dirs = evidence_spool_dirs(root.path());
+        assert_eq!(dirs.len(), 1);
+        let read = |role| read_spooled(&dirs[0], "w1", role, name);
+        assert_eq!(read("auditor-1").unwrap(), "full text");
+        assert!(read("auditor-2").is_err());
+    }
 
     #[test]
     fn ensure_tag_adds_a_missing_tag_and_keeps_a_present_one() {

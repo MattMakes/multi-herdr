@@ -607,6 +607,7 @@ fn a_failed_step_event_is_a_friction_sign() {
         worker_id: None,
         kind: "step_failed".into(),
         text: "check".into(),
+        mail_id: None,
     });
 
     let verdict = run.verdict();
