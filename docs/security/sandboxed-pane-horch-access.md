@@ -943,8 +943,8 @@ pane's role. Built, see "O1 as built".
   When that task is in a group, the launch opens the root of that group beside
   the root of the pane, with the same settings. A pane never opens the root of
   another group. The Edit deny rules then match every key except these 2: at
-  most 15 rules in place of 8. No real `claude` session has measured the form
-  with 2 roots.
+  most 15 rules in place of 8. A real `claude` session measured the form with 2
+  roots ([shared-worktree.md](../live-checks/shared-worktree.md)).
 - The first member decides the place. A pane with a broker makes the shared
   worktree in the root of the group. A pane without a broker makes it in
   `<project>/.worktrees/G-<group>`.
