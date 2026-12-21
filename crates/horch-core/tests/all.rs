@@ -56,6 +56,8 @@ mod messaging;
 mod nfr;
 #[path = "no_greedy_kills.rs"]
 mod no_greedy_kills;
+#[path = "parallel_map/mod.rs"]
+mod parallel_map;
 #[path = "pi_compact.rs"]
 mod pi_compact;
 #[path = "procid.rs"]
@@ -78,8 +80,20 @@ mod r_telemetry_core_collect;
 mod r_telemetry_core_context;
 #[path = "r_workspace_arrange.rs"]
 mod r_workspace_arrange;
+#[path = "rf_facts.rs"]
+mod rf_facts;
+#[path = "rf_land_evidence.rs"]
+mod rf_land_evidence;
+#[path = "rf_run_merge.rs"]
+mod rf_run_merge;
+#[path = "rf_searches.rs"]
+mod rf_searches;
+#[path = "rf_wait_run_state.rs"]
+mod rf_wait_run_state;
 #[path = "routing.rs"]
 mod routing;
+#[path = "run_board/mod.rs"]
+mod run_board;
 #[path = "skill_graph/mod.rs"]
 mod skill_graph;
 #[path = "skill_search_rank.rs"]

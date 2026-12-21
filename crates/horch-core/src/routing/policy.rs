@@ -50,6 +50,9 @@ pub struct Policy {
     pub headroom_ratio: f64,
     pub opencode_cooldown_min: i64,
     pub balance_mode: BalanceMode,
+    pub auto_spawn_max_workers: Option<usize>,
+    pub auto_spawn_max_load_factor: f64,
+    pub auto_spawn_max_pace: f64,
 }
 
 impl Default for Policy {
@@ -67,6 +70,9 @@ impl Default for Policy {
             headroom_ratio: 2.0,
             opencode_cooldown_min: 60,
             balance_mode: BalanceMode::Auto,
+            auto_spawn_max_workers: None,
+            auto_spawn_max_load_factor: 1.0,
+            auto_spawn_max_pace: 1.5,
         }
     }
 }
@@ -99,6 +105,20 @@ impl Policy {
         if self.tick_ms < 100 {
             bail!("policy.json: tick_ms must be at least 100");
         }
+        if self.auto_spawn_max_workers == Some(0) {
+            bail!("policy.json: auto_spawn_max_workers must be at least 1");
+        }
+        for (name, v) in [
+            (
+                "auto_spawn_max_load_factor",
+                self.auto_spawn_max_load_factor,
+            ),
+            ("auto_spawn_max_pace", self.auto_spawn_max_pace),
+        ] {
+            if !v.is_finite() || v <= 0.0 {
+                bail!("policy.json: {name} must be a finite number above 0, got {v}");
+            }
+        }
         Ok(())
     }
 }
@@ -122,6 +142,49 @@ mod tests {
         assert_eq!(Policy::default().probe_interval_min, 5);
         let p = Policy::parse(r#"{"probe_interval_min": 20}"#).unwrap();
         assert_eq!(p.probe_interval_min, 20);
+    }
+
+    #[test]
+    fn auto_spawn_limits_default_to_no_worker_cap_full_load_and_one_and_a_half_pace() {
+        let p = Policy::parse("{}").unwrap();
+        assert_eq!(p.auto_spawn_max_workers, None);
+        assert_eq!(p.auto_spawn_max_load_factor, 1.0);
+        assert_eq!(p.auto_spawn_max_pace, 1.5);
+    }
+
+    #[test]
+    fn policy_json_overrides_each_auto_spawn_limit() {
+        let p = Policy::parse(
+            r#"{"auto_spawn_max_workers": 1, "auto_spawn_max_load_factor": 0.5, "auto_spawn_max_pace": 2.25}"#,
+        )
+        .unwrap();
+        assert_eq!(p.auto_spawn_max_workers, Some(1));
+        assert_eq!(p.auto_spawn_max_load_factor, 0.5);
+        assert_eq!(p.auto_spawn_max_pace, 2.25);
+    }
+
+    #[test]
+    fn a_non_finite_auto_spawn_limit_is_refused() {
+        for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let load = Policy {
+                auto_spawn_max_load_factor: v,
+                ..Policy::default()
+            };
+            assert_eq!(
+                load.validate().unwrap_err().to_string(),
+                format!("policy.json: auto_spawn_max_load_factor must be a finite number above 0, got {v}")
+            );
+            let pace = Policy {
+                auto_spawn_max_pace: v,
+                ..Policy::default()
+            };
+            assert_eq!(
+                pace.validate().unwrap_err().to_string(),
+                format!(
+                    "policy.json: auto_spawn_max_pace must be a finite number above 0, got {v}"
+                )
+            );
+        }
     }
 
     #[test]
@@ -152,6 +215,26 @@ mod tests {
                 "tight_used must not exceed exhausted_used",
             ),
             (r#"{"tick_ms": 99}"#, "tick_ms must be at least 100"),
+            (
+                r#"{"auto_spawn_max_workers": 0}"#,
+                "auto_spawn_max_workers must be at least 1",
+            ),
+            (
+                r#"{"auto_spawn_max_load_factor": 0}"#,
+                "auto_spawn_max_load_factor must be a finite number above 0, got 0",
+            ),
+            (
+                r#"{"auto_spawn_max_load_factor": -1.5}"#,
+                "auto_spawn_max_load_factor must be a finite number above 0, got -1.5",
+            ),
+            (
+                r#"{"auto_spawn_max_pace": 0}"#,
+                "auto_spawn_max_pace must be a finite number above 0, got 0",
+            ),
+            (
+                r#"{"auto_spawn_max_pace": -0.1}"#,
+                "auto_spawn_max_pace must be a finite number above 0, got -0.1",
+            ),
         ] {
             let err = Policy::parse(text).unwrap_err().to_string();
             assert_eq!(err, format!("policy.json: {why}"), "{text}");

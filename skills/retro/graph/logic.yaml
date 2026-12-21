@@ -1,6 +1,6 @@
 schema_version: 1
 skill: retro
-source_digest: "sha256:7d605d0b7f58f0d31c70479de3c11e71970fc189fa3bf139e41d6781840442df"
+source_digest: "sha256:937c999c83298ef164b1467ef254fad6575ab1618311cff5e0e00c50bddf3108"
 kind: procedure
 category: fleet
 intent: >-
@@ -17,8 +17,12 @@ triggers:
     when: "the ticket names a run and asks what should change for the next run"
     depth: 0
     source: {file: SKILL.md}
-  - phrase: "read the run ledger with the run slug"
-    when: "the evidence for the retro is in horch ledger status, events and show"
+  - phrase: "read the run board with the run slug"
+    when: "the evidence for the retro is in horch ledger facts --run <slug> --json"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Collect the evidence}
+  - phrase: "the board cannot load the run"
+    when: "the slug is unknown, the run is empty, horch ledger facts fails or the telemetry server is offline"
     depth: 1
     source: {file: SKILL.md, section: 1. Collect the evidence}
   - phrase: "the plan folder or report files of the run are gone"
@@ -72,13 +76,13 @@ scenes:
     steps:
       - id: read-ledger
         when: "the ticket names the run"
-        do: "Run horch ledger status, events and show with --run <slug>; note extra attempts, requeues, handoffs, held tasks, failed checks, review findings and replaced workers."
-        check: "the notes list each task with its attempts and state"
+        do: "Run horch ledger facts --run <slug> --json, with --scope project for the Plan verdict and --task T-<n> for 1 task; run horch telemetry url for the base address of the Run Board URLs; note extra attempts, requeues, handoffs, held tasks, failed checks, review findings and replaced workers."
+        check: "the notes list each task with its attempts, its state and its Run Board URL"
         source: {file: SKILL.md, section: 1. Collect the evidence}
       - id: unknown-or-empty-run
-        when: "only if the ledger knows no run with the slug, or the run has no task and no event"
-        do: "For an unknown slug, compare it with horch ledger run list, write no file, report the slug and the runs found, and stop; for an empty run, write the file with only the header and Not enough evidence."
-        check: "the report names the slug and the runs found, or the file says the run has no recorded evidence"
+        when: "only if the ledger knows no run with the slug, the run has no task and no event, horch ledger facts fails, or horch telemetry url exits 1"
+        do: "For an unknown slug, compare it with horch ledger run list --json, write no file, report the slug and the runs found, and stop; for an empty run, write the file with only the header and Not enough evidence; when horch ledger facts fails, record its error under Not found and Not enough evidence, read horch ledger status and events instead, tag those findings fallback: board unavailable with no deep-dive URL, and report BLOCKED: when the ledger cannot be read; when the telemetry server is offline, write relative ?view=runs& links and say so in the header."
+        check: "the report names the slug and the runs found, or the file says the run has no recorded evidence, or each fallback finding is tagged and has no URL, or the header notes the offline server"
         needs: [read-ledger]
         optional: true
         report_skip_reason: true
@@ -100,7 +104,7 @@ scenes:
         do: "Run horch rules list --json and git diff --name-only <base>...<head>; for a gone branch or a merged run use M^1 and M of the commit that landed it; with no rule and no changed code write Language rules: none and go on."
         check: "both commands exit 0"
         needs: [read-reported]
-        source: {file: SKILL.md, section: Language rules}
+        source: {file: references/language-rules.md, section: Steps}
       - id: run-lanes
         when: "the run changed code"
         do: "Run the doctor and then the step Analyse of humanize-code on each changed file with the tree at <head>, without its edits; name a lane that exits 3, fails or has no file to read with --lane-unavailable."
@@ -108,7 +112,7 @@ scenes:
         needs: [list-rules-and-changes]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Language rules}
+        source: {file: references/language-rules.md, section: Steps}
       - id: judge-rules
         when: "a rule or changed code exists"
         do: "Run horch rules evaluate --run <slug> with the candidate files and unavailable lanes; read the code of each rule that needs judgement and each contradiction pair; write judgements.json."
@@ -116,7 +120,7 @@ scenes:
         needs: [list-rules-and-changes]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Language rules}
+        source: {file: references/language-rules.md, section: Steps}
       - id: apply-verdicts
         when: "judgements.json is written"
         do: "Run the same evaluate command again with --judgements and --apply."
@@ -124,7 +128,7 @@ scenes:
         needs: [judge-rules]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Language rules}
+        source: {file: references/language-rules.md, section: Steps}
       - id: propose-rules
         when: "the run changed code"
         do: "Write at most 5 lessons as the step Teach of humanize-code says, with the cited candidates under new ids in taught.json; run lessons.py check and horch rules import-lessons --run <slug> --from retro; do not merge."
@@ -132,7 +136,7 @@ scenes:
         needs: [apply-verdicts]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Language rules}
+        source: {file: references/language-rules.md, section: Steps}
   - id: analyze
     type: REASON
     goal: "Group the evidence by cause and choose 1 proposal for each group."
@@ -167,8 +171,8 @@ scenes:
     steps:
       - id: write-retro
         when: "the proposals are chosen"
-        do: "Write ai_docs/reflections/<slug>/retro.md with findings ordered by severity, at most 10 findings, 1 line for each language rule, the output of horch rules pending --run <slug>, and no secret or private data."
-        check: "the file has the sections Findings, Language rules, What went well and Not enough evidence, and each finding names its evidence"
+        do: "Write ai_docs/reflections/<slug>/retro.md with a Board: line that gives the Triage verdict URL, findings ordered by severity with project-wide recurring causes first in each severity, at most 10 findings, 1 line for each language rule, the output of horch rules pending --run <slug>, What went well from the Triage went_well facts, and no secret or private data."
+        check: "the file has the Board: line and the sections Findings, Language rules, What went well and Not enough evidence, and each Evidence, ledger: line cites at least 1 Run Board URL unless it is none or tagged fallback: board unavailable"
         needs: [choose-proposal, apply-verdicts]
         source: {file: SKILL.md, section: [4. Write the file, Language rules]}
   - id: verify-file

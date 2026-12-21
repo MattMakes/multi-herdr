@@ -11,11 +11,12 @@ use horch_core::routing::quota::{QuotaFile, QuotaView};
 use horch_core::routing::quota_override::{merge_overrides, QuotaHistoryEntry};
 use horch_core::routing::snapshot::read_quota_history;
 use horch_core::skill_graph::schema::Severity;
+use horch_core::taskledger::model::SearchKind;
 use horch_core::taskledger::{self, tasks};
 use horch_core::telemetry::collect::{done_record_ids, SharedState};
 use horch_core::telemetry::context::read_current;
 use horch_core::telemetry::invocations::{self, Invocation, INVOCATION_MEMORY_DAYS};
-use horch_core::telemetry::query::skill_graph::{self as graph_query, GapFilter};
+use horch_core::telemetry::query::skill_graph::{self as graph_query, GapFilter, SearchOffers};
 use horch_core::telemetry::query::*;
 use horch_core::telemetry::store::{self, read_table};
 use serde::Serialize;
@@ -450,6 +451,13 @@ fn in_window(value: impl Serialize, window: &TimeWindow) -> Answer {
     Ok(value)
 }
 
+#[derive(Serialize)]
+struct Offered<T> {
+    #[serde(flatten)]
+    view: T,
+    searches: SearchOffers,
+}
+
 fn skill_graph(ctx: &Ctx, route: &str, p: &Params, now: DateTime<Utc>) -> Answer {
     let route = graph_route(route)?;
     let window = p.range().resolve(now)?;
@@ -459,6 +467,12 @@ fn skill_graph(ctx: &Ctx, route: &str, p: &Params, now: DateTime<Utc>) -> Answer
         .map_err(|e| Reply::error(500, &e))?;
     let usage = cache.usage();
     let (tel, steps) = (&usage.telemetry, usage.steps.as_slice());
+    let offers = |kind, id: &str| {
+        state(ctx, |s| {
+            let offer = (kind, id);
+            graph_query::search_offers(&usage.searches, tel, &s.invocations, offer, &window)
+        })
+    };
     match route {
         GraphRoute::Summary => {
             in_window(graph_query::summary(&graph, tel, steps, &window), &window)
@@ -468,11 +482,17 @@ fn skill_graph(ctx: &Ctx, route: &str, p: &Params, now: DateTime<Utc>) -> Answer
             in_window(serde_json::json!({ "gaps": rows }), &window)
         }
         GraphRoute::Teammate(name) => match graph_query::teammate(&graph, tel, &name, &window) {
-            Some(view) => in_window(view, &window),
+            Some(view) => {
+                let searches = offers(SearchKind::Teammate, &view.name);
+                in_window(Offered { view, searches }, &window)
+            }
             None => Err(Reply::error(404, &format!("no teammate `{name}`"))),
         },
         GraphRoute::Skill(id) => match graph_query::skill(&graph, tel, steps, &id, &window) {
-            Some(view) => in_window(view, &window),
+            Some(view) => {
+                let searches = offers(SearchKind::Skill, &view.id);
+                in_window(Offered { view, searches }, &window)
+            }
             None => Err(Reply::error(404, &format!("no skill `{id}`"))),
         },
     }

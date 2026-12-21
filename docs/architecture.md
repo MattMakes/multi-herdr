@@ -115,10 +115,11 @@ in `harness/capabilities.rs`.
 | `skillscmd.rs` | `horch skills` |
 | `smoke.rs` | `horch smoke messaging`, `fleet`, `tile` |
 | `spawn.rs` | `horch spawn` |
-| `taskledger.rs` | `horch ledger` (the SQLite task ledger): every subcommand except `legacy` |
+| `taskledger/` | `horch ledger` (the SQLite task ledger): every subcommand except `legacy`. `mod.rs` holds the subcommand list and the dispatch, `run_cmd.rs` the runs, `queue_cmd.rs` the changes to the queue, `map_cmd.rs` `add-map` and its dry run, `group_cmd.rs` `task-own`, `group` and the shared-worktree part of the claim, `claim_cmd.rs` the claim and the progress reports, `finish_cmd.rs` worktrees, finish, done and stop, `read_cmd.rs` the reads and the import, `autospawn_cmd.rs` the pause of automatic spawning |
 | `taskledger_broker.rs` | `horch ledger commit`, `rebase-continue`, `rebase-abort`, and `worktree new` and `drop` in a pane with a git broker |
 | `taskledger_claim.rs` | which orchestrator owns a run: the claim at a launch, `horch ledger run claim`, the claim by a command that changes a run, `horch ledger run notices` and the status line |
 | `taskledger_complexity.rs` | `horch ledger complexity`: every complexity-sweep finding of the change before finish, or of this worktree against main without a claimed task |
+| `taskledger_facts.rs` | `horch ledger facts`: the read-only run board. Text starts with the Check-in headline line; `--json` prints the same bytes as `GET /api/runs/<slug>/board` (or `/tasks/T-<n>` with `--task`); `--work` prints the time and the work counts of 1 board query; `--records` prints the recorded run facts of `taskledger::facts` instead of the board |
 | `taskledger_finish.rs` | `horch ledger finish`: the finish steps in the foreground or detached, and the mail with the result of a detached finish |
 | `taskledger_spawn.rs` | the task-ledger side of `horch spawn`: the worker row and its id in the brief |
 | `taskledger_wake.rs` | the wake lines the task ledger sends the orchestrator |

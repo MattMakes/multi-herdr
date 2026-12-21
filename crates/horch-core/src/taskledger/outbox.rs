@@ -97,6 +97,7 @@ pub struct Row {
     pub text: String,
     pub created_at: String,
     pub delivered_at: Option<String>,
+    pub dropped_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -119,9 +120,10 @@ pub fn of_run(conn: &Connection, run_id: &str) -> Result<Vec<Row>> {
 
 fn rows(conn: &Connection, filter: &str, value: &str) -> Result<Vec<Row>> {
     let sql = format!(
-        "SELECT o.id, o.run_id, o.event, o.key, o.text, o.created_at, o.delivered_at
+        "SELECT o.id, o.run_id, o.event, o.key, o.text, o.created_at, o.delivered_at,
+                o.dropped_at
            FROM outbox o JOIN runs r ON r.run_id = o.run_id
-          WHERE {filter}
+          WHERE {filter} AND o.dropped_at IS NULL
           ORDER BY o.created_at, o.rowid"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -135,6 +137,7 @@ fn rows(conn: &Connection, filter: &str, value: &str) -> Result<Vec<Row>> {
                 text: r.get(4)?,
                 created_at: r.get(5)?,
                 delivered_at: r.get(6)?,
+                dropped_at: r.get(7)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -439,6 +442,31 @@ mod tests {
         })
         .unwrap();
         assert_eq!(nested.delivered.len(), 1);
+    }
+
+    #[test]
+    fn a_dropped_row_stays_in_the_table_and_is_neither_listed_nor_delivered() {
+        let (_dir, mut store, run) = ledger();
+        for subject in ["T-1", "T-2"] {
+            store
+                .immediate(|tx| write(tx, &run.run_id, &wake(subject, subject)))
+                .unwrap();
+        }
+        store
+            .conn()
+            .execute(
+                "UPDATE outbox SET dropped_at = 'now' WHERE text = 'T-1'",
+                [],
+            )
+            .unwrap();
+
+        let texts = |rows: Vec<Row>| rows.into_iter().map(|r| r.text).collect::<Vec<_>>();
+        let scope = Scope::Run(&run.run_id);
+        assert_eq!(texts(undelivered(store.conn(), scope).unwrap()), ["T-2"]);
+        assert_eq!(texts(of_run(store.conn(), &run.run_id).unwrap()), ["T-2"]);
+        let sent = drain(&store, scope, |_| Ok(Sent::Delivered)).unwrap();
+        assert_eq!(sent.delivered.len(), 1);
+        assert_eq!(count(&store), 2);
     }
 
     struct Child {

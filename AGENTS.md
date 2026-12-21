@@ -96,7 +96,8 @@ The root owns what no child doc covers:
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
 - `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate` and `/validate-skill`
 - `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`
-- `README.md` (user guide), `GLOSSARY.md` (terms), `CHANGELOG.md`, `ai_docs/` (design notes and reports)
+- `changelog.d/`: 1 fragment file `<kebab-slug>.md` per operator-visible change. `scripts/release-prepare.sh` joins the fragments into `CHANGELOG.md` at release. Rules: `changelog.d/README.md`
+- `README.md` (user guide), `GLOSSARY.md` (terms), `CHANGELOG.md` (release history, written by `scripts/release-prepare.sh`), `ai_docs/` (design notes and reports)
 
 ## Local Contracts
 
@@ -130,7 +131,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - Do not add a crate dependency. `scripts/check-deps.sh` holds the allowed direct dependencies of `horch-core`, `horch` and `horch-marketplace`. No async runtime. The only HTTP crate is `ureq`
 - Never run the gate or a test under `git rebase -x` or from a git hook. Rebase first, then run the gate as its own command
 - Never share a Cargo target dir between checkouts or worktrees. A shared one can embed the other checkout's `teammates/` and `skills/` without an error
-- `.claude/rules/horch/` in a project is untracked output of horch (the mirror of the language rules, [ADR 0233](docs/adr/0233-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md)), kept out of git by 1 line of `.git/info/exclude`. This repository commits no file there, and `AGENTS.md` stays the only committed instruction file
+- `.claude/rules/horch/` in a project is untracked output of horch (the mirror of the language rules, [ADR 0242](docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md)), kept out of git by 1 line of `.git/info/exclude`. This repository commits no file there, and `AGENTS.md` stays the only committed instruction file
 - Do not edit `herdr-docs/` by hand. `herdr-docs-sync` overwrites pages and prunes pages the site no longer lists
 
 ## Work Guidance
@@ -139,7 +140,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - Use the recipes in `docs/recipes/` to add a harness, a skill, a teammate or a command
 - Use the terms of `GLOSSARY.md`, and not the words an entry lists under "Avoid"
 - While you work, run only the tests you touch: `cargo test -p <crate> --test all <file>::` in `horch`, `horch-core` and `horch-e2e`, which build their integration tests as 1 target, and `cargo test -p <crate> --test <file>` elsewhere. Run the full gate once, before you report ready
-- A user-visible change gets a line in `CHANGELOG.md`. `auto-release.yml` runs on every push to `main`. Use `/push-pr` to open a pull request and `/release` to follow a release
+- A user-visible change adds 1 fragment file `changelog.d/<kebab-slug>.md`. Never edit `## Unreleased` in `CHANGELOG.md`: `scripts/check-changelog-fragments.sh` fails when it is not empty. `auto-release.yml` runs on every push to `main`. Use `/push-pr` to open a pull request and `/release` to follow a release
 - Set `HORCH_BLESS=1` only when the plan says an oracle changes. The rules are in `crates/horch-core/tests/AGENTS.md`
 
 ## Verification

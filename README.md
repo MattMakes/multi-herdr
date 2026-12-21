@@ -1486,9 +1486,9 @@ A new rule, a new text and a removal always wait for you in 1 list:
 what stays. `horch rules approve <id>` and `horch rules decline <id>` answer it.
 A declined lesson is not proposed again.
 
-Decisions: [0232](docs/adr/0232-language-rules-are-claude-rule-files-in-the-horch-config-folder-and-in-fleet-rules.md),
-[0233](docs/adr/0233-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md)
-and [0234](docs/adr/0234-a-language-rule-keeps-its-evidence-and-a-retro-archives-it-to-test-that-it-is-still-needed.md).
+Decisions: [0241](docs/adr/0241-language-rules-are-claude-rule-files-in-the-horch-config-folder-and-in-fleet-rules.md),
+[0242](docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md)
+and [0243](docs/adr/0243-a-language-rule-keeps-its-evidence-and-a-retro-archives-it-to-test-that-it-is-still-needed.md).
 
 ## ui-prop-tester: property testing for web and terminal UIs
 

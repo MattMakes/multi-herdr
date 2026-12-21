@@ -63,6 +63,7 @@ fi
 
 step python3 -m unittest discover -s scripts/comments/tests
 step python3 -m unittest discover -s scripts/deadcode/tests
+step python3 -m unittest discover -s scripts/changelog/tests
 step python3 -m unittest discover -s scripts/godot/tests
 step python3 -m unittest discover -s scripts/skill-intake/tests
 step python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate

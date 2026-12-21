@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T15:30:00Z",
+  "run": {
+    "run_id": "run-id-run-board-demo",
+    "slug": "run-board-demo",
+    "title": null,
+    "status": "active",
+    "branch": "fleet/run-board-demo",
+    "workspace_id": "ws-demo",
+    "started_at": "2026-12-01T10:00:00Z",
+    "ended_at": null
+  },
+  "task": {
+    "id": "00000002-0000-4000-8000-000000000009",
+    "label": "T-9",
+    "seq": 9,
+    "title": "Ship the docs",
+    "kind": "work",
+    "state": "held",
+    "held_kind": "operator_hold",
+    "persona": "rust-developer",
+    "wave": 4,
+    "batch": 0,
+    "column": "W4",
+    "reviews": [],
+    "review_labels": [],
+    "blocked_by": [],
+    "own": [
+      "docs/"
+    ],
+    "attempts": 0
+  },
+  "trail": [
+    {
+      "at": "2026-12-01T10:00:00Z",
+      "kind": "ticket",
+      "text": "tickets/9.md"
+    }
+  ],
+  "workers": [],
+  "steps": [],
+  "check_first_pass": null,
+  "summary": null,
+  "timing": {
+    "wait_s": 19800,
+    "work_s": 0,
+    "landing_s": 0
+  },
+  "worktree": null,
+  "waits": {
+    "recorded": true,
+    "value": {
+      "segments": [
+        {
+          "kind": "no_worker",
+          "start": "2026-12-01T10:00:00Z",
+          "end": "2026-12-01T15:30:00Z",
+          "duration_s": 19800,
+          "holders": []
+        }
+      ],
+      "ready_cause": {
+        "recorded": false,
+        "reason": "why a ready task waited for a worker is not recorded yet"
+      }
+    }
+  },
+  "changed_files": {
+    "recorded": false,
+    "reason": "the task has not landed"
+  },
+  "changed_total": null,
+  "own_use": {
+    "recorded": false,
+    "reason": "the task has not landed"
+  },
+  "recorded_waits": {
+    "recorded": true,
+    "value": [
+      {
+        "reason": "hold",
+        "label": "a hold",
+        "cause": "operator: wait for the release notes",
+        "start": "2026-12-01T10:00:00Z",
+        "end": null,
+        "text": "5 h 30"
+      }
+    ]
+  },
+  "holds": {
+    "recorded": true,
+    "value": [
+      {
+        "reason": "hold",
+        "label": "a hold",
+        "cause": "operator: wait for the release notes",
+        "start": "2026-12-01T10:00:00Z",
+        "end": null,
+        "text": "5 h 30"
+      }
+    ]
+  },
+  "questions": {
+    "recorded": true,
+    "value": []
+  },
+  "conflicts": {
+    "recorded": true,
+    "value": []
+  },
+  "compactions": {
+    "recorded": true,
+    "value": []
+  },
+  "estimate": {
+    "recorded": false,
+    "reason": "no Estimate line in tickets"
+  },
+  "files": [
+    {
+      "path": "tickets/9.md",
+      "kind": "ticket",
+      "task": "00000002-0000-4000-8000-000000000009",
+      "label": "ticket",
+      "has_snapshot": false
+    }
+  ]
+}

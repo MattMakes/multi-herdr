@@ -45,7 +45,7 @@ Decisions that hold across modules:
 - A skill bundle closes only over skill links that set `class: gating` explicitly and are not `conflicts_with` (`skills/resolution.rs` `close_over_gating`, [ADR 0224](../../docs/adr/0224-skill-bundles-close-over-explicit-gating-edges.md))
 - A compaction handoff file lives under `<state root>/handoffs/<workspace>/` (`compaction/policy.rs` `handoff_path`). A pane gets its path in `HORCH_HANDOFF` ([ADR 0223](../../docs/adr/0223-compaction-handoffs-live-under-the-state-root.md))
 
-`langrules` holds the language rules (the stores, the selection, the mirror, the evidence and the verdicts; [ADR 0232](../../docs/adr/0232-language-rules-are-claude-rule-files-in-the-horch-config-folder-and-in-fleet-rules.md), [ADR 0233](../../docs/adr/0233-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md), [ADR 0234](../../docs/adr/0234-a-language-rule-keeps-its-evidence-and-a-retro-archives-it-to-test-that-it-is-still-needed.md)). Its contracts:
+`langrules` holds the language rules (the stores, the selection, the mirror, the evidence and the verdicts; [ADR 0241](../../docs/adr/0241-language-rules-are-claude-rule-files-in-the-horch-config-folder-and-in-fleet-rules.md), [ADR 0242](../../docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md), [ADR 0243](../../docs/adr/0243-a-language-rule-keeps-its-evidence-and-a-retro-archives-it-to-test-that-it-is-still-needed.md)). Its contracts:
 
 - It reads no environment and no clock. A caller passes the paths, `today` and `at`
 - `evaluate` is pure: it does no I/O, and every row of its verdict table has a unit test

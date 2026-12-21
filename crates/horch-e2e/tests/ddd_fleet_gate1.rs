@@ -141,7 +141,7 @@ fn world() -> Harness {
 
 fn ticket_body(step: &Step) -> String {
     format!(
-        "# {:02}: {}\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `{}`\n**Kind:** feature\n**Check:** `node \"$(horch skills path ddd-orchestrate --script {DDD_SCRIPT})\" validate ddd --step {}`\n**Own:** `ddd/{}/`\n",
+        "# {:02}: {}\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `{}`\n**Kind:** feature\n**Check:** `node \"$(horch skills path ddd-orchestrate --script {DDD_SCRIPT})\" validate ddd --step {}`\n**Own:** `ddd/{}/` (step output folder)\n",
         step.seq, step.title, step.persona, step.name, step.dir
     )
 }

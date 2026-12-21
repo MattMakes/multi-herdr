@@ -52,6 +52,7 @@ godot_skills() {
 step no_spec_todo
 step comment_ban
 step dead_code
+step scripts/check-changelog-fragments.sh
 step cargo fmt --all --check
 step cargo build --workspace --all-targets
 step cargo build --workspace --bins

@@ -221,6 +221,11 @@ fn ticket_line(claim: &str) -> String {
         .find_map(|l| l.strip_prefix("Ticket: "))
         .unwrap_or_else(|| panic!("no Ticket line: {claim}"));
     line.strip_suffix(". Read it in full and follow it exactly.")
+        .or_else(|| {
+            line.strip_suffix(
+                ". The snapshot above is the ticket. Follow it exactly. The file can differ from it.",
+            )
+        })
         .unwrap_or(line)
         .to_string()
 }
@@ -1169,6 +1174,7 @@ fn three_checks_without_progress_reap_the_worker_by_its_pid() {
         &h,
         &["ledger", "run", "new", "eps", "--heartbeat-every", "1"],
     );
+    ok(&h, &["ledger", "auto-spawn", "pause"]);
     let p = ticket(&h, "t0", "# T0\n");
     ok(
         &h,
@@ -1368,9 +1374,9 @@ fn a_watchdog_that_is_still_starting_is_not_started_twice() {
     let (h, mut teardown, o) = watched_run(h);
     teardown.kill_started(&o);
     assert_eq!(teardown.also.len(), 1, "{}", text(&o));
-    let o = h.run(&["ledger", "status"]);
+    let o = h.run(&["ledger", "auto-spawn", "resume"]);
     teardown.kill_started(&o);
-    assert!(out(&o).contains("Run zeta (active)"), "{}", text(&o));
+    assert!(out(&o).contains("of run zeta is on"), "{}", text(&o));
     assert!(!text(&o).contains("started it"), "{}", text(&o));
 }
 
@@ -1391,7 +1397,7 @@ fn a_dead_watchdog_is_restarted_and_a_second_one_is_refused() {
         (!horch_core::procid::alive(pid, Some(started))).then_some(())
     });
     wait_for("the restart", || {
-        let o = h.run(&["ledger", "status"]);
+        let o = h.run(&["ledger", "auto-spawn", "resume"]);
         text(&o).contains("started it").then_some(())
     });
     let h2 = wait_for("the new watchdog's lock", || {
@@ -1648,8 +1654,7 @@ fn work_and_finish(h: &Harness, w: &str, name: &str) -> Value {
     r
 }
 
-#[test]
-fn the_whole_flow_on_the_fake_herdr() {
+fn finish_fleet_on_the_fake_herdr() -> Harness {
     let mut h = finish_world("tl-e2e");
     let quota = fixtures().join("quota/all-ok.json");
     h.set("HORCH_QUOTA_FILE", quota.to_string_lossy());
@@ -1664,9 +1669,12 @@ fn the_whole_flow_on_the_fake_herdr() {
         .unwrap()
         .status
         .success());
+    h
+}
 
+fn queue_a_map_where_c_waits_for_a(h: &Harness) {
     ok(
-        &h,
+        h,
         &[
             "ledger",
             "run",
@@ -1684,7 +1692,7 @@ fn the_whole_flow_on_the_fake_herdr() {
         ("c", "C", "opus"),
     ] {
         ticket(
-            &h,
+            h,
             n,
             &format!("# {t}\n\n**Persona:** primary `{persona}`\n**Check:** none\n"),
         );
@@ -1694,9 +1702,10 @@ fn the_whole_flow_on_the_fake_herdr() {
         "| # | Title | Blocked by |\n|---|---|---|\n| [1](a.md) | A | - |\n| [2](b.md) | B | - |\n| [3](c.md) | C | 1 |\n",
     )
     .unwrap();
-    ok(&h, &["ledger", "add-map", "tickets/MAP.md"]);
+    ok(h, &["ledger", "auto-spawn", "pause"]);
+    ok(h, &["ledger", "add-map", "tickets/MAP.md"]);
 
-    let plan = json_of(&h, &["ledger", "plan-workers", "--json"]);
+    let plan = json_of(h, &["ledger", "plan-workers", "--json"]);
     let spawn: i64 = plan
         .as_array()
         .unwrap()
@@ -1704,8 +1713,9 @@ fn the_whole_flow_on_the_fake_herdr() {
         .map(|p| p["spawn"].as_i64().unwrap())
         .sum();
     assert_eq!(spawn, 2, "{plan}");
-    let wa = worker_new(&h, "opus");
-    assert!(ok_as(&h, &wa, &["ledger", "claim"]).contains("Claimed T-1"));
+}
+
+fn spawn_worker_with_a_live_agent(h: &Harness) -> (String, u32, u64) {
     let o = h.run(&[
         "spawn",
         "codex-terra",
@@ -1715,7 +1725,7 @@ fn the_whole_flow_on_the_fake_herdr() {
         "--force",
     ]);
     assert!(o.status.success(), "{}", text(&o));
-    let st = json_of(&h, &["ledger", "status", "--json"]);
+    let st = json_of(h, &["ledger", "status", "--json"]);
     let wb = st["workers"]
         .as_array()
         .unwrap()
@@ -1726,18 +1736,18 @@ fn the_whole_flow_on_the_fake_herdr() {
         .unwrap()
         .to_string();
     let b = wait_for("B's agent PID", || {
-        let w = worker_json(&h, &wb);
+        let w = worker_json(h, &wb);
         w["agent_started"].is_i64().then_some(w)
     });
-    let (bpid, bstart) = (
+    (
+        wb,
         b["agent_pid"].as_i64().unwrap() as u32,
         b["agent_started"].as_i64().unwrap() as u64,
-    );
-    assert!(ok_as(&h, &wb, &["ledger", "claim"]).contains("Claimed T-2"));
+    )
+}
 
-    work_and_finish(&h, &wa, "alpha_a");
-    ok_as(&h, &wa, &["ledger", "done", "A done."]);
-    let events = json_of(&h, &["ledger", "events", "--json"]);
+fn assert_woken_for_c(h: &Harness) {
+    let events = json_of(h, &["ledger", "events", "--json"]);
     assert!(
         events
             .as_array()
@@ -1747,24 +1757,27 @@ fn the_whole_flow_on_the_fake_herdr() {
                 && e["text"].as_str().unwrap().contains("Tasks can start: T-3")),
         "the orchestrator is woken for C: {events}"
     );
+}
+
+fn verdict_after_3_forced_checks(h: &Harness, worker: &str) -> String {
     let mut last = String::new();
     for _ in 0..3 {
         std::thread::sleep(Duration::from_millis(1100));
-        let v = json_of(&h, &["ledger", "watch", "--once", "--force", "--json"]);
+        let v = json_of(h, &["ledger", "watch", "--once", "--force", "--json"]);
         last = v
             .as_array()
             .unwrap()
             .iter()
-            .find(|c| c["worker_id"] == wb.as_str())
+            .find(|c| c["worker_id"] == worker)
             .map(|c| c["verdict"].as_str().unwrap().to_string())
             .unwrap_or(last);
     }
-    assert_eq!(last, "dead");
-    assert!(!horch_core::procid::alive(bpid, Some(bstart)));
-    let wc = worker_new(&h, "opus");
-    assert!(ok_as(&h, &wc, &["ledger", "claim"]).contains("Claimed T-3"));
+    last
+}
+
+fn replacement_that_takes_over_t_2(h: &Harness, dead: &str) -> String {
     let rb = ok(
-        &h,
+        h,
         &[
             "ledger",
             "worker",
@@ -1772,23 +1785,26 @@ fn the_whole_flow_on_the_fake_herdr() {
             "--persona",
             "codex-terra",
             "--replaces",
-            &wb,
+            dead,
         ],
     )
     .trim()
     .to_string();
     let claim: Value =
-        serde_json::from_str(&ok_as(&h, &rb, &["ledger", "claim", "--json"])).unwrap();
+        serde_json::from_str(&ok_as(h, &rb, &["ledger", "claim", "--json"])).unwrap();
     assert_eq!(claim["task"]["seq"], 2);
-    assert_eq!(claim["prior"][0]["worker_id"], wb.as_str());
+    assert_eq!(claim["prior"][0]["worker_id"], dead);
     assert!(
         claim["prior"][0]["transcript_path"].is_string(),
         "the old transcript path is handed over: {claim}"
     );
+    rb
+}
 
-    let spare = worker_new(&h, "opus");
+fn assert_a_spare_worker_is_told_to_exit(h: &Harness) {
+    let spare = worker_new(h, "opus");
     ok(
-        &h,
+        h,
         &[
             "ledger",
             "worker",
@@ -1799,7 +1815,7 @@ fn the_whole_flow_on_the_fake_herdr() {
         ],
     );
     let none: Value =
-        serde_json::from_str(&ok_as(&h, &spare, &["ledger", "claim", "--json"])).unwrap();
+        serde_json::from_str(&ok_as(h, &spare, &["ledger", "claim", "--json"])).unwrap();
     assert_eq!(none["outcome"], "no_task", "{none}");
     assert!(
         none["tell"].as_str().unwrap().contains(&format!(
@@ -1808,14 +1824,12 @@ fn the_whole_flow_on_the_fake_herdr() {
         )),
         "{none}"
     );
+}
 
-    work_and_finish(&h, &rb, "alpha_b");
-    ok_as(&h, &rb, &["ledger", "done", "B done by the replacement."]);
-    work_and_finish(&h, &wc, "alpha_c");
-    ok_as(&h, &wc, &["ledger", "done", "C done."]);
+fn assert_all_3_tasks_landed(h: &Harness) {
     let o = h.run(&["ledger", "status"]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o));
-    let st = json_of(&h, &["ledger", "status", "--json"]);
+    let st = json_of(h, &["ledger", "status", "--json"]);
     assert!(
         st["worktrees"]
             .as_array()
@@ -1831,11 +1845,40 @@ fn the_whole_flow_on_the_fake_herdr() {
             "{t} in the PR: {body}"
         );
     }
-    let shown = json_of(&h, &["ledger", "show", &wb, "--json"]);
+}
+
+fn assert_each_stop_names_its_target(h: &Harness, worker: &str) {
+    let shown = json_of(h, &["ledger", "show", worker, "--json"]);
     for s in shown["stops"].as_array().unwrap() {
         assert!(s["pid"].is_i64() || s["pane_id"].is_string(), "{s}");
     }
-    assert!(events.as_array().is_some());
+}
+
+#[test]
+fn the_whole_flow_on_the_fake_herdr() {
+    let h = finish_fleet_on_the_fake_herdr();
+    queue_a_map_where_c_waits_for_a(&h);
+    let wa = worker_new(&h, "opus");
+    assert!(ok_as(&h, &wa, &["ledger", "claim"]).contains("Claimed T-1"));
+    let (wb, bpid, bstart) = spawn_worker_with_a_live_agent(&h);
+    assert!(ok_as(&h, &wb, &["ledger", "claim"]).contains("Claimed T-2"));
+
+    work_and_finish(&h, &wa, "alpha_a");
+    ok_as(&h, &wa, &["ledger", "done", "A done."]);
+    assert_woken_for_c(&h);
+    assert_eq!(verdict_after_3_forced_checks(&h, &wb), "dead");
+    assert!(!horch_core::procid::alive(bpid, Some(bstart)));
+    let wc = worker_new(&h, "opus");
+    assert!(ok_as(&h, &wc, &["ledger", "claim"]).contains("Claimed T-3"));
+    let rb = replacement_that_takes_over_t_2(&h, &wb);
+    assert_a_spare_worker_is_told_to_exit(&h);
+
+    work_and_finish(&h, &rb, "alpha_b");
+    ok_as(&h, &rb, &["ledger", "done", "B done by the replacement."]);
+    work_and_finish(&h, &wc, "alpha_c");
+    ok_as(&h, &wc, &["ledger", "done", "C done."]);
+    assert_all_3_tasks_landed(&h);
+    assert_each_stop_names_its_target(&h, &wb);
 }
 
 fn as_worker(h: &Harness, worker: &str, args: &[&str]) -> Output {
@@ -3615,6 +3658,7 @@ fn a_spawn_of_an_unknown_teammate_leaves_no_live_row() {
 fn the_watchdog_ends_pre_claim_rows_whose_process_is_gone() {
     let h = world("tl-ghosts");
     ok(&h, &["ledger", "run", "new", "a"]);
+    ok(&h, &["ledger", "auto-spawn", "pause"]);
     queue(&h, "01-a", "sonnet-x", &[]);
     let ghost = worker_new(&h, "sonnet-x");
     let ghost2 = worker_new(&h, "sonnet-x");
@@ -3845,6 +3889,7 @@ fn a_hold_stops_the_running_task_and_keeps_it_from_workers_until_requeue() {
 fn stopping_2_workers_in_1_call_sends_1_tasks_can_start_wake() {
     let h = world("tl-stop-many");
     ok(&h, &["ledger", "run", "new", "a"]);
+    ok(&h, &["ledger", "auto-spawn", "pause"]);
     queue(&h, "01-a", "sonnet-x", &[]);
     queue(&h, "02-b", "sonnet-x", &[]);
     let ws: Vec<String> = (0..2).map(|_| worker_new(&h, "sonnet-x")).collect();

@@ -156,6 +156,7 @@ pub struct LaunchEnv {
     pub host_cli_reads: HostCliReads,
     pub report_socket: Option<PathBuf>,
     pub broker_socket: Option<PathBuf>,
+    pub group_worktrees: Option<PathBuf>,
     pub skill_bundle: Option<PathBuf>,
     pub roster_dir: Option<PathBuf>,
     pub handoff_dir: Option<PathBuf>,
@@ -216,6 +217,7 @@ impl LaunchEnv {
             ),
             report_socket: None,
             broker_socket: None,
+            group_worktrees: None,
             skill_bundle: None,
             roster_dir: ctx.bins.roster_override.clone(),
             handoff_dir: None,
@@ -246,6 +248,7 @@ impl LaunchEnv {
             host_cli_reads: HostCliReads::default(),
             report_socket: None,
             broker_socket: None,
+            group_worktrees: None,
             skill_bundle: None,
             roster_dir: None,
             handoff_dir: None,
@@ -484,6 +487,7 @@ pub struct LaunchRequest<'a> {
     pub record: Option<DiscoveryTarget<'a>>,
     pub fleet_window: Option<(u64, String)>,
     pub briefing_skill: Option<&'a str>,
+    pub group_worktrees: Option<&'a Path>,
 }
 
 pub const BRIEFING_SKILL: &str = "orchestrator";
@@ -704,6 +708,7 @@ fn launch_command(
     env.compact_window = Some(launch.decision.clone());
     env.report_socket = report_socket(ctx, req);
     env.broker_socket = broker_socket(ctx, req);
+    env.group_worktrees = req.group_worktrees.map(Path::to_path_buf);
     if let Some((_, dir)) = req
         .child_env
         .iter()
@@ -1464,6 +1469,7 @@ mod tests {
             }),
             fleet_window: None,
             briefing_skill: None,
+            group_worktrees: None,
         };
         let launch = PreparedLaunch {
             skills: None,
@@ -3070,6 +3076,7 @@ mod tests {
                     record: None,
                     fleet_window: None,
                     briefing_skill: None,
+                    group_worktrees: None,
                 },
                 None,
             )

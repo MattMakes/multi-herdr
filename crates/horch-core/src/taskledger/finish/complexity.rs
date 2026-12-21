@@ -7,7 +7,9 @@ use serde::Deserialize;
 
 use rusqlite::Connection;
 
-use super::{held_task, require_worktree, work_dir, worktree_of, Ctx, Outcome, Tools};
+use super::group::{self, Part};
+use super::{held_task, live_worktree, require_worktree, scoped_diff, work_dir};
+use super::{Ctx, Outcome, Tools};
 use crate::taskledger::runs;
 
 mod config;
@@ -852,8 +854,18 @@ pub struct Scope<'a> {
     pub tools: &'a Tools,
     pub dir: &'a Path,
     pub base: &'a str,
+    pub files: &'a [String],
     pub evidence_dir: &'a Path,
     pub seq: i64,
+}
+
+impl Scope<'_> {
+    fn diff(&self, flags: &[&str]) -> Result<String> {
+        let range = [format!("{}...HEAD", self.base)];
+        let args = scoped_diff(flags, &range, self.files);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.tools.git.run(self.dir, &args)
+    }
 }
 
 pub enum Judged {
@@ -904,9 +916,7 @@ fn gd_reports(s: &Scope<'_>, gd: &[String]) -> Result<Reports> {
 }
 
 pub fn judge(s: &Scope<'_>) -> Result<Judged> {
-    let git = &s.tools.git;
-    let range = format!("{}...HEAD", s.base);
-    let names = git.run(s.dir, &["diff", "--name-only", "--diff-filter=AMR", &range])?;
+    let names = s.diff(&["--name-only", "--diff-filter=AMR"])?;
     let files = sources(&names);
     let rust = rust_crates(&names, s.dir);
     let gd = gd_sources(&names);
@@ -924,7 +934,7 @@ pub fn judge(s: &Scope<'_>) -> Result<Judged> {
         Ok(r) => reports.extend(r),
         Err(failed) => return Ok(Judged::Failed(failed)),
     }
-    let diff = git.run(s.dir, &["diff", "-U0", &range, "--"])?;
+    let diff = s.diff(&["-U0"])?;
     let changed = changed_lines(&diff);
     let mut found = Vec::new();
     let mut evidence = Vec::new();
@@ -965,11 +975,21 @@ pub fn step(cx: &Ctx<'_>) -> Result<Outcome> {
         tools: cx.tools,
         dir: &cx.dir,
         base: &base,
+        files: cx.part.files(),
         evidence_dir: &cx.evidence_dir,
         seq: cx.seq,
     };
-    let judged = judge(&scope)?;
-    let tree = cx.tools.git.tree(&cx.dir).ok();
+    let judged = match (judge(&scope)?, &cx.part) {
+        (Judged::Failed(failed), Part::Member(work)) => {
+            let on_clean_head = |dir: &Path| judge(&Scope { dir, ..scope });
+            match group::on_clean_copy(cx, work, on_clean_head)? {
+                Some((judged, _)) => judged,
+                None => Judged::Failed(failed),
+            }
+        }
+        (judged, _) => judged,
+    };
+    let tree = cx.tree().ok();
     let outcome = match judged {
         Judged::NotApplicable(note) => Outcome::not_applicable(note),
         Judged::Failed(failed) => return Ok(failed),
@@ -989,17 +1009,20 @@ pub fn step(cx: &Ctx<'_>) -> Result<Outcome> {
     Ok(outcome.judged(tree))
 }
 
-pub fn claimed_scope(
-    conn: &Connection,
-    tools: &Tools,
-    worker_id: &str,
-) -> Result<(PathBuf, String)> {
+pub struct ClaimedScope {
+    pub dir: PathBuf,
+    pub base: String,
+    pub files: Vec<String>,
+}
+
+pub fn claimed_scope(conn: &Connection, tools: &Tools, worker_id: &str) -> Result<ClaimedScope> {
     let (w, task) = held_task(conn, worker_id)?;
     let run = runs::get(conn, &task.run_id)?;
     let root = PathBuf::from(&run.project_root);
-    let wt = worktree_of(conn, &task.task_id)?;
+    let wt = live_worktree(conn, &task)?;
     require_worktree(conn, &task, wt.as_ref())?;
     let dir = work_dir(wt.as_ref(), &root);
+    let part = Part::member(conn, &tools.git, &run, &task, wt.as_ref())?;
     let cx = Ctx {
         tools,
         run: &run,
@@ -1011,9 +1034,13 @@ pub fn claimed_scope(
         evidence_dir: PathBuf::new(),
         seq: 0,
         default_check: None,
+        part,
     };
-    let base = cx.diff_base()?;
-    Ok((dir, base))
+    Ok(ClaimedScope {
+        base: cx.diff_base()?,
+        files: cx.part.files().to_vec(),
+        dir,
+    })
 }
 
 #[cfg(test)]

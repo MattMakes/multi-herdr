@@ -306,6 +306,124 @@ or a manual action, in `<state root>/telemetry/quota-history-YYYY-MM.jsonl`.
 The Pools view draws its burn-down charts from it. Kept 400 days.
 _Avoid_: quota log, usage history
 
+## Run board
+
+The run board shows 1 **Run**. An orchestrated session is a Run grouped under
+its workspace. **Session** keeps its meaning of 1 worker's record.
+
+**Run board**:
+The read-only Runs view of the telemetry page and the data behind it from
+`horch ledger facts`: 1 run in 3 modes (Check-in, Triage, Plan), a Verdict and
+a Map view, and deep dives for a task, a file or folder, a chain and a fan-out
+group.
+_Avoid_: dashboard, orchestrated session
+
+**Trail**:
+The ordered files and task-ledger records of 1 task: ticket snapshot, claim,
+progress notes, messages, questions and answers, finish steps, handoffs,
+compactions, conflicts, changed files and `DONE` summary.
+_Avoid_: history, transcript
+
+**Wait reason**:
+The recorded cause that a queued task is not running now: `held`,
+`blocked_by`, `exclusive`, `shared_checkout`, `own_overlap`,
+`worker_on_its_way`, `spawn_refused` or `no_worker_spawned`. The task ledger
+stores it as spans that change only when the cause changes.
+_Avoid_: blocked reason, idle reason
+
+**Run state**:
+The classification of an active run at 1 point in time: `working`,
+`waiting_on_operator`, `waiting_on_orchestrator`, `waiting_on_capacity`,
+`waiting_on_dependency` or `finished_but_not_closed`. A rule decides it from
+the task ledger, and it names no person. The run board sums hours by state.
+_Avoid_: run status, health
+
+**Search record**:
+1 task-ledger record of 1 real skill or teammate search: caller, time, kind,
+source, number of query terms and the SHA-256 hash of the query, the ranked
+result ids with scores, and which results the caller then loaded or spawned.
+It never holds the query text.
+_Avoid_: search log, query log
+
+**Milestone**:
+A labelled marker across the run board: an automatic run stage (run created,
+queue burst, wave landed, run gate, PR opened, run closed) or a named
+`MAP.md` milestone.
+
+**Resource**:
+A file or folder that a ticket names in `Own`.
+
+**Contention**:
+2 or more open tasks that need the same resource, which causes an `Own`
+overlap wait or a landing conflict.
+
+**Fan-out group**:
+3 or more work tasks in the same queue column with the same first 2 title
+words, persona and blockers, folded into 1 `G<n>` item on the run board.
+_Avoid_: batch, swarm
+
+**Finish tail**:
+The part of a run's time to land on the base branch that follows the task
+work: run gate, CI and the wait for the PR merge (or run gate and close wait
+for a local-only run).
+
+**Stage line**:
+The 6-stage indicator `brief · spec · tickets · build · PR · merged` (`closed`
+for a local-only run) that shows where an idea is, from brief file to landed
+change.
+_Avoid_: pipeline, progress bar
+
+**Parallel ratio**:
+How many tasks run at the same time on average. In a run it is the sum of task
+work time divided by elapsed time. In a static ticket map it is the task count
+divided by the effective conflict-free rounds (`N / W_eff`), shown beside the
+count that uses `Blocked by` edges only (`N / W_dep`). `1.00` is strictly
+serial.
+
+**False wait**:
+Time or a task slot that a rule delays without a `Blocked by` edge: an `Own`
+overlap, an exclusive `Parallel: no` task, a shared main checkout or a landing
+conflict.
+
+**Serial chain**:
+A maximal chain of 3 or more tasks (or fan-out groups) whose consecutive
+`Blocked by` links share an overlapping resource. It is evidence of a
+god-file candidate.
+
+**Hotspot**:
+A resource that 3 or more tasks own or overlap in 1 map or across runs.
+
+**God-file candidate**:
+A file that `detect_god_files` shows from 3 sources: the map under check,
+recent task-ledger runs and cached offline git history. It is evidence for the
+judgement of the ticket-writer, the orchestrator and the operator. It is never
+an automatic refusal, and `horch ledger add-map` never changes its exit code
+for it.
+_Avoid_: god file rule, banned file
+
+**Break-down task**:
+An early-wave refactor ticket with the field `**Breaks down:** <path>`. It owns
+`<path>`, splits it or puts a contract in front of it, and lands before the
+follow-up tasks of a shared-worktree group start.
+
+**Shared-worktree group**:
+2 to 4 tasks that serve 1 end and have pairwise disjoint `Own` sets
+(`WorktreeMode::Group`). They work in 1 `.worktrees/G-<group>/` checkout with 1
+Cargo `target/`. Each worker commits only its own files, through its own
+temporary `GIT_INDEX_FILE`. The group lands once, at the group close.
+
+**Group close**:
+The 1-time `recheck`, `land`, `pr` and `cleanup` pass of a shared-worktree
+group. It runs when the last remaining member finishes, or when the operator
+runs `horch ledger group land`.
+
+**Changelog fragment**:
+A Markdown file `changelog.d/<kebab-slug>.md` with 1 operator-visible release
+note. Parallel tasks add fragments and never edit `CHANGELOG.md`.
+`scripts/release-prepare.sh` joins the fragments into it and removes them at
+release.
+_Avoid_: unreleased entry
+
 ## Skill graph
 
 The skill graph is built from teammate files and skill files, so a teammate is

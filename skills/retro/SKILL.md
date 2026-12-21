@@ -21,21 +21,41 @@ and `gh issue view`, never a command that creates, edits or comments.
 Your ticket names the run. Keep 2 kinds of evidence apart, because the first
 kind does not depend on what an agent remembered.
 
-**Recorded by the ledger.** Read these with the run's slug:
+**Recorded by the ledger.** Read the run board with the run's slug. It
+holds the same numbers as the Runs view of the telemetry page:
 
-- `horch ledger status --run <slug>`: each task, its attempts and its state.
-- `horch ledger events --run <slug>`: the history of the run, oldest first.
-- `horch ledger show T-<n> --run <slug>`: 1 task, with its notes and steps.
+- `horch ledger facts --run <slug> --json`: the whole board of the run,
+  with its Triage verdict and its `went_well` facts.
+- `horch ledger facts --run <slug> --scope project --json`: the Plan
+  verdict across the runs of the project, with its hotspots and chains.
+- `horch ledger facts --run <slug> --task T-<n> --json`: the full trail of
+  1 task.
 
 Look for: a task with more than 1 attempt, a requeue, a handoff, a held or
 parked task and its reason, a failed check, a review finding `F<n>` and how
 it was answered or waived, a worker that was replaced.
 
-When `horch ledger status --run <slug>` reports no such run, check the slug
-against `horch ledger run list` (every run of the project). If no run matches, write no file:
-report the slug and the runs you found, and stop. When the run exists but has
-no task and no event, write the file with only the header and `Not enough
-evidence`, and report that the run has no recorded evidence.
+Run `horch telemetry url` to get the base address of the board. Each Run
+Board URL starts with it: `<base_url>?view=runs&run=<slug>&...`.
+
+When the board cannot load the run:
+
+- **Unknown slug.** Check the slug against `horch ledger run list --json`.
+  If no run matches, write no file: report the slug and the runs you found,
+  and stop.
+- **Empty run.** The run has no task and no event: write the file with only
+  the header and `Not enough evidence`, and report that the run has no
+  recorded evidence.
+- **`horch ledger facts` fails on a run that exists.** Write its exact error
+  under `Not found:` and `Not enough evidence`. Read `horch ledger status
+  --run <slug>` and `horch ledger events --run <slug>` instead. Tag each
+  finding from them `fallback: board unavailable`, and write no deep-dive
+  URL for it. When the ledger itself cannot be read, report `BLOCKED:` with
+  the error and stop.
+- **Telemetry server offline.** `horch telemetry url` exits 1. Go on with
+  `horch ledger facts --run <slug> --json`: it does not need the server.
+  Write each Run Board URL relative, starting with `?view=runs&`, and say in
+  the header that the server was not running.
 
 **Reported by agents.** Read what exists. Each of these can be absent:
 
@@ -52,72 +72,11 @@ can be gone: say which files you did not find, and go on.
 ## Language rules
 
 Every retro tests each language rule that matched the code of the run. The
-check of your ticket fails until step 4 ran. In the steps, `R` is the absolute
-path of `ai_docs/reflections/<slug>`. `<base>` and `<head>` are `base_branch`
-and `run_branch` of the run in `horch ledger run list --json`.
-
-1. **List the rules and the changed files.** Run `horch rules list --json` and
-   `git diff --name-only <base>...<head>`. When a branch is gone, or the diff
-   of a merged run is empty, find the commit `M` that landed the run with
-   `git log`. Then `<base>` is `M^1`, `<head>` is `M`, and each `evaluate`
-   below also gets `--base M^1 --head M`. When the list is `[]` and the run
-   changed no code, write `Language rules: none` and go to section 2. When the
-   list is not `[]` and the run changed no code, skip step 2 and step 5.
-   Check: both commands exit 0.
-2. **Analyse the changed code.** Load the skill `humanize-code`. Run the
-   `doctor` of each lane that has one first. Then run its step "Analyse" for
-   each changed file that still exists, with 1 output file for each file and
-   lane in `R`. Run at most 8 files at the same time. Skip its edits. The lanes
-   read the working tree, so it must be at `<head>`. If it is not, run
-   `horch ledger worktree scratch retro-<slug>`, then
-   `git reset --keep <head>` in that worktree. Run the lanes there, then
-   run `horch ledger worktree drop retro-<slug> --reason "retro is done"`.
-   Give a lane only the files whose language it reads. A lane that exits 3,
-   that fails on a file, or that has no file to read is unavailable: name it
-   with `--lane-unavailable` (`A`, `S` or `C`). The other lanes run.
-   Check: each lane has a candidate file for each file it reads, or it is named
-   as unavailable.
-3. **Judge.** Run this command. Repeat `--candidates` for each `a`, `sweep2`
-   and `c` file, and `--lane-unavailable` for each such lane.
-
-   ```
-   horch rules evaluate --run <slug> --candidates <file> --lane-unavailable <lane>
-   ```
-
-   For each line with `(needs judgement)`, and for each rule in a language that
-   its lane cannot read, read the changed code. For each pair under
-   `Read these pairs for a contradiction:`, read both rules
-   (`horch rules show <id>`), the project's `AGENTS.md` and the linter config.
-   Write `R/judgements.json`, or `{}` when there is nothing to judge:
-
-   ```json
-   {"<rule id>": {"result": "found", "verdict": null, "note": "src/a.rs:12 has the bad pattern"}}
-   ```
-
-   `result` is `found` or `clean`. `verdict` is `null`, `"archive"` or
-   `"remove"`. `note` is 1 line that names a file and a line.
-   Check: each rule that needs judgement has an entry.
-4. **Apply.** Run the command of step 3 again with
-   `--judgements R/judgements.json --apply`.
-   Check: `horch rules evaluate --run <slug> --check` exits 0.
-5. **Propose.** Write at most 5 lessons to `R/lessons.json`, as the step
-   "Teach" of `humanize-code` says. Do not merge. Ids such as `S-001` repeat
-   between the files of 1 lane. So copy each candidate that a lesson cites,
-   with its `lane`, into `R/taught.json` as `{"candidates": [...]}`. Give each
-   copy a new id, such as `S-101`, and cite that id. For a `reword` verdict,
-   write the new text under the same lesson id: the rule id without its
-   `<language>-` prefix. Then run `lessons.py check --lessons R/lessons.json`
-   and:
-
-   ```
-   horch rules import-lessons --lessons R/lessons.json --candidates R/taught.json --run <slug> --from retro
-   ```
-
-   For a rule of the project store, add `--level project`.
-   Check: it prints `proposed <id>` or `skipped <id>: <reason>` for each lesson.
-6. **Record.** Run `horch rules pending --run <slug>`. Put its output and 1
-   line for each rule into the block `## Language rules` of `retro.md`.
-   Check: each rule that step 4 printed has a line.
+check of your ticket fails until the verdicts are applied. Read
+[references/language-rules.md](references/language-rules.md)
+(`horch skills read retro references/language-rules.md`) and do its 6 steps
+in order: list the rules and the changed files, analyse the changed code,
+judge, apply, propose, record.
 
 ### Works, or not needed
 
@@ -192,12 +151,13 @@ Write `ai_docs/reflections/<slug>/retro.md`:
 # Retro: <slug>
 
 Run: <title or purpose>. <start> to <end>. <n> tasks, <n> attempts.
+Board: <base_url>?view=runs&run=<slug>&mode=triage&board=verdict
 Not found: <evidence files that were absent, or "nothing">.
 
 ## Findings
 
 ### 1. <one-line title> (<blocker | major | minor>)
-Evidence, ledger: <task ids, events, review findings>
+Evidence, ledger: <task ids, events, review findings>, <Run Board URL>
 Evidence, reported: <notes, summaries, files>
 Cause: <what was missing>
 Proposal (<check | standard | teammate | ticket | pointer | deletion |
@@ -220,10 +180,18 @@ Rules for the file:
 
 - Order the findings by severity: `blocker` stopped the work, `major` cost
   real time, `minor` is a papercut.
-- Each finding names its evidence. A finding with no ledger evidence says
-  "Evidence, ledger: none".
 - When no language rule exists and the run changed no code, the block
   `## Language rules` is the 1 line `Language rules: none`.
+- The `Board:` line gives the Triage verdict URL of the run.
+- Each finding names its evidence. Its `Evidence, ledger:` line cites at
+  least 1 Run Board URL: `dive=task:T-<n>`, `dive=file:<encoded-path>`,
+  `dive=chain:<id>`, or the Triage verdict. A finding with no ledger
+  evidence says "Evidence, ledger: none". A finding tagged `fallback: board
+  unavailable` cites no URL.
+- `What went well` comes from the `went_well` facts of the Triage verdict.
+- Before you order the findings, read the Plan verdict (`--scope
+  project`). In 1 severity, put first a finding whose cause recurs across
+  the runs of the project, and say so in its `Cause:` line.
 - 1 proposal per finding. When 2 findings share a proposal, say so in the
   second one.
 - No secret and no private data in the file.

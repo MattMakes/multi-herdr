@@ -7,17 +7,21 @@ use serde::{Deserialize, Serialize};
 use crate::harness::launch;
 use crate::roster::{HorchAccess, Teammate};
 use crate::runtime::EnvSource;
+use crate::taskledger::finish::clean_copy::{CopyOf, Place};
+use crate::taskledger::finish::group::{self as finish_group, MemberWork};
 use crate::taskledger::finish::land::{self, Advance, Rebased};
 use crate::taskledger::finish::{self, WorktreeRow};
 use crate::taskledger::git::{Git, Stop};
-use crate::taskledger::model::{StepStatus, TaskStatus, WorktreeStatus};
+use crate::taskledger::group;
+use crate::taskledger::model::{FileMode, StepStatus, TaskStatus, WorktreeStatus};
 use crate::taskledger::runs::{self, Run};
 use crate::taskledger::sql_words::{TASKS_ENDED, WORKTREES_LANDED};
 use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, Task};
+use crate::taskledger::util::About;
 use crate::taskledger::workers;
 use crate::taskledger::worktree_ops::{self, valid_name};
-use crate::vcs::outside_root;
+use crate::vcs::outside_root::{self, PaneRoots};
 
 pub const ENV: &str = "HORCH_BROKER_SOCKET";
 
@@ -104,6 +108,10 @@ pub enum Request {
         tested: String,
     },
     WorktreeRemove {},
+    CleanCopyNew {
+        of: CopyOf,
+    },
+    CleanCopyRemove {},
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -280,7 +288,11 @@ fn check_fields(request: &Request, claim: &Claim) -> Result<()> {
         }
         Request::RebaseContinue { paths } => check_paths(claim, paths),
         Request::LandAdvance { tested } => check_commit_id(tested),
-        Request::LandRebase {} | Request::RebaseAbort {} | Request::WorktreeRemove {} => Ok(()),
+        Request::LandRebase {}
+        | Request::RebaseAbort {}
+        | Request::WorktreeRemove {}
+        | Request::CleanCopyNew { .. }
+        | Request::CleanCopyRemove {} => Ok(()),
     }
 }
 
@@ -340,6 +352,20 @@ fn check_path(worktree: &Path, path: &str) -> Result<()> {
     Ok(())
 }
 
+fn plain_path(path: &str) -> Result<String> {
+    if path.contains(['*', '?']) {
+        bail!("the path {path:?} has a wildcard; name each file or folder");
+    }
+    let parts: Vec<&str> = path
+        .split('/')
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect();
+    if parts.is_empty() {
+        return Ok(".".into());
+    }
+    Ok(parts.join("/"))
+}
+
 fn resolved(path: &Path) -> Result<PathBuf> {
     let existing = path
         .ancestors()
@@ -353,7 +379,7 @@ pub struct LedgerExecutor {
     pub git: PathBuf,
     pub evidence_root: PathBuf,
     pub hooks: PathBuf,
-    pub worktrees: Option<PathBuf>,
+    pub worktrees: Option<PaneRoots>,
     pub env: Arc<dyn EnvSource + Send + Sync>,
 }
 
@@ -364,6 +390,7 @@ struct Held<'a> {
     run: Run,
     task: Task,
     worktree: Option<WorktreeRow>,
+    shared_worktree: Option<WorktreeRow>,
 }
 
 impl Executor for LedgerExecutor {
@@ -376,14 +403,11 @@ impl Executor for LedgerExecutor {
         require_owner(identity, &held.claim())?;
         let root = PathBuf::from(&held.run.project_root);
         let env = self.env.as_ref();
-        let git = Git::hardened(&self.git, &root, &self.hooks, env, stop.clone())?;
-        let git = match held.outside() {
-            Some(folder) => {
-                open_outside(&folder)?;
-                git.with_outside(&folder)?
-            }
-            None => git,
-        };
+        let mut git = Git::hardened(&self.git, &root, &self.hooks, env, stop.clone())?;
+        for folder in held.outside() {
+            open_outside(&folder)?;
+            git = git.with_outside(&folder)?;
+        }
         match request {
             Request::WorktreeNew { name, from } => held.create(&git, name, from.as_deref()),
             Request::WorktreeDrop {
@@ -397,6 +421,8 @@ impl Executor for LedgerExecutor {
             Request::RebaseAbort {} => held.rebase_abort(&git),
             Request::LandAdvance { tested } => held.advance(&git, tested),
             Request::WorktreeRemove {} => held.remove(&git),
+            Request::CleanCopyNew { of } => held.copy_new(&git, *of),
+            Request::CleanCopyRemove {} => held.copy_remove(&git),
         }
     }
 }
@@ -411,6 +437,11 @@ impl<'a> Held<'a> {
         let task = tasks::get(store.conn(), &task_id)?;
         let run = runs::get(store.conn(), &task.run_id)?;
         let worktree = finish::worktree_of(store.conn(), &task_id)?;
+        let shared_worktree = if task.is_grouped_worktree() {
+            group::member_worktree_for_worker(store.conn(), &task_id)?
+        } else {
+            None
+        };
         Ok(Held {
             exec,
             store,
@@ -418,23 +449,27 @@ impl<'a> Held<'a> {
             run,
             task,
             worktree,
+            shared_worktree,
         })
     }
 
-    fn outside(&self) -> Option<PathBuf> {
-        let recorded = || {
-            let path = Path::new(&self.worktree.as_ref()?.path);
+    fn outside(&self) -> Vec<PathBuf> {
+        if let Some(roots) = &self.exec.worktrees {
+            return roots.folders();
+        }
+        let recorded = self.workplace().and_then(|wt| {
+            let path = Path::new(&wt.path);
             outside_root::name(path)?;
             path.parent().map(Path::to_path_buf)
-        };
-        self.exec.worktrees.clone().or_else(recorded)
+        });
+        recorded.into_iter().collect()
     }
 
     fn claim(&self) -> Claim {
         Claim {
             owner: self.task.current_worker_id.clone(),
             status: self.task.status.clone(),
-            worktree: self.worktree.as_ref().map(|w| PathBuf::from(&w.path)),
+            worktree: self.workplace().map(|w| PathBuf::from(&w.path)),
         }
     }
 
@@ -451,8 +486,27 @@ impl<'a> Held<'a> {
         Ok(())
     }
 
-    fn own(&self) -> Result<&WorktreeRow> {
-        self.worktree.as_ref().context("this task has no worktree")
+    fn workplace(&self) -> Option<&WorktreeRow> {
+        self.shared_worktree.as_ref().or(self.worktree.as_ref())
+    }
+
+    fn own(&self) -> Result<WorktreeRow> {
+        let own = self.worktree.clone();
+        own.context("this task has no worktree")
+    }
+
+    fn landing(&self) -> Result<WorktreeRow> {
+        if self.task.is_grouped_worktree() {
+            return finish_group::closing_worktree(self.store.conn(), &self.run, &self.task);
+        }
+        self.own()
+    }
+
+    fn rebasing(&self) -> Result<WorktreeRow> {
+        if self.task.is_grouped_worktree() {
+            return finish_group::rebasing_worktree(self.store.conn(), &self.run, &self.task);
+        }
+        self.own()
     }
 
     fn run_branch(&self) -> Result<&str> {
@@ -471,7 +525,7 @@ impl<'a> Held<'a> {
             name,
             from,
             false,
-            self.exec.worktrees.as_deref(),
+            self.exec.worktrees.as_ref(),
         )?;
         Ok(Reply {
             path: Some(wt.path),
@@ -506,34 +560,60 @@ impl<'a> Held<'a> {
         })
     }
 
-    fn commit(&self, git: &Git, message: &str, paths: &[String]) -> Result<Reply> {
-        let wt = self.own()?;
+    fn commit(&mut self, git: &Git, message: &str, paths: &[String]) -> Result<Reply> {
+        let wt = self.workplace().context("this task has no worktree")?;
         if wt.status != WorktreeStatus::Open.as_str() {
             bail!("the worktree {} is {}", wt.path, wt.status);
         }
         land::require_no_rebase(git, Path::new(&wt.path))?;
         land::require_recorded_branch(git, wt)?;
-        let commit = git.commit_paths(Path::new(&wt.path), message, paths)?;
+        let dir = Path::new(&wt.path);
+        let commit = if self.shared_worktree.is_some() {
+            self.commit_owned(git, dir, message, paths)?
+        } else {
+            git.commit_paths(dir, message, paths)?
+        };
+        let task_id = &self.task.task_id;
+        group::record_task_commit(&mut self.store, task_id, &self.worker_id, &commit)
+            .with_context(|| format!("commit {commit} exists, but the ledger did not record it"))?;
         Ok(Reply {
             commit: Some(commit),
             ..Reply::done()
         })
     }
 
+    fn commit_owned(
+        &self,
+        git: &Git,
+        dir: &Path,
+        message: &str,
+        paths: &[String],
+    ) -> Result<String> {
+        let conn = self.store.conn();
+        let paths = paths
+            .iter()
+            .map(|p| plain_path(p))
+            .collect::<Result<Vec<_>>>()?;
+        let own = tasks::files(conn, &self.task.task_id, FileMode::Own)?;
+        group::require_owned(conn, &self.task, &own, &paths)?;
+        let evidence_root = &self.exec.evidence_root;
+        git.commit_paths_isolated(dir, evidence_root, &self.worker_id, message, &paths, &own)
+    }
+
     fn rebase(&self, git: &Git) -> Result<Reply> {
-        land::land_rebase(git, self.own()?, self.run_branch()?).map(Reply::rebased)
+        land::land_rebase(git, &self.landing()?, self.run_branch()?).map(Reply::rebased)
     }
 
     fn rebase_continue(&self, git: &Git, paths: &[String]) -> Result<Reply> {
-        land::rebase_continue(git, self.own()?, paths).map(Reply::rebased)
+        land::rebase_continue(git, &self.rebasing()?, paths).map(Reply::rebased)
     }
 
     fn rebase_abort(&self, git: &Git) -> Result<Reply> {
-        land::rebase_abort(git, self.own()?).map(|head| Reply::rebased(Rebased::Head(head)))
+        land::rebase_abort(git, &self.rebasing()?).map(|head| Reply::rebased(Rebased::Head(head)))
     }
 
     fn advance(&self, git: &Git, tested: &str) -> Result<Reply> {
-        let wt = self.own()?;
+        let wt = &self.landing()?;
         if !land::landed_at(wt, tested) {
             let advance = Advance {
                 store: &self.store,
@@ -541,6 +621,11 @@ impl<'a> Held<'a> {
                 evidence_root: &self.exec.evidence_root,
                 wt,
                 run_branch: self.run_branch()?,
+                about: About {
+                    run: Some(&self.run.run_id),
+                    task: Some(&self.task.task_id),
+                    worker: Some(&self.worker_id),
+                },
             };
             land::land_advance(&advance, tested, || self.still_claimed())?;
         }
@@ -567,8 +652,9 @@ impl<'a> Held<'a> {
     }
 
     fn remove(&self, git: &Git) -> Result<Reply> {
-        let wt = self.own()?;
-        if !WORKTREES_LANDED.iter().any(|s| s.as_str() == wt.status) {
+        let wt = &self.landing()?;
+        let landed = WORKTREES_LANDED.iter().any(|s| s.as_str() == wt.status);
+        if !landed && !(wt.group_name.is_some() && land::no_commits_since_claim(git, wt)?) {
             bail!("the worktree {} did not land; it is {}", wt.path, wt.status);
         }
         let remote = self.run.remote.as_deref();
@@ -576,6 +662,36 @@ impl<'a> Held<'a> {
         if outcome.status != StepStatus::Passed {
             bail!(outcome.note);
         }
+        Ok(Reply::done())
+    }
+
+    fn copy_place(&self, git: &Git) -> Result<Place<'_>> {
+        let root = Path::new(&self.run.project_root);
+        let evidence_root = &self.exec.evidence_root;
+        Place::of(
+            git,
+            root,
+            evidence_root,
+            &self.task.task_id,
+            &self.worker_id,
+        )
+    }
+
+    fn copy_new(&self, git: &Git, of: CopyOf) -> Result<Reply> {
+        let shared = self.shared_worktree.as_ref();
+        let wt = shared.context("this task has no shared worktree")?;
+        let work = MemberWork::load(self.store.conn(), git, &self.run, &self.task, wt)?;
+        let source = work.source(git, &self.run, Path::new(&wt.path), of)?;
+        let made = self.copy_place(git)?.make(&source)?;
+        Ok(Reply {
+            conflict: made.is_none(),
+            path: made.map(|dir| dir.to_string_lossy().into_owned()),
+            ..Reply::done()
+        })
+    }
+
+    fn copy_remove(&self, git: &Git) -> Result<Reply> {
+        self.copy_place(git)?.remove();
         Ok(Reply::done())
     }
 }
@@ -701,7 +817,7 @@ mod ledger_tests {
             git: "git".into(),
             evidence_root: top.join("evidence"),
             hooks: top.join("hooks"),
-            worktrees: Some(top.join(OUTSIDE)),
+            worktrees: Some(top.join(OUTSIDE).into()),
             env: Arc::new(env),
         };
         World {
@@ -1285,7 +1401,9 @@ mod ledger_tests {
             std::fs::create_dir_all(root).unwrap();
         }
         let id = w.me.worker_id.clone();
-        let made = worktree_ops::create(&mut w.store, &w.git, &id, "feat", None, false, at);
+        let at = at.map(|root| PaneRoots::from(root.to_path_buf()));
+        let made =
+            worktree_ops::create(&mut w.store, &w.git, &id, "feat", None, false, at.as_ref());
         let wt = PathBuf::from(made.unwrap().path);
         std::fs::write(wt.join("left.txt"), "left\n").unwrap();
         wt
@@ -2055,6 +2173,9 @@ mod tests {
             serde_json::json!({"verb": "rebase_abort"}),
             serde_json::json!({"verb": "land_advance", "tested": ID}),
             serde_json::json!({"verb": "worktree_remove"}),
+            serde_json::json!({"verb": "clean_copy_new", "of": "head"}),
+            serde_json::json!({"verb": "clean_copy_new", "of": "own_commits"}),
+            serde_json::json!({"verb": "clean_copy_remove"}),
         ]
     }
 
