@@ -1,15 +1,15 @@
 ---
 name: push-pr
-description: Use when the operator types /push-pr, or asks to push the current work, open a PR, or "ship this". Commits, pushes and opens a pull request against main with a description that is kept up to date as checks run. A user-visible change gets a CHANGELOG line, and merging it then publishes a release automatically; a change without one ships quietly. To follow or check a published release, use /release.
+description: Use when the operator types /push-pr, or asks to push the current work, open a PR, or "ship this". Commits, pushes and opens a pull request against main with a description that is kept up to date as checks run. A user-visible change gets a `changelog.d/` fragment, and merging it then publishes a release automatically; a change without one ships quietly. To follow or check a published release, use /release.
 ---
 
-# /push-pr - a PR; merging it releases when it has a changelog line
+# /push-pr - a PR; merging it releases when it has a changelog fragment
 
-Releases are automatic. When a merge to `main` leaves entries under
-`## Unreleased` in `CHANGELOG.md`, the `auto-release` workflow bumps the
+Releases are automatic. When a merge to `main` leaves fragment files in
+`changelog.d/`, the `auto-release` workflow bumps the
 version, tags it and publishes a release, and every `horch` shows an update
-notice. A merge without a changelog line (docs, CI, internal tooling) lands
-quietly and ships with the next release. So the changelog line in step 3 is
+notice. A merge without a fragment (docs, CI, internal tooling) lands
+quietly and ships with the next release. So the fragment in step 3 is
 the decision to release.
 
 This skill is for an operator session opened in this repository. Pushing and
@@ -39,10 +39,12 @@ is red on arrival wastes the reviewer's time and CI minutes.
 ## 3. Record it for the next release
 
 When the change is visible to a user (a command, a flag, an output, a fix
-they would notice), add one line under `## Unreleased` in `CHANGELOG.md`, in
-plain words, written for the user, not the developer. Skip it for internal
-refactors, tests and CI. The line becomes the release notes, and it is what
-makes the merge a release: no line, no release.
+they would notice), add 1 file `changelog.d/<kebab-slug>.md` that holds 1 entry
+starting with `- `, in plain words, written for the user, not the developer.
+Never edit `## Unreleased` in `CHANGELOG.md`. The format is in
+`changelog.d/README.md`; check it with `scripts/check-changelog-fragments.sh`.
+Skip it for internal refactors, tests and CI. The fragment becomes the release
+notes, and it is what makes the merge a release: no fragment, no release.
 
 The bump is a patch by default. When the change adds a feature or changes a
 behavior, add the label `release:minor` after step 5
@@ -69,7 +71,7 @@ block, then the prose:
 
 ```markdown
 > **Status:** checks running
-> **Release:** <"patch on merge" / "minor on merge" / "none: no changelog line, ships with the next release">
+> **Release:** <"patch on merge" / "minor on merge" / "none: no changelog fragment, ships with the next release">
 
 - [x] Local tests: `cargo test --workspace` passed
 - [ ] CI
@@ -98,5 +100,6 @@ End the body with the PR attribution line your session requires.
 ## 7. Report
 
 Give the operator the PR URL, the CI result, and one line on what merging
-does: "Merging publishes vX.Y.Z (patch|minor)" when there is a changelog line,
-or "Not a release: users get it with the next release" when there is none.
+does: run `ls changelog.d` and look for a file other than `README.md`. Say
+"Merging publishes vX.Y.Z (patch|minor)" when the branch adds or keeps a
+fragment, or "Not a release: users get it with the next release" when there is none.
