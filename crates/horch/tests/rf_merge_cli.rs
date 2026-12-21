@@ -623,6 +623,10 @@ fn run_close_works_without_a_decisions_file() {
 fn a_merge_moves_the_run_from_waiting_for_the_merge_to_finished() {
     let w = World::ready_to_merge(None);
     w.sql(
+        "UPDATE run_states SET ended_at = started_at WHERE ended_at IS NULL",
+        &[],
+    );
+    w.sql(
         "INSERT INTO run_states (run_id, state, item_kind, item_ref, started_at)
          VALUES (?1, 'waiting_on_orchestrator', 'auto_merge', 'PR #7', ?2)",
         &[&w.run_row().run_id, &w.run_row().started_at],
