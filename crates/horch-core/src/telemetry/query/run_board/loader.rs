@@ -47,7 +47,7 @@ const GROUP_MEMBERS_SQL: &str = "SELECT t.run_id, g.worktree_id, g.task_id, g.me
     g.ready_at FROM worktree_group_tasks g JOIN tasks t ON t.task_id = g.task_id
     WHERE t.run_id IN {runs} ORDER BY g.worktree_id, t.seq";
 const STEPS_SQL: &str = "SELECT t.run_id, s.task_id, s.worker_id, s.seq, s.name, s.status,
-    s.evidence_path, s.started_at, s.ended_at FROM task_steps s
+    s.evidence_path, s.started_at, s.ended_at, s.rounds FROM task_steps s
     JOIN tasks t ON t.task_id = s.task_id WHERE t.run_id IN {runs}
     ORDER BY s.task_id, s.worker_id, s.seq";
 const EVENTS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id, e.worker_id, e.kind,
@@ -58,6 +58,9 @@ const EVENT_KINDS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id, e.w
     e.kind, '', e.mail_id FROM events e JOIN tasks t ON t.task_id = e.task_id WHERE t.run_id IN {runs}
     UNION ALL SELECT run_id, event_id, at, task_id, worker_id, kind, '', mail_id FROM events
     WHERE task_id IS NULL AND run_id IN {runs} ORDER BY 3, 2";
+const CLAIM_EVENTS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id, e.worker_id,
+    e.kind, '', e.mail_id FROM events e JOIN tasks t ON t.task_id = e.task_id
+    WHERE t.run_id IN {runs} AND e.kind = 'claimed' ORDER BY 3, 2";
 const GATES_SQL: &str = "SELECT run_id, gate_id, tip_sha, exit_code, log_path, started_at,
     ended_at FROM run_gates WHERE run_id IN {runs} ORDER BY gate_id";
 const OUTBOX_SQL: &str = "SELECT run_id, id, event, created_at, delivered_at FROM outbox
@@ -133,7 +136,7 @@ pub(super) fn load_histories(
     let mut loaded = load_runs(
         conn,
         needed.values().map(|r| (*r).clone()).collect(),
-        EventText::Skip,
+        EventText::OnlyClaims,
     )?;
     for past in &mut loaded {
         past.waits = facts::load_waits(conn, &past.run.run_id)?;
@@ -165,6 +168,7 @@ fn past_runs<'a>(all: &'a [RunRow], run: &RunRow, limit: usize) -> Vec<&'a RunRo
 pub(super) enum EventText {
     Full,
     Skip,
+    OnlyClaims,
 }
 
 impl EventText {
@@ -172,6 +176,7 @@ impl EventText {
         match self {
             EventText::Full => EVENTS_SQL,
             EventText::Skip => EVENT_KINDS_SQL,
+            EventText::OnlyClaims => CLAIM_EVENTS_SQL,
         }
     }
 }
@@ -458,6 +463,7 @@ fn step_row(r: &Row<'_>) -> rusqlite::Result<StepRow> {
         evidence_path: r.get(6)?,
         started_at: maybe_stamp(r, 7)?,
         ended_at: maybe_stamp(r, 8)?,
+        rounds: r.get(9)?,
     })
 }
 

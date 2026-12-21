@@ -16,19 +16,79 @@ const STILL_S: u64 = 600;
 const MIN_SAMPLES: usize = 3;
 const STUCK_ROWS: usize = 5;
 const CAPACITY_CAVEAT: &str = "assumes a free worker for every ready task";
-const CAPACITY_CAUSES: [&str; 5] = [
-    "usage_limit",
-    "pool_pace",
-    "load_limit",
-    "worker_limit",
-    "harness_unavailable",
-];
-const ORCHESTRATOR_CAUSES: [&str; 3] = ["no_worker_spawned", "auto_spawn_paused", "foreign_ledger"];
-const WORKER_ON_ITS_WAY: &str = "worker_on_its_way";
-const CONFLICT_CAUSES: [(&str, StuckKind); 3] = [
-    ("own_overlap", StuckKind::OwnOverlap),
-    ("exclusive", StuckKind::Exclusive),
-    ("shared_checkout", StuckKind::SharedCheckout),
+const READY_CAUSES: [(&str, StuckKind, Unblocker, &str); 12] = [
+    (
+        "usage_limit",
+        StuckKind::Capacity,
+        Unblocker::Capacity,
+        "ready, but the usage limit is reached",
+    ),
+    (
+        "pool_pace",
+        StuckKind::Capacity,
+        Unblocker::Capacity,
+        "ready, but the usage pool is used faster than its limit allows",
+    ),
+    (
+        "load_limit",
+        StuckKind::Capacity,
+        Unblocker::Capacity,
+        "ready, but the machine load is over its limit",
+    ),
+    (
+        "worker_limit",
+        StuckKind::Capacity,
+        Unblocker::Capacity,
+        "ready, but the maximum number of workers is running",
+    ),
+    (
+        "harness_unavailable",
+        StuckKind::Capacity,
+        Unblocker::Capacity,
+        "ready, but the agent CLI for its worker did not start",
+    ),
+    (
+        "worker_on_its_way",
+        StuckKind::Capacity,
+        Unblocker::Capacity,
+        "ready, and a worker is on its way",
+    ),
+    (
+        "no_worker_spawned",
+        StuckKind::NoWorker,
+        Unblocker::Orchestrator,
+        "ready, but the orchestrator has not started a worker for it",
+    ),
+    (
+        "auto_spawn_paused",
+        StuckKind::NoWorker,
+        Unblocker::Orchestrator,
+        "ready, but the automatic start of workers is paused",
+    ),
+    (
+        "foreign_ledger",
+        StuckKind::NoWorker,
+        Unblocker::Orchestrator,
+        "ready, but this ledger is a copy, and a copy starts no workers",
+    ),
+    (
+        "own_overlap",
+        StuckKind::OwnOverlap,
+        Unblocker::Dependency,
+        "ready, but another task holds the same Own files",
+    ),
+    (
+        "exclusive",
+        StuckKind::Exclusive,
+        Unblocker::Dependency,
+        "ready, but an exclusive task is in the way",
+    ),
+    (
+        "shared_checkout",
+        StuckKind::SharedCheckout,
+        Unblocker::Dependency,
+        "ready, but another task works in the shared checkout",
+    ),
 ];
 const HOLD_EVENTS: [&str; 2] = ["unlanded", "blocked"];
 const REQUEUE_EVENTS: [&str; 3] = ["reaped", "requeued", "reopened"];
@@ -366,7 +426,14 @@ fn group_stuck(index: &Index<'_>, items: Vec<StuckItem<'_>>) -> Vec<(i64, StuckR
         row.tasks.push(id.to_string());
         row.age_s = row.age_s.max(item.age_s);
     }
-    groups.into_values().collect()
+    groups
+        .into_values()
+        .map(|(seq, mut row)| {
+            let tasks: Vec<&str> = row.tasks.iter().map(String::as_str).collect();
+            row.text = format!("{}: {}", short_ids(index, &tasks), row.text);
+            (seq, row)
+        })
+        .collect()
 }
 
 fn classify<'a>(index: &Index<'_>, task: &'a TaskRow) -> Option<StuckItem<'a>> {
@@ -454,7 +521,7 @@ fn ready_wait<'a>(index: &Index<'_>, task: &'a TaskRow, age_s: u64) -> StuckItem
         let (kind, unblocker, text) = ready_cause(&Fact::not_recorded(""));
         return item(kind, unblocker, text, String::new(), Vec::new());
     };
-    let current = waits.segments.last().filter(|s| s.end == index.at);
+    let current = waits.segments.last().filter(|s| s.end == index.end);
     let conflict = current.and_then(|segment| match segment.kind {
         WaitKind::OwnOverlap => Some((StuckKind::OwnOverlap, "Own overlaps")),
         WaitKind::Exclusive => Some((StuckKind::Exclusive, "exclusive task, waits for")),
@@ -482,36 +549,19 @@ fn ready_wait<'a>(index: &Index<'_>, task: &'a TaskRow, age_s: u64) -> StuckItem
 }
 
 fn ready_cause(cause: &Fact<String>) -> (StuckKind, Unblocker, String) {
-    match cause {
-        Fact::Recorded { value } if CAPACITY_CAUSES.contains(&value.as_str()) => (
-            StuckKind::Capacity,
-            Unblocker::Capacity,
-            format!("ready, no worker: {value}"),
-        ),
-        Fact::Recorded { value } if value == WORKER_ON_ITS_WAY => (
-            StuckKind::Capacity,
-            Unblocker::Capacity,
-            "ready, a worker is on its way".to_string(),
-        ),
-        Fact::Recorded { value } if CONFLICT_CAUSES.iter().any(|(cause, _)| cause == value) => {
-            let kind = CONFLICT_CAUSES
-                .iter()
-                .find(|(cause, _)| cause == value)
-                .map_or(StuckKind::OwnOverlap, |(_, kind)| *kind);
-            let text = format!("ready, another task is in the way: {value}");
-            (kind, Unblocker::Dependency, text)
-        }
-        Fact::Recorded { value } if ORCHESTRATOR_CAUSES.contains(&value.as_str()) => (
-            StuckKind::NoWorker,
-            Unblocker::Orchestrator,
-            format!("ready, no worker: {value}"),
-        ),
-        _ => (
+    let known = match cause {
+        Fact::Recorded { value } => READY_CAUSES.iter().find(|(cause, ..)| cause == value),
+        Fact::NotRecorded { .. } => None,
+    };
+    let (kind, unblocker, text) = known.map_or(
+        (
             StuckKind::ReadyNotRecorded,
             Unblocker::CapacityOrOrchestrator,
-            "ready, no worker: why is not recorded yet".to_string(),
+            "ready, but it has no worker, and why is not recorded yet",
         ),
-    }
+        |(_, kind, unblocker, text)| (*kind, *unblocker, *text),
+    );
+    (kind, unblocker, text.to_string())
 }
 
 fn overlap_path(index: &Index<'_>, task: &str, holders: &[&str]) -> String {
@@ -953,6 +1003,7 @@ fn short_ids(index: &Index<'_>, ids: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::taskledger::model::SpawnRefusalReason;
 
     fn task(persona: &str, kind: Option<&str>) -> TaskRow {
         TaskRow {
@@ -1028,25 +1079,17 @@ mod tests {
     }
 
     #[test]
-    fn card_2_level_5_a_recorded_capacity_cause_waits_on_capacity() {
-        for cause in CAPACITY_CAUSES {
-            let (kind, unblocker, text) = ready_cause(&Fact::recorded(cause.to_string()));
-            assert_eq!(
-                (kind, unblocker),
-                (StuckKind::Capacity, Unblocker::Capacity)
-            );
-            assert!(text.ends_with(cause));
-        }
-    }
-
-    #[test]
-    fn card_2_level_6_a_recorded_spawn_gap_waits_on_the_orchestrator() {
-        for cause in ORCHESTRATOR_CAUSES {
-            let (kind, unblocker, _) = ready_cause(&Fact::recorded(cause.to_string()));
-            assert_eq!(
-                (kind, unblocker),
-                (StuckKind::NoWorker, Unblocker::Orchestrator)
-            );
+    fn card_2_every_spawn_refusal_has_a_plain_sentence_and_an_unblocker() {
+        for refusal in SpawnRefusalReason::ALL {
+            let expected = match refusal {
+                SpawnRefusalReason::ForeignLedger | SpawnRefusalReason::AutoSpawnPaused => {
+                    (StuckKind::NoWorker, Unblocker::Orchestrator)
+                }
+                _ => (StuckKind::Capacity, Unblocker::Capacity),
+            };
+            let (kind, unblocker, text) = ready_cause(&Fact::recorded(refusal.to_string()));
+            assert_eq!((kind, unblocker), expected, "{refusal}");
+            assert!(!text.contains(refusal.as_str()), "{text}");
         }
     }
 

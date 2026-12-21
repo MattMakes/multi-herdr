@@ -40,6 +40,7 @@
   ],
   "workers": [],
   "steps": [],
+  "check_first_pass": null,
   "summary": null,
   "timing": {
     "wait_s": 19800,

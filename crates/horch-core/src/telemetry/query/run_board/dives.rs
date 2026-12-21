@@ -118,6 +118,7 @@ pub(super) fn task_dive(index: &Index<'_>, task: &TaskRow, params: &BoardParams)
         trail: trail(index, task),
         workers: workers(snapshot, id),
         steps: steps(snapshot, id),
+        check_first_pass: snapshot.check_first_pass(id),
         summary: task.summary.as_deref().map(|s| capped(s, DONE_CHARS)),
         timing: timing_split(index, task),
         worktree: worktree(snapshot, id),
@@ -530,7 +531,7 @@ fn hotspot(
     params: &BoardParams,
 ) -> Hotspot {
     let runs: Vec<&RunSnapshot> = std::iter::once(index.snapshot)
-        .chain(history.runs.iter())
+        .chain(plan::past_runs(history, params))
         .collect();
     let owners: Vec<usize> = runs.iter().map(|run| owners_in(run, path)).collect();
     let project = BoardParams {

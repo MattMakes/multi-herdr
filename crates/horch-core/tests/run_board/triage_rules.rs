@@ -5,8 +5,8 @@ use horch_core::taskledger::model::Actor;
 use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::tasks::{self, NewTask};
 use horch_core::taskledger::Store;
-use horch_core::telemetry::query::run_board::{query_run_board, query_task_dive};
 use horch_core::telemetry::query::run_board::types::BoardParams;
+use horch_core::telemetry::query::run_board::{query_run_board, query_task_dive};
 use serde_json::{json, Value};
 
 struct Ledger {
@@ -126,8 +126,8 @@ impl Ledger {
 
     fn step(&self, task: &str, worker: &str, name: &str, status: &str, minutes: (i64, i64)) {
         self.sql(
-            "INSERT INTO task_steps (task_id, worker_id, seq, name, status, started_at, ended_at)
-             VALUES (?1, ?2, (SELECT COUNT(*) FROM task_steps), ?3, ?4, ?5, ?6)",
+            "INSERT INTO task_steps (task_id, worker_id, seq, name, status, rounds, started_at, ended_at)
+             VALUES (?1, ?2, (SELECT COUNT(*) FROM task_steps), ?3, ?4, 1, ?5, ?6)",
             &[
                 &task,
                 &worker,

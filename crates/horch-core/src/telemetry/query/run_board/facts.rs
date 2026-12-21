@@ -62,7 +62,7 @@ pub(super) fn fact_task_wait_reasons(index: &Index<'_>, task: &TaskRow) -> Fact<
         blockers: &blockers,
         own: &index.own,
         workers: &index.snapshot.workers,
-        as_of: index.at,
+        as_of: index.end,
     });
     Fact::recorded(TaskWaits {
         segments,

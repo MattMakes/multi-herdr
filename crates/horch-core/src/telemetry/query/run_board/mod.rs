@@ -33,6 +33,7 @@ pub mod waits;
 const SUMMARY_PREVIEW_CHARS: usize = 120;
 const NO_WORKSPACE: &str = "(no workspace)";
 const FRESH_HOURS: i64 = 24;
+const PAGE_CACHE_KIB: i64 = 128 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunBoardMiss {
@@ -251,6 +252,7 @@ fn load(
     run: &str,
     params: &BoardParams,
 ) -> Result<(RunSnapshot, ProjectHistory)> {
+    conn.pragma_update(None, "cache_size", -PAGE_CACHE_KIB)?;
     let row = loader::find_run(conn, run)?.ok_or_else(|| RunBoardMiss::NoRun {
         run: run.to_string(),
     })?;
@@ -264,6 +266,7 @@ fn load(
 
 fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams) -> RunBoard {
     let index = Index::new(snapshot, params);
+    let survey = plan::Survey::new(&index, history, params);
     let tasks = board_tasks(&index);
     let plan_folder = facts::fact_plan_folder(snapshot, Path::new(&snapshot.run.project_root));
     let milestones = facts::fact_milestones_lifecycle(&index);
@@ -294,8 +297,8 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
         pr_merge_state: facts::fact_pr_merge_state(&index),
         verdicts: Verdicts {
             checkin: checkin::verdict(&index, history),
-            triage: triage::verdict(&index),
-            plan: plan::on_the_board(plan::plan_verdict(snapshot, history, params)),
+            triage: triage::verdict(&index, survey.false_waits()),
+            plan: plan::on_the_board(survey.verdict(&index, params)),
         },
         tasks,
     }
@@ -469,6 +472,7 @@ struct Index<'a> {
     waits: BTreeMap<&'a str, Vec<&'a WaitSpan>>,
     facts: BTreeMap<&'a str, &'a TaskFacts>,
     at: DateTime<Utc>,
+    end: DateTime<Utc>,
 }
 
 impl<'a> Index<'a> {
@@ -524,6 +528,11 @@ impl<'a> Index<'a> {
             waits: waits::spans_by_task(&snapshot.waits),
             facts: waits::facts_by_task(snapshot.facts.as_ref().map_or(&[], |f| &f.tasks)),
             at,
+            end: snapshot
+                .run
+                .ended_at
+                .map_or(at, |ended| ended.min(at))
+                .max(snapshot.run.started_at),
         };
         index.place();
         index

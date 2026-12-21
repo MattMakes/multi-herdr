@@ -509,7 +509,7 @@
           {
             "kind": "still",
             "unblocker": "orchestrator",
-            "text": "no progress for 15 m",
+            "text": "T-8: no progress for 15 m",
             "tasks": [
               "00000002-0000-4000-8000-000000000008"
             ],
@@ -825,8 +825,8 @@
       "lanes": {
         "window": {
           "start": "2026-12-01T10:00:00Z",
-          "end": "2026-12-01T15:15:00Z",
-          "duration_s": 18900
+          "end": "2026-12-01T15:30:00Z",
+          "duration_s": 19800
         },
         "lanes": [
           {
@@ -944,8 +944,8 @@
                 ],
                 "work": {
                   "start": "2026-12-01T14:20:00Z",
-                  "end": "2026-12-01T15:15:00Z",
-                  "duration_s": 3300
+                  "end": "2026-12-01T15:30:00Z",
+                  "duration_s": 4200
                 },
                 "landing": null
               },
@@ -1192,8 +1192,8 @@
                 ],
                 "work": {
                   "start": "2026-12-01T14:20:00Z",
-                  "end": "2026-12-01T15:15:00Z",
-                  "duration_s": 3300
+                  "end": "2026-12-01T15:30:00Z",
+                  "duration_s": 4200
                 },
                 "landing": null
               },

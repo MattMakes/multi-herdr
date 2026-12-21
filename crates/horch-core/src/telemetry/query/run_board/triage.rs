@@ -36,6 +36,7 @@ const WALL_H: &str = "wall-h";
 const TASK_H: &str = "task-h";
 const WORKER_H: &str = "worker-h";
 
+const SECTION_TITLE_WORDS: usize = 3;
 const VACUOUS_KEYWORDS: [&str; 3] = ["not done", "gotchas", "gotcha"];
 const VACUOUS_ANSWERS: [&str; 5] = ["nothing", "none", "no gotchas", "no gotcha", "n/a"];
 
@@ -167,12 +168,12 @@ pub struct IdleGap {
     pub cause: Fact<String>,
 }
 
-pub(super) fn verdict(index: &Index<'_>) -> TriageVerdict {
+pub(super) fn verdict(index: &Index<'_>, false_waits: &BTreeMap<String, u64>) -> TriageVerdict {
     let run = Run::new(index);
     TriageVerdict {
         hours_by_state: hours_by_state(&run),
-        waits_by_reason: facts::fact_waits_by_reason(index, record_end(&run)),
-        problems: problems(&run),
+        waits_by_reason: facts::fact_waits_by_reason(index, run.end),
+        problems: problems(&run, false_waits),
         went_well: went_well(&run),
         how_tasks_ended: how_tasks_ended(&run),
         lanes: lanes(&run),
@@ -321,29 +322,13 @@ struct Run<'i, 'a> {
 
 impl<'i, 'a> Run<'i, 'a> {
     fn new(index: &'i Index<'a>) -> Run<'i, 'a> {
-        let start = index.snapshot.run.started_at;
-        let last_event = index
-            .snapshot
-            .events
-            .iter()
-            .map(|e| e.at)
-            .filter(|at| *at <= index.at)
-            .max();
-        let end = index
-            .snapshot
-            .run
-            .ended_at
-            .or(last_event)
-            .unwrap_or(start)
-            .min(index.at)
-            .max(start);
         let waits = work_tasks(index)
             .map(|t| (t.task_id.as_str(), wait_segments(index, t)))
             .collect();
         Run {
             index,
-            start,
-            end,
+            start: index.snapshot.run.started_at,
+            end: index.end,
             waits,
         }
     }
@@ -407,7 +392,7 @@ fn wait_segments(index: &Index<'_>, task: &TaskRow) -> Vec<WaitSegment> {
 }
 
 fn hours_by_state(run: &Run<'_, '_>) -> HoursByState {
-    let end = record_end(run);
+    let end = run.end;
     let since = waits::states_since(run.index).map(|at| at.clamp(run.start, end));
     match (facts::fact_run_state_spans(run.index, end), since) {
         (Fact::Recorded { value }, Some(since)) => recorded_hours(run, &value, since, end),
@@ -417,11 +402,6 @@ fn hours_by_state(run: &Run<'_, '_>) -> HoursByState {
             states: swept_states(run),
         },
     }
-}
-
-fn record_end(run: &Run<'_, '_>) -> DateTime<Utc> {
-    let ended = run.index.snapshot.run.ended_at.unwrap_or(run.index.at);
-    ended.min(run.index.at).max(run.start)
 }
 
 fn recorded_hours(
@@ -467,14 +447,14 @@ fn swept_states(run: &Run<'_, '_>) -> BTreeMap<&'static str, Fact<u64>> {
     states
 }
 
-fn problems(run: &Run<'_, '_>) -> Vec<Problem> {
+fn problems(run: &Run<'_, '_>, waited: &BTreeMap<String, u64>) -> Vec<Problem> {
     let mut found: Vec<Problem> = [
         idle(run),
         ready_no_worker(run),
         blocked_by(run),
         dead_workers(run),
         top_step(run),
-        false_waits(run),
+        false_waits(run, waited),
         cancelled_work(run),
         landing_retries(run),
         held_tasks(run),
@@ -677,14 +657,8 @@ fn top_step(run: &Run<'_, '_>) -> Option<Problem> {
     })
 }
 
-const FALSE_WAITS: [WaitKind; 3] = [
-    WaitKind::OwnOverlap,
-    WaitKind::Exclusive,
-    WaitKind::SharedCheckout,
-];
-
-fn false_waits(run: &Run<'_, '_>) -> Option<Problem> {
-    let rows = costs(run, |t| run.waited(&t.task_id, &FALSE_WAITS));
+fn false_waits(run: &Run<'_, '_>, waited: &BTreeMap<String, u64>) -> Option<Problem> {
+    let rows = costs(run, |t| waited.get(&t.task_id).copied().unwrap_or(0));
     let link = contended_resources(run)
         .first()
         .map(|(path, _)| format!("file:{path}"));
@@ -699,7 +673,7 @@ fn false_waits(run: &Run<'_, '_>) -> Option<Problem> {
 
 fn contended_resources(run: &Run<'_, '_>) -> Vec<(String, u64)> {
     let mut by_path: BTreeMap<String, u64> = BTreeMap::new();
-    for (task, segments) in &run.waits {
+    for (task, segments) in run.waits.iter().filter(|(id, _)| is_counted(run.index, id)) {
         for segment in segments.iter().filter(|s| s.kind == WaitKind::OwnOverlap) {
             for path in shared_paths(run.index, task, &segment.holders) {
                 *by_path.entry(path).or_default() += segment.duration_s;
@@ -711,11 +685,15 @@ fn contended_resources(run: &Run<'_, '_>) -> Vec<(String, u64)> {
     ranked
 }
 
+fn is_counted(index: &Index<'_>, task: &str) -> bool {
+    index.tasks.get(task).is_some_and(|t| t.is_counted_work())
+}
+
 fn shared_paths(index: &Index<'_>, task: &str, holders: &[String]) -> BTreeSet<String> {
     let own_of = |id: &str| index.own.get(id).cloned().unwrap_or_default();
     let mine = own_of(task);
     let mut paths = BTreeSet::new();
-    for holder in holders {
+    for holder in holders.iter().filter(|id| is_counted(index, id)) {
         for theirs in own_of(holder) {
             for m in mine.iter().filter(|m| paths_overlap(m, theirs)) {
                 let specific = if m.len() >= theirs.len() { m } else { &theirs };
@@ -905,18 +883,65 @@ fn task_ending(run: &Run<'_, '_>, task: &TaskRow) -> TaskEnding {
         summary_preview: task.summary.as_deref().map(super::preview),
         not_done: telling_sentence(summary, "not done"),
         gotcha: telling_sentence(summary, "gotcha"),
-        check_first_pass: check_first_pass(run, &task.task_id),
+        check_first_pass: run.index.snapshot.check_first_pass(&task.task_id),
     }
 }
 
 fn telling_sentence(summary: &str, keyword: &str) -> Option<String> {
-    sentences(summary)
-        .into_iter()
-        .find(|s| {
-            let lower = s.to_lowercase();
-            lower.contains(keyword) && !is_vacuous(&lower)
+    let sentences = sentences(summary);
+    sentences
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.to_lowercase().contains(keyword))
+        .filter_map(|(at, s)| match heading(s) {
+            Some(heading) => Some(format!("{heading}: {}", next_item(&sentences[at + 1..])?)),
+            None => Some(s.to_string()),
         })
-        .map(str::to_string)
+        .find(|text| !is_vacuous(&text.to_lowercase()))
+}
+
+fn heading(sentence: &str) -> Option<&str> {
+    let decoration = |c: char| c.is_whitespace() || matches!(c, '#' | '*' | '-' | '_');
+    let (head, rest) = match sentence.rsplit_once(':') {
+        Some((head, rest)) => (head, rest.trim_matches(decoration)),
+        None => (sentence, ""),
+    };
+    let head = head.trim_matches(decoration);
+    let bare = VACUOUS_KEYWORDS.contains(&head.to_lowercase().as_str());
+    (without_marker(rest).is_empty() && (bare || sentence.contains(':'))).then_some(head)
+}
+
+fn next_item<'a>(following: &[&'a str]) -> Option<&'a str> {
+    let mut listed = false;
+    for sentence in following {
+        let text = without_marker(sentence);
+        listed |= text != *sentence;
+        if !text.is_empty() {
+            return (!opens_section(text, listed)).then_some(text);
+        }
+    }
+    None
+}
+
+fn without_marker(text: &str) -> &str {
+    let after_number = text
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+        .strip_prefix(['.', ')'])
+        .filter(|_| text.starts_with(|c: char| c.is_ascii_digit()));
+    after_number
+        .or_else(|| text.strip_prefix(['-', '*', '•']))
+        .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+        .map_or(text, str::trim_start)
+}
+
+fn opens_section(text: &str, listed: bool) -> bool {
+    let lower = text.to_lowercase();
+    let known = VACUOUS_KEYWORDS.iter().any(|k| lower.starts_with(k));
+    let titled = text.split_once(':').is_some_and(|(title, _)| {
+        title.split_whitespace().count() <= SECTION_TITLE_WORDS
+            && title.chars().all(|c| c.is_alphabetic() || c == ' ')
+    });
+    known || (titled && !listed)
 }
 
 fn sentences(text: &str) -> Vec<&str> {
@@ -954,22 +979,6 @@ fn is_vacuous(lower: &str) -> bool {
 
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
-}
-
-fn check_first_pass(run: &Run<'_, '_>, task: &str) -> Option<bool> {
-    let checks: Vec<&str> = run
-        .index
-        .snapshot
-        .steps
-        .iter()
-        .filter(|s| s.task_id == task && s.name == "check")
-        .map(|s| s.status.as_str())
-        .collect();
-    match checks.as_slice() {
-        [] => None,
-        [only] => Some(*only == "passed"),
-        _ => Some(false),
-    }
 }
 
 fn lanes(run: &Run<'_, '_>) -> TimelineLanes {

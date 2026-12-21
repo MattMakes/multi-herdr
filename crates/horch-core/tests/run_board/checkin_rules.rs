@@ -357,7 +357,7 @@ fn card_2_level_1_a_silent_running_task_waits_on_the_orchestrator() {
     let row = only_stuck_row(&checkin, &silent);
     assert_eq!(kind_and_unblocker(row), ("still", "orchestrator"));
     assert_eq!(row["age_s"], 40 * 60);
-    assert_eq!(row["text"], "no progress for 40 m");
+    assert_eq!(row["text"], "T-1: no progress for 40 m");
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn card_2_a_still_row_of_hours_states_hours_and_minutes() {
     let checkin = ledger.checkin(None);
     assert_eq!(
         only_stuck_row(&checkin, &silent)["text"],
-        "no progress for 3 h 28"
+        "T-1: no progress for 3 h 28"
     );
 }
 

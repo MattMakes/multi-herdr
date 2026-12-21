@@ -9,6 +9,7 @@ use super::headline::duration_text;
 use super::replay::seconds;
 use super::types::{
     BoardParams, BoardScope, Fact, PlanVerdict, ProjectHistory, RunSnapshot, TaskRow, TaskState,
+    WorkerRow,
 };
 use super::Index;
 use crate::taskledger::contention::causes::{
@@ -144,31 +145,7 @@ pub fn plan_verdict(
     params: &BoardParams,
 ) -> PlanVerdict {
     let index = Index::new(snapshot, params);
-    let survey = Survey::new(&index, history, params);
-    let mut resources: Vec<ContendedResource> = survey
-        .all
-        .iter()
-        .filter(|r| r.is_contended())
-        .cloned()
-        .collect();
-    resources.sort_by(|a, b| {
-        (b.wait_s, b.overlap_pairs, &a.path).cmp(&(a.wait_s, a.overlap_pairs, &b.path))
-    });
-    let runs_counted = match params.scope {
-        BoardScope::Run => 1,
-        BoardScope::Project => survey.project_runs,
-    };
-    PlanVerdict {
-        verdict: sentence(&resources, runs_counted, survey.false_wait_s),
-        project_runs: survey.project_runs,
-        false_wait_s: survey.false_wait_s,
-        treemap: treemap(&survey.all, &TaskLooks::new(&index), BOX_CAP),
-        resources_total: resources.len(),
-        resources,
-        chains: survey.current.chains,
-        plain_chains: survey.current.plain_chains,
-        longest_chain: survey.current.longest_chain,
-    }
+    Survey::new(&index, history, params).verdict(&index, params)
 }
 
 pub fn full_map(
@@ -183,7 +160,15 @@ pub fn full_map(
     }
 }
 
-struct Survey {
+pub(super) fn past_runs<'h>(
+    history: &'h ProjectHistory,
+    params: &BoardParams,
+) -> &'h [RunSnapshot] {
+    let limit = params.project_runs.clamp(1, BoardParams::MAX_PROJECT_RUNS);
+    &history.runs[..history.runs.len().min(limit - 1)]
+}
+
+pub(super) struct Survey {
     current: RunPlan,
     all: Vec<ContendedResource>,
     project_runs: usize,
@@ -191,16 +176,16 @@ struct Survey {
 }
 
 impl Survey {
-    fn new(index: &Index<'_>, history: &ProjectHistory, params: &BoardParams) -> Survey {
-        let limit = params.project_runs.clamp(1, BoardParams::MAX_PROJECT_RUNS);
-        let project_runs = (1 + history.runs.len()).min(limit);
+    pub(super) fn new(index: &Index<'_>, history: &ProjectHistory, params: &BoardParams) -> Survey {
+        let past = past_runs(history, params);
+        let project_runs = 1 + past.len();
         let current = RunPlan::new(index);
         let mut tallies = current.tallies.clone();
-        let mut false_wait_s = current.false_wait_s;
+        let mut false_wait_s = current.false_waits.values().sum();
         if params.scope == BoardScope::Project {
-            for snapshot in history.runs.iter().take(project_runs - 1) {
+            for snapshot in past {
                 let other_run = RunPlan::new(&Index::new(snapshot, params));
-                false_wait_s += other_run.false_wait_s;
+                false_wait_s += other_run.false_waits.values().sum::<u64>();
                 tallies.extend(other_run.tallies.into_iter().map(Tally::without_chain));
             }
         }
@@ -214,6 +199,37 @@ impl Survey {
             current,
             project_runs,
             false_wait_s,
+        }
+    }
+
+    pub(super) fn false_waits(&self) -> &BTreeMap<String, u64> {
+        &self.current.false_waits
+    }
+
+    pub(super) fn verdict(self, index: &Index<'_>, params: &BoardParams) -> PlanVerdict {
+        let mut resources: Vec<ContendedResource> = self
+            .all
+            .iter()
+            .filter(|r| r.is_contended())
+            .cloned()
+            .collect();
+        resources.sort_by(|a, b| {
+            (b.wait_s, b.overlap_pairs, &a.path).cmp(&(a.wait_s, a.overlap_pairs, &b.path))
+        });
+        let runs_counted = match params.scope {
+            BoardScope::Run => 1,
+            BoardScope::Project => self.project_runs,
+        };
+        PlanVerdict {
+            verdict: sentence(&resources, runs_counted, self.false_wait_s),
+            project_runs: self.project_runs,
+            false_wait_s: self.false_wait_s,
+            treemap: treemap(&self.all, &TaskLooks::new(index), BOX_CAP),
+            resources_total: resources.len(),
+            resources,
+            chains: self.current.chains,
+            plain_chains: self.current.plain_chains,
+            longest_chain: self.current.longest_chain,
         }
     }
 }
@@ -400,7 +416,7 @@ struct RunPlan {
     chains: Vec<SerialChain>,
     plain_chains: usize,
     longest_chain: Vec<String>,
-    false_wait_s: u64,
+    false_waits: BTreeMap<String, u64>,
     map_signals: BTreeMap<String, MapSignal>,
 }
 
@@ -417,7 +433,7 @@ impl RunPlan {
             chains,
             plain_chains,
             longest_chain: facts.longest_chain(),
-            false_wait_s: facts.false_wait_total(&overlapping),
+            false_waits: facts.false_waits(&overlapping),
             map_signals: facts.map_signals(&owners),
         }
     }
@@ -486,7 +502,6 @@ impl<'a> RunFacts<'a> {
             .copied()
             .filter(|t| t.is_counted_work())
             .collect();
-        let run_end = run_end(index);
         let flow = work
             .iter()
             .map(|t| {
@@ -500,7 +515,7 @@ impl<'a> RunFacts<'a> {
             .collect();
         let timing = work
             .iter()
-            .map(|t| (t.task_id.as_str(), timing(index, t, run_end)))
+            .map(|t| (t.task_id.as_str(), timing(index, t)))
             .collect();
         let changed = work
             .iter()
@@ -540,33 +555,26 @@ impl<'a> RunFacts<'a> {
     }
 }
 
-fn run_end(index: &Index<'_>) -> DateTime<Utc> {
-    let run = &index.snapshot.run;
-    run.ended_at.unwrap_or_else(|| {
-        index
-            .snapshot
-            .events
-            .iter()
-            .map(|e| e.at)
-            .max()
-            .map_or(run.started_at, |last| last.max(run.started_at))
-    })
-}
-
-fn timing(index: &Index<'_>, task: &TaskRow, run_end: DateTime<Utc>) -> Timing {
-    let claims: Vec<Interval> = index
+fn timing(index: &Index<'_>, task: &TaskRow) -> Timing {
+    let workers: Vec<&WorkerRow> = index
         .snapshot
         .workers
         .iter()
         .filter(|w| w.task_id.as_deref() == Some(task.task_id.as_str()))
+        .collect();
+    let claims: Vec<Interval> = workers
+        .iter()
         .filter_map(|w| {
             let start = w.claimed_at?;
-            let end = w.ended_at.or(task.finished_at).unwrap_or(run_end);
+            let released = w.ended_at.or(task.finished_at).unwrap_or(index.end);
+            let end = released.min(index.end);
             (start < end).then_some((start, end))
         })
         .collect();
-    let first_claim = claims.iter().map(|(start, _)| *start).min();
-    let wait_end = first_claim.or(task.finished_at).unwrap_or(run_end);
+    let first_claim = workers.iter().filter_map(|w| w.claimed_at).min();
+    let wait_end = first_claim
+        .or(task.finished_at)
+        .map_or(index.end, |at| at.min(index.end));
     let ready = ready_at(index, task);
     let dep_end = ready.unwrap_or(wait_end).min(wait_end);
     Timing {
@@ -802,11 +810,11 @@ impl<'a> RunFacts<'a> {
         .collect()
     }
 
-    fn false_wait_total(&self, overlapping: &BTreeMap<&str, Vec<&'a str>>) -> u64 {
+    fn false_waits(&self, overlapping: &BTreeMap<&str, Vec<&'a str>>) -> BTreeMap<String, u64> {
         let all: Vec<&str> = self.work.iter().map(|t| t.task_id.as_str()).collect();
         let exclusive = self.tasks_where(|t| !t.parallel);
         let shared = self.tasks_where(|t| t.worktree_mode == SHARED_MODE);
-        let mut total = 0;
+        let mut waits = BTreeMap::new();
         for task in &self.work {
             let timing = &self.timing[task.task_id.as_str()];
             if !timing.can_wait() {
@@ -824,9 +832,10 @@ impl<'a> RunFacts<'a> {
                 holders.extend(&shared);
             }
             let holders: Vec<&str> = holders.into_iter().collect();
-            total += timing.false_wait(&self.timings(&holders, &task.task_id));
+            let waited = timing.false_wait(&self.timings(&holders, &task.task_id));
+            waits.insert(task.task_id.clone(), waited);
         }
-        total
+        waits
     }
 
     fn tasks_where(&self, keep: impl Fn(&TaskRow) -> bool) -> Vec<&'a str> {

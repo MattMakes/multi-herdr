@@ -8,7 +8,7 @@ use super::checkin;
 use crate::clock;
 use crate::taskledger::contention::git_history::{GodFileHistory, RunGitStats};
 use crate::taskledger::facts::{RunFacts, WaitSpan};
-use crate::taskledger::model::{RunStatus, TaskKind, TaskStatus};
+use crate::taskledger::model::{RunStatus, StepName, TaskKind, TaskStatus};
 use crate::taskledger::run_state::RunStateSpan;
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -209,6 +209,7 @@ pub struct StepRow {
     pub seq: i64,
     pub name: String,
     pub status: String,
+    pub rounds: i64,
     pub evidence_path: Option<String>,
     pub started_at: Option<DateTime<Utc>>,
     pub ended_at: Option<DateTime<Utc>>,
@@ -287,6 +288,21 @@ impl RunSnapshot {
             .filter_map(|w| w.group_name.as_deref())
             .last()
             .or(task.worktree_group.as_deref())
+    }
+
+    pub(super) fn check_first_pass(&self, task: &str) -> Option<bool> {
+        let checks: Vec<(&str, i64)> = self
+            .steps
+            .iter()
+            .filter(|s| s.task_id == task && s.name == StepName::Check.as_str())
+            .map(|s| (s.status.as_str(), s.rounds))
+            .filter(|(status, rounds)| match *status {
+                "not_applicable" => false,
+                "pending" | "running" => *rounds > 1,
+                _ => true,
+            })
+            .collect();
+        (!checks.is_empty()).then(|| checks == [("passed", 1)])
     }
 }
 
@@ -676,6 +692,7 @@ pub struct TaskDive {
     pub trail: Vec<TrailItem>,
     pub workers: Vec<DiveWorker>,
     pub steps: Vec<DiveStep>,
+    pub check_first_pass: Option<bool>,
     pub summary: Option<String>,
     pub timing: super::dives::TimingSplit,
     pub worktree: Option<super::dives::DiveWorktree>,
