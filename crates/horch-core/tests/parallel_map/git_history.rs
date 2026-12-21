@@ -16,7 +16,7 @@ struct Repo {
     root: PathBuf,
 }
 
-fn git_available() -> bool {
+pub(super) fn git_available() -> bool {
     let found = Command::new("git").arg("--version").output().is_ok();
     if !found {
         assert!(
@@ -27,7 +27,7 @@ fn git_available() -> bool {
     found
 }
 
-fn without_git_env(cmd: &mut Command) {
+pub(super) fn without_git_env(cmd: &mut Command) {
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("GIT_") {
             cmd.env_remove(key);

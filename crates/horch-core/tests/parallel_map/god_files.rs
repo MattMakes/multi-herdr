@@ -1,4 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::process::Command;
 
 use horch_core::taskledger::contention::god_files::{
     detect_god_files, GitSignal, GitSourceStatus, GodFileDetection, GodFileInput, GodFileJudgement,
@@ -7,6 +9,7 @@ use horch_core::taskledger::contention::god_files::{
 use horch_core::taskledger::contention::ledger_history::{
     load_project_window, LandedWorktree, LedgerFileHistory, LedgerWindowStats,
 };
+use horch_core::taskledger::contention::load_god_file_history;
 use horch_core::taskledger::model::{
     Actor, EventKind, RunStatus, TaskKind, TaskStatus, TaskWaitReason,
 };
@@ -15,6 +18,8 @@ use horch_core::taskledger::tasks::{self, NewTask, Task};
 use horch_core::taskledger::util::{self, About};
 use horch_core::taskledger::Store;
 use rusqlite::params;
+
+use super::git_history::{git_available, without_git_env};
 
 const FILE: &str = "src/monolith.rs";
 
@@ -714,6 +719,64 @@ fn a_run_before_the_wait_records_replays_its_blockers_and_claims() {
 
     assert_eq!(waits_and_conflicts(&stats, FILE), (2, 1));
     assert_eq!(waits_and_conflicts(&stats, "src/other.rs"), (0, 0));
+}
+
+fn git(repo: &Path, args: &[&str]) -> String {
+    let identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    let mut cmd = Command::new("git");
+    without_git_env(&mut cmd);
+    let output = cmd
+        .args(identity)
+        .args(args)
+        .current_dir(repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+fn commit(repo: &Path, files: &[&str]) -> String {
+    for file in files {
+        std::fs::write(repo.join(file), "line\n").unwrap();
+    }
+    git(repo, &["add", "--all"]);
+    git(repo, &["commit", "--quiet", "-m", "Change"]);
+    git(repo, &["rev-parse", "HEAD"])
+}
+
+#[test]
+fn an_old_conflict_with_no_file_list_counts_for_every_file_the_task_landed() {
+    if !git_available() {
+        return;
+    }
+    let mut w = World::new();
+    let repo = w.dir.path().join("repo");
+    git(&repo, &["init", "--quiet"]);
+    let run = w.run("r", 1);
+    let old = w.task(&run, owning(&["own.rs"]));
+    let recorded = w.task(&run, owning(&["named.rs"]));
+    let base = commit(&repo, &["base.rs"]);
+    w.landed(&old, &commit(&repo, &["own.rs", "CHANGELOG.md"]), &at(3));
+    w.landed(&recorded, &commit(&repo, &["named.rs", "quiet.rs"]), &at(4));
+    w.set(
+        "UPDATE worktrees SET base_commit = ?2 WHERE task_id = ?1",
+        &old.task_id,
+        &base,
+    );
+    for task in [&old, &recorded] {
+        w.event(&run, task, EventKind::LandRed, "rebase on b conflicts");
+    }
+    w.conflicted(&run, &recorded, r#"["named.rs"]"#);
+
+    let history = load_god_file_history(w.store.conn(), &repo, None).unwrap();
+
+    let conflicts = |path| waits_and_conflicts(&history.ledger, path).1;
+    assert_eq!(conflicts("CHANGELOG.md"), 1);
+    assert_eq!(conflicts("own.rs"), 1);
+    assert_eq!(conflicts("named.rs"), 1);
+    assert_eq!(conflicts("quiet.rs"), 0);
 }
 
 #[test]

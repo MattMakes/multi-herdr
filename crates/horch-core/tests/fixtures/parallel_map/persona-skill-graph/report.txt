@@ -1,0 +1,44 @@
+Parallelism report:
+  Parallel ratio: 1.89x (1.89x without false waits) | 17 tasks across 9 rounds (9 waves)
+  False waits: 0 tasks (0 Own overlap, 0 exclusive) | Conflict risk (parked worktrees): 6 tasks (0 unblocked overlap pairs)
+  Worktrees: 11 worktrees for 16 tasks (1.45 workers/worktree; 5 saved vs 1-per-task) | 3 groups (8 tasks), 8 isolated
+  Waves:
+    Wave 1: 3 tasks (3 concurrent, 0 false waits, 1 worktree [wave-1-group-1: 3 tasks]) - 01, 02, 03
+    Wave 2: 1 task (1 concurrent, 0 false waits, 1 worktree) - 04
+    Wave 3: 4 tasks (4 concurrent, 0 false waits, 1 worktree [wave-3-group-1: 3 tasks]) - 05, 06, 07, 17
+    Wave 4: 2 tasks (2 concurrent, 0 false waits, 2 worktrees) - 08, 09
+    Wave 5: 2 tasks (2 concurrent, 0 false waits, 1 worktree [crates: 2 tasks]) - 10, 11
+    Wave 6: 1 task (1 concurrent, 0 false waits, 1 worktree) - 12
+    Wave 7: 1 task (1 concurrent, 0 false waits, 1 worktree) - 13
+    Wave 8: 2 tasks (2 concurrent, 0 false waits, 2 worktrees) - 14, 15
+    Wave 9: 1 task (1 concurrent, 0 false waits, 1 worktree) - 16
+  God-file evidence (judgement for ticket-writer, orchestrator, operator):
+    - crates/horch-core/tests/skill_graph.rs | judgement: no written judgement yet
+      source map: 5 tasks (04, 06, 09, 10, 16), longest shared chain 5 (2 forced solely by this file)
+      source ledger: no past runs
+      source git: unavailable (not a git repository)
+      suggested break-down shape: Kind: refactor | Breaks down: `crates/horch-core/tests/skill_graph.rs` | Own: `crates/horch-core/tests/skill_graph.rs` + split files | blocks 04, 06, 09, 10, 16
+    - crates/horch/src/cmd/skillscmd.rs | judgement: no written judgement yet
+      source map: 4 tasks (01, 04, 06, 09), longest shared chain 4 (2 forced solely by this file)
+      source ledger: no past runs
+      source git: unavailable (not a git repository)
+      suggested break-down shape: Kind: refactor | Breaks down: `crates/horch/src/cmd/skillscmd.rs` | Own: `crates/horch/src/cmd/skillscmd.rs` + split files | blocks 01, 04, 06, 09
+  Worktree groups (more workers on fewer worktrees):
+    - group wave-1-group-1 (Wave 1, 3 tasks -> 1 worktree, saves 2): 01, 02, 03 | blockers: none | Own overlaps: 0 | judgement: no written judgement yet
+    - group wave-3-group-1 (Wave 3, 3 tasks -> 1 worktree, saves 2): 05, 06, 07 | blockers: 04 | Own overlaps: 0 | judgement: no written judgement yet
+    - group crates (Wave 5, 2 tasks -> 1 worktree, saves 1): 10, 11 | blockers: 07, 09 | Own overlaps: 0 | judgement: no written judgement yet
+    isolated (8): 04 (no disjoint sibling in same wave/blocker bucket), 08 (no disjoint sibling in same wave/blocker bucket), 09 (no disjoint sibling in same wave/blocker bucket), 12 (no disjoint sibling in same wave/blocker bucket), 13 (no disjoint sibling in same wave/blocker bucket), 14 (no disjoint sibling in same wave/blocker bucket), 15 (no disjoint sibling in same wave/blocker bucket), 16 (Parallel: no)
+    no new worktree (1): 17 (Kind: report)
+  Serial chains sharing a resource:
+    - 01 -> 04 -> 06 -> 09 -> 10 -> 16 | shared: crates/horch-core/tests/skill_graph.rs (4 of 5 links), crates/horch/src/cmd/skillscmd.rs (3 of 5 links), crates/horch-core/src/skill_graph/mod.rs (2 of 5 links), 3 more paths
+    - 07 -> 10 -> 16 | shared: crates/horch-core/tests/skill_graph.rs (1 of 2 links), crates/horch/src/cmd/taskledger.rs (1 of 2 links), crates/horch/tests/ledger_cli.rs (1 of 2 links)
+    remedy: Break it down first, or put a contract in front of it, before the tasks that need it.
+    chains with no shared Own path: 5
+  Hotspots (3+ tasks):
+    - crates/horch-core/tests/skill_graph.rs: 5 tasks (04, 06, 09, 10, 16) | 5 owners; median per task: 5 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
+    - crates/horch/src/cmd/skillscmd.rs: 4 tasks (01, 04, 06, 09) | 4 owners; median per task: 7.5 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
+  Exclusive tasks:
+    - 16: Enable repository completeness test and publish Stage 3 combined gap report
+    remedy: Drop Parallel: no (parallel=0), or give the task a narrow Own list.
+  Unblocked Own overlaps:
+    none

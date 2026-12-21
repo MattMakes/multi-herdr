@@ -32,11 +32,19 @@ pub struct LandedWorktree {
     pub seq: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ConflictWithoutFiles {
+    pub run_id: String,
+    pub task_id: String,
+    pub own: BTreeSet<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct LedgerWindowStats {
     pub window_runs: usize,
     pub files: BTreeMap<String, LedgerFileHistory>,
     pub landed: Vec<LandedWorktree>,
+    pub conflicts_without_files: Vec<ConflictWithoutFiles>,
 }
 
 impl LedgerWindowStats {
@@ -65,9 +73,11 @@ pub fn load_project_window(
     let run_ids = newest_runs(conn, project_id, max_runs.clamp(1, MAX_HISTORY_RUNS))?;
     let mut files = BTreeMap::new();
     let mut landed = Vec::new();
+    let mut conflicts_without_files = Vec::new();
     for run_id in &run_ids {
         let run = RunWork::load(conn, run_id)?;
         run.count_into(&mut files);
+        conflicts_without_files.extend(run.conflicts_without_files(run_id));
         landed.extend(landed_worktrees(conn, run_id)?);
     }
     landed.sort_by(|a, b| (&a.landed_at, a.seq).cmp(&(&b.landed_at, b.seq)));
@@ -75,6 +85,7 @@ pub fn load_project_window(
         window_runs: run_ids.len(),
         files,
         landed,
+        conflicts_without_files,
     })
 }
 
@@ -167,6 +178,20 @@ impl RunWork {
         for path in owned {
             files.entry(path.clone()).or_default().past_runs += 1;
         }
+    }
+
+    fn conflicts_without_files<'a>(
+        &'a self,
+        run_id: &'a str,
+    ) -> impl Iterator<Item = ConflictWithoutFiles> + 'a {
+        self.tasks
+            .iter()
+            .filter(|(_, task)| task.conflict_files.as_ref().is_some_and(BTreeSet::is_empty))
+            .map(|(task_id, task)| ConflictWithoutFiles {
+                run_id: run_id.to_string(),
+                task_id: task_id.clone(),
+                own: task.own.clone(),
+            })
     }
 
     fn awaited_paths(&self, task: &WorkTask) -> BTreeSet<String> {
