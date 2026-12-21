@@ -9,11 +9,11 @@ use horch_core::taskledger::tasks::{self, ClaimOutcome, NewTask, Task};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{worktree_ops, Store};
 
-const RUN_BRANCH: &str = "fleet/r1";
-const GROUP: &str = "pair";
+pub(super) const RUN_BRANCH: &str = "fleet/r1";
+pub(super) const GROUP: &str = "pair";
 const NOTE: &str =
     "## What changes\n\nThe parser reads CSV.\n\n## Why\n\nUsers export CSV.\n\n## Gotchas\n\nnone\n";
-const CLEAN_TREE: &str = "! grep -rq BROKEN src";
+pub(super) const CLEAN_TREE: &str = "! grep -rq BROKEN src";
 const WORKING_STEPS: [StepName; 7] = [
     StepName::Check,
     StepName::CommentSweep,
@@ -24,7 +24,7 @@ const WORKING_STEPS: [StepName; 7] = [
     StepName::Cleanup,
 ];
 
-fn sh(dir: &Path, args: &[&str]) -> String {
+pub(super) fn sh(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .current_dir(dir)
         .args(args)
@@ -36,31 +36,31 @@ fn sh(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim_end().to_string()
 }
 
-fn write(dir: &Path, file: &str, text: &str) {
+pub(super) fn write(dir: &Path, file: &str, text: &str) {
     let path = dir.join(file);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
 }
 
-struct Member {
-    worker: String,
-    task: Task,
+pub(super) struct Member {
+    pub(super) worker: String,
+    pub(super) task: Task,
 }
 
-struct World {
-    top: PathBuf,
-    root: PathBuf,
-    store: Store,
-    run: Run,
-    tools: Tools,
+pub(super) struct World {
+    pub(super) top: PathBuf,
+    pub(super) root: PathBuf,
+    pub(super) store: Store,
+    pub(super) run: Run,
+    pub(super) tools: Tools,
     _dir: tempfile::TempDir,
 }
 
-fn world(steps: &[StepName]) -> World {
+pub(super) fn world(steps: &[StepName]) -> World {
     world_with(steps, None, &[("src/seed.rs", "pub fn seed() {}\n")])
 }
 
-fn world_with(steps: &[StepName], remote: Option<&str>, seed: &[(&str, &str)]) -> World {
+pub(super) fn world_with(steps: &[StepName], remote: Option<&str>, seed: &[(&str, &str)]) -> World {
     let dir = tempfile::tempdir().unwrap();
     let top = dir.path().canonicalize().unwrap();
     let root = top.join("repo");
@@ -115,7 +115,7 @@ fn world_with(steps: &[StepName], remote: Option<&str>, seed: &[(&str, &str)]) -
     }
 }
 
-fn grouped(own: &str, check: &str) -> NewTask {
+pub(super) fn grouped(own: &str, check: &str) -> NewTask {
     let mut task = NewTask::work("feature", "t.md", "dev");
     task.worktree_group = Some(GROUP.into());
     task.own = vec![own.into()];
@@ -125,11 +125,11 @@ fn grouped(own: &str, check: &str) -> NewTask {
 }
 
 impl World {
-    fn add(&self, task: &NewTask) -> Task {
+    pub(super) fn add(&self, task: &NewTask) -> Task {
         tasks::add(self.store.conn(), &self.run, task, Actor::Orchestrator).unwrap()
     }
 
-    fn join(&mut self) -> Member {
+    pub(super) fn claim(&mut self) -> Member {
         let new = NewWorker {
             run_id: self.run.run_id.clone(),
             persona: "dev".into(),
@@ -143,29 +143,34 @@ impl World {
         let ClaimOutcome::Claimed(claimed) = claimed else {
             panic!("no startable task for {worker}");
         };
-        worktree_ops::create(
-            &mut self.store,
-            &self.tools.git,
-            &worker,
-            GROUP,
-            None,
-            false,
-            None,
-        )
-        .unwrap();
         Member {
             worker,
             task: claimed.task,
         }
     }
 
-    fn pair(&mut self, check: &str) -> (Member, Member) {
+    pub(super) fn join(&mut self) -> Member {
+        let member = self.claim();
+        worktree_ops::create(
+            &mut self.store,
+            &Git::new("git"),
+            &member.worker,
+            GROUP,
+            None,
+            false,
+            None,
+        )
+        .unwrap();
+        member
+    }
+
+    pub(super) fn pair(&mut self, check: &str) -> (Member, Member) {
         self.add(&grouped("src/a.rs", check));
         self.add(&grouped("src/b.rs", check));
         (self.join(), self.join())
     }
 
-    fn shared(&self) -> PathBuf {
+    pub(super) fn shared(&self) -> PathBuf {
         self.root.join(".worktrees/G-pair")
     }
 
@@ -181,7 +186,7 @@ impl World {
         sh(&dir, &["rev-parse", "HEAD"])
     }
 
-    fn commit(&self, by: &Member, file: &str, text: &str) -> String {
+    pub(super) fn commit(&self, by: &Member, file: &str, text: &str) -> String {
         let sha = self.commit_by_hand(&[(file, text)]);
         self.store
             .conn()
@@ -193,7 +198,7 @@ impl World {
         sha
     }
 
-    fn finish(&mut self, member: &Member) -> FinishReport {
+    pub(super) fn finish(&mut self, member: &Member) -> FinishReport {
         finish::finish(&mut self.store, &self.tools, &member.worker).unwrap()
     }
 
@@ -211,30 +216,30 @@ impl World {
         group::land_group(&mut self.store, &self.tools, &self.run.run_id, GROUP)
     }
 
-    fn cancel(&self, member: &Member) {
+    pub(super) fn cancel(&self, member: &Member) {
         let task = self.task(member);
         tasks::cancel(self.store.conn(), &task, "not needed").unwrap();
     }
 
-    fn task(&self, member: &Member) -> Task {
+    pub(super) fn task(&self, member: &Member) -> Task {
         tasks::get(self.store.conn(), &member.task.task_id).unwrap()
     }
 
-    fn member_status(&self, member: &Member) -> String {
+    pub(super) fn member_status(&self, member: &Member) -> String {
         self.text(
             "SELECT member_status FROM worktree_group_tasks WHERE task_id = ?1",
             &member.task.task_id,
         )
     }
 
-    fn changed_files(&self, member: &Member) -> String {
+    pub(super) fn changed_files(&self, member: &Member) -> String {
         self.text(
             "SELECT group_concat(path) FROM task_changed_files WHERE task_id = ?1",
             &member.task.task_id,
         )
     }
 
-    fn text(&self, sql: &str, id: &str) -> String {
+    pub(super) fn text(&self, sql: &str, id: &str) -> String {
         self.store
             .conn()
             .query_row(sql, [id], |r| r.get(0))
@@ -249,7 +254,7 @@ impl World {
             .collect()
     }
 
-    fn on_run_branch(&self) -> Vec<String> {
+    pub(super) fn on_run_branch(&self) -> Vec<String> {
         let range = format!("main..{RUN_BRANCH}");
         let out = sh(&self.root, &["log", "--name-only", "--format=", &range]);
         let mut files: Vec<String> = out.lines().map(str::to_string).collect();
@@ -257,12 +262,12 @@ impl World {
         files
     }
 
-    fn registered_worktrees(&self) -> usize {
+    pub(super) fn registered_worktrees(&self) -> usize {
         sh(&self.root, &["worktree", "list"]).lines().count()
     }
 }
 
-fn statuses(report: &FinishReport) -> Vec<(&str, &str)> {
+pub(super) fn statuses(report: &FinishReport) -> Vec<(&str, &str)> {
     report
         .steps
         .iter()
@@ -270,7 +275,7 @@ fn statuses(report: &FinishReport) -> Vec<(&str, &str)> {
         .collect()
 }
 
-fn note<'a>(report: &'a FinishReport, step: &str) -> &'a str {
+pub(super) fn note<'a>(report: &'a FinishReport, step: &str) -> &'a str {
     let step = report.steps.iter().find(|s| s.name == step).unwrap();
     step.note.as_deref().unwrap_or_default()
 }
