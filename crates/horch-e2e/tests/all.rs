@@ -66,6 +66,8 @@ mod review;
 mod routing_provenance;
 #[path = "run_board_api.rs"]
 mod run_board_api;
+#[path = "run_facts_e2e.rs"]
+mod run_facts_e2e;
 #[path = "sandboxed_worktree.rs"]
 mod sandboxed_worktree;
 #[path = "scenario.rs"]
