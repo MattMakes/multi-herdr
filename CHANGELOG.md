@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- `horch telemetry` exits when it is stopped, also when the machine has no free
+  local port. Before, it could wait with no limit. The server of `horch review`
+  had the same defect.
+
 ## v0.7.11 - 2026-12-19
 
 - A restarted orchestrator gets its run and its notices back. A launch in a

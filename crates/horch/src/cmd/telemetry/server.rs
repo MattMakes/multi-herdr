@@ -1,4 +1,5 @@
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::io;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -28,6 +29,7 @@ const FIRST_PORT: u16 = 4690;
 const LAST_PORT: u16 = 4699;
 pub(crate) const CONNECTIONS: usize = 64;
 pub(crate) const IDLE: Duration = Duration::from_secs(30);
+const ACCEPT_PAUSE: Duration = Duration::from_millis(25);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerInfo {
@@ -83,7 +85,6 @@ pub fn respond(request: Request<'_>, reply: Reply) {
 pub struct Server {
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
-    addr: SocketAddr,
     file: PathBuf,
     url: String,
 }
@@ -97,7 +98,6 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        let _ = TcpStream::connect(self.addr);
         if let Some(accept) = self.accept.take() {
             let _ = accept.join();
         }
@@ -151,14 +151,15 @@ fn try_start(ctx: &RuntimeContext, live: Live, file: &Path, idle: Duration) -> R
     });
     let stop = Arc::new(AtomicBool::new(false));
     let url = ctx.info.url.clone();
-    let addr = listener.local_addr()?;
     let accept = {
         let stop = Arc::clone(&stop);
-        std::thread::spawn(move || accept(&listener, &ctx, &stop, idle))
+        let open = Arc::new(AtomicUsize::new(0));
+        spawn_accept(listener, Arc::clone(&stop), move |stream| {
+            admit(stream, &ctx, &stop, &open, idle);
+        })?
     };
     Ok(Server {
         accept: Some(accept),
-        addr,
         stop,
         file: file.to_path_buf(),
         url,
@@ -196,16 +197,26 @@ pub fn bind(ports: &[u16]) -> Result<(TcpListener, u16)> {
     Err(last)
 }
 
-fn accept(listener: &TcpListener, ctx: &Arc<Ctx>, stop: &Arc<AtomicBool>, idle: Duration) {
-    let open = Arc::new(AtomicUsize::new(0));
-    for stream in listener.incoming() {
-        if stop.load(Ordering::SeqCst) {
-            return;
+pub(crate) fn spawn_accept(
+    listener: TcpListener,
+    stop: Arc<AtomicBool>,
+    admit: impl Fn(TcpStream) + Send + 'static,
+) -> io::Result<JoinHandle<()>> {
+    listener.set_nonblocking(true)?;
+    Ok(std::thread::spawn(move || {
+        while !stop.load(Ordering::SeqCst) {
+            match accept_blocking_stream(&listener) {
+                Ok(stream) => admit(stream),
+                Err(_) => std::thread::sleep(ACCEPT_PAUSE),
+            }
         }
-        if let Ok(stream) = stream {
-            admit(stream, ctx, stop, &open, idle);
-        }
-    }
+    }))
+}
+
+fn accept_blocking_stream(listener: &TcpListener) -> io::Result<TcpStream> {
+    let (stream, _) = listener.accept()?;
+    stream.set_nonblocking(false)?;
+    Ok(stream)
 }
 
 pub(crate) struct Slot(Arc<AtomicUsize>);
