@@ -10,7 +10,8 @@ use crate::runtime::EnvSource;
 use crate::taskledger::finish::land::{self, Advance, Rebased};
 use crate::taskledger::finish::{self, WorktreeRow};
 use crate::taskledger::git::{Git, Stop};
-use crate::taskledger::model::{StepStatus, TaskStatus, WorktreeStatus};
+use crate::taskledger::group;
+use crate::taskledger::model::{FileMode, StepStatus, TaskStatus, WorktreeStatus};
 use crate::taskledger::runs::{self, Run};
 use crate::taskledger::sql_words::{TASKS_ENDED, WORKTREES_LANDED};
 use crate::taskledger::store::Store;
@@ -340,6 +341,20 @@ fn check_path(worktree: &Path, path: &str) -> Result<()> {
     Ok(())
 }
 
+fn plain_path(path: &str) -> Result<String> {
+    if path.contains(['*', '?']) {
+        bail!("the path {path:?} has a wildcard; name each file or folder");
+    }
+    let parts: Vec<&str> = path
+        .split('/')
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect();
+    if parts.is_empty() {
+        return Ok(".".into());
+    }
+    Ok(parts.join("/"))
+}
+
 fn resolved(path: &Path) -> Result<PathBuf> {
     let existing = path
         .ancestors()
@@ -364,6 +379,7 @@ struct Held<'a> {
     run: Run,
     task: Task,
     worktree: Option<WorktreeRow>,
+    shared_worktree: Option<WorktreeRow>,
 }
 
 impl Executor for LedgerExecutor {
@@ -411,6 +427,11 @@ impl<'a> Held<'a> {
         let task = tasks::get(store.conn(), &task_id)?;
         let run = runs::get(store.conn(), &task.run_id)?;
         let worktree = finish::worktree_of(store.conn(), &task_id)?;
+        let shared_worktree = if task.is_grouped_worktree() {
+            group::member_worktree_for_worker(store.conn(), &task_id)?
+        } else {
+            None
+        };
         Ok(Held {
             exec,
             store,
@@ -418,6 +439,7 @@ impl<'a> Held<'a> {
             run,
             task,
             worktree,
+            shared_worktree,
         })
     }
 
@@ -434,7 +456,7 @@ impl<'a> Held<'a> {
         Claim {
             owner: self.task.current_worker_id.clone(),
             status: self.task.status.clone(),
-            worktree: self.worktree.as_ref().map(|w| PathBuf::from(&w.path)),
+            worktree: self.workplace().map(|w| PathBuf::from(&w.path)),
         }
     }
 
@@ -449,6 +471,10 @@ impl<'a> Held<'a> {
             bail!("the task of this worker is in another attempt; stop work and end your turn");
         }
         Ok(())
+    }
+
+    fn workplace(&self) -> Option<&WorktreeRow> {
+        self.shared_worktree.as_ref().or(self.worktree.as_ref())
     }
 
     fn own(&self) -> Result<&WorktreeRow> {
@@ -506,18 +532,44 @@ impl<'a> Held<'a> {
         })
     }
 
-    fn commit(&self, git: &Git, message: &str, paths: &[String]) -> Result<Reply> {
-        let wt = self.own()?;
+    fn commit(&mut self, git: &Git, message: &str, paths: &[String]) -> Result<Reply> {
+        let wt = self.workplace().context("this task has no worktree")?;
         if wt.status != WorktreeStatus::Open.as_str() {
             bail!("the worktree {} is {}", wt.path, wt.status);
         }
         land::require_no_rebase(git, Path::new(&wt.path))?;
         land::require_recorded_branch(git, wt)?;
-        let commit = git.commit_paths(Path::new(&wt.path), message, paths)?;
+        let dir = Path::new(&wt.path);
+        let commit = if self.shared_worktree.is_some() {
+            self.commit_owned(git, dir, message, paths)?
+        } else {
+            git.commit_paths(dir, message, paths)?
+        };
+        let task_id = &self.task.task_id;
+        group::record_task_commit(&mut self.store, task_id, &self.worker_id, &commit)
+            .with_context(|| format!("commit {commit} exists, but the ledger did not record it"))?;
         Ok(Reply {
             commit: Some(commit),
             ..Reply::done()
         })
+    }
+
+    fn commit_owned(
+        &self,
+        git: &Git,
+        dir: &Path,
+        message: &str,
+        paths: &[String],
+    ) -> Result<String> {
+        let conn = self.store.conn();
+        let paths = paths
+            .iter()
+            .map(|p| plain_path(p))
+            .collect::<Result<Vec<_>>>()?;
+        let own = tasks::files(conn, &self.task.task_id, FileMode::Own)?;
+        group::require_owned(conn, &self.task, &own, &paths)?;
+        let evidence_root = &self.exec.evidence_root;
+        git.commit_paths_isolated(dir, evidence_root, &self.worker_id, message, &paths, &own)
     }
 
     fn rebase(&self, git: &Git) -> Result<Reply> {
