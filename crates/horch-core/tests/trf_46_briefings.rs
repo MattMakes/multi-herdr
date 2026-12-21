@@ -1,6 +1,6 @@
 use horch_core::compaction::policy::RowState;
 use horch_core::execution::SessionMode;
-use horch_core::prompts;
+use horch_core::prompts::{self, PromptContext};
 use horch_core::roster::Roster;
 
 fn roster() -> Roster {
@@ -8,11 +8,19 @@ fn roster() -> Roster {
 }
 
 fn orchestrators(r: &Roster) -> Vec<(String, String)> {
+    orchestrators_with(r, false)
+}
+
+fn orchestrators_with(r: &Roster, auto_merge: bool) -> Vec<(String, String)> {
+    let context = PromptContext {
+        auto_merge,
+        ..PromptContext::default()
+    };
     ["orchestrator", "orchestrator-codex"]
         .into_iter()
         .map(|name| {
             let t = r.require(name).unwrap();
-            let p = prompts::agent_prompt(r, t, "orchestrator").unwrap();
+            let p = prompts::agent_prompt_with_context(r, t, "orchestrator", &context).unwrap();
             (name.to_string(), p)
         })
         .collect()
@@ -150,6 +158,130 @@ fn the_orchestrator_texts_describe_the_heartbeat_and_the_absent_operator() {
             "End each turn with the counts: done, running, queued, not started.",
         ] {
             assert!(text.contains(want), "{name} does not say {want:?}");
+        }
+    }
+}
+
+fn section<'a>(text: &'a str, heading: &str) -> &'a str {
+    let start = text
+        .find(&format!("== {heading} ==\n"))
+        .unwrap_or_else(|| panic!("no section {heading:?}"));
+    let body = &text[start..];
+    body[2..].find("\n== ").map_or(body, |end| &body[..end + 2])
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+const OPERATOR_MERGES: [(&str, &str); 2] = [
+    (
+        "When the operator is absent",
+        "1. Open the run PR. You still do not merge it.\n",
+    ),
+    (
+        "Close the run",
+        "2. The operator merges the run PR. You do not merge it.\n",
+    ),
+];
+
+#[test]
+fn by_default_the_operator_merges_the_run_pr() {
+    for (name, text) in orchestrators_with(&roster(), false) {
+        for (heading, line) in OPERATOR_MERGES {
+            assert!(section(&text, heading).contains(line), "{name}: {heading}");
+        }
+        assert!(!text.contains("horch ledger run merge"), "{name}");
+    }
+}
+
+#[test]
+fn with_auto_merge_the_orchestrator_may_merge_after_a_green_gate() {
+    for (name, text) in orchestrators_with(&roster(), true) {
+        for (heading, line) in OPERATOR_MERGES {
+            let steps = section(&text, heading);
+            assert!(!steps.contains(line), "{name}: {heading}");
+            assert!(
+                one_line(steps).contains(
+                    "WARNING: a merge to main with a CHANGELOG.md line publishes a release."
+                ),
+                "{name}: {heading}"
+            );
+        }
+        let close = one_line(section(&text, "Close the run"));
+        let order = [
+            "the run is settled",
+            "horch ledger run gate passes on the PR tip",
+            "you may run horch ledger run merge",
+            "It checks 6 conditions",
+            "After the merge, run horch ledger run close.",
+        ]
+        .map(|step| {
+            close
+                .find(step)
+                .unwrap_or_else(|| panic!("{name}: {step:?}"))
+        });
+        assert!(order.is_sorted(), "{name}: {close}");
+    }
+}
+
+#[test]
+fn every_base_briefing_puts_long_content_in_a_file() {
+    let r = roster();
+    let workers = workers(&r);
+    for (name, text) in orchestrators(&r).iter().chain(&workers) {
+        let style = one_line(section(text, "Message style: Simplified Technical English"));
+        for want in [
+            "Put content longer than 1 line in a file",
+            "under ai_docs/plans/<slug>/ in the main checkout, or commit it when git tracks it",
+            "The message names the path.",
+        ] {
+            assert!(style.contains(want), "{name} does not say {want:?}");
+        }
+    }
+    for (name, text) in &workers {
+        assert!(
+            one_line(text).contains("horch ledger done \"<summary>\" --output <path>"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_orchestrator_records_every_operator_decision() {
+    for (name, text) in orchestrators(&roster()) {
+        let decisions = one_line(section(&text, "Decisions and verification"));
+        for want in [
+            "ai_docs/plans/<run-slug>/decisions.md",
+            "Record every operator decision",
+            "its reason, the date",
+            "also when the operator is present",
+        ] {
+            assert!(decisions.contains(want), "{name} does not say {want:?}");
+        }
+    }
+}
+
+#[test]
+fn the_orchestrator_leaves_startable_tasks_to_horch() {
+    for (name, text) in orchestrators(&roster()) {
+        let text = one_line(&text);
+        for want in [
+            "Do not spawn for a task that can start.",
+            "questions, failures, fallbacks, run controls and operator decisions",
+            "horch ledger auto-spawn pause --reason",
+            "horch ledger auto-spawn resume",
+            "horch ledger auto-spawn status",
+            "While automatic spawning is paused, run horch ledger plan-workers",
+        ] {
+            assert!(text.contains(want), "{name} does not say {want:?}");
+        }
+        for routine in [
+            "Spawn every worker that plan-workers names at once",
+            "run the spawn line it prints",
+            "Run the horch spawn line that horch ledger task prints. ",
+        ] {
+            assert!(!text.contains(routine), "{name} still says {routine:?}");
         }
     }
 }

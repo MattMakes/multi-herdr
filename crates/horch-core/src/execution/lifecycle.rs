@@ -649,6 +649,7 @@ impl<'a> PaneWorker<'a> {
                 )?,
                 host: &crate::project_notes::host_line(ctx.inherited.shell.as_deref()),
                 handoff: &handoff.to_string_lossy(),
+                auto_merge: false,
             },
         )?;
         Ok(add_broker_rules(ctx, brief, teammate, prompt))

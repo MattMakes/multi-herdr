@@ -44,9 +44,8 @@ pub fn worker_prompt(
         task,
         session,
         &PromptContext {
-            project_facts: "(No project facts recorded.)",
             host: &host,
-            handoff: HANDOFF_ENV_TEXT,
+            ..PromptContext::default()
         },
     )
 }
@@ -57,6 +56,18 @@ pub struct PromptContext<'a> {
     pub project_facts: &'a str,
     pub host: &'a str,
     pub handoff: &'a str,
+    pub auto_merge: bool,
+}
+
+impl Default for PromptContext<'_> {
+    fn default() -> Self {
+        Self {
+            project_facts: "(No project facts recorded.)",
+            host: "",
+            handoff: HANDOFF_ENV_TEXT,
+            auto_merge: false,
+        }
+    }
 }
 
 pub fn worker_prompt_with_context(
@@ -69,7 +80,7 @@ pub fn worker_prompt_with_context(
 ) -> Result<String> {
     let base_name = match &teammate.base {
         Some(b) => b.as_str(),
-        None => return agent_prompt(roster, teammate, role),
+        None => return agent_prompt_with_context(roster, teammate, role, context),
     };
     let base = roster.require_base(base_name)?;
 
@@ -88,6 +99,7 @@ pub fn worker_prompt_with_context(
     vars.insert("roster", roster_lines.as_str());
     let writers = idea_writers(roster);
     vars.insert("idea_writers", writers.as_str());
+    vars.extend(merge_steps(context.auto_merge));
 
     let mut out = render(&base.body, &vars)?;
 
@@ -183,6 +195,15 @@ fn append_required_block(
 }
 
 pub fn agent_prompt(roster: &Roster, teammate: &Teammate, role: &str) -> Result<String> {
+    agent_prompt_with_context(roster, teammate, role, &PromptContext::default())
+}
+
+pub fn agent_prompt_with_context(
+    roster: &Roster,
+    teammate: &Teammate,
+    role: &str,
+    context: &PromptContext,
+) -> Result<String> {
     let roster_lines = roster.roster_lines();
     let writers = idea_writers(roster);
     let mut vars = BTreeMap::from([
@@ -190,6 +211,7 @@ pub fn agent_prompt(roster: &Roster, teammate: &Teammate, role: &str) -> Result<
         ("roster", roster_lines.as_str()),
         ("idea_writers", writers.as_str()),
     ]);
+    vars.extend(merge_steps(context.auto_merge));
     let Some(base_name) = teammate.base.as_deref() else {
         return render(&teammate.persona, &vars);
     };
@@ -197,6 +219,39 @@ pub fn agent_prompt(roster: &Roster, teammate: &Teammate, role: &str) -> Result<
     vars.insert("persona", teammate.persona.as_str());
     render(&base.body, &vars)
 }
+
+fn merge_steps(auto_merge: bool) -> [(&'static str, &'static str); 2] {
+    if auto_merge {
+        [
+            ("absent_merge", AUTO_MERGE_WHEN_ABSENT),
+            ("close_merge", AUTO_MERGE_AT_CLOSE),
+        ]
+    } else {
+        [
+            (
+                "absent_merge",
+                "Open the run PR. You still do not merge it.",
+            ),
+            (
+                "close_merge",
+                "The operator merges the run PR. You do not merge it.",
+            ),
+        ]
+    }
+}
+
+const AUTO_MERGE_WHEN_ABSENT: &str = r#"Open the run PR. The operator turned auto-merge on, so you may merge it as
+   step 2 of "Close the run" says. WARNING: a merge to main with a
+   CHANGELOG.md line publishes a release."#;
+
+const AUTO_MERGE_AT_CLOSE: &str = r#"The operator turned auto-merge on for this fleet. WARNING: a merge to main
+   with a CHANGELOG.md line publishes a release. When the run is settled and
+   horch ledger run gate passes on the PR tip, you may run
+   horch ledger run merge. It checks 6 conditions and merges the run PR only
+   when all 6 hold. When it names a condition that fails, fix the cause and
+   run it again. Never merge the PR in another way. After the merge, run
+   horch ledger run close. When horch ledger run merge says that auto-merge is
+   off for the run, the operator merges the run PR."#;
 
 fn idea_writers(roster: &Roster) -> String {
     ["spec-writer", "ticket-writer"]

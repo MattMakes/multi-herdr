@@ -836,8 +836,7 @@ impl Roster {
                 &crate::execution::SessionMode::Fresh(None),
                 &crate::prompts::PromptContext {
                     project_facts: "",
-                    host: "",
-                    handoff: crate::prompts::HANDOFF_ENV_TEXT,
+                    ..crate::prompts::PromptContext::default()
                 },
             )
         } else {

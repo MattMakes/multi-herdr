@@ -1094,7 +1094,7 @@ pub fn pane_launch(
         }
     }
     let handoff = respawn_handoff(ctx, mailbox.workspace_id())?;
-    let prompt = briefing_for(kind, &roster, &teammate, role, &handoff)?;
+    let prompt = briefing_for(ctx, kind, &roster, &teammate, role, &handoff)?;
     let exec_rules = exec_rules_for(kind, &roster);
     let (session, workdir) = session_for(&identity, ctx)?;
     let first_message = if identity.resume { "" } else { prompt.as_str() };
@@ -1207,16 +1207,21 @@ fn record_orchestrator_harness(
 }
 
 fn briefing_for(
+    ctx: &RuntimeContext,
     kind: PaneKind,
     roster: &Roster,
     teammate: &Teammate,
     role: &str,
     handoff: &Path,
 ) -> Result<String> {
+    let context = prompts::PromptContext {
+        auto_merge: ctx.settings.auto_merge,
+        ..prompts::PromptContext::default()
+    };
+    let mut briefing = prompts::agent_prompt_with_context(roster, teammate, role, &context)?;
     if !kind.is_fleet() {
-        return prompts::agent_prompt(roster, teammate, role);
+        return Ok(briefing);
     }
-    let mut briefing = prompts::agent_prompt(roster, teammate, role)?;
     if let Some(profile) = verify_from_env()? {
         briefing = format!("{}\n\n{}", briefing.trim_end(), verify_briefing(profile));
     }
@@ -1766,6 +1771,31 @@ mod tests {
                 ("HORCH_MERGE_METHOD".to_string(), "rebase".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn the_orchestrator_briefing_follows_the_auto_merge_variable_of_its_pane() {
+        let briefing = |env: horch_core::runtime::MapEnv| {
+            let ctx = RuntimeContext::from_env(&env).unwrap();
+            let roster = Roster::builtin().unwrap();
+            let teammate = roster.require("orchestrator").unwrap();
+            let kind = PaneKind::FleetOrchestrator;
+            briefing_for(
+                &ctx,
+                kind,
+                &roster,
+                teammate,
+                "orchestrator",
+                Path::new("/h.md"),
+            )
+            .unwrap()
+        };
+        let off = briefing(horch_core::runtime::MapEnv::new("/"));
+        assert!(off.contains("You do not merge it."), "{off}");
+        assert!(!off.contains("horch ledger run merge"), "{off}");
+        let on = briefing(horch_core::runtime::MapEnv::new("/").with("HORCH_AUTO_MERGE", "1"));
+        assert!(!on.contains("You do not merge it."), "{on}");
+        assert!(on.contains("horch ledger run merge"), "{on}");
     }
 
     #[test]

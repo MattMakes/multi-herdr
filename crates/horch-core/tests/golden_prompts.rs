@@ -259,7 +259,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                code_standard_task_skills_block(state_root_handoff_worker_block(skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                run_facts_blocks(code_standard_task_skills_block(state_root_handoff_worker_block(skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}{skills_path}"))
                     .replace(
                         lifecycle_end,
@@ -269,7 +269,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))))), name),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))))), name), RUN_FACTS_WORKER),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -687,7 +687,10 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
         )),
     ));
     assert_eq!(
-        writer_models_from_the_roster_block(expected, &r),
+        run_facts_blocks(
+            writer_models_from_the_roster_block(expected, &r),
+            RUN_FACTS_ORCHESTRATOR
+        ),
         got,
         "the orchestrator briefing changed outside the named sanctioned blocks"
     );
@@ -2254,9 +2257,8 @@ fn the_report_worker_briefing_matches_its_golden() {
         "Read brief ~/.local/state/skill-intake/clean/x/brief.md",
         &SessionMode::Fresh(None),
         &prompts::PromptContext {
-            project_facts: "(No project facts recorded.)",
             host: "test-host",
-            handoff: prompts::HANDOFF_ENV_TEXT,
+            ..prompts::PromptContext::default()
         },
     )
     .unwrap();
@@ -2658,4 +2660,277 @@ fn the_codex_orchestrator_may_run_teammates_search_and_a_worker_may_not() {
             .any(|rule| rule.pattern.contains("\"teammates\"")),
         "a worker gets no teammates rule"
     );
+}
+
+const RUN_FACTS_ORCHESTRATOR: &[(&str, &str, &str)] = &[
+    (
+        "long content pasted into a message has no file that outlives the message",
+        r###"- Put a warning before the action it applies to.
+"###,
+        r###"- Put a warning before the action it applies to.
+- Put content longer than 1 line in a file: findings, a report, a table, a
+  contract or a rule of several lines. Write the file under
+  ai_docs/plans/<slug>/ in the main checkout, or commit it when git tracks
+  it. The message names the path.
+"###,
+    ),
+    (
+        "a decision made while the operator is present was left only in the transcript",
+        r###"Record each operator decision, its reason, and rejected options when decided.
+"###,
+        r###"Record every operator decision there at once, also when the operator is
+present: the decision, its reason, the date and the rejected options.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"the work down, then spawn exactly the workers each piece needs and shut them
+down as they finish. Never spawn a worker before you know what it is for.
+"###,
+        r###"the work down and queue it as tasks. When a task can start, horch spawns its
+worker. Never queue a task before you know what it is for.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"  solo-<title>. Run the horch spawn line that horch ledger task prints.
+"###,
+        r###"  solo-<title>. Run the horch spawn line that horch ledger task prints only
+  while automatic spawning is paused.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"- horch ledger plan-workers - then spawn exactly that many workers of each
+  persona: horch spawn <persona>. Each worker claims its task.
+"###,
+        r###"- When a task can start, horch spawns its worker within the limits for load,
+  pool pace and usage. The worker claims its task. Do not spawn for a task
+  that can start. Your work is questions, failures, fallbacks, run controls
+  and operator decisions.
+- While automatic spawning is paused, run horch ledger plan-workers. Then
+  spawn exactly that many workers of each persona: horch spawn <persona>.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"- A worker that died is replaced with: horch spawn <persona> --replaces
+  <worker>. Its replacement gets the earlier transcript and worktree.
+"###,
+        r###"- When a worker dies and its task can start again, horch spawns the next
+  worker. While automatic spawning is paused, run horch spawn <persona>
+  --replaces <worker>. The next worker gets the earlier transcript and
+  worktree.
+"###,
+    ),
+    (
+        "while the run is not paused, horch sends no wake for a startable task",
+        r###"  worker stalls or dies, when tasks can start, when reviews are in, and
+  when the run is settled. Do not poll.
+"###,
+        r###"  worker stalls or dies, when a task gets no worker and needs your decision,
+  when reviews are in, and when the run is settled. Do not poll.
+"###,
+    ),
+    (
+        "a startable task in the heartbeat has a recorded reason why it gets no worker",
+        r###"  - startable T-<n>: run horch ledger plan-workers and spawn what it names.
+"###,
+        r###"  - startable T-<n>: run horch ledger auto-spawn status. It names the reason.
+    Wait for a load, pace or usage limit to clear. Do not spawn past it. When
+    spawning is paused, resume it, or spawn what horch ledger plan-workers
+    names.
+"###,
+    ),
+    (
+        "a fallback is a decision that automatic spawning leaves to the orchestrator",
+        r###"- horch ledger fallback T-<n> "<reason>" - let the fallback persona claim.
+"###,
+        r###"- horch ledger fallback T-<n> "<reason>" - let the fallback persona claim.
+  Decide it when a [horch] NOTE: line says that the pools of the persona are
+  exhausted.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"   ai_docs/reflections/<slug>/retro.md." Queue it for staff-engineer with
+   --check none, and run the spawn line.
+"###,
+        r###"   ai_docs/reflections/<slug>/retro.md." Queue it for staff-engineer with
+   --check none.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"5. Spawn every worker that plan-workers names at once. Do not spawn 1 at a
+   time.
+"###,
+        r###"5. End your turn. When a task can start, horch spawns its worker.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"8. Stop spawning when the remaining work does not justify another worker.
+"###,
+        r###"8. Stop queueing when the remaining work does not justify another task.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"   --persona spec-writer --file ai_docs/plans/<slug>/brief.md --check none.
+   Then run the spawn line it prints.
+"###,
+        r###"   --persona spec-writer --file ai_docs/plans/<slug>/brief.md --check none.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"   tickets <slug>" --persona ticket-writer --file <that brief> --check
+   none, and run the spawn line it prints.
+"###,
+        r###"   tickets <slug>" --persona ticket-writer --file <that brief> --check
+   none.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"   horch ledger add-map docs/tickets/<slug>/MAP.md. Then run horch ledger
+   plan-workers and spawn what it names. The ledger starts each ticket when
+   its blockers are done, and serializes tickets whose Own paths overlap.
+"###,
+        r###"   horch ledger add-map docs/tickets/<slug>/MAP.md. Then end your turn. A
+   ticket can start when its blockers are done, and horch spawns its worker.
+   The ledger serializes tickets whose Own paths overlap.
+"###,
+    ),
+    (
+        "the writer brief no longer has a spawn line to run again",
+        r###"sign-in error, run horch quota --refresh, then run the same spawn line again.
+"###,
+        r###"sign-in error, run horch quota --refresh. Then run horch ledger hold T-<n>
+"<reason>" and horch ledger requeue T-<n> "<reason>": a new writer starts.
+"###,
+    ),
+    (
+        "the orchestrator needs 1 run-wide control over automatic spawning",
+        r###"- horch ledger set-check T-<n> "<cmd>"|none --reason "<why>" replaces a
+"###,
+        r###"- horch ledger auto-spawn pause --reason "<why>" stops automatic spawning for
+  the whole run, for example while you re-plan or handle an incident. It
+  changes no task and stops no worker. Start it again with
+  horch ledger auto-spawn resume. horch ledger auto-spawn status shows the
+  pause, and each task that gets no worker with the reason.
+- horch ledger set-check T-<n> "<cmd>"|none --reason "<why>" replaces a
+"###,
+    ),
+    (
+        "horch spawn stays available for a manual override",
+        r###"== Spawning workers ==
+"###,
+        r###"== Spawning workers ==
+Spawn by hand only while automatic spawning is paused, or to resume an old
+session:
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"  get a startable wake. Run the spawn line it names. The next claim prints
+  "PRIOR WORK: read <path> first".
+"###,
+        r###"  get a startable wake. Run the spawn line it names only while automatic
+  spawning is paused. The next claim prints "PRIOR WORK: read <path> first".
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"   again first with its worktree. Run the spawn line of the startable wake.
+"###,
+        r###"   again first with its worktree. Run the spawn line of the startable wake
+   only while automatic spawning is paused.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"  and the grid. If you need more hands, spawn another worker.
+"###,
+        r###"  and the grid. If you need more hands, queue another task.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"closes its pane. Start a new worker for each task. A worker that continues
+earlier work gets that knowledge from its ticket or from a handoff file.
+"###,
+        r###"closes its pane. Each task gets a new worker. A worker that continues
+earlier work gets that knowledge from its ticket or from a handoff file.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"Run horch quota before you spawn a batch of workers. It"###,
+        r###"Run horch quota before you queue a batch of tasks. It"###,
+    ),
+];
+
+const RUN_FACTS_WORKER: &[(&str, &str, &str)] = &[(
+    "long content pasted into a message has no file that outlives the message",
+    r###"- Put a warning before the action it applies to.
+"###,
+    r###"- Put a warning before the action it applies to.
+- Put content longer than 1 line in a file: findings, a report, a table, a
+  contract or a rule of several lines. Write the file under
+  ai_docs/plans/<slug>/ in the main checkout, or commit it when git tracks
+  it. The message names the path.
+  For a deliverable outside a worktree, run horch ledger done "<summary>"
+  --output <path>. horch records that file on your task.
+"###,
+)];
+
+fn run_facts_blocks(mut expected: String, blocks: &[(&str, &str, &str)]) -> String {
+    for (reason, old, new) in blocks {
+        assert_eq!(expected.matches(old).count(), 1, "{reason}: {old}");
+        expected = expected.replace(old, new);
+    }
+    expected
+}
+
+const AUTO_MERGE_ORCHESTRATOR: &[(&str, &str, &str)] = &[
+    (
+        "an operator who started the fleet with --auto-merge does not have to be present to merge",
+        "1. Open the run PR. You still do not merge it.\n",
+        r###"1. Open the run PR. The operator turned auto-merge on, so you may merge it as
+   step 2 of "Close the run" says. WARNING: a merge to main with a
+   CHANGELOG.md line publishes a release.
+"###,
+    ),
+    (
+        "horch checks the 6 merge conditions, so the orchestrator never judges them",
+        "2. The operator merges the run PR. You do not merge it.\n",
+        r###"2. The operator turned auto-merge on for this fleet. WARNING: a merge to main
+   with a CHANGELOG.md line publishes a release. When the run is settled and
+   horch ledger run gate passes on the PR tip, you may run
+   horch ledger run merge. It checks 6 conditions and merges the run PR only
+   when all 6 hold. When it names a condition that fails, fix the cause and
+   run it again. Never merge the PR in another way. After the merge, run
+   horch ledger run close. When horch ledger run merge says that auto-merge is
+   off for the run, the operator merges the run PR.
+"###,
+    ),
+];
+
+#[test]
+fn an_auto_merge_orchestrator_briefing_changes_only_the_2_merge_steps() {
+    let r = roster();
+    let auto_merge = prompts::PromptContext {
+        auto_merge: true,
+        ..prompts::PromptContext::default()
+    };
+    for (name, default) in orchestrator_briefings() {
+        let t = r.require(name).unwrap();
+        assert_eq!(
+            run_facts_blocks(default, AUTO_MERGE_ORCHESTRATOR),
+            prompts::agent_prompt_with_context(&r, t, "orchestrator", &auto_merge).unwrap(),
+            "{name}"
+        );
+    }
 }
