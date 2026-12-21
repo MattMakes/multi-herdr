@@ -10,7 +10,7 @@ use super::{
     Tools, WorktreeRow, WORKTREE_COLUMNS,
 };
 use crate::fsx::{DirLock, DirLockGuard, FsxError};
-use crate::taskledger::git::Git;
+use crate::taskledger::git::{is_covered, Git};
 use crate::taskledger::model::{
     Actor, EventKind, FileMode, GroupMemberStatus, StepName, StepStatus, TaskStatus,
 };
@@ -328,7 +328,7 @@ impl GroupMember {
     }
 
     fn covers(&self, commit: &BranchCommit) -> bool {
-        self.membership.is_some() && commit.paths.iter().all(|p| is_inside(p, &self.own))
+        self.membership.is_some() && commit.paths.iter().all(|p| is_covered(p, &self.own))
     }
 }
 
@@ -336,16 +336,6 @@ fn is_ready(task: &Task, membership: Option<&Membership>) -> bool {
     task.status == TaskStatus::Landing.as_str()
         && task.current_worker_id.is_none()
         && membership.is_some_and(|m| m.is(GroupMemberStatus::Ready))
-}
-
-fn is_inside(path: &str, listed: &[String]) -> bool {
-    listed.iter().any(|entry| {
-        let entry = entry.trim_end_matches('/');
-        path == entry
-            || path
-                .strip_prefix(entry)
-                .is_some_and(|rest| rest.starts_with('/'))
-    })
 }
 
 struct BranchCommit {
@@ -508,7 +498,7 @@ impl MemberWork {
                 siblings.push(format!("{} ({})", commit.sha, sibling.short()));
                 continue;
             }
-            let is_allowed = |p: &String| is_inside(p, &own) && !is_inside(p, &do_not_touch);
+            let is_allowed = |p: &String| is_covered(p, &own) && !is_covered(p, &do_not_touch);
             if let Some(path) = commit.paths.iter().find(|p| !is_allowed(p)) {
                 outside.push((commit.sha.clone(), path.clone()));
             }
