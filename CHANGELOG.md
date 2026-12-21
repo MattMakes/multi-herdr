@@ -31,6 +31,38 @@
   runs of the project.
 - `horch telemetry open --run <slug>` opens the Run Board of a run.
   `--mode checkin|triage|plan` and `--board verdict|map` pick the screen.
+- horch now spawns the worker for each task that can start. It spawns none
+  when the usage pool is at its limit or ahead of its pace, or when the
+  machine load is too high. `auto_spawn_max_workers`,
+  `auto_spawn_max_load_factor` and `auto_spawn_max_pace` in `policy.json` set
+  the limits. `horch ledger auto-spawn pause|resume|status` stops, restarts or
+  reads it for a run, and each spawn and each refusal is recorded.
+- New opt-in: `horch fleet --auto-merge` lets the orchestrator merge the pull
+  request of a run with `horch ledger run merge`. It merges only when the run
+  gate and CI are green, the pull request is mergeable, and no question, held
+  task or unanswered Important review finding is open. `--merge-method
+  squash|merge|rebase` picks the method, and `--dry-run` only checks. It is
+  off by default. WARNING: a merge to `main` with a `CHANGELOG.md` line
+  publishes a release.
+- The task ledger keeps the whole trail of a run: every message, question and
+  answer of its agents, with the full text. Handoffs, long messages, spawn
+  briefs, tickets, reports and `horch review` verdicts are copied to
+  `~/.horch/evidence/`, so they outlive the worktree and the session.
+- `horch ledger facts --records [--json]` prints the recorded facts of a run:
+  the time in each of 6 run states, why each task waited, the files in each
+  landing conflict, the files each task changed in its own commits,
+  compactions, model substitutions and replaced tasks (`--supersedes`). It
+  also lists the skill and teammate searches and what was loaded or spawned
+  from them. A search keeps a hash of the query, never its text. A run
+  without a record says `not recorded`.
+- A task with `--check none` that makes no commit finishes as `done`. Before,
+  it stopped as `held: unlanded`. `horch ledger done "<summary>" --output
+  <path>` records the file that it made, and ignored files under `ai_docs/`
+  are kept when its worktree is removed.
+- When `HORCH_LEDGER_DB` moves the ledger and the state folder is still the
+  default one, horch treats the ledger as a copy: it starts no watchdog and
+  spawns no worker. If you moved your ledger for good, set `HORCH_STATE_DIR`
+  to another folder too.
 - The `retro` skill reads its evidence from `horch ledger facts` and links each
   finding to its Run Board screen. The orchestrator gives the operator the
   Triage URL of the run.
