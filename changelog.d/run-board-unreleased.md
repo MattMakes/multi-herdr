@@ -61,15 +61,3 @@
   finding to its Run Board screen. The orchestrator gives the operator the
   Triage URL of the run.
 - New clean-room skill `ui-refine`, named by `designer`. Written clean-room with `skill-intake`; specs in `docs/cleanroom/ui-refine/`.
-- Fix: `spec-writer`, `ticket-writer` and `audio-reviewer` run on Gemini Neon
-  (`gemini-4-neon-medium`, `gemini-4-neon-high`). They asked for
-  `gemini-4-argon`, which agy no longer lists, so agy ran its own default and
-  horch named the wrong model. horch now checks an agy model id against
-  `agy models` before the launch: an unlisted id runs on the teammate's
-  fallback (`SUBSTITUTED:`) or is `REFUSED:`. The orchestrator briefing takes
-  the writers' model, pool and fallback from the roster. `horch cost` prices
-  Neon.
-- Fix: `antigravity` runs on Gemini Hydrogen (`gemini-4-hydrogen-medium`).
-  agy no longer lists `gemini-3.8-flash`, so horch refused the teammate.
-  `horch cost` prices Hydrogen at $1.50 input, $7.50 output and $0.075
-  cached per 1M tokens (aistudio.google.com/docs/pricing, read 2026-12-19).
