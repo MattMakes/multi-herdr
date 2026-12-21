@@ -146,7 +146,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 ## Verification
 
 - The gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`. It runs `scripts/phase-gate.sh` and prints `GATE GREEN`. `docs/testing-and-gates.md` explains each step and each failure
-- CI (`.github/workflows/ci.yml`), on a pull request and on a push to `main`: `cargo test --workspace --locked` on Linux and macOS, the comment lint, the dead-code check and `scripts/script-tests.sh` (every test suite that is not Rust; a slow one only when its files change), `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, and a Windows build
+- CI (`.github/workflows/ci.yml`), on a pull request and on a push to `main`: the unit and the integration tests of the workspace as 2 parallel jobs on Linux and on macOS, the comment lint, the dead-code check and `scripts/script-tests.sh` (every test suite that is not Rust; a slow one only when its files change), `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, and a Windows build
 - Roster: `just teammates-check`
 - Mutation tests, outside the gate and CI: `just mutants`. It needs `cargo-mutants`, runs 1 pass per file of `.cargo/mutants.toml` and writes its reports to `target/mutants/`. `docs/specs/mutation-tests.md` section 4 has the limits of the tool
 

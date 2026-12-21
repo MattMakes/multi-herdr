@@ -69,10 +69,12 @@ CI runs the script as 3 parallel jobs: `scripts/script-tests.sh skill-intake`,
 
 ## Optimisation level in CI
 
-The CI `test` job sets `CARGO_PROFILE_DEV_OPT_LEVEL=1`. Many tests start the
-debug `horch` binary, which is limited by the CPU. On 2026-12-21 the
-`run_board_api` tests used 192 s of CPU at level 0 and 51 s at level 1.
-Debug assertions and overflow checks stay on.
+The CI `test` job has 2 parts for each OS. `integration` runs the `tests/`
+targets with `CARGO_PROFILE_DEV_OPT_LEVEL=1`. Those tests start the debug
+`horch` binary many times and wait for the CPU: on 2026-12-21 the
+`run_board_api` tests used 192 s of CPU at level 0 and 51 s at level 1. `unit`
+runs the unit and doc tests at level 0, because they gain less than the
+optimised compile costs. Debug assertions and overflow checks stay on in both.
 
 Only a push to `main` saves the build cache. Every pull request restores it.
 
