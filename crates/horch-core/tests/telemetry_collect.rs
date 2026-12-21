@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use common::*;
 use horch_core::clock;
 use horch_core::telemetry::collect::{self, Collector, Probing, Snapshot, QUIET_RECENT_IDS};
+use horch_core::telemetry::hooks::{self, Hints, HookHarness};
+use horch_core::telemetry::lock::{self, LockInfo};
 use horch_core::telemetry::store;
 use horch_core::telemetry::Event;
 
@@ -913,4 +915,223 @@ fn transcript_skill_loads_are_read_through_the_cost_reader_and_cached_by_stamp()
         cache.refresh(&w.loc, &[]).is_empty(),
         "a gone record drops its loads"
     );
+}
+
+fn hook_prompt(state: &std::path::Path, session: &str, when: chrono::DateTime<chrono::Utc>) {
+    let payload = serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": session});
+    let bytes = serde_json::to_vec(&payload).unwrap();
+    hooks::record(
+        state,
+        HookHarness::Claude,
+        None,
+        &bytes,
+        &Hints::default(),
+        when,
+    )
+    .unwrap();
+}
+
+fn shared_hook_sessions(c: &Collector) -> Vec<String> {
+    let shared = c.shared();
+    let shared = shared.read().unwrap();
+    shared.hooks.iter().map(|e| e.session_id.clone()).collect()
+}
+
+#[test]
+fn the_collector_tails_hook_events_into_the_shared_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    hook_prompt(&state, "s-1", now() - chrono::Duration::hours(1));
+    let mut c = Collector::open_at(&state, locations(tmp.path()), Probing::Never, now()).unwrap();
+    c.tick(now()).unwrap();
+    assert_eq!(shared_hook_sessions(&c), ["s-1"]);
+    hook_prompt(&state, "s-2", now());
+    c.tick(now() + chrono::Duration::seconds(2)).unwrap();
+    assert_eq!(shared_hook_sessions(&c), ["s-1", "s-2"]);
+}
+
+fn this_process() -> LockInfo {
+    let pid = std::process::id();
+    LockInfo {
+        pid,
+        pid_start: horch_core::procid::start_time(pid),
+        ..LockInfo::default()
+    }
+}
+
+fn telemetry_files(state: &std::path::Path) -> BTreeSet<String> {
+    std::fs::read_dir(horch_core::telemetry::dir(state))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("hooks-") || n.starts_with("journal-summaries-"))
+        .collect()
+}
+
+#[test]
+fn the_lock_holder_prunes_hook_and_summary_months_at_start_and_once_per_utc_day() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let dir = horch_core::telemetry::dir(&state);
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = ["hooks-2025-07.jsonl", "journal-summaries-2025-07.jsonl"];
+    let kept = ["hooks-2025-08.jsonl", "journal-summaries-2025-08.jsonl"];
+    for name in old.iter().chain(&kept) {
+        std::fs::write(dir.join(name), "").unwrap();
+    }
+    let held = lock::acquire(&state, &this_process()).unwrap().unwrap();
+    let mut c = Collector::open_at(&state, locations(tmp.path()), Probing::Never, now()).unwrap();
+    c.tick(now()).unwrap();
+    assert_eq!(telemetry_files(&state), kept.map(String::from).into());
+
+    for name in old {
+        std::fs::write(dir.join(name), "").unwrap();
+    }
+    c.tick(now() + chrono::Duration::hours(5)).unwrap();
+    assert_eq!(telemetry_files(&state).len(), 4, "1 prune per UTC day");
+    c.tick(now() + chrono::Duration::hours(6)).unwrap();
+    held.release();
+    assert_eq!(telemetry_files(&state), kept.map(String::from).into());
+}
+
+fn hook(state: &std::path::Path, payload: serde_json::Value, when: chrono::DateTime<chrono::Utc>) {
+    let bytes = serde_json::to_vec(&payload).unwrap();
+    hooks::record(
+        state,
+        HookHarness::Claude,
+        None,
+        &bytes,
+        &Hints::default(),
+        when,
+    )
+    .unwrap();
+}
+
+struct Summing {
+    home: PathBuf,
+    state: PathBuf,
+    calls: PathBuf,
+    ctx: horch_core::runtime::RuntimeContext,
+    _tmp: tempfile::TempDir,
+}
+
+impl Summing {
+    fn new(answer: &str) -> Summing {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        let calls = tmp.path().join("calls");
+        let fake = tmp.path().join("fake-claude");
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\n[ \"$1\" = warm ] && exit 0\n\
+             [ \"$1\" = --help ] && {{ echo '  --no-session-persistence'; exit 0; }}\n\
+             cat >/dev/null\n{answer}\n",
+            calls.display()
+        );
+        crate::warm::write_warmed(&fake, &script, &["warm"]);
+        std::fs::create_dir_all(tmp.path().join("tmp")).unwrap();
+        let env = horch_core::runtime::MapEnv::new("/")
+            .with("HORCH_STATE_DIR", &state.to_string_lossy())
+            .with("HOME", &tmp.path().join("home").to_string_lossy())
+            .with("TMPDIR", &tmp.path().join("tmp").to_string_lossy())
+            .with("HORCH_CLAUDE_BIN", &fake.to_string_lossy());
+        let ctx = horch_core::runtime::RuntimeContext::from_env(&env).unwrap();
+        let when = now() - chrono::Duration::hours(2);
+        let session = "s-operator";
+        hook(
+            &state,
+            serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": session,
+                               "prompt": "fix the login redirect"}),
+            when,
+        );
+        hook(
+            &state,
+            serde_json::json!({"hook_event_name": "SessionEnd", "session_id": session}),
+            when + chrono::Duration::minutes(30),
+        );
+        Summing {
+            home: tmp.path().join("home"),
+            state,
+            calls,
+            ctx,
+            _tmp: tmp,
+        }
+    }
+
+    fn collector(&self) -> (Collector, std::sync::mpsc::Receiver<()>) {
+        let mut c =
+            Collector::open_at(&self.state, locations(&self.home), Probing::Never, now()).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        c.start_summaries(
+            &self.ctx,
+            Box::new(move || {
+                let _ = tx.send(());
+            }),
+        )
+        .unwrap();
+        (c, rx)
+    }
+
+    fn summary_calls(&self) -> usize {
+        std::fs::read_to_string(&self.calls)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("-p "))
+            .count()
+    }
+
+    fn records(&self) -> Vec<horch_core::telemetry::journal::summaries::SummaryRecord> {
+        horch_core::telemetry::journal::summaries::load(&self.state)
+    }
+}
+
+const NOTIFY: std::time::Duration = std::time::Duration::from_secs(20);
+const QUIET: std::time::Duration = std::time::Duration::from_millis(800);
+
+#[cfg(unix)]
+#[test]
+fn the_collector_summarizes_an_ended_operator_session_once_in_the_background() {
+    use horch_core::telemetry::journal::summaries::SummaryStatus;
+    let s = Summing::new("echo 'Fixed the login redirect.'");
+    let (mut c, notified) = s.collector();
+
+    c.tick(now()).unwrap();
+    notified
+        .recv_timeout(NOTIFY)
+        .expect("the summarizer notifies");
+
+    let records = s.records();
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].session_id, "s-operator");
+    assert_eq!(records[0].status, SummaryStatus::Ok);
+    assert_eq!(
+        records[0].summary.as_deref(),
+        Some("Fixed the login redirect.")
+    );
+    c.tick(now() + chrono::Duration::minutes(2)).unwrap();
+    assert!(notified.recv_timeout(QUIET).is_err());
+    assert_eq!(s.summary_calls(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_summary_is_stored_once_and_never_retried() {
+    use horch_core::telemetry::journal::summaries::SummaryStatus;
+    let s = Summing::new("exit 1");
+    let (mut c, notified) = s.collector();
+
+    c.tick(now()).unwrap();
+    notified
+        .recv_timeout(NOTIFY)
+        .expect("the summarizer notifies");
+    c.tick(now() + chrono::Duration::minutes(2)).unwrap();
+    assert!(notified.recv_timeout(QUIET).is_err());
+    drop(c);
+
+    let (mut again, notified) = s.collector();
+    again.tick(now() + chrono::Duration::minutes(4)).unwrap();
+    assert!(notified.recv_timeout(QUIET).is_err());
+
+    let records = s.records();
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].status, SummaryStatus::Failed);
+    assert_eq!(s.summary_calls(), 1);
 }

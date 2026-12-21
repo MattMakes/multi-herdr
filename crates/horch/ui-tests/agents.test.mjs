@@ -69,7 +69,7 @@ async function loaded(options) {
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const groupOf = (markup, state) => markup.split('<section class="card agent-group"').find(part => part.startsWith(` data-group="${state}"`)) ?? '';
 
-test('the Agents view is the 2nd view of the nav', () => assert.deepEqual(VIEWS[1], ['agents', 'Agents']));
+test('the Agents view is the 3rd view of the nav', () => assert.deepEqual(VIEWS[2], ['agents', 'Agents']));
 
 const assertFunction = name => assert.equal(typeof agents[name], 'function', name);
 const callName = call => call[0];

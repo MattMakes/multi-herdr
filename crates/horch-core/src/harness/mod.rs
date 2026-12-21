@@ -4,6 +4,7 @@ pub(crate) mod claude;
 pub(crate) mod claude_plugins;
 pub mod codex;
 pub mod cooldown;
+pub mod hooks;
 pub mod inventory;
 pub mod launch;
 pub(crate) mod none;

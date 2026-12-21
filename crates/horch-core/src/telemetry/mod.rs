@@ -1,7 +1,9 @@
 pub mod collect;
 pub mod context;
 pub(crate) mod cursor;
+pub mod hooks;
 pub mod invocations;
+pub mod journal;
 pub mod lock;
 pub mod query;
 pub mod readers;
@@ -9,6 +11,7 @@ pub(crate) mod refresh;
 pub mod skill_loads;
 pub mod start;
 pub mod store;
+pub mod summarize;
 pub mod timing;
 
 use std::collections::BTreeMap;

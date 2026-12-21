@@ -98,7 +98,8 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0035](0035-horch-writes-the-missing-harness-trust-entry-before-launch.md) horch writes the missing harness trust entry before launch
 - [0036](0036-one-builder-per-agent-derives-every-launch-from-the-teammate-file.md) One builder per agent derives every launch from the teammate file
 - [0037](0037-opencode-effort-goes-through-the-config-overlay.md) OpenCode effort goes through the config overlay
-- [0038](0038-pi-workers-load-only-the-horch-compaction-extension.md) pi workers load only the horch compaction extension
+- [0038](0038-pi-workers-load-only-the-horch-compaction-extension.md) pi workers load only the horch compaction extension (superseded by 0234)
+- [0234](0234-pi-workers-load-the-horch-compaction-and-journal-extensions.md) pi workers load the horch compaction and journal extensions
 - [0039](0039-teammate-paths-and-env-values-expand-tilde-against-the-launch-home.md) Teammate paths and env values expand tilde against the launch home
 - [0040](0040-worker-session-ids-are-minted-by-horch-or-recovered-after-launch.md) Worker session ids are minted by horch or recovered after launch
 
@@ -190,6 +191,9 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0107](0107-token-classes-are-priced-without-double-counting-or-guessing.md) Token classes are priced without double counting or guessing
 - [0207](0207-the-telemetry-server-serves-each-connection-on-its-own-thread.md) The telemetry server serves each connection on its own thread
 - [0210](0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md) The collector focuses a pane only when the operator clicks Jump
+- [0232](0232-hook-logs-and-journal-summaries-are-bounded-local-stores-separate-from-the-tel-11-token-and-quota-files.md) Hook logs and journal summaries are bounded local stores separate from the TEL-11 token and quota files
+- [0233](0233-live-work-detail-comes-from-harness-hooks-never-from-native-otel-export.md) Live work detail comes from harness hooks, never from native OTel export
+- [0235](0235-ended-operator-sessions-get-a-background-model-written-summary.md) Ended operator sessions get a background model-written summary
 
 ## Workspace and pane layout
 

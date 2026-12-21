@@ -13,30 +13,45 @@ use crate::skills::Bundle;
 
 pub(crate) const COMPACT_EXTENSION: &str = include_str!("../../assets/pi/horch-compact.ts");
 
-pub(crate) fn compact_extension_path(state_root: &Path) -> PathBuf {
-    let digest = Sha256::digest(COMPACT_EXTENSION.as_bytes());
+fn extension_path(state_root: &Path, name: &str, content: &str) -> PathBuf {
+    let digest = Sha256::digest(content.as_bytes());
     let hex: String = digest[..6].iter().map(|b| format!("{b:02x}")).collect();
     state_root
         .join("pi")
         .join("extensions")
-        .join(format!("horch-compact-{hex}.ts"))
+        .join(format!("{name}-{hex}.ts"))
 }
 
-pub(crate) fn install_compact_extension(state_root: &Path) -> Result<PathBuf> {
-    let path = compact_extension_path(state_root);
+fn install_extension(state_root: &Path, name: &str, content: &str) -> Result<PathBuf> {
+    let path = extension_path(state_root, name, content);
     let dir = path.parent().expect("the path has a parent");
     crate::fsx::ensure_private_dir(&state_root.join("pi"))?;
     crate::fsx::ensure_private_dir(dir)?;
-    if !is_intact(&path) {
-        crate::fsx::write_atomic(&path, COMPACT_EXTENSION.as_bytes(), 0o600)
+    if !is_intact(&path, content) {
+        crate::fsx::write_atomic(&path, content.as_bytes(), 0o600)
             .with_context(|| format!("write {}", path.display()))?;
     }
     Ok(path)
 }
 
-fn is_intact(path: &Path) -> bool {
+pub(crate) fn install_compact_extension(state_root: &Path) -> Result<PathBuf> {
+    install_extension(state_root, "horch-compact", COMPACT_EXTENSION)
+}
+
+fn install_journal_extension(ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<PathBuf> {
+    let state_root = &ctx.paths.state_root;
+    let identity = super::claude::hook_identity(req.role, req.shell_env);
+    let extra = super::claude::hook_args(&identity, Some(state_root));
+    let content = super::hooks::pi_extension(&super::hooks::HookCall {
+        horch: &ctx.bins.horch_exe,
+        extra: &extra,
+    });
+    install_extension(state_root, "horch-journal", &content)
+}
+
+fn is_intact(path: &Path, content: &str) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && private_mode(&m))
-        && std::fs::read(path).is_ok_and(|bytes| bytes == COMPACT_EXTENSION.as_bytes())
+        && std::fs::read(path).is_ok_and(|bytes| bytes == content.as_bytes())
 }
 
 #[cfg(unix)]
@@ -66,6 +81,16 @@ impl Harness for Pi {
             ]),
             Err(e) => eprintln!(
                 "horch[{}]: pi compaction extension not installed, pi summarizes with its model: {e:#}",
+                req.role
+            ),
+        }
+        match install_journal_extension(ctx, req) {
+            Ok(path) => prepared.extra_args.extend([
+                "--extension".to_owned(),
+                path.to_string_lossy().into_owned(),
+            ]),
+            Err(e) => eprintln!(
+                "horch[{}]: pi journal extension not installed, the journal reads the task ledger only: {e:#}",
                 req.role
             ),
         }
@@ -202,11 +227,12 @@ mod tests {
     fn x3_each_launch_loads_the_compaction_extension_from_the_state_root() {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, prepared) = prepare_in(tmp.path());
-        let path = compact_extension_path(&ctx.paths.state_root);
+        let path = extension_path(&ctx.paths.state_root, "horch-compact", COMPACT_EXTENSION);
         assert!(path.starts_with(tmp.path().join("state/pi/extensions")));
+        assert_eq!(prepared.extra_args.len(), 4, "{:?}", prepared.extra_args);
         assert_eq!(
-            prepared.extra_args,
-            vec![
+            prepared.extra_args[..2],
+            [
                 "--extension".to_string(),
                 path.to_string_lossy().into_owned()
             ]
@@ -233,6 +259,48 @@ mod tests {
         assert!(at("--no-extensions") < at("--extension"));
         assert!(at("--extension") < at("--"));
         assert_eq!(args[at("--extension") + 1], path.to_string_lossy());
+    }
+
+    #[test]
+    fn each_launch_loads_the_journal_extension_after_the_compaction_extension() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ctx, prepared) = prepare_in(tmp.path());
+        let state = tmp.path().join("state");
+        let extensions: Vec<&str> = prepared
+            .extra_args
+            .chunks(2)
+            .map(|pair| {
+                assert_eq!(pair[0], "--extension");
+                pair[1].as_str()
+            })
+            .collect();
+        assert_eq!(extensions.len(), 2, "{:?}", prepared.extra_args);
+        assert_eq!(
+            Path::new(extensions[0]),
+            extension_path(&ctx.paths.state_root, "horch-compact", COMPACT_EXTENSION)
+        );
+        let journal = Path::new(extensions[1]);
+        assert_eq!(journal.parent().unwrap(), state.join("pi/extensions"));
+        let name = journal.file_name().unwrap().to_string_lossy();
+        assert!(
+            name.starts_with("horch-journal-") && name.ends_with(".ts"),
+            "{name}"
+        );
+        assert_eq!(mode(journal), 0o600);
+        let extra = vec![
+            "--role".to_string(),
+            "pi-1".to_string(),
+            "--state-dir".to_string(),
+            state.to_string_lossy().into_owned(),
+        ];
+        let expected = super::super::hooks::pi_extension(&super::super::hooks::HookCall {
+            horch: &ctx.bins.horch_exe,
+            extra: &extra,
+        });
+        assert_eq!(std::fs::read_to_string(journal).unwrap(), expected);
+
+        let (_, again) = prepare_in(tmp.path());
+        assert_eq!(again.extra_args, prepared.extra_args);
     }
 
     fn command_args(teammate: &Teammate) -> Vec<String> {
@@ -423,32 +491,32 @@ mod tests {
     fn is_intact_rejects_missing_dir_link_and_wrong_mode() {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("ext.ts");
-        assert!(!is_intact(&file), "missing file");
+        assert!(!is_intact(&file, COMPACT_EXTENSION), "missing file");
         std::fs::create_dir(&file).unwrap();
-        assert!(!is_intact(&file), "directory");
+        assert!(!is_intact(&file, COMPACT_EXTENSION), "directory");
         std::fs::remove_dir(&file).unwrap();
 
         std::fs::write(&file, COMPACT_EXTENSION).unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(!is_intact(&file), "wrong mode");
+        assert!(!is_intact(&file, COMPACT_EXTENSION), "wrong mode");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(is_intact(&file));
+        assert!(is_intact(&file, COMPACT_EXTENSION));
 
         std::fs::write(&file, "other").unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(!is_intact(&file), "other bytes");
+        assert!(!is_intact(&file, COMPACT_EXTENSION), "other bytes");
 
         let link = tmp.path().join("link.ts");
         std::fs::write(&file, COMPACT_EXTENSION).unwrap();
         std::os::unix::fs::symlink(&file, &link).unwrap();
-        assert!(!is_intact(&link), "symlink");
+        assert!(!is_intact(&link, COMPACT_EXTENSION), "symlink");
     }
 
     #[test]
     fn x3_an_intact_file_is_left_as_it_is() {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, _) = prepare_in(tmp.path());
-        let path = compact_extension_path(&ctx.paths.state_root);
+        let path = extension_path(&ctx.paths.state_root, "horch-compact", COMPACT_EXTENSION);
         let before = std::fs::metadata(&path).unwrap().ino();
         prepare_in(tmp.path());
         assert_eq!(std::fs::metadata(&path).unwrap().ino(), before);
@@ -458,7 +526,7 @@ mod tests {
     fn x3_a_changed_extension_file_is_written_again() {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, _) = prepare_in(tmp.path());
-        let path = compact_extension_path(&ctx.paths.state_root);
+        let path = extension_path(&ctx.paths.state_root, "horch-compact", COMPACT_EXTENSION);
 
         std::fs::write(&path, "export default (pi) => { /* changed */ };").unwrap();
         prepare_in(tmp.path());

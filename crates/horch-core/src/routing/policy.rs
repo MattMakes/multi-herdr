@@ -50,6 +50,8 @@ pub struct Policy {
     pub headroom_ratio: f64,
     pub opencode_cooldown_min: i64,
     pub balance_mode: BalanceMode,
+    pub journal_idle_after_turn_min: i64,
+    pub journal_idle_without_turn_min: i64,
 }
 
 impl Default for Policy {
@@ -67,6 +69,8 @@ impl Default for Policy {
             headroom_ratio: 2.0,
             opencode_cooldown_min: 60,
             balance_mode: BalanceMode::Auto,
+            journal_idle_after_turn_min: 30,
+            journal_idle_without_turn_min: 60,
         }
     }
 }
@@ -99,6 +103,20 @@ impl Policy {
         if self.tick_ms < 100 {
             bail!("policy.json: tick_ms must be at least 100");
         }
+        for (name, v) in [
+            (
+                "journal_idle_after_turn_min",
+                self.journal_idle_after_turn_min,
+            ),
+            (
+                "journal_idle_without_turn_min",
+                self.journal_idle_without_turn_min,
+            ),
+        ] {
+            if v < 1 {
+                bail!("policy.json: {name} must be at least 1, got {v}");
+            }
+        }
         Ok(())
     }
 }
@@ -122,6 +140,29 @@ mod tests {
         assert_eq!(Policy::default().probe_interval_min, 5);
         let p = Policy::parse(r#"{"probe_interval_min": 20}"#).unwrap();
         assert_eq!(p.probe_interval_min, 20);
+    }
+
+    #[test]
+    fn the_journal_idle_thresholds_default_to_30_and_60_min_and_policy_json_overrides_them() {
+        let p = Policy::default();
+        assert_eq!(
+            (
+                p.journal_idle_after_turn_min,
+                p.journal_idle_without_turn_min
+            ),
+            (30, 60)
+        );
+        let p = Policy::parse(
+            r#"{"journal_idle_after_turn_min": 10, "journal_idle_without_turn_min": 20}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                p.journal_idle_after_turn_min,
+                p.journal_idle_without_turn_min
+            ),
+            (10, 20)
+        );
     }
 
     #[test]
@@ -152,6 +193,14 @@ mod tests {
                 "tight_used must not exceed exhausted_used",
             ),
             (r#"{"tick_ms": 99}"#, "tick_ms must be at least 100"),
+            (
+                r#"{"journal_idle_after_turn_min": 0}"#,
+                "journal_idle_after_turn_min must be at least 1, got 0",
+            ),
+            (
+                r#"{"journal_idle_without_turn_min": -5}"#,
+                "journal_idle_without_turn_min must be at least 1, got -5",
+            ),
         ] {
             let err = Policy::parse(text).unwrap_err().to_string();
             assert_eq!(err, format!("policy.json: {why}"), "{text}");

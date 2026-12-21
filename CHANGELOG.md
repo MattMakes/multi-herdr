@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+- The new work journal shows 1 local day of fleet runs, tasks and operator
+  sessions on this machine, with the work in flight first. Read it with
+  `horch journal`, or in the new Journal view of the telemetry page. Spawned
+  Claude, Codex and pi workers report hooks with no opt-in.
+  `horch hooks install` adds your own sessions, and `horch hooks remove`
+  restores each settings file. horch changes no OTel setting.
+
 ## v0.7.11 - 2026-12-19
 
 - A restarted orchestrator gets its run and its notices back. A launch in a

@@ -421,6 +421,7 @@ fn collect_ticks(
             .map(drop)
             .map_err(|e| format!("{e:#}"));
         status.record(began.elapsed(), outcome);
+        status.in_flight = running.in_flight(clock::now());
         show(&mut pane, &status);
     });
 }

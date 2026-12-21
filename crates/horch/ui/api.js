@@ -47,7 +47,7 @@ async function post(fetch, auth, path, body) {
 
 const poster = (fetch, token) => post.bind(null, fetch, { token });
 
-const LIST_ROUTES = [['series', 'series'], ['breakdown', 'breakdown'], ['invocations', 'invocations'], ['sessions', 'sessions'], ['quotaHistory', 'quota/history']];
+const LIST_ROUTES = [['series', 'series'], ['breakdown', 'breakdown'], ['invocations', 'invocations'], ['sessions', 'sessions'], ['quotaHistory', 'quota/history'], ['journal', 'journal']];
 const listRoute = get => ([name, path]) => [name, (params, signal) => get(path, params, signal)];
 const listRoutes = get => Object.fromEntries(LIST_ROUTES.map(listRoute(get)));
 const snapshotRoute = get => signal => get('snapshot', {}, signal);

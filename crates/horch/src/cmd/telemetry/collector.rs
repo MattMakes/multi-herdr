@@ -13,6 +13,7 @@ use horch_core::skill_graph::{assemble, Inputs, SkillGraph, SkillsFrom, Teammate
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::model::SkillStepReport;
 use horch_core::telemetry::collect::{Collector, Probing, SharedHandle, Snapshot};
+use horch_core::telemetry::journal::{DayRequest, IdleClose, JournalInputs};
 use horch_core::telemetry::lock::CollectorLock;
 use horch_core::telemetry::query::skill_graph::{
     read_step_reports, LoadSource, SkillTelemetry, TranscriptLoads,
@@ -20,6 +21,7 @@ use horch_core::telemetry::query::skill_graph::{
 use horch_core::usage::Locations;
 
 use super::server::{self, Server};
+use super::status::InFlight;
 
 pub const SUBSCRIBERS: usize = 16;
 pub type RefreshResult = Result<String, String>;
@@ -255,6 +257,7 @@ pub struct Running {
     pub collector: Collector,
     live: Live,
     ledger_db: Option<PathBuf>,
+    ctx: Option<RuntimeContext>,
     transcripts: TranscriptLoads,
     _lock: CollectorLock,
 }
@@ -274,7 +277,15 @@ impl Running {
             clock::now(),
         )?;
         let mut running = Running::new(collector, lock);
+        let wake = Arc::clone(&running.live.wake);
+        running.collector.start_summaries(
+            ctx,
+            Box::new(move || {
+                wake.bump();
+            }),
+        )?;
         running.ledger_db = Some(ctx.paths.ledger_db.clone());
+        running.ctx = Some(ctx.clone());
         load_skill_graph_aside(ctx, &running.live.wake);
         running.server = server::start(ctx, running.live.clone());
         Ok(running)
@@ -291,6 +302,7 @@ impl Running {
             collector,
             live,
             ledger_db: None,
+            ctx: None,
             transcripts: TranscriptLoads::default(),
             _lock: lock,
         }
@@ -313,6 +325,28 @@ impl Running {
             reply_to_refreshes(refreshes, &ticked);
         }
         ticked
+    }
+
+    pub fn in_flight(&self, now: DateTime<Utc>) -> Option<InFlight> {
+        let ctx = self.ctx.as_ref()?;
+        let offset = ctx.settings.tz_offset;
+        let req = DayRequest {
+            date: now.with_timezone(&offset).date_naive(),
+            offset,
+            project: None,
+            now,
+            idle: IdleClose::from(&self.collector.policy),
+        };
+        let day = JournalInputs::load(ctx, &req).ok()?.day(&req);
+        let fleet = day
+            .runs
+            .iter()
+            .flat_map(|r| &r.tasks)
+            .chain(&day.standalone);
+        Some(InFlight {
+            tasks: fleet.filter(|t| t.in_flight).count(),
+            operator: day.operator.iter().filter(|o| o.in_flight).count(),
+        })
     }
 
     fn refresh_skill_usage(&mut self) {
@@ -463,7 +497,41 @@ mod tests {
         let held = lock::acquire(state, &lock::this_process("2026-12-01T18:00:00Z", &ctx))
             .unwrap()
             .unwrap();
-        Running::new(collector, held)
+        let mut running = Running::new(collector, held);
+        running.ctx = Some(ctx);
+        running
+    }
+
+    #[test]
+    fn the_in_flight_line_counts_an_operator_session_of_today() {
+        use horch_core::telemetry::hooks::{record, Hints, HookHarness};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, home) = (tmp.path().join("state"), tmp.path().join("home"));
+        let running = running_over(&state, &home);
+        let none = InFlight {
+            tasks: 0,
+            operator: 0,
+        };
+        assert_eq!(running.in_flight(clock::now()), Some(none));
+
+        let payload = br#"{"hook_event_name":"UserPromptSubmit","session_id":"s-op"}"#;
+        let hints = Hints::default();
+        record(
+            &state,
+            HookHarness::Claude,
+            None,
+            payload,
+            &hints,
+            clock::now(),
+        )
+        .unwrap();
+
+        let one = InFlight {
+            tasks: 0,
+            operator: 1,
+        };
+        assert_eq!(running.in_flight(clock::now()), Some(one));
     }
 
     #[test]
@@ -490,5 +558,43 @@ mod tests {
             ]
         );
         assert_eq!(usage.telemetry.loads.len(), 2);
+    }
+
+    #[test]
+    fn a_new_hook_event_reaches_the_live_state_and_wakes_subscribers() {
+        use horch_core::telemetry::hooks::{record, Hints, HookHarness};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, home) = (tmp.path().join("state"), tmp.path().join("home"));
+        let mut running = running_over(&state, &home);
+        let live = running.live().clone();
+        let mut sub = live.wake.subscribe().unwrap();
+        running.tick(clock::now()).unwrap();
+        assert!(matches!(
+            sub.wait(Duration::from_secs(1)),
+            Waited::Changed(_)
+        ));
+        assert!(live.shared.read().unwrap().hooks.is_empty());
+
+        let payload = br#"{"hook_event_name":"Stop","session_id":"s-live"}"#;
+        record(
+            &state,
+            HookHarness::Codex,
+            None,
+            payload,
+            &Hints::default(),
+            clock::now(),
+        )
+        .unwrap();
+        running.tick(clock::now()).unwrap();
+
+        assert!(matches!(
+            sub.wait(Duration::from_secs(1)),
+            Waited::Changed(_)
+        ));
+        let sessions: Vec<String> = (live.shared.read().unwrap().hooks.iter())
+            .map(|e| e.session_id.clone())
+            .collect();
+        assert_eq!(sessions, ["s-live"]);
     }
 }

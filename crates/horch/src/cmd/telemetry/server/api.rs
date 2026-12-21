@@ -2,7 +2,7 @@ use std::str::FromStr;
 use std::sync::{Arc, PoisonError};
 
 use anyhow::{anyhow, bail, Context, Result};
-use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, FixedOffset, Months, NaiveDate, NaiveTime, Utc};
 use horch_core::clock;
 use horch_core::compaction::window::{self, WindowDecision, BASE_THRESHOLD};
 use horch_core::execution::legacy::Record;
@@ -14,7 +14,9 @@ use horch_core::skill_graph::schema::Severity;
 use horch_core::taskledger::{self, tasks};
 use horch_core::telemetry::collect::{done_record_ids, SharedState};
 use horch_core::telemetry::context::read_current;
+use horch_core::telemetry::hooks::HOOK_MEMORY_DAYS;
 use horch_core::telemetry::invocations::{self, Invocation, INVOCATION_MEMORY_DAYS};
+use horch_core::telemetry::journal::{DayRequest, IdleClose, JournalInputs};
 use horch_core::telemetry::query::skill_graph::{self as graph_query, GapFilter};
 use horch_core::telemetry::query::*;
 use horch_core::telemetry::store::{self, read_table};
@@ -22,6 +24,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{Ctx, Reply};
+use crate::cmd::journal::parse_date;
 
 type Answer = std::result::Result<Value, Reply>;
 
@@ -153,6 +156,7 @@ pub fn get(ctx: &Arc<Ctx>, route: &str, query: &str) -> Reply {
         "invocations" => invocation_query(ctx, &params, now),
         "sessions" => sessions(ctx, &params, now),
         "quota/history" => quota_history(ctx, &params, now),
+        "journal" => journal(ctx, &params, now),
         _ => match route.strip_prefix("skill-graph/") {
             Some(rest) => skill_graph(ctx, rest, &params, now),
             None => return detail_route(ctx, route, now),
@@ -238,6 +242,58 @@ fn invocation_query(ctx: &Ctx, p: &Params, now: DateTime<Utc>) -> Answer {
     let since = state(ctx, |s| s.invocations_complete_since.clone());
     let rows = invocations::read_between(&ctx.state_root, window.from, window.to);
     json(query_invocations(&rows, since.as_deref(), &q, now)?)
+}
+
+fn tz_offset(raw: &str) -> Result<FixedOffset> {
+    let seconds = match raw.parse::<i32>() {
+        Ok(minutes) => minutes.checked_mul(60),
+        Err(_) => raw.parse::<FixedOffset>().ok().map(|o| o.local_minus_utc()),
+    };
+    seconds.and_then(FixedOffset::east_opt).with_context(|| {
+        format!("invalid tz_offset `{raw}`: give [+-]HH:MM (send + as %2B) or minutes")
+    })
+}
+
+fn journal_project(p: &Params) -> Result<Option<String>> {
+    let filter: Filter<EventKey> = p.filter()?;
+    let mut project = None;
+    for (key, values) in filter.clauses() {
+        if key != EventKey::Project || values.len() != 1 {
+            let key = key.as_str();
+            bail!("invalid filter `{key}`: the journal takes 1 project:<path> clause");
+        }
+        project = values.first().cloned();
+    }
+    Ok(project)
+}
+
+fn journal_request(ctx: &Ctx, p: &Params, now: DateTime<Utc>) -> Result<DayRequest> {
+    let offset = p
+        .one("tz_offset")
+        .map_or(Ok(ctx.runtime.settings.tz_offset), tz_offset)?;
+    let date = match p.one("date") {
+        Some(raw) => parse_date(raw).map_err(|e| anyhow!("invalid date `{raw}`: {e}"))?,
+        None => now.with_timezone(&offset).date_naive(),
+    };
+    Ok(DayRequest {
+        date,
+        offset,
+        project: journal_project(p)?,
+        now,
+        idle: state(ctx, |s| IdleClose::from(&s.policy)),
+    })
+}
+
+fn journal(ctx: &Ctx, p: &Params, now: DateTime<Utc>) -> Answer {
+    let req = journal_request(ctx, p, now)?;
+    let midnight = req.date.and_time(NaiveTime::MIN) - req.offset;
+    let inputs = if midnight.and_utc() >= now - Duration::days(HOOK_MEMORY_DAYS) {
+        let hooks = state(ctx, |s| s.hooks.clone());
+        JournalInputs::load_with_hooks(&ctx.runtime, &req, hooks)
+    } else {
+        JournalInputs::load(&ctx.runtime, &req)
+    };
+    json(inputs.map_err(broken)?.day(&req))
 }
 
 fn sessions_params(p: &Params) -> Result<SessionsQuery> {
@@ -494,6 +550,7 @@ mod tests {
     use horch_core::taskledger::model::Actor;
     use horch_core::taskledger::runs::{self, NewRun};
     use horch_core::taskledger::tasks::NewTask;
+    use horch_core::telemetry::hooks::{HookEvent, HookHarness, HookKind};
     use horch_core::telemetry::invocations::{InvocationMode, InvocationOutcome, InvokedBy};
     use horch_core::telemetry::store::Store;
     use horch_core::telemetry::{Event, TokenClasses};
@@ -524,6 +581,7 @@ mod tests {
         events: Vec<Event>,
         records: Vec<Record>,
         invocations: Vec<Invocation>,
+        hooks: Vec<HookEvent>,
     }
 
     fn event(ts: &str, record: &str, teammate: &str, project: &str) -> Event {
@@ -613,6 +671,7 @@ mod tests {
             ],
             records: vec![record("r1", "opus"), record("r2", "sonnet")],
             invocations: vec![invocation(&clock::stamp(clock::now()), "opus")],
+            hooks: Vec::new(),
         }
     }
 
@@ -654,6 +713,7 @@ mod tests {
             records: seed.records,
             invocations: seed.invocations,
             invocations_complete_since: Some("2026-11-01T00:00:00Z".into()),
+            hooks: seed.hooks,
             tick_count: 0,
             tick_samples: VecDeque::new(),
             last_error: None,
@@ -1081,5 +1141,98 @@ mod tests {
             ok(&f, "/api/quota/history")["entries"],
             serde_json::json!([])
         );
+    }
+
+    fn operator_prompt(session: &str, at: DateTime<Utc>) -> HookEvent {
+        HookEvent {
+            event_id: format!("e-{session}"),
+            ts: clock::stamp(at),
+            harness: HookHarness::Claude,
+            session_id: session.into(),
+            kind: HookKind::Prompt,
+            project: Some("/p/a".into()),
+            model: None,
+            tool_name: None,
+            tool_error: false,
+            prompt_preview: Some("fix the login".into()),
+            record_id: None,
+            worker_id: None,
+            role: None,
+        }
+    }
+
+    fn sessions_of(day: &Value) -> Vec<&str> {
+        day["operator"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["session_id"].as_str().unwrap())
+            .collect()
+    }
+
+    fn journal_path(at: DateTime<Utc>) -> String {
+        format!("/api/journal?date={}&tz_offset=%2B00:00", at.date_naive())
+    }
+
+    #[test]
+    fn journal_answers_a_recent_day_from_the_hook_tail_in_memory() {
+        let at = clock::now() - Duration::hours(1);
+        let f = serve(Seed {
+            hooks: vec![operator_prompt("s-mem", at)],
+            ..Seed::default()
+        });
+        let day = ok(&f, &journal_path(at));
+        assert_eq!(day["date"], at.date_naive().to_string());
+        assert_eq!(sessions_of(&day), ["s-mem"]);
+        let filtered = ok(&f, &format!("{}&filter=project:/p/b", journal_path(at)));
+        assert_eq!(sessions_of(&filtered), Vec::<&str>::new());
+        assert_eq!(filtered["project"], "/p/b");
+    }
+
+    #[test]
+    fn journal_answers_a_day_older_than_35_days_from_the_month_files() {
+        let at = clock::now() - Duration::days(60);
+        let f = serve(Seed {
+            hooks: vec![operator_prompt("s-mem", clock::now())],
+            ..Seed::default()
+        });
+        let dir = horch_core::telemetry::dir(&f._tmp.path().join("state"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = serde_json::to_string(&operator_prompt("s-disk", at)).unwrap();
+        let file = dir.join(format!("hooks-{}.jsonl", at.format("%Y-%m")));
+        std::fs::write(file, line + "\n").unwrap();
+        assert_eq!(sessions_of(&ok(&f, &journal_path(at))), ["s-disk"]);
+    }
+
+    #[test]
+    fn journal_takes_the_offset_in_minutes_or_as_hh_mm() {
+        let f = serve(Seed::default());
+        let minutes = ok(&f, "/api/journal?date=2026-12-12&tz_offset=-90");
+        let hh_mm = ok(&f, "/api/journal?date=2026-12-12&tz_offset=-01:30");
+        assert_eq!(minutes, hh_mm);
+        assert_eq!(minutes["from"], "2026-12-12T01:30:00Z");
+    }
+
+    #[test]
+    fn journal_refuses_a_bad_date_offset_or_filter_with_400() {
+        let f = serve(Seed::default());
+        let cases = [
+            ("date=2026-13-01", "2026-13-01"),
+            ("date=2026-2-1", "2026-2-1"),
+            ("tz_offset=soon", "soon"),
+            ("tz_offset=%2B25:00", "+25:00"),
+            ("tz_offset=1440", "1440"),
+            ("filter=colour:red", "colour"),
+            ("filter=model:opus", "model"),
+            ("filter=project:/a,project:/b", "project"),
+            ("filter=project", "project"),
+        ];
+        for (query, named) in cases {
+            let path = format!("/api/journal?{query}");
+            let (status, body) = get(&f, &path);
+            assert_eq!(status, 400, "{path}: {body}");
+            let message = body["error"].as_str().unwrap();
+            assert!(message.contains(named), "{path}: {message}");
+        }
     }
 }

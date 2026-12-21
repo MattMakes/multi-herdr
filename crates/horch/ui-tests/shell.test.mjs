@@ -108,9 +108,12 @@ test('the decoder drops an unknown view, key, range and a reversed custom range'
   assert.equal(decoded.custom, null);
 });
 
-test('the navigation bar lists the Skill Graph view', () => {
-  assert.deepEqual(state.VIEWS.at(-1), ['skill-graph', 'Skill Graph']);
+const viewName = ([, name]) => name;
+
+test('the navigation bar lists every view in order', () => {
+  assert.deepEqual(state.VIEWS.map(viewName),['Overview', 'Journal', 'Agents', 'Pools', 'Teammates', 'Sessions', 'Explore', 'System', 'Skill Graph']);
   assert.equal(state.decode('?view=skill-graph').view, 'skill-graph');
+  assert.equal(state.decode('?view=journal').view, 'journal');
 });
 
 test('the skill graph mode, teammate and skill survive the URL round trip', () => {
@@ -311,9 +314,10 @@ test('each GET route has its path', async () => {
   await api.invocations({ mode: 'rows' });
   await api.session('a/b c');
   await api.quotaHistory({ pool: 'claude' });
+  await api.journal({ date: '2026-12-12' });
   assert.deepEqual(calls.map(call => call.url), [
     '/api/snapshot', '/api/series?metric=cost', '/api/breakdown?by=teammate', '/api/invocations?mode=rows',
-    '/api/session/a%2Fb%20c', '/api/quota/history?pool=claude'
+    '/api/session/a%2Fb%20c', '/api/quota/history?pool=claude', '/api/journal?date=2026-12-12'
   ]);
 });
 

@@ -160,6 +160,7 @@ pub struct LaunchEnv {
     pub claude_managed_settings: Option<PathBuf>,
     pub workdir: Option<PathBuf>,
     pub compact_window: Option<WindowDecision>,
+    pub hook_args: Vec<String>,
 }
 
 impl LaunchEnv {
@@ -220,6 +221,7 @@ impl LaunchEnv {
             claude_managed_settings: Some(ctx.paths.claude_managed_settings.clone()),
             workdir: ctx.paths.cwd.clone(),
             compact_window: None,
+            hook_args: Vec::new(),
         }
     }
 
@@ -250,6 +252,7 @@ impl LaunchEnv {
             claude_managed_settings: None,
             workdir: Some(PathBuf::from("/workdir")),
             compact_window: None,
+            hook_args: Vec::new(),
         }
     }
 
@@ -675,6 +678,7 @@ fn launch_command(
     env.compact_window = Some(launch.decision.clone());
     env.report_socket = report_socket(ctx, req);
     env.broker_socket = broker_socket(ctx, req);
+    env.hook_args = super::claude::hook_identity(req.role, &req.child_env);
     if let Some((_, dir)) = req
         .child_env
         .iter()
@@ -1710,7 +1714,7 @@ mod tests {
                 "--permission-mode",
                 "auto",
                 "--settings",
-                r#"{"attribution":{"commit":"","pr":"","sessionUrl":false},"enabledPlugins":{"skill-creator@claude-plugins-official":false},"includeCoAuthoredBy":false,"remoteControlAtStartup":false,"skillOverrides":{"anthropic-skills:skill-creator":"off","herdr-orchestrator":"off","herdr-worker":"off","herdr:herdr-orchestrator":"off","herdr:herdr-worker":"off","skill-creator":"off"},"syncClaudeAiSkills":false}"#,
+                r#"{"attribution":{"commit":"","pr":"","sessionUrl":false},"enabledPlugins":{"skill-creator@claude-plugins-official":false},"hooks":{"PostToolUse":[{"hooks":[{"async":true,"command":"horch hook --harness claude --event tool_end","type":"command"}],"matcher":"*"}],"PostToolUseFailure":[{"hooks":[{"async":true,"command":"horch hook --harness claude --event tool_end","type":"command"}],"matcher":"*"}],"PreToolUse":[{"hooks":[{"async":true,"command":"horch hook --harness claude --event tool_start","type":"command"}],"matcher":"*"}],"SessionEnd":[{"hooks":[{"command":"horch hook --harness claude --event session_end","timeout":2,"type":"command"}]}],"SessionStart":[{"hooks":[{"async":true,"command":"horch hook --harness claude --event session_start","type":"command"}]}],"Stop":[{"hooks":[{"async":true,"command":"horch hook --harness claude --event turn_end","type":"command"}]}],"UserPromptSubmit":[{"hooks":[{"async":true,"command":"horch hook --harness claude --event prompt","type":"command"}]}]},"includeCoAuthoredBy":false,"remoteControlAtStartup":false,"skillOverrides":{"anthropic-skills:skill-creator":"off","herdr-orchestrator":"off","herdr-worker":"off","herdr:herdr-orchestrator":"off","herdr:herdr-worker":"off","skill-creator":"off"},"syncClaudeAiSkills":false}"#,
                 "--session-id",
                 "sid",
                 "p"
@@ -1736,8 +1740,10 @@ mod tests {
     #[test]
     fn codex_resume_leads_with_the_subcommand() {
         let r = Roster::builtin().unwrap();
+        let mut env = LaunchEnv::for_test();
+        env.bins.codex = PathBuf::from("/nonexistent/codex");
         let cmd = command_in(
-            &LaunchEnv::for_test(),
+            &env,
             r.require("codex-sol").unwrap(),
             Session::Resume("rid"),
             "p",
@@ -2479,7 +2485,9 @@ mod tests {
 
     fn settings_overlay(a: &[String]) -> Option<serde_json::Value> {
         let i = a.iter().position(|x| x == "--settings")?;
-        serde_json::from_str(&a[i + 1]).ok()
+        let mut overlay: serde_json::Value = serde_json::from_str(&a[i + 1]).ok()?;
+        overlay.as_object_mut()?.remove("hooks");
+        Some(overlay)
     }
 
     #[test]
@@ -2794,16 +2802,17 @@ mod tests {
     fn a_teammate_settings_file_replaces_the_plain_overlay() {
         let (_home, env) = fake_home(OPERATOR);
         let r = Roster::builtin().unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), r#"{"theme": "dark"}"#).unwrap();
         let mut t = r.require("sonnet").unwrap().clone();
-        t.settings = Some("/tmp/worker-settings.json".into());
+        t.settings = Some(file.path().to_string_lossy().into_owned());
         t.disabled_skills = vec!["dev-prime".into()];
         let a = argv(&command_in(&env, &t, Session::Unmanaged, "p", None).unwrap());
-        assert!(
-            a.windows(2)
-                .any(|w| w == ["--settings", "/tmp/worker-settings.json"]),
+        assert_eq!(
+            settings_overlay(&a),
+            Some(serde_json::json!({"theme": "dark"})),
             "{a:?}"
         );
-        assert!(settings_overlay(&a).is_none(), "{a:?}");
     }
 
     #[test]

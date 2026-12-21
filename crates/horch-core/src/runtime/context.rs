@@ -3,8 +3,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use anyhow::{bail, Context, Result};
+use chrono::{DateTime, FixedOffset, Offset, Utc};
 
 use super::backend::Backend;
 use super::bins::{BinOverrides, HarnessBins};
@@ -148,6 +148,8 @@ pub struct Settings {
     pub telemetry_port: Option<u16>,
     pub browser_bin: Option<PathBuf>,
     pub invoked_by: Option<String>,
+    pub tz_offset: FixedOffset,
+    pub hook_skip: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -390,6 +392,11 @@ impl RuntimeContext {
                 .and_then(|port| port.parse::<u16>().ok()),
             browser_bin: nonempty_path(env, "HORCH_BROWSER_BIN"),
             invoked_by: nonempty("HORCH_INVOKED_BY"),
+            tz_offset: match nonempty("HORCH_TZ_OFFSET") {
+                Some(raw) => tz_offset(&raw).with_context(|| format!("HORCH_TZ_OFFSET={raw:?}"))?,
+                None => chrono::Local::now().offset().fix(),
+            },
+            hook_skip: env.var("HORCH_HOOK_SKIP").as_deref() == Some("1"),
         };
 
         Ok(RuntimeContext {
@@ -431,6 +438,28 @@ pub(crate) fn tiling(raw: Option<&str>) -> TilingMode {
         "0" | "false" | "no" | "off" => TilingMode::Disabled,
         _ => TilingMode::Automatic,
     }
+}
+
+fn tz_offset(raw: &str) -> Result<FixedOffset> {
+    let two_digits = |part: &str| {
+        (part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse::<i32>().ok())
+            .flatten()
+    };
+    let (sign, rest) = match raw.strip_prefix('+') {
+        Some(rest) => (1, rest),
+        None => (-1, raw.strip_prefix('-').unwrap_or_default()),
+    };
+    let Some((Some(hours), Some(minutes))) = rest
+        .split_once(':')
+        .map(|(hours, minutes)| (two_digits(hours), two_digits(minutes)))
+    else {
+        bail!("expected [+-]HH:MM");
+    };
+    if hours > 23 || minutes > 59 {
+        bail!("expected hours 00-23 and minutes 00-59");
+    }
+    FixedOffset::east_opt(sign * (hours * 3600 + minutes * 60)).context("offset out of range")
 }
 
 fn horch_exe(current_exe: Option<&std::path::Path>, inherited: &Inherited) -> PathBuf {
@@ -740,6 +769,66 @@ mod tests {
         };
         assert!(read(Some("1")));
         assert!(!read(Some("0")));
+        assert!(!read(None));
+    }
+
+    #[test]
+    fn the_tz_offset_reads_hh_mm_and_defaults_to_the_host_offset() {
+        let offset = |value: &str| {
+            RuntimeContext::from_env(&MapEnv::new("/").with("HORCH_TZ_OFFSET", value))
+                .map(|ctx| ctx.settings.tz_offset)
+        };
+        assert_eq!(
+            offset("-07:00").unwrap(),
+            FixedOffset::west_opt(7 * 3600).unwrap()
+        );
+        assert_eq!(
+            offset("+09:00").unwrap(),
+            FixedOffset::east_opt(9 * 3600).unwrap()
+        );
+        assert_eq!(
+            offset("+05:45").unwrap(),
+            FixedOffset::east_opt(5 * 3600 + 45 * 60).unwrap()
+        );
+        let host = chrono::Local::now().offset().fix();
+        assert_eq!(offset("").unwrap(), host);
+        assert_eq!(
+            RuntimeContext::from_env(&MapEnv::new("/"))
+                .unwrap()
+                .settings
+                .tz_offset,
+            host
+        );
+        for bad in [
+            "+25:00",
+            "7",
+            "+07:60",
+            "07:00",
+            "+7:00",
+            "+07:00:00",
+            "UTC",
+        ] {
+            let err = offset(bad).unwrap_err();
+            assert!(
+                format!("{err:#}").contains("HORCH_TZ_OFFSET"),
+                "{bad:?}: {err:#}"
+            );
+        }
+    }
+
+    #[test]
+    fn hook_skip_reads_only_1() {
+        let read = |value: Option<&str>| {
+            let env = match value {
+                Some(v) => MapEnv::new("/").with("HORCH_HOOK_SKIP", v),
+                None => MapEnv::new("/"),
+            };
+            RuntimeContext::from_env(&env).unwrap().settings.hook_skip
+        };
+        assert!(read(Some("1")));
+        assert!(!read(Some("0")));
+        assert!(!read(Some("")));
+        assert!(!read(Some("true")));
         assert!(!read(None));
     }
 

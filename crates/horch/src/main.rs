@@ -428,6 +428,22 @@ enum MeasureCommand {
         window: Option<String>,
     },
 
+    /// One local day of fleet runs, tasks and operator sessions, read from
+    /// disk. Needs no running collector and writes no file.
+    Journal {
+        /// The local day to print. Default: today at the local offset.
+        #[arg(long, value_name = "YYYY-MM-DD", value_parser = cmd::journal::parse_date)]
+        date: Option<chrono::NaiveDate>,
+        /// Only this project: its path, or its folder name.
+        #[arg(long, value_name = "PATH-OR-NAME")]
+        project: Option<String>,
+        #[arg(long)]
+        json: bool,
+        /// Print the day again every 5 seconds until interrupted.
+        #[arg(long)]
+        watch: bool,
+    },
+
     /// Every agent harness horch can drive: binary, version, efforts,
     /// capabilities, the models the roster runs on it, and its usage pool.
     AgentList {
@@ -599,6 +615,13 @@ enum ToolCommand {
         command: cmd::browser::BrowserCommand,
     },
 
+    /// Opt in or out of horch hooks in the operator's own harness sessions,
+    /// which the journal shows as operator sessions.
+    Hooks {
+        #[command(subcommand)]
+        command: cmd::hooks::HooksCommand,
+    },
+
     /// Plannable workflows: list them, and turn 1 into a ticket map.
     Workflow {
         #[command(subcommand)]
@@ -741,6 +764,10 @@ fn joined(parts: &[String]) -> String {
 }
 
 fn main() -> std::process::ExitCode {
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if argv.first().is_some_and(|a| a == "hook") {
+        return cmd::hook::main(argv);
+    }
     match run() {
         Ok(code) => code,
         Err(e)
@@ -1149,6 +1176,20 @@ impl MeasureCommand {
                     window,
                 },
             )),
+            MeasureCommand::Journal {
+                date,
+                project,
+                json,
+                watch,
+            } => done(cmd::journal::run(
+                ctx,
+                &cmd::journal::JournalArgs {
+                    date,
+                    project,
+                    json,
+                    watch,
+                },
+            )),
             MeasureCommand::AgentList { json, no_probe } => {
                 done(cmd::agentlist::agent_list(ctx, json, no_probe))
             }
@@ -1221,6 +1262,7 @@ impl ToolCommand {
             ToolCommand::SelfUpdate { check } => cmd::selfupdate::self_update(ctx, check),
             ToolCommand::Review(args) => cmd::review::review(ctx, &args),
             ToolCommand::Browser { command } => cmd::browser::run(ctx, command),
+            ToolCommand::Hooks { command } => cmd::hooks::run(ctx, command),
             ToolCommand::Workflow { command } => cmd::workflow::run(ctx, command),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),
@@ -1746,6 +1788,7 @@ mod tests {
             ("cost", false),
             ("spawn", false),
             ("usage", false),
+            ("journal", false),
             ("agent-list", false),
             ("quota", false),
             ("route", false),
@@ -1761,6 +1804,7 @@ mod tests {
             ("self-update", false),
             ("review", false),
             ("browser", false),
+            ("hooks", false),
             ("workflow", false),
             ("smoke", false),
             ("worker", true),

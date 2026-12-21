@@ -32,6 +32,9 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `horch done` records the work before it closes its own pane, and finishes inside the agent's 120 s command timeout ([ADR 0043](../../docs/adr/0043-horch-done-records-the-work-before-it-closes-its-own-pane.md), [ADR 0132](../../docs/adr/0132-horch-done-finishes-inside-the-agents-120-s-command-timeout.md))
 - `horch install` places a real binary by rename ([ADR 0150](../../docs/adr/0150-horch-install-places-a-real-binary-by-rename.md))
 - `horch install` unpacks the `complexity-sweep.tar.gz` (`.zip` on Windows) that sits next to the running `horch` into `<install dir>/complexity-sweep/`, and the complexity-sweep step reads the analyser there before any plugin folder (`src/cmd/analyser.rs`, [ADR 0219](../../docs/adr/0219-a-release-archive-carries-the-complexity-analyser-as-1-nested-archive.md))
+- `horch hook` (`src/cmd/hook.rs`) runs before the normal parse in `main`. It always exits 0, even on a bad flag or a broken state root. It reads at most 256 KiB of stdin, waits at most 450 ms for the append to `hooks-YYYY-MM.jsonl`, and prints only the reply that the harness needs (`{}` or `{"decision":"allow"}` for Antigravity, else nothing). `HORCH_HOOK_SKIP=1` makes it a no-op
+- `horch journal` (`src/cmd/journal.rs`) reads the task ledger, the session records, the hook month files and the summary month files from disk. It needs no collector and writes no file. `--json` prints the same `JournalDay` as `GET /api/journal`
+- `horch hooks install`, `remove` and `status` (`src/cmd/hooks.rs`) only print what `horch_core::harness::hooks` returns, plus the 1-line reminder to approve the Codex hooks with `/hooks`
 - `scripts/check-deps.sh` (`allowed_horch`) lists the only direct dependencies this crate may have
 
 "The horch commands" section of `docs/adr/README.md` lists the other decisions (0136 to 0161).
@@ -42,6 +45,8 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `docs/command-flow.md` shows each command as a diagram, and which commands need herdr, a fleet or model money
 - The spec of the web page and its HTTP API is `docs/specs/telemetry-ui.md`
 - The Skill Graph view (`ui/views/skill-graph.js`) reads `GET /api/skill-graph/*` from the same server. It joins the graph of `horch_core::skill_graph` with the `skill_loads` that the collector tails from `skill-loads-*.jsonl` and the `skill_steps` rows of the task ledger. It renders with no sessions
+- The Journal view (`ui/views/journal.js`) reads `GET /api/journal` with the date it shows and the Project filter, and reloads on each live update. A task or session row with a session record opens the Session drawer
+- `GET /api/journal` (in `src/cmd/telemetry/server/api.rs`) returns the same `JournalDay` JSON as `horch journal --json`. A day that starts within `HOOK_MEMORY_DAYS` reads the collector's `SharedState::hooks`; an older day reads the month files. A bad `date`, `tz_offset` or `filter`, or a filter key other than 1 `project`, gives `400`
 - `horch skills graph check`, `graph gaps` and `search` (in `src/cmd/skillscmd.rs`) only print what `skill_graph` returns. `horch skills read <id>` appends the step map and records 1 skill load; `--raw` and a named file print exact bytes
 
 ## Verification

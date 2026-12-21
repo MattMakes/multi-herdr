@@ -313,6 +313,8 @@ fn a_get_with_a_foreign_host_gets_403() {
         "/api/snapshot",
         "/api/stream",
         "/api/series",
+        "/api/journal",
+        "/api/journal?date=2026-09-28",
         "/api/skill-graph/summary",
         "/api/skill-graph/teammate/rust-developer",
         "/api/skill-graph/skill/tdd",

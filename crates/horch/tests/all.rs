@@ -20,6 +20,12 @@ mod context_policy_check;
 mod done_exit;
 #[path = "fleet_compete_briefing.rs"]
 mod fleet_compete_briefing;
+#[path = "hook_cli.rs"]
+mod hook_cli;
+#[path = "hooks_cli.rs"]
+mod hooks_cli;
+#[path = "journal_cli.rs"]
+mod journal_cli;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
 #[path = "quota_override_cli.rs"]

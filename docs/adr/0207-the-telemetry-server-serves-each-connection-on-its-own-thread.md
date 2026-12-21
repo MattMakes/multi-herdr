@@ -29,9 +29,12 @@ refused, so horch has its own small server.
 - **A reply that leaves a body unread closes the connection.** The server
   reads and drops at most 1 MiB of that body first, so the client gets the
   reply and not a reset.
-- **A stop does not wait for open connections.** On SIGTERM, SIGINT or
-  SIGHUP, the main thread ends the acceptor thread, removes `server.json`
-  and returns. Connection and event stream threads are not joined. The
+- **A stop does not wait for a server thread.** On SIGTERM, SIGINT or
+  SIGHUP, the main thread wakes the acceptor thread with 1 connection,
+  removes `server.json` and returns. It joins no acceptor, connection or
+  event stream thread. A second signal can interrupt a plain `connect`, and
+  the wake-up is then lost on macOS, so a join could wait for ever. The
+  wake-up uses `connect_timeout`, which a signal does not interrupt. The
   process exit closes their sockets, so a keep-alive client and an event
   stream client read the end of the stream. A request that is in a handler at
   that moment gets no reply. The quota override POST replaces its file by a
