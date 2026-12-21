@@ -260,6 +260,15 @@ mod tests {
         run_id: String,
     }
 
+    #[derive(Debug)]
+    struct CompactionRow {
+        outcome: String,
+        was_requested: bool,
+        was_ready: bool,
+        tokens_after: Option<u64>,
+        handoff_copy: Option<String>,
+    }
+
     impl World {
         fn new() -> World {
             let dir = tempfile::tempdir().unwrap();
@@ -302,7 +311,7 @@ mod tests {
             completed(self.store.conn(), worker, &end).unwrap();
         }
 
-        fn rows(&self) -> Vec<(String, bool, bool, Option<u64>, Option<String>)> {
+        fn rows(&self) -> Vec<CompactionRow> {
             let mut rows = self
                 .store
                 .conn()
@@ -313,7 +322,13 @@ mod tests {
                 .unwrap();
             let read = rows
                 .query_map([], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                    Ok(CompactionRow {
+                        outcome: r.get(0)?,
+                        was_requested: r.get(1)?,
+                        was_ready: r.get(2)?,
+                        tokens_after: r.get(3)?,
+                        handoff_copy: r.get(4)?,
+                    })
                 })
                 .unwrap();
             read.collect::<rusqlite::Result<_>>().unwrap()
@@ -339,10 +354,15 @@ mod tests {
         assert_eq!(rows.len(), 2, "{rows:?}");
         for (row, text) in rows.iter().zip(["first", "second"]) {
             assert_eq!(
-                (row.0.as_str(), row.1, row.2, row.3),
+                (
+                    row.outcome.as_str(),
+                    row.was_requested,
+                    row.was_ready,
+                    row.tokens_after
+                ),
                 ("completed", true, true, Some(20))
             );
-            let copy = row.4.as_deref().unwrap();
+            let copy = row.handoff_copy.as_deref().unwrap();
             assert_eq!(std::fs::read_to_string(copy).unwrap(), text);
         }
         let files = "SELECT count(*) FROM run_files WHERE kind = 'handoff'";
@@ -360,7 +380,7 @@ mod tests {
         refused(conn, &worker, "the handoff is missing").unwrap();
         failed(conn, &worker, Some(300), "step send: no pane").unwrap();
         requested(conn, &worker, None, 250).unwrap();
-        let outcomes: Vec<String> = w.rows().into_iter().map(|r| r.0).collect();
+        let outcomes: Vec<String> = w.rows().into_iter().map(|r| r.outcome).collect();
         assert_eq!(outcomes, ["failed", "refused", "requested"]);
     }
 
@@ -370,7 +390,10 @@ mod tests {
         let worker = w.worker(WorkerKind::Worker, "dev-1");
         w.complete(&worker, &w.dir.path().join("gone.md"));
         let rows = w.rows();
-        assert_eq!((rows[0].0.as_str(), &rows[0].4), ("completed", &None));
+        assert_eq!(
+            (rows[0].outcome.as_str(), &rows[0].handoff_copy),
+            ("completed", &None)
+        );
         let noted = "SELECT count(*) FROM compactions WHERE note LIKE '%not archived%gone.md%'";
         assert_eq!(w.count(noted), 1);
     }

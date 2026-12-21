@@ -67,7 +67,7 @@ impl World {
         let root = tmp.path();
         std::fs::create_dir_all(root.join("proj")).unwrap();
         write_herdr(root);
-        let mailbox = Mailbox::under(&root.join("state"), WORKSPACE);
+        let mailbox = Mailbox::under(root.join("state"), WORKSPACE);
         std::fs::create_dir_all(mailbox.dir()).unwrap();
         for (role, pane) in [
             ("orchestrator", "w1:p1"),
@@ -307,7 +307,7 @@ fn an_answer_pairs_with_its_question_even_after_the_worker_ended() {
         let w = World::new();
         let question = w.dev_says("QUESTION: A or B?");
         if ended {
-            Mailbox::under(&w.path("state"), WORKSPACE).unregister(DEV);
+            Mailbox::under(w.path("state"), WORKSPACE).unregister(DEV);
             w.store()
                 .conn()
                 .execute(
