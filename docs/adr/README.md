@@ -300,6 +300,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0182](0182-remove-zsh-fleet-function-edits-the-startup-file-only-when-safe.md) remove-zsh-fleet-function edits the startup file only when safe
 - [0183](0183-repository-scripts-pin-the-environment-that-git-and-horch-read.md) Repository scripts pin the environment that git and horch read
 - [0239](0239-release-notes-use-changelog-fragments-joined-at-release.md) Release notes use changelog fragments that are joined at release
+- [0244](0244-a-slow-script-suite-runs-only-when-its-files-change.md) A slow script suite runs only when its files change
 - [0184](0184-scripts-run-unchanged-on-macos-and-gnu-hosts.md) Scripts run unchanged on macOS and GNU hosts
 - [0185](0185-skill-intake-data-flows-one-way-from-c-to-d-to-k.md) skill-intake data flows one way from C to D to K
 - [0186](0186-skill-intake-passes-git-and-its-tests-only-the-environment-they-need.md) skill-intake passes git and its tests only the environment they need

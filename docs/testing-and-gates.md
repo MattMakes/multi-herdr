@@ -40,7 +40,7 @@ of defence. Do not depend on it.
 | 12 | `scripts/check-req-coverage.sh` | a requirement ID has no test | the ID's requirement table in `docs/specs/` |
 | 13 | `scripts/check-deps.sh` | a crate has a dependency that is not allowed | the `Cargo.toml` you changed |
 | 14 | `scripts/verify-telemetry-e2e.sh` | the hermetic telemetry story changed | `crates/horch-e2e/tests/scenario.rs` |
-| 15 | `scripts/script-tests.sh` (every suite that is not Rust: the Python tests of `scripts/` and of the skills that ship tests, and the `node --test` suite of the telemetry page; the Godot check tests also run the 4 GW9 gameplay scenarios headless when Godot is present) | a script test or a gameplay scenario failed. The hark engine tests run only when a file under `skills/hark/` or `skills/sound-sourcing/` differs from `main`; if not, the step prints a `skipped:` line. Then `skills/hark/scripts/check_deps.py` checks the python of `HARK_PYTHON` (default the hark venv) for the base and `dev` packages of `skills/hark/engine/pyproject.toml`, before pytest starts. A gap prints 1 line `hark-deps-missing: <what> in <python>. Fix: <command>` and fails the step; with `CI` set, the same line is a `skipped:` line. The gate installs nothing. `scripts/script-tests.sh hark-deps` runs only this check; `crates/horch-core/tests/nfr.rs` (`script_tests_hark_step_*`) tests it | the failing suite in the output. A worker sends a `hark-deps-missing:` line to the orchestrator, which asks the operator before anyone runs the fix |
+| 15 | `scripts/script-tests.sh` (every suite that is not Rust: the Python tests of `scripts/` and of the skills that ship tests, and the `node --test` suite of the telemetry page; the Godot check tests also run the 4 GW9 gameplay scenarios headless when Godot is present) | a script test or a gameplay scenario failed. The slow suites run only when their files change (see [Slow script suites](#slow-script-suites)); if not, the step prints a `skipped:` line. When the hark engine tests run, `skills/hark/scripts/check_deps.py` checks the python of `HARK_PYTHON` (default the hark venv) for the base and `dev` packages of `skills/hark/engine/pyproject.toml`, first. A gap prints 1 line `hark-deps-missing: <what> in <python>. Fix: <command>` and fails the step; with `CI` set, the same line is a `skipped:` line. The gate installs nothing. `scripts/script-tests.sh hark-deps` runs only this check; `crates/horch-core/tests/nfr.rs` (`script_tests_hark_step_*`) tests it | the failing suite in the output. A worker sends a `hark-deps-missing:` line to the orchestrator, which asks the operator before anyone runs the fix |
 | 16 | `godot_skills` (the Python checks in `scripts/godot/`) | a Godot skill names an unknown engine API, a code block does not parse or compile, a cross-reference does not resolve, or a copied file has more failing blocks or deprecated names than `scripts/godot/copied-baseline.json` allows; the Godot and dotnet checks skip when those tools are absent | the first failing script in the output, then the named file in `skills/godot-*/` |
 
 `HORCH_REQUIRE_GIT=1` and `HORCH_REQUIRE_SQLITE=1` turn a skip into a
@@ -50,6 +50,31 @@ failure. Without them, a test that cannot find `git` (for example in
 `crates/horch-e2e/src/harness.rs`) or a working `sqlite3`
 (`crates/horch-e2e/tests/fakes.rs`) returns early and passes. Always set
 both on a development Mac.
+
+## Slow script suites
+
+`scripts/script-tests.sh` runs a slow suite only when a file that the suite
+reads differs from the base ([ADR 0244](adr/0244-a-slow-script-suite-runs-only-when-its-files-change.md)).
+The suites are `skill-intake`, `app-recreate`, `godot`, `ddd` and the hark
+engine. The file list of each suite is in the script. When a suite starts to
+read a new file, add the file to its list.
+
+The base is `SCRIPT_TESTS_BASE`, else the merge base with `main`. A change to
+`scripts/script-tests.sh`, or a base that git cannot read, runs every suite
+except the hark engine, which needs a change to its own files or no base.
+To run every suite in CI, start the `ci` workflow by hand.
+
+CI runs the script as 3 parallel jobs: `scripts/script-tests.sh skill-intake`,
+`app-recreate` and `other`. With no argument the script runs all 3 parts.
+
+## Optimisation level in CI
+
+The CI `test` job sets `CARGO_PROFILE_DEV_OPT_LEVEL=1`. Many tests start the
+debug `horch` binary, which is limited by the CPU. On 2026-12-21 the
+`run_board_api` tests used 192 s of CPU at level 0 and 51 s at level 1.
+Debug assertions and overflow checks stay on.
+
+Only a push to `main` saves the build cache. Every pull request restores it.
 
 ## Test threads in CI
 

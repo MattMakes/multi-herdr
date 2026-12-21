@@ -8,13 +8,13 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 
 - `phase-gate.sh`: the gate, run by `just gate`
 - `check-deps.sh`, `check-req-coverage.sh`, `check-changelog-fragments.sh`, `verify-telemetry-e2e.sh`: gate steps. `check-changelog-fragments.sh` fails when `## Unreleased` in `CHANGELOG.md` is not empty or a `changelog.d/` fragment breaks the rules of `changelog.d/README.md`
-- `script-tests.sh`: the runner of every test suite that is not Rust. The gate and the CI job `scripts` both call it
+- `script-tests.sh`: the runner of every test suite that is not Rust. The gate runs all of it. The CI job `scripts` runs its parts `other`, `skill-intake` and `app-recreate` in parallel
 - `changelog/tests/`: the unit tests of `check-changelog-fragments.sh` and `release-prepare.sh`
 - `comments/`: the comment lint, its baseline and its tests
 - `deadcode/`: the dead-code check `dead_lint.py`, its keep file `keep.json` and its tests
 - `godot/`: the checks of the `skills/godot-*` skills and their tests
 - `skill-intake/tests/`: the tests of the `skill-intake` skill's tool
-- `skill-intake/run_recreate_tests.py`: the parallel runner of `tests/skills/app-recreate`, 1 process per test file. `script-tests.sh` calls it. Its tests are in `skill-intake/tests/`
+- `skill-intake/run_recreate_tests.py`: the parallel runner of `tests/skills/app-recreate` and `skill-intake/tests`, 1 process per test file. `script-tests.sh` calls it. Its tests are in `skill-intake/tests/`
 - `skill-intake/.static-analysisrc.json`: an exact copy of `tests/skills/app-recreate/.static-analysisrc.json`. It relaxes only `scopeDepthRatio` for the runner. Change both copies together
 - `live/`: 1 live check per family (`<family>.sh`)
 - `install.sh`, `install.ps1`, `release-prepare.sh`: install and release. `release-prepare.sh` validates the `changelog.d/` fragments, joins them under the new version in `CHANGELOG.md` and deletes them
@@ -29,6 +29,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - Never raise `comments/baseline.json` or `godot/copied-baseline.json` to pass a check. Fix the file the check names
 - Never add an entry to `deadcode/keep.json` to pass the check. Delete the item or give it a caller. An entry is for an item that must stay unused, and it states the reason. Remove an entry that `dead_lint.py` reports as matching nothing ([ADR 0198](../docs/adr/0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md))
 - A test file that is not Rust (`test_*.py`, `*_test.py`, `*.test.mjs`) belongs to a suite that `script-tests.sh` lists. `dead_lint.py` fails on one that no suite runs
+- `step_if_changed` in `script-tests.sh` names every file that a slow suite reads. Add a file to the list when the suite starts to read it ([ADR 0244](../docs/adr/0244-a-slow-script-suite-runs-only-when-its-files-change.md))
 - A step of `script-tests.sh` writes no file under `skills/`: the build bundles every file there. A suite that starts child processes runs from a temporary copy, as the hark step does
 - A release archive stays flat: the analyser goes in as the 1 file `complexity-sweep.tar.gz` (`.zip` on Windows), never as a folder ([ADR 0219](../docs/adr/0219-a-release-archive-carries-the-complexity-analyser-as-1-nested-archive.md)). To ship a newer analyser, change `COMMIT` in `build-analyser.sh`
 - The gate never runs a live check. A live check prints `PASS`, `FAIL` or `SKIP` per step, and a missing tool is `SKIP`
@@ -44,7 +45,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 
 - `scripts/check-changelog-fragments.sh`
 - `python3 scripts/comments/comment_lint.py check` and `python3 scripts/deadcode/dead_lint.py check`
-- `scripts/script-tests.sh` runs every suite: `changelog/tests`, `comments/tests`, `deadcode/tests`, `godot/tests`, `skill-intake/tests`, the skill script tests, the `ddd` CLI tests (`tests/skills/ddd/`, `node --test`) and the telemetry page tests. For 1 suite, run its line from that file
+- `scripts/script-tests.sh` runs every suite, and a slow one only when its files change: `changelog/tests`, `comments/tests`, `deadcode/tests`, `godot/tests`, `skill-intake/tests`, the skill script tests, the `ddd` CLI tests (`tests/skills/ddd/`, `node --test`) and the telemetry page tests. For 1 suite, run its line from that file
 - `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate` for a change to `phase-gate.sh`
 
 ## Child KEYS Index

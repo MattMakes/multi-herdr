@@ -330,6 +330,129 @@ fn script_tests_hark_step_skips_a_missing_pytest_in_ci() {
     assert!(out.starts_with("skipped: hark-deps-missing: "), "{out}");
 }
 
+#[cfg(unix)]
+struct SuiteRepo(tempfile::TempDir);
+
+#[cfg(unix)]
+impl SuiteRepo {
+    fn new() -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let me = SuiteRepo(tempfile::tempdir().unwrap());
+        let script = std::fs::read(repo().join("scripts/script-tests.sh")).unwrap();
+        for (name, body) in [
+            ("scripts/script-tests.sh", script.as_slice()),
+            ("bin/python3", b"#!/bin/sh\necho \"RAN $*\"\n"),
+            ("bin/node", b"#!/bin/sh\necho \"RAN $*\"\n"),
+        ] {
+            me.write(name, body);
+            let mode = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(me.0.path().join(name), mode).unwrap();
+        }
+        me.write("tests/skills/ddd/a.test.mjs", b"");
+        me.git(&["init", "--quiet", "--initial-branch=main"]);
+        me.commit();
+        me
+    }
+
+    fn write(&self, name: &str, body: &[u8]) {
+        let path = self.0.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+
+    fn command(&self, program: &str) -> std::process::Command {
+        let mut cmd = std::process::Command::new(program);
+        horch_marketplace::git::scrub_repo_env(&mut cmd);
+        cmd.current_dir(self.0.path())
+            .env("GIT_CONFIG_GLOBAL", self.0.path().join(".gitconfig"))
+            .env_remove("SCRIPT_TESTS_BASE");
+        cmd
+    }
+
+    fn git(&self, args: &[&str]) {
+        let id = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+        let status = self.command("git").args(id).args(args).status().unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+
+    fn commit(&self) {
+        self.git(&["add", "."]);
+        self.git(&["commit", "--quiet", "-m", "c"]);
+    }
+
+    fn suites(&self, suite: &str, base: Option<&str>) -> String {
+        let path = std::env::var("PATH").unwrap();
+        let mut cmd = self.command("scripts/script-tests.sh");
+        cmd.arg(suite).env(
+            "PATH",
+            format!("{}:{path}", self.0.path().join("bin").display()),
+        );
+        if let Some(base) = base {
+            cmd.env("SCRIPT_TESTS_BASE", base);
+        }
+        let out = cmd.output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(out.status.success(), "{text}");
+        text.lines()
+            .filter(|l| l.starts_with("RAN "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+#[cfg(unix)]
+const SLOW_SUITES: [&str; 4] = [
+    "--start scripts/skill-intake/tests",
+    "--start tests/skills/app-recreate",
+    "-s scripts/godot/tests",
+    "--test tests/skills/ddd/a.test.mjs",
+];
+
+#[cfg(unix)]
+#[test]
+fn script_tests_run_a_slow_suite_only_when_its_files_change() {
+    for (changed, expected) in [
+        ("README.md", [false, false, false, false]),
+        ("skills/skill-intake/SKILL.md", [true, true, false, false]),
+        ("skills/app-recreate/SKILL.md", [false, true, false, false]),
+        ("teammates/x.md", [true, false, true, false]),
+        ("skills/godot-ui/SKILL.md", [false, false, true, false]),
+        ("skills/ddd-code/SKILL.md", [false, false, false, true]),
+    ] {
+        let repo = SuiteRepo::new();
+        repo.write(changed, b"new");
+        let uncommitted = repo.suites("all", None);
+        repo.commit();
+        let committed = repo.suites("all", Some("HEAD^1"));
+        for ran in [uncommitted, committed] {
+            assert_eq!(
+                SLOW_SUITES.map(|s| ran.contains(s)),
+                expected,
+                "{changed}: {ran}"
+            );
+            assert!(ran.contains("-s scripts/comments/tests"), "{ran}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn script_tests_run_every_slow_suite_when_the_runner_changes_or_no_base_is_known() {
+    let repo = SuiteRepo::new();
+    let ran = |base| {
+        let suites = ["skill-intake", "app-recreate"];
+        suites.map(|s| !repo.suites(s, base).is_empty())
+    };
+    assert_eq!(ran(None), [false, false]);
+    assert_eq!(ran(Some("no-such-commit")), [true, true]);
+    repo.git(&["branch", "--move", "topic"]);
+    assert_eq!(ran(None), [true, true]);
+    let script = repo.0.path().join("scripts/script-tests.sh");
+    let text = std::fs::read_to_string(&script).unwrap();
+    std::fs::write(&script, text + "\n").unwrap();
+    assert_eq!(ran(Some("HEAD")), [true, true]);
+}
+
 fn marker_scan(files: &[(&str, &str)]) -> Option<(bool, String)> {
     let found = std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path)
