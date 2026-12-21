@@ -221,6 +221,11 @@ fn ticket_line(claim: &str) -> String {
         .find_map(|l| l.strip_prefix("Ticket: "))
         .unwrap_or_else(|| panic!("no Ticket line: {claim}"));
     line.strip_suffix(". Read it in full and follow it exactly.")
+        .or_else(|| {
+            line.strip_suffix(
+                ". The snapshot above is the ticket. Follow it exactly. The file can differ from it.",
+            )
+        })
         .unwrap_or(line)
         .to_string()
 }

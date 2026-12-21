@@ -1,22 +1,25 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use clap::Args;
 use horch::project::project_facts;
+use horch_core::digest;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::search::{SearchRequest, Searcher};
 use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use horch_core::skills::SkillCatalog;
+use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::map;
-use horch_core::taskledger::model::{Actor, TaskKind, WorkerKind, WorktreeMode};
+use horch_core::taskledger::model::{Actor, RunFileKind, TaskKind, WorkerKind, WorktreeMode};
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::stop;
 use horch_core::taskledger::tasks::{self, NewTask, ONE_OFF_TICKET};
 use horch_core::taskledger::workers;
 use horch_core::taskledger::{self, Store};
+use rusqlite::Connection;
 
 use super::finish_cmd::{print_stopped, stop_holders, tools, Stopper};
 use super::run_cmd::{insert_run, report_created, run_branches};
@@ -76,6 +79,9 @@ pub struct AddArgs {
     /// Work in the shared checkout, not a worktree.
     #[arg(long)]
     shared: bool,
+    /// The task of this run that the new task replaces: `T-<n>`.
+    #[arg(long, value_name = "T-n")]
+    supersedes: Option<String>,
     #[command(flatten)]
     run: RunArg,
 }
@@ -98,6 +104,9 @@ pub struct TaskArgs {
     /// the flag. Default: the ticket's `**Skills:**`.
     #[arg(long = "skill", value_name = "ID")]
     pub(super) skills: Vec<String>,
+    /// The task of this run that the new task replaces: `T-<n>`.
+    #[arg(long, value_name = "T-n")]
+    pub(super) supersedes: Option<String>,
 }
 
 pub(super) fn plan_workers_cmd(
@@ -297,7 +306,9 @@ pub(super) fn refresh_cmd(
     let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
-        tasks::refresh(tx, &t, &catalog)
+        let t = tasks::refresh(tx, &t, &catalog)?;
+        record_ticket(tx, &r, &t)?;
+        Ok(t)
     })?;
     let sha = t.ticket_sha.as_deref().unwrap_or_default();
     output::println(&format!(
@@ -393,13 +404,50 @@ fn cwd_or_root(ctx: &RuntimeContext, root: &Path) -> PathBuf {
         .unwrap_or_else(|_| root.to_path_buf())
 }
 
-fn facts_of(root: &Path, file: &str) -> map::TicketFacts {
-    std::fs::read_to_string(root.join(file))
-        .map(|t| map::ticket_facts(&t))
-        .unwrap_or_default()
+fn read_ticket(root: &Path, file: &str) -> Result<String> {
+    let path = root.join(file);
+    std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
 }
 
-fn new_task(root: &Path, file: String, facts: map::TicketFacts, a: AddArgs) -> NewTask {
+fn add_with_ticket(store: &mut Store, run: &Run, new: &NewTask) -> Result<tasks::Task> {
+    store.immediate(|tx| {
+        let task = tasks::add(tx, run, new, Actor::Orchestrator)?;
+        record_ticket(tx, run, &task)?;
+        Ok(task)
+    })
+}
+
+fn record_ticket(conn: &Connection, run: &Run, task: &tasks::Task) -> Result<()> {
+    let (Some(file), Some(text), Some(sha256)) =
+        (&task.task_file, &task.ticket_snapshot, &task.ticket_sha)
+    else {
+        return Ok(());
+    };
+    if file == ONE_OFF_TICKET {
+        return Ok(());
+    }
+    let has_ticket_format = map::ticket_facts(text).version.is_some();
+    evidence::record_run_file(
+        conn,
+        &NewRunFile {
+            run_id: &run.run_id,
+            task_id: Some(&task.task_id),
+            worker_id: None,
+            kind: if has_ticket_format {
+                RunFileKind::Ticket
+            } else {
+                RunFileKind::Brief
+            },
+            original_path: &Path::new(&run.project_root).join(file),
+            evidence_path: None,
+            sha256,
+        },
+    )?;
+    Ok(())
+}
+
+fn new_task(root: &Path, file: String, text: String, a: AddArgs) -> NewTask {
+    let facts = map::ticket_facts(&text);
     let review_mode = facts.review_mode();
     let (check_none, land_check) = resolve_check(a.check, facts.check_none, facts.check);
     NewTask {
@@ -437,9 +485,9 @@ fn new_task(root: &Path, file: String, facts: map::TicketFacts, a: AddArgs) -> N
         },
         work_kind: facts.kind,
         review_mode,
-        ticket_snapshot: None,
+        ticket_snapshot: Some(text),
         gate: None,
-        supersedes_task_id: None,
+        supersedes_task_id: a.supersedes,
     }
 }
 
@@ -469,13 +517,13 @@ fn resolve_check(
 pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result<ExitCode> {
     let root = project_root(ctx)?;
     let file = ticket_path(&root, &a.file, &cwd_or_root(ctx, &root))?;
-    let facts = facts_of(&root, &file);
+    let text = read_ticket(&root, &file)?;
     let run = run_to_change(ctx, store, &a.run)?;
     let _ = a.parallel;
     let check_timeout = a.check_timeout;
-    let new = new_task(&root, file, facts, a);
+    let new = new_task(&root, file, text, a);
     refuse_bad_skills(ctx, &new)?;
-    let t = store.immediate(|tx| tasks::add(tx, &run, &new, Actor::Orchestrator))?;
+    let t = add_with_ticket(store, &run, &new)?;
     if let Some(secs) = check_timeout {
         finish::land::set_check_timeout(
             &tools(ctx).evidence_root,
@@ -514,9 +562,10 @@ pub(super) fn queue_one_off_in(
     };
     let new = one_off_task(ctx, &root, a)?;
     refuse_bad_skills(ctx, &new)?;
+    refuse_superseding_without_a_run(store, &root, &workspace, &new)?;
     let run = solo_run(ctx, store, &root, &workspace, &new.title)?;
     let selector = selector(ctx, &root)?;
-    let t = store.immediate(|tx| tasks::add(tx, &run, &new, Actor::Orchestrator))?;
+    let t = add_with_ticket(store, &run, &new)?;
     output::println(&format!(
         "{} queued in run {} for {}: {}.",
         t.short(),
@@ -524,7 +573,7 @@ pub(super) fn queue_one_off_in(
         new.primary,
         t.title
     ));
-    output::println(&one_off_shortlist(&selector, &root, &new).line(&t.short()));
+    output::println(&one_off_shortlist(&selector, &new).line(&t.short()));
     if new.land_check.is_none() && !new.check_none {
         eprintln!(
             "horch ledger: warning: {} has no check, so it does not land. Queue it with --check \"<cmd>\" to run a check, or with --check none to land it without one.",
@@ -534,16 +583,25 @@ pub(super) fn queue_one_off_in(
     Ok((run, new.primary))
 }
 
-fn one_off_shortlist(selector: &map::Selector, root: &Path, new: &NewTask) -> map::Shortlist {
-    let text = new
-        .ticket_snapshot
-        .clone()
-        .or_else(|| std::fs::read_to_string(root.join(&new.task_file)).ok())
-        .unwrap_or_else(|| new.title.clone());
-    let facts = facts_of(root, &new.task_file);
+fn refuse_superseding_without_a_run(
+    store: &Store,
+    root: &Path,
+    workspace: &str,
+    new: &NewTask,
+) -> Result<()> {
+    match &new.supersedes_task_id {
+        Some(key) if runs::active_solo(store.conn(), root, workspace)?.is_none() => {
+            bail!("--supersedes {key} names no task: this workspace has no active solo run")
+        }
+        _ => Ok(()),
+    }
+}
+
+fn one_off_shortlist(selector: &map::Selector, new: &NewTask) -> map::Shortlist {
+    let text = new.ticket_snapshot.as_deref().unwrap_or(&new.title);
     selector.shortlist(&map::TicketView {
-        text: &text,
-        category: facts.category,
+        text,
+        category: map::ticket_facts(text).category,
         skills: &new.skills,
         kind: new.work_kind,
         primary: Some(&new.primary),
@@ -563,11 +621,15 @@ fn one_off_task(ctx: &RuntimeContext, root: &Path, a: TaskArgs) -> Result<NewTas
         new.ticket_snapshot = Some(format!("# {}\n", a.title.trim()));
         (new.check_none, new.land_check) = resolve_check(a.check, false, None);
         new.skills = a.skills;
+        new.supersedes_task_id = a.supersedes;
         return Ok(new);
     };
     let file = ticket_path(root, &file, &cwd_or_root(ctx, root))?;
-    let facts = facts_of(root, &file);
+    let text = read_ticket(root, &file)?;
+    let facts = map::ticket_facts(&text);
     let mut new = NewTask::work(&a.title, &file, &a.persona);
+    new.ticket_snapshot = Some(text);
+    new.supersedes_task_id = a.supersedes;
     new.review_mode = facts.review_mode();
     (new.check_none, new.land_check) = resolve_check(a.check, facts.check_none, facts.check);
     new.work_kind = facts.kind;
@@ -734,12 +796,18 @@ pub(super) fn add_map(
     let run = run_to_change(ctx, store, arg)?;
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
     warn_outside_category(&parsed.items);
+    let plan = plan_files(&root, &path, parsed.spec_ref.as_deref(), &run)?;
     let items: Vec<(String, NewTask)> = parsed.items.into_iter().map(|i| (i.key, i.task)).collect();
     let added = store.immediate(|tx| {
         if !again {
             tasks::refuse_queued(tx, &run.run_id, &items)?;
         }
-        tasks::add_many(tx, &run, &items, Actor::Orchestrator)
+        let added = tasks::add_many(tx, &run, &items, Actor::Orchestrator)?;
+        record_plan_files(tx, &run, &plan)?;
+        for task in &added {
+            record_ticket(tx, &run, task)?;
+        }
+        Ok(added)
     })?;
     for t in &added {
         output::println(&format!(
@@ -756,6 +824,96 @@ pub(super) fn add_map(
     ));
     taskledger_wake::gate_ready_wake(ctx, store, &run);
     Ok(ExitCode::SUCCESS)
+}
+
+struct PlanFile {
+    kind: RunFileKind,
+    path: PathBuf,
+    sha256: String,
+}
+
+impl PlanFile {
+    fn read(kind: RunFileKind, path: &Path) -> Result<PlanFile> {
+        let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        Ok(PlanFile {
+            kind,
+            path: path.canonicalize()?,
+            sha256: digest::sha256_bytes(&bytes).hex(),
+        })
+    }
+}
+
+fn plan_files(root: &Path, map: &Path, spec_ref: Option<&str>, run: &Run) -> Result<Vec<PlanFile>> {
+    let map = map.canonicalize()?;
+    let plan = plan_folder(root, &map, run);
+    let spec = spec_ref.and_then(|spec| local_spec(root, &map, spec));
+    let named = [
+        (RunFileKind::Map, Some(map)),
+        (RunFileKind::Spec, spec),
+        (RunFileKind::Brief, Some(plan.join("brief.md"))),
+        (RunFileKind::Decisions, Some(plan.join("decisions.md"))),
+    ];
+    let notes = review_notes(&plan)?;
+    named
+        .into_iter()
+        .filter_map(|(kind, path)| Some((kind, path.filter(|p| p.is_file())?)))
+        .chain(notes.into_iter().map(|p| (RunFileKind::ReviewNotes, p)))
+        .map(|(kind, path)| PlanFile::read(kind, &path))
+        .collect()
+}
+
+fn plan_folder(root: &Path, map: &Path, run: &Run) -> PathBuf {
+    let plans = root.join("ai_docs/plans");
+    map.ancestors()
+        .skip(1)
+        .find(|dir| dir.parent() == Some(plans.as_path()))
+        .map_or_else(|| plans.join(&run.slug), Path::to_path_buf)
+}
+
+fn local_spec(root: &Path, map: &Path, spec_ref: &str) -> Option<PathBuf> {
+    let file = spec_ref.split('#').next()?;
+    [map.parent()?, root]
+        .into_iter()
+        .map(|dir| dir.join(file))
+        .find(|path| path.is_file())
+}
+
+fn review_notes(plan: &Path) -> Result<Vec<PathBuf>> {
+    if !plan.is_dir() {
+        return Ok(Vec::new());
+    }
+    let entries = std::fs::read_dir(plan)
+        .and_then(Iterator::collect::<std::io::Result<Vec<_>>>)
+        .with_context(|| format!("reading {}", plan.display()))?;
+    let mut notes: Vec<PathBuf> = entries
+        .into_iter()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("review-") && name.ends_with(".md")
+        })
+        .map(|entry| entry.path())
+        .collect();
+    notes.sort();
+    Ok(notes)
+}
+
+fn record_plan_files(conn: &Connection, run: &Run, files: &[PlanFile]) -> Result<()> {
+    for file in files {
+        evidence::record_run_file(
+            conn,
+            &NewRunFile {
+                run_id: &run.run_id,
+                task_id: None,
+                worker_id: None,
+                kind: file.kind,
+                original_path: &file.path,
+                evidence_path: None,
+                sha256: &file.sha256,
+            },
+        )?;
+    }
+    Ok(())
 }
 
 pub fn slug(title: &str) -> String {
@@ -918,7 +1076,10 @@ mod tests {
         let t = &tasks::of_run(store.conn(), &run.run_id).unwrap()[0];
         assert_eq!(t.task_file.as_deref(), Some("tickets/t.md"));
         assert_eq!(t.land_check.as_deref(), Some("cargo test"));
-        assert_eq!(t.ticket_snapshot, None);
+        assert_eq!(
+            t.ticket_snapshot.as_deref(),
+            Some("# t\n\n**Check:** `cargo test`\n")
+        );
     }
 
     #[test]

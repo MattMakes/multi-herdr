@@ -1137,6 +1137,7 @@ mod tests {
             file: file.map(Path::to_path_buf),
             check: check.map(str::to_string),
             skills: Vec::new(),
+            supersedes: None,
         }
     }
 

@@ -412,20 +412,29 @@ fn assert_claim_prints_the_ticket(w: &World, id: &str) {
         "NOTE: the confident skill match failed: no teammate 'dev' in the roster. LOAD FIRST names only the skills of the ticket."
     );
     assert!(
-        lines[2].starts_with("Ticket: ")
-            && lines[2].ends_with("t1.md. Read it in full and follow it exactly.")
+        lines[2].starts_with("Ticket snapshot (sha256 "),
+        "{}",
+        claim.out
     );
     assert_eq!(
-        lines[3],
-        "Make your worktree first: horch ledger worktree new ticket-one"
+        lines[3..8],
+        ["-----", "# Ticket One", "", "**Check:** none", "-----"]
+    );
+    assert!(
+        lines[8].starts_with("Ticket: ")
+            && lines[8].ends_with(
+                "t1.md. The snapshot above is the ticket. Follow it exactly. The file can differ from it."
+            ),
+        "{}",
+        claim.out
     );
     assert_eq!(
-        lines[4],
-        "Record milestones with: horch ledger progress \"<text>\""
-    );
-    assert_eq!(
-        lines[5],
-        "When the work is complete, run: horch ledger finish"
+        lines[9..12],
+        [
+            "Make your worktree first: horch ledger worktree new ticket-one",
+            "Record milestones with: horch ledger progress \"<text>\"",
+            "When the work is complete, run: horch ledger finish",
+        ]
     );
 }
 
@@ -710,10 +719,10 @@ fn claim_prints_the_line_to_send_the_ticket_and_the_project_facts() {
         lines[1],
         "NOTE: the confident skill match failed: no teammate 'dev' in the roster. LOAD FIRST names only the skills of the ticket."
     );
-    assert_eq!(
-        lines[2],
-        format!("Ticket: {ticket}. Read it in full and follow it exactly.")
+    let ticket_line = format!(
+        "Ticket: {ticket}. The snapshot above is the ticket. Follow it exactly. The file can differ from it."
     );
+    assert!(lines.contains(&ticket_line.as_str()), "{}", text.out);
     assert_eq!(lines.last(), Some(&"(No project facts recorded.)"));
 
     assert_eq!(
