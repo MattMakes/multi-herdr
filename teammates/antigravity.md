@@ -1,22 +1,29 @@
 ---
 name: antigravity
-brief_description: Gemini 3.8 Flash on agy, general implementation work.
+brief_description: Gemini Hydrogen on agy, general implementation work.
 generic: true
 base: fleet-worker
 agent: antigravity
-# `agy models` lists each model once per thinking level
-# (gemini-3.8-flash-low|medium|high). The bare id plus --effort selects the
-# same model; agy 1.2.17 refuses --effort for an id it does not know.
-# 3.8 Flash scores at or above 3.1 Pro on coding and agent benchmarks for
-# about a third of the price (checked 2026-10-05).
-model: gemini-3.8-flash
+# Gemini Hydrogen. The id must be 1 that `agy models` lists: agy runs its own
+# default model for an id it does not know. horch checks the id before each
+# launch. `agy models` lists each model once per thinking level
+# (gemini-4-hydrogen-low|medium|high|xhigh), and no bare id.
+# agy 1.6.1 no longer lists gemini-3.8-flash (checked 2026-12-19). No source
+# names its successor: agy changelog, the repository model guide and Google's
+# pricing and model pages do not. Hydrogen and Helium are the lowest-priced
+# listed non-Neon Gemini models, at the same price ($1.50 / $7.50 per 1M
+# tokens). Google describes Hydrogen as the model "for everyday coding and
+# agentic workflows", and its 2.5 Flash-Lite note recommends Helium for new
+# projects, so Hydrogen is the general implementation tier (checked
+# 2026-12-19).
+model: gemini-4-hydrogen-medium
 # Required: agy 1.4.0 accepts a bare model id without --effort, but horch
 # updates every CLI before each fleet and a CLI's default effort can change
 # between versions, so every Antigravity teammate states its effort and
-# `horch teammates --check` fails one that does not. 3.8 Flash takes
-# low|medium|high. medium is the lowest level that keeps general
-# implementation work (multi-file edits, tests): low is for short answers.
-# medium is also Google's default for code and agents.
+# `horch teammates --check` fails one that does not. The id carries the
+# effort too; --effort medium keeps the status line at medium. medium is the
+# lowest level that keeps general implementation work (multi-file edits,
+# tests): low is for short answers.
 effort: medium
 # auto = --sandbox --dangerously-skip-permissions: no approval prompt in a pane
 # nobody watches, and terminal commands stay in agy's OS sandbox.

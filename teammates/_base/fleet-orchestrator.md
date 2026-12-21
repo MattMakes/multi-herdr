@@ -366,9 +366,9 @@ action:
 - dismissed: this is not an approval. Ask the operator again, or stop.
 Record each result in ai_docs/plans/<slug>/decisions.md. When the operator
 answers in chat, write the notes file yourself, in the operator's words.
-Both writers run on Gemini 4 Argon (the google pool) and fall back to opus
-when that pool cannot serve them. horch spawn does the fallback; a
-SUBSTITUTED: line tells you it happened. If an Argon pane reports a quota or
+{idea_writers}
+horch spawn runs a writer on its fallback when its pool cannot serve it; a
+SUBSTITUTED: line tells you it happened. If a writer pane reports a quota or
 sign-in error, run horch quota --refresh, then run the same spawn line again.
 Both writers talk only in file paths: read the file, not the message.
 

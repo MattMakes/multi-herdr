@@ -86,6 +86,8 @@ pub fn worker_prompt_with_context(
     ]);
     let roster_lines = roster.roster_lines();
     vars.insert("roster", roster_lines.as_str());
+    let writers = idea_writers(roster);
+    vars.insert("idea_writers", writers.as_str());
 
     let mut out = render(&base.body, &vars)?;
 
@@ -182,13 +184,24 @@ fn append_required_block(
 
 pub fn agent_prompt(roster: &Roster, teammate: &Teammate, role: &str) -> Result<String> {
     let roster_lines = roster.roster_lines();
-    let mut vars = BTreeMap::from([("role", role), ("roster", roster_lines.as_str())]);
+    let writers = idea_writers(roster);
+    let mut vars = BTreeMap::from([
+        ("role", role),
+        ("roster", roster_lines.as_str()),
+        ("idea_writers", writers.as_str()),
+    ]);
     let Some(base_name) = teammate.base.as_deref() else {
         return render(&teammate.persona, &vars);
     };
     let base = roster.require_base(base_name)?;
     vars.insert("persona", teammate.persona.as_str());
     render(&base.body, &vars)
+}
+
+fn idea_writers(roster: &Roster) -> String {
+    ["spec-writer", "ticket-writer"]
+        .map(|name| roster.runs_on(name))
+        .join("\n")
 }
 
 pub fn context_message(roster: &Roster, key: &str, vars: &BTreeMap<&str, &str>) -> Result<String> {
@@ -435,6 +448,38 @@ mod tests {
                  trains_on_input block to render it into"
             )
         );
+    }
+
+    #[test]
+    fn the_orchestrator_briefing_names_the_writer_models_of_the_roster() {
+        let mut r = roster();
+        let mut spec = r.require("spec-writer").unwrap().clone();
+        spec.model = Some("gemini-4-hydrogen-low".into());
+        spec.effort = Some("low".into());
+        spec.fallbacks = vec!["sonnet".into()];
+        r.insert_for_test(spec);
+        let orchestrator = r.require("orchestrator").unwrap();
+        for p in [
+            agent_prompt(&r, orchestrator, "orchestrator").unwrap(),
+            worker_prompt(
+                &r,
+                orchestrator,
+                "orchestrator",
+                "t",
+                &SessionMode::Fresh(None),
+            )
+            .unwrap(),
+        ] {
+            assert!(
+                p.contains(
+                    "spec-writer runs gemini-4-hydrogen-low at effort low on antigravity \
+                     (the google pool) and falls back to sonnet."
+                ),
+                "{p}"
+            );
+            assert!(!p.contains("Argon"), "{p}");
+            assert!(!p.contains("{idea_writers}"), "{p}");
+        }
     }
 
     #[test]

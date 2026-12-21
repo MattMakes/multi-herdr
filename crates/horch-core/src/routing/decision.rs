@@ -5,7 +5,7 @@ use crate::ids::{IdError, TeammateName};
 use crate::roster::{effort_problem, Roster, Teammate};
 use crate::routing::eligible::eligible_fallbacks;
 use crate::routing::policy::BalanceMode;
-use crate::routing::quota::{self, Assessment, QuotaView, State};
+use crate::routing::quota::{self, Assessment, ModelCheck, QuotaView, State};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct GateFlags {
@@ -271,6 +271,59 @@ impl Gate<'_> {
 }
 
 pub fn decide(
+    req: &Teammate,
+    roster: &Roster,
+    view: &QuotaView,
+    mode: BalanceMode,
+    flags: GateFlags,
+) -> Decision {
+    let model = req.model.as_deref().unwrap_or_default();
+    match view.model_check(req.agent.as_str(), model) {
+        Some(ModelCheck::Unknown) => unlisted_model(req, roster, view, model).route(mode, flags),
+        Some(ModelCheck::Unchecked) => with_note(
+            decide_by_quota(req, roster, view, mode, flags),
+            format!("horch has no list from agy models, so it did not check the model {model}."),
+        ),
+        _ => decide_by_quota(req, roster, view, mode, flags),
+    }
+}
+
+fn unlisted_model<'a>(
+    req: &'a Teammate,
+    roster: &Roster,
+    view: &'a QuotaView,
+    model: &str,
+) -> Gate<'a> {
+    let reason = format!("agy has no model {model}: agy models does not list it");
+    let a = view.assess(req.agent.as_str(), model);
+    Gate {
+        req,
+        view,
+        a: Assessment {
+            state: State::Broken,
+            reason,
+            headroom_per_h: None,
+            worst: None,
+            ..a
+        },
+        cands: candidates(req, roster, view),
+    }
+}
+
+fn with_note(decision: Decision, extra: String) -> Decision {
+    match decision {
+        Decision::Spawn { teammate, note } => Decision::Spawn {
+            teammate,
+            note: Some(match note {
+                Some(n) => format!("{n} {extra}"),
+                None => extra,
+            }),
+        },
+        other => other,
+    }
+}
+
+fn decide_by_quota(
     req: &Teammate,
     roster: &Roster,
     view: &QuotaView,
@@ -990,5 +1043,108 @@ mod bal_tables {
             "{w:?}"
         );
         assert!(!names_tool("Finish the Task.", "Task"));
+    }
+}
+
+#[cfg(test)]
+mod agy_model_gate {
+    use super::{decide, Decision, GateFlags};
+    use crate::roster::{Roster, Teammate};
+    use crate::routing::policy::{BalanceMode, Policy};
+    use crate::routing::quota::{PoolReading, QuotaFile, QuotaView, Window, POOL_GOOGLE};
+
+    const LISTED: [&str; 2] = ["gemini-4-neon-medium", "gemini-4-neon-high"];
+
+    fn view(models: Option<&[&str]>) -> QuotaView {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/telemetry/quota/all-ok.json");
+        let mut file = QuotaFile::read(&path).unwrap();
+        let now = crate::clock::parse("2026-09-28T18:00:00Z").unwrap();
+        file.pools.insert(
+            POOL_GOOGLE.into(),
+            PoolReading {
+                windows: vec![Window::new(10_080, 0.1, None, Some("gemini".into()))],
+                observed_at: Some(crate::clock::stamp(now)),
+                models: models.map(|m| m.iter().map(|s| s.to_string()).collect()),
+                ..Default::default()
+            },
+        );
+        QuotaView::new(file, now, Policy::default(), true)
+    }
+
+    fn on_model(name: &str, model: &str) -> (Roster, Teammate) {
+        let r = Roster::builtin().unwrap();
+        let mut t = r.require(name).unwrap().clone();
+        t.model = Some(model.into());
+        (r, t)
+    }
+
+    fn line(d: &Decision) -> String {
+        d.line().unwrap_or_default()
+    }
+
+    #[test]
+    fn an_unlisted_model_with_a_fallback_runs_as_the_fallback() {
+        let (r, t) = on_model("spec-writer", "gemini-3.8-flash");
+        for mode in [BalanceMode::Auto, BalanceMode::Off] {
+            let d = decide(&t, &r, &view(Some(&LISTED)), mode, GateFlags::default());
+            assert!(
+                matches!(&d, Decision::Substitute { via, .. } if via == "opus"),
+                "{d:?}"
+            );
+            assert!(
+                line(&d).contains("agy has no model gemini-3.8-flash: agy models does not list it"),
+                "{}",
+                line(&d)
+            );
+        }
+    }
+
+    #[test]
+    fn an_unlisted_model_without_a_fallback_is_refused() {
+        let (r, t) = on_model("antigravity", "gemini-3.8-flash");
+        let d = decide(
+            &t,
+            &r,
+            &view(Some(&LISTED)),
+            BalanceMode::Auto,
+            GateFlags::default(),
+        );
+        assert!(matches!(d, Decision::Refuse { .. }), "{d:?}");
+        assert!(
+            line(&d).starts_with("REFUSED: antigravity cannot start."),
+            "{}",
+            line(&d)
+        );
+        assert!(
+            line(&d).contains("agy has no model gemini-3.8-flash"),
+            "{}",
+            line(&d)
+        );
+    }
+
+    #[test]
+    fn a_listed_model_spawns_without_a_line() {
+        let (r, t) = on_model("spec-writer", "gemini-4-neon-medium");
+        let d = decide(
+            &t,
+            &r,
+            &view(Some(&LISTED)),
+            BalanceMode::Auto,
+            GateFlags::default(),
+        );
+        assert_eq!(line(&d), "", "{d:?}");
+        assert!(matches!(d, Decision::Spawn { .. }));
+    }
+
+    #[test]
+    fn a_missing_list_spawns_with_1_note_that_the_model_was_not_checked() {
+        let (r, t) = on_model("spec-writer", "gemini-4-neon-medium");
+        let d = decide(&t, &r, &view(None), BalanceMode::Auto, GateFlags::default());
+        assert!(matches!(d, Decision::Spawn { .. }), "{d:?}");
+        assert_eq!(
+            line(&d),
+            "NOTE: horch has no list from agy models, so it did not check the model gemini-4-neon-medium."
+        );
     }
 }

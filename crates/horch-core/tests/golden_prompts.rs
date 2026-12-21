@@ -679,14 +679,15 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
             &format!("{USAGE_LIMITS}{ORCHESTRATOR_CONTEXT_WATCH}{CONTEXT}"),
         )
         .replace(OLD_BLOCKED_WAIT, NEW_BLOCKED_WAIT);
-    assert_eq!(
-        review_page_run_controls_orchestrator_block(state_root_handoff_orchestrator_block(
-            teammates_search_orchestrator_block(grill_retro_orchestrator_blocks(
-                telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(
-                    expected
-                )))
-            ))
+    let expected = review_page_run_controls_orchestrator_block(
+        state_root_handoff_orchestrator_block(teammates_search_orchestrator_block(
+            grill_retro_orchestrator_blocks(telemetry_ui_orchestrator_block(heartbeat_blocks(
+                fleet18_orchestrator_blocks(expected),
+            ))),
         )),
+    );
+    assert_eq!(
+        writer_models_from_the_roster_block(expected, &r),
         got,
         "the orchestrator briefing changed outside the named sanctioned blocks"
     );
@@ -2528,6 +2529,23 @@ horch ledger plan-workers and horch route still decide how many workers start an
 fn teammates_search_orchestrator_block(expected: String) -> String {
     let with_search = format!("{ROUTE_LINE}{START_TOGETHER_RULES}");
     replace_sanctioned(expected, ROUTE_LINE, &with_search)
+}
+
+const HAND_WRITTEN_WRITER_MODEL: &str =
+    "Both writers run on Gemini 4 Argon (the google pool) and fall back to opus
+when that pool cannot serve them. horch spawn does the fallback; a
+SUBSTITUTED: line tells you it happened. If an Argon pane reports a quota or
+";
+
+fn writer_models_from_the_roster_block(expected: String, r: &Roster) -> String {
+    let rendered = format!(
+        "{}\n{}\nhorch spawn runs a writer on its fallback when its pool cannot serve it; a
+SUBSTITUTED: line tells you it happened. If a writer pane reports a quota or
+",
+        r.runs_on("spec-writer"),
+        r.runs_on("ticket-writer")
+    );
+    replace_sanctioned(expected, HAND_WRITTEN_WRITER_MODEL, &rendered)
 }
 
 #[test]

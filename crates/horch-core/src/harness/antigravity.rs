@@ -130,7 +130,7 @@ mod tests {
             .unwrap()
             .clone();
         t.agent = HarnessKind::Antigravity;
-        t.model = Some("gemini-3.8-flash".into());
+        t.model = Some("gemini-4-hydrogen-medium".into());
         t.effort = None;
         t.permission_mode = None;
         t.disallowed_tools.clear();
@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn fresh_launch_argv() {
         let mut t = teammate();
-        t.model = Some("gemini-3.8-flash".into());
+        t.model = Some("gemini-4-hydrogen-high".into());
         t.effort = Some("high".into());
         t.permission_mode = Some(PermissionMode::Auto);
         let cmd = command_in(&LaunchEnv::for_test(), &t, Session::Unmanaged, "-go", None).unwrap();
@@ -150,7 +150,7 @@ mod tests {
             [
                 "agy",
                 "--model",
-                "gemini-3.8-flash",
+                "gemini-4-hydrogen-high",
                 "--effort",
                 "high",
                 "--sandbox",
