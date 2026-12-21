@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
@@ -16,6 +17,7 @@ const IDLE_GAP_S: u64 = 3600;
 const NO_WORKER_MIN_S: u64 = 600;
 const TOP_PROBLEMS: usize = 5;
 const TOP_LANE_RESOURCES: usize = 5;
+const TOP_SINGLE_TASK_LANES: usize = 24;
 const FAN_OUT_MIN: usize = 3;
 const ENDINGS_SHOWN: usize = 100;
 
@@ -116,6 +118,7 @@ pub struct TimelineLanes {
     pub window: Span,
     pub lanes: Vec<Lane>,
     pub lanes_by_worktree: Vec<Lane>,
+    pub worktree_lanes_hidden: usize,
     pub default_lanes_mode: &'static str,
     pub idle_gaps: Vec<IdleGap>,
     pub milestones: Vec<Milestone>,
@@ -999,6 +1002,7 @@ fn lanes(run: &Run<'_, '_>) -> TimelineLanes {
     lanes.push(other);
     lanes.retain(|l| !l.items.is_empty());
     let worktrees = worktree_uses(run);
+    let lanes_by_worktree = lanes_by_worktree(run, &worktrees);
     TimelineLanes {
         window: span(run.start, run.end),
         lanes,
@@ -1006,10 +1010,8 @@ fn lanes(run: &Run<'_, '_>) -> TimelineLanes {
             true => BY_WORKTREE,
             false => BY_RESOURCE,
         },
-        lanes_by_worktree: worktrees
-            .iter()
-            .map(|used| worktree_lane(run, used))
-            .collect(),
+        worktree_lanes_hidden: worktrees.len() - lanes_by_worktree.len(),
+        lanes_by_worktree,
         idle_gaps: idle_gaps(run)
             .into_iter()
             .map(|(from, to)| IdleGap {
@@ -1055,6 +1057,35 @@ fn worktree_uses<'a>(run: &Run<'_, 'a>) -> Vec<WorktreeUse<'a>> {
         uses[at].exists |= exists;
     }
     uses
+}
+
+fn lanes_by_worktree(run: &Run<'_, '_>, worktrees: &[WorktreeUse<'_>]) -> Vec<Lane> {
+    let lanes: Vec<Lane> = worktrees
+        .iter()
+        .map(|used| worktree_lane(run, used))
+        .collect();
+    let mut single: Vec<usize> = (0..lanes.len())
+        .filter(|&at| worktrees[at].group.is_none())
+        .collect();
+    single.sort_by_key(|&at| Reverse(lane_time(&lanes[at])));
+    let hidden: BTreeSet<usize> = single.into_iter().skip(TOP_SINGLE_TASK_LANES).collect();
+    lanes
+        .into_iter()
+        .enumerate()
+        .filter(|(at, _)| !hidden.contains(at))
+        .map(|(_, lane)| lane)
+        .collect()
+}
+
+fn lane_time(lane: &Lane) -> u64 {
+    lane.items
+        .iter()
+        .flat_map(|item| {
+            let waits = item.waits.iter().map(|wait| &wait.span);
+            waits.chain(&item.work).chain(&item.landing)
+        })
+        .map(|span| span.duration_s)
+        .sum()
 }
 
 fn worktree_lane(run: &Run<'_, '_>, used: &WorktreeUse<'_>) -> Lane {

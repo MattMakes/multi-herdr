@@ -506,6 +506,7 @@
             ]
           }
         ],
+        "worktree_lanes_hidden": 0,
         "default_lanes_mode": "resource",
         "idle_gaps": [
           {

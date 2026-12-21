@@ -955,3 +955,25 @@ fn a_run_without_worktrees_shows_lanes_by_resource() {
     assert_eq!(triage["went_well"]["worktrees_used"], 0);
     assert_eq!(triage["went_well"]["workers_per_worktree"], 0.0);
 }
+
+#[test]
+fn only_the_24_costliest_single_task_lanes_are_sent_and_the_rest_are_counted() {
+    let mut ledger = grouped_run();
+    for minutes in 41..=70 {
+        let task = ledger.add(&format!("solo {minutes}"), 0);
+        ledger.worktree(&task);
+        ledger.worker(&task, "done", 0, minutes);
+        ledger.finish(&task, "done", minutes);
+    }
+    let lanes = ledger.triage()["lanes"].clone();
+    let labels: Vec<&str> = lanes["lanes_by_worktree"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|lane| lane["label"].as_str().unwrap())
+        .collect();
+    let costliest: Vec<String> = (11..=34).map(|seq| format!("T-{seq} (1 task)")).collect();
+    assert_eq!(labels[0], "G-ui (2 tasks, 1 land)");
+    assert_eq!(labels[1..], costliest);
+    assert_eq!(lanes["worktree_lanes_hidden"], 7);
+}
