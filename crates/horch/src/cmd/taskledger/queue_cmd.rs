@@ -1,14 +1,9 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use clap::Args;
-use horch::project::project_facts;
-use horch_core::digest;
 use horch_core::runtime::RuntimeContext;
-use horch_core::skill_graph::search::{SearchRequest, Searcher};
-use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
@@ -27,13 +22,14 @@ use horch_core::taskledger::{self, Store};
 use rusqlite::Connection;
 
 use super::finish_cmd::{print_stopped, stop_holders, tools, Stopper};
+use super::map_cmd::selector;
 use super::run_cmd::{insert_run, report_created, run_branches};
 use super::{
     json, orchestrator_only, project_root, resolve_run, worker_id_opt, HerdrPanes, RunArg,
 };
 use crate::cmd::taskledger_claim::{self, run_to_change};
 use crate::cmd::taskledger_spawn::follow_teammate_offer;
-use crate::cmd::{load_roster_unwarned, sessionscmd, taskledger_wake};
+use crate::cmd::{sessionscmd, taskledger_wake};
 use crate::output;
 
 #[derive(Args)]
@@ -404,7 +400,7 @@ pub(super) fn ticket_path(root: &Path, file: &Path, cwd: &Path) -> Result<String
         .unwrap_or_else(|_| canon.to_string_lossy().into_owned()))
 }
 
-fn cwd_or_root(ctx: &RuntimeContext, root: &Path) -> PathBuf {
+pub(super) fn cwd_or_root(ctx: &RuntimeContext, root: &Path) -> PathBuf {
     ctx.paths
         .current_dir()
         .unwrap_or_else(|_| root.to_path_buf())
@@ -423,7 +419,7 @@ fn add_with_ticket(store: &mut Store, run: &Run, new: &NewTask) -> Result<tasks:
     })
 }
 
-fn record_ticket(conn: &Connection, run: &Run, task: &tasks::Task) -> Result<()> {
+pub(super) fn record_ticket(conn: &Connection, run: &Run, task: &tasks::Task) -> Result<()> {
     let (Some(file), Some(text), Some(sha256)) =
         (&task.task_file, &task.ticket_snapshot, &task.ticket_sha)
     else {
@@ -617,7 +613,12 @@ fn one_off_shortlist(selector: &map::Selector, new: &NewTask) -> map::Shortlist 
     })
 }
 
-fn record_shortlist(ctx: &RuntimeContext, store: &mut Store, task: &tasks::Task, hits: &[NewHit]) {
+pub(super) fn record_shortlist(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    task: &tasks::Task,
+    hits: &[NewHit],
+) {
     let caller = Caller {
         run_key: Some(task.run_id.clone()),
         ..Caller::of(ctx)
@@ -754,223 +755,6 @@ fn solo_run(
     Ok(r)
 }
 
-fn top_search_category(ctx: &RuntimeContext, catalog: &SkillCatalog, text: &str) -> String {
-    let searcher = load_roster_unwarned(ctx, None).and_then(|roster| {
-        Inputs::load(SkillsFrom::Catalog(catalog), TeammatesFrom::Roster(&roster))
-    });
-    let top = searcher
-        .ok()
-        .and_then(|inputs| {
-            Searcher::new(&inputs)
-                .search(&SearchRequest::new(text))
-                .ok()
-        })
-        .and_then(|r| r.skills.into_iter().next());
-    match top {
-        Some(hit) => match map::skill_category(catalog, &hit.id) {
-            Some(c) => format!("the top search skill {} has category {c}", hit.id),
-            None => format!("the top search skill {} has no category", hit.id),
-        },
-        None => "search finds no skill".into(),
-    }
-}
-
-fn warn_default_categories(ctx: &RuntimeContext, catalog: &SkillCatalog, items: &[map::MapItem]) {
-    for item in items.iter().filter(|i| i.category_defaulted) {
-        let text = item.task.ticket_snapshot.as_deref().unwrap_or_default();
-        eprintln!(
-            "WARN ticket {} names no **Category:** and no skill with a category, so its category is general; {}.",
-            item.key,
-            top_search_category(ctx, catalog, text)
-        );
-    }
-}
-
-fn selector(ctx: &RuntimeContext, root: &Path) -> Result<map::Selector> {
-    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
-    let roster = load_roster_unwarned(ctx, None)?;
-    map::Selector::new(catalog, roster, Some(project_facts(root)))
-}
-
-fn warn_outside_category(items: &[map::MapItem]) {
-    for notice in items.iter().filter_map(|i| i.shortlist.outside_notice()) {
-        eprintln!("horch ledger: {notice}");
-    }
-}
-
-pub(super) fn add_map_dry_run(ctx: &RuntimeContext, path: &Path) -> Result<ExitCode> {
-    let root = project_root(ctx)?;
-    let path = cwd_or_root(ctx, &root).join(path);
-    let selector = selector(ctx, &root)?;
-    let (parsed, problems) = map::check(&path, &root, &selector)?;
-    warn_default_categories(ctx, selector.catalog(), &parsed.items);
-    warn_outside_category(&parsed.items);
-    for p in &problems {
-        output::println(&p.to_string());
-    }
-    for item in &parsed.items {
-        output::println(&item.shortlist.line(&item.row_key));
-    }
-    if !problems.is_empty() {
-        output::println(&format!(
-            "{} problems in {}. Nothing was queued.",
-            problems.len(),
-            path.display()
-        ));
-        return Ok(ExitCode::from(1));
-    }
-    output::println(&format!(
-        "{} tickets in {} follow the ticket format. Nothing was queued.",
-        parsed.items.len(),
-        path.display()
-    ));
-    Ok(ExitCode::SUCCESS)
-}
-
-pub(super) fn add_map(
-    ctx: &RuntimeContext,
-    store: &mut Store,
-    path: &Path,
-    arg: &RunArg,
-    again: bool,
-) -> Result<ExitCode> {
-    let root = project_root(ctx)?;
-    let path = cwd_or_root(ctx, &root).join(path);
-    let selector = selector(ctx, &root)?;
-    let parsed = map::read(&path, &root, &selector)?;
-    let run = run_to_change(ctx, store, arg)?;
-    warn_default_categories(ctx, selector.catalog(), &parsed.items);
-    warn_outside_category(&parsed.items);
-    let plan = plan_files(&root, &path, parsed.spec_ref.as_deref(), &run)?;
-    let offers: HashMap<String, Vec<NewHit>> = parsed
-        .items
-        .iter()
-        .map(|i| (i.task.task_file.clone(), i.shortlist.hits.clone()))
-        .collect();
-    let items: Vec<(String, NewTask)> = parsed.items.into_iter().map(|i| (i.key, i.task)).collect();
-    let added = store.immediate(|tx| {
-        if !again {
-            tasks::refuse_queued(tx, &run.run_id, &items)?;
-        }
-        let added = tasks::add_many(tx, &run, &items, Actor::Orchestrator)?;
-        record_plan_files(tx, &run, &plan)?;
-        for task in &added {
-            record_ticket(tx, &run, task)?;
-        }
-        Ok(added)
-    })?;
-    for task in &added {
-        if let Some(hits) = task.task_file.as_ref().and_then(|file| offers.get(file)) {
-            record_shortlist(ctx, store, task, hits);
-        }
-    }
-    for t in &added {
-        output::println(&format!(
-            "{} queued for {}: {}.",
-            t.short(),
-            t.claimable_by.as_deref().unwrap_or("?"),
-            t.title
-        ));
-    }
-    output::println(&format!(
-        "{} tasks queued from {}.",
-        added.len(),
-        path.display()
-    ));
-    taskledger_wake::gate_ready_wake(ctx, store, &run);
-    Ok(ExitCode::SUCCESS)
-}
-
-struct PlanFile {
-    kind: RunFileKind,
-    path: PathBuf,
-    sha256: String,
-}
-
-impl PlanFile {
-    fn read(kind: RunFileKind, path: &Path) -> Result<PlanFile> {
-        let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-        Ok(PlanFile {
-            kind,
-            path: path.canonicalize()?,
-            sha256: digest::sha256_bytes(&bytes).hex(),
-        })
-    }
-}
-
-fn plan_files(root: &Path, map: &Path, spec_ref: Option<&str>, run: &Run) -> Result<Vec<PlanFile>> {
-    let map = map.canonicalize()?;
-    let plan = plan_folder(root, &map, run);
-    let spec = spec_ref.and_then(|spec| local_spec(root, &map, spec));
-    let named = [
-        (RunFileKind::Map, Some(map)),
-        (RunFileKind::Spec, spec),
-        (RunFileKind::Brief, Some(plan.join("brief.md"))),
-        (RunFileKind::Decisions, Some(plan.join("decisions.md"))),
-    ];
-    let notes = review_notes(&plan)?;
-    named
-        .into_iter()
-        .filter_map(|(kind, path)| Some((kind, path.filter(|p| p.is_file())?)))
-        .chain(notes.into_iter().map(|p| (RunFileKind::ReviewNotes, p)))
-        .map(|(kind, path)| PlanFile::read(kind, &path))
-        .collect()
-}
-
-fn plan_folder(root: &Path, map: &Path, run: &Run) -> PathBuf {
-    let plans = root.join("ai_docs/plans");
-    map.ancestors()
-        .skip(1)
-        .find(|dir| dir.parent() == Some(plans.as_path()))
-        .map_or_else(|| plans.join(&run.slug), Path::to_path_buf)
-}
-
-fn local_spec(root: &Path, map: &Path, spec_ref: &str) -> Option<PathBuf> {
-    let file = spec_ref.split('#').next()?;
-    [map.parent()?, root]
-        .into_iter()
-        .map(|dir| dir.join(file))
-        .find(|path| path.is_file())
-}
-
-fn review_notes(plan: &Path) -> Result<Vec<PathBuf>> {
-    if !plan.is_dir() {
-        return Ok(Vec::new());
-    }
-    let entries = std::fs::read_dir(plan)
-        .and_then(Iterator::collect::<std::io::Result<Vec<_>>>)
-        .with_context(|| format!("reading {}", plan.display()))?;
-    let mut notes: Vec<PathBuf> = entries
-        .into_iter()
-        .filter(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with("review-") && name.ends_with(".md")
-        })
-        .map(|entry| entry.path())
-        .collect();
-    notes.sort();
-    Ok(notes)
-}
-
-fn record_plan_files(conn: &Connection, run: &Run, files: &[PlanFile]) -> Result<()> {
-    for file in files {
-        evidence::record_run_file(
-            conn,
-            &NewRunFile {
-                run_id: &run.run_id,
-                task_id: None,
-                worker_id: None,
-                kind: file.kind,
-                original_path: &file.path,
-                evidence_path: None,
-                sha256: &file.sha256,
-            },
-        )?;
-    }
-    Ok(())
-}
-
 pub fn slug(title: &str) -> String {
     let lower = title.to_ascii_lowercase();
     let words = lower
@@ -993,7 +777,6 @@ pub fn slug(title: &str) -> String {
 #[cfg(test)]
 pub(super) const CLAIMS: &[&str] = &[
     "add",
-    "add-map",
     "cancel",
     "fallback",
     "hold",

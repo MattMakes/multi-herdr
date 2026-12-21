@@ -486,6 +486,7 @@ fn render_workplace(c: &Claimed, out: &mut String) {
         )),
         (None, false) => out.push_str("Work in the shared checkout.\n"),
     }
+    out.extend(super::group_cmd::claim_group_briefing(c));
 }
 
 fn render_prior(prior: &[tasks::PriorAttempt], out: &mut String) {

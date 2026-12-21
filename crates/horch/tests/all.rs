@@ -24,6 +24,8 @@ mod fleet_compete_briefing;
 mod ledger_cli;
 #[path = "ledger_facts.rs"]
 mod ledger_facts;
+#[path = "parallel_map_cli.rs"]
+mod parallel_map_cli;
 #[path = "quota_override_cli.rs"]
 mod quota_override_cli;
 #[path = "r_cli_cmds_ledger.rs"]
@@ -46,6 +48,8 @@ mod rf_searches_cli;
 mod roster_resilience;
 #[path = "self_update_cli.rs"]
 mod self_update_cli;
+#[path = "shared_worktree_cli.rs"]
+mod shared_worktree_cli;
 #[path = "skills_cli.rs"]
 mod skills_cli;
 #[path = "skills_path.rs"]

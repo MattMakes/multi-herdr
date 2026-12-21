@@ -1,6 +1,8 @@
 mod autospawn_cmd;
 mod claim_cmd;
 mod finish_cmd;
+mod group_cmd;
+mod map_cmd;
 mod queue_cmd;
 mod read_cmd;
 mod run_cmd;
@@ -25,10 +27,11 @@ use crate::output;
 use autospawn_cmd::{auto_spawn_cmd, AutoSpawnCommand};
 use claim_cmd::{claim, progress, step_cmd, worker_cmd, StepReport, WorkerCommand};
 use finish_cmd::{done_exit, reap_cmd, steps_cmd, stop_cmd, stop_targets, worktree_cmd};
+use group_cmd::{run_group, run_task_own, GroupCommand, TaskOwnCommand};
+use map_cmd::{add_map, add_map_dry_run};
 use queue_cmd::{
-    add, add_map, add_map_dry_run, cancel_cmd, fallback_cmd, hold_cmd, plan_workers_cmd,
-    refresh_cmd, requeue_cmd, set_check_cmd, task_cmd, unblock_cmd, waive_cmd, AddArgs,
-    CheckChange,
+    add, cancel_cmd, fallback_cmd, hold_cmd, plan_workers_cmd, refresh_cmd, requeue_cmd,
+    set_check_cmd, task_cmd, unblock_cmd, waive_cmd, AddArgs, CheckChange,
 };
 use read_cmd::{
     dismiss_cmd, events_cmd, import_cmd, reopen_cmd, show, status_cmd, unfinished_cmd, ReopenTicket,
@@ -88,6 +91,19 @@ pub enum LedgerCommand {
         /// Queue a ticket again that is already a task in the run.
         #[arg(long)]
         again: bool,
+        /// With --dry-run: print the problems and the shortlists as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// The files that a task may change.
+    TaskOwn {
+        #[command(subcommand)]
+        command: TaskOwnCommand,
+    },
+    /// The groups of tasks that share 1 worktree.
+    Group {
+        #[command(subcommand)]
+        command: GroupCommand,
     },
     /// Per persona: how many workers to spawn now.
     PlanWorkers {
@@ -531,6 +547,8 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Waive { .. }
             | C::Stop { .. }
             | C::Reap { .. }
+            | C::TaskOwn { .. }
+            | C::Group { .. }
     ) {
         Group::Control
     } else if matches!(
@@ -569,11 +587,17 @@ pub fn run(ctx: &RuntimeContext, command: LedgerCommand) -> Result<ExitCode> {
     }
     if let LedgerCommand::AddMap {
         map: path,
-        dry_run: true,
+        dry_run,
+        json: as_json,
         ..
     } = &command
     {
-        return add_map_dry_run(ctx, path);
+        if *dry_run {
+            return add_map_dry_run(ctx, path, *as_json);
+        }
+        if *as_json {
+            bail!("horch ledger add-map --json needs --dry-run");
+        }
     }
     if let Some(done) = super::taskledger_broker::run(ctx, &command)? {
         return Ok(done);
@@ -618,6 +642,8 @@ fn changes_waits(command: &LedgerCommand) -> bool {
             | C::Finish { .. }
             | C::Handoff { .. }
             | C::Reopen { .. }
+            | C::TaskOwn { .. }
+            | C::Group { .. }
     )
 }
 
@@ -666,6 +692,7 @@ fn board_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> 
         run,
         dry_run,
         again,
+        ..
     } = command
     {
         debug_assert!(
@@ -750,6 +777,12 @@ fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -
     } = command
     {
         return reap_cmd(ctx, &mut store, &worker, &reason, &run, as_json);
+    }
+    if let LedgerCommand::TaskOwn { command } = command {
+        return run_task_own(ctx, &mut store, command);
+    }
+    if let LedgerCommand::Group { command } = command {
+        return run_group(ctx, &mut store, command);
     }
     unreachable!("not a control command")
 }
@@ -939,7 +972,8 @@ impl stop::Panes for HerdrPanes {
 mod tests {
     use super::finish_cmd::Stopper;
     use super::{
-        autospawn_cmd, claim_cmd, finish_cmd, queue_cmd, read_cmd, run_cmd, Git, LedgerCommand, Run,
+        autospawn_cmd, claim_cmd, finish_cmd, group_cmd, map_cmd, queue_cmd, read_cmd, run_cmd,
+        Git, LedgerCommand, Run,
     };
     use clap::{FromArgMatches, Subcommand};
     use horch_core::roster::{ExecDecision, Roster};
@@ -1024,6 +1058,12 @@ mod tests {
             queue_cmd::CLAIMS,
             queue_cmd::WRITES_WITHOUT_A_CLAIM,
             queue_cmd::READS,
+            map_cmd::CLAIMS,
+            map_cmd::WRITES_WITHOUT_A_CLAIM,
+            map_cmd::READS,
+            group_cmd::CLAIMS,
+            group_cmd::WRITES_WITHOUT_A_CLAIM,
+            group_cmd::READS,
             claim_cmd::CLAIMS,
             claim_cmd::WRITES_WITHOUT_A_CLAIM,
             claim_cmd::READS,
