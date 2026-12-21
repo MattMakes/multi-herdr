@@ -1785,36 +1785,21 @@ mod v14_tests {
     fn version_13_events_keep_their_rows_and_ids_and_take_the_new_kinds() {
         let (_dir, store) = migrated();
         let conn = store.conn();
-        let kept: Vec<(i64, String, Option<String>, String, String, Option<String>)> = conn
+        let kept: Vec<String> = conn
             .prepare(
-                "SELECT event_id, at, worker_id, kind, text, mail_id FROM events ORDER BY event_id",
+                "SELECT concat_ws('|', event_id, at, run_id, task_id, worker_id, actor, kind, text,
+                    mail_id, from_role, to_role, ref_path) FROM events ORDER BY event_id",
             )
             .unwrap()
-            .query_map([], |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                ))
-            })
+            .query_map([], |r| r.get(0))
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(
             kept,
             [
-                (
-                    3,
-                    "then".into(),
-                    Some("w1".into()),
-                    "dismissed".into(),
-                    "first".into(),
-                    None
-                ),
-                (9, "now".into(), None, "note".into(), "last".into(), None),
+                "3|then|r1|t1|w1|horch|dismissed|first",
+                "9|now|r1|operator|note|last"
             ]
         );
         let insert =
