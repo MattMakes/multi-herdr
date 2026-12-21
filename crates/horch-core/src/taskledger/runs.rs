@@ -249,7 +249,7 @@ pub fn create(conn: &Connection, root: &Path, new: &NewRun) -> Result<Run> {
 
 const BASE_COMMIT_LABEL: &str = " Base commit: ";
 
-fn recorded_base_commit(conn: &Connection, run_id: &str) -> Result<Option<String>> {
+pub(crate) fn recorded_base_commit(conn: &Connection, run_id: &str) -> Result<Option<String>> {
     let text: Option<String> = optional(conn.query_row(
         "SELECT text FROM events WHERE run_id = ?1 AND kind = ?2 ORDER BY event_id LIMIT 1",
         params![run_id, EventKind::RunCreated.as_str()],
