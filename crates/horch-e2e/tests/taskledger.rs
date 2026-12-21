@@ -1174,6 +1174,7 @@ fn three_checks_without_progress_reap_the_worker_by_its_pid() {
         &h,
         &["ledger", "run", "new", "eps", "--heartbeat-every", "1"],
     );
+    ok(&h, &["ledger", "auto-spawn", "pause"]);
     let p = ticket(&h, "t0", "# T0\n");
     ok(
         &h,
