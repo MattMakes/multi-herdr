@@ -67,10 +67,12 @@ impl Paths {
         })
     }
 
+    pub fn ledger_moved(&self) -> bool {
+        self.ledger_db != crate::taskledger::store::default_path(&self.home)
+    }
+
     pub fn foreign_ledger(&self) -> Option<String> {
-        let default_ledger = crate::taskledger::store::default_path(&self.home);
-        let is_foreign =
-            self.ledger_db != default_ledger && self.state_root == self.default_state_root;
+        let is_foreign = self.ledger_moved() && self.state_root == self.default_state_root;
         is_foreign.then(|| {
             format!(
                 "HORCH_LEDGER_DB names {}, but the state folder is still {}; set HORCH_STATE_DIR too",

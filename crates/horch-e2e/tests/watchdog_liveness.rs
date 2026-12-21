@@ -568,10 +568,11 @@ fn a_watchdog_started_from_another_workspace_wakes_the_runs_workspace() {
             [&worker],
         )
         .unwrap();
+    std::fs::create_dir_all(h.state.join("herdr-orchestration-w1")).unwrap();
     let pane_tmp = h.state.join("tmp").join("sonnet-2");
     std::fs::create_dir_all(&pane_tmp).unwrap();
     let o = h
-        .horch(&["teammates"])
+        .horch(&["ledger", "auto-spawn", "resume", "--run", "pinned"])
         .env("HORCH_WORKSPACE_ID", "w2")
         .env("HORCH_ROLE", "sonnet-2")
         .env("HORCH_WORKER_ID", "w2-worker")
@@ -637,7 +638,7 @@ fn a_detached_watchdog_does_not_inherit_the_starting_panes_workspace() {
         )
         .unwrap();
     let o = h
-        .horch(&["teammates"])
+        .horch(&["ledger", "auto-spawn", "resume", "--run", "pinned"])
         .env("HORCH_WORKSPACE_ID", "w2")
         .env("HORCH_ROLE", "sonnet-2")
         .env("HORCH_WORKER_ID", "w2-worker")

@@ -150,7 +150,7 @@ Do not copy these 2 defects of FINISH:
    and finished review waits. `waiting` calls it, then clears those rows as it does today.
 3. `CMD/taskledger.rs`: add `LedgerCommand::TurnCheck`, put it in `Group::Worker`, and handle it
    with an early return next to `Path` (line 617), before the ledger opens for write.
-4. `crates/horch/src/main.rs`: exclude the command in `reminds()` and `watched()`.
+4. `crates/horch/src/main.rs`: exclude the command in `reminds()`, and in `LedgerCommand::starts_a_quiet_watchdog`.
 5. `H/launch.rs`: add `LaunchEnv.turn_gate: bool`, default `false` in both constructors (lines 97
    and 127). Set it at line 567 from `req.child_env`, as the code does for `HORCH_TEAMMATES_DIR`.
 6. `H/claude.rs`: add `overlay_turn_gate`. Call it in `default_overlay` and in

@@ -56,6 +56,12 @@ pub struct ReviewArgs {
     port: Option<u16>,
 }
 
+impl ReviewArgs {
+    pub fn only_checks(&self) -> bool {
+        matches!(self.command, Some(ReviewCommand::Check(_)))
+    }
+}
+
 fn parse_target(text: &str) -> Result<ReviewTarget, String> {
     match text {
         "spec" => Ok(ReviewTarget::Spec),

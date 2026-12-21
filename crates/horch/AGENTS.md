@@ -29,6 +29,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - Every entry in `src/cmd/` needs a row in `docs/architecture.md`. `every_cli_file_has_a_row_in_the_architecture_doc` fails without one, and it fails on any other file in that folder
 - Every file in `ui/` except `index.html` must be a `.js` or `.css` file in the asset table of `src/cmd/telemetry/server/assets.rs`. `ui_assets_serve_every_file` fails on any other file
 - Every file in `review-ui/` except `index.html` must be a `.js` or `.css` file in the asset table of `src/cmd/review/assets.rs`. `rev_ui_assets_serve_every_file` fails on any other file
+- Only a command that changes the work of a run starts the watchdog (`Command::starts_a_quiet_watchdog` in `src/main.rs`). A long-lived reader such as the telemetry server never does. A new command goes in 1 of the 2 lists of `only_a_command_that_changes_the_work_of_a_run_starts_a_quiet_watchdog` ([ADR 0236](../../docs/adr/0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md))
 - The telemetry server calls a pane host only in `src/cmd/telemetry/server/agents.rs`: read-only pane lists for `GET /api/agents`, and 1 `agent_focus` per `POST /api/focus` ([ADR 0210](../../docs/adr/0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md)). No tick moves focus
 - `ui/` has no build step and no package manager. The files are embedded with `include_bytes!`
 - `horch spawn` validates before it touches herdr ([ADR 0152](../../docs/adr/0152-horch-spawn-validates-before-it-touches-herdr.md))

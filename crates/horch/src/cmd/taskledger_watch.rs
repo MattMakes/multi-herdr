@@ -250,7 +250,7 @@ fn auto_spawn_at(
         &Default::default(),
         ctx.settings.machine_file.as_deref(),
     );
-    let foreign_ledger = ctx.paths.foreign_ledger();
+    let foreign_ledger = foreign_ledger(ctx, run);
     let capacity = Capacity {
         foreign_ledger: foreign_ledger.as_deref(),
         policy: &policy,
@@ -708,7 +708,7 @@ fn restart(ctx: &RuntimeContext, store: &Store, run: &Run, root: &Path, exe: &Pa
     if !watchdog::needs_restart(store.conn(), run).unwrap_or(false) {
         return;
     }
-    if let Some(why) = ctx.paths.foreign_ledger() {
+    if let Some(why) = foreign_ledger(ctx, run) {
         eprintln!(
             "horch: warning: the watchdog of run {} is not started: {why}",
             run.slug
@@ -725,6 +725,26 @@ fn restart(ctx: &RuntimeContext, store: &Store, run: &Run, root: &Path, exe: &Pa
             run.slug
         ),
     }
+}
+
+fn foreign_ledger(ctx: &RuntimeContext, run: &Run) -> Option<String> {
+    ctx.paths
+        .foreign_ledger()
+        .or_else(|| unknown_workspace(ctx, run))
+}
+
+fn unknown_workspace(ctx: &RuntimeContext, run: &Run) -> Option<String> {
+    let workspace = run.workspace_id.as_deref()?;
+    let state_root = &ctx.paths.state_root;
+    let is_known = Mailbox::under(state_root, workspace).exists();
+    (ctx.paths.ledger_moved() && !is_known).then(|| {
+        format!(
+            "HORCH_LEDGER_DB names {}, but the state folder {} has no pane of workspace {workspace}, \
+             so the ledger is a copy",
+            ctx.paths.ledger_db.display(),
+            state_root.display()
+        )
+    })
 }
 
 pub fn restart_if_stale(ctx: &RuntimeContext, installed: &Path) {

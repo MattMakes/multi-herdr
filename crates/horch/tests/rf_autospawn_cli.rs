@@ -1,7 +1,11 @@
 #![cfg(unix)]
 
-use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use horch_core::runtime::machine::{self, Known};
 use horch_core::taskledger::Store;
@@ -363,6 +367,11 @@ impl LiveRun {
             .conn()
             .execute("UPDATE runs SET workspace_id = ?1", [&workspace])
             .unwrap();
+        let registry = world
+            .root
+            .join(format!("state/herdr-orchestration-{workspace}"));
+        std::fs::create_dir_all(&registry).unwrap();
+        std::fs::write(registry.join("orchestrator.id"), "p1").unwrap();
         LiveRun {
             world,
             run_id,
@@ -385,6 +394,36 @@ impl LiveRun {
         let mut command = self.command(args);
         command.env_remove("HORCH_STATE_DIR");
         command
+    }
+
+    fn command_with_all_paths_moved(&self, args: &[&str]) -> Command {
+        let mut command = self.command(args);
+        command.env("HORCH_STATE_DIR", self.world.root.join("scratch-state"));
+        command
+    }
+
+    fn assert_a_telemetry_server_starts_no_daemon(&self, mut command: Command, state: &Path) {
+        let child = command
+            .env("PATH", "/usr/bin:/bin")
+            .env("HORCH_TELEMETRY_PORT", "0")
+            .env("HORCH_WORKSPACE_ID", &self.workspace)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let server = TelemetryServer(Some(child));
+        let board = server.get(state, "/api/runs");
+        assert!(board.contains("\"r1\""), "{board}");
+        self.assert_no_watchdog("while the server runs");
+        let out = server.stop();
+        assert!(out.status.success(), "{}", err_of(&out));
+        self.assert_no_daemon_after(&["telemetry"], &out);
+        assert_eq!(self.world.status()["active_refusals"], json!([]));
+    }
+
+    fn assert_no_watchdog(&self, when: &str) {
+        assert_eq!(self.watchdog(), None, "{when}");
+        assert_eq!(self.daemons(), [""; 0], "{when}");
     }
 
     fn watchdog(&self) -> Option<(u32, u64)> {
@@ -423,6 +462,113 @@ impl Drop for LiveRun {
             horch_core::procid::signal_same(pid, started, 9);
         }
     }
+}
+
+struct TelemetryServer(Option<Child>);
+
+impl TelemetryServer {
+    fn get(&self, state: &Path, route: &str) -> String {
+        let file = state.join("telemetry/server.json");
+        let until = Instant::now() + Duration::from_secs(60);
+        let info: Value = loop {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            if let Ok(info) = serde_json::from_str(&text) {
+                break info;
+            }
+            assert!(Instant::now() < until, "no telemetry server started");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let port = info["port"].as_u64().unwrap() as u16;
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(
+            stream,
+            "GET {route} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        reply
+    }
+
+    fn stop(mut self) -> Output {
+        let child = self.0.take().unwrap();
+        let started = horch_core::procid::start_time(child.id()).unwrap();
+        assert!(horch_core::procid::signal_same(child.id(), started, 15));
+        child.wait_with_output().unwrap()
+    }
+}
+
+impl Drop for TelemetryServer {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+#[test]
+fn a_telemetry_server_on_a_ledger_copy_starts_no_watchdog_and_no_courier() {
+    let live = LiveRun::new();
+    let state = live.world.root.join("home/.local/state/horch");
+    live.assert_a_telemetry_server_starts_no_daemon(
+        live.command_on_a_ledger_copy(&["telemetry"]),
+        &state,
+    );
+}
+
+#[test]
+fn a_telemetry_server_with_all_paths_moved_starts_no_watchdog_and_no_courier() {
+    let live = LiveRun::new();
+    let state = live.world.root.join("scratch-state");
+    live.assert_a_telemetry_server_starts_no_daemon(
+        live.command_with_all_paths_moved(&["telemetry"]),
+        &state,
+    );
+}
+
+#[test]
+fn a_telemetry_server_of_the_real_ledger_starts_no_watchdog() {
+    let live = LiveRun::new();
+    let state = live.world.root.join("state");
+    live.assert_a_telemetry_server_starts_no_daemon(live.command(&["telemetry"]), &state);
+}
+
+#[test]
+fn a_write_to_a_ledger_copy_with_a_scratch_state_folder_starts_no_watchdog() {
+    let live = LiveRun::new();
+    let args = ["ledger", "auto-spawn", "resume"];
+    let out = live
+        .command_with_all_paths_moved(&args)
+        .env("HORCH_WORKSPACE_ID", &live.workspace)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", err_of(&out));
+    live.assert_no_daemon_after(&args, &out);
+    let why = format!("has no pane of workspace {}", live.workspace);
+    assert!(err_of(&out).contains(&why), "{}", err_of(&out));
+}
+
+#[test]
+fn a_watchdog_of_a_ledger_copy_with_a_scratch_state_folder_spawns_no_worker() {
+    let live = LiveRun::new();
+    let herdr = live.world.root.join("herdr");
+    let calls = live.world.root.join("herdr-calls");
+    let script = format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 1\n", calls.display());
+    std::fs::write(&herdr, script).unwrap();
+    std::fs::set_permissions(&herdr, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = live
+        .command_with_all_paths_moved(&["ledger", "watch", "--once"])
+        .env_remove("HORCH_FAULT")
+        .env("HORCH_NO_WAKE", "1")
+        .env("HORCH_HERDR_BIN", &herdr)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", err_of(&out));
+    let refusal = &live.world.status()["active_refusals"][0];
+    assert_eq!(refusal["reason"], "foreign_ledger", "{refusal}");
+    let calls = std::fs::read_to_string(&calls).unwrap_or_default();
+    assert!(!calls.contains("split"), "{calls}");
 }
 
 #[test]
