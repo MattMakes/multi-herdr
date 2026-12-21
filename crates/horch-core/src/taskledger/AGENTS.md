@@ -14,14 +14,14 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 - `finish/`: the finish steps of `horch ledger finish`
 - `triage/`, `worktree_ops.rs`, `git.rs`: worktrees, landing and triage
 - `import.rs`: the read of old JSON ledgers
-- The CLI side lives in `crates/horch/src/cmd/taskledger*.rs`. The spec is `docs/specs/task-ledger.md`
+- The CLI side lives in `crates/horch/src/cmd/taskledger/` and `crates/horch/src/cmd/taskledger*.rs`. The spec is `docs/specs/task-ledger.md`
 
 ## Local Contracts
 
 - One ledger file per machine: `$HORCH_LEDGER_DB`, else `~/.horch/ledger.sqlite3`. Its path does not depend on the state root ([ADR 0001](../../../../docs/adr/0001-machine-wide-sqlite-task-ledger.md), [ADR 0066](../../../../docs/adr/0066-the-task-ledger-path-is-independent-of-the-state-root.md))
 - Every read-then-write runs in a `BEGIN IMMEDIATE` transaction ([ADR 0091](../../../../docs/adr/0091-ledger-read-then-writes-run-in-immediate-transactions.md))
 - The schema migrates forward in place from a frozen version 1. Do not edit an old migration ([ADR 0092](../../../../docs/adr/0092-ledger-schema-migrates-forward-from-a-frozen-version-1.md))
-- A status word in SQL comes from the model enums. A quoted status literal outside `model.rs` and `schema.rs` fails `no_status_literal_in_ledger_sql`, which also scans `crates/horch/src/cmd/taskledger*.rs` ([ADR 0093](../../../../docs/adr/0093-ledger-status-words-come-from-the-model-enums.md))
+- A status word in SQL comes from the model enums. A quoted status literal outside `model.rs` and `schema.rs` fails `no_status_literal_in_ledger_sql`, which also scans `crates/horch/src/cmd/taskledger/` and `crates/horch/src/cmd/taskledger*.rs` ([ADR 0093](../../../../docs/adr/0093-ledger-status-words-come-from-the-model-enums.md))
 - A cancel or a stop settles the ledger before any process is signalled ([ADR 0080](../../../../docs/adr/0080-a-cancel-or-stop-settles-the-ledger-before-any-signal.md))
 - A git call from the ledger never forces and never loses work. Worktree triage never loses work ([ADR 0089](../../../../docs/adr/0089-ledger-git-calls-never-force.md), [ADR 0097](../../../../docs/adr/0097-worktree-triage-never-loses-work.md))
 - Paths are stored and matched in canonical form ([ADR 0090](../../../../docs/adr/0090-ledger-paths-are-matched-in-canonical-form.md))
