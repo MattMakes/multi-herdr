@@ -285,7 +285,7 @@ struct Hardened {
     hooks: PathBuf,
     env: Vec<(&'static str, OsString)>,
     carried: Vec<String>,
-    outside: Option<(PathBuf, PathBuf)>,
+    outside: Vec<(PathBuf, PathBuf)>,
     stop: Stop,
 }
 
@@ -394,7 +394,7 @@ impl Hardened {
                 .filter_map(|k| env.var_os(k).map(|v| (*k, v)))
                 .collect(),
             carried: Vec::new(),
-            outside: None,
+            outside: Vec::new(),
             stop: Stop::default(),
         })
     }
@@ -414,11 +414,11 @@ impl Hardened {
 
     fn expected(&self, dir: &Path) -> Option<PathBuf> {
         let project = [&self.given_root, &self.root].map(|given| (given, &self.root));
-        let outside = self.outside.as_ref();
+        let outside = self.outside.iter();
         let outside = outside.map(|(given, real)| [(given, real), (real, real)]);
         project
             .into_iter()
-            .chain(outside.into_iter().flatten())
+            .chain(outside.flatten())
             .find_map(|(given, real)| Some(real.join(dir.strip_prefix(given).ok()?)))
     }
 
@@ -745,7 +745,8 @@ impl Git {
             bail!("{} is not a plain folder", folder.display());
         }
         if let Some(h) = &mut self.hardened {
-            h.outside = Some((folder.to_path_buf(), folder.canonicalize()?));
+            h.outside
+                .push((folder.to_path_buf(), folder.canonicalize()?));
         }
         Ok(self)
     }

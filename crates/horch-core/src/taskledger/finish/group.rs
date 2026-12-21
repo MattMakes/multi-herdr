@@ -5,6 +5,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
+use super::clean_copy::{judge_copy, CopyOf, Source};
 use super::{
     land, pr, record, record_output, steps_of, through, Attempt, Completed, Ctx, Outcome, Ran,
     Tools, WorktreeRow, WORKTREE_COLUMNS,
@@ -20,7 +21,6 @@ use crate::taskledger::store::{optional, Store};
 use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers::{self, Worker};
-use crate::taskledger::worktree_ops;
 
 const CLOSE_STEPS: [StepName; 4] = [
     StepName::Recheck,
@@ -101,16 +101,46 @@ fn closer(
         }
     }
     if !open.is_empty() {
-        let open: Vec<String> = open
-            .iter()
-            .map(|m| format!("{} ({})", m.task.short(), m.task.status))
-            .collect();
-        bail!("group {group} still has open tasks: {}", open.join(", "));
+        bail!(still_open(group, &open));
     }
     let ready = members.iter().rfind(|m| m.is_ready());
     let ready = ready.with_context(|| format!("group {group} has no finished task to land"))?;
     let worker = workers::get(conn, ready.worker_id()?)?;
     Ok((ready.task.clone(), worker))
+}
+
+fn still_open(group: &str, open: &[&GroupMember]) -> String {
+    let open: Vec<String> = open
+        .iter()
+        .map(|m| format!("{} ({})", m.task.short(), m.task.status))
+        .collect();
+    format!("group {group} still has open tasks: {}", open.join(", "))
+}
+
+pub(crate) fn closing_worktree(conn: &Connection, run: &Run, task: &Task) -> Result<WorktreeRow> {
+    let group = group_of(task)?;
+    let members = group_members(conn, &run.run_id, group)?;
+    let (closer, _) = closer(conn, run, group, &members)?;
+    if closer.task_id != task.task_id {
+        bail!("{} closes group {group}", closer.short());
+    }
+    joined_worktree(conn, task)
+}
+
+pub(crate) fn rebasing_worktree(conn: &Connection, run: &Run, task: &Task) -> Result<WorktreeRow> {
+    let group = group_of(task)?;
+    let members = group_members(conn, &run.run_id, group)?;
+    let is_open = |m: &&GroupMember| m.task.task_id != task.task_id && !m.is_settled();
+    let open: Vec<&GroupMember> = members.iter().filter(is_open).collect();
+    if !open.is_empty() {
+        bail!(still_open(group, &open));
+    }
+    joined_worktree(conn, task)
+}
+
+fn joined_worktree(conn: &Connection, task: &Task) -> Result<WorktreeRow> {
+    let joined = membership(conn, &task.task_id)?.map(|m| m.worktree);
+    joined.with_context(|| format!("{} did not join the shared worktree", task.short()))
 }
 
 fn finished_worker(conn: &Connection, run: &Run, member: &GroupMember) -> Result<Option<Worker>> {
@@ -478,7 +508,7 @@ fn run_branch(run: &Run) -> Result<&str> {
 }
 
 impl MemberWork {
-    fn load(
+    pub(crate) fn load(
         conn: &Connection,
         git: &Git,
         run: &Run,
@@ -518,9 +548,31 @@ impl MemberWork {
             siblings,
         })
     }
+
+    pub(crate) fn source(
+        &self,
+        git: &Git,
+        run: &Run,
+        dir: &Path,
+        of: CopyOf,
+    ) -> Result<Source<'_>> {
+        Ok(match of {
+            CopyOf::Head => Source {
+                commit: git.rev(dir, "HEAD")?,
+                picks: &[],
+            },
+            CopyOf::OwnCommits => Source {
+                commit: git.run(dir, &["merge-base", run_branch(run)?, "HEAD"])?,
+                picks: &self.commits,
+            },
+        })
+    }
 }
 
 pub(super) fn check(cx: &Ctx<'_>, work: &MemberWork) -> Result<Outcome> {
+    if cx.tools.broker.is_some() {
+        land::require_no_rebase(&cx.tools.git, &cx.dir)?;
+    }
     match own_verify(cx, work)? {
         Some(refused) => Ok(refused),
         None => run_grouped_check(cx, work),
@@ -618,9 +670,9 @@ pub(super) fn on_clean_copy<T>(
     let Some(sibling) = changes_of_siblings(cx, work)?.into_iter().next() else {
         return Ok(None);
     };
-    let head = cx.tools.git.rev(&cx.dir, "HEAD")?;
-    let copy = Snapshot::at(cx, &head)?;
-    Ok(Some((judge(&copy.dir)?, sibling)))
+    let source = work.source(&cx.tools.git, cx.run, &cx.dir, CopyOf::Head)?;
+    let judged = judge_copy(cx, CopyOf::Head, &source, judge)?;
+    Ok(judged.map(|judged| (judged, sibling)))
 }
 
 fn blamed(cx: &Ctx<'_>, work: &MemberWork, red: Outcome) -> Result<Outcome> {
@@ -640,56 +692,11 @@ fn blamed(cx: &Ctx<'_>, work: &MemberWork, red: Outcome) -> Result<Outcome> {
 }
 
 fn passes_alone(cx: &Ctx<'_>, work: &MemberWork) -> Result<bool> {
-    let git = &cx.tools.git;
-    let base = git.run(&cx.dir, &["merge-base", run_branch(cx.run)?, "HEAD"])?;
-    let copy = Snapshot::at(cx, &base)?;
-    if !work.commits.is_empty() {
-        let mut pick = vec!["cherry-pick", "--allow-empty"];
-        pick.extend(work.commits.iter().map(String::as_str));
-        if !git.try_run(&copy.dir, &pick)?.ok {
-            return Ok(false);
-        }
-    }
+    let of = CopyOf::OwnCommits;
+    let source = work.source(&cx.tools.git, cx.run, &cx.dir, of)?;
     let log = cx.evidence_dir.join(format!("{}-check-alone.log", cx.seq));
-    Ok(land::check_in(cx, &copy.dir, &log)?.is_none())
-}
-
-struct Snapshot<'a> {
-    git: &'a Git,
-    root: &'a Path,
-    dir: PathBuf,
-}
-
-impl<'a> Snapshot<'a> {
-    fn at(cx: &'a Ctx<'_>, commit: &str) -> Result<Snapshot<'a>> {
-        let copy = Snapshot {
-            git: &cx.tools.git,
-            root: &cx.root,
-            dir: cx
-                .evidence_dir
-                .canonicalize()?
-                .join(format!("verify-snapshot-{}", cx.task.task_id)),
-        };
-        copy.remove();
-        let path = copy.dir.to_string_lossy();
-        let args = ["worktree", "add", "--quiet", "--detach", &path, commit];
-        copy.git.run(copy.root, &args).context(
-            "the check fails in the shared worktree, and horch cannot check a clean copy",
-        )?;
-        Ok(copy)
-    }
-
-    fn remove(&self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-        let path = self.dir.to_string_lossy();
-        let _ = worktree_ops::remove_stale_entry(self.git, self.root, &path);
-    }
-}
-
-impl Drop for Snapshot<'_> {
-    fn drop(&mut self) {
-        self.remove();
-    }
+    let red = judge_copy(cx, of, &source, |dir| land::check_in(cx, dir, &log))?;
+    Ok(matches!(red, Some(None)))
 }
 
 fn mark_member_ready(store: &mut Store, attempt: &Attempt<'_>) -> Result<bool> {

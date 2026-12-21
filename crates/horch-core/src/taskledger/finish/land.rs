@@ -1214,6 +1214,7 @@ pub struct Advance<'a> {
     pub evidence_root: &'a Path,
     pub wt: &'a WorktreeRow,
     pub run_branch: &'a str,
+    pub about: About<'a>,
 }
 
 pub fn land_advance(
@@ -1227,7 +1228,8 @@ pub fn land_advance(
         evidence_root,
         wt,
         run_branch,
-    } = *advance;
+        about,
+    } = advance;
     let root = Path::new(&wt.repo_root);
     let stale = lock_stale_age(CHECK_TIMEOUT);
     let _lock = broker_lock(git, evidence_root, wt, LAND_LOCK, stale)?;
@@ -1244,29 +1246,13 @@ pub fn land_advance(
     still_claimed()?;
     match branch.run(&base, &head)? {
         Some(why) => bail!(why),
-        None => record_advanced(store, wt, run_branch, &head)?,
+        None => {
+            record_landed(store, wt, &head)?;
+            let note = landed_note(wt, run_branch, &head);
+            util::event(store.conn(), about, Actor::Worker, EventKind::Landed, &note)?;
+        }
     }
     Ok(head)
-}
-
-fn record_advanced(store: &Store, wt: &WorktreeRow, run_branch: &str, head: &str) -> Result<()> {
-    record_landed(store, wt, head)?;
-    let task = wt
-        .task_id
-        .as_deref()
-        .map(|id| super::tasks::get(store.conn(), id))
-        .transpose()?;
-    let about = About {
-        run: task.as_ref().map(|t| t.run_id.as_str()),
-        ..about_worktree(wt)
-    };
-    util::event(
-        store.conn(),
-        &about,
-        Actor::Worker,
-        EventKind::Landed,
-        &landed_note(wt, run_branch, head),
-    )
 }
 
 fn landed_note(wt: &WorktreeRow, run_branch: &str, new: &str) -> String {
@@ -1812,7 +1798,7 @@ fn cleanup_by_broker(git: &Git, wt: &WorktreeRow, socket: &Path) -> Result<Outco
 
 fn removal_request(git: &Git, wt: &WorktreeRow) -> Result<Request> {
     let name = Path::new(&wt.path).file_name().and_then(|n| n.to_str());
-    if is_landed(wt) || !no_commits_since_claim(git, wt)? {
+    if wt.group_name.is_some() || is_landed(wt) || !no_commits_since_claim(git, wt)? {
         return Ok(Request::WorktreeRemove {});
     }
     Ok(Request::WorktreeDrop {
@@ -2457,6 +2443,7 @@ mod tests {
             evidence_root: &w.tools.evidence_root,
             wt: &w.row(),
             run_branch: RUN_BRANCH,
+            about: About::default(),
         };
         land_advance(&advance, tested, || Ok(()))
     }

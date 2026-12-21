@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::harness::launch;
 use crate::roster::{HorchAccess, Teammate};
 use crate::runtime::EnvSource;
+use crate::taskledger::finish::clean_copy::{CopyOf, Place};
+use crate::taskledger::finish::group::{self as finish_group, MemberWork};
 use crate::taskledger::finish::land::{self, Advance, Rebased};
 use crate::taskledger::finish::{self, WorktreeRow};
 use crate::taskledger::git::{Git, Stop};
@@ -16,6 +18,7 @@ use crate::taskledger::runs::{self, Run};
 use crate::taskledger::sql_words::{TASKS_ENDED, WORKTREES_LANDED};
 use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, Task};
+use crate::taskledger::util::About;
 use crate::taskledger::workers;
 use crate::taskledger::worktree_ops::{self, valid_name};
 use crate::vcs::outside_root;
@@ -105,6 +108,10 @@ pub enum Request {
         tested: String,
     },
     WorktreeRemove {},
+    CleanCopyNew {
+        of: CopyOf,
+    },
+    CleanCopyRemove {},
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,7 +288,11 @@ fn check_fields(request: &Request, claim: &Claim) -> Result<()> {
         }
         Request::RebaseContinue { paths } => check_paths(claim, paths),
         Request::LandAdvance { tested } => check_commit_id(tested),
-        Request::LandRebase {} | Request::RebaseAbort {} | Request::WorktreeRemove {} => Ok(()),
+        Request::LandRebase {}
+        | Request::RebaseAbort {}
+        | Request::WorktreeRemove {}
+        | Request::CleanCopyNew { .. }
+        | Request::CleanCopyRemove {} => Ok(()),
     }
 }
 
@@ -413,6 +424,8 @@ impl Executor for LedgerExecutor {
             Request::RebaseAbort {} => held.rebase_abort(&git),
             Request::LandAdvance { tested } => held.advance(&git, tested),
             Request::WorktreeRemove {} => held.remove(&git),
+            Request::CleanCopyNew { of } => held.copy_new(&git, *of),
+            Request::CleanCopyRemove {} => held.copy_remove(&git),
         }
     }
 }
@@ -477,8 +490,23 @@ impl<'a> Held<'a> {
         self.shared_worktree.as_ref().or(self.worktree.as_ref())
     }
 
-    fn own(&self) -> Result<&WorktreeRow> {
-        self.worktree.as_ref().context("this task has no worktree")
+    fn own(&self) -> Result<WorktreeRow> {
+        let own = self.worktree.clone();
+        own.context("this task has no worktree")
+    }
+
+    fn landing(&self) -> Result<WorktreeRow> {
+        if self.task.is_grouped_worktree() {
+            return finish_group::closing_worktree(self.store.conn(), &self.run, &self.task);
+        }
+        self.own()
+    }
+
+    fn rebasing(&self) -> Result<WorktreeRow> {
+        if self.task.is_grouped_worktree() {
+            return finish_group::rebasing_worktree(self.store.conn(), &self.run, &self.task);
+        }
+        self.own()
     }
 
     fn run_branch(&self) -> Result<&str> {
@@ -573,19 +601,19 @@ impl<'a> Held<'a> {
     }
 
     fn rebase(&self, git: &Git) -> Result<Reply> {
-        land::land_rebase(git, self.own()?, self.run_branch()?).map(Reply::rebased)
+        land::land_rebase(git, &self.landing()?, self.run_branch()?).map(Reply::rebased)
     }
 
     fn rebase_continue(&self, git: &Git, paths: &[String]) -> Result<Reply> {
-        land::rebase_continue(git, self.own()?, paths).map(Reply::rebased)
+        land::rebase_continue(git, &self.rebasing()?, paths).map(Reply::rebased)
     }
 
     fn rebase_abort(&self, git: &Git) -> Result<Reply> {
-        land::rebase_abort(git, self.own()?).map(|head| Reply::rebased(Rebased::Head(head)))
+        land::rebase_abort(git, &self.rebasing()?).map(|head| Reply::rebased(Rebased::Head(head)))
     }
 
     fn advance(&self, git: &Git, tested: &str) -> Result<Reply> {
-        let wt = self.own()?;
+        let wt = &self.landing()?;
         if !land::landed_at(wt, tested) {
             let advance = Advance {
                 store: &self.store,
@@ -593,6 +621,11 @@ impl<'a> Held<'a> {
                 evidence_root: &self.exec.evidence_root,
                 wt,
                 run_branch: self.run_branch()?,
+                about: About {
+                    run: Some(&self.run.run_id),
+                    task: Some(&self.task.task_id),
+                    worker: Some(&self.worker_id),
+                },
             };
             land::land_advance(&advance, tested, || self.still_claimed())?;
         }
@@ -619,8 +652,9 @@ impl<'a> Held<'a> {
     }
 
     fn remove(&self, git: &Git) -> Result<Reply> {
-        let wt = self.own()?;
-        if !WORKTREES_LANDED.iter().any(|s| s.as_str() == wt.status) {
+        let wt = &self.landing()?;
+        let landed = WORKTREES_LANDED.iter().any(|s| s.as_str() == wt.status);
+        if !landed && !(wt.group_name.is_some() && land::no_commits_since_claim(git, wt)?) {
             bail!("the worktree {} did not land; it is {}", wt.path, wt.status);
         }
         let remote = self.run.remote.as_deref();
@@ -628,6 +662,36 @@ impl<'a> Held<'a> {
         if outcome.status != StepStatus::Passed {
             bail!(outcome.note);
         }
+        Ok(Reply::done())
+    }
+
+    fn copy_place(&self, git: &Git) -> Result<Place<'_>> {
+        let root = Path::new(&self.run.project_root);
+        let evidence_root = &self.exec.evidence_root;
+        Place::of(
+            git,
+            root,
+            evidence_root,
+            &self.task.task_id,
+            &self.worker_id,
+        )
+    }
+
+    fn copy_new(&self, git: &Git, of: CopyOf) -> Result<Reply> {
+        let shared = self.shared_worktree.as_ref();
+        let wt = shared.context("this task has no shared worktree")?;
+        let work = MemberWork::load(self.store.conn(), git, &self.run, &self.task, wt)?;
+        let source = work.source(git, &self.run, Path::new(&wt.path), of)?;
+        let made = self.copy_place(git)?.make(&source)?;
+        Ok(Reply {
+            conflict: made.is_none(),
+            path: made.map(|dir| dir.to_string_lossy().into_owned()),
+            ..Reply::done()
+        })
+    }
+
+    fn copy_remove(&self, git: &Git) -> Result<Reply> {
+        self.copy_place(git)?.remove();
         Ok(Reply::done())
     }
 }
@@ -2107,6 +2171,9 @@ mod tests {
             serde_json::json!({"verb": "rebase_abort"}),
             serde_json::json!({"verb": "land_advance", "tested": ID}),
             serde_json::json!({"verb": "worktree_remove"}),
+            serde_json::json!({"verb": "clean_copy_new", "of": "head"}),
+            serde_json::json!({"verb": "clean_copy_new", "of": "own_commits"}),
+            serde_json::json!({"verb": "clean_copy_remove"}),
         ]
     }
 

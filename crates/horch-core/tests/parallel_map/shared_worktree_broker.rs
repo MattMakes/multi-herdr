@@ -1,5 +1,5 @@
 use std::os::unix::fs::{symlink, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use horch_core::messaging::broker::{self, Identity, LedgerExecutor, Reply, Request};
