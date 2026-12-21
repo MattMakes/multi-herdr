@@ -160,7 +160,8 @@ const unitMarkup = (scale, chain) => ({ unit, y }) =>
 
 const laneMarkup = (scale, chain) => placed => `${laneRule(placed)}${laneHead(placed)}${placed.units.map(unitMarkup(scale, chain)).join('')}`;
 
-const idleTip = gap => `Run idle ${fmtSeconds(gap.duration_s)}: no worker held a claim.\n${gap.start} to ${gap.end}. The cause is not recorded yet.`;
+const idleCause = cause => cause?.recorded ? `Cause: ${cause.value}.` : 'The cause is not recorded yet.';
+const idleTip = gap => `Run idle ${fmtSeconds(gap.duration_s)}: no worker held a claim.\n${gap.start} to ${gap.end}. ${idleCause(gap.cause)}`;
 const textWidth = text => text.length * CHAR_PX;
 const fitsRight = (x, label) => x + 3 + textWidth(label) <= WIDTH;
 const labelSpan = (x, label) => fitsRight(x, label) ? [x + 3, x + 3 + textWidth(label)] : [x - 3 - textWidth(label), x - 3];

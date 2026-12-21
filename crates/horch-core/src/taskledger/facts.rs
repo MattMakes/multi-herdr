@@ -789,6 +789,10 @@ fn searches(records: &RunRecords) -> Vec<Search> {
     searches
 }
 
+pub fn load_waits(conn: &Connection, run_id: &str) -> Result<Vec<WaitSpan>> {
+    rows(conn, run_id, WAITS_SQL, wait_row)
+}
+
 fn load_records(conn: &Connection, run_id: &str) -> Result<RunRecords> {
     let run = runs::get(conn, run_id)?;
     Ok(RunRecords {
@@ -798,7 +802,7 @@ fn load_records(conn: &Connection, run_id: &str) -> Result<RunRecords> {
         own_paths: rows(conn, run_id, &own_paths_sql(), of_task_row)?,
         changed_files: rows(conn, run_id, CHANGED_FILES_SQL, of_task_row)?,
         events: rows(conn, run_id, EVENTS_SQL, event_row)?,
-        waits: rows(conn, run_id, WAITS_SQL, wait_row)?,
+        waits: load_waits(conn, run_id)?,
         states: rows(conn, run_id, STATES_SQL, state_row)?,
         conflicts: rows(conn, run_id, CONFLICTS_SQL, conflict_row)?,
         compactions: rows(conn, run_id, COMPACTIONS_SQL, compaction_row)?,

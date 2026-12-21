@@ -4,6 +4,7 @@ use serde::{Serialize, Serializer};
 
 use super::checkin;
 use crate::clock;
+use crate::taskledger::facts::{RunFacts, WaitSpan};
 use crate::taskledger::run_state::RunStateSpan;
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -88,11 +89,16 @@ pub struct RunRow {
     pub status: String,
     pub started_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
+    pub pr_merged_at: Option<DateTime<Utc>>,
 }
 
 impl RunRow {
     pub fn is_active(&self) -> bool {
         self.status == "active"
+    }
+
+    pub fn merged_by(&self, at: DateTime<Utc>) -> bool {
+        self.pr_merged_at.is_some_and(|merged| merged <= at)
     }
 
     pub fn is_local_only(&self) -> bool {
@@ -233,6 +239,8 @@ pub struct RunSnapshot {
     pub gates: Vec<GateRow>,
     pub outbox: Vec<OutboxRow>,
     pub states: Vec<RunStateSpan>,
+    pub waits: Vec<WaitSpan>,
+    pub facts: Option<RunFacts>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -466,6 +474,7 @@ pub struct FanOutGroup {
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum TailEstimate {
     NotApplicable,
+    InMergeWait,
     NoEstimate {
         samples: usize,
     },
@@ -540,7 +549,14 @@ pub struct CheckinVerdict {
 #[derive(Debug, Clone, Serialize)]
 pub struct OperatorGates {
     pub held: Vec<HeldTask>,
-    pub other_gates: Fact<Vec<String>>,
+    pub other_gates: Fact<Vec<OperatorItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OperatorItem {
+    pub text: String,
+    pub age_s: u64,
+    pub age_text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -553,6 +569,7 @@ pub struct HeldTask {
 #[derive(Debug, Clone, Serialize)]
 pub struct TriageVerdict {
     pub hours_by_state: super::triage::HoursByState,
+    pub waits_by_reason: Fact<super::waits::WaitsByReason>,
     pub problems: Vec<super::triage::Problem>,
     pub went_well: super::triage::WentWell,
     pub how_tasks_ended: super::triage::TaskEndings,
@@ -616,9 +633,11 @@ pub struct TaskDive {
     pub changed_files: Fact<Vec<String>>,
     pub changed_total: Option<usize>,
     pub own_use: Fact<super::dives::OwnUse>,
-    pub conflicts: Fact<Vec<String>>,
-    pub compactions: Fact<Vec<String>>,
-    pub messages: Fact<Vec<String>>,
+    pub recorded_waits: Fact<Vec<super::records::RecordedWait>>,
+    pub holds: Fact<Vec<super::records::RecordedWait>>,
+    pub questions: Fact<Vec<super::records::DiveQuestion>>,
+    pub conflicts: Fact<Vec<super::records::DiveConflict>>,
+    pub compactions: Fact<Vec<super::records::DiveCompaction>>,
     pub estimate: Fact<u64>,
     pub files: Vec<AllowedFile>,
 }

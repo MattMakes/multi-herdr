@@ -9,7 +9,7 @@ use super::types::{
     BoardParams, Fact, ProjectHistory, RunRow, RunSnapshot, StageLine, TailEstimate, TaskRow,
     TaskState,
 };
-use super::{facts, Index};
+use super::{facts, records, waits, Index};
 
 const MIN_PAST_RUNS: usize = 3;
 const RATIO_SCALE: u128 = 1_000_000;
@@ -20,6 +20,9 @@ const NEEDS_YOU_CARD: &str = "checkin-card-1";
 const PART_SEPARATOR: &str = " · ";
 const FROM_PAST_RUNS: &str = "from past runs";
 const NOT_ESTIMATED: &str = "not estimated";
+const FROM_RECORDED_WAITS: &str = "from recorded waits";
+const FROM_BOTH: &str = "from past runs and recorded waits";
+const WAIT_SOURCES: [&str; 2] = ["questions", "gates"];
 const TASK_WORK: &str = "task work";
 const RUN_GATE: &str = "run gate";
 const CI: &str = "CI";
@@ -87,6 +90,7 @@ pub struct WaitsOnYou {
     pub target: &'static str,
     pub recorded_count: u64,
     pub has_unrecorded_sources: bool,
+    pub unrecorded_sources: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -124,6 +128,7 @@ pub struct ExpectedWaiting {
     pub capacity_queue: Option<[u64; 3]>,
     pub historical_wait: Option<[u64; 3]>,
     pub past_runs: usize,
+    pub recorded_runs: usize,
     pub wait_reasons_recorded: bool,
     pub source_label: Option<&'static str>,
     pub estimate: Estimate,
@@ -153,6 +158,7 @@ pub enum Estimate {
         reason: String,
     },
     NotApplicable,
+    InMergeWait,
     NotEstimated,
 }
 
@@ -235,9 +241,14 @@ pub(super) fn total(headlines: &[&Headline]) -> Headline {
             .iter()
             .map(|h| h.waits_on_you.recorded_count)
             .sum(),
-        headlines
-            .iter()
-            .any(|h| h.waits_on_you.has_unrecorded_sources),
+        WAIT_SOURCES
+            .into_iter()
+            .filter(|source| {
+                headlines
+                    .iter()
+                    .any(|h| h.waits_on_you.unrecorded_sources.contains(source))
+            })
+            .collect(),
     );
     let lands = parallel_total(headlines.iter().map(|h| &h.lands_in.total));
     Headline::new(
@@ -393,9 +404,13 @@ impl LandsIn {
 }
 
 impl WaitsOnYou {
-    fn new(recorded_count: u64, has_unrecorded_sources: bool) -> WaitsOnYou {
+    fn new(recorded_count: u64, unrecorded_sources: Vec<&'static str>) -> WaitsOnYou {
+        let has_unrecorded_sources = !unrecorded_sources.is_empty();
         let text = if recorded_count == 0 && has_unrecorded_sources {
-            "waits on you: 0 held (questions/gates not recorded yet)".to_string()
+            format!(
+                "waits on you: 0 held ({} not recorded yet)",
+                unrecorded_sources.join("/")
+            )
         } else {
             format!("waits on you: {recorded_count}")
         };
@@ -404,6 +419,7 @@ impl WaitsOnYou {
             target: NEEDS_YOU_CARD,
             recorded_count,
             has_unrecorded_sources,
+            unrecorded_sources,
         }
     }
 }
@@ -416,7 +432,12 @@ fn waits_on_you(index: &Index<'_>) -> WaitsOnYou {
     };
     WaitsOnYou::new(
         held + questions.unwrap_or(0) + other_gates.unwrap_or(0),
-        questions.is_none() || other_gates.is_none(),
+        WAIT_SOURCES
+            .into_iter()
+            .zip([questions, other_gates])
+            .filter(|(_, count)| count.is_none())
+            .map(|(source, _)| source)
+            .collect(),
     )
 }
 
@@ -778,6 +799,7 @@ pub fn estimate_text(estimate: &Estimate) -> String {
         Estimate::AtLeast { p25, p75, .. } => format!("at least {}", span(*p25, *p75)),
         Estimate::NoEstimate { .. } => "no estimate".to_string(),
         Estimate::NotApplicable => "not applicable".to_string(),
+        Estimate::InMergeWait => "in the merge wait".to_string(),
         Estimate::NotEstimated => NOT_ESTIMATED.to_string(),
     }
 }
@@ -910,6 +932,7 @@ fn settled(local_only: bool, live_workers: u64, part: Estimate, total: Total) ->
         capacity_queue: None,
         historical_wait: None,
         past_runs: 0,
+        recorded_runs: 0,
         wait_reasons_recorded: false,
         source_label: Some(FROM_PAST_RUNS),
         estimate: part.clone(),
@@ -959,7 +982,7 @@ fn task_work(work: &Work<'_>) -> Fact<Estimate> {
 
 fn finish_tail(history: &ProjectHistory, index: &Index<'_>) -> FinishTail {
     let run_gate = from_tail(facts::fact_finish_tail_gate(history, index));
-    let ci = from_tail(facts::fact_finish_tail_ci(index));
+    let ci = from_tail(facts::fact_finish_tail_ci(history, index));
     let merge_wait = from_tail(facts::fact_finish_tail_merge_wait(history, index));
     let merge_name = merge_wait_name(index.snapshot.run.is_local_only());
     let total = roll_up(&[(RUN_GATE, &run_gate), (CI, &ci), (merge_name, &merge_wait)]).part();
@@ -975,6 +998,7 @@ fn from_tail(fact: Fact<TailEstimate>) -> Fact<Estimate> {
     match fact {
         Fact::Recorded { value } => Fact::recorded(match value {
             TailEstimate::NotApplicable => Estimate::NotApplicable,
+            TailEstimate::InMergeWait => Estimate::InMergeWait,
             TailEstimate::NoEstimate { samples } => Estimate::NoEstimate {
                 reason: format!("{samples} of {MIN_PAST_RUNS} past runs"),
             },
@@ -1035,7 +1059,7 @@ impl Rollup {
                 self.miss(name);
                 self.has_no_estimate = true;
             }
-            Estimate::NotApplicable => {}
+            Estimate::NotApplicable | Estimate::InMergeWait => {}
         }
     }
 
@@ -1123,14 +1147,21 @@ fn live_workers(index: &Index<'_>, params: &BoardParams) -> u64 {
         .count() as u64
 }
 
-fn expected_waiting(work: &Work<'_>, live_workers: u64, ratios: &[u64]) -> ExpectedWaiting {
+fn expected_waiting(work: &Work<'_>, live_workers: u64, samples: &[WaitRatio]) -> ExpectedWaiting {
+    let recorded_runs = samples.iter().filter(|s| s.recorded).count();
+    let ratios: Vec<u64> = samples.iter().map(|s| s.ratio).collect();
     let mut waiting = ExpectedWaiting {
         live_workers,
         capacity_queue: None,
         historical_wait: None,
-        past_runs: ratios.len(),
-        wait_reasons_recorded: false,
-        source_label: Some(FROM_PAST_RUNS),
+        past_runs: samples.len(),
+        recorded_runs,
+        wait_reasons_recorded: recorded_runs > 0 && recorded_runs == samples.len(),
+        source_label: Some(match recorded_runs {
+            0 => FROM_PAST_RUNS,
+            all if all == samples.len() => FROM_RECORDED_WAITS,
+            _ => FROM_BOTH,
+        }),
         estimate: zero(),
     };
     let open_tasks = work.open_tasks();
@@ -1155,7 +1186,7 @@ fn expected_waiting(work: &Work<'_>, live_workers: u64, ratios: &[u64]) -> Expec
     });
     waiting.capacity_queue = Some(queue);
     let ratio = (ratios.len() >= MIN_PAST_RUNS)
-        .then(|| replay::quartiles(ratios))
+        .then(|| replay::quartiles(&ratios))
         .flatten();
     waiting.estimate = match ratio {
         Some(ratio) => {
@@ -1182,35 +1213,86 @@ fn scale(seconds: u64, ratio: u64) -> u64 {
     ((u128::from(seconds) * u128::from(ratio) + RATIO_SCALE / 2) / RATIO_SCALE) as u64
 }
 
-fn wait_ratios(index: &Index<'_>, history: &ProjectHistory) -> Vec<u64> {
+struct WaitRatio {
+    ratio: u64,
+    recorded: bool,
+}
+
+fn wait_ratios(index: &Index<'_>, history: &ProjectHistory) -> Vec<WaitRatio> {
+    let this_run = recorded_wait_ratio(index).map(|ratio| WaitRatio {
+        ratio,
+        recorded: true,
+    });
     history
         .runs
         .iter()
         .filter(|r| r.run.run_id != index.snapshot.run.run_id && r.run.status == "done")
         .filter(|r| r.run.ended_at.is_some_and(|end| end <= index.at))
         .filter_map(|r| wait_ratio(r, index.at))
+        .chain(this_run)
         .collect()
 }
 
-fn wait_ratio(run: &RunSnapshot, now: DateTime<Utc>) -> Option<u64> {
-    let done: Vec<&TaskRow> = run
+fn wait_ratio(run: &RunSnapshot, now: DateTime<Utc>) -> Option<WaitRatio> {
+    let past = Index::new(run, &BoardParams::live(now));
+    if let Some(ratio) = recorded_wait_ratio(&past) {
+        return Some(WaitRatio {
+            ratio,
+            recorded: true,
+        });
+    }
+    let last_work = done_work(&past).filter_map(|t| t.finished_at).max()?;
+    let (critical, _) = done_critical_path(&past);
+    let build = replay::seconds(run.run.started_at, last_work);
+    Some(WaitRatio {
+        ratio: ratio_of(build.saturating_sub(critical), critical)?,
+        recorded: false,
+    })
+}
+
+fn recorded_wait_ratio(index: &Index<'_>) -> Option<u64> {
+    if !records::waits_cover_the_run(index) {
+        return None;
+    }
+    let (critical, path) = done_critical_path(index);
+    let waited = path
+        .iter()
+        .filter_map(|id| index.tasks.get(id.as_str()))
+        .map(|task| {
+            let claimed = first_claim(index, task).unwrap_or(index.at);
+            waits::seconds_ready(index, task, claimed.min(index.at))
+        })
+        .sum();
+    ratio_of(waited, critical)
+}
+
+fn done_work<'a>(index: &Index<'a>) -> impl Iterator<Item = &'a TaskRow> {
+    let at = index.at;
+    index
+        .snapshot
         .tasks
         .iter()
-        .filter(|t| t.is_work() && t.status == "done")
-        .collect();
-    let last_work = done.iter().filter_map(|t| t.finished_at).max()?;
-    let past = Index::new(run, &BoardParams::live(now));
-    let estimates: Estimates<'_> = done
-        .iter()
+        .filter(move |t| t.is_work() && t.status == "done" && t.finished_at <= Some(at))
+}
+
+fn done_critical_path(index: &Index<'_>) -> (u64, Vec<String>) {
+    let estimates: Estimates<'_> = done_work(index)
         .map(|t| {
-            let seconds = work_seconds(&past, t);
+            let seconds = work_seconds(index, t);
             (t.task_id.as_str(), Some(TaskEstimate::firm([seconds; 3])))
         })
         .collect();
-    let critical = u128::from(path_quartiles(&checkin::critical_path(&past, &estimates))[1]);
-    let build = u128::from(replay::seconds(run.run.started_at, last_work));
-    let waiting = build.saturating_sub(critical);
-    (critical > 0).then(|| ((waiting * RATIO_SCALE + critical / 2) / critical) as u64)
+    let path = checkin::critical_path(index, &estimates);
+    let seconds = path_quartiles(&path)[1];
+    match path {
+        TimeLeft::Range { tasks, .. } => (seconds, tasks),
+        TimeLeft::Zero | TimeLeft::NoEstimate { .. } => (seconds, Vec::new()),
+    }
+}
+
+fn ratio_of(waited: u64, critical: u64) -> Option<u64> {
+    let (waited, critical) = (u128::from(waited), u128::from(critical));
+    (critical > 0).then(|| ((waited * RATIO_SCALE + critical / 2) / critical) as u64)
 }
 
 fn tasks_left(open_tasks: u64) -> String {

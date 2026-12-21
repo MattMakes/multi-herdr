@@ -4,12 +4,14 @@ use std::path::Path;
 use chrono::{DateTime, Utc};
 
 use super::headline::duration_text;
+use super::records::{self, DiveCompaction, DiveConflict, DiveQuestion, RecordedWait};
 use super::replay::{self, WaitInputs};
 use super::types::{
     AllowedFile, AllowedFileKind, Fact, HeldKind, HeldTask, Milestone, MilestonesLifecycle,
-    OperatorGates, PlanFolder, PrMergeState, ProjectHistory, RunSnapshot, StateTime, TailEstimate,
-    TaskRow, TaskState, TaskWaits,
+    OperatorGates, OperatorItem, PlanFolder, PrMergeState, ProjectHistory, RunSnapshot, StateTime,
+    TailEstimate, TaskRow, TaskState, TaskWaits,
 };
+use super::waits::{self, WaitsByReason};
 use super::{git, plan_folder, Index};
 use crate::clock;
 use crate::taskledger::model::RunActivityState;
@@ -18,10 +20,15 @@ use crate::taskledger::run_state::{totals_by_state_s, RunStateSpan};
 const MIN_SAMPLES: usize = 3;
 const HANDOFF_PREFIX: &str = "handoff: ";
 const MERGE_ITEMS: [&str; 2] = ["pr_merge", "auto_merge"];
+const PR_MERGED: &str = "PR merged";
 const WAITING_ON_MERGE: &str = "waiting_on_merge";
 
-pub(super) fn fact_open_questions(_index: &Index<'_>) -> Fact<Vec<String>> {
-    Fact::not_recorded("QUESTION and answer events with mail_id are not recorded yet")
+pub(super) fn fact_open_questions(index: &Index<'_>) -> Fact<Vec<OperatorItem>> {
+    let asked = index.facts.values().any(|t| t.messages.recorded);
+    if !asked && !records::cover_the_run(index) {
+        return Fact::not_recorded("questions to the operator are not recorded for this run");
+    }
+    Fact::recorded(records::operator_questions(index))
 }
 
 pub(super) fn fact_operator_gates(index: &Index<'_>) -> Fact<OperatorGates> {
@@ -43,9 +50,7 @@ pub(super) fn fact_operator_gates(index: &Index<'_>) -> Fact<OperatorGates> {
         .collect();
     Fact::recorded(OperatorGates {
         held,
-        other_gates: Fact::not_recorded(
-            "review gates, PR merge waits and install approvals are not recorded yet",
-        ),
+        other_gates: records::operator_gates(index),
     })
 }
 
@@ -61,27 +66,80 @@ pub(super) fn fact_task_wait_reasons(index: &Index<'_>, task: &TaskRow) -> Fact<
     });
     Fact::recorded(TaskWaits {
         segments,
-        ready_cause: Fact::not_recorded("why a ready task waited for a worker is not recorded yet"),
+        ready_cause: match waits::ready_cause(index, task) {
+            Some(cause) => Fact::recorded(cause),
+            None => Fact::not_recorded("why a ready task waited for a worker is not recorded yet"),
+        },
     })
 }
 
-pub(super) fn fact_run_state_spans(_index: &Index<'_>) -> Fact<BTreeMap<String, u64>> {
-    Fact::not_recorded("run state spans are not recorded in the task ledger yet")
+pub(super) fn fact_run_state_spans(
+    index: &Index<'_>,
+    end: DateTime<Utc>,
+) -> Fact<BTreeMap<RunActivityState, u64>> {
+    let Some(since) = waits::states_since(index) else {
+        return Fact::not_recorded("run state spans are not recorded in the task ledger yet");
+    };
+    let spans = waits::states_within(index, since, end);
+    match totals_by_state_s(&spans, &clock::stamp(end)) {
+        Ok(totals) => Fact::recorded(
+            totals
+                .into_iter()
+                .map(|(state, seconds)| (state, u64::try_from(seconds).unwrap_or(0)))
+                .collect(),
+        ),
+        Err(e) => Fact::not_recorded(format!("{e:#}")),
+    }
+}
+
+pub(super) fn fact_waits_by_reason(index: &Index<'_>, end: DateTime<Utc>) -> Fact<WaitsByReason> {
+    match waits::by_reason(index, end) {
+        Some(found) => Fact::recorded(found),
+        None => Fact::not_recorded("waits are not recorded for this run"),
+    }
+}
+
+pub(super) fn fact_idle_cause(
+    index: &Index<'_>,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Fact<String> {
+    let since = waits::states_since(index).filter(|since| *since < to);
+    let Some(since) = since else {
+        return Fact::not_recorded("run states are not recorded for this gap");
+    };
+    match time_in_states(index, from, to) {
+        Fact::Recorded { value } => {
+            let known: u64 = value.iter().map(|row| row.duration_s).sum();
+            let gap = replay::seconds(from, to).saturating_sub(known);
+            let missing =
+                (since > from && gap > 0).then(|| format!("not recorded {}", duration_text(gap)));
+            let parts: Vec<String> = value
+                .iter()
+                .map(|row| format!("{} {}", row.label, row.text))
+                .chain(missing)
+                .collect();
+            Fact::recorded(parts.join(", "))
+        }
+        Fact::NotRecorded { reason } => Fact::not_recorded(reason),
+    }
 }
 
 pub(super) fn fact_time_in_state(index: &Index<'_>) -> Fact<Vec<StateTime>> {
-    let started: Vec<RunStateSpan> = index
-        .snapshot
-        .states
-        .iter()
-        .filter(|s| clock::parse(&s.started_at).is_some_and(|at| at <= index.at))
-        .cloned()
-        .collect();
-    if started.is_empty() {
-        return Fact::not_recorded("run states are not recorded for this run");
+    match waits::states_since(index) {
+        Some(since) => time_in_states(index, since, index.at),
+        None => Fact::not_recorded("run states are not recorded for this run"),
     }
-    let (merge, other): (Vec<_>, Vec<_>) = started.into_iter().partition(waits_for_merge);
-    let now = clock::stamp(index.at);
+}
+
+pub(super) fn time_in_states(
+    index: &Index<'_>,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Fact<Vec<StateTime>> {
+    let spans = waits::states_within(index, from, to);
+    let (merge, other): (Vec<_>, Vec<_>) = spans.into_iter().partition(waits_for_merge);
+    let now = clock::stamp(to);
     let totals = totals_by_state_s(&other, &now)
         .and_then(|other| Ok((other, totals_by_state_s(&merge, &now)?)));
     match totals {
@@ -128,11 +186,21 @@ pub(super) fn fact_task_estimate(_task: &TaskRow) -> Fact<u64> {
 }
 
 pub(super) fn fact_task_changed_files(index: &Index<'_>, task: &TaskRow) -> Fact<Vec<String>> {
-    git::changed_files(index.snapshot, &task.task_id)
+    match index.facts.get(task.task_id.as_str()) {
+        Some(found) if found.changed_files.recorded => {
+            Fact::recorded(found.changed_files.files.iter().cloned().collect())
+        }
+        _ => git::changed_files(index.snapshot, &task.task_id),
+    }
 }
 
-pub(super) fn fact_conflict_files(_task: &TaskRow) -> Fact<Vec<String>> {
-    Fact::not_recorded("landing conflict file names are not recorded yet")
+pub(super) fn fact_conflict_files(index: &Index<'_>, task: &TaskRow) -> Fact<Vec<DiveConflict>> {
+    records::of_task(
+        index,
+        task,
+        records::conflicts,
+        "landing conflict file names are not recorded for this task",
+    )
 }
 
 pub(super) fn fact_milestones_lifecycle(index: &Index<'_>) -> Fact<MilestonesLifecycle> {
@@ -171,22 +239,29 @@ pub(super) fn fact_milestones_lifecycle(index: &Index<'_>) -> Fact<MilestonesLif
                 label: "PR opened".to_string(),
             }),
     );
+    recorded.extend(run.pr_merged_at.map(|at| Milestone {
+        at,
+        label: PR_MERGED.to_string(),
+    }));
     recorded.extend(run.ended_at.map(|at| Milestone {
         at,
         label: "run closed".to_string(),
     }));
     recorded.retain(|m| m.at <= index.at);
     recorded.sort_by(|a, b| (a.at, &a.label).cmp(&(b.at, &b.label)));
+    let not_recorded = [
+        "brief confirmed",
+        "spec approved",
+        PR_MERGED,
+        "MAP.md milestones",
+    ];
     Fact::recorded(MilestonesLifecycle {
         recorded,
-        not_recorded: [
-            "brief confirmed",
-            "spec approved",
-            "PR merged",
-            "MAP.md milestones",
-        ]
-        .map(String::from)
-        .to_vec(),
+        not_recorded: not_recorded
+            .into_iter()
+            .filter(|label| *label != PR_MERGED || !run.merged_by(index.at))
+            .map(String::from)
+            .collect(),
     })
 }
 
@@ -217,12 +292,61 @@ fn waves_landed(index: &Index<'_>) -> Vec<Milestone> {
         .collect()
 }
 
-pub(super) fn fact_task_compactions(_task: &TaskRow) -> Fact<Vec<String>> {
-    Fact::not_recorded("compactions are not recorded in the task ledger yet")
+pub(super) fn fact_task_compactions(
+    index: &Index<'_>,
+    task: &TaskRow,
+) -> Fact<Vec<DiveCompaction>> {
+    records::of_task(
+        index,
+        task,
+        records::compactions,
+        "compactions are not recorded for this task",
+    )
 }
 
-pub(super) fn fact_task_messages(_task: &TaskRow) -> Fact<Vec<String>> {
-    Fact::not_recorded("horch tell messages and answers are not recorded in the task ledger yet")
+pub(super) fn fact_task_questions(index: &Index<'_>, task: &TaskRow) -> Fact<Vec<DiveQuestion>> {
+    records::of_task(
+        index,
+        task,
+        records::questions,
+        "questions and answers are not recorded for this task",
+    )
+}
+
+pub(super) fn fact_task_recorded_waits(
+    index: &Index<'_>,
+    task: &TaskRow,
+) -> Fact<Vec<RecordedWait>> {
+    records::of_task(
+        index,
+        task,
+        records::waits,
+        "wait reasons are not recorded for this task",
+    )
+}
+
+pub(super) fn fact_task_holds(index: &Index<'_>, task: &TaskRow) -> Fact<Vec<RecordedWait>> {
+    match fact_task_recorded_waits(index, task) {
+        Fact::Recorded { value } => {
+            Fact::recorded(value.into_iter().filter(RecordedWait::is_hold).collect())
+        }
+        Fact::NotRecorded { .. } => Fact::not_recorded("holds are not recorded for this task"),
+    }
+}
+
+pub(super) fn fact_auto_spawns(index: &Index<'_>) -> Fact<Vec<String>> {
+    let spawns = records::auto_spawns(index);
+    if spawns.is_empty() && !records::cover_the_run(index) {
+        return Fact::not_recorded("auto spawns are not recorded for this run");
+    }
+    Fact::recorded(spawns)
+}
+
+pub(super) fn fact_auto_merge(index: &Index<'_>) -> Fact<String> {
+    match records::auto_merge(index) {
+        Some(text) => Fact::recorded(text),
+        None => Fact::not_recorded("auto merge is not recorded for this run"),
+    }
 }
 
 pub(super) fn fact_run_allowed_files(snapshot: &RunSnapshot) -> Fact<Vec<AllowedFile>> {
@@ -373,29 +497,40 @@ fn gate_seconds(run: &RunSnapshot) -> Option<u64> {
     })
 }
 
-pub(super) fn fact_finish_tail_ci(index: &Index<'_>) -> Fact<TailEstimate> {
+pub(super) fn fact_finish_tail_ci(
+    history: &ProjectHistory,
+    index: &Index<'_>,
+) -> Fact<TailEstimate> {
     if index.snapshot.run.is_local_only() {
         return Fact::recorded(TailEstimate::NotApplicable);
     }
-    Fact::not_recorded("CI run duration is not recorded in the task ledger yet")
+    match fact_finish_tail_merge_wait(history, index) {
+        Fact::Recorded {
+            value: TailEstimate::Range { .. },
+        } => Fact::recorded(TailEstimate::InMergeWait),
+        _ => Fact::not_recorded("CI run duration is not recorded in the task ledger yet"),
+    }
 }
 
 pub(super) fn fact_finish_tail_merge_wait(
     history: &ProjectHistory,
     index: &Index<'_>,
 ) -> Fact<TailEstimate> {
-    if !index.snapshot.run.is_local_only() {
-        return Fact::not_recorded("PR merge timestamp is not recorded in the task ledger yet");
-    }
+    let local_only = index.snapshot.run.is_local_only();
     let samples: Vec<u64> = done_runs(history)
-        .filter(|run| run.run.is_local_only())
-        .filter_map(close_wait)
+        .filter(|run| run.run.is_local_only() == local_only)
+        .filter_map(|run| match local_only {
+            true => close_wait(run, run.run.ended_at?),
+            false => close_wait(run, run.run.pr_merged_at?),
+        })
         .collect();
+    if samples.is_empty() && !local_only {
+        return Fact::not_recorded("no past run has a recorded PR merge time");
+    }
     Fact::recorded(estimate(&samples))
 }
 
-fn close_wait(run: &RunSnapshot) -> Option<u64> {
-    let ended = run.run.ended_at?;
+fn close_wait(run: &RunSnapshot, landed: DateTime<Utc>) -> Option<u64> {
     let last_work = run
         .tasks
         .iter()
@@ -409,7 +544,7 @@ fn close_wait(run: &RunSnapshot) -> Option<u64> {
         .filter_map(|g| g.ended_at)
         .max();
     let ready = last_work.max(last_gate)?;
-    Some(replay::seconds(ready, ended))
+    Some(replay::seconds(ready, landed))
 }
 
 fn done_runs(history: &ProjectHistory) -> impl Iterator<Item = &RunSnapshot> {
@@ -445,6 +580,12 @@ pub(super) fn fact_pr_merge_state(index: &Index<'_>) -> Fact<PrMergeState> {
     let closed_at = run
         .ended_at
         .filter(|end| run.status == "done" && *end <= index.at);
+    if let Some(merged) = run.pr_merged_at.filter(|_| run.merged_by(index.at)) {
+        return Fact::recorded(PrMergeState {
+            state: "merged",
+            merged_at: Fact::recorded(clock::stamp(merged)),
+        });
+    }
     match (run.is_local_only(), closed_at) {
         (true, Some(end)) => Fact::recorded(PrMergeState {
             state: "closed",

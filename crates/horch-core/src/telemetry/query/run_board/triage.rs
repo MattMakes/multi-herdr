@@ -8,8 +8,9 @@ use super::replay::{paths_overlap, seconds};
 use super::types::{
     EventRow, Fact, Milestone, TaskRow, TriageVerdict, WaitKind, WaitSegment, WorkerRow,
 };
-use super::{dives, facts, Index};
+use super::{dives, facts, waits, Index};
 use crate::clock;
+use crate::taskledger::model::RunActivityState;
 
 const IDLE_GAP_S: u64 = 3600;
 const NO_WORKER_MIN_S: u64 = 600;
@@ -25,15 +26,6 @@ const ON_CAPACITY: &str = "waiting_on_capacity";
 const ON_DEPENDENCY: &str = "waiting_on_dependency";
 const NOT_CLOSED: &str = "finished_but_not_closed";
 const CAUSE_NOT_RECORDED: &str = "cause_not_recorded";
-const RECORDED_STATES: [&str; 6] = [
-    WORKING,
-    ON_OPERATOR,
-    ON_ORCHESTRATOR,
-    ON_CAPACITY,
-    ON_DEPENDENCY,
-    NOT_CLOSED,
-];
-
 const WALL_H: &str = "wall-h";
 const TASK_H: &str = "task-h";
 const WORKER_H: &str = "worker-h";
@@ -117,7 +109,7 @@ pub struct TaskEnding {
 pub struct TimelineLanes {
     pub window: Span,
     pub lanes: Vec<Lane>,
-    pub idle_gaps: Vec<Span>,
+    pub idle_gaps: Vec<IdleGap>,
     pub milestones: Vec<Milestone>,
     pub longest_chain: Vec<String>,
 }
@@ -155,10 +147,18 @@ pub struct Span {
     pub duration_s: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IdleGap {
+    #[serde(flatten)]
+    pub span: Span,
+    pub cause: Fact<String>,
+}
+
 pub(super) fn verdict(index: &Index<'_>) -> TriageVerdict {
     let run = Run::new(index);
     TriageVerdict {
         hours_by_state: hours_by_state(&run),
+        waits_by_reason: facts::fact_waits_by_reason(index, record_end(&run)),
         problems: problems(&run),
         went_well: went_well(&run),
         how_tasks_ended: how_tasks_ended(&run),
@@ -394,22 +394,46 @@ fn wait_segments(index: &Index<'_>, task: &TaskRow) -> Vec<WaitSegment> {
 }
 
 fn hours_by_state(run: &Run<'_, '_>) -> HoursByState {
-    let window_s = seconds(run.start, run.end);
-    let states = match facts::fact_run_state_spans(run.index) {
-        Fact::Recorded { value } => RECORDED_STATES
-            .into_iter()
-            .map(|s| (s, Fact::recorded(value.get(s).copied().unwrap_or(0))))
-            .collect(),
-        Fact::NotRecorded { .. } => swept_states(run),
-    };
-    let source = match facts::fact_run_state_spans(run.index) {
-        Fact::Recorded { .. } => "recorded",
-        Fact::NotRecorded { .. } => "sweep",
-    };
+    let end = record_end(run);
+    let since = waits::states_since(run.index).map(|at| at.clamp(run.start, end));
+    match (facts::fact_run_state_spans(run.index, end), since) {
+        (Fact::Recorded { value }, Some(since)) => recorded_hours(run, &value, since, end),
+        _ => HoursByState {
+            source: "sweep",
+            window_s: seconds(run.start, run.end),
+            states: swept_states(run),
+        },
+    }
+}
+
+fn record_end(run: &Run<'_, '_>) -> DateTime<Utc> {
+    let ended = run.index.snapshot.run.ended_at.unwrap_or(run.index.at);
+    ended.min(run.index.at).max(run.start)
+}
+
+fn recorded_hours(
+    run: &Run<'_, '_>,
+    recorded: &BTreeMap<RunActivityState, u64>,
+    since: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> HoursByState {
+    let mut states = sweep_window_states(run.index, run.start, since);
+    for (state, seconds) in recorded {
+        *states.entry(state.as_str()).or_default() += seconds;
+    }
+    let window_s = seconds(run.start, end);
+    let known: u64 = states.values().sum();
+    *states.entry(CAUSE_NOT_RECORDED).or_default() += window_s.saturating_sub(known);
     HoursByState {
-        source,
+        source: match since > run.start {
+            true => "recorded_and_sweep",
+            false => "recorded",
+        },
         window_s,
-        states,
+        states: states
+            .into_iter()
+            .map(|(state, seconds)| (state, Fact::recorded(seconds)))
+            .collect(),
     }
 }
 
@@ -957,7 +981,10 @@ fn lanes(run: &Run<'_, '_>) -> TimelineLanes {
         lanes,
         idle_gaps: idle_gaps(run)
             .into_iter()
-            .map(|(f, t)| span(f, t))
+            .map(|(from, to)| IdleGap {
+                span: span(from, to),
+                cause: facts::fact_idle_cause(run.index, from, to),
+            })
             .collect(),
         milestones: match facts::fact_milestones_lifecycle(run.index) {
             Fact::Recorded { value } => value.recorded,

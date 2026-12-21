@@ -11,11 +11,11 @@ use super::types::{
     TaskRow, WorkerRow, WorktreeRow,
 };
 use crate::clock;
-use crate::taskledger::run_state;
+use crate::taskledger::{facts, run_state};
 
 const RUN_COLUMNS: &str = "r.run_id, r.project_id, p.root, r.slug, r.title, r.workspace_id,
     r.run_branch, r.remote, r.pr_number, r.pr_declined_reason, r.orchestrator_worker_id,
-    r.status, r.started_at, r.ended_at";
+    r.status, r.started_at, r.ended_at, r.pr_merged_at";
 
 const RUNS_SLOT: &str = "{runs}";
 
@@ -76,11 +76,23 @@ pub(super) fn find_run(conn: &Connection, key: &str) -> Result<Option<RunRow>> {
     Ok(matching.into_iter().next())
 }
 
-pub(super) fn load_run(conn: &Connection, run: RunRow) -> Result<RunSnapshot> {
+pub(super) fn load_run(conn: &Connection, run: RunRow, at: DateTime<Utc>) -> Result<RunSnapshot> {
     let mut loaded = load_runs(conn, vec![run], EventText::Full)?.remove(0);
-    loaded.states = run_state::spans(conn, &loaded.run.run_id)?;
-    count_rows(loaded.states.len());
+    load_records(conn, &mut loaded, at)?;
     Ok(loaded)
+}
+
+pub(super) fn load_records(
+    conn: &Connection,
+    snapshot: &mut RunSnapshot,
+    at: DateTime<Utc>,
+) -> Result<()> {
+    let run_id = snapshot.run.run_id.as_str();
+    snapshot.states = run_state::spans(conn, run_id)?;
+    snapshot.waits = facts::load_waits(conn, run_id)?;
+    count_rows(snapshot.states.len() + snapshot.waits.len());
+    snapshot.facts = Some(facts::load_run_facts(conn, run_id, at)?);
+    Ok(())
 }
 
 pub(super) fn load_history(
@@ -104,11 +116,15 @@ pub(super) fn load_histories(
         .flatten()
         .map(|r| (r.run_id.as_str(), *r))
         .collect();
-    let loaded = load_runs(
+    let mut loaded = load_runs(
         conn,
         needed.values().map(|r| (*r).clone()).collect(),
         EventText::Skip,
     )?;
+    for past in &mut loaded {
+        past.waits = facts::load_waits(conn, &past.run.run_id)?;
+        count_rows(past.waits.len());
+    }
     let by_id: BTreeMap<&str, &RunSnapshot> =
         loaded.iter().map(|s| (s.run.run_id.as_str(), s)).collect();
     Ok(pasts
@@ -197,6 +213,8 @@ impl Tables {
             gates: take(&mut self.gates, id),
             outbox: take(&mut self.outbox, id),
             states: Vec::new(),
+            waits: Vec::new(),
+            facts: None,
             run,
         }
     }
@@ -289,6 +307,7 @@ fn run_row(r: &Row<'_>) -> rusqlite::Result<RunRow> {
         status: r.get(11)?,
         started_at: stamp(r, 12)?,
         ended_at: maybe_stamp(r, 13)?,
+        pr_merged_at: maybe_stamp(r, 14)?,
     })
 }
 

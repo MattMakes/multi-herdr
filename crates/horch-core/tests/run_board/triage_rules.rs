@@ -707,3 +707,153 @@ fn timeline_lanes_carry_the_longest_chain_members() {
     let lanes = ledger.triage()["lanes"].clone();
     assert_eq!(lanes["longest_chain"], json!([a, b, c]));
 }
+
+fn run_state(ledger: &Ledger, state: &str, from: i64, to: Option<i64>) {
+    ledger.sql(
+        "INSERT INTO run_states (run_id, state, started_at, ended_at) VALUES (?1, ?2, ?3, ?4)",
+        &[&ledger.run.run_id, &state, &stamp(from), &to.map(stamp)],
+    );
+}
+
+fn wait(ledger: &Ledger, task: &str, reason: (&str, Option<&str>), from: i64, to: Option<i64>) {
+    ledger.sql(
+        "INSERT INTO task_waits (run_id, task_id, reason, sub_reason, started_at, ended_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        &[
+            &ledger.run.run_id,
+            &task,
+            &reason.0,
+            &reason.1,
+            &stamp(from),
+            &to.map(stamp),
+        ],
+    );
+}
+
+fn message(ledger: &Ledger, task: &str, kind: &str, mail_id: &str, minute: i64) {
+    ledger.sql(
+        "INSERT INTO events (at, run_id, task_id, actor, kind, text, mail_id)
+         VALUES (?1, ?2, ?3, 'worker', ?4, 'QUESTION: which name?', ?5)",
+        &[&stamp(minute), &ledger.run.run_id, &task, &kind, &mail_id],
+    );
+}
+
+#[test]
+fn hours_by_state_come_from_the_recorded_states_when_they_cover_the_run() {
+    let ledger = ledger();
+    run_state(&ledger, "working", 0, Some(100));
+    run_state(&ledger, "waiting_on_orchestrator", 100, Some(130));
+    run_state(&ledger, "waiting_on_capacity", 130, Some(200));
+    ledger.close(200);
+    let triage = ledger.triage();
+    let states = hours(&triage);
+    assert_eq!(triage["hours_by_state"]["source"], "recorded");
+    assert_eq!(states["working"], recorded(100 * 60));
+    assert_eq!(states["waiting_on_orchestrator"], recorded(30 * 60));
+    assert_eq!(states["waiting_on_capacity"], recorded(70 * 60));
+    assert_eq!(states["cause_not_recorded"], recorded(0));
+}
+
+#[test]
+fn hours_before_the_first_recorded_state_still_come_from_the_sweep() {
+    let ledger = sweep_run();
+    run_state(&ledger, "waiting_on_capacity", 250, Some(300));
+    let triage = ledger.triage();
+    let states = hours(&triage);
+    assert_eq!(triage["hours_by_state"]["source"], "recorded_and_sweep");
+    assert_eq!(states["working"], recorded(130 * 60));
+    assert_eq!(states["waiting_on_capacity"], recorded(50 * 60));
+    assert_eq!(states["finished_but_not_closed"], recorded(20 * 60));
+    let total: u64 = states
+        .as_object()
+        .unwrap()
+        .values()
+        .filter_map(|f| f["value"].as_u64())
+        .sum();
+    assert_eq!(total, 300 * 60);
+}
+
+#[test]
+fn waits_by_reason_sum_the_recorded_spans_of_each_reason_and_name_the_worst_task() {
+    let mut ledger = ledger();
+    let a = ledger.add("alpha", 0);
+    let b = ledger.add("beta", 0);
+    wait(&ledger, &a, ("blocked_by", None), 0, Some(80));
+    wait(&ledger, &a, ("own_overlap", None), 80, Some(120));
+    wait(&ledger, &a, ("exclusive", None), 120, Some(130));
+    wait(
+        &ledger,
+        &a,
+        ("spawn_refused", Some("load_limit")),
+        130,
+        Some(150),
+    );
+    wait(&ledger, &a, ("no_worker_spawned", None), 150, Some(160));
+    wait(&ledger, &b, ("no_worker_spawned", None), 0, Some(60));
+    wait(&ledger, &b, ("held", Some("operator_hold")), 60, Some(65));
+    wait(&ledger, &b, ("held", Some("workflow_gate")), 65, None);
+    message(&ledger, &a, "question", "m1", 170);
+    message(&ledger, &a, "answered", "m1", 185);
+    ledger.close(200);
+    let waits = ledger.triage()["waits_by_reason"].clone();
+    assert_eq!(waits["recorded"], true);
+    assert_eq!(waits["value"]["since"], stamp(0));
+    let rows: Vec<(&str, &str, u64, &str)> = waits["value"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["reason"].as_str().unwrap(),
+                r["text"].as_str().unwrap(),
+                r["tasks"].as_u64().unwrap(),
+                r["worst"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("gate", "2 h 15", 1, "T-2"),
+            ("no_worker", "1 h 30", 2, "T-2"),
+            ("dependency", "1 h 20", 1, "T-1"),
+            ("own_overlap", "40 m", 1, "T-1"),
+            ("question", "15 m", 1, "T-1"),
+            ("exclusive", "10 m", 1, "T-1"),
+            ("hold", "5 m", 1, "T-2"),
+        ]
+    );
+}
+
+#[test]
+fn a_run_without_records_says_waits_and_idle_causes_are_not_recorded() {
+    let triage = tail_run().triage();
+    assert_eq!(triage["waits_by_reason"]["recorded"], false);
+    assert_eq!(triage["hours_by_state"]["source"], "sweep");
+    let gaps = sweep_idle_gaps(None);
+    assert_eq!(gaps[0]["cause"]["recorded"], false);
+}
+
+fn sweep_idle_gaps(state_from: Option<i64>) -> Value {
+    let mut ledger = ledger();
+    let a = ledger.add("alpha", 0);
+    ledger.worker(&a, "done", 180, 200);
+    ledger.finish(&a, "done", 200);
+    if let Some(from) = state_from {
+        run_state(&ledger, "waiting_on_operator", from, Some(150));
+        run_state(&ledger, "waiting_on_capacity", 150, Some(180));
+        run_state(&ledger, "working", 180, Some(200));
+    }
+    ledger.close(200);
+    ledger.triage()["lanes"]["idle_gaps"].clone()
+}
+
+#[test]
+fn an_idle_gap_names_each_recorded_state_inside_it_and_the_part_without_a_record() {
+    let gaps = sweep_idle_gaps(Some(30));
+    assert_eq!(gaps.as_array().unwrap().len(), 1);
+    assert_eq!(
+        gaps[0]["cause"],
+        json!({"recorded": true, "value": "waiting for the operator 2 h, waiting for a worker 30 m, not recorded 30 m"})
+    );
+}

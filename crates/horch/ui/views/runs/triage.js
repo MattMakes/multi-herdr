@@ -27,7 +27,7 @@ const PROBLEM_NAMES = {
 
 export function render(part, ctx) {
   const verdict = part.board.verdicts?.triage ?? {};
-  return `<div class="rb-grid rb-grid-2">${hoursCard(verdict.hours_by_state)}${problemsCard(verdict.problems ?? [])}`
+  return `<div class="rb-grid rb-grid-2">${hoursCard(verdict.hours_by_state, verdict.waits_by_reason)}${problemsCard(verdict.problems ?? [])}`
     + `${wellCard(verdict.went_well ?? {}, part.board.groups ?? [])}${endedCard(verdict.how_tasks_ended ?? NO_ENDED)}</div>${lanes.render(part, ctx)}`;
 }
 
@@ -56,10 +56,17 @@ const hoursSay = rows => `<p class="rb-say"><strong>${fmtSeconds(recordedSeconds
   + `<strong>${fmtSeconds(recordedSeconds(rows.at(-1)))}</strong> waited with no recorded cause.</p>`;
 const hoursBody = rows => totalOf(rows) > 0 ? `${hoursSay(rows)}${stateBar(rows, totalOf(rows))}${legend(rows)}` : legend(rows);
 
+const reasonRow = row =>
+  `<li><button class="rb-linkable" data-action="run-dive" data-dive="task:${esc(row.worst)}"><span class="rb-what">Waited for ${esc(row.label)}`
+  + `<span class="rb-why">${esc(row.tasks)} ${row.tasks === 1 ? 'task' : 'tasks'}, worst ${esc(row.worst)}</span></span><span class="rb-v">${esc(row.text)}</span></button></li>`;
+const reasonRows = waits => waits.rows.length ? `<ul class="rb-rank">${waits.rows.map(reasonRow).join('')}</ul>` : '<p class="note">No task waited.</p>';
+const recordedWaits = waits => `<p class="note">Task hours by wait reason, recorded since ${esc(waits.since)}</p>${reasonRows(waits)}`;
+const waitsByReason = fact => fact ? `<div id="rb-triage-waits">${fact.recorded ? recordedWaits(fact.value) : `<p class="note">Task hours by wait reason: ${notRecorded(fact.reason)}</p>`}</div>` : '';
+
 const HOURS_TITLE = '1 · Hours by state';
 const unrecordedHours = () => card('rb-triage-hours', HOURS_TITLE, '', `<p>${notRecorded()}</p>`, true);
-const recordedHours = hours => card('rb-triage-hours', HOURS_TITLE, `${fmtSeconds(hours.window_s)} elapsed`, hoursBody(stateRows(hours.states)), true);
-const hoursCard = hours => hours?.states ? recordedHours(hours) : unrecordedHours();
+const recordedHours = (hours, waits) => card('rb-triage-hours', HOURS_TITLE, `${fmtSeconds(hours.window_s)} elapsed`, `${hoursBody(stateRows(hours.states))}${waitsByReason(waits)}`, true);
+const hoursCard = (hours, waits) => hours?.states ? recordedHours(hours, waits) : unrecordedHours();
 
 const problemName = problem => PROBLEM_NAMES[problem.kind] ?? String(problem.kind ?? '').replaceAll('_', ' ');
 const amount = problem => `${fmtSeconds(problem.duration_s)} ${esc(problem.unit)}`;

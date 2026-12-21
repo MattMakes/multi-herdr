@@ -6,8 +6,8 @@ use serde::Serialize;
 
 use super::replay::{self, StateAt};
 use super::types::{
-    CheckinVerdict, EventRow, Fact, HeldKind, Milestone, ProjectHistory, RunSnapshot, TaskRow,
-    TaskState, WaitKind, WorkerRow,
+    CheckinVerdict, EventRow, Fact, HeldKind, Milestone, OperatorItem, ProjectHistory, RunSnapshot,
+    TaskRow, TaskState, WaitKind, WorkerRow,
 };
 use super::{facts, headline, Index};
 use crate::clock;
@@ -24,14 +24,20 @@ const CAPACITY_CAUSES: [&str; 5] = [
     "harness_unavailable",
 ];
 const ORCHESTRATOR_CAUSES: [&str; 2] = ["no_worker_spawned", "auto_spawn_paused"];
+const WORKER_ON_ITS_WAY: &str = "worker_on_its_way";
+const CONFLICT_CAUSES: [(&str, StuckKind); 3] = [
+    ("own_overlap", StuckKind::OwnOverlap),
+    ("exclusive", StuckKind::Exclusive),
+    ("shared_checkout", StuckKind::SharedCheckout),
+];
 const HOLD_EVENTS: [&str; 2] = ["unlanded", "blocked"];
 const REQUEUE_EVENTS: [&str; 3] = ["reaped", "requeued", "reopened"];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct NeedsYou {
     pub held: Vec<HeldRow>,
-    pub open_operator_questions: Fact<Vec<String>>,
-    pub operator_gates: Fact<Vec<String>>,
+    pub open_operator_questions: Fact<Vec<OperatorItem>>,
+    pub operator_gates: Fact<Vec<OperatorItem>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -478,6 +484,19 @@ fn ready_cause(cause: &Fact<String>) -> (StuckKind, Unblocker, String) {
             Unblocker::Capacity,
             format!("ready, no worker: {value}"),
         ),
+        Fact::Recorded { value } if value == WORKER_ON_ITS_WAY => (
+            StuckKind::Capacity,
+            Unblocker::Capacity,
+            "ready, a worker is on its way".to_string(),
+        ),
+        Fact::Recorded { value } if CONFLICT_CAUSES.iter().any(|(cause, _)| cause == value) => {
+            let kind = CONFLICT_CAUSES
+                .iter()
+                .find(|(cause, _)| cause == value)
+                .map_or(StuckKind::OwnOverlap, |(_, kind)| *kind);
+            let text = format!("ready, another task is in the way: {value}");
+            (kind, Unblocker::Dependency, text)
+        }
         Fact::Recorded { value } if ORCHESTRATOR_CAUSES.contains(&value.as_str()) => (
             StuckKind::NoWorker,
             Unblocker::Orchestrator,

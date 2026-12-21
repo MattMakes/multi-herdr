@@ -38,6 +38,7 @@ fn run(slug: &str) -> Run {
                 remote: None,
                 pr_number: None,
                 pr_declined_reason: None,
+                pr_merged_at: None,
                 orchestrator_worker_id: None,
                 status: "done".into(),
                 started_at: at(0),
@@ -53,6 +54,8 @@ fn run(slug: &str) -> Run {
             gates: Vec::new(),
             outbox: Vec::new(),
             states: Vec::new(),
+            waits: Vec::new(),
+            facts: None,
         },
         changed: ChangedFiles::new(),
     }

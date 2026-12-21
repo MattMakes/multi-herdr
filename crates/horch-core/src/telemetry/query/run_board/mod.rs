@@ -13,6 +13,8 @@ use self::types::{
     TaskDive, TaskRow, Verdicts, WorkspaceGroup, SCHEMA_VERSION,
 };
 
+use crate::taskledger::facts::{TaskFacts, WaitSpan};
+
 pub mod checkin;
 pub mod dives;
 mod facts;
@@ -21,9 +23,11 @@ pub mod headline;
 mod loader;
 pub mod plan;
 mod plan_folder;
+pub mod records;
 mod replay;
 pub mod triage;
 pub mod types;
+pub mod waits;
 
 const SUMMARY_PREVIEW_CHARS: usize = 120;
 const NO_WORKSPACE: &str = "(no workspace)";
@@ -57,11 +61,14 @@ pub fn query_run_list(
         .into_iter()
         .filter(|r| project.is_none_or(|p| r.project_root == p))
         .collect();
-    let active: Vec<RunSnapshot> = loader::load_runs(
+    let mut active: Vec<RunSnapshot> = loader::load_runs(
         conn,
         runs.iter().filter(|r| r.is_active()).cloned().collect(),
         loader::EventText::Skip,
     )?;
+    for snapshot in active.iter_mut().filter(|s| is_fresh(s, now)) {
+        loader::load_records(conn, snapshot, now)?;
+    }
     let params = BoardParams::live(now);
     let fresh: Vec<&RunSnapshot> = active.iter().filter(|s| is_fresh(s, now)).collect();
     let fresh_runs: Vec<RunRow> = fresh.iter().map(|s| s.run.clone()).collect();
@@ -241,7 +248,8 @@ fn load(
         0 => ProjectHistory::default(),
         limit => loader::load_history(conn, &row, limit)?,
     };
-    Ok((loader::load_run(conn, row)?, history))
+    let at = params.as_of.unwrap_or(params.now);
+    Ok((loader::load_run(conn, row, at)?, history))
 }
 
 fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams) -> RunBoard {
@@ -271,10 +279,8 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
         batches: index.batches.clone(),
         groups: dives::fan_out_groups(&index),
         run_files: facts::fact_run_allowed_files(snapshot),
-        auto_spawns: types::Fact::not_recorded(
-            "auto spawns are not recorded in the task ledger yet",
-        ),
-        auto_merge: types::Fact::not_recorded("auto merge is not recorded in the task ledger yet"),
+        auto_spawns: facts::fact_auto_spawns(&index),
+        auto_merge: facts::fact_auto_merge(&index),
         pr_merge_state: facts::fact_pr_merge_state(&index),
         verdicts: Verdicts {
             checkin: checkin::verdict(&index, history),
@@ -455,6 +461,8 @@ struct Index<'a> {
     groups: Vec<types::FanOutGroup>,
     group_of: BTreeMap<String, String>,
     states: BTreeMap<&'a str, StateAt>,
+    waits: BTreeMap<&'a str, Vec<&'a WaitSpan>>,
+    facts: BTreeMap<&'a str, &'a TaskFacts>,
     at: DateTime<Utc>,
 }
 
@@ -508,6 +516,8 @@ impl<'a> Index<'a> {
             groups: Vec::new(),
             group_of: BTreeMap::new(),
             states,
+            waits: waits::spans_by_task(&snapshot.waits),
+            facts: waits::facts_by_task(snapshot.facts.as_ref().map_or(&[], |f| &f.tasks)),
             at,
         };
         index.place();

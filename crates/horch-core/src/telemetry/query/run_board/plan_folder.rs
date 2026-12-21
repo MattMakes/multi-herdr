@@ -174,7 +174,7 @@ fn build_state(index: &Index<'_>) -> &'static str {
 fn merged_state(index: &Index<'_>, build: &str) -> &'static str {
     let run = &index.snapshot.run;
     let closed = run.status == DONE && run.ended_at.is_some_and(|end| end <= index.at);
-    if closed {
+    if closed || run.merged_by(index.at) {
         DONE
     } else if !run.is_local_only() && build == DONE && pr_opened(index) {
         NOT_RECORDED

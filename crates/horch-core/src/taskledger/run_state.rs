@@ -445,11 +445,15 @@ fn worker_questions(conn: &Connection, run_id: &str, now: &str) -> Result<Vec<Op
                 mail_id: id.trim_start_matches('#').to_string(),
                 role: r.get(1)?,
                 asked_at: r.get(3)?,
-                needs_operator: text.lines().any(asks_operator),
+                needs_operator: needs_operator(text),
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(questions)
+}
+
+pub(crate) fn needs_operator(text: &str) -> bool {
+    text.lines().any(asks_operator)
 }
 
 fn asks_operator(line: &str) -> bool {
