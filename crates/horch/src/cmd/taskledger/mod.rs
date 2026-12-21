@@ -363,7 +363,8 @@ pub enum LedgerCommand {
     /// Print the task ledger's file path.
     Path,
     /// The run board: the Check-in headline line first, then the stage
-    /// line, the time to land and the run summary. Read-only.
+    /// line, the time to land and the run summary. With --records, the
+    /// recorded facts of the run instead. Read-only.
     Facts(super::taskledger_facts::FactsArgs),
 }
 

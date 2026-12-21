@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use clap::{Args, ValueEnum};
 use horch_core::clock;
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger;
+use horch_core::taskledger::{self, facts};
 use horch_core::telemetry::query::run_board::headline::{
     duration_text, estimate_text, Estimate, TimeToLand,
 };
@@ -46,12 +46,19 @@ pub struct FactsArgs {
     /// Print the deep dive of 1 task (`T-<n>`) instead of the board.
     #[arg(long, value_name = "T-<n>", requires = "json")]
     task: Option<String>,
-    /// Print the JSON of `GET /api/runs/<slug>/board` (or `/tasks/T-<n>`).
+    /// Print the JSON of `GET /api/runs/<slug>/board` (or `/tasks/T-<n>`);
+    /// with --records, the JSON of the recorded facts.
     #[arg(long)]
     json: bool,
     /// Print the time and the work of 1 board query as JSON, not the board.
     #[arg(long, conflicts_with_all = ["task", "json"])]
     work: bool,
+    /// Print the recorded facts of the run instead of the board: run states,
+    /// time split, wait spans, messages, questions, conflicts, changed files,
+    /// searches, run files, auto spawns and merge checks. With --json, as JSON.
+    /// A signal with no records reads `not recorded` (`"recorded": false`).
+    #[arg(long, conflicts_with_all = ["scope", "as_of", "project_runs", "task", "work"])]
+    records: bool,
 }
 
 #[derive(Serialize)]
@@ -68,12 +75,19 @@ enum Scope {
 }
 
 pub fn facts_cmd(ctx: &RuntimeContext, args: &FactsArgs) -> Result<ExitCode> {
-    let params = args.params(clock::now())?;
+    let now = clock::now();
+    let params = args.params(now)?;
     let store = taskledger::open_existing_read_only(ctx)?
         .with_context(|| format!("no task ledger at {}", ctx.paths.ledger_db.display()))?;
     let run = resolve_run(ctx, &store, &args.run)?;
     let conn = store.conn();
-    if let Some(task) = &args.task {
+    if args.records {
+        let records = facts::load_run_facts(conn, &run.run_id, now)?;
+        match args.json {
+            true => print_json(records)?,
+            false => output::println(&facts::render_text(&records)),
+        }
+    } else if let Some(task) = &args.task {
         print_json(query_task_dive(conn, &run.run_id, task, &params)?)?;
     } else if args.work {
         let started = Instant::now();
