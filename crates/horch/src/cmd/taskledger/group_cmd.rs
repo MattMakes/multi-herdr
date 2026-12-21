@@ -1,13 +1,17 @@
 use std::process::ExitCode;
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use clap::Subcommand;
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::tasks::Claimed;
+use horch_core::taskledger::finish::group::{land_group, GroupLand};
+use horch_core::taskledger::group::task_own_add;
+use horch_core::taskledger::tasks::{self, Claimed};
 use horch_core::taskledger::Store;
 
-use super::{orchestrator_only, RunArg};
+use super::{orchestrator_only, tools, RunArg};
 use crate::cmd::taskledger_claim::run_to_change;
+use crate::cmd::taskledger_wake;
+use crate::output;
 
 #[derive(Subcommand)]
 pub enum TaskOwnCommand {
@@ -45,10 +49,14 @@ pub(super) fn run_task_own(
     } = command;
     orchestrator_only(ctx, store, "task-own add")?;
     let run = run_to_change(ctx, store, &run)?;
-    bail!(
-        "horch ledger task-own add is not available yet: {task} of run {} does not get {path} ({reason})",
-        run.slug
-    )
+    let task = tasks::resolve(store.conn(), &run.run_id, &task)?;
+    let added = task_own_add(store, &run.run_id, &task.task_id, &path, &reason)?;
+    output::println(&format!(
+        "{} now owns {added}. Reason: {}",
+        task.short(),
+        reason.trim()
+    ));
+    Ok(ExitCode::SUCCESS)
 }
 
 pub(super) fn run_group(
@@ -59,14 +67,44 @@ pub(super) fn run_group(
     let GroupCommand::Land { group, run } = command;
     orchestrator_only(ctx, store, "group land")?;
     let run = run_to_change(ctx, store, &run)?;
-    bail!(
-        "horch ledger group land is not available yet: group {group} of run {} does not land",
-        run.slug
+    let landed = land_group(store, &tools(ctx), &run.run_id, &group)?;
+    output::println(&landed_text(&landed));
+    taskledger_wake::after_done(ctx, store, &run);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn landed_text(landed: &GroupLand) -> String {
+    let result = match &landed.landed_commit {
+        Some(commit) => format!("landed at {commit}"),
+        None => "closed with no commit to land".to_string(),
+    };
+    format!(
+        "Group {} {result}: {}.\nCleanup: {}",
+        landed.group,
+        landed.members.join(", "),
+        landed
+            .cleanup
+            .as_deref()
+            .unwrap_or("not a step of this run")
     )
 }
 
-pub(super) fn claim_group_briefing(_c: &Claimed) -> Option<String> {
-    None
+pub(super) fn claim_group_briefing(c: &Claimed) -> Option<String> {
+    if !c.task.is_grouped_worktree() {
+        return None;
+    }
+    let group = c.task.worktree_group.as_deref()?;
+    let own = c.own.join(", ");
+    Some(format!(
+        "Shared worktree: you work in .worktrees/G-{group}/ with the other tasks of group {group}.
+  Your Own list: {own}
+  Create or join it: horch ledger worktree new {group}
+  Commit only with: horch ledger commit -m \"<msg>\" -- <paths>
+  That command commits only the paths you name, and refuses a path outside your Own list.
+  Never run git add -A, git commit -a, git stash or git reset --hard: they change the work of the other workers.
+  Never edit a file outside your Own list. If you need one, send QUESTION: to the orchestrator.
+"
+    ))
 }
 
 #[cfg(test)]
