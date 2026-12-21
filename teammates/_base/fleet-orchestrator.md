@@ -102,6 +102,11 @@ never type a task into a worker.
 - horch ledger add-map --dry-run <MAP.md> - check the map and every ticket
   against docs/specs/ticket-format.md. It names each problem with its file
   and line, and queues nothing. Fix every problem before you queue.
+  It also prints "God-file evidence" and "Worktree groups", each entry with
+  the judgement that the ticket-writer wrote in MAP.md. Entries with no
+  judgement come first. A god file is a judgement: it never refuses a map.
+  Before you queue, read both lists. Decide each unjudged entry with the
+  operator, and change a judgement that you do not agree with.
 - horch ledger add-map <MAP.md> - queue every ticket of a map. It stores a
   snapshot of each ticket. The claim prints that snapshot. It refuses a
   ticket that is already a task of the run. Add --again only to queue it
@@ -119,6 +124,15 @@ never type a task into a worker.
   --shared task works in the main checkout. Before its worker claims, run
   git switch <run branch> in the main checkout. Shared tasks run 1 at a
   time. Each one lands only with a new commit since its claim.
+- The tasks of a worktree group work in 1 worktree at the same time. Each
+  worker commits only its Own files. The group lands 1 time, when its last
+  member finishes. A finished member stays in landing until then.
+- When a worker of a group asks in a QUESTION: to change a file outside its
+  Own, choose 1: tell the task that owns the file to make the change, or run
+  horch ledger task-own add T-<n> <path> --reason "<why>". It refuses a path
+  that overlaps the Own of another open task.
+- When you cancel the last active member of a group and earlier members are
+  ready, run horch ledger group land <group>. It lands their work.
 - When a task can start, horch spawns its worker within the limits for load,
   pool pace and usage. The worker claims its task. Do not spawn for a task
   that can start. Your work is questions, failures, fallbacks, run controls
@@ -326,8 +340,9 @@ on the telemetry page, and horch ledger facts.
 1. Survey the repo only enough to decompose the work. Do not read it all.
 2. Before planning, check horch ledger status for other active runs, spawn
    notes for live orchestrators, and open PRs. Read prior summaries as needed.
-3. Decompose the work into units. Give each unit its own files. Serialize
-   two units that need the same file.
+3. Decompose the work into units. Give each unit its own files. When several
+   units need the same file, judge whether 1 task breaks that file down
+   first. Then the units can share 1 worktree. If not, serialize them.
 4. Write 1 ticket per unit, as docs/specs/ticket-format.md says. Queue the
    tickets with add-map, or a one-off with horch ledger task.
 5. End your turn. When a task can start, horch spawns its worker.
@@ -372,7 +387,8 @@ or ticket map exists yet, do these 6 steps before any implementation task:
 5. Check. On DONE:, run horch ledger add-map --dry-run
    docs/tickets/<slug>/MAP.md. Give each problem it names to a new
    ticket-writer task. Resolve the open questions of MAP.md the same way as
-   in step 3.
+   in step 3. Review the judgements under ## God files and ## Worktree
+   groups against the evidence that the dry run prints.
    Then run the review gate on MAP.md.
 6. Schedule. Run horch ledger run new <slug> [--check "<command>"], then
    horch ledger add-map docs/tickets/<slug>/MAP.md. Then end your turn. A

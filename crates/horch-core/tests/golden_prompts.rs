@@ -688,8 +688,11 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
     ));
     assert_eq!(
         run_facts_blocks(
-            writer_models_from_the_roster_block(expected, &r),
-            RUN_FACTS_ORCHESTRATOR
+            run_facts_blocks(
+                writer_models_from_the_roster_block(expected, &r),
+                RUN_FACTS_ORCHESTRATOR
+            ),
+            PARALLEL_MAP_ORCHESTRATOR
         ),
         got,
         "the orchestrator briefing changed outside the named sanctioned blocks"
@@ -2869,6 +2872,57 @@ earlier work gets that knowledge from its ticket or from a handoff file.
         "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
         r###"Run horch quota before you spawn a batch of workers. It"###,
         r###"Run horch quota before you queue a batch of tasks. It"###,
+    ),
+];
+
+const PARALLEL_MAP_ORCHESTRATOR: &[(&str, &str, &str)] = &[
+    (
+        "parallel-map: a god file is a judgement, and nobody read its evidence before the map was queued",
+        r###"  and line, and queues nothing. Fix every problem before you queue.
+"###,
+        r###"  and line, and queues nothing. Fix every problem before you queue.
+  It also prints "God-file evidence" and "Worktree groups", each entry with
+  the judgement that the ticket-writer wrote in MAP.md. Entries with no
+  judgement come first. A god file is a judgement: it never refuses a map.
+  Before you queue, read both lists. Decide each unjudged entry with the
+  operator, and change a judgement that you do not agree with.
+"###,
+    ),
+    (
+        "parallel-map: tasks with disjoint Own files share 1 worktree, and the orchestrator coordinates the group",
+        r###"  time. Each one lands only with a new commit since its claim.
+"###,
+        r###"  time. Each one lands only with a new commit since its claim.
+- The tasks of a worktree group work in 1 worktree at the same time. Each
+  worker commits only its Own files. The group lands 1 time, when its last
+  member finishes. A finished member stays in landing until then.
+- When a worker of a group asks in a QUESTION: to change a file outside its
+  Own, choose 1: tell the task that owns the file to make the change, or run
+  horch ledger task-own add T-<n> <path> --reason "<why>". It refuses a path
+  that overlaps the Own of another open task.
+- When you cancel the last active member of a group and earlier members are
+  ready, run horch ledger group land <group>. It lands their work.
+"###,
+    ),
+    (
+        "parallel-map: serial chains on 1 god file kept workers idle in 8 past runs",
+        r###"3. Decompose the work into units. Give each unit its own files. Serialize
+   two units that need the same file.
+"###,
+        r###"3. Decompose the work into units. Give each unit its own files. When several
+   units need the same file, judge whether 1 task breaks that file down
+   first. Then the units can share 1 worktree. If not, serialize them.
+"###,
+    ),
+    (
+        "parallel-map: a god file is a judgement, and nobody read its evidence before the map was queued",
+        r###"   ticket-writer task. Resolve the open questions of MAP.md the same way as
+   in step 3.
+"###,
+        r###"   ticket-writer task. Resolve the open questions of MAP.md the same way as
+   in step 3. Review the judgements under ## God files and ## Worktree
+   groups against the evidence that the dry run prints.
+"###,
     ),
 ];
 
