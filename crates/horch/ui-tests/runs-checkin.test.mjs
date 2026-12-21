@@ -290,6 +290,35 @@ test('Card 4 offers Jump only for a reachable pane and Copy for every task', () 
   assert.match(markup, /data-copy="horch ledger show T-6"/);
 });
 
+const sharing = (id, group, count) => worker(id, { worktree_group: group, group_worker_count: count });
+const rowsOf = markup => sectionFrom(markup, 'checkin-card-4').split('<tr').slice(2);
+const sectionFrom = (markup, id) => markup.slice(markup.indexOf(`id="${id}"`));
+const groupBadges = row => [...row.matchAll(/<span class="rb-pill"[^>]*>([^<]*)<\/span>/g)].map(([, text]) => text);
+const sharedBoard = rows => board({ verdicts: { checkin: { ...CHECKIN, who_works: rows } } });
+
+test('Card 4 badges each worker of a shared worktree with its group and worker count, and no other worker', () => {
+  const rows = rowsOf(rendered(sharedBoard([sharing('T-3', 'ui', 2), sharing('T-6', 'ui', 2), sharing('T-7', 'docs', 1), worker('T-8')])));
+  assert.deepEqual(rows.map(groupBadges), [['G-ui · 2 workers'], ['G-ui · 2 workers'], ['G-docs · 1 worker'], []]);
+});
+
+test('a worker of a shared worktree keeps its task link, Jump and Copy', () => {
+  const [row] = rowsOf(rendered(sharedBoard([sharing('T-3', 'ui', 2)])));
+  assert.match(row, /data-action="run-dive" data-dive="task:T-3"/);
+  assert.match(row, /data-action="run-jump" data-record="rec-T-3"/);
+  assert.match(row, /data-copy="horch ledger show T-3"/);
+});
+
+test('a fan-out member of a shared worktree carries the badge too', () => {
+  const fanOut = { ...worker('G1'), members: [sharing('T-6', 'ui', 3)] };
+  assert.deepEqual(rowsOf(rendered(sharedBoard([fanOut]))).map(groupBadges), [[], ['G-ui · 3 workers']]);
+});
+
+test('Card 4 badges the shared worktree of the real board JSON without an inline style', () => {
+  const markup = assertCleanRender(realCheckin);
+  assert.deepEqual(rowsOf(markup).flatMap(groupBadges), ['G-ui · 1 worker']);
+  assert.doesNotMatch(markup, /\sstyle=/);
+});
+
 test('the as-of slider spans the run, reflects the replay time and offers Live', () => {
   const live = rendered();
   assert.match(live, /<input id="rb-asof" type="range" min="1796119200" max="1796148000" step="60" value="1796148000" data-action="run-asof" aria-label="As of"/);
@@ -393,7 +422,7 @@ const HOSTILE_CHECKIN = {
   needs_you: { held: [{ id: 'T-9', title: HOSTILE, held_kind: 'operator_hold', reason: HOSTILE, age_s: 60 }], open_operator_questions: fact([{ text: HOSTILE, age_s: 60, age_text: '1 m' }]), operator_gates: unrecorded(HOSTILE) },
   stuck: { rows: [stuckRow(HOSTILE, ['T-9'], { text: HOSTILE })], more_rows: 0, more_tasks: 0 },
   next_milestone: HOSTILE, actual_against_estimate: unrecorded(HOSTILE),
-  who_works: [worker('T-9', { title: HOSTILE, role: HOSTILE, note: HOSTILE, worktree: HOSTILE })]
+  who_works: [worker('T-9', { worktree_group: HOSTILE, group_worker_count: 2, title: HOSTILE, role: HOSTILE, note: HOSTILE, worktree: HOSTILE })]
 };
 const HOSTILE_BOARD = board({
   headline: { text: `${HOSTILE} · b · c · d` },

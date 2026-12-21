@@ -267,6 +267,100 @@ test('the lanes say so when the run has no lanes', () => {
   assert.match(lanes.render(partWith({ lanes: { ...LANES, lanes: [] } }), {}), /No task of this run has a lane yet/);
 });
 
+const SHARED_LANE = {
+  label: 'G-ui (2 tasks, 1 land)', resource: null, wait_s: 0,
+  items: [
+    item('id-1', 'T-1', 'task:T-1', { work: span(0, 2) }),
+    item('id-2', 'T-2', 'task:T-2', { work: span(0.5, 2.5) }),
+    item('G-ui', 'recheck, land and cleanup', 'task:T-2', { count: 2, landing: span(2.5, 3) })
+  ]
+};
+const SINGLE_LANE = { label: 'T-4 (1 task)', resource: null, wait_s: 0, items: [item('id-4', 'T-4', 'task:T-4', { work: span(8, 11), landing: span(11, 12) })] };
+const WORKTREE_LANES = { ...LANES, lanes_by_worktree: [SHARED_LANE, SINGLE_LANE], worktree_lanes_hidden: 0, default_lanes_mode: 'worktree' };
+const lanesPage = (overrides = {}, state) => lanes.render(partWith({ lanes: { ...WORKTREE_LANES, ...overrides } }, state), {});
+const pressedLanes = markup => [...markup.matchAll(/data-lanes="(\w+)" aria-pressed="true">([^<]*)</g)].map(([, id, text]) => [id, text]);
+const unitMarkupOf = (markup, name) => markup.split('<g').find(piece => piece.includes(`aria-label="${name}`));
+const barOf = (markup, name) => {
+  const [, x, y, width] = unitMarkupOf(markup, name).match(/<rect class="[^"]*" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/).map(Number);
+  return { x, y, end: x + width };
+};
+
+test('the lanes open By worktree when the board says so, and By resource otherwise', () => {
+  assert.deepEqual(pressedLanes(lanesPage()), [['worktree', 'By worktree']]);
+  assert.deepEqual(pressedLanes(lanesPage({ default_lanes_mode: 'resource' })), [['resource', 'By resource']]);
+  assert.deepEqual(pressedLanes(lanes.render(partWith(), {})), [['resource', 'By resource']]);
+});
+
+test('the lanes choice of the URL wins over the default of the board', () => {
+  const byResource = lanesPage({}, { lanes: 'resource' });
+  assert.deepEqual(pressedLanes(byResource), [['resource', 'By resource']]);
+  assert.ok(byResource.includes('no contended file'));
+  assert.ok(!byResource.includes('G-ui'));
+  assert.deepEqual(pressedLanes(lanesPage({ default_lanes_mode: 'resource' }, { lanes: 'worktree' })), [['worktree', 'By worktree']]);
+});
+
+test('By worktree heads each lane with its worktree and its task count', () => {
+  const markup = lanesPage();
+  assert.deepEqual(missing(markup, ['aria-label="G-ui (2 tasks, 1 land)"', '>G-ui</text>', '>2 tasks, 1 land</text>', '>T-4</text>', '>1 task</text>']), []);
+  assert.deepEqual(attributeValues(markup, 'data-dive'), ['task:T-1', 'task:T-2', 'task:T-2', 'task:T-4']);
+});
+
+test('By worktree stacks the concurrent work of 2 members and draws 1 landing bar after them', () => {
+  const markup = lanesPage({ lanes_by_worktree: [SHARED_LANE] });
+  const [first, second, tail] = ['T-1', 'T-2', 'recheck, land and cleanup'].map(name => barOf(markup, name));
+  assert.notEqual(first.y, second.y);
+  assert.ok(second.x < first.end);
+  assert.ok(tail.x >= second.end - 0.02);
+  assert.equal(count(markup, 'class="rb-fill-landing-seg" x='), 1);
+});
+
+test('the landing bar of a shared worktree says it runs once for its tasks and is not called a fan-out', () => {
+  const markup = lanesPage();
+  assert.ok(markup.includes('aria-label="recheck, land and cleanup · once for 2 tasks"'));
+  assert.ok(!markup.includes('tasks folded'));
+});
+
+test('By worktree counts the worktrees that the board left out', () => {
+  assert.ok(lanesPage({ worktree_lanes_hidden: 7 }).includes('And 7 more worktrees with 1 task each.'));
+  assert.ok(lanesPage({ worktree_lanes_hidden: 1 }).includes('And 1 more worktree with 1 task.'));
+  assert.doesNotMatch(lanesPage(), /more worktree/);
+  assert.doesNotMatch(lanesPage({ worktree_lanes_hidden: 7 }, { lanes: 'resource' }), /more worktree/);
+});
+
+test('By worktree keeps the idle gap columns and the longest chain', () => {
+  const markup = lanesPage({}, { chain: true });
+  assert.equal(count(markup, '<rect class="rb-idle"'), 1);
+  assert.equal(count(markup, 'rb-edge-chain'), 2);
+});
+
+test('By worktree says so when the run has no worktree and keeps the toggle', () => {
+  const markup = lanesPage({ lanes_by_worktree: undefined });
+  assert.match(markup, /No task of this run has a worktree yet/);
+  assert.equal(count(markup, 'data-action="run-lanes"'), 2);
+});
+
+test('By worktree keeps the start of a long worktree name and its full label for the tooltip', () => {
+  const label = 'G-contention-and-god-file-evidence (2 tasks, 1 land)';
+  const markup = lanesPage({ lanes_by_worktree: [{ ...SHARED_LANE, label }] });
+  assert.deepEqual(missing(markup, ['>G-contention-and-god-file-…</text>', `data-tip="${label}"`]), []);
+});
+
+test('a hostile worktree label is escaped', () => {
+  assert.ok(!lanesPage({ lanes_by_worktree: [{ ...SHARED_LANE, label: `${HOSTILE} (2 tasks, 1 land)` }] }).includes('<img'));
+});
+
+const wellWith = overrides => sectionOf(page({ went_well: { ...WENT_WELL, ...overrides } }), 'rb-triage-well');
+
+test('card 3 shows the workers per worktree and the worktrees used', () => {
+  assert.match(wellWith({ worktrees_used: 3, workers_per_worktree: 5 / 3 }), /<strong>1\.7<\/strong> workers per worktree, 3 worktrees used/);
+  assert.match(wellWith({ worktrees_used: 1, workers_per_worktree: 1.0 }), /<strong>1<\/strong> worker per worktree, 1 worktree used/);
+});
+
+test('card 3 leaves the worktree row out when the board has no worktree count or 0 worktrees', () => {
+  assert.doesNotMatch(wellWith({}), /per worktree/);
+  assert.doesNotMatch(wellWith({ worktrees_used: 0, workers_per_worktree: 0 }), /per worktree/);
+});
+
 test('no hostile text reaches the markup unescaped', () => {
   const markup = page({}, { chain: true });
   assert.ok(!markup.includes(HOSTILE));
@@ -276,7 +370,7 @@ test('no hostile text reaches the markup unescaped', () => {
 const escaped = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 const triagePart = (name, state = {}) => partOf(fixture(name), { mode: 'triage', chain: true, ...state });
-const renderTriage = name => () => triage.render(triagePart(name), {});
+const renderTriage = (name, state) => () => triage.render(triagePart(name, state), {});
 
 test('the Triage verdict renders the real active board JSON clean, with hours, went-well counts and named problems', () => {
   const html = assertCleanRender(renderTriage('board-active.json'));
@@ -290,11 +384,21 @@ test('the Triage verdict renders the real active board JSON clean, with hours, w
 });
 
 test('the Triage lanes draw every real lane item with a dive link and a finite position', () => {
-  const html = assertCleanRender(renderTriage('board-active.json'));
+  const html = assertCleanRender(renderTriage('board-active.json', { lanes: 'resource' }));
   const lanesMarkup = html.slice(html.indexOf('id="rb-triage-lanes"'));
   assert.deepEqual(attributeValues(lanesMarkup, 'data-dive').filter(dive => !dive.startsWith('file:')).sort(), ['group:G1', 'task:T-1', 'task:T-6', 'task:T-7', 'task:T-8', 'task:T-9']);
   assert.ok(count(lanesMarkup, 'class="rb-fill-work"') >= 1);
   assert.ok(count(lanesMarkup, 'class="rb-fill-own"') >= 1);
+});
+
+test('the real active board opens By worktree with 1 lane per worktree and no inline style', () => {
+  const html = assertCleanRender(renderTriage('board-active.json'));
+  const lanesMarkup = html.slice(html.indexOf('id="rb-triage-lanes"'));
+  assert.deepEqual(pressedLanes(lanesMarkup), [['worktree', 'By worktree']]);
+  assert.ok(lanesMarkup.includes('aria-label="G-ui (2 tasks, 1 land)"'));
+  assert.equal(count(lanesMarkup, 'class="rb-lane-rule"'), 7);
+  assert.match(sectionOf(html, 'rb-triage-well'), /<strong>1<\/strong> worker per worktree, 6 worktrees used/);
+  assert.doesNotMatch(html, /\sstyle=/);
 });
 
 test('the Triage verdict renders the real closed board JSON clean, with its idle problem and gap column', () => {

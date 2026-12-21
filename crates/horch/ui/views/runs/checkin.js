@@ -144,9 +144,12 @@ const workTable = (rows, agents) => rows.length
 const workRows = agents => row => row.members ? fanOutRows(row, agents) : taskRow(row, agents, '');
 
 const noteCell = row => row.note ? `${esc(row.note)} <span class="meta">${fmtSeconds(row.note_age_s)} ago</span>` : '<span class="meta">no progress note yet</span>';
+const sharedTip = row => `${plural(row.group_worker_count, 'worker')} at work in the shared worktree G-${row.worktree_group}`;
+const sharedWorktree = row => row.worktree_group
+  ? `<span class="rb-pill" data-tip="${esc(sharedTip(row))}" tabindex="0">G-${esc(row.worktree_group)} · ${plural(row.group_worker_count, 'worker')}</span> ` : '';
 const taskRow = (row, agents, prefix) =>
   `<tr${prefix}><td class="rb-wrap">${diveButton(`task:${row.id}`, `${row.label} ${row.title}`)}<span class="rb-why">${esc(row.role)}</span></td>`
-  + `<td class="rb-wrap">${noteCell(row)}<span class="rb-why">${breakablePath(row.worktree)}</span></td>`
+  + `<td class="rb-wrap">${noteCell(row)}<span class="rb-why">${sharedWorktree(row)}${breakablePath(row.worktree)}</span></td>`
   + `<td><div class="rb-actions">${jumpButton(row.record_id, agents)}${copyButton(`horch ledger show ${row.label}`)}</div></td></tr>`;
 
 const isOpen = group => openGroups.has(group);

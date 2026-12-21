@@ -15,6 +15,7 @@ const LANE_PAD = 6;
 const LANE_MIN = 36;
 const BOTTOM_PAD = 8;
 const NAME_CHARS = 30;
+const WORKTREE_CHARS = 27;
 const MILESTONE_CHARS = 24;
 const LABEL_GAP_PX = 6;
 const MILESTONE_ROWS =[{ line: 4, text: 13 }, { line: 18, text: 27 }];
@@ -25,13 +26,33 @@ const LEGEND = [
   ['no worker', 'rb-fill-noworker'], ['work', 'rb-fill-work'], ['landing (hatched)', 'rb-fill-landing-seg'], ['idle over 1 h', 'rb-idle']
 ];
 const HATCH = '<defs><pattern id="rb-hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="4" class="rb-fill-none"></rect></pattern></defs>';
-const NO_LANES = '<p class="note">No task of this run has a lane yet.</p>';
+const LANE_MODES = {
+  worktree: { title: 'By worktree', lanesOf: data => data.lanes_by_worktree, empty: 'No task of this run has a worktree yet.', note: hiddenWorktrees },
+  resource: { title: 'By resource', lanesOf: data => data.lanes, empty: 'No task of this run has a lane yet.', note: () => '' }
+};
 
 export function render(part) {
-  const data = part.board.verdicts?.triage?.lanes;
+  const data = part.board.verdicts?.triage?.lanes ?? {};
   const chainShown = part.state.chain === true;
-  return `<section class="rb-picture" id="rb-triage-lanes"><div class="rb-picture-title">Timeline lanes · waits coloured by cause ${chainToggle(chainShown)}</div>`
-    + `${legend()}${data?.lanes?.length ? diagram(data, part.board.milestones ?? [], chainIds(data, chainShown)) : NO_LANES}</section>`;
+  const modeId = part.state.lanes || defaultMode(data);
+  return `<section class="rb-picture" id="rb-triage-lanes"><div class="rb-picture-title">Timeline lanes · waits coloured by cause ${modeToggle(modeId)}${chainToggle(chainShown)}</div>`
+    + `${legend()}${lanesBody(data, LANE_MODES[modeId], part.board.milestones ?? [], chainIds(data, chainShown))}</section>`;
+}
+
+const defaultMode = data => data.default_lanes_mode === 'worktree' ? 'worktree' : 'resource';
+const modeButton = current => ([id, mode]) =>
+  `<button id="rb-lanes-${id}" data-action="run-lanes" data-lanes="${id}" aria-pressed="${id === current}">${mode.title}</button>`;
+const modeToggle = current =>
+  `<div class="segmented rb-lane-modes" role="group" aria-label="Lanes">${Object.entries(LANE_MODES).map(modeButton(current)).join('')}</div>`;
+
+function lanesBody(data, mode, milestones, chain) {
+  const lanes = mode.lanesOf(data) ?? [];
+  return lanes.length ? `${diagram(data, lanes, milestones, chain)}${mode.note(data)}` : `<p class="note">${mode.empty}</p>`;
+}
+
+const moreWorktrees = count => count === 1 ? '1 more worktree with 1 task' : `${count} more worktrees with 1 task each`;
+function hiddenWorktrees(data) {
+  return data.worktree_lanes_hidden > 0 ? `<p class="note">And ${moreWorktrees(data.worktree_lanes_hidden)}.</p>` : '';
 }
 
 const chainToggle = shown =>
@@ -42,10 +63,10 @@ export const swatch = fill => `<svg width="10" height="10" aria-hidden="true"><c
 const legendItem = ([label, fill]) => `<span>${swatch(fill)}${esc(label)}</span>`;
 const legend = () => `<div class="rb-legend">${LEGEND.map(legendItem).join('')}</div>`;
 
-function diagram(data, milestones, chain) {
+function diagram(data, lanes, milestones, chain) {
   const gaps = longGaps(data);
   const scale = timeScale(ms(data.window.start), ms(data.window.end), gaps);
-  const placed = placeLanes(data.lanes, scale);
+  const placed = placeLanes(lanes, scale);
   const backdrop = idleColumns(gaps, placed.height, scale) + milestoneMarks(milestones, placed.height, scale);
   return `<div class="chart-scroll"><svg class="rb-svg" viewBox="0 0 ${WIDTH} ${placed.height}" role="group" aria-label="Timeline lanes">${HATCH}${backdrop}`
     + `${placed.lanes.map(laneMarkup(scale, new Set(chain))).join('')}${chainEdges(chain, placed.rows, scale)}</svg></div>`;
@@ -124,20 +145,26 @@ function placeLanes(lanes, scale) {
   return { lanes: placed.lanes, rows: new Map(unitEntries(placed.lanes)), height: placed.bottom + BOTTOM_PAD };
 }
 
+const clipEnd = (text, chars) => text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
 const shortName = name => name.length > NAME_CHARS ? `…${name.slice(-(NAME_CHARS - 1))}` : name;
 const NO_CONTENTION = 'no contended file';
 const itemCount = lane => (lane.items ?? []).length;
 const itemsText = lane => `${itemCount(lane)} ${itemCount(lane) === 1 ? 'item' : 'items'}`;
 const headDetail = lane => lane.resource ? `${esc(fmtSeconds(lane.wait_s ?? 0))} wait · ${itemsText(lane)}` : itemsText(lane);
-const headText = (lane, top) =>
-  `<text x="16" y="${top + 15}" class="rb-label-ink">${esc(shortName(lane.resource ?? NO_CONTENTION))}</text><text x="16" y="${top + 28}">${headDetail(lane)}</text>`;
+const headLines = (top, name, detail) => `<text x="16" y="${top + 15}" class="rb-label-ink">${name}</text><text x="16" y="${top + 28}">${detail}</text>`;
+const headText = (lane, top) => headLines(top, esc(shortName(lane.resource ?? NO_CONTENTION)), headDetail(lane));
 const headBox = (top, height) => `<rect class="rb-hit rb-fill-future" x="8" y="${top + 2}" width="${HEAD - 12}" height="${height - 4}" rx="6"></rect>`;
 const resourceTip = lane => `${lane.resource}\n${fmtSeconds(lane.wait_s ?? 0)} wait on it. Click for its deep dive.`;
 const resourceHead = ({ lane, top, height }) =>
   `<g data-action="run-dive" data-dive="${esc(`file:${lane.resource}`)}" tabindex="0" role="button" aria-label="${esc(`Open ${lane.resource}`)}" data-tip="${esc(resourceTip(lane))}">`
   + `${headBox(top, height)}${headText(lane, top)}</g>`;
 const plainHead = ({ lane, top, height }) => `<g>${headBox(top, height)}${headText(lane, top)}</g>`;
-const laneHead = placed => placed.lane.resource ? resourceHead(placed) : plainHead(placed);
+const worktreeHead = ({ lane, top, height }) => {
+  const [name, tasks] = lane.label.replace(/\)$/, '').split(/ \((?=[^(]*$)/);
+  return `<g role="img" aria-label="${esc(lane.label)}" data-tip="${esc(lane.label)}">${headBox(top, height)}${headLines(top, esc(clipEnd(name, WORKTREE_CHARS)), esc(tasks ?? ''))}</g>`;
+};
+const contentionHead = placed => placed.lane.resource ? resourceHead(placed) : plainHead(placed);
+const laneHead = placed => placed.lane.label ? worktreeHead(placed) : contentionHead(placed);
 const laneRule = ({ top, height }) => `<line class="rb-lane-rule" x1="8" x2="${X1}" y1="${top + height}" y2="${top + height}"></line>`;
 
 const waitFill = segment => WAIT_FILLS[segment.cause] ?? 'rb-fill-unrec';
@@ -151,8 +178,9 @@ const segmentMarkup = (y, scale) => segment => `<rect class="${segmentFill(segme
 const diveOf = unit => unit.link;
 const dimmed = (unit, chain) => chain.size && !chain.has(unit.id) ? ' class="rb-dim"' : '';
 const segmentName = segment => segment.cause ?? segment.kind;
-const folded = unit => unit.count > 1 ? ` · ${unit.count} tasks folded; the fan-out dive lists each one` : '';
-const unitName = unit => `${unit.label}${folded(unit)}`;
+const isFanOut = unit => unit.link.startsWith('group:');
+const sharedBy = unit => isFanOut(unit) ? `${unit.count} tasks folded; the fan-out dive lists each one` : `once for ${unit.count} tasks`;
+const unitName = unit => unit.count > 1 ? `${unit.label} · ${sharedBy(unit)}` : unit.label;
 const unitTip = unit => `${unitName(unit)}\n${unit.segments.map(segmentName).join(' → ')}\nClick for its deep dive.`;
 const unitMarkup = (scale, chain) => ({ unit, y }) =>
   `<g${dimmed(unit, chain)} data-action="run-dive" data-dive="${esc(diveOf(unit))}" tabindex="0" role="button" aria-label="${esc(unitName(unit))}" data-tip="${esc(unitTip(unit))}">`
@@ -184,7 +212,7 @@ const idleColumn = (height, scale, rows) => (gap, index) => {
 const idleLabelSpan = scale => gap => [scale(gap.start), scale(gap.start) + textWidth(fmtSeconds(gap.duration_s))];
 const idleColumns = (gaps, height, scale) => gaps.map(idleColumn(height, scale, labelRows(gaps.map(idleLabelSpan(scale)), 1))).join('');
 
-const shortMilestone = label => label.length > MILESTONE_CHARS ? `${label.slice(0, MILESTONE_CHARS - 1)}…` : label;
+const shortMilestone = label => clipEnd(label, MILESTONE_CHARS);
 const labelPlace = (x, label) => fitsRight(x, label) ? `x="${x + 3}"` : `x="${x - 3}" text-anchor="end"`;
 const milestoneTip = milestone => `${milestone.label}\n${milestone.at}`;
 const milestoneText = (x, label, row) => row ? `<text ${labelPlace(x, label)} y="${row.text}" class="rb-label-ink">${esc(label)}</text>` : '';
@@ -210,5 +238,6 @@ const chainEdges = (ids, rows, scale) =>
   ids.length ? `<g role="img" aria-label="Longest blocked-by chain">${chainLinks(ids, rows).map(edgePath(scale)).join('')}</g>` : '';
 
 const toggleChain = (element, ctx) => ctx.setRuns({ chain: !ctx.state.runs.chain }, { push: true });
+const pickLanes = (element, ctx) => ctx.setRuns({ lanes: element.dataset.lanes }, { push: true });
 
-export default { render, actions: { 'run-chain': toggleChain } };
+export default { render, actions: { 'run-chain': toggleChain, 'run-lanes': pickLanes } };

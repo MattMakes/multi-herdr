@@ -135,10 +135,10 @@ test('the Runs view comes right after Agents in the navigation bar', () => {
   assert.equal(state.decode('?view=runs').view, 'runs');
 });
 
-const FULL_RUNS_QUERY = '?view=runs&run=run-board&mode=triage&board=map&scope=project&as_of=2026-12-01T10%3A00%3A00Z&chain=1'
+const FULL_RUNS_QUERY = '?view=runs&run=run-board&mode=triage&board=map&scope=project&as_of=2026-12-01T10%3A00%3A00Z&lanes=resource&chain=1'
   + '&unfold=crates&unfold=docs&dive=chain%3A0&dive=file%3ACHANGELOG.md&dive=task%3AT-923';
 const FULL_RUNS = {
-  run: 'run-board', mode: 'triage', board: 'map', scope: 'project', as_of: '2026-12-01T10:00:00Z', chain: true,
+  run: 'run-board', mode: 'triage', board: 'map', scope: 'project', as_of: '2026-12-01T10:00:00Z', lanes: 'resource', chain: true,
   unfold: ['crates', 'docs'], dive: ['chain:0', 'file:CHANGELOG.md', 'task:T-923']
 };
 
@@ -177,6 +177,14 @@ test('switching views clears the parameters of the view that is left', () => {
   assert.equal(state.encode(state.setView(graph, 'runs')), '?view=runs');
   const runs = state.decode(FULL_RUNS_QUERY);
   assert.equal(state.encode(state.setView(runs, 'agents')), '?view=agents');
+});
+
+test('the lanes parameter keeps worktree and resource, drops any other value and leaves the URL with the Runs view', () => {
+  const byWorktree = state.decode('?view=runs&run=a&lanes=worktree');
+  assert.equal(state.encode(byWorktree), '?view=runs&run=a&lanes=worktree');
+  assert.equal(state.encode(state.setRuns(byWorktree, { lanes: 'resource' })), '?view=runs&run=a&lanes=resource');
+  assert.equal(state.decode('?view=runs&lanes=pane').runs.lanes, '');
+  assert.equal(state.encode(state.setView(state.setView(byWorktree, 'agents'), 'runs')), '?view=runs');
 });
 
 test('setRuns changes only valid Run Board parameters', () => {
@@ -824,6 +832,12 @@ test('Runs opens the newest active run in Check-in on the Verdict tab with run s
   assert.match(markup, /<button id="rb-mode-checkin" data-action="run-mode" data-mode="checkin" aria-pressed="true">Check-in<\/button>/);
   assert.match(markup, /<button id="rb-tab-verdict" data-action="run-tab" data-board="verdict" aria-pressed="true">Verdict<\/button>/);
   assert.match(markup, /<strong>4 tasks<\/strong> <span class="rb-count rb-count-done">2 done<\/span> · <span class="rb-count rb-count-running">1 running<\/span> · <span class="rb-count rb-count-queued">1 queued<\/span>/);
+});
+
+test('the Runs view answers a click on the lanes toggle with a new history entry', async () => {
+  const { view, ctx, changes } = await renderedRuns('?view=runs&mode=triage');
+  view.actions['run-lanes']({ dataset: { lanes: 'resource' } }, ctx);
+  assert.deepEqual(changes, [['set', { lanes: 'resource' }, { push: true }]]);
 });
 
 test('Runs opens Plan in project scope when no run is active', async () => {

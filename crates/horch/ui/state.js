@@ -34,9 +34,10 @@ const GRAPH_KEYS = new Set(Object.keys(GRAPH_SETTINGS));
 const RUN_MODES = new Set(['checkin', 'triage', 'plan']);
 const RUN_BOARDS = new Set(['verdict', 'map']);
 const RUN_SCOPES = new Set(['run', 'project']);
+const RUN_LANES = new Set(['worktree', 'resource']);
 const DIVE_KINDS = new Set(['task', 'file', 'chain', 'group']);
 const BOARD_KEY = 'horch.telemetry.runBoard.view';
-const RUN_DEFAULTS = Object.freeze({ run: '', mode: '', board: '', scope: '', as_of: '', chain: false, unfold: [], dive: [] });
+const RUN_DEFAULTS = Object.freeze({ run: '', mode: '', board: '', scope: '', as_of: '', lanes: '', chain: false, unfold: [], dive: [] });
 
 export const DEFAULTS = Object.freeze({ view: 'overview', range: '30d', custom: null, filters: [], ...SETTINGS, runs: RUN_DEFAULTS });
 
@@ -85,7 +86,8 @@ const RUN_TEXT = {
   mode: textIf(value => RUN_MODES.has(value)),
   board: textIf(value => RUN_BOARDS.has(value)),
   scope: textIf(value => RUN_SCOPES.has(value)),
-  as_of: textIf(value => Number.isFinite(Date.parse(value)))
+  as_of: textIf(value => Number.isFinite(Date.parse(value))),
+  lanes: textIf(value => RUN_LANES.has(value))
 };
 const RUN_TEXT_KEYS = Object.keys(RUN_TEXT);
 const RUN_LISTS = { unfold: textIf(Boolean), dive: textIf(isDive) };

@@ -95,13 +95,17 @@ const fanoutText = (fanout, group) =>
   `<span class="rb-what">Best fan-out: ${esc(fanout.group)} ×${esc(fanout.members)}${groupPattern(group)}<span class="rb-why">${groupPersona(group)}every task done, 1 attempt, no failed step</span></span><span class="rb-v"></span>`;
 const groupOf = (groups, id) => groups.find(group => group.id === id);
 const fanoutRow = (fanout, groups) => fanout ? rankRow(fanoutText(fanout, groupOf(groups, fanout.group)), `group:${fanout.group}`) : '';
+const counted = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+const worktreesText = (perWorktree, used) =>
+  `<span class="rb-what"><strong>${perWorktree}</strong> ${perWorktree === 1 ? 'worker' : 'workers'} per worktree, ${counted(used, 'worktree')} used</span><span class="rb-v"></span>`;
+const worktreesRow = well => well.worktrees_used > 0 ? rankRow(worktreesText(Number(well.workers_per_worktree.toFixed(1)), well.worktrees_used)) : '';
 const estimateRow = fact =>
   rankRow(`<span class="rb-what">Tasks on or under estimate</span><span class="rb-v">${renderFact(fact, shareText)}</span>`);
 
 function wellCard(well, groups) {
   const rows = countRow(well.one_attempt, 'done tasks finished in 1 attempt')
     + countRow(well.no_failed_step, 'done tasks had no failed finish step')
-    + wavesRow(well.parallel_waves) + fanoutRow(well.best_clean_fanout, groups) + estimateRow(well.on_or_under_estimate);
+    + wavesRow(well.parallel_waves) + fanoutRow(well.best_clean_fanout, groups) + worktreesRow(well) + estimateRow(well.on_or_under_estimate);
   return card('rb-triage-well', '3 · What went well', '', `<ul class="rb-rank">${rows}</ul>`);
 }
 
