@@ -873,7 +873,10 @@ fn add_map_prints_each_task_and_the_path_of_the_map_it_read() {
     assert_eq!(
         out,
         format!(
-            "T-1 queued for rust-developer: Store.\nT-2 queued for rust-developer: Claim.\n2 tasks queued from {}.\n",
+            "T-1 queued for rust-developer: Store.\nT-2 queued for rust-developer: Claim.\n\
+             God-file evidence (judgement for ticket-writer, orchestrator, operator):\n  none\n\
+             Worktree groups (more workers on fewer worktrees):\n  none\n\
+             2 tasks queued from {}.\n",
             cwd.join("MAP.md").display()
         )
     );
