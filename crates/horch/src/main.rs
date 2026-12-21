@@ -105,6 +105,21 @@ enum LaunchCommand {
         /// complexity-sweep, no AI reviewers. `minimal` adds nothing.
         #[arg(long, value_name = "PROFILE", env = "HORCH_VERIFY")]
         verify: Option<horch_core::taskledger::model::VerifyProfile>,
+        /// Let horch merge the pull request of a run when every merge check
+        /// passes. Off by default: you merge it yourself. WARNING: a merge to
+        /// `main` with a `CHANGELOG.md` line publishes a release.
+        #[arg(long, env = "HORCH_AUTO_MERGE", value_parser = clap::builder::BoolishValueParser::new())]
+        auto_merge: bool,
+        /// How horch merges the pull request of a run. Used only with
+        /// `--auto-merge`.
+        #[arg(
+            long,
+            value_name = "METHOD",
+            env = "HORCH_MERGE_METHOD",
+            value_enum,
+            default_value_t
+        )]
+        merge_method: cmd::recipes::MergeMethod,
     },
 
     /// Launch the fixed 5-pane orchestration workspace: 1 orchestrator (Fable) +
@@ -961,6 +976,8 @@ impl LaunchCommand {
                 no_update,
                 resume,
                 verify,
+                auto_merge,
+                merge_method,
             } => done(cmd::recipes::fleet_with(
                 ctx,
                 cwd.as_deref(),
@@ -969,6 +986,7 @@ impl LaunchCommand {
                     no_update,
                     resume,
                     verify,
+                    auto_merge: auto_merge.then_some(merge_method),
                     respawn: None,
                 },
             )),
