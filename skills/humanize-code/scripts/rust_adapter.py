@@ -64,9 +64,13 @@ class Context:
     in_test: bool = False
     interface: bool = False
     impl_trait: str | None = None
+    owner: str | None = None
 
-    def nested(self, name, in_test, interface=False, impl_trait=None):
-        return Context(self.path, self.prefix + (name,), in_test, interface, impl_trait)
+    def nested(self, name, in_test):
+        return Context(self.path, self.prefix + (name,), in_test)
+
+    def inside_type(self, name, is_interface, impl_trait=None):
+        return replace(self.nested(name, self.in_test), interface=is_interface, impl_trait=impl_trait, owner=name)
 
 
 @dataclass
@@ -252,7 +256,7 @@ def collect_impl(nodes, index, context, records):
         return index + 1
     header = nodes[index + 1:brace]
     trait = impl_trait_name(header) if is_trait_impl(header) else None
-    collect_items(nodes[brace].children, context.nested(impl_type_name(header), context.in_test, trait is not None, trait), records)
+    collect_items(nodes[brace].children, context.inside_type(impl_type_name(header), trait is not None, trait), records)
     return brace + 1
 
 
@@ -260,7 +264,7 @@ def collect_trait(nodes, index, context, records):
     brace = next_brace(nodes, index + 1)
     if brace is None or not is_identifier(nodes[index + 1]):
         return index + 1
-    collect_items(nodes[brace].children, context.nested(nodes[index + 1].text, context.in_test, True), records)
+    collect_items(nodes[brace].children, context.inside_type(nodes[index + 1].text, True), records)
     return brace + 1
 
 
@@ -357,8 +361,9 @@ def function_record(nodes, start, signature, context):
 
 def identity_fields(name, context):
     qualified_name = "::".join(context.prefix + (name,))
-    owner = {"path": context.path, "is_test": context.in_test, "impl_trait": context.impl_trait}
-    return {"id": f"{context.path}::{qualified_name}", "name": name, "qualified_name": qualified_name, **owner}
+    place = {"path": context.path, "is_test": context.in_test, "impl_trait": context.impl_trait}
+    owner = {"owner": context.owner, "is_trait_item": context.interface}
+    return {"id": f"{context.path}::{qualified_name}", "name": name, "qualified_name": qualified_name, **place, **owner}
 
 
 def header_fields(nodes, start, signature, context):

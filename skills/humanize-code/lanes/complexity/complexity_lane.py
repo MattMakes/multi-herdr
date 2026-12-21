@@ -9,8 +9,10 @@ from operator import itemgetter
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "scripts")]
 
+from expression_levels import extra_levels
 from workspace import adapter_for
 
 CLI =Path("code/cli/dist/index.js")
@@ -39,6 +41,10 @@ CONFIG_SEARCH_PLACES = (
     "static-analysis.config.cjs",
     "static-analysis.config.mjs",
 )
+
+DEPTH_METRICS = ("scopeDepthRatio", "scopeDepthWeightedLoc")
+SUSPECT_OUTCOME = "leave: the value comes from closure lines and expression arms, not from nested blocks"
+DIGITS = 3
 
 FIRST_STRATEGY = {
     "cyclomaticComplexity": "Extract method",
@@ -103,32 +109,63 @@ def doctor(args):
 def lane_candidates(args):
     root = git_root(Path.cwd().resolve())
     files = [relative_to_root(root, Path(name)) for name in args.file]
-    violations = analyse_groups(analyser_command(args.analyser), root, config_groups(root, files, args.config))
-    return numbered(sorted(with_sizes(root, [candidate(root, v) for v in violations]), key=sort_key))
-
-
-def with_sizes(root, found):
+    outputs = analyse_groups(analyser_command(args.analyser), root, config_groups(root, files, args.config))
+    found = [candidate(root, violation) for output in outputs for violation in output["violations"]]
+    weights = weighted_lines(root, outputs)
     records = {path: function_records(root, path) for path in {c["path"] for c in found}}
-    return [sized(c, records[c["path"]]) for c in found]
+    return numbered(sorted((with_function(c, records[c["path"]], weights) for c in found), key=sort_key))
+
+
+def weighted_lines(root, outputs):
+    rows = [row for output in outputs for file in output["files"] for row in measured_functions(root, file)]
+    return dict(rows)
+
+
+def measured_functions(root, file):
+    path = relative_path(root, file["filePath"])
+    return [((path, row["name"], row["line"]), row["metrics"]["scopeDepthWeightedLoc"]) for row in file["functions"]]
 
 
 def function_records(root, path):
     adapter = adapter_for(path)
-    functions = adapter.extract_functions((root / path).read_text(errors="replace"), path) if adapter else []
-    return [record for record in functions if not record.is_test]
+    return adapter.extract_functions((root / path).read_text(errors="replace"), path) if adapter else []
 
 
-def sized(found, records):
+def with_function(found, records, weights):
     owner = owning_record(found, records)
     if owner is None:
-        return {**found, "evidence": {**found["evidence"], "size": None}}
+        return with_evidence(found, size=None)
+    weighted = weights.get((found["path"], found["function"], found["start_line"]))
+    sized = with_evidence({**found, "end_line": owner.end_line}, size=size_of(owner, records))
+    return marked_when_suspect(sized, flat_value(found["evidence"], owner, weighted))
+
+
+def with_evidence(found, **more):
+    return {**found, "evidence": {**found["evidence"], **more}}
+
+
+def size_of(owner, records):
+    counts = [line_count(record) for record in records if not record.is_test]
     own = line_count(owner)
-    size = {"lines": own, "rank": 1 + sum(line_count(record) > own for record in records), "of": len(records)}
-    return {**found, "end_line": owner.end_line, "evidence": {**found["evidence"], "size": size}}
+    return None if owner.is_test else {"lines": own, "rank": 1 + sum(count > own for count in counts), "of": len(counts)}
+
+
+def flat_value(measured, owner, weighted):
+    if weighted is None or measured["metric"] not in DEPTH_METRICS:
+        return None
+    share = measured["value"] / weighted
+    return round((weighted - extra_levels(owner)) * share, DIGITS)
+
+
+def marked_when_suspect(found, flat):
+    if flat is None or flat >= found["evidence"]["threshold"]:
+        return found
+    return {**with_evidence(found, parser_suspect={"value_without_extra_levels": flat}), "proposed_outcome": SUSPECT_OUTCOME}
 
 
 def owning_record(found, records):
-    holders = [r for r in records if r.name == found["function"] and r.start_line <= found["start_line"] <= r.end_line]
+    name = found["function"].rsplit("::", 1)[-1]
+    holders = [r for r in records if r.name == name and r.start_line <= found["start_line"] <= r.end_line]
     return min(holders, key=line_count, default=None)
 
 
@@ -184,7 +221,7 @@ def config_groups(root, files, explicit_config):
 
 
 def analyse_groups(command, root, groups):
-    return [violation for config, group in groups for violation in run_analyser(command, root, group, config)]
+    return [run_analyser(command, root, group, config) for config, group in groups]
 
 
 def grouped_by_nearest_config(root, files):
@@ -210,12 +247,12 @@ def run_analyser(command, root, files, config):
     config_flag = ["--config", config] if config else []
     argv = [*command, "--format", "json", "--threshold-action", "none", *config_flag, *map(str, files)]
     done = subprocess.run(argv, cwd=root, capture_output=True, text=True)
-    return [] if NO_SOURCES in done.stderr else violations_of(done)
+    return {"files": [], "violations": []} if NO_SOURCES in done.stderr else output_of(done)
 
 
-def violations_of(done):
+def output_of(done):
     require(done.returncode == 0, 1, f"the analyser exited {done.returncode}: {first_line(done.stderr)}")
-    return json.loads(done.stdout)["violations"]
+    return json.loads(done.stdout)
 
 
 def first_line(text):
@@ -227,7 +264,7 @@ def candidate(root, violation):
     return {
         "lane": "C",
         "type": "complex",
-        "path": Path(violation["filePath"]).resolve().relative_to(root).as_posix(),
+        "path": relative_path(root, violation["filePath"]),
         "start_line": violation["line"],
         "end_line": None,
         "function": violation["functionName"],
@@ -235,6 +272,10 @@ def candidate(root, violation):
         "reading": violation["metric"],
         "proposed_outcome": first_strategy(violation["metric"]),
     }
+
+
+def relative_path(root, path):
+    return Path(path).resolve().relative_to(root).as_posix()
 
 
 def evidence(violation):

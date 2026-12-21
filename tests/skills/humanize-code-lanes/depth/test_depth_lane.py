@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from depth_repo import build_depth_repo
+from depth_repo import build_depth_repo, commit_files, git
 
 LANE = Path(__file__).resolve().parents[4] / "skills/humanize-code/lanes/depth/depth_lane.py"
 
@@ -78,6 +78,78 @@ class OutsideUseTest(DepthRepo):
     def test_each_unused_pub_item_is_an_unused_surface_candidate(self):
         found = [(c["evidence"]["item"], c["start_line"]) for c in candidates_of(self.core, "unused-surface")]
         self.assertEqual(found, [("LIMIT", 12), ("unused_api", 19)])
+
+
+OTHER_CRATE = {
+    "one/src/lib.rs": """pub struct Store {
+    pub(crate) rows: Vec<u32>,
+    pub(crate) names: Vec<u32>,
+}
+
+pub fn used_by_app() -> u32 { 1 }
+
+pub fn used_by_tests() -> u32 { 2 }
+
+pub fn used_by_nothing() -> u32 { 3 }
+
+pub fn collects(names: &[String]) -> Vec<String> {
+    let mut found = Vec::new();
+    names.iter().for_each(|name| found.push(name.clone()));
+    found
+}
+""",
+    "one/src/stack.rs": """impl Stack {
+    pub fn push(&mut self, value: u32) { self.len = value; }
+    pub fn new() -> Stack { Stack { len: 0 } }
+    pub fn iter(&self) -> u32 { 1 }
+}
+""",
+    "two/src/main.rs": "fn main() { one::used_by_app(); }\n",
+    "two/tests/api.rs": "fn check() { one::used_by_tests(); }\n",
+}
+
+
+class WorkspaceUseTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temp.name)
+        git(cls.root, "init", "-q", "-b", "main")
+        commit_files(cls.root, OTHER_CRATE, 1)
+        cls.result = analyze(cls.root, "one/src/lib.rs", "one/src")
+        cls.unused = {c["evidence"]["item"]: c for c in candidates_of(cls.result, "unused-surface")}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def test_an_item_that_another_crate_uses_is_not_unused(self):
+        self.assertNotIn("used_by_app", self.unused)
+        self.assertIn("used_by_nothing", self.unused)
+
+    def test_an_item_that_only_test_code_uses_says_so(self):
+        found = self.unused["used_by_tests"]
+        self.assertEqual(found["evidence"]["test_files"], ["two/tests/api.rs"])
+        self.assertIn("only test code", found["reading"])
+        self.assertNotIn("private", found["proposed_outcome"])
+        self.assertIn("workspace", self.unused["used_by_nothing"]["reading"])
+
+    def test_a_method_call_on_an_unknown_receiver_is_not_a_bounce(self):
+        row = self.result["numbers"]["A5"]["collects"]
+        self.assertEqual((row["files"], row["not_followed"]), ([], ["iter", "push"]))
+
+    def test_hiding_a_field_does_not_make_the_module_shallower(self):
+        before = self.result["numbers"]["A2"]["depth_ratio"]
+        hidden = OTHER_CRATE["one/src/lib.rs"].replace("pub(crate) ", "")
+        Path(self.root, "one/src/lib.rs").write_text(hidden)
+        self.addCleanup(Path(self.root, "one/src/lib.rs").write_text, OTHER_CRATE["one/src/lib.rs"])
+        self.assertEqual(analyze(self.root, "one/src/lib.rs", "one/src", "hidden.json")["numbers"]["A2"]["depth_ratio"], before)
+
+
+class AccessorOutcomeTest(DepthRepo):
+    def test_the_shallow_outcome_keeps_an_accessor_of_a_private_field(self):
+        relay = analyze(self.root, "src/relay.rs", "src", "relay.json")
+        self.assertIn("keep a forwarder that reads a private field", candidates_of(relay, "shallow")[0]["proposed_outcome"])
 
 
 class BounceTest(DepthRepo):

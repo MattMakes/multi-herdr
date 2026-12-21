@@ -35,7 +35,7 @@ def target_findings(target_path, pairs, population):
         "config": config.THRESHOLDS,
         "notes": config.NOTES,
         "functions": [function_row(record, population) for record in population.by_path[target_path]],
-        "similar_pairs": [pair_row(*pair) for pair in pairs],
+        "similar_pairs": [pair_row(population, *pair) for pair in pairs],
         "candidates": sweep_candidates(pairs, population, target_path),
         "signature_buckets": signature_buckets(population.records),
     }
@@ -48,8 +48,17 @@ def signature_buckets(records):
     return {bucket: sorted(ids) for bucket, ids in sorted(buckets.items())}
 
 
-def pair_row(a, b, ratio):
-    return {"a": a, "b": b, "ratio": ratio, "band": shape.band(ratio)}
+def pair_row(population, a, b, ratio):
+    row = {"a": a, "b": b, "ratio": ratio, "band": shape.band(ratio)}
+    reason = no_unify_reason(population, row) if row["band"] in config.UNIFY_BANDS else None
+    return {**row, "no_candidate": reason} if reason else row
+
+
+def no_unify_reason(population, row):
+    template = shape.unification(population.by_id[row["a"]], population.by_id[row["b"]])
+    if has_unify_template(template):
+        return None
+    return f"M2 template ratio {template['template_ratio']} is under {config.UNIFY_MIN_TEMPLATE_RATIO}"
 
 
 def output_header(command, scope_dirs, root, population):
@@ -160,7 +169,7 @@ def entangled_candidates(record, population):
 
 def pass_through_candidates(record, population):
     fan_row = population.fan_in[record.id]
-    evidence = {"callers": fan_row["callers"], "forwards_to": shape.callee_names(record)}
+    evidence = {"callers": fan_row["callers"], "searched": "scope", "forwards_to": shape.callee_names(record)}
     return [single_candidate("pass_through", record, {"m7": evidence})] if fan_row["pass_through"] else []
 
 
@@ -187,7 +196,10 @@ def scan(scope_dirs, root, top):
     population = Population(scope_files(scope_dirs, root), root)
     rows = with_lines_rank([scan_row(path, file_counts(path, population), root) for path in population.paths])
     rows.sort(key=lambda row: (-row["total"], row["path"]))
-    return {**output_header("scan", scope_dirs, root, population), "notes": [SCAN_UNIFY_NOTE], "files": rows[:top]}
+    listed = rows[:top]
+    cut = [f"{len(listed)} of {len(rows)} files are listed. --top {len(rows)} lists all."] if len(listed) < len(rows) else []
+    header = output_header("scan", scope_dirs, root, population)
+    return {**header, "notes": [SCAN_UNIFY_NOTE, *cut], "listed": {"files": len(listed), "of": len(rows)}, "files": listed}
 
 
 def file_counts(path, population):

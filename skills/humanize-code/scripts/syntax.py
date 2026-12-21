@@ -51,6 +51,8 @@ class FunctionRecord:
     tree: Group
     statements: list
     impl_trait: str | None = None
+    owner: str | None = None
+    is_trait_item: bool = False
 
 
 def flatten(nodes):

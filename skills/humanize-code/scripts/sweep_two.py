@@ -1,13 +1,15 @@
 from collections import defaultdict
 from difflib import SequenceMatcher
-from functools import partial
+from functools import cached_property, partial
 from operator import itemgetter
 from pathlib import Path
 import subprocess
 
+from callers import UNKNOWN, CallGraph, caller_count
 import config
 import shape
 from history import Git, Lineage, changed_functions, file_history
+from outside import OutsideFiles
 from sweep_one import candidate as shape_candidate
 from unchanged_tests import is_test_path
 from workspace import adapter_for, fail, load_population, scope_files
@@ -25,21 +27,32 @@ class Evidence:
         self.max_commits = max_commits
         self.target, self.scope = sweep1["target"], sweep1["scope"]
         self.histories, self.wide = {}, set()
+        self.forwarder_ids = [found["functions"][0] for found in sweep1["candidates"] if found["type"] == "pass_through"]
         self.index(scope_records(self.root, self.scope, self.target))
 
     def index(self, records):
         self.records = records
         self.by_id = {record.id: record for record in records}
         self.callees = {record.id: frozenset(shape.callee_names(record)) for record in records}
-        self.function_names = frozenset(record.name for record in records if not record.is_test)
+        self.graph = CallGraph(records)
+        self.helpers = {record.id: self.graph.called(record) for record in records if not record.is_test}
+
+    @cached_property
+    def workspace_callers(self):
+        names = {self.record(function_id).name for function_id in self.forwarder_ids}
+        outside = OutsideFiles(self.root, {record.path for record in self.records}).functions_naming(names)
+        graph = CallGraph(self.records + outside)
+        tests = [record for record in self.records + outside if is_test_code(record)]
+        code = [record for record in graph.records if not is_test_code(record)]
+        return graph.links_from(code), graph.links_from(tests)
 
     def reimplements(self, other, original):
         distinct = other.id != original.id and not other.is_test
         return distinct and original.name not in self.callees[other.id] and self.calls_most_helpers(other, original)
 
     def calls_most_helpers(self, other, original):
-        known = self.callees[original.id] & self.function_names
-        shared = len(known & self.callees[other.id])
+        known = self.helpers[original.id]
+        shared = len(known & self.helpers[other.id])
         return len(known) >= config.REIMPLEMENT_MIN_CALLEES and shared >= config.REIMPLEMENT_MIN_SHARE * len(known)
 
     def record(self, function_id):
@@ -76,6 +89,10 @@ class Evidence:
         return len(order) - max(order.index(sha) if sha in order else 0 for sha in first_seen)
 
 
+def is_test_code(record):
+    return record.is_test or is_test_path(record.path)
+
+
 def wide_commits(touched):
     source_counts = {sha: sum(adapter_for(path) is not None for path in files) for sha, files in touched.items()}
     return {sha for sha, count in source_counts.items() if count > config.WIDE_COMMIT_FILES}
@@ -97,7 +114,8 @@ def sweep_two(sweep1, repo, max_commits):
     context = Evidence(sweep1, repo, max_commits)
     found = [with_evidence(candidate, context) for candidate in sweep1["candidates"]]
     body = sweep_body(found + hidden_partner_candidates(sweep1, context), context)
-    return {**sweep_header(sweep1, max_commits, body["history_weak"]), **body}
+    dropped = [pair for pair in sweep1["similar_pairs"] if "no_candidate" in pair]
+    return {**sweep_header(sweep1, max_commits, body["history_weak"]), **body, "dropped_pairs": dropped}
 
 
 def sweep_body(found, context):
@@ -338,11 +356,20 @@ def unmatched(statements, kept_ranges):
     return [statement for index, statement in enumerate(statements) if index not in kept]
 
 
+def forwarder_evidence(candidate, context):
+    function_id = candidate["functions"][0]
+    code, tests = context.workspace_callers
+    counts = {"callers": caller_count(code, function_id), "test_callers": len(shape.any_callers(tests, function_id))}
+    return {"m7": {**candidate["evidence"]["m7"], **counts, "searched": "workspace"}}
+
+
 def hidden_partner_candidates(sweep1, context):
     commits = {commit.sha: commit for commit in context.history(context.target).commits if commit.sha not in context.wide}
     co_changes = changed_in_scope(context, commits, context.git.files_touched(commits))
     records = [context.record(row["id"]) for row in sweep1["functions"] if not row["is_test"]]
-    return [found for record in records for found in partners_of(record, context, co_changes)]
+    found = [item for record in records for item in partners_of(record, context, co_changes)]
+    first = {frozenset(item["functions"]): item for item in reversed(found)}
+    return [item for item in found if first[frozenset(item["functions"])] is item]
 
 
 def changed_in_scope(context, commits, touched):
@@ -384,8 +411,13 @@ def shared_commits(record, commits, co_changes):
 
 
 def is_partner(record, partner, shas, context):
-    supported = partner is not None and not partner.is_test and len(shas) >= config.HIDDEN_MIN_SHARED
-    return supported and max(rule_confidence(record, partner, len(shas), context).values()) >= config.HIDDEN_MIN_CONFIDENCE
+    if partner is None or partner.is_test:
+        return False
+    return is_co_change({"support": len(shas), "confidence": rule_confidence(record, partner, len(shas), context)})
+
+
+def is_co_change(h6):
+    return h6["support"] >= config.HIDDEN_MIN_SHARED and max(h6["confidence"].values()) >= config.HIDDEN_MIN_CONFIDENCE
 
 
 def rule_confidence(record, partner, support, context):
@@ -405,7 +437,7 @@ def hidden_candidate(record, partner, shas, context):
         "confidence": rule_confidence(record, partner, len(shas), context),
         "similarity": shape.similarity(record, partner),
         "commits": [short(sha) for sha in shas],
-        "reimplementation": context.reimplements(partner, record),
+        "reimplementation": context.reimplements(partner, record) or context.reimplements(record, partner),
     }
     evidence = {"h6": h6, "h7": purity([record.id, partner.id], context)}
     return shape_candidate("hidden_partner", f"{record.id}|{partner.id}", [record, partner], record, evidence)
@@ -413,7 +445,8 @@ def hidden_candidate(record, partner, shas, context):
 
 def with_reading(found, weak):
     rule = READING_BY_NAME[reading_of(found)]
-    tier = "static" if weak and rule["tier"] == "history" else rule["tier"]
+    has_history = not weak and (found["type"] != "hidden_partner" or is_co_change(found["evidence"]["h6"]))
+    tier = "static" if rule["tier"] == "history" and not has_history else rule["tier"]
     return {**found, "reading": rule["reading"], "proposed_outcome": rule["outcome"], "tier": tier}
 
 
@@ -464,7 +497,7 @@ def report_order(found, context):
     return (*rank, found["path"], found["start_line"], found["key"])
 
 
-EVIDENCE_BUILDERS = {"unify": unify_evidence, "split": split_evidence}
+EVIDENCE_BUILDERS = {"unify": unify_evidence, "split": split_evidence, "pass_through": forwarder_evidence}
 READING_RULES = {
     "unify": unify_reading,
     "split": split_reading,
@@ -480,6 +513,6 @@ SCORES = {
     "hidden_partner": lambda evidence: evidence["h6"]["support"],
     "flag": lambda evidence: len(evidence["m5"]["literal_call_sites"]),
     "entangled": lambda evidence: len(evidence["m7"]["private_helpers"]),
-    "pass_through": lambda evidence: evidence["m7"]["callers"],
+    "pass_through": lambda evidence: 0 if evidence["m7"]["callers"] == UNKNOWN else evidence["m7"]["callers"],
     "per-type-copy": lambda evidence: len(evidence["per_type"]["copies"]),
 }

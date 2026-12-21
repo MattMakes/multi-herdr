@@ -12,6 +12,14 @@ if (files.some((file) => path.basename(file) === "crash.rs")) {
   process.exit(1);
 }
 
+if (fs.existsSync("fake-output.json")) {
+  const planned = JSON.parse(fs.readFileSync("fake-output.json", "utf8"));
+  const filePath = path.resolve(files[0]);
+  const violations = planned.violations.map((violation) => ({ ...violation, filePath }));
+  process.stdout.write(JSON.stringify({ files: [{ filePath, functions: planned.functions }], summary: {}, violations }));
+  process.exit(0);
+}
+
 const violations = files.reverse().flatMap((file) => [
   { functionName: "tidy", filePath: path.resolve(file), line: 20, metric: "maintainabilityIndex", value: 55.5, threshold: 60, severity: "warn" },
   { functionName: "tangle", filePath: path.resolve(file), line: 5, metric: "cyclomaticComplexity", value: 14, threshold: cyclomatic.error, severity: "error" },

@@ -20,6 +20,12 @@ mod tests {
 }
 """
 
+NEW_TEST = """    #[test]
+    fn adds_zero() {
+        assert_eq!(add(1, 0), 1);
+    }
+"""
+
 BASE_FILES = {
     "src/lib.rs": LIB,
     "src/parse_test.rs": "fn parses() {}\n",
@@ -78,6 +84,47 @@ class VerifyTestsUnchangedTest(unittest.TestCase):
 
     def test_a_changed_line_inside_cfg_test_is_refused(self):
         self.write("src/lib.rs", LIB.replace("assert_eq!(add(1, 2), 3);", "assert!(true);"))
+        self.assert_refused("src/lib.rs")
+
+    def with_tests(self, *added, first=False):
+        existing = LIB[LIB.index("    #[test]"):LIB.rindex("}\n")]
+        parts = [*added, existing] if first else [existing, *added]
+        return LIB[:LIB.index("    #[test]")] + "\n".join(parts) + "}\n"
+
+    def assert_accepted(self):
+        done = self.verify()
+        self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
+
+    def test_a_new_test_after_an_existing_test_passes(self):
+        self.write("src/lib.rs", self.with_tests(NEW_TEST))
+        self.assert_accepted()
+
+    def test_2_new_tests_before_an_existing_test_pass(self):
+        self.write("src/lib.rs", self.with_tests(NEW_TEST, NEW_TEST.replace("adds_zero", "adds_none"), first=True))
+        self.assert_accepted()
+
+    def test_a_new_test_in_an_existing_test_file_passes(self):
+        self.write("tests/api.rs", "fn api() {}\n\n#[test]\nfn more() {\n    api();\n}\n")
+        self.assert_accepted()
+
+    def test_a_new_test_beside_a_changed_test_is_refused(self):
+        self.write("src/lib.rs", self.with_tests(NEW_TEST).replace("add(1, 2), 3", "add(1, 2), 4"))
+        self.assert_refused("src/lib.rs")
+
+    def test_a_new_test_in_place_of_an_old_test_is_refused(self):
+        self.write("src/lib.rs", LIB.replace("fn adds()", "fn adds_again()"))
+        self.assert_refused("src/lib.rs")
+
+    def test_an_ignore_mark_on_an_existing_test_is_refused(self):
+        self.write("src/lib.rs", self.with_tests(NEW_TEST).replace("#[test]\n    fn adds()", "#[test]\n    #[ignore]\n    fn adds()"))
+        self.assert_refused("src/lib.rs")
+
+    def test_a_new_helper_in_a_test_module_is_refused(self):
+        self.write("src/lib.rs", self.with_tests(NEW_TEST.replace("    #[test]\n", "")))
+        self.assert_refused("src/lib.rs")
+
+    def test_a_blank_line_inside_an_existing_test_is_refused(self):
+        self.write("src/lib.rs", LIB.replace("    fn adds() {\n", "    fn adds() {\n\n"))
         self.assert_refused("src/lib.rs")
 
     def test_a_changed_line_outside_cfg_test_passes(self):

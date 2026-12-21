@@ -42,6 +42,31 @@ def span_test_ranges(span):
     return test_ranges(span[-1].children) if is_module else []
 
 
+def test_functions(text):
+    return named_tests(build_tree(tokenize(text)), "")
+
+
+def named_tests(nodes, prefix):
+    return [found for span in all_spans(nodes) for found in span_tests(span, prefix)]
+
+
+def span_tests(span, prefix):
+    kind = span_kind(span)
+    if kind == "mod" and is_group(span[-1], "{"):
+        return named_tests(span[-1].children, f"{prefix}{item_name(span, kind)}::")
+    is_test = kind == "fn" and any(is_test_attribute(node) for node in span[:attribute_end(span)])
+    return [(prefix + item_name(span, kind), span[0].line, node_end_line(span[-1]))] if is_test else []
+
+
+def is_test_attribute(node):
+    return is_group(node, "[") and any(is_identifier(child) and child.text == "test" for child in node.children)
+
+
+def item_name(span, kind):
+    keyword = next(index for index, node in enumerate(span) if is_keyword(node, kind))
+    return span[keyword + 1].text if is_identifier(span[keyword + 1]) else ""
+
+
 def scan_nodes(nodes):
     return merged([read_span(span) for span in item_spans(nodes)])
 
@@ -124,8 +149,7 @@ def is_pub(nodes):
 
 def named_item(span, kind):
     keyword = next(index for index, node in enumerate(span) if is_keyword(node, kind))
-    name = span[keyword + 1]
-    return Item(kind, name.text if is_identifier(name) else "", span[attribute_end(span)].line, members(span[keyword:], kind))
+    return Item(kind, item_name(span, kind), span[attribute_end(span)].line, members(span[keyword:], kind))
 
 
 def members(nodes, kind):

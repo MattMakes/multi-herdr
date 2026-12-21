@@ -1,11 +1,10 @@
+from itertools import chain
 from pathlib import PurePosixPath
-import re
 
 from history import Git
-from rust_items import test_line_ranges
+from rust_items import test_functions, test_line_ranges
 from workspace import adapter_for, fail
 
-HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
 TEST_FILE_NAMES = ("tests.rs",)
 TEST_FILE_SUFFIXES = ("_test.rs",)
 
@@ -22,10 +21,9 @@ def refused_paths(git, base, entry):
     status, old_path = entry[0][0], entry[1]
     if status == "A":
         return []
-    if is_test_path(old_path):
-        return [old_path]
-    edited_in_place = status == "M" and adapter_for(old_path) is not None
-    return [old_path] if edited_in_place and touches_test_code(git, base, old_path) else []
+    is_readable = status == "M" and adapter_for(old_path) is not None
+    refused = changes_a_test(git, base, old_path) if is_readable else is_test_path(old_path)
+    return [old_path] if refused else []
 
 
 def is_test_path(path):
@@ -34,18 +32,22 @@ def is_test_path(path):
     return "tests" in parts[:-1] or name in TEST_FILE_NAMES or name.endswith(TEST_FILE_SUFFIXES)
 
 
-def touches_test_code(git, base, path):
-    old_ranges = test_line_ranges(git.run(["show", f"{base}:{path}"]))
-    new_ranges = test_line_ranges((git.root / path).read_text(errors="replace"))
-    hunks = HUNK.findall(git.run(["diff", "-U0", base, "--", path]))
-    return any(hunk_touches(hunk, old_ranges, new_ranges) for hunk in hunks)
+def changes_a_test(git, base, path):
+    before = git.run(["show", f"{base}:{path}"])
+    after = (git.root / path).read_text(errors="replace")
+    known = {name for name, _, _ in test_functions(before)}
+    added = [(first, last) for name, first, last in test_functions(after) if name not in known]
+    return test_lines(before, path, []) != test_lines(after, path, added)
 
 
-def hunk_touches(hunk, old_ranges, new_ranges):
-    numbers = [int(value) if value else 1 for value in hunk]
-    return overlaps(*numbers[:2], old_ranges) or overlaps(*numbers[2:], new_ranges)
+def test_lines(text, path, added):
+    lines = text.splitlines()
+    ranges = [(1, len(lines))] if is_test_path(path) else test_line_ranges(text)
+    left_out = set(chain.from_iterable(added_lines(lines, first, last) for first, last in added))
+    return [lines[number - 1] for first, last in ranges for number in range(first, last + 1) if number not in left_out]
 
 
-def overlaps(start, count, ranges):
-    lines = range(start, start + count)
-    return any(first <= line <= last for line in lines for first, last in ranges)
+def added_lines(lines, first, last):
+    blank_before = first > 1 and not lines[first - 2].strip()
+    blank_after = last < len(lines) and not lines[last].strip()
+    return range(first - blank_before, last + 1 + (blank_after and not blank_before))

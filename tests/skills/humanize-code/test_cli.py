@@ -78,6 +78,15 @@ class SweepOneTest(unittest.TestCase):
         self.assertEqual([p["band"] for p in twins], ["same"])
         self.assertEqual([c for c in result["candidates"] if c["type"] == "unify"], [])
 
+    def test_a_close_pair_that_is_no_candidate_says_why(self):
+        shutil.copy(FIXTURES / "template.rs", self.root / "src/template.rs")
+        run_tool("sweep1", "--file", "src/template.rs", "--scope", "src", "--out", "t.json", cwd=self.root)
+        pairs = read_json(self.root / "t.json")["similar_pairs"]
+        reasons = [p["no_candidate"] for p in pairs if p["a"].endswith("doubled_count") and p["b"].endswith("doubled_sum")]
+        self.assertEqual(len(reasons), 1)
+        self.assertRegex(reasons[0], r"^M2 template ratio 0\.\d+ is under 0\.5$")
+        self.assertNotIn("no_candidate", self.sweep("one.json")["similar_pairs"][0])
+
     def test_trait_impls_that_differ_only_in_type_names_are_a_per_type_copy(self):
         shutil.copy(FIXTURES / "per_type.rs", self.root / "src/per_type.rs")
         done = run_tool("sweep1", "--file", "src/per_type.rs", "--scope", "src", "--out", "p.json", cwd=self.root)
@@ -105,6 +114,16 @@ class ScanTest(unittest.TestCase):
             self.assertEqual(rows[0]["path"], "src/fanin.rs")
             expected = {"entangled": 1, "flag": 0, "pass_through": 2, "per-type-copy": 0, "split": 0, "unify": 0}
             self.assertEqual(rows[0]["counts"], expected)
+
+    def test_scan_says_when_it_cuts_the_list(self):
+        temp, root = workspace_with("similar.rs", "flags.rs", "fanin.rs", "components.rs")
+        with temp:
+            cut = json.loads(run_tool("scan", "--scope", "src", "--top", "3", "--json", cwd=root).stdout)
+            self.assertEqual((len(cut["files"]), cut["listed"]), (3, {"files": 3, "of": 4}))
+            text = run_tool("scan", "--scope", "src", "--top", "3", cwd=root).stdout
+            self.assertIn("note: 3 of 4 files are listed. --top 4 lists all.", text.splitlines())
+            whole = run_tool("scan", "--scope", "src", cwd=root).stdout
+            self.assertNotIn("files are listed", whole)
 
     def test_scan_gives_the_rank_by_line_count_beside_each_row(self):
         temp, root = workspace_with("similar.rs", "flags.rs", "fanin.rs", "components.rs")
@@ -174,6 +193,18 @@ class GuardTest(unittest.TestCase):
         for found in rows:
             self.assertLessEqual({"metric", "scope", "before", "after", "worse"}, set(found))
             self.assertIsInstance(found["worse"], bool)
+
+    def test_a_caller_count_that_is_unknown_on_1_side_makes_no_row(self):
+        before = "impl Map {\n    pub fn get(&self) -> u32 {\n        1\n    }\n}\n"
+        after = before + "fn reads(map: &Map) -> u32 {\n    map.get()\n}\n"
+        self.guard_texts(before, after)
+        rows = read_json(self.out)["rows"]
+        self.assertEqual([r for r in rows if r["metric"] == "callers"], [])
+
+    def test_a_private_method_with_2_name_matches_is_still_a_shared_function(self):
+        before = "impl Map {\n    fn put(&self) -> u32 {\n        1\n    }\n}\nfn a(m: Map) { m.put(); }\nfn b(m: Map) { m.put(); }\n"
+        _, worse = self.guard_texts(before, before.replace("fn put(&self)", "fn put(&self, loud: bool)"))
+        self.assertIn(("bool_params", "Map::put"), [(r["metric"], r["scope"]) for r in worse])
 
     def test_unchanged_file_passes(self):
         done = self.guard("guard_before.rs", "guard_before.rs")

@@ -2,6 +2,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 import shape
+from callers import UNKNOWN
 from syntax import flatten
 from workspace import functions_in_text, load_population, relative, require_file, scope_files
 
@@ -40,7 +41,7 @@ def function_metrics(record, fan_row):
         "single_caller_private": fan_row["single_caller_private"],
         "pass_through": fan_row["pass_through"],
         "stub_body": int(is_stub(record)),
-        "is_shared": record.visibility == "pub" or fan_row["callers"] >= SHARED_MIN_CALLERS,
+        "is_shared": record.visibility == "pub" or fan_row["name_matches"] >= SHARED_MIN_CALLERS,
     }
 
 
@@ -81,7 +82,7 @@ def function_rows(before, after):
 
 
 def function_changes(name, old, new):
-    changed = [metric for metric in FUNCTION_METRICS if old[metric] != new[metric]]
+    changed = [metric for metric in FUNCTION_METRICS if old[metric] != new[metric] and UNKNOWN not in (old[metric], new[metric])]
     return [row(metric, name, old[metric], new[metric], is_worse_function(metric, old, new)) for metric in changed]
 
 

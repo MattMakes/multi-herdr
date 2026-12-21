@@ -12,6 +12,9 @@ REPO = HERE.parents[3]
 LANE = REPO / "skills/humanize-code/lanes/complexity/complexity_lane.py"
 FAKE_ANALYSER = HERE / "fixtures/fake-analyser"
 NODE = shutil.which("node")
+sys.path.insert(0, str(REPO / "skills/humanize-code/scripts"))
+
+from report import complexity_evidence
 
 TANGLED_RUST = """pub fn tangle(a: u32, b: u32, c: u32) -> u32 {
     let mut total = 0;
@@ -60,6 +63,68 @@ fn tidy() {
 """
 
 
+METHODS_RUST = """struct Roster;
+
+impl Roster {
+    fn names(&self) -> u32 {
+        1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn checks() {
+        run();
+    }
+}
+"""
+
+FLAT_RUST = """fn names(keys: &Keys) -> Vec<&str> {
+    keys.iter().map(|s| s.as_str()).collect()
+}
+
+fn rules_of(base: Option<Base>) -> u32 {
+    match base {
+        Some(b) => b.rules,
+        None => 0,
+    }
+}
+
+fn listed(windows: &Windows) -> bool {
+    let known = windows.get(|b| b.in_place);
+    known.is_some_and(|l| l.iter().any(|h| h == 1 || h == 2));
+    known
+}
+"""
+
+NESTED_RUST = """fn dirs(home: Option<u32>, other: Option<u32>) -> Vec<u32> {
+    let mut dirs = Vec::new();
+    if let Some(home) = home {
+        dirs.push(home);
+    }
+    if let Some(dir) = other {
+        if dir > 1 {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+fn loads(files: &[u32]) {
+    for path in files {
+        match read(path, |text| parse(text)) {
+            Ok(base) => {
+                keep(base);
+            }
+            Err(error) => {
+                report(error);
+            }
+        }
+    }
+}
+"""
+
+
 def run_lane(repo, *args):
     return subprocess.run(
         [sys.executable, "-I", str(LANE), *args],
@@ -78,7 +143,13 @@ def make_repo(top, files):
     return repo
 
 
-def analyse_with_fake(repo, *files):
+def violation(name, line, metric, value, threshold):
+    return {"functionName": name, "line": line, "metric": metric, "value": value, "threshold": threshold, "severity": "error"}
+
+
+def analyse_with_fake(repo, *files, violations=None, functions=()):
+    if violations is not None:
+        (repo / "fake-output.json").write_text(json.dumps({"violations": violations, "functions": list(functions)}))
     done = run_lane(repo, "analyze", "--analyser", str(FAKE_ANALYSER), "--out", "c.json", *[a for f in files for a in ("--file", f)])
     return done, (repo / "c.json")
 
@@ -150,6 +221,36 @@ class FakeAnalyserTests(unittest.TestCase):
             "tidy": (22, {"lines": 3, "rank": 2, "of": 3}),
         })
 
+    def test_a_method_and_a_test_function_have_an_integer_end_line(self):
+        source = METHODS_RUST
+        repo = make_repo(self.top, {"src/a.rs": source})
+        done, out = analyse_with_fake(repo, "src/a.rs", violations=[
+            violation("Roster::names", 4, "cyclomaticComplexity", 11, 10),
+            violation("checks", 12, "cyclomaticComplexity", 11, 10),
+        ])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        found = {c["function"]: (c["end_line"], c["evidence"]["size"]) for c in json.loads(out.read_text())["candidates"]}
+        self.assertEqual(found, {"Roster::names": (6, {"lines": 3, "rank": 1, "of": 1}), "checks": (14, None)})
+
+    def suspects(self, source, *functions):
+        repo = make_repo(self.top, {"src/a.rs": source})
+        found = [violation(name, line, "scopeDepthRatio", value, 1.5) for name, line, value, _ in functions]
+        rows = [{"name": name, "line": line, "metrics": {"scopeDepthWeightedLoc": weighted}} for name, line, _, weighted in functions]
+        done, out = analyse_with_fake(repo, "src/a.rs", violations=found, functions=rows)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return {c["function"]: c for c in json.loads(out.read_text())["candidates"]}
+
+    def test_a_flat_function_that_scores_only_by_closures_and_expression_arms_is_parser_suspect(self):
+        found = self.suspects(FLAT_RUST, ("names", 1, 2, 2), ("rules_of", 5, 7 / 3, 7), ("listed", 12, 2, 6))
+        flat = {name: c["evidence"]["parser_suspect"]["value_without_extra_levels"] for name, c in found.items()}
+        self.assertEqual(flat, {"names": 1.0, "rules_of": 1.0, "listed": 1.0})
+        self.assertTrue(found["names"]["proposed_outcome"].startswith("leave"))
+
+    def test_nested_blocks_are_not_parser_suspect(self):
+        found = self.suspects(NESTED_RUST, ("dirs", 1, 11 / 7, 11), ("loads", 13, 3.4, 17))
+        self.assertEqual({name: "parser_suspect" in c["evidence"] for name, c in found.items()}, {"dirs": False, "loads": False})
+        self.assertEqual(found["dirs"]["proposed_outcome"], "Early return / guard clause")
+
     def test_a_function_that_the_source_does_not_hold_at_that_line_has_no_size(self):
         repo = make_repo(self.top, {"src/a.rs": "fn tangle() {}\n"})
         done, out = analyse_with_fake(repo, "src/a.rs")
@@ -172,6 +273,16 @@ class FakeAnalyserTests(unittest.TestCase):
         self.assertIn("fake analyser: cannot parse crash.rs", done.stderr)
         self.assertNotIn("second line", done.stderr)
         self.assertFalse(out.exists())
+
+
+class ReportTests(unittest.TestCase):
+    def test_the_report_marks_a_parser_suspect_value(self):
+        suspect = {"value_without_extra_levels": 1.0}
+        evidence = {"metric": "scopeDepthRatio", "value": 2, "threshold": 1.5, "severity": "error", "size": None, "parser_suspect": suspect}
+        lines = complexity_evidence(evidence)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[1].startswith("- parser-suspect: "))
+        self.assertIn("1.0", lines[1])
 
 
 class CommandLineTests(unittest.TestCase):

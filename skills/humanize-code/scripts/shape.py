@@ -7,6 +7,7 @@ from operator import attrgetter
 import re
 
 import config
+from callers import CallGraph, caller_count
 from syntax import Group, Token, flatten, is_group, is_identifier, is_punct, node_at
 from workspace import adapter_for
 
@@ -432,9 +433,9 @@ def is_pure(effect_set):
 
 
 def fan_in(records):
-    callers = callers_by_name(records)
-    rows = {record.id: fan_in_row(record, callers) for record in records}
-    helpers = private_helpers(rows)
+    links, by_name = CallGraph(records).links, callers_by_name(records)
+    rows = {record.id: fan_in_row(record, links, by_name[record.name] - {record.id}) for record in records}
+    helpers = private_helpers(rows, links)
     return {record_id: {**row, "private_helpers": helpers.get(record_id, [])} for record_id, row in rows.items()}
 
 
@@ -446,20 +447,24 @@ def callers_by_name(records):
     return callers
 
 
-def private_helpers(rows):
+def private_helpers(rows, links):
     helpers = defaultdict(list)
     singles = [record_id for record_id, row in rows.items() if row["single_caller_private"]]
     for record_id in singles:
-        helpers[rows[record_id]["caller_ids"][0]].append(record_id)
+        helpers[min(any_callers(links, record_id))].append(record_id)
     return {caller: sorted(ids) for caller, ids in helpers.items()}
 
 
-def fan_in_row(record, callers):
-    caller_ids = sorted(callers[record.name] - {record.id})
+def any_callers(links, function_id):
+    return links.certain[function_id] | links.possible[function_id]
+
+
+def fan_in_row(record, links, name_matches):
     return {
-        "callers": len(caller_ids),
-        "caller_ids": caller_ids,
-        "single_caller_private": record.visibility == "private" and len(caller_ids) == 1,
+        "callers": caller_count(links, record.id),
+        "caller_ids": sorted(links.certain[record.id]),
+        "name_matches": len(name_matches),
+        "single_caller_private": record.visibility == "private" and len(any_callers(links, record.id)) == 1,
         "pass_through": is_pass_through(record),
     }
 

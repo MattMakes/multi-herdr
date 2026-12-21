@@ -9,14 +9,16 @@ sys.path[:0] = [str(HERE), str(HERE.parents[1] / "scripts")]
 
 from depth_panel import SHALLOW_MIN_FORWARDER_SHARE, THRESHOLDS, Scope, in_band, panel
 from humanize_code import OneLineParser, json_text, write_text
+from outside import OutsideFiles
 from sweep_two import repository_root
 from workspace import adapter_for, fail, relative, require_file, scope_files
 
 Place = namedtuple("Place", "path start_line end_line function")
 
 NOTES = [
-    "Name resolution is by name only: a call or a use counts for every item with that name in scope.",
-    "Rust only. Test code is measured nowhere and never counts as a use or a caller.",
+    "A5 follows self.f(), Type::f(), module::f() and f(). It does not follow x.f(), because the type of x is not known: A5 can be too low, and not_followed lists those names.",
+    "A4 is by name only and reads the whole workspace. Every other number reads the scope.",
+    "Rust only. Test code is measured nowhere and never counts as a use or a caller. test_files lists the files whose test code uses an item.",
     "The numbers are a panel. No depth metric is validated, so no single score is printed.",
 ]
 
@@ -25,11 +27,15 @@ FIXED_FIELDS = {"lane": "A", "command": "analyze", "thresholds": THRESHOLDS, "no
 OUTCOMES = {
     "shallow": {
         "reading": "interface large for what it hides",
-        "proposed_outcome": "deepen: merge forwarders into their callers, or hide pub surface behind fewer entry points",
+        "proposed_outcome": "deepen: merge forwarders into their callers, or hide pub surface behind fewer entry points; keep a forwarder that reads a private field",
     },
     "unused-surface": {
-        "reading": "pub item with no use outside its file",
+        "reading": "pub item with no use outside its file in the workspace",
         "proposed_outcome": "make the item private, or remove it when nothing uses it",
+    },
+    "test-only-surface": {
+        "reading": "pub item that only test code uses outside its file",
+        "proposed_outcome": "leave, or test the behavior through the interface that callers use",
     },
     "bouncing": {
         "reading": "a reader opens many files to follow 1 concept",
@@ -70,7 +76,7 @@ def run_analyze(args):
 
 def analyze(path, scope_dirs, root):
     scope = Scope(sorted(set(scope_files(scope_dirs, root)) | {path}), root)
-    numbers = panel(scope, path, root)
+    numbers = panel(scope, OutsideFiles(root, scope.files), path, root)
     found = numbered(candidates(Place(path, 1, scope.files[path].lines, None), numbers))
     return {**FIXED_FIELDS, **target_fields(path, scope_dirs, root), "numbers": numbers, "candidates": found}
 
@@ -101,7 +107,13 @@ def shallow(numbers, whole_file):
 def unused_surface(numbers, path):
     use = numbers["A4"]
     evidence = {"pub_items": use["pub_items"], "share_used": use["share_used"]}
-    return [candidate("unused-surface", Place(path, row["line"], row["line"], None), {"item": row["item"], **evidence}) for row in use["unused_rows"]]
+    return [unused_item(path, row, evidence) for row in use["unused_rows"]]
+
+
+def unused_item(path, row, evidence):
+    outcome = OUTCOMES["test-only-surface" if row["test_files"] else "unused-surface"]
+    place = Place(path, row["line"], row["line"], None)
+    return {**candidate("unused-surface", place, {"item": row["item"], "test_files": row["test_files"], **evidence}), **outcome}
 
 
 def bouncing(numbers, path):
@@ -111,7 +123,7 @@ def bouncing(numbers, path):
 
 
 def bounce_evidence(row):
-    return {"A5": row["count"], "files": row["files"], "rank": row["rank"], "functions_ranked": row["functions_ranked"]}
+    return {"A5": row["count"], "files": row["files"], "rank": row["rank"], "functions_ranked": row["functions_ranked"], "not_followed": row["not_followed"]}
 
 
 def cluster(numbers, whole_file):

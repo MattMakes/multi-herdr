@@ -1,6 +1,7 @@
 from collections import Counter, defaultdict
 import json
 
+from callers import UNKNOWN
 from config import FAMILY_MIN_FUNCTIONS, HISTORY_WEAK_MIN_COMMITS, TEMPLATE_RATIO_REFERENCE
 
 LANE_ORDER = ("A", "S", "C")
@@ -34,8 +35,14 @@ def shape_lines(sweep2):
         *summary_lines(sweep2, len(shown)),
         *family_lines(families, family_readings(family_of, sweep2["candidates"])),
         *section_lines(shown),
+        *dropped_lines(sweep2.get("dropped_pairs", [])),
         *rule_lines(sweep2),
     ]
+
+
+def dropped_lines(pairs):
+    rows = [f"- `{function_name(p['a'])}` and `{function_name(p['b'])}`: similarity {p['ratio']} (band {p['band']}); {p['no_candidate']}" for p in pairs]
+    return ["### Similar pairs that are no candidate", "", *rows, ""] if rows else []
 
 
 def depth_lines(output):
@@ -93,7 +100,15 @@ def depth_evidence(evidence):
 def complexity_evidence(evidence):
     size = evidence.get("size")
     size_text = format_size(size) if size else "size not measured"
-    return [f"- {evidence['metric']}: {evidence['value']}, threshold {evidence['threshold']}, severity {evidence['severity']}; {size_text}"]
+    value_line = f"- {evidence['metric']}: {evidence['value']}, threshold {evidence['threshold']}, severity {evidence['severity']}; {size_text}"
+    return [value_line, *suspect_lines(evidence.get("parser_suspect"))]
+
+
+def suspect_lines(suspect):
+    if not suspect:
+        return []
+    flat_value = suspect["value_without_extra_levels"]
+    return [f"- parser-suspect: the analyser counts each closure line and each expression arm as nesting; without them the value is {flat_value}"]
 
 
 def compact(value):
@@ -258,8 +273,17 @@ def format_m7(value):
     return (
         "private single-caller helpers: " + ", ".join(f"`{function_name(h)}`" for h in value["private_helpers"])
         if "private_helpers" in value
-        else f"{value['callers']} callers; forwards to {', '.join(value['forwards_to'])}"
+        else f"{caller_text(value)}; forwards to {', '.join(value['forwards_to'])}"
     )
+
+
+def caller_text(value):
+    counted = (
+        "callers unknown: a method of this name is called on a receiver whose type is not known"
+        if value["callers"] == UNKNOWN
+        else f"{value['callers']} callers in the {value['searched']}"
+    )
+    return f"{counted}, and {value['test_callers']} in test code"
 
 
 def format_h1(value):

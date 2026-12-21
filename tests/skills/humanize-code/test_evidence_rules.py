@@ -111,6 +111,64 @@ class ReimplementationTest(EvidenceRepo):
         self.assertNotIn("hidden_partner:src/lib.rs::build|src/other.rs::wrapper", self.by_key)
 
 
+METHOD_NAMES = """
+impl Stack {
+    pub fn push(&mut self, value: u32) { self.items.extend([value]); }
+    pub fn insert(&mut self, value: u32) { self.items.extend([value]); }
+    pub fn is_empty(&self) -> bool { self.items.len() == 0 }
+    pub fn new() -> Stack { Stack { items: vec![] } }
+}
+"""
+
+COLLECT = """
+pub fn collect(names: &[String]) -> BTreeSet<String> {
+    let mut seen = BTreeSet::new();
+    let mut order = Vec::new();
+    for name in names {
+        if !name.is_empty() {
+            seen.insert(name.clone());
+            order.push(name.clone());
+        }
+    }
+    seen
+}
+"""
+
+RECORD = """
+pub fn record(rows: &mut Rows, line: &str) {
+    if line.is_empty() || line.starts_with('#') {
+        return;
+    }
+    let width = line.len() + 2;
+    let height = rows.height * 3 - width;
+    let area = width * height / 4;
+    rows.index.insert(area, Row::new());
+    match area % 7 {
+        0 => rows.first = area,
+        1 | 2 => rows.second = area + 1,
+        _ => rows.lines.push(line.to_string()),
+    }
+}
+"""
+
+
+class StandardMethodNameTest(EvidenceRepo):
+    commits = [{"src/lib.rs": COLLECT, "src/other.rs": RECORD, "src/stack.rs": METHOD_NAMES}]
+
+    def test_functions_that_share_only_method_names_of_unknown_receivers_are_no_hidden_partners(self):
+        self.assertEqual([key for key in self.by_key if key.startswith("hidden_partner")], [])
+
+
+class StrongHistoryReimplementationTest(EvidenceRepo):
+    commits = [{"src/lib.rs": STEPS + BUILD + f"const V: u32 = {n};\n", "src/other.rs": REBUILD} for n in range(20)]
+    authors = ["Fixture <fixture@example.invalid>", "Other <other@example.invalid>"]
+
+    def test_a_hidden_duplicate_under_3_shared_commits_is_static_evidence(self):
+        found = self.by_key["hidden_partner:src/lib.rs::build|src/other.rs::rebuild"]
+        self.assertFalse(self.result["history_weak"])
+        self.assertEqual((found["evidence"]["h6"]["support"], found["tier"]), (1, "static"))
+
+
 def twin(name, extra=""):
     return f"""
 pub fn {name}(items: &[u32], limit: u32) -> u32 {{
@@ -195,6 +253,22 @@ class LowConfidencePartnerTest(EvidenceRepo):
 
     def test_3_shared_commits_under_confidence_0_3_both_ways_are_no_hidden_partner(self):
         self.assertNotIn(PAIR, self.by_key)
+
+
+class PartnersInOneFileTest(EvidenceRepo):
+    commits = [{"src/lib.rs": delta(CODES[:size]) + partner(CODES[:size])} for size in range(1, 4)]
+
+    def test_a_pair_inside_the_target_file_is_reported_once(self):
+        pairs = [sorted(c["functions"]) for c in self.result["candidates"] if c["type"] == "hidden_partner"]
+        self.assertEqual(pairs, [["src/lib.rs::delta", "src/lib.rs::partner"]])
+
+
+class StrongHistoryPartnerTest(EvidenceRepo):
+    commits = [codes_commit(CODES + [f"z{number}"], CODES + [f"z{number}"]) for number in range(20)]
+    authors = [FIXTURE_AUTHOR, OTHER_AUTHOR]
+
+    def test_a_hidden_duplicate_with_shared_commits_keeps_the_history_tier(self):
+        self.assertEqual(self.by_key[PAIR]["tier"], "history")
 
 
 class TestFilePartnerTest(EvidenceRepo):

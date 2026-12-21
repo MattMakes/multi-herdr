@@ -101,7 +101,7 @@ READINGS = [
         "reading": "hidden-duplicate",
         "type": "hidden_partner",
         "tier": "history",
-        "rule": "support 3 or over, confidence 0.3 or over in 1 direction, and M1 under 0.5 (H6)",
+        "rule": "M1 under 0.5, and support 3 or over with confidence 0.3 or over in 1 direction (H6), or a reimplementation signal, which alone is static evidence",
         "outcome": "look for one piece of knowledge in 2 shapes",
     },
     {
@@ -116,7 +116,7 @@ READINGS = [
         "type": "pass_through",
         "tier": "static",
         "rule": "the body is 1 forwarding call",
-        "outcome": "remove, unless it carries a convention and has 2 or more callers",
+        "outcome": "remove, unless it reads a private field, or carries a convention and has 2 or more callers",
     },
     {
         "reading": "per-type-copy",
@@ -129,7 +129,8 @@ READINGS = [
 TIER_ORDER = ("history", "static", "low")
 
 NOTES = [
-    "Name resolution is by name only: a call counts for every function with that name in scope.",
+    "Calls are resolved without types: self.f(), Type::f(), module::f() and f() reach a function. x.f() reaches none, and the caller count of each method f is then unknown.",
+    "sweep1 counts callers in the scope only. sweep2 counts the callers of a pass_through candidate in the whole workspace.",
     "Effects are direct only: a call to a function with an effect does not add that effect.",
     "Test functions are measured but are never candidates, never count as callers and are not in the M1 comparison population.",
     "M1 bands are borrowed from BigCloneBench categories. They are not calibrated for this ratio.",

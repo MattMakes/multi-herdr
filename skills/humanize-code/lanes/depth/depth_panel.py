@@ -1,13 +1,15 @@
-from collections import defaultdict
 from functools import cached_property
 import math
 from pathlib import Path
 
+from callers import CallGraph
 import config
 import shape
 from history import Git
+from rust_adapter import tokenize
 from rust_items import scan_items
-from syntax import flatten
+from syntax import flatten, is_keyword
+from unchanged_tests import is_test_path
 from workspace import functions_in_text
 
 EXTERNAL_EFFECTS = frozenset({"net", "process"})
@@ -20,6 +22,7 @@ WIDE_COMMIT_FILES = 30
 SHALLOW_MIN_FORWARDER_SHARE = 0.5
 FIFTH = 5
 DIGITS = 3
+VISIBILITY_SCOPES = frozenset({"crate", "super", "self", "in"})
 
 THRESHOLDS = {
     "bounce_depth": BOUNCE_DEPTH,
@@ -35,6 +38,7 @@ THRESHOLDS = {
 class SourceFile:
     def __init__(self, path, text):
         self.path = path
+        self.text = text
         self.lines = len(text.splitlines())
         self.records = functions_in_text(text, path)
         self.items = scan_items(text)
@@ -49,7 +53,11 @@ class SourceFile:
 
     @cached_property
     def identifiers(self):
-        return frozenset(token.text for token in self.items.code_tokens if token.kind == "ident")
+        return frozenset() if is_test_path(self.path) else names_in(self.items.code_tokens)
+
+    @cached_property
+    def all_identifiers(self):
+        return names_in(tokenize(self.text))
 
     @cached_property
     def pub_names(self):
@@ -62,7 +70,8 @@ class SourceFile:
 
     @cached_property
     def body_tokens(self):
-        return len(self.items.code_tokens) - sum(map(signature_tokens, self.code_functions))
+        signatures = sum(signature_tokens(record) - ("pub" in record.qualifiers) for record in self.code_functions)
+        return len(self.items.code_tokens) - visibility_tokens(self.items.code_tokens) - signatures
 
     @cached_property
     def depth_ratio(self):
@@ -80,11 +89,8 @@ class SourceFile:
 class Scope:
     def __init__(self, paths, root):
         self.files = {path: SourceFile(path, Path(root, path).read_text(errors="replace")) for path in paths}
-        self.functions_named = defaultdict(list)
-        functions = [record for source in self.files.values() for record in source.code_functions]
-        for record in functions:
-            self.functions_named[record.name].append(record)
-        self.callees = {record.id: shape.callee_names(record) for record in functions}
+        self.graph = CallGraph([record for source in self.files.values() for record in source.code_functions])
+        self.by_id = {record.id: record for record in self.graph.records}
 
     def depth_rank(self, path):
         ratios = [source.depth_ratio for source in self.files.values() if source.depth_ratio is not None]
@@ -108,10 +114,12 @@ class Scope:
         return direct + [deeper for callee in direct for deeper in self.reached(callee, depth - 1)]
 
     def called(self, record):
-        return [callee for name in self.callees[record.id] for callee in self.functions_named[name]]
+        return [self.by_id[function_id] for targets in self.graph.called(record) for function_id in targets]
 
-    def outside_identifiers(self, path):
-        return frozenset().union(*(source.identifiers for other, source in self.files.items() if other != path))
+    def users(self, path, outside):
+        names = {name for name, _ in self.files[path].pub_names}
+        in_scope = [source for other, source in self.files.items() if other != path]
+        return in_scope + [SourceFile(other, text) for other, text in outside.naming(names).items()]
 
     def relation(self, path, other):
         source, partner = self.files[path], self.files[other]
@@ -123,13 +131,13 @@ class Scope:
 RELATIONS = {(True, True): "both", (True, False): "calls", (False, True): "called_by", (False, False): None}
 
 
-def panel(scope, path, root):
+def panel(scope, outside, path, root):
     source = scope.files[path]
     return {
         "A1": interface_size(source),
         "A2": body_size(scope, source),
         "A3": forwarders(source),
-        "A4": outside_use(scope, source),
+        "A4": outside_use(source, scope.users(path, outside)),
         "A5": bounce(scope, source),
         "A6": cluster(scope, path, root),
         "A7": dependency_category(source),
@@ -161,15 +169,19 @@ def forwarders(source):
     return {"forwarders": names, "pub_functions": len(source.pub_functions), "share": ratio(len(names), len(source.pub_functions))}
 
 
-def outside_use(scope, source):
-    outside = scope.outside_identifiers(source.path)
-    unused = [{"item": name, "line": line} for name, line in source.pub_names if name not in outside]
+def outside_use(source, users):
+    used = frozenset().union(*(user.identifiers for user in users))
+    unused = [unused_row(name, line, users) for name, line in source.pub_names if name not in used]
     return {
         "pub_items": len(source.pub_names),
         "share_used": ratio(len(source.pub_names) - len(unused), len(source.pub_names)),
         "unused": sorted(row["item"] for row in unused),
         "unused_rows": unused,
     }
+
+
+def unused_row(name, line, users):
+    return {"item": name, "line": line, "test_files": sorted(user.path for user in users if name in user.all_identifiers)}
 
 
 def bounce(scope, source):
@@ -179,7 +191,8 @@ def bounce(scope, source):
 def bounce_row(scope, record):
     rank, ranked = scope.bounce_rank(record)
     files = scope.bounces[record.id]
-    return {"count": len(files), "files": files, "rank": rank, "functions_ranked": ranked, "line": record.start_line, "end_line": record.end_line}
+    place = {"line": record.start_line, "end_line": record.end_line}
+    return {"count": len(files), "files": files, "not_followed": scope.graph.not_followed(record), "rank": rank, "functions_ranked": ranked, **place}
 
 
 def cluster(scope, path, root):
@@ -220,6 +233,21 @@ def category_of(effects):
 
 def signature_tokens(record):
     return len(record.tokens) - len(flatten([record.tree])) + len(record.qualifiers)
+
+
+def visibility_tokens(tokens):
+    texts = [token.text for token in tokens]
+    marks = [index for index, token in enumerate(tokens) if is_keyword(token, "pub")]
+    return len(marks) + sum(restriction_tokens(texts, index + 1) for index in marks)
+
+
+def restriction_tokens(texts, start):
+    is_restricted = texts[start:start + 1] == ["("] and VISIBILITY_SCOPES.intersection(texts[start + 1:start + 2])
+    return texts.index(")", start) + 1 - start if is_restricted else 0
+
+
+def names_in(tokens):
+    return frozenset(token.text for token in tokens if token.kind == "ident")
 
 
 def ratio(part, whole):
