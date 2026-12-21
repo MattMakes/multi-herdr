@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.12 - 2026-12-21
+
 - Fix: `spec-writer`, `ticket-writer` and `audio-reviewer` run on Gemini Neon
   (`gemini-4-neon-medium`, `gemini-4-neon-high`). They asked for
   `gemini-4-argon`, which agy no longer lists, so agy ran its own default and
