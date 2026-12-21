@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::digest::sha256_bytes;
@@ -7,6 +8,29 @@ pub const KEY_LEN: usize = 8;
 const SUFFIX: &str = "-worktrees";
 
 const HEX: &str = "0123456789abcdef";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaneRoots {
+    pub own: PathBuf,
+    pub group: Option<PathBuf>,
+}
+
+impl From<PathBuf> for PaneRoots {
+    fn from(own: PathBuf) -> PaneRoots {
+        PaneRoots { own, group: None }
+    }
+}
+
+impl PaneRoots {
+    pub fn folders(&self) -> Vec<PathBuf> {
+        let own = std::iter::once(&self.own);
+        own.chain(&self.group).cloned().collect()
+    }
+}
+
+pub fn of_group(state_root: &Path, run_id: &str, group: &str) -> Option<PathBuf> {
+    of_record(state_root, &format!("group {run_id} {group}"))
+}
 
 pub fn of_record(state_root: &Path, record_id: &str) -> Option<PathBuf> {
     let mut top = state_root.file_name()?.to_os_string();
@@ -24,9 +48,15 @@ pub fn name(path: &Path) -> Option<String> {
     (is_key && top.ends_with(SUFFIX)).then(|| format!("{key}/{name}"))
 }
 
-pub fn other_keys(key: &str) -> Vec<String> {
-    key.char_indices()
-        .map(|(at, digit)| format!("{}[{}]*", &key[..at], HEX.replace(digit, "")))
+pub fn other_keys(keys: &[&str]) -> Vec<String> {
+    let mut open: BTreeMap<&str, String> = BTreeMap::new();
+    for key in keys {
+        for (at, digit) in key.char_indices() {
+            open.entry(&key[..at]).or_default().push(digit);
+        }
+    }
+    open.iter()
+        .map(|(head, digits)| format!("{head}[{}]*", HEX.replace(|c| digits.contains(c), "")))
         .collect()
 }
 
@@ -79,12 +109,37 @@ mod tests {
 
     #[test]
     fn the_other_keys_are_each_key_that_differs_in_1_digit_or_more() {
-        let patterns = other_keys("f4d29c3e");
+        let patterns = other_keys(&["f4d29c3e"]);
 
         assert_eq!(patterns.len(), KEY_LEN);
         assert!(!patterns.iter().any(|p| matches(p, "f4d29c3e")));
         for other in ["a1d29c3e", "f4d29c3a", "04d29c3e", "f4d2903e", "00000000"] {
             assert!(patterns.iter().any(|p| matches(p, other)), "{other}");
         }
+    }
+
+    #[test]
+    fn the_other_keys_of_2_roots_leave_both_roots_open_and_no_third() {
+        for mine in [["f4d29c3e", "f4a00000"], ["f4d29c3e", "01234567"]] {
+            let patterns = other_keys(&mine);
+
+            for key in mine {
+                assert!(!patterns.iter().any(|p| matches(p, key)), "{key}");
+            }
+            for other in ["f4d29c3a", "f4a00001", "f5a00000", "0123456f", "99999999"] {
+                assert!(patterns.iter().any(|p| matches(p, other)), "{other}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_group_of_a_run_has_its_own_root() {
+        let state = Path::new("/s/horch");
+        let root = of_group(state, "run-1", "pair").unwrap();
+
+        assert_eq!(root.parent(), Some(Path::new("/s/horch-worktrees")));
+        assert_eq!(of_group(state, "run-1", "pair"), Some(root.clone()));
+        assert_ne!(of_group(state, "run-1", "other"), Some(root.clone()));
+        assert_ne!(of_group(state, "run-2", "pair"), Some(root));
     }
 }

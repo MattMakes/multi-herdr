@@ -115,8 +115,17 @@ fn trf_37_handoff_requeues_the_task_and_the_next_claim_reads_the_handoff_first()
 
     let next = w.hire();
     let out = w.ok(Some(&next), &["ledger", "claim"]);
-    let abs = file.canonicalize().unwrap();
-    let prior = format!("PRIOR WORK: read {} first", abs.display());
+    let task = show["task"]["task_id"].as_str().expect("the task id");
+    let archived = w
+        .tmp
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("home/.horch/evidence")
+        .join(task)
+        .join(format!("{first}-handoff.md"));
+    assert_eq!(std::fs::read_to_string(&archived).unwrap(), "# Handoff\n");
+    let prior = format!("PRIOR WORK: read {} first", archived.display());
     let prior_at = out
         .find(&prior)
         .unwrap_or_else(|| panic!("{prior} in:\n{out}"));

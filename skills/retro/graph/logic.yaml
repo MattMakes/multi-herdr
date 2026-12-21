@@ -1,6 +1,6 @@
 schema_version: 1
 skill: retro
-source_digest: "sha256:e372649935bb60d221d5e6b75cfac781cf1c2400c3d7b1769b9f7b0137c79d35"
+source_digest: "sha256:26749861bba06714fdbcac1f10e294cf319a13835a9cbe85eb671b6aa9d287c9"
 kind: procedure
 category: fleet
 intent: >-
@@ -15,8 +15,12 @@ triggers:
     when: "the ticket names a run and asks what should change for the next run"
     depth: 0
     source: {file: SKILL.md}
-  - phrase: "read the run ledger with the run slug"
-    when: "the evidence for the retro is in horch ledger status, events and show"
+  - phrase: "read the run board with the run slug"
+    when: "the evidence for the retro is in horch ledger facts --run <slug> --json"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Collect the evidence}
+  - phrase: "the board cannot load the run"
+    when: "the slug is unknown, the run is empty, horch ledger facts fails or the telemetry server is offline"
     depth: 1
     source: {file: SKILL.md, section: 1. Collect the evidence}
   - phrase: "the plan folder or report files of the run are gone"
@@ -55,13 +59,13 @@ scenes:
     steps:
       - id: read-ledger
         when: "the ticket names the run"
-        do: "Run horch ledger status, events and show with --run <slug>; note extra attempts, requeues, handoffs, held tasks, failed checks, review findings and replaced workers."
-        check: "the notes list each task with its attempts and state"
+        do: "Run horch ledger facts --run <slug> --json, with --scope project for the Plan verdict and --task T-<n> for 1 task; run horch telemetry url for the base address of the Run Board URLs; note extra attempts, requeues, handoffs, held tasks, failed checks, review findings and replaced workers."
+        check: "the notes list each task with its attempts, its state and its Run Board URL"
         source: {file: SKILL.md, section: 1. Collect the evidence}
       - id: unknown-or-empty-run
-        when: "only if the ledger knows no run with the slug, or the run has no task and no event"
-        do: "For an unknown slug, compare it with horch ledger run list, write no file, report the slug and the runs found, and stop; for an empty run, write the file with only the header and Not enough evidence."
-        check: "the report names the slug and the runs found, or the file says the run has no recorded evidence"
+        when: "only if the ledger knows no run with the slug, the run has no task and no event, horch ledger facts fails, or horch telemetry url exits 1"
+        do: "For an unknown slug, compare it with horch ledger run list --json, write no file, report the slug and the runs found, and stop; for an empty run, write the file with only the header and Not enough evidence; when horch ledger facts fails, record its error under Not found and Not enough evidence, read horch ledger status and events instead, tag those findings fallback: board unavailable with no deep-dive URL, and report BLOCKED: when the ledger cannot be read; when the telemetry server is offline, write relative ?view=runs& links and say so in the header."
+        check: "the report names the slug and the runs found, or the file says the run has no recorded evidence, or each fallback finding is tagged and has no URL, or the header notes the offline server"
         needs: [read-ledger]
         optional: true
         report_skip_reason: true
@@ -106,8 +110,8 @@ scenes:
     steps:
       - id: write-retro
         when: "the proposals are chosen"
-        do: "Write ai_docs/reflections/<slug>/retro.md with findings ordered by severity, at most 10 findings, and no secret or private data."
-        check: "the file has the sections Findings, What went well and Not enough evidence, and each finding names its evidence"
+        do: "Write ai_docs/reflections/<slug>/retro.md with a Board: line that gives the Triage verdict URL, findings ordered by severity with project-wide recurring causes first in each severity, at most 10 findings, What went well from the Triage went_well facts, and no secret or private data."
+        check: "the file has the Board: line and the sections Findings, What went well and Not enough evidence, and each Evidence, ledger: line cites at least 1 Run Board URL unless it is none or tagged fallback: board unavailable"
         needs: [choose-proposal]
         source: {file: SKILL.md, section: 4. Write the file}
   - id: verify-file

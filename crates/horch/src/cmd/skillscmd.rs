@@ -17,6 +17,9 @@ use horch_core::skills::catalog::{self, CatalogEntry, Copied, StoreState};
 use horch_core::skills::overlay::Rules;
 use horch_core::skills::{reading, CatalogSource, SkillCatalog, SkillsOverlay};
 use horch_core::taskledger::map::skill_category;
+use horch_core::taskledger::model::{SearchFollowVia, SearchKind, SearchSource};
+use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch, SkillFollowUp};
+use horch_core::taskledger::{self, Store as TaskStore};
 use horch_core::telemetry::skill_loads::{self, SkillLoadRecord};
 use serde_json::json;
 
@@ -146,6 +149,12 @@ pub struct GraphSources {
     teammates_dir: Option<PathBuf>,
 }
 
+impl GraphSources {
+    fn is_override(&self) -> bool {
+        self.skills_dir.is_some() || self.teammates_dir.is_some()
+    }
+}
+
 pub fn run(
     ctx: &RuntimeContext,
     command: Option<SkillsCommand>,
@@ -194,7 +203,7 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
             if let Some(limit) = limit {
                 request.skill_limit = limit;
             }
-            skill_search(&Searcher::new(&graph_inputs(ctx, &from)?), &request, json)
+            skill_search(ctx, &from, &request, json)
         }
         SkillsCommand::Doctor | SkillsCommand::Graph { .. } => {
             unreachable!("run handles doctor and graph")
@@ -202,11 +211,65 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
     }
 }
 
-fn skill_search(searcher: &Searcher, request: &SearchRequest, json: bool) -> Result<()> {
-    let response = searcher.search(request)?;
+fn skill_search(
+    ctx: &RuntimeContext,
+    from: &GraphSources,
+    request: &SearchRequest,
+    json: bool,
+) -> Result<()> {
+    let response = Searcher::new(&graph_inputs(ctx, from)?).search(request)?;
     warn_problems(&response);
+    print_skill_search(&response, json)?;
+    let mut caller = Caller::of(ctx);
+    caller.persona = caller.persona.or_else(|| request.persona.clone());
+    let hits: Vec<NewHit> = response.skills.iter().map(NewHit::from).collect();
+    let search = NewSearch {
+        caller: &caller,
+        kind: SearchKind::Skill,
+        source: SearchSource::SkillsSearch,
+        query: &request.query,
+        hits: &hits,
+        at: &horch_core::clock::now_stamp(),
+    };
+    record_search(ctx, from, &search);
+    Ok(())
+}
+
+pub(super) fn record_search(ctx: &RuntimeContext, from: &GraphSources, search: &NewSearch) {
+    if from.is_override() {
+        return;
+    }
+    let recorded =
+        taskledger::open(ctx).and_then(|mut store| searches::record_search(&mut store, search));
+    if let Err(e) = recorded {
+        eprintln!("warning: the search is not recorded in the task ledger: {e:#}");
+    }
+}
+
+pub(super) fn follow_skill_offer(
+    ctx: &RuntimeContext,
+    store: &mut TaskStore,
+    skill_id: &str,
+    via: SearchFollowVia,
+) {
+    let follow = SkillFollowUp {
+        caller: &Caller::of(ctx),
+        skill_id,
+        via,
+        at: &horch_core::clock::now_stamp(),
+    };
+    if let Err(e) = searches::attribute_skill_follow_up(store, &follow) {
+        warn_follow_up(&e);
+    }
+}
+
+fn warn_follow_up(e: &anyhow::Error) {
+    eprintln!("warning: the task ledger does not show that this skill was loaded: {e:#}");
+}
+
+fn print_skill_search(response: &SearchResponse, json: bool) -> Result<()> {
     if json {
-        output::println(&serde_json::to_string_pretty(&response)?);
+        output::println(&serde_json::to_string_pretty(response)?);
         return Ok(());
     }
     print_skill_hits(&response.skills);
@@ -505,6 +568,13 @@ fn read(ctx: &RuntimeContext, id: &str, file: Option<&str>, raw: bool) -> Result
     }
     output::print(&text);
     record_load(ctx, id, rel);
+    match taskledger::open_existing(ctx) {
+        Ok(Some(mut store)) => {
+            follow_skill_offer(ctx, &mut store, id, SearchFollowVia::SkillsRead);
+        }
+        Ok(None) => {}
+        Err(e) => warn_follow_up(&e),
+    }
     Ok(())
 }
 

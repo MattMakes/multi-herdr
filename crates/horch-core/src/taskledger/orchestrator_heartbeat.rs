@@ -282,6 +282,7 @@ fn trailing(
         "SELECT key FROM outbox
           WHERE run_id = ?1 AND substr(key, 1, length(?2)) = ?2
             AND (?3 = 0 OR delivered_at IS NOT NULL)
+            AND dropped_at IS NULL
           ORDER BY rowid DESC",
     )?;
     let mut rows = stmt.query(params![run.run_id, prefix, delivered_only])?;
@@ -302,9 +303,10 @@ fn key_prefix(run: &Run) -> String {
 
 pub fn drop_unsent(conn: &Connection, run: &Run) -> Result<()> {
     conn.execute(
-        "DELETE FROM outbox
-          WHERE run_id = ?1 AND substr(key, 1, length(?2)) = ?2 AND delivered_at IS NULL",
-        params![run.run_id, key_prefix(run)],
+        "UPDATE outbox SET dropped_at = ?3
+          WHERE run_id = ?1 AND substr(key, 1, length(?2)) = ?2
+            AND delivered_at IS NULL AND dropped_at IS NULL",
+        params![run.run_id, key_prefix(run), util::now()],
     )?;
     Ok(())
 }
@@ -634,7 +636,62 @@ mod tests {
         let left = outbox::undelivered(s.conn(), outbox::Scope::Run(&run.run_id)).unwrap();
         assert_eq!(left.len(), 1, "{left:?}");
         assert_eq!(left[0].text, "[horch] NOTE: stuck");
+        assert_eq!(outbox::of_run(s.conn(), &run.run_id).unwrap(), left);
+        assert_eq!(dropped(&s), [wake.text]);
         assert!(sent(&mut s, &run, &lists, "2031-01-01T10:10:00Z"));
+    }
+
+    fn dropped(s: &Store) -> Vec<String> {
+        s.conn()
+            .prepare("SELECT text FROM outbox WHERE dropped_at IS NOT NULL ORDER BY rowid")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_dropped_heartbeat_does_not_delay_a_repeat_that_counts_unsent_lines() {
+        let (_dir, mut s, run) = world();
+        let wake = only_startable(&["T-1"]).wake(NOW);
+        let due = |s: &Store| {
+            let at = "2031-01-01T10:10:00Z";
+            repeat_due(s.conn(), &run, &key_prefix(&run), &wake, at, false).unwrap()
+        };
+        s.immediate(|tx| outbox::write(tx, &run.run_id, &wake))
+            .unwrap();
+        assert!(!due(&s), "the waiting line counts");
+        drop_unsent(s.conn(), &run).unwrap();
+        assert!(due(&s), "the dropped line does not");
+    }
+
+    #[test]
+    fn a_second_drop_keeps_the_time_of_the_first_and_spares_a_delivered_heartbeat() {
+        let (_dir, mut s, run) = world();
+        let lists = only_startable(&["T-1"]);
+        assert!(sent(&mut s, &run, &lists, NOW));
+        drop_unsent(s.conn(), &run).unwrap();
+        assert!(dropped(&s).is_empty(), "a delivered heartbeat stays");
+        let unsent = lists.wake("2031-01-01T10:40:00Z");
+        s.immediate(|tx| outbox::write(tx, &run.run_id, &unsent))
+            .unwrap();
+        s.conn()
+            .execute(
+                "UPDATE outbox SET dropped_at = 'first' WHERE delivered_at IS NULL",
+                [],
+            )
+            .unwrap();
+        drop_unsent(s.conn(), &run).unwrap();
+        let at: String = s
+            .conn()
+            .query_row(
+                "SELECT dropped_at FROM outbox WHERE delivered_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(at, "first");
     }
 
     #[test]

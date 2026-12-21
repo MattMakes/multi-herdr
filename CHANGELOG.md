@@ -1,6 +1,6 @@
 # Changelog
 
-<!-- On a merge to main with entries under "## Unreleased", the auto-release workflow renames it to "## vX.Y.Z - YYYY-MM-DD", adds a new empty "## Unreleased" above it, and publishes the section as the release notes. -->
+<!-- Never edit "## Unreleased". Each operator-visible change adds 1 fragment file, changelog.d/<kebab-slug>.md (format: changelog.d/README.md). On a merge to main with fragments, the auto-release workflow runs scripts/release-prepare.sh, which validates the fragments, joins them into "## vX.Y.Z - YYYY-MM-DD", removes them and keeps "## Unreleased" empty. The workflow publishes the section as the release notes. -->
 
 ## Unreleased
 

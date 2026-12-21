@@ -284,6 +284,12 @@ Write every `horch tell` message, every `horch done` message, and every
 - Write numbers as digits and state units. Give exact counts when you know
   them.
 - Put a warning before the action it applies to.
+- Put content longer than 1 line in a file: findings, a report, a table, a
+  contract or a rule of several lines. Write the file under
+  ai_docs/plans/<slug>/ in the main checkout, or commit it when git tracks
+  it. The message names the path.
+  For a deliverable outside a worktree, run horch ledger done "<summary>"
+  --output <path>. horch records that file on your task.
 Example:
   [{role}] NOTE: The report is at ai_docs/reports/x.md. I changed 2 files. Tests pass: 14 of 14. Nothing is uncommitted.
   [{role}] BLOCKED: I need 1 decision before I edit src/parse.rs. Option 1 changes src/parse.rs in place, and option 2 adds src/parse/json.rs. I recommend option 2 because the plan gives src/parse.rs to sonnet-2.

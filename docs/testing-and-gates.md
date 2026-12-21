@@ -257,6 +257,25 @@ folders, stopped at the end without touching the operator's core), run
   another checkout's target dir, run `touch crates/horch-core/build.rs` and
   build again.
 
+## Run your own build on a copy of the ledger
+
+Do this to look at real runs with a horch that you built, for example the Run
+Board of `horch telemetry`.
+
+1. Copy only the ledger, with `sqlite3 ~/.horch/ledger.sqlite3 ".backup
+   <scratch>/ledger.sqlite3"`. Never copy the state folder: its pane registries
+   make the copy look like a real install.
+2. Set both `HORCH_LEDGER_DB` and `HORCH_STATE_DIR` to scratch paths on every
+   command. A build in development can migrate the ledger that it opens.
+3. Run only commands that read. `horch telemetry` starts no watchdog. Never run
+   `horch ledger watch` on a copy: it can stop workers that the ledger names.
+4. After the run, list the processes of your binary path with `ps`. Remove the
+   scratch ledger, then stop each process by PID. Never use `pkill`.
+
+A write on a copy starts no watchdog and prints the reason. The rule and its
+limits are in
+[ADR 0236](adr/0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md).
+
 ## Live checks (not in the gate)
 
 A live check proves a claim against a real tool on the operator's Mac

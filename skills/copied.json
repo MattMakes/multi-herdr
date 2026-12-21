@@ -2161,6 +2161,11 @@
       "budget_exempt": "bundles the ported clean-room tooling, its schemas and the whole intake pipeline (spec 9.1, decision Q2)"
     },
     {
+      "name": "slide-deck",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "sound-sourcing",
       "copied_files": [],
       "verbatim": false,
@@ -2692,6 +2697,11 @@
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "ui-refine",
+      "copied_files": [],
       "verbatim": false
     },
     {

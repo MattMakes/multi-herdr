@@ -1,6 +1,7 @@
 use std::process::{Child, Stdio};
 
 use horch_core::messaging::mail::Mail;
+use horch_core::taskledger::auto_spawn;
 use horch_core::taskledger::model::Actor;
 use horch_core::taskledger::runs::{self, NewRun};
 use horch_core::taskledger::tasks::{self, NewTask};
@@ -66,6 +67,7 @@ fn run_with_1_startable_task(h: &Harness) -> Store {
             let run = runs::create(tx, &h.project, &new)?;
             let task = NewTask::work("a", "a.md", "opus");
             tasks::add(tx, &run, &task, Actor::Orchestrator)?;
+            auto_spawn::pause(tx, &run.run_id, Actor::Orchestrator, None)?;
             tx.execute("UPDATE runs SET check_every_s = 10", [])?;
             Ok(())
         })

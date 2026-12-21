@@ -37,7 +37,15 @@ const roleCell = roster => (_, row) =>
 
 const statusText = row => STATUS_TEXT[row.agent_status] ?? '';
 const statusLine = row => statusText(row) ? `<small class="agent-status">${esc(statusText(row))}</small>` : '';
-const taskCell = (_, row) => `<span class="agent-task" data-tip="${esc(row.task_head)}">${esc(row.task_head || DASH)}</span>${statusLine(row)}`;
+const taskChip = row =>
+  `<button class="run-chip" data-action="open-run" data-run="${esc(row.run)}" data-task="${esc(row.task_id)}" aria-label="Open task ${esc(row.task_id)} of run ${esc(row.run)} on Runs">${esc(row.task_id)}</button>`;
+const runChip = row =>
+  `<button class="run-chip" data-action="open-run" data-run="${esc(row.run)}" aria-label="Open run ${esc(row.run)} on Runs">${esc(row.run)}</button>`;
+const isOrchestratorOfRun = row => row.kind === 'orchestrator' && Boolean(row.run);
+const otherChip = row => isOrchestratorOfRun(row) ? runChip(row) : '';
+const chipOf = row => row.run && row.task_id ? taskChip(row) : otherChip(row);
+const taskCell = (_, row) =>
+  `<span class="agent-task-line">${chipOf(row)}<span class="agent-task" data-tip="${esc(row.task_head)}">${esc(row.task_head || DASH)}</span></span>${statusLine(row)}`;
 
 const unreachable = row => `Pane ${row.pane_id} is not open in the Herdr session of the collector`;
 const noJumpTip = row => row.pane_id ? unreachable(row) : NO_PANE;
@@ -123,6 +131,9 @@ const jumpFailed = (ctx, error) => ctx.toast(`Jump failed: ${error.message}`);
 const jump = (element, ctx) =>
   ctx.api.focus({ record_id: element.dataset.record }).then(jumped.bind(null, ctx), jumpFailed.bind(null, ctx));
 
+const diveOf = dataset => dataset.task ? [`task:${dataset.task}`] : [];
+const openRun = (element, ctx) => ctx.navigateToRun({ run: element.dataset.run, mode: 'checkin', dive: diveOf(element.dataset) });
+
 export function createAgentsView() {
   const store = { data: null, markup: '', seq: 0 };
   return {
@@ -130,7 +141,7 @@ export function createAgentsView() {
     load: load.bind(null, store),
     render: render.bind(null, store),
     live: live.bind(null, store),
-    actions: { jump }
+    actions: { jump, 'open-run': openRun }
   };
 }
 

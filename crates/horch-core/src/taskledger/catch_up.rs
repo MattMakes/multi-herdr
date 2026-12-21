@@ -411,6 +411,7 @@ mod tests {
     use super::*;
     use crate::messaging::mail::keyed;
     use crate::taskledger::model::{Actor, WorkerStatus};
+    use crate::taskledger::orchestrator_heartbeat;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::NewTask;
     use crate::taskledger::Store;
@@ -736,6 +737,31 @@ mod tests {
         assert!(again.contains("- NOTE: T-1 first."), "{again}");
         assert!(again.contains("- NOTE: T-1 second."), "{again}");
         assert_eq!(again.matches("notices of run r1").count(), 1, "{again}");
+    }
+
+    #[test]
+    fn a_dropped_heartbeat_is_in_no_digest_and_stays_dropped() {
+        let mut w = World::new();
+        w.wake(
+            OutboxEvent::Held,
+            "heartbeat:t",
+            "[horch] NOTE: heartbeat: x",
+        );
+        orchestrator_heartbeat::drop_unsent(w.store.conn(), &w.run).unwrap();
+        assert_eq!(w.collect(Some("w1")), None);
+        w.wake(OutboxEvent::Held, "u1", "[horch] NOTE: missed.");
+        let digest = w.digest(Some("w1"));
+        assert!(digest.contains(": 1 notices of run r1"), "{digest}");
+        let kept: i64 = w
+            .store
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM outbox WHERE dropped_at IS NOT NULL AND delivered_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 1, "the ledger keeps the dropped heartbeat");
     }
 
     #[test]

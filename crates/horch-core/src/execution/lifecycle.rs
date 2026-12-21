@@ -18,6 +18,10 @@ use crate::messaging::{broker, report};
 use crate::roster::{HorchAccess, Roster, Teammate};
 use crate::runtime::{process, RuntimeContext};
 use crate::taskledger::supervisor::{Checkins, Ended};
+use crate::taskledger::tasks;
+use crate::vcs::outside_root;
+#[cfg(unix)]
+use crate::vcs::outside_root::PaneRoots;
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::host::PaneHost;
 use crate::workspace::model::Pane;
@@ -479,6 +483,7 @@ struct AgentPlan<'a> {
     roster: &'a Roster,
     teammate: &'a Teammate,
     prompt: &'a str,
+    group_worktrees: Option<&'a Path>,
 }
 
 fn run_agent(
@@ -517,6 +522,7 @@ fn run_agent(
             fleet_window: roster
                 .fleet_window(teammate, teammate.model.as_deref().unwrap_or_default()),
             briefing_skill: None,
+            group_worktrees: plan.group_worktrees,
         },
         Some(&observe),
     );
@@ -649,6 +655,7 @@ impl<'a> PaneWorker<'a> {
                 )?,
                 host: &crate::project_notes::host_line(ctx.inherited.shell.as_deref()),
                 handoff: &handoff.to_string_lossy(),
+                auto_merge: false,
             },
         )?;
         Ok(add_broker_rules(ctx, brief, teammate, prompt))
@@ -764,7 +771,8 @@ impl WorkerSteps for PaneWorker<'_> {
         let env = child_env(mailbox, brief, &ctx.paths.state_root, self.path.clone());
         let workspace = mailbox.workspace_id();
         let _report = start_report_server(ctx, brief, &teammate, workspace, &env)?;
-        let _broker = start_broker(ctx, brief, &teammate)?;
+        let group_worktrees = group_worktrees(ctx, brief, &teammate);
+        let _broker = start_broker(ctx, brief, &teammate, group_worktrees.as_deref())?;
         let checkins = self.start_checkins(brief);
         if teammate.agent == HarnessKind::None {
             self.run_smoke_agent(&env, checkins)
@@ -773,6 +781,7 @@ impl WorkerSteps for PaneWorker<'_> {
                 roster: &roster,
                 teammate: &teammate,
                 prompt: &prompt,
+                group_worktrees: group_worktrees.as_deref(),
             };
             let code = run_agent(ctx, brief, mailbox, &plan, env, checkins)?;
             self.launched = true;
@@ -901,14 +910,31 @@ fn add_broker_rules(
     }
 }
 
+fn group_worktrees(ctx: &RuntimeContext, brief: &Brief, teammate: &Teammate) -> Option<PathBuf> {
+    broker_socket(ctx, brief, teammate)?;
+    let worker_id = brief.worker_id.as_deref()?;
+    let reserved = crate::taskledger::Store::open(&ctx.paths.ledger_db)
+        .and_then(|mut store| store.immediate(|tx| tasks::reserve_for_group(tx, worker_id)));
+    let task = reserved.unwrap_or_else(|e| {
+        eprintln!(
+            "horch worker[{}]: the pane opens no group worktree: {e:#}",
+            brief.role
+        );
+        None
+    })?;
+    outside_root::of_group(
+        &ctx.paths.state_root,
+        &task.run_id,
+        task.worktree_group.as_deref()?,
+    )
+}
+
 #[cfg(unix)]
 struct OutsideRoot(PathBuf);
 
 #[cfg(unix)]
 impl OutsideRoot {
-    fn open(socket: &Path) -> Result<Self> {
-        let folder =
-            broker::worktree_root(socket).context("the broker socket has no worktree root")?;
+    fn open(folder: PathBuf) -> Result<Self> {
         broker::open_outside(&folder)?;
         Ok(Self(folder))
     }
@@ -926,19 +952,26 @@ fn start_broker(
     ctx: &RuntimeContext,
     brief: &Brief,
     teammate: &Teammate,
-) -> Result<Option<(report::Server, OutsideRoot)>> {
+    group: Option<&Path>,
+) -> Result<Option<(report::Server, Vec<OutsideRoot>)>> {
     let worker_id = brief.worker_id.as_deref();
     let socket = broker_socket(ctx, brief, teammate);
     let (Some(socket), Some(worker_id)) = (socket, worker_id) else {
         return Ok(None);
     };
-    let root = OutsideRoot::open(&socket)?;
+    let own = broker::worktree_root(&socket).context("the broker socket has no worktree root")?;
+    let roots = PaneRoots {
+        own,
+        group: group.map(Path::to_path_buf),
+    };
+    let opened = roots.folders().into_iter().map(OutsideRoot::open);
+    let opened = opened.collect::<Result<Vec<_>>>()?;
     let ledger = ctx.paths.ledger_db.clone();
     let exec = broker::LedgerExecutor {
         git: ctx.bins.harness.git.clone(),
         evidence_root: ledger.with_file_name("evidence"),
         hooks: broker::hooks_dir(&socket).context("the broker socket has no folder")?,
-        worktrees: Some(root.0.clone()),
+        worktrees: Some(roots),
         env: std::sync::Arc::new(crate::runtime::ProcessEnv),
         ledger,
     };
@@ -946,11 +979,16 @@ fn start_broker(
         worker_id: worker_id.to_string(),
     };
     let server = broker::serve(socket, identity, Box::new(exec))?;
-    Ok(Some((server, root)))
+    Ok(Some((server, opened)))
 }
 
 #[cfg(not(unix))]
-fn start_broker(_ctx: &RuntimeContext, _brief: &Brief, _teammate: &Teammate) -> Result<Option<()>> {
+fn start_broker(
+    _ctx: &RuntimeContext,
+    _brief: &Brief,
+    _teammate: &Teammate,
+    _group: Option<&Path>,
+) -> Result<Option<()>> {
     Ok(None)
 }
 
@@ -1544,13 +1582,13 @@ mod tests {
             sandbox: Some(serde_json::Map::new()),
             ..Teammate::default()
         };
-        assert!(start_broker(&ctx, &brief, &t).unwrap().is_none());
+        assert!(start_broker(&ctx, &brief, &t, None).unwrap().is_none());
 
         let root = broker::worktree_root(&socket).unwrap();
         assert!(!root.exists());
 
         brief.worker_id = Some("w1".into());
-        let pane = start_broker(&ctx, &brief, &t).unwrap().unwrap();
+        let pane = start_broker(&ctx, &brief, &t, None).unwrap().unwrap();
         assert_eq!(pane.0.path(), socket);
         assert!(root.is_dir());
         let reply = ask_broker(&socket, r#"{"verb": "land_rebase"}"#);
@@ -1562,7 +1600,7 @@ mod tests {
         assert!(!root.exists(), "an empty root is removed");
 
         t.sandbox = None;
-        assert!(start_broker(&ctx, &brief, &t).unwrap().is_none());
+        assert!(start_broker(&ctx, &brief, &t, None).unwrap().is_none());
         assert!(!root.exists());
     }
 
@@ -1583,6 +1621,71 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn worker_with_a_task(ctx: &RuntimeContext, group: Option<&str>) -> (String, String) {
+        use crate::taskledger::{model::Actor, runs, workers, Store};
+        let mut store = Store::open(&ctx.paths.ledger_db).unwrap();
+        let made = store.immediate(|tx| {
+            let new = runs::NewRun {
+                slug: "r1".into(),
+                ..Default::default()
+            };
+            let run = runs::create(tx, Path::new("/repo"), &new)?;
+            let task = tasks::NewTask {
+                worktree_group: group.map(Into::into),
+                own: vec!["src/a.rs".into()],
+                ..tasks::NewTask::work("a", "a.md", "dev")
+            };
+            tasks::add(tx, &run, &task, Actor::Orchestrator)?;
+            let new = workers::NewWorker {
+                run_id: run.run_id.clone(),
+                persona: "dev".into(),
+                ..Default::default()
+            };
+            Ok((run.run_id, workers::insert(tx, &new)?))
+        });
+        made.unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_opens_the_root_of_the_group_of_its_next_task_and_of_no_other() {
+        for group in [Some("pair"), None] {
+            let tmp = tempfile::tempdir().unwrap();
+            let (ctx, mut brief, mut teammate, _) = broker_pane(tmp.path());
+            let (run_id, worker) = worker_with_a_task(&ctx, group);
+            brief.worker_id = Some(worker);
+            let expected =
+                group.and_then(|g| outside_root::of_group(&ctx.paths.state_root, &run_id, g));
+
+            assert_eq!(group_worktrees(&ctx, &brief, &teammate), expected);
+
+            teammate.sandbox = None;
+            assert_eq!(group_worktrees(&ctx, &brief, &teammate), None);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_group_root_is_open_during_the_pane_and_stays_while_it_has_a_worktree() {
+        let tmp = tempfile::Builder::new()
+            .tempdir_in("/tmp")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let (ctx, brief, teammate, _) = broker_pane(tmp.path());
+        let root = outside_root::of_group(&ctx.paths.state_root, "run", "pair").unwrap();
+
+        let pane = start_broker(&ctx, &brief, &teammate, Some(&root)).unwrap();
+        assert!(root.is_dir());
+        drop(pane);
+        assert!(!root.exists());
+
+        let pane = start_broker(&ctx, &brief, &teammate, Some(&root)).unwrap();
+        std::fs::create_dir(root.join("G-pair")).unwrap();
+        drop(pane);
+        assert!(root.join("G-pair").is_dir());
+    }
+
+    #[cfg(unix)]
     #[test]
     fn a_worktree_that_is_left_in_the_root_of_the_pane_is_kept() {
         let tmp = tempfile::Builder::new()
@@ -1590,13 +1693,15 @@ mod tests {
             .or_else(|_| tempfile::tempdir())
             .unwrap();
         let (ctx, brief, teammate, root) = broker_pane(tmp.path());
-        let pane = start_broker(&ctx, &brief, &teammate).unwrap();
+        let pane = start_broker(&ctx, &brief, &teammate, None).unwrap();
         std::fs::create_dir(root.join("T1-left")).unwrap();
 
         drop(pane);
 
         assert!(root.join("T1-left").is_dir());
-        assert!(start_broker(&ctx, &brief, &teammate).unwrap().is_some());
+        assert!(start_broker(&ctx, &brief, &teammate, None)
+            .unwrap()
+            .is_some());
     }
 
     #[cfg(unix)]
@@ -1610,7 +1715,7 @@ mod tests {
         std::fs::create_dir_all(root.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(tmp.path(), &root).unwrap();
 
-        let error = start_broker(&ctx, &brief, &teammate).err().unwrap();
+        let error = start_broker(&ctx, &brief, &teammate, None).err().unwrap();
 
         assert!(error.to_string().contains("not a plain folder"), "{error}");
     }

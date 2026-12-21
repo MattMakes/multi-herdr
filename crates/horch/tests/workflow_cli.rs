@@ -298,7 +298,7 @@ fn plan_scope_paths_make_scope_phases_parallel_and_owned() {
     let first = w.read("plan/01-map-the-hotspots.md");
     assert!(first.contains("· **Parallel:** yes\n"), "{first}");
     assert!(
-        first.contains("**Own:** `docs/HOTSPOTS.md`, `src`, `lib/`\n"),
+        first.contains("**Own:** `docs/HOTSPOTS.md`, `src`, `lib/` (workflow --scope)\n"),
         "{first}"
     );
     let notes = w.read("plan/03-write-the-design-notes.md");
@@ -307,6 +307,14 @@ fn plan_scope_paths_make_scope_phases_parallel_and_owned() {
         notes.contains("**Check:** none\n**Skills:** `check`\n**Own:** `docs/NOTES.md`\n"),
         "{notes}"
     );
+}
+
+#[test]
+fn a_plan_with_a_folder_scope_passes_the_add_map_dry_run() {
+    let w = World::with_workflow(WORKFLOW);
+    w.ok(&plan_args(&["--out", "plan", "--scope", "lib/"]));
+    let checked = w.horch(&["ledger", "add-map", "--dry-run", "plan/MAP.md"]);
+    assert_eq!(checked.status.code(), Some(0), "{}", text(&checked));
 }
 
 #[test]

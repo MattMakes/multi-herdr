@@ -472,6 +472,7 @@ fn ctx_05_prime_launch_records_the_applied_window() {
             }),
             fleet_window: roster.fleet_window(&t, MODEL),
             briefing_skill: None,
+            group_worktrees: None,
         },
     )
     .unwrap();

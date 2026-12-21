@@ -96,6 +96,7 @@ fn create(
         landed_commit: None,
         bytes_on_disk: None,
         reason: None,
+        group_name: None,
     };
     let prestaged = Prestaged {
         path,

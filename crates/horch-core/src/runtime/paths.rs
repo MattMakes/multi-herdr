@@ -67,6 +67,21 @@ impl Paths {
         })
     }
 
+    pub fn ledger_moved(&self) -> bool {
+        self.ledger_db != crate::taskledger::store::default_path(&self.home)
+    }
+
+    pub fn foreign_ledger(&self) -> Option<String> {
+        let is_foreign = self.ledger_moved() && self.state_root == self.default_state_root;
+        is_foreign.then(|| {
+            format!(
+                "HORCH_LEDGER_DB names {}, but the state folder is still {}; set HORCH_STATE_DIR too",
+                self.ledger_db.display(),
+                self.state_root.display()
+            )
+        })
+    }
+
     pub fn set_state_dir(&mut self, dir: impl Into<PathBuf>) {
         let dir = dir.into();
         self.state_root = dir.clone();
@@ -201,6 +216,30 @@ mod tests {
             Paths::from_env(&ledger_only).ledger_isolation_warning(),
             None
         );
+    }
+
+    #[test]
+    fn a_ledger_is_foreign_when_only_the_ledger_moved() {
+        let home = MapEnv::new("/cwd").with("HOME", "/h");
+        let foreign = |env: &MapEnv| Paths::from_env(env).foreign_ledger();
+        let default_ledger = Path::new("/h").join(".horch").join("ledger.sqlite3");
+        let default_state = Path::new("/h").join(".local").join("state").join("horch");
+        let default_state = default_state.to_string_lossy();
+        let copy = home.clone().with("HORCH_LEDGER_DB", "/scratch/l.sqlite3");
+        let reason = format!(
+            "HORCH_LEDGER_DB names /scratch/l.sqlite3, but the state folder is still \
+             {default_state}; set HORCH_STATE_DIR too"
+        );
+        assert_eq!(foreign(&copy), Some(reason.clone()));
+        let named_default_state = copy.clone().with("HORCH_STATE_DIR", &default_state);
+        assert_eq!(foreign(&named_default_state), Some(reason));
+        assert_eq!(foreign(&copy.with("HORCH_STATE_DIR", "/scratch/s")), None);
+        assert_eq!(foreign(&home), None);
+        let named_default_ledger = home
+            .clone()
+            .with("HORCH_LEDGER_DB", &default_ledger.to_string_lossy());
+        assert_eq!(foreign(&named_default_ledger), None);
+        assert_eq!(foreign(&home.with("HORCH_STATE_DIR", "/scratch/s")), None);
     }
 
     #[test]

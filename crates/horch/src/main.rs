@@ -105,6 +105,21 @@ enum LaunchCommand {
         /// complexity-sweep, no AI reviewers. `minimal` adds nothing.
         #[arg(long, value_name = "PROFILE", env = "HORCH_VERIFY")]
         verify: Option<horch_core::taskledger::model::VerifyProfile>,
+        /// Let horch merge the pull request of a run when every merge check
+        /// passes. Off by default: you merge it yourself. WARNING: a merge to
+        /// `main` with a `CHANGELOG.md` line publishes a release.
+        #[arg(long, env = "HORCH_AUTO_MERGE", value_parser = clap::builder::BoolishValueParser::new())]
+        auto_merge: bool,
+        /// How horch merges the pull request of a run. Used only with
+        /// `--auto-merge`.
+        #[arg(
+            long,
+            value_name = "METHOD",
+            env = "HORCH_MERGE_METHOD",
+            value_enum,
+            default_value_t
+        )]
+        merge_method: cmd::recipes::MergeMethod,
     },
 
     /// Launch the fixed 5-pane orchestration workspace: 1 orchestrator (Fable) +
@@ -727,7 +742,17 @@ enum TelemetrySub {
     Url,
     /// Open the telemetry web page in the browser, and start the collector
     /// first when none is live.
-    Open,
+    Open {
+        /// Open the Run Board of this run.
+        #[arg(long, value_name = "SLUG")]
+        run: Option<String>,
+        /// The Run Board mode to open. Needs --run.
+        #[arg(long, value_enum, requires = "run")]
+        mode: Option<cmd::telemetry::RunMode>,
+        /// The Run Board board to open. Needs --run.
+        #[arg(long, value_enum, requires = "run")]
+        board: Option<cmd::telemetry::RunBoard>,
+    },
     /// Run exactly one collector tick, with no HTTP server. Exit 2 when a
     /// live collector holds the lock.
     Collect {
@@ -816,12 +841,12 @@ fn run() -> Result<std::process::ExitCode> {
         cmd::restore::adopt_restored_identity(&mut ctx);
     }
     let remind = cli.command.reminds();
-    let watched = cli.command.watched();
+    let starts_a_quiet_watchdog = cli.command.starts_a_quiet_watchdog();
     let result = cli.command.dispatch(&mut ctx);
     if remind {
         cmd::messaging::remind_pending(&ctx);
     }
-    if watched {
+    if starts_a_quiet_watchdog {
         cmd::taskledger_watch::ensure(&ctx);
     }
     result
@@ -913,21 +938,41 @@ impl Command {
         )
     }
 
-    fn watched(&self) -> bool {
-        !matches!(
-            self,
-            Command::Tool(
-                ToolCommand::Worker { .. }
-                    | ToolCommand::Install { .. }
-                    | ToolCommand::Browser {
-                        command: cmd::browser::BrowserCommand::Supervise { .. }
-                            | cmd::browser::BrowserCommand::RunExclusive { .. }
-                            | cmd::browser::BrowserCommand::Mcp { .. }
-                    }
-            ) | Command::Grid(GridCommand::Ledger {
-                command: cmd::taskledger::LedgerCommand::Watch { .. }
-            })
-        )
+    fn starts_a_quiet_watchdog(&self) -> bool {
+        match self {
+            Command::Grid(GridCommand::Ledger { command }) => command.starts_a_quiet_watchdog(),
+            Command::Tool(ToolCommand::Review(args)) => !args.only_checks(),
+            _ => matches!(
+                self,
+                Command::Launch(
+                    LaunchCommand::Mail { .. }
+                        | LaunchCommand::Fleet { .. }
+                        | LaunchCommand::Orchestration { .. }
+                ) | Command::Messaging(
+                    MessagingCommand::Tell { .. }
+                        | MessagingCommand::Note { .. }
+                        | MessagingCommand::Inbox {
+                            roles: false,
+                            peek: false
+                        }
+                ) | Command::Session(
+                    SessionCommand::Compact { .. }
+                        | SessionCommand::Mode { .. }
+                        | SessionCommand::Done { .. }
+                ) | Command::Project(
+                    ProjectCommand::Spawn { .. }
+                        | ProjectCommand::Worktree {
+                            command: WorktreeSubcommand::New { .. }
+                                | WorktreeSubcommand::Land { .. }
+                                | WorktreeSubcommand::Restore { .. }
+                                | WorktreeSubcommand::Triage {
+                                    action: Some(_),
+                                    ..
+                                }
+                        }
+                ) | Command::Tool(ToolCommand::PaneLaunch { .. } | ToolCommand::Register { .. })
+            ),
+        }
     }
 }
 
@@ -951,6 +996,8 @@ impl LaunchCommand {
                 no_update,
                 resume,
                 verify,
+                auto_merge,
+                merge_method,
             } => done(cmd::recipes::fleet_with(
                 ctx,
                 cwd.as_deref(),
@@ -959,6 +1006,7 @@ impl LaunchCommand {
                     no_update,
                     resume,
                     verify,
+                    auto_merge: auto_merge.then_some(merge_method),
                     respawn: None,
                 },
             )),
@@ -1256,14 +1304,7 @@ fn note_command(ctx: &mut Ctx, text: &str, fact: bool) -> Result<ExitCode> {
     if !fact {
         return cmd::messaging::note(ctx, text);
     }
-    let added =
-        horch_core::project_notes::record(&ctx.paths.state_root, &ctx.paths.project()?, text)?;
-    output::println(if added {
-        "Project fact recorded."
-    } else {
-        "Project fact already recorded."
-    });
-    Ok(ExitCode::SUCCESS)
+    cmd::messaging::note_fact(ctx, text)
 }
 
 fn mode_command(ctx: &mut Ctx, role: String, mode: &str, timeout: Option<u64>) -> Result<ExitCode> {
@@ -1342,7 +1383,9 @@ fn telemetry_command(
         None => T::Run,
         Some(TelemetrySub::Ensure) => T::Ensure,
         Some(TelemetrySub::Url) => T::Url,
-        Some(TelemetrySub::Open) => T::Open,
+        Some(TelemetrySub::Open { run, mode, board }) => {
+            T::Open(run.map(|run| cmd::telemetry::RunScreen { run, mode, board }))
+        }
         Some(TelemetrySub::Collect { once: false }) => anyhow::bail!(
             "`horch telemetry collect` needs --once; the long-running \
              collector is plain `horch telemetry`"
@@ -1778,19 +1821,111 @@ mod tests {
         let inbox_mail = parse(&["horch", "inbox"]);
         assert!(inbox_roles.reminds() && !inbox_mail.reminds());
         assert!(!parse(&["horch", "tile"]).reminds());
-        assert!(!parse(&["horch", "worker", "r"]).watched());
-        assert!(!parse(&["horch", "install"]).watched());
-        assert!(!parse(&["horch", "ledger", "watch"]).watched());
-        assert!(parse(&["horch", "ledger", "path"]).watched());
         let supervise = parse(&["horch", "browser", "supervise"]);
-        assert!(!supervise.reminds() && !supervise.watched());
+        assert!(!supervise.reminds());
         let exclusive = parse(&["horch", "browser", "run-exclusive", "--hold"]);
-        assert!(!exclusive.reminds() && !exclusive.watched());
+        assert!(!exclusive.reminds());
         let mcp = parse(&["horch", "browser", "mcp", "playwright"]);
-        assert!(!mcp.reminds() && !mcp.watched());
+        assert!(!mcp.reminds());
         assert!(parse(&["horch", "done", "x"]).adopts_identity());
         assert!(parse(&["horch", "ledger", "path"]).adopts_identity());
         assert!(!parse(&["horch", "peek", "r"]).adopts_identity());
+    }
+
+    const STARTS_A_WATCHDOG: [&str; 23] = [
+        "mail courier --workspace w1",
+        "fleet",
+        "fleet stop",
+        "orchestration",
+        "tell r hello",
+        "inbox",
+        "note text",
+        "compact r",
+        "mode r plan",
+        "done text",
+        "worktree new n",
+        "worktree land",
+        "worktree restore n",
+        "worktree triage apply f",
+        "spawn opus",
+        "ledger claim",
+        "ledger add --file f --primary opus",
+        "ledger finish",
+        "review f",
+        "review answer q1 text --slug s",
+        "pane-launch --role r --kind fleet-orchestrator",
+        "register r",
+        "ledger auto-spawn resume",
+    ];
+
+    const STARTS_NO_WATCHDOG: [&str; 44] = [
+        "channel serve --agent claude",
+        "update",
+        "inbox --roles",
+        "inbox --peek",
+        "message f",
+        "peek r",
+        "context",
+        "worktree list",
+        "worktree triage",
+        "sessions",
+        "teammates",
+        "cost",
+        "usage",
+        "agent-list",
+        "quota",
+        "route opus",
+        "telemetry",
+        "telemetry ensure",
+        "telemetry url",
+        "telemetry open",
+        "telemetry collect --once",
+        "layout",
+        "tile",
+        "balance",
+        "ledger watch",
+        "ledger status",
+        "ledger facts",
+        "ledger path",
+        "skills",
+        "skills read tdd",
+        "skills search text",
+        "marketplace list",
+        "doctor",
+        "install",
+        "self-update",
+        "review check f",
+        "browser supervise",
+        "browser run-exclusive --hold",
+        "browser mcp playwright",
+        "browser status",
+        "workflow list",
+        "smoke fleet",
+        "worker r",
+        "close-pane p1",
+    ];
+
+    #[test]
+    fn only_a_command_that_changes_the_work_of_a_run_starts_a_quiet_watchdog() {
+        let starts = |line: &str| {
+            let argv = std::iter::once("horch").chain(line.split(' '));
+            let cli = Cli::try_parse_from(argv).unwrap_or_else(|e| panic!("{line}: {e}"));
+            cli.command.starts_a_quiet_watchdog()
+        };
+        for line in STARTS_A_WATCHDOG {
+            assert!(starts(line), "{line}");
+        }
+        for line in STARTS_NO_WATCHDOG {
+            assert!(!starts(line), "{line}");
+        }
+        let judged = [&STARTS_A_WATCHDOG[..], &STARTS_NO_WATCHDOG[..]].concat();
+        for command in Cli::command().get_subcommands() {
+            let name = command.get_name();
+            let is_judged = judged
+                .iter()
+                .any(|line| line.split(' ').next() == Some(name));
+            assert!(is_judged, "{name} is in neither list");
+        }
     }
 
     #[test]

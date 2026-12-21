@@ -156,6 +156,27 @@ impl std::fmt::Display for FleetFlavor {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum MergeMethod {
+    #[default]
+    Squash,
+    Merge,
+    Rebase,
+}
+
+impl MergeMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MergeMethod::Squash => "squash",
+            MergeMethod::Merge => "merge",
+            MergeMethod::Rebase => "rebase",
+        }
+    }
+}
+
+const AUTO_MERGE_ENV: &str = "HORCH_AUTO_MERGE";
+const MERGE_METHOD_ENV: &str = "HORCH_MERGE_METHOD";
+
 fn resolve_cwd(ctx: &RuntimeContext, cwd: Option<&str>) -> Result<String> {
     let dir = match cwd {
         Some(c) => PathBuf::from(c),
@@ -186,7 +207,7 @@ fn pane_command_for(
     kind: PaneKind,
     model: Option<&str>,
     record: Option<PaneRecord<'_>>,
-    verify: Option<VerifyProfile>,
+    options: Option<&FleetOptions>,
 ) -> Result<String> {
     let exe = ctx.bins.exe()?;
     let mut args = vec![
@@ -228,8 +249,12 @@ fn pane_command_for(
     if let Some(ledger) = ledger.as_deref() {
         env.push(("HORCH_LEDGER_DB", ledger));
     }
-    if let Some(verify) = verify {
-        env.push((VERIFY_ENV, verify.as_str()));
+    if let Some(options) = options {
+        env.push((VERIFY_ENV, options.verify().as_str()));
+        if let Some(method) = options.auto_merge {
+            env.push((AUTO_MERGE_ENV, "1"));
+            env.push((MERGE_METHOD_ENV, method.as_str()));
+        }
     }
     if let Some(respawn) = respawn.as_deref() {
         env.push((orchestrator::RESPAWN_ENV, respawn));
@@ -249,6 +274,7 @@ pub struct FleetOptions {
     pub no_update: bool,
     pub resume: Option<String>,
     pub verify: Option<VerifyProfile>,
+    pub auto_merge: Option<MergeMethod>,
     pub respawn: Option<Respawn>,
 }
 
@@ -277,6 +303,19 @@ fn verify_line(profile: VerifyProfile) -> String {
         "Verification: {profile} ({}). Change with --verify full|light|minimal or HORCH_VERIFY.",
         profile.summary()
     )
+}
+
+fn auto_merge_line(method: Option<MergeMethod>) -> String {
+    match method {
+        Some(method) => format!(
+            "Auto-merge: on ({}). horch can merge the pull request of a run when every merge \
+             check passes. WARNING: a merge to main with a CHANGELOG.md line publishes a release.",
+            method.as_str()
+        ),
+        None => "Auto-merge: off. You merge the pull request of a run. Turn it on with \
+                 --auto-merge or HORCH_AUTO_MERGE=1."
+            .to_string(),
+    }
 }
 
 fn warn_about_other_run_steps(ctx: &RuntimeContext, cwd: &str, profile: VerifyProfile) {
@@ -314,6 +353,7 @@ pub fn fleet_with(
 ) -> Result<()> {
     println!("horch {}", super::selfupdate::CURRENT);
     println!("{}", verify_line(options.verify()));
+    println!("{}", auto_merge_line(options.auto_merge));
     super::update::before_fleet(ctx, options.no_update);
     doctor::check(ctx)?;
     let herdr = PaneHost::of(ctx);
@@ -722,7 +762,7 @@ fn start_orchestrator(
                 resume: options.resume.is_some(),
                 respawn: options.respawn.as_ref().map(Respawn::env_value),
             }),
-            Some(options.verify()),
+            Some(options),
         )?,
     )
 }
@@ -810,6 +850,7 @@ pub fn respawn_orchestrator(ctx: &RuntimeContext, respawn: &Respawn) -> Result<(
         no_update: true,
         resume: None,
         verify: VerifyProfile::of_steps(&steps),
+        auto_merge: None,
         respawn: Some(respawn.clone()),
     };
     fleet_with(&project, Some(&respawn.project_root), flavor, &options)
@@ -1053,7 +1094,7 @@ pub fn pane_launch(
         }
     }
     let handoff = respawn_handoff(ctx, mailbox.workspace_id())?;
-    let prompt = briefing_for(kind, &roster, &teammate, role, &handoff)?;
+    let prompt = briefing_for(ctx, kind, &roster, &teammate, role, &handoff)?;
     let exec_rules = exec_rules_for(kind, &roster);
     let (session, workdir) = session_for(&identity, ctx)?;
     let first_message = if identity.resume { "" } else { prompt.as_str() };
@@ -1079,6 +1120,7 @@ pub fn pane_launch(
                 model.or(teammate.model.as_deref()).unwrap_or_default(),
             ),
             briefing_skill: kind.is_fleet().then_some(prompt.as_str()),
+            group_worktrees: None,
         },
     )
 }
@@ -1166,16 +1208,21 @@ fn record_orchestrator_harness(
 }
 
 fn briefing_for(
+    ctx: &RuntimeContext,
     kind: PaneKind,
     roster: &Roster,
     teammate: &Teammate,
     role: &str,
     handoff: &Path,
 ) -> Result<String> {
+    let context = prompts::PromptContext {
+        auto_merge: ctx.settings.auto_merge,
+        ..prompts::PromptContext::default()
+    };
+    let mut briefing = prompts::agent_prompt_with_context(roster, teammate, role, &context)?;
     if !kind.is_fleet() {
-        return prompts::agent_prompt(roster, teammate, role);
+        return Ok(briefing);
     }
-    let mut briefing = prompts::agent_prompt(roster, teammate, role)?;
     if let Some(profile) = verify_from_env()? {
         briefing = format!("{}\n\n{}", briefing.trim_end(), verify_briefing(profile));
     }
@@ -1296,6 +1343,12 @@ fn child_env(
     }
     if let Ok(verify) = std::env::var(VERIFY_ENV) {
         env.push((VERIFY_ENV.into(), verify));
+    }
+    if ctx.settings.auto_merge {
+        env.push((AUTO_MERGE_ENV.into(), "1".into()));
+        if let Some(method) = &ctx.settings.merge_method {
+            env.push((MERGE_METHOD_ENV.into(), method.clone()));
+        }
     }
     if let Some(dir) = teammates_dir {
         env.push(("HORCH_TEAMMATES_DIR".into(), dir.to_string()));
@@ -1620,12 +1673,159 @@ mod tests {
             kind,
             None,
             None,
-            Some(VerifyProfile::Minimal),
+            Some(&FleetOptions {
+                verify: Some(VerifyProfile::Minimal),
+                ..Default::default()
+            }),
         )
         .unwrap();
         assert!(with.contains(&set), "{with}");
         let without = pane_command(&ctx, "orchestrator", kind, None).unwrap();
         assert!(!without.contains("HORCH_VERIFY"), "{without}");
+    }
+
+    fn fleet_auto_merge(argv: &[&str]) -> Result<Option<MergeMethod>, clap::Error> {
+        let argv = [&["horch", "fleet"], argv].concat();
+        let cli = <crate::Cli as clap::Parser>::try_parse_from(argv)?;
+        match cli.command {
+            crate::Command::Launch(crate::LaunchCommand::Fleet {
+                auto_merge,
+                merge_method,
+                ..
+            }) => Ok(auto_merge.then_some(merge_method)),
+            _ => panic!("`horch fleet` parsed as another command"),
+        }
+    }
+
+    fn orchestrator_command(auto_merge: Option<MergeMethod>) -> String {
+        let options = FleetOptions {
+            auto_merge,
+            ..Default::default()
+        };
+        let kind = PaneKind::FleetOrchestrator;
+        pane_command_for(
+            &test_ctx(),
+            "orchestrator",
+            kind,
+            None,
+            None,
+            Some(&options),
+        )
+        .unwrap()
+    }
+
+    fn sets(command: &str, name: &str, value: &str) -> bool {
+        command.contains(&if cfg!(windows) {
+            format!("$env:{name} = '{value}'; ")
+        } else {
+            format!(" '{name}={value}' ")
+        })
+    }
+
+    #[test]
+    fn a_default_fleet_launch_sets_no_auto_merge_variable() {
+        let off = fleet_auto_merge(&[]).unwrap();
+        let command = orchestrator_command(off);
+        assert!(!command.contains("HORCH_AUTO_MERGE"), "{command}");
+        assert!(!command.contains("HORCH_MERGE_METHOD"), "{command}");
+        assert_eq!(
+            fleet_auto_merge(&["--merge-method", "rebase"]).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn an_auto_merge_fleet_launch_sets_the_switch_and_the_method() {
+        for (argv, method) in [
+            (&["--auto-merge"][..], "squash"),
+            (&["--auto-merge", "--merge-method", "merge"], "merge"),
+            (&["--auto-merge", "--merge-method", "rebase"], "rebase"),
+        ] {
+            let command = orchestrator_command(fleet_auto_merge(argv).unwrap());
+            assert!(sets(&command, "HORCH_AUTO_MERGE", "1"), "{command}");
+            assert!(sets(&command, "HORCH_MERGE_METHOD", method), "{command}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_merge_method_is_refused() {
+        let error = fleet_auto_merge(&["--auto-merge", "--merge-method", "octopus"]).unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::InvalidValue);
+    }
+
+    #[test]
+    fn the_orchestrator_agent_gets_the_auto_merge_variables_of_its_pane() {
+        let agent_env = |env: horch_core::runtime::MapEnv| {
+            let mut ctx = RuntimeContext::from_env(&env).unwrap();
+            let mailbox = Mailbox::in_context(&ctx, "w1");
+            let identity = PaneIdentity::default();
+            let mut env = child_env(&mut ctx, &mailbox, ("orchestrator", &identity), None);
+            env.retain(|(name, _)| [AUTO_MERGE_ENV, MERGE_METHOD_ENV].contains(&name.as_str()));
+            env
+        };
+        let pane = || horch_core::runtime::MapEnv::new("/").with("HORCH_MERGE_METHOD", "rebase");
+        assert_eq!(agent_env(pane()), []);
+        assert_eq!(
+            agent_env(pane().with("HORCH_AUTO_MERGE", "1")),
+            [
+                ("HORCH_AUTO_MERGE".to_string(), "1".to_string()),
+                ("HORCH_MERGE_METHOD".to_string(), "rebase".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_orchestrator_briefing_follows_the_auto_merge_variable_of_its_pane() {
+        let briefing = |env: horch_core::runtime::MapEnv| {
+            let ctx = RuntimeContext::from_env(&env).unwrap();
+            let roster = Roster::builtin().unwrap();
+            let teammate = roster.require("orchestrator").unwrap();
+            let kind = PaneKind::FleetOrchestrator;
+            briefing_for(
+                &ctx,
+                kind,
+                &roster,
+                teammate,
+                "orchestrator",
+                Path::new("/h.md"),
+            )
+            .unwrap()
+        };
+        let off = briefing(horch_core::runtime::MapEnv::new("/"));
+        assert!(off.contains("You do not merge it."), "{off}");
+        assert!(!off.contains("horch ledger run merge"), "{off}");
+        let on = briefing(horch_core::runtime::MapEnv::new("/").with("HORCH_AUTO_MERGE", "1"));
+        assert!(!on.contains("You do not merge it."), "{on}");
+        assert!(on.contains("horch ledger run merge"), "{on}");
+    }
+
+    #[test]
+    fn fleet_help_warns_that_a_merge_can_publish_a_release() {
+        let mut cli = <crate::Cli as clap::CommandFactory>::command();
+        let help = cli
+            .find_subcommand_mut("fleet")
+            .unwrap()
+            .render_long_help()
+            .to_string();
+        let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+        for text in [
+            "--auto-merge",
+            "Off by default",
+            "WARNING: a merge to `main` with a `CHANGELOG.md` line publishes a release",
+            "--merge-method <METHOD>",
+            "[default: squash]",
+        ] {
+            assert!(help.contains(text), "{text:?} is not in: {help}");
+        }
+    }
+
+    #[test]
+    fn the_startup_line_names_the_auto_merge_state() {
+        let off = auto_merge_line(None);
+        assert!(off.starts_with("Auto-merge: off."), "{off}");
+        let on = auto_merge_line(Some(MergeMethod::Rebase));
+        assert!(on.starts_with("Auto-merge: on (rebase)."), "{on}");
+        assert!(on.contains("CHANGELOG.md line publishes a release"), "{on}");
     }
 
     #[test]

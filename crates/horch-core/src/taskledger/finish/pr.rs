@@ -4,12 +4,15 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 
+use super::group::Part;
 use super::prnote::{self, PrNote, PrText};
 use super::{land, worktree_of, Ctx, Outcome};
 use crate::taskledger::model::{Actor, EventKind};
 use crate::taskledger::runs;
 use crate::taskledger::store::Store;
+use crate::taskledger::tasks::Task;
 use crate::taskledger::util::{self, About};
+use crate::taskledger::workers::Worker;
 
 fn gh(bin: &Path, dir: &Path, args: &[&str]) -> Result<String> {
     let mut cmd = Command::new(bin);
@@ -76,11 +79,27 @@ struct PrView {
     head: String,
 }
 
-fn landed_commit(store: &Store, cx: &Ctx<'_>, run_branch: &str) -> Result<String> {
-    match worktree_of(store.conn(), &cx.task.task_id)? {
+fn landed_commit(cx: &Ctx<'_>, run_branch: &str) -> Result<String> {
+    match cx.worktree.clone() {
         Some(w) => w.landed_commit.context("the task has not landed"),
         None => cx.tools.git.rev(&cx.root, run_branch),
     }
+}
+
+struct Section<'a> {
+    task: &'a Task,
+    note: PrNote,
+}
+
+fn with_sections(body: &str, cx: &Ctx<'_>, sections: &[Section<'_>]) -> String {
+    sections.iter().fold(body.to_string(), |body, s| {
+        with_section(&body, &s.task.short(), &section_text(cx, s))
+    })
+}
+
+fn shorts<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> String {
+    let shorts: Vec<String> = tasks.into_iter().map(Task::short).collect();
+    shorts.join(", ")
 }
 
 struct Branches {
@@ -108,13 +127,11 @@ fn create_pr(
     cx: &Ctx<'_>,
     run: &runs::Run,
     branches: &Branches,
-    note: &PrNote,
+    sections: &[Section<'_>],
 ) -> Result<i64> {
-    let body = with_section(
-        &note.markdown("##"),
-        &cx.task.short(),
-        &section_text(cx, note),
-    );
+    let notes: Vec<String> = sections.iter().map(|s| s.note.markdown("##")).collect();
+    let summary = notes.first().map_or("", String::as_str);
+    let body = with_sections(summary, cx, sections);
     let title = prnote::public_title(run.title.as_deref().unwrap_or(&cx.task.title));
     let url = gh(
         &cx.tools.gh,
@@ -144,11 +161,16 @@ fn create_pr(
     Ok(n)
 }
 
-fn pr_number(store: &Store, cx: &Ctx<'_>, branches: &Branches, note: &PrNote) -> Result<i64> {
+fn pr_number(
+    store: &Store,
+    cx: &Ctx<'_>,
+    branches: &Branches,
+    sections: &[Section<'_>],
+) -> Result<i64> {
     let run = runs::get(store.conn(), &cx.run.run_id)?;
     match run.pr_number {
         Some(n) => Ok(n),
-        None => create_pr(store, cx, &run, branches, note),
+        None => create_pr(store, cx, &run, branches, sections),
     }
 }
 
@@ -156,11 +178,9 @@ fn sync_pr_body(
     store: &Store,
     cx: &Ctx<'_>,
     branches: &Branches,
-    note: &PrNote,
+    sections: &[Section<'_>],
 ) -> Result<(String, PrView)> {
-    let short = cx.task.short();
-    let section = section_text(cx, note);
-    let n = pr_number(store, cx, branches, note)?.to_string();
+    let n = pr_number(store, cx, branches, sections)?.to_string();
     let n = n.as_str();
     let view: PrView = serde_json::from_str(&gh(
         &cx.tools.gh,
@@ -168,7 +188,7 @@ fn sync_pr_body(
         &["pr", "view", n, "--json", "body,headRefOid"],
     )?)
     .context("reading gh pr view --json body,headRefOid")?;
-    let body = with_section(&view.body, &short, &section);
+    let body = with_sections(&view.body, cx, sections);
     if body != view.body {
         let file = cx.evidence_dir.join(format!("{}-pr-body.md", cx.seq));
         std::fs::write(&file, &body)?;
@@ -178,17 +198,19 @@ fn sync_pr_body(
             &["pr", "edit", n, "--body-file", &file.to_string_lossy()],
         )?;
     }
-    util::event(
-        store.conn(),
-        &About {
-            run: Some(&cx.run.run_id),
-            task: Some(&cx.task.task_id),
-            worker: Some(&cx.worker.worker_id),
-        },
-        Actor::Worker,
-        EventKind::PrUpdated,
-        &format!("PR #{n} has the section of {short}."),
-    )?;
+    for section in sections {
+        util::event(
+            store.conn(),
+            &About {
+                run: Some(&cx.run.run_id),
+                task: Some(&section.task.task_id),
+                worker: Some(&cx.worker.worker_id),
+            },
+            Actor::Worker,
+            EventKind::PrUpdated,
+            &format!("PR #{n} has the section of {}.", section.task.short()),
+        )?;
+    }
     Ok((n.to_string(), view))
 }
 
@@ -331,14 +353,15 @@ pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         ));
     };
     let branches = Branches::of(cx.run)?;
-    let landed = landed_commit(store, cx, &branches.run)?;
+    let landed = landed_commit(cx, &branches.run)?;
     if cx.tools.git.is_ancestor(&cx.root, &landed, &branches.base) {
         return Ok(Outcome::not_applicable(&format!(
             "the task landed no commit that {} lacks, so it needs no pull request",
             branches.base
         )));
     }
-    if !has_own_commit(store, cx, &branches.base, &landed)? {
+    let landed_tasks = landed_tasks(store, cx, &branches.base, &landed)?;
+    if landed_tasks.is_empty() {
         return Ok(Outcome::not_applicable(
             "the task landed no commit of its own, so the PR has no section for it",
         ));
@@ -351,11 +374,81 @@ pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         run_branch: &branches.run,
         landed: &landed,
     };
-    match prnote::load(&cx.tools.evidence_root, &cx.task.task_id)? {
-        None => Ok(no_note(&cx.task.short())),
-        Some(PrText::NoSection(_)) => without_section(store, cx, &heads),
-        Some(PrText::Note(note)) => with_note(store, cx, &branches, &heads, &note),
+    let mut sections = Vec::new();
+    for task in &landed_tasks {
+        match section_note(store, &cx.tools.evidence_root, cx.worker, task)? {
+            Ok(Some(note)) => sections.push(Section { task, note }),
+            Ok(None) => {}
+            Err(refused) => return Ok(refused),
+        }
     }
+    let short = shorts(landed_tasks.iter().copied());
+    if sections.is_empty() {
+        return without_section(store, cx, &heads, &short);
+    }
+    let _lock = land::land_lock(cx)?;
+    let (n, view) = sync_pr_body(store, cx, &branches, &sections)?;
+    verdict(&heads, &view.head, &n, &short, &HeadWait::GITHUB)
+}
+
+fn landed_tasks<'a>(
+    store: &Store,
+    cx: &'a Ctx<'_>,
+    base: &str,
+    landed: &str,
+) -> Result<Vec<&'a Task>> {
+    let Part::Close(members) = &cx.part else {
+        let has_commit = has_own_commit(store, cx, base, landed)?;
+        return Ok(has_commit.then_some(cx.task).into_iter().collect());
+    };
+    let mut changed = store.conn().prepare(
+        "SELECT EXISTS (SELECT 1 FROM task_changed_files WHERE task_id = ?1 AND worker_id = ?2)",
+    )?;
+    let mut tasks = Vec::new();
+    for member in members {
+        if changed.query_row([&member.task.task_id, &member.worker_id], |r| r.get(0))? {
+            tasks.push(&member.task);
+        }
+    }
+    Ok(tasks)
+}
+
+pub(super) fn section_note(
+    store: &Store,
+    evidence_root: &Path,
+    worker: &Worker,
+    task: &Task,
+) -> Result<std::result::Result<Option<PrNote>, Outcome>> {
+    let short = task.short();
+    Ok(match prnote::load(evidence_root, &task.task_id)? {
+        None => Err(no_note(&short)),
+        Some(PrText::NoSection(_)) => {
+            if super::codesweep::waivers(evidence_root, &task.task_id).is_empty() {
+                Ok(None)
+            } else {
+                let why = "a review finding of it is waived, and a reviewer must see that";
+                Err(no_section_refused(&short, why))
+            }
+        }
+        Some(PrText::Note(note)) => match note.check(store.conn(), worker) {
+            Ok(()) => Ok(Some(note)),
+            Err(e) => Err(Outcome::fail(
+                "PR note refused",
+                None,
+                &format!(
+                    "{e:#}. Fix the file, run horch ledger pr-note <file>, then horch ledger finish"
+                ),
+            )),
+        },
+    })
+}
+
+fn no_section_refused(short: &str, why: &str) -> Outcome {
+    Outcome::fail(
+        "no section refused",
+        None,
+        &format!("{short} needs a PR section: {why}. Write a note, run horch ledger pr-note <file>, then horch ledger finish"),
+    )
 }
 
 fn no_note(short: &str) -> Outcome {
@@ -370,45 +463,14 @@ fn no_note(short: &str) -> Outcome {
     )
 }
 
-fn with_note(
-    store: &Store,
-    cx: &Ctx<'_>,
-    branches: &Branches,
-    heads: &Heads<'_>,
-    note: &PrNote,
-) -> Result<Outcome> {
-    if let Err(e) = note.check(store.conn(), cx.worker) {
-        return Ok(Outcome::fail(
-            "PR note refused",
-            None,
-            &format!(
-                "{e:#}. Fix the file, run horch ledger pr-note <file>, then horch ledger finish"
-            ),
-        ));
-    }
-    let _lock = land::land_lock(cx)?;
-    let (n, view) = sync_pr_body(store, cx, branches, note)?;
-    verdict(heads, &view.head, &n, &cx.task.short(), &HeadWait::GITHUB)
-}
-
-fn without_section(store: &Store, cx: &Ctx<'_>, heads: &Heads<'_>) -> Result<Outcome> {
-    let short = cx.task.short();
-    let refuse = |why: &str| {
-        Ok(Outcome::fail(
-            "no section refused",
-            None,
-            &format!("{short} needs a PR section: {why}. Write a note, run horch ledger pr-note <file>, then horch ledger finish"),
-        ))
-    };
-    if !super::codesweep::waivers(&cx.tools.evidence_root, &cx.task.task_id).is_empty() {
-        return refuse("a review finding of it is waived, and a reviewer must see that");
-    }
+fn without_section(store: &Store, cx: &Ctx<'_>, heads: &Heads<'_>, short: &str) -> Result<Outcome> {
     let Some(n) = runs::get(store.conn(), &cx.run.run_id)?.pr_number else {
-        return refuse("the run has no pull request yet, so no earlier task describes the change");
+        let why = "the run has no pull request yet, so no earlier task describes the change";
+        return Ok(no_section_refused(short, why));
     };
     let n = n.to_string();
     let head = heads.pr_head(&n)?;
-    verdict(heads, &head, &n, &short, &HeadWait::GITHUB)
+    verdict(heads, &head, &n, short, &HeadWait::GITHUB)
 }
 
 pub fn pr_check(
@@ -513,12 +575,11 @@ fn has_own_commit(store: &Store, cx: &Ctx<'_>, base: &str, landed: &str) -> Resu
     Ok(!git.run(&cx.root, &args)?.trim().is_empty())
 }
 
-fn with_waivers(cx: &Ctx<'_>, note: &PrNote) -> PrNote {
-    let mut lines: Vec<String> =
-        super::codesweep::waivers(&cx.tools.evidence_root, &cx.task.task_id)
-            .iter()
-            .map(|w| format!("- Review finding {} is waived: {}", w.id, w.reason))
-            .collect();
+fn with_waivers(cx: &Ctx<'_>, Section { task, note }: &Section<'_>) -> PrNote {
+    let mut lines: Vec<String> = super::codesweep::waivers(&cx.tools.evidence_root, &task.task_id)
+        .iter()
+        .map(|w| format!("- Review finding {} is waived: {}", w.id, w.reason))
+        .collect();
     if lines.is_empty() {
         return note.clone();
     }
@@ -531,13 +592,13 @@ fn with_waivers(cx: &Ctx<'_>, note: &PrNote) -> PrNote {
     }
 }
 
-fn section_text(cx: &Ctx<'_>, note: &PrNote) -> String {
+fn section_text(cx: &Ctx<'_>, section: &Section<'_>) -> String {
     let mut s = format!(
         "### {}\n\n{}\n",
-        prnote::public_title(&cx.task.title),
-        with_waivers(cx, note).markdown("####")
+        prnote::public_title(&section.task.title),
+        with_waivers(cx, section).markdown("####")
     );
-    if let Some(url) = &cx.task.issue_url {
+    if let Some(url) = &section.task.issue_url {
         if let Some(n) = url
             .rsplit('/')
             .next()

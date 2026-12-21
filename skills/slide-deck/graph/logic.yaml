@@ -1,0 +1,129 @@
+schema_version: 1
+skill: slide-deck
+source_digest: "sha256:1af8fc73c10862c03a24260a66d1f8fdae94292e58591e15d2a0304ba942d0f0"
+kind: workflow
+category: design
+intent: >-
+  Plan and write a persuasive presentation as 1 self-contained HTML file that
+  works offline: pick a deck structure by goal, set the slide count, write each
+  slide with a copy formula and a layout, draw number series as inline SVG
+  charts, and check the file for remote addresses before the report. Argument
+  words are only a topic and a count, never a path, and every question goes to
+  the orchestrator with a recommended answer.
+triggers:
+  - phrase: "persuasive pitch or sales slide deck as one offline HTML file"
+    when: "the task asks for a deck, slides or a presentation"
+    depth: 0
+    source: {file: SKILL.md, section: "Slide deck"}
+  - phrase: "choose a deck structure and slide order for a goal"
+    when: "the task asks which structure or slide order fits a pitch, demo or update"
+    depth: 0
+    source: {file: SKILL.md, section: "2. Plan"}
+  - phrase: "slides that chart business numbers"
+    when: "the deck must show number series as charts"
+    depth: 0
+    source: {file: SKILL.md, section: "4. Build the file"}
+  - phrase: "create topic with a slide count"
+    when: "the skill is called with create, a topic and an optional count"
+    depth: 1
+    source: {file: SKILL.md, section: "1. Read the arguments"}
+  - phrase: "argument text looks like a file path"
+    when: "an argument holds ../ or a path"
+    depth: 1
+    source: {file: SKILL.md, section: "1. Read the arguments"}
+  - phrase: "no one answers a question"
+    when: "a step asks the user and no reply comes"
+    depth: 1
+    source: {file: SKILL.md, section: "Slide deck"}
+  - phrase: "punchier slide headline or copy formula"
+    when: "a slide needs a headline shape or a copy formula"
+    depth: 2
+    source: {file: references/copy.md, section: ["The 5 core formulas", "Headline shapes"]}
+  - phrase: "contrast arc deck that swings between now and possible"
+    when: "the plan uses the contrast arc"
+    depth: 2
+    source: {file: references/structures.md, section: "Contrast arc"}
+  - phrase: "no figures for a chart"
+    when: "a chart slide has no numbers from the user"
+    depth: 2
+    source: {file: references/charts.md, section: "No numbers available"}
+  - phrase: "background picture on a slide"
+    when: "the user supplies a picture for a slide"
+    depth: 2
+    source: {file: references/layouts.md, section: "Background pictures"}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["the deck sets colors, fonts or layout"]
+    reason: "ui-taste holds the house rules on look; SKILL.md says ui-taste and the project's rules win."
+  - type: composes_with
+    target: brand-identity
+    when: ["the deck must follow brand colors or fonts"]
+    reason: "brand-identity supplies the brand inputs that step 4 sets in :root."
+  - type: similar_to
+    target: one-page-design
+    reason: "both make 1 self-contained HTML file for a meeting; one-page-design makes a printable sheet, slide-deck makes a deck."
+  - type: similar_to
+    target: book-made-to-stick
+    reason: "both shape a message so it is remembered; slide-deck applies copy formulas per slide."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Read the arguments and plan the deck."
+    entry_conditions: ["a deck request arrives"]
+    exit_conditions: ["the structure, the slide count and each slide's role, formula and layout are known"]
+    steps:
+      - id: read-arguments
+        when: "the skill starts"
+        do: "Take the topic and an optional positive whole slide count from the words; never treat a word as a path; with no topic ask once, and with no answer write no file."
+        check: "the topic and the count, or the reason the count was ignored, are noted"
+        source: {file: SKILL.md, section: "1. Read the arguments"}
+      - id: plan-deck
+        when: "the topic is known"
+        do: "Infer audience and goal, pick the structure by goal, set the slide count, order the slides, and note role, emotion, formula and layout per slide with pattern breaks near 1/3 and 2/3."
+        check: "the plan lists every slide and ends with a clear next action"
+        needs: [read-arguments]
+        source: {file: SKILL.md, section: "2. Plan"}
+  - id: act
+    type: ACT
+    goal: "Write the copy and build the HTML file."
+    entry_conditions: ["the plan exists"]
+    exit_conditions: ["the deck file is written"]
+    steps:
+      - id: write-copy
+        when: "the plan exists"
+        do: "Write each slide with the formula of its role, 1 idea per slide, only facts the user gave, and mark missing figures as placeholders."
+        check: "every slide has copy and no invented figure"
+        needs: [plan-deck]
+        source: {file: SKILL.md, section: "3. Write the copy"}
+      - id: build-file
+        when: "the copy is written"
+        do: "Copy the template, set brand tokens or keep the defaults, add 1 section per slide with layout snippets and template animations, draw charts as inline SVG, use only supplied pictures, and write the file."
+        check: "the file exists at the named path or <topic>-deck.html"
+        needs: [write-copy]
+        source: {file: SKILL.md, section: "4. Build the file"}
+  - id: verify
+    type: VERIFY
+    goal: "Check the written deck."
+    entry_conditions: ["the deck file is written"]
+    exit_conditions: ["every check holds"]
+    steps:
+      - id: check-deck
+        when: "the file is written"
+        do: "Read the file and confirm the slide count, no remote address, link, import or script src, only defined animation classes, and an unchanged progress bar, nav and script."
+        check: "each item of step 5 holds"
+        needs: [build-file]
+        source: {file: SKILL.md, section: "5. Check before you report"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the deck."
+    entry_conditions: ["the checks hold"]
+    exit_conditions: ["the report is delivered"]
+    steps:
+      - id: report
+        when: "the checks hold"
+        do: "Report the file path, the structure, the slide count and any warning: count ignored or stretched, placeholder data, missing picture, or an assumed audience."
+        check: "the report names the path and every warning"
+        needs: [check-deck]
+        source: {file: SKILL.md, section: "6. Report"}
+findings: []

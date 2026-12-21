@@ -8,11 +8,17 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 
 - `src/main.rs`, `src/bootstrap.rs` (the one read of the process environment), `src/exit.rs` (exit codes), `src/output.rs` (stdout without a panic on a closed pipe)
 - `src/cmd/`: 1 file or folder per command group. `docs/architecture.md` has the table
+- `src/cmd/taskledger/`: `horch ledger`, 1 file per command group (`mod.rs` the list and dispatch, `run_cmd.rs`, `queue_cmd.rs`, `map_cmd.rs`, `group_cmd.rs`, `claim_cmd.rs`, `finish_cmd.rs`, `read_cmd.rs`, `autospawn_cmd.rs`). `src/cmd/taskledger_*.rs` hold `facts`, `claim`, `broker`, `finish`, `spawn`, `wake`, `watch` and `complexity`. The commands `facts` and `auto-spawn status` read a run (`resolve_run`). The commands `auto-spawn pause`, `auto-spawn resume` and `run merge` change a run (`run_to_change`), as `rb_f03_every_ledger_command_says_whether_it_writes_and_claims` lists
+- `src/cmd/taskledger/map_cmd.rs`: `add-map` and `add-map --dry-run [--json]`. The dry run opens the ledger read-only, queues nothing, and exits 1 on a format problem and never on god-file evidence. `--json` prints `schema_version`, `map_path`, `problems`, `shortlists` and `report`
+- `src/cmd/taskledger/group_cmd.rs`: `task-own add` and `group land`, which only the orchestrator runs and which change a run, and the shared-worktree part of the claim. The rules are in `horch_core::taskledger::group` and `finish::group`
 - `src/cmd/telemetry/`: `horch telemetry`, the collector loop and the HTTP/1.1 server on `127.0.0.1` (`server/http.rs`: 1 thread per connection, at most 64 connections, 30 s for each request head and body, a strict parser; the rules are in ADR 0201)
+- `src/cmd/telemetry/server/runs.rs`: the read-only `GET /api/runs` routes of the Run Board. `server/runs_file.rs` serves a file that the run names over `GET /api/runs/<slug>/file`, and refuses transcripts, prompts and pane screens
+- `ui/views/runs/` and `ui/runs.css`: the `Runs` view of the page. `lanes.js` draws the Triage lanes `By worktree` and `By resource` (`lanes=worktree|resource` in the URL, else `default_lanes_mode` of the board). `checkin.js` draws the `G-<group>` badge with the number of workers in the shared worktree
 - `src/cmd/review/server.rs`: the review page HTTP server on `127.0.0.1`. It reuses `server/http.rs` and `server/security.rs` of the telemetry server, and adds the `X-Horch-Review: 1` header check on every `POST`
 - `ui/`: the telemetry web page, in plain ES modules and CSS with no build step
 - `review-ui/`: the review page, in plain ES modules and CSS with no build step
 - `ui-tests/`: the `node --test` suites of the page's modules, 1 `<module>.test.mjs` per area
+- `ui-tests/fixtures/run-board/`: the real JSON of each Run Board route. `crates/horch-core/tests/run_board/ui_fixture.rs` writes it with `HORCH_BLESS=1` and fails when a route sends other JSON. A `Runs` view test renders from it and calls `assertCleanRender` of `ui-tests/runs-real-shape.test.mjs`
 - `tests/`: integration tests that run the real binary, and `tests/oracles/` for `horch skills` and `horch sessions` output
 - The domain logic belongs to `crates/horch-core`. Keep this crate thin
 
@@ -25,6 +31,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - Every entry in `src/cmd/` needs a row in `docs/architecture.md`. `every_cli_file_has_a_row_in_the_architecture_doc` fails without one, and it fails on any other file in that folder
 - Every file in `ui/` except `index.html` must be a `.js` or `.css` file in the asset table of `src/cmd/telemetry/server/assets.rs`. `ui_assets_serve_every_file` fails on any other file
 - Every file in `review-ui/` except `index.html` must be a `.js` or `.css` file in the asset table of `src/cmd/review/assets.rs`. `rev_ui_assets_serve_every_file` fails on any other file
+- Only a command that changes the work of a run starts the watchdog (`Command::starts_a_quiet_watchdog` in `src/main.rs`). A long-lived reader such as the telemetry server never does. A new command goes in 1 of the 2 lists of `only_a_command_that_changes_the_work_of_a_run_starts_a_quiet_watchdog` ([ADR 0236](../../docs/adr/0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md))
 - The telemetry server calls a pane host only in `src/cmd/telemetry/server/agents.rs`: read-only pane lists for `GET /api/agents`, and 1 `agent_focus` per `POST /api/focus` ([ADR 0210](../../docs/adr/0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md)). No tick moves focus
 - `ui/` has no build step and no package manager. The files are embedded with `include_bytes!`
 - `horch spawn` validates before it touches herdr ([ADR 0152](../../docs/adr/0152-horch-spawn-validates-before-it-touches-herdr.md))
@@ -41,18 +48,20 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - To add a command, follow `docs/recipes/add-command.md`
 - `docs/command-flow.md` shows each command as a diagram, and which commands need herdr, a fleet or model money
 - The spec of the web page and its HTTP API is `docs/specs/telemetry-ui.md`
-- The Skill Graph view (`ui/views/skill-graph.js`) reads `GET /api/skill-graph/*` from the same server. It joins the graph of `horch_core::skill_graph` with the `skill_loads` that the collector tails from `skill-loads-*.jsonl` and the `skill_steps` rows of the task ledger. It renders with no sessions
+- The Skill Graph view (`ui/views/skill-graph.js`) reads `GET /api/skill-graph/*` from the same server. It joins the graph of `horch_core::skill_graph` with the `skill_loads` that the collector tails from `skill-loads-*.jsonl` and the `skill_steps` rows of the task ledger. The skill and teammate routes also answer `searches`: how many recorded searches offered the item (`offered`) and how many of those offers a load or a spawn followed (`followed`). It renders with no sessions
 - `horch skills graph check`, `graph gaps` and `search` (in `src/cmd/skillscmd.rs`) only print what `skill_graph` returns. `horch skills read <id>` appends the step map and records 1 skill load; `--raw` and a named file print exact bytes
 
 ## Verification
 
 - `cargo test -p horch --test all <file>::` for the command you changed
+- `cargo test -p horch --test all -- parallel_map_cli:: shared_worktree_cli::` after you change `map_cmd.rs` or `group_cmd.rs`
 - `cargo test -p horch-core --test all architecture_doc::` after you add or rename a file in `src/cmd/`
 - `cargo test -p horch ui_assets_serve_every_file` after you change `ui/`
 - `cargo test -p horch --bin horch cmd::review::` after you change `src/cmd/review/` or `review-ui/`. The `cmd` modules are in the bin target, so `--lib` runs none of their tests
 - Web page end to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test all -- telemetry_ui_api:: telemetry_ui_security::`
 - `cargo clippy -p horch --bins --release -- -D warnings`: `just install` builds release
-- `node --test crates/horch/ui-tests/*.test.mjs` after you change `ui/`. The gate runs it through `scripts/script-tests.sh`
+- `node --test crates/horch/ui-tests/*.test.mjs` after you change `ui/`. The gate runs it through `scripts/script-tests.sh`. The `Runs` view has `ui-tests/runs-*.test.mjs`
+- Run Board API end to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test all run_board_api::`
 
 ## Child KEYS Index
 

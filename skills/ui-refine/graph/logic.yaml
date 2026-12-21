@@ -1,0 +1,205 @@
+schema_version: 1
+skill: ui-refine
+source_digest: "sha256:c1444458faad10cd30921c9e87b23ba1427e8352df81a97bb420cbb166018a62"
+kind: workflow
+category: design
+intent: >-
+  Act as the design lead of a web or native project through named sub-commands:
+  plan a surface (shape), write PRODUCT.md (init) and DESIGN.md (document),
+  build new work with a chosen direction, score a usability critique over 10
+  heuristics or a technical audit over 5 areas with saved history, polish
+  against design-system drift, and make one-concern refinements (bolder,
+  quieter, distill, typeset, layout, colorize, animate, delight, overdrive,
+  onboard, harden, clarify, adapt, optimize, extract). It classifies each
+  surface as Persuade, Operate, Read or Experience, and every question goes to
+  the orchestrator with a recommended answer.
+triggers:
+  - phrase: "scoped visual refinement such as bolder, quieter, typeset or colorize"
+    when: "the task names one target and one concern to improve"
+    depth: 0
+    source: {file: SKILL.md, section: "4. Sub-commands"}
+  - phrase: "write a PRODUCT.md product facts file for later agents"
+    when: "the project has no PRODUCT.md, or it is stale"
+    depth: 0
+    source: {file: SKILL.md, section: "4. Sub-commands"}
+  - phrase: "usability heuristic critique with a score and saved trend"
+    when: "the task asks for a scored design or usability review"
+    depth: 0
+    source: {file: SKILL.md, section: "4. Sub-commands"}
+  - phrase: "technical UI audit scored over accessibility, performance, theming and responsiveness"
+    when: "the task asks for an audit that documents issues and fixes nothing"
+    depth: 0
+    source: {file: SKILL.md, section: "4. Sub-commands"}
+  - phrase: "bare call with no sub-command"
+    when: "the skill is invoked with no argument"
+    depth: 1
+    source: {file: SKILL.md, section: "2. Bare call, questions and routing"}
+  - phrase: "surface mode Persuade, Operate, Read or Experience"
+    when: "design work starts on a surface"
+    depth: 1
+    source: {file: SKILL.md, section: "3. How ambitious to be"}
+  - phrase: "PRODUCT.md names ios, android or adaptive"
+    when: "the project platform is native"
+    depth: 1
+    source: {file: SKILL.md, section: "1. Before any work"}
+  - phrase: "no one answers a question"
+    when: "a step asks the user and no reply comes"
+    depth: 1
+    source: {file: SKILL.md, section: "1. Before any work"}
+  - phrase: "live in-browser variants requested"
+    when: "the user asks for live variant mode"
+    depth: 1
+    source: {file: SKILL.md, section: "6. Features this version does not have"}
+  - phrase: "DESIGN.md already exists when document runs"
+    when: "document finds an existing DESIGN.md"
+    depth: 2
+    source: {file: references/project-files.md, section: "When DESIGN.md exists"}
+  - phrase: "headless init with nobody to answer"
+    when: "init runs and no answers arrive"
+    depth: 2
+    source: {file: references/project-files.md, section: "Headless run"}
+  - phrase: "heuristic not applicable on a Persuade or Experience surface"
+    when: "a heuristic does not fit the surface"
+    depth: 2
+    source: {file: references/reviews.md, section: "critique"}
+  - phrase: "right-to-left page in an audit"
+    when: "the audited page declares dir rtl"
+    depth: 2
+    source: {file: references/reviews.md, section: "audit"}
+  - phrase: "saved critique backlog for polish"
+    when: "polish runs on a target with a saved critique"
+    depth: 2
+    source: {file: references/reviews.md, section: ["Saved history", "polish"]}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["any UI edit meets the quality floor and the avoid list"]
+    reason: "ui-taste holds the house rules on look; SKILL.md says ui-taste wins where the quality floor differs."
+  - type: similar_to
+    target: ui-redesign
+    reason: "both refine an existing UI; ui-redesign runs a staged redesign with before/after proof, ui-refine makes one-concern changes by sub-command."
+  - type: composes_with
+    target: design-system
+    when: ["document writes DESIGN.md or extract adds shared tokens"]
+    reason: "design-system covers building the token system that DESIGN.md records."
+  - type: similar_to
+    target: book-ux-heuristics
+    reason: "the critique scores the same 10 usability heuristics."
+  - type: similar_to
+    target: web-accessibility-audit
+    reason: "the audit scores accessibility as 1 of its 5 areas; web-accessibility-audit goes deeper."
+  - type: similar_to
+    target: apple-hig-guide
+    reason: "references/native.md covers iOS audit and adapt rules in brief."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Load the project facts and pick the sub-command."
+    entry_conditions: ["a design request or a bare call arrives"]
+    exit_conditions: ["the sub-command and the surface mode are known"]
+    steps:
+      - id: read-context
+        when: "the task starts"
+        do: "Read PRODUCT.md and DESIGN.md if they exist, the target source files, and only the reference of the chosen sub-command; read references/native.md for ios, android or adaptive."
+        check: "the files read are named in the notes"
+        source: {file: SKILL.md, section: "1. Before any work"}
+      - id: route
+        when: "the context is read"
+        do: "Follow the named sub-command; for a bare call offer 2 or 3 picks and the menu; ask once when 2 fit; send questions to the orchestrator with a recommendation and act on it when no reply comes."
+        check: "one sub-command or new work or a scoped refinement is chosen"
+        needs: [read-context]
+        source: {file: SKILL.md, section: "2. Bare call, questions and routing"}
+      - id: classify-surface
+        when: "a sub-command will change or judge a surface"
+        do: "Classify the surface as Persuade, Operate, Read or Experience and set refinement, redesign or new-work limits."
+        check: "the mode and its limits are written"
+        needs: [route]
+        source: {file: SKILL.md, section: "3. How ambitious to be"}
+  - id: act
+    type: ACT
+    goal: "Run the chosen sub-command."
+    entry_conditions: ["the sub-command is chosen"]
+    exit_conditions: ["the sub-command output exists"]
+    steps:
+      - id: shape-brief
+        when: "the sub-command is shape"
+        do: "Ask question batches, write the compact brief, show it, and save it under .ui-refine/briefs/; write no code."
+        check: "the brief has job, outcome, direction, scope, states, interaction and open constraints"
+        needs: [classify-surface]
+        optional: true
+        source: {file: references/build.md, section: "shape: plan a surface, write no code"}
+      - id: write-product-md
+        when: "the sub-command is init, or new work starts and PRODUCT.md is missing"
+        do: "Scan the repo, interview in up to 3 rounds, and write confirmed facts in the PRODUCT.md format; mark inferred facts in a headless run."
+        check: "PRODUCT.md follows the section order and holds no visual decision"
+        needs: [route]
+        optional: true
+        source: {file: references/project-files.md, section: ["init (alias teach): write PRODUCT.md", "PRODUCT.md format"]}
+      - id: write-design-md
+        when: "the sub-command is document"
+        do: "Collect real tokens in priority order and write DESIGN.md frontmatter and the 8 fixed sections; on an existing file offer refresh, overwrite or merge, and merge when no answer comes."
+        check: "every token in DESIGN.md exists in the code"
+        needs: [route]
+        optional: true
+        source: {file: references/project-files.md, section: ["document: write DESIGN.md from the code", "DESIGN.md format"]}
+      - id: build-new-work
+        when: "the request is new work on a fresh surface or a fresh visual world"
+        do: "Ask 2 or 3 mode questions, propose different structures, pick a color strategy and light or dark from the scene of use, record the brief, then build to the floor."
+        check: "the surface brief exists and the build meets references/quality-floor.md"
+        needs: [classify-surface]
+        optional: true
+        source: {file: references/build.md, section: "New work: a fresh screen or a fresh visual world"}
+      - id: refine-target
+        when: "the sub-command is a scoped improvement or extract"
+        do: "Change only the named target in the vocabulary of the current system, keep content and behavior, meet the floor, and hand off to polish."
+        check: "nothing outside the target changed and no new token was added without approval"
+        needs: [classify-surface]
+        optional: true
+        source: {file: references/refinements.md, section: ["Intensity", "Visual craft", "Motion and character", "Robustness and clarity", "Consolidation"]}
+      - id: critique
+        when: "the sub-command is critique"
+        do: "Pick one stable target, apply the ignore list, score the 10 heuristics 0-4 with n/a rules, then run the evidence pass, and write the report layout."
+        check: "the report holds the score table, band, priority issues with ids and sub-commands, and run notes"
+        needs: [classify-surface]
+        optional: true
+        source: {file: references/reviews.md, section: ["critique", "Critique report layout", "Rating bands"]}
+      - id: audit
+        when: "the sub-command is audit"
+        do: "Score implementation, responsiveness, theming, performance and accessibility 0-4, list every issue with severity and fix sub-command; use native checks on native projects."
+        check: "the total out of 20, the band and the ranked actions ending in polish are present"
+        needs: [route]
+        optional: true
+        source: {file: references/reviews.md, section: ["audit", "Audit report layout"]}
+      - id: polish
+        when: "the sub-command is polish"
+        do: "Read DESIGN.md, classify each drift, read a current saved critique, and fix in the priority order."
+        check: "each cleared priority issue is marked fixed in the saved record"
+        needs: [route]
+        optional: true
+        source: {file: references/reviews.md, section: "polish"}
+  - id: verify
+    type: VERIFY
+    goal: "Check the rendered result."
+    entry_conditions: ["a sub-command changed or judged a surface"]
+    exit_conditions: ["the rendered checks ran, or their absence is stated"]
+    steps:
+      - id: check-rendered
+        when: "a surface was changed or reviewed"
+        do: "Capture desktop and phone widths with the browser tool and check contrast, overflow, states and console errors; with no browser, use screenshot fixtures or say no rendered check ran."
+        check: "the report names the widths checked or the checks that did not run"
+        needs: [route]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "5. Checking rendered output"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Deliver and save the result."
+    entry_conditions: ["the sub-command output exists"]
+    exit_conditions: ["the report is delivered and saved where it applies"]
+    steps:
+      - id: deliver-and-save
+        when: "the output exists"
+        do: "Give the report first, then save critiques, audits and briefs under .ui-refine/ with the score record, fingerprint, statuses and trend."
+        check: "the saved record matches the delivered report"
+        needs: [check-rendered]
+        source: {file: references/reviews.md, section: "Saved history"}
+findings: []

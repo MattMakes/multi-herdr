@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T15:30:00Z",
+  "run": {
+    "run_id": "run-id-run-board-demo",
+    "slug": "run-board-demo",
+    "title": null,
+    "status": "active",
+    "branch": "fleet/run-board-demo",
+    "workspace_id": "ws-demo",
+    "started_at": "2026-12-01T10:00:00Z",
+    "ended_at": null
+  },
+  "id": "0",
+  "tasks": [
+    "00000002-0000-4000-8000-000000000006",
+    "00000002-0000-4000-8000-000000000007",
+    "00000002-0000-4000-8000-000000000008"
+  ],
+  "items": [
+    {
+      "id": "T-6",
+      "count": null,
+      "title": "Wire the CLI"
+    },
+    {
+      "id": "T-7",
+      "count": null,
+      "title": "Wire the server"
+    },
+    {
+      "id": "T-8",
+      "count": null,
+      "title": "Wire the page"
+    }
+  ],
+  "links": [
+    {
+      "wait_s": 13800,
+      "shared": [
+        "src/core.rs"
+      ]
+    },
+    {
+      "wait_s": 15600,
+      "shared": [
+        "src/core.rs"
+      ]
+    }
+  ],
+  "total_wait_s": 29400,
+  "shared": [
+    "src/core.rs"
+  ]
+}

@@ -2,7 +2,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use horch_core::taskledger::model::{
-    FindingStatus, RunStatus, SkillStepStatus, StepStatus, TaskStatus, WorkerStatus, WorktreeStatus,
+    CompactionOutcome, FindingStatus, MergeOutcome, RunActivityState, RunFileKind, RunStatus,
+    SearchFollowVia, SearchHitClass, SearchKind, SearchSource, SkillStepStatus, SpawnRefusalReason,
+    StepStatus, TaskStatus, TaskWaitReason, WorkerStatus, WorktreeStatus,
 };
 
 const DEFINING: &[&str] = &["model.rs", "schema.rs"];
@@ -16,6 +18,16 @@ fn status_words() -> BTreeSet<&'static str> {
     words.extend(StepStatus::ALL.iter().map(|s| s.as_str()));
     words.extend(FindingStatus::ALL.iter().map(|s| s.as_str()));
     words.extend(SkillStepStatus::ALL.iter().map(|s| s.as_str()));
+    words.extend(RunFileKind::ALL.iter().map(|s| s.as_str()));
+    words.extend(TaskWaitReason::ALL.iter().map(|s| s.as_str()));
+    words.extend(SpawnRefusalReason::ALL.iter().map(|s| s.as_str()));
+    words.extend(RunActivityState::ALL.iter().map(|s| s.as_str()));
+    words.extend(CompactionOutcome::ALL.iter().map(|s| s.as_str()));
+    words.extend(MergeOutcome::ALL.iter().map(|s| s.as_str()));
+    words.extend(SearchKind::ALL.iter().map(|s| s.as_str()));
+    words.extend(SearchSource::ALL.iter().map(|s| s.as_str()));
+    words.extend(SearchHitClass::ALL.iter().map(|s| s.as_str()));
+    words.extend(SearchFollowVia::ALL.iter().map(|s| s.as_str()));
     words
 }
 
@@ -72,7 +84,9 @@ fn no_status_literal_in_ledger_sql() {
     for entry in std::fs::read_dir(&cmd).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name.starts_with("taskledger") || name == "compact.rs" {
+        if name.starts_with("taskledger") && path.is_dir() {
+            rust_files(&path, &mut files);
+        } else if name.starts_with("taskledger") || name == "compact.rs" {
             files.push(path);
         }
     }

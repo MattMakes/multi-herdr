@@ -96,7 +96,8 @@ The root owns what no child doc covers:
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
 - `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate` and `/validate-skill`
 - `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`
-- `README.md` (user guide), `GLOSSARY.md` (terms), `CHANGELOG.md`, `ai_docs/` (design notes and reports)
+- `changelog.d/`: 1 fragment file `<kebab-slug>.md` per operator-visible change. `scripts/release-prepare.sh` joins the fragments into `CHANGELOG.md` at release. Rules: `changelog.d/README.md`
+- `README.md` (user guide), `GLOSSARY.md` (terms), `CHANGELOG.md` (release history, written by `scripts/release-prepare.sh`), `ai_docs/` (design notes and reports)
 
 ## Local Contracts
 
@@ -138,7 +139,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - Use the recipes in `docs/recipes/` to add a harness, a skill, a teammate or a command
 - Use the terms of `GLOSSARY.md`, and not the words an entry lists under "Avoid"
 - While you work, run only the tests you touch: `cargo test -p <crate> --test all <file>::` in `horch`, `horch-core` and `horch-e2e`, which build their integration tests as 1 target, and `cargo test -p <crate> --test <file>` elsewhere. Run the full gate once, before you report ready
-- A user-visible change gets a line in `CHANGELOG.md`. `auto-release.yml` runs on every push to `main`. Use `/push-pr` to open a pull request and `/release` to follow a release
+- A user-visible change adds 1 fragment file `changelog.d/<kebab-slug>.md`. Never edit `## Unreleased` in `CHANGELOG.md`: `scripts/check-changelog-fragments.sh` fails when it is not empty. `auto-release.yml` runs on every push to `main`. Use `/push-pr` to open a pull request and `/release` to follow a release
 - Set `HORCH_BLESS=1` only when the plan says an oracle changes. The rules are in `crates/horch-core/tests/AGENTS.md`
 
 ## Verification

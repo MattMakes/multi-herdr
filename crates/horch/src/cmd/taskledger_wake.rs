@@ -323,6 +323,7 @@ pub fn gate_ready_wake(ctx: &RuntimeContext, store: &Store, run: &Run) {
 }
 
 pub fn after_done(ctx: &RuntimeContext, store: &Store, run: &Run) {
+    super::taskledger_watch::reconcile_run(ctx, store, &run.run_id);
     gate_ready_wake(ctx, store, run);
     if wake_as(ctx, store, run, |tx| settled_wake(tx, run)) != Written::Nothing {
         return;
@@ -538,6 +539,9 @@ fn startable_wake(conn: &Connection, run: &Run) -> anyhow::Result<Option<Wake>> 
 }
 
 fn spawn_advice(conn: &Connection, run: &Run) -> Option<(String, String)> {
+    if !run.auto_spawn_paused {
+        return None;
+    }
     let plan = tasks::plan_workers(conn, &run.run_id).ok()?;
     let spawn: Vec<String> = plan
         .iter()
@@ -668,9 +672,12 @@ pub fn after_reap(
         .unwrap_or(&report.stop.worker_id);
     let worker_id = report.stop.worker_id.as_str();
     let persona = report.persona.as_deref().unwrap_or("the same persona");
-    let reaped = format!(
-        "NOTE: {who} was reaped and its task is queued again. Spawn: horch spawn {persona} --replaces {worker_id}"
-    );
+    let next = if run.auto_spawn_paused {
+        format!("Spawn: horch spawn {persona} --replaces {worker_id}")
+    } else {
+        "horch spawns its next worker.".to_string()
+    };
+    let reaped = format!("NOTE: {who} was reaped and its task is queued again. {next}");
     wake_as(ctx, store, run, |tx| {
         if let Some(wake) = held_question(tx, worker_id) {
             return Ok(Some(wake));
@@ -817,6 +824,7 @@ mod trf_21_tests {
 
     use horch_core::messaging::mail::Mail;
     use horch_core::runtime::MapEnv;
+    use horch_core::taskledger::auto_spawn;
     use horch_core::taskledger::orchestrator;
     use horch_core::taskledger::runs::NewRun;
     use horch_core::taskledger::tasks::NewTask;
@@ -1361,6 +1369,11 @@ mod trf_21_tests {
         let (_dir, ctx, mut store, run) = world();
         add(&mut store, &run, "a", &[]);
         let other = add(&mut store, &run, "b", &["T-1"]);
+        nudge_startable(&ctx, &store, &run);
+        assert_eq!(rows(&store, &run), [], "horch spawns the worker of T-1");
+        let run = store
+            .immediate(|tx| auto_spawn::pause(tx, &run.run_id, Actor::Operator, None))
+            .unwrap();
         nudge_startable(&ctx, &store, &run);
         store
             .immediate(|tx| tasks::cancel(tx, &other, "not needed"))

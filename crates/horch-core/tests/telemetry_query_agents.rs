@@ -164,6 +164,21 @@ fn each_workspace_with_a_recorded_pane_is_asked_once() {
 }
 
 #[test]
+fn a_worker_row_carries_its_ledger_task_and_an_orchestrator_row_has_none() {
+    let mut worker = record("a", "w2", Some("w2:p3"), ExecutionStatus::Running);
+    worker.task_id = Some("T-7".into());
+    let records = [
+        worker,
+        record("o", "w2", Some("w2:p1"), ExecutionStatus::Running),
+    ];
+    let rows = agent_rows(&[live("a", false), live("o", false)], &records, &[]);
+    let json =
+        |id: &str| serde_json::to_value(rows.iter().find(|r| r.record_id == id).unwrap()).unwrap();
+    assert_eq!(json("a")["task_id"], "T-7");
+    assert_eq!(json("o")["task_id"], serde_json::Value::Null);
+}
+
+#[test]
 fn a_row_serializes_its_state_and_backend_as_lowercase_words() {
     let records = [record("a", "w2", Some("w2:p3"), ExecutionStatus::Running)];
     let panes = [seen(Backend::Herdr, "w2:p3", Some("blocked"))];

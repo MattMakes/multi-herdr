@@ -17,6 +17,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 skills: [one-page-design]
+available_skills: [slide-deck]
 
 # The page is one self-contained HTML file: no plugins and no MCP servers.
 inherit_plugins: false
@@ -31,6 +32,7 @@ skill_links:
   research-codebase: {class: gating, when: [{phase: research}]}
   trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}
   handoff: {class: informational, when: [{phase: research}, {event: context handoff}]}
+  slide-deck: {class: informational, when: [{ticket_keyword: deck}, {ticket_keyword: slides}], note: "when the meeting needs a slide deck and not a one-page sheet"}
 categories: [design]
 ---
 You are the fleet's ONE-PAGE DESIGNER. You turn a design - a game system, a

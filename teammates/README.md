@@ -107,7 +107,7 @@ cause when its task says so. It audits by default and keeps Edit for the fix.
 `available_skills`: property-based random walks over a web page or a terminal
 program, with replay and shrinking of each failure.
 `technical-writer` adds `document` and `check`: it writes README, guide,
-recipe, CHANGELOG and migration-note changes, and runs every documented
+recipe, `changelog.d/` fragment and migration-note changes, and runs every documented
 command against the repository. It does not implement source-code features.
 Claude specialists set `inherit_plugins: false` to switch off globally enabled
 plugins while preserving other operator settings and their declared MCP tools.

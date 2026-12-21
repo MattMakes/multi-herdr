@@ -1,4 +1,6 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -158,6 +160,20 @@ impl Store {
     }
 
     pub fn open_read_only(path: &Path) -> Result<Store> {
+        let store = Store::connect_read_only(path)?;
+        let version: i64 = store
+            .conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .with_context(|| format!("reading the schema version of {}", path.display()))?;
+        if version == schema::VERSION {
+            return Ok(store);
+        }
+        drop(store);
+        upgrade_for_readers(path, version)?;
+        Store::connect_read_only(path)
+    }
+
+    fn connect_read_only(path: &Path) -> Result<Store> {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .with_context(|| format!("opening the task ledger {} read-only", path.display()))?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
@@ -184,6 +200,37 @@ impl Store {
         tx.commit().context("committing to the task ledger")?;
         Ok(out)
     }
+}
+
+static REFUSED_UPGRADES: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn upgrade_for_readers(path: &Path, from: i64) -> Result<()> {
+    let ledger = path.display();
+    let known = schema::VERSION;
+    anyhow::ensure!(
+        from < known,
+        "the task ledger {ledger} is schema version {from} and this horch reads only up to \
+         schema version {known}: run `horch self-update`, then try again"
+    );
+    guard(path, from)?;
+    let mut refused = REFUSED_UPGRADES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if !refused.contains(path) && upgrade(path).is_ok() {
+        return Ok(());
+    }
+    refused.insert(path.to_path_buf());
+    anyhow::bail!(
+        "the task ledger {ledger} is schema version {from} and this horch needs schema version \
+         {known}, but horch cannot upgrade the file: make the file and its folder writable, then \
+         run `horch ledger status`, which upgrades the ledger or prints the cause"
+    )
+}
+
+fn upgrade(path: &Path) -> Result<()> {
+    let writable = !Connection::open(path)?.is_readonly("main")?;
+    anyhow::ensure!(writable, "{} is read-only", path.display());
+    Store::open(path).map(drop)
 }
 
 pub fn optional<T>(r: rusqlite::Result<T>) -> Result<Option<T>> {
@@ -238,6 +285,47 @@ mod tests {
         assert!(store.conn().execute("PRAGMA user_version = 0", []).is_err());
     }
 
+    fn schema_13_ledger(dir: &tempfile::TempDir) -> PathBuf {
+        let path = dir.path().join("ledger.sqlite3");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(include_str!(
+                "../../tests/fixtures/taskledger/version-13.sql"
+            ))
+            .unwrap();
+        path
+    }
+
+    #[test]
+    fn read_only_opens_at_the_same_time_upgrade_an_older_ledger_once() {
+        let dir = temp();
+        let path = schema_13_ledger(&dir);
+        let failures = open_together(&path, 8, Store::open_read_only);
+        assert_eq!(failures, Vec::<String>::new());
+        let backups = schema::backups_in(dir.path());
+        assert_eq!(backups.len(), 1, "{backups:?}");
+        assert_eq!(backups[0].version, 13);
+    }
+
+    #[test]
+    fn a_refused_upgrade_is_not_tried_again_by_a_reader() {
+        let dir = temp();
+        let path = schema_13_ledger(&dir);
+        let set_read_only = |on: bool| {
+            let mut mode = std::fs::metadata(&path).unwrap().permissions();
+            mode.set_readonly(on);
+            std::fs::set_permissions(&path, mode).unwrap();
+        };
+        set_read_only(true);
+        let first = Store::open_read_only(&path).err().unwrap().to_string();
+        set_read_only(false);
+        let second = Store::open_read_only(&path).err().unwrap().to_string();
+        assert_eq!(first, second);
+        assert!(schema::backups_in(dir.path()).is_empty());
+        drop(Store::open(&path).unwrap());
+        Store::open_read_only(&path).unwrap();
+    }
+
     #[test]
     fn a_newer_schema_is_refused() {
         let dir = temp();
@@ -284,14 +372,14 @@ mod tests {
         assert_eq!(n, 2);
     }
 
-    fn open_together(path: &Path, openers: usize) -> Vec<String> {
+    fn open_together(path: &Path, openers: usize, open: fn(&Path) -> Result<Store>) -> Vec<String> {
         let start = std::sync::Barrier::new(openers);
         std::thread::scope(|s| {
             let handles: Vec<_> = (0..openers)
                 .map(|_| {
                     s.spawn(|| {
                         start.wait();
-                        Store::open(path).err().map(|e| format!("{e:#}"))
+                        open(path).err().map(|e| format!("{e:#}"))
                     })
                 })
                 .collect();
@@ -317,7 +405,7 @@ mod tests {
             [],
         )
         .unwrap();
-        let failures = open_together(&path, 8);
+        let failures = open_together(&path, 8, Store::open);
         held.commit().unwrap();
         assert_eq!(failures, Vec::<String>::new());
     }

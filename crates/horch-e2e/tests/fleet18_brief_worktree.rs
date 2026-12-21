@@ -155,6 +155,7 @@ fn g56_facts_reach_claim_and_launch_context_and_are_project_scoped() {
             project_facts: &display,
             host: &host,
             handoff: "/state/handoffs/w1/s-1-whats-next.md",
+            ..prompts::PromptContext::default()
         },
     )
     .unwrap();

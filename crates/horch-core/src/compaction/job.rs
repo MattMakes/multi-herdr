@@ -14,6 +14,13 @@ pub trait JobPorts {
     fn reading(&self) -> Result<Reading, Unreadable>;
     fn record_event(&self, event: &str, text: &str) -> Result<()>;
     fn report(&self, line: &str) -> Result<()>;
+    fn record_result(
+        &self,
+        _tokens_before: Option<u64>,
+        _result: &Result<JobOutcome, JobFailure>,
+    ) -> Result<()> {
+        Ok(())
+    }
     fn restore_mode(&self) -> Option<Result<()>> {
         None
     }
@@ -96,6 +103,7 @@ pub struct JobOutcome {
 pub fn run(ports: &dyn JobPorts, plan: &JobPlan) -> Result<JobOutcome, JobFailure> {
     let mut pre = None;
     let result = steps(ports, plan, &mut pre);
+    best_effort(ports, Step::Report, ports.record_result(pre, &result));
     match &result {
         Ok(done) => {
             ports.log(Step::Report, "compacted");

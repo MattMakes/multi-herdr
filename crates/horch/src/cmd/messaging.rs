@@ -17,8 +17,11 @@ use horch_core::prompts;
 use horch_core::runtime::process::spawn_detached;
 use horch_core::runtime::{Backend, RuntimeContext};
 use horch_core::skills::catalog::marketplace::GitError;
-use horch_core::taskledger::model::EventKind;
+use horch_core::taskledger::evidence::{self, Evidence, NewRunFile};
+use horch_core::taskledger::model::{Actor, EventKind, RunFileKind};
 use horch_core::taskledger::orchestrator_heartbeat::is_heartbeat;
+use horch_core::taskledger::util::{self, About};
+use horch_core::taskledger::workers::{self, MessageEnds, MessageEvent, Subject};
 use horch_core::vcs::git::GitCli;
 use horch_core::vcs::git::GitClient;
 use horch_core::vcs::landing::Landing;
@@ -36,13 +39,29 @@ pub fn report_mode(socket: &std::path::Path, request: Option<report::Request>) -
              `horch done <summary>` work here"
         );
     };
+    match &request {
+        report::Request::Tell { text, .. } => warn_long("tell", text),
+        report::Request::Done { text } => warn_long("done", text),
+        _ => {}
+    }
     if let Some(text) = report::send(socket, &request)? {
         output::println(&text);
     }
     Ok(())
 }
 
+fn warn_long(command: &str, text: &str) {
+    let count = text.chars().count();
+    if count > message::MAX_INLINE {
+        eprintln!(
+            "horch {command}: the text has {count} characters. Put content longer than 1 line in a file, and name its path in the message"
+        );
+    }
+}
+
 pub fn tell(ctx: &RuntimeContext, role: &str, text: &str) -> Result<()> {
+    super::compact::record_ready_line(ctx, role, text);
+    warn_long("tell", text);
     match tell_outcome(ctx, role, text)? {
         ReportStatus::Delivered => Ok(()),
         ReportStatus::Queued(cause) => {
@@ -57,7 +76,12 @@ pub fn tell_answer(ctx: &RuntimeContext, role: &str, question: &str, text: &str)
     if sender.as_deref().is_some_and(|s| s != "orchestrator") {
         bail!("only the orchestrator answers a question with --answers; send a QUESTION: or NOTE: line instead");
     }
-    match queue_as(ctx, sender, role, text, false, Some(question))? {
+    warn_long("tell", text);
+    let line = NewLine {
+        answers: Some(question),
+        ..NewLine::new(sender, role, text)
+    };
+    match queue_as(ctx, line)? {
         Queueing::New(outgoing) => outgoing.push().map(|_| ()),
         Queueing::Earlier(_) => Ok(()),
     }
@@ -74,10 +98,27 @@ pub fn tell_as(
     role: &str,
     text: &str,
 ) -> Result<ReportStatus> {
-    let _budget = (sender.as_deref() == Some(HORCH))
+    tell_line(ctx, NewLine::new(sender, role, text))
+}
+
+pub fn tell_recorded(
+    ctx: &RuntimeContext,
+    sender: Option<String>,
+    role: &str,
+    text: &str,
+) -> Result<ReportStatus> {
+    let line = NewLine {
+        event: EventBy::Caller,
+        ..NewLine::new(sender, role, text)
+    };
+    tell_line(ctx, line)
+}
+
+fn tell_line(ctx: &RuntimeContext, line: NewLine) -> Result<ReportStatus> {
+    let _budget = (line.sender.as_deref() == Some(HORCH))
         .then(|| delivery::start_push_budget(delivery::done_push_budget(&ctx.settings.faults)))
         .flatten();
-    match queue_as(ctx, sender, role, text, false, None)? {
+    match queue_as(ctx, line)? {
         Queueing::New(outgoing) => outgoing.push(),
         Queueing::Earlier(status) => Ok(status),
     }
@@ -85,7 +126,7 @@ pub fn tell_as(
 
 pub fn queue_for_orchestrator(ctx: &RuntimeContext, text: &str) -> Result<ReportStatus> {
     let sender = Some(HORCH.to_string());
-    let line = match queue_as(ctx, sender, "orchestrator", text, false, None)? {
+    let line = match queue_as(ctx, NewLine::new(sender, "orchestrator", text))? {
         Queueing::New(line) => line,
         Queueing::Earlier(status) => return Ok(status),
     };
@@ -119,6 +160,179 @@ struct Outgoing<'a> {
     queued: Option<Id>,
     courier_after: bool,
     answers: Option<String>,
+    trail: Option<Trail>,
+}
+
+struct NewLine<'a> {
+    sender: Option<String>,
+    role: &'a str,
+    text: &'a str,
+    take_back: bool,
+    answers: Option<&'a str>,
+    event: EventBy,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EventBy {
+    Tell,
+    Caller,
+}
+
+impl<'a> NewLine<'a> {
+    fn new(sender: Option<String>, role: &'a str, text: &'a str) -> Self {
+        NewLine {
+            sender,
+            role,
+            text,
+            take_back: false,
+            answers: None,
+            event: EventBy::Tell,
+        }
+    }
+}
+
+struct Trail {
+    subject: Subject,
+    kind: EventKind,
+    mail_id: String,
+    workspace: String,
+    from: String,
+    to: String,
+    text: String,
+    spool: Option<Evidence>,
+}
+
+impl Trail {
+    fn begin(
+        ctx: &RuntimeContext,
+        workspace: &str,
+        line: &NewLine,
+        text: &str,
+        question: Option<&str>,
+    ) -> Option<Trail> {
+        if line.event == EventBy::Caller || is_heartbeat(text) {
+            return None;
+        }
+        let from = line.sender.as_deref().unwrap_or("orchestrator");
+        let subject =
+            Self::subject(ctx, workspace, from, line.role, question).unwrap_or_else(|error| {
+                eprintln!("horch tell: the task ledger cannot record the message ({error:#})");
+                None
+            })?;
+        Some(Trail {
+            subject,
+            kind: match question {
+                Some(_) => EventKind::Answered,
+                None => horch_core::messaging::mail::event_kind(from, text),
+            },
+            mail_id: question.map_or_else(|| util::new_id()[..8].to_string(), str::to_string),
+            workspace: workspace.to_string(),
+            from: from.to_string(),
+            to: line.role.to_string(),
+            text: text.to_string(),
+            spool: None,
+        })
+    }
+
+    fn subject(
+        ctx: &RuntimeContext,
+        workspace: &str,
+        from: &str,
+        to: &str,
+        answers: Option<&str>,
+    ) -> Result<Option<Subject>> {
+        let Some(store) = horch_core::taskledger::open_existing(ctx)? else {
+            return Ok(None);
+        };
+        let caller = ctx
+            .worker
+            .as_ref()
+            .filter(|w| w.role.as_deref() == Some(from));
+        let ends = MessageEnds {
+            workspace,
+            sender_worker: caller.and_then(|w| w.worker_id.as_deref()),
+            from,
+            to,
+            answers,
+        };
+        workers::message_subject(store.conn(), &ends)
+    }
+
+    fn keep_spool(&mut self, ctx: &RuntimeContext, text: &str) -> Option<std::path::PathBuf> {
+        let owner = match &self.subject.task_id {
+            Some(task) => task.clone(),
+            None => format!("run-{}", self.subject.run_id),
+        };
+        let root = evidence::evidence_root(&ctx.paths.ledger_db);
+        match message::spool_evidence(&root, &owner, &self.workspace, &self.from, &self.to, text) {
+            Ok(kept) => {
+                let path = kept.path.clone();
+                self.spool = Some(kept);
+                Some(path)
+            }
+            Err(error) => {
+                let error = anyhow::Error::from(error);
+                eprintln!("horch tell: the long message is not kept as evidence ({error:#})");
+                None
+            }
+        }
+    }
+
+    fn drop_spool(&self) {
+        let Some(spool) = &self.spool else {
+            return;
+        };
+        if let Err(error) = std::fs::remove_file(&spool.path) {
+            eprintln!("horch tell: removing {}: {error}", spool.path.display());
+        }
+    }
+
+    fn record(&self, ctx: &RuntimeContext) {
+        if let Err(error) = self.write(ctx) {
+            eprintln!("horch tell: the task ledger did not record the message ({error:#})");
+        }
+    }
+
+    fn write(&self, ctx: &RuntimeContext) -> Result<()> {
+        let path = self.spool.as_ref().map(|s| s.path.to_string_lossy());
+        let event = MessageEvent {
+            subject: &self.subject,
+            actor: actor_of(&self.from),
+            kind: self.kind,
+            mail_id: &self.mail_id,
+            from: &self.from,
+            to: &self.to,
+            text: &self.text,
+            ref_path: path.as_deref(),
+        };
+        horch_core::taskledger::open(ctx)?.immediate(|tx| {
+            workers::record_message(tx, &event)?;
+            if let Some(spool) = &self.spool {
+                evidence::record_run_file(
+                    tx,
+                    &NewRunFile {
+                        run_id: &self.subject.run_id,
+                        task_id: self.subject.task_id.as_deref(),
+                        worker_id: self.subject.worker_id.as_deref(),
+                        kind: RunFileKind::MessageSpool,
+                        original_path: &spool.path,
+                        evidence_path: Some(&spool.path),
+                        sha256: &spool.sha256,
+                    },
+                )?;
+            }
+            Ok(())
+        })
+    }
+}
+
+fn actor_of(role: &str) -> Actor {
+    match role {
+        "orchestrator" => Actor::Orchestrator,
+        HORCH => Actor::Horch,
+        "operator" => Actor::Operator,
+        _ => Actor::Worker,
+    }
 }
 
 enum Queueing<'a> {
@@ -134,38 +348,38 @@ fn earlier(ctx: &RuntimeContext, workspace: &str, role: &str, id: &Id) -> Report
     }
 }
 
-fn queue_as<'a>(
-    ctx: &'a RuntimeContext,
-    sender: Option<String>,
-    role: &str,
-    text: &str,
-    take_back: bool,
-    answers: Option<&str>,
-) -> Result<Queueing<'a>> {
+fn queue_as<'a>(ctx: &'a RuntimeContext, new: NewLine) -> Result<Queueing<'a>> {
+    let (role, sender) = (new.role, new.sender.clone());
     let mailbox = Mailbox::resolve_in(&PaneHost::of(ctx).until(delivery::push_deadline()), ctx)
         .context("horch tell must run inside a herdr pane, or with HORCH_WORKSPACE_ID set")?;
     let herdr =
         PaneHost::for_workspace(ctx, mailbox.workspace_id()).until(delivery::push_deadline());
     let horch_text;
     let text = if sender.as_deref() == Some(HORCH) {
-        horch_text = horch_core::messaging::mail::horch_line(text);
+        horch_text = horch_core::messaging::mail::horch_line(new.text);
         horch_text.as_str()
     } else {
-        text
+        new.text
     };
-    let question = answers
+    let question = new
+        .answers
         .map(|key| open_question(ctx, mailbox.workspace_id(), role, key))
         .transpose()?;
-    let mut line = match &question {
-        Some(q) => render_line(
-            ctx,
-            mailbox.workspace_id(),
-            None,
-            role,
-            &answer_line(&q.id.short(), text),
-        )?,
-        None => render_line(ctx, mailbox.workspace_id(), sender.as_deref(), role, text)?,
+    let asked = question.as_ref().map(|q| q.id.short());
+    let mut trail = Trail::begin(ctx, mailbox.workspace_id(), &new, text, asked.as_deref());
+    let full = match (&asked, sender.as_deref()) {
+        (Some(id), _) => answer_line(id, text),
+        (None, Some(me)) => message::ensure_tag(text, me),
+        (None, None) => text.to_string(),
     };
+    let mut line = fit_line(
+        ctx,
+        mailbox.workspace_id(),
+        sender.as_deref(),
+        role,
+        full,
+        trail.as_mut(),
+    )?;
     let target = mailbox.pane_for(role);
     let durable = is_durable(sender.as_deref(), role) && !is_heartbeat(text);
     let courier_now = durable && delivery::push_time_left().is_some();
@@ -181,14 +395,21 @@ fn queue_as<'a>(
                 line: &line,
                 original: text,
             },
-            Courier::pick(courier_now, take_back),
+            Courier::pick(courier_now, new.take_back),
         )?;
         if enqueued.already_published {
+            if let Some(trail) = &trail {
+                trail.drop_spool();
+            }
             let status = earlier(ctx, mailbox.workspace_id(), role, &enqueued.id);
             return Ok(Queueing::Earlier(status));
         }
         let id = enqueued.id;
         line = message::with_mail_id(&line, from, &id.short());
+        if let Some(mut trail) = trail.take() {
+            trail.mail_id = id.short();
+            trail.record(ctx);
+        }
         queued = Some(id);
         if role != "orchestrator" {
         } else if let Err(error) = sync_question_waits(ctx, mailbox.workspace_id()) {
@@ -209,6 +430,7 @@ fn queue_as<'a>(
         queued,
         courier_after: durable && !courier_now,
         answers: question.map(|q| q.id.as_str().to_string()),
+        trail,
     })))
 }
 
@@ -245,27 +467,27 @@ fn answer_line(short: &str, text: &str) -> String {
     format!("[orchestrator re #{short}] {body}")
 }
 
-fn render_line(
+fn fit_line(
     ctx: &RuntimeContext,
     workspace: &str,
     sender: Option<&str>,
     role: &str,
-    text: &str,
+    text: String,
+    trail: Option<&mut Trail>,
 ) -> Result<String> {
-    let text = match sender {
-        Some(me) => message::ensure_tag(text, me),
-        None => text.to_string(),
-    };
     if text.chars().count() <= message::MAX_INLINE {
         return Ok(text);
     }
-    let path = message::spool_long(
-        &ctx.paths.state_root,
-        workspace,
-        sender.unwrap_or("orchestrator"),
-        role,
-        &text,
-    )?;
+    let path = match trail.and_then(|trail| trail.keep_spool(ctx, &text)) {
+        Some(path) => path,
+        None => message::spool_long(
+            &ctx.paths.state_root,
+            workspace,
+            sender.unwrap_or("orchestrator"),
+            role,
+            &text,
+        )?,
+    };
     Ok(message::reference_line(&text, &path))
 }
 
@@ -368,11 +590,17 @@ impl Outgoing<'_> {
         }
         let Some(id) = &self.answers else {
             pushed?;
+            if let Some(trail) = &self.trail {
+                trail.record(self.ctx);
+            }
             return Ok(ReportStatus::Delivered);
         };
         let undelivered = pushed.is_err() && gone;
         if !undelivered {
             pushed?;
+        }
+        if let Some(trail) = &self.trail {
+            trail.record(self.ctx);
         }
         let closed = mail.close_question(id)?;
         sync_question_waits(self.ctx, self.mailbox.workspace_id())?;
@@ -728,6 +956,60 @@ pub fn note(ctx: &RuntimeContext, text: &str) -> Result<std::process::ExitCode> 
     note_as(ctx, text, EventKind::Note)
 }
 
+pub fn note_fact(ctx: &RuntimeContext, text: &str) -> Result<std::process::ExitCode> {
+    let added =
+        horch_core::project_notes::record(&ctx.paths.state_root, &ctx.paths.project()?, text)?;
+    output::println(if added {
+        "Project fact recorded."
+    } else {
+        "Project fact already recorded."
+    });
+    if let Err(error) = record_fact(ctx, text) {
+        eprintln!("horch note: the task ledger did not record the fact ({error:#})");
+    }
+    Ok(std::process::ExitCode::SUCCESS)
+}
+
+fn record_fact(ctx: &RuntimeContext, text: &str) -> Result<()> {
+    let Some(mut store) = horch_core::taskledger::open_existing(ctx)? else {
+        return Ok(());
+    };
+    store.immediate(|tx| {
+        let Some((actor, subject)) = fact_author(ctx, tx)? else {
+            return Ok(());
+        };
+        let about = About {
+            run: Some(&subject.run_id),
+            task: subject.task_id.as_deref(),
+            worker: subject.worker_id.as_deref(),
+        };
+        util::event(tx, &about, actor, EventKind::Note, &format!("Fact: {text}"))
+    })
+}
+
+fn fact_author(
+    ctx: &RuntimeContext,
+    conn: &rusqlite::Connection,
+) -> Result<Option<(Actor, Subject)>> {
+    let role = worker_var(ctx, |w| &w.role);
+    if role.is_some_and(|role| role != "orchestrator") {
+        let worker = match super::taskledger::worker_id_opt(ctx) {
+            Some(id) => workers::find(conn, &id)?,
+            None => None,
+        };
+        let subject = match worker {
+            Some(worker) => workers::worker_subject(conn, &worker)?,
+            None => None,
+        };
+        return Ok(subject.map(|s| (Actor::Worker, s)));
+    }
+    let Some(workspace) = &ctx.herdr.workspace else {
+        return Ok(None);
+    };
+    let subject = workers::orchestrator_subject(conn, workspace.as_str())?;
+    Ok(subject.map(|s| (Actor::Orchestrator, s)))
+}
+
 pub fn note_as(
     ctx: &RuntimeContext,
     text: &str,
@@ -845,6 +1127,7 @@ fn warn_row(
 }
 
 pub fn done(ctx: &RuntimeContext, summary: &str, unlanded: Option<&str>) -> Result<()> {
+    warn_long("done", summary);
     if super::taskledger::is_ledger_worker(ctx) {
         let store = horch_core::taskledger::open(ctx)?;
         return super::taskledger::done_cmd(ctx, store, summary, unlanded);
@@ -1143,11 +1426,14 @@ impl DoneSteps for CliDone<'_> {
 
     fn queue_report(&self, line: &str) -> Result<()> {
         let sender = self.ctx.worker.as_ref().and_then(|w| w.role.clone());
-        *self.outgoing.borrow_mut() =
-            match queue_as(self.ctx, sender, "orchestrator", line, true, None)? {
-                Queueing::New(outgoing) => Some(*outgoing),
-                Queueing::Earlier(_) => None,
-            };
+        let line = NewLine {
+            take_back: true,
+            ..NewLine::new(sender, "orchestrator", line)
+        };
+        *self.outgoing.borrow_mut() = match queue_as(self.ctx, line)? {
+            Queueing::New(outgoing) => Some(*outgoing),
+            Queueing::Earlier(_) => None,
+        };
         Ok(())
     }
 
@@ -1592,6 +1878,80 @@ mod tests {
             .filter(|n| n.ends_with(".json"))
             .collect();
         assert!(json.is_empty(), "{json:?}");
+    }
+
+    fn run_with_orchestrator(dir: &std::path::Path) -> RuntimeContext {
+        use horch_core::taskledger::runs::{self, NewRun};
+        let state = dir.join("state");
+        let db = dir.join("ledger.sqlite3");
+        let new = NewRun {
+            slug: "r1".into(),
+            workspace_id: Some("w1".into()),
+            ..Default::default()
+        };
+        horch_core::taskledger::Store::open(&db)
+            .unwrap()
+            .immediate(|tx| runs::create(tx, dir, &new))
+            .unwrap();
+        RuntimeContext::from_env(
+            &horch_core::runtime::MapEnv::new("/")
+                .with_exe("/usr/bin/true")
+                .with("HORCH_STATE_DIR", &state.to_string_lossy())
+                .with("HORCH_LEDGER_DB", &db.to_string_lossy())
+                .with("HORCH_WORKSPACE_ID", "w1")
+                .with("HORCH_HERDR_BIN", "/usr/bin/false"),
+        )
+        .unwrap()
+    }
+
+    fn message_events(ctx: &RuntimeContext) -> Vec<(String, String)> {
+        horch_core::taskledger::open(ctx)
+            .unwrap()
+            .conn()
+            .prepare("SELECT actor, text FROM events WHERE mail_id IS NOT NULL ORDER BY event_id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_redelivered_message_has_1_event_and_leaves_no_second_spool() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = run_with_orchestrator(dir.path());
+        let text = "x".repeat(message::MAX_INLINE + 1);
+        for _ in 0..2 {
+            horch_core::messaging::mail::keyed("wake-1", || {
+                tell_as(&ctx, Some(HORCH.into()), "orchestrator", &text)
+            })
+            .unwrap();
+        }
+        assert_eq!(message_events(&ctx), [("horch".to_string(), text)]);
+        let owner = std::fs::read_dir(dir.path().join("evidence"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        let spools = std::fs::read_dir(owner.path().join("messages")).unwrap();
+        assert_eq!(spools.count(), 1);
+    }
+
+    #[test]
+    fn a_message_that_its_caller_recorded_gets_mail_and_no_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = run_with_orchestrator(dir.path());
+        let operator = || Some("operator".to_string());
+        tell_recorded(&ctx, operator(), "orchestrator", "NOTE: Review passed").unwrap();
+        assert_eq!(message_events(&ctx), []);
+        let mail = Mail::under(&ctx.paths.state_root, "w1").pending().unwrap();
+        assert_eq!(mail.len(), 1);
+
+        tell_as(&ctx, operator(), "orchestrator", "NOTE: asks").unwrap();
+        assert_eq!(
+            message_events(&ctx),
+            [("operator".to_string(), "NOTE: asks".to_string())]
+        );
     }
 
     #[test]

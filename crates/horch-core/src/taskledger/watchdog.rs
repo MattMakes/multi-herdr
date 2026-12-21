@@ -1,17 +1,24 @@
+use std::collections::BTreeMap;
+
 use anyhow::Result;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde::Serialize;
 
+use super::auto_spawn::{DecisionNeeded, TaskRefusal};
 use super::idle_nudge;
-use super::model::{EventKind, OutboxEvent, ProgressSource, RunStatus, Verdict};
+use super::model::{
+    EventKind, OutboxEvent, ProgressSource, RunStatus, SpawnRefusalReason, Verdict,
+};
 use super::orchestrator_heartbeat::{self, Lists};
 use super::outbox::Wake;
+use super::run_state::{self, Observed};
 use super::runs::Run;
 use super::sql_words::{self, word};
 use super::store::{optional, Store};
 use super::tasks;
 use super::timer;
 use super::util;
+use super::wait_reason::{self, SpawnRefusal};
 use super::workers::{self, Worker};
 use crate::browser::endpoint;
 use crate::browser::guard::Guard;
@@ -748,12 +755,15 @@ pub fn needs_restart(conn: &Connection, run: &Run) -> Result<bool> {
         [&run.run_id],
         |r| r.get(0),
     )?;
-    if running == 0 {
-        return Ok(false);
-    }
     let alive = run
         .watchdog_pid
         .is_some_and(|p| crate::procid::alive(p as u32, run.watchdog_started.map(|s| s as u64)));
+    if waits_for_a_spawn(conn, run)? {
+        return Ok(!alive);
+    }
+    if running == 0 {
+        return Ok(false);
+    }
     let stale = match &run.watchdog_checkin_at {
         None => true,
         Some(t) => {
@@ -761,6 +771,137 @@ pub fn needs_restart(conn: &Connection, run: &Run) -> Result<bool> {
         }
     };
     Ok(stale && !alive)
+}
+
+fn waits_for_a_spawn(conn: &Connection, run: &Run) -> Result<bool> {
+    Ok(run.workspace_id.is_some()
+        && !run.auto_spawn_paused
+        && !tasks::startable(conn, &run.run_id)?.is_empty())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpawnDemand {
+    paused: bool,
+    startable: Vec<(String, Option<String>)>,
+}
+
+pub fn spawn_demand(conn: &Connection, run_id: &str) -> Result<SpawnDemand> {
+    Ok(SpawnDemand {
+        paused: super::runs::get(conn, run_id)?.auto_spawn_paused,
+        startable: tasks::startable(conn, run_id)?
+            .into_iter()
+            .map(|t| (t.task_id, t.claimable_by))
+            .collect(),
+    })
+}
+
+const FINISH_SPAWNS_REVIEWERS_S: i64 = 60;
+
+pub fn finish_spawns_reviewers(conn: &Connection, run: &Run, now: &str) -> Result<bool> {
+    let tasks = tasks::of_run(conn, &run.run_id)?;
+    let workers = workers::of_run(conn, &run.run_id)?;
+    let workers_for = |task: &tasks::Task| {
+        workers
+            .iter()
+            .filter(|w| w.target_task_id.as_ref() == Some(&task.task_id))
+            .collect::<Vec<_>>()
+    };
+    let last_spawn_of_round = |review: &tasks::Task| {
+        tasks
+            .iter()
+            .filter(|t| t.is_review() && t.parent_task_id == review.parent_task_id)
+            .flat_map(workers_for)
+            .filter_map(|w| w.spawned_at.clone())
+            .fold(review.created_at.clone(), Ord::max)
+    };
+    Ok(tasks::startable(conn, &run.run_id)?
+        .iter()
+        .filter(|t| t.is_review() && workers_for(t).is_empty())
+        .filter_map(|review| util::seconds_between(&last_spawn_of_round(review), now))
+        .any(|age| age < FINISH_SPAWNS_REVIEWERS_S))
+}
+
+pub fn decision_wakes(conn: &Connection, decisions: &[DecisionNeeded]) -> Result<Vec<Wake>> {
+    decisions
+        .iter()
+        .map(|decision| {
+            let (task_id, text) = match decision {
+                DecisionNeeded::MoveToFallback {
+                    task_id,
+                    task,
+                    fallback_persona,
+                } => (
+                    task_id,
+                    format!(
+                        "[horch] NOTE: {task} gets no worker: the pools of its persona are exhausted. \
+                         Let {fallback_persona} claim it with horch ledger fallback {task} \"<reason>\", \
+                         or leave it queued until a pool resets."
+                    ),
+                ),
+                DecisionNeeded::RepeatedLaunchFailure {
+                    task_id,
+                    task,
+                    reason,
+                } => (
+                    task_id,
+                    format!(
+                        "[horch] NOTE: {task} gets no worker: horch spawn fails again and again: {reason}. \
+                         Fix the cause, or hold the task with horch ledger hold {task} \"<reason>\"."
+                    ),
+                ),
+            };
+            let wake = Wake::new(OutboxEvent::Held, format!("auto-spawn:{task_id}"), text);
+            Ok(wake.on_board(refusal_streak(conn, task_id)?))
+        })
+        .collect()
+}
+
+fn refusal_streak(conn: &Connection, task_id: &str) -> Result<String> {
+    let first: Option<i64> = conn.query_row(
+        &format!(
+            "SELECT max(event_id) FROM events WHERE task_id = ?1 AND kind = {refused}",
+            refused = word(EventKind::AutoSpawnRefused)
+        ),
+        [task_id],
+        |r| r.get(0),
+    )?;
+    Ok(first.map_or_else(String::new, |id| id.to_string()))
+}
+
+pub fn reconcile_spans(
+    conn: &Connection,
+    run_id: &str,
+    refusals: &[TaskRefusal],
+    observed: &Observed<'_>,
+) -> Result<()> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let now = util::now();
+    let mut waits = wait_reason::load(&tx, run_id, refusals_by_task(refusals), &now)?;
+    if super::runs::get(&tx, run_id)?.status != RunStatus::Active.as_str() {
+        waits.tasks.clear();
+    }
+    wait_reason::reconcile(&tx, run_id, &waits, &now)?;
+    let state = run_state::load(&tx, run_id, waits, observed, &now)?;
+    run_state::reconcile(&tx, run_id, &state, &now)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn refusals_by_task(refusals: &[TaskRefusal]) -> BTreeMap<String, Vec<SpawnRefusal>> {
+    let mut by_task: BTreeMap<String, Vec<SpawnRefusal>> = BTreeMap::new();
+    let measured = refusals
+        .iter()
+        .filter(|r| r.reason != SpawnRefusalReason::AutoSpawnPaused);
+    for refusal in measured {
+        by_task
+            .entry(refusal.task_id.clone())
+            .or_default()
+            .push(SpawnRefusal {
+                reason: refusal.reason,
+                cause_ref: Some(refusal.cause_ref.clone()),
+            });
+    }
+    by_task
 }
 
 pub const RECONCILE_S: u64 = 30;
@@ -813,7 +954,7 @@ pub fn startable_rewake(
     now: &str,
     seen: &mut Option<Sighting>,
 ) -> Result<Option<Wake>> {
-    let Some(set) = ReadySet::read(conn, run)? else {
+    let Some(set) = ReadySet::for_orchestrator(conn, run)? else {
         *seen = seen
             .take()
             .filter(|s| s.heartbeat_checked.is_some())
@@ -842,7 +983,7 @@ pub fn startable_rewake(
 }
 
 pub fn startable_nudge(conn: &Connection, run: &Run, now: &str) -> Result<Option<Wake>> {
-    let Some(set) = ReadySet::read(conn, run)? else {
+    let Some(set) = ReadySet::for_orchestrator(conn, run)? else {
         return Ok(None);
     };
     let wake = set.wake(now, format!("[horch] {}", set.line()));
@@ -868,7 +1009,10 @@ pub struct ReadySet {
 }
 
 impl ReadySet {
-    pub fn read(conn: &Connection, run: &Run) -> Result<Option<ReadySet>> {
+    fn for_orchestrator(conn: &Connection, run: &Run) -> Result<Option<ReadySet>> {
+        if !run.auto_spawn_paused {
+            return Ok(None);
+        }
         Ok(Some(ReadySet::now(conn, run)?).filter(|set| !set.spawn.is_empty()))
     }
 
@@ -1955,7 +2099,8 @@ mod reconcile_tests {
     use std::path::Path;
 
     use super::*;
-    use crate::taskledger::model::Actor;
+    use crate::taskledger::auto_spawn;
+    use crate::taskledger::model::{Actor, TaskKind};
     use crate::taskledger::outbox;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::NewTask;
@@ -1984,6 +2129,184 @@ mod reconcile_tests {
             })
             .unwrap();
         (dir, s, run)
+    }
+
+    fn paused_world() -> (tempfile::TempDir, Store, Run) {
+        let (dir, mut s, run) = world();
+        let run = s
+            .immediate(|tx| auto_spawn::pause(tx, &run.run_id, Actor::Operator, None))
+            .unwrap();
+        (dir, s, run)
+    }
+
+    fn queue(s: &mut Store, run: &Run, title: &str, change: impl FnOnce(&mut NewTask)) -> String {
+        let mut new = NewTask::work(title, &format!("{title}.md"), "dev");
+        change(&mut new);
+        s.immediate(|tx| tasks::add(tx, run, &new, Actor::Orchestrator))
+            .unwrap()
+            .task_id
+    }
+
+    #[test]
+    fn a_startable_task_wakes_nobody_while_horch_spawns_its_worker() {
+        let (_dir, s, run) = world();
+        let t0 = crate::clock::now();
+        let mut seen = None;
+        for secs in [0, 120, 600] {
+            let now = at(&t0, secs);
+            assert_eq!(startable_nudge(s.conn(), &run, &now).unwrap(), None);
+            assert_eq!(
+                startable_rewake(s.conn(), &run, &now, &mut seen).unwrap(),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn a_gate_question_wakes_the_orchestrator_while_horch_spawns_workers() {
+        let (_dir, mut s, run) = world();
+        queue(&mut s, &run, "ship", |t| t.gate = Some("Ship it?".into()));
+        let wakes = gate_wakes(s.conn(), &run).unwrap();
+        assert_eq!(wakes.len(), 1);
+        assert!(wakes[0].text.contains("Ship it?"), "{}", wakes[0].text);
+    }
+
+    #[test]
+    fn a_workspace_run_with_a_startable_task_needs_a_watchdog_unless_it_is_paused() {
+        let (_dir, mut s, run) = world();
+        let needs = |run: &Run| needs_restart(s.conn(), run).unwrap();
+        assert!(!needs(&run), "a run with no workspace has no pane");
+        let run = Run {
+            workspace_id: Some("w1".into()),
+            watchdog_checkin_at: Some(util::now()),
+            ..run
+        };
+        assert!(needs(&run), "a finished --once pass does not hold it off");
+        assert!(!needs(&Run {
+            auto_spawn_paused: true,
+            ..run.clone()
+        }));
+        s.conn()
+            .execute("UPDATE tasks SET held_reason = 'operator: wait'", [])
+            .unwrap();
+        assert!(!needs(&run));
+        queue(&mut s, &run, "b", |_| {});
+        assert!(needs_restart(s.conn(), &run).unwrap());
+    }
+
+    #[test]
+    fn a_new_task_a_claim_and_a_pause_change_the_spawn_demand() {
+        let (_dir, mut s, run) = world();
+        let demand = |s: &Store| spawn_demand(s.conn(), &run.run_id).unwrap();
+        let first = demand(&s);
+        assert_eq!(demand(&s), first);
+        queue(&mut s, &run, "b", |_| {});
+        let queued = demand(&s);
+        assert_ne!(queued, first);
+        let w = worker(&mut s, &run, "claiming");
+        s.immediate(|tx| tasks::claim(tx, &w)).unwrap();
+        let claimed = demand(&s);
+        assert_ne!(claimed, queued);
+        s.immediate(|tx| auto_spawn::pause(tx, &run.run_id, Actor::Operator, None))
+            .unwrap();
+        assert_ne!(demand(&s), claimed);
+    }
+
+    #[test]
+    fn finish_spawns_the_reviewers_until_no_review_moves_for_a_minute() {
+        let (_dir, mut s, run) = world();
+        let t0 = crate::clock::now();
+        let parent = tasks::resolve(s.conn(), &run.run_id, "T-1")
+            .unwrap()
+            .task_id;
+        let ids = ["r1", "r2"].map(|title| {
+            queue(&mut s, &run, title, |t| {
+                t.kind = TaskKind::Review;
+                t.parent_task_id = Some(parent.clone());
+            })
+        });
+        s.conn()
+            .execute("UPDATE tasks SET created_at = ?1", [at(&t0, 0)])
+            .unwrap();
+        let spawns =
+            |s: &Store, secs| finish_spawns_reviewers(s.conn(), &run, &at(&t0, secs)).unwrap();
+        assert!(spawns(&s, 59));
+        assert!(!spawns(&s, 60), "finish spawned none");
+        let staff = |s: &mut Store, task: &str| {
+            let w = worker(s, &run, "claiming");
+            s.conn()
+                .execute(
+                    "UPDATE workers SET target_task_id = ?2, spawned_at = ?3 WHERE worker_id = ?1",
+                    [&w, task, &at(&t0, 40)],
+                )
+                .unwrap();
+        };
+        staff(&mut s, &ids[0]);
+        assert!(spawns(&s, 99), "the round goes on after its last spawn");
+        assert!(!spawns(&s, 100));
+        staff(&mut s, &ids[1]);
+        assert!(!spawns(&s, 41), "every review has its worker");
+    }
+
+    #[test]
+    fn a_spawn_decision_is_sent_once_per_row_of_refusals() {
+        let (_dir, mut s, run) = world();
+        let task_id = tasks::resolve(s.conn(), &run.run_id, "T-1")
+            .unwrap()
+            .task_id;
+        let refuse = |s: &Store| {
+            let about = util::About {
+                run: Some(&run.run_id),
+                task: Some(&task_id),
+                worker: None,
+            };
+            util::event(
+                s.conn(),
+                &about,
+                Actor::Horch,
+                EventKind::AutoSpawnRefused,
+                "x",
+            )
+            .unwrap();
+        };
+        let failure = |reason: &str| DecisionNeeded::RepeatedLaunchFailure {
+            task_id: task_id.clone(),
+            task: "T-1".into(),
+            reason: reason.into(),
+        };
+        let send = |s: &mut Store, reason: &str| {
+            let wake = decision_wakes(s.conn(), &[failure(reason)])
+                .unwrap()
+                .remove(0);
+            assert!(wake.text.contains(reason), "{}", wake.text);
+            write(s, &run, &wake).is_some()
+        };
+        refuse(&s);
+        assert!(send(&mut s, "no pane 4"));
+        assert!(!send(&mut s, "no pane 5"), "the same row of failures");
+        refuse(&s);
+        assert!(send(&mut s, "no pane 6"), "it failed again after a change");
+    }
+
+    #[test]
+    fn a_fallback_decision_names_the_command_that_moves_the_task() {
+        let (_dir, s, _run) = world();
+        let wakes = decision_wakes(
+            s.conn(),
+            &[DecisionNeeded::MoveToFallback {
+                task_id: "t".into(),
+                task: "T-1".into(),
+                fallback_persona: "dev-codex".into(),
+            }],
+        )
+        .unwrap();
+        assert!(
+            wakes[0]
+                .text
+                .contains("Let dev-codex claim it with horch ledger fallback T-1 \"<reason>\""),
+            "{}",
+            wakes[0].text
+        );
     }
 
     fn at(t0: &chrono::DateTime<chrono::Utc>, secs: i64) -> String {
@@ -2029,7 +2352,7 @@ mod reconcile_tests {
 
     #[test]
     fn trf_22_a_task_startable_for_2_min_gets_a_rewake_that_backs_off() {
-        let (_dir, mut s, run) = world();
+        let (_dir, mut s, run) = paused_world();
         let t0 = crate::clock::now();
         let mut seen = None;
         let rewake = |s: &Store, secs, seen: &mut Option<Sighting>| {
@@ -2075,7 +2398,7 @@ mod reconcile_tests {
 
     #[test]
     fn fu_a07_a_change_outside_the_ready_set_sends_no_new_startable_wake() {
-        let (_dir, mut s, run) = world();
+        let (_dir, mut s, run) = paused_world();
         let t0 = crate::clock::now();
         let nudge = |s: &Store, secs| startable_nudge(s.conn(), &run, &at(&t0, secs)).unwrap();
         let first = nudge(&s, 0).expect("T-1 can start");
@@ -2112,7 +2435,7 @@ mod reconcile_tests {
     #[test]
     fn trf_22_a_starting_or_claiming_worker_holds_the_rewake() {
         for status in ["spawning", "starting", "claiming"] {
-            let (_dir, mut s, run) = world();
+            let (_dir, mut s, run) = paused_world();
             let t0 = crate::clock::now();
             let mut seen = None;
             worker(&mut s, &run, status);
@@ -2159,7 +2482,7 @@ mod reconcile_tests {
 
     #[test]
     fn passes_every_30_s_send_1_heartbeat_per_period_and_hold_it_during_a_turn() {
-        let (_dir, mut s, run) = world();
+        let (_dir, mut s, run) = paused_world();
         let run = with_orchestrator(&mut s, &run);
         let t0 = crate::clock::now();
         let mut seen = None;
@@ -2197,7 +2520,7 @@ mod reconcile_tests {
 
     #[test]
     fn trf_22_the_sent_startable_wake_keeps_the_back_off_after_a_restart() {
-        let (_dir, mut s, run) = world();
+        let (_dir, mut s, run) = paused_world();
         let t0 = crate::clock::now();
         let first = startable_nudge(s.conn(), &run, &at(&t0, -100))
             .unwrap()
@@ -2219,7 +2542,7 @@ mod reconcile_tests {
 
     #[test]
     fn fu_a04_an_operator_hold_is_not_an_attempt_hold() {
-        let (_dir, s, run) = world();
+        let (_dir, s, run) = paused_world();
         let t = tasks::resolve(s.conn(), &run.run_id, "T-1").unwrap();
         tasks::hold(s.conn(), &t, "wait").unwrap();
         assert!(attempt_held(s.conn(), &run).unwrap().is_empty());

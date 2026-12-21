@@ -205,6 +205,34 @@ impl World {
             .join(format!("round-{round}"))
     }
 
+    fn answers_path(&self) -> Option<String> {
+        self.store
+            .conn()
+            .query_row(
+                "SELECT answers_path FROM task_steps WHERE name = 'code-sweep'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    fn recorded_answers(&self) -> Vec<(String, String)> {
+        let mut stmt = self
+            .store
+            .conn()
+            .prepare(
+                "SELECT original_path, sha256 FROM run_files
+                 WHERE kind = 'answers' AND task_id = ?1 AND worker_id = ?2 ORDER BY rowid",
+            )
+            .unwrap();
+        stmt.query_map([&self.task().task_id, &self.worker], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
+    }
+
     fn questions(&self) -> Vec<String> {
         let mut stmt = self
             .store
@@ -285,6 +313,32 @@ fn trf_27_the_review_stops_after_round_3_and_asks_the_orchestrator() {
     assert_eq!(
         note(&r),
         "round 3: WARN. Round 3 is the last review round (Review: full): the change since it is not reviewed"
+    );
+}
+
+#[test]
+fn rf_g8_the_answers_of_each_round_are_recorded_once_per_text() {
+    let mut w = World::new(None);
+    w.finish();
+    w.round_in(MEH);
+    w.finish();
+    assert_eq!(w.answers_path(), None, "round 1 has no answers yet");
+    assert!(w.recorded_answers().is_empty());
+
+    let text = "F1: the caller checks it\n";
+    let sha = horch_core::digest::sha256_bytes(text.as_bytes()).hex();
+    let first = w.round_dir(1).join("answers.md");
+    std::fs::write(&first, text).unwrap();
+    commit(&w.wt, "second.txt", "second\n");
+    w.finish();
+    w.finish();
+
+    let second = w.round_dir(2).join("answers.md");
+    let path = |p: &Path| p.to_string_lossy().into_owned();
+    assert_eq!(w.answers_path(), Some(path(&second)));
+    assert_eq!(
+        w.recorded_answers(),
+        [(path(&first), sha.clone()), (path(&second), sha)]
     );
 }
 
