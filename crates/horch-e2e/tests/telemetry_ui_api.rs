@@ -735,6 +735,18 @@ fn write_hooks(h: &Harness, month: &str, lines: &[String]) {
     std::fs::write(file, lines.join("\n") + "\n").unwrap();
 }
 
+fn wait_for_summary(h: &Harness, month: &str, session: &str) {
+    let file =
+        horch_core::telemetry::dir(&h.state).join(format!("journal-summaries-{month}.jsonl"));
+    harness::wait_for("the stored session summary", || {
+        let text = std::fs::read_to_string(&file).ok()?;
+        let mut lines = text.lines().filter_map(|l| serde_json::from_str(l).ok());
+        lines
+            .any(|l: Value| l["session_id"] == session)
+            .then_some(())
+    });
+}
+
 fn operator_sessions(day: &Value) -> Vec<&str> {
     let list = day["operator"].as_array().unwrap();
     list.iter()
@@ -787,6 +799,7 @@ fn the_journal_route_answers_the_same_json_as_horch_journal_for_recent_and_old_d
         ],
     );
     let s = serve(&h);
+    wait_for_summary(&h, "2026-09", "s-today");
     let cases = [
         (
             "date=2026-09-28",
