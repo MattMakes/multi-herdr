@@ -80,7 +80,6 @@ pub struct AddArgs {
     run: RunArg,
 }
 
-/// `horch ledger task`: 1 one-off task (TRF-42).
 #[derive(Args)]
 pub struct TaskArgs {
     /// The task's title. With no `--file`, the title is the whole ticket.

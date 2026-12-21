@@ -108,19 +108,14 @@ pub struct NewRunArgs {
     /// --verify`), else `light`.
     #[arg(long, value_name = "PROFILE", conflicts_with = "steps")]
     verify: Option<VerifyProfile>,
-    /// Seconds between watchdog checks (default 600).
     #[arg(long, hide = true)]
     check_every: Option<i64>,
-    /// Checks in a row without progress before a worker is dead (default 3).
     #[arg(long, hide = true)]
     stall_rounds: Option<i64>,
-    /// Seconds between supervisor checkins (default 30).
     #[arg(long, hide = true)]
     heartbeat_every: Option<i64>,
-    /// Seconds after which a checkin is missed (default 120).
     #[arg(long, hide = true)]
     heartbeat_stale: Option<i64>,
-    /// Slack, in seconds, when a screen timer is compared with the clock.
     #[arg(long, hide = true)]
     timer_tolerance: Option<i64>,
     /// Attempts at 1 task before horch holds it and asks the operator

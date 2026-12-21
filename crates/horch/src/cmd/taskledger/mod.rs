@@ -106,7 +106,6 @@ pub enum LedgerCommand {
     Cancel {
         task: String,
         reason: String,
-        /// Kept so that old command lines still run: a cancel always stops.
         #[arg(long, hide = true)]
         stop: bool,
         #[command(flatten)]
@@ -205,7 +204,6 @@ pub enum LedgerCommand {
         /// pane where finish would run detached.
         #[arg(long)]
         wait: bool,
-        /// The detached run that a plain finish starts (#160).
         #[arg(long, hide = true)]
         run_steps: bool,
     },

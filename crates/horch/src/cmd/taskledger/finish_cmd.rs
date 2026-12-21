@@ -38,7 +38,6 @@ pub enum WorktreeCommand {
         reason: String,
         #[arg(long)]
         keep_branch: bool,
-        /// The run that owns the worktree. Default: this worker's run.
         #[command(flatten)]
         run: RunArg,
     },
