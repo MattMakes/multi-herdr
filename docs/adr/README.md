@@ -176,6 +176,10 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0096](0096-the-watchdog-reads-the-agents-on-screen-timer.md) The watchdog reads the agent's on-screen timer to see a long turn
 - [0097](0097-worktree-triage-never-loses-work.md) Worktree triage never loses work
 - [0230](0230-a-run-changes-hands-only-when-its-orchestrator-is-provably-gone.md) A run changes hands only when its orchestrator is provably gone
+- [0232](0232-inter-agent-messages-and-artifacts-are-durable-task-ledger-records.md) Inter-agent messages and artifacts are durable task-ledger records
+- [0233](0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md) horch spawns workers for startable tasks under capacity limits
+- [0234](0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md) Pull-request auto-merge is operator opt-in and gated on 6 conditions
+- [0235](0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md) No-commit tasks with `--check none` finish as `done` with recorded outputs
 
 ## Telemetry and version control
 

@@ -319,9 +319,31 @@ group.
 _Avoid_: dashboard, orchestrated session
 
 **Trail**:
-The ordered files and task-ledger records of 1 task: ticket, claim, progress
-notes, events, finish steps, handoffs and `DONE` summary.
+The ordered files and task-ledger records of 1 task: ticket snapshot, claim,
+progress notes, messages, questions and answers, finish steps, handoffs,
+compactions, conflicts, changed files and `DONE` summary.
 _Avoid_: history, transcript
+
+**Wait reason**:
+The recorded cause that a queued task is not running now: `held`,
+`blocked_by`, `exclusive`, `shared_checkout`, `own_overlap`,
+`worker_on_its_way`, `spawn_refused` or `no_worker_spawned`. The task ledger
+stores it as spans that change only when the cause changes.
+_Avoid_: blocked reason, idle reason
+
+**Run state**:
+The classification of an active run at 1 point in time: `working`,
+`waiting_on_operator`, `waiting_on_orchestrator`, `waiting_on_capacity`,
+`waiting_on_dependency` or `finished_but_not_closed`. A rule decides it from
+the task ledger, and it names no person. The run board sums hours by state.
+_Avoid_: run status, health
+
+**Search record**:
+1 task-ledger record of 1 real skill or teammate search: caller, time, kind,
+source, number of query terms and the SHA-256 hash of the query, the ranked
+result ids with scores, and which results the caller then loaded or spawned.
+It never holds the query text.
+_Avoid_: search log, query log
 
 **Milestone**:
 A labelled marker across the run board: an automatic run stage (run created,

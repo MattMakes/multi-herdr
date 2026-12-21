@@ -11,6 +11,9 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 - `watchdog.rs`, `supervisor.rs`, `orchestrator.rs`, `orchestrator_heartbeat.rs`, `timer.rs`: liveness and wakes
 - `presence.rs`: whether the orchestrator of a run is live, gone or unknown. `catch_up.rs`: the digest of what a new orchestrator missed
 - `idle_nudge.rs`: the 1 line the watchdog types into a worker pane that stays idle for 600 s
+- `evidence.rs`: the evidence folder (`evidence/` next to the ledger file) and the copy of a file into it with its SHA-256. `facts.rs`: the projection behind `horch ledger facts --records`. `searches.rs`: the `searches` and `search_hits` records, which hold a term count and a hash and never the query text
+- `wait_reason.rs`: the `task_waits` spans. `run_state.rs`: the `run_states` spans
+- `auto_spawn.rs`: the watchdog step that spawns workers for startable tasks under the pause, worker, load and pace guards ([ADR 0233](../../../../docs/adr/0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md)). `run_merge.rs`: the 6 conditions and the merge of `horch ledger run merge` ([ADR 0234](../../../../docs/adr/0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md))
 - `finish/`: the finish steps of `horch ledger finish`
 - `triage/`, `worktree_ops.rs`, `git.rs`: worktrees, landing and triage
 - `import.rs`: the read of old JSON ledgers
@@ -28,6 +31,10 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 - A wake is an outbox row first and a send second ([ADR 0084](../../../../docs/adr/0084-a-wake-is-an-outbox-row-first-and-a-send-second.md))
 - A run leaves its workspace only through `orchestrator::claim_on`, and only when `presence::of` says that its orchestrator is gone or the operator says so (`By::Operator`). "Unknown" never claims and never marks a notice as delivered ([ADR 0230](../../../../docs/adr/0230-a-run-changes-hands-only-when-its-orchestrator-is-provably-gone.md))
 - A command that changes a run resolves it with `run_to_change` in `crates/horch/src/cmd/taskledger_claim.rs`. A read uses `resolve_run` and writes nothing. `rb_f03_every_ledger_command_says_whether_it_writes_and_claims` lists every command
+- Message text, spawn briefs and handoff copies live in the task ledger and its evidence folder, never in telemetry. No store holds search query text ([ADR 0232](../../../../docs/adr/0232-inter-agent-messages-and-artifacts-are-durable-task-ledger-records.md))
+- A reader of a run created before schema v14 prints `not recorded` for a missing record. It never guesses a value
+- `horch ledger facts` and `auto-spawn status` are in `READS` of `rb_f03_every_ledger_command_says_whether_it_writes_and_claims`. `auto-spawn pause`, `auto-spawn resume` and `run merge` are in `CLAIMS`
+- A no-commit task finishes as `done` with its outputs in `run_files` ([ADR 0235](../../../../docs/adr/0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md))
 - The finish pipeline keeps a passed step only while the tree it judged stands ([ADR 0088](../../../../docs/adr/0088-finish-keeps-a-passed-step-while-its-judged-tree-stands.md))
 - A land fast-forwards the run branch under a lock ([ADR 0082](../../../../docs/adr/0082-a-land-fast-forwards-the-run-branch-under-a-repository-lock.md))
 - `map.rs` refuses a ticket whose primary or fallback persona is not in the loaded roster. Its `Selector` builds the category shortlist that `add-map --dry-run` and `horch ledger task` print. A ticket with no persona is refused with that shortlist while `AUTO_PERSONA_ENABLED` is `false`
