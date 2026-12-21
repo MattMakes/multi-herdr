@@ -235,7 +235,10 @@ pub fn worker_note_context(ctx: &RuntimeContext, text: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn record_ready_line(ctx: &RuntimeContext, line: &str) {
+pub fn record_ready_line(ctx: &RuntimeContext, to_role: &str, line: &str) {
+    if to_role != "orchestrator" {
+        return;
+    }
     if let Some((_, rest)) = line.split_once(COMPACT_READY) {
         warn_unrecorded(record_ready(ctx, rest));
     }

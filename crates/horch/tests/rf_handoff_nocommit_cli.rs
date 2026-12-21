@@ -265,6 +265,9 @@ fn a_compact_ready_line_archives_the_handoff_and_records_the_compaction() {
     let task = w.text("SELECT task_id FROM tasks");
     let live = w.live_handoff("rust-developer-1", "# ready\n");
     let line = format!("NOTE: COMPACT-READY {}", live.display());
+    w.run(&worker, &["tell", "sonnet-1", &line]);
+    let rows = w.text("SELECT count(*) || '' FROM compactions");
+    assert_eq!(rows, "0", "only the orchestrator acts on the line");
     w.run(&worker, &["tell", "orchestrator", &line]);
 
     let copy = w
