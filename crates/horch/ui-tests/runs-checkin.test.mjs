@@ -515,6 +515,13 @@ test('Card 3 keeps each duration of a range on 1 line', () => {
 const runOf = seconds => board({ run: { ...BASE_BOARD.run, started_at: '2026-12-01T17:00:00Z', ended_at: new Date(Date.parse('2026-12-01T17:00:00Z') + seconds * 1000).toISOString() } });
 const sliderStep = markup => Number(markup.match(/id="rb-asof"[^>]* step="(\d+)"/)[1]);
 
+const stepOfRun = seconds => sliderStep(rendered(runOf(seconds)));
+
 test('the as-of slider step fits the length of the run, so the live end of a short run is at the right end', () => {
-  assert.deepEqual([0, 23, 1500, 28800].map(runOf).map(value => sliderStep(rendered(value))), [1, 1, 15, 60]);
+  assert.deepEqual([0, 23, 1500, 28800].map(stepOfRun), [1, 1, 15, 60]);
+});
+
+test('the tooltip of a flow strip column with 1 task says 1 task', () => {
+  const markup = strip.render(part(board({ tasks: TASKS.slice(0, 1) })));
+  assert.match(markup, /column W1: 1 task</);
 });

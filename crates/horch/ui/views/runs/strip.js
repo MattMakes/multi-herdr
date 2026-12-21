@@ -73,7 +73,7 @@ const drawColumn = layout => (column, index) => {
   return `<g class="rb-strip-col"><title>${esc(columnTip(column))}</title>${marks}${columnLabel(column, layout, index)}</g>`;
 };
 
-const columnTip = column => [column.batchLabel, `column ${column.label}: ${column.tasks.length} tasks`].filter(Boolean).join(' · ');
+const columnTip = column => [column.batchLabel, `column ${column.label}: ${plural(column.tasks.length, 'task')}`].filter(Boolean).join(' · ');
 
 const tasksBefore = (items, index) => items.slice(0, index).reduce((sum, item) => sum + item.tasks.length, 0);
 const share = (count, column, box) => box.height * count / column.tasks.length;

@@ -446,8 +446,10 @@ test('the project scope counts no task of 1 map, so the evidence says that and n
   assert.match(godRowHtml({ current_owners: 0, chain_len: 0, sole_chain_len: 0 })[0], /This map<\/dt><dd>not counted in the project scope</);
 });
 
+const renderRealPlan = () => plan.render(realPart('plan'), {});
+
 test('card 2 renders the god-file evidence of the real board', () => {
-  const html = assertCleanRender(() => plan.render(realPart('plan'), {}));
+  const html = assertCleanRender(renderRealPlan);
   assert.match(html, /rb-god-row[\s\S]*This map[\s\S]*Past runs[\s\S]*Git history/);
 });
 
@@ -467,11 +469,12 @@ test('a chain row with 3 shared paths has no disclosure', () => {
   assert.doesNotMatch(chainHtml(manyPaths(3)), /<details/);
 });
 
+const pathSummary = details => ({ dataset: { key: 'chain:0' }, closest: () => details });
+
 test('an opened list of shared paths stays open when the board draws again', () => {
-  const summary = { dataset: { key: 'chain:0' }, closest: () => ({ open: false }) };
-  formatActions['run-paths'](summary);
+  formatActions['run-paths'](pathSummary({ open: false }));
   assert.match(chainHtml(manyPaths(5)), /<details class="rb-paths" open>/);
-  formatActions['run-paths']({ ...summary, closest: () => ({ open: true }) });
+  formatActions['run-paths'](pathSummary({ open: true }));
   assert.doesNotMatch(chainHtml(manyPaths(5)), /<details class="rb-paths" open>/);
 });
 
@@ -493,23 +496,28 @@ const hotMapHtml = (mode, groups = [{ key: 'src/', boxes: [...HOT_BOXES, ...QUIE
 const textBlocks = html => [...html.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map(match => match[1].replace(/<[^>]*>/g, ''));
 const keyRows = html => [...(html.match(/<ol class="rb-map-key[\s\S]*?<\/ol>/)?.[0] ?? '').matchAll(/<li><span class="rb-n">(\d+)<\/span>[\s\S]*?data-dive="file:([^"]+)"/g)].map(match => [match[1], match[2]]);
 
+const numberOfPath = ([number, path]) => [path, number];
+const assertNamedOnce = (texts, numbers) => item => assert.ok(texts.includes(item.label) !== texts.includes(numbers.get(item.path)), item.path);
+
 test('every hot box of the Map has its name in the box, or a number that the list below the map names', () => {
   const html = hotMapHtml('triage');
   const texts = textBlocks(html);
-  const keyed = new Map(keyRows(html).map(([number, path]) => [path, number]));
+  const numbers = new Map(keyRows(html).map(numberOfPath));
   assert.ok(texts.includes('wait_reason.rs'));
-  assert.ok(keyed.size > 0);
-  HOT_BOXES.forEach(item => assert.ok(texts.includes(item.label) !== texts.includes(keyed.get(item.path)), item.path));
+  assert.ok(numbers.size > 0);
+  HOT_BOXES.forEach(assertNamedOnce(texts, numbers));
 });
 
 test('a Map with no hot box draws no list of numbers', () => {
   assert.doesNotMatch(hotMapHtml('triage', TREEMAP.slice(2)), /rb-map-key/);
 });
 
+const hotModFile = folder => box(`src/${folder}/mod.rs`, { label: 'mod.rs', friction_share: 0.6 });
+const timesDrawn = (html, text) => textBlocks(html).reduce((count, line) => count + Number(line === text), 0);
+
 test('2 hot boxes with the same short name are both named: 1 in the box and 1 by its number', () => {
-  const twins = ['a', 'b'].map(folder => box(`src/${folder}/mod.rs`, { label: 'mod.rs', friction_share: 0.6 }));
-  const html = hotMapHtml('triage', [{ key: 'src/', boxes: twins }]);
-  assert.deepEqual(textBlocks(html).filter(text => text === 'mod.rs' || text === '1').sort(), ['1', 'mod.rs']);
+  const html = hotMapHtml('triage', [{ key: 'src/', boxes: ['a', 'b'].map(hotModFile) }]);
+  assert.deepEqual([timesDrawn(html, 'mod.rs'), timesDrawn(html, '1')], [1, 1]);
   assert.equal(keyRows(html).length, 1);
 });
 
@@ -526,7 +534,7 @@ test('a hot box whose name is the header of its group gets no number', () => {
 
 test('a hot folder box with the name of its group is named in the box when the group has other boxes', () => {
   const boxes = [box('skills/', { friction_share: 0.6 }), box('skills/hark/')];
-  assert.equal(textBlocks(hotMapHtml('triage', [{ key: 'skills/', boxes }])).filter(text => text === 'skills/').length, 2);
+  assert.equal(timesDrawn(hotMapHtml('triage', [{ key: 'skills/', boxes }]), 'skills/'), 2);
 });
 
 test('a map that is too narrow to read draws no label, and each box keeps its title and its name for a screen reader', () => {
