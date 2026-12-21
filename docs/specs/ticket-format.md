@@ -194,11 +194,12 @@ ticket-writer writes each judgement first. The orchestrator and the operator can
   - `` - `<path>`: break down (in <keys>) - <reason> ``
   - `` - `<path>`: leave - <reason> ``
 - `## Worktree groups`: 1 bullet per group, or per set of isolated tickets, with 1 sentence of
-  reason. A bullet records the reason only: the `Worktree` field of a ticket changes the group.
+  reason. `add-map` follows a bullet before it computes a group. The `Worktree` field of a ticket
+  comes before a bullet. A ticket that a bullet isolates also leaves a group that names it.
   - `- group <name>: <keys> - <reason>`
   - `- isolated (<keys>): <reason>`
-- The separator before a reason is `-`, `--` or an em dash. `add-map` ignores a line that it cannot
-  read as a judgement and reports no error for it.
+- The separator before a reason is `-`, `--` or an em dash. `add-map` reports no error for a line
+  that it cannot read as a judgement. `Worktree groups` in the report shows such a bullet.
 
 ### 2.3 Example judgements
 
@@ -241,9 +242,14 @@ fields, the snapshot and `--dry-run`. Until it lands, `add-map` reads `Persona`,
 problem. `--dry-run --json` writes the problems, the shortlists and the same report as JSON.
 
 - `God-file evidence` lists each file that the map, the past runs in the task ledger or the git
-  history mark as contended. Each file shows its numbers beside the written judgement.
+  history mark as contended. Each file shows its numbers beside the written judgement. A judgement
+  of several files is printed once, with the numbers of each file below it.
 - `Worktree groups` lists each group with its tickets, wave, blockers and the worktrees it saves,
-  beside the written judgement. It then lists each isolated ticket with the reason.
+  beside the written judgement. It then lists each other written bullet, and each isolated ticket
+  that no bullet names with the reason.
+- A line `written: ... | computed: ...` follows a bullet that differs from the computed groups. It
+  adds `used: ...` when `add-map` cannot follow the bullet: a `Worktree` field or another bullet
+  comes first, or the tickets cannot share a worktree. The line is information, not an error.
 - An entry with no judgement comes first in its list and says `no written judgement yet`.
 - God-file evidence and a missing judgement never refuse a map and never change the exit code. A
   format error, an `Own` entry that breaks a rule and a `Worktree` group that cannot share a
@@ -271,4 +277,5 @@ land once. These 8 conditions keep a ticket out of a group:
    land.
 
 `add-map` applies 1 to 6, and knows only the commands that 3 names. The ticket-writer judges 7, 8
-and any other `Check` that needs a clean tree, and writes `**Worktree:** isolated`.
+and any other `Check` that needs a clean tree, and writes `**Worktree:** isolated` in the ticket or
+an `isolated` bullet in `MAP.md`.

@@ -84,6 +84,18 @@ pub fn parse_worktree_group_judgements(map_text: &str) -> BTreeMap<String, Workt
         .collect()
 }
 
+pub fn unread_worktree_group_notes(map_text: &str) -> Vec<String> {
+    let read = parse_worktree_group_judgements(map_text);
+    section_bullets(map_text, "Worktree groups")
+        .into_iter()
+        .filter(|bullet| {
+            worktree_group_bullet(bullet)
+                .is_none_or(|(name, judgement)| read.get(&name) != Some(&judgement))
+        })
+        .map(str::to_string)
+        .collect()
+}
+
 fn own_entry_problem(entry: &OwnEntry, project: &ProjectLayout) -> Option<String> {
     let path = &entry.path;
     if project.is_in_ai_docs(path) {

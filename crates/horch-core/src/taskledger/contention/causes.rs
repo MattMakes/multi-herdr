@@ -13,6 +13,9 @@ const WIDE_FOLDER_MIN_OWNERS: usize = 2;
 const MIN_CHAIN_NODES: usize = 3;
 const MAX_CHAINS: usize = 100;
 const MAX_PATH_EXPANSIONS: usize = 10_000;
+const RELEASE_HISTORY_NAMES: [&str; 5] =
+    ["changelog", "changes", "history", "news", "release-notes"];
+const PROSE_EXTENSIONS: [&str; 4] = ["", "md", "rst", "txt"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +43,33 @@ pub fn remedy(cause: ResourceCause) -> &'static str {
         }
         ResourceCause::SharedEdit => "Split the file, or run 1 task first.",
     }
+}
+
+pub fn remedy_for(cause: ResourceCause, path: &str, is_folder: bool) -> &'static str {
+    match cause {
+        ResourceCause::SerialChain if is_folder => {
+            "Narrow Own to the exact files in the folder, or put a contract in front of them, \
+             before the tasks that need them."
+        }
+        ResourceCause::SharedEdit if is_folder => {
+            "Narrow Own to the exact files in the folder, or run 1 task first."
+        }
+        ResourceCause::AppendCollision if !is_release_history(path) => {
+            "Split the file, so that each task adds to a part of its own, or run 1 task first."
+        }
+        _ => remedy(cause),
+    }
+}
+
+fn is_release_history(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    let (stem, extension) = name.split_once('.').unwrap_or((&name, ""));
+    RELEASE_HISTORY_NAMES.contains(&stem) && PROSE_EXTENSIONS.contains(&extension)
+}
+
+pub fn counted(count: usize, noun: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {noun}{plural}")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -88,7 +118,7 @@ pub fn classify_resource(evidence: &ResourceEvidence) -> Classification {
     let primary = causes[0].cause;
     Classification {
         primary,
-        remedy: remedy(primary),
+        remedy: remedy_for(primary, &evidence.path, evidence.is_folder),
         causes,
     }
 }
@@ -97,7 +127,7 @@ fn matching_causes(evidence: &ResourceEvidence) -> Vec<CauseMatch> {
     if let Some(cause) = evidence.synthetic {
         return vec![CauseMatch {
             cause,
-            evidence: format!("{} tasks", evidence.distinct_owners),
+            evidence: counted(evidence.distinct_owners, "task"),
         }];
     }
     let found: Vec<CauseMatch> = [
@@ -113,7 +143,7 @@ fn matching_causes(evidence: &ResourceEvidence) -> Vec<CauseMatch> {
     }
     vec![CauseMatch {
         cause: ResourceCause::SharedEdit,
-        evidence: format!("{} owners", evidence.distinct_owners),
+        evidence: counted(evidence.distinct_owners, "owner"),
     }]
 }
 
@@ -127,7 +157,7 @@ fn append_collision(evidence: &ResourceEvidence) -> Option<CauseMatch> {
     };
     Some(CauseMatch {
         cause: ResourceCause::AppendCollision,
-        evidence: format!("{} owners; {numbers}", evidence.distinct_owners),
+        evidence: format!("{}; {numbers}", counted(evidence.distinct_owners, "owner")),
     })
 }
 
@@ -168,21 +198,21 @@ fn own_too_wide(evidence: &ResourceEvidence) -> Option<CauseMatch> {
 }
 
 fn broad_folder_claim(evidence: &ResourceEvidence) -> Option<String> {
-    let owners = evidence.distinct_owners;
+    let owners = counted(evidence.distinct_owners, "owner");
     if evidence.overlaps_narrower_child {
         return Some(format!(
-            "{owners} owners of the folder; another Own path is inside it"
+            "{owners} of the folder; another Own path is inside it"
         ));
     }
-    (owners >= WIDE_FOLDER_MIN_OWNERS).then(|| format!("{owners} owners of the folder"))
+    (evidence.distinct_owners >= WIDE_FOLDER_MIN_OWNERS).then(|| format!("{owners} of the folder"))
 }
 
 fn serial_chain(evidence: &ResourceEvidence) -> Option<CauseMatch> {
     evidence.in_serial_chain.then(|| CauseMatch {
         cause: ResourceCause::SerialChain,
         evidence: format!(
-            "{} owners; shared on a link of a chain of {MIN_CHAIN_NODES} or more tasks",
-            evidence.distinct_owners
+            "{}; shared on a link of a chain of {MIN_CHAIN_NODES} or more tasks",
+            counted(evidence.distinct_owners, "owner")
         ),
     })
 }

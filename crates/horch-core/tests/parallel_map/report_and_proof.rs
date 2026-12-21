@@ -710,3 +710,208 @@ fn the_bm25_run_shows_the_mutation_tests_file_that_made_it_serial() {
         include_str!("../fixtures/parallel_map/bm25/report.txt"),
     );
 }
+
+fn four_small_tickets(judgements: &str) -> Project {
+    let own = |key, fields| Ticket {
+        key,
+        fields,
+        ..FEATURE
+    };
+    Project::with(
+        &[
+            own("01", "**Own:** `src/a.rs`"),
+            own("02", "**Own:** `src/b.rs`"),
+            own("03", "**Own:** `src/c.rs`"),
+            own("04", "**Own:** `src/d.rs`"),
+        ],
+        &format!("## Worktree groups\n\n{judgements}"),
+    )
+}
+
+#[test]
+fn a_written_group_and_a_written_isolation_win_over_the_computed_group() {
+    let project = four_small_tickets(
+        "- group api: 01, 03 — They serve 1 end.\n\
+         - isolated (02, 04): each one unblocks a different ticket.\n",
+    );
+    let checked = project.check(&GodFileHistory::default());
+
+    checked.assert_accepted();
+    assert_eq!(
+        section(&checked.text(), "Worktree groups"),
+        [
+            "- group api (Wave 1, 2 tasks -> 1 worktree, saves 1): 01, 03 | blockers: none | Own overlaps: 0 | judgement: They serve 1 end.",
+            "written: group api (01, 03) | computed: group src (01, 02, 03, 04)",
+            "- isolated 02, 04 | judgement: each one unblocks a different ticket.",
+            "written: isolated 02, 04 | computed: group src (01, 02, 03, 04)",
+        ]
+    );
+    assert_eq!(
+        checked.json()["worktree_summary"]["worktrees_total"],
+        json!(3)
+    );
+    assert_eq!(
+        placement(&project.queued()),
+        [
+            ("1", WorktreeMode::Group, Some("api")),
+            ("2", WorktreeMode::Worktree, None),
+            ("3", WorktreeMode::Group, Some("api")),
+            ("4", WorktreeMode::Worktree, None),
+        ]
+    );
+}
+
+#[test]
+fn a_ticket_in_an_isolated_note_leaves_the_written_group_that_also_names_it() {
+    let project = four_small_tickets(
+        "- group all: 01, 02, 03, 04 — They are small.\n\
+         - isolated (04): it is slow.\n",
+    );
+    let text = project.check(&GodFileHistory::default()).text();
+
+    assert_eq!(
+        section(&text, "Worktree groups"),
+        [
+            "- group all (Wave 1, 3 tasks -> 1 worktree, saves 2): 01, 02, 03 | blockers: none | Own overlaps: 0 | judgement: They are small.",
+            "written: group all (01, 02, 03, 04) | computed: group src (01, 02, 03, 04) | used: group all (01, 02, 03), isolated 04",
+            "- isolated 04 | judgement: it is slow.",
+            "written: isolated 04 | computed: group src (01, 02, 03, 04)",
+        ]
+    );
+}
+
+#[test]
+fn every_note_is_shown_also_when_it_names_no_ticket_of_the_map() {
+    let project = four_small_tickets(
+        "- group src: 1, 02, 03, #4 — They serve 1 end.\n\
+         - group gone: 08, 09 — They left the map.\n\
+         - isolated (07): it left the map too.\n\
+         - keep the groups small\n",
+    );
+    let checked = project.check(&GodFileHistory::default());
+
+    checked.assert_accepted();
+    assert_eq!(
+        section(&checked.text(), "Worktree groups"),
+        [
+            "- group src (Wave 1, 4 tasks -> 1 worktree, saves 3): 01, 02, 03, 04 | blockers: none | Own overlaps: 0 | judgement: They serve 1 end.",
+            "- group gone (08, 09) | names no ticket of this map | judgement: They left the map.",
+            "- isolated 07 | names no ticket of this map | judgement: it left the map too.",
+            "- note that is not a judgement: keep the groups small",
+        ]
+    );
+}
+
+#[test]
+fn a_note_names_the_tickets_that_are_not_in_the_map() {
+    let project = four_small_tickets("- isolated (01, 09): they are slow.\n");
+    let text = project.check(&GodFileHistory::default()).text();
+
+    assert_eq!(
+        section(&text, "Worktree groups")[1..],
+        [
+            "- isolated 01, 09 | not in this map: 09 | judgement: they are slow.",
+            "written: isolated 01, 09 | computed: group src (01, 02, 03, 04)",
+        ]
+    );
+}
+
+#[test]
+fn a_written_group_that_cannot_share_a_worktree_is_information_and_not_an_error() {
+    let own = |key, fields| Ticket {
+        key,
+        fields,
+        ..FEATURE
+    };
+    let project = Project::with(
+        &[
+            own("01", "**Own:** `src/a.rs`"),
+            own("02", "**Own:** `src/a.rs`"),
+        ],
+        "## Worktree groups\n\n- group pair: 01, 02 — They serve 1 end.\n",
+    );
+    let checked = project.check(&GodFileHistory::default());
+
+    checked.assert_accepted();
+    assert_eq!(
+        section(&checked.text(), "Worktree groups"),
+        [
+            "- group pair (01, 02) | judgement: They serve 1 end.",
+            "written: group pair (01, 02) | computed: isolated 01, 02 | used: isolated 01, 02 (Worktree group `pair`: 01 and 02 overlap in Own: `src/a.rs`)",
+            "isolated (2): 01 (no disjoint sibling in same wave/blocker bucket), 02 (no disjoint sibling in same wave/blocker bucket)",
+        ]
+    );
+    let alone = WorktreeMode::Worktree;
+    assert_eq!(
+        placement(&project.queued()),
+        [("1", alone, None), ("2", alone, None)]
+    );
+}
+
+#[test]
+fn the_worktree_field_of_a_ticket_wins_over_a_note() {
+    let own = |key, fields| Ticket {
+        key,
+        fields,
+        ..FEATURE
+    };
+    let project = Project::with(
+        &[
+            own("01", "**Own:** `src/a.rs`\n**Worktree:** pair"),
+            own("02", "**Own:** `src/b.rs`\n**Worktree:** pair"),
+        ],
+        "## Worktree groups\n\n- isolated (02): it is slow.\n",
+    );
+    let text = project.check(&GodFileHistory::default()).text();
+
+    assert_eq!(
+        section(&text, "Worktree groups")[1..],
+        [
+            "- isolated 02 | judgement: it is slow.",
+            "written: isolated 02 | computed: group pair (01, 02) | used: group pair (01, 02)",
+        ]
+    );
+}
+
+#[test]
+fn a_judgement_of_2_files_is_printed_once_with_the_numbers_of_each_file() {
+    let project = Project::with(
+        &[Ticket {
+            key: "01",
+            fields: "**Own:** `src/a.rs`, `src/b.rs`",
+            ..FEATURE
+        }],
+        "## God files\n\n- `src/a.rs`, `src/b.rs`: leave — The 2 files stay small.\n",
+    );
+    let checked = project.check(&GodFileHistory::default());
+    let numbers = "source map: 1 task (01), longest shared chain 1 (1 forced solely by this file)";
+
+    assert_eq!(
+        section(&checked.text(), "God-file evidence"),
+        [
+            "- src/a.rs, src/b.rs | judgement: leave - The 2 files stay small.".to_string(),
+            format!("src/a.rs: {numbers} | source ledger: no past runs | source git: unavailable (not a git repository)"),
+            format!("src/b.rs: {numbers} | source ledger: no past runs | source git: unavailable (not a git repository)"),
+        ]
+    );
+    assert!(
+        render_add_map_judgement_summary(&checked.report).starts_with(&format!(
+            "God-file evidence (judgement for ticket-writer, orchestrator, operator):\n  \
+         - src/a.rs, src/b.rs | judgement: leave - The 2 files stay small.\n    \
+         src/a.rs: {numbers}\n    src/b.rs: {numbers}\n"
+        ))
+    );
+}
+
+#[test]
+fn the_parallel_map_run_shows_each_of_its_8_worktree_notes() {
+    assert_past_run(
+        "parallel-map",
+        &[
+            "01.md", "02.md", "03.md", "04.md", "05.md", "06.md", "07.md", "08.md", "09.md",
+            "10.md", "11.md", "12.md", "13.md", "14.md", "15.md", "16.md", "17.md", "18.md",
+            "19.md", "20.md", "21.md", "22.md", "23.md",
+        ],
+        include_str!("../fixtures/parallel_map/parallel-map/report.txt"),
+    );
+}

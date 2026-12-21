@@ -3,10 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use super::{ticket_facts, Map, MapItem, Problem};
+use super::{norm, ticket_facts, Map, MapItem, Problem};
 use crate::taskledger::contention::causes::{
-    classify_resource, find_serial_chains, find_unblocked_overlaps, remedy, Classification,
-    ContentionNode, OverlapPair, ResourceCause, ResourceEvidence, SerialChain,
+    classify_resource, counted, find_serial_chains, find_unblocked_overlaps, remedy,
+    Classification, ContentionNode, OverlapPair, ResourceCause, ResourceEvidence, SerialChain,
 };
 use crate::taskledger::contention::git_history::GodFileHistory;
 use crate::taskledger::contention::god_files::{
@@ -15,7 +15,7 @@ use crate::taskledger::contention::god_files::{
 };
 use crate::taskledger::contention::grouping::{
     propose_worktree_groups, GroupOverlapError, GroupingResult, GroupingTask, IsolatedTaskNote,
-    ProposedGroup, WorktreeOverride, WorktreeSummary,
+    ProposedGroup, WorktreeGroupJudgement, WorktreeOverride, WorktreeSummary,
 };
 use crate::taskledger::model::{WorkKind, WorktreeMode};
 use crate::taskledger::util::paths_overlap;
@@ -38,6 +38,8 @@ pub struct ParallelismReport {
     pub worktree_summary: WorktreeSummary,
     pub worktree_groups: Vec<ProposedGroup>,
     pub isolated_tasks: Vec<IsolatedTaskNote>,
+    pub worktree_notes: Vec<WorktreeNote>,
+    pub unread_worktree_notes: Vec<String>,
     pub tasks_without_worktree: Vec<TaskWithoutWorktree>,
     pub group_overlap_errors: Vec<GroupOverlapError>,
     pub god_file_evidence: Vec<GodFileEvidence>,
@@ -97,6 +99,24 @@ pub struct ExternalBlockers {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorktreeNote {
+    pub written: String,
+    pub is_group: bool,
+    pub keys: Vec<String>,
+    pub unknown_keys: Vec<String>,
+    pub judgement: String,
+    pub shown_by_group: Option<String>,
+    pub difference: Option<WorktreeDifference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorktreeDifference {
+    pub computed: String,
+    pub used_instead: Option<String>,
+    pub refusals: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskWithoutWorktree {
     pub key: String,
     pub reason: String,
@@ -120,8 +140,9 @@ pub fn analyze_map(map: &Map, history: &GodFileHistory) -> ParallelismReport {
     let timed_edges: Vec<(usize, usize, u64)> =
         graph.edges.iter().map(|&(a, b)| (a, b, 0)).collect();
     let chains = find_serial_chains(&graph.nodes, &timed_edges);
-    let mut grouping =
-        propose_worktree_groups(&grouping_tasks(&graph), &map.worktree_group_judgements);
+    let judged = JudgedGrouping::of(&graph, &map.worktree_group_judgements);
+    let worktree_notes = judged.notes(&map.worktree_group_judgements);
+    let mut grouping = judged.used;
     let tasks_without_worktree = tasks_without_worktree(&map.items);
     grouping
         .isolated
@@ -146,6 +167,8 @@ pub fn analyze_map(map: &Map, history: &GodFileHistory) -> ParallelismReport {
         worktree_summary: grouping.summary,
         worktree_groups: grouping.groups,
         isolated_tasks: grouping.isolated,
+        worktree_notes,
+        unread_worktree_notes: map.unread_worktree_group_notes.clone(),
         tasks_without_worktree,
         group_overlap_errors: grouping.errors,
         god_file_evidence: god_files.evidence,
@@ -336,6 +359,187 @@ fn grouping_tasks(graph: &TaskGraph) -> Vec<GroupingTask> {
             worktree_override: item.worktree_override.clone(),
         })
         .collect()
+}
+
+type WrittenGroups = BTreeMap<String, WorktreeGroupJudgement>;
+
+struct JudgedGrouping<'a> {
+    items: &'a [MapItem],
+    refusals: BTreeMap<String, Vec<String>>,
+    computed: GroupingResult,
+    used: GroupingResult,
+}
+
+impl<'a> JudgedGrouping<'a> {
+    fn of(graph: &TaskGraph<'a>, written: &WrittenGroups) -> Self {
+        let tasks = grouping_tasks(graph);
+        let mut followed = written_for_known_tasks(graph.items, written);
+        let refusals = written_group_refusals(&tasks, &followed);
+        followed.retain(|name, _| !refusals.contains_key(name));
+        JudgedGrouping {
+            items: graph.items,
+            refusals,
+            computed: propose_worktree_groups(&tasks, &WrittenGroups::new()),
+            used: propose_worktree_groups(&with_written_overrides(&tasks, &followed), &followed),
+        }
+    }
+
+    fn notes(&self, written: &WrittenGroups) -> Vec<WorktreeNote> {
+        let mut notes: Vec<WorktreeNote> = written
+            .iter()
+            .map(|(name, judgement)| self.note(name, judgement))
+            .collect();
+        notes.sort_by_key(|note| !note.is_group);
+        notes
+    }
+
+    fn note(&self, name: &str, judgement: &WorktreeGroupJudgement) -> WorktreeNote {
+        let (is_group, keys, reason) = match judgement {
+            WorktreeGroupJudgement::Group { keys, reason } => (true, keys, reason),
+            WorktreeGroupJudgement::Isolated { keys, reason } => (false, keys, reason),
+        };
+        let (known_keys, unknown_keys) = split_known_keys(self.items, keys);
+        let as_named = |key: &String| row_key_of(self.items, key).unwrap_or(key.clone());
+        let named = keys.iter().map(as_named).collect::<Vec<_>>().join(", ");
+        let shown_by_group = self.used.groups.iter().find(|group| {
+            is_group
+                && group.judgement.as_ref() == Some(reason)
+                && (group.name == name || has_members(group, &known_keys))
+        });
+        WorktreeNote {
+            written: match is_group {
+                true => format!("group {name} ({named})"),
+                false => format!("isolated {named}"),
+            },
+            is_group,
+            unknown_keys,
+            judgement: reason.clone(),
+            shown_by_group: shown_by_group.map(|group| group.name.clone()),
+            difference: self.difference(name, is_group, &known_keys),
+            keys: known_keys,
+        }
+    }
+
+    fn difference(
+        &self,
+        name: &str,
+        is_group: bool,
+        keys: &[String],
+    ) -> Option<WorktreeDifference> {
+        let is_as_written = |result: &GroupingResult| match is_group {
+            true => result.groups.iter().any(|group| has_members(group, keys)),
+            false => !result.groups.iter().any(|group| holds_any(group, keys)),
+        };
+        let is_followed = is_as_written(&self.used);
+        if keys.is_empty() || (is_followed && is_as_written(&self.computed)) {
+            return None;
+        }
+        Some(WorktreeDifference {
+            computed: placement_of(&self.computed, keys),
+            used_instead: (!is_followed).then(|| placement_of(&self.used, keys)),
+            refusals: self.refusals.get(name).cloned().unwrap_or_default(),
+        })
+    }
+}
+
+fn written_for_known_tasks(items: &[MapItem], written: &WrittenGroups) -> WrittenGroups {
+    let mut known = written.clone();
+    known.retain(|_, judgement| {
+        let (WorktreeGroupJudgement::Group { keys, .. }
+        | WorktreeGroupJudgement::Isolated { keys, .. }) = judgement;
+        *keys = split_known_keys(items, keys).0;
+        !keys.is_empty()
+    });
+    known
+}
+
+fn split_known_keys(items: &[MapItem], keys: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut known = Vec::new();
+    let mut unknown = Vec::new();
+    for key in keys {
+        match row_key_of(items, key) {
+            Some(row_key) => known.push(row_key),
+            None => unknown.push(key.clone()),
+        }
+    }
+    (known, unknown)
+}
+
+fn row_key_of(items: &[MapItem], key: &str) -> Option<String> {
+    let item = items.iter().find(|item| item.key == norm(key))?;
+    Some(item.row_key.clone())
+}
+
+fn written_group_refusals(
+    tasks: &[GroupingTask],
+    written: &WrittenGroups,
+) -> BTreeMap<String, Vec<String>> {
+    let mut refusals: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let tried = propose_worktree_groups(&with_written_overrides(tasks, written), written);
+    for error in tried.errors {
+        if written.contains_key(&error.group) {
+            refusals.entry(error.group).or_default().push(error.problem);
+        }
+    }
+    refusals
+}
+
+fn with_written_overrides(tasks: &[GroupingTask], written: &WrittenGroups) -> Vec<GroupingTask> {
+    let mut tasks = tasks.to_vec();
+    for task in tasks.iter_mut().filter(|t| t.worktree_override.is_none()) {
+        task.worktree_override = written_override(&task.key, written);
+    }
+    tasks
+}
+
+fn written_override(key: &String, written: &WrittenGroups) -> Option<WorktreeOverride> {
+    let mut group = None;
+    for (name, judgement) in written {
+        match judgement {
+            WorktreeGroupJudgement::Isolated { keys, .. } if keys.contains(key) => {
+                return Some(WorktreeOverride::Isolated);
+            }
+            WorktreeGroupJudgement::Group { keys, .. } if keys.contains(key) => {
+                group.get_or_insert_with(|| WorktreeOverride::Group(name.clone()));
+            }
+            _ => {}
+        }
+    }
+    group
+}
+
+fn has_members(group: &ProposedGroup, keys: &[String]) -> bool {
+    let keys: BTreeSet<&String> = keys.iter().collect();
+    keys.into_iter().eq(&group.member_keys)
+}
+
+fn holds_any(group: &ProposedGroup, keys: &[String]) -> bool {
+    keys.iter().any(|key| group.member_keys.contains(key))
+}
+
+fn placement_of(result: &GroupingResult, keys: &[String]) -> String {
+    let groups = result.groups.iter().filter(|group| holds_any(group, keys));
+    let isolated: Vec<&str> = result
+        .isolated
+        .iter()
+        .filter(|task| keys.contains(&task.key))
+        .map(|task| task.key.as_str())
+        .collect();
+    let isolated = (!isolated.is_empty()).then(|| format!("isolated {}", isolated.join(", ")));
+    let in_shared_checkout: Vec<&str> = keys
+        .iter()
+        .filter(|key| !result.groups.iter().any(|g| g.member_keys.contains(key)))
+        .filter(|key| !result.isolated.iter().any(|task| task.key == **key))
+        .map(String::as_str)
+        .collect();
+    let in_shared_checkout = (!in_shared_checkout.is_empty())
+        .then(|| format!("shared checkout {}", in_shared_checkout.join(", ")));
+    groups
+        .map(|group| format!("group {} ({})", group.name, group.member_keys.join(", ")))
+        .chain(isolated)
+        .chain(in_shared_checkout)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn authored_blockers(items: &[MapItem], item: &MapItem) -> Vec<String> {
@@ -704,7 +908,7 @@ pub fn render_parallelism_report(report: &ParallelismReport) -> String {
         watch_line(&report.god_file_watch),
         section(
             GROUPS_TITLE,
-            &group_lines(&report.worktree_groups),
+            &worktree_lines(report),
             &ungrouped_lines(report),
         ),
         section(
@@ -733,14 +937,27 @@ pub fn render_parallelism_report(report: &ParallelismReport) -> String {
 }
 
 pub fn render_add_map_judgement_summary(report: &ParallelismReport) -> String {
-    let files: Vec<String> = report
-        .god_file_evidence
+    let files: Vec<String> = files_by_judgement(&report.god_file_evidence)
         .iter()
-        .map(|file| format!("{} | {}", judged_file(file), map_source(&file.map)))
+        .flat_map(|files| match files[..] {
+            [file] => vec![format!(
+                "{} | {}",
+                judged_files(files),
+                map_source(&file.map)
+            )],
+            _ => {
+                let numbers =
+                    |file: &&GodFileEvidence| format!("  {}: {}", file.path, map_source(&file.map));
+                let numbers = files.iter().map(numbers);
+                std::iter::once(judged_files(files))
+                    .chain(numbers)
+                    .collect()
+            }
+        })
         .collect();
     let sections = [
         section(GOD_FILES_TITLE, &files, &[]),
-        section(GROUPS_TITLE, &group_lines(&report.worktree_groups), &[]),
+        section(GROUPS_TITLE, &worktree_lines(report), &[]),
     ];
     with_ascii_dashes(&format!("{}\n", sections.concat().join("\n")))
 }
@@ -754,11 +971,6 @@ fn section(title: &str, findings: &[String], notes: &[String]) -> Vec<String> {
     let findings = if findings.is_empty() { &none } else { findings };
     let indented = findings.iter().chain(notes).map(|line| format!("  {line}"));
     std::iter::once(title.to_string()).chain(indented).collect()
-}
-
-fn counted(count: usize, noun: &str) -> String {
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} {noun}{plural}")
 }
 
 fn headline(report: &ParallelismReport) -> Vec<String> {
@@ -842,40 +1054,73 @@ fn wave_notes(report: &ParallelismReport) -> Vec<String> {
 }
 
 fn god_file_lines(report: &ParallelismReport) -> Vec<String> {
-    report
-        .god_file_evidence
+    files_by_judgement(&report.god_file_evidence)
         .iter()
-        .flat_map(|file| {
-            let sources = [
-                map_source(&file.map),
-                ledger_source(&file.ledger),
-                git_source(
-                    &report.git_source_status,
-                    &file.git,
-                    file.ledger.window_runs,
-                ),
-            ];
-            let details = match &file.judgement {
-                GodFileJudgementState::Unjudged => {
-                    let shape = break_down_shape(&file.path, &file.map.owners);
-                    sources.into_iter().chain([shape]).collect()
-                }
-                judgement => {
-                    let mut details = vec![sources.join(" | ")];
-                    details.extend(owners_that_do_not_wait(judgement));
-                    details
-                }
-            };
-            let details = details.into_iter().map(|line| format!("  {line}"));
-            std::iter::once(judged_file(file))
+        .flat_map(|files| {
+            let is_1_file = files.len() == 1;
+            let details = files.iter().flat_map(|file| {
+                let lead = match is_1_file {
+                    true => String::new(),
+                    false => format!("{}: ", file.path),
+                };
+                let details = god_file_details(report, file);
+                details
+                    .into_iter()
+                    .map(move |line| format!("  {lead}{line}"))
+            });
+            std::iter::once(judged_files(files))
                 .chain(details)
                 .collect::<Vec<_>>()
         })
         .collect()
 }
 
-fn judged_file(file: &GodFileEvidence) -> String {
-    let judgement = match &file.judgement {
+fn god_file_details(report: &ParallelismReport, file: &GodFileEvidence) -> Vec<String> {
+    let sources = [
+        map_source(&file.map),
+        ledger_source(&file.ledger),
+        git_source(
+            &report.git_source_status,
+            &file.git,
+            file.ledger.window_runs,
+        ),
+    ];
+    match &file.judgement {
+        GodFileJudgementState::Unjudged => {
+            let shape = break_down_shape(&file.path, &file.map.owners);
+            sources.into_iter().chain([shape]).collect()
+        }
+        judgement => {
+            let mut details = vec![sources.join(" | ")];
+            details.extend(owners_that_do_not_wait(judgement));
+            details
+        }
+    }
+}
+
+fn files_by_judgement(evidence: &[GodFileEvidence]) -> Vec<Vec<&GodFileEvidence>> {
+    let mut found: Vec<Vec<&GodFileEvidence>> = Vec::new();
+    for file in evidence {
+        let same_judgement = found.iter_mut().find(|files| {
+            file.judgement != GodFileJudgementState::Unjudged
+                && judgement_text(files[0]) == judgement_text(file)
+        });
+        match same_judgement {
+            Some(files) => files.push(file),
+            None => found.push(vec![file]),
+        }
+    }
+    found
+}
+
+fn judged_files(files: &[&GodFileEvidence]) -> String {
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    let judgement = judgement_text(files[0]);
+    format!("- {} | judgement: {judgement}", paths.join(", "))
+}
+
+fn judgement_text(file: &GodFileEvidence) -> String {
+    match &file.judgement {
         GodFileJudgementState::Unjudged => UNJUDGED.to_string(),
         GodFileJudgementState::Leave { reason } => format!("leave - {reason}"),
         GodFileJudgementState::BreakDown {
@@ -887,8 +1132,7 @@ fn judged_file(file: &GodFileEvidence) -> String {
             };
             format!("break down{}{reason}", in_parentheses("in ", by_keys))
         }
-    };
-    format!("- {} | judgement: {judgement}", file.path)
+    }
 }
 
 fn in_parentheses(lead: &str, keys: &[String]) -> String {
@@ -995,31 +1239,83 @@ fn watch_line(watch: &[GodFileWatch]) -> Vec<String> {
     }
 }
 
-fn group_lines(groups: &[ProposedGroup]) -> Vec<String> {
-    let line = |group: &ProposedGroup| {
-        let blockers = match group.blockers.is_empty() {
-            true => "none".to_string(),
-            false => group.blockers.join(", "),
-        };
-        format!(
-            "- group {} (Wave {}, {} -> 1 worktree, saves {}): {} | blockers: {blockers} | \
-             Own overlaps: {} | judgement: {}",
-            group.name,
-            group.wave,
-            counted(group.member_keys.len(), "task"),
-            group.worktrees_saved,
-            group.member_keys.join(", "),
-            group.own_overlaps,
-            group.judgement.as_deref().unwrap_or(UNJUDGED),
-        )
+fn worktree_lines(report: &ParallelismReport) -> Vec<String> {
+    let groups = report.worktree_groups.iter().flat_map(|group| {
+        let differences = report
+            .worktree_notes
+            .iter()
+            .filter(|note| note.shown_by_group.as_ref() == Some(&group.name))
+            .filter_map(difference_line);
+        std::iter::once(group_line(group)).chain(differences)
+    });
+    let other_notes = report
+        .worktree_notes
+        .iter()
+        .filter(|note| note.shown_by_group.is_none())
+        .flat_map(|note| std::iter::once(note_line(note)).chain(difference_line(note)));
+    let unread = report
+        .unread_worktree_notes
+        .iter()
+        .map(|note| format!("- note that is not a judgement: {note}"));
+    groups.chain(other_notes).chain(unread).collect()
+}
+
+fn group_line(group: &ProposedGroup) -> String {
+    let blockers = match group.blockers.is_empty() {
+        true => "none".to_string(),
+        false => group.blockers.join(", "),
     };
-    groups.iter().map(line).collect()
+    format!(
+        "- group {} (Wave {}, {} -> 1 worktree, saves {}): {} | blockers: {blockers} | \
+         Own overlaps: {} | judgement: {}",
+        group.name,
+        group.wave,
+        counted(group.member_keys.len(), "task"),
+        group.worktrees_saved,
+        group.member_keys.join(", "),
+        group.own_overlaps,
+        group.judgement.as_deref().unwrap_or(UNJUDGED),
+    )
+}
+
+fn note_line(note: &WorktreeNote) -> String {
+    let unknown = if note.keys.is_empty() {
+        " | names no ticket of this map".to_string()
+    } else if note.unknown_keys.is_empty() {
+        String::new()
+    } else {
+        format!(" | not in this map: {}", note.unknown_keys.join(", "))
+    };
+    format!(
+        "- {}{unknown} | judgement: {}",
+        note.written, note.judgement
+    )
+}
+
+fn difference_line(note: &WorktreeNote) -> Option<String> {
+    let difference = note.difference.as_ref()?;
+    let used = difference.used_instead.as_ref().map(|used| {
+        let refusals = in_parentheses("", &difference.refusals);
+        format!(" | used: {used}{refusals}")
+    });
+    Some(format!(
+        "  written: {} | computed: {}{}",
+        note.written,
+        difference.computed,
+        used.unwrap_or_default()
+    ))
+}
+
+fn is_isolated_by_a_note(report: &ParallelismReport, key: &String) -> bool {
+    let mut isolated_notes = report.worktree_notes.iter().filter(|note| !note.is_group);
+    isolated_notes.any(|note| note.keys.contains(key))
 }
 
 fn ungrouped_lines(report: &ParallelismReport) -> Vec<String> {
     let isolated = report
         .isolated_tasks
         .iter()
+        .filter(|task| !is_isolated_by_a_note(report, &task.key))
         .map(|task| format!("{} ({})", task.key, task.reason))
         .collect();
     let without = report

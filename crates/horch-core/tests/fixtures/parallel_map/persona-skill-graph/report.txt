@@ -35,8 +35,8 @@ Parallelism report:
     remedy: Break it down first, or put a contract in front of it, before the tasks that need it.
     chains with no shared Own path: 5
   Hotspots (3+ tasks):
-    - crates/horch-core/tests/skill_graph.rs: 5 tasks (04, 06, 09, 10, 16) | 5 owners; median per task: 5 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
-    - crates/horch/src/cmd/skillscmd.rs: 4 tasks (01, 04, 06, 09) | 4 owners; median per task: 7.5 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
+    - crates/horch-core/tests/skill_graph.rs: 5 tasks (04, 06, 09, 10, 16) | 5 owners; median per task: 5 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch/src/cmd/skillscmd.rs: 4 tasks (01, 04, 06, 09) | 4 owners; median per task: 7.5 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
   Exclusive tasks:
     - 16: Enable repository completeness test and publish Stage 3 combined gap report
     remedy: Drop Parallel: no (parallel=0), or give the task a narrow Own list.

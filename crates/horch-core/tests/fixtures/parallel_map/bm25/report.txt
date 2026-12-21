@@ -66,16 +66,16 @@ Parallelism report:
     remedy: Break it down first, or put a contract in front of it, before the tasks that need it.
     chains with no shared Own path: 0
   Hotspots (3+ tasks):
-    - docs/specs/mutation-tests.md: 10 tasks (01, 02, 03, 04, 05, 07, 09, 10, 11, 12) | 10 owners; median per task: 9 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
-    - .cargo/mutants.toml: 4 tasks (01, 02, 03, 07) | 4 owners; median per task: 14 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
-    - crates/horch-core/src/skill_graph/loader.rs: 4 tasks (02, 03, 04, 09) | 4 owners; median per task: 13 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
-    - crates/horch/src/cmd/skillscmd.rs: 4 tasks (02, 04, 07, 09) | 4 owners; median per task: 14 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
-    - crates/horch/tests/skills_cli.rs: 4 tasks (02, 04, 07, 09) | 4 owners; median per task: 14 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
-    - justfile: 4 tasks (01, 02, 03, 07) | 4 owners; median per task: 14 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
-    - crates/horch-core/src/skill_graph/graph.rs: 3 tasks (02, 04, 09) | 3 owners; median per task: 13 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
-    - crates/horch-core/src/skill_graph/search/mod.rs: 3 tasks (03, 04, 07) | 3 owners; median per task: 13 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
-    - crates/horch-core/src/skill_graph/validate.rs: 3 tasks (03, 07, 10) | 3 owners; median per task: 13 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
-    - crates/horch/tests/ledger_cli.rs: 3 tasks (02, 05, 12) | 3 owners; median per task: 6 Own paths | remedy: Use fragments: 1 new file per task, merged at release.
+    - docs/specs/mutation-tests.md: 10 tasks (01, 02, 03, 04, 05, 07, 09, 10, 11, 12) | 10 owners; median per task: 9 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - .cargo/mutants.toml: 4 tasks (01, 02, 03, 07) | 4 owners; median per task: 14 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch-core/src/skill_graph/loader.rs: 4 tasks (02, 03, 04, 09) | 4 owners; median per task: 13 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch/src/cmd/skillscmd.rs: 4 tasks (02, 04, 07, 09) | 4 owners; median per task: 14 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch/tests/skills_cli.rs: 4 tasks (02, 04, 07, 09) | 4 owners; median per task: 14 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - justfile: 4 tasks (01, 02, 03, 07) | 4 owners; median per task: 14 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch-core/src/skill_graph/graph.rs: 3 tasks (02, 04, 09) | 3 owners; median per task: 13 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch-core/src/skill_graph/search/mod.rs: 3 tasks (03, 04, 07) | 3 owners; median per task: 13 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch-core/src/skill_graph/validate.rs: 3 tasks (03, 07, 10) | 3 owners; median per task: 13 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch/tests/ledger_cli.rs: 3 tasks (02, 05, 12) | 3 owners; median per task: 6 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
   Exclusive tasks:
     none
   Unblocked Own overlaps:

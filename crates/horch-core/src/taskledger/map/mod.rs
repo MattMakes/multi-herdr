@@ -283,6 +283,7 @@ pub struct Map {
     pub items: Vec<MapItem>,
     pub god_file_judgements: BTreeMap<String, GodFileJudgement>,
     pub worktree_group_judgements: BTreeMap<String, WorktreeGroupJudgement>,
+    pub unread_worktree_group_notes: Vec<String>,
 }
 
 pub(crate) fn cells(line: &str) -> Option<Vec<String>> {
@@ -1266,6 +1267,7 @@ fn parse(
         items,
         god_file_judgements: own::parse_god_file_judgements(&text),
         worktree_group_judgements: own::parse_worktree_group_judgements(&text),
+        unread_worktree_group_notes: own::unread_worktree_group_notes(&text),
     };
     let empty = |problems| {
         let map = map_of(Vec::new());

@@ -50,7 +50,7 @@
   "causes": [
     {
       "name": "shared_edit",
-      "evidence": "1 owners",
+      "evidence": "1 owner",
       "remedy": "Split the file, or run 1 task first."
     }
   ],

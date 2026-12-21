@@ -90,11 +90,42 @@ fn each_cause_carries_its_own_remedy() {
         ),
         (
             ResourceEvidence {
+                path: "docs/CHANGELOG.md".into(),
                 own_path_counts: vec![4, 5, 6],
                 ..file(3)
             },
             ResourceCause::AppendCollision,
             "Use fragments: 1 new file per task, merged at release.",
+        ),
+        (
+            ResourceEvidence {
+                own_path_counts: vec![4, 5, 6],
+                ..file(3)
+            },
+            ResourceCause::AppendCollision,
+            "Split the file, so that each task adds to a part of its own, or run 1 task first.",
+        ),
+        (
+            ResourceEvidence {
+                path: "src/changelog.rs".into(),
+                own_path_counts: vec![4, 5, 6],
+                ..file(3)
+            },
+            ResourceCause::AppendCollision,
+            "Split the file, so that each task adds to a part of its own, or run 1 task first.",
+        ),
+        (
+            folder(1),
+            ResourceCause::SharedEdit,
+            "Narrow Own to the exact files in the folder, or run 1 task first.",
+        ),
+        (
+            ResourceEvidence {
+                in_serial_chain: true,
+                ..folder(1)
+            },
+            ResourceCause::SerialChain,
+            "Narrow Own to the exact files in the folder, or put a contract in front of them, before the tasks that need them.",
         ),
         (
             folder(2),
@@ -453,4 +484,27 @@ fn a_blocker_cycle_does_not_hide_an_overlap_outside_it() {
             overlap("02", "03", &["src/a.rs"]),
         ]
     );
+}
+
+#[test]
+fn the_evidence_of_1_owner_or_1_task_is_singular() {
+    let evidence = |found: ResourceEvidence| classify_resource(&found).causes[0].evidence.clone();
+    let alone = ResourceEvidence {
+        synthetic: Some(ResourceCause::ExclusiveTask),
+        ..file(1)
+    };
+    let in_chain = ResourceEvidence {
+        in_serial_chain: true,
+        ..file(1)
+    };
+    let over_a_child = ResourceEvidence {
+        overlaps_narrower_child: true,
+        ..folder(1)
+    };
+
+    assert_eq!(evidence(alone), "1 task");
+    assert_eq!(evidence(file(1)), "1 owner");
+    assert_eq!(evidence(file(2)), "2 owners");
+    assert!(evidence(in_chain).starts_with("1 owner; "));
+    assert!(evidence(over_a_child).starts_with("1 owner of the folder; "));
 }

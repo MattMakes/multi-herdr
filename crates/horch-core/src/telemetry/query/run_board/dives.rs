@@ -11,7 +11,7 @@ use super::types::{
     WaitSegment, SCHEMA_VERSION,
 };
 use super::{board_task, facts, header, Index};
-use crate::taskledger::contention::causes::{remedy, ResourceCause};
+use crate::taskledger::contention::causes::{remedy_for, ResourceCause};
 
 const TRAIL_CHARS: usize = 240;
 const DONE_CHARS: usize = 4000;
@@ -518,7 +518,7 @@ fn dive_causes(resource: &ContendedResource) -> Vec<DiveCause> {
         .map(|c| DiveCause {
             name: c.tag,
             evidence: c.evidence.clone(),
-            remedy: remedy(c.tag),
+            remedy: remedy_for(c.tag, &resource.path, resource.folder),
         })
         .collect()
 }

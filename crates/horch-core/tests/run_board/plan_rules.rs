@@ -878,7 +878,7 @@ fn cause_evidence_is_the_text_of_the_map_check() {
 
     let evidence = |path: &str| resource(&verdict, path).causes[0].evidence.clone();
     assert_eq!(evidence("src/lib.rs"), "2 owners");
-    assert_eq!(evidence(EXCLUSIVE), "1 tasks");
+    assert_eq!(evidence(EXCLUSIVE), "1 task");
     assert_eq!(verdict.false_wait_s, 150 * 60);
 }
 
