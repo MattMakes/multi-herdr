@@ -8,6 +8,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 
 - `src/main.rs`, `src/bootstrap.rs` (the one read of the process environment), `src/exit.rs` (exit codes), `src/output.rs` (stdout without a panic on a closed pipe)
 - `src/cmd/`: 1 file or folder per command group. `docs/architecture.md` has the table
+- `src/cmd/rulescmd.rs`: `horch rules`. The command gathers facts (the stores, the files of a task, the diff of a run) and `langrules` in `horch-core` decides
 - `src/cmd/telemetry/`: `horch telemetry`, the collector loop and the HTTP/1.1 server on `127.0.0.1` (`server/http.rs`: 1 thread per connection, at most 64 connections, 30 s for each request head and body, a strict parser; the rules are in ADR 0201)
 - `src/cmd/review/server.rs`: the review page HTTP server on `127.0.0.1`. It reuses `server/http.rs` and `server/security.rs` of the telemetry server, and adds the `X-Horch-Review: 1` header check on every `POST`
 - `ui/`: the telemetry web page, in plain ES modules and CSS with no build step
