@@ -7,8 +7,9 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 ## Ownership
 
 - `phase-gate.sh`: the gate, run by `just gate`
-- `check-deps.sh`, `check-req-coverage.sh`, `verify-telemetry-e2e.sh`: gate steps
+- `check-deps.sh`, `check-req-coverage.sh`, `check-changelog-fragments.sh`, `verify-telemetry-e2e.sh`: gate steps. `check-changelog-fragments.sh` fails when `## Unreleased` in `CHANGELOG.md` is not empty or a `changelog.d/` fragment breaks the rules of `changelog.d/README.md`
 - `script-tests.sh`: the runner of every test suite that is not Rust. The gate and the CI job `scripts` both call it
+- `changelog/tests/`: the unit tests of `check-changelog-fragments.sh` and `release-prepare.sh`
 - `comments/`: the comment lint, its baseline and its tests
 - `deadcode/`: the dead-code check `dead_lint.py`, its keep file `keep.json` and its tests
 - `godot/`: the checks of the `skills/godot-*` skills and their tests
@@ -16,7 +17,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - `skill-intake/run_recreate_tests.py`: the parallel runner of `tests/skills/app-recreate`, 1 process per test file. `script-tests.sh` calls it. Its tests are in `skill-intake/tests/`
 - `skill-intake/.static-analysisrc.json`: an exact copy of `tests/skills/app-recreate/.static-analysisrc.json`. It relaxes only `scopeDepthRatio` for the runner. Change both copies together
 - `live/`: 1 live check per family (`<family>.sh`)
-- `install.sh`, `install.ps1`, `release-prepare.sh`: install and release
+- `install.sh`, `install.ps1`, `release-prepare.sh`: install and release. `release-prepare.sh` validates the `changelog.d/` fragments, joins them under the new version in `CHANGELOG.md` and deletes them
 - `build-analyser.sh <out-dir>`: builds the complexity analyser of a release from the pinned commit of `MattMakes/skill-marketplace` and writes `complexity-sweep.tar.gz` and `complexity-sweep.zip`. `release.yml` runs it once and packs the result into every archive. It needs `git`, `node`, `npm` and `zip`
 - `herdr-fleet`, `herdr-run`, `remove-zsh-fleet-function`: the launchers that `horch install` places, and the cleanup of the old zsh function
 - `dev/overlap_check.py`: a developer tool
@@ -41,8 +42,9 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 
 ## Verification
 
+- `scripts/check-changelog-fragments.sh`
 - `python3 scripts/comments/comment_lint.py check` and `python3 scripts/deadcode/dead_lint.py check`
-- `scripts/script-tests.sh` runs every suite: `comments/tests`, `deadcode/tests`, `godot/tests`, `skill-intake/tests`, the skill script tests, the `ddd` CLI tests (`tests/skills/ddd/`, `node --test`) and the telemetry page tests. For 1 suite, run its line from that file
+- `scripts/script-tests.sh` runs every suite: `changelog/tests`, `comments/tests`, `deadcode/tests`, `godot/tests`, `skill-intake/tests`, the skill script tests, the `ddd` CLI tests (`tests/skills/ddd/`, `node --test`) and the telemetry page tests. For 1 suite, run its line from that file
 - `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate` for a change to `phase-gate.sh`
 
 ## Child KEYS Index

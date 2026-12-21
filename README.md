@@ -181,6 +181,7 @@ See [docs/testing-and-gates.md](docs/testing-and-gates.md) and
 | Usage-limit gate of `horch spawn` | `auto` | - | `HORCH_BALANCE=advise` or `off`; `balance_mode` in `<state root>/policy.json`; `--force` for 1 spawn | environment, file, flag |
 | Fallback teammate when a pool is short | on | - | `horch spawn --exact` | flag |
 | Stale-state sweep | at most once an hour, 3 s, at `fleet` and `spawn` | `horch doctor --clean` sweeps now | no switch | flag |
+| Language rules for each teammate | on, when a rule file exists | `horch rules add <file>` | `horch rules archive <id>` for 1 rule; `claude_mirror: false` and `horch rules sync --remove` for the Claude mirror | command, `config.yaml` of a rule store |
 | Project facts in later briefs and claims | none | `horch note --fact "<fact>"` | no switch | command |
 | Phase skill catalog | the teammate's `phase:` | `horch spawn --phase <phase>`, or `phase:` | no `phase:` and no `--phase` | flag, teammate file |
 | The operator's Claude plugins | on (`inherit_plugins: true`) | `plugin_dirs`, `plugin_skills` add back what a teammate needs | `inherit_plugins: false` | teammate file |
@@ -296,6 +297,13 @@ for a host tool that an offered teammate needs (`xcodebuild` for the Swift
 team), and for a setting that overrides every teammate's effort. Run it from
 your project directory: it counts the teammates the orchestrator would be
 offered there.
+
+When an offered teammate carries the skill `humanize-code`, `horch doctor` also
+warns about each tool that the skill needs and that is missing:
+
+- `python3 not found on PATH (skill humanize-code of <teammates>): no lane runs. Install Python 3.9 or newer.`
+- `node not found on PATH. <how to install> (skill humanize-code of <teammates>): lane C (complexity) does not run. Lanes A and S run.`
+- `the complexity analyser is not at <dir>/complexity-sweep (skill humanize-code of <teammates>): lane C does not run. Fix: horch self-update`
 
 Doctor also tests delivery in a temporary two-pane workspace and checks the
 Docker, MCP commands and sandbox support that offered teammates need. It warns
@@ -467,6 +475,7 @@ redelivery repeats the id. A tell without `--answers` closes no question.
 | `horch tile`                       | orchestrator | Rearrange every pane into the grid    |
 | `horch balance`                    | orchestrator | Make every worker column the same width |
 | `horch ledger progress "<update>"` | worker       | Record progress (`horch note` is the same command) |
+| `horch rules <command>`            | anyone       | Keep, test and deliver [language rules](#language-rules) (`add`, `list`, `show`, `match`, `archive`, `restore`, `remove`, `pending`, `approve`, `decline`) |
 | `horch note --fact "<fact>"`       | anyone       | Share one project fact with later worker briefs and claims |
 | `horch ledger done "<summary>"`    | worker       | Record a summary, report, close its pane (`horch done` is the same command) |
 
@@ -528,8 +537,8 @@ registry to update.
 | `opencode-ultra` `opencode-pickle` `opencode-lightning` | OpenCode | free tier | - | Free workers, for public/OSS work |
 | `pi`                   | pi     | local  | low    | Runs on your own hardware; nothing leaves the machine |
 | `prime`                | Prime Agent | Opus 5.5 | medium | One persistent Python kernel; long, exploratory runs |
-| `spec-writer`          | Antigravity | Argon | medium | Rough idea to a spec with test seams; falls back to Opus |
-| `ticket-writer`        | Antigravity | Argon | medium | Resolved spec to 1 ticket file each plus `MAP.md`; falls back to Opus |
+| `spec-writer`          | Antigravity | Neon | medium | Rough idea to a spec with test seams; falls back to Opus |
+| `ticket-writer`        | Antigravity | Neon | medium | Resolved spec to 1 ticket file each plus `MAP.md`; falls back to Opus |
 | `antigravity`          | Antigravity | Gemini 3.8 Flash | medium | General implementation work |
 
 Why each runs at that level is in [Models and effort](#models-and-effort)
@@ -537,7 +546,7 @@ below.
 
 ### From a rough idea to tickets
 
-Give the orchestrator a rough idea and it runs 2 Argon workers before any
+Give the orchestrator a rough idea and it runs 2 Neon workers before any
 build work:
 
 1. `spec-writer` reads the brief (a `horch ledger task`) and writes
@@ -570,8 +579,9 @@ next. The page listens on `127.0.0.1` only.
 
 Both writers report only file paths, and only once the file is complete. They
 run on the `google` pool, which horch reads with `agy -p /usage` (no model
-turn). When Argon's bucket is empty, or `agy` is not installed, `horch spawn`
-runs the same persona on Opus and prints `SUBSTITUTED:`. Install `agy` with
+turn). When the Gemini bucket is empty, `agy` is not installed, or `agy
+models` does not list the model id, `horch spawn` runs the same persona on
+Opus and prints `SUBSTITUTED:`. Install `agy` with
 `curl -fsSL https://antigravity.google/cli/install.sh | bash`; `horch doctor`
 prints that line when it is missing.
 
@@ -1323,6 +1333,162 @@ such as `godot`, `apple`, `web`, `product` or `general`. A category names
 the field of the work, and the work kind stays in `**Kind:**`. Search uses
 it to rank teammates, and `add-map` warns when a ticket's category falls
 back to `general`. `horch skills show <id>` prints the category of a skill.
+
+## Language rules
+
+A language rule is 1 sentence about how to write code in 1 language, with the
+reason and a bad and a good example. horch keeps the rules in 2 rule stores,
+gives each teammate the rules of its task, and lets every retro test whether
+each rule is still needed. The `humanize-code` skill writes the lessons that
+become rules. With no rule file, horch behaves as before.
+
+A rule is 1 Markdown file in the format of a Claude Code rule file, with extra
+keys. The file `rust-one-job-per-function.md`:
+
+````markdown
+---
+horch-rule: 1
+id: rust-one-job-per-function
+language: rust
+paths:
+  - "**/*.rs"
+state: active
+kind: do
+detects:
+  - "S:two-jobs"
+---
+
+# Give each function 1 job that its name states.
+
+A reader can then trust the name and skip the body.
+
+Bad:
+
+```rust
+fn save_and_notify(order: &Order) { db.insert(order); mail.send(order.owner); }
+```
+
+Good:
+
+```rust
+fn save(order: &Order) { db.insert(order); }
+fn notify(order: &Order) { mail.send(order.owner); }
+```
+````
+
+- `id` is kebab-case and equals the file name. `language` is a label, and
+  `all` makes a general rule: it needs no `paths`, applies to every file and
+  reaches every teammate first.
+- `paths` are globs. Each starts with `**/`. A rule applies to a task when 1
+  glob matches 1 path of the task. `*`, `?` and `{a,b}` work, and `[...]`
+  does not.
+- `detects` names the findings of the `humanize-code` analysers that show the
+  bad pattern. A rule with no `detects` is judged by the retro worker.
+- A file is at most 2000 bytes. An unknown key is kept. A higher `horch-rule`
+  number is refused ("this horch is too old for rule format <n>").
+- A plain Claude rule file (only `paths`) is a valid input of `horch rules
+  add`, which adds the other keys.
+
+**The 2 stores.** Both have the same layout: `<id>.md` (a rule),
+`proposals/<id>.md` (waits for you), `evidence/<id>.jsonl` (append-only) and
+an optional `config.yaml`.
+
+| store | folder | who commits it |
+|---|---|---|
+| user | `~/.config/horch/rules/` (`%USERPROFILE%\.config\horch\rules\` on Windows) | nobody: it is yours. horch reads no `XDG_CONFIG_HOME` |
+| project | `<project root>/.fleet/rules/` | your team, if it wants to share rules |
+
+A project rule replaces a user rule with the same `id`.
+
+**Commands.** Each command that changes a store also updates the mirror of
+the current project.
+
+```sh
+horch rules add rule.md --language rust      # add a file as an active rule (--level project, --paths, --id)
+horch rules list --language rust             # id, level, language, state, found and clean counts, last injection
+horch rules show rust-one-job-per-function --evidence
+horch rules match crates/horch/src/main.rs   # the active rules that apply to these paths
+horch rules archive rust-one-job-per-function --reason "not needed"
+horch rules restore rust-one-job-per-function
+horch rules remove rust-one-job-per-function # deletes the file; the evidence stays
+horch rules pending                          # proposals that wait for you
+horch rules approve rust-one-job-per-function
+horch rules decline rust-one-job-per-function --reason "too strict"
+```
+
+`horch rules edit <id> --from <file>` replaces the text of a rule, `horch rules
+check` validates both stores and exits 1 with 1 line per problem, and `horch
+rules brief [--task T-<n>]` prints the text that a teammate of the prompt
+channel gets. `horch rules import-lessons` and `horch rules evaluate` are for
+the skills `humanize-code` and `retro`. `horch rules <command> --help` lists the
+flags.
+
+**How a teammate gets its rules.** Rules reach a teammate before its first
+task step.
+
+- A **Claude** teammate reads a mirror. horch copies the active rules that match
+  a tracked file of the project to `.claude/rules/horch/` and adds the line `.claude/rules/horch/`
+  to `<git common dir>/info/exclude`, so no copy is committed. Claude Code loads
+  each rule when the worker opens a matching file. A worktree below the project
+  root needs no copy of its own. `horch ledger claim` prints 1 line:
+  `LANGUAGE RULES: <n> rules apply to this task: <ids>. ...`. horch writes no
+  mirror when the project tracks `.claude/rules/horch/`, and it keeps a file in
+  that folder that has no `horch-rule` key. A teammate whose `setting_sources`
+  leaves out `project` gets the text instead.
+- **Every other teammate** (Codex, antigravity, OpenCode, pi, Prime) gets the
+  text. `horch ledger claim` prints it before the ticket for the `Own` paths
+  of the task. A worker with no ledger task gets it after its brief. The text
+  starts with `== General rules ==` and then `== Language rules ==`, and it
+  stops at `prompt_max_bytes`: language rules drop first, and the text names
+  each rule it dropped. `horch rules brief` prints it again after a compaction.
+
+A task with no `Own` path gets the general rules and no language rule. A
+failure to deliver prints a `horch[<role>]: NOTE: language rules are not
+delivered: ...` line, and the launch or the claim goes on.
+
+**Settings.** `config.yaml` of a store holds these keys, all optional. The
+project file overrides the user file key by key. The first line is
+`horch-rules-config: 1`.
+
+| key | default | meaning |
+|---|---|---|
+| `claude_mirror` | `true` | `false`: Claude gets the text, and horch writes no mirror |
+| `prompt_max_bytes` | `6000` | size limit of the text of the prompt channel |
+| `max_rule_bytes` | `2000` | size limit of 1 rule file |
+| `auto_apply` | `true` | `false`: an archive or a restore that a script proves also waits for you |
+| `archive_after_clean_runs` | `5` | an active rule is archived after this many clean runs in a row |
+| `remove_after_clean_runs` | `5` | an archived rule is proposed for removal after this many clean runs in a row |
+| `remove_after_days` | `180` | ... or after this many days in the archive |
+| `reword_after_found` | `2` | an injected rule that failed this many times is proposed for a new text |
+
+To turn the mirror off, set `claude_mirror: false` in `config.yaml`, then run
+`horch rules sync --remove` in the project. `horch rules sync` writes the
+mirror again.
+
+**What the retro does with rules.** The retro task has the ledger check
+`horch rules evaluate --run <slug> --check`, so it cannot be skipped. It reviews
+the code that the run changed with the `humanize-code` analysers, and each rule
+that matches a changed file gets 1 verdict from the recorded evidence: keep,
+reword, archive, restore or remove. An analyser that cannot run gives
+`unmeasured`, never `clean`.
+
+A rule that horch always injects never shows whether the pattern would come
+back without it. So archiving is the test. After 5 clean runs in a row horch
+archives the rule and stops injecting it. If a later review finds the pattern,
+the rule is needed and comes back, and it then needs twice as many clean runs
+before the next test. If 5 more matching runs stay clean, the rule is not
+needed, and the retro proposes to remove it.
+
+A script applies an archive or a restore that it proves from evidence without
+asking you. `horch rules restore` and `horch rules archive` undo each of them.
+A new rule, a new text and a removal always wait for you in 1 list:
+`horch rules pending --run <slug>` prints what a script applied, what waits and
+what stays. `horch rules approve <id>` and `horch rules decline <id>` answer it.
+A declined lesson is not proposed again.
+
+Decisions: [0241](docs/adr/0241-language-rules-are-claude-rule-files-in-the-horch-config-folder-and-in-fleet-rules.md),
+[0242](docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md)
+and [0243](docs/adr/0243-a-language-rule-keeps-its-evidence-and-a-retro-archives-it-to-test-that-it-is-still-needed.md).
 
 ## ui-prop-tester: property testing for web and terminal UIs
 

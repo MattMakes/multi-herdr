@@ -3,6 +3,16 @@ use std::path::{Path, PathBuf};
 use horch_e2e::{hang, hash16, say, scenario_has, Call};
 use serde_json::{json, Value};
 
+const MODELS: [&str; 5] = [
+    "gemini-4-neon-low",
+    "gemini-4-neon-medium",
+    "gemini-4-neon-high",
+    "gemini-4-neon-xhigh",
+    "gemini-4-hydrogen-medium",
+];
+
+const DEFAULT_MODEL: &str = "gemini-4-neon-high";
+
 const FORBIDDEN: [&str; 4] = [
     "ANTHROPIC_API_KEY",
     "GEMINI_API_KEY",
@@ -21,6 +31,9 @@ fn main() {
     if args == ["update"] {
         update(&call);
     }
+    if args == ["models"] {
+        models(&call);
+    }
     if args.first().map(String::as_str) == Some("-p")
         && args.get(1).map(String::as_str) == Some("/usage")
     {
@@ -38,7 +51,13 @@ fn main() {
     call.extra
         .insert("cwd".into(), json!(cwd.to_string_lossy()));
     if let Some(model) = flag(&args, "--model") {
+        let runs = if MODELS.contains(&model.as_str()) {
+            model.as_str()
+        } else {
+            DEFAULT_MODEL
+        };
         call.extra.insert("model".into(), json!(model));
+        call.extra.insert("runs_model".into(), json!(runs));
     }
     if let Some(resumed) = resumed {
         call.extra.insert("resumed".into(), json!(resumed));
@@ -105,6 +124,19 @@ fn usage(call: &Call) -> ! {
         ]}}
     })
     .to_string());
+    std::process::exit(0);
+}
+
+fn models(call: &Call) -> ! {
+    call.flush();
+    if scenario_has("agy_models_fail") {
+        eprintln!("error: could not fetch models");
+        std::process::exit(1);
+    }
+    say("Fetching available models...");
+    for id in MODELS {
+        say(&format!("{id}\t{id}"));
+    }
     std::process::exit(0);
 }
 

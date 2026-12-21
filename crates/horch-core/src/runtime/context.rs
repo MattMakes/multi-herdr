@@ -148,6 +148,9 @@ pub struct Settings {
     pub telemetry_port: Option<u16>,
     pub browser_bin: Option<PathBuf>,
     pub invoked_by: Option<String>,
+    pub run_id: Option<String>,
+    pub auto_merge: bool,
+    pub merge_method: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -390,6 +393,9 @@ impl RuntimeContext {
                 .and_then(|port| port.parse::<u16>().ok()),
             browser_bin: nonempty_path(env, "HORCH_BROWSER_BIN"),
             invoked_by: nonempty("HORCH_INVOKED_BY"),
+            run_id: nonempty("HORCH_RUN_ID"),
+            auto_merge: matches!(env.var("HORCH_AUTO_MERGE").as_deref(), Some("1" | "true")),
+            merge_method: nonempty("HORCH_MERGE_METHOD"),
         };
 
         Ok(RuntimeContext {
@@ -724,6 +730,45 @@ mod tests {
         assert_eq!(unset.telemetry_port, None);
         assert_eq!(unset.browser_bin, None);
         assert_eq!(unset.invoked_by, None);
+    }
+
+    #[test]
+    fn auto_merge_is_on_only_for_1_and_true() {
+        let read = |value: Option<&str>| {
+            let env = match value {
+                Some(v) => MapEnv::new("/").with("HORCH_AUTO_MERGE", v),
+                None => MapEnv::new("/"),
+            };
+            RuntimeContext::from_env(&env).unwrap().settings.auto_merge
+        };
+        for on in ["1", "true"] {
+            assert!(read(Some(on)), "{on:?}");
+        }
+        for off in [None, Some(""), Some("0"), Some("false"), Some("maybe")] {
+            assert!(!read(off), "{off:?}");
+        }
+    }
+
+    #[test]
+    fn the_merge_method_and_the_run_id_count_as_unset_when_empty() {
+        let read = |method: &str, run: &str| {
+            let env = MapEnv::new("/")
+                .with("HORCH_MERGE_METHOD", method)
+                .with("HORCH_RUN_ID", run);
+            let s = RuntimeContext::from_env(&env).unwrap().settings;
+            (s.merge_method, s.run_id)
+        };
+        assert_eq!(
+            read("rebase", "run-7"),
+            (Some("rebase".to_string()), Some("run-7".to_string()))
+        );
+        assert_eq!(read("", ""), (None, None));
+    }
+
+    #[test]
+    fn a_run_id_alone_does_not_make_the_caller_a_worker() {
+        let env = MapEnv::new("/").with("HORCH_RUN_ID", "run-7");
+        assert_eq!(RuntimeContext::from_env(&env).unwrap().worker, None);
     }
 
     #[test]

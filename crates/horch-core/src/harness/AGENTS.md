@@ -23,6 +23,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - A fleet pane cannot start subagents of its own ([ADR 0055](../../../../docs/adr/0055-fleet-panes-cannot-start-subagents.md))
 - horch mints the session id of a worker, or recovers it after launch ([ADR 0040](../../../../docs/adr/0040-worker-session-ids-are-minted-by-horch-or-recovered-after-launch.md))
 - An agent CLI update runs under a host lock, is never killed, and waits out a 7 day release cooldown ([ADR 0029](../../../../docs/adr/0029-agent-cli-updates-run-under-a-host-lock-and-are-never-killed.md), [ADR 0030](../../../../docs/adr/0030-agent-cli-updates-wait-out-a-7-day-release-cooldown.md))
+- `Capabilities.rules_channel` chooses how a teammate gets its language rules: `NativeFiles` (Claude) or `Prompt` (every other kind). The Claude mirror in `.claude/rules/horch/` changes no argv, no env and no settings file, and no launch oracle shows a diff for it ([ADR 0242](../../../../docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md))
 - A change to a launch argv, env or settings file shows as a diff in `tests/oracles/launch/` or `tests/fixtures/harness/`. That diff means user-visible behavior changed
 
 The "Harness" sections of `docs/adr/README.md` list the other decisions (0015 to 0040, 0196).

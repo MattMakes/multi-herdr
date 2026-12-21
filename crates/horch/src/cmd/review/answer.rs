@@ -6,8 +6,10 @@ use clap::Args;
 use horch_core::review::store::{active_reviews, ReviewStore, ThreadItem};
 use horch_core::review::ReviewTarget;
 use horch_core::runtime::RuntimeContext;
+use horch_core::taskledger::model::{Actor, EventKind};
+use horch_core::taskledger::util::{self, About};
 
-use super::{parse_target, repo_root};
+use super::{parse_target, record_on_run, repo_root, warn_unrecorded};
 
 #[derive(Args)]
 pub struct AnswerArgs {
@@ -27,14 +29,26 @@ pub fn answer(ctx: &RuntimeContext, args: &AnswerArgs) -> Result<ExitCode> {
     let root = repo_root(&ctx.paths.current_dir()?);
     let at = u64::try_from(horch_core::clock::now().timestamp()).unwrap_or(0);
     let (store, item) = answer_in(&ctx.paths.state_root, &root, args, at)?;
-    println!(
+    let line = format!(
         "Answered {} of review {}-{}: {}",
         item.id,
         store.slug,
         store.target,
         item.answer.unwrap_or_default()
     );
+    println!("{line}");
+    warn_unrecorded(record_answer(ctx, &root, &store.slug, &line));
     Ok(ExitCode::SUCCESS)
+}
+
+fn record_answer(ctx: &RuntimeContext, root: &Path, slug: &str, line: &str) -> Result<()> {
+    record_on_run(ctx, root, slug, |conn, run| {
+        let about = About {
+            run: Some(&run.run_id),
+            ..Default::default()
+        };
+        util::event(conn, &about, Actor::Orchestrator, EventKind::Answered, line)
+    })
 }
 
 fn answer_in(
@@ -83,6 +97,7 @@ fn names(stores: &[ReviewStore]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::LedgerWorld;
     use super::*;
 
     struct Fixture {
@@ -131,6 +146,48 @@ mod tests {
         let thread = f.store("retry", ReviewTarget::Spec).thread().unwrap();
         assert_eq!(thread[0].answer.as_deref(), Some("Because."));
         assert_eq!(thread[0].answered_at, Some(42));
+    }
+
+    fn answer_retry(w: &LedgerWorld) {
+        ReviewStore::new(
+            &w.ctx.paths.state_root,
+            &w.root,
+            "retry",
+            ReviewTarget::Spec,
+        )
+        .ask("overview", "Why?", 5)
+        .unwrap();
+        let args = AnswerArgs {
+            id: "q1".into(),
+            text: "Because.".into(),
+            slug: None,
+            target: None,
+        };
+        answer(&w.ctx, &args).unwrap();
+    }
+
+    #[test]
+    fn rf_g8_an_answer_is_an_event_of_the_matching_run() {
+        let w = LedgerWorld::new(None);
+        let run = w.run("retry", None);
+        answer_retry(&w);
+        assert_eq!(
+            w.events(&run),
+            [(
+                "orchestrator".to_string(),
+                "answered".to_string(),
+                "Answered q1 of review retry-spec: Because.".to_string(),
+                None
+            )]
+        );
+    }
+
+    #[test]
+    fn rf_g8_an_answer_outside_a_run_writes_no_event() {
+        let w = LedgerWorld::new(None);
+        let other = w.run("other", None);
+        answer_retry(&w);
+        assert!(w.events(&other).is_empty());
     }
 
     #[test]

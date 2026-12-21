@@ -555,7 +555,8 @@ fn quo_google_probe_reads_agy_usage() {
     let route = h.run(&["route", "spec-writer"]);
     let text = format!("{}{}", stdout(&route), stderr(&route));
     assert!(
-        text.contains("spec-writer cannot start. google exhausted (7d:argon 100%"),
+        text.contains("SPAWN: spec-writer runs as itself on antigravity gemini-4-neon-medium.")
+            && text.contains(":gemini "),
         "{text}"
     );
     let route = h.run(&["route", "antigravity"]);

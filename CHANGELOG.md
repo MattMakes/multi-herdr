@@ -1,12 +1,165 @@
 # Changelog
 
-<!-- On a merge to main with entries under "## Unreleased", the auto-release workflow renames it to "## vX.Y.Z - YYYY-MM-DD", adds a new empty "## Unreleased" above it, and publishes the section as the release notes. -->
+<!-- Never edit "## Unreleased". Each operator-visible change adds 1 fragment file, changelog.d/<kebab-slug>.md (format: changelog.d/README.md). On a merge to main with fragments, the auto-release workflow runs scripts/release-prepare.sh, which validates the fragments, joins them into "## vX.Y.Z - YYYY-MM-DD", removes them and keeps "## Unreleased" empty. The workflow publishes the section as the release notes. -->
 
 ## Unreleased
 
-- `horch telemetry` exits when it is stopped, also when the machine has no free
-  local port. Before, it could wait with no limit. The server of `horch review`
-  had the same defect.
+## v0.7.14 - 2026-12-21
+
+- Language rules: write a rule once, for 1 language or for all languages, and
+  each teammate gets the rules that match its files. Rules live in
+  `~/.config/horch/rules/` for you and in `.fleet/rules/` for a project. Claude
+  loads them from a mirror in the project. Every other harness gets them as
+  text in its briefing or at its ledger claim.
+- `horch rules` adds, lists, shows, approves, declines, archives, restores and
+  removes language rules, and prints the rules that apply to a file.
+- A retro tests the accuracy of each language rule against the changed code of
+  the run. It archives a rule after 5 clean runs, restores it when the pattern
+  comes back, and proposes new rules. `horch rules pending --run <slug>` lists
+  what waits for your answer.
+- New bundled skill `humanize-code`: it finds code that is hard for a person to
+  read, changes it without a change in behavior, and turns what it learns into
+  lessons that can become language rules.
+
+## v0.7.13 - 2026-12-21
+
+- `horch ledger add-map` now follows the notes under `## Worktree groups` in
+  `MAP.md`: a written group shares 1 worktree, and an isolated ticket gets its
+  own. `--dry-run` shows each note, and the computed groups beside a note that
+  differs from them. A `**Worktree:**` line in a ticket still comes first.
+- The parallelism report prints a judgement of several files once, and gives a
+  source file and a folder a remedy that fits them.
+- A sandboxed Claude worker can now work in a shared worktree of its group,
+  finish its task and close the group. A worker that cannot write in the
+  worktree of its group gets an isolated worktree, and the ledger records the
+  reason on its task.
+- `horch ledger add-map --dry-run` prints a parallelism report: the parallel
+  ratio, the false waits, the waves, the serial chains, the files that many
+  tasks share and the `Own` overlaps with no blocker between them. `--json`
+  prints the report, the problems and the shortlists as JSON.
+- The report shows evidence for each god file from 3 sources: this map, the past
+  runs of the project and git history. Beside it stands the judgement from
+  `## God files` in `MAP.md`: `break down` or `leave`, with a reason. A file
+  with no judgement comes first. This evidence never refuses a map.
+- Tasks can share 1 worktree and 1 build folder. `add-map` puts 2 to 4 tasks of
+  the same wave and the same blockers, with separate `Own` paths, in a group.
+  `--dry-run` shows the groups and the worktrees that they save. A
+  `**Worktree:**` line in a ticket names a group, or says `isolated` or
+  `shared`. A ticket with `**Breaks down:** <path>` runs alone and lands first.
+- In a group, `horch ledger worktree new <group>` creates or joins the worktree,
+  and `horch ledger commit` refuses a path outside the `Own` list of the task.
+  `horch ledger finish` checks the committed work without the uncommitted files
+  of the other tasks. The group lands once, when its last task finishes.
+- New: `horch ledger task-own add <task> <path> --reason "<why>"` lets an open
+  task change 1 more path. `horch ledger group land <group>` lands the finished
+  tasks of a group whose last open task was cancelled.
+- `horch ledger add-map` and `horch ledger refresh` are stricter about
+  `**Own:**`. A folder ends in `/` and has a reason:
+  `` `src/config/` (the new split files) ``. A path in `ai_docs/` and a whole
+  crate, such as `crates/app/` or `crates/app/src/`, are refused. To fix an old
+  ticket, name its files, or a narrower folder with a reason.
+- The Triage timeline of the Run Board has the lanes `By worktree` and
+  `By resource`. Check-in shows the shared worktree of a task and how many
+  workers are in it.
+- Release notes of this project are now 1 file for each change,
+  `changelog.d/<kebab-slug>.md`. The release joins them into `CHANGELOG.md` and
+  removes them, so parallel tasks no longer conflict on that file.
+- The Run Board shows why a file is a candidate to break down first: the
+  numbers of this map, of the past runs and of git history, in Plan card 2 and
+  in the File deep dive. The resource maps name each hot box, in the box or by
+  a number with a list below the map.
+- `horch ledger facts` and the Runs page open on a task ledger that an older
+  horch wrote: the first read upgrades the ledger and keeps a backup. A ledger
+  that horch cannot upgrade gives 1 sentence with both schema versions and what
+  to do, not an SQL error.
+- The Plan mode of the Run Board and `horch ledger facts` now use the same
+  contention rules as `horch ledger add-map --dry-run`. `horch ledger facts
+  --json` also gives the owners, past waits, past conflicts and git growth of
+  a file to break down first, and the shared worktree of each worker.
+- New clean-room skill `slide-deck`, named by `visual-prototyper`: a persuasive presentation as 1 offline HTML file. `designer` and `one-page-design` can load it. Written clean-room with `skill-intake`; specs in `docs/cleanroom/slide-deck/`.
+- The telemetry web page has a new `Runs` view next to `Agents`: the Run
+  Board of each run, built read-only from the task ledger. Check-in opens with
+  1 headline line (done by work time, tasks and worker-hours left, a 3-part
+  time to land as a range, waits on you) and the stage line of the whole idea,
+  from brief to merged. Triage shows where the hours went, the 5 costliest
+  problems, how each task ended and a timeline per lane. Plan shows resource
+  causes and remedies, serial chains and a folded treemap. Each mode also has
+  a Map tab with the full treemap. A record the ledger does not keep yet shows
+  as `not recorded yet`.
+- 4 deep dives open from the board: a task, a file or folder, a chain and a
+  fan-out group, each with a breadcrumb trail. A ticket, handoff or report
+  that the run names opens in a read-only file viewer. Transcripts, prompts
+  and pane screens are always refused.
+- Every board state is in the URL, so a link opens the same screen. A task in
+  the `Agents` view links to its Task deep dive, and a running task on `Runs`
+  has the `Jump` and `Copy` buttons of its pane.
+- The Run Board shows the recorded run facts: the time in each run state, task
+  hours by wait reason, the cause of an idle gap, open questions and gates that
+  wait on you, and per task its waits, holds, questions with answers, landing
+  conflicts and compactions. A run without these records says `not recorded`.
+- `horch ledger facts` prints the Run Board as text, headline line first.
+  `--json` prints the same JSON as the web page. `--task T-<n>` prints 1 task,
+  `--as-of` replays a past time and `--scope project` compares with the past
+  runs of the project.
+- `horch telemetry open --run <slug>` opens the Run Board of a run.
+  `--mode checkin|triage|plan` and `--board verdict|map` pick the screen.
+- horch now spawns the worker for each task that can start. It spawns none
+  when the usage pool is at its limit or ahead of its pace, or when the
+  machine load is too high. `auto_spawn_max_workers`,
+  `auto_spawn_max_load_factor` and `auto_spawn_max_pace` in `policy.json` set
+  the limits. `horch ledger auto-spawn pause|resume|status` stops, restarts or
+  reads it for a run, and each spawn and each refusal is recorded.
+- New opt-in: `horch fleet --auto-merge` lets the orchestrator merge the pull
+  request of a run with `horch ledger run merge`. It merges only when the run
+  gate and CI are green, the pull request is mergeable, and no question, held
+  task or unanswered Important review finding is open. `--merge-method
+  squash|merge|rebase` picks the method, and `--dry-run` only checks. It is
+  off by default. WARNING: a merge to `main` with a `CHANGELOG.md` line
+  publishes a release.
+- The task ledger keeps the whole trail of a run: every message, question and
+  answer of its agents, with the full text. Handoffs, long messages, spawn
+  briefs, tickets, reports and `horch review` verdicts are copied to
+  `~/.horch/evidence/`, so they outlive the worktree and the session.
+- `horch ledger facts --records [--json]` prints the recorded facts of a run:
+  the time in each of 6 run states, why each task waited, the files in each
+  landing conflict, the files each task changed in its own commits,
+  compactions, model substitutions and replaced tasks (`--supersedes`). It
+  also lists the skill and teammate searches and what was loaded or spawned
+  from them. A search keeps a hash of the query, never its text. A run
+  without a record says `not recorded`.
+- A task with `--check none` that makes no commit finishes as `done`. Before,
+  it stopped as `held: unlanded`. `horch ledger done "<summary>" --output
+  <path>` records the file that it made, and ignored files under `ai_docs/`
+  are kept when its worktree is removed.
+- When `HORCH_LEDGER_DB` moves the ledger and the state folder is still the
+  default one, horch treats the ledger as a copy: it starts no watchdog and
+  spawns no worker. If you moved your ledger for good, set `HORCH_STATE_DIR`
+  to another folder too.
+- The `retro` skill reads its evidence from `horch ledger facts` and links each
+  finding to its Run Board screen. The orchestrator gives the operator the
+  Triage URL of the run.
+- New clean-room skill `ui-refine`, named by `designer`. Written clean-room with `skill-intake`; specs in `docs/cleanroom/ui-refine/`.
+- `horch telemetry` and the other commands that only read no longer start a
+  watchdog. Before, the telemetry server started 1 for each active run when it
+  ended, and on a copy of the ledger those watchdogs tried to spawn workers.
+- A moved ledger also counts as a copy when the folder of `HORCH_STATE_DIR` has
+  no pane of the workspace of the run. horch then starts no watchdog, spawns no
+  worker and prints the reason.
+
+## v0.7.12 - 2026-12-21
+
+- Fix: `spec-writer`, `ticket-writer` and `audio-reviewer` run on Gemini Neon
+  (`gemini-4-neon-medium`, `gemini-4-neon-high`). They asked for
+  `gemini-4-argon`, which agy no longer lists, so agy ran its own default and
+  horch named the wrong model. horch now checks an agy model id against
+  `agy models` before the launch: an unlisted id runs on the teammate's
+  fallback (`SUBSTITUTED:`) or is `REFUSED:`. The orchestrator briefing takes
+  the writers' model, pool and fallback from the roster. `horch cost` prices
+  Neon.
+- Fix: `antigravity` runs on Gemini Hydrogen (`gemini-4-hydrogen-medium`).
+  agy no longer lists `gemini-3.8-flash`, so horch refused the teammate.
+  `horch cost` prices Hydrogen at $1.50 input, $7.50 output and $0.075
+  cached per 1M tokens (aistudio.google.com/docs/pricing, read 2026-12-19).
 
 ## v0.7.11 - 2026-12-19
 

@@ -5,7 +5,11 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Ctx, Outcome};
-use crate::taskledger::model::{Actor, EventKind, OutboxEvent, ReviewMode, TaskKind, WorktreeMode};
+use crate::digest;
+use crate::taskledger::evidence::{self, NewRunFile};
+use crate::taskledger::model::{
+    Actor, EventKind, OutboxEvent, ReviewMode, RunFileKind, TaskKind, WorktreeMode,
+};
 use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, NewTask, Task};
 use crate::taskledger::util::{self, About};
@@ -693,13 +697,7 @@ pub fn diff_range(base: &str, since_tree: Option<&str>) -> Vec<String> {
 }
 
 fn diff_of(cx: &Ctx<'_>, range: &[String]) -> Result<(String, String)> {
-    let git = &cx.tools.git;
-    let mut args = vec!["diff"];
-    args.extend(range.iter().map(String::as_str));
-    let diff = git.run(&cx.dir, &args)?;
-    args.insert(1, "--name-only");
-    let names = git.run(&cx.dir, &args)?;
-    Ok((diff, names))
+    Ok((cx.diff(&[], range)?, cx.diff(&["--name-only"], range)?))
 }
 
 fn round_diff(cx: &Ctx<'_>, base: &str, since_tree: Option<&str>, round: u32) -> Result<RoundDiff> {
@@ -901,9 +899,8 @@ fn current_round(
     cx: &Ctx<'_>,
     base: &str,
 ) -> Result<std::result::Result<(State, String), Outcome>> {
-    let git = &cx.tools.git;
-    let names = git.run(&cx.dir, &["diff", "--name-only", &format!("{base}...HEAD")])?;
-    let tree = git.tree(&cx.dir)?;
+    let names = cx.diff(&["--name-only"], &diff_range(base, None))?;
+    let tree = cx.tree()?;
     if names.trim().is_empty() {
         return Ok(Err(
             Outcome::not_applicable("the branch changes no file").judged(Some(tree))
@@ -1369,6 +1366,85 @@ pub fn ask_orchestrator(
 }
 
 pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
+    let outcome = sweep(store, cx)?;
+    record_answers(store, cx)?;
+    Ok(outcome)
+}
+
+fn record_answers(store: &mut Store, cx: &Ctx<'_>) -> Result<()> {
+    let Some(state) = load_state(&cx.tools.evidence_root, &cx.task.task_id) else {
+        return Ok(());
+    };
+    let answers = answers_of_rounds(&state)?;
+    let Some((latest, _)) = answers.last() else {
+        return Ok(());
+    };
+    store.immediate(|tx| {
+        tx.execute(
+            "UPDATE task_steps SET answers_path = ?4
+             WHERE task_id = ?1 AND worker_id = ?2 AND seq = ?3",
+            rusqlite::params![
+                cx.task.task_id,
+                cx.worker.worker_id,
+                cx.seq,
+                latest.to_string_lossy()
+            ],
+        )?;
+        for (path, sha256) in &answers {
+            record_answers_file(tx, cx, path, sha256)?;
+        }
+        Ok(())
+    })
+}
+
+fn answers_of_rounds(state: &State) -> Result<Vec<(PathBuf, String)>> {
+    (1..=state.round)
+        .map(|round| round_dir(Path::new(&state.dir), round).join("answers.md"))
+        .filter(|path| path.is_file())
+        .map(|path| {
+            let bytes =
+                std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+            Ok((path, digest::sha256_bytes(&bytes).hex()))
+        })
+        .collect()
+}
+
+fn record_answers_file(
+    conn: &rusqlite::Connection,
+    cx: &Ctx<'_>,
+    path: &Path,
+    sha256: &str,
+) -> Result<()> {
+    let is_recorded: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM run_files
+         WHERE task_id = ?1 AND kind = ?2 AND original_path = ?3 AND sha256 = ?4)",
+        rusqlite::params![
+            cx.task.task_id,
+            RunFileKind::Answers.as_str(),
+            path.to_string_lossy(),
+            sha256
+        ],
+        |r| r.get(0),
+    )?;
+    if is_recorded {
+        return Ok(());
+    }
+    evidence::record_run_file(
+        conn,
+        &NewRunFile {
+            run_id: &cx.run.run_id,
+            task_id: Some(&cx.task.task_id),
+            worker_id: Some(&cx.worker.worker_id),
+            kind: RunFileKind::Answers,
+            original_path: path,
+            evidence_path: None,
+            sha256,
+        },
+    )?;
+    Ok(())
+}
+
+fn sweep(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
     if let Some(o) = cx.without_worktree() {
         return Ok(o);
     }

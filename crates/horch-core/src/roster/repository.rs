@@ -333,6 +333,25 @@ impl Roster {
             .join("\n")
     }
 
+    pub fn runs_on(&self, name: &str) -> String {
+        let Some(t) = self.get(name) else {
+            return format!("{name} is not in the roster.");
+        };
+        let agent = t.agent.as_str();
+        let model = t.model.as_deref().unwrap_or("the default model");
+        let effort = t
+            .effort
+            .as_deref()
+            .map(|e| format!(" at effort {e}"))
+            .unwrap_or_default();
+        let pool = crate::routing::quota::pool_for(agent, model);
+        let fallback = match t.fallbacks.is_empty() {
+            true => "has no fallback".to_string(),
+            false => format!("falls back to {}", t.fallbacks.join(", then ")),
+        };
+        format!("{name} runs {model}{effort} on {agent} (the {pool} pool) and {fallback}.")
+    }
+
     pub fn exec_rules(&self) -> &[ExecRule] {
         self.rules_of("codex-execpolicy")
     }

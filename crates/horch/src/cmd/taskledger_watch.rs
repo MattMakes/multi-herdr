@@ -3,26 +3,42 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use anyhow::{bail, ensure, Result};
+use anyhow::{bail, ensure, Context, Result};
 use horch_core::browser::guard::Guard;
 use horch_core::browser::OsRuntime;
 use horch_core::exeid::exe_identity;
 use horch_core::ids::WorkspaceId;
-use horch_core::runtime::RuntimeContext;
+use horch_core::messaging::mailbox::Mailbox;
+use horch_core::review::store::active_reviews;
+use horch_core::roster::Roster;
+use horch_core::routing::policy::Policy;
+use horch_core::routing::quota::pool_for;
+use horch_core::routing::snapshot::{self, QuotaEnv};
+use horch_core::runtime::process::PANE_IDENTITY_ENV;
+use horch_core::runtime::{machine, Backend, RuntimeContext};
+use horch_core::taskledger::auto_spawn::{
+    self, AutoSpawnPass, Capacity, SpawnOutcome, SpawnRequest, Spawner, TaskRefusal,
+};
 use horch_core::taskledger::finish::land;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::orchestrator;
+use horch_core::taskledger::run_state::Observed;
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::stop;
-use horch_core::taskledger::watchdog::{self, Observation, Observer, Sighting};
-use horch_core::taskledger::workers::Worker;
+use horch_core::taskledger::tasks;
+use horch_core::taskledger::watchdog::{self, Observation, Observer, Sighting, SpawnDemand};
+use horch_core::taskledger::workers::{self, Worker};
 use horch_core::taskledger::{self, Store};
+use horch_core::telemetry::invocations::InvokedBy;
 use horch_core::workspace::PaneHost;
 
 use super::taskledger::{stop_grace, HerdrPanes};
+use super::taskledger_spawn::{spawn_outcome, ReviewSpawn, CLAIM_TARGET_ENV};
 use super::taskledger_wake;
 use crate::output;
+
+const DEMAND_POLL: Duration = Duration::from_secs(2);
 
 static TERM: AtomicBool = AtomicBool::new(false);
 
@@ -141,13 +157,26 @@ fn pass(
         )?;
     }
     let checked = watchdog::check_run(store, run, &live, force)?;
-    let _budget = horch_core::messaging::delivery::start_push_budget(
-        horch_core::messaging::delivery::done_push_budget(&ctx.settings.faults),
-    );
+    let push_budget = || {
+        horch_core::messaging::delivery::start_push_budget(
+            horch_core::messaging::delivery::done_push_budget(&ctx.settings.faults),
+        )
+    };
+    let checks_budget = push_budget();
     for c in &checked {
         act_on(ctx, store, run, c);
     }
     taskledger_wake::after_watch(ctx, store, run);
+    drop(checks_budget);
+    let spawned = auto_spawn_at(ctx, store, run, &horch_core::taskledger::util::now());
+    let _budget = push_budget();
+    match spawned {
+        Ok(pass) => settle_spawns(ctx, store, run, &pass),
+        Err(e) => {
+            eprintln!("horch ledger watch: automatic spawning failed: {e:#}");
+            reconcile_run(ctx, store, &run.run_id);
+        }
+    }
     let now = horch_core::taskledger::util::now();
     reconcile_at(ctx, store, run, &now, seen);
     let fleet = run.workspace_id.as_deref().map(WorkspaceId::new);
@@ -193,6 +222,200 @@ fn pass(
     taskledger_wake::wake_as(ctx, store, run, |_| Ok(beat));
     taskledger::orchestrator_heartbeat::drop_unsent(store.conn(), run)?;
     Ok(checked)
+}
+
+fn auto_spawn_at(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    run: &Run,
+    now: &str,
+) -> Result<AutoSpawnPass> {
+    let conn = store.conn();
+    if tasks::startable(conn, &run.run_id)?.is_empty()
+        || watchdog::finish_spawns_reviewers(conn, run, now)?
+    {
+        return Ok(AutoSpawnPass {
+            refusals: auto_spawn::status(conn, &run.run_id)?.active_refusals,
+            ..Default::default()
+        });
+    }
+    let state_root = &ctx.paths.state_root;
+    let policy = Policy::load(state_root, ctx.settings.balance_override.as_deref())?;
+    let env = QuotaEnv::from_context(ctx);
+    let quota = snapshot::obtain(state_root, horch_core::clock::now(), &policy, false, &env)?;
+    let roster_dir = super::path_text(ctx.bins.roster_override.as_deref());
+    let roster = super::load_roster_unwarned(ctx, roster_dir.as_deref())?;
+    let machine = machine::probe(
+        Path::new(&run.project_root),
+        &Default::default(),
+        ctx.settings.machine_file.as_deref(),
+    );
+    let foreign_ledger = foreign_ledger(ctx, run);
+    let capacity = Capacity {
+        foreign_ledger: foreign_ledger.as_deref(),
+        policy: &policy,
+        machine: &machine,
+        quota: &quota,
+        roster: &roster,
+    };
+    let spawner = CliSpawn {
+        ctx,
+        roster: &roster,
+    };
+    auto_spawn::reconcile_spawns(store, &run.run_id, &capacity, &spawner)
+}
+
+fn settle_spawns(ctx: &RuntimeContext, store: &Store, run: &Run, pass: &AutoSpawnPass) {
+    if let Err(e) = reconcile_spans(ctx, store, &run.run_id, &pass.refusals) {
+        eprintln!("horch ledger watch: the wait and run states were not recorded: {e:#}");
+    }
+    match watchdog::decision_wakes(store.conn(), &pass.decisions) {
+        Ok(wakes) => {
+            for wake in wakes {
+                taskledger_wake::wake_as(ctx, store, run, |_| Ok(Some(wake)));
+            }
+        }
+        Err(e) => eprintln!("horch ledger watch: the spawn decisions were not read: {e:#}"),
+    }
+}
+
+pub fn reconcile_run(ctx: &RuntimeContext, store: &Store, run_id: &str) {
+    let reconciled = auto_spawn::status(store.conn(), run_id)
+        .and_then(|s| reconcile_spans(ctx, store, run_id, &s.active_refusals));
+    if let Err(e) = reconciled {
+        eprintln!("horch ledger: the wait and run states were not recorded: {e:#}");
+    }
+}
+
+fn reconcile_spans(
+    ctx: &RuntimeContext,
+    store: &Store,
+    run_id: &str,
+    refusals: &[TaskRefusal],
+) -> Result<()> {
+    let run = runs::get(store.conn(), run_id)?;
+    let root = Path::new(&run.project_root);
+    let git = Git::new(&ctx.bins.harness.git);
+    let tip = run
+        .run_branch
+        .as_deref()
+        .and_then(|branch| git.rev(root, branch).ok());
+    let observed = Observed {
+        tip: tip.as_deref(),
+        reviews: &active_reviews(&ctx.paths.state_root, root)?,
+    };
+    watchdog::reconcile_spans(store.conn(), run_id, refusals, &observed)
+}
+
+struct CliSpawn<'a> {
+    ctx: &'a RuntimeContext,
+    roster: &'a Roster,
+}
+
+impl Spawner for CliSpawn<'_> {
+    fn spawn(&self, request: &SpawnRequest<'_>) -> SpawnOutcome {
+        let output =
+            std::env::current_exe().and_then(|exe| spawn_command(self.ctx, &exe, request).output());
+        let output = match output {
+            Ok(output) => output,
+            Err(e) => {
+                return SpawnOutcome::Failed {
+                    reason: format!("starting horch spawn: {e}"),
+                }
+            }
+        };
+        let outcome = spawn_outcome(
+            output.status.code(),
+            &String::from_utf8_lossy(&output.stdout),
+            &String::from_utf8_lossy(&output.stderr),
+        );
+        match outcome {
+            ReviewSpawn::Spawned { role, .. } => {
+                self.recorded(request, role)
+                    .unwrap_or_else(|e| SpawnOutcome::Failed {
+                        reason: format!("reading the spawned worker: {e:#}"),
+                    })
+            }
+            ReviewSpawn::Refused(line) => self.refused(request.persona, &line),
+            ReviewSpawn::Failed(reason) => SpawnOutcome::Failed { reason },
+        }
+    }
+}
+
+impl CliSpawn<'_> {
+    fn recorded(&self, request: &SpawnRequest<'_>, role: String) -> Result<SpawnOutcome> {
+        let store = taskledger::open(self.ctx)?;
+        let worker = workers::of_run(store.conn(), &request.run.run_id)?
+            .into_iter()
+            .rev()
+            .find(|w| w.target_task_id.as_deref() == Some(request.task_id))
+            .context("the task ledger has no worker for the task")?;
+        Ok(SpawnOutcome::Spawned {
+            role: worker.role.unwrap_or(role),
+            persona: worker.persona.unwrap_or_else(|| request.persona.into()),
+            worker_id: worker.worker_id,
+            substituted_from: worker.substituted_from,
+        })
+    }
+
+    fn refused(&self, persona: &str, line: &str) -> SpawnOutcome {
+        let pool = self.roster.get(persona).map_or("unknown", |t| {
+            pool_for(t.agent.as_str(), t.model.as_deref().unwrap_or_default())
+        });
+        let pools = line
+            .split_once("cannot start. ")
+            .and_then(|(_, rest)| rest.split_once(" Options:"))
+            .map_or(line, |(pools, _)| pools);
+        SpawnOutcome::Refused {
+            pool: pool.into(),
+            reason: pools.into(),
+        }
+    }
+}
+
+fn pane_to_split(ctx: &RuntimeContext, herdr: &PaneHost, workspace: &str) -> Option<String> {
+    if herdr.backend() != Backend::Herdr {
+        return None;
+    }
+    let panes = herdr.pane_list(workspace).ok()?;
+    let orchestrator = Mailbox::under(&ctx.paths.state_root, workspace).pane_for("orchestrator");
+    panes
+        .iter()
+        .find(|p| Some(&p.pane_id) == orchestrator.as_ref())
+        .or(panes.first())
+        .map(|p| p.pane_id.clone())
+}
+
+fn spawn_command(
+    ctx: &RuntimeContext,
+    exe: &Path,
+    request: &SpawnRequest<'_>,
+) -> std::process::Command {
+    let run = request.run;
+    let mut command = std::process::Command::new(exe);
+    for key in PANE_IDENTITY_ENV {
+        command.env_remove(key);
+    }
+    command.args(["spawn", request.persona, "--run", &run.slug]);
+    let caller = ctx.herdr.workspace.as_ref().map(WorkspaceId::as_str);
+    if let Some(workspace) = run.workspace_id.as_deref().or(caller) {
+        let herdr = PaneHost::for_workspace(ctx, workspace);
+        command
+            .env("HORCH_WORKSPACE_ID", workspace)
+            .env("HORCH_BACKEND", herdr.backend().as_str());
+        if let Some(pane) = pane_to_split(ctx, &herdr, workspace) {
+            command.args(["--from-pane", &pane]);
+        }
+    }
+    command
+        .current_dir(&run.project_root)
+        .env("HORCH_PROJECT_DIR", &run.project_root)
+        .env("HORCH_LEDGER_DB", &ctx.paths.ledger_db)
+        .env("HORCH_NO_WATCHDOG", "1")
+        .env("HORCH_INVOKED_BY", InvokedBy::HORCH)
+        .env(CLAIM_TARGET_ENV, request.task_id)
+        .stdin(std::process::Stdio::null());
+    command
 }
 
 fn reconcile_at(
@@ -405,11 +628,27 @@ fn watch_loop(ctx: &RuntimeContext, store: &mut Store, run: &Run) -> Result<Exit
         if run_now.status != "active" || TERM.load(Ordering::SeqCst) {
             return Ok(ExitCode::SUCCESS);
         }
+        let served = watchdog::spawn_demand(store.conn(), &run.run_id)?;
         if let Err(e) = pass(ctx, store, &run_now, false, &mut seen, &mut guard) {
             eprintln!("horch ledger watch: {e:#}");
         }
         let tick = (run_now.check_every_s / 10).clamp(1, watchdog::RECONCILE_S as i64) as u64;
-        sleep_unless_term(Duration::from_secs(tick));
+        sleep_until_new_demand(store, run, &served, Duration::from_secs(tick));
+    }
+}
+
+fn sleep_until_new_demand(store: &Store, run: &Run, served: &SpawnDemand, tick: Duration) {
+    let until = std::time::Instant::now() + tick;
+    while !TERM.load(Ordering::SeqCst) {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        sleep_unless_term(left.min(DEMAND_POLL));
+        let demand = watchdog::spawn_demand(store.conn(), &run.run_id);
+        if demand.is_ok_and(|demand| demand != *served) {
+            return;
+        }
     }
 }
 
@@ -469,6 +708,13 @@ fn restart(ctx: &RuntimeContext, store: &Store, run: &Run, root: &Path, exe: &Pa
     if !watchdog::needs_restart(store.conn(), run).unwrap_or(false) {
         return;
     }
+    if let Some(why) = foreign_ledger(ctx, run) {
+        eprintln!(
+            "horch: warning: the watchdog of run {} is not started: {why}",
+            run.slug
+        );
+        return;
+    }
     match start_detached(ctx, store, run, root, exe) {
         Ok(pid) => eprintln!(
             "horch: warning: the watchdog of run {} was not running; started it (PID {pid})",
@@ -479,6 +725,26 @@ fn restart(ctx: &RuntimeContext, store: &Store, run: &Run, root: &Path, exe: &Pa
             run.slug
         ),
     }
+}
+
+fn foreign_ledger(ctx: &RuntimeContext, run: &Run) -> Option<String> {
+    ctx.paths
+        .foreign_ledger()
+        .or_else(|| unknown_workspace(ctx, run))
+}
+
+fn unknown_workspace(ctx: &RuntimeContext, run: &Run) -> Option<String> {
+    let workspace = run.workspace_id.as_deref()?;
+    let state_root = &ctx.paths.state_root;
+    let is_known = Mailbox::under(state_root, workspace).exists();
+    (ctx.paths.ledger_moved() && !is_known).then(|| {
+        format!(
+            "HORCH_LEDGER_DB names {}, but the state folder {} has no pane of workspace {workspace}, \
+             so the ledger is a copy",
+            ctx.paths.ledger_db.display(),
+            state_root.display()
+        )
+    })
 }
 
 pub fn restart_if_stale(ctx: &RuntimeContext, installed: &Path) {
@@ -889,8 +1155,104 @@ mod reconcile_tests {
     }
 
     #[test]
+    fn a_worker_that_horch_spawns_has_the_task_and_no_pane_identity() {
+        let (_dir, ctx, store, run) = world();
+        let run = Run {
+            workspace_id: Some("w9".into()),
+            ..run
+        };
+        let task = tasks::resolve(store.conn(), &run.run_id, "T-1").unwrap();
+        let request = SpawnRequest {
+            run: &run,
+            task_id: &task.task_id,
+            persona: "dev",
+        };
+        let command = spawn_command(&ctx, Path::new("/horch"), &request);
+        let argv: Vec<_> = command.get_args().collect();
+        assert_eq!(argv, ["spawn", "dev", "--run", "r1"]);
+        assert_eq!(command.get_current_dir(), Some(Path::new("/repo")));
+        let env: std::collections::BTreeMap<_, _> = command
+            .get_envs()
+            .map(|(k, v)| (k.to_str().unwrap(), v.and_then(|v| v.to_str())))
+            .collect();
+        assert_eq!(env["HORCH_CLAIM_TARGET"], Some(task.task_id.as_str()));
+        assert_eq!(env["HORCH_INVOKED_BY"], Some("horch"));
+        assert_eq!(env["HORCH_WORKSPACE_ID"], Some("w9"));
+        assert_eq!(env["HORCH_BACKEND"], Some("herdr"));
+        for caller in ["HORCH_ROLE", "HORCH_WORKER_ID", "HERDR_PANE_ID"] {
+            assert_eq!(env[caller], None, "{caller} is removed");
+        }
+    }
+
+    #[test]
+    fn a_spawn_splits_the_live_orchestrator_pane_or_else_another_pane() {
+        let (dir, ctx, _store, _run) = world();
+        let bin = dir.path().join("herdr");
+        let warm = crate::test_support::write_warmed(
+            &bin,
+            "#!/bin/sh\n\
+             case \"$*\" in\n\
+             'pane list --workspace w9') echo '{\"result\":{\"panes\":[{\"pane_id\":\"p1\"},{\"pane_id\":\"p2\"}]}}' ;;\n\
+             'pane list --workspace w8') echo '{\"result\":{\"panes\":[]}}' ;;\n\
+             warm*) ;;\n\
+             *) exit 1 ;;\n\
+             esac\n",
+            &["warm"],
+        );
+        assert!(warm.status.success());
+        let herdr = PaneHost::herdr_bin(bin);
+        let mailbox = Mailbox::under(&ctx.paths.state_root, "w9");
+        std::fs::create_dir_all(mailbox.dir()).unwrap();
+        let orchestrator = mailbox.dir().join("orchestrator.id");
+        std::fs::write(&orchestrator, "p2").unwrap();
+        assert_eq!(pane_to_split(&ctx, &herdr, "w9").as_deref(), Some("p2"));
+        std::fs::write(&orchestrator, "p7").unwrap();
+        assert_eq!(pane_to_split(&ctx, &herdr, "w9").as_deref(), Some("p1"));
+        assert_eq!(pane_to_split(&ctx, &herdr, "w8"), None);
+    }
+
+    #[test]
+    fn a_refused_spawn_names_the_pool_of_the_persona_and_its_state() {
+        let (_dir, ctx, _store, _run) = world();
+        let roster = Roster::builtin().unwrap();
+        let spawner = CliSpawn {
+            ctx: &ctx,
+            roster: &roster,
+        };
+        let line = "REFUSED: opus cannot start. claude exhausted (7d 100%). Options: wait, --force, or choose a teammate yourself.";
+        assert_eq!(
+            spawner.refused("opus", line),
+            SpawnOutcome::Refused {
+                pool: "claude".into(),
+                reason: "claude exhausted (7d 100%).".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_spawn_without_a_worker_row_for_the_task_is_an_error() {
+        let (_dir, ctx, store, run) = world();
+        let task = tasks::resolve(store.conn(), &run.run_id, "T-1").unwrap();
+        let roster = Roster::default();
+        let spawner = CliSpawn {
+            ctx: &ctx,
+            roster: &roster,
+        };
+        let request = SpawnRequest {
+            run: &run,
+            task_id: &task.task_id,
+            persona: "dev",
+        };
+        let e = spawner.recorded(&request, "dev-1".into()).unwrap_err();
+        assert!(e.to_string().contains("no worker for the task"), "{e:#}");
+    }
+
+    #[test]
     fn trf_22_passes_every_30_s_write_1_rewake_per_board_state() {
         let (_dir, ctx, mut store, run) = world();
+        let run = store
+            .immediate(|tx| auto_spawn::pause(tx, &run.run_id, Actor::Operator, None))
+            .unwrap();
         let t0 = horch_core::clock::now();
         let mut seen = None;
         for secs in (0..=600).step_by(watchdog::RECONCILE_S as usize) {

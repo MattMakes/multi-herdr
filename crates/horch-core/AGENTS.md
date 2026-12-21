@@ -9,7 +9,7 @@ The domain of horch: roster, harnesses, routing, executions, messaging, workspac
 - Every module that `src/lib.rs` lists. `docs/architecture.md` has 1 row per module with the file to open first
 - `build.rs`: compiles `teammates/` and `skills/` into the crate
 - The child docs own `src/taskledger/`, `src/harness/`, `src/workspace/`, `src/messaging/`, `src/telemetry/` and `tests/`
-- This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `sweep`, `runtime`, `roster`, `prompts`, `skills`, `skill_graph`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `digest`, `testkit`
+- This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `sweep`, `runtime`, `roster`, `prompts`, `skills`, `skill_graph`, `langrules`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `digest`, `testkit`
 
 ## Local Contracts
 
@@ -44,6 +44,14 @@ Decisions that hold across modules:
 - Session records stay byte-compatible with older horch versions ([ADR 0048](../../docs/adr/0048-session-records-stay-byte-compatible-with-older-horch-versions.md))
 - A skill bundle closes only over skill links that set `class: gating` explicitly and are not `conflicts_with` (`skills/resolution.rs` `close_over_gating`, [ADR 0224](../../docs/adr/0224-skill-bundles-close-over-explicit-gating-edges.md))
 - A compaction handoff file lives under `<state root>/handoffs/<workspace>/` (`compaction/policy.rs` `handoff_path`). A pane gets its path in `HORCH_HANDOFF` ([ADR 0223](../../docs/adr/0223-compaction-handoffs-live-under-the-state-root.md))
+
+`langrules` holds the language rules (the stores, the selection, the mirror, the evidence and the verdicts; [ADR 0241](../../docs/adr/0241-language-rules-are-claude-rule-files-in-the-horch-config-folder-and-in-fleet-rules.md), [ADR 0242](../../docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md), [ADR 0243](../../docs/adr/0243-a-language-rule-keeps-its-evidence-and-a-retro-archives-it-to-test-that-it-is-still-needed.md)). Its contracts:
+
+- It reads no environment and no clock. A caller passes the paths, `today` and `at`
+- `evaluate` is pure: it does no I/O, and every row of its verdict table has a unit test
+- A file `evidence/<id>.jsonl` is append-only, and only `horch rules` commands write it. A launch writes into no store
+- A delivery error is a `NOTE` line and never fails a launch or a claim
+- No `pub` item lands without a caller outside its own tests ([ADR 0198](../../docs/adr/0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md))
 
 `scripts/check-deps.sh` (`allowed_core`) lists the only direct dependencies this crate may have.
 

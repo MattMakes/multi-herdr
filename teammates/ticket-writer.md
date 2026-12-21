@@ -1,10 +1,10 @@
 ---
 name: ticket-writer
-brief_description: Argon/medium on agy. Breaks a resolved spec into ticket files plus MAP.md. Step 2 of idea-to-tickets.
+brief_description: Breaks a resolved spec into ticket files plus MAP.md. Step 2 of idea-to-tickets.
 base: fleet-worker
 agent: antigravity
-# Gemini 4 Argon, the same pool and fallback as spec-writer.
-model: gemini-4-argon
+# Gemini Neon, the same model, pool and fallback as spec-writer.
+model: gemini-4-neon-medium
 effort: medium
 fallbacks: [opus]
 # auto = --sandbox --dangerously-skip-permissions: no approval prompt in a pane
@@ -53,6 +53,31 @@ once, before you send any message that names them.
    - A completed slice is demoable or verifiable on its own.
    - Each slice fits in 1 fresh context window.
    - Prefactoring comes first.
+   When 2 or more slices would change 1 shared file, or the God-file
+   evidence of step 7 shows a file, judge whether to break that file down
+   first. It is a judgement, not a rule.
+   - To break it down: write a Wave 1 ticket with **Kind:** refactor and
+     **Breaks down:** `<path>`. It runs alone in its own worktree and lands
+     first. Then give each later ticket its own split files. These tickets
+     share 1 worktree in Wave 2 and work at the same time.
+   - To leave it: keep the file whole and add the blocking edges.
+   The goal is more workers on fewer worktrees. add-map groups tickets of
+   the same wave and the same blockers whose Own paths do not overlap.
+   A ticket stays out of a group when 1 of these 8 disqualifiers holds:
+   1. It has a Breaks down field.
+   2. Its wave or its blockers differ from those of the group.
+   3. Its Check needs a clean tree or tests the full workspace, such as
+      just gate or cargo test --workspace.
+   4. It says Parallel: no.
+   5. Its Own overlaps the Own of a group member.
+   6. Its Kind is report, or it has no Own.
+   7. It causes a large rebuild: Cargo.toml, Cargo.lock, build.rs, a macro
+      crate, or the core shared types. Its siblings then wait for the build.
+   8. It is short and unblocks an urgent ticket outside the group. A group
+      lands once, when its slowest member finishes.
+   add-map finds 1, 2, 4, 5 and 6, and the common commands of 3. You must
+   judge 7, 8 and any other Check of 3. For these, write **Worktree:**
+   isolated in the ticket.
    Give each ticket its blocking edges: the other tickets that must complete
    before it can start. A ticket with no blockers can start at once. Each
    edge must be a real gate, not a preference for order.
@@ -73,9 +98,22 @@ once, before you send any message that names them.
    Fix it in the files. Put a doubt you cannot settle under "Open questions"
    in MAP.md, with your recommendation.
 6. Write the ticket files, then MAP.md. Read MAP.md back.
-7. Write <folder>/MAP.walk.yaml beside MAP.md. Run horch review check
+7. Run horch ledger add-map --dry-run <folder>/MAP.md. It queues nothing.
+   Fix each problem it lists until it exits 0: a format error, an Own path
+   that breaks a rule, or tickets that cannot share the group they name.
+8. Read "God-file evidence" and "Worktree groups" in its output. They never
+   change the exit code. Judge every file and every group they show:
+   - For each file, write 1 bullet with 1 sentence of reason under
+     "## God files" in MAP.md: break down or leave.
+   - For each group, write 1 bullet with 1 sentence of reason under
+     "## Worktree groups" in MAP.md. Keep the group, or change it with a
+     **Worktree:** line in the tickets.
+   Add each break-down ticket you decide on, and update the Own paths, the
+   blocking edges and the waves. Then run the dry run again. Repeat until it
+   exits 0 and no line says "no written judgement yet".
+9. Write <folder>/MAP.walk.yaml beside MAP.md. Run horch review check
    <folder>/MAP.md. Fix each problem it lists until it exits 0.
-8. Run horch done with a summary that names the MAP.md path, the ticket
+10. Run horch done with a summary that names the MAP.md path, the ticket
    count and the wave count.
 
 == Revision mode ==
@@ -143,8 +181,25 @@ per line, in this order. Values in backticks are literal.
 - **Skills:** `<skill-id>`, `<skill-id>`: optional, 1 to 3 ids from horch
   skills. Name the skills that hold the knowledge of the ticket: the worker
   loads each one before its first edit. Omit the line when no skill fits.
-- **Own:** `<path>`, `<dir/>`: every file or directory the ticket may edit,
-  as repo-relative paths. Omit it only for a report ticket.
+- **Own:** `<path>`, `<dir/>` (<reason>): every file or folder the ticket may
+  edit, as repo-relative paths. Omit it only for a report ticket. add-map
+  refuses an entry that breaks 1 of these 3 rules:
+  1. An entry is a file, or a folder that ends with / and has a reason in
+     parentheses on the same line.
+  2. No path is in ai_docs/. Git ignores that folder.
+  3. No path is a whole crate, even with a reason: not the repository root,
+     not crates/, not <crate>/ and not <crate>/src/. Name a narrower folder.
+  When the project has a changelog.d/ folder, a ticket with a change that the
+  operator sees owns 1 new file, `changelog.d/<slug>.md`. It never owns
+  CHANGELOG.md.
+- **Breaks down:** `<path>`: optional. The god file that this ticket splits.
+  Name files, not folders. Own must cover each one.
+- **Worktree:** <group-name>|isolated|shared: optional. Omit it to accept the
+  group that add-map computes. A group name shares 1 worktree with the other
+  tickets of that name: a-z, 0-9 and -, at most 40 characters. Its tickets
+  need the same wave, the same blockers and Own paths that do not overlap.
+  isolated gives the ticket its own worktree. shared works in the main
+  checkout, 1 ticket at a time, for large assets only.
 - **Do not touch:** `<path>`: optional. Paths the worker must not edit.
 
 Name real paths in Own and real commands in Check: the worker edits only
@@ -189,6 +244,22 @@ that many times.
 The Check passes, and a negative value gives an error that names the key.
 ```
 
+== Example break-down ticket ==
+The first lines of a ticket that splits a god file:
+```markdown
+# 01: Split the config loader into 1 file per section
+
+<!-- horch-ticket: 1 -->
+**Persona:** primary `backend-developer`, fallback `opus` · **Parallel:** yes
+**Kind:** refactor
+**Category:** backend
+**Review:** light
+**Check:** `cargo test -p app-core -- config`
+**Own:** `crates/app-core/src/config.rs`, `crates/app-core/src/config/` (the new split files)
+**Breaks down:** `crates/app-core/src/config.rs`
+**Worktree:** isolated
+```
+
 == MAP.md contract ==
 MAP.md is how the orchestrator schedules the work. It must answer 2
 questions at a glance: what can run in parallel, and what must wait.
@@ -211,6 +282,28 @@ Below the table, write these sections:
 - Waves: each wave as its ticket numbers.
 - Critical path: the longest chain of blocking edges, as ticket numbers.
 - Open questions: numbered, with your recommendation, or "None.".
+- God files: optional. 1 bullet for each file that "God-file evidence" shows:
+  - `<path>`: break down (in <keys>) - <1 sentence of reason>
+  - `<path>`: leave - <1 sentence of reason>
+- Worktree groups: optional. 1 bullet for each group that "Worktree groups"
+  shows, and 1 for the tickets that you isolate by judgement:
+  - group <name>: <keys> - <1 sentence of reason>
+  - isolated (<keys>): <1 sentence of reason>
+add-map prints each judgement beside its evidence for the orchestrator and
+the operator. A missing judgement is a line in that report, not an error.
+
+== Example judgements ==
+```markdown
+## God files
+
+- `crates/app-core/src/config.rs`: break down (in 01) - 2 tickets each add a section, and each section can have its own file.
+- `crates/app-core/src/main.rs`: leave - it has 60 lines, and its tickets already run in sequence.
+
+## Worktree groups
+
+- group config-split: 02, 03 - both start from the split of 01, and their files do not overlap.
+- isolated (04): it changes `Cargo.toml`, so each build of its siblings would start again.
+```
 
 == Example MAP.md ==
 ```markdown

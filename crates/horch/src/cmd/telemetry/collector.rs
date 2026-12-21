@@ -12,10 +12,11 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::{assemble, Inputs, SkillGraph, SkillsFrom, TeammatesFrom};
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::model::SkillStepReport;
+use horch_core::taskledger::searches::SearchRecord;
 use horch_core::telemetry::collect::{Collector, Probing, SharedHandle, Snapshot};
 use horch_core::telemetry::lock::CollectorLock;
 use horch_core::telemetry::query::skill_graph::{
-    read_step_reports, LoadSource, SkillTelemetry, TranscriptLoads,
+    read_searches, read_step_reports, LoadSource, SkillTelemetry, TranscriptLoads,
 };
 use horch_core::usage::Locations;
 
@@ -46,6 +47,7 @@ pub struct Wake {
 pub struct SkillUsage {
     pub telemetry: SkillTelemetry,
     pub steps: Vec<SkillStepReport>,
+    pub searches: Vec<SearchRecord>,
 }
 
 #[derive(Debug, Default)]
@@ -334,7 +336,16 @@ impl Running {
             Some(Ok(steps)) => steps,
             Some(Err(_)) => cache.usage().steps.clone(),
         };
-        cache.set_usage(SkillUsage { telemetry, steps });
+        let searches = match self.ledger_db.as_deref().map(read_searches) {
+            None => Vec::new(),
+            Some(Ok(searches)) => searches,
+            Some(Err(_)) => cache.usage().searches.clone(),
+        };
+        cache.set_usage(SkillUsage {
+            telemetry,
+            steps,
+            searches,
+        });
     }
 }
 
@@ -490,5 +501,33 @@ mod tests {
             ]
         );
         assert_eq!(usage.telemetry.loads.len(), 2);
+    }
+
+    #[test]
+    fn a_tick_reads_the_recorded_searches_and_keeps_them_when_the_ledger_breaks() {
+        use horch_core::taskledger::model::{SearchKind, SearchSource};
+        use horch_core::taskledger::searches::{self, Caller, NewSearch};
+        use horch_core::taskledger::Store;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("ledger.sqlite3");
+        let search = NewSearch {
+            caller: &Caller::default(),
+            kind: SearchKind::Skill,
+            source: SearchSource::SkillsSearch,
+            query: "a failing test",
+            hits: &[],
+            at: "2026-12-01T10:00:00Z",
+        };
+        searches::record_search(&mut Store::open(&db).unwrap(), &search).unwrap();
+        let mut running = running_over(&tmp.path().join("state"), &tmp.path().join("home"));
+        std::fs::write(tmp.path().join("broken.sqlite3"), "not sqlite ".repeat(9)).unwrap();
+
+        for ledger in ["ledger.sqlite3", "broken.sqlite3"] {
+            running.ledger_db = Some(tmp.path().join(ledger));
+            running.tick(clock::now()).unwrap();
+            let usage = running.live().wake.skill_graph.usage();
+            assert_eq!(usage.searches.len(), 1, "{ledger}");
+        }
     }
 }

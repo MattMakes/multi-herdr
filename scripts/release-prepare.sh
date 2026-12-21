@@ -4,12 +4,24 @@ cd "$(dirname "$0")/.."
 
 bump=${1:?usage: release-prepare.sh patch|minor|major}
 
-unreleased=$(awk '
-  /^## Unreleased[[:space:]]*$/ { found = 1; next }
-  found && /^## / { exit }
-  found { print }
-' CHANGELOG.md)
-if ! grep -q '[^[:space:]]' <<<"$unreleased"; then
+scripts/check-changelog-fragments.sh --fragments-only
+
+fragments=$(find changelog.d -name '*.md' ! -name README.md | LC_ALL=C sort)
+entries=$({
+  awk '
+    /^## Unreleased[[:space:]]*$/ { found = 1; next }
+    found && /^## / { exit }
+    found { print }
+  ' CHANGELOG.md
+  for fragment in $fragments; do
+    cat "$fragment"
+  done
+} | awk '
+  /^[[:space:]]*$/ { gap = started; next }
+  gap { print "" }
+  { print; started = 1; gap = 0 }
+')
+if [ -z "$entries" ]; then
   exit 0
 fi
 
@@ -31,9 +43,17 @@ awk -v v="$next" '
 cargo update --workspace --quiet
 
 today=$(date -u +%Y-%m-%d)
-awk -v h="## v$next - $today" '
-  /^## Unreleased[[:space:]]*$/ && !done { print "## Unreleased"; print ""; print h; done = 1; next }
-  { print }
-' CHANGELOG.md > CHANGELOG.md.tmp && mv CHANGELOG.md.tmp CHANGELOG.md
+{
+  awk '{ print } /^## Unreleased[[:space:]]*$/ { exit }' CHANGELOG.md
+  printf '\n## v%s - %s\n\n%s\n\n' "$next" "$today" "$entries"
+  awk '
+    /^## Unreleased[[:space:]]*$/ && !found { found = 1; next }
+    found && /^## / { released = 1 }
+    released { print }
+  ' CHANGELOG.md
+} > CHANGELOG.md.tmp && mv CHANGELOG.md.tmp CHANGELOG.md
+for fragment in $fragments; do
+  rm "$fragment"
+done
 
 echo "$next"

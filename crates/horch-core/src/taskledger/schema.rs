@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use super::model::*;
 
-pub const VERSION: i64 = 13;
+pub const VERSION: i64 = 15;
 
 fn native(expr: &str) -> String {
     format!("CHECK (origin = 'import' OR ({expr}))")
@@ -59,6 +59,8 @@ fn runs_table() -> String {
     )
 }
 
+const V1_WORKTREE_MODE: &str = "CHECK (worktree_mode IN ('shared', 'worktree'))";
+
 fn tasks_table() -> String {
     let origin = origin_columns();
     format!(
@@ -95,7 +97,7 @@ fn tasks_table() -> String {
     {persona_rule},
     {claimable_rule}
 );"#,
-        worktree_mode = WorktreeMode::check("worktree_mode"),
+        worktree_mode = V1_WORKTREE_MODE,
         task_kind = TaskKind::check("kind"),
         task_status = TaskStatus::check("status"),
         task_file_rule = native("task_file IS NOT NULL"),
@@ -250,6 +252,8 @@ fn worktrees_table() -> String {
     )
 }
 
+const V1_EVENT_KIND: &str = "CHECK (kind IN ('run_created', 'added', 'claimed', 'no_task', 'progress', 'note', 'question', 'blocked', 'answered', 'fallback', 'step_started', 'step_passed', 'step_failed', 'land_started', 'land_red', 'landed', 'pr_updated', 'cleaned', 'cleanup_failed', 'done', 'unlanded', 'reaped', 'requeued', 'stopped', 'session', 'exited', 'cancelled', 'verdict', 'woke', 'imported', 'reopened', 'dismissed'))";
+
 fn events_table() -> String {
     format!(
         r#"CREATE TABLE events (
@@ -266,7 +270,7 @@ fn events_table() -> String {
 CREATE INDEX events_by_task ON events(task_id, event_id);
 CREATE INDEX events_by_worker ON events(worker_id, event_id);"#,
         actor = Actor::check("actor"),
-        event_kind = EventKind::check("kind"),
+        event_kind = V1_EVENT_KIND,
     )
 }
 
@@ -489,6 +493,284 @@ fn v13() -> String {
         crate::skill_graph::Category::check("category")
     )
 }
+
+fn v14() -> String {
+    [
+        v14_events(),
+        V14_COLUMNS.to_string(),
+        v14_run_files(),
+        v14_waits_and_states(),
+        V14_LAND_EVIDENCE.to_string(),
+        v14_compactions(),
+        v14_searches(),
+        v14_run_merges(),
+    ]
+    .join("\n")
+}
+
+fn v14_events() -> String {
+    format!(
+        "CREATE TABLE events_v14 (
+    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    run_id TEXT,
+    task_id TEXT,
+    worker_id TEXT,
+    actor TEXT NOT NULL {actor},
+    kind TEXT NOT NULL {kind},
+    text TEXT NOT NULL DEFAULT '',
+    mail_id TEXT,
+    from_role TEXT,
+    to_role TEXT,
+    ref_path TEXT
+);
+INSERT INTO events_v14 (event_id, at, run_id, task_id, worker_id, actor, kind, text)
+    SELECT event_id, at, run_id, task_id, worker_id, actor, kind, text FROM events ORDER BY event_id;
+DROP TABLE events;
+ALTER TABLE events_v14 RENAME TO events;
+CREATE INDEX events_by_task ON events(task_id, event_id);
+CREATE INDEX events_by_worker ON events(worker_id, event_id);
+CREATE INDEX events_by_mail ON events(run_id, mail_id);",
+        actor = Actor::check("actor"),
+        kind = EventKind::check("kind"),
+    )
+}
+
+const V14_COLUMNS: &str =
+    "ALTER TABLE workers ADD COLUMN controller_worker_id TEXT REFERENCES workers(worker_id);
+ALTER TABLE workers ADD COLUMN brief_path TEXT;
+ALTER TABLE workers ADD COLUMN requested_persona TEXT;
+ALTER TABLE workers ADD COLUMN substituted_from TEXT;
+ALTER TABLE workers ADD COLUMN substitution_reason TEXT;
+ALTER TABLE tasks ADD COLUMN supersedes_task_id TEXT REFERENCES tasks(task_id);
+ALTER TABLE runs ADD COLUMN auto_spawn_paused INTEGER NOT NULL DEFAULT 0 CHECK (auto_spawn_paused IN (0, 1));
+ALTER TABLE runs ADD COLUMN auto_spawn_paused_reason TEXT;
+ALTER TABLE runs ADD COLUMN auto_merge INTEGER NOT NULL DEFAULT 0 CHECK (auto_merge IN (0, 1));
+ALTER TABLE runs ADD COLUMN merge_method TEXT;
+ALTER TABLE runs ADD COLUMN pr_merged_at TEXT;
+ALTER TABLE runs ADD COLUMN pr_merge_commit TEXT;
+ALTER TABLE outbox ADD COLUMN dropped_at TEXT;
+ALTER TABLE task_steps ADD COLUMN answers_path TEXT;";
+
+fn v14_run_files() -> String {
+    format!(
+        "CREATE TABLE run_files (
+    file_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES runs(run_id),
+    task_id TEXT REFERENCES tasks(task_id),
+    worker_id TEXT REFERENCES workers(worker_id),
+    kind TEXT NOT NULL {kind},
+    original_path TEXT NOT NULL,
+    evidence_path TEXT,
+    sha256 TEXT NOT NULL,
+    recorded_at TEXT NOT NULL
+);
+CREATE INDEX run_files_by_run ON run_files(run_id, kind);
+CREATE INDEX run_files_by_task ON run_files(task_id, kind);",
+        kind = RunFileKind::check("kind"),
+    )
+}
+
+fn v14_waits_and_states() -> String {
+    format!(
+        "CREATE TABLE task_waits (
+    wait_id INTEGER PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    reason TEXT NOT NULL {reason},
+    sub_reason TEXT CHECK (reason <> '{refused}' OR sub_reason IS NULL OR {refusal}),
+    cause_ref TEXT,
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+);
+CREATE INDEX task_waits_open ON task_waits(run_id, task_id, ended_at);
+CREATE TABLE run_states (
+    state_id INTEGER PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES runs(run_id),
+    state TEXT NOT NULL {state},
+    item_kind TEXT,
+    item_ref TEXT,
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+);
+CREATE INDEX run_states_open ON run_states(run_id, ended_at);",
+        reason = TaskWaitReason::check("reason"),
+        refused = TaskWaitReason::SpawnRefused,
+        refusal = SpawnRefusalReason::check("sub_reason").trim_start_matches("CHECK "),
+        state = RunActivityState::check("state"),
+    )
+}
+
+const V14_LAND_EVIDENCE: &str = "CREATE TABLE task_conflicts (
+    conflict_id INTEGER PRIMARY KEY,
+    run_id TEXT,
+    task_id TEXT,
+    worker_id TEXT,
+    target_branch TEXT,
+    target_sha TEXT,
+    files_json TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+CREATE TABLE task_changed_files (
+    task_id TEXT NOT NULL,
+    worker_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    PRIMARY KEY (task_id, worker_id, path)
+);";
+
+fn v14_compactions() -> String {
+    format!(
+        "CREATE TABLE compactions (
+    compaction_id INTEGER PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    task_id TEXT,
+    worker_id TEXT NOT NULL REFERENCES workers(worker_id),
+    role TEXT,
+    requested_at TEXT,
+    ready_at TEXT,
+    completed_at TEXT,
+    tokens_before INTEGER,
+    tokens_after INTEGER,
+    threshold INTEGER,
+    handoff_evidence_path TEXT,
+    outcome TEXT NOT NULL {outcome},
+    note TEXT
+);",
+        outcome = CompactionOutcome::check("outcome"),
+    )
+}
+
+fn v14_searches() -> String {
+    format!(
+        "CREATE TABLE searches (
+    search_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT REFERENCES runs(run_id),
+    task_id TEXT REFERENCES tasks(task_id),
+    worker_id TEXT REFERENCES workers(worker_id),
+    role TEXT,
+    persona TEXT,
+    project TEXT,
+    workspace TEXT,
+    kind TEXT NOT NULL {kind},
+    source TEXT NOT NULL {source},
+    query_terms INTEGER NOT NULL,
+    query_sha256 TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+CREATE INDEX searches_by_run ON searches(run_id, at);
+CREATE INDEX searches_by_task ON searches(task_id, at);
+CREATE INDEX searches_by_worker ON searches(worker_id, kind, at);
+CREATE INDEX searches_by_kind ON searches(kind, at);
+CREATE TABLE search_hits (
+    search_id INTEGER NOT NULL REFERENCES searches(search_id),
+    rank INTEGER NOT NULL,
+    result_id TEXT NOT NULL,
+    score REAL NOT NULL,
+    hit_class TEXT {hit_class},
+    in_start_together INTEGER NOT NULL DEFAULT 0 CHECK (in_start_together IN (0, 1)),
+    followed_at TEXT,
+    followed_via TEXT {followed_via},
+    PRIMARY KEY (search_id, rank)
+);
+CREATE INDEX search_hits_by_result ON search_hits(result_id, search_id);
+CREATE INDEX search_hits_by_search ON search_hits(search_id, result_id);",
+        kind = SearchKind::check("kind"),
+        source = SearchSource::check("source"),
+        hit_class = SearchHitClass::check("hit_class"),
+        followed_via = SearchFollowVia::check("followed_via"),
+    )
+}
+
+fn v14_run_merges() -> String {
+    format!(
+        "CREATE TABLE run_merges (
+    merge_id INTEGER PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES runs(run_id),
+    pr_number INTEGER,
+    pr_tip_sha TEXT,
+    outcome TEXT NOT NULL {outcome},
+    conditions_json TEXT NOT NULL,
+    merge_commit TEXT,
+    actor TEXT NOT NULL {actor},
+    at TEXT NOT NULL
+);",
+        outcome = MergeOutcome::check("outcome"),
+        actor = Actor::check("actor"),
+    )
+}
+
+fn v15() -> String {
+    [
+        v15_tasks(),
+        V15_GROUP_WORKTREES.to_string(),
+        v15_group_members(),
+        V15_TASK_COMMITS.to_string(),
+    ]
+    .join("\n")
+}
+
+fn v15_tasks() -> String {
+    let columns = "task_id, run_id, seq, title, task_file, issue_url, spec_ref, primary_persona, \
+        fallback_persona, claimable_by, fallback_reason, phase, parallel, priority, wave, \
+        worktree_mode, land_check, kind, parent_task_id, status, attempts, current_worker_id, \
+        summary, origin, import_raw_id, created_at, updated_at, finished_at, held_reason, \
+        attempt_floor, work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills, \
+        category, supersedes_task_id";
+    let added = format!(
+        "    held_reason TEXT,
+    attempt_floor INTEGER NOT NULL DEFAULT 0,
+    work_kind TEXT {work_kind},
+    review_mode TEXT {review_mode},
+    ticket_snapshot TEXT,
+    ticket_sha TEXT,
+    check_none INTEGER NOT NULL DEFAULT 0 CHECK (check_none IN (0, 1)),
+    skills TEXT NOT NULL DEFAULT '[]',
+    category TEXT {category},
+    supersedes_task_id TEXT REFERENCES tasks(task_id),
+    worktree_group TEXT,
+    UNIQUE (run_id, seq),",
+        work_kind = WorkKind::check("work_kind"),
+        review_mode = ReviewMode::check("review_mode"),
+        category = crate::skill_graph::Category::check("category"),
+    );
+    let table = tasks_table()
+        .replace("CREATE TABLE tasks (", "CREATE TABLE tasks_v15 (")
+        .replace(V1_WORKTREE_MODE, &WorktreeMode::check("worktree_mode"))
+        .replace("    UNIQUE (run_id, seq),", &added);
+    format!(
+        "{table}
+INSERT INTO tasks_v15 ({columns}) SELECT {columns} FROM tasks;
+DROP TABLE tasks;
+ALTER TABLE tasks_v15 RENAME TO tasks;"
+    )
+}
+
+const V15_GROUP_WORKTREES: &str = "ALTER TABLE worktrees ADD COLUMN group_name TEXT;
+CREATE UNIQUE INDEX worktrees_one_open_group ON worktrees(repo_root, branch)
+    WHERE group_name IS NOT NULL AND status IN ('open', 'landing');";
+
+fn v15_group_members() -> String {
+    format!(
+        "CREATE TABLE worktree_group_tasks (
+    worktree_id TEXT NOT NULL REFERENCES worktrees(worktree_id),
+    task_id TEXT NOT NULL REFERENCES tasks(task_id),
+    worker_id TEXT,
+    start_commit TEXT NOT NULL,
+    member_status TEXT NOT NULL {member_status},
+    ready_at TEXT,
+    PRIMARY KEY (worktree_id, task_id)
+);",
+        member_status = GroupMemberStatus::check("member_status"),
+    )
+}
+
+const V15_TASK_COMMITS: &str = "CREATE TABLE task_commits (
+    task_id TEXT NOT NULL REFERENCES tasks(task_id),
+    worker_id TEXT NOT NULL,
+    commit_sha TEXT NOT NULL,
+    committed_at TEXT NOT NULL,
+    PRIMARY KEY (task_id, commit_sha)
+);";
 
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     migrate_guarded(conn, &|_| Ok(()))
@@ -747,13 +1029,7 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
     if current < 5 {
         tx.execute_batch(&v5())
             .context("adding the worktree triage columns")?;
-        let broken: i64 =
-            tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
-                r.get(0)
-            })?;
-        if broken > 0 {
-            bail!("the version 5 migration left {broken} rows with a broken reference");
-        }
+        require_whole_references(&tx, 5)?;
     }
     if current < 6 {
         tx.execute_batch(V6)?;
@@ -785,8 +1061,27 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
         tx.execute_batch(&v13())
             .context("adding the category of a task")?;
     }
+    if current < 14 {
+        tx.execute_batch(&v14())
+            .context("adding the run-facts columns and tables")?;
+    }
+    if current < 15 {
+        tx.execute_batch(&v15())
+            .context("adding the shared worktree groups")?;
+        require_whole_references(&tx, 15)?;
+    }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()?;
+    Ok(())
+}
+
+fn require_whole_references(conn: &Connection, version: i64) -> Result<()> {
+    let broken: i64 = conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+        r.get(0)
+    })?;
+    if broken > 0 {
+        bail!("the version {version} migration left {broken} rows with a broken reference");
+    }
     Ok(())
 }
 
@@ -821,7 +1116,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 19);
+        assert_eq!(tables, 30);
     }
 
     fn version_3_ledger() -> Connection {
@@ -1095,9 +1390,9 @@ mod v7_tests {
         .unwrap();
     }
 
-    type Dump = Vec<(String, Vec<String>, Vec<Vec<Value>>)>;
+    pub(super) type Dump = Vec<(String, Vec<String>, Vec<Vec<Value>>)>;
 
-    fn dump(conn: &Connection, only: Option<&Dump>) -> Dump {
+    pub(super) fn dump(conn: &Connection, only: Option<&Dump>) -> Dump {
         let tables: Vec<String> = match only {
             Some(d) => d.iter().map(|(t, _, _)| t.clone()).collect(),
             None => conn
@@ -1261,6 +1556,8 @@ mod v7_tests {
             V11.into(),
             v12(),
             v13(),
+            v14(),
+            v15(),
         ];
         assert_eq!(steps.len() as i64, VERSION, "add the new step here");
         for sql in &steps[..version as usize] {
@@ -1372,8 +1669,7 @@ mod category_tests {
     }
 
     #[test]
-    fn fu_b04_version_12_migrates_to_13_with_a_checked_nullable_category() {
-        assert_eq!(VERSION, 13);
+    fn fu_b04_version_12_migrates_with_a_checked_nullable_category() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ledger.sqlite3");
         version_12_file_with_a_task(&path);
@@ -1406,6 +1702,359 @@ mod category_tests {
             sql.contains(&crate::skill_graph::Category::check("category")),
             "{sql}"
         );
+    }
+}
+
+#[cfg(test)]
+mod v14_tests {
+    use super::v7_tests::file_at;
+    use super::*;
+
+    fn version_13_file_with_rows(path: &Path) {
+        file_at(path, 13);
+        Connection::open(path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO runs (run_id, project_id, slug, status, started_at)
+                    VALUES ('r1', 'p', 's', 'active', 'now');
+                 INSERT INTO tasks (task_id, run_id, seq, title, task_file, primary_persona,
+                    claimable_by, status, created_at, updated_at)
+                    VALUES ('t1', 'r1', 1, 'old', 'a.md', 'dev', 'dev', 'queued', 'now', 'now');
+                 INSERT INTO workers (worker_id, run_id, persona, host, status)
+                    VALUES ('w1', 'r1', 'dev', 'h', 'working');
+                 INSERT INTO outbox (id, run_id, event, key, text, created_at)
+                    VALUES ('o1', 'r1', 'held', 'k1', 'x', 'now');
+                 INSERT INTO task_steps (task_id, worker_id, seq, name, status)
+                    VALUES ('t1', 'w1', 1, 'check', 'passed');
+                 INSERT INTO events (event_id, at, run_id, task_id, worker_id, actor, kind, text)
+                    VALUES (3, 'then', 'r1', 't1', 'w1', 'horch', 'dismissed', 'first'),
+                           (9, 'now', 'r1', NULL, NULL, 'operator', 'note', 'last');",
+            )
+            .unwrap();
+    }
+
+    fn migrated() -> (tempfile::TempDir, crate::taskledger::Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite3");
+        version_13_file_with_rows(&path);
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        (dir, store)
+    }
+
+    fn columns(conn: &Connection, table: &str) -> Vec<String> {
+        conn.prepare("SELECT name FROM pragma_table_info(?1) ORDER BY cid")
+            .unwrap()
+            .query_map([table], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    fn indexes(conn: &Connection, table: &str) -> Vec<String> {
+        let mut found: Vec<String> = conn
+            .prepare(
+                "SELECT (SELECT group_concat(name, ', ') FROM pragma_index_info(l.name))
+                   FROM pragma_index_list(?1) l WHERE l.origin = 'c'",
+            )
+            .unwrap()
+            .query_map([table], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        found.sort();
+        found
+    }
+
+    const NEW_TABLES: &[(&str, &str, &[&str])] = &[
+        (
+            "run_files",
+            "file_id, run_id, task_id, worker_id, kind, original_path, evidence_path, sha256, recorded_at",
+            &["run_id, kind", "task_id, kind"],
+        ),
+        (
+            "task_waits",
+            "wait_id, run_id, task_id, reason, sub_reason, cause_ref, started_at, ended_at",
+            &["run_id, task_id, ended_at"],
+        ),
+        (
+            "run_states",
+            "state_id, run_id, state, item_kind, item_ref, started_at, ended_at",
+            &["run_id, ended_at"],
+        ),
+        (
+            "task_conflicts",
+            "conflict_id, run_id, task_id, worker_id, target_branch, target_sha, files_json, at",
+            &[],
+        ),
+        ("task_changed_files", "task_id, worker_id, path", &[]),
+        (
+            "compactions",
+            "compaction_id, run_id, task_id, worker_id, role, requested_at, ready_at, completed_at, \
+             tokens_before, tokens_after, threshold, handoff_evidence_path, outcome, note",
+            &[],
+        ),
+        (
+            "searches",
+            "search_id, run_id, task_id, worker_id, role, persona, project, workspace, kind, source, \
+             query_terms, query_sha256, at",
+            &["kind, at", "run_id, at", "task_id, at", "worker_id, kind, at"],
+        ),
+        (
+            "search_hits",
+            "search_id, rank, result_id, score, hit_class, in_start_together, followed_at, followed_via",
+            &["result_id, search_id", "search_id, result_id"],
+        ),
+        (
+            "run_merges",
+            "merge_id, run_id, pr_number, pr_tip_sha, outcome, conditions_json, merge_commit, actor, at",
+            &[],
+        ),
+    ];
+
+    #[test]
+    fn version_13_migrates_to_14_with_every_new_table_and_index() {
+        let (_dir, store) = migrated();
+        for (table, want, want_indexes) in NEW_TABLES {
+            assert_eq!(columns(store.conn(), table).join(", "), *want, "{table}");
+            assert_eq!(indexes(store.conn(), table), *want_indexes, "{table}");
+        }
+        assert_eq!(
+            indexes(store.conn(), "events"),
+            [
+                "run_id, mail_id",
+                "task_id, event_id",
+                "worker_id, event_id"
+            ]
+        );
+    }
+
+    #[test]
+    fn version_13_rows_read_back_with_the_defaults_of_the_new_columns() {
+        let (_dir, store) = migrated();
+        let conn = store.conn();
+        let run = crate::taskledger::runs::get(conn, "r1").unwrap();
+        assert!(!run.auto_spawn_paused && !run.auto_merge);
+        assert_eq!(
+            [
+                run.auto_spawn_paused_reason,
+                run.merge_method,
+                run.pr_merged_at,
+                run.pr_merge_commit
+            ],
+            [None, None, None, None]
+        );
+        let task = crate::taskledger::tasks::get(conn, "t1").unwrap();
+        assert_eq!(task.supersedes_task_id, None);
+        let worker = crate::taskledger::workers::get(conn, "w1").unwrap();
+        assert_eq!(
+            [
+                worker.controller_worker_id,
+                worker.brief_path,
+                worker.requested_persona,
+                worker.substituted_from,
+                worker.substitution_reason
+            ],
+            [None, None, None, None, None]
+        );
+        let kept: (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT (SELECT dropped_at FROM outbox), (SELECT answers_path FROM task_steps)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(kept, (None, None));
+    }
+
+    #[test]
+    fn version_13_events_keep_their_rows_and_ids_and_take_the_new_kinds() {
+        let (_dir, store) = migrated();
+        let conn = store.conn();
+        let kept: Vec<String> = conn
+            .prepare(
+                "SELECT concat_ws('|', event_id, at, run_id, task_id, worker_id, actor, kind, text,
+                    mail_id, from_role, to_role, ref_path) FROM events ORDER BY event_id",
+            )
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            kept,
+            [
+                "3|then|r1|t1|w1|horch|dismissed|first",
+                "9|now|r1|operator|note|last"
+            ]
+        );
+        let insert =
+            "INSERT INTO events (at, run_id, actor, kind, mail_id, from_role, to_role, ref_path)
+                      VALUES ('now', 'r1', 'horch', ?1, 'm', 'a', 'b', '/f')";
+        for kind in [
+            EventKind::AutoSpawned,
+            EventKind::AutoSpawnRefused,
+            EventKind::PrMerged,
+        ] {
+            conn.execute(insert, [kind.as_str()]).unwrap();
+        }
+        assert_eq!(conn.last_insert_rowid(), 12);
+        assert!(conn.execute(insert, ["no_such_kind"]).is_err());
+    }
+
+    #[test]
+    fn the_new_tables_refuse_a_word_that_is_not_in_the_enum() {
+        let (_dir, store) = migrated();
+        let conn = store.conn();
+        conn.execute_batch(
+            "INSERT INTO searches (search_id, kind, source, query_terms, query_sha256, at)
+                VALUES (1, 'skill', 'skills_search', 2, 'x', 'now');",
+        )
+        .unwrap();
+        let cases = [
+            ("INSERT INTO run_files VALUES ('f', 'r1', NULL, NULL, ?1, '/a', NULL, 'x', 'now')", "spool", "brief"),
+            ("INSERT INTO task_waits (run_id, task_id, reason, started_at) VALUES ('r1', 't1', ?1, 'now')", "waiting", "held"),
+            ("INSERT INTO task_waits (run_id, task_id, reason, sub_reason, started_at) VALUES ('r1', 't1', 'spawn_refused', ?1, 'now')", "tired", "pool_pace"),
+            ("INSERT INTO run_states (run_id, state, started_at) VALUES ('r1', ?1, 'now')", "idle", "working"),
+            ("INSERT INTO compactions (run_id, worker_id, outcome) VALUES ('r1', 'w1', ?1)", "lost", "ready"),
+            ("INSERT INTO run_merges (run_id, outcome, conditions_json, actor, at) VALUES ('r1', ?1, '[]', 'horch', 'now')", "maybe", "blocked"),
+            ("INSERT INTO run_merges (run_id, outcome, conditions_json, actor, at) VALUES ('r1', 'failed', '[]', ?1, 'now')", "nobody", "operator"),
+            ("INSERT INTO searches (kind, source, query_terms, query_sha256, at) VALUES (?1, 'map_selector', 1, 'x', 'now')", "book", "teammate"),
+            ("INSERT INTO searches (kind, source, query_terms, query_sha256, at) VALUES ('skill', ?1, 1, 'x', 'now')", "web", "claim_load_first"),
+            ("INSERT INTO search_hits (search_id, rank, result_id, score, hit_class) VALUES (1, 1, 'a', 0.5, ?1)", "best", "related"),
+            ("INSERT INTO search_hits (search_id, rank, result_id, score, followed_via) VALUES (1, 2, 'b', 0.5, ?1)", "luck", "skill_step"),
+        ];
+        for (sql, unknown, known) in cases {
+            assert!(conn.execute(sql, [unknown]).is_err(), "{unknown}: {sql}");
+            conn.execute(sql, [known])
+                .unwrap_or_else(|e| panic!("{known}: {sql}: {e}"));
+        }
+    }
+
+    #[test]
+    fn a_held_wait_takes_a_sub_reason_that_is_no_spawn_refusal() {
+        let (_dir, store) = migrated();
+        store
+            .conn()
+            .execute(
+                "INSERT INTO task_waits (run_id, task_id, reason, sub_reason, started_at)
+                 VALUES ('r1', 't1', 'held', 'unlanded', 'now')",
+                [],
+            )
+            .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod v15_tests {
+    use super::v7_tests::{dump, file_at};
+    use super::*;
+    use rusqlite::types::Value;
+
+    const ROWS: &str = "INSERT INTO runs (run_id, project_id, slug, status, started_at)
+            VALUES ('r1', 'p', 's', 'active', 'now');
+         INSERT INTO tasks (task_id, run_id, seq, title, task_file, primary_persona, claimable_by,
+                status, created_at, updated_at)
+            VALUES ('t1', 'r1', 1, 'first', 'a.md', 'dev', 'dev', 'done', 'now', 'now');
+         INSERT INTO tasks VALUES ('t2', 'r1', 2, 'second', 'b.md', 'url', 'spec', 'dev', 'opus',
+            'opus', 'busy', 'build', 0, 7, 3, 'shared', 'just check', 'review', 't1', 'queued', 2,
+            'w1', 'half', 'native', 11, 'c', 'u', 'f', 'held', 1, 'security', 'full', 'text', 'sha',
+            1, '[\"tdd\"]', 'rust', 't1');
+         INSERT INTO task_deps VALUES ('t2', 't1');
+         INSERT INTO task_files VALUES ('t2', 'src/a.rs', 'own');
+         INSERT INTO workers (worker_id, run_id, persona, host, task_id, status)
+            VALUES ('w1', 'r1', 'dev', 'h', 't2', 'working');
+         INSERT INTO worktrees (worktree_id, task_id, repo_root, path, branch, base, status, created_at)
+            VALUES ('wt1', 't2', '/r', '/r/.worktrees/a', 'a', 'main', 'open', 'now');";
+
+    fn version_14_file() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite3");
+        file_at(&path, 14);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(ROWS)
+            .unwrap();
+        (dir, path)
+    }
+
+    fn full_task_values(conn: &Connection) -> Vec<Value> {
+        conn.query_row("SELECT * FROM tasks WHERE task_id = 't2'", [], |r| {
+            (0..r.as_ref().column_count()).map(|i| r.get(i)).collect()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn migrate_from_version_14_keeps_every_row_and_every_task_column() {
+        let (_dir, path) = version_14_file();
+        let old = Connection::open(&path).unwrap();
+        assert!(!full_task_values(&old).contains(&Value::Null));
+        let before = dump(&old, None);
+        drop(old);
+
+        let store = crate::taskledger::Store::open(&path).unwrap();
+
+        assert_eq!(dump(store.conn(), Some(&before)), before);
+        let task = crate::taskledger::tasks::get(store.conn(), "t2").unwrap();
+        assert_eq!(task.worktree_group, None);
+    }
+
+    #[test]
+    fn migrate_from_version_14_keeps_the_references_to_a_task() {
+        let (_dir, path) = version_14_file();
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        for sql in [
+            "INSERT INTO task_files VALUES ('gone', 'src/b.rs', 'own')",
+            "UPDATE tasks SET parent_task_id = 'gone'",
+            "UPDATE tasks SET supersedes_task_id = 'gone'",
+            "DELETE FROM tasks WHERE task_id = 't1'",
+        ] {
+            assert!(store.conn().execute(sql, []).is_err(), "{sql}");
+        }
+    }
+
+    #[test]
+    fn version_15_takes_the_group_words_and_no_other() {
+        let (_dir, path) = version_14_file();
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        let conn = store.conn();
+        let mode = "UPDATE tasks SET worktree_mode = ?1, worktree_group = 'g'";
+        assert_eq!(conn.execute(mode, ["group"]).unwrap(), 2);
+        assert!(conn.execute(mode, ["pair"]).is_err());
+        let member = "INSERT INTO worktree_group_tasks VALUES ('wt1', 't2', 'w1', 'sha', ?1, NULL)
+                      ON CONFLICT DO UPDATE SET member_status = excluded.member_status";
+        for status in GroupMemberStatus::ALL {
+            assert_eq!(conn.execute(member, [status.as_str()]).unwrap(), 1);
+        }
+        assert!(conn.execute(member, ["queued"]).is_err());
+    }
+
+    #[test]
+    fn version_15_takes_1_open_group_worktree_for_each_branch() {
+        let (_dir, path) = version_14_file();
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        let conn = store.conn();
+        let insert = "INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, status,
+                          created_at, group_name)
+                      VALUES (?1, '/r', '/r/.worktrees/' || ?1, 'run-G-g', 'run', 'open', 'now', 'g')";
+        conn.execute(insert, ["g1"]).unwrap();
+        assert!(conn.execute(insert, ["g2"]).is_err());
+        conn.execute(
+            "UPDATE worktrees SET status = 'cleaned' WHERE worktree_id = 'g1'",
+            [],
+        )
+        .unwrap();
+        conn.execute(insert, ["g2"]).unwrap();
+    }
+
+    #[test]
+    fn a_task_records_a_commit_1_time() {
+        let (_dir, path) = version_14_file();
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        let insert = "INSERT INTO task_commits VALUES (?1, 'w1', 'sha', 'now')";
+        store.conn().execute(insert, ["t2"]).unwrap();
+        assert!(store.conn().execute(insert, ["t2"]).is_err());
+        assert!(store.conn().execute(insert, ["gone"]).is_err());
     }
 }
 
@@ -1484,6 +2133,27 @@ mod backup_tests {
         );
         assert!(names[2].starts_with("ledger.v12-backup-"), "{names:?}");
         assert_eq!(user_version(&dir.path().join(&names[2])), 12);
+    }
+
+    #[test]
+    fn a_migration_from_13_keeps_its_own_backup_and_the_2_newest_others() {
+        let dir = tempfile::tempdir().unwrap();
+        backup_at(dir.path(), "ledger.v9-backup-20261001T000000Z.sqlite3", 9);
+        backup_at(dir.path(), "ledger.v11-backup-20261101T000000Z.sqlite3", 11);
+        backup_at(dir.path(), "ledger.v12-backup-20261120T000000Z.sqlite3", 12);
+
+        crate::taskledger::Store::open(&ledger_at(dir.path(), 13)).unwrap();
+
+        let names = listed(dir.path());
+        assert_eq!(names.len(), 3, "{names:?}");
+        assert_eq!(
+            &names[..2],
+            [
+                "ledger.v11-backup-20261101T000000Z.sqlite3",
+                "ledger.v12-backup-20261120T000000Z.sqlite3"
+            ]
+        );
+        assert_eq!(user_version(&dir.path().join(&names[2])), 13);
     }
 
     #[test]

@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 use horch_marketplace::git::{GitOutput, GitRunner};
 
+use crate::digest::sha256_bytes;
+use crate::fsx::{DirLock, DirLockGuard};
+use crate::messaging::file_safe;
 use crate::runtime::{process, EnvSource};
 use crate::vcs::network::{self, STALL_KEYS};
 
@@ -83,6 +86,26 @@ const STAGED_DIFF: [&str; 11] = [
     "--",
 ];
 
+const FILES_OF_OWN_COMMITS: [&str; 8] = [
+    "log",
+    "--first-parent",
+    "--no-merges",
+    "--no-show-signature",
+    "--no-renames",
+    "--name-only",
+    "--format=",
+    "-z",
+];
+
+const IGNORED_FILES: [&str; 6] = [
+    "ls-files",
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+    "-z",
+    "--",
+];
+
 const DIFF_HEADER: &str = "diff --git ";
 
 const CONFLICT_START: &str = "+<<<<<<<";
@@ -96,6 +119,12 @@ const TERM_WAIT: Duration = Duration::from_secs(2);
 const REAP_WAIT: Duration = Duration::from_secs(5);
 
 const POLL: Duration = Duration::from_millis(10);
+
+const COMMIT_LOCK_STALE_AFTER: Duration = Duration::from_secs(30 * 60);
+
+const COMMIT_LOCK_WAIT: Duration = Duration::from_secs(2 * 60);
+
+const STAGED_FILES: [&str; 5] = ["diff", "--cached", "--name-only", "--no-renames", "-z"];
 
 #[cfg(test)]
 thread_local! {
@@ -256,7 +285,7 @@ struct Hardened {
     hooks: PathBuf,
     env: Vec<(&'static str, OsString)>,
     carried: Vec<String>,
-    outside: Option<(PathBuf, PathBuf)>,
+    outside: Vec<(PathBuf, PathBuf)>,
     stop: Stop,
 }
 
@@ -274,6 +303,22 @@ impl Out {
             stdout: String::new(),
             stderr,
         }
+    }
+
+    fn accepted(self, dir: &Path, args: &[&str]) -> Result<String> {
+        if !self.ok {
+            bail!(
+                "git {} failed in {}: {}",
+                args.join(" "),
+                dir.display(),
+                if self.stderr.is_empty() {
+                    &self.stdout
+                } else {
+                    &self.stderr
+                }
+            );
+        }
+        Ok(self.stdout)
     }
 }
 
@@ -349,7 +394,7 @@ impl Hardened {
                 .filter_map(|k| env.var_os(k).map(|v| (*k, v)))
                 .collect(),
             carried: Vec::new(),
-            outside: None,
+            outside: Vec::new(),
             stop: Stop::default(),
         })
     }
@@ -369,11 +414,11 @@ impl Hardened {
 
     fn expected(&self, dir: &Path) -> Option<PathBuf> {
         let project = [&self.given_root, &self.root].map(|given| (given, &self.root));
-        let outside = self.outside.as_ref();
+        let outside = self.outside.iter();
         let outside = outside.map(|(given, real)| [(given, real), (real, real)]);
         project
             .into_iter()
-            .chain(outside.into_iter().flatten())
+            .chain(outside.flatten())
             .find_map(|(given, real)| Some(real.join(dir.strip_prefix(given).ok()?)))
     }
 
@@ -480,7 +525,7 @@ impl Hardened {
         if !index.ok {
             bail!("git ls-files failed: {}", index.stderr);
         }
-        Ok(index.stdout.lines().any(|l| l.starts_with(SUBMODULE_MODE)))
+        Ok(names_submodule(&index.stdout))
     }
 
     fn output(&self, bin: &Path, dir: &Path, args: &[&str]) -> Result<Out> {
@@ -555,6 +600,92 @@ impl Hardened {
     }
 }
 
+struct ScratchIndex<'a> {
+    hardened: &'a Hardened,
+    bin: &'a Path,
+    place: Place,
+    file: PathBuf,
+}
+
+impl ScratchIndex<'_> {
+    fn write_tree(&self, head: &str, paths: &[String], allowed_own: &[String]) -> Result<String> {
+        self.run(&["read-tree", head])?;
+        let mut add = vec!["--literal-pathspecs", "add", "-A", "--"];
+        add.extend(paths.iter().map(String::as_str));
+        self.run(&add)?;
+        if names_submodule(&self.run(&["ls-files", "--stage"])?) {
+            bail!("a path is a nested repository, and the broker commits no submodule");
+        }
+        self.require_owned_changes(head, allowed_own)?;
+        self.run(&["write-tree"])
+    }
+
+    fn require_owned_changes(&self, head: &str, allowed_own: &[String]) -> Result<()> {
+        let mut diff = STAGED_FILES.to_vec();
+        diff.extend([head, "--"]);
+        let staged = nul_separated(&self.run(&diff)?);
+        if staged.is_empty() {
+            bail!("the paths have no change to commit");
+        }
+        if let Some(file) = staged.iter().find(|f| !is_covered(f, allowed_own)) {
+            bail!("the commit would hold {file}, which is outside Own");
+        }
+        Ok(())
+    }
+
+    fn run(&self, args: &[&str]) -> Result<String> {
+        let mut cmd = self.hardened.command(self.bin, &self.place)?;
+        cmd.env("GIT_INDEX_FILE", &self.file);
+        let out = self.hardened.spawn(cmd, args)?;
+        out.accepted(&self.place.work_tree, args)
+    }
+
+    fn remove_files(&self) {
+        let _ = std::fs::remove_file(&self.file);
+        let _ = std::fs::remove_file(self.file.with_extension("lock"));
+    }
+}
+
+impl Drop for ScratchIndex<'_> {
+    fn drop(&mut self) {
+        self.remove_files();
+    }
+}
+
+fn commit_lock(evidence_root: &Path, dir: &Path) -> Result<DirLockGuard> {
+    let work_tree = dir
+        .canonicalize()
+        .with_context(|| format!("resolving {}", dir.display()))?;
+    let key = sha256_bytes(work_tree.to_string_lossy().as_bytes()).hex();
+    let name = format!("wt-commit-{}", &key[..16]);
+    DirLock::acquire(
+        &evidence_root.join("locks"),
+        &name,
+        COMMIT_LOCK_STALE_AFTER,
+        COMMIT_LOCK_WAIT,
+    )
+    .with_context(|| format!("waiting for another commit in {}", work_tree.display()))
+}
+
+pub(crate) fn is_covered(path: &str, own: &[String]) -> bool {
+    own.iter().any(|owned| {
+        path.strip_prefix(owned.trim_end_matches('/'))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
+fn names_submodule(staged: &str) -> bool {
+    staged.lines().any(|l| l.starts_with(SUBMODULE_MODE))
+}
+
+fn nul_separated(listed: &str) -> Vec<String> {
+    listed
+        .split('\0')
+        .filter(|f| !f.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 fn network_out(ran: Result<GitOutput>) -> Result<Out> {
     let out = match ran {
         Ok(out) => out,
@@ -614,7 +745,8 @@ impl Git {
             bail!("{} is not a plain folder", folder.display());
         }
         if let Some(h) = &mut self.hardened {
-            h.outside = Some((folder.to_path_buf(), folder.canonicalize()?));
+            h.outside
+                .push((folder.to_path_buf(), folder.canonicalize()?));
         }
         Ok(self)
     }
@@ -664,20 +796,7 @@ impl Git {
     }
 
     pub fn run(&self, dir: &Path, args: &[&str]) -> Result<String> {
-        let out = self.try_run(dir, args)?;
-        if !out.ok {
-            bail!(
-                "git {} failed in {}: {}",
-                args.join(" "),
-                dir.display(),
-                if out.stderr.is_empty() {
-                    &out.stdout
-                } else {
-                    &out.stderr
-                }
-            );
-        }
-        Ok(out.stdout)
+        self.try_run(dir, args)?.accepted(dir, args)
     }
 
     pub fn commit_paths(&self, dir: &Path, message: &str, paths: &[String]) -> Result<String> {
@@ -687,6 +806,50 @@ impl Git {
         }
         self.run(dir, &["commit", "--quiet", &format!("--message={message}")])?;
         self.rev(dir, "HEAD")
+    }
+
+    pub fn commit_paths_isolated(
+        &self,
+        dir: &Path,
+        evidence_root: &Path,
+        worker_id: &str,
+        message: &str,
+        paths: &[String],
+        allowed_own: &[String],
+    ) -> Result<String> {
+        let _lock = commit_lock(evidence_root, dir)?;
+        let index = self.scratch_index(dir, worker_id)?;
+        index.remove_files();
+        let head = self.rev(dir, "HEAD")?;
+        let tree = index.write_tree(&head, paths, allowed_own)?;
+        let new = index.run(&["commit-tree", &tree, "-p", &head, "-m", message])?;
+        self.stage_as_in(dir, &new, paths)?;
+        if let Err(moved) = self.run(dir, &["update-ref", "HEAD", &new, &head]) {
+            self.stage_as_in(dir, "HEAD", paths)
+                .with_context(|| format!("{moved:#}"))?;
+            return Err(moved);
+        }
+        Ok(new)
+    }
+
+    fn scratch_index(&self, dir: &Path, worker_id: &str) -> Result<ScratchIndex<'_>> {
+        let hardened = self
+            .hardened
+            .as_ref()
+            .context("an isolated commit needs the hardened git runner")?;
+        let name = format!("horch-index-{}", file_safe(worker_id));
+        Ok(ScratchIndex {
+            hardened,
+            bin: self.runner.bin(),
+            place: hardened.place(dir)?,
+            file: self.git_path(dir, &name)?,
+        })
+    }
+
+    fn stage_as_in(&self, dir: &Path, commit: &str, paths: &[String]) -> Result<()> {
+        let mut reset = vec!["--literal-pathspecs", "reset", "--quiet", commit, "--"];
+        reset.extend(paths.iter().map(String::as_str));
+        self.run(dir, &reset).map(|_| ())
     }
 
     pub fn rebasing(&self, dir: &Path) -> Result<Option<String>> {
@@ -700,13 +863,35 @@ impl Git {
     }
 
     pub fn conflicts(&self, dir: &Path) -> Result<Vec<String>> {
-        let names = ["diff", "--name-only", "--diff-filter=U", "-z"];
-        let out = self.run(dir, &names)?;
-        Ok(out
-            .split('\0')
-            .filter(|f| !f.is_empty())
-            .map(str::to_string)
-            .collect())
+        self.listed(dir, &["diff", "--name-only", "--diff-filter=U", "-z"])
+    }
+
+    pub fn changed_files_range(&self, dir: &Path, from: &str, to: &str) -> Result<Vec<String>> {
+        let range = format!("{from}..{to}");
+        let args = ["diff", "--name-only", "--no-renames", "-z", &range, "--"];
+        self.listed(dir, &args)
+    }
+
+    pub fn changed_files_without_merges(
+        &self,
+        dir: &Path,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<String>> {
+        let range = format!("{from}..{to}");
+        let mut args = FILES_OF_OWN_COMMITS.to_vec();
+        args.extend([range.as_str(), "--"]);
+        self.listed(dir, &args)
+    }
+
+    pub fn ignored_files_under(&self, dir: &Path, folder: &str) -> Result<Vec<String>> {
+        let mut args = IGNORED_FILES.to_vec();
+        args.push(folder);
+        self.listed(dir, &args)
+    }
+
+    fn listed(&self, dir: &Path, args: &[&str]) -> Result<Vec<String>> {
+        self.run(dir, args).map(|out| nul_separated(&out))
     }
 
     pub fn stage_resolved(&self, dir: &Path, paths: &[String]) -> Result<()> {

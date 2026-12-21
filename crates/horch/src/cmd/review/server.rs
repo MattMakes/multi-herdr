@@ -21,6 +21,13 @@ use crate::cmd::telemetry::server::security::{self, BODY_LIMIT};
 use crate::cmd::telemetry::server::{bind, respond, spawn_accept, Reply, Slot, IDLE};
 
 pub type Notify = Box<dyn Fn(&str) -> bool + Send + Sync>;
+pub type Record = Box<dyn Fn(&Path, &str) + Send + Sync>;
+
+pub struct Outlets {
+    pub question: Notify,
+    pub verdict: Notify,
+    pub record_verdict: Record,
+}
 
 pub struct Doc {
     pub file: PathBuf,
@@ -35,7 +42,7 @@ struct Ctx {
     store: ReviewStore,
     token: String,
     port: u16,
-    notify: Notify,
+    outlets: Outlets,
     gate: Mutex<()>,
 }
 
@@ -66,7 +73,7 @@ impl Drop for ReviewServer {
     }
 }
 
-pub fn start(doc: Doc, state_root: &Path, port: u16, notify: Notify) -> Result<ReviewServer> {
+pub fn start(doc: Doc, state_root: &Path, port: u16, outlets: Outlets) -> Result<ReviewServer> {
     let (listener, port) = bind(&[port])?;
     let addr = listener.local_addr()?;
     let ctx = Arc::new(Ctx {
@@ -74,7 +81,7 @@ pub fn start(doc: Doc, state_root: &Path, port: u16, notify: Notify) -> Result<R
         doc,
         token: horch_core::mint_uuid().replace('-', ""),
         port,
-        notify,
+        outlets,
         gate: Mutex::new(()),
     });
     let stop = Arc::new(AtomicBool::new(false));
@@ -285,7 +292,7 @@ fn ask(ctx: &Ctx, body: &[u8]) -> Result<Value, Reply> {
         super::OPERATOR,
         id = item.id,
     );
-    let sent = (ctx.notify)(&line);
+    let sent = (ctx.outlets.question)(&line);
     Ok(json!({ "ok": sent, "item": item }))
 }
 
@@ -426,7 +433,7 @@ fn repeat(ctx: &Ctx, mut first: Value) -> Result<Value, Reply> {
         .filter(|_| failed)
         .map(str::to_string);
     if let Some(line) = &notice {
-        first["ok"] = json!((ctx.notify)(line));
+        first["ok"] = json!((ctx.outlets.verdict)(line));
         ctx.store.save_sent(&first).map_err(internal)?;
     }
     Ok(json!({
@@ -451,7 +458,8 @@ fn send(ctx: &Ctx, doc: ReviewDocument, key: &str) -> Result<Value, Reply> {
     let decision = doc.decision;
     let (round, path) = write(ctx, doc)?;
     let notice = super::notice(ctx.doc.target, round, decision, &path);
-    let delivered = (ctx.notify)(&notice);
+    (ctx.outlets.record_verdict)(&ctx.doc.root.join(&path), &notice);
+    let delivered = (ctx.outlets.verdict)(&notice);
     let result = decision.to_string();
     let sent = json!({ "round": round, "result": result, "path": path, "key": key, "ok": delivered, "notice": notice });
     ctx.store.save_sent(&sent).map_err(internal)?;
@@ -461,6 +469,7 @@ fn send(ctx: &Ctx, doc: ReviewDocument, key: &str) -> Result<Value, Reply> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::LedgerWorld;
     use super::*;
     use std::io::{Read, Write};
     use std::net::Shutdown;
@@ -477,6 +486,16 @@ mod tests {
         token: String,
     }
 
+    fn retry_doc(root: &Path) -> Doc {
+        Doc {
+            file: root.join("docs/specs/retry.md"),
+            root: root.to_path_buf(),
+            path: "docs/specs/retry.md".into(),
+            slug: "retry".into(),
+            target: ReviewTarget::Spec,
+        }
+    }
+
     fn fixture() -> Fixture {
         let repo = tempfile::tempdir().unwrap();
         let state = tempfile::tempdir().unwrap();
@@ -486,21 +505,22 @@ mod tests {
         let sink = Arc::clone(&mail);
         let deliver = Arc::new(AtomicBool::new(true));
         let up = Arc::clone(&deliver);
-        let notify: Notify = Box::new(move |line: &str| {
+        let notify = Arc::new(move |line: &str| {
             let delivered = up.load(Ordering::SeqCst);
             if delivered {
                 sink.lock().unwrap().push(line.to_string());
             }
             delivered
         });
-        let doc = Doc {
-            file: repo.path().join("docs/specs/retry.md"),
-            root: repo.path().to_path_buf(),
-            path: "docs/specs/retry.md".into(),
-            slug: "retry".into(),
-            target: ReviewTarget::Spec,
+        let outlets = Outlets {
+            question: Box::new({
+                let notify = Arc::clone(&notify);
+                move |line: &str| notify(line)
+            }),
+            verdict: Box::new(move |line: &str| notify(line)),
+            record_verdict: Box::new(|_, _| {}),
         };
-        let server = start(doc, state.path(), 0, notify).unwrap();
+        let server = start(retry_doc(repo.path()), state.path(), 0, outlets).unwrap();
         let mut f = Fixture {
             repo,
             state,
@@ -866,6 +886,71 @@ mod tests {
     fn round_exists(f: &Fixture, round: u32) -> bool {
         let path = format!("ai_docs/plans/retry/review-spec-{round}.md");
         f.repo.path().join(path).exists()
+    }
+
+    fn submit_twice(w: &LedgerWorld) -> [Value; 2] {
+        let doc = retry_doc(&w.root);
+        std::fs::write(&doc.file, DOC).unwrap();
+        let ctx = Ctx {
+            store: ReviewStore::new(&w.ctx.paths.state_root, &doc.root, &doc.slug, doc.target),
+            outlets: super::super::outlets(&w.ctx, &doc),
+            doc,
+            token: String::new(),
+            port: 0,
+            gate: Mutex::new(()),
+        };
+        let body = review(&blob()).to_string();
+        [(); 2].map(|()| submit(&ctx, body.as_bytes()).ok().unwrap())
+    }
+
+    #[test]
+    fn rf_g8_a_verdict_is_recorded_once_even_when_its_mail_fails() {
+        let w = LedgerWorld::new(None);
+        let run = w.run("retry", None);
+        let [sent, again] = submit_twice(&w);
+        assert_eq!(sent["ok"], false, "the mail fails: {sent}");
+        assert_eq!(again["retried"], true, "{again}");
+        let path = "ai_docs/plans/retry/review-spec-1.md";
+        let notes = w.root.join(path);
+        let sha = horch_core::digest::sha256_bytes(&std::fs::read(&notes).unwrap()).hex();
+        let notes = notes.to_string_lossy().into_owned();
+        assert_eq!(
+            w.events(&run),
+            [(
+                "operator".to_string(),
+                "note".to_string(),
+                format!("[operator] NOTE: Review spec round 1 is annotated: {path}"),
+                Some(notes.clone())
+            )]
+        );
+        assert_eq!(
+            w.run_files(&run),
+            [("review_notes".to_string(), notes, sha)]
+        );
+    }
+
+    #[test]
+    fn rf_g8_a_verdict_that_is_mailed_has_1_event() {
+        let w = LedgerWorld::new(Some("w1"));
+        let run = w.run("retry", Some("w1"));
+        let [sent, _] = submit_twice(&w);
+        assert_eq!(sent["ok"], true, "the mail is queued: {sent}");
+        let mail = horch_core::messaging::mail::Mail::under(&w.ctx.paths.state_root, "w1");
+        assert_eq!(mail.pending().unwrap().len(), 1);
+        let events = w.events(&run);
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert!(events[0].3.is_some(), "the event names the notes file");
+    }
+
+    #[test]
+    fn rf_g8_a_verdict_outside_a_run_is_sent_and_not_recorded() {
+        let w = LedgerWorld::new(None);
+        let other = w.run("other", None);
+        let [sent, again] = submit_twice(&w);
+        assert_eq!(sent["round"], 1);
+        assert_eq!(again["retried"], true, "{again}");
+        assert!(w.events(&other).is_empty());
+        assert!(w.run_files(&other).is_empty());
     }
 
     #[test]

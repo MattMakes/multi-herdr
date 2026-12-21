@@ -160,4 +160,4 @@ Give the operator:
 - what is left, and anything that fit no category.
 
 Then commit. A sweep is not visible to a user of horch, so it gets no
-`CHANGELOG.md` line. To open the pull request, use `/push-pr`.
+`changelog.d/<slug>.md` fragment. To open the pull request, use `/push-pr`.

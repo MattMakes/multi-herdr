@@ -3,14 +3,17 @@ use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use rusqlite::params;
+use rusqlite::{params, Connection};
 
-use super::{cleaned_worktree_of, set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
+use super::group::Part;
+use super::{cleaned_worktree, set_worktree, Ctx, Outcome, WorktreeRow};
 use crate::messaging::broker::{self, Reply, Request};
+use crate::taskledger::evidence::{self, Evidence, EvidenceError, NewRunFile};
 use crate::taskledger::git::{dir_bytes, Git, Out};
-use crate::taskledger::model::{Actor, EventKind, StepName, WorktreeStatus};
+use crate::taskledger::model::{Actor, EventKind, RunFileKind, StepName, WorktreeStatus};
 use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
 use crate::taskledger::store::Store;
+use crate::taskledger::tasks::Task;
 use crate::taskledger::util::{self, About};
 use crate::taskledger::worktree_ops;
 use crate::vcs::network::PUSH_BOUND;
@@ -36,6 +39,10 @@ const LAND_LOCK: &str = "land";
 const PUSH_LOCK: &str = "push";
 
 const MAX_PUSH_TRIES: u32 = 3;
+
+const OUTPUT_FOLDER: &str = "ai_docs";
+
+const BUILD_CACHES: [&str; 2] = ["target", "node_modules"];
 
 pub const RESOLVE_REBASE: &str = "edit the files and remove the conflict markers, then run \
      horch ledger rebase-continue -- <paths>, or go back with horch ledger rebase-abort";
@@ -68,7 +75,7 @@ pub fn check_timeout(evidence_root: &Path, task_id: &str) -> Duration {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Checked {
+pub(super) enum Checked {
     Passed,
     Failed,
     TimedOut(Duration),
@@ -214,22 +221,34 @@ mod signals {
 }
 
 fn check_command<'a>(cx: &'a Ctx<'_>) -> Result<Option<&'a str>> {
+    check_of(cx.task, cx.default_check.as_deref())
+}
+
+pub(super) fn check_of<'a>(task: &'a Task, default: Option<&'a str>) -> Result<Option<&'a str>> {
     let usable = |c: &&str| !c.trim().is_empty();
-    if let Some(cmd) = cx.task.land_check.as_deref().filter(usable) {
+    if let Some(cmd) = task.land_check.as_deref().filter(usable) {
         return Ok(Some(cmd));
     }
-    if cx.task.check_none {
+    if task.check_none {
         return Ok(None);
     }
-    if let Some(cmd) = cx.default_check.as_deref().filter(usable) {
+    if let Some(cmd) = default.filter(usable) {
         return Ok(Some(cmd));
     }
     bail!(
         "{} has no check command, and the run has no default check. Give the task a check \
          (horch ledger add --check), give the run one (horch ledger run new --check), \
          or write `**Check:** none` in the ticket",
-        cx.task.short()
+        task.short()
     )
+}
+
+fn step_timeout(cx: &Ctx<'_>) -> Duration {
+    let of = |task: &Task| check_timeout(&cx.tools.evidence_root, &task.task_id);
+    match &cx.part {
+        Part::Close(members) => members.iter().map(|m| of(&m.task)).sum(),
+        Part::Alone | Part::Member(_) => of(cx.task),
+    }
 }
 
 fn check_process(cx: &Ctx<'_>, dir: &Path, command: &str, sandboxed: bool) -> Result<Command> {
@@ -255,11 +274,11 @@ fn check_process(cx: &Ctx<'_>, dir: &Path, command: &str, sandboxed: bool) -> Re
     Ok(cmd)
 }
 
-fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(Checked, String)>> {
+pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(Checked, String)>> {
     let Some(cmd) = check_command(cx)? else {
         return Ok(None);
     };
-    let timeout = check_timeout(&cx.tools.evidence_root, &cx.task.task_id);
+    let timeout = step_timeout(cx);
     let sandboxed = cx.tools.codex.runs(cx.worker);
     let process = check_process(cx, dir, cmd, sandboxed)?;
     let checked = run_check(process, dir, cmd, log, timeout)?;
@@ -302,10 +321,9 @@ pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
     if let Some(o) = cx.without_worktree() {
         return Ok(o);
     }
-    let cmd = match check_command(cx) {
-        Ok(Some(cmd)) => cmd,
-        Ok(None) => return Ok(Outcome::not_applicable("the ticket says `**Check:** none`")),
-        Err(e) => return Ok(Outcome::fail("no check", None, &format!("{e:#}"))),
+    let cmd = match checked_command(cx) {
+        Ok(cmd) => cmd,
+        Err(outcome) => return Ok(*outcome),
     };
     if cx.tools.broker.is_some() {
         require_no_rebase(&cx.tools.git, &cx.dir)?;
@@ -315,16 +333,28 @@ pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
         .evidence_dir
         .join(format!("{}-{}.log", cx.seq, name.as_str()));
     let tree = cx.tools.git.tree(&cx.dir).ok();
-    match check_in(cx, &cx.dir, &log)? {
-        None => Ok(Outcome::pass("exit 0", Some(log), &format!("`{cmd}` passed")).judged(tree)),
-        Some((checked, why)) => {
-            let verdict = match checked {
-                Checked::TimedOut(_) => "timed out",
-                _ => "red",
-            };
-            Ok(Outcome::fail(verdict, Some(log), &format!("{why}; fix it")).judged(tree))
-        }
-    }
+    let red = check_in(cx, &cx.dir, &log)?;
+    Ok(check_outcome(cmd, log, red).judged(tree))
+}
+
+pub(super) fn checked_command<'a>(cx: &'a Ctx<'_>) -> std::result::Result<&'a str, Box<Outcome>> {
+    let outcome = match check_command(cx) {
+        Ok(Some(cmd)) => return Ok(cmd),
+        Ok(None) => Outcome::not_applicable("the ticket says `**Check:** none`"),
+        Err(e) => Outcome::fail("no check", None, &format!("{e:#}")),
+    };
+    Err(Box::new(outcome))
+}
+
+pub(super) fn check_outcome(cmd: &str, log: PathBuf, red: Option<(Checked, String)>) -> Outcome {
+    let Some((checked, why)) = red else {
+        return Outcome::pass("exit 0", Some(log), &format!("`{cmd}` passed"));
+    };
+    let verdict = match checked {
+        Checked::TimedOut(_) => "timed out",
+        _ => "red",
+    };
+    Outcome::fail(verdict, Some(log), &format!("{why}; fix it"))
 }
 
 pub(crate) fn lock_stale_age(check_timeout: Duration) -> Duration {
@@ -378,7 +408,7 @@ fn task_land_lock(
         cx.worker.label(),
         std::process::id()
     );
-    let stale = lock_stale_age(check_timeout(&cx.tools.evidence_root, &cx.task.task_id));
+    let stale = lock_stale_age(step_timeout(cx));
     lock_of_repo(&cx.tools.evidence_root, &cx.root, &holder, stale, tell)
 }
 
@@ -507,7 +537,7 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         if let Some(o) = cx.without_worktree() {
             return Ok(o);
         }
-        return land_shared(cx, &run_branch, &log);
+        return land_shared(store, cx, &run_branch, &log);
     };
     if is_landed(&wt) && !reopen_if_new_commits(store, &cx.tools.git, &cx.root, &wt, &run_branch)? {
         return land_again(store, cx, &wt, &run_branch, &log);
@@ -517,8 +547,12 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         return land_by_broker(store, cx, &wt, socket, log);
     }
     match land_stages(store, cx, &wt, &dir, &run_branch, &log) {
-        Ok((_lock, new)) => finish_landed(store, cx, &wt, &run_branch, &new, log),
-        Err(Stop::Red(why)) => red(store, cx, &wt, log, why),
+        Ok((_lock, landed)) => {
+            record_changed_files(store, cx, &landed.files)?;
+            finish_landed(store, cx, &wt, &run_branch, &landed.commit, log)
+        }
+        Err(Stop::Red(why)) => red(store, cx, &wt, log, why, &[]),
+        Err(Stop::Conflict { why, files }) => red(store, cx, &wt, log, why, &files),
         Err(Stop::NotMine(o)) => Ok(*o),
         Err(Stop::Error(e)) => {
             let _ = reopen_landing(store, &wt, &format!("{e:#}"));
@@ -550,6 +584,7 @@ fn reopen_landing(store: &Store, wt: &WorktreeRow, why: &str) -> Result<()> {
 
 enum Stop {
     Red(String),
+    Conflict { why: String, files: Vec<String> },
     NotMine(Box<Outcome>),
     Error(anyhow::Error),
 }
@@ -568,6 +603,63 @@ fn about<'a>(cx: &'a Ctx<'_>) -> About<'a> {
     }
 }
 
+struct LandedWork {
+    commit: String,
+    files: Vec<String>,
+}
+
+fn record_changed_files(store: &mut Store, cx: &Ctx<'_>, files: &[String]) -> Result<()> {
+    let changed: Vec<(&str, &str, &[String])> = match &cx.part {
+        Part::Close(members) => members
+            .iter()
+            .map(|m| (&*m.task.task_id, &*m.worker_id, &*m.files))
+            .collect(),
+        Part::Alone | Part::Member(_) => vec![(&cx.task.task_id, &cx.worker.worker_id, files)],
+    };
+    store.immediate(|tx| {
+        let mut insert = tx.prepare(
+            "INSERT OR IGNORE INTO task_changed_files (task_id, worker_id, path)
+             VALUES (?1, ?2, ?3)",
+        )?;
+        for (task, worker, files) in changed {
+            for file in files {
+                insert.execute(params![task, worker, file])?;
+            }
+        }
+        Ok(())
+    })
+}
+
+fn sorted_once(mut files: Vec<String>) -> Vec<String> {
+    files.sort();
+    files.dedup();
+    files
+}
+
+fn record_conflict(
+    store: &Store,
+    cx: &Ctx<'_>,
+    run_branch: &str,
+    target: &str,
+    files: &[String],
+) -> Result<()> {
+    store.conn().execute(
+        "INSERT INTO task_conflicts
+            (run_id, task_id, worker_id, target_branch, target_sha, files_json, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            cx.run.run_id,
+            cx.task.task_id,
+            cx.worker.worker_id,
+            run_branch,
+            target,
+            util::json_list(files),
+            util::now()
+        ],
+    )?;
+    Ok(())
+}
+
 fn land_stages(
     store: &Store,
     cx: &Ctx<'_>,
@@ -575,31 +667,38 @@ fn land_stages(
     dir: &Path,
     run_branch: &str,
     log: &Path,
-) -> Result<(crate::fsx::DirLockGuard, String), Stop> {
+) -> Result<(crate::fsx::DirLockGuard, LandedWork), Stop> {
     require_clean(&cx.tools.git, dir, false)?;
     still_mine(store, cx)?;
     set_worktree(store.conn(), &wt.worktree_id, WorktreeStatus::Landing, None)?;
     land_started(store, cx, wt, run_branch)?;
     let tip = cx.tools.git.rev(dir, "HEAD")?;
     std::fs::write(log, "").map_err(anyhow::Error::from)?;
-    let landed = rebase_and_check(store, cx, dir, run_branch, log).and_then(|(lock, new)| {
-        still_mine(store, cx)?;
-        fast_forward(cx, run_branch, &new)?;
-        Ok((lock, new))
-    });
+    let landed = rebase_and_check(store, cx, dir, run_branch, log).and_then(
+        |(lock, target_before, commit)| {
+            let git = &cx.tools.git;
+            let files = git.changed_files_range(&cx.root, &target_before, &commit)?;
+            still_mine(store, cx)?;
+            fast_forward(cx, run_branch, &commit)?;
+            Ok((lock, LandedWork { commit, files }))
+        },
+    );
     landed.map_err(|stop| undo_rebase(&cx.tools.git, dir, &tip, stop))
 }
 
 fn land_by_broker(
-    store: &Store,
+    store: &mut Store,
     cx: &Ctx<'_>,
     wt: &WorktreeRow,
     socket: &Path,
     log: PathBuf,
 ) -> Result<Outcome> {
     match broker_stages(store, cx, wt, socket, &log) {
-        Ok(reply) => advanced(cx, wt, reply, log),
-        Err(Stop::Red(why)) => red(store, cx, wt, log, why),
+        Ok((reply, files)) => {
+            record_changed_files(store, cx, &files)?;
+            advanced(cx, wt, reply, log)
+        }
+        Err(Stop::Red(why) | Stop::Conflict { why, .. }) => red(store, cx, wt, log, why, &[]),
         Err(Stop::NotMine(o)) => Ok(*o),
         Err(Stop::Error(e)) => Err(e),
     }
@@ -640,7 +739,7 @@ fn broker_stages(
     wt: &WorktreeRow,
     socket: &Path,
     log: &Path,
-) -> Result<Reply, Stop> {
+) -> Result<(Reply, Vec<String>), Stop> {
     let dir = Path::new(&wt.path);
     let run_branch = cx.run.run_branch.as_deref().unwrap_or_default();
     require_no_rebase(&cx.tools.git, dir)?;
@@ -648,22 +747,34 @@ fn broker_stages(
     still_mine(store, cx)?;
     land_started(store, cx, wt, run_branch)?;
     for _ in 0..MAX_LAND_TRIES {
-        let head = broker_rebase(socket, run_branch, log)?;
+        let head = broker_rebase(store, cx, socket, run_branch, log)?;
         if let Some((_, why)) = check_in(cx, dir, log)? {
             return Err(Stop::Red(format!("after the rebase: {why}")));
         }
         still_mine(store, cx)?;
+        let git = &cx.tools.git;
+        let target_before = git.rev(&cx.root, run_branch)?;
+        let files = git.changed_files_range(&cx.root, &target_before, &head)?;
         if let Some(reply) = broker_advance(cx, socket, run_branch, &head)? {
-            return Ok(reply);
+            return Ok((reply, files));
         }
     }
     Err(moved_too_often(run_branch))
 }
 
-fn broker_rebase(socket: &Path, run_branch: &str, log: &Path) -> Result<String, Stop> {
+fn broker_rebase(
+    store: &Store,
+    cx: &Ctx<'_>,
+    socket: &Path,
+    run_branch: &str,
+    log: &Path,
+) -> Result<String, Stop> {
     let reply = broker::send(socket, &Request::LandRebase {})?;
     if reply.conflict {
-        let files = reply.files.join(", ");
+        let files = sorted_once(reply.files);
+        let target = cx.tools.git.rev(&cx.root, run_branch)?;
+        record_conflict(store, cx, run_branch, &target, &files)?;
+        let files = files.join(", ");
         std::fs::write(log, format!("conflicts in: {files}\n")).map_err(anyhow::Error::from)?;
         return Err(Stop::Red(format!(
             "rebase on {run_branch} conflicts in: {files}; {RESOLVE_REBASE}, then run finish again"
@@ -718,6 +829,10 @@ fn undo_rebase(git: &Git, dir: &Path, tip: &str, stop: Stop) -> Stop {
     );
     match stop {
         Stop::Red(why) => Stop::Red(format!("{why}; {failed}")),
+        Stop::Conflict { why, files } => Stop::Conflict {
+            why: format!("{why}; {failed}"),
+            files,
+        },
         Stop::Error(err) => Stop::Error(err.context(failed)),
         other => other,
     }
@@ -736,8 +851,8 @@ fn reset_to(git: &Git, dir: &Path, tip: &str) -> Result<()> {
 
 fn still_mine(store: &Store, cx: &Ctx<'_>) -> Result<(), Stop> {
     let t = super::tasks::get(store.conn(), &cx.task.task_id)?;
-    let mine = Some(cx.worker.worker_id.as_str());
-    if (t.status.as_str(), t.current_worker_id.as_deref()) == ("landing", mine) {
+    let is_same_claim = t.current_worker_id == cx.task.current_worker_id;
+    if t.status == "landing" && is_same_claim {
         Ok(())
     } else {
         let why = format!(
@@ -759,19 +874,19 @@ fn rebase_and_check(
     dir: &Path,
     run_branch: &str,
     log: &Path,
-) -> Result<(crate::fsx::DirLockGuard, String), Stop> {
+) -> Result<(crate::fsx::DirLockGuard, String, String), Stop> {
     let mut held: Option<crate::fsx::DirLockGuard> = None;
     for _ in 0..MAX_LAND_TRIES {
         if let Some(lock) = &held {
             lock.refresh().map_err(anyhow::Error::from)?;
         }
-        let (target_before, new) = rebased_and_checked(cx, dir, run_branch, log)?;
+        let (target_before, new) = rebased_and_checked(store, cx, dir, run_branch, log)?;
         let lock = match held.take() {
             Some(lock) => lock,
             None => land_lock_noted(store, cx, log).map_err(lock_wait_stop)?,
         };
         if cx.tools.git.rev(&cx.root, run_branch)? == target_before {
-            return Ok((lock, new));
+            return Ok((lock, target_before, new));
         }
         held = Some(lock);
     }
@@ -789,6 +904,7 @@ fn lock_wait_stop(e: anyhow::Error) -> Stop {
 }
 
 fn rebased_and_checked(
+    store: &Store,
     cx: &Ctx<'_>,
     dir: &Path,
     run_branch: &str,
@@ -796,7 +912,7 @@ fn rebased_and_checked(
 ) -> Result<(String, String), Stop> {
     let git = &cx.tools.git;
     let target_before = git.rev(&cx.root, run_branch)?;
-    rebase(cx, dir, run_branch, &target_before, log)?;
+    rebase(store, cx, dir, run_branch, &target_before, log)?;
     if let Some((_, why)) = check_in(cx, dir, log)? {
         return Err(Stop::Red(format!("after the rebase: {why}")));
     }
@@ -811,23 +927,35 @@ fn rebased_and_checked(
 }
 
 fn rebase(
+    store: &Store,
     cx: &Ctx<'_>,
     dir: &Path,
     run_branch: &str,
     target: &str,
     log: &Path,
 ) -> Result<(), Stop> {
-    let Some(output) = rebase_onto(&cx.tools.git, dir, target)? else {
+    let Some(stopped) = rebase_onto(&cx.tools.git, dir, target)? else {
         return Ok(());
     };
-    std::fs::write(log, output).map_err(anyhow::Error::from)?;
-    Err(Stop::Red(format!(
-        "rebase on {run_branch} conflicts; resolve it with git rebase {run_branch} in {}, commit, then run finish again",
-        dir.display()
-    )))
+    std::fs::write(log, stopped.output).map_err(anyhow::Error::from)?;
+    if !stopped.conflicts.is_empty() {
+        record_conflict(store, cx, run_branch, target, &stopped.conflicts)?;
+    }
+    Err(Stop::Conflict {
+        why: format!(
+            "rebase on {run_branch} conflicts; resolve it with git rebase {run_branch} in {}, commit, then run finish again",
+            dir.display()
+        ),
+        files: stopped.conflicts,
+    })
 }
 
-fn rebase_onto(git: &Git, dir: &Path, target: &str) -> Result<Option<String>> {
+struct StoppedRebase {
+    output: String,
+    conflicts: Vec<String>,
+}
+
+fn rebase_onto(git: &Git, dir: &Path, target: &str) -> Result<Option<StoppedRebase>> {
     if git.is_ancestor(dir, target, "HEAD") {
         return Ok(None);
     }
@@ -835,8 +963,12 @@ fn rebase_onto(git: &Git, dir: &Path, target: &str) -> Result<Option<String>> {
     if rebase.ok {
         return Ok(None);
     }
+    let conflicts = git.conflicts(dir);
     let _ = git.try_run(dir, &["rebase", "--abort"]);
-    Ok(Some(format!("{}\n{}", rebase.stdout, rebase.stderr)))
+    Ok(Some(StoppedRebase {
+        output: format!("{}\n{}", rebase.stdout, rebase.stderr),
+        conflicts: sorted_once(conflicts?),
+    }))
 }
 
 fn fast_forward(cx: &Ctx<'_>, run_branch: &str, new: &str) -> Result<(), Stop> {
@@ -1082,6 +1214,7 @@ pub struct Advance<'a> {
     pub evidence_root: &'a Path,
     pub wt: &'a WorktreeRow,
     pub run_branch: &'a str,
+    pub about: About<'a>,
 }
 
 pub fn land_advance(
@@ -1095,7 +1228,8 @@ pub fn land_advance(
         evidence_root,
         wt,
         run_branch,
-    } = *advance;
+        about,
+    } = advance;
     let root = Path::new(&wt.repo_root);
     let stale = lock_stale_age(CHECK_TIMEOUT);
     let _lock = broker_lock(git, evidence_root, wt, LAND_LOCK, stale)?;
@@ -1112,29 +1246,13 @@ pub fn land_advance(
     still_claimed()?;
     match branch.run(&base, &head)? {
         Some(why) => bail!(why),
-        None => record_advanced(store, wt, run_branch, &head)?,
+        None => {
+            record_landed(store, wt, &head)?;
+            let note = landed_note(wt, run_branch, &head);
+            util::event(store.conn(), about, Actor::Worker, EventKind::Landed, &note)?;
+        }
     }
     Ok(head)
-}
-
-fn record_advanced(store: &Store, wt: &WorktreeRow, run_branch: &str, head: &str) -> Result<()> {
-    record_landed(store, wt, head)?;
-    let task = wt
-        .task_id
-        .as_deref()
-        .map(|id| super::tasks::get(store.conn(), id))
-        .transpose()?;
-    let about = About {
-        run: task.as_ref().map(|t| t.run_id.as_str()),
-        ..about_worktree(wt)
-    };
-    util::event(
-        store.conn(),
-        &about,
-        Actor::Worker,
-        EventKind::Landed,
-        &landed_note(wt, run_branch, head),
-    )
 }
 
 fn landed_note(wt: &WorktreeRow, run_branch: &str, new: &str) -> String {
@@ -1151,6 +1269,7 @@ fn red(
     wt: &WorktreeRow,
     log: PathBuf,
     why: String,
+    conflicts: &[String],
 ) -> Result<Outcome> {
     set_worktree(
         store.conn(),
@@ -1158,12 +1277,16 @@ fn red(
         WorktreeStatus::Open,
         Some(&why),
     )?;
+    let told = match conflicts {
+        [] => why.clone(),
+        files => format!("{why}; conflicts in: {}", files.join(", ")),
+    };
     util::event(
         store.conn(),
         &about(cx),
         Actor::Worker,
         EventKind::LandRed,
-        &why,
+        &told,
     )?;
     Ok(Outcome::fail("not landed", Some(log), &why))
 }
@@ -1333,15 +1456,16 @@ fn push_again_by_broker(
     }
 }
 
-fn land_shared(cx: &Ctx<'_>, run_branch: &str, log: &Path) -> Result<Outcome> {
+fn land_shared(store: &mut Store, cx: &Ctx<'_>, run_branch: &str, log: &Path) -> Result<Outcome> {
     let git = &cx.tools.git;
     require_clean(git, &cx.root, true)?;
     if git.current_branch(&cx.root).as_deref() != Some(run_branch) {
         bail!("a shared-checkout task lands only when the checkout is on {run_branch}");
     }
     let head = git.rev(&cx.root, "HEAD")?;
-    if let Some(start) = super::shared_start(&cx.tools.evidence_root, &cx.task.task_id) {
-        if head == start || !git.is_ancestor(&cx.root, &start, &head) {
+    let start = super::shared_start(&cx.tools.evidence_root, &cx.task.task_id);
+    if let Some(start) = &start {
+        if &head == start || !git.is_ancestor(&cx.root, start, &head) {
             bail!(
                 "{run_branch} has no commit since the claim (it started at {}). Commit your work on {run_branch}, then run horch ledger finish again",
                 &start[..start.len().min(12)]
@@ -1356,6 +1480,10 @@ fn land_shared(cx: &Ctx<'_>, run_branch: &str, log: &Path) -> Result<Outcome> {
         if !push.ok {
             return Ok(Outcome::fail("not pushed", None, &push.stderr));
         }
+    }
+    if let Some(start) = &start {
+        let files = git.changed_files_without_merges(&cx.root, start, &head)?;
+        record_changed_files(store, cx, &files)?;
     }
     std::fs::write(log, format!("{run_branch} at {head}\n"))?;
     Ok(Outcome::pass(
@@ -1557,12 +1685,13 @@ pub fn cleanup(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
     if let Some(o) = cx.without_worktree() {
         return Ok(o);
     }
-    let Some(wt) = worktree_of(store.conn(), &cx.task.task_id)? else {
-        return Ok(match cleaned_worktree_of(store.conn(), &cx.task.task_id)? {
+    let Some(wt) = cx.worktree.clone() else {
+        return Ok(match cleaned_worktree(store.conn(), cx.task)? {
             Some(gone) => Outcome::pass("removed", None, &format!("{} is gone", gone.path)),
             None => Outcome::not_applicable("the task has no worktree"),
         });
     };
+    archive_ignored_outputs(store, cx, &wt)?;
     if let Some(socket) = &cx.tools.broker {
         return cleanup_by_broker(&cx.tools.git, &wt, socket);
     }
@@ -1580,6 +1709,85 @@ pub fn cleanup(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
     )
 }
 
+fn archive_ignored_outputs(store: &mut Store, cx: &Ctx<'_>, wt: &WorktreeRow) -> Result<()> {
+    let dir = Path::new(&wt.path);
+    if !dir.exists() {
+        return Ok(());
+    }
+    let mut copies = Vec::new();
+    let mut not_kept = Vec::new();
+    for file in ignored_outputs(&cx.tools.git, dir)? {
+        match archive_output(cx, dir, &file)? {
+            Some(copy) => copies.push((dir.join(file), copy)),
+            None => not_kept.push(file),
+        }
+    }
+    store.immediate(|tx| {
+        for (original, copy) in &copies {
+            record_output(tx, cx, original, copy)?;
+        }
+        tell_not_kept(tx, cx, &not_kept)
+    })
+}
+
+fn ignored_outputs(git: &Git, dir: &Path) -> Result<Vec<String>> {
+    let in_a_build_cache = |file: &String| file.split('/').any(|part| BUILD_CACHES.contains(&part));
+    let mut files = git.ignored_files_under(dir, OUTPUT_FOLDER)?;
+    files.retain(|file| !in_a_build_cache(file));
+    Ok(files)
+}
+
+fn archive_output(cx: &Ctx<'_>, dir: &Path, file: &str) -> Result<Option<Evidence>> {
+    let source = dir.join(file);
+    if std::fs::symlink_metadata(&source).is_ok_and(|m| !m.is_file()) {
+        return Ok(None);
+    }
+    let copy = Path::new(&cx.task.task_id).join("artifacts").join(file);
+    match evidence::archive_file(&cx.tools.evidence_root, &copy, &source) {
+        Ok(copy) => Ok(Some(copy)),
+        Err(EvidenceError::TooLarge { .. }) => Ok(None),
+        Err(e) => Err(e)
+            .with_context(|| format!("the worktree stays: archiving {} failed", source.display())),
+    }
+}
+
+fn record_output(conn: &Connection, cx: &Ctx<'_>, original: &Path, copy: &Evidence) -> Result<()> {
+    conn.execute(
+        "DELETE FROM run_files WHERE task_id = ?1 AND evidence_path = ?2",
+        params![cx.task.task_id, copy.path.to_string_lossy()],
+    )?;
+    let is_report = original.extension().is_some_and(|e| e == "md");
+    evidence::record_run_file(
+        conn,
+        &NewRunFile {
+            run_id: &cx.run.run_id,
+            task_id: Some(&cx.task.task_id),
+            worker_id: Some(&cx.worker.worker_id),
+            kind: if is_report {
+                RunFileKind::Report
+            } else {
+                RunFileKind::Other
+            },
+            original_path: original,
+            evidence_path: Some(&copy.path),
+            sha256: &copy.sha256,
+        },
+    )?;
+    Ok(())
+}
+
+fn tell_not_kept(conn: &Connection, cx: &Ctx<'_>, files: &[String]) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let text = format!(
+        "Cleanup keeps no copy of {}: it archives only regular files of at most {} MiB.",
+        files.join(", "),
+        evidence::MAX_EVIDENCE_BYTES / (1024 * 1024)
+    );
+    util::event(conn, &about(cx), Actor::Horch, EventKind::Progress, &text)
+}
+
 fn cleanup_by_broker(git: &Git, wt: &WorktreeRow, socket: &Path) -> Result<Outcome> {
     let request = removal_request(git, wt)?;
     Ok(match broker::send(socket, &request) {
@@ -1590,7 +1798,7 @@ fn cleanup_by_broker(git: &Git, wt: &WorktreeRow, socket: &Path) -> Result<Outco
 
 fn removal_request(git: &Git, wt: &WorktreeRow) -> Result<Request> {
     let name = Path::new(&wt.path).file_name().and_then(|n| n.to_str());
-    if is_landed(wt) || !no_commits_since_claim(git, wt)? {
+    if wt.group_name.is_some() || is_landed(wt) || !no_commits_since_claim(git, wt)? {
         return Ok(Request::WorktreeRemove {});
     }
     Ok(Request::WorktreeDrop {
@@ -2200,6 +2408,7 @@ mod tests {
             evidence_dir: w.tools.evidence_root.join("ev"),
             seq: 1,
             default_check: None,
+            part: Part::Alone,
         };
         let stale_after = |g: &crate::fsx::DirLockGuard| {
             let owner: serde_json::Value =
@@ -2234,6 +2443,7 @@ mod tests {
             evidence_root: &w.tools.evidence_root,
             wt: &w.row(),
             run_branch: RUN_BRANCH,
+            about: About::default(),
         };
         land_advance(&advance, tested, || Ok(()))
     }

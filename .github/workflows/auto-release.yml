@@ -46,7 +46,9 @@ jobs:
           echo "bump=$bump" >> "$GITHUB_OUTPUT"
       - name: Bump version and roll the changelog
         id: prepare
-        run: echo "version=$(scripts/release-prepare.sh ${{ steps.bump.outputs.bump }})" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(scripts/release-prepare.sh ${{ steps.bump.outputs.bump }})
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Commit, tag and push
         id: publish
         if: steps.prepare.outputs.version != ''
@@ -58,7 +60,8 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qam "Release $tag"
+          git add -A Cargo.toml Cargo.lock CHANGELOG.md changelog.d
+          git commit -qm "Release $tag"
           git tag -a "$tag" -m "$tag"
           # Pushes made with GITHUB_TOKEN start no workflows, so this commit
           # does not re-run auto-release and the tag does not start
@@ -71,7 +74,7 @@ jobs:
           echo "Releasing $tag (${{ steps.bump.outputs.bump }})" >> "$GITHUB_STEP_SUMMARY"
       - name: No release
         if: steps.prepare.outputs.version == ''
-        run: echo "CHANGELOG.md has no Unreleased entries; nothing to release." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "changelog.d/ has no fragments; nothing to release." >> "$GITHUB_STEP_SUMMARY"
 
   release:
     needs: prepare

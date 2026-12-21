@@ -1,6 +1,6 @@
 schema_version: 1
 skill: orchestrate
-source_digest: "sha256:00f122d6a87903c3ea82ceba537b7246bbe756225483138342ea6c22b3e042a9"
+source_digest: "sha256:c083ded21350f126401638bb52ddd453d56c0eef5b2fcb09cb0c53181d6f71e0"
 kind: workflow
 category: fleet
 intent: >-
@@ -183,7 +183,7 @@ scenes:
         source: {file: references/run-controls.md, section: Review page}
       - id: decompose-units
         when: "the idea is vetted"
-        do: "Survey only far enough to name units; give each unit disjoint files; serialize units that share a file with a Blocked by edge; give reviews, audits and research 1 unit per item."
+        do: "Survey only far enough to name units; give each unit disjoint files; when units share a file, judge whether a first ticket with **Breaks down:** splits it so that the rest share 1 worktree, else serialize them with a Blocked by edge; give reviews, audits and research 1 unit per item."
         check: "every unit lists the files it owns and must not touch, and no file has 2 owners"
         needs: [vet-idea]
         source: {file: SKILL.md, section: 1. Decompose}
@@ -209,8 +209,8 @@ scenes:
         source: {file: references/stack-checks.md}
       - id: queue-map
         when: "the run exists"
-        do: "Run horch ledger add-map --dry-run <MAP.md>, then horch ledger add-map <MAP.md>; queue a one-off with horch ledger task. Never put git worktree add in a plan; use horch ledger worktree new --from <ref>, scratch, or drop --reason."
-        check: "the dry run passes, the ledger lists the tasks and no plan holds git worktree add"
+        do: "Run horch ledger add-map --dry-run <MAP.md>; review its God-file evidence and Worktree groups with the operator, unjudged lines first, and adjust the judgements in MAP.md; then run horch ledger add-map <MAP.md>; queue a one-off with horch ledger task. Never put git worktree add in a plan; use horch ledger worktree new --from <ref>, scratch, or drop --reason."
+        check: "the dry run passes, each god file and worktree group it shows has a judgement in MAP.md, the ledger lists the tasks and no plan holds git worktree add"
         needs: [create-run]
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
       - id: plan-workflow
@@ -276,6 +276,13 @@ scenes:
         when: "the grid is untidy or mail is pending"
         do: "Use horch layout, tile and balance; run horch inbox to list roles, then print and acknowledge mail; your own checks only read, so delegate landing, installs and cleanup; hold back test-heavy spawns on a load note."
         check: "horch inbox shows no pending message"
+        needs: [spawn-workers]
+        optional: true
+        source: {file: SKILL.md, section: 4. Keep the fleet busy}
+      - id: coordinate-worktree-group
+        when: "a member of a worktree group asks for a file outside its Own, or its last active member is cancelled while others are ready"
+        do: "Let the task that owns the file edit it, or run horch ledger task-own add T-<n> <path> --reason \"<why>\"; after the cancel, run horch ledger group land <group>."
+        check: "the question is answered, and no ready member of the group stays unlanded"
         needs: [spawn-workers]
         optional: true
         source: {file: SKILL.md, section: 4. Keep the fleet busy}

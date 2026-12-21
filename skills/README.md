@@ -55,6 +55,7 @@ A file outside `copied_files` is own text, and the gate checks it for parts that
 | [execute](execute/SKILL.md) | adapted |
 | [grill](grill/SKILL.md) | own text |
 | [handoff](handoff/SKILL.md) | adapted |
+| [humanize-code](humanize-code/SKILL.md) | combined: own text, plus 3 references copied from `improve-code-quality` and `improve-codebase-architecture` |
 | [make-videos](make-videos/SKILL.md) | own text |
 | [orchestrate](orchestrate/SKILL.md) | own text |
 | [pre-flight](pre-flight/SKILL.md) | adapted |
@@ -561,6 +562,28 @@ These skills are own text, written clean-room with `skill-intake` in batches of 
 | [wf-remove-technical-debt](wf-remove-technical-debt/SKILL.md) | own text (clean-room) | [wf-improve-code-quality](../docs/cleanroom/wf-improve-code-quality/) |
 
 
+## Clean-room intake: ui-refine
+
+`ui-refine` belongs to no phase. It is own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/ui-refine/](../docs/cleanroom/ui-refine/).
+
+| Skill | Kind |
+| --- | --- |
+| [ui-refine](ui-refine/SKILL.md) | own text (clean-room) |
+
+
+## Clean-room intake: slide-deck
+
+`slide-deck` belongs to no phase. It is own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/slide-deck/](../docs/cleanroom/slide-deck/).
+
+| Skill | Kind |
+| --- | --- |
+| [slide-deck](slide-deck/SKILL.md) | own text (clean-room) |
+
+
 ## Skill graph
 
 Each skill has a logic graph in `skills/<skill-name>/graph/logic.yaml`: its triggers, scenes with steps (or topics), typed links to other skills and findings. `horch skills read <id>` prints it after `SKILL.md` as a step map, and `--raw` prints `SKILL.md` alone. `horch skills graph check` validates every graph and `horch skills graph gaps` ranks what is missing. [docs/recipes/add-skill-graph.md](../docs/recipes/add-skill-graph.md) has the steps.
@@ -571,3 +594,4 @@ Each skill has a logic graph in `skills/<skill-name>/graph/logic.yaml`: its trig
 - Its bytes do not count in the size budget, and its `.yaml` files pass the text-only rule.
 - It is outside `content_digest`, so editing it never makes the graph stale. It is inside `digest`, and the build still compiles it into the binary and every materialized bundle.
 - `horch teammates --check` fails on a bundled skill that no built-in teammate links.
+

@@ -187,7 +187,8 @@ class RepoReportTest(ReportMixin, RepoCase):
         self.assertIn("- mapping answer: option 3, teammate -, existing godot-ui, field skills", text)
         self.assertIn("run `/push-pr` to publish", text)
         written = text.split("- files written:")[1].split("- files created")[0]
-        for rel in (f"skills/{SKILL}", f"docs/cleanroom/{SKILL}/README.md", "teammates/godot-ui.md", "CHANGELOG.md"):
+        for rel in (f"skills/{SKILL}", f"docs/cleanroom/{SKILL}/README.md", "teammates/godot-ui.md",
+                    f"changelog.d/skill-intake-{SKILL}.md"):
             self.assertIn(rel, written)
         self.assertNotIn("teammates/pdf-specialist.md", written)
         self.assertIn("teammates/pdf-specialist.md", text.split("files removed or reverted by a later mapping:")[1].split("- next step")[0])

@@ -1,0 +1,26 @@
+{
+  "task_id": "20261220-012435-977e81",
+  "fetched_at": "2026-12-20T01:24:35+00:00",
+  "source": {
+    "kind": "github",
+    "name": "https://github.com/pbakaus/impeccable.git",
+    "ref": null,
+    "commit": "46fe6de8d5e75961bf8c950f2b6126ca9044c7a6",
+    "subdir": ".claude/skills"
+  },
+  "content_sha256": "01b720ea79fd93e0c3f4d207219d1285e7963deb49ce49a772164faf3713ef48",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "Apache 2.0",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "ui-refine",
+      "renamed_from": null,
+      "sha256": "21b43862eec83406139a276553fa3e236624b828ed7e34deb22c05d86b7dad20"
+    }
+  ],
+  "gate2": "pass"
+}

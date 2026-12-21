@@ -230,15 +230,8 @@ fn assert_control_commands(w: &World) {
     );
     let unblock = w.run(&["ledger", "unblock", "T-2", "--from", "T-1"]);
     assert_eq!(
-        (unblock.code, unblock.out.as_str()),
-        (0, "T-2 no longer waits for T-1.\n")
-    );
-    assert!(
-        unblock
-            .err
-            .starts_with("horch ledger: the orchestrator was not woken: "),
-        "{}",
-        unblock.err
+        (unblock.code, unblock.out.as_str(), unblock.err.as_str()),
+        (0, "T-2 no longer waits for T-1.\n", "")
     );
     assert_eq!(
         w.ok(&["ledger", "cancel", "T-2", "nope"]),
@@ -323,18 +316,12 @@ fn assert_board_events(w: &World) {
         events[4],
         "orchestrator note          T-2 no longer waits for T-1."
     );
-    assert!(
-        events[5].ends_with(
-            "; it stays in the outbox until an orchestrator runs horch ledger run claim r1: [horch] NOTE: Tasks can start: T-1, T-2. Spawn: dev x1, dev2 x1."
-        ),
-        "{events:?}"
-    );
-    assert_eq!(events[6], "orchestrator cancelled     T-2 cancelled: nope");
+    assert_eq!(events[5], "orchestrator cancelled     T-2 cancelled: nope");
     assert_eq!(
-        events[7],
+        events[6],
         "orchestrator requeued      T-2 is queued again by the operator: again"
     );
-    assert_eq!(events.len(), 8, "{events:?}");
+    assert_eq!(events.len(), 7, "{events:?}");
 }
 
 fn assert_run_close(w: &World) {
@@ -412,20 +399,29 @@ fn assert_claim_prints_the_ticket(w: &World, id: &str) {
         "NOTE: the confident skill match failed: no teammate 'dev' in the roster. LOAD FIRST names only the skills of the ticket."
     );
     assert!(
-        lines[2].starts_with("Ticket: ")
-            && lines[2].ends_with("t1.md. Read it in full and follow it exactly.")
+        lines[2].starts_with("Ticket snapshot (sha256 "),
+        "{}",
+        claim.out
     );
     assert_eq!(
-        lines[3],
-        "Make your worktree first: horch ledger worktree new ticket-one"
+        lines[3..8],
+        ["-----", "# Ticket One", "", "**Check:** none", "-----"]
+    );
+    assert!(
+        lines[8].starts_with("Ticket: ")
+            && lines[8].ends_with(
+                "t1.md. The snapshot above is the ticket. Follow it exactly. The file can differ from it."
+            ),
+        "{}",
+        claim.out
     );
     assert_eq!(
-        lines[4],
-        "Record milestones with: horch ledger progress \"<text>\""
-    );
-    assert_eq!(
-        lines[5],
-        "When the work is complete, run: horch ledger finish"
+        lines[9..12],
+        [
+            "Make your worktree first: horch ledger worktree new ticket-one",
+            "Record milestones with: horch ledger progress \"<text>\"",
+            "When the work is complete, run: horch ledger finish",
+        ]
     );
 }
 
@@ -582,8 +578,8 @@ fn watch_once_json_lists_each_checked_worker() {
 #[test]
 fn ensure_starts_a_quiet_watchdog_once() {
     let (w, _) = world_with_a_claimed_task();
-    let started = w.run_env(None, false, &["ledger", "status"]);
-    assert_eq!(started.code, 1, "{}", started.err);
+    let started = w.run_env(None, false, &["ledger", "auto-spawn", "resume"]);
+    assert_eq!(started.code, 0, "{}", started.err);
     assert!(
         started.err.starts_with(
             "horch: warning: the watchdog of run r1 was not running; started it (PID "
@@ -591,7 +587,7 @@ fn ensure_starts_a_quiet_watchdog_once() {
         "{}",
         started.err
     );
-    let again = w.run_env(None, false, &["ledger", "status"]);
+    let again = w.run_env(None, false, &["ledger", "auto-spawn", "resume"]);
     assert!(!again.err.contains("started it"), "{}", again.err);
     w.ok(&["ledger", "run", "close", "--abandon", "test over"]);
 }
@@ -599,10 +595,10 @@ fn ensure_starts_a_quiet_watchdog_once() {
 #[test]
 fn ensure_starts_nothing_with_the_watchdog_off_or_without_a_ledger() {
     let (w, _) = world_with_a_claimed_task();
-    let off = w.run_env(None, true, &["ledger", "status"]);
+    let off = w.run_env(None, true, &["ledger", "auto-spawn", "resume"]);
     assert!(!off.err.contains("watchdog"), "{}", off.err);
     let bare = World::new();
-    let none = bare.run_env(None, false, &["ledger", "path"]);
+    let none = bare.run_env(None, false, &["teammates"]);
     assert_eq!(none.code, 0);
     assert!(!none.err.contains("watchdog"), "{}", none.err);
     assert!(!bare.tmp.path().join("home/.horch/ledger.sqlite3").exists());
@@ -710,10 +706,10 @@ fn claim_prints_the_line_to_send_the_ticket_and_the_project_facts() {
         lines[1],
         "NOTE: the confident skill match failed: no teammate 'dev' in the roster. LOAD FIRST names only the skills of the ticket."
     );
-    assert_eq!(
-        lines[2],
-        format!("Ticket: {ticket}. Read it in full and follow it exactly.")
+    let ticket_line = format!(
+        "Ticket: {ticket}. The snapshot above is the ticket. Follow it exactly. The file can differ from it."
     );
+    assert!(lines.contains(&ticket_line.as_str()), "{}", text.out);
     assert_eq!(lines.last(), Some(&"(No project facts recorded.)"));
 
     assert_eq!(
@@ -877,7 +873,10 @@ fn add_map_prints_each_task_and_the_path_of_the_map_it_read() {
     assert_eq!(
         out,
         format!(
-            "T-1 queued for rust-developer: Store.\nT-2 queued for rust-developer: Claim.\n2 tasks queued from {}.\n",
+            "T-1 queued for rust-developer: Store.\nT-2 queued for rust-developer: Claim.\n\
+             God-file evidence (judgement for ticket-writer, orchestrator, operator):\n  none\n\
+             Worktree groups (more workers on fewer worktrees):\n  none\n\
+             2 tasks queued from {}.\n",
             cwd.join("MAP.md").display()
         )
     );

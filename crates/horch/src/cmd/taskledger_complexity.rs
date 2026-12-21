@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::finish::complexity::{self, Judged, Scope};
+use horch_core::taskledger::finish::complexity::{self, ClaimedScope, Judged, Scope};
 use horch_core::taskledger::finish::Tools;
 use horch_core::taskledger::workers;
 use horch_core::taskledger::Store;
@@ -15,7 +15,7 @@ const NO_TASK_BASE: &str = "main";
 
 pub fn complexity_cmd(ctx: &RuntimeContext, store: &Store, as_json: bool) -> Result<ExitCode> {
     let tools = tools(ctx);
-    let (dir, base) = match claimed_worker(ctx, store)? {
+    let claimed = match claimed_worker(ctx, store)? {
         Some(wid) => complexity::claimed_scope(store.conn(), &tools, &wid)?,
         None => {
             let dir = toplevel(&tools)?;
@@ -23,14 +23,19 @@ pub fn complexity_cmd(ctx: &RuntimeContext, store: &Store, as_json: bool) -> Res
                 "horch ledger: no claimed task; judging {} against {NO_TASK_BASE}",
                 dir.display()
             );
-            (dir, NO_TASK_BASE.to_string())
+            ClaimedScope {
+                dir,
+                base: NO_TASK_BASE.to_string(),
+                files: Vec::new(),
+            }
         }
     };
     let evidence = tempfile::tempdir()?;
     let scope = Scope {
         tools: &tools,
-        dir: &dir,
-        base: &base,
+        dir: &claimed.dir,
+        base: &claimed.base,
+        files: &claimed.files,
         evidence_dir: evidence.path(),
         seq: 0,
     };

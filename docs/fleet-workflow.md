@@ -56,7 +56,7 @@ orchestrator only queues work, and workers claim it:
 | plan a workflow's tickets | orchestrator | `horch workflow list`, `horch workflow plan <id> --scope <s> --out <dir>` |
 | queue the tickets | orchestrator | `horch ledger add-map <MAP.md>` or `horch ledger add --file <ticket> --primary <persona>` |
 | queue a one-off | orchestrator | `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"\|none]` |
-| spawn exactly the workers needed | orchestrator | `horch ledger plan-workers`, then `horch spawn <persona>` |
+| spawn exactly the workers needed | the watchdog; the orchestrator when automatic spawning is paused or refuses | `horch ledger auto-spawn status`, `horch ledger plan-workers`, then `horch spawn <persona>` |
 | take a task | worker | `horch ledger claim` (prints the ticket snapshot, then the path) |
 | record milestones | worker | `horch ledger progress "<text>"` |
 | list every complexity finding before finish (exit 0 none, 1 findings, 2 no analysable file) | worker | `horch ledger complexity [--json]` |
@@ -66,6 +66,8 @@ orchestrator only queues work, and workers claim it:
 | read the board | anyone | `horch ledger status` (exit 0 = the run is settled) |
 | hold a task, or release a hold or a workflow gate | orchestrator | `horch ledger hold <T-n> "<reason>"`, `horch ledger requeue <T-n> "<reason>"` |
 | repair a queued task | orchestrator | `horch ledger set-check <T-n> "<cmd>"\|none --reason "<why>"`, `horch ledger refresh <T-n>` |
+| let a task change 1 more path | orchestrator | `horch ledger task-own add <T-n> <path> --reason "<why>"` |
+| land a group whose last open task was cancelled | orchestrator | `horch ledger group land <group>` |
 | review a spec, a map or a ticket with the operator | orchestrator | `horch review <file>`, `horch review check <file>`, `horch review answer <id> "<text>"` |
 | run the whole-run gate | orchestrator | `horch ledger run gate [--check "<cmd>"]` |
 | close the run | orchestrator | `horch ledger run close [--pr-declined "<reason>" \| --abandon "<reason>"]` |
@@ -73,7 +75,9 @@ orchestrator only queues work, and workers claim it:
 A run has a default check (`run new --check`). A ticket with no `**Check:**`
 inherits it. A task with no check does not land, unless its ticket says
 `**Check:** none`. `run close` needs a settled run, a passing gate on the
-run-branch tip, and a merged or declined PR. The operator merges the PR.
+run-branch tip, and a merged or declined PR. The operator merges the PR, or
+the orchestrator does with `horch ledger run merge` when the operator started
+the fleet with `horch fleet --auto-merge`.
 
 `horch ledger finish` spawns the code-sweep reviewers itself and sends the
 orchestrator 1 NOTE that names them. A ticket's `**Review:**` sets the rounds
@@ -219,6 +223,28 @@ block of `docs/specs/ticket-format.md`. `add-map` stores a snapshot of each
 ticket, and the claim prints it. A worker edits only the `**Own:**` paths of
 its ticket. A worker that needs another file asks first.
 
+A change that the operator can see adds 1 file, `changelog.d/<kebab-slug>.md`,
+and its ticket owns that file. No task edits `CHANGELOG.md`, so parallel tasks
+do not conflict on it. The release joins the fragments (format:
+`changelog.d/README.md`).
+
+### Judge the god files before you queue
+
+A file that many tasks change makes them wait on each other. Whether to split
+it first is a judgement, not a rule
+([ADR 0238](adr/0238-god-file-detection-supplies-three-source-evidence-for-judgement.md)):
+
+1. The ticket-writer runs `horch ledger add-map --dry-run <MAP.md>` and reads
+   `God-file evidence`: the numbers from this map, the past runs and git history.
+2. The ticket-writer writes `break down` or `leave`, with 1 sentence of reason,
+   for each file under `## God files` in `MAP.md`. A file to break down gets a
+   first ticket with `**Breaks down:** <path>`. It runs alone and lands first,
+   and the later tickets own the split files.
+3. The orchestrator runs the dry run again and reviews the judgements with the
+   operator, the files with no judgement first. Both can change a judgement.
+4. The orchestrator queues the map. The evidence never refuses a map. A format
+   error does.
+
 `ai_docs/` is local scratch. It is not in git (no commit holds it), so a
 fresh clone has no `ai_docs/`. A run keeps its notes there, in `ai_docs/plans/<run>/`:
 
@@ -268,7 +294,8 @@ executor in the implementation phase.
 ### Ledger worktree mode (current)
 
 In a task ledger run, each task gets its own worktree and branch, and
-`horch ledger finish` lands it.
+`horch ledger finish` lands it. The tasks of a group share 1 worktree instead
+(see "Shared-worktree groups").
 
 - The claim tells the worker when to make the worktree. The worker runs
   `horch ledger worktree new <name>` and works in the path it prints. The
@@ -289,6 +316,38 @@ In a task ledger run, each task gets its own worktree and branch, and
   `pr` step writes the task's section in the run's 1 pull request. Its
   `cleanup` step removes the worktree.
 - Nobody runs `git checkout` or `git switch` in the shared main checkout.
+
+### Shared-worktree groups
+
+2 to 4 tasks of the same wave and the same blockers, with `Own` paths that do
+not overlap, can share 1 worktree, 1 branch and 1 `target/`. `add-map` puts
+them in a group. A `**Worktree:**` line in a ticket or a bullet under
+`## Worktree groups` in `MAP.md` changes the group. `docs/specs/ticket-format.md`
+section 3.2 has the conditions, and
+[ADR 0240](adr/0240-disjoint-tasks-share-a-worktree-with-isolated-index-commits-and-group-close.md)
+has the reasons.
+
+- The claim names the group and prints the `Own` list. The worker runs
+  `horch ledger worktree new <group>`. The first worker creates
+  `.worktrees/G-<group>/`, and the others join it.
+- A worker commits only with
+  `horch ledger commit -m "<message>" -- <path> <path>`. The command uses an
+  index of its own, and refuses a path outside the `Own` list of the task.
+- A worker never runs `git add -A`, `git commit -a`, `git stash` or
+  `git reset --hard` there: they change the work of the other workers.
+- A worker that needs another file sends `QUESTION:`. The orchestrator asks the
+  task that owns the file to edit it, or runs
+  `horch ledger task-own add <T-n> <path> --reason "<why>"`. The command refuses
+  a path that another task in work, or an open task of the group, owns.
+- `horch ledger finish` runs the check and the sweeps for 1 task. When the check
+  fails while another task has uncommitted files, it runs again on a clean copy
+  of `HEAD`, and that result counts.
+- The group lands once. The `finish` of the last open task runs `recheck`,
+  `land`, `pr` and `cleanup` for all of them. When that last task is cancelled
+  instead, the orchestrator runs `horch ledger group land <group>`.
+
+The Run Board shows a group in the Triage lanes `By worktree` and as a
+`G-<group>` badge in Check-in.
 
 ### Shared-checkout mode (`horch ledger add --shared`)
 

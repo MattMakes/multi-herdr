@@ -97,7 +97,8 @@ Install fills the new teammate's frontmatter. The persona body is
    `skills/copied.json`, the skills README section, `docs/cleanroom/<name>/`
    and `REPO_ORIGINAL` in `skills_catalog.rs`. With `--mapping` it also writes
    the option's files: the new teammate, edits of existing teammates, `teammates/README.md`, `docs/skills-and-teams.md`
-   and `CHANGELOG.md`. A run with a different mapping removes the files that
+   and `changelog.d/skill-intake-<cr>.md`, where `<cr>` is the
+   `docs/cleanroom/` folder name. A run with a different mapping removes the files that
    an earlier run of the same task created.
 2. Options 2 and 3 change the frozen oracles of each existing teammate that
    gets the skills. Then:
@@ -119,7 +120,8 @@ Install fills the new teammate's frontmatter. The persona body is
    records the repo gate only when you pass it.
 
 The source, its licence and its version go only in `docs/cleanroom/<name>/`.
-Install writes no attribution prose in `skills/README.md` or `CHANGELOG.md`.
+Install writes no attribution prose in `skills/README.md` or
+`changelog.d/skill-intake-<cr>.md`.
 
 A sandboxed controller cannot run `cargo`. In the repo target it commits the
 skills and the registration as 2 commits, and an unsandboxed worker blesses

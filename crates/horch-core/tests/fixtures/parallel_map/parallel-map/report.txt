@@ -1,0 +1,54 @@
+Parallelism report:
+  Parallel ratio: 3.83x (3.83x without false waits) | 23 tasks across 6 rounds (6 waves)
+  False waits: 0 tasks (0 Own overlap, 0 exclusive) | Conflict risk (parked worktrees): 3 tasks (0 unblocked overlap pairs)
+  Worktrees: 18 worktrees for 23 tasks (1.28 workers/worktree; 5 saved vs 1-per-task) | 3 groups (8 tasks), 15 isolated
+  Waves:
+    Wave 1: 6 tasks (6 concurrent, 0 false waits, 5 worktrees [wave1-intake-docs: 2 tasks]) - 01, 02, 03, 04, 05, 06
+    Wave 2: 7 tasks (7 concurrent, 0 false waits, 4 worktrees [contention-split: 4 tasks]) - 07, 08, 09, 10, 11, 12, 13
+    Wave 3: 5 tasks (5 concurrent, 0 false waits, 4 worktrees [shared-worktree-runtime: 2 tasks]) - 14, 15, 16, 17, 18
+    Wave 4: 3 tasks (3 concurrent, 0 false waits, 3 worktrees) - 19, 20, 21
+    Wave 5: 1 task (1 concurrent, 0 false waits, 1 worktree) - 22
+    Wave 6: 1 task (1 concurrent, 0 false waits, 1 worktree) - 23
+  God-file evidence (judgement for ticket-writer, orchestrator, operator):
+    - crates/horch-core/src/taskledger/finish/mod.rs | judgement: leave - 12 adds only `group_name` to `WorktreeRow` in Wave 2 and 17 builds shared-worktree finish in `finish/group.rs` plus `finish/mod.rs` in Wave 3 (strictly ordered by schema dependency `12 -> 17`, so no parallel tickets collide on it).
+      source map: 2 tasks (12, 17), longest shared chain 2 (2 forced solely by this file) | source ledger: no past runs | source git: unavailable (not a git repository)
+    - crates/horch-core/src/taskledger/tasks.rs | judgement: leave - 01 adds `NewTask` fields and `refresh` root plumbing in Wave 1 and 12 updates `Task::uses_worktree()` / `Board::wait` (reusing existing `wait_reason.rs`) in Wave 2 (1 serial dependency edge; splitting `tasks.rs` would widen blast radius without unlocking any additional parallel ticket).
+      source map: 2 tasks (01, 12), longest shared chain 2 (1 forced solely by this file) | source ledger: no past runs | source git: unavailable (not a git repository)
+    - CHANGELOG.md | judgement: leave - a single release-history file cannot be split; 03 introduces `changelog.d/` fragments, migrates the existing 40 `## Unreleased` lines on `fleet/run-board` into `changelog.d/run-board-unreleased.md`, and updates line 3's HTML comment so no later ticket (including 23) needs to touch `CHANGELOG.md` again.
+      source map: 1 task (03), longest shared chain 1 (1 forced solely by this file) | source ledger: no past runs | source git: unavailable (not a git repository)
+    - crates/horch-core/src/taskledger/map.rs, crates/horch-core/src/taskledger/mod.rs, crates/horch-core/tests/all.rs | judgement: break down (in 01) - splitting the 2,063-line `map.rs` on `fleet/run-board` into `map/{mod,own,report}.rs`, scaffolding `contention/{mod,causes,god_files,git_history,ledger_history,grouping}.rs` and `group.rs`, and pre-registering all 9 `tests/parallel_map/*.rs` stubs lets 07-12 run in parallel in Wave 2 and 14-18 run in parallel in Wave 3 with zero file overlap.
+      crates/horch-core/src/taskledger/map.rs: source map: 1 task (01), longest shared chain 1 (1 forced solely by this file) | source ledger: no past runs | source git: unavailable (not a git repository)
+      crates/horch-core/src/taskledger/mod.rs: source map: 1 task (01), longest shared chain 1 (1 forced solely by this file) | source ledger: no past runs | source git: unavailable (not a git repository)
+      crates/horch-core/tests/all.rs: source map: 1 task (01), longest shared chain 1 (1 forced solely by this file) | source ledger: no past runs | source git: unavailable (not a git repository)
+    - crates/horch/src/cmd/taskledger/claim_cmd.rs, crates/horch/src/cmd/taskledger/mod.rs, crates/horch/src/cmd/taskledger/queue_cmd.rs, crates/horch/tests/all.rs | judgement: break down (in 02) - `taskledger.rs` was already split into `crates/horch/src/cmd/taskledger/` by `run-facts`, but `queue_cmd.rs` is still 1,379 lines (holding `add_map` alongside 11 other queue commands), `mod.rs` is 1,253 lines, and `claim_cmd.rs` is 884 lines; extracting `map_cmd.rs` and `group_cmd.rs` inside `cmd/taskledger/` (updating `rb_f03`, the `taskledger/` row in `docs/architecture.md`, and both CLI test registrations) lets 19 and 20 run in parallel in Wave 4 without ever touching `mod.rs`, `queue_cmd.rs`, or `claim_cmd.rs` again.
+      crates/horch/src/cmd/taskledger/claim_cmd.rs: source map: 1 task (02), longest shared chain 1 (1 forced solely by this file) | source ledger: no past runs | source git: unavailable (not a git repository)
+      crates/horch/src/cmd/taskledger/mod.rs: source map: 1 task (02), longest shared chain 1 (1 forced solely by this file) | source ledger: no past runs | source git: unavailable (not a git repository)
+      crates/horch/src/cmd/taskledger/queue_cmd.rs: source map: 1 task (02), longest shared chain 1 (1 forced solely by this file) | source ledger: no past runs | source git: unavailable (not a git repository)
+      crates/horch/tests/all.rs: source map: 1 task (02), longest shared chain 1 (1 forced solely by this file) | source ledger: no past runs | source git: unavailable (not a git repository)
+  Worktree groups (more workers on fewer worktrees):
+    - group wave1-intake-docs (Wave 1, 2 tasks -> 1 worktree, saves 1): 05, 06 | blockers: none | Own overlaps: 0 | judgement: both are Wave-1 non-Rust tasks with disjoint `Own` paths (`skills/skill-intake/` vs `GLOSSARY.md` + `docs/adr/`) and neither unblocks Wave 2 (2 workers in 1 worktree, saving 1 worktree).
+      written: group wave1-intake-docs (05, 06) | computed: group wave-1-group-1 (02, 03, 05), group wave-1-group-2 (01, 04, 06)
+    - group contention-split (Wave 2, 4 tasks -> 1 worktree, saves 3): 07, 08, 09, 10 | blockers: 01 | Own overlaps: 0 | judgement: all 4 tasks are blocked only by break-down ticket 01, own disjoint files under `crates/horch-core/src/taskledger/contention/` and `tests/parallel_map/`, have narrow `parallel_map::*` checks, and fit `MAX_GROUP_SIZE = 4` (4 workers in 1 worktree, saving 3 worktrees and 3 cold Cargo `target/` builds).
+      written: group contention-split (07, 08, 09, 10) | computed: group crates-horch-core (07, 08, 09), group crates-horch-core-2 (10, 12)
+    - group shared-worktree-runtime (Wave 3, 2 tasks -> 1 worktree, saves 1): 16, 17 | blockers: 12 | Own overlaps: 0 | judgement: both tasks are blocked only by 12, own disjoint Part D runtime files (`git.rs` + `broker.rs` + `group.rs` vs `finish/*.rs`), and share 1 `horch-core` build cache (2 workers in 1 worktree, saving 1 worktree).
+    - isolated 01, 02 | judgement: break-down tasks (Disqualifier #1) - must run alone and land before downstream work starts.
+      written: isolated 01, 02 | computed: group wave-1-group-1 (02, 03, 05), group wave-1-group-2 (01, 04, 06)
+    - isolated 03, 04 | judgement: fast Wave-1 tasks with asymmetric downstream urgency (Disqualifier #8) - 03 unblocks 13 and 04 unblocks 11.
+      written: isolated 03, 04 | computed: group wave-1-group-1 (02, 03, 05), group wave-1-group-2 (01, 04, 06)
+    - isolated 11, 13, 14, 15, 19, 20, 21 | judgement: distinct blocker sets across their waves (Disqualifier #2), so each starts as soon as its own blockers land; note that if 14, 16, and 17 land together, 19 and 20 could optionally share 1 `horch` CLI worktree (`cmd/taskledger/map_cmd.rs` vs `cmd/taskledger/group_cmd.rs`).
+    - isolated 12, 18 | judgement: heavy workspace rebuild triggers (Disqualifier #7) - 12 changes core `model.rs`/`schema.rs`/`tasks.rs` types and 18 edits `teammates/` + `skills/` (triggering `build.rs` re-embed and oracle checks), which would stall siblings behind Cargo's build lock.
+      written: isolated 12, 18 | computed: group crates-horch-core-2 (10, 12), isolated 18
+    - isolated 22, 23 | judgement: exclusive (`Parallel: no`, Disqualifier #4) and full-workspace gate / live check (Disqualifier #3); ticket 23 requires a 3600 s check timeout (`horch ledger set-check ... --timeout 3600`).
+  Serial chains sharing a resource:
+    - 01 -> 12 -> 16 | shared: crates/horch-core/src/taskledger/group.rs (2 of 2 links), crates/horch-core/src/taskledger/tasks.rs (1 of 2 links), crates/horch-core/tests/parallel_map/shared_worktree_schema.rs (1 of 2 links)
+    - 01 -> 12 -> 17 | shared: crates/horch-core/src/taskledger/finish/mod.rs (1 of 2 links), crates/horch-core/src/taskledger/group.rs (1 of 2 links), crates/horch-core/src/taskledger/tasks.rs (1 of 2 links), 1 more path
+    remedy: Break it down first, or put a contract in front of it, before the tasks that need it.
+    chains with no shared Own path: 3
+  Hotspots (3+ tasks):
+    - crates/horch-core/src/taskledger/group.rs: 3 tasks (01, 12, 16) | 3 owners; median per task: 8 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+  Exclusive tasks:
+    - 22: Live check: 2 real workers in 1 shared worktree on a scratch repository
+    - 23: Parallel-map changelog fragment, KEYS closeout, and full workspace gate
+    remedy: Drop Parallel: no (parallel=0), or give the task a narrow Own list.
+  Unblocked Own overlaps:
+    none

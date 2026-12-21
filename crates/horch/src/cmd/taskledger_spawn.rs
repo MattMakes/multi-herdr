@@ -1,16 +1,26 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Result};
 use horch_core::execution::store::ExecutionStore;
+use horch_core::messaging::mailbox::Mailbox;
+use horch_core::project_notes;
+use horch_core::routing::decision::RoutingProvenance;
 use horch_core::runtime::RuntimeContext;
+use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::git::Git;
-use horch_core::taskledger::model::{Actor, EventKind, RunStatus, WorkerKind};
+use horch_core::taskledger::model::{
+    Actor, EventKind, RunFileKind, RunStatus, SearchFollowVia, TaskStatus, WorkerKind,
+};
 use horch_core::taskledger::prestage::{self, Prestaged};
 use horch_core::taskledger::runs::{self, Run};
+use horch_core::taskledger::searches::{self, TeammateFollowUp};
+use horch_core::taskledger::tasks::{self, Task};
 use horch_core::taskledger::util::{self, About};
-use horch_core::taskledger::workers::{self, NewWorker};
-use horch_core::taskledger::{self, tasks, Store};
+use horch_core::taskledger::workers::{self, NewWorker, Worker};
+use horch_core::taskledger::{self, Store};
 use horch_core::telemetry::invocations::InvokedBy;
+use rusqlite::Connection;
 
 use super::spawn::SpawnArgs;
 use super::taskledger::{project_root, RunArg};
@@ -24,6 +34,7 @@ const INVOKED_BY_ENV: &str = "HORCH_INVOKED_BY";
 pub struct LedgerSpawn {
     store: std::cell::RefCell<Store>,
     prestaged: std::cell::RefCell<Option<(Git, Prestaged)>>,
+    ran_as: std::cell::OnceCell<String>,
     pub run: Run,
     pub worker_id: String,
 }
@@ -49,13 +60,14 @@ pub fn prepare(
     super::taskledger_claim::keep_owned(ctx, &mut store, &run);
     let persona = spawn_persona(ctx, args)?;
     ensure_replaceable(&store, args, &run)?;
-    let id = insert_row(ctx, &mut store, args, &run, persona)?;
+    let id = insert_row(ctx, &mut store, args, &run, persona, controller)?;
     if role_run.is_some() {
         mark_no_claim(&mut store, &run, &id, controller.unwrap_or_default())?;
     }
     Ok(Some(LedgerSpawn {
         store: std::cell::RefCell::new(store),
         prestaged: std::cell::RefCell::new(None),
+        ran_as: std::cell::OnceCell::new(),
         run,
         worker_id: id,
     }))
@@ -199,7 +211,9 @@ fn insert_row(
     args: &SpawnArgs,
     run: &Run,
     persona: String,
+    controller: Option<&str>,
 ) -> Result<String> {
+    let controller_worker_id = controller_in_run(store, run, controller)?;
     store.immediate(|tx| {
         workers::insert(
             tx,
@@ -212,10 +226,30 @@ fn insert_row(
                 resumed_from_session: args.resume.clone(),
                 target_task_id: claim_target(),
                 backend: ctx.herdr.backend,
+                controller_worker_id,
                 ..Default::default()
             },
         )
     })
+}
+
+pub(super) fn follow_teammate_offer(store: &mut Store, follow: &TeammateFollowUp<'_>) {
+    if let Err(e) = searches::attribute_teammate_follow_up(store, follow) {
+        eprintln!(
+            "warning: the task ledger does not show that a search offered {}: {e:#}",
+            follow.persona
+        );
+    }
+}
+
+fn controller_in_run(store: &Store, run: &Run, controller: Option<&str>) -> Result<Option<String>> {
+    let Some(id) = controller else {
+        return Ok(None);
+    };
+    let row = workers::find(store.conn(), id)?;
+    Ok(row
+        .filter(|w| w.run_id.as_ref() == Some(&run.run_id))
+        .map(|w| w.worker_id))
 }
 
 fn claim_target() -> Option<String> {
@@ -290,10 +324,93 @@ impl LedgerSpawn {
         if let Err(e) = r {
             eprintln!("horch spawn: the task ledger did not record pane {pane}: {e:#}");
         }
+        if let Err(e) = self.follow_search_offers() {
+            eprintln!("horch spawn: the task ledger did not read the spawned worker: {e:#}");
+        }
         eprintln!(
             "horch spawn: task ledger worker {} (run {}).",
             self.worker_id, self.run.slug
         );
+    }
+
+    fn follow_search_offers(&self) -> Result<()> {
+        let mut store = self.store.borrow_mut();
+        let worker = workers::get(store.conn(), &self.worker_id)?;
+        let personas: BTreeSet<&String> = [&worker.requested_persona, &worker.persona]
+            .into_iter()
+            .flatten()
+            .chain(self.ran_as.get())
+            .collect();
+        for persona in personas {
+            let follow = TeammateFollowUp {
+                run_id: Some(&self.run.run_id),
+                workspace: worker.workspace_id.as_deref(),
+                persona,
+                via: SearchFollowVia::WorkerSpawned,
+                at: &horch_core::clock::now_stamp(),
+            };
+            follow_teammate_offer(&mut store, &follow);
+        }
+        Ok(())
+    }
+
+    pub fn record_substitution(&self, routing: Option<&RoutingProvenance>) {
+        if let Some(routing) = routing {
+            self.ran_as.get_or_init(|| routing.resolved.to_string());
+        }
+        let r = self.store.borrow_mut().immediate(|tx| {
+            let worker = workers::get(tx, &self.worker_id)?;
+            let fallback = fallback_task(tx, &worker)?;
+            match Substitution::of(fallback.as_ref(), routing) {
+                Some(substitution) => substitution.record(tx, &self.worker_id),
+                None => Ok(()),
+            }
+        });
+        if let Err(e) = r {
+            eprintln!("horch spawn: the task ledger did not record the substitution: {e:#}");
+        }
+    }
+
+    pub fn save_brief(&self, ctx: &RuntimeContext, mailbox: &Mailbox, role: &str) {
+        if let Err(e) = self.archive_brief(ctx, mailbox, role) {
+            eprintln!("horch spawn: the task ledger did not save the brief of {role}: {e:#}");
+        }
+    }
+
+    fn archive_brief(&self, ctx: &RuntimeContext, mailbox: &Mailbox, role: &str) -> Result<()> {
+        let brief = mailbox.read_brief(role)?;
+        let facts = project_notes::read(&ctx.paths.state_root, Path::new(&brief.project_dir))?;
+        let content = serde_json::json!({ "brief": brief, "project_facts": facts });
+        let mut store = self.store.borrow_mut();
+        let task_id = workers::get(store.conn(), &self.worker_id)?.target_task_id;
+        let relative = Path::new(task_id.as_deref().unwrap_or(&self.run.run_id))
+            .join("workers")
+            .join(&self.worker_id)
+            .join("spawn-brief.json");
+        let saved = evidence::write_evidence(
+            &evidence::evidence_root(&ctx.paths.ledger_db),
+            &relative,
+            &serde_json::to_vec_pretty(&content)?,
+        )?;
+        store.immediate(|tx| {
+            tx.execute(
+                "UPDATE workers SET brief_path = ?2 WHERE worker_id = ?1",
+                [self.worker_id.as_str(), &saved.path.to_string_lossy()],
+            )?;
+            evidence::record_run_file(
+                tx,
+                &NewRunFile {
+                    run_id: &self.run.run_id,
+                    task_id: task_id.as_deref(),
+                    worker_id: Some(&self.worker_id),
+                    kind: RunFileKind::SpawnBrief,
+                    original_path: &mailbox.dir().join(format!("{role}.brief.json")),
+                    evidence_path: Some(&saved.path),
+                    sha256: &saved.sha256,
+                },
+            )?;
+            Ok(())
+        })
     }
 
     pub fn launch_failed(&self, reason: &str) {
@@ -327,6 +444,62 @@ impl LedgerSpawn {
         *self.prestaged.borrow_mut() = staged.map(|s| (git, s));
         Ok(path)
     }
+}
+
+struct Substitution {
+    requested_persona: String,
+    substituted_from: String,
+    reason: String,
+}
+
+impl Substitution {
+    fn of(fallback: Option<&Task>, routing: Option<&RoutingProvenance>) -> Option<Substitution> {
+        let primary = fallback.and_then(|t| t.primary_persona.clone());
+        let rerouted = routing.filter(|r| r.resolved != r.requested);
+        let spawned = rerouted.map(|r| r.requested.to_string());
+        let reasons = [
+            fallback.and_then(|t| t.fallback_reason.clone()),
+            rerouted.map(|r| {
+                let why = r.reason.as_deref().unwrap_or("no reason recorded");
+                format!("runs on {}: {why}", r.resolved)
+            }),
+        ];
+        Some(Substitution {
+            requested_persona: primary.clone().or(spawned.clone())?,
+            substituted_from: spawned.or(primary)?,
+            reason: reasons.into_iter().flatten().collect::<Vec<_>>().join("; "),
+        })
+    }
+
+    fn record(&self, conn: &Connection, worker_id: &str) -> Result<()> {
+        conn.execute(
+            "UPDATE workers SET requested_persona = ?2, substituted_from = ?3,
+                substitution_reason = ?4
+             WHERE worker_id = ?1",
+            [
+                worker_id,
+                &self.requested_persona,
+                &self.substituted_from,
+                &self.reason,
+            ],
+        )?;
+        Ok(())
+    }
+}
+
+fn fallback_task(conn: &Connection, worker: &Worker) -> Result<Option<Task>> {
+    let task_id = match (&worker.target_task_id, &worker.previous_worker_id) {
+        (Some(target), _) => Some(target.clone()),
+        (None, Some(previous)) => workers::get(conn, previous)?.task_id,
+        (None, None) => None,
+    };
+    let task = task_id.map(|id| tasks::get(conn, &id)).transpose()?;
+    Ok(task.filter(|t| {
+        t.status == TaskStatus::Queued.as_str()
+            && t.fallback_reason.is_some()
+            && t.claimable_by == worker.persona
+            && t.primary_persona != worker.persona
+    }))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -692,7 +865,7 @@ mod trf_33_34_tests {
 
     use super::*;
 
-    fn args(teammate: Option<&str>) -> SpawnArgs {
+    pub(super) fn args(teammate: Option<&str>) -> SpawnArgs {
         SpawnArgs {
             teammate: teammate.map(str::to_string),
             task: String::new(),
@@ -998,5 +1171,375 @@ mod tests {
         let noted: Vec<&str> = swept.iter().map(|p| p.worker.worker_id.as_str()).collect();
         assert_eq!(noted, [plain.as_str()], "{swept:?}");
         assert!(swept.iter().all(|p| p.ended.is_none()), "{swept:?}");
+    }
+}
+
+#[cfg(test)]
+mod spawn_provenance_tests {
+    use horch_core::messaging::brief::Brief;
+    use horch_core::routing::decision::RoutingMode;
+    use horch_core::routing::quota::State;
+    use horch_core::runtime::MapEnv;
+    use horch_core::taskledger::model::{SearchKind, SearchSource};
+    use horch_core::taskledger::runs::NewRun;
+    use horch_core::taskledger::searches::{Caller, NewHit, NewSearch};
+    use horch_core::taskledger::tasks::NewTask;
+    use horch_core::telemetry::invocations::{Invocation, InvocationMode};
+
+    use super::trf_33_34_tests::args;
+    use super::*;
+
+    const BRIEF_TEXT: &str = "SENTINEL-BRIEF";
+
+    struct World {
+        dir: tempfile::TempDir,
+        ctx: RuntimeContext,
+        store: Store,
+        run: Run,
+    }
+
+    impl World {
+        fn new() -> World {
+            let dir = tempfile::tempdir().unwrap();
+            let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+            std::fs::create_dir(path("repo")).unwrap();
+            let env = MapEnv::new(path("repo"))
+                .with("HORCH_PROJECT_DIR", &path("repo"))
+                .with("HORCH_STATE_DIR", &path("state"))
+                .with("HORCH_LEDGER_DB", &path("ledger.sqlite3"));
+            let ctx = RuntimeContext::from_env(&env).unwrap();
+            let mut store = taskledger::open(&ctx).unwrap();
+            let run = new_run(&mut store, &ctx, "r1");
+            World {
+                dir,
+                ctx,
+                store,
+                run,
+            }
+        }
+
+        fn task_on_fallback(&mut self) -> Task {
+            let mut new = NewTask::work("alpha", "tickets/a.md", "opus");
+            new.fallback = Some("codex-sol".into());
+            let run = self.run.clone();
+            self.store
+                .immediate(|tx| {
+                    let task = tasks::add(tx, &run, &new, Actor::Orchestrator)?;
+                    tasks::fallback(tx, &task, "opus failed twice")
+                })
+                .unwrap()
+        }
+
+        fn worker(&mut self, persona: &str, target: Option<&Task>) -> String {
+            let new = NewWorker {
+                run_id: self.run.run_id.clone(),
+                persona: persona.into(),
+                target_task_id: target.map(|t| t.task_id.clone()),
+                ..Default::default()
+            };
+            self.store
+                .immediate(|tx| workers::insert(tx, &new))
+                .unwrap()
+        }
+
+        fn spawn_of(&self, worker_id: &str) -> LedgerSpawn {
+            LedgerSpawn {
+                store: std::cell::RefCell::new(taskledger::open(&self.ctx).unwrap()),
+                prestaged: std::cell::RefCell::new(None),
+                ran_as: std::cell::OnceCell::new(),
+                run: self.run.clone(),
+                worker_id: worker_id.into(),
+            }
+        }
+
+        fn row(&self, worker_id: &str) -> Worker {
+            workers::get(self.store.conn(), worker_id).unwrap()
+        }
+
+        fn substitution(&self, worker_id: &str) -> [Option<String>; 3] {
+            let w = self.row(worker_id);
+            [
+                w.requested_persona,
+                w.substituted_from,
+                w.substitution_reason,
+            ]
+        }
+
+        fn mailbox(&self) -> Mailbox {
+            Mailbox::in_context(&self.ctx, "w1")
+        }
+
+        fn write_brief(&self, role: &str, worker_id: &str, task: &str) {
+            let brief: Brief = serde_json::from_value(serde_json::json!({
+                "role": role, "teammate": "opus", "agent": "claude", "model": "opus",
+                "record_id": "r1", "session_id": "", "resume": false, "task": task,
+                "project_dir": self.dir.path().join("repo"), "worker_id": worker_id,
+            }))
+            .unwrap();
+            self.mailbox().write_brief(&brief).unwrap();
+        }
+
+        fn saved(&self, worker_id: &str) -> serde_json::Value {
+            let path = self.row(worker_id).brief_path.expect("a brief path");
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+        }
+
+        fn brief_files(&self) -> Vec<[Option<String>; 3]> {
+            self.store
+                .conn()
+                .prepare(
+                    "SELECT task_id, worker_id, evidence_path FROM run_files
+                      WHERE kind = ?1 ORDER BY rowid",
+                )
+                .unwrap()
+                .query_map([RunFileKind::SpawnBrief.as_str()], |r| {
+                    Ok([r.get(0)?, r.get(1)?, r.get(2)?])
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        }
+    }
+
+    fn new_run(store: &mut Store, ctx: &RuntimeContext, slug: &str) -> Run {
+        let root = project_root(ctx).unwrap();
+        let new = NewRun {
+            slug: slug.into(),
+            ..Default::default()
+        };
+        store.immediate(|tx| runs::create(tx, &root, &new)).unwrap()
+    }
+
+    fn routing(resolved: &str) -> RoutingProvenance {
+        RoutingProvenance {
+            requested: "codex-sol".parse().unwrap(),
+            resolved: resolved.parse().unwrap(),
+            fallback_index: None,
+            pool: "codex".into(),
+            pool_state: State::Exhausted,
+            reason: Some("codex 7d 100%".into()),
+            mode: RoutingMode::Auto,
+        }
+    }
+
+    fn texts(values: [&str; 3]) -> [Option<String>; 3] {
+        values.map(|v| Some(v.to_string()))
+    }
+
+    #[test]
+    fn a_saved_brief_holds_the_brief_and_the_project_facts_under_the_worker_id() {
+        let mut w = World::new();
+        let repo = w.dir.path().join("repo");
+        for fact in ["build first", "no npm"] {
+            project_notes::record(&w.ctx.paths.state_root, &repo, fact).unwrap();
+        }
+        let task = w.task_on_fallback();
+        let targeted = w.worker("codex-sol", Some(&task));
+        let bare = w.worker("opus", None);
+        for (role, id) in [("codex-sol-1", &targeted), ("opus-1", &bare)] {
+            w.write_brief(role, id, BRIEF_TEXT);
+            w.spawn_of(id).save_brief(&w.ctx, &w.mailbox(), role);
+        }
+
+        let saved = w.saved(&targeted);
+        assert_eq!(saved["brief"]["role"], "codex-sol-1");
+        assert_eq!(saved["brief"]["task"], BRIEF_TEXT);
+        assert_eq!(
+            saved["project_facts"],
+            serde_json::json!(["build first", "no npm"])
+        );
+        let at = |folder: &str, id: &str| {
+            let evidence = w.dir.path().join("evidence").join(folder);
+            let file = evidence.join("workers").join(id).join("spawn-brief.json");
+            Some(file.to_string_lossy().into_owned())
+        };
+        assert_eq!(
+            w.brief_files(),
+            [
+                [
+                    Some(task.task_id.clone()),
+                    Some(targeted.clone()),
+                    at(&task.task_id, &targeted)
+                ],
+                [None, Some(bare.clone()), at(&w.run.run_id, &bare)],
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reused_role_keeps_the_brief_of_the_worker_before_it() {
+        let mut w = World::new();
+        let ids = [w.worker("opus", None), w.worker("opus", None)];
+        for (id, text) in ids.iter().zip(["first", "second"]) {
+            w.write_brief("opus-1", id, text);
+            w.spawn_of(id).save_brief(&w.ctx, &w.mailbox(), "opus-1");
+        }
+        assert_eq!(w.saved(&ids[0])["brief"]["task"], "first");
+        assert_eq!(w.saved(&ids[1])["brief"]["task"], "second");
+    }
+
+    #[test]
+    fn a_missing_brief_records_no_path_and_no_file() {
+        let mut w = World::new();
+        let id = w.worker("opus", None);
+        let spawn = w.spawn_of(&id);
+        assert!(spawn.archive_brief(&w.ctx, &w.mailbox(), "opus-1").is_err());
+        assert_eq!(w.row(&id).brief_path, None);
+        assert!(w.brief_files().is_empty());
+    }
+
+    #[test]
+    fn no_brief_text_enters_the_telemetry_folder() {
+        let mut w = World::new();
+        let id = w.worker("opus", None);
+        w.write_brief("opus-1", &id, BRIEF_TEXT);
+        w.spawn_of(&id).save_brief(&w.ctx, &w.mailbox(), "opus-1");
+        let row = Invocation::new("opus".into(), InvocationMode::Fresh, InvokedBy::Horch);
+        super::super::spawn::record_invocation(&w.ctx, row, std::time::Instant::now());
+
+        let telemetry = files_under(&w.ctx.paths.state_root.join("telemetry"));
+        assert!(!telemetry.is_empty(), "the invocation is on record");
+        for file in telemetry {
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(!text.contains(BRIEF_TEXT), "{}", file.display());
+        }
+    }
+
+    fn files_under(dir: &Path) -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
+        entries
+            .flat_map(|p| if p.is_dir() { files_under(&p) } else { vec![p] })
+            .collect()
+    }
+
+    #[test]
+    fn a_sub_worker_names_its_controller_only_in_the_run_of_that_controller() {
+        let mut w = World::new();
+        let controller = w.worker("skill-importer", None);
+        new_run(&mut w.store, &w.ctx, "r2");
+        let controller_of = |run: &str, controller: Option<&str>| {
+            let mut new = args(Some("intake-analyst"));
+            new.run = Some(run.into());
+            let spawn = prepare(&w.ctx, &new, controller).unwrap().unwrap();
+            w.row(&spawn.worker_id).controller_worker_id
+        };
+        assert_eq!(
+            controller_of("r1", Some(&controller)),
+            Some(controller.clone())
+        );
+        assert_eq!(controller_of("r1", None), None);
+        assert_eq!(controller_of("r2", Some(&controller)), None);
+    }
+
+    #[test]
+    fn a_routing_substitution_is_recorded_and_a_spawn_as_requested_is_not() {
+        let mut w = World::new();
+        let moved = w.worker("codex-sol", None);
+        let kept = w.worker("codex-sol", None);
+        w.spawn_of(&moved)
+            .record_substitution(Some(&routing("opus")));
+        w.spawn_of(&kept)
+            .record_substitution(Some(&routing("codex-sol")));
+        assert_eq!(
+            w.substitution(&moved),
+            texts(["codex-sol", "codex-sol", "runs on opus: codex 7d 100%"])
+        );
+        assert_eq!(w.substitution(&kept), [None, None, None]);
+        assert_eq!(
+            w.row(&moved).persona.as_deref(),
+            Some("codex-sol"),
+            "the claim still matches the persona of the queue"
+        );
+    }
+
+    #[test]
+    fn a_substituted_spawn_follows_the_requested_and_the_resolved_teammate() {
+        let mut w = World::new();
+        let worker = w.worker("codex-sol", None);
+        let hits = ["opus", "codex-sol", "sonnet"].map(|name| NewHit {
+            result_id: name.into(),
+            score: 1.0,
+            hit_class: None,
+            in_start_together: false,
+        });
+        let search = NewSearch {
+            caller: &Caller {
+                run_key: Some(w.run.run_id.clone()),
+                ..Caller::default()
+            },
+            kind: SearchKind::Teammate,
+            source: SearchSource::TeammatesSearch,
+            query: "q",
+            hits: &hits,
+            at: &horch_core::clock::now_stamp(),
+        };
+        searches::record_search(&mut w.store, &search).unwrap();
+        let spawn = w.spawn_of(&worker);
+        spawn.record_substitution(Some(&routing("opus")));
+        spawn.spawned("codex-sol-1", "w1:p2", "claude", "opus", None);
+        let followed: Vec<_> = searches::list_searches(w.store.conn(), None).unwrap()[0]
+            .hits
+            .iter()
+            .map(|h| (h.result_id.clone(), h.followed_via.clone()))
+            .collect();
+        let spawned = Some("worker_spawned".to_string());
+        assert_eq!(
+            followed,
+            [
+                ("opus".into(), spawned.clone()),
+                ("codex-sol".into(), spawned),
+                ("sonnet".into(), None)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_fallback_worker_carries_the_primary_persona_and_the_fallback_reason() {
+        let mut w = World::new();
+        let task = w.task_on_fallback();
+        let fallback = w.worker("codex-sol", Some(&task));
+        let rerouted = w.worker("codex-sol", Some(&task));
+        w.spawn_of(&fallback).record_substitution(None);
+        w.spawn_of(&rerouted)
+            .record_substitution(Some(&routing("opus")));
+        assert_eq!(
+            w.substitution(&fallback),
+            texts(["opus", "opus", "opus failed twice"])
+        );
+        assert_eq!(
+            w.substitution(&rerouted),
+            texts([
+                "opus",
+                "codex-sol",
+                "opus failed twice; runs on opus: codex 7d 100%"
+            ])
+        );
+    }
+
+    #[test]
+    fn a_fallback_worker_that_replaces_another_names_the_task_it_inherits() {
+        let mut w = World::new();
+        let task = w.task_on_fallback();
+        let first = w.worker("opus", None);
+        w.store
+            .conn()
+            .execute(
+                "UPDATE workers SET task_id = ?2 WHERE worker_id = ?1",
+                [&first, &task.task_id],
+            )
+            .unwrap();
+        let second = w.worker("codex-sol", None);
+        w.store
+            .conn()
+            .execute(
+                "UPDATE workers SET previous_worker_id = ?2 WHERE worker_id = ?1",
+                [&second, &first],
+            )
+            .unwrap();
+        w.spawn_of(&second).record_substitution(None);
+        assert_eq!(
+            w.substitution(&second),
+            texts(["opus", "opus", "opus failed twice"])
+        );
     }
 }

@@ -6,6 +6,9 @@ after v0.3.0. The trace-fixes run (`docs/specs/trace-fixes.md`) made pull
 the only dispatch model: the assign command and task-text spawns are gone,
 and a one-off task goes through `horch ledger task`. The task ledger is the
 single record: session records live in its `session_records` table (4.12).
+Schema v14 (the run-facts run) records the trail of every task, spawns
+workers for startable tasks, adds opt-in auto-merge and lets a task that
+makes no commit finish as `done` (4.14, 5.8).
 
 ## 1. Why
 
@@ -201,7 +204,8 @@ contract; the row is the routing and state around it.
 | `parallel` | INTEGER 0/1 | 1: may run at the same time as other tasks. 0: runs alone - no other task of the run may be `running` while it runs. |
 | `priority` | INTEGER | lower runs first among claimable tasks. Default 100. A requeued task gets its old priority minus 1000, so a retry goes first. |
 | `wave` | INTEGER NULL | copied from `MAP.md`, for display only. Order comes from `task_deps`. |
-| `worktree_mode` | TEXT | `shared` (shared-checkout mode, `add --shared`) or `worktree` (own branch and worktree) |
+| `worktree_mode` | TEXT | `shared` (shared-checkout mode, `add --shared`), `worktree` (own branch and worktree) or `group` (1 worktree with the other tasks of `worktree_group`) |
+| `worktree_group` | TEXT NULL | the group whose worktree the task shares. Set exactly when `worktree_mode` is `group`. Added by schema v15 ([ADR 0240](../adr/0240-disjoint-tasks-share-a-worktree-with-isolated-index-commits-and-group-close.md)). |
 | `land_check` | TEXT NULL | the gate command the `check`, `recheck` and `land` finish steps run, e.g. `cargo test -p horch-core` |
 | `status` | TEXT | see below |
 | `attempts` | INTEGER | how many `workers` rows have claimed it. Starts 0. |
@@ -380,6 +384,15 @@ disk.
 | `bytes_on_disk` | INTEGER NULL | measured just before removal |
 | `created_at`, `landed_at`, `cleaned_at` | TEXT | audit |
 | `reason` | TEXT NULL | why `unlanded`, `cleanup_failed` or `abandoned` |
+| `group_name` | TEXT NULL | the group that shares this worktree, at `<repo>/.worktrees/G-<group>`. `task_id` and `worker_id` are then NULL: the members are in `worktree_group_tasks`. Added by schema v15. |
+
+Schema v15 adds 2 tables for a shared worktree:
+
+- `worktree_group_tasks`: 1 row for each member task of a group worktree, with
+  its `worker_id`, its `start_commit`, its `member_status` (`active`, `ready`,
+  `landed` or `cancelled`) and `ready_at`.
+- `task_commits`: the commits of a task, by `task_id` and `commit_sha`, with
+  the `worker_id` and `committed_at`.
 
 ### 4.10 `events`
 
@@ -464,7 +477,40 @@ CREATE INDEX session_records_by_slug ON session_records(slug);
   watchdog pass (30 s) moves undelivered rows into durable mail. A row gets
   `delivered_at` when its mail is in the mailbox of a live orchestrator or was
   acknowledged. A row that a digest replaced gets the mark of that digest, a
-  time with nanoseconds. A failed send leaves the row undelivered.
+  time with nanoseconds. A failed send leaves the row undelivered. Schema v14
+added `dropped_at`: a heartbeat that the ledger drops before it is sent
+gets `dropped_at = now` and stays in the table. Delivery, the notice list
+and the repeat check skip a row with `dropped_at`.
+
+### 4.14 Schema v14: the trail, waits, states, searches and merges
+
+Schema v14 moves forward from v13 and changes no earlier migration
+([ADR 0092](../adr/0092-ledger-schema-migrates-forward-from-a-frozen-version-1.md)).
+A run that began before v14 has no rows in the new tables and `NULL` in the
+new columns. Every reader prints `not recorded`, or `"recorded": false` in
+JSON, for it. It never guesses a value.
+([ADR 0232](../adr/0232-inter-agent-messages-and-artifacts-are-durable-task-ledger-records.md)
+holds the rule on message text.)
+
+| table or column | holds |
+|---|---|
+| `events.mail_id`, `from_role`, `to_role`, `ref_path` | the 8-character id of the mail, the sender and receiver roles, and the evidence file of a spooled message. `events.text` holds the whole text. |
+| `run_files` | 1 file of the trail: `kind` (`brief`, `spec`, `map`, `ticket`, `decisions`, `report`, `handoff`, `review_notes`, `findings`, `answers`, `pr_note`, `spawn_brief`, `message_spool`, `other`), `original_path`, `evidence_path`, `sha256`. The evidence folder is `evidence/` next to the ledger file. |
+| `task_waits` | 1 span of 1 wait reason of 1 queued task: `held`, `blocked_by`, `exclusive`, `shared_checkout`, `own_overlap`, `worker_on_its_way`, `spawn_refused`, `no_worker_spawned`. A `spawn_refused` span has a `sub_reason` (5.8). A new span starts only when the reason changes. |
+| `run_states` | 1 span of 1 run state: `working`, `waiting_on_operator`, `waiting_on_orchestrator`, `waiting_on_capacity`, `waiting_on_dependency`, `finished_but_not_closed`. |
+| `task_conflicts`, `task_changed_files` | the files of a landing conflict, and the files that a task changed. |
+| `compactions` | 1 context compaction of 1 worker, with its outcome (`requested`, `ready`, `completed`, `failed`, `refused`) and its handoff evidence path. |
+| `searches`, `search_hits` | 1 skill or teammate search and its ranked results. A `searches` row has the number of query terms and the SHA-256 hash of the query. No table holds the query text. |
+| `run_merges` | 1 attempt of `horch ledger run merge`: the PR number and tip, the `outcome` (`merged`, `blocked`, `dry_run_ready`, `dry_run_blocked`, `failed`), the verdict of each condition and the merge commit. |
+| `runs.auto_spawn_paused`, `auto_spawn_paused_reason` | the pause of automatic spawning (5.8). |
+| `runs.auto_merge`, `merge_method`, `pr_merged_at`, `pr_merge_commit` | the opt-in of auto-merge, its method, and the merge of the run PR (5.8). |
+| `workers.controller_worker_id`, `brief_path`, `requested_persona`, `substituted_from`, `substitution_reason` | the controller of a sub-worker, the spawn brief file, and a persona that routing replaced. |
+| `tasks.supersedes_task_id` | the task that this task replaces. |
+| `task_steps.answers_path` | the `answers.md` of a code-sweep round. |
+
+The fixed 5-pane `orchestration` recipe (`orchestration-orchestrator` and
+`orchestration-worker`) runs without a task ledger. Its messages are outside
+the file-and-event trail of this section.
 
 ## 5. How the fields are used: the flows
 
@@ -1031,6 +1077,60 @@ added ([ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-
   sha256, and writes an orchestrator note with the old and the new sha256.
   A running or landing task refuses: its worker reads the old ticket.
 
+### 5.8 Facts, automatic spawning, auto-merge and no-commit tasks
+
+**Facts.** `horch ledger facts [--run <slug>] [--scope run|project]
+[--as-of <RFC 3339>] [--project-runs <n>] [--json] [--task T-<n>] [--work]
+[--records]` prints the run board of 1 run. It reads and writes nothing. `--json` prints
+the same bytes as `GET /api/runs/<slug>/board`, and `--task` with `--json`
+prints the deep dive of 1 task ([ADR 0233](../adr/0233-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md)).
+A signal that the ledger did not record prints `not recorded`.
+
+`horch ledger facts --records [--json]` prints the recorded facts of the run
+instead of the board: run states, wait spans, messages, questions,
+conflicts, changed files, compactions, searches, run files, automatic spawns
+and merge checks. The projection is `horch_core::taskledger::facts`. A signal
+family with no rows prints `not recorded` in text and `"recorded": false` in
+JSON. `horch ledger facts --json` without `--records` stays byte-equal to
+`GET /api/runs/<slug>/board`.
+
+**Automatic spawning.** The watchdog runs `plan-workers` on every pass and
+spawns a worker for each startable task, under 5 guards
+([ADR 0233](../adr/0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md)):
+the foreign ledger, the pause flag, `auto_spawn_max_workers`,
+`auto_spawn_max_load_factor` (default `1.0`) and `auto_spawn_max_pace`
+(default `1.5`), the last 3 from `policy.json`. A ledger is foreign when
+`HORCH_LEDGER_DB` moves it and the state folder is still the default one. A
+refused spawn is a `spawn_refused` wait with the `sub_reason`
+`foreign_ledger`, `auto_spawn_paused`, `worker_limit`, `load_limit`, `pool_pace`, `usage_limit`
+or `harness_unavailable`. A task with a `held_reason` is never spawned for.
+While the run is not paused, the watchdog sends the orchestrator no
+`startable` wake. It sends 1 `held` wake for a task when a spawn needs a
+decision.
+
+- `horch ledger auto-spawn status [--run <slug>] [--json]` reads the flag.
+- `horch ledger auto-spawn pause [--run <slug>] [--reason "<why>"]` and
+  `horch ledger auto-spawn resume [--run <slug>]` set `runs.auto_spawn_paused`.
+  They change no task and stop no worker.
+
+**Auto-merge.** It is off by default. `horch fleet --auto-merge` (env
+`HORCH_AUTO_MERGE`) turns it on for the runs of that fleet that have a
+remote, and `--merge-method squash|merge|rebase` (env `HORCH_MERGE_METHOD`)
+picks the method. `horch ledger run merge [--run <slug>] [--dry-run] [--json]`
+checks 6 conditions (`run_gate_green`, `ci_green`, `pr_mergeable`,
+`no_open_question`, `no_held_task`, `no_unanswered_important_finding`),
+records each attempt in `run_merges`, and calls `gh pr merge` only when all 6
+hold. It refuses a local-only run and a run with `auto_merge` 0
+([ADR 0234](../adr/0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md)).
+A merge to `main` with a `CHANGELOG.md` line publishes a release.
+
+**No-commit tasks.** A report task, and a solo `horch ledger task --file
+<brief> --check none` task, finish as `done` with every code finish step
+`not_applicable` when they make no commit. `horch ledger done "<summary>"
+--output <path>` records a file written outside a worktree. Before `cleanup`
+removes a zero-commit worktree, horch copies the ignored files under
+`ai_docs/` into the evidence folder ([ADR 0235](../adr/0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md)).
+
 ## 6. The CLI
 
 All under `horch ledger`. `--json` on every read command.
@@ -1057,6 +1157,9 @@ All under `horch ledger`. `--json` on every read command.
 | `run new <slug> [--title "<text>"] [--check "<cmd>"] [--remote <name>\|--no-push] [--max-attempts <n>]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check`, `--remote` names a configured remote, `--no-push` makes a local-only run (5.6) |
 | `run gate [--check "<cmd>"]` | orchestrator | run the whole-run check on the run-branch tip (added by trace-fixes) |
 | `run close [--pr-declined "<reason>"\|--abandon "<reason>"]`, `run list` | orchestrator | close a settled, gated run with a merged or declined PR; list the project's runs (added after v0.3.0) |
+| `run merge [--run <slug>] [--dry-run] [--json]` | orchestrator | check the 6 merge conditions and merge the run PR when auto-merge is on (5.8) |
+| `auto-spawn pause [--run <slug>] [--reason "<why>"]`, `auto-spawn resume [--run <slug>]`, `auto-spawn status [--run <slug>] [--json]` | orchestrator | stop, restart or read automatic worker spawning for 1 run (5.8) |
+| `facts [--run <slug>] [--scope run\|project] [--as-of <time>] [--project-runs <n>] [--json] [--task T-<n>] [--work] [--records]` | anyone | the run board of 1 run; `--json` is the body of `GET /api/runs/<slug>/board`; `--records` prints the recorded run facts instead (5.8) |
 | `run claim <slug> [--operator-says-gone]` | orchestrator | take a run whose orchestrator is gone (4.2); the flag is for a run that horch cannot judge, after the operator says that its orchestrator is gone |
 | `run notices [<slug>] [--since <time>]` | anyone | every notice that the run wrote for its orchestrator, oldest first |
 | `unblock <task> --from <task>` | orchestrator | drop 1 dependency (added after v0.3.0) |
@@ -1069,7 +1172,7 @@ All under `horch ledger`. `--json` on every read command.
 | `path` | anyone | print the ledger file path |
 | `worker` | tests, debugging | worker rows (plumbing) |
 | `legacy` | anyone | the old session-ledger plumbing (see `GLOSSARY.md`) |
-| `done "<summary>" [--unlanded "<reason>"]` | worker | finish the task |
+| `done "<summary>" [--unlanded "<reason>"] [--output <path> ...]` | worker | finish the task; `--output` records a deliverable file (5.8) |
 | `handoff <path>` | worker | hand the running task to a fresh worker (5.2 step 5) |
 | `checkin` | `horch worker` (internal) | write `last_checkin_at = now` |
 | `watch` | the watchdog (internal) | the check loop of 5.3 |
@@ -1129,8 +1232,8 @@ assignment. `horch fleet stop` records a deliberate orchestrator stop.
   ends its turn and waits. It wakes on 1 of these, sent by horch:
   - a `[<role>] QUESTION:` or `BLOCKED:` from a worker;
   - a watchdog verdict change (`no_progress`, `dead`, a reap);
-  - newly claimable tasks (a blocker went `done`), so it spawns more
-    workers;
+  - newly claimable tasks (a blocker went `done`), only when automatic
+    spawning cannot start them: horch spawns the workers itself (5.8);
   - reviews that are in, a held task, a cancelled blocker;
   - the run turning settled, so it runs the gate, and closes the run after
     the operator merges the PR.
@@ -1163,10 +1266,12 @@ the ledger for days while the orchestrator gives it room.
   one by one. When the agent is dead they are dead too, and the exact pane
   close ends them.
 - The watchdog itself writes a heartbeat (`watchdog_checkin_at` on the
-  `runs` row). Every `horch` command checks it. If it is older than 2 x
+  `runs` row). Every `horch` command except a ledger read (`status`, `show`,
+  `facts`, `path` and the like) checks it. If it is older than 2 x
   `check_every_s` while a task is `running`, the command restarts the
   watchdog and prints a warning, so a dead watchdog cannot hide dead
-  workers.
+  workers. The command starts no watchdog for a foreign ledger (5.8)
+  ([ADR 0236](../adr/0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md)).
 - `ledger status` marks any `working` worker whose last `checks` row is
   older than 2 x `check_every_s` as `UNWATCHED`.
 
@@ -1275,4 +1380,7 @@ Kinds:
 | Where work lands | the run branch the orchestrator created; 1 PR from it into the main branch, updated by every task |
 | Finish steps | check, comment-sweep, code-sweep, complexity-sweep, recheck, land, pr, cleanup - in order, evidence-checked, none skippable (5.5) |
 | code-sweep reviewers | ledger reviewer tasks, not subagents: workers never start subagents |
+| Who spawns workers | horch, under 4 capacity guards; the orchestrator is woken only when a decision is needed (5.8, [ADR 0233](../adr/0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md)) |
+| Who merges the run PR | the operator, unless the operator started the fleet with `--auto-merge`; then `horch ledger run merge` checks 6 conditions first (5.8, [ADR 0234](../adr/0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md)) |
+| A task with no commit | finishes `done` with its outputs recorded, not parked `unlanded` (5.8, [ADR 0235](../adr/0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md)) |
 | Cleanup safety | never `--force`, never `-D`; refuse unless the remote has the commit and the worktree is clean |

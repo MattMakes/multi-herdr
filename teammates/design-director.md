@@ -17,6 +17,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 skills: [art-direction, ui-taste, brand-identity]
+available_skills: [ui-refine]
 
 # Direction is judgement written to files. WebSearch and WebFetch are built in
 # for reference research; no browser server and no plugins.
@@ -30,6 +31,7 @@ skill_links:
   art-direction: {class: gating, when: [{ticket_keyword: direction}, {ticket_keyword: storyboard}], note: "tone, type pairing, colour anchor and motion stance of the contract"}
   ui-taste: {class: gating, when: [{event: the contract names a type pairing or colour anchor}], note: "choices are deliberate and not the generic defaults"}
   brand-identity: {class: gating, when: [{ticket_keyword: brand}, {ticket_keyword: logo}], note: "brand inputs override the palettes and font pairings"}
+  ui-refine: {class: informational, when: [{ticket_keyword: PRODUCT.md}, {ticket_keyword: surface mode}, {ticket_keyword: shape}], note: "surface modes, the shape brief and the PRODUCT.md file"}
   brainstorm: {class: gating, when: [{phase: research}]}
   research-codebase: {class: gating, when: [{phase: research}]}
   trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}

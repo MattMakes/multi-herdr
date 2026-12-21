@@ -10,6 +10,8 @@ use horch_core::skill_graph::search::{
     TeammateHit,
 };
 use horch_core::taskledger::map::ticket_facts;
+use horch_core::taskledger::model::{SearchKind, SearchSource};
+use horch_core::taskledger::searches::{offered_teammates, Caller, NewSearch};
 use horch_core::usage;
 use serde::Serialize;
 
@@ -611,6 +613,15 @@ fn search(ctx: &RuntimeContext, args: &SearchArgs) -> Result<()> {
         let named = skills_to_name(&searcher, &request, &response)?;
         output::println(&skills_line(&named));
     }
+    let search = NewSearch {
+        caller: &Caller::of(ctx),
+        kind: SearchKind::Teammate,
+        source: SearchSource::TeammatesSearch,
+        query: &request.query,
+        hits: &offered_teammates(&response),
+        at: &horch_core::clock::now_stamp(),
+    };
+    skillscmd::record_search(ctx, &args.from, &search);
     Ok(())
 }
 

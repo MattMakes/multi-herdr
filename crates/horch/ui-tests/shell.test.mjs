@@ -130,6 +130,106 @@ test('the decoder drops an unknown skill graph mode and severity', () => {
   assert.equal(decoded.severity, '');
 });
 
+test('the Runs view comes right after Agents in the navigation bar', () => {
+  assert.deepEqual(state.VIEWS.slice(1, 3), [['agents', 'Agents'], ['runs', 'Runs']]);
+  assert.equal(state.decode('?view=runs').view, 'runs');
+});
+
+const FULL_RUNS_QUERY = '?view=runs&run=run-board&mode=triage&board=map&scope=project&as_of=2026-12-01T10%3A00%3A00Z&lanes=resource&chain=1'
+  + '&unfold=crates&unfold=docs&dive=chain%3A0&dive=file%3ACHANGELOG.md&dive=task%3AT-923';
+const FULL_RUNS = {
+  run: 'run-board', mode: 'triage', board: 'map', scope: 'project', as_of: '2026-12-01T10:00:00Z', lanes: 'resource', chain: true,
+  unfold: ['crates', 'docs'], dive: ['chain:0', 'file:CHANGELOG.md', 'task:T-923']
+};
+
+test('every Run Board parameter survives the URL round trip and the dive stack keeps its order', () => {
+  const decoded = state.decode(FULL_RUNS_QUERY);
+  assert.deepEqual(decoded.runs, FULL_RUNS);
+  assert.equal(state.encode(decoded), FULL_RUNS_QUERY);
+  assert.deepEqual(roundTrip(decoded), decoded);
+});
+
+test('the Run Board mode does not collide with the skill graph mode', () => {
+  const runs = state.decode('?view=runs&mode=checkin');
+  assert.equal(runs.runs.mode, 'checkin');
+  assert.equal(runs.mode, 'teammate');
+  assert.equal(state.encode(runs), '?view=runs&mode=checkin');
+  const graph = state.decode('?view=skill-graph&mode=skill');
+  assert.equal(graph.mode, 'skill');
+  assert.equal(graph.runs.mode, '');
+  assert.equal(state.decode('?view=runs&mode=skill').runs.mode, '');
+  assert.equal(state.decode('?view=runs&mode=skill').mode, 'teammate');
+});
+
+test('a Run Board parameter outside the Runs view is dropped', () => {
+  const decoded = state.decode('?view=agents&run=x&board=map&dive=task:T-1');
+  assert.deepEqual(decoded.runs, state.DEFAULTS.runs);
+  assert.equal(state.encode(decoded), '?view=agents');
+});
+
+test('the decoder drops an unknown board, scope, as of time and dive entry', () => {
+  const decoded = state.decode('?view=runs&board=grid&scope=world&as_of=yesterday&chain=yes&dive=nope:1&dive=task:&dive=task:T-2&unfold=');
+  assert.deepEqual(decoded.runs, { ...state.DEFAULTS.runs, dive: ['task:T-2'] });
+});
+
+test('switching views clears the parameters of the view that is left', () => {
+  const graph = state.decode('?view=skill-graph&mode=skill&skill=tdd');
+  assert.equal(state.encode(state.setView(graph, 'runs')), '?view=runs');
+  const runs = state.decode(FULL_RUNS_QUERY);
+  assert.equal(state.encode(state.setView(runs, 'agents')), '?view=agents');
+});
+
+test('the lanes parameter keeps worktree and resource, drops any other value and leaves the URL with the Runs view', () => {
+  const byWorktree = state.decode('?view=runs&run=a&lanes=worktree');
+  assert.equal(state.encode(byWorktree), '?view=runs&run=a&lanes=worktree');
+  assert.equal(state.encode(state.setRuns(byWorktree, { lanes: 'resource' })), '?view=runs&run=a&lanes=resource');
+  assert.equal(state.decode('?view=runs&lanes=pane').runs.lanes, '');
+  assert.equal(state.encode(state.setView(state.setView(byWorktree, 'agents'), 'runs')), '?view=runs');
+});
+
+test('setRuns changes only valid Run Board parameters', () => {
+  const base = state.decode('?view=runs&run=a');
+  assert.deepEqual(state.setRuns(base, { mode: 'plan', board: 'grid' }).runs, { ...state.DEFAULTS.runs, run: 'a', mode: 'plan' });
+});
+
+test('pushDive and popDive move 1 level of the dive stack', () => {
+  const base = state.decode('?view=runs&run=a&dive=chain:0');
+  const pushed = state.pushDive(base, 'task:T-9');
+  assert.deepEqual(pushed.runs.dive, ['chain:0', 'task:T-9']);
+  assert.deepEqual(state.popDive(pushed).runs.dive, ['chain:0']);
+  assert.equal(state.pushDive(base, 'bogus'), base);
+});
+
+test('openRun switches to the Runs view with the run, the mode and the dive', () => {
+  const opened = state.openRun(state.decode('?view=agents&filter=pool:claude'), { run: 'run-board', mode: 'checkin', dive: ['task:T-3'] });
+  assert.equal(state.encode(opened), '?view=runs&filter=pool%3Aclaude&run=run-board&mode=checkin&dive=task%3AT-3');
+});
+
+test('runHref builds the address of a run', () => {
+  assert.equal(state.runHref({ run: 'run-board', mode: 'checkin', dive: ['task:T-3'] }), '?view=runs&run=run-board&mode=checkin&dive=task%3AT-3');
+  assert.equal(state.runHref({ run: 'run-board', mode: 'checkin' }), '?view=runs&run=run-board&mode=checkin');
+});
+
+const memoryStorage = (entries = {}) => ({
+  entries,
+  getItem: key => entries[key] ?? null,
+  setItem: (key, value) => { entries[key] = value; }
+});
+
+test('the Verdict or Map choice comes from the URL first, then from storage, else Verdict', () => {
+  assert.equal(state.boardChoice('', memoryStorage()), 'verdict');
+  assert.equal(state.boardChoice('', memoryStorage({ 'horch.telemetry.runBoard.view': 'map' })), 'map');
+  assert.equal(state.boardChoice('', memoryStorage({ 'horch.telemetry.runBoard.view': 'grid' })), 'verdict');
+  assert.equal(state.boardChoice('verdict', memoryStorage({ 'horch.telemetry.runBoard.view': 'map' })), 'verdict');
+});
+
+test('rememberBoard stores only a valid choice', () => {
+  const storage = memoryStorage();
+  state.rememberBoard(storage, 'map');
+  state.rememberBoard(storage, 'grid');
+  assert.deepEqual(storage.entries, { 'horch.telemetry.runBoard.view': 'map' });
+});
+
 test('the decoder drops a repeated pair', () => {
   assert.deepEqual(state.decode('?filter=pool:claude&filter=pool:claude').filters, [['pool', 'claude']]);
 });
@@ -223,7 +323,7 @@ const key = (name, extra = {}) => ({ key: name, shiftKey: false, ctrlKey: false,
 test('g then a letter switches the view', () => {
   const first = state.shortcut(key('g'), IDLE);
   assert.deepEqual(first, { action: null, pending: true });
-  const cases = { o: 'overview', a: 'agents', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system' };
+  const cases = { o: 'overview', a: 'agents', r: 'runs', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system' };
   for (const [letter, view] of Object.entries(cases)) {
     assert.deepEqual(state.shortcut(key(letter), { ...IDLE, pending: true }), { action: 'view', view, pending: false });
   }
@@ -273,6 +373,40 @@ test('Escape closes a dialog first, then clears the newest filter', () => {
   assert.equal(state.shortcut(key('Escape'), { ...IDLE, dialog: 'drawer' }).action, 'close');
   assert.equal(state.shortcut(key('Escape'), IDLE).action, 'clear-newest');
   assert.equal(state.shortcut(key('Escape'), { ...IDLE, typing: true }).action, null);
+});
+
+test('Escape pops 1 deep dive level before it clears a filter', () => {
+  assert.equal(state.shortcut(key('Escape'), { ...IDLE, dive: true }).action, 'pop-dive');
+  assert.equal(state.shortcut(key('Escape'), { ...IDLE, dive: true, dialog: 'drawer' }).action, 'close');
+});
+
+const RUN_SIGNAL = new AbortController().signal;
+
+async function runRouteCalls() {
+  const { calls, fetch } = fakeFetch(() => response(200, '{}'));
+  const api = createApi({ fetch, token: 't' });
+  await api.runsList({ project: '/a b' }, RUN_SIGNAL);
+  await api.runBoard('run/x', { scope: 'project', as_of: '2026-12-01T10:00:00Z' }, RUN_SIGNAL);
+  await api.runTask('run-x', 'T-9', RUN_SIGNAL);
+  await api.runResource('run-x', { path: 'docs/a b.md', scope: 'run' }, RUN_SIGNAL);
+  await api.runChain('run-x', 'longest', RUN_SIGNAL);
+  await api.runFile('run-x', { path: 'ai_docs/t.md', task: 'T-9' }, RUN_SIGNAL);
+  return calls;
+}
+
+const isPlainGet = call => call.init.signal === RUN_SIGNAL && call.init.method === 'GET';
+
+test('each Run Board GET route has its path, its query and its abort signal', async () => {
+  const calls = await runRouteCalls();
+  assert.deepEqual(calls.map(callUrl), [
+    '/api/runs?project=%2Fa+b',
+    '/api/runs/run%2Fx/board?scope=project&as_of=2026-12-01T10%3A00%3A00Z',
+    '/api/runs/run-x/tasks/T-9',
+    '/api/runs/run-x/resource?path=docs%2Fa+b.md&scope=run',
+    '/api/runs/run-x/chains/longest',
+    '/api/runs/run-x/file?path=ai_docs%2Ft.md&task=T-9'
+  ]);
+  assert.ok(calls.every(isPlainGet));
 });
 
 class FakeFetch {
@@ -639,4 +773,187 @@ test('the next POST after a token reload sends the new token at once', async () 
 test('a 403 with the same token after the reload is reported', async () => {
   const fake = fakeFetch(sameTokenReply);
   await assert.rejects(createApi({ fetch: fake.fetch, token: 'old' }).refresh(), { message: 'forbidden', status: 403 });
+});
+
+const HEADLINE = { text: '62 % done by work time (11/18 tasks) · 7 tasks left, about 9 worker-hours', done: 11, total: 18 };
+const STAGES = { current: 'build', stages: [{ name: 'brief', state: 'done' }, { name: 'build', state: 'current' }], is_pre_build: false };
+const listRun = (slug, status, extra = {}) => ({ run_id: slug, slug, title: null, status, branch: `fleet/${slug}`, started_at: '2026-12-01T10:00:00Z', ended_at: null, headline: null, stage_line: null, ...extra });
+const RUN_LIST = {
+  default_run: 'alpha', default_mode: 'checkin',
+  workspaces: [
+    { workspace_id: 'w1', label: 'multi-herdr', orchestrator: { role: 'orchestrator', record_id: 'r1' }, workspace_total_headline: { text: 'workspace total text', done: 3, total: 9 },
+      runs: [listRun('alpha', 'active', { headline: HEADLINE, stage_line: STAGES }), listRun('beta', 'active'), listRun('old', 'done')] },
+    { workspace_id: null, label: '(no workspace)', orchestrator: null, workspace_total_headline: null, runs: [listRun('solo-x', 'done')] }
+  ],
+  pre_run_ideas: [{ slug: 'next-idea', plan_dir: 'ai_docs/plans/next-idea', stage_line: { current: 'spec', stages: [{ name: 'brief', state: 'done' }, { name: 'spec', state: 'current' }] }, estimate: 'not estimated' }]
+};
+const CLOSED_LIST = { default_run: 'old', default_mode: 'plan', workspaces: [{ workspace_id: 'w1', label: 'multi-herdr', orchestrator: null, workspace_total_headline: null, runs: [listRun('old', 'done')] }], pre_run_ideas: [] };
+const EMPTY_LIST = { default_run: null, default_mode: 'plan', workspaces: [], pre_run_ideas: [] };
+const boardTask = (id, taskState) => ({ id, state: taskState, title: `task ${id}` });
+const boardFor = slug => ({ run: { slug, status: slug === 'old' ? 'done' : 'active', branch: `fleet/${slug}` }, headline: HEADLINE, stage_line: STAGES, tasks: [boardTask('T-1', 'done'), boardTask('T-2', 'done'), boardTask('T-3', 'running'), boardTask('T-4', 'queued')] });
+
+function recordCall(calls, name, answer, ...args) {
+  calls.push([name, ...args]);
+  return Promise.resolve(answer(...args));
+}
+
+const recorder = (calls, name, answer) => recordCall.bind(null, calls, name, answer);
+const noRows = () => ({ rows: [] });
+const noTask = () => Promise.reject(new Error('no task'));
+const noGroups = () => ({ groups: [] });
+const runsApi = (calls, list) => ({ runsList: recorder(calls, 'runsList', () => list), runBoard: recorder(calls, 'runBoard', boardFor), runMap: recorder(calls, 'runMap', noGroups), runTask: recorder(calls, 'runTask', noTask), agents: recorder(calls, 'agents', noRows) });
+
+function pushTagged(list, tag, ...args) {
+  list.push([tag, ...args]);
+}
+
+function runsContext(query, { list = RUN_LIST, stored = {} } = {}) {
+  const calls = [];
+  const changes = [];
+  const ctx = {
+    api: runsApi(calls, list), storage: memoryStorage({ ...stored }), state: state.decode(query),
+    navigateToRun: pushTagged.bind(null, changes, 'open'), setRuns: pushTagged.bind(null, changes, 'set')
+  };
+  return { ctx, calls, changes };
+}
+
+async function renderedRuns(query, options) {
+  const { createRunsView } = await import('../ui/views/runs.js');
+  const view = createRunsView();
+  const fixture = runsContext(query, options);
+  const data = await view.load(fixture.ctx);
+  return { ...fixture, view, data, markup: view.render(data, fixture.ctx) };
+}
+
+test('Runs opens the newest active run in Check-in on the Verdict tab with run scope', async () => {
+  const { calls, data, markup } = await renderedRuns('?view=runs');
+  assert.deepEqual(data.state, { ...state.DEFAULTS.runs, run: 'alpha', mode: 'checkin', board: 'verdict', scope: 'run' });
+  assert.deepEqual(calls.find(call => call[0] === 'runBoard').slice(0, 3), ['runBoard', 'alpha', { scope: 'run', as_of: '' }]);
+  assert.match(markup, /<button id="rb-mode-checkin" data-action="run-mode" data-mode="checkin" aria-pressed="true">Check-in<\/button>/);
+  assert.match(markup, /<button id="rb-tab-verdict" data-action="run-tab" data-board="verdict" aria-pressed="true">Verdict<\/button>/);
+  assert.match(markup, /<strong>4 tasks<\/strong> <span class="rb-count rb-count-done">2 done<\/span> · <span class="rb-count rb-count-running">1 running<\/span> · <span class="rb-count rb-count-queued">1 queued<\/span>/);
+});
+
+test('the Runs view answers a click on the lanes toggle with a new history entry', async () => {
+  const { view, ctx, changes } = await renderedRuns('?view=runs&mode=triage');
+  view.actions['run-lanes']({ dataset: { lanes: 'resource' } }, ctx);
+  assert.deepEqual(changes, [['set', { lanes: 'resource' }, { push: true }]]);
+});
+
+test('Runs opens Plan in project scope when no run is active', async () => {
+  const { data, calls } = await renderedRuns('?view=runs', { list: CLOSED_LIST });
+  assert.equal(data.state.mode, 'plan');
+  assert.equal(data.state.scope, 'project');
+  assert.ok(!calls.some(call => call[0] === 'agents'));
+});
+
+test('Runs shows how runs appear when the task ledger has none', async () => {
+  const { markup, calls } = await renderedRuns('?view=runs', { list: EMPTY_LIST });
+  assert.match(markup, /No task-ledger run yet\./);
+  assert.doesNotMatch(markup, /data-action="run-mode"/);
+  assert.ok(!calls.some(call => call[0] === 'runBoard'));
+});
+
+test('the run picker groups runs by workspace with headlines, a workspace total and the ideas before build', async () => {
+  const { markup } = await renderedRuns('?view=runs&run=solo-x');
+  const order = [...markup.matchAll(/data-run="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(order, ['alpha', 'beta', 'old', 'solo-x']);
+  assert.match(markup, /<h2>multi-herdr <small class="meta" data-tip="Live orchestrator of this workspace">● orchestrator<\/small><\/h2><p class="rb-ws-total"><strong>Workspace total<\/strong> <span>workspace total text<\/span><\/p>/);
+  assert.match(markup, /data-run="alpha" aria-pressed="false">[\s\S]*?<span class="rb-run-headline">62 % done by work time/);
+  assert.match(markup, /<summary id="rb-ideas" data-action="run-ideas">Ideas before build \(no run yet\) · 1<\/summary>[\s\S]*next-idea[\s\S]*brief · \[spec\][\s\S]*not estimated/);
+});
+
+const closedDetails = () => ({ open: false });
+
+test('the ideas before build group stays open after a repaint', async () => {
+  const { view, ctx, data } = await renderedRuns('?view=runs');
+  view.actions['run-ideas']({ closest: closedDetails }, ctx);
+  assert.match(view.render(data, ctx), /<details class="rb-ideas" open>/);
+});
+
+test('the stored Map choice opens the Map tab and the URL board overrides it', async () => {
+  const stored = { 'horch.telemetry.runBoard.view': 'map' };
+  const fromStorage = await renderedRuns('?view=runs', { stored });
+  assert.equal(fromStorage.data.state.board, 'map');
+  assert.deepEqual(fromStorage.calls.find(call => call[0] === 'runMap').slice(0, 3), ['runMap', 'alpha', { scope: 'run', as_of: '' }]);
+  const fromUrl = await renderedRuns('?view=runs&board=verdict', { stored });
+  assert.equal(fromUrl.data.state.board, 'verdict');
+  assert.ok(!fromUrl.calls.some(call => call[0] === 'runMap'));
+});
+
+test('a mode, tab and run click change the URL state and the tab click is remembered', async () => {
+  const { view, ctx, changes } = await renderedRuns('?view=runs');
+  view.actions['run-mode']({ dataset: { mode: 'triage' } }, ctx);
+  view.actions['run-tab']({ dataset: { board: 'map' } }, ctx);
+  view.actions['run-pick']({ dataset: { run: 'old' } }, ctx);
+  assert.deepEqual(changes, [['set', { mode: 'triage', dive: [] }, { push: true }], ['set', { board: 'map' }, { push: true }], ['open', { run: 'old' }]]);
+  assert.equal(ctx.storage.getItem('horch.telemetry.runBoard.view'), 'map');
+});
+
+test('a deep dive in the URL shows the breadcrumb bar with a Back button', async () => {
+  const { markup } = await renderedRuns('?view=runs&run=alpha&mode=checkin&dive=task:T-3');
+  assert.match(markup, /<button data-action="run-back">← Back<\/button>/);
+  assert.match(markup, /aria-current="page">T-3</);
+});
+
+test('run picker text from the server is escaped', async () => {
+  const hostile = { ...RUN_LIST, workspaces: [{ ...RUN_LIST.workspaces[1], label: '<img src=x>', runs: [listRun('<b>', 'done', { title: '<script>' })] }] };
+  const { markup } = await renderedRuns('?view=runs', { list: hostile });
+  assert.doesNotMatch(markup, /<img|<script|<b>/);
+});
+
+test('the run board formats durations as seconds, minutes and hours', async () => {
+  const { fmtSeconds, fmtHours, fmtWorkerHours } = await import('../ui/views/runs/format.js');
+  assert.deepEqual([fmtSeconds(42), fmtSeconds(27 * MINUTE / 1000), fmtSeconds(7800), fmtSeconds(7200), fmtSeconds(Number.NaN)], ['42 s', '27 m', '2 h 10', '2 h', '—']);
+  assert.deepEqual([fmtSeconds(59.9), fmtSeconds(119), fmtSeconds(3659)], ['59 s', '1 m', '1 h'], 'floors like the server formatter');
+  assert.equal(fmtHours(9 * 3600), '9.0 h');
+  assert.equal(fmtWorkerHours(5400), '1.5 worker-h');
+});
+
+const bold = value => `<b>${value}</b>`;
+
+test('a fact that is not recorded yet shows its reason in the tooltip', async () => {
+  const { renderFact } = await import('../ui/views/runs/format.js');
+  assert.equal(renderFact({ recorded: true, value: 3 }, bold), '<b>3</b>');
+  assert.match(renderFact({ recorded: false, reason: 'no <Estimate>' }, String), /data-tip="no &lt;Estimate&gt;"[^>]*>not recorded yet</);
+});
+
+test('a Jump button appears only for a reachable pane of a live agent', async () => {
+  const { jumpButton } = await import('../ui/views/runs/format.js');
+  const agents = [{ record_id: 'r1', pane_id: 'w1:p1', reachable: true }, { record_id: 'r2', pane_id: 'w1:p2', reachable: false }];
+  assert.match(jumpButton('r1', agents), /data-action="run-jump" data-record="r1"[^>]*>Jump w1:p1</);
+  assert.match(jumpButton('r2', agents), /Pane w1:p2 is not open/);
+  assert.match(jumpButton('r3', agents), /No live pane/);
+});
+
+test('a deep dive link pushes its entry and its address carries the whole stack', async () => {
+  const { diveButton, diveHref } = await import('../ui/views/runs/format.js');
+  assert.equal(diveButton('file:<a>.md', '<a>.md'), '<button class="rb-link" data-action="run-dive" data-dive="file:&lt;a&gt;.md">&lt;a&gt;.md</button>');
+  assert.equal(diveHref('run-board', 'plan', ['chain:0', 'task:T-9']), '?view=runs&run=run-board&mode=plan&dive=chain%3A0&dive=task%3AT-9');
+});
+
+test('the Copy button carries the exact command and names it for a screen reader', async () => {
+  const { copyButton } = await import('../ui/views/runs/format.js');
+  assert.equal(copyButton('horch ledger show T-9'), '<button class="rb-small" data-action="run-copy" data-copy="horch ledger show T-9" aria-label="Copy horch ledger show T-9">Copy</button>');
+});
+
+test('each blameless unblocker gets its own pill and an unknown one gets the neutral pill', async () => {
+  const { unblockerPill } = await import('../ui/views/runs/format.js');
+  assert.equal(unblockerPill('capacity or orchestrator'), '<span class="rb-who rb-who-capacity-or-orchestrator">capacity or orchestrator</span>');
+  assert.equal(unblockerPill('<x>'), '<span class="rb-who rb-who-unknown">&lt;x&gt;</span>');
+});
+
+test('the from past runs and not estimated badges say what they mean', async () => {
+  const { fromPastRuns, notEstimated } = await import('../ui/views/runs/format.js');
+  assert.match(fromPastRuns(), /class="rb-pill rb-pill-past"[^>]*>from past runs</);
+  assert.equal(notEstimated(), '<span class="rb-pill rb-pill-dim">not estimated</span>');
+});
+
+test('the Jump and Copy actions show the ADR 0210 toast and the copied command', async () => {
+  const { formatActions } = await import('../ui/views/runs/format.js');
+  const toasts = [];
+  const ctx = { toast: text => toasts.push(text), api: { focus: async () => ({ pane_id: 'w1:p1' }) }, copy: async () => undefined };
+  await formatActions['run-jump']({ dataset: { record: 'r1' } }, ctx);
+  await formatActions['run-copy']({ dataset: { copy: 'horch ledger show T-1' } }, ctx);
+  assert.deepEqual(toasts, ['Herdr focused pane w1:p1. Switch to your terminal window.', 'Copied: horch ledger show T-1']);
 });

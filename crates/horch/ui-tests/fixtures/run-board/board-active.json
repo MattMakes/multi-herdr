@@ -1,0 +1,1460 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T15:30:00Z",
+  "as_of": null,
+  "scope": "run",
+  "run": {
+    "run_id": "run-id-run-board-demo",
+    "slug": "run-board-demo",
+    "title": null,
+    "status": "active",
+    "branch": "fleet/run-board-demo",
+    "workspace_id": "ws-demo",
+    "started_at": "2026-12-01T10:00:00Z",
+    "ended_at": null
+  },
+  "headline": {
+    "text": "86 % done by work time (6/8 tasks) · 2 tasks left, about 40 m of worker time · lands in at least 30 m to 50 m · waits on you: 2",
+    "done_by_work_time": {
+      "text": "86 % done by work time (6/8 tasks)",
+      "target": "checkin-card-3",
+      "status": "known",
+      "pct": 86,
+      "done_tasks": 6,
+      "total_tasks": 8,
+      "done_work_s": 14400
+    },
+    "left": {
+      "text": "2 tasks left, about 40 m of worker time",
+      "target": "checkin-card-3",
+      "status": "known",
+      "open_tasks": 2,
+      "thin_open_count": 0,
+      "rough_open_count": 0,
+      "open_p50_s": 2400
+    },
+    "lands_in": {
+      "text": "lands in at least 30 m to 50 m",
+      "target": "checkin-time-to-land",
+      "total": {
+        "status": "at_least",
+        "low_s": 1800,
+        "high_s": 3000,
+        "missing": [
+          "run gate",
+          "close wait",
+          "expected waiting"
+        ]
+      }
+    },
+    "waits_on_you": {
+      "text": "waits on you: 2",
+      "target": "checkin-card-1",
+      "recorded_count": 2,
+      "has_unrecorded_sources": true,
+      "unrecorded_sources": [
+        "gates"
+      ]
+    }
+  },
+  "time_to_land": {
+    "target": "run_closed",
+    "task_work": {
+      "recorded": true,
+      "value": {
+        "status": "range",
+        "p25": 1800,
+        "p50": 2400,
+        "p75": 3000
+      }
+    },
+    "finish_tail": {
+      "total": {
+        "recorded": true,
+        "value": {
+          "status": "no_estimate",
+          "reason": "no estimate for run gate, close wait"
+        }
+      },
+      "run_gate": {
+        "recorded": true,
+        "value": {
+          "status": "no_estimate",
+          "reason": "0 of 3 past runs"
+        }
+      },
+      "ci": {
+        "recorded": true,
+        "value": {
+          "status": "not_applicable"
+        }
+      },
+      "merge_wait": {
+        "recorded": true,
+        "value": {
+          "status": "no_estimate",
+          "reason": "0 of 3 past runs"
+        }
+      }
+    },
+    "expected_waiting": {
+      "recorded": true,
+      "value": {
+        "live_workers": 1,
+        "capacity_queue": [
+          0,
+          0,
+          0
+        ],
+        "historical_wait": null,
+        "past_runs": 2,
+        "recorded_runs": 1,
+        "wait_reasons_recorded": false,
+        "source_label": "from past runs and recorded waits",
+        "estimate": {
+          "status": "no_estimate",
+          "reason": "fewer than 3 past runs for waiting history"
+        }
+      }
+    },
+    "total": {
+      "status": "at_least",
+      "low_s": 1800,
+      "high_s": 3000,
+      "missing": [
+        "run gate",
+        "close wait",
+        "expected waiting"
+      ]
+    },
+    "text": {
+      "task_work": "30 m to 50 m",
+      "finish_tail": "no estimate",
+      "run_gate": "no estimate",
+      "ci": "not applicable",
+      "merge_wait": "no estimate",
+      "expected_waiting": "no estimate",
+      "total": "at least 30 m to 50 m"
+    }
+  },
+  "stage_line": {
+    "current": "build",
+    "stages": [
+      {
+        "name": "brief",
+        "state": "not_found"
+      },
+      {
+        "name": "spec",
+        "state": "not_found"
+      },
+      {
+        "name": "tickets",
+        "state": "present"
+      },
+      {
+        "name": "build",
+        "state": "active"
+      },
+      {
+        "name": "PR",
+        "state": "not_applicable"
+      },
+      {
+        "name": "closed",
+        "state": "pending"
+      }
+    ],
+    "is_pre_build": false
+  },
+  "time_in_state": {
+    "recorded": true,
+    "value": [
+      {
+        "state": "working",
+        "label": "working",
+        "duration_s": 19200,
+        "text": "5 h 20"
+      },
+      {
+        "state": "waiting_on_capacity",
+        "label": "waiting for a worker",
+        "duration_s": 600,
+        "text": "10 m"
+      }
+    ]
+  },
+  "plan_folder": {
+    "recorded": false,
+    "reason": "no plan folder found for run `run-board-demo`"
+  },
+  "milestones": [
+    {
+      "at": "2026-12-01T10:00:00Z",
+      "label": "queued 9 tasks"
+    },
+    {
+      "at": "2026-12-01T10:00:00Z",
+      "label": "run created"
+    },
+    {
+      "at": "2026-12-01T10:30:00Z",
+      "label": "wave 1 landed"
+    },
+    {
+      "at": "2026-12-01T13:10:00Z",
+      "label": "wave 2 landed"
+    }
+  ],
+  "milestones_not_recorded": [
+    "brief confirmed",
+    "spec approved",
+    "PR merged",
+    "MAP.md milestones"
+  ],
+  "batches": [
+    {
+      "index": 0,
+      "label": "queued together · 12-01 10:00",
+      "burst": true,
+      "tasks": [
+        "00000002-0000-4000-8000-000000000001",
+        "00000002-0000-4000-8000-000000000003",
+        "00000002-0000-4000-8000-000000000004",
+        "00000002-0000-4000-8000-000000000005",
+        "00000002-0000-4000-8000-000000000006",
+        "00000002-0000-4000-8000-000000000007",
+        "00000002-0000-4000-8000-000000000008",
+        "00000002-0000-4000-8000-000000000009",
+        "00000002-0000-4000-8000-000000000010"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "G1",
+      "title_pattern": "Write skill alpha +2",
+      "persona": "rust-developer",
+      "blocked_by": [
+        "00000002-0000-4000-8000-000000000001"
+      ],
+      "column": "W2",
+      "tasks": [
+        "00000002-0000-4000-8000-000000000003",
+        "00000002-0000-4000-8000-000000000004",
+        "00000002-0000-4000-8000-000000000005"
+      ],
+      "members": [
+        {
+          "state": "done",
+          "wait_s": 2400,
+          "work_s": 3000
+        },
+        {
+          "state": "done",
+          "wait_s": 5400,
+          "work_s": 3000
+        },
+        {
+          "state": "done",
+          "wait_s": 8400,
+          "work_s": 3000
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "00000002-0000-4000-8000-000000000001",
+      "label": "T-1",
+      "seq": 1,
+      "title": "Write the contract",
+      "kind": "work",
+      "state": "done",
+      "persona": "rust-developer",
+      "wave": 1,
+      "batch": 0,
+      "column": "W1",
+      "reviews": [
+        "00000002-0000-4000-8000-000000000002"
+      ],
+      "review_labels": [
+        "T-2"
+      ],
+      "blocked_by": [],
+      "own": [
+        "src/contract.rs"
+      ],
+      "attempts": 1
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000003",
+      "label": "T-3",
+      "seq": 3,
+      "title": "Write skill alpha",
+      "kind": "work",
+      "state": "done",
+      "persona": "rust-developer",
+      "wave": 2,
+      "batch": 0,
+      "column": "W2",
+      "group": "G1",
+      "reviews": [],
+      "review_labels": [],
+      "blocked_by": [
+        "00000002-0000-4000-8000-000000000001"
+      ],
+      "own": [
+        "src/skills.rs"
+      ],
+      "attempts": 1
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000004",
+      "label": "T-4",
+      "seq": 4,
+      "title": "Write skill beta",
+      "kind": "work",
+      "state": "done",
+      "persona": "rust-developer",
+      "wave": 2,
+      "batch": 0,
+      "column": "W2",
+      "group": "G1",
+      "reviews": [],
+      "review_labels": [],
+      "blocked_by": [
+        "00000002-0000-4000-8000-000000000001"
+      ],
+      "own": [
+        "src/skills.rs"
+      ],
+      "attempts": 1
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000005",
+      "label": "T-5",
+      "seq": 5,
+      "title": "Write skill gamma",
+      "kind": "work",
+      "state": "done",
+      "persona": "rust-developer",
+      "wave": 2,
+      "batch": 0,
+      "column": "W2",
+      "group": "G1",
+      "reviews": [],
+      "review_labels": [],
+      "blocked_by": [
+        "00000002-0000-4000-8000-000000000001"
+      ],
+      "own": [
+        "src/skills.rs"
+      ],
+      "attempts": 1
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000006",
+      "label": "T-6",
+      "seq": 6,
+      "title": "Wire the CLI",
+      "kind": "work",
+      "state": "done",
+      "persona": "rust-developer",
+      "wave": 3,
+      "batch": 0,
+      "column": "W3",
+      "reviews": [],
+      "review_labels": [],
+      "blocked_by": [],
+      "own": [
+        "src/core.rs"
+      ],
+      "attempts": 1
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000007",
+      "label": "T-7",
+      "seq": 7,
+      "title": "Wire the server",
+      "kind": "work",
+      "state": "done",
+      "persona": "rust-developer",
+      "wave": 3,
+      "batch": 0,
+      "column": "W3",
+      "reviews": [],
+      "review_labels": [],
+      "blocked_by": [
+        "00000002-0000-4000-8000-000000000006"
+      ],
+      "own": [
+        "src/core.rs"
+      ],
+      "attempts": 1
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000008",
+      "label": "T-8",
+      "seq": 8,
+      "title": "Wire the page",
+      "kind": "work",
+      "state": "running",
+      "persona": "rust-developer",
+      "wave": 3,
+      "batch": 0,
+      "column": "W3",
+      "reviews": [],
+      "review_labels": [],
+      "blocked_by": [
+        "00000002-0000-4000-8000-000000000007"
+      ],
+      "own": [
+        "src/core.rs"
+      ],
+      "attempts": 2,
+      "record_id": "rec-00000002-0000-4000-8000-000000000008-2"
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000009",
+      "label": "T-9",
+      "seq": 9,
+      "title": "Ship the docs",
+      "kind": "work",
+      "state": "held",
+      "held_kind": "operator_hold",
+      "persona": "rust-developer",
+      "wave": 4,
+      "batch": 0,
+      "column": "W4",
+      "reviews": [],
+      "review_labels": [],
+      "blocked_by": [],
+      "own": [
+        "docs/"
+      ],
+      "attempts": 0
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000010",
+      "label": "T-10",
+      "seq": 10,
+      "title": "Drop the old parser",
+      "kind": "work",
+      "state": "cancelled",
+      "persona": "rust-developer",
+      "wave": 4,
+      "batch": 0,
+      "column": "W4",
+      "reviews": [],
+      "review_labels": [],
+      "blocked_by": [],
+      "own": [],
+      "attempts": 0
+    }
+  ],
+  "run_files": {
+    "recorded": true,
+    "value": []
+  },
+  "auto_spawns": {
+    "recorded": true,
+    "value": []
+  },
+  "auto_merge": {
+    "recorded": true,
+    "value": "off"
+  },
+  "pr_merge_state": {
+    "recorded": true,
+    "value": {
+      "state": "open",
+      "merged_at": {
+        "recorded": false,
+        "reason": "the run is not closed"
+      }
+    }
+  },
+  "verdicts": {
+    "checkin": {
+      "needs_you": {
+        "held": [
+          {
+            "id": "00000002-0000-4000-8000-000000000009",
+            "label": "T-9",
+            "seq": 9,
+            "title": "Ship the docs",
+            "held_kind": "operator_hold",
+            "reason": "operator: wait for the release notes",
+            "age_s": 19800
+          }
+        ],
+        "open_operator_questions": {
+          "recorded": true,
+          "value": [
+            {
+              "text": "T-8: QUESTION: operator: may I drop the old page?",
+              "age_s": 900,
+              "age_text": "15 m"
+            }
+          ]
+        },
+        "operator_gates": {
+          "recorded": false,
+          "reason": "a gate is recorded only while no worker works"
+        }
+      },
+      "stuck": {
+        "rows": [
+          {
+            "kind": "still",
+            "unblocker": "orchestrator",
+            "text": "T-8: no progress for 15 m",
+            "tasks": [
+              "00000002-0000-4000-8000-000000000008"
+            ],
+            "path": "",
+            "holders": [],
+            "age_s": 900
+          }
+        ],
+        "more_rows": 0,
+        "more_tasks": 0
+      },
+      "counts": {
+        "done": 6,
+        "running": 1,
+        "landing": 0,
+        "queued": 0,
+        "held": 1
+      },
+      "time_left": {
+        "status": "range",
+        "p25": 1800,
+        "p50": 2400,
+        "p75": 3000,
+        "chain_length": 1,
+        "tasks": [
+          "00000002-0000-4000-8000-000000000009"
+        ],
+        "thin_count": 0,
+        "rough_count": 0,
+        "caveat": "assumes a free worker for every ready task"
+      },
+      "next_milestone": "wave 3 landed · 2 of 3 done",
+      "actual_against_estimate": {
+        "recorded": false,
+        "reason": "no Estimate line in tickets"
+      },
+      "who_works": [
+        {
+          "id": "00000002-0000-4000-8000-000000000008",
+          "label": "T-8",
+          "title": "Wire the page",
+          "state": "running",
+          "role": "rust-developer-2",
+          "record_id": "rec-00000002-0000-4000-8000-000000000008-2",
+          "worktree": null,
+          "worktree_group": "ui",
+          "group_worker_count": 1,
+          "note": "the page renders the board",
+          "note_age_s": 1200,
+          "command": "horch ledger show T-8"
+        }
+      ],
+      "flow_strip": {
+        "batches": [
+          {
+            "index": 0,
+            "label": "queued together · 12-01 10:00",
+            "columns": [
+              {
+                "label": "W1",
+                "tasks": [
+                  "00000002-0000-4000-8000-000000000001"
+                ],
+                "done": 1
+              },
+              {
+                "label": "W2",
+                "tasks": [
+                  "00000002-0000-4000-8000-000000000003",
+                  "00000002-0000-4000-8000-000000000004",
+                  "00000002-0000-4000-8000-000000000005"
+                ],
+                "done": 3
+              },
+              {
+                "label": "W3",
+                "tasks": [
+                  "00000002-0000-4000-8000-000000000006",
+                  "00000002-0000-4000-8000-000000000007",
+                  "00000002-0000-4000-8000-000000000008"
+                ],
+                "done": 2
+              },
+              {
+                "label": "W4",
+                "tasks": [
+                  "00000002-0000-4000-8000-000000000009",
+                  "00000002-0000-4000-8000-000000000010"
+                ],
+                "done": 0
+              }
+            ]
+          }
+        ],
+        "milestones": [
+          {
+            "at": "2026-12-01T10:00:00Z",
+            "label": "queued 9 tasks"
+          },
+          {
+            "at": "2026-12-01T10:00:00Z",
+            "label": "run created"
+          },
+          {
+            "at": "2026-12-01T10:30:00Z",
+            "label": "wave 1 landed"
+          },
+          {
+            "at": "2026-12-01T13:10:00Z",
+            "label": "wave 2 landed"
+          }
+        ],
+        "as_of": "2026-12-01T15:30:00Z"
+      }
+    },
+    "triage": {
+      "hours_by_state": {
+        "source": "recorded",
+        "window_s": 19800,
+        "states": {
+          "cause_not_recorded": {
+            "recorded": true,
+            "value": 0
+          },
+          "finished_but_not_closed": {
+            "recorded": true,
+            "value": 0
+          },
+          "waiting_on_capacity": {
+            "recorded": true,
+            "value": 600
+          },
+          "waiting_on_dependency": {
+            "recorded": true,
+            "value": 0
+          },
+          "waiting_on_operator": {
+            "recorded": true,
+            "value": 0
+          },
+          "waiting_on_orchestrator": {
+            "recorded": true,
+            "value": 0
+          },
+          "working": {
+            "recorded": true,
+            "value": 19200
+          }
+        }
+      },
+      "waits_by_reason": {
+        "recorded": true,
+        "value": {
+          "since": "2026-12-01T10:00:00Z",
+          "rows": [
+            {
+              "reason": "hold",
+              "label": "a hold",
+              "wait_s": 19800,
+              "text": "5 h 30",
+              "tasks": 1,
+              "worst": "T-9"
+            },
+            {
+              "reason": "dependency",
+              "label": "a task it depends on",
+              "wait_s": 15000,
+              "text": "4 h 10",
+              "tasks": 1,
+              "worst": "T-8"
+            },
+            {
+              "reason": "question",
+              "label": "an answer to a question",
+              "wait_s": 1500,
+              "text": "25 m",
+              "tasks": 1,
+              "worst": "T-8"
+            },
+            {
+              "reason": "no_worker",
+              "label": "a worker",
+              "wait_s": 600,
+              "text": "10 m",
+              "tasks": 1,
+              "worst": "T-8"
+            }
+          ]
+        }
+      },
+      "problems": [
+        {
+          "kind": "blocked_by",
+          "unit": "task-h",
+          "duration_s": 34800,
+          "evidence": "5 tasks, worst T-8 at 4 h 20",
+          "preventable_by": [
+            "dependency"
+          ],
+          "link": "chain:longest"
+        },
+        {
+          "kind": "ready_no_worker",
+          "unit": "task-h",
+          "duration_s": 33600,
+          "evidence": "5 tasks, worst T-9 at 5 h 30",
+          "preventable_by": [
+            "orchestrator"
+          ],
+          "link": "task:T-9"
+        },
+        {
+          "kind": "false_waits",
+          "unit": "task-h",
+          "duration_s": 9000,
+          "evidence": "2 tasks, worst T-5 at 1 h 40",
+          "preventable_by": [
+            "dependency",
+            "ticket-writer"
+          ],
+          "link": "file:src/skills.rs"
+        },
+        {
+          "kind": "dead_workers",
+          "unit": "worker-h",
+          "duration_s": 2400,
+          "evidence": "1 task lost a worker, worst T-8 at 40 m",
+          "preventable_by": [
+            "orchestrator",
+            "capacity"
+          ],
+          "link": "task:T-8"
+        }
+      ],
+      "went_well": {
+        "one_attempt": {
+          "count": 6,
+          "total": 6,
+          "percent": 100
+        },
+        "no_failed_step": {
+          "count": 6,
+          "total": 6,
+          "percent": 100
+        },
+        "parallel_waves": {
+          "full": 0,
+          "total": 2,
+          "widest": null
+        },
+        "best_clean_fanout": {
+          "group": "G1",
+          "members": 3
+        },
+        "on_or_under_estimate": {
+          "recorded": false,
+          "reason": "no Estimate line in tickets"
+        },
+        "worktrees_used": 6,
+        "workers_per_worktree": 1.0
+      },
+      "how_tasks_ended": {
+        "total": 6,
+        "not_done": 0,
+        "gotcha": 0,
+        "check_first_pass": 0,
+        "checked": 0,
+        "rows": [
+          {
+            "task": "T-1",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
+            "not_done": null,
+            "gotcha": null,
+            "check_first_pass": null
+          },
+          {
+            "task": "T-3",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
+            "not_done": null,
+            "gotcha": null,
+            "check_first_pass": null
+          },
+          {
+            "task": "T-4",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
+            "not_done": null,
+            "gotcha": null,
+            "check_first_pass": null
+          },
+          {
+            "task": "T-5",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
+            "not_done": null,
+            "gotcha": null,
+            "check_first_pass": null
+          },
+          {
+            "task": "T-6",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
+            "not_done": null,
+            "gotcha": null,
+            "check_first_pass": null
+          },
+          {
+            "task": "T-7",
+            "summary_preview": "DONE: the work landed. Gotchas: none.",
+            "not_done": null,
+            "gotcha": null,
+            "check_first_pass": null
+          }
+        ]
+      },
+      "lanes": {
+        "window": {
+          "start": "2026-12-01T10:00:00Z",
+          "end": "2026-12-01T15:30:00Z",
+          "duration_s": 19800
+        },
+        "lanes": [
+          {
+            "resource": "src/skills.rs",
+            "wait_s": 9000,
+            "items": [
+              {
+                "id": "G1",
+                "label": "G1 x3",
+                "link": "group:G1",
+                "count": 3,
+                "folded_waits": 6,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T10:30:00Z",
+                    "duration_s": 1800
+                  },
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:30:00Z",
+                    "end": "2026-12-01T10:40:00Z",
+                    "duration_s": 600
+                  },
+                  {
+                    "kind": "own_overlap",
+                    "start": "2026-12-01T10:40:00Z",
+                    "end": "2026-12-01T12:20:00Z",
+                    "duration_s": 6000
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T10:40:00Z",
+                  "end": "2026-12-01T13:10:00Z",
+                  "duration_s": 9000
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000001",
+                "label": "T-1",
+                "link": "task:T-1",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [],
+                "work": {
+                  "start": "2026-12-01T10:00:00Z",
+                  "end": "2026-12-01T10:30:00Z",
+                  "duration_s": 1800
+                },
+                "landing": null
+              },
+              {
+                "id": "00000002-0000-4000-8000-000000000006",
+                "label": "T-6",
+                "link": "task:T-6",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T13:20:00Z",
+                    "duration_s": 12000
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T13:20:00Z",
+                  "end": "2026-12-01T13:50:00Z",
+                  "duration_s": 1800
+                },
+                "landing": null
+              },
+              {
+                "id": "00000002-0000-4000-8000-000000000007",
+                "label": "T-7",
+                "link": "task:T-7",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T13:50:00Z",
+                    "duration_s": 13800
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T13:50:00Z",
+                  "end": "2026-12-01T14:20:00Z",
+                  "duration_s": 1800
+                },
+                "landing": null
+              },
+              {
+                "id": "00000002-0000-4000-8000-000000000008",
+                "label": "T-8",
+                "link": "task:T-8",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T14:20:00Z",
+                    "duration_s": 15600
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T14:20:00Z",
+                  "end": "2026-12-01T15:30:00Z",
+                  "duration_s": 4200
+                },
+                "landing": null
+              },
+              {
+                "id": "00000002-0000-4000-8000-000000000009",
+                "label": "T-9",
+                "link": "task:T-9",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T15:30:00Z",
+                    "duration_s": 19800
+                  }
+                ],
+                "work": null,
+                "landing": null
+              },
+              {
+                "id": "00000002-0000-4000-8000-000000000010",
+                "label": "T-10",
+                "link": "task:T-10",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [],
+                "work": null,
+                "landing": null
+              }
+            ]
+          }
+        ],
+        "lanes_by_worktree": [
+          {
+            "label": "T-1 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000001",
+                "label": "T-1",
+                "link": "task:T-1",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [],
+                "work": {
+                  "start": "2026-12-01T10:00:00Z",
+                  "end": "2026-12-01T10:30:00Z",
+                  "duration_s": 1800
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "T-3 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000003",
+                "label": "T-3",
+                "link": "task:T-3",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T10:30:00Z",
+                    "duration_s": 1800
+                  },
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:30:00Z",
+                    "end": "2026-12-01T10:40:00Z",
+                    "duration_s": 600
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T10:40:00Z",
+                  "end": "2026-12-01T11:30:00Z",
+                  "duration_s": 3000
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "T-4 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000004",
+                "label": "T-4",
+                "link": "task:T-4",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T10:30:00Z",
+                    "duration_s": 1800
+                  },
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:30:00Z",
+                    "end": "2026-12-01T10:40:00Z",
+                    "duration_s": 600
+                  },
+                  {
+                    "kind": "own_overlap",
+                    "start": "2026-12-01T10:40:00Z",
+                    "end": "2026-12-01T11:30:00Z",
+                    "duration_s": 3000
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T11:30:00Z",
+                  "end": "2026-12-01T12:20:00Z",
+                  "duration_s": 3000
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "T-5 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000005",
+                "label": "T-5",
+                "link": "task:T-5",
+                "count": 1,
+                "folded_waits": 1,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T10:30:00Z",
+                    "duration_s": 1800
+                  },
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:30:00Z",
+                    "end": "2026-12-01T10:40:00Z",
+                    "duration_s": 600
+                  },
+                  {
+                    "kind": "own_overlap",
+                    "start": "2026-12-01T10:40:00Z",
+                    "end": "2026-12-01T12:20:00Z",
+                    "duration_s": 6000
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T12:20:00Z",
+                  "end": "2026-12-01T13:10:00Z",
+                  "duration_s": 3000
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "T-6 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000006",
+                "label": "T-6",
+                "link": "task:T-6",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T13:20:00Z",
+                    "duration_s": 12000
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T13:20:00Z",
+                  "end": "2026-12-01T13:50:00Z",
+                  "duration_s": 1800
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "T-7 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000007",
+                "label": "T-7",
+                "link": "task:T-7",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T13:50:00Z",
+                    "duration_s": 13800
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T13:50:00Z",
+                  "end": "2026-12-01T14:20:00Z",
+                  "duration_s": 1800
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "G-ui (2 tasks, 1 land)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000008",
+                "label": "T-8",
+                "link": "task:T-8",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T14:20:00Z",
+                    "duration_s": 15600
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T14:20:00Z",
+                  "end": "2026-12-01T15:30:00Z",
+                  "duration_s": 4200
+                },
+                "landing": null
+              },
+              {
+                "id": "00000002-0000-4000-8000-000000000009",
+                "label": "T-9",
+                "link": "task:T-9",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T15:30:00Z",
+                    "duration_s": 19800
+                  }
+                ],
+                "work": null,
+                "landing": null
+              }
+            ]
+          }
+        ],
+        "worktree_lanes_hidden": 0,
+        "default_lanes_mode": "worktree",
+        "idle_gaps": [],
+        "milestones": [
+          {
+            "at": "2026-12-01T10:00:00Z",
+            "label": "queued 9 tasks"
+          },
+          {
+            "at": "2026-12-01T10:00:00Z",
+            "label": "run created"
+          },
+          {
+            "at": "2026-12-01T10:30:00Z",
+            "label": "wave 1 landed"
+          },
+          {
+            "at": "2026-12-01T13:10:00Z",
+            "label": "wave 2 landed"
+          }
+        ],
+        "longest_chain": [
+          "00000002-0000-4000-8000-000000000006",
+          "00000002-0000-4000-8000-000000000007",
+          "00000002-0000-4000-8000-000000000008"
+        ]
+      }
+    },
+    "plan": {
+      "verdict": {
+        "text": "1 resource and 0 exclusive or shared-checkout tasks caused 2 h 30 of false waiting in this run."
+      },
+      "project_runs": 2,
+      "false_wait_s": 9000,
+      "resources_total": 2,
+      "resources": [
+        {
+          "path": "src/skills.rs",
+          "synthetic": false,
+          "folder": false,
+          "wait_s": 9000,
+          "tasks": [
+            "00000002-0000-4000-8000-000000000003",
+            "00000002-0000-4000-8000-000000000004",
+            "00000002-0000-4000-8000-000000000005"
+          ],
+          "flow_items": 1,
+          "overlap_pairs": 3,
+          "runs": [
+            "run-board-demo"
+          ],
+          "causes": [
+            {
+              "tag": "shared_edit",
+              "evidence": "1 owner"
+            }
+          ],
+          "remedy": "Split the file, or run 1 task first.",
+          "break_down_first": false
+        },
+        {
+          "path": "src/core.rs",
+          "synthetic": false,
+          "folder": false,
+          "wait_s": 0,
+          "tasks": [
+            "00000002-0000-4000-8000-000000000006",
+            "00000002-0000-4000-8000-000000000007",
+            "00000002-0000-4000-8000-000000000008"
+          ],
+          "flow_items": 3,
+          "overlap_pairs": 0,
+          "runs": [
+            "run-board-demo"
+          ],
+          "causes": [
+            {
+              "tag": "serial_chain",
+              "evidence": "3 owners; shared on a link of a chain of 3 or more tasks"
+            }
+          ],
+          "remedy": "Break it down first, or put a contract in front of it, before the tasks that need it.",
+          "break_down_first": true,
+          "god_file": {
+            "current_owners": 3,
+            "chain_len": 3,
+            "sole_chain_len": 3,
+            "ledger": {
+              "window_runs": 2,
+              "past_owners": 3,
+              "past_runs": 1,
+              "past_waits": 2,
+              "past_conflicts": 1
+            },
+            "git": {
+              "git_task_branches": 0,
+              "git_runs": 0,
+              "lines_added": 0,
+              "lines_deleted": 0,
+              "git_net_growth_lines": 0,
+              "exists_at_head": false,
+              "current_lines": null
+            },
+            "git_source": {
+              "status": "not_a_git_repo"
+            }
+          }
+        }
+      ],
+      "chains": [
+        {
+          "id": "chain:0",
+          "items": [
+            "T-6",
+            "T-7",
+            "T-8"
+          ],
+          "links": [
+            {
+              "from": "T-6",
+              "to": "T-7",
+              "shared_paths": [
+                "src/core.rs"
+              ],
+              "wait_s": 13800
+            },
+            {
+              "from": "T-7",
+              "to": "T-8",
+              "shared_paths": [
+                "src/core.rs"
+              ],
+              "wait_s": 15600
+            }
+          ],
+          "shared_paths": [
+            "src/core.rs"
+          ],
+          "cost_s": 29400
+        }
+      ],
+      "plain_chains": 0,
+      "longest_chain": [
+        "00000002-0000-4000-8000-000000000006",
+        "00000002-0000-4000-8000-000000000007",
+        "00000002-0000-4000-8000-000000000008"
+      ],
+      "treemap": [
+        {
+          "key": "src/",
+          "weight": 7,
+          "area": 2.6457513110645907,
+          "boxes": [
+            {
+              "path": "src/skills.rs",
+              "label": "skills.rs",
+              "kind": "resource",
+              "weight": 3,
+              "area": 1.7320508075688772,
+              "wait_s": 9000,
+              "members": 1,
+              "break_down_first": false,
+              "mix": {
+                "done": 3
+              },
+              "friction_share": 0.0
+            },
+            {
+              "path": "src/core.rs",
+              "label": "core.rs",
+              "kind": "resource",
+              "weight": 3,
+              "area": 1.7320508075688772,
+              "wait_s": 0,
+              "members": 1,
+              "break_down_first": true,
+              "mix": {
+                "running": 1,
+                "done": 2
+              },
+              "friction_share": 0.3333333333333333
+            },
+            {
+              "path": "src/contract.rs",
+              "label": "contract.rs",
+              "kind": "resource",
+              "weight": 1,
+              "area": 1.0,
+              "wait_s": 0,
+              "members": 1,
+              "break_down_first": false,
+              "mix": {
+                "done": 1
+              },
+              "friction_share": 0.0
+            }
+          ],
+          "folded": {
+            "weight": 6.0,
+            "hot": [
+              "src/skills.rs"
+            ],
+            "fold": {
+              "weight": 3.0,
+              "count": 2
+            }
+          }
+        },
+        {
+          "key": "docs/",
+          "weight": 1,
+          "area": 1.0,
+          "boxes": [
+            {
+              "path": "docs/",
+              "label": "docs/",
+              "kind": "resource",
+              "weight": 1,
+              "area": 1.0,
+              "wait_s": 0,
+              "members": 1,
+              "break_down_first": false,
+              "mix": {
+                "held": 1
+              },
+              "friction_share": 0.0
+            }
+          ],
+          "folded": {
+            "weight": 0.05,
+            "hot": [],
+            "fold": {
+              "weight": 0.05,
+              "count": 1
+            }
+          }
+        }
+      ]
+    }
+  }
+}

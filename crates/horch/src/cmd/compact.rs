@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use horch_core::compaction::job::{self, JobPlan, JobPorts, Step};
+use horch_core::compaction::job::{self, JobFailure, JobOutcome, JobPlan, JobPorts, Step};
 use horch_core::compaction::jobfile::{self, JobRecord, Started, JOB_FILE, LOG_FILE};
 use horch_core::compaction::policy::{
     self, HandoffProblem, JobLiveness, LegacyWitness, RowState, EVENT_FAILED, EVENT_REQUESTED,
@@ -21,12 +21,15 @@ use horch_core::messaging::mailbox::Mailbox;
 use horch_core::prompts;
 use horch_core::runtime::process::spawn_detached;
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::sql_words;
+use horch_core::taskledger;
+use horch_core::taskledger::compactions::{self, Finished};
+use horch_core::taskledger::workers::{self, Worker};
 use horch_core::telemetry::context::{read_current, Reading};
 use horch_core::telemetry::readers::Unreadable;
 use horch_core::usage::Locations;
 use horch_core::workspace::client::WorkspaceClient;
 use horch_core::workspace::PaneHost;
+use rusqlite::Transaction;
 
 use super::context::{self, build_row, record_kind, Row, Sources};
 use super::mode;
@@ -36,6 +39,8 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(30);
 const START_POLL: Duration = Duration::from_millis(50);
 
 pub const EXIT_REPORTED: u8 = 3;
+
+const COMPACT_READY: &str = "COMPACT-READY";
 
 const POLL: Duration = Duration::from_secs(2);
 const IDLE_POLLS: u8 = 2;
@@ -83,10 +88,6 @@ impl Outcome {
             code,
             ..Outcome::default()
         }
-    }
-
-    fn from_result(r: Result<String, String>) -> Self {
-        r.map_or_else(Outcome::refused, Outcome::ok)
     }
 }
 
@@ -209,6 +210,11 @@ pub fn worker_note_context(ctx: &RuntimeContext, text: &str) -> Result<()> {
         start_timeout: START_TIMEOUT,
         mode_timing: mode::Timing::DEFAULT,
     };
+    warn_unrecorded(handoff_file(&env.src, &row.record).and_then(|(path, _)| {
+        in_task_ledger(&env, &row.record, |tx, worker| {
+            compactions::ready(tx, worker, &path)
+        })
+    }));
     let outcome = schedule(
         &env,
         &CompactArgs {
@@ -227,6 +233,43 @@ pub fn worker_note_context(ctx: &RuntimeContext, text: &str) -> Result<()> {
     }
     let _ = print(outcome);
     Ok(())
+}
+
+pub fn record_ready_line(ctx: &RuntimeContext, to_role: &str, line: &str) {
+    if to_role != "orchestrator" {
+        return;
+    }
+    if let Some((_, rest)) = line.split_once(COMPACT_READY) {
+        warn_unrecorded(record_ready(ctx, rest));
+    }
+}
+
+fn record_ready(ctx: &RuntimeContext, after_keyword: &str) -> Result<()> {
+    let Some(worker_id) = super::taskledger::worker_id_opt(ctx) else {
+        return Ok(());
+    };
+    let Some(mut store) = taskledger::open_existing(ctx)? else {
+        return Ok(());
+    };
+    let Some(worker) = workers::find(store.conn(), &worker_id)? else {
+        return Ok(());
+    };
+    let handoff = named_file(after_keyword).unwrap_or_else(|| {
+        policy::handoff_path(
+            &ctx.paths.state_root,
+            worker.workspace_id.as_deref().unwrap_or_default(),
+            worker.label(),
+        )
+    });
+    store.immediate(|tx| compactions::ready(tx, &worker, &handoff))
+}
+
+fn named_file(text: &str) -> Option<PathBuf> {
+    let name = text.split_whitespace().next()?;
+    [name, name.trim_end_matches('.')]
+        .into_iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
 }
 
 fn print(o: Outcome) -> ExitCode {
@@ -394,12 +437,15 @@ fn legacy_witness(src: &Sources, record: &Record) -> Result<LegacyWitness> {
 }
 
 fn request(env: &Env, role: &str) -> Outcome {
-    Outcome::from_result(request_target(env, role).and_then(|t| {
-        if let Some(reason) = handoff_route(env, &t) {
-            return Err(reason);
-        }
-        already_asked_line(env, &t, role).map_or_else(|| send_request(env, &t, role), Ok)
-    }))
+    let t = match request_target(env, role) {
+        Ok(t) => t,
+        Err(reason) => return Outcome::refused(reason),
+    };
+    if let Some(reason) = handoff_route(env, &t) {
+        return refuse(env, &t, reason);
+    }
+    let asked = already_asked_line(env, &t, role).map_or_else(|| send_request(env, &t, role), Ok);
+    asked.map_or_else(Outcome::refused, Outcome::ok)
 }
 
 fn request_target(env: &Env, role: &str) -> Result<Target, String> {
@@ -477,6 +523,9 @@ fn send_request(env: &Env, t: &Target, role: &str) -> Result<String, String> {
             &format!("tokens {tokens} threshold {threshold}"),
         )
         .map_err(why)?;
+    warn_unrecorded(in_task_ledger(env, record, |tx, worker| {
+        compactions::requested(tx, worker, t.row.tokens(), t.row.threshold)
+    }));
     Ok(format!("asked {role} to write {handoff}"))
 }
 
@@ -488,8 +537,44 @@ fn schedule(env: &Env, args: &CompactArgs) -> Outcome {
         Ok(t) if t.row.job == JobLiveness::Live => {
             Outcome::ok(already_running(role, &dir.join(LOG_FILE)))
         }
-        Ok(t) => route_and_handoff(env, &t, args.force)
-            .map_or_else(Outcome::refused, |()| start(env, args, &t.row.record, &dir)),
+        Ok(t) => match route_and_handoff(env, &t, args.force) {
+            Ok(()) => start(env, args, &t.row.record, &dir),
+            Err(reason) => refuse(env, &t, reason),
+        },
+    }
+}
+
+fn refuse(env: &Env, t: &Target, reason: String) -> Outcome {
+    warn_unrecorded(in_task_ledger(env, &t.row.record, |tx, worker| {
+        compactions::refused(tx, worker, &reason)
+    }));
+    Outcome::refused(reason)
+}
+
+fn note_failed_start(env: &Env, record: &Record, reason: &str) {
+    warn_unrecorded(in_task_ledger(env, record, |tx, worker| {
+        let reason = format!("step {}: {reason}", Step::Start);
+        compactions::failed(tx, worker, None, &reason)
+    }));
+}
+
+fn in_task_ledger(
+    env: &Env,
+    record: &Record,
+    write: impl FnOnce(&Transaction, &Worker) -> Result<()>,
+) -> Result<()> {
+    let Some(mut store) = taskledger::open_existing(env.src.ctx)? else {
+        return Ok(());
+    };
+    store.immediate(|tx| {
+        compactions::worker_of_session(tx, &record.record_id, &record.role, env.workspace())?
+            .map_or(Ok(()), |worker| write(tx, &worker))
+    })
+}
+
+fn warn_unrecorded(recorded: Result<()>) {
+    if let Err(error) = recorded {
+        eprintln!("horch: the task ledger did not record the compaction: {error:#}");
     }
 }
 
@@ -556,6 +641,7 @@ fn start_failed(
         .src
         .ledger
         .record_event(&record.record_id, EVENT_FAILED, &text);
+    note_failed_start(env, record, reason);
     let line = env
         .failed_line(role, Step::Start.as_str(), reason, log)
         .unwrap_or_else(|_| {
@@ -779,6 +865,7 @@ fn run_job(
     let ports = Ports {
         env,
         record: &t.row.record,
+        threshold: t.row.threshold,
         pane: &t.pane,
         log,
         dir,
@@ -807,6 +894,7 @@ fn refuse_child(
             EVENT_FAILED,
             &format!("step {}: {reason}", Step::Start),
         );
+        note_failed_start(env, r, reason);
     }
     let line = env
         .failed_line(role, Step::Start.as_str(), reason, log)
@@ -915,6 +1003,7 @@ fn plan_for(env: &Env, t: &Target, timeout: Option<u64>) -> Result<JobPlan> {
 struct Ports<'a> {
     env: &'a Env<'a>,
     record: &'a Record,
+    threshold: u64,
     pane: &'a str,
     log: &'a Path,
     dir: &'a Path,
@@ -956,29 +1045,36 @@ impl JobPorts for Ports<'_> {
         self.env
             .src
             .ledger
-            .record_event(&self.record.record_id, event, text)?;
-        if event == policy::EVENT_COMPACTED {
-            let ctx = self.env.src.ctx;
-            let store = horch_core::taskledger::open(ctx)?;
-            let mut statement = store.conn().prepare(&format!(
-                "SELECT worker_id FROM workers WHERE legacy_record_id = ?1 AND status IN ({live})",
-                live = sql_words::list(sql_words::WORKERS_LIVE)
-            ))?;
-            let ids = statement
-                .query_map([&self.record.record_id], |r| r.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()?;
-            for id in ids {
-                use horch_core::taskledger::model::{EventKind, ProgressSource};
-                horch_core::taskledger::workers::progress(
-                    store.conn(),
-                    &id,
-                    ProgressSource::Transcript,
-                    EventKind::Progress,
-                    &format!("compaction completed: {text}"),
-                )?;
-            }
-        }
-        Ok(())
+            .record_event(&self.record.record_id, event, text)
+    }
+
+    fn record_result(
+        &self,
+        tokens_before: Option<u64>,
+        result: &Result<JobOutcome, JobFailure>,
+    ) -> Result<()> {
+        let handoff = match handoff_file(&self.env.src, self.record) {
+            Ok((path, _)) => path,
+            Err(_) => self.env.handoff(&self.record.role),
+        };
+        in_task_ledger(self.env, self.record, |tx, worker| match result {
+            Ok(done) => compactions::completed(
+                tx,
+                worker,
+                &Finished {
+                    tokens_before: done.pre,
+                    tokens_after: done.post,
+                    threshold: self.threshold,
+                    handoff: &handoff,
+                },
+            ),
+            Err(fail) => compactions::failed(
+                tx,
+                worker,
+                tokens_before,
+                &format!("step {}: {}", fail.step, fail.reason),
+            ),
+        })
     }
 
     fn report(&self, line: &str) -> Result<()> {
@@ -1232,6 +1328,7 @@ mod tests {
         Ports {
             env,
             record,
+            threshold: 300_000,
             pane: "p1",
             log: dir,
             dir,
@@ -1319,6 +1416,115 @@ mod tests {
         );
         assert_eq!(f.typed(&pane).len(), 1, "nothing typed the second time");
         assert_eq!(f.w.events("r-1", EVENT_REQUESTED).len(), 1);
+    }
+
+    fn fleet_with_a_ledger_worker() -> (Fleet, taskledger::Store, String) {
+        use horch_core::taskledger::runs::{self, NewRun};
+        use horch_core::taskledger::workers::NewWorker;
+        let mut f = Fleet::new();
+        f.w.ctx.paths.ledger_db = f.w.tmp.path().join("ledger.sqlite3");
+        let mut store = taskledger::open(&f.w.ctx).unwrap();
+        let new_run = NewRun {
+            slug: "r1".into(),
+            ..Default::default()
+        };
+        let id = store
+            .immediate(|tx| {
+                let run = runs::create(tx, &f.w.project(), &new_run)?;
+                let worker = NewWorker {
+                    run_id: run.run_id,
+                    persona: "sonnet".into(),
+                    role: Some("sonnet-1".into()),
+                    legacy_record_id: Some("r-1".into()),
+                    ..Default::default()
+                };
+                workers::insert(tx, &worker)
+            })
+            .unwrap();
+        (f, store, id)
+    }
+
+    fn compaction_rows(store: &taskledger::Store) -> Vec<(String, Option<u64>, Option<u64>)> {
+        let mut rows = store
+            .conn()
+            .prepare("SELECT outcome, tokens_before, threshold FROM compactions ORDER BY 1")
+            .unwrap();
+        let read = rows
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        read.collect::<Result<_, _>>().unwrap()
+    }
+
+    #[test]
+    fn a_request_and_a_refusal_each_leave_a_compaction_row() {
+        let (f, store, _) = fleet_with_a_ledger_worker();
+        f.pane("sonnet-1");
+        f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(OVER));
+        assert_eq!(f.run("sonnet-1", |a| a.request = true).code, 0);
+        assert_eq!(f.run("sonnet-1", |_| {}).code, 1, "the handoff is missing");
+        assert_eq!(
+            compaction_rows(&store),
+            [
+                ("refused".to_string(), None, None),
+                ("requested".to_string(), Some(311_225), Some(300_000)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_job_that_fails_to_start_leaves_a_failed_compaction_row() {
+        let (f, store, _) = fleet_with_a_ledger_worker();
+        f.pane("sonnet-1");
+        f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(OVER));
+        let o = f.run("sonnet-1", |a| a.foreground = true);
+        assert_eq!(o.code, EXIT_REPORTED);
+        assert_eq!(
+            compaction_rows(&store),
+            [("failed".to_string(), None, None)]
+        );
+    }
+
+    #[test]
+    fn a_compacted_session_records_its_tokens_and_archives_its_handoff() {
+        let (f, store, id) = fleet_with_a_ledger_worker();
+        f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(OVER));
+        let live = f.handoff("sonnet-1");
+        write_handoff(&live);
+        let env = f.env();
+        let record = f.w.ledger.get("r-1").unwrap();
+        let dir = f.w.tmp.path().join("job");
+        let done = JobOutcome {
+            pre: Some(311_225),
+            post: Some(9_000),
+            mark: horch_core::telemetry::context::CompactionMark {
+                at: String::new(),
+                offset: 1,
+                trigger: None,
+                pre_tokens: None,
+                post_tokens: None,
+            },
+        };
+        ports_on(&env, &record, &dir)
+            .record_result(done.pre, &Ok(done.clone()))
+            .unwrap();
+        assert_eq!(
+            compaction_rows(&store),
+            [("completed".to_string(), Some(311_225), Some(300_000))]
+        );
+        let (after, copy): (u64, String) = store
+            .conn()
+            .query_row(
+                "SELECT tokens_after, handoff_evidence_path FROM compactions WHERE worker_id = ?1",
+                [&id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(after, 9_000);
+        assert!(
+            copy.ends_with(&format!("{id}-compact-1-handoff.md")),
+            "{copy}"
+        );
+        assert_eq!(std::fs::read(copy).unwrap(), std::fs::read(live).unwrap());
     }
 
     #[test]

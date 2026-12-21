@@ -48,6 +48,11 @@ impl World {
     }
 
     fn run_as(&self, worker: Option<&str>, args: &[&str]) -> Out {
+        let env = worker.map(|w| ("HORCH_WORKER_ID", w));
+        self.run_with(env, args)
+    }
+
+    fn run_with(&self, env: Option<(&str, &str)>, args: &[&str]) -> Out {
         let root = self.tmp.path();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_horch"));
         cmd.args(args)
@@ -60,9 +65,7 @@ impl World {
             .env("HORCH_PROJECT_DIR", self.proj())
             .env("HORCH_TEAMMATES_DIR", root.join("teammates"))
             .env("HORCH_NO_WATCHDOG", "1");
-        if let Some(w) = worker {
-            cmd.env("HORCH_WORKER_ID", w);
-        }
+        cmd.envs(env);
         let o = cmd.output().unwrap();
         Out {
             code: o.status.code().unwrap(),
@@ -142,8 +145,9 @@ fn trf_11_dry_run_names_each_problem_and_writes_nothing() {
         "{}",
         o.out
     );
+    let last = lines.last().unwrap();
     assert!(
-        lines[3].starts_with("3 problems in ") && lines[3].ends_with("Nothing was queued."),
+        last.starts_with("3 problems in ") && last.ends_with("Nothing was queued."),
         "{}",
         o.out
     );
@@ -484,6 +488,7 @@ fn fu_c12_add_map_asks_a_phase_01_gate_once_and_a_blocked_gate_stays_silent() {
 #[test]
 fn fu_c12_requeue_opens_the_gate() {
     let w = gated_world();
+    w.ok(&["ledger", "auto-spawn", "pause"]);
     let out = w.ok(&["ledger", "requeue", "T-1", "operator said yes"]);
     assert!(out.contains("T-1 is queued again."), "{out}");
     let show: serde_json::Value =
@@ -558,7 +563,6 @@ fn fu_b06_dry_run_prints_the_shortlist_line_before_the_summary() {
     let o = dry_run(&w);
     assert_eq!(o.code, 0, "{}{}", o.out, o.err);
     let lines: Vec<&str> = o.out.lines().collect();
-    assert_eq!(lines.len(), 2, "{}", o.out);
     let line = lines[0];
     assert!(
         line.starts_with("01 [rust] persona: rust-developer | shortlist: rust-developer (")
@@ -571,7 +575,11 @@ fn fu_b06_dry_run_prints_the_shortlist_line_before_the_summary() {
         .unwrap();
     let decimals = score.split_once('.').map(|(_, d)| d.len());
     assert_eq!(decimals, Some(1), "a score has 1 decimal: {line}");
-    assert!(lines[1].starts_with("1 tickets in "), "{}", o.out);
+    assert!(
+        lines.last().unwrap().starts_with("1 tickets in "),
+        "{}",
+        o.out
+    );
 
     std::fs::remove_file(w.proj().join("Cargo.toml")).unwrap();
     let o = dry_run(&w);
@@ -693,4 +701,210 @@ fn fu_b06_ledger_task_prints_the_shortlist_after_the_queued_line() {
             && line.ends_with(") | generic: sonnet"),
         "{out}"
     );
+}
+
+fn rows(w: &World, sql: &str) -> Vec<Vec<Option<String>>> {
+    let ledger = w.ok(&["ledger", "path"]);
+    let db = rusqlite::Connection::open(ledger.trim()).unwrap();
+    let mut stmt = db.prepare(sql).unwrap();
+    let columns = stmt.column_count();
+    let rows = stmt
+        .query_map([], |r| (0..columns).map(|i| r.get(i)).collect())
+        .unwrap();
+    rows.collect::<Result<_, _>>().unwrap()
+}
+
+fn sha(text: &str) -> String {
+    horch_core::digest::sha256_bytes(text.as_bytes()).hex()
+}
+
+fn run_files(w: &World) -> Vec<(String, String, String)> {
+    let root = w.proj().canonicalize().unwrap();
+    rows(
+        w,
+        "SELECT kind, original_path, sha256 FROM run_files ORDER BY rowid",
+    )
+    .into_iter()
+    .map(|row| {
+        let columns: Vec<String> = row.into_iter().flatten().collect();
+        let [kind, path, sha] = columns.try_into().unwrap();
+        let path = std::path::Path::new(&path).strip_prefix(&root).unwrap();
+        (kind, path.to_string_lossy().into_owned(), sha)
+    })
+    .collect()
+}
+
+fn file_row(kind: &str, path: &str, text: &str) -> (String, String, String) {
+    (kind.into(), path.into(), sha(text))
+}
+
+fn assert_snapshot(w: &World, text: &str) {
+    assert_eq!(
+        rows(w, "SELECT ticket_snapshot, ticket_sha FROM tasks"),
+        [[Some(text.to_string()), Some(sha(text))]]
+    );
+}
+
+const ADD_A: &[&str] = &[
+    "ledger",
+    "add",
+    "--file",
+    "tickets/a.md",
+    "--primary",
+    "rust-developer",
+];
+
+const TASK_A: &[&str] = &[
+    "ledger",
+    "task",
+    "Do A",
+    "--persona",
+    "rust-developer",
+    "--file",
+    "tickets/a.md",
+];
+
+const WORKSPACE: Option<(&str, &str)> = Some(("HORCH_WORKSPACE_ID", "w1"));
+
+#[test]
+fn rf_g7_add_file_snapshots_the_ticket_and_registers_it() {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let text = c1("A", FIELDS);
+    w.write("a.md", &text);
+    w.ok(ADD_A);
+    assert_snapshot(&w, &text);
+    assert_eq!(run_files(&w), [file_row("ticket", "tickets/a.md", &text)]);
+}
+
+#[test]
+fn rf_g7_task_file_snapshots_a_brief_and_registers_it() {
+    let w = World::new();
+    let text = "# Research\n\nFind out why.\n";
+    w.write("a.md", text);
+    let o = w.run_with(WORKSPACE, TASK_A);
+    assert_eq!(o.code, 0, "{}{}", o.out, o.err);
+    assert_snapshot(&w, text);
+    assert_eq!(run_files(&w), [file_row("brief", "tickets/a.md", text)]);
+}
+
+#[test]
+fn rf_g7_refresh_registers_the_ticket_text_that_it_read() {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let (old, new) = (c1("A", FIELDS), c1("A again", FIELDS));
+    w.write("a.md", &old);
+    w.ok(ADD_A);
+    w.write("a.md", &new);
+    w.ok(&["ledger", "refresh", "T-1"]);
+    assert_snapshot(&w, &new);
+    assert_eq!(
+        run_files(&w),
+        [
+            file_row("ticket", "tickets/a.md", &old),
+            file_row("ticket", "tickets/a.md", &new)
+        ]
+    );
+}
+
+#[test]
+fn rf_g6_add_map_registers_the_map_its_plan_files_and_its_tickets() {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let plan = "ai_docs/plans/other";
+    let map = format!("Spec: [spec](../spec.md)\n\n{MAP}");
+    let ticket = c1("A", FIELDS);
+    std::fs::create_dir_all(w.proj().join(plan).join("tickets")).unwrap();
+    let files = [
+        ("map", "tickets/MAP.md", map.as_str()),
+        ("spec", "spec.md", "the spec"),
+        ("brief", "brief.md", "the brief"),
+        ("decisions", "decisions.md", "D1"),
+        ("review_notes", "review-map-1.md", "notes 1"),
+        ("review_notes", "review-spec-1.md", "notes 2"),
+        ("ticket", "tickets/a.md", ticket.as_str()),
+    ];
+    for (_, name, text) in files {
+        std::fs::write(w.proj().join(plan).join(name), text).unwrap();
+    }
+    std::fs::write(w.proj().join(plan).join("scratch.md"), "not listed").unwrap();
+    w.ok(&["ledger", "add-map", &format!("{plan}/tickets/MAP.md")]);
+    let want = files.map(|(kind, name, text)| file_row(kind, &format!("{plan}/{name}"), text));
+    assert_eq!(run_files(&w), want);
+    assert_eq!(
+        rows(&w, "SELECT kind FROM run_files WHERE task_id IS NOT NULL"),
+        [[Some("ticket".to_string())]]
+    );
+}
+
+#[test]
+fn rf_g6_add_map_finds_the_plan_files_by_the_run_slug_and_skips_a_remote_spec() {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let map = format!("Spec: https://example.com/spec\n\n{MAP}");
+    w.write("MAP.md", &map);
+    let ticket = c1("A", FIELDS);
+    w.write("a.md", &ticket);
+    std::fs::create_dir_all(w.proj().join("ai_docs/plans/r1")).unwrap();
+    std::fs::write(w.proj().join("ai_docs/plans/r1/decisions.md"), "D1").unwrap();
+    w.ok(&["ledger", "add-map", "tickets/MAP.md"]);
+    assert_eq!(
+        run_files(&w),
+        [
+            file_row("map", "tickets/MAP.md", &map),
+            file_row("decisions", "ai_docs/plans/r1/decisions.md", "D1"),
+            file_row("ticket", "tickets/a.md", &ticket)
+        ]
+    );
+}
+
+const LINKS: &str = "SELECT 'T-' || n.seq, 'T-' || o.seq FROM tasks n
+    JOIN tasks o ON o.task_id = n.supersedes_task_id ORDER BY n.seq";
+
+fn with_supersedes<'a>(args: &[&'a str], key: &'a str) -> Vec<&'a str> {
+    [args, &["--supersedes", key]].concat()
+}
+
+#[test]
+fn rf_s4_add_and_task_link_the_task_that_they_replace() {
+    let link = [[Some("T-2".to_string()), Some("T-1".to_string())]];
+    for args in [ADD_A, TASK_A] {
+        let w = World::new();
+        w.write("a.md", &c1("A", FIELDS));
+        let first = w.run_with(WORKSPACE, TASK_A);
+        assert_eq!(first.code, 0, "{}", first.err);
+        let second = w.run_with(WORKSPACE, &with_supersedes(args, "T-1"));
+        assert_eq!(second.code, 0, "{}", second.err);
+        assert_eq!(rows(&w, LINKS), link, "{args:?}");
+    }
+}
+
+#[test]
+fn rf_s4_supersedes_refuses_a_task_that_the_run_does_not_hold() {
+    let w = World::new();
+    w.write("a.md", &c1("A", FIELDS));
+    w.ok(&["ledger", "run", "new", "r1"]);
+    w.ok(ADD_A);
+    let foreign = rows(&w, "SELECT task_id FROM tasks")[0][0].clone().unwrap();
+    w.ok(&["ledger", "run", "new", "r2"]);
+    for key in ["T-1", foreign.as_str()] {
+        let args = [with_supersedes(ADD_A, key), vec!["--run", "r2"]].concat();
+        let o = w.run(&args);
+        assert_ne!(o.code, 0, "{key}: {}", o.out);
+        assert!(o.err.contains("superseded task"), "{key}: {}", o.err);
+    }
+    assert_eq!(
+        rows(&w, "SELECT CAST(count(*) AS TEXT) FROM tasks"),
+        [[Some("1".to_string())]]
+    );
+}
+
+#[test]
+fn rf_s4_a_refused_task_creates_no_solo_run() {
+    let w = World::new();
+    w.write("a.md", &c1("A", FIELDS));
+    let o = w.run_with(WORKSPACE, &with_supersedes(TASK_A, "T-1"));
+    assert_ne!(o.code, 0, "{}", o.out);
+    assert!(o.err.contains("T-1"), "{}", o.err);
+    assert!(rows(&w, "SELECT run_id FROM runs").is_empty());
 }

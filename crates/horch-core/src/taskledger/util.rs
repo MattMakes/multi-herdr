@@ -65,7 +65,8 @@ pub fn host_name() -> String {
 pub fn paths_overlap(a: &str, b: &str) -> bool {
     let a = a.trim_end_matches('/');
     let b = b.trim_end_matches('/');
-    a == b || b.starts_with(&format!("{a}/")) || a.starts_with(&format!("{b}/"))
+    let rest = b.strip_prefix(a).or_else(|| a.strip_prefix(b));
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 pub fn json_list(items: &[String]) -> String {
@@ -88,6 +89,23 @@ mod tests {
         assert!(paths_overlap("src/a/b.rs", "src/a/"));
         assert!(!paths_overlap("src/a", "src/ab"));
         assert!(!paths_overlap("src/a.rs", "src/b.rs"));
+    }
+
+    #[test]
+    fn overlap_is_the_same_in_both_orders_at_the_edges() {
+        for (a, b, overlap) in [
+            ("src/a/", "src/a", true),
+            ("src/a", "src/a/b.rs", true),
+            ("src/a/", "src/a/b.rs", true),
+            ("src/a", "src/ab", false),
+            ("src/a/", "src/ab/c.rs", false),
+            ("", "", true),
+            ("", "src/a", false),
+            ("", "/src/a", true),
+        ] {
+            assert_eq!(paths_overlap(a, b), overlap, "{a:?} {b:?}");
+            assert_eq!(paths_overlap(b, a), overlap, "{b:?} {a:?}");
+        }
     }
 
     #[test]

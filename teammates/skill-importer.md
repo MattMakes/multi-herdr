@@ -101,7 +101,7 @@ before each commit, edit the installed skills in your own worktree:
    add it.
 5. Add each skill to the teammates under `available_skills` and
    `skill_links` with `class: informational`. Never put a book skill under
-   `skills:`. Confirm that `skills/README.md` and `CHANGELOG.md` hold no
+   `skills:`. Confirm that `skills/README.md` and `changelog.d/skill-intake-<cr>.md` hold no
    attribution prose: the source is recorded only in `docs/cleanroom/<cr>/`.
    Bless only the oracles that the change affects.
 

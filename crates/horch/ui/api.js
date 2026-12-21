@@ -61,8 +61,22 @@ const graphRoutes = get => ({
   graphSummary: graphRoute(get, 'summary'), graphGaps: graphRoute(get, 'gaps'), graphTeammate: graphNamed(get, 'teammate'), graphSkill: graphNamed(get, 'skill')
 });
 
+const runPath = (slug, rest) => `runs/${encodeURIComponent(slug)}/${rest}`;
+const runQuery = (get, rest) => (slug, params, signal) => get(runPath(slug, rest), params, signal);
+const runNamed = (get, kind) => (slug, name, signal) => get(runPath(slug, `${kind}/${encodeURIComponent(name)}`), {}, signal);
+
+const runRoutes = get => ({
+  runsList: (params, signal) => get('runs', params, signal),
+  runBoard: runQuery(get, 'board'),
+  runMap: runQuery(get, 'map'),
+  runTask: runNamed(get, 'tasks'),
+  runResource: runQuery(get, 'resource'),
+  runChain: runNamed(get, 'chains'),
+  runFile: runQuery(get, 'file')
+});
+
 const routes = (get, post) => ({
-  ...listRoutes(get), ...graphRoutes(get), snapshot: snapshotRoute(get), agents: agentsRoute(get), session: sessionRoute(get),
+  ...listRoutes(get), ...graphRoutes(get), ...runRoutes(get), snapshot: snapshotRoute(get), agents: agentsRoute(get), session: sessionRoute(get),
   override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh'), focus: postRoute(post, 'focus')
 });
 

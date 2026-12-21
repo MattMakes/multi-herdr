@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+use super::group::Part;
 use super::{codesweep, Ctx, Outcome};
 use crate::taskledger::model::{Actor, TaskKind, TaskStatus, WorktreeMode};
 use crate::taskledger::store::Store;
@@ -73,13 +74,21 @@ pub fn is_code(file: &str) -> bool {
 }
 
 fn ticket_text(cx: &Ctx<'_>, diff: &Path, files: &[String], report: &Path) -> String {
+    let shared = match cx.part {
+        Part::Member(_) => {
+            "Other workers edit and commit in this work folder at the same time. \
+             Commit with: git commit -m \"<message>\" -- <the files you changed>. \
+             Do not run git add, git stash, git reset or git commit -a.\n\n"
+        }
+        Part::Alone | Part::Close(_) => "",
+    };
     format!(
         "# Comment sweep {short}\n\n\
          - The work folder, with the author's branch checked out: {dir}\n\
          - The diff to sweep: {diff}\n\
          - The changed code files: {files}\n\
          - Your report: {report}\n\n\
-         Sweep only the lines that the diff adds or changes. Commit in the work folder, \
+         {shared}Sweep only the lines that the diff adds or changes. Commit in the work folder, \
          with the exact files you changed. Write your report, then run: \
          horch ledger done \"<1 line: comments removed, comments kept>\"\n",
         short = cx.task.short(),
@@ -122,14 +131,10 @@ fn queue(
     number: u32,
     since: Option<&str>,
 ) -> Result<Outcome> {
-    let git = &cx.tools.git;
     let base = cx.diff_base()?;
     let range = codesweep::diff_range(&base, since);
-    let mut args = vec!["diff"];
-    args.extend(range.iter().map(String::as_str));
-    let diff = git.run(&cx.dir, &args)?;
-    args.splice(1..1, ["--name-only", EXCLUDE_DELETED_FILES]);
-    let names = git.run(&cx.dir, &args)?;
+    let diff = cx.diff(&[], &range)?;
+    let names = cx.diff(&["--name-only", EXCLUDE_DELETED_FILES], &range)?;
     let files: Vec<String> = names
         .lines()
         .filter(|f| is_code(f))
@@ -202,7 +207,7 @@ pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
     if let Some(o) = cx.without_worktree() {
         return Ok(o);
     }
-    let tree = cx.tools.git.tree(&cx.dir)?;
+    let tree = cx.tree()?;
     let Some(mut state) = load(cx) else {
         return queue(store, cx, &tree, 1, None);
     };

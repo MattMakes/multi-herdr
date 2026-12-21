@@ -41,6 +41,7 @@ ANSWER_INDEPENDENT = {
     f"docs/cleanroom/{SKILL}/README.md", f"docs/cleanroom/{SKILL}/1-tally.md",
     f"docs/cleanroom/{SKILL}/provenance.json", f"docs/cleanroom/{SKILL}/sweep.md",
 }
+FRAGMENT = f"changelog.d/skill-intake-{SKILL}.md"
 
 
 class RepoCase(VerifyCase):
@@ -196,7 +197,7 @@ class RepoInstallTest(RepoCase):
                                "brief_description": "PDF edits: pages, forms, text."})
         self.assertEqual(out["teammate"], "pdf-specialist")
         self.assertEqual(self.changed(), ANSWER_INDEPENDENT | {
-            "teammates/pdf-specialist.md", "teammates/README.md", "docs/skills-and-teams.md", "CHANGELOG.md"})
+            "teammates/pdf-specialist.md", "teammates/README.md", "docs/skills-and-teams.md", FRAGMENT})
         mate = self.read("teammates/pdf-specialist.md")
         fm = roster.read(self.repo / "teammates" / "pdf-specialist.md")
         for key, value in {"base": "fleet-worker", "agent": "claude", "model": "sonnet", "effort": "medium",
@@ -212,8 +213,9 @@ class RepoInstallTest(RepoCase):
             self.assertNotIn("pdf-specialist", self.read(f"crates/horch-core/tests/{rs}"))
         self.assertIn("| `pdf-specialist` | implementation | claude, sonnet, medium |", self.read("teammates/README.md"))
         self.assertIn(f"### Clean-room intake: {SKILL}", self.read("docs/skills-and-teams.md"))
-        log = self.read("CHANGELOG.md").split("## Unreleased\n", 1)[1].split("\n## ", 1)[0]
-        self.assertEqual(log.count("`pdf-specialist`"), 1)
+        self.assertEqual(self.read(FRAGMENT),
+                         f"- New teammate `pdf-specialist` carries the new clean-room skill `{SKILL}`. Written"
+                         f" clean-room with `skill-intake`; specs in `docs/cleanroom/{SKILL}/`.\n")
         self.assertEqual(read_json(t.c / "task.json")["phase"], "installed")
 
         snap = {p: self.read(p) for p in self.changed() if (self.repo / p).is_file()}
@@ -228,7 +230,7 @@ class RepoInstallTest(RepoCase):
         self.install(t, {"option": 2, "teammate": "pdf-specialist", "brief_description": "PDF edits.",
                          "existing": ["web-dev", "godot-gameplay"]})
         self.assertEqual(self.changed(), ANSWER_INDEPENDENT | {
-            "teammates/pdf-specialist.md", "teammates/README.md", "docs/skills-and-teams.md", "CHANGELOG.md",
+            "teammates/pdf-specialist.md", "teammates/README.md", "docs/skills-and-teams.md", FRAGMENT,
             "teammates/web-dev.md", "teammates/godot-gameplay.md"})
         self.assertIn(f"available_skills: [godot-save, {SKILL}]\n", self.read("teammates/godot-gameplay.md"))
         self.assertIn(f"skills:\n  - web-forms\navailable_skills: [{SKILL}]\n", self.read("teammates/web-dev.md"))
@@ -237,7 +239,7 @@ class RepoInstallTest(RepoCase):
         t = self.verified()
         self.install(t, {"option": 3, "existing": ["godot-ui"], "field": "skills"})
         self.assertEqual(self.changed(), ANSWER_INDEPENDENT | {
-            "teammates/godot-ui.md", "docs/skills-and-teams.md", "CHANGELOG.md"})
+            "teammates/godot-ui.md", "docs/skills-and-teams.md", FRAGMENT})
         self.assertIn(f"skills: [{SKILL}]\n", self.read("teammates/godot-ui.md"))
         self.assertIn("under `skills`", self.read("docs/skills-and-teams.md"))
 
@@ -348,13 +350,12 @@ class AttributionTest(RepoCase):
         self.assertEqual(rows, sorted(rows))
         self.assertEqual(rows, [f"| [{SKILL}]({SKILL}/SKILL.md) | own text (clean-room) |"])
 
-    def test_changelog_line_holds_no_source_attribution(self):
+    def test_changelog_fragment_holds_no_source_attribution(self):
         self.install(self.verified(), {"option": 1, "teammate": "pdf-specialist", "brief_description": "PDF edits."})
-        line = [ln for ln in self.read("CHANGELOG.md").splitlines() if f"docs/cleanroom/{SKILL}/" in ln]
-        self.assertEqual(len(line), 1)
-        self.assertNotIn(" from ", line[0])
-        self.assertNotIn(f"`{OWNER}`", line[0])
-        self.assertNotIn("licence", line[0])
+        fragment = self.read(FRAGMENT)
+        self.assertNotIn(" from ", fragment)
+        self.assertNotIn(f"`{OWNER}`", fragment)
+        self.assertNotIn("licence", fragment)
 
     def test_cleanroom_folder_keeps_the_provenance(self):
         self.install(self.verified())
@@ -402,6 +403,16 @@ class BranchAndRerunTest(RepoCase):
         self.assertIn(f"available_skills: [{SKILL}]", self.read("teammates/web-dev.md"))
         self.assertTrue((self.repo / "teammates" / "godot-gameplay.md").is_file())
 
+    def test_a_later_mapping_replaces_the_changelog_fragment(self):
+        t = self.verified()
+        self.install(t, {"option": 1, "teammate": "pdf-specialist", "brief_description": "PDF edits."})
+        out = self.install(t, {"option": 3, "existing": ["godot-ui"]})
+        self.assertEqual([p.name for p in (self.repo / "changelog.d").iterdir()], [Path(FRAGMENT).name])
+        self.assertEqual(self.read(FRAGMENT),
+                         f"- New clean-room skill `{SKILL}`, named by `godot-ui`. Written clean-room with"
+                         f" `skill-intake`; specs in `docs/cleanroom/{SKILL}/`.\n")
+        self.assertNotIn(FRAGMENT, out["removed"])
+
 
 class BookkeepingUnitTest(RepoCase):
     def test_list_styles_are_kept(self):
@@ -419,14 +430,6 @@ class BookkeepingUnitTest(RepoCase):
         once = repo_install.add_rust_list(text, "L", ["b", "d"])
         self.assertEqual(once, 'const L: &[&str] = &[\n    "a",\n    "b",\n    "c",\n    "d",\n];\n')
         self.assertEqual(repo_install.add_rust_list(once, "L", ["b"]), once)
-
-    def test_changelog_line_is_replaced_not_duplicated(self):
-        text = "# C\n\n## Unreleased\n\n- old\n\n## v1\n"
-        once = repo_install.changelog(text, "- new `m`", "`m`")
-        self.assertEqual(once, "# C\n\n## Unreleased\n\n- new `m`\n- old\n\n## v1\n")
-        self.assertEqual(repo_install.changelog(once, "- newer `m`", "`m`").count("`m`"), 1)
-        empty = repo_install.changelog("## Unreleased\n\n## v1\n", "- n", "n")
-        self.assertEqual(empty, "## Unreleased\n\n- n\n\n## v1\n")
 
     def test_sweep_evidence_is_escaped(self):
         t = self.verified()
