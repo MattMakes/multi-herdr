@@ -199,9 +199,10 @@ const openLeftText = effort => `${tasksLeft(effort.open)}, ${firstMatch(OPEN_LEF
 const leftText = effort => effort.open === 0 ? tasksLeft(0) : openLeftText(effort);
 
 const recordedWaits = headline => headline.waits_on_you.recorded_count;
-const hasUnrecordedWaits = headline => headline.waits_on_you.has_unrecorded_sources;
-const waitsCountText = (count, unrecorded) => count === 0 && unrecorded ? 'waits on you: 0 held (questions/gates not recorded yet)' : `waits on you: ${count}`;
-const waitsText = headlines => waitsCountText(sumOf(headlines, recordedWaits), headlines.some(hasUnrecordedWaits));
+const WAIT_SOURCES = ['questions', 'gates'];
+const isUnrecordedIn = headlines => source => headlines.some(headline => headline.waits_on_you.unrecorded_sources.includes(source));
+const waitsCountText = (count, unrecorded) => count === 0 && unrecorded.length ? `waits on you: 0 held (${unrecorded.join('/')} not recorded yet)` : `waits on you: ${count}`;
+const waitsText = headlines => waitsCountText(sumOf(headlines, recordedWaits), WAIT_SOURCES.filter(isUnrecordedIn(headlines)));
 
 const landingRank = waitsFor => FURTHEST_FROM_LANDING_FIRST.indexOf(waitsFor);
 const furthestFromLanding = (left, right) => landingRank(right) < landingRank(left) ? right : left;

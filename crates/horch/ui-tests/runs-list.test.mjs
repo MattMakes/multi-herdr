@@ -203,7 +203,7 @@ async function renderedPicker(list, board) {
 test('the workspace total is made from the fresh board headline that the open run row shows', async () => {
   const markup = await renderedPicker(twoRunList(), boardWithHeadline(withLands(fixture('board-active.json').headline, 1980, 3300)));
   assert.match(asOfRow(markup, 'run-board-demo'), /lands in at least 33 m to 55 m/);
-  assert.match(totalRowOf(markup), /86 % done by work time \(12\/16 tasks\) · 4 tasks left, about 1 h 20 of worker time · lands in at least 33 m to 55 m · waits on you: 2/);
+  assert.match(totalRowOf(markup), /86 % done by work time \(12\/16 tasks\) · 4 tasks left, about 1 h 20 of worker time · lands in at least 33 m to 55 m · waits on you: 4/);
 });
 
 test('the page-made total states minutes of worker time in m, never in min', async () => {

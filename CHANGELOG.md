@@ -21,6 +21,10 @@
 - Every board state is in the URL, so a link opens the same screen. A task in
   the `Agents` view links to its Task deep dive, and a running task on `Runs`
   has the `Jump` and `Copy` buttons of its pane.
+- The Run Board shows the recorded run facts: the time in each run state, task
+  hours by wait reason, the cause of an idle gap, open questions and gates that
+  wait on you, and per task its waits, holds, questions with answers, landing
+  conflicts and compactions. A run without these records says `not recorded`.
 - `horch ledger facts` prints the Run Board as text, headline line first.
   `--json` prints the same JSON as the web page. `--task T-<n>` prints 1 task,
   `--as-of` replays a past time and `--scope project` compares with the past

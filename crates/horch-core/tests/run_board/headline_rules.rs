@@ -734,3 +734,152 @@ fn the_total_to_land_adds_the_larger_of_queue_and_history_in_each_scenario() {
         })
     );
 }
+
+fn recorded_wait(ledger: &Ledger, run: &str, reason: &str, from: i64, to: i64) {
+    ledger.sql(
+        "INSERT INTO task_waits (run_id, task_id, reason, started_at, ended_at)
+         SELECT ?1, task_id, ?2, ?3, ?4 FROM tasks
+         WHERE run_id = (SELECT run_id FROM runs WHERE run_id = ?1)",
+        &[&run, &reason, &stamp(from), &stamp(to)],
+    );
+}
+
+fn run_id(ledger: &Ledger, slug: &str) -> String {
+    let conn = ledger.store.conn();
+    conn.query_row("SELECT run_id FROM runs WHERE slug = ?1", [slug], |r| {
+        r.get(0)
+    })
+    .unwrap()
+}
+
+fn record_past_waits(ledger: &Ledger, slugs: &[(&str, i64, i64)]) {
+    for (slug, start, idle) in slugs {
+        let run = run_id(ledger, slug);
+        recorded_wait(ledger, &run, "blocked_by", *start, start + 10);
+        recorded_wait(ledger, &run, "no_worker_spawned", start + 10, start + idle);
+    }
+}
+
+#[test]
+fn expected_waiting_uses_the_recorded_waits_that_are_not_a_dependency() {
+    let mut ledger = ledger();
+    ledger.three_past_runs();
+    one_running_one_queued(&mut ledger, true);
+    let waiting =
+        |ledger: &Ledger| estimate_of(&ledger.board()["time_to_land"]["expected_waiting"]);
+    let derived = waiting(&ledger);
+    assert_eq!(derived["source_label"], "from past runs");
+    record_past_waits(&ledger, &[("past-a", -3000, 30)]);
+    let mixed = waiting(&ledger);
+    assert_eq!(mixed["source_label"], "from past runs and recorded waits");
+    assert_eq!(
+        (&mixed["past_runs"], &mixed["recorded_runs"]),
+        (&json!(3), &json!(1))
+    );
+    assert_eq!(mixed["wait_reasons_recorded"], false);
+    record_past_waits(&ledger, &[("past-b", -2000, 60), ("past-c", -1000, 90)]);
+    let recorded = waiting(&ledger);
+    assert_eq!(recorded["source_label"], "from recorded waits");
+    assert_eq!(recorded["wait_reasons_recorded"], true);
+    assert_eq!(recorded["historical_wait"], json!([2100, 3000, 3900]));
+    assert_eq!(derived["historical_wait"], json!([2700, 3600, 4500]));
+}
+
+fn merged_past_runs(ledger: &Ledger, slugs: &[(&str, i64)]) {
+    for (slug, merged) in slugs {
+        ledger.sql(
+            "UPDATE runs SET remote = 'origin', pr_merged_at = ?2 WHERE slug = ?1",
+            &[slug, &stamp(*merged)],
+        );
+    }
+}
+
+#[test]
+fn the_merge_wait_comes_from_recorded_pr_merges_and_holds_the_ci_time() {
+    let mut ledger = ledger();
+    ledger.three_past_runs();
+    one_running_one_queued(&mut ledger, true);
+    ledger.open_pr();
+    let tail = |ledger: &Ledger| ledger.board()["time_to_land"].clone();
+    merged_past_runs(&ledger, &[("past-a", -2895)]);
+    let thin = tail(&ledger);
+    assert_eq!(
+        estimate_of(&thin["finish_tail"]["merge_wait"])["status"],
+        "no_estimate"
+    );
+    assert_eq!(thin["finish_tail"]["ci"]["recorded"], false);
+    merged_past_runs(&ledger, &[("past-b", -1855), ("past-c", -815)]);
+    let full = tail(&ledger);
+    assert_eq!(
+        estimate_of(&full["finish_tail"]["merge_wait"]),
+        range(900, 1200, 1500)
+    );
+    assert_eq!(full["text"]["ci"], "in the merge wait");
+    assert_eq!(full["total"]["status"], "range");
+}
+
+#[test]
+fn a_recorded_pr_merge_lands_the_run_and_becomes_a_milestone() {
+    let mut ledger = ledger();
+    let task = ledger.add("dev", 0);
+    ledger.finished(&task, 10, 60);
+    ledger.open_pr();
+    ledger.sql(
+        "UPDATE runs SET pr_number = 7, pr_merged_at = ?2 WHERE run_id = ?1",
+        &[&ledger.run.run_id, &stamp(90)],
+    );
+    let board = ledger.board();
+    assert_eq!(board["pr_merge_state"]["value"]["state"], "merged");
+    assert_eq!(
+        board["pr_merge_state"]["value"]["merged_at"]["value"],
+        stamp(90)
+    );
+    assert_eq!(board["stage_line"]["current"], "merged");
+    assert_eq!(headline_parts(&board)[2], "merged");
+    let milestones = board["milestones"].as_array().unwrap();
+    assert!(milestones.contains(&json!({"at": stamp(90), "label": "PR merged"})));
+    let missing = board["milestones_not_recorded"].as_array().unwrap();
+    assert!(!missing.contains(&json!("PR merged")));
+}
+
+#[test]
+fn waits_on_you_names_only_the_sources_without_a_record() {
+    let ledger = ledger();
+    let waits = |ledger: &Ledger| ledger.board()["headline"]["waits_on_you"].clone();
+    assert_eq!(
+        waits(&ledger)["unrecorded_sources"],
+        json!(["questions", "gates"])
+    );
+    ledger.sql(
+        "INSERT INTO run_states (run_id, state, started_at) VALUES (?1, 'working', ?2)",
+        &[&ledger.run.run_id, &stamp(0)],
+    );
+    assert_eq!(waits(&ledger)["unrecorded_sources"], json!(["gates"]));
+    assert_eq!(
+        waits(&ledger)["text"],
+        "waits on you: 0 held (gates not recorded yet)"
+    );
+}
+
+#[test]
+fn auto_spawns_and_auto_merge_come_from_their_records() {
+    let ledger = ledger();
+    let before = ledger.board();
+    assert_eq!(before["auto_spawns"]["recorded"], false);
+    assert_eq!(before["auto_merge"]["recorded"], false);
+    ledger.sql(
+        "INSERT INTO run_merges (run_id, at, actor, outcome, conditions_json)
+         VALUES (?1, ?2, 'horch', 'dry_run_ready', '[]')",
+        &[&ledger.run.run_id, &stamp(50)],
+    );
+    ledger.sql(
+        "INSERT INTO events (at, run_id, actor, kind, text) VALUES (?1, ?2, 'watchdog', 'auto_spawned', 'dev-1 for T-1')",
+        &[&stamp(40), &ledger.run.run_id],
+    );
+    let after = ledger.board();
+    assert_eq!(after["auto_spawns"]["value"], json!(["dev-1 for T-1"]));
+    assert_eq!(
+        after["auto_merge"]["value"],
+        format!("dry run ready at {}", stamp(50))
+    );
+}

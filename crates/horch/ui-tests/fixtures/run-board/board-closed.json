@@ -44,7 +44,11 @@
       "text": "waits on you: 0 held (questions/gates not recorded yet)",
       "target": "checkin-card-1",
       "recorded_count": 0,
-      "has_unrecorded_sources": true
+      "has_unrecorded_sources": true,
+      "unrecorded_sources": [
+        "questions",
+        "gates"
+      ]
     }
   },
   "time_to_land": {
@@ -103,6 +107,7 @@
         "capacity_queue": null,
         "historical_wait": null,
         "past_runs": 0,
+        "recorded_runs": 0,
         "wait_reasons_recorded": false,
         "source_label": "from past runs",
         "estimate": {
@@ -236,11 +241,11 @@
   },
   "auto_spawns": {
     "recorded": false,
-    "reason": "auto spawns are not recorded in the task ledger yet"
+    "reason": "auto spawns are not recorded for this run"
   },
   "auto_merge": {
     "recorded": false,
-    "reason": "auto merge is not recorded in the task ledger yet"
+    "reason": "auto merge is not recorded for this run"
   },
   "pr_merge_state": {
     "recorded": true,
@@ -258,11 +263,11 @@
         "held": [],
         "open_operator_questions": {
           "recorded": false,
-          "reason": "QUESTION and answer events with mail_id are not recorded yet"
+          "reason": "questions to the operator are not recorded for this run"
         },
         "operator_gates": {
           "recorded": false,
-          "reason": "review gates, PR merge waits and install approvals are not recorded yet"
+          "reason": "review gates and PR merge waits are not recorded for this run"
         }
       },
       "stuck": {
@@ -350,6 +355,10 @@
             "value": 5400
           }
         }
+      },
+      "waits_by_reason": {
+        "recorded": false,
+        "reason": "waits are not recorded for this run"
       },
       "problems": [
         {
@@ -455,7 +464,11 @@
           {
             "start": "2026-11-30T01:30:00Z",
             "end": "2026-11-30T16:30:00Z",
-            "duration_s": 54000
+            "duration_s": 54000,
+            "cause": {
+              "recorded": false,
+              "reason": "run states are not recorded for this gap"
+            }
           }
         ],
         "milestones": [

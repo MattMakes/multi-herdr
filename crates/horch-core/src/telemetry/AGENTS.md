@@ -10,7 +10,7 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 - `context.rs`: the current context of a pane
 - `invocations.rs`, `store.rs`: the invocation log and the store
 - `query.rs`, `query/`: the queries behind the HTTP API
-- `query/run_board/`: the Run Board query engine. It reads the task ledger, the git log of the run branch and the plan folder read-only, with a fixed clock. `GET /api/runs` and `horch ledger facts` call the same query
+- `query/run_board/`: the Run Board query engine. It reads the task ledger, the git log of the run branch and the plan folder read-only, with a fixed clock. It reads the run-facts records only through `taskledger::facts` and `taskledger::run_state`. `GET /api/runs` and `horch ledger facts` call the same query
 - The server and the page live in `crates/horch/src/cmd/telemetry/` and `crates/horch/ui/`
 - The specs are `docs/specs/telemetry.md` and `docs/specs/telemetry-ui.md`. State lives in `<state root>/telemetry/`
 

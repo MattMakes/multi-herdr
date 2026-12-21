@@ -14,7 +14,7 @@
     "ended_at": null
   },
   "headline": {
-    "text": "86 % done by work time (6/8 tasks) · 2 tasks left, about 40 m of worker time · lands in at least 30 m to 50 m · waits on you: 1",
+    "text": "86 % done by work time (6/8 tasks) · 2 tasks left, about 40 m of worker time · lands in at least 30 m to 50 m · waits on you: 2",
     "done_by_work_time": {
       "text": "86 % done by work time (6/8 tasks)",
       "target": "checkin-card-3",
@@ -48,10 +48,13 @@
       }
     },
     "waits_on_you": {
-      "text": "waits on you: 1",
+      "text": "waits on you: 2",
       "target": "checkin-card-1",
-      "recorded_count": 1,
-      "has_unrecorded_sources": true
+      "recorded_count": 2,
+      "has_unrecorded_sources": true,
+      "unrecorded_sources": [
+        "gates"
+      ]
     }
   },
   "time_to_land": {
@@ -104,9 +107,10 @@
           0
         ],
         "historical_wait": null,
-        "past_runs": 1,
+        "past_runs": 2,
+        "recorded_runs": 1,
         "wait_reasons_recorded": false,
-        "source_label": "from past runs",
+        "source_label": "from past runs and recorded waits",
         "estimate": {
           "status": "no_estimate",
           "reason": "fewer than 3 past runs for waiting history"
@@ -164,8 +168,21 @@
     "is_pre_build": false
   },
   "time_in_state": {
-    "recorded": false,
-    "reason": "run states are not recorded for this run"
+    "recorded": true,
+    "value": [
+      {
+        "state": "working",
+        "label": "working",
+        "duration_s": 19200,
+        "text": "5 h 20"
+      },
+      {
+        "state": "waiting_on_capacity",
+        "label": "waiting for a worker",
+        "duration_s": 600,
+        "text": "10 m"
+      }
+    ]
   },
   "plan_folder": {
     "recorded": false,
@@ -441,12 +458,12 @@
     "value": []
   },
   "auto_spawns": {
-    "recorded": false,
-    "reason": "auto spawns are not recorded in the task ledger yet"
+    "recorded": true,
+    "value": []
   },
   "auto_merge": {
-    "recorded": false,
-    "reason": "auto merge is not recorded in the task ledger yet"
+    "recorded": true,
+    "value": "off"
   },
   "pr_merge_state": {
     "recorded": true,
@@ -473,12 +490,18 @@
           }
         ],
         "open_operator_questions": {
-          "recorded": false,
-          "reason": "QUESTION and answer events with mail_id are not recorded yet"
+          "recorded": true,
+          "value": [
+            {
+              "text": "T-8: QUESTION: operator: may I drop the old page?",
+              "age_s": 900,
+              "age_text": "15 m"
+            }
+          ]
         },
         "operator_gates": {
           "recorded": false,
-          "reason": "review gates, PR merge waits and install approvals are not recorded yet"
+          "reason": "a gate is recorded only while no worker works"
         }
       },
       "stuck": {
@@ -486,13 +509,13 @@
           {
             "kind": "still",
             "unblocker": "orchestrator",
-            "text": "no progress for 20 m",
+            "text": "no progress for 15 m",
             "tasks": [
               "00000002-0000-4000-8000-000000000008"
             ],
             "path": "",
             "holders": [],
-            "age_s": 1200
+            "age_s": 900
           }
         ],
         "more_rows": 0,
@@ -602,20 +625,20 @@
     },
     "triage": {
       "hours_by_state": {
-        "source": "sweep",
-        "window_s": 18600,
+        "source": "recorded",
+        "window_s": 19800,
         "states": {
           "cause_not_recorded": {
             "recorded": true,
-            "value": 600
+            "value": 0
           },
           "finished_but_not_closed": {
             "recorded": true,
             "value": 0
           },
           "waiting_on_capacity": {
-            "recorded": false,
-            "reason": "waits on capacity are not recorded yet"
+            "recorded": true,
+            "value": 600
           },
           "waiting_on_dependency": {
             "recorded": true,
@@ -626,13 +649,53 @@
             "value": 0
           },
           "waiting_on_orchestrator": {
-            "recorded": false,
-            "reason": "waits on the orchestrator are not recorded yet"
+            "recorded": true,
+            "value": 0
           },
           "working": {
             "recorded": true,
-            "value": 18000
+            "value": 19200
           }
+        }
+      },
+      "waits_by_reason": {
+        "recorded": true,
+        "value": {
+          "since": "2026-12-01T10:00:00Z",
+          "rows": [
+            {
+              "reason": "hold",
+              "label": "a hold",
+              "wait_s": 19800,
+              "text": "5 h 30",
+              "tasks": 1,
+              "worst": "T-9"
+            },
+            {
+              "reason": "dependency",
+              "label": "a task it depends on",
+              "wait_s": 15000,
+              "text": "4 h 10",
+              "tasks": 1,
+              "worst": "T-8"
+            },
+            {
+              "reason": "question",
+              "label": "an answer to a question",
+              "wait_s": 1500,
+              "text": "25 m",
+              "tasks": 1,
+              "worst": "T-8"
+            },
+            {
+              "reason": "no_worker",
+              "label": "a worker",
+              "wait_s": 600,
+              "text": "10 m",
+              "tasks": 1,
+              "worst": "T-8"
+            }
+          ]
         }
       },
       "problems": [
@@ -758,8 +821,8 @@
       "lanes": {
         "window": {
           "start": "2026-12-01T10:00:00Z",
-          "end": "2026-12-01T15:10:00Z",
-          "duration_s": 18600
+          "end": "2026-12-01T15:15:00Z",
+          "duration_s": 18900
         },
         "lanes": [
           {
@@ -877,8 +940,8 @@
                 ],
                 "work": {
                   "start": "2026-12-01T14:20:00Z",
-                  "end": "2026-12-01T15:10:00Z",
-                  "duration_s": 3000
+                  "end": "2026-12-01T15:15:00Z",
+                  "duration_s": 3300
                 },
                 "landing": null
               },

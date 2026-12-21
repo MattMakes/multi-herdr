@@ -74,17 +74,43 @@
     "recorded": false,
     "reason": "the task has not landed"
   },
+  "recorded_waits": {
+    "recorded": true,
+    "value": [
+      {
+        "reason": "hold",
+        "label": "a hold",
+        "cause": "operator: wait for the release notes",
+        "start": "2026-12-01T10:00:00Z",
+        "end": null,
+        "text": "5 h 30"
+      }
+    ]
+  },
+  "holds": {
+    "recorded": true,
+    "value": [
+      {
+        "reason": "hold",
+        "label": "a hold",
+        "cause": "operator: wait for the release notes",
+        "start": "2026-12-01T10:00:00Z",
+        "end": null,
+        "text": "5 h 30"
+      }
+    ]
+  },
+  "questions": {
+    "recorded": true,
+    "value": []
+  },
   "conflicts": {
-    "recorded": false,
-    "reason": "landing conflict file names are not recorded yet"
+    "recorded": true,
+    "value": []
   },
   "compactions": {
-    "recorded": false,
-    "reason": "compactions are not recorded in the task ledger yet"
-  },
-  "messages": {
-    "recorded": false,
-    "reason": "horch tell messages and answers are not recorded in the task ledger yet"
+    "recorded": true,
+    "value": []
   },
   "estimate": {
     "recorded": false,

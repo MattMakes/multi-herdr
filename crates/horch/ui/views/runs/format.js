@@ -21,7 +21,7 @@ export const fmtWorkerHours = finite(seconds => `${(seconds / HOUR).toFixed(1)} 
 export const notRecorded = reason => `<span class="rb-nr" data-tip="${esc(reason || 'not recorded yet')}" tabindex="0">not recorded yet</span>`;
 export const renderFact = (fact, show) => fact?.recorded === true ? show(fact.value) : notRecorded(fact?.reason);
 
-export const fromPastRuns = () => '<span class="rb-pill rb-pill-past" data-tip="From past runs: wait reasons are not recorded yet" tabindex="0">from past runs</span>';
+export const fromPastRuns = (label = 'from past runs') => `<span class="rb-pill rb-pill-past" data-tip="From past runs: not every past run has recorded wait reasons" tabindex="0">${esc(label)}</span>`;
 export const notEstimated = () => '<span class="rb-pill rb-pill-dim">not estimated</span>';
 const unblockerClass = who => UNBLOCKERS.has(who) ? `rb-who-${who.replaceAll(' ', '-')}` : 'rb-who-unknown';
 export const unblockerPill = who => `<span class="rb-who ${unblockerClass(who)}">${esc(who)}</span>`;

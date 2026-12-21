@@ -390,7 +390,7 @@ test('Check-in survives a board that carries only the run header, headline, stag
 });
 
 const HOSTILE_CHECKIN = {
-  needs_you: { held: [{ id: 'T-9', title: HOSTILE, held_kind: 'operator_hold', reason: HOSTILE, age_s: 60 }], open_operator_questions: fact([{ text: HOSTILE, age_s: 60 }]), operator_gates: unrecorded(HOSTILE) },
+  needs_you: { held: [{ id: 'T-9', title: HOSTILE, held_kind: 'operator_hold', reason: HOSTILE, age_s: 60 }], open_operator_questions: fact([{ text: HOSTILE, age_s: 60, age_text: '1 m' }]), operator_gates: unrecorded(HOSTILE) },
   stuck: { rows: [stuckRow(HOSTILE, ['T-9'], { text: HOSTILE })], more_rows: 0, more_tasks: 0 },
   next_milestone: HOSTILE, actual_against_estimate: unrecorded(HOSTILE),
   who_works: [worker('T-9', { title: HOSTILE, role: HOSTILE, note: HOSTILE, worktree: HOSTILE })]

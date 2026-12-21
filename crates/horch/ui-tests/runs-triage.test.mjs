@@ -281,7 +281,7 @@ const renderTriage = name => () => triage.render(triagePart(name), {});
 test('the Triage verdict renders the real active board JSON clean, with hours, went-well counts and named problems', () => {
   const html = assertCleanRender(renderTriage('board-active.json'));
   const hours = sectionOf(html, 'rb-triage-hours');
-  assert.deepEqual(missing(hours, ['5 h 10 elapsed', '<b>5 h</b>', '<b>10 m</b>']), []);
+  assert.deepEqual(missing(hours, ['5 h 30 elapsed', '<b>5 h 20</b>', '<b>10 m</b>', 'Waited for a hold', 'worst T-8']), []);
   assert.doesNotMatch(hours, />not recorded yet<\/span> *<\/p>/);
   assert.deepEqual(missing(sectionOf(html, 'rb-triage-well'), ['6 of 6', '100%', 'G1 ×3', 'Write skill', 'rust-developer']), []);
   const problems = sectionOf(html, 'rb-triage-problems');
@@ -321,4 +321,27 @@ test('the lanes leave out an idle gap duration that would overlap the one before
   assert.equal(count(markup, '<rect class="rb-idle"'), 2);
   assert.equal(count(markup, '>1 h 30</text>'), 1);
   assert.equal(count(markup, '>1 h 24</text>'), 0);
+});
+
+test('the hours card lists the recorded waits by reason with the worst task to open', () => {
+  const waits_by_reason = recorded({ since: at(0), rows: [
+    { reason: 'no_worker', label: 'a worker', wait_s: 5400, text: '1 h 30', tasks: 2, worst: 'T-2' },
+    { reason: 'gate', label: HOSTILE, wait_s: 300, text: '5 m', tasks: 1, worst: 'T-3' }
+  ] });
+  const hours = sectionOf(page({ waits_by_reason }), 'rb-triage-hours');
+  assert.match(hours, /data-dive="task:T-2"><span class="rb-what">Waited for a worker<span class="rb-why">2 tasks, worst T-2<\/span><\/span><span class="rb-v">1 h 30<\/span>/);
+  assert.match(hours, /1 task, worst T-3/);
+  assert.ok(!hours.includes(HOSTILE));
+});
+
+test('a run without wait records says the wait reasons are not recorded', () => {
+  const hours = sectionOf(page({ waits_by_reason: notRecorded('waits are not recorded for this run') }), 'rb-triage-hours');
+  assert.match(hours, /Task hours by wait reason: <span class="rb-nr"/);
+});
+
+test('an idle gap states its recorded cause', () => {
+  const idle_gaps = [{ ...span(1, 4), cause: recorded('waiting for the operator 3 h') }];
+  const markup = page({ lanes: { ...LANES, idle_gaps } });
+  assert.match(markup, /Cause: waiting for the operator 3 h\./);
+  assert.doesNotMatch(markup, /The cause is not recorded yet/);
 });

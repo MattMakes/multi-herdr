@@ -383,7 +383,7 @@ fn task_dive_trail_starts_at_the_ticket_drops_wakes_and_elides_routine_text() {
     assert_eq!(trail_text(&dive, "ticket"), "tickets/1.md");
     assert_eq!(trail_text(&dive, "claimed"), "");
     assert_eq!(trail_text(&dive, "done"), "DONE: parser ready.");
-    assert_eq!(dive["messages"]["recorded"], json!(false));
+    assert_eq!(dive["questions"]["recorded"], json!(false));
     assert_eq!(dive["compactions"]["recorded"], json!(false));
 }
 
@@ -1169,4 +1169,104 @@ fn the_run_list_keeps_a_quiet_run_with_a_working_worker_fresh() {
     let run = listed_run(&runs, SLUG);
     assert_eq!(run["stale_days"], Value::Null);
     assert!(run["headline"]["text"].is_string(), "{run}");
+}
+
+fn task_records(ledger: &Ledger, task: &str) {
+    let run: String = ledger
+        .store
+        .conn()
+        .query_row("SELECT run_id FROM tasks WHERE task_id = ?1", [task], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    for (reason, sub, cause, from, to) in [
+        ("held", Some("operator_hold"), "operator: wait", 0, Some(20)),
+        ("blocked_by", None, "T-9 (running)", 20, Some(50)),
+        ("no_worker_spawned", None, "", 50, None),
+    ] {
+        ledger.sql(
+            "INSERT INTO task_waits (run_id, task_id, reason, sub_reason, cause_ref, started_at, ended_at)
+             VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), ?6, ?7)",
+            &[&run, &task, &reason, &sub, &cause, &stamp(from), &to.map(stamp)],
+        );
+    }
+    for (kind, mail, minute, text) in [
+        ("question", "m1", 60, "QUESTION: which name?"),
+        ("answered", "m1", 75, "Use board"),
+        ("question", "m2", 80, "QUESTION: which port?"),
+    ] {
+        ledger.sql(
+            "INSERT INTO events (at, run_id, task_id, actor, kind, text, mail_id, from_role)
+             VALUES (?1, ?2, ?3, 'worker', ?4, ?5, ?6, 'dev-1')",
+            &[&stamp(minute), &run, &task, &kind, &text, &mail],
+        );
+    }
+    ledger.sql(
+        "INSERT INTO task_conflicts (run_id, task_id, at, target_branch, files_json)
+         VALUES (?1, ?2, ?3, 'fleet/board', '[\"src/a.rs\",\"src/b.rs\"]')",
+        &[&run, &task, &stamp(90)],
+    );
+    ledger.sql(
+        "INSERT INTO task_changed_files (task_id, worker_id, path) VALUES (?1, ?2, 'src/a.rs')",
+        &[&task, &ledger.worker(task, 100, 120)],
+    );
+}
+
+#[test]
+fn task_dive_shows_recorded_waits_holds_questions_conflicts_and_changed_files() {
+    let ledger = ledger();
+    let task = ledger.task(1, "Wire it", 0, &["src/a.rs", "src/c.rs"]);
+    task_records(&ledger, &task);
+    let dive = ledger.task_dive("T-1");
+    let waits = recorded(&dive["recorded_waits"]);
+    let reasons: Vec<&str> = waits
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(reasons, ["hold", "dependency", "no_worker"]);
+    assert_eq!(
+        (&waits[1]["cause"], &waits[1]["text"]),
+        (&json!("T-9 (running)"), &json!("30 m"))
+    );
+    assert_eq!(waits[2]["end"], json!(null));
+    let holds = recorded(&dive["holds"]);
+    assert_eq!(holds.as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&holds[0]["cause"], &holds[0]["text"]),
+        (&json!("operator: wait"), &json!("20 m"))
+    );
+    let questions = recorded(&dive["questions"]);
+    assert_eq!(
+        questions[0],
+        json!({"from": "dev-1", "asked_at": stamp(60), "question": "QUESTION: which name?", "answer": "Use board", "open": false, "text": "15 m"})
+    );
+    assert_eq!(
+        (&questions[1]["open"], &questions[1]["answer"]),
+        (&json!(true), &json!(null))
+    );
+    assert_eq!(
+        recorded(&dive["conflicts"]),
+        json!([{"at": stamp(90), "branch": "fleet/board", "files": ["src/a.rs", "src/b.rs"]}])
+    );
+    assert_eq!(recorded(&dive["compactions"]), json!([]));
+    assert_eq!(recorded(&dive["changed_files"]), json!(["src/a.rs"]));
+    assert_eq!(dive["own_use"]["value"]["unused_own"], json!(["src/c.rs"]));
+}
+
+#[test]
+fn task_dive_shows_each_compaction_with_its_outcome_and_tokens() {
+    let ledger = ledger();
+    let task = ledger.task(1, "Wire it", 0, &[]);
+    let worker = ledger.worker(&task, 5, 200);
+    ledger.sql(
+        "INSERT INTO compactions (run_id, task_id, worker_id, role, requested_at, tokens_before, tokens_after, outcome)
+         SELECT run_id, task_id, worker_id, 'dev-1', ?2, 347401, 76406, 'completed' FROM workers WHERE worker_id = ?1",
+        &[&worker, &stamp(70)],
+    );
+    assert_eq!(
+        recorded(&ledger.task_dive("T-1")["compactions"]),
+        json!([{"at": stamp(70), "role": "dev-1", "outcome": "completed", "tokens": "347401 to 76406 tokens"}])
+    );
 }

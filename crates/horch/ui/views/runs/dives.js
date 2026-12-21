@@ -76,8 +76,11 @@ const trailClass = kind => GOOD_TRAIL.has(kind) ? 'rb-good' : (FAILED_TRAIL.has(
 const trailRow = item =>
   `<li class="${trailClass(item.kind)}"><span class="rb-k">${esc(stamp(item.at))}</span><span class="rb-k">${esc(words(item.kind))}</span><span class="rb-k">${esc(item.actor ?? '')}</span><span>${esc(item.text)}</span></li>`;
 const gapItem = (label, value) => `<li class="rb-trail-gap"><span>${esc(label)}: ${value}</span></li>`;
-const gapItems = (label, fact) => fact.recorded ? fact.value.map(text => gapItem(label, esc(text))) : [gapItem(label, notRecorded(fact.reason))];
-const gaps = data => [...gapItems('Messages and questions', data.messages), ...gapItems('Compactions', data.compactions)].join('');
+const compactionText = item => esc([stamp(item.at), item.role, item.outcome, item.tokens].filter(Boolean).join(' · '));
+const conflictText = item => `${esc(stamp(item.at))} on ${esc(item.branch ?? DASH)}: ${item.files.map(breakablePath).join(', ')}`;
+const drawnItems = (label, items, draw) => items.length ? items.map(item => gapItem(label, draw(item))) : [gapItem(label, 'none')];
+const gapItems = (label, fact, draw) => fact.recorded ? drawnItems(label, fact.value, draw) : [gapItem(label, notRecorded(fact.reason))];
+const gaps = data => [...gapItems('Compactions', data.compactions, compactionText), ...gapItems('Landing conflicts', data.conflicts, conflictText)].join('');
 const trailCard = data => card('rb-dive-trail', `Trail in order${count(plural(data.trail.length, 'record'))}`, `<ol class="rb-trail">${data.trail.map(trailRow).join('')}${gaps(data)}</ol>`);
 
 const firstCheck = steps => steps.find(step => step.name === 'check');
@@ -124,7 +127,17 @@ const waitRow = board => segment => `<li>${esc(WAIT_LABELS[segment.kind] ?? word
 const waitList = board => waits =>
   `${waits.segments.length ? `<ul class="rb-plain">${waits.segments.map(waitRow(board)).join('')}</ul>` : note('It did not wait on another task.')}`
   + `<p class="note">Ready without a conflict: ${renderFact(waits.ready_cause, esc)}</p>`;
-const waitsCard = (data, board) => card('rb-dive-waits', 'Each wait and its cause', renderFact(data.waits, waitList(board)));
+const causeText = wait => wait.cause ? `<span class="rb-why">${esc(wait.cause)}</span>` : '';
+const recordedWaitRow = wait => `<li>waited for ${esc(wait.label)} · ${esc(wait.text)}${wait.end ? '' : ' so far'}${causeText(wait)}</li>`;
+const recordedWaitList = waits => waits.length ? `<ul class="rb-plain">${waits.map(recordedWaitRow).join('')}</ul>` : note('It did not wait.');
+const waitsBody = (data, board) => data.recorded_waits.recorded ? recordedWaitList(data.recorded_waits.value) : renderFact(data.waits, waitList(board));
+const holdsText = holds => holds.length ? holds.map(hold => `${esc(hold.cause ?? hold.label)} · ${esc(hold.text)}`).join('; ') : 'none';
+const waitsCard = (data, board) => card('rb-dive-waits', 'Each wait and its cause', `${waitsBody(data, board)}<p class="note">Holds: ${renderFact(data.holds, holdsText)}</p>`);
+
+const answerText = item => item.open ? `<span class="rb-tag rb-tag-warn">open for ${esc(item.text)}</span>` : `${esc(item.answer ?? DASH)} <span class="meta">after ${esc(item.text)}</span>`;
+const questionRow = item => `<li><span class="rb-what">${esc(item.question)}<span class="rb-why">${esc(item.from ?? DASH)} · ${esc(stamp(item.asked_at))}</span><span class="rb-why">${answerText(item)}</span></span></li>`;
+const questionList = items => items.length ? `<ul class="rb-rank">${items.map(questionRow).join('')}</ul>` : note('No question was asked.');
+const questionsCard = data => card('rb-dive-questions', 'Questions and answers', renderFact(data.questions, questionList));
 
 const inside = (file, own) => file === own || file.startsWith(own.endsWith('/') ? own : `${own}/`);
 const changedIn = (changed, own) => changed.filter(file => inside(file, own)).length;
@@ -163,7 +176,7 @@ const taskDive = (data, part) => layout({
   title: `${esc(data.task.label ?? data.task.id)} · ${esc(data.task.title)}`,
   actions: `<div class="rb-actions"><span class="meta">horch ledger show ${esc(data.task.id)}</span>${copyButton(`horch ledger show ${data.task.id}`)}</div>`,
   main: `${trailCard(data)}${filesCard(data)}${filePanel(part.state.run, data.task.id)}`,
-  side: `${endedCard(data)}${whereCard(data, part.agents)}${waitsCard(data, part.board)}${ownCard(data)}${stepsCard(data)}${reviewsCard(data.task)}`
+  side: `${endedCard(data)}${whereCard(data, part.agents)}${waitsCard(data, part.board)}${questionsCard(data)}${ownCard(data)}${stepsCard(data)}${reviewsCard(data.task)}`
 });
 
 const resourceTask = board => entry => typeof entry === 'string' ? boardTaskOf(board, entry) : { ...boardTaskOf(board, entry.id), ...entry };

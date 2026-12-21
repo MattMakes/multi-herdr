@@ -437,7 +437,9 @@ fn unrecorded_signals_say_not_recorded_with_a_reason() {
     .unwrap();
     for field in [
         "compactions",
-        "messages",
+        "questions",
+        "holds",
+        "recorded_waits",
         "conflicts",
         "estimate",
         "changed_files",

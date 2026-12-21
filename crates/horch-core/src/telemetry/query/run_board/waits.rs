@@ -229,6 +229,9 @@ pub(super) fn spans_by_task(waits: &[WaitSpan]) -> BTreeMap<&str, Vec<&WaitSpan>
     for span in waits {
         by_task.entry(span.task_id.as_str()).or_default().push(span);
     }
+    for spans in by_task.values_mut() {
+        spans.sort_by_key(|span| (span.started_at.as_str(), span.wait_id));
+    }
     by_task
 }
 

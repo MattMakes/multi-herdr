@@ -36,7 +36,9 @@ const TASK_DIVE = {
   changed_files: recorded(['crates/horch/ui/app.js', `src/${HOSTILE}.rs`]),
   conflicts: notRecorded('conflict files are not recorded yet'),
   compactions: notRecorded('compactions are not recorded in the task ledger yet'),
-  messages: notRecorded('horch tell messages are not recorded yet'),
+  recorded_waits: notRecorded('waits are not recorded'),
+  holds: notRecorded('holds are not recorded'),
+  questions: notRecorded('questions are not recorded'),
   estimate: notRecorded('no Estimate line'),
   files: [
     { path: 'ai_docs/plans/run-board/tickets/09.md', kind: 'ticket', task: 'T-9', label: 'Ticket', has_snapshot: true },
@@ -116,11 +118,11 @@ test('a dive that failed to load names the error and keeps the Back button', () 
   assert.match(markup, /data-action="run-back"/);
 });
 
-test('the Task deep dive shows the trail in order with not recorded yet markers for messages and compactions', () => {
+test('the Task deep dive shows the trail in order with not recorded yet markers for conflicts and compactions', () => {
   const markup = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), fakeContext());
   const trail = markup.slice(markup.indexOf('class="rb-trail"'), markup.indexOf('</ol>'));
   assert.ok(trail.indexOf('tickets/09.md') < trail.indexOf('claimed by') && trail.indexOf('claimed by') < trail.indexOf('finished'));
-  assert.ok(trail.includes('horch tell messages are not recorded yet'));
+  assert.ok(trail.includes('conflict files are not recorded yet'));
   assert.ok(trail.includes('compactions are not recorded in the task ledger yet'));
   assert.ok(trail.includes(`claimed by ${ESCAPED}`));
 });
@@ -311,7 +313,7 @@ test('the Task dive of real JSON names the task and its waits by label, not by U
   assert.match(between(html, '<h1>', '</h1>'), /^<h1>T-8 · /);
   assert.doesNotMatch(visible(between(html, '<nav', '</nav>')), UUID);
   const waits = visible(between(html, 'id="rb-dive-waits"', '</section>'));
-  assert.match(waits, /blocked by\s+T-7/);
+  assert.match(waits, /a task it depends on · 4 h 10\s+T-7 \(running\)/);
   assert.doesNotMatch(waits, UUID);
 });
 
@@ -425,4 +427,27 @@ test('the Own table of the Task dive lets a path wrap only after a slash', () =>
   data.changed_files = { recorded: true, value: ['skills/copied.json'] };
   const own = between(renderReal([`task:${data.task.id}`], data), 'id="rb-dive-own"', '</section>');
   assert.match(own, /<td class="rb-path"><span class="rb-seg">skills\/<\/span><wbr><span class="rb-seg">copied\.json<\/span><\/td>/);
+});
+
+test('the Task deep dive shows recorded waits, holds, questions, conflicts and compactions of real JSON', () => {
+  const markup = dives.render(realPart(['task:T-8'], fixture('task-T-8.json')), fakeContext());
+  assert.match(markup, /waited for a task it depends on · 4 h 10<span class="rb-why">T-7 \(running\)<\/span>/);
+  assert.match(markup, /waited for a worker · 10 m<span class="rb-why">load 24\.1<\/span>/);
+  assert.match(markup, /Holds: none/);
+  assert.match(markup, /Use \/runs <span class="meta">after 10 m<\/span>/);
+  assert.match(markup, /may I drop the old page\?.*open for 15 m/);
+  assert.match(markup, /Landing conflicts: 12-01 14:55 on fleet\/active: /);
+  assert.match(markup, /Compactions: 12-01 15:20 · dev-8 · completed · 310000 to 70000 tokens/);
+});
+
+test('the Task deep dive marks a wait that still runs and names the hold', () => {
+  const markup = dives.render(realPart(['task:T-9'], fixture('task-T-9.json')), fakeContext());
+  assert.match(markup, /waited for a hold · 5 h 30 so far/);
+  assert.match(markup, /Holds: operator: wait for the release notes · 5 h 30/);
+});
+
+test('recorded questions with hostile text stay text', () => {
+  const data = { ...TASK_DIVE, questions: recorded([{ from: HOSTILE, asked_at: '2026-12-01T10:00:00Z', question: HOSTILE, answer: HOSTILE, open: false, text: '5 m' }]) };
+  const markup = dives.render(partOf(['task:T-9'], { data }), fakeContext());
+  assert.ok(!markup.includes(HOSTILE));
 });

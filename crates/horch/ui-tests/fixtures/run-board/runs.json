@@ -19,7 +19,7 @@
           "started_at": "2026-12-01T10:00:00Z",
           "ended_at": null,
           "headline": {
-            "text": "86 % done by work time (6/8 tasks) · 2 tasks left, about 40 m of worker time · lands in at least 30 m to 50 m · waits on you: 1",
+            "text": "86 % done by work time (6/8 tasks) · 2 tasks left, about 40 m of worker time · lands in at least 30 m to 50 m · waits on you: 2",
             "done_by_work_time": {
               "text": "86 % done by work time (6/8 tasks)",
               "target": "checkin-card-3",
@@ -53,10 +53,13 @@
               }
             },
             "waits_on_you": {
-              "text": "waits on you: 1",
+              "text": "waits on you: 2",
               "target": "checkin-card-1",
-              "recorded_count": 1,
-              "has_unrecorded_sources": true
+              "recorded_count": 2,
+              "has_unrecorded_sources": true,
+              "unrecorded_sources": [
+                "gates"
+              ]
             }
           },
           "stage_line": {

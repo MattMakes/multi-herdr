@@ -300,7 +300,7 @@ fn card_1_says_operator_questions_and_gates_are_not_recorded_yet() {
     assert!(card["operator_gates"]["reason"]
         .as_str()
         .unwrap()
-        .contains("not recorded yet"));
+        .contains("not recorded for this run"));
 }
 
 #[test]
@@ -888,4 +888,139 @@ fn time_in_state_of_a_run_without_run_state_records_is_not_recorded() {
     let fact = time_in_state(&ledger(), None);
     assert_eq!(fact["recorded"], false);
     assert_eq!(fact["reason"], "run states are not recorded for this run");
+}
+
+fn message(ledger: &Ledger, task: &str, kind: &str, mail_id: &str, minute: i64, text: &str) {
+    ledger.sql(
+        "INSERT INTO events (at, run_id, task_id, actor, kind, text, mail_id, from_role)
+         VALUES (?1, ?2, ?3, 'worker', ?4, ?5, ?6, 'dev-1')",
+        &[
+            &stamp(minute),
+            &ledger.run.run_id,
+            &task,
+            &kind,
+            &text,
+            &mail_id,
+        ],
+    );
+}
+
+fn wait(ledger: &Ledger, task: &str, reason: &str, sub: Option<&str>, from: i64, to: Option<i64>) {
+    ledger.sql(
+        "INSERT INTO task_waits (run_id, task_id, reason, sub_reason, started_at, ended_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        &[
+            &ledger.run.run_id,
+            &task,
+            &reason,
+            &sub,
+            &stamp(from),
+            &to.map(stamp),
+        ],
+    );
+}
+
+#[test]
+fn card_1_lists_open_questions_to_the_operator_and_not_the_others() {
+    let mut ledger = ledger();
+    let task = ledger.add("alpha", "dev", 0);
+    ledger.running(&task, 10);
+    message(
+        &ledger,
+        &task,
+        "question",
+        "m1",
+        100,
+        "QUESTION: operator: which name?",
+    );
+    message(
+        &ledger,
+        &task,
+        "question",
+        "m2",
+        110,
+        "QUESTION: which file?",
+    );
+    message(
+        &ledger,
+        &task,
+        "question",
+        "m3",
+        120,
+        "QUESTION: operator: which port?",
+    );
+    message(&ledger, &task, "answered", "m3", 130, "8080");
+    let card = |as_of| ledger.checkin(Some(as_of))["needs_you"]["open_operator_questions"].clone();
+    assert_eq!(
+        card(190),
+        json!({"recorded": true, "value": [
+            {"text": "T-1: QUESTION: operator: which name?", "age_s": 5400, "age_text": "1 h 30"}
+        ]})
+    );
+    assert_eq!(card(125)["value"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn card_1_shows_the_gate_that_the_run_state_names_and_no_gate_in_another_wait() {
+    let ledger = ledger();
+    ledger.sql(
+        "INSERT INTO run_states (run_id, state, item_kind, item_ref, started_at)
+         VALUES (?1, 'waiting_on_operator', 'pr_merge', 'PR #7', ?2)",
+        &[&ledger.run.run_id, &stamp(100)],
+    );
+    let gates = |ledger: &Ledger| ledger.checkin(Some(130))["needs_you"]["operator_gates"].clone();
+    assert_eq!(
+        gates(&ledger),
+        json!({"recorded": true, "value": [{"text": "PR merge: PR #7", "age_s": 1800, "age_text": "30 m"}]})
+    );
+    ledger.sql(
+        "UPDATE run_states SET state = 'waiting_on_capacity', item_kind = 'load_limit'",
+        &[],
+    );
+    assert_eq!(gates(&ledger), json!({"recorded": true, "value": []}));
+    ledger.sql(
+        "UPDATE run_states SET state = 'working', item_kind = NULL",
+        &[],
+    );
+    assert_eq!(gates(&ledger)["recorded"], false);
+}
+
+#[test]
+fn card_2_a_ready_task_shows_the_recorded_reason_it_has_no_worker() {
+    for (reason, sub, unblocker, text) in [
+        (
+            "spawn_refused",
+            Some("load_limit"),
+            "capacity",
+            "ready, no worker: load_limit",
+        ),
+        (
+            "no_worker_spawned",
+            None,
+            "orchestrator",
+            "ready, no worker: no_worker_spawned",
+        ),
+        (
+            "worker_on_its_way",
+            None,
+            "capacity",
+            "ready, a worker is on its way",
+        ),
+        (
+            "own_overlap",
+            None,
+            "dependency",
+            "ready, another task is in the way: own_overlap",
+        ),
+    ] {
+        let mut ledger = ledger();
+        let task = ledger.add("alpha", "dev", 0);
+        wait(&ledger, &task, reason, sub, 5, None);
+        let checkin = ledger.checkin(Some(60));
+        let row = only_stuck_row(&checkin, &task);
+        assert_eq!(
+            (&row["unblocker"], &row["text"]),
+            (&json!(unblocker), &json!(text))
+        );
+    }
 }

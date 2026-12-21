@@ -24,6 +24,12 @@ pub fn build_run_facts(records: &RunRecords, now: DateTime<Utc>) -> RunFacts {
     let searches = searches(records);
     let mut tasks: Vec<&Task> = records.tasks.iter().collect();
     tasks.sort_by_key(|t| t.seq);
+    let mut events: BTreeMap<&str, Vec<&Event>> = BTreeMap::new();
+    for event in &records.events {
+        if let Some(id) = &event.task_id {
+            events.entry(id).or_default().push(event);
+        }
+    }
     RunFacts {
         schema_version: SCHEMA_VERSION,
         generated_at: clock::stamp(now),
@@ -31,7 +37,10 @@ pub fn build_run_facts(records: &RunRecords, now: DateTime<Utc>) -> RunFacts {
         run_states: run_states(&records.states, now),
         tasks: tasks
             .into_iter()
-            .map(|task| task_facts(records, task, &searches, now))
+            .map(|task| {
+                let events = events.remove(task.task_id.as_str()).unwrap_or_default();
+                task_facts(records, task, events, &searches, now)
+            })
             .collect(),
         searches: Rows::of(searches),
         run_files: Rows::of(files_of(records, None)),
@@ -422,6 +431,7 @@ fn state_totals(spans: &[StateSpan], now: DateTime<Utc>) -> BTreeMap<String, i64
 fn task_facts(
     records: &RunRecords,
     task: &Task,
+    events: Vec<&Event>,
     searches: &[Search],
     now: DateTime<Utc>,
 ) -> TaskFacts {
@@ -431,10 +441,7 @@ fn task_facts(
         records.waits.iter().filter(|w| w.task_id == task.task_id),
         |w| (w.started_at.clone(), w.wait_id),
     );
-    let events = sorted(
-        records.events.iter().filter(|e| e.task_id.as_deref() == id),
-        |e| (e.at.clone(), e.event_id),
-    );
+    let events = sorted(events, |e| (e.at.clone(), e.event_id));
     let questions = questions(records, &events);
     let messages = Rows::of(events.iter().filter(|e| e.is_message()).cloned().collect());
     let own: Vec<String> = values_of(&records.own_paths, task).into_iter().collect();

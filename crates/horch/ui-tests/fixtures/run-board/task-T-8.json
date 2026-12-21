@@ -40,9 +40,24 @@
       "text": "tickets/8.md"
     },
     {
+      "at": "2026-12-01T14:30:00Z",
+      "kind": "question",
+      "text": "QUESTION: which route draws the page?"
+    },
+    {
+      "at": "2026-12-01T14:40:00Z",
+      "kind": "answered",
+      "text": "Use /runs"
+    },
+    {
       "at": "2026-12-01T15:10:00Z",
       "kind": "progress",
       "text": "the page renders the board"
+    },
+    {
+      "at": "2026-12-01T15:15:00Z",
+      "kind": "question",
+      "text": "QUESTION: operator: may I drop the old page?"
     }
   ],
   "workers": [
@@ -88,8 +103,8 @@
         }
       ],
       "ready_cause": {
-        "recorded": false,
-        "reason": "why a ready task waited for a worker is not recorded yet"
+        "recorded": true,
+        "value": "load_limit"
       }
     }
   },
@@ -102,17 +117,74 @@
     "recorded": false,
     "reason": "the task has not landed"
   },
+  "recorded_waits": {
+    "recorded": true,
+    "value": [
+      {
+        "reason": "dependency",
+        "label": "a task it depends on",
+        "cause": "T-7 (running)",
+        "start": "2026-12-01T10:00:00Z",
+        "end": "2026-12-01T14:10:00Z",
+        "text": "4 h 10"
+      },
+      {
+        "reason": "no_worker",
+        "label": "a worker",
+        "cause": "load 24.1",
+        "start": "2026-12-01T14:10:00Z",
+        "end": "2026-12-01T14:20:00Z",
+        "text": "10 m"
+      }
+    ]
+  },
+  "holds": {
+    "recorded": true,
+    "value": []
+  },
+  "questions": {
+    "recorded": true,
+    "value": [
+      {
+        "from": "dev-8",
+        "asked_at": "2026-12-01T14:30:00Z",
+        "question": "QUESTION: which route draws the page?",
+        "answer": "Use /runs",
+        "open": false,
+        "text": "10 m"
+      },
+      {
+        "from": "dev-8",
+        "asked_at": "2026-12-01T15:15:00Z",
+        "question": "QUESTION: operator: may I drop the old page?",
+        "answer": null,
+        "open": true,
+        "text": "15 m"
+      }
+    ]
+  },
   "conflicts": {
-    "recorded": false,
-    "reason": "landing conflict file names are not recorded yet"
+    "recorded": true,
+    "value": [
+      {
+        "at": "2026-12-01T14:55:00Z",
+        "branch": "fleet/active",
+        "files": [
+          "src/page.rs"
+        ]
+      }
+    ]
   },
   "compactions": {
-    "recorded": false,
-    "reason": "compactions are not recorded in the task ledger yet"
-  },
-  "messages": {
-    "recorded": false,
-    "reason": "horch tell messages and answers are not recorded in the task ledger yet"
+    "recorded": true,
+    "value": [
+      {
+        "at": "2026-12-01T15:20:00Z",
+        "role": "dev-8",
+        "outcome": "completed",
+        "tokens": "310000 to 70000 tokens"
+      }
+    ]
   },
   "estimate": {
     "recorded": false,

@@ -230,6 +230,82 @@ impl Ledger {
             &cancelled,
             "wave = 4, status = 'cancelled', finished_at = created_at",
         );
+        self.records(&run);
+    }
+
+    fn records(&self, run: &str) {
+        for (state, item, from, to) in [
+            ("working", None, 0, Some(190)),
+            ("waiting_on_capacity", Some("load_limit"), 190, Some(200)),
+            ("working", None, 200, None),
+        ] {
+            self.sql(
+                "INSERT INTO run_states (run_id, state, item_kind, started_at, ended_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                &[&run, &state, &item, &stamp(from), &to.map(stamp)],
+            );
+        }
+        let (third, held) = (
+            task_id(self.run_ids.len() as i64, 8),
+            task_id(self.run_ids.len() as i64, 9),
+        );
+        for (task, reason, sub, cause, from, to) in [
+            (&third, "blocked_by", None, "T-7 (running)", 0, Some(250)),
+            (
+                &third,
+                "spawn_refused",
+                Some("load_limit"),
+                "load 24.1",
+                250,
+                Some(260),
+            ),
+            (
+                &held,
+                "held",
+                Some("operator_hold"),
+                "operator: wait for the release notes",
+                0,
+                None,
+            ),
+        ] {
+            self.sql(
+                "INSERT INTO task_waits (run_id, task_id, reason, sub_reason, cause_ref, started_at, ended_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                &[&run, &task, &reason, &sub, &cause, &stamp(from), &to.map(stamp)],
+            );
+        }
+        for (kind, mail, minute, text) in [
+            (
+                "question",
+                "m1",
+                270,
+                "QUESTION: which route draws the page?",
+            ),
+            ("answered", "m1", 280, "Use /runs"),
+            (
+                "question",
+                "m2",
+                315,
+                "QUESTION: operator: may I drop the old page?",
+            ),
+        ] {
+            self.sql(
+                "INSERT INTO events (at, run_id, task_id, actor, kind, text, mail_id, from_role)
+                 VALUES (?1, ?2, ?3, 'worker', ?4, ?5, ?6, 'dev-8')",
+                &[&stamp(minute), &run, &third, &kind, &text, &mail],
+            );
+        }
+        self.sql(
+            "INSERT INTO task_conflicts (run_id, task_id, at, target_branch, files_json)
+             VALUES (?1, ?2, ?3, 'fleet/active', '[\"src/page.rs\"]')",
+            &[&run, &third, &stamp(295)],
+        );
+        self.sql(
+            "INSERT INTO compactions (run_id, task_id, worker_id, role, requested_at, tokens_before, tokens_after, outcome)
+             SELECT run_id, task_id, worker_id, 'dev-8', ?2, 310000, 70000, 'completed'
+             FROM workers WHERE task_id = ?1 AND attempt = 2",
+            &[&third, &stamp(320)],
+        );
     }
 
     fn fan_out(&self, run: &str, contract: &str) {

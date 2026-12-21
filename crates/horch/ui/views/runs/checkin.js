@@ -6,7 +6,7 @@ const SCRUB_MS = 120;
 const HELD_KINDS = { unlanded: 'unlanded', operator_hold: 'operator hold', workflow_gate: 'workflow gate' };
 const STUCK_KINDS = {
   still: 'no progress for 10 m or more', own_overlap: 'Own overlap', exclusive: 'exclusive task', shared_checkout: 'shared checkout',
-  capacity: 'no capacity', no_worker: 'no worker', ready_unrecorded: 'ready, why is not recorded yet', blocked_by: 'blocked by'
+  capacity: 'no capacity', no_worker: 'no worker', ready_not_recorded: 'ready, why is not recorded yet', blocked_by: 'blocked by'
 };
 const KPIS = [['done', ['done']], ['running', ['running', 'landing']], ['queued', ['queued']], ['held', ['held']]];
 const NO_PLAN_FOLDER = 'no plan folder found';
@@ -79,7 +79,7 @@ const heldItem = item =>
   `<li><button class="rb-linkable" data-action="run-dive" data-dive="task:${esc(item.id)}"><span class="rb-what">${esc(item.label)} ${esc(item.title)}`
   + `<span class="rb-why">${esc(heldKind(item))} · ${esc(item.reason)}</span></span><span class="rb-v">${fmtSeconds(item.age_s)}</span></button></li>`;
 
-const operatorItem = item => `<li><span class="rb-what">${esc(item.text)}</span><span class="rb-v">${fmtSeconds(item.age_s)}</span></li>`;
+const operatorItem = item => `<li><span class="rb-what">${esc(item.text)}</span><span class="rb-v">${esc(item.age_text)}</span></li>`;
 const recordedOperatorRows = (label, items) => items.length ? items.map(operatorItem).join('') : `<li><span class="rb-what">${label}</span><span class="rb-v">0</span></li>`;
 const operatorRows = (label, value) => value?.recorded === true ? recordedOperatorRows(label, value.value) : `<li><span class="rb-what">${label}</span>${notRecorded(value?.reason)}</li>`;
 
@@ -128,7 +128,7 @@ const timeToLand = ttl =>
   + ttlRow('rb-total', `Total to ${isLocalOnly(ttl) ? 'run closed' : 'PR merged'}`, durationText(ttl.text?.total))
   + '</tbody></table>';
 
-const pastRunsBadge = waiting => waiting.wait_reasons_recorded === false ? ` ${fromPastRuns()}` : '';
+const pastRunsBadge = waiting => waiting.wait_reasons_recorded === false ? ` ${fromPastRuns(waiting.source_label)}` : '';
 const waitingLabel = waiting => `3. Expected waiting (${plural(Number(waiting.live_workers), 'live worker')})${pastRunsBadge(waiting)}`;
 const expectedWaiting = (value, text) => value?.recorded === true
   ? ttlRow('', waitingLabel(value.value), durationText(text))

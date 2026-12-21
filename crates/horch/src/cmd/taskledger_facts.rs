@@ -14,6 +14,7 @@ use horch_core::telemetry::query::run_board::triage::{HoursByState, Share, WentW
 use horch_core::telemetry::query::run_board::types::{
     BoardParams, BoardScope, Fact, QueryWork, RunBoard, StageLine, StateTime, TriageVerdict,
 };
+use horch_core::telemetry::query::run_board::waits::WaitsByReason;
 use horch_core::telemetry::query::run_board::{
     query_run_board, query_run_board_work, query_task_dive,
 };
@@ -211,7 +212,13 @@ fn run_header(board: &RunBoard) -> String {
 }
 
 fn triage(verdict: &TriageVerdict) -> Vec<String> {
-    let mut lines = vec![hours_by_state(&verdict.hours_by_state)];
+    let mut lines = vec![
+        hours_by_state(&verdict.hours_by_state),
+        format!(
+            "Task hours by wait reason: {}",
+            fact(&verdict.waits_by_reason, waits_by_reason)
+        ),
+    ];
     lines.push(format!("Problems ({}):", verdict.problems.len()));
     lines.extend(
         verdict
@@ -232,6 +239,18 @@ fn triage(verdict: &TriageVerdict) -> Vec<String> {
     );
     lines.push(went_well(&verdict.went_well));
     lines
+}
+
+fn waits_by_reason(waits: &WaitsByReason) -> String {
+    let rows: Vec<String> = waits
+        .rows
+        .iter()
+        .map(|row| format!("{} {} (worst {})", row.label, row.text, row.worst))
+        .collect();
+    match rows.is_empty() {
+        true => "no task waited".to_string(),
+        false => rows.join(" · "),
+    }
 }
 
 fn hours_by_state(hours: &HoursByState) -> String {
