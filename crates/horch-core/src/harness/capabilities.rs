@@ -53,6 +53,12 @@ impl CompactionCaps {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RulesChannel {
+    NativeFiles,
+    Prompt,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
     pub caller_minted_session: bool,
     pub resumes: bool,
@@ -64,6 +70,7 @@ pub struct Capabilities {
     pub tool_selection: bool,
     pub headless: bool,
     pub compaction: CompactionCaps,
+    pub rules_channel: RulesChannel,
 }
 
 impl Capabilities {
@@ -110,6 +117,7 @@ pub(crate) const CLAUDE: Capabilities = Capabilities {
         trigger: TriggerRule::WindowMinusReserve { reserve: 33_000 },
         failure_lines: CLAUDE_FAILURES,
     },
+    rules_channel: RulesChannel::NativeFiles,
 };
 
 pub(crate) const CODEX: Capabilities = Capabilities {
@@ -128,6 +136,7 @@ pub(crate) const CODEX: Capabilities = Capabilities {
         trigger: TriggerRule::CodexLimit,
         failure_lines: CODEX_FAILURES,
     },
+    rules_channel: RulesChannel::Prompt,
 };
 
 pub(crate) const OPENCODE: Capabilities = Capabilities {
@@ -146,6 +155,7 @@ pub(crate) const OPENCODE: Capabilities = Capabilities {
         trigger: TriggerRule::PerModel,
         failure_lines: OPENCODE_FAILURES,
     },
+    rules_channel: RulesChannel::Prompt,
 };
 
 const PI_FAMILY_EFFORT: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -166,6 +176,7 @@ pub(crate) const PI: Capabilities = Capabilities {
         trigger: TriggerRule::WindowMinusReserve { reserve: 16_384 },
         failure_lines: PI_FAILURES,
     },
+    rules_channel: RulesChannel::Prompt,
 };
 
 pub(crate) const PRIME: Capabilities = Capabilities {
@@ -184,6 +195,7 @@ pub(crate) const PRIME: Capabilities = Capabilities {
         trigger: TriggerRule::WindowMinusReserve { reserve: 16_384 },
         failure_lines: PRIME_FAILURES,
     },
+    rules_channel: RulesChannel::Prompt,
 };
 
 pub(crate) const ANTIGRAVITY: Capabilities = Capabilities {
@@ -202,6 +214,7 @@ pub(crate) const ANTIGRAVITY: Capabilities = Capabilities {
         trigger: TriggerRule::Unknown,
         failure_lines: &[],
     },
+    rules_channel: RulesChannel::Prompt,
 };
 
 pub(crate) const NONE: Capabilities = Capabilities {
@@ -220,6 +233,7 @@ pub(crate) const NONE: Capabilities = Capabilities {
         trigger: TriggerRule::Unknown,
         failure_lines: &[],
     },
+    rules_channel: RulesChannel::Prompt,
 };
 
 #[cfg(test)]
@@ -253,6 +267,22 @@ mod tests {
         ] {
             assert_eq!(caps.extensions_flag, name == "pi", "{name}");
             assert_eq!(caps.tool_selection, name == "pi", "{name}");
+        }
+    }
+
+    #[test]
+    fn only_claude_reads_rule_files_natively() {
+        for (name, caps) in [
+            ("claude", CLAUDE),
+            ("codex", CODEX),
+            ("opencode", OPENCODE),
+            ("pi", PI),
+            ("prime", PRIME),
+            ("antigravity", ANTIGRAVITY),
+            ("none", NONE),
+        ] {
+            let native = caps.rules_channel == RulesChannel::NativeFiles;
+            assert_eq!(native, name == "claude", "{name}");
         }
     }
 }

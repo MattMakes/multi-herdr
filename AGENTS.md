@@ -131,6 +131,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - Do not add a crate dependency. `scripts/check-deps.sh` holds the allowed direct dependencies of `horch-core`, `horch` and `horch-marketplace`. No async runtime. The only HTTP crate is `ureq`
 - Never run the gate or a test under `git rebase -x` or from a git hook. Rebase first, then run the gate as its own command
 - Never share a Cargo target dir between checkouts or worktrees. A shared one can embed the other checkout's `teammates/` and `skills/` without an error
+- `.claude/rules/horch/` in a project is untracked output of horch (the mirror of the language rules, [ADR 0242](docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md)), kept out of git by 1 line of `.git/info/exclude`. This repository commits no file there, and `AGENTS.md` stays the only committed instruction file
 - Do not edit `herdr-docs/` by hand. `herdr-docs-sync` overwrites pages and prunes pages the site no longer lists
 
 ## Work Guidance

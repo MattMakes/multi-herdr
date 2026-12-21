@@ -533,6 +533,26 @@ authority. The project's `AGENTS.md` and linters come first, then
 `code-standard`, then the craft skills, then the books.
 _Avoid_: style guide, coding rules
 
+**Language rule** (short: rule):
+1 Markdown file in a rule store: 1 sentence, the reason, a bad and a good
+example, the language and the file globs it applies to. A lesson of the
+`humanize-code` skill is the input, and a language rule is the stored form of
+it. A rule with the language `all` is a general rule: it needs no `paths`, and
+it reaches every teammate first. Code: `langrules::rule`.
+_Avoid_: coding rule, lesson (for the stored file)
+
+**Rule store**:
+A folder of rule files with their evidence. There are 2: the user store
+`~/.config/horch/rules/` and the project store `<project root>/.fleet/rules/`.
+A project rule replaces a user rule with the same id.
+_Avoid_: rule database, rule registry
+
+**Mirror**:
+The copies of the active rule files that horch writes to
+`.claude/rules/horch/` of the project, where Claude Code loads them. It is
+untracked output of horch. `horch rules sync --remove` deletes it.
+_Avoid_: cache, rules folder
+
 ## DDD runs
 
 **DDD run**:

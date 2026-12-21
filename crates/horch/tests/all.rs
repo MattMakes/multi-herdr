@@ -46,6 +46,16 @@ mod rf_messaging_cli;
 mod rf_searches_cli;
 #[path = "roster_resilience.rs"]
 mod roster_resilience;
+#[path = "rules_claim.rs"]
+mod rules_claim;
+#[path = "rules_cli.rs"]
+mod rules_cli;
+#[path = "rules_evaluate.rs"]
+mod rules_evaluate;
+#[path = "rules_general.rs"]
+mod rules_general;
+#[path = "rules_proposals.rs"]
+mod rules_proposals;
 #[path = "self_update_cli.rs"]
 mod self_update_cli;
 #[path = "shared_worktree_cli.rs"]

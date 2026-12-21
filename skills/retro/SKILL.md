@@ -10,9 +10,11 @@ better. You propose changes to the environment the agents work in: checks,
 standards, briefings, skills and teammate files. You do not propose changes to
 the product code of the run.
 
-You write 1 file. You change nothing else and you open no issue. You use `gh`
-only to read: `gh issue list` and `gh issue view`, never a command that
-creates, edits or comments.
+You write only into `ai_docs/reflections/<slug>/`: `retro.md`, `lessons.json`,
+`judgements.json` and the candidate files. You may also write into the rule
+store, only through `horch rules` commands. You change no file of the
+repository and you open no issue. You use `gh` only to read: `gh issue list`
+and `gh issue view`, never a command that creates, edits or comments.
 
 ## 1. Collect the evidence
 
@@ -66,6 +68,23 @@ When the board cannot load the run:
 
 A closed run keeps its ledger records. Its plan folder is local scratch and
 can be gone: say which files you did not find, and go on.
+
+## Language rules
+
+Every retro tests each language rule that matched the code of the run. The
+check of your ticket fails until the verdicts are applied. Read
+[references/language-rules.md](references/language-rules.md)
+(`horch skills read retro references/language-rules.md`) and do its 6 steps
+in order: list the rules and the changed files, analyse the changed code,
+judge, apply, propose, record.
+
+### Works, or not needed
+
+A rule that is always given to workers cannot show whether it is still needed.
+So horch archives a rule after 5 clean runs and stops giving it to workers.
+When the pattern comes back, horch restores the rule. When 5 more runs stay
+clean, the retro proposes to remove it. A lane that could not run gives no
+evidence. Never write "clean" for a rule that no analyser checked.
 
 ## 2. Find the causes
 
@@ -146,6 +165,10 @@ friction issue>):
 <what to change, and where>. Effort: <easy | medium | hard>. <Hard | Easy>
 to reverse.
 
+## Language rules
+- <rule id>: <verdict> [<test id>] <evidence in 1 phrase>
+<the output of horch rules pending --run <slug>>
+
 ## What went well
 - <a practice to keep, with its evidence>
 
@@ -157,6 +180,8 @@ Rules for the file:
 
 - Order the findings by severity: `blocker` stopped the work, `major` cost
   real time, `minor` is a papercut.
+- When no language rule exists and the run changed no code, the block
+  `## Language rules` is the 1 line `Language rules: none`.
 - The `Board:` line gives the Triage verdict URL of the run.
 - Each finding names its evidence. Its `Evidence, ledger:` line cites at
   least 1 Run Board URL: `dive=task:T-<n>`, `dive=file:<encoded-path>`,

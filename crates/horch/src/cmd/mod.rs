@@ -19,6 +19,7 @@ pub mod recipes;
 pub mod restore;
 pub mod review;
 pub mod route;
+pub mod rulescmd;
 pub mod selfupdate;
 pub mod sessionscmd;
 pub mod skillscmd;

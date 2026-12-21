@@ -570,6 +570,7 @@ const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
     "ddd-orchestrate",
     "design-system",
     "hark",
+    "humanize-code",
     "incremental-game-design",
     "one-page-design",
     "skill-creator",

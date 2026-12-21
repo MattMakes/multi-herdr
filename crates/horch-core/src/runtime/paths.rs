@@ -16,6 +16,7 @@ pub struct Paths {
     pub ledger_override: Option<PathBuf>,
     pub temp_root: PathBuf,
     pub home: PathBuf,
+    pub config_root: PathBuf,
     pub claude_managed_settings: PathBuf,
 }
 
@@ -41,6 +42,7 @@ impl Paths {
                 .unwrap_or_else(|| crate::taskledger::store::default_path(&home)),
             ledger_override: nonempty_path(env, "HORCH_LEDGER_DB"),
             temp_root: env.temp_dir(),
+            config_root: config_root(&home),
             home,
             claude_managed_settings: nonempty_path(env, "HORCH_CLAUDE_MANAGED_SETTINGS")
                 .unwrap_or_else(|| PathBuf::from(CLAUDE_MANAGED_SETTINGS)),
@@ -106,6 +108,10 @@ pub(crate) fn data_root(env: &dyn EnvSource, home: &Path) -> PathBuf {
     nonempty_path(env, "XDG_DATA_HOME")
         .unwrap_or_else(|| home.join(".local").join("share"))
         .join("horch")
+}
+
+pub(crate) fn config_root(home: &Path) -> PathBuf {
+    home.join(".config").join("horch")
 }
 
 pub(crate) fn project_dir(env: &dyn EnvSource) -> Result<PathBuf> {
@@ -216,6 +222,17 @@ mod tests {
             Paths::from_env(&ledger_only).ledger_isolation_warning(),
             None
         );
+    }
+
+    #[test]
+    fn config_root_is_dot_config_horch_below_home() {
+        let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let env = MapEnv::new("/cwd")
+            .with(key, "/h")
+            .with("XDG_CONFIG_HOME", "/xdg");
+        let expected = Path::new("/h").join(".config").join("horch");
+        assert_eq!(config_root(Path::new("/h")), expected);
+        assert_eq!(Paths::from_env(&env).config_root, expected);
     }
 
     #[test]

@@ -20,6 +20,7 @@ flowchart TB
         DOC --> SM["horch smoke messaging / fleet / tile<br/>(self-checks)"]
         HI --> AL["horch agent-list<br/>(which agent CLIs are installed;<br/>no herdr, no model call)"]
         MK["horch skills install / horch marketplace<br/>(install a skill once, pinned)"]
+        RU["horch rules<br/>(language rules: 2 stores, Claude mirror, retro verdicts;<br/>no herdr, no model call)"]
     end
 
     subgraph fleet["horch: the fleet"]
@@ -36,6 +37,7 @@ flowchart TB
     ORCH -->|"horch ledger add-map / task"| LEDGER
     WK -->|"horch ledger claim / finish / done"| LEDGER
     MK -.->|"skills exposed at launch"| SVC
+    RU -.->|"rules: mirror at launch, text at claim"| SVC
 
     LEDGER --> SESS["horch sessions"]
     LEDGER --> COST["horch cost / horch usage"]
@@ -266,4 +268,5 @@ in a run), unless `horch fleet stop` or `run close` recorded a stop.
 | `horch ledger progress` / `horch note` | no (it writes the ledger only) | run by a worker | no |
 | `horch ledger` board, queue, gate and close commands | no | no | no (`run gate` runs the run check) |
 | `horch sessions`, `cost`, `usage`, `quota`, `route` | no | no | no (`quota --refresh` probes) |
+| `horch rules` | no | no | no |
 | `horch agent-list` | no | no | no (it runs each agent CLI's `--version` unless `--no-probe`) |

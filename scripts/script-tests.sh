@@ -68,6 +68,10 @@ step python3 -m unittest discover -s scripts/godot/tests
 step python3 -m unittest discover -s scripts/skill-intake/tests
 step python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate
 step python3 -m unittest discover -s tests/skills/design-system -p 'test_*.py'
+step python3 -m unittest discover -s tests/skills/humanize-code -p 'test_*.py'
+step python3 -m unittest discover -s tests/skills/humanize-code-lanes/complexity -p 'test_*.py'
+step python3 -m unittest discover -s tests/skills/humanize-code-lanes/depth -p 'test_*.py'
+step python3 -m unittest discover -s tests/skills/humanize-code-lanes/lessons -p 'test_*.py'
 step python3 -m unittest discover -s skills/one-page-design/scripts/tests -t skills/one-page-design/scripts
 step python3 -m unittest discover -s skills/incremental-game-design/scripts/tests
 step python3 -I -B skills/web-platform-guides/scripts/test_check_index.py

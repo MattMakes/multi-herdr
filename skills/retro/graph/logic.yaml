@@ -1,6 +1,6 @@
 schema_version: 1
 skill: retro
-source_digest: "sha256:26749861bba06714fdbcac1f10e294cf319a13835a9cbe85eb671b6aa9d287c9"
+source_digest: "sha256:937c999c83298ef164b1467ef254fad6575ab1618311cff5e0e00c50bddf3108"
 kind: procedure
 category: fleet
 intent: >-
@@ -8,8 +8,10 @@ intent: >-
   work in: checks, standards, briefings, skills and teammate files. Collect
   ledger evidence and agent-reported evidence separately, group it by cause,
   give each finding 1 proposal with effort and reversibility, and write
-  ai_docs/reflections/<slug>/retro.md. It also covers a run whose plan folder
-  is gone, a friction issue that already exists, and a project with no check.
+  ai_docs/reflections/<slug>/retro.md. Test each language rule that matched the
+  changed code with horch rules evaluate, and propose new rules. It also covers
+  a run whose plan folder is gone, a merged run, a lane that cannot run, a
+  friction issue that already exists, and a project with no check.
 triggers:
   - phrase: "a ticket asks for a retro of a fleet run"
     when: "the ticket names a run and asks what should change for the next run"
@@ -27,6 +29,18 @@ triggers:
     when: "a closed run keeps its ledger records but not its local scratch files"
     depth: 1
     source: {file: SKILL.md, section: 1. Collect the evidence}
+  - phrase: "the language rules are not evaluated"
+    when: "the retro did not apply the verdicts of the language rules"
+    depth: 1
+    source: {file: SKILL.md, section: Language rules}
+  - phrase: "a language rule needs a judgement"
+    when: "the evaluation prints (needs judgement) or a pair of rules that can contradict each other"
+    depth: 1
+    source: {file: SKILL.md, section: Language rules}
+  - phrase: "is a language rule still needed"
+    when: "a rule has only clean runs, or was archived, and the retro must tell works from not needed"
+    depth: 1
+    source: {file: SKILL.md, section: "Works, or not needed"}
   - phrase: "3 tasks failed the same check for the same reason"
     when: "evidence from several tasks shares 1 cause and forms 1 finding"
     depth: 1
@@ -50,6 +64,9 @@ skill_links:
   - type: composes_with
     target: handoff
     reason: "retro reads the files in <state root>/handoffs/<workspace>/ as evidence reported by agents."
+  - type: composes_with
+    target: humanize-code
+    reason: "retro runs the lanes of its step Analyse on the changed code and writes lessons as its step Teach says."
 scenes:
   - id: collect
     type: ACQUIRE
@@ -76,6 +93,50 @@ scenes:
         check: "the notes list each file read and each file not found"
         needs: [read-ledger]
         source: {file: SKILL.md, section: 1. Collect the evidence}
+  - id: language-rules
+    type: ACT
+    goal: "Test each language rule that matched the changed code, and propose new rules."
+    entry_conditions: ["the evidence is collected"]
+    exit_conditions: ["horch rules evaluate --run <slug> --check exits 0 and each lesson is proposed or skipped"]
+    steps:
+      - id: list-rules-and-changes
+        when: "the evidence is collected"
+        do: "Run horch rules list --json and git diff --name-only <base>...<head>; for a gone branch or a merged run use M^1 and M of the commit that landed it; with no rule and no changed code write Language rules: none and go on."
+        check: "both commands exit 0"
+        needs: [read-reported]
+        source: {file: references/language-rules.md, section: Steps}
+      - id: run-lanes
+        when: "the run changed code"
+        do: "Run the doctor and then the step Analyse of humanize-code on each changed file with the tree at <head>, without its edits; name a lane that exits 3, fails or has no file to read with --lane-unavailable."
+        check: "each lane has a candidate file for each file it reads, or it is named as unavailable"
+        needs: [list-rules-and-changes]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/language-rules.md, section: Steps}
+      - id: judge-rules
+        when: "a rule or changed code exists"
+        do: "Run horch rules evaluate --run <slug> with the candidate files and unavailable lanes; read the code of each rule that needs judgement and each contradiction pair; write judgements.json."
+        check: "each rule that needs judgement has an entry with result, verdict and note"
+        needs: [list-rules-and-changes]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/language-rules.md, section: Steps}
+      - id: apply-verdicts
+        when: "judgements.json is written"
+        do: "Run the same evaluate command again with --judgements and --apply."
+        check: "horch rules evaluate --run <slug> --check exits 0"
+        needs: [judge-rules]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/language-rules.md, section: Steps}
+      - id: propose-rules
+        when: "the run changed code"
+        do: "Write at most 5 lessons as the step Teach of humanize-code says, with the cited candidates under new ids in taught.json; run lessons.py check and horch rules import-lessons --run <slug> --from retro; do not merge."
+        check: "import-lessons prints proposed or skipped for each lesson"
+        needs: [apply-verdicts]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/language-rules.md, section: Steps}
   - id: analyze
     type: REASON
     goal: "Group the evidence by cause and choose 1 proposal for each group."
@@ -110,10 +171,10 @@ scenes:
     steps:
       - id: write-retro
         when: "the proposals are chosen"
-        do: "Write ai_docs/reflections/<slug>/retro.md with a Board: line that gives the Triage verdict URL, findings ordered by severity with project-wide recurring causes first in each severity, at most 10 findings, What went well from the Triage went_well facts, and no secret or private data."
-        check: "the file has the Board: line and the sections Findings, What went well and Not enough evidence, and each Evidence, ledger: line cites at least 1 Run Board URL unless it is none or tagged fallback: board unavailable"
-        needs: [choose-proposal]
-        source: {file: SKILL.md, section: 4. Write the file}
+        do: "Write ai_docs/reflections/<slug>/retro.md with a Board: line that gives the Triage verdict URL, findings ordered by severity with project-wide recurring causes first in each severity, at most 10 findings, 1 line for each language rule, the output of horch rules pending --run <slug>, What went well from the Triage went_well facts, and no secret or private data."
+        check: "the file has the Board: line and the sections Findings, Language rules, What went well and Not enough evidence, and each Evidence, ledger: line cites at least 1 Run Board URL unless it is none or tagged fallback: board unavailable"
+        needs: [choose-proposal, apply-verdicts]
+        source: {file: SKILL.md, section: [4. Write the file, Language rules]}
   - id: verify-file
     type: VERIFY
     goal: "Read the retro file back once."

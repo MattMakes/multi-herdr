@@ -5,6 +5,11 @@ use anyhow::{Context, Result};
 use clap::Subcommand;
 use horch::project::project_facts;
 use horch_core::execution::ExecutionPlan;
+use horch_core::langrules::{
+    self, deliver,
+    injections::{self, Channel, Injection},
+    select::Scope,
+};
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::render::render_trigger_list;
 use horch_core::skill_graph::search::load_first::{resolve_load_first_skills, LOAD_FIRST_MAX};
@@ -26,7 +31,7 @@ use horch_core::taskledger::{self, Store};
 
 use super::finish_cmd::tools;
 use super::queue_cmd::work_name;
-use super::{json, worker_id, worker_id_opt, RunArg};
+use super::{json, project_root, worker_id, worker_id_opt, RunArg};
 use crate::cmd::taskledger_claim::run_to_change;
 use crate::cmd::{context, load_roster_unwarned, messaging, skillscmd};
 use crate::output;
@@ -168,8 +173,26 @@ pub(super) fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> R
         json(&outcome)?;
         return Ok(ExitCode::SUCCESS);
     }
-    let persona = workers::get(store.conn(), &wid)?.persona;
-    print_claim(ctx, store, outcome, persona.as_deref())
+    let worker = workers::get(store.conn(), &wid)?;
+    let claimant = Claimant {
+        persona: worker.persona,
+        role: worker.role.unwrap_or(wid),
+        run: claimed_run_slug(store, &outcome),
+    };
+    print_claim(ctx, store, outcome, &claimant)
+}
+
+struct Claimant {
+    persona: Option<String>,
+    role: String,
+    run: Option<String>,
+}
+
+fn claimed_run_slug(store: &Store, outcome: &ClaimOutcome) -> Option<String> {
+    match outcome {
+        ClaimOutcome::Claimed(c) => runs::get(store.conn(), &c.task.run_id).ok().map(|r| r.slug),
+        ClaimOutcome::NoTask { .. } => None,
+    }
 }
 
 fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<ClaimOutcome> {
@@ -186,7 +209,7 @@ fn print_claim(
     ctx: &RuntimeContext,
     store: &mut Store,
     outcome: ClaimOutcome,
-    persona: Option<&str>,
+    claimant: &Claimant,
 ) -> Result<ExitCode> {
     match outcome {
         ClaimOutcome::NoTask { persona, .. } => {
@@ -196,7 +219,7 @@ fn print_claim(
             output::println(&format!("horch done \"No task for {persona}.\""));
         }
         ClaimOutcome::Claimed(c) => {
-            output::print(&render_claim(&c, &claim_delivery(ctx, store, &c, persona)));
+            output::print(&render_claim(&c, &claim_delivery(ctx, store, &c, claimant)));
             let facts =
                 horch_core::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?;
             if !facts.is_empty() {
@@ -273,6 +296,7 @@ pub struct ClaimDelivery {
     pub load_first: Vec<String>,
     pub load_first_failure: Option<String>,
     pub triggers: String,
+    pub language_rules: Option<String>,
 }
 
 impl ClaimDelivery {
@@ -281,6 +305,7 @@ impl ClaimDelivery {
             load_first: c.task.skills.clone(),
             load_first_failure: None,
             triggers: String::new(),
+            language_rules: None,
         }
     }
 }
@@ -289,15 +314,103 @@ fn claim_delivery(
     ctx: &RuntimeContext,
     store: &mut Store,
     c: &Claimed,
-    persona: Option<&str>,
+    claimant: &Claimant,
 ) -> ClaimDelivery {
-    match graph_delivery(ctx, store, c, persona) {
+    let delivery = match graph_delivery(ctx, store, c, claimant.persona.as_deref()) {
         Ok(delivery) => delivery,
         Err(e) => {
             eprintln!("horch ledger claim: NOTE: the skill graph is not available: {e:#}");
             ClaimDelivery::ticket_skills_only(c)
         }
+    };
+    ClaimDelivery {
+        language_rules: claim_rules(ctx, c, claimant),
+        ..delivery
     }
+}
+
+fn claim_rules(ctx: &RuntimeContext, c: &Claimed, claimant: &Claimant) -> Option<String> {
+    let delivered = deliver_claim_rules(ctx, c, claimant);
+    delivered.unwrap_or_else(|e| {
+        eprintln!("horch ledger claim: NOTE: language rules are not delivered: {e:#}");
+        None
+    })
+}
+
+fn deliver_claim_rules(
+    ctx: &RuntimeContext,
+    c: &Claimed,
+    claimant: &Claimant,
+) -> Result<Option<String>> {
+    let project = project_root(ctx)?;
+    let git = Git::new(&ctx.bins.harness.git);
+    let user_store = ctx.paths.config_root.join("rules");
+    let project_store = project.join(".fleet").join("rules");
+    let tracked = langrules::tracked_files(&git, &project)?;
+    let scope = Scope::of_task(&c.own, &tracked);
+    let delivered = if claims_natively(ctx, &git, &project, claimant.persona.as_deref())? {
+        native_claim_line(&deliver::matching_ids(
+            &user_store,
+            Some(&project_store),
+            &scope,
+        ))
+    } else {
+        deliver::prompt_text(&user_store, Some(&project_store), &scope)?
+            .map(|d| (d.text, Channel::Prompt, d.rules, d.dropped))
+    };
+    let Some((text, channel, rules, dropped)) = delivered else {
+        return Ok(None);
+    };
+    let injection = Injection {
+        at: horch_core::clock::now_stamp(),
+        project: project.to_string_lossy().into_owned(),
+        run: claimant.run.clone(),
+        task: Some(c.task.short()),
+        worker: claimant.role.clone(),
+        channel,
+        rules,
+        dropped,
+    };
+    if let Err(e) = injections::append(&ctx.paths.state_root, &injection) {
+        eprintln!("horch ledger claim: NOTE: language rules are not delivered: {e:#}");
+    }
+    Ok(Some(text))
+}
+
+type ClaimRules = (String, Channel, Vec<String>, Vec<String>);
+
+fn native_claim_line(ids: &[String]) -> Option<ClaimRules> {
+    if ids.is_empty() {
+        return None;
+    }
+    let line = format!(
+        "LANGUAGE RULES: {} rules apply to this task: {}. Claude loads each one from .claude/rules/horch/ when you open a matching file.",
+        ids.len(),
+        ids.join(", ")
+    );
+    Some((line, Channel::Native, ids.to_vec(), Vec::new()))
+}
+
+fn claims_natively(
+    ctx: &RuntimeContext,
+    git: &Git,
+    project: &Path,
+    persona: Option<&str>,
+) -> Result<bool> {
+    let Some(persona) = persona else {
+        return Ok(false);
+    };
+    let roster = load_roster_unwarned(ctx, None)?;
+    let Some(teammate) = roster.get(persona) else {
+        return Ok(false);
+    };
+    let config = deliver::mirror_config(git, &ctx.paths.config_root.join("rules"), project)?;
+    let sources = teammate.setting_sources.as_deref();
+    Ok(deliver::native(
+        teammate.agent.capabilities(),
+        sources,
+        &config,
+    ))
 }
 
 fn graph_delivery(
@@ -342,6 +455,7 @@ fn graph_delivery(
         load_first,
         load_first_failure,
         triggers,
+        language_rules: None,
     })
 }
 
@@ -396,6 +510,10 @@ pub fn render_claim(c: &Claimed, delivery: &ClaimDelivery) -> String {
     if !triggers.is_empty() {
         out.push_str("Load a skill when its condition holds:\n");
         out.push_str(triggers);
+    }
+    if let Some(rules) = &delivery.language_rules {
+        out.push_str(rules.trim_end());
+        out.push_str("\n\n");
     }
     render_ticket(c, &mut out);
     if let Some(p) = &t.phase {

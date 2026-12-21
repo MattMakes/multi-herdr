@@ -107,6 +107,13 @@ pub fn worker_prompt_with_context(
     Ok(out)
 }
 
+pub fn with_language_rules(brief: String, rules: Option<&str>) -> String {
+    match rules {
+        Some(text) if !text.is_empty() => format!("{brief}\n\n{text}"),
+        _ => brief,
+    }
+}
+
 fn append_teammate_blocks(
     out: &mut String,
     teammate: &Teammate,
@@ -320,6 +327,34 @@ mod tests {
                 assert!(game.contains(&t.name), "{} missing", t.name);
             }
         }
+    }
+
+    fn sonnet_brief() -> String {
+        let r = roster();
+        worker_prompt(
+            &r,
+            r.require("sonnet").unwrap(),
+            "s-1",
+            "do a thing",
+            &SessionMode::Fresh(None),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn no_rules_leaves_the_brief_unchanged() {
+        assert_eq!(with_language_rules(sonnet_brief(), None), sonnet_brief());
+        assert_eq!(
+            with_language_rules(sonnet_brief(), Some("")),
+            sonnet_brief()
+        );
+    }
+
+    #[test]
+    fn rules_text_is_the_end_of_the_brief() {
+        let rules = "== Language rules ==\n### Rule. [rust-a]\n";
+        let brief = with_language_rules(sonnet_brief(), Some(rules));
+        assert_eq!(brief, format!("{}\n\n{rules}", sonnet_brief()));
     }
 
     #[test]

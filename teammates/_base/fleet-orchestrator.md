@@ -322,11 +322,27 @@ on the telemetry page, and horch ledger facts.
    retro of the run <slug>. Read the ledger evidence from horch ledger
    facts --run <slug> --json. Cite a Run Board URL in every finding. Write
    ai_docs/reflections/<slug>/retro.md." Queue it for staff-engineer with
-   --check none.
+   --check "horch rules evaluate --run <slug> --check". The check passes at
+   once when no language rule exists.
 3. To answer a question of the operator about progress or time to land,
    run horch ledger facts --run <slug>. It prints the numbers of the board.
 4. On DONE:, show the operator each finding with its proposal, 1 time.
-5. For each proposal the operator approves:
+   After the findings, show the output of horch rules pending --run <slug>
+   as 1 list, 1 time.
+   A rule that is always given to workers cannot show whether it is still
+   needed. So horch archives a rule after 5 clean runs and stops giving it
+   to workers. When the pattern comes back, horch restores the rule. When 5
+   more runs stay clean, the retro proposes to remove it.
+5. For each language rule in that list:
+   - a proposal the operator approves: ask "the rule store, an AGENTS.md, or
+     both". For the rule store, run horch rules approve <id>. For an
+     AGENTS.md, queue 1 ledger task that runs lessons.py merge of the skill
+     humanize-code on ai_docs/reflections/<slug>/lessons.json for the
+     approved ids, because an AGENTS.md is a tracked file;
+   - a proposal the operator declines: run horch rules decline <id>;
+   - a verdict the operator approves: run horch rules archive <id>,
+     horch rules restore <id> or horch rules remove <id>.
+   For each other proposal the operator approves:
    - a check, a ticket or a teammate change: queue a ledger task, or write
      a ticket map when there are many;
    - a standard that is a project fact: run horch note --fact yourself;

@@ -2,18 +2,18 @@ from __future__ import annotations
 
 import hashlib
 import json
-import threading
 import time
 import unittest
 
 from base import load_schema
-from intakelib.recreate import authority, cmd_web_record
+from intakelib.recreate import authority, cmd_web_record, web_observe
 from test_cdp_client import ALLOWED
 from test_web_observe import SECRET, WebCase, WebMock
 
 OUTSIDE = "http://elsewhere.test"
 HEADED = "Chrome/131.0.0.0"
 SIGN_IN = ALLOWED + "/session"
+LOCATION_CHECKS_OF_THE_LOAD_PHASE = 3
 
 
 def sign_in_events() -> list[tuple[str, dict]]:
@@ -36,16 +36,22 @@ class RecordMock(WebMock):
         super().__init__(test)
         self.product = product
         self.window_events: list[tuple[str, dict]] = []
+        self.location_checks = 0
 
     def on_Browser_getVersion(self, peer, msg: dict) -> None:
         peer.reply(msg, {"product": self.product} if self.product else {})
 
-    def on_Page_navigate(self, peer, msg: dict) -> None:
-        super().on_Page_navigate(peer, msg)
-        events, session = list(self.window_events), msg.get("sessionId")
-        timer = threading.Timer(0.3, lambda: [peer.event(m, p, session) for m, p in events])
-        timer.daemon = True
-        timer.start()
+    def on_Runtime_evaluate(self, peer, msg: dict) -> None:
+        if self.is_first_command_of_the_window_phase(msg):
+            for method, params in self.window_events:
+                peer.event(method, params, msg.get("sessionId"))
+        super().on_Runtime_evaluate(peer, msg)
+
+    def is_first_command_of_the_window_phase(self, msg: dict) -> bool:
+        if msg["params"]["expression"] != web_observe.LOCATION_JS:
+            return False
+        self.location_checks += 1
+        return self.location_checks == LOCATION_CHECKS_OF_THE_LOAD_PHASE + 1
 
 
 class WebRecordCase(WebCase):

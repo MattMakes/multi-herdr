@@ -9,6 +9,9 @@ use crate::execution::legacy::HistoryEntry;
 use crate::execution::store::ExecutionStore;
 use crate::harness::launch::{self, DiscoveryTarget, LaunchRequest};
 use crate::harness::HarnessKind;
+use crate::langrules::deliver::{self, Delivered};
+use crate::langrules::injections::{self, Channel, Injection};
+use crate::langrules::select::Scope;
 use crate::messaging::brief::Brief;
 use crate::messaging::mailbox::Mailbox;
 #[cfg(unix)]
@@ -17,6 +20,7 @@ use crate::messaging::message::strip_done_prefix;
 use crate::messaging::{broker, report};
 use crate::roster::{HorchAccess, Roster, Teammate};
 use crate::runtime::{process, RuntimeContext};
+use crate::taskledger::git::Git;
 use crate::taskledger::supervisor::{Checkins, Ended};
 use crate::taskledger::tasks;
 use crate::vcs::outside_root;
@@ -658,7 +662,49 @@ impl<'a> PaneWorker<'a> {
                 auto_merge: false,
             },
         )?;
-        Ok(add_broker_rules(ctx, brief, teammate, prompt))
+        let prompt = add_broker_rules(ctx, brief, teammate, prompt);
+        let rules = self.brief_rules(teammate);
+        if let Some(delivered) = &rules {
+            if let Err(e) = self.record_injection(delivered) {
+                rules_note(self.role, &e);
+            }
+        }
+        Ok(crate::prompts::with_language_rules(
+            prompt,
+            rules.as_ref().map(|d| d.text.as_str()),
+        ))
+    }
+
+    fn brief_rules(&self, teammate: &Teammate) -> Option<Delivered> {
+        let ctx: &RuntimeContext = self.ctx;
+        let delivered = ctx.paths.project().and_then(|project| {
+            rules_for_brief(
+                &Git::new(&ctx.bins.harness.git),
+                &ctx.paths.config_root.join("rules"),
+                &project,
+                self.ledger.is_some(),
+                teammate,
+            )
+        });
+        delivered.unwrap_or_else(|e| {
+            rules_note(self.role, &e);
+            None
+        })
+    }
+
+    fn record_injection(&self, delivered: &Delivered) -> Result<()> {
+        let ctx: &RuntimeContext = self.ctx;
+        let injection = Injection {
+            at: crate::clock::now_stamp(),
+            project: ctx.paths.project()?.to_string_lossy().into_owned(),
+            run: None,
+            task: None,
+            worker: self.role.to_string(),
+            channel: Channel::Prompt,
+            rules: delivered.rules.clone(),
+            dropped: delivered.dropped.clone(),
+        };
+        injections::append(&ctx.paths.state_root, &injection)
     }
 
     fn start_checkins(&self, brief: &Brief) -> Option<Checkins> {
@@ -908,6 +954,34 @@ fn add_broker_rules(
         Some(_) => crate::prompts::with_broker_block(&prompt),
         None => prompt,
     }
+}
+
+fn rules_for_brief(
+    git: &Git,
+    user_store: &Path,
+    project: &Path,
+    has_ledger_row: bool,
+    teammate: &Teammate,
+) -> Result<Option<Delivered>> {
+    if has_ledger_row {
+        return Ok(None);
+    }
+    let config = deliver::mirror_config(git, user_store, project)?;
+    let sources = teammate.setting_sources.as_deref();
+    if deliver::native(teammate.agent.capabilities(), sources, &config) {
+        return Ok(None);
+    }
+    let tracked = crate::langrules::tracked_files(git, project)?;
+    let project_store = project.join(".fleet").join("rules");
+    deliver::prompt_text(
+        user_store,
+        Some(&project_store),
+        &Scope::of_workspace(&tracked),
+    )
+}
+
+fn rules_note(role: &str, error: &anyhow::Error) {
+    eprintln!("horch[{role}]: NOTE: language rules are not delivered: {error:#}");
 }
 
 fn group_worktrees(ctx: &RuntimeContext, brief: &Brief, teammate: &Teammate) -> Option<PathBuf> {
@@ -1743,6 +1817,65 @@ mod tests {
         t.agent = HarnessKind::Claude;
         t.sandbox = None;
         assert_eq!(rules(&brief, &t), "p");
+    }
+
+    fn project_with_a_rust_file(root: &Path) -> PathBuf {
+        let project = root.join("project");
+        std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::write(project.join("src/a.rs"), "fn main() {}\n").unwrap();
+        let git = Git::new("git");
+        git.run(&project, &["init", "-q"]).unwrap();
+        git.run(&project, &["add", "src/a.rs"]).unwrap();
+        project
+    }
+
+    fn user_store_with_a_rust_rule(root: &Path) -> PathBuf {
+        let store = root.join("rules");
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::write(
+            store.join("rust-a.md"),
+            "---\nhorch-rule: 1\nid: rust-a\nlanguage: rust\npaths: [\"**/*.rs\"]\nstate: active\n---\n# Rule rust-a.\n\nBody.\n",
+        )
+        .unwrap();
+        store
+    }
+
+    #[test]
+    fn a_prompt_worker_without_a_ledger_row_gets_the_rules_block() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = project_with_a_rust_file(tmp.path());
+        let store = user_store_with_a_rust_rule(tmp.path());
+        let git = Git::new("git");
+
+        let codex = Teammate {
+            agent: HarnessKind::Codex,
+            ..Teammate::default()
+        };
+
+        let delivered = rules_for_brief(&git, &store, &project, false, &codex)
+            .unwrap()
+            .unwrap();
+        assert_eq!(delivered.rules, ["rust-a"]);
+        assert!(delivered.text.starts_with("== Language rules =="));
+        assert_eq!(
+            rules_for_brief(&git, &store, &project, true, &codex).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_claude_worker_gets_no_rules_block_in_its_brief() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = project_with_a_rust_file(tmp.path());
+        let store = user_store_with_a_rust_rule(tmp.path());
+        let claude = Teammate {
+            agent: HarnessKind::Claude,
+            ..Teammate::default()
+        };
+
+        let delivered = rules_for_brief(&Git::new("git"), &store, &project, false, &claude);
+
+        assert_eq!(delivered.unwrap(), None);
     }
 
     #[cfg(unix)]

@@ -557,6 +557,12 @@ enum GridCommand {
         json: bool,
     },
 
+    /// Language rules: the rule stores, what applies to a file, and the text a teammate gets.
+    Rules {
+        #[command(subcommand)]
+        command: cmd::rulescmd::RulesCommand,
+    },
+
     /// The installed marketplace skills under
     /// `${XDG_DATA_HOME:-~/.local/share}/horch/`.
     Marketplace {
@@ -1256,6 +1262,7 @@ impl GridCommand {
                 phase,
                 json,
             } => cmd::skillscmd::run(ctx, command, phase, json),
+            GridCommand::Rules { command } => cmd::rulescmd::run(ctx, command),
             GridCommand::Marketplace { command } => cmd::marketplacecmd::run(ctx, command),
         }
     }
@@ -1798,6 +1805,7 @@ mod tests {
             ("balance", false),
             ("ledger", false),
             ("skills", false),
+            ("rules", false),
             ("marketplace", false),
             ("doctor", false),
             ("install", false),
@@ -1858,7 +1866,7 @@ mod tests {
         "ledger auto-spawn resume",
     ];
 
-    const STARTS_NO_WATCHDOG: [&str; 44] = [
+    const STARTS_NO_WATCHDOG: [&str; 46] = [
         "channel serve --agent claude",
         "update",
         "inbox --roles",
@@ -1890,6 +1898,8 @@ mod tests {
         "skills",
         "skills read tdd",
         "skills search text",
+        "rules list",
+        "rules evaluate --run s",
         "marketplace list",
         "doctor",
         "install",

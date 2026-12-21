@@ -1,0 +1,179 @@
+schema_version: 1
+skill: humanize-code
+source_digest: "sha256:5c7590940df7f0559518e416c68498b85d26ed2c6c0256505196781d0e5b63b2"
+kind: procedure
+category: rust
+intent: >-
+  Make 1 Rust file easier for a human to read with up to 3 lanes in the
+  order A, S, C: lane A measures module depth, lane S nominates unify,
+  split, flag, entangled, pass-through and per-type-copy candidates and adds
+  git history and effect evidence, lane C runs the complexity analyser and
+  shows each value beside the size and rank of its function. The worker
+  judges 1 outcome per candidate (leave and flag for the human are good
+  outcomes, and a threshold is never a target), names the refactoring,
+  makes the smallest edit, verifies with build, tests, an unchanged-tests
+  check, a new analysis and the guard after each lane S or lane C edit,
+  writes 1 decision log for all lanes, and writes general lessons that name
+  the check that enforces them.
+triggers:
+  - phrase: "make a Rust file easier to read"
+    when: "1 Rust source file is hard for a human to read and must be decomposed"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "merge duplicate functions or split a function with 2 jobs"
+    when: "similar functions may be 1 function, or 1 function may hold 2 jobs"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "deepen a shallow module"
+    when: "a module has a large interface for what it hides, or unused pub items"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "read a humanize-code report"
+    when: "a report section, a reading or an evidence id must be understood"
+    depth: 1
+    source: {file: references/measurements.md, section: [Readings, How to read a report]}
+  - phrase: "a guard row got worse"
+    when: "humanize_code.py guard exits 1"
+    depth: 1
+    source: {file: references/lane-shape.md, section: Guard rows}
+  - phrase: "lane A depth numbers"
+    when: "the depth lane output must be read or judged"
+    depth: 1
+    source: {file: references/lane-depth.md}
+  - phrase: "lane C complexity findings"
+    when: "the complexity lane output must be read or fixed"
+    depth: 1
+    source: {file: references/lane-complexity.md}
+  - phrase: "a complexity gate blocks a leave row"
+    when: "a lane C finding ends with a leave row and a repository gate enforces the same threshold"
+    depth: 1
+    source: {file: references/lane-complexity.md, section: Conflict with a blocking gate}
+  - phrase: "where a humanize-code number comes from"
+    when: "a research delta or a number of the references must be traced to its source"
+    depth: 1
+    source: {file: references/sources.md}
+  - phrase: "pure core and effectful edge in Rust"
+    when: "the edit must choose the shape of the new Rust code"
+    depth: 1
+    source: {file: references/functional-rules.md}
+  - phrase: "humanize-code decision log"
+    when: "the run must record 1 outcome per candidate"
+    depth: 1
+    source: {file: references/decision-log.md}
+  - phrase: "write lessons for AGENTS.md"
+    when: "the run must turn its fixes into general rules"
+    depth: 1
+    source: {file: references/lessons.md}
+  - phrase: "propose a lesson to the rule store"
+    when: "a lesson must wait in the rule store for the operator to approve or decline it"
+    depth: 1
+    source: {file: references/lessons.md, section: The rule store}
+skill_links:
+  - type: depends_on
+    target: code-standard
+    class: gating
+    reason: "code-standard holds the code rules that every edit of this skill follows."
+  - type: composes_with
+    target: characterization-tests
+    when: ["the tests of the project do not cover the target file"]
+    reason: "characterization-tests pins the behavior before the edit."
+  - type: composes_with
+    target: complexity-sweep
+    when: ["a lane C finding needs a Rust shape to fix it"]
+    reason: "complexity-sweep holds the Rust shapes for complexity fixes; humanize-code runs the analyser and decides merges and splits from shape and history."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Resolve the scripts, choose the lanes and the target, and keep a copy of it."
+    entry_conditions: ["a Rust file must become easier to read"]
+    exit_conditions: ["the target and scope are named and before.rs and base.txt exist"]
+    steps:
+      - id: setup
+        when: "the skill starts"
+        do: "Resolve the skill folder with horch skills path humanize-code, or <checkout>/skills/humanize-code when the installed horch has no copy, define HC, LA, LC and LL as shell functions, choose a work folder that git does not track, and run LC doctor for lane C."
+        check: "HC --help lists scan, sweep1, sweep2, report, guard and verify_tests_unchanged, and LC doctor prints ok"
+        source: {file: SKILL.md, section: Setup}
+      - id: scope
+        when: "the skill folder is resolved"
+        do: "Choose the lanes (default A, S, C), name 1 target file and the scope folders, run scan when no target is given, save the base commit and copy the target to $WORK/before.rs."
+        check: "$WORK/before.rs equals the target file and $WORK/base.txt holds 1 commit"
+        needs: [setup]
+        source: {file: SKILL.md, section: [Choose lanes, 1. Scope]}
+  - id: measure
+    type: ACQUIRE
+    goal: "Run the analyser of each chosen lane and render 1 report."
+    entry_conditions: ["before.rs exists"]
+    exit_conditions: ["report.md exists and was read"]
+    steps:
+      - id: analyse
+        when: "the target is copied and not edited yet"
+        do: "Run LA analyze, HC sweep1 and sweep2, and LC analyze for the chosen lanes in the order A, S, C, then HC report with each output; read the whole report."
+        check: "each command exits 0 and the report has 1 lane section for each chosen lane"
+        needs: [scope]
+        source: {file: SKILL.md, section: 2. Analyse}
+  - id: decide
+    type: REASON
+    goal: "Choose 1 outcome per candidate from evidence, not from similar text."
+    entry_conditions: ["the report is read"]
+    exit_conditions: ["each candidate has 1 outcome and each edit has a refactoring name"]
+    steps:
+      - id: judge
+        when: "the report is read"
+        do: "In report order, choose extract fully, extract the core, split, deepen, simplify, leave and record why, or flag for the human; name the refactoring before each edit."
+        check: "each candidate has 1 outcome and each edit outcome names a refactoring"
+        needs: [analyse]
+        source: {file: SKILL.md, section: [Rules, 3. Judge]}
+  - id: change
+    type: ACT
+    goal: "Make the smallest edit that fits each chosen outcome."
+    entry_conditions: ["outcomes are chosen"]
+    exit_conditions: ["the target file holds the edits"]
+    steps:
+      - id: edit
+        when: "at least 1 outcome is an edit"
+        do: "Make the smallest change that fits now, shaped by references/functional-rules.md and the metric strategies; edit only the target file unless a lane A outcome needs more."
+        check: "the diff touches only the target file, or only the files of a lane A outcome"
+        needs: [judge]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 4. Edit}
+  - id: verify
+    type: VERIFY
+    goal: "Prove behavior is kept and the code improved."
+    entry_conditions: ["the edit is made"]
+    exit_conditions: ["build, tests and verify_tests_unchanged pass and each worse row has a decision"]
+    steps:
+      - id: build-and-test
+        when: "the target file changed"
+        do: "Build and type-check the project, run the tests that cover the file, and run HC verify_tests_unchanged with the base commit; never edit or delete a test to pass."
+        check: "the build, the tests and verify_tests_unchanged exit 0"
+        needs: [edit]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 5. Verify}
+      - id: re-analyse-and-guard
+        when: "the build and the tests pass"
+        do: "Run the analyser of each chosen lane again, and HC guard with before.rs after each lane S or lane C edit, also when lane S is not chosen; for each worse row keep the change with a reason or undo it. Match candidates by type, function and item, not by id; a history reading stays until a commit holds the edit. End each lane C error cycle with a fix or a leave row that states a fact of the code, never with a helper that only brings a number under its threshold."
+        check: "each edited candidate is gone or has a new reading, each lane C error has a fix or a leave row within 3 cycles, and each worse row has a decision"
+        needs: [build-and-test]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 5. Verify}
+  - id: report
+    type: FINALIZE
+    goal: "Record every decision with its evidence, and teach."
+    entry_conditions: ["the candidates are judged"]
+    exit_conditions: ["the decision log and lessons.json are written"]
+    steps:
+      - id: decision-log
+        when: "every candidate has an outcome and the verification is done"
+        do: "Write the decision log from references/decision-log.md with 1 row per candidate of each lane, then render report-after.md. Name each chosen lane that did not run and why, with the line of LC doctor for lane C; when python3 is absent no lane runs and the worker sends BLOCKED."
+        check: "the log has 1 row per candidate, each reason cites an evidence id, and the report names each lane that did not run"
+        needs: [judge]
+        source: {file: SKILL.md, section: 6. Report}
+      - id: teach
+        when: "the decision log is written"
+        do: "Write at most 5 general lessons with references/lessons.md, each with a check field that names the lint, guard row or horch rules check that enforces it, or none; run LL check and LL render; run horch rules import-lessons with lessons.json, 1 --candidates for the candidate file of each lane that ran, and --run for a ledger task, then name the proposal ids to the operator or the orchestrator, because a proposal waits for approval; merge into an AGENTS.md only when the operator or the ticket says so. LL merge takes only lessons seen 2 or more times unless the operator passes --include-seen-once."
+        check: "LL check exits 0, each lesson has a check, no lesson names a file, function or type of the project, and import-lessons prints 1 proposed or skipped line per lesson"
+        needs: [decision-log]
+        source: {file: SKILL.md, section: 7. Teach}

@@ -10,6 +10,7 @@ pub mod fsx;
 pub mod harness;
 pub mod heartbeat;
 pub mod ids;
+pub mod langrules;
 pub mod messaging;
 pub mod procid;
 pub mod project_notes;

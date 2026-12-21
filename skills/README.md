@@ -55,6 +55,7 @@ A file outside `copied_files` is own text, and the gate checks it for parts that
 | [execute](execute/SKILL.md) | adapted |
 | [grill](grill/SKILL.md) | own text |
 | [handoff](handoff/SKILL.md) | adapted |
+| [humanize-code](humanize-code/SKILL.md) | combined: own text, plus 3 references copied from `improve-code-quality` and `improve-codebase-architecture` |
 | [make-videos](make-videos/SKILL.md) | own text |
 | [orchestrate](orchestrate/SKILL.md) | own text |
 | [pre-flight](pre-flight/SKILL.md) | adapted |
