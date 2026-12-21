@@ -175,7 +175,7 @@ class FakeAnalyserTests(unittest.TestCase):
                         "type": "complex",
                         "path": "src/a.rs",
                         "start_line": 5,
-                        "end_line": None,
+                        "end_line": 5,
                         "function": "tangle",
                         "evidence": {"metric": "cyclomaticComplexity", "value": 14, "threshold": 10, "severity": "error", "size": None},
                         "reading": "cyclomaticComplexity",
@@ -187,7 +187,7 @@ class FakeAnalyserTests(unittest.TestCase):
                         "type": "complex",
                         "path": "src/a.rs",
                         "start_line": 20,
-                        "end_line": None,
+                        "end_line": 20,
                         "function": "tidy",
                         "evidence": {"metric": "maintainabilityIndex", "value": 55.5, "threshold": 60, "severity": "warn", "size": None},
                         "reading": "maintainabilityIndex",
@@ -251,12 +251,12 @@ class FakeAnalyserTests(unittest.TestCase):
         self.assertEqual({name: "parser_suspect" in c["evidence"] for name, c in found.items()}, {"dirs": False, "loads": False})
         self.assertEqual(found["dirs"]["proposed_outcome"], "Early return / guard clause")
 
-    def test_a_function_that_the_source_does_not_hold_at_that_line_has_no_size(self):
-        repo = make_repo(self.top, {"src/a.rs": "fn tangle() {}\n"})
-        done, out = analyse_with_fake(repo, "src/a.rs")
+    def test_a_function_that_the_source_does_not_hold_at_that_line_ends_at_its_start_line_and_has_no_size(self):
+        repo = make_repo(self.top, {"src/a.rs": "fn tangle() {}\n", "web/b.js": ""})
+        done, out = analyse_with_fake(repo, "src/a.rs", "web/b.js")
         self.assertEqual(done.returncode, 0, done.stderr)
-        sizes = [c["evidence"]["size"] for c in json.loads(out.read_text())["candidates"]]
-        self.assertEqual(sizes, [None, None])
+        found = [(c["path"], c["end_line"], c["evidence"]["size"]) for c in json.loads(out.read_text())["candidates"]]
+        self.assertEqual(found, [("src/a.rs", 5, None), ("src/a.rs", 20, None), ("web/b.js", 5, None), ("web/b.js", 20, None)])
 
     def test_the_nearest_config_sets_the_threshold_of_the_files_below_it(self):
         config = json.dumps({"thresholds": {"cyclomaticComplexity": {"error": 7}}})

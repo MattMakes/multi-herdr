@@ -15,7 +15,7 @@ sys.path[:0] = [str(HERE), str(HERE.parents[1] / "scripts")]
 from expression_levels import extra_levels
 from workspace import adapter_for
 
-CLI =Path("code/cli/dist/index.js")
+CLI = Path("code/cli/dist/index.js")
 NO_SOURCES = "No source files found matching the provided patterns"
 
 CONFIG_SEARCH_PLACES = (
@@ -158,9 +158,9 @@ def flat_value(measured, owner, weighted):
 
 
 def marked_when_suspect(found, flat):
-    if flat is None or flat >= found["evidence"]["threshold"]:
-        return found
-    return {**with_evidence(found, parser_suspect={"value_without_extra_levels": flat}), "proposed_outcome": SUSPECT_OUTCOME}
+    is_suspect = flat is not None and flat < found["evidence"]["threshold"]
+    marked = with_evidence(found, parser_suspect={"value_without_extra_levels": flat})
+    return {**marked, "proposed_outcome": SUSPECT_OUTCOME} if is_suspect else found
 
 
 def owning_record(found, records):
@@ -266,7 +266,7 @@ def candidate(root, violation):
         "type": "complex",
         "path": relative_path(root, violation["filePath"]),
         "start_line": violation["line"],
-        "end_line": None,
+        "end_line": violation["line"],
         "function": violation["functionName"],
         "evidence": evidence(violation),
         "reading": violation["metric"],

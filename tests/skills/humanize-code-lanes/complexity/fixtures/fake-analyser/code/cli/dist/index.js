@@ -5,7 +5,7 @@ const args = process.argv.slice(2);
 const configAt = args.indexOf("--config");
 const config = configAt < 0 ? { thresholds: {} } : JSON.parse(fs.readFileSync(args[configAt + 1], "utf8"));
 const cyclomatic = config.thresholds.cyclomaticComplexity || { error: 10 };
-const files = args.filter((arg) => arg.endsWith(".rs"));
+const files = args.filter((arg) => arg.endsWith(".rs") || arg.endsWith(".js"));
 
 if (files.some((file) => path.basename(file) === "crash.rs")) {
   process.stderr.write("fake analyser: cannot parse crash.rs\nsecond line\n");

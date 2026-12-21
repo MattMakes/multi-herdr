@@ -23,12 +23,8 @@ class CallGraph:
         return self.links_from(self.records)
 
     def links_from(self, callers):
-        certain, possible = defaultdict(set), defaultdict(set)
-        for caller, reference in ((caller, reference) for caller in callers for reference in references(caller)):
-            match = self.resolve(reference, caller)
-            add_caller(certain, match.certain, caller)
-            add_caller(possible, match.possible, caller)
-        return Match(certain, possible)
+        found = [(caller, self.resolve(reference, caller)) for caller in callers for reference in references(caller)]
+        return Match(*(caller_ids(reached_pairs(found, kind)) for kind in Match._fields))
 
     def called(self, record):
         matches = [self.resolve(reference, record).certain for reference in references(record)]
@@ -42,10 +38,16 @@ class CallGraph:
         return RESOLVERS[reference.form](named, reference.qualifier, caller) if named else NO_MATCH
 
 
-def add_caller(links, targets, caller):
-    for target in targets:
-        if target.id != caller.id:
-            links[target.id].add(caller.id)
+def reached_pairs(found, kind):
+    pairs = {(target.id, caller.id) for caller, match in found for target in getattr(match, kind)}
+    return {(target_id, caller_id) for target_id, caller_id in pairs if target_id != caller_id}
+
+
+def caller_ids(pairs):
+    links = defaultdict(set)
+    for target_id, caller_id in pairs:
+        links[target_id].add(caller_id)
+    return links
 
 
 def caller_count(links, function_id):
@@ -88,6 +90,18 @@ def methods(named):
     return [record for record in named if record.owner is not None]
 
 
+def owned_by(named, owner):
+    return [record for record in named if owner and record.owner == owner]
+
+
+def implementations_of(named, trait):
+    return [record for record in named if trait and record.impl_trait == trait]
+
+
+def trait_items(named):
+    return [record for record in named if record.is_trait_item]
+
+
 def resolve_free(named, qualifier, caller):
     free = free_functions(named)
     return Match([record for record in free if record.path == caller.path] or free, [])
@@ -98,18 +112,14 @@ def resolve_method(named, qualifier, caller):
 
 
 def resolve_own(named, qualifier, caller):
-    own = [record for record in named if record.owner is not None and record.owner == caller.owner]
-    inherited = [record for record in named if record.is_trait_item]
-    dispatched = [record for record in named if record.impl_trait is not None and record.impl_trait == caller.owner]
-    return Match([], own + dispatched) if dispatched else Match(own, [] if own else inherited)
+    own = owned_by(named, caller.owner)
+    dispatched = implementations_of(named, caller.owner)
+    return Match([], own + dispatched) if dispatched else Match(own, [] if own else trait_items(named))
 
 
 def resolve_path(named, qualifier, caller):
-    if qualifier == "Self":
-        return resolve_own(named, qualifier, caller)
-    if qualifier in CRATE_PATHS or qualifier[:1].islower():
-        return resolve_module(named, qualifier, caller)
-    return resolve_type(named, qualifier, caller)
+    resolver = resolve_own if qualifier == "Self" else resolve_module if qualifier[:1].islower() else resolve_type
+    return resolver(named, qualifier, caller)
 
 
 def resolve_module(named, qualifier, caller):
@@ -122,8 +132,8 @@ def resolve_type(named, qualifier, caller):
     if not qualifier.isidentifier():
         return resolve_method(named, qualifier, caller)
     is_generic = qualifier in caller.generics or len(qualifier) == 1
-    owned = [record for record in named if record.owner == qualifier]
-    dispatched = [record for record in named if record.is_trait_item and (is_generic or record.impl_trait == qualifier)]
+    owned = owned_by(named, qualifier)
+    dispatched = trait_items(named) if is_generic else implementations_of(named, qualifier)
     return Match([], owned + dispatched) if dispatched else Match(owned, [])
 
 

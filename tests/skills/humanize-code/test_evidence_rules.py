@@ -9,6 +9,7 @@ from support import read_json, run_tool, script_module
 report_order = script_module("sweep_two").report_order
 sameness = script_module("sweep_two").sameness
 is_confirmed = script_module("sweep_two").is_confirmed
+dropped_lines = script_module("report").dropped_lines
 
 STEPS = """
 fn parse(text: &str) -> u32 { text.len() as u32 }
@@ -329,6 +330,21 @@ class TieBreakTest(unittest.TestCase):
         ]
         ordered = sorted(found, key=lambda item: report_order(item, SpanContext()))
         self.assertEqual([item["key"] for item in ordered], ["small", "big", "cross"])
+
+
+def dropped_pair(name, band, ratio):
+    return {"a": f"a.rs::{name}", "b": "a.rs::other", "band": band, "ratio": ratio, "no_candidate": "M2 template ratio 0.0 is under 0.5"}
+
+
+class DroppedPairTest(unittest.TestCase):
+    def test_the_report_lists_the_same_band_and_counts_the_other_pairs(self):
+        lines = "\n".join(dropped_lines([dropped_pair("far", "gap", 0.7), dropped_pair("near", "same", 0.95)]))
+        self.assertIn("`near` and `other`: similarity 0.95", lines)
+        self.assertNotIn("`far`", lines)
+        self.assertIn("1 more pairs under the band same are in dropped_pairs of the sweep2 output", lines)
+
+    def test_no_pair_gives_no_section(self):
+        self.assertEqual(dropped_lines([]), [])
 
 
 if __name__ == "__main__":

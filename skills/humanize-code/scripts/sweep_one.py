@@ -194,12 +194,23 @@ CANDIDATE_FINDERS = (split_candidates, flag_candidates, entangled_candidates, pa
 
 def scan(scope_dirs, root, top):
     population = Population(scope_files(scope_dirs, root), root)
+    header = output_header("scan", scope_dirs, root, population)
+    return {**header, **listed_files(ranked_files(population, root), top)}
+
+
+def ranked_files(population, root):
     rows = with_lines_rank([scan_row(path, file_counts(path, population), root) for path in population.paths])
-    rows.sort(key=lambda row: (-row["total"], row["path"]))
+    return sorted(rows, key=total_order)
+
+
+def total_order(row):
+    return (-row["total"], row["path"])
+
+
+def listed_files(rows, top):
     listed = rows[:top]
     cut = [f"{len(listed)} of {len(rows)} files are listed. --top {len(rows)} lists all."] if len(listed) < len(rows) else []
-    header = output_header("scan", scope_dirs, root, population)
-    return {**header, "notes": [SCAN_UNIFY_NOTE, *cut], "listed": {"files": len(listed), "of": len(rows)}, "files": listed}
+    return {"notes": [SCAN_UNIFY_NOTE, *cut], "listed": {"files": len(listed), "of": len(rows)}, "files": listed}
 
 
 def file_counts(path, population):

@@ -18,6 +18,14 @@ LC analyze --file <path> [--file <path>]... --out $WORK/c.json [--config <path>]
 
 `{"lane": "C", "candidates": [...]}`, sorted by path, start line, function and metric. Ids are `C-001` and on. Each candidate has type `complex`. `evidence` holds `metric`, `value`, `threshold`, `severity` and `size`. `size` is `{"lines", "rank", "of"}`: the line count of the function, its rank by lines among the non-test functions of the file (1 is the largest), and their count. It is `null` when the file has no language adapter (only Rust has one) or no function of that name holds the line. `reading` is the metric id. `proposed_outcome` is the first strategy for the metric in `complexity-metrics.md`.
 
+`end_line` is always an integer. The analyser gives no end line, so it comes from the Rust adapter, also for a method and a test function. When the adapter finds no function of that name at the line, or the language has no adapter, `end_line` is the start line.
+
+A finding whose value equals the threshold is a finding too. The analyser compares with "at or over", and with "at or under" for `maintainabilityIndex`.
+
+### parser-suspect
+
+The analyser counts each closure line as 1 more nesting level, and each match arm with an expression value as 2 more. For `scopeDepthRatio` and `scopeDepthWeightedLoc` in Rust, the lane computes the value again without these levels. When that value is under the threshold, `evidence.parser_suspect` holds it as `value_without_extra_levels`, and the proposed outcome starts with `leave`. Read the function: when it has no nested block, "leave" with this value is a fact of the code. A finding on a short function with 1 real block, such as a loop, is not suspect.
+
 ## Exit codes
 
 - 0: the output is written.
@@ -36,7 +44,7 @@ A threshold is a reason to look, not a target. The cycle rules come from `improv
 - Run `HC guard` after each lane C edit, also when lane S is not chosen. A worse guard row is a question: keep the change and write why in the decision log, or undo it.
 - Do at most 3 cycles.
 - Never edit a file without a new analysis after the edit.
-- A function that cycle 2 flags and cycle 1 did not flag is a regression of the fix. Reconsider the fix.
+- A function that cycle 2 flags and cycle 1 did not flag is a regression of the fix. Reconsider the fix. A function that you extracted carries the finding of its code: it is a regression only when its value is not lower than the value of the source function in cycle 1.
 - In cycle 3, the same function and metric within 10% of cycle 1 means that the fix was not enough. Try the next strategy of the metric, or end the cycle with a "leave" row. The 10% limit is unsourced.
 
 ## Judge
@@ -53,6 +61,5 @@ Do not change the gate. When a "leave" row and a blocking gate disagree, flag th
 
 ## Limits
 
-- The analyser reports only the start line of a function. `end_line` comes from the Rust adapter, and is `null` when `size` is `null`.
 - `HC guard` reads Rust only. For a target in another language, write in the decision log that the guard did not run.
 - A file with no supported grammar gives 0 candidates, not an error.

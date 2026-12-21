@@ -35,9 +35,12 @@ def is_test_path(path):
 def changes_a_test(git, base, path):
     before = git.run(["show", f"{base}:{path}"])
     after = (git.root / path).read_text(errors="replace")
+    return test_lines(before, path, []) != test_lines(after, path, new_test_spans(before, after))
+
+
+def new_test_spans(before, after):
     known = {name for name, _, _ in test_functions(before)}
-    added = [(first, last) for name, first, last in test_functions(after) if name not in known]
-    return test_lines(before, path, []) != test_lines(after, path, added)
+    return [(first, last) for name, first, last in test_functions(after) if name not in known]
 
 
 def test_lines(text, path, added):

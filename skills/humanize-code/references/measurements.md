@@ -16,7 +16,7 @@ A function inside `#[cfg(test)]` or with `#[test]` is a test. A test is measured
 - **M4 statement components.** 2 top-level statements link when they use the same local name. Each connected group is 1 component. M4 generates candidates. It is not a cohesion score.
 - **M5 flag parameters.** A `bool` parameter that the body uses only in a condition, with each call site in scope that passes a literal. Fowler: split when the caller must pick the behavior; keep the flag when the function can derive it. Metz adds a flag or a callback as the first step of a wrong merge. The literal-call-site test matches Ruff FBT003. Clippy `fn_params_excessive_bools` counts declarations, with a default maximum of 3.
 - **M6 effect set.** Direct effects from token patterns: `fs`, `net`, `process`, `env`, `time`, `random`, `stdio`, `panic`, `fallible`, `async`, `unsafe`, `lock` and `mutates_param`. A call to a function with an effect does not add that effect.
-- **M7 fan-in.** The callers in scope, by name only. `single_caller_private`, `pass_through` (the body is 1 call that forwards the parameters) and `private_helpers`. These counts, and the exemption for 2 or more callers, are inference. No study tests them.
+- **M7 fan-in.** The callers in scope. `self.f()`, `Type::f()`, `module::f()` and `f()` reach a function. `x.f()` reaches none, because the type of `x` is not known: `callers` of each method `f` is then `unknown`. `name_matches` counts the callers by name only. `sweep2` counts the callers of a `pass_through` candidate in the whole workspace, with `test_callers` apart. `single_caller_private`, `pass_through` (the body is 1 call that forwards the parameters) and `private_helpers`. These counts, and the exemption for 2 or more callers, are inference. No study tests them.
 - **M8 size.** Lines, parameters, bool parameters, maximum nesting depth, statements.
 
 ### Candidate types
@@ -36,8 +36,8 @@ A function inside `#[cfg(test)]` or with `#[test]` is a test. A test is measured
 - **H2 pair co-change** (`unify`). `shared`, `only_a`, `only_b`, `confidence_a` and `confidence_b`. `diverged` lists commits that changed 1 copy alone after both existed and lowered M1.
 - **H3 commit communities** (`split`). Each commit is mapped to the M4 components by the local names of the changed statements. Confirmed: 2 or more components each have 3 or more exclusive commits. HIST validated this rule at class level only, on 14 Divergent Change instances in 8 Java projects. The rule for blocks of 1 function is not validated.
 - **H4 effect relation** (`unify`). `equal`, `subset`, `overlap` or `disjoint`, which side has more effects, and the effect kinds that differ.
-- **H5 callee overlap** (`unify`). The Jaccard index of the called names, and a reimplementation signal: 1 function calls 80% or more of the 3 or more scope functions that the other calls, and does not call the other.
-- **H6 hidden partner.** Up to 3 functions in scope with support (commits that changed both) 3 or over, confidence 0.3 or over in 1 direction, and M1 under 0.5. A reimplementation also counts. Test files are not partners.
+- **H5 callee overlap** (`unify`). The Jaccard index of the called names, and a reimplementation signal: 1 function calls 80% or more of the 3 or more scope functions that the other calls, and does not call the other. Only a resolved call counts (M7), so a shared `push` or `insert` is no signal.
+- **H6 hidden partner.** Up to 3 functions in scope with support (commits that changed both) 3 or over, confidence 0.3 or over in 1 direction, and M1 under 0.5. A reimplementation (H5) also counts, as static evidence. Each pair is 1 candidate. Test files are not partners.
 - **H7 purity note.** `pure` means that the M6 patterns found no direct effect. It does not prove purity. A property test can run both functions on generated input and shrink a failure. It finds a counterexample or finds none. It never proves equivalence.
 - **Sameness ladder** (`unify`). The highest rung that the pair reached: signature bucket, alpha hash, effects equal, testable as pure. No rung means "equivalent".
 - **SIZE.** The line count of the candidate and its rank by lines among the functions of the file.
@@ -56,9 +56,9 @@ H2 and H6 skip a commit that changes more than 30 source files (code-maat, Zimme
 | `two-shapes` | `split` | H3 not confirmed | low | split only when the names of the parts are obvious |
 | `flag-switch` | `flag` | 1 or more literal call sites | static | split by behavior, or keep and record why |
 | `flag-variable` | `flag` | no literal call site | low | keep unless the callers pick the value from a constant |
-| `hidden-duplicate` | `hidden_partner` | H6 | history | look for 1 piece of knowledge in 2 shapes |
+| `hidden-duplicate` | `hidden_partner` | H6 | history when support and confidence reach their limits, static when only the reimplementation signal holds | look for 1 piece of knowledge in 2 shapes |
 | `entangled` | `entangled` | M7 | static | read the helpers with their caller; inline those you cannot understand alone |
-| `forwarder` | `pass_through` | M7 | static | remove, unless it carries a convention and has 2 or more callers |
+| `forwarder` | `pass_through` | M7 | static | remove, unless it reads a private field, or carries a convention and has 2 or more callers |
 | `per-type-copy` | `per-type-copy` | type-name holes only | static | a generic impl, a blanket impl or `macro_rules!`, or leave and record the link |
 
 The tier sets the report order: `history`, then `static`, then `low`. Weak history ranks `history` readings as `static`. These readings are heuristics. No study validates them as a combined score.

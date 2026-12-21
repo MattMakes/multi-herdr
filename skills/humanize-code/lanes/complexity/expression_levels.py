@@ -18,10 +18,13 @@ def extra_levels(record):
 
 
 def line_levels(nodes, level):
-    closures = closure_spans(nodes)
-    in_match = open_conditions(nodes, MATCH)
-    owned = [level + CLOSURE_LEVELS * sum(index in span for span in closures) for index in range(len(nodes))]
-    return [found for node, own, opened in zip(nodes, owned, in_match) for found in node_levels(node, own, opened)]
+    rows = zip(nodes, closure_levels(nodes, level), open_conditions(nodes, MATCH))
+    return [found for row in rows for found in node_levels(*row)]
+
+
+def closure_levels(nodes, level):
+    spans = closure_spans(nodes)
+    return [level + CLOSURE_LEVELS * sum(index in span for span in spans) for index in range(len(nodes))]
 
 
 def node_levels(node, level, in_match):

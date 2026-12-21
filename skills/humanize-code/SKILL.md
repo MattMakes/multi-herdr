@@ -43,18 +43,22 @@ Run all 3 lanes unless the ticket names a subset. The order is always A, then S,
 ## Limits
 
 - Lanes A and S read Rust only. Lane C reads the languages of its analyser.
-- Name-only resolution. A call counts for every function in scope with that name. Callers and fan-in can be too high.
+- Calls are resolved without types. `self.f()`, `Type::f()`, `module::f()` and `f()` reach a function. `x.f()` reaches none, and the caller count of each method `f` is then `unknown`. `unknown` is not 0: search for the name.
 - Direct effects only. A call to a function with an effect does not add that effect.
 - No code execution. The scripts mark pure pairs but run no test of them.
 
 ## Setup
 
-1. Run `horch skills path humanize-code`. Call the printed folder `SK`. In a Codex pane, run it as its own command first.
-2. Use these names in this file:
-   - `HC` is `python3 -I SK/scripts/humanize_code.py`.
-   - `LA` is `python3 -I SK/lanes/depth/depth_lane.py`.
-   - `LC` is `python3 -I SK/lanes/complexity/complexity_lane.py`.
-   - `LL` is `python3 -I SK/lanes/lessons/lessons.py`.
+1. Run `horch skills path humanize-code`. Set `SK` to the absolute path of the printed folder. In a Codex pane, run it as its own command first. When the installed `horch` has no copy of the skill, use `<checkout>/skills/humanize-code`.
+2. Define these shell functions after `SK`. They work in bash and zsh. When your shell keeps no state between commands, define `SK`, `WORK` and the functions again in each command.
+
+```
+HC() { python3 -I "$SK/scripts/humanize_code.py" "$@"; }
+LA() { python3 -I "$SK/lanes/depth/depth_lane.py" "$@"; }
+LC() { python3 -I "$SK/lanes/complexity/complexity_lane.py" "$@"; }
+LL() { python3 -I "$SK/lanes/lessons/lessons.py" "$@"; }
+```
+
 3. Choose a work folder `$WORK` that git does not track, outside the scope folders. Example: `target/humanize-code/` in a Cargo project.
 4. For lane C, run `LC doctor`.
 
@@ -119,7 +123,7 @@ Check: the diff touches only the target file, or only the files of a lane A outc
 1. Build and type-check the project, for example `cargo check` and `cargo clippy`.
 2. Run the tests of the project that cover the file.
 3. Run `HC verify_tests_unchanged --repo . --base $(cat $WORK/base.txt)`. It exits 1 and names each test that changed. Undo that change, or flag it for the human.
-4. Run the analyser of each chosen lane again, to new files (`a-after.json`, `sweep1-after.json`, `c-after.json`). Each edited candidate is gone, or its reading changed as the named refactoring said.
+4. Run the analyser of each chosen lane again, to new files (`a-after.json`, `sweep1-after.json`, `c-after.json`). Each edited candidate is gone, or its reading changed as the named refactoring said. Match candidates by type, function and item, not by id: ids renumber after an edit. A history reading (H2, H3, H6) stays until a commit holds the edit, so judge that edit by its shape evidence.
 5. Lane S or lane C: `HC guard --before $WORK/before.rs --after <target> --scope <dir>... --out $WORK/guard.json`, after each edit. Lane A: the `pub` item count and each A5 count do not go up. Lane C: in at most 3 cycles, each `error` finding has a fix or a "leave" row that states a fact of the code.
 
 Check: the build, the tests and `verify_tests_unchanged` pass, and each worse row has a decision.

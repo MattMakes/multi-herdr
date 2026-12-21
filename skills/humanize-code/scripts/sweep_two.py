@@ -367,7 +367,10 @@ def hidden_partner_candidates(sweep1, context):
     commits = {commit.sha: commit for commit in context.history(context.target).commits if commit.sha not in context.wide}
     co_changes = changed_in_scope(context, commits, context.git.files_touched(commits))
     records = [context.record(row["id"]) for row in sweep1["functions"] if not row["is_test"]]
-    found = [item for record in records for item in partners_of(record, context, co_changes)]
+    return once_per_pair([item for record in records for item in partners_of(record, context, co_changes)])
+
+
+def once_per_pair(found):
     first = {frozenset(item["functions"]): item for item in reversed(found)}
     return [item for item in found if first[frozenset(item["functions"])] is item]
 
@@ -411,9 +414,8 @@ def shared_commits(record, commits, co_changes):
 
 
 def is_partner(record, partner, shas, context):
-    if partner is None or partner.is_test:
-        return False
-    return is_co_change({"support": len(shas), "confidence": rule_confidence(record, partner, len(shas), context)})
+    is_code = partner is not None and not partner.is_test
+    return is_code and is_co_change({"support": len(shas), "confidence": rule_confidence(record, partner, len(shas), context)})
 
 
 def is_co_change(h6):

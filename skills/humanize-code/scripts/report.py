@@ -41,8 +41,16 @@ def shape_lines(sweep2):
 
 
 def dropped_lines(pairs):
-    rows = [f"- `{function_name(p['a'])}` and `{function_name(p['b'])}`: similarity {p['ratio']} (band {p['band']}); {p['no_candidate']}" for p in pairs]
+    same = [pair for pair in pairs if pair["band"] == "same"]
+    rest = len(pairs) - len(same)
+    more = [f"- {rest} more pairs under the band same are in dropped_pairs of the sweep2 output"] if rest else []
+    rows = [*map(dropped_line, same), *more]
     return ["### Similar pairs that are no candidate", "", *rows, ""] if rows else []
+
+
+def dropped_line(pair):
+    names = f"`{function_name(pair['a'])}` and `{function_name(pair['b'])}`"
+    return f"- {names}: similarity {pair['ratio']} (band {pair['band']}); {pair['no_candidate']}"
 
 
 def depth_lines(output):

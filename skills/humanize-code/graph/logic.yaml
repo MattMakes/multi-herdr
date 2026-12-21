@@ -1,6 +1,6 @@
 schema_version: 1
 skill: humanize-code
-source_digest: "sha256:da1e9a6843409cf141d34a309d52c9f30e953af4c9d12f24784d69e862cf700c"
+source_digest: "sha256:5c7590940df7f0559518e416c68498b85d26ed2c6c0256505196781d0e5b63b2"
 kind: procedure
 category: rust
 intent: >-
@@ -90,7 +90,7 @@ scenes:
     steps:
       - id: setup
         when: "the skill starts"
-        do: "Resolve the skill folder with horch skills path humanize-code, name HC, LA, LC and LL, choose a work folder that git does not track, and run LC doctor for lane C."
+        do: "Resolve the skill folder with horch skills path humanize-code, or <checkout>/skills/humanize-code when the installed horch has no copy, define HC, LA, LC and LL as shell functions, choose a work folder that git does not track, and run LC doctor for lane C."
         check: "HC --help lists scan, sweep1, sweep2, report, guard and verify_tests_unchanged, and LC doctor prints ok"
         source: {file: SKILL.md, section: Setup}
       - id: scope
@@ -153,7 +153,7 @@ scenes:
         source: {file: SKILL.md, section: 5. Verify}
       - id: re-analyse-and-guard
         when: "the build and the tests pass"
-        do: "Run the analyser of each chosen lane again, and HC guard with before.rs after each lane S or lane C edit, also when lane S is not chosen; for each worse row keep the change with a reason or undo it. End each lane C error cycle with a fix or a leave row that states a fact of the code, never with a helper that only brings a number under its threshold."
+        do: "Run the analyser of each chosen lane again, and HC guard with before.rs after each lane S or lane C edit, also when lane S is not chosen; for each worse row keep the change with a reason or undo it. Match candidates by type, function and item, not by id; a history reading stays until a commit holds the edit. End each lane C error cycle with a fix or a leave row that states a fact of the code, never with a helper that only brings a number under its threshold."
         check: "each edited candidate is gone or has a new reading, each lane C error has a fix or a leave row within 3 cycles, and each worse row has a decision"
         needs: [build-and-test]
         optional: true
