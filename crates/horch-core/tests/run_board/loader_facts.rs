@@ -474,3 +474,51 @@ fn the_run_list_groups_by_workspace_and_picks_the_active_run() {
         "build"
     );
 }
+
+fn history_run(ledger: &mut Ledger, slug: &str, status: &str) {
+    let new = NewRun {
+        slug: slug.into(),
+        ..Default::default()
+    };
+    let run = ledger
+        .store
+        .immediate(|tx| runs::create(tx, Path::new("/repo"), &new))
+        .unwrap();
+    ledger.sql(
+        "UPDATE runs SET status = ?2, started_at = ?3, ended_at = ?3 WHERE run_id = ?1",
+        &[&run.run_id, &status, &stamp(-60)],
+    );
+}
+
+#[test]
+fn an_abandoned_run_is_not_in_the_project_history() {
+    let mut ledger = ledger();
+    history_run(&mut ledger, "finished", "done");
+    history_run(&mut ledger, "dropped", "abandoned");
+    assert_eq!(
+        ledger.board(None)["verdicts"]["plan"]["project_runs"],
+        json!(2)
+    );
+}
+
+#[test]
+fn a_ledger_from_before_schema_v15_still_gives_a_board() {
+    let mut ledger = ledger();
+    let id = ledger.add("alpha", "dev", 0);
+    ledger
+        .store
+        .conn()
+        .execute_batch(
+            "DROP TABLE worktree_group_tasks;
+             DROP INDEX worktrees_one_open_group;
+             ALTER TABLE worktrees DROP COLUMN group_name;
+             ALTER TABLE tasks DROP COLUMN worktree_group;",
+        )
+        .unwrap();
+    let before_v15 = ledger.board(None);
+    assert_eq!(task(&before_v15, &id)["title"], "alpha");
+    assert_eq!(
+        before_v15["verdicts"]["triage"]["lanes"]["default_lanes_mode"],
+        "resource"
+    );
+}

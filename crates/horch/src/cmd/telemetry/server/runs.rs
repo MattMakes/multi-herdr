@@ -109,7 +109,10 @@ fn serve(runtime: &RuntimeContext, live: &BTreeSet<String>, path: &str, query: &
     }
     let now = clock::now();
     let params = match query.board_params(&route, now) {
-        Ok(params) => params,
+        Ok(params) => BoardParams {
+            state_root: Some(runtime.paths.state_root.clone()),
+            ..params
+        },
         Err(e) => return Reply::error(400, &format!("{e:#}")),
     };
     let store = match taskledger::open_existing_read_only(runtime) {
@@ -286,14 +289,14 @@ impl Query {
                 })?,
         };
         let project_runs = match route {
-            Route::Board(_) | Route::Map(_) => project_runs,
+            Route::Board(_) | Route::Map(_) | Route::Resource(..) => project_runs,
             _ => 0,
         };
         Ok(BoardParams {
             scope,
             as_of,
             project_runs,
-            now,
+            ..BoardParams::live(now)
         })
     }
 }

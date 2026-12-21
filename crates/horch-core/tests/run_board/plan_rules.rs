@@ -1,11 +1,14 @@
 use chrono::{DateTime, Duration, Utc};
+use horch_core::taskledger::contention::causes::ResourceCause;
+use horch_core::taskledger::contention::git_history::{FileGitChurn, RunGitStats};
+use horch_core::taskledger::contention::god_files::{GitSignal, GitSourceStatus};
+use horch_core::taskledger::contention::ledger_history::LedgerFileHistory;
 use horch_core::telemetry::query::run_board::plan::{
-    full_map, on_the_board, plan_verdict, BoxKind, CauseTag, ChangedFiles, ContendedResource,
-    TreemapGroup,
+    full_map, on_the_board, plan_verdict, BoxKind, ContendedResource, TreemapGroup,
 };
 use horch_core::telemetry::query::run_board::types::{
-    BoardParams, BoardScope, DepRow, EventRow, FileRow, PlanVerdict, ProjectHistory, RunRow,
-    RunSnapshot, TaskRow, TaskState, WorkerRow,
+    BoardParams, BoardScope, DepRow, EventRow, Fact, FileRow, PlanVerdict, ProjectHistory, RunRow,
+    RunSnapshot, TaskRow, TaskState, WorkerRow, WorktreeRow,
 };
 
 const EXCLUSIVE: &str = "(exclusive task, parallel=0)";
@@ -21,7 +24,6 @@ fn at(minutes: i64) -> DateTime<Utc> {
 
 struct Run {
     snapshot: RunSnapshot,
-    changed: ChangedFiles,
 }
 
 fn run(slug: &str) -> Run {
@@ -49,6 +51,7 @@ fn run(slug: &str) -> Run {
             files: Vec::new(),
             workers: Vec::new(),
             worktrees: Vec::new(),
+            group_members: Vec::new(),
             steps: Vec::new(),
             events: Vec::new(),
             gates: Vec::new(),
@@ -56,8 +59,8 @@ fn run(slug: &str) -> Run {
             states: Vec::new(),
             waits: Vec::new(),
             facts: None,
+            git: Fact::not_recorded("no git in this test"),
         },
-        changed: ChangedFiles::new(),
     }
 }
 
@@ -79,6 +82,7 @@ impl Run {
             parallel: true,
             wave: None,
             worktree_mode: "worktree".into(),
+            worktree_group: None,
             kind: "work".into(),
             parent_task_id: None,
             status: "done".into(),
@@ -123,6 +127,15 @@ impl Run {
         });
     }
 
+    fn own(&mut self, seq: i64, path: &str) {
+        let task_id = self.id(seq);
+        self.snapshot.files.push(FileRow {
+            task_id,
+            path: path.into(),
+            mode: "own".into(),
+        });
+    }
+
     fn row(&mut self, seq: i64) -> &mut TaskRow {
         let id = self.id(seq);
         self.snapshot
@@ -133,16 +146,44 @@ impl Run {
     }
 
     fn changed(&mut self, seq: i64, files: &[&str]) {
-        let id = self.id(seq);
-        self.changed
-            .insert(id, files.iter().map(|f| (*f).to_string()).collect());
+        let files: Vec<(&str, u64, u64)> = files.iter().map(|f| (*f, 1, 0)).collect();
+        self.landed(seq, &files);
+    }
+
+    fn landed(&mut self, seq: i64, files: &[(&str, u64, u64)]) {
+        let task_id = self.id(seq);
+        self.snapshot.worktrees.push(WorktreeRow {
+            worktree_id: format!("wt-{task_id}"),
+            task_id: Some(task_id.clone()),
+            path: format!("/repo/.worktrees/T{seq}"),
+            branch: format!("fleet/T{seq}"),
+            status: "landed".into(),
+            base_commit: None,
+            landed_commit: Some(format!("commit-{seq}")),
+            landed_at: Some(at(seq)),
+            group_name: None,
+        });
+        if !matches!(self.snapshot.git, Fact::Recorded { .. }) {
+            self.snapshot.git = Fact::recorded(RunGitStats::default());
+        }
+        let Fact::Recorded { value } = &mut self.snapshot.git else {
+            unreachable!()
+        };
+        let churn = |added, deleted| FileGitChurn {
+            lines_added: added,
+            lines_deleted: deleted,
+        };
+        let files = files
+            .iter()
+            .map(|(path, added, deleted)| (path.to_string(), churn(*added, *deleted)))
+            .collect();
+        value.changed_by_task.insert(task_id, files);
     }
 
     fn verdict(&self) -> PlanVerdict {
         plan_verdict(
             &self.snapshot,
             &ProjectHistory::default(),
-            &self.changed,
             &params(BoardScope::Run, 20),
         )
     }
@@ -164,7 +205,7 @@ fn resource<'a>(verdict: &'a PlanVerdict, path: &str) -> &'a ContendedResource {
         .unwrap_or_else(|| panic!("no contended resource {path} in {:?}", verdict.resources))
 }
 
-fn tags(resource: &ContendedResource) -> Vec<CauseTag> {
+fn tags(resource: &ContendedResource) -> Vec<ResourceCause> {
     resource.causes.iter().map(|c| c.tag).collect()
 }
 
@@ -198,7 +239,7 @@ fn concurrent_owners_of_a_file_without_diffs_are_a_shared_edit_with_exact_false_
     let lib = resource(&verdict, "lib.rs");
     assert_eq!(lib.wait_s, 50 * 60);
     assert_eq!(lib.overlap_pairs, 1);
-    assert_eq!(tags(lib), vec![CauseTag::SharedEdit]);
+    assert_eq!(tags(lib), vec![ResourceCause::SharedEdit]);
     assert_eq!(lib.remedy, "Split the file, or run 1 task first.");
     assert_eq!(
         verdict.verdict.text,
@@ -216,7 +257,7 @@ fn a_file_three_flow_items_append_to_with_many_changed_files_is_an_append_collis
 
     let changelog = resource(&run.verdict(), "CHANGELOG.md").clone();
 
-    assert_eq!(tags(&changelog), vec![CauseTag::AppendCollision]);
+    assert_eq!(tags(&changelog), vec![ResourceCause::AppendCollision]);
     assert_eq!(
         changelog.remedy,
         "Use fragments: 1 new file per task, merged at release."
@@ -235,7 +276,7 @@ fn a_folder_with_a_trailing_slash_and_few_changed_files_is_own_too_wide() {
     let src = resource(&run.verdict(), "src/").clone();
 
     assert!(src.folder);
-    assert_eq!(tags(&src), vec![CauseTag::OwnTooWide]);
+    assert_eq!(tags(&src), vec![ResourceCause::OwnTooWide]);
     assert_eq!(
         src.remedy,
         "Narrow Own to the exact files each task changes."
@@ -252,7 +293,7 @@ fn a_path_without_a_trailing_slash_is_a_folder_when_a_changed_file_lies_inside_i
     let src = resource(&run.verdict(), "src").clone();
 
     assert!(src.folder);
-    assert_eq!(tags(&src), vec![CauseTag::OwnTooWide]);
+    assert_eq!(tags(&src), vec![ResourceCause::OwnTooWide]);
 }
 
 fn serial_run() -> Run {
@@ -270,7 +311,7 @@ fn a_path_shared_along_a_blocked_by_chain_is_a_serial_chain_with_its_link_waits(
     let verdict = serial_run().verdict();
 
     let core = resource(&verdict, "core.rs");
-    assert_eq!(tags(core), vec![CauseTag::SerialChain]);
+    assert_eq!(tags(core), vec![ResourceCause::SerialChain]);
     assert_eq!(
         core.remedy,
         "Break it down first, or put a contract in front of it, before the tasks that need it."
@@ -300,7 +341,7 @@ fn causes_keep_priority_order_and_the_remedy_follows_the_first_match() {
 
     assert_eq!(
         tags(&changelog),
-        vec![CauseTag::AppendCollision, CauseTag::SerialChain]
+        vec![ResourceCause::AppendCollision, ResourceCause::SerialChain]
     );
     assert_eq!(
         changelog.remedy,
@@ -319,10 +360,10 @@ fn a_task_with_parallel_off_makes_others_wait_on_the_exclusive_task_key() {
 
     let exclusive = resource(&verdict, EXCLUSIVE);
     assert_eq!(exclusive.wait_s, 60 * 60);
-    assert_eq!(tags(exclusive), vec![CauseTag::ExclusiveTask]);
+    assert_eq!(tags(exclusive), vec![ResourceCause::ExclusiveTask]);
     assert_eq!(
         exclusive.remedy,
-        "Drop parallel=0, or give the task a narrow Own list."
+        "Drop Parallel: no (parallel=0), or give the task a narrow Own list."
     );
     assert!(verdict.resources.iter().all(|r| r.path != "a.rs"));
 }
@@ -338,10 +379,10 @@ fn tasks_in_the_shared_checkout_wait_on_each_other() {
     let shared = resource(&run.verdict(), SHARED_CHECKOUT).clone();
 
     assert_eq!(shared.wait_s, 40 * 60);
-    assert_eq!(tags(&shared), vec![CauseTag::SharedCheckout]);
+    assert_eq!(tags(&shared), vec![ResourceCause::SharedCheckout]);
     assert_eq!(
         shared.remedy,
-        "Use isolated task worktrees unless large assets require shared checkout."
+        "Use isolated or grouped task worktrees unless large assets require shared checkout."
     );
 }
 
@@ -354,15 +395,134 @@ fn god_file_run(owners: i64) -> Run {
 }
 
 #[test]
-fn break_down_first_needs_ten_flow_items_and_enough_wait_or_overlap_pairs() {
-    let nine = god_file_run(9).verdict();
-    let ten = god_file_run(10).verdict();
+fn run_scope_breaks_down_a_file_that_4_tasks_of_the_run_own() {
+    let three = god_file_run(3).verdict();
+    let four = god_file_run(4).verdict();
 
-    assert!(!resource(&nine, "god.rs").break_down_first);
-    let god = resource(&ten, "god.rs");
-    assert_eq!(god.flow_items, 10);
-    assert_eq!(god.overlap_pairs, 45);
+    assert!(!resource(&three, "god.rs").break_down_first);
+    let god = resource(&four, "god.rs");
     assert!(god.break_down_first);
+    assert_eq!(god.god_file.as_ref().unwrap().current_owners, 4);
+    assert!(group(&four, "(root)").boxes[0].break_down_first);
+}
+
+#[test]
+fn run_scope_breaks_down_a_file_that_alone_forces_a_chain_of_3_tasks() {
+    let forced = serial_run().verdict();
+    let mut shared = serial_run();
+    for seq in 1..=3 {
+        shared.own(seq, "other.rs");
+    }
+
+    let core = resource(&forced, "core.rs").god_file.clone().unwrap();
+    assert_eq!((core.chain_len, core.sole_chain_len), (3, 3));
+    assert!(!resource(&shared.verdict(), "core.rs").break_down_first);
+}
+
+#[test]
+fn a_god_file_is_broken_down_first_whatever_its_primary_cause() {
+    let mut run = god_file_run(4);
+    for seq in 1..=4 {
+        run.landed(
+            seq,
+            &[
+                ("god.rs", 3, 0),
+                ("a.rs", 9, 9),
+                ("b.rs", 9, 9),
+                ("c.rs", 9, 9),
+            ],
+        );
+    }
+
+    let verdict = run.verdict();
+
+    let god = resource(&verdict, "god.rs");
+    assert_eq!(tags(god), vec![ResourceCause::AppendCollision]);
+    assert!(god.break_down_first);
+}
+
+fn history_of(path: &str, git_status: GitSourceStatus) -> ProjectHistory {
+    let mut history = ProjectHistory::default();
+    history.god_files.ledger.window_runs = 5;
+    history.god_files.ledger.files.insert(
+        path.into(),
+        LedgerFileHistory {
+            past_owners: 5,
+            past_runs: 5,
+            past_waits: 2,
+            past_conflicts: 0,
+        },
+    );
+    history.god_files.git.status = git_status;
+    history.god_files.git.files.insert(
+        path.into(),
+        GitSignal {
+            git_task_branches: 10,
+            git_runs: 5,
+            lines_added: 250,
+            lines_deleted: 50,
+            git_net_growth_lines: 200,
+            exists_at_head: true,
+            current_lines: Some(900),
+        },
+    );
+    history
+}
+
+#[test]
+fn project_scope_breaks_down_a_file_on_its_ledger_and_git_history() {
+    let mut run = run("quiet");
+    run.plain(1, &["lib.rs"], 0, (0, 60));
+    let verdict = |scope, status| {
+        let history = history_of("lib.rs", status);
+        plan_verdict(&run.snapshot, &history, &params(scope, 20))
+    };
+
+    let project = verdict(BoardScope::Project, GitSourceStatus::Available);
+    let without_git = verdict(BoardScope::Project, GitSourceStatus::NotAGitRepo);
+    let this_run = verdict(BoardScope::Run, GitSourceStatus::Available);
+
+    let god = resource(&project, "lib.rs").god_file.clone().unwrap();
+    assert_eq!(god.ledger.past_owners, 5);
+    assert_eq!(god.git.git_net_growth_lines, 200);
+    assert!(without_git.resources.is_empty());
+    assert!(this_run.resources.is_empty());
+}
+
+#[test]
+fn cancelled_tasks_own_nothing_on_the_plan() {
+    let mut run = god_file_run(4);
+    run.row(4).status = "cancelled".into();
+
+    let verdict = run.verdict();
+
+    let god = resource(&verdict, "god.rs");
+    assert_eq!(god.flow_items, 3);
+    assert!(!god.break_down_first);
+}
+
+#[test]
+fn a_file_with_large_edits_is_no_append_collision() {
+    let mut run = run("edits");
+    for seq in 1..=3 {
+        run.plain(seq, &["lib.rs"], 0, (seq * 10, seq * 10 + 15));
+        run.landed(
+            seq,
+            &[
+                ("lib.rs", 40, 20),
+                ("a.rs", 1, 0),
+                ("b.rs", 1, 0),
+                ("c.rs", 1, 0),
+            ],
+        );
+    }
+
+    let verdict = run.verdict();
+
+    assert_eq!(
+        tags(resource(&verdict, "lib.rs")),
+        vec![ResourceCause::SharedEdit]
+    );
 }
 
 fn contended_run(slug: &str, start: i64) -> RunSnapshot {
@@ -378,22 +538,12 @@ fn project_scope_sums_a_resource_over_recent_runs_and_names_each_run() {
     let current = contended_run("now", 1000);
     let history = ProjectHistory {
         runs: vec![contended_run("before", 0)],
+        ..ProjectHistory::default()
     };
-    let changed = ChangedFiles::new();
 
-    let project = plan_verdict(
-        &current,
-        &history,
-        &changed,
-        &params(BoardScope::Project, 20),
-    );
-    let single = plan_verdict(&current, &history, &changed, &params(BoardScope::Run, 20));
-    let capped = plan_verdict(
-        &current,
-        &history,
-        &changed,
-        &params(BoardScope::Project, 1),
-    );
+    let project = plan_verdict(&current, &history, &params(BoardScope::Project, 20));
+    let single = plan_verdict(&current, &history, &params(BoardScope::Run, 20));
+    let capped = plan_verdict(&current, &history, &params(BoardScope::Project, 1));
 
     let lib = resource(&project, "lib.rs");
     assert_eq!(lib.wait_s, 2 * 3600);
@@ -650,17 +800,13 @@ fn a_project_scope_cause_names_no_chain_of_another_run() {
     before.block(3, 2);
     let history = ProjectHistory {
         runs: vec![before.snapshot],
+        ..ProjectHistory::default()
     };
 
-    let project = plan_verdict(
-        &current,
-        &history,
-        &ChangedFiles::new(),
-        &params(BoardScope::Project, 20),
-    );
+    let project = plan_verdict(&current, &history, &params(BoardScope::Project, 20));
 
     let lib = resource(&project, "lib.rs");
-    assert!(!tags(lib).contains(&CauseTag::SerialChain), "{lib:?}");
+    assert!(!tags(lib).contains(&ResourceCause::SerialChain), "{lib:?}");
     assert!(project.chains.is_empty());
 }
 
@@ -721,7 +867,7 @@ fn a_short_false_wait_reads_in_minutes_not_in_tenths_of_an_hour() {
 }
 
 #[test]
-fn cause_evidence_says_what_a_pair_count_includes_with_durations_and_plurals() {
+fn cause_evidence_is_the_text_of_the_map_check() {
     let mut run = run("evidence");
     run.plain(1, &["src/lib.rs"], 0, (0, 60));
     run.plain(2, &["src/"], 0, (60, 90));
@@ -731,11 +877,8 @@ fn cause_evidence_says_what_a_pair_count_includes_with_durations_and_plurals() {
     let verdict = run.verdict();
 
     let evidence = |path: &str| resource(&verdict, path).causes[0].evidence.clone();
-    assert_eq!(
-        evidence("src/lib.rs"),
-        "2 tasks own it; 3 open overlap pairs, counting tasks that own a path inside it or a folder above it; 1 h 30 false wait"
-    );
-    assert_eq!(evidence(EXCLUSIVE), "1 exclusive task; 1 h 30 false wait");
+    assert_eq!(evidence("src/lib.rs"), "2 owners");
+    assert_eq!(evidence(EXCLUSIVE), "1 tasks");
     assert_eq!(verdict.false_wait_s, 150 * 60);
 }
 
@@ -794,7 +937,6 @@ fn the_full_map_draws_every_resource_without_shape_or_other_boxes() {
     let map = full_map(
         &run.snapshot,
         &ProjectHistory::default(),
-        &run.changed,
         &params(BoardScope::Run, 20),
     );
 

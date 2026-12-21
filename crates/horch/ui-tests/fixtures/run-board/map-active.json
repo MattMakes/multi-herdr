@@ -27,7 +27,7 @@
           "area": 1.7320508075688772,
           "wait_s": 0,
           "members": 1,
-          "break_down_first": false,
+          "break_down_first": true,
           "mix": {
             "running": 1,
             "done": 2

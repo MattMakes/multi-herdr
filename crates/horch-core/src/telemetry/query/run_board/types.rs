@@ -1,10 +1,14 @@
+use std::path::PathBuf;
+
 use chrono::{DateTime, Utc};
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 
 use super::checkin;
 use crate::clock;
+use crate::taskledger::contention::git_history::{GodFileHistory, RunGitStats};
 use crate::taskledger::facts::{RunFacts, WaitSpan};
+use crate::taskledger::model::{RunStatus, TaskKind, TaskStatus};
 use crate::taskledger::run_state::RunStateSpan;
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -94,7 +98,11 @@ pub struct RunRow {
 
 impl RunRow {
     pub fn is_active(&self) -> bool {
-        self.status == "active"
+        self.status == RunStatus::Active.as_str()
+    }
+
+    pub fn is_abandoned(&self) -> bool {
+        self.status == RunStatus::Abandoned.as_str()
     }
 
     pub fn merged_by(&self, at: DateTime<Utc>) -> bool {
@@ -118,6 +126,7 @@ pub struct TaskRow {
     pub parallel: bool,
     pub wave: Option<i64>,
     pub worktree_mode: String,
+    pub worktree_group: Option<String>,
     pub kind: String,
     pub parent_task_id: Option<String>,
     pub status: String,
@@ -131,7 +140,11 @@ pub struct TaskRow {
 
 impl TaskRow {
     pub fn is_work(&self) -> bool {
-        self.kind == "work"
+        self.kind == TaskKind::Work.as_str()
+    }
+
+    pub fn is_counted_work(&self) -> bool {
+        self.is_work() && self.status != TaskStatus::Cancelled.as_str()
     }
 
     pub fn label(&self) -> String {
@@ -175,8 +188,18 @@ pub struct WorktreeRow {
     pub path: String,
     pub branch: String,
     pub status: String,
+    pub base_commit: Option<String>,
     pub landed_commit: Option<String>,
     pub landed_at: Option<DateTime<Utc>>,
+    pub group_name: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GroupMemberRow {
+    pub worktree_id: String,
+    pub task_id: String,
+    pub member_status: String,
+    pub ready_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -234,6 +257,7 @@ pub struct RunSnapshot {
     pub files: Vec<FileRow>,
     pub workers: Vec<WorkerRow>,
     pub worktrees: Vec<WorktreeRow>,
+    pub group_members: Vec<GroupMemberRow>,
     pub steps: Vec<StepRow>,
     pub events: Vec<EventRow>,
     pub gates: Vec<GateRow>,
@@ -241,11 +265,35 @@ pub struct RunSnapshot {
     pub states: Vec<RunStateSpan>,
     pub waits: Vec<WaitSpan>,
     pub facts: Option<RunFacts>,
+    pub git: Fact<RunGitStats>,
+}
+
+impl RunSnapshot {
+    pub fn is_member(&self, worktree: &WorktreeRow, task: &str) -> bool {
+        self.group_members
+            .iter()
+            .any(|m| m.worktree_id == worktree.worktree_id && m.task_id == task)
+    }
+
+    pub fn worktrees_of<'a>(&'a self, task: &'a str) -> impl Iterator<Item = &'a WorktreeRow> {
+        self.worktrees.iter().filter(move |w| match w.group_name {
+            Some(_) => self.is_member(w, task),
+            None => w.task_id.as_deref() == Some(task),
+        })
+    }
+
+    pub fn worktree_group_of<'a>(&'a self, task: &'a TaskRow) -> Option<&'a str> {
+        self.worktrees_of(&task.task_id)
+            .filter_map(|w| w.group_name.as_deref())
+            .last()
+            .or(task.worktree_group.as_deref())
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct ProjectHistory {
     pub runs: Vec<RunSnapshot>,
+    pub god_files: GodFileHistory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -261,6 +309,7 @@ pub struct BoardParams {
     pub as_of: Option<DateTime<Utc>>,
     pub project_runs: usize,
     pub now: DateTime<Utc>,
+    pub state_root: Option<PathBuf>,
 }
 
 impl BoardParams {
@@ -273,6 +322,7 @@ impl BoardParams {
             as_of: None,
             project_runs: BoardParams::DEFAULT_PROJECT_RUNS,
             now,
+            state_root: None,
         }
     }
 }
@@ -684,6 +734,8 @@ pub struct ResourceDive {
     pub tasks: Vec<super::dives::ResourceTask>,
     pub causes: Vec<super::dives::DiveCause>,
     pub remedy: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub god_file: Option<super::plan::GodFileNumbers>,
     pub waited_on: Vec<super::dives::WaitPair>,
     pub hotspot: Fact<super::dives::Hotspot>,
 }

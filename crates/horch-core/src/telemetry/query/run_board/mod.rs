@@ -13,6 +13,7 @@ use self::types::{
     TaskDive, TaskRow, Verdicts, WorkspaceGroup, SCHEMA_VERSION,
 };
 
+use crate::taskledger::contention::ledger_history::load_project_window;
 use crate::taskledger::facts::{TaskFacts, WaitSpan};
 
 pub mod checkin;
@@ -143,7 +144,7 @@ fn stale_days(snapshot: &RunSnapshot, now: DateTime<Utc>) -> u64 {
 }
 
 pub fn query_run_board(conn: &Connection, run: &str, params: &BoardParams) -> Result<RunBoard> {
-    let (snapshot, history) = load(conn, run, params)?;
+    let (snapshot, history) = load_with_git(conn, run, params)?;
     Ok(board(&snapshot, &history, params))
 }
 
@@ -169,13 +170,8 @@ pub fn query_run_map(
     run: &str,
     params: &BoardParams,
 ) -> Result<plan::ResourceMap> {
-    let (snapshot, history) = load(conn, run, params)?;
-    Ok(plan::full_map(
-        &snapshot,
-        &history,
-        &plan::ChangedFiles::new(),
-        params,
-    ))
+    let (snapshot, history) = load_with_git(conn, run, params)?;
+    Ok(plan::full_map(&snapshot, &history, params))
 }
 
 pub fn query_task_dive(
@@ -184,7 +180,7 @@ pub fn query_task_dive(
     task: &str,
     params: &BoardParams,
 ) -> Result<TaskDive> {
-    let (snapshot, _) = load(
+    let (snapshot, _) = load_with_git(
         conn,
         run,
         &BoardParams {
@@ -206,7 +202,7 @@ pub fn query_resource_dive(
     path: &str,
     params: &BoardParams,
 ) -> Result<ResourceDive> {
-    let (snapshot, history) = load(conn, run, params)?;
+    let (snapshot, history) = load_with_git(conn, run, params)?;
     Ok(dives::resource_dive(
         &Index::new(&snapshot, params),
         path,
@@ -234,6 +230,20 @@ pub fn query_chain_dive(
         run: run.to_string(),
         chain: chain.to_string(),
     })?)
+}
+
+fn load_with_git(
+    conn: &Connection,
+    run: &str,
+    params: &BoardParams,
+) -> Result<(RunSnapshot, ProjectHistory)> {
+    let (mut snapshot, mut history) = load(conn, run, params)?;
+    if params.project_runs > 0 {
+        history.god_files.ledger =
+            load_project_window(conn, &snapshot.run.project_id, params.project_runs)?;
+    }
+    git::read_into(&mut snapshot, &mut history, params);
+    Ok((snapshot, history))
 }
 
 fn load(
@@ -285,12 +295,7 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
         verdicts: Verdicts {
             checkin: checkin::verdict(&index, history),
             triage: triage::verdict(&index),
-            plan: plan::on_the_board(plan::plan_verdict(
-                snapshot,
-                history,
-                &plan::ChangedFiles::new(),
-                params,
-            )),
+            plan: plan::on_the_board(plan::plan_verdict(snapshot, history, params)),
         },
         tasks,
     }

@@ -4,26 +4,29 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use super::facts;
+use super::git;
 use super::headline::duration_text;
-use super::replay::{paths_overlap, seconds};
+use super::replay::seconds;
 use super::types::{
     BoardParams, BoardScope, Fact, PlanVerdict, ProjectHistory, RunSnapshot, TaskRow, TaskState,
 };
 use super::Index;
+use crate::taskledger::contention::causes::{
+    self, classify_resource, find_serial_chains, find_unblocked_overlaps, ContentionNode,
+    ResourceCause, ResourceEvidence, RuntimeDiffs,
+};
+use crate::taskledger::contention::git_history::GodFileHistory;
+use crate::taskledger::contention::god_files::{
+    detect_god_files, GitSignal, GitSourceStatus, GodFileInput, GodFileMode, LedgerSignal,
+    MapSignal,
+};
+use crate::taskledger::util::paths_overlap;
 
 const EXCLUSIVE_KEY: &str = "(exclusive task, parallel=0)";
 const SHARED_CHECKOUT_KEY: &str = "(shared checkout)";
 const ABSOLUTE_GROUP: &str = "(absolute paths)";
 const ROOT_GROUP: &str = "(root)";
 const SHARED_MODE: &str = "shared";
-const MIN_CHAIN_ITEMS: usize = 3;
-const DFS_EXPANSION_CAP: usize = 10_000;
-const CHAIN_CAP: usize = 100;
-const APPEND_MIN_FLOW_ITEMS: usize = 3;
-const FEW_FILES: usize = 3;
-const GOD_FLOW_ITEMS: usize = 10;
-const GOD_WAIT_S: u64 = 1800;
-const GOD_OVERLAP_PAIRS: u64 = 30;
 const BOX_CAP: usize = 16;
 const SHAPE_MIN: usize = 3;
 const QUIET_SHARE: f64 = 0.05;
@@ -31,39 +34,9 @@ const RESOURCES_ON_BOARD: usize = 20;
 const FAILED_STEP: &str = "failed";
 const FRICTION_EVENTS: [&str; 5] = ["step_failed", "blocked", "unlanded", "land_red", "requeued"];
 
-pub type ChangedFiles = BTreeMap<String, Vec<String>>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CauseTag {
-    ExclusiveTask,
-    SharedCheckout,
-    AppendCollision,
-    OwnTooWide,
-    SerialChain,
-    SharedEdit,
-}
-
-impl CauseTag {
-    pub fn remedy(self) -> &'static str {
-        match self {
-            CauseTag::ExclusiveTask => "Drop parallel=0, or give the task a narrow Own list.",
-            CauseTag::SharedCheckout => {
-                "Use isolated task worktrees unless large assets require shared checkout."
-            }
-            CauseTag::AppendCollision => "Use fragments: 1 new file per task, merged at release.",
-            CauseTag::OwnTooWide => "Narrow Own to the exact files each task changes.",
-            CauseTag::SerialChain => {
-                "Break it down first, or put a contract in front of it, before the tasks that need it."
-            }
-            CauseTag::SharedEdit => "Split the file, or run 1 task first.",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Cause {
-    pub tag: CauseTag,
+    pub tag: ResourceCause,
     pub evidence: String,
 }
 
@@ -85,6 +58,18 @@ pub struct ContendedResource {
     pub causes: Vec<Cause>,
     pub remedy: &'static str,
     pub break_down_first: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub god_file: Option<GodFileNumbers>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GodFileNumbers {
+    pub current_owners: usize,
+    pub chain_len: usize,
+    pub sole_chain_len: usize,
+    pub ledger: LedgerSignal,
+    pub git: GitSignal,
+    pub git_source: GitSourceStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -156,11 +141,10 @@ pub struct ResourceMap {
 pub fn plan_verdict(
     snapshot: &RunSnapshot,
     history: &ProjectHistory,
-    changed: &ChangedFiles,
     params: &BoardParams,
 ) -> PlanVerdict {
     let index = Index::new(snapshot, params);
-    let survey = Survey::new(&index, history, changed, params);
+    let survey = Survey::new(&index, history, params);
     let mut resources: Vec<ContendedResource> = survey
         .all
         .iter()
@@ -190,11 +174,10 @@ pub fn plan_verdict(
 pub fn full_map(
     snapshot: &RunSnapshot,
     history: &ProjectHistory,
-    changed: &ChangedFiles,
     params: &BoardParams,
 ) -> ResourceMap {
     let index = Index::new(snapshot, params);
-    let survey = Survey::new(&index, history, changed, params);
+    let survey = Survey::new(&index, history, params);
     ResourceMap {
         treemap: treemap(&survey.all, &TaskLooks::new(&index), usize::MAX),
     }
@@ -208,27 +191,26 @@ struct Survey {
 }
 
 impl Survey {
-    fn new(
-        index: &Index<'_>,
-        history: &ProjectHistory,
-        changed: &ChangedFiles,
-        params: &BoardParams,
-    ) -> Survey {
+    fn new(index: &Index<'_>, history: &ProjectHistory, params: &BoardParams) -> Survey {
         let limit = params.project_runs.clamp(1, BoardParams::MAX_PROJECT_RUNS);
         let project_runs = (1 + history.runs.len()).min(limit);
-        let current = RunPlan::new(index, changed);
+        let current = RunPlan::new(index);
         let mut tallies = current.tallies.clone();
         let mut false_wait_s = current.false_wait_s;
         if params.scope == BoardScope::Project {
             for snapshot in history.runs.iter().take(project_runs - 1) {
-                let other_run = RunPlan::new(&Index::new(snapshot, params), changed);
+                let other_run = RunPlan::new(&Index::new(snapshot, params));
                 false_wait_s += other_run.false_wait_s;
-                let tallies_of_run = other_run.tallies.into_iter();
-                tallies.extend(tallies_of_run.map(|t| Tally { chain: None, ..t }));
+                tallies.extend(other_run.tallies.into_iter().map(Tally::without_chain));
             }
         }
+        let tallies = merge(tallies);
+        let god_files = god_files(&tallies, &current.map_signals, history, params.scope);
         Survey {
-            all: classify_all(merge(tallies)),
+            all: tallies
+                .into_iter()
+                .map(|tally| classify(tally, &god_files))
+                .collect(),
             current,
             project_runs,
             false_wait_s,
@@ -245,7 +227,11 @@ impl ContendedResource {
     fn is_contended(&self) -> bool {
         self.wait_s > 0
             || self.overlap_pairs > 0
-            || self.causes.iter().any(|c| c.tag == CauseTag::SerialChain)
+            || self.break_down_first
+            || self
+                .causes
+                .iter()
+                .any(|c| c.tag == ResourceCause::SerialChain)
     }
 }
 
@@ -285,181 +271,127 @@ fn plural(count: usize, one: &'static str, many: &'static str) -> &'static str {
     }
 }
 
-fn counted(count: usize, one: &'static str, many: &'static str) -> String {
-    format!("{count} {}", plural(count, one, many))
-}
-
 #[derive(Debug, Clone)]
 struct Tally {
-    path: String,
-    synthetic: Option<CauseTag>,
-    folder: bool,
+    evidence: ResourceEvidence,
     wait_s: u64,
     tasks: Vec<String>,
     flow_items: usize,
     overlap_pairs: u64,
     runs: BTreeSet<String>,
-    total_changed: Vec<usize>,
-    inside_changed: Vec<usize>,
-    chain: Option<String>,
+}
+
+impl Tally {
+    fn without_chain(mut self) -> Tally {
+        self.evidence.in_serial_chain = false;
+        self
+    }
+
+    fn add(&mut self, other: Tally) {
+        let (into, from) = (&mut self.evidence, other.evidence);
+        into.is_folder |= from.is_folder;
+        into.distinct_owners += from.distinct_owners;
+        into.overlaps_narrower_child |= from.overlaps_narrower_child;
+        into.in_serial_chain |= from.in_serial_chain;
+        into.own_path_counts.extend(from.own_path_counts);
+        if let Some(diffs) = from.runtime_diffs {
+            add_diffs(into.runtime_diffs.get_or_insert_default(), diffs);
+        }
+        self.wait_s += other.wait_s;
+        self.tasks.extend(other.tasks);
+        self.flow_items += other.flow_items;
+        self.overlap_pairs += other.overlap_pairs;
+        self.runs.extend(other.runs);
+    }
+}
+
+fn add_diffs(into: &mut RuntimeDiffs, from: RuntimeDiffs) {
+    into.total_changed_per_task
+        .extend(from.total_changed_per_task);
+    into.changed_in_folder_per_task
+        .extend(from.changed_in_folder_per_task);
+    into.lines_changed_in_file_per_task
+        .extend(from.lines_changed_in_file_per_task);
+    into.lines_deleted_in_file_per_task
+        .extend(from.lines_deleted_in_file_per_task);
 }
 
 fn merge(tallies: Vec<Tally>) -> Vec<Tally> {
     let mut merged: BTreeMap<String, Tally> = BTreeMap::new();
     for tally in tallies {
-        match merged.get_mut(&tally.path) {
+        match merged.get_mut(&tally.evidence.path) {
             None => {
-                merged.insert(tally.path.clone(), tally);
+                merged.insert(tally.evidence.path.clone(), tally);
             }
-            Some(into) => {
-                into.folder |= tally.folder;
-                into.wait_s += tally.wait_s;
-                into.tasks.extend(tally.tasks);
-                into.flow_items += tally.flow_items;
-                into.overlap_pairs += tally.overlap_pairs;
-                into.runs.extend(tally.runs);
-                into.total_changed.extend(tally.total_changed);
-                into.inside_changed.extend(tally.inside_changed);
-                into.chain = into.chain.take().or(tally.chain);
-            }
+            Some(into) => into.add(tally),
         }
     }
     merged.into_values().collect()
 }
 
-fn classify_all(tallies: Vec<Tally>) -> Vec<ContendedResource> {
-    tallies.into_iter().map(classify).collect()
+fn god_files(
+    tallies: &[Tally],
+    map: &BTreeMap<String, MapSignal>,
+    history: &ProjectHistory,
+    scope: BoardScope,
+) -> BTreeMap<String, GodFileNumbers> {
+    let GodFileHistory { ledger, git } = &history.god_files;
+    let (mode, map) = match scope {
+        BoardScope::Run => (GodFileMode::RunPlan, map.clone()),
+        BoardScope::Project => (GodFileMode::ProjectPlan, BTreeMap::new()),
+    };
+    let input = GodFileInput {
+        mode,
+        known_folders: tallies
+            .iter()
+            .filter(|t| t.evidence.is_folder)
+            .map(|t| t.evidence.path.clone())
+            .collect(),
+        map,
+        ledger: ledger.signals(),
+        git: git.files.clone(),
+        git_status: git.status.clone(),
+    };
+    detect_god_files(&input)
+        .evidence
+        .into_iter()
+        .map(|file| {
+            let numbers = GodFileNumbers {
+                current_owners: file.map.owners.len(),
+                chain_len: file.map.chain_len,
+                sole_chain_len: file.map.sole_chain_len,
+                ledger: file.ledger,
+                git: file.git,
+                git_source: git.status.clone(),
+            };
+            (file.path, numbers)
+        })
+        .collect()
 }
 
-fn classify(tally: Tally) -> ContendedResource {
-    let causes = causes(&tally);
-    let break_down_first = tally.synthetic.is_none()
-        && tally.flow_items >= GOD_FLOW_ITEMS
-        && (tally.wait_s >= GOD_WAIT_S || tally.overlap_pairs >= GOD_OVERLAP_PAIRS);
+fn classify(tally: Tally, god_files: &BTreeMap<String, GodFileNumbers>) -> ContendedResource {
+    let found = classify_resource(&tally.evidence);
+    let god_file = god_files.get(&tally.evidence.path).cloned();
     ContendedResource {
-        remedy: causes[0].tag.remedy(),
-        causes,
-        break_down_first,
-        synthetic: tally.synthetic.is_some(),
-        folder: tally.folder,
+        remedy: found.remedy,
+        causes: found
+            .causes
+            .into_iter()
+            .map(|c| Cause {
+                tag: c.cause,
+                evidence: c.evidence,
+            })
+            .collect(),
+        break_down_first: god_file.is_some(),
+        god_file,
+        synthetic: tally.evidence.synthetic.is_some(),
+        folder: tally.evidence.is_folder,
         wait_s: tally.wait_s,
         flow_items: tally.flow_items,
         overlap_pairs: tally.overlap_pairs,
         runs: tally.runs.into_iter().collect(),
         tasks: tally.tasks,
-        path: tally.path,
-    }
-}
-
-fn causes(tally: &Tally) -> Vec<Cause> {
-    if let Some(tag) = tally.synthetic {
-        let (one, many) = match tag {
-            CauseTag::SharedCheckout => ("shared-checkout task", "shared-checkout tasks"),
-            _ => ("exclusive task", "exclusive tasks"),
-        };
-        return vec![Cause {
-            tag,
-            evidence: format!(
-                "{}; {}",
-                counted(tally.tasks.len(), one, many),
-                false_wait_text(tally.wait_s)
-            ),
-        }];
-    }
-    let found: Vec<Cause> = [
-        append_collision(tally),
-        own_too_wide(tally),
-        serial_chain(tally),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if !found.is_empty() {
-        return found;
-    }
-    vec![Cause {
-        tag: CauseTag::SharedEdit,
-        evidence: format!(
-            "{} {}; {}, counting tasks that own a path inside it or a folder above it; {}",
-            tally.tasks.len(),
-            plural(tally.tasks.len(), "task owns it", "tasks own it"),
-            counted(
-                usize::try_from(tally.overlap_pairs).unwrap_or(usize::MAX),
-                "open overlap pair",
-                "open overlap pairs"
-            ),
-            false_wait_text(tally.wait_s)
-        ),
-    }]
-}
-
-fn false_wait_text(wait_s: u64) -> String {
-    match wait_s {
-        0 => "no false wait".to_string(),
-        wait_s => format!("{} false wait", duration_text(wait_s)),
-    }
-}
-
-fn append_collision(tally: &Tally) -> Option<Cause> {
-    let median = DoubledMedian::of(&tally.total_changed)?;
-    let collides =
-        !tally.folder && tally.flow_items >= APPEND_MIN_FLOW_ITEMS && median.above(FEW_FILES);
-    collides.then(|| Cause {
-        tag: CauseTag::AppendCollision,
-        evidence: format!(
-            "{} {}; median {} files changed per task",
-            tally.flow_items,
-            plural(tally.flow_items, "flow item owns it", "flow items own it"),
-            median.text()
-        ),
-    })
-}
-
-fn own_too_wide(tally: &Tally) -> Option<Cause> {
-    let median = DoubledMedian::of(&tally.inside_changed)?;
-    (tally.folder && !median.above(FEW_FILES)).then(|| Cause {
-        tag: CauseTag::OwnTooWide,
-        evidence: format!(
-            "median {} changed files inside the folder per task",
-            median.text()
-        ),
-    })
-}
-
-fn serial_chain(tally: &Tally) -> Option<Cause> {
-    tally.chain.as_ref().map(|chain| Cause {
-        tag: CauseTag::SerialChain,
-        evidence: format!("shared on a link of {chain}"),
-    })
-}
-
-struct DoubledMedian(usize);
-
-impl DoubledMedian {
-    fn of(values: &[usize]) -> Option<DoubledMedian> {
-        if values.is_empty() {
-            return None;
-        }
-        let mut sorted = values.to_vec();
-        sorted.sort_unstable();
-        let mid = sorted.len() / 2;
-        Some(DoubledMedian(if sorted.len() % 2 == 1 {
-            sorted[mid] * 2
-        } else {
-            sorted[mid - 1] + sorted[mid]
-        }))
-    }
-
-    fn above(&self, limit: usize) -> bool {
-        self.0 > limit * 2
-    }
-
-    fn text(&self) -> String {
-        if self.0.is_multiple_of(2) {
-            (self.0 / 2).to_string()
-        } else {
-            format!("{}.5", self.0 / 2)
-        }
+        path: tally.evidence.path,
     }
 }
 
@@ -469,14 +401,13 @@ struct RunPlan {
     plain_chains: usize,
     longest_chain: Vec<String>,
     false_wait_s: u64,
+    map_signals: BTreeMap<String, MapSignal>,
 }
 
 impl RunPlan {
-    fn new(index: &Index<'_>, changed: &ChangedFiles) -> RunPlan {
-        let facts = RunFacts::new(index, changed);
-        let links = facts.flow_links();
-        let chains = serial_chains(&links);
-        let plain_chains = plain_chain_count(&links);
+    fn new(index: &Index<'_>) -> RunPlan {
+        let facts = RunFacts::new(index);
+        let (chains, plain_chains) = facts.serial_chains();
         let owners = facts.owners();
         let overlapping = RunFacts::overlapping_owners(&owners);
         let mut tallies = facts.path_tallies(&owners, &overlapping, &chains);
@@ -487,6 +418,7 @@ impl RunPlan {
             plain_chains,
             longest_chain: facts.longest_chain(),
             false_wait_s: facts.false_wait_total(&overlapping),
+            map_signals: facts.map_signals(&owners),
         }
     }
 }
@@ -544,16 +476,15 @@ struct RunFacts<'a> {
     flow: BTreeMap<&'a str, String>,
     timing: BTreeMap<&'a str, Timing>,
     changed: BTreeMap<&'a str, Vec<String>>,
-    ancestors: BTreeMap<&'a str, BTreeSet<&'a str>>,
 }
 
 impl<'a> RunFacts<'a> {
-    fn new(index: &'a Index<'a>, given: &ChangedFiles) -> RunFacts<'a> {
+    fn new(index: &'a Index<'a>) -> RunFacts<'a> {
         let work: Vec<&TaskRow> = index
             .visible
             .iter()
             .copied()
-            .filter(|t| t.is_work())
+            .filter(|t| t.is_counted_work())
             .collect();
         let run_end = run_end(index);
         let flow = work
@@ -573,16 +504,14 @@ impl<'a> RunFacts<'a> {
             .collect();
         let changed = work
             .iter()
-            .filter_map(|t| changed_files(index, given, t).map(|files| (t.task_id.as_str(), files)))
+            .filter_map(|t| changed_files(index, t).map(|files| (t.task_id.as_str(), files)))
             .collect();
-        let ancestors = ancestors(index, &work);
         RunFacts {
             index,
             work,
             flow,
             timing,
             changed,
-            ancestors,
         }
     }
 
@@ -596,12 +525,6 @@ impl<'a> RunFacts<'a> {
             .filter(|t| **t != except)
             .filter_map(|t| self.timing.get(*t))
             .collect()
-    }
-
-    fn ordered(&self, a: &str, b: &str) -> bool {
-        let reaches =
-            |from: &str, to: &str| self.ancestors.get(from).is_some_and(|s| s.contains(to));
-        reaches(a, b) || reaches(b, a)
     }
 
     fn slug(&self) -> BTreeSet<String> {
@@ -664,49 +587,11 @@ fn ready_at(index: &Index<'_>, task: &TaskRow) -> Option<DateTime<Utc>> {
         .try_fold(task.created_at, |ready, done| done.map(|d| ready.max(d)))
 }
 
-fn changed_files(index: &Index<'_>, given: &ChangedFiles, task: &TaskRow) -> Option<Vec<String>> {
-    if let Some(files) = given.get(&task.task_id) {
-        return Some(files.clone());
-    }
+fn changed_files(index: &Index<'_>, task: &TaskRow) -> Option<Vec<String>> {
     match facts::fact_task_changed_files(index, task) {
         Fact::Recorded { value } => Some(value),
         Fact::NotRecorded { .. } => None,
     }
-}
-
-fn ancestors<'a>(index: &Index<'a>, work: &[&'a TaskRow]) -> BTreeMap<&'a str, BTreeSet<&'a str>> {
-    let mut memo: BTreeMap<&'a str, BTreeSet<&'a str>> = BTreeMap::new();
-    for task in work {
-        ancestors_of(
-            index,
-            task.task_id.as_str(),
-            &mut memo,
-            &mut BTreeSet::new(),
-        );
-    }
-    memo
-}
-
-fn ancestors_of<'a>(
-    index: &Index<'a>,
-    id: &'a str,
-    memo: &mut BTreeMap<&'a str, BTreeSet<&'a str>>,
-    visiting: &mut BTreeSet<&'a str>,
-) -> BTreeSet<&'a str> {
-    if let Some(found) = memo.get(id) {
-        return found.clone();
-    }
-    if !visiting.insert(id) {
-        return BTreeSet::new();
-    }
-    let mut found = BTreeSet::new();
-    for blocker in index.blockers_of(id) {
-        found.insert(blocker);
-        found.extend(ancestors_of(index, blocker, memo, visiting));
-    }
-    visiting.remove(id);
-    memo.insert(id, found.clone());
-    found
 }
 
 impl<'a> RunFacts<'a> {
@@ -742,67 +627,137 @@ impl<'a> RunFacts<'a> {
         overlapping: &BTreeMap<&'a str, Vec<&'a str>>,
         chains: &[SerialChain],
     ) -> Vec<Tally> {
+        let open = self.open_pairs(overlapping);
+        let chained: BTreeSet<&str> = chains
+            .iter()
+            .flat_map(|c| &c.shared_paths)
+            .map(String::as_str)
+            .collect();
         owners
             .iter()
-            .map(|(path, direct)| self.path_tally(path, direct, &overlapping[path], chains))
+            .map(|(path, direct)| {
+                let overlapping = &overlapping[path];
+                Tally {
+                    evidence: ResourceEvidence {
+                        in_serial_chain: chained.contains(path),
+                        ..self.path_evidence(path, direct, owners)
+                    },
+                    wait_s: direct
+                        .iter()
+                        .map(|t| self.timing[t].false_wait(&self.timings(overlapping, t)))
+                        .sum(),
+                    tasks: direct.iter().map(|t| t.to_string()).collect(),
+                    flow_items: self.flow_count(direct),
+                    overlap_pairs: pairs_on_path(&open, direct, overlapping),
+                    runs: self.slug(),
+                }
+            })
             .collect()
     }
 
-    fn path_tally(
+    fn path_evidence(
         &self,
         path: &str,
         direct: &[&str],
-        overlapping: &[&str],
-        chains: &[SerialChain],
-    ) -> Tally {
+        owners: &BTreeMap<&'a str, Vec<&'a str>>,
+    ) -> ResourceEvidence {
         let inside = format!("{}/", path.trim_end_matches('/'));
-        let folder = path.ends_with('/')
+        let is_folder = path.ends_with('/')
             || self
                 .changed
                 .values()
                 .flatten()
                 .any(|f| f.starts_with(&inside));
-        let with_diffs: Vec<&Vec<String>> =
-            direct.iter().filter_map(|t| self.changed.get(t)).collect();
-        Tally {
+        ResourceEvidence {
             path: path.to_string(),
-            synthetic: None,
-            folder,
-            wait_s: direct
-                .iter()
-                .map(|t| self.timing[t].false_wait(&self.timings(overlapping, t)))
-                .sum(),
-            tasks: direct.iter().map(|t| t.to_string()).collect(),
-            flow_items: self.flow_count(direct),
-            overlap_pairs: self.open_pairs(direct, overlapping),
-            runs: self.slug(),
-            total_changed: with_diffs.iter().map(|files| files.len()).collect(),
-            inside_changed: with_diffs
-                .iter()
-                .map(|files| files.iter().filter(|f| f.starts_with(&inside)).count())
-                .collect(),
-            chain: chains
-                .iter()
-                .find(|c| {
-                    c.links
-                        .iter()
-                        .any(|l| l.shared_paths.iter().any(|p| p == path))
-                })
-                .map(|c| c.id.clone()),
+            is_folder,
+            distinct_owners: self.flow_count(direct),
+            overlaps_narrower_child: owners
+                .keys()
+                .any(|other| *other != path && other.starts_with(&inside)),
+            own_path_counts: direct.iter().map(|t| self.own(t).len() as u64).collect(),
+            runtime_diffs: if is_folder {
+                self.folder_diffs(&inside, direct)
+            } else {
+                self.file_diffs(path, direct)
+            },
+            ..ResourceEvidence::default()
         }
     }
 
-    fn open_pairs(&self, direct: &[&str], overlapping: &[&str]) -> u64 {
-        let mut pairs: BTreeSet<(&str, &str)> = BTreeSet::new();
-        for a in direct {
-            for b in overlapping
-                .iter()
-                .filter(|b| *b != a && !self.ordered(a, b))
-            {
-                pairs.insert(if a < b { (a, b) } else { (b, a) });
-            }
+    fn folder_diffs(&self, inside: &str, direct: &[&str]) -> Option<RuntimeDiffs> {
+        let mut diffs = RuntimeDiffs::default();
+        for files in direct.iter().filter_map(|t| self.changed.get(t)) {
+            diffs.total_changed_per_task.push(files.len() as u64);
+            diffs
+                .changed_in_folder_per_task
+                .push(files.iter().filter(|f| f.starts_with(inside)).count() as u64);
         }
-        pairs.len() as u64
+        (!diffs.total_changed_per_task.is_empty()).then_some(diffs)
+    }
+
+    fn file_diffs(&self, path: &str, direct: &[&str]) -> Option<RuntimeDiffs> {
+        let mut diffs = RuntimeDiffs::default();
+        for churn in direct
+            .iter()
+            .filter_map(|t| git::churn(self.index.snapshot, t))
+        {
+            let Some(file) = churn.get(path) else {
+                continue;
+            };
+            diffs.total_changed_per_task.push(churn.len() as u64);
+            diffs
+                .lines_changed_in_file_per_task
+                .push(file.lines_added + file.lines_deleted);
+            diffs
+                .lines_deleted_in_file_per_task
+                .push(file.lines_deleted);
+        }
+        (!diffs.total_changed_per_task.is_empty()).then_some(diffs)
+    }
+
+    fn open_pairs(
+        &self,
+        overlapping: &BTreeMap<&'a str, Vec<&'a str>>,
+    ) -> BTreeSet<(String, String)> {
+        let ids: Vec<&str> = self.index.tasks.keys().copied().collect();
+        let position: BTreeMap<&str, usize> = ids.iter().copied().zip(0..).collect();
+        let nodes: Vec<ContentionNode> = ids
+            .iter()
+            .map(|id| ContentionNode {
+                id: id.to_string(),
+                own: self
+                    .counted_own(id)
+                    .iter()
+                    .filter(|path| overlapping[*path].len() > 1)
+                    .map(|path| path.to_string())
+                    .collect(),
+            })
+            .collect();
+        let edges: Vec<(usize, usize)> = self
+            .index
+            .snapshot
+            .deps
+            .iter()
+            .filter_map(|dep| {
+                Some((
+                    *position.get(dep.blocked_by.as_str())?,
+                    *position.get(dep.task_id.as_str())?,
+                ))
+            })
+            .collect();
+        find_unblocked_overlaps(&nodes, &edges)
+            .into_iter()
+            .map(|pair| in_order(pair.first, pair.second))
+            .collect()
+    }
+
+    fn counted_own(&self, task: &str) -> &[&'a str] {
+        if self.timing.contains_key(task) {
+            self.own(task)
+        } else {
+            &[]
+        }
     }
 
     fn synthetic_tallies(&self) -> Vec<Tally> {
@@ -831,13 +786,13 @@ impl<'a> RunFacts<'a> {
         [
             self.synthetic(
                 EXCLUSIVE_KEY,
-                CauseTag::ExclusiveTask,
+                ResourceCause::ExclusiveTask,
                 &exclusive,
                 exclusive_wait,
             ),
             self.synthetic(
                 SHARED_CHECKOUT_KEY,
-                CauseTag::SharedCheckout,
+                ResourceCause::SharedCheckout,
                 &shared,
                 shared_wait,
             ),
@@ -882,104 +837,118 @@ impl<'a> RunFacts<'a> {
             .collect()
     }
 
-    fn synthetic(&self, key: &str, tag: CauseTag, tasks: &[&str], wait_s: u64) -> Option<Tally> {
+    fn synthetic(
+        &self,
+        key: &str,
+        cause: ResourceCause,
+        tasks: &[&str],
+        wait_s: u64,
+    ) -> Option<Tally> {
         (wait_s > 0).then(|| Tally {
-            path: key.to_string(),
-            synthetic: Some(tag),
-            folder: false,
+            evidence: ResourceEvidence {
+                path: key.to_string(),
+                synthetic: Some(cause),
+                distinct_owners: tasks.len(),
+                ..ResourceEvidence::default()
+            },
             wait_s,
             tasks: tasks.iter().map(|t| t.to_string()).collect(),
             flow_items: self.flow_count(tasks),
             overlap_pairs: 0,
             runs: self.slug(),
-            total_changed: Vec::new(),
-            inside_changed: Vec::new(),
-            chain: None,
         })
     }
 
     fn longest_chain(&self) -> Vec<String> {
-        let mut memo: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-        let mut best: Vec<String> = Vec::new();
+        let mut blockers: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for task in &self.work {
-            let chain = self.chain_to(&task.task_id, &mut memo, &mut BTreeSet::new());
-            if chain.len() > best.len() {
-                best = chain;
-            }
+            let id = task.task_id.as_str();
+            let counted = self.index.blockers_of(id).into_iter();
+            blockers.insert(
+                id,
+                counted.filter(|b| self.timing.contains_key(b)).collect(),
+            );
         }
-        best
-    }
-
-    fn chain_to<'b>(
-        &'b self,
-        id: &'b str,
-        memo: &mut BTreeMap<&'b str, Vec<String>>,
-        visiting: &mut BTreeSet<&'b str>,
-    ) -> Vec<String> {
-        if let Some(chain) = memo.get(id) {
-            return chain.clone();
-        }
-        if !visiting.insert(id) {
-            return Vec::new();
-        }
-        let mut longest: Vec<String> = Vec::new();
-        for blocker in self
-            .index
-            .blockers_of(id)
+        let in_queue_order = self.work.iter().map(|t| t.task_id.as_str());
+        longest_path(&blockers, in_queue_order)
             .into_iter()
-            .filter(|b| self.timing.contains_key(b))
-        {
-            let chain = self.chain_to(blocker, memo, visiting);
-            if chain.len() > longest.len() {
-                longest = chain;
-            }
-        }
-        visiting.remove(id);
-        longest.push(id.to_string());
-        memo.insert(id, longest.clone());
-        longest
+            .map(String::from)
+            .collect()
     }
-}
 
-#[derive(Debug, Clone, Default)]
-struct FlowLink {
-    shared: BTreeSet<String>,
-    wait_s: u64,
-}
-
-type FlowLinks = BTreeMap<(String, String), FlowLink>;
-
-impl RunFacts<'_> {
-    fn flow_links(&self) -> FlowLinks {
-        let mut links = FlowLinks::new();
+    fn map_signals(&self, owners: &BTreeMap<&'a str, Vec<&'a str>>) -> BTreeMap<String, MapSignal> {
+        let mut sharing: BTreeMap<&str, Blockers<'_>> = BTreeMap::new();
+        let mut solely_sharing: BTreeMap<&str, Blockers<'_>> = BTreeMap::new();
         for dep in &self.index.snapshot.deps {
-            let (Some(from), Some(to)) = (
-                self.flow.get(dep.blocked_by.as_str()),
-                self.flow.get(dep.task_id.as_str()),
-            ) else {
-                continue;
-            };
-            if from == to {
-                continue;
+            let (blocker, task) = (dep.blocked_by.as_str(), dep.task_id.as_str());
+            let shared = self.shared_paths(blocker, task);
+            for path in &shared {
+                let links = sharing.entry(path).or_default();
+                links.entry(task).or_default().push(blocker);
             }
-            let link = links.entry((from.clone(), to.clone())).or_default();
-            link.shared
-                .extend(self.shared_paths(&dep.blocked_by, &dep.task_id));
-            link.wait_s = link
-                .wait_s
-                .max(self.link_wait(&dep.blocked_by, &dep.task_id));
+            if let [path] = shared.iter().copied().collect::<Vec<_>>()[..] {
+                let links = solely_sharing.entry(path).or_default();
+                links.entry(task).or_default().push(blocker);
+            }
         }
-        links
+        let chain_len = |links: Option<&Blockers<'_>>| {
+            links.map_or(0, |links| longest_path(links, links.keys().copied()).len())
+        };
+        owners
+            .iter()
+            .map(|(path, direct)| {
+                let signal = MapSignal {
+                    owners: direct.iter().map(|t| t.to_string()).collect(),
+                    chain_len: chain_len(sharing.get(path)),
+                    sole_chain_len: chain_len(solely_sharing.get(path)),
+                    ..MapSignal::default()
+                };
+                (path.to_string(), signal)
+            })
+            .collect()
     }
 
-    fn shared_paths(&self, blocker: &str, task: &str) -> Vec<String> {
-        let mut shared = Vec::new();
-        for p in self.own(blocker) {
-            for q in self.own(task).iter().filter(|q| paths_overlap(p, q)) {
-                shared.push(if p.len() >= q.len() { p } else { q }.to_string());
+    fn shared_paths(&self, blocker: &str, task: &str) -> BTreeSet<&'a str> {
+        let mut shared = BTreeSet::new();
+        for p in self.counted_own(blocker) {
+            for q in self
+                .counted_own(task)
+                .iter()
+                .filter(|q| paths_overlap(p, q))
+            {
+                shared.insert(if p.len() >= q.len() { *p } else { *q });
             }
         }
         shared
+    }
+
+    fn serial_chains(&self) -> (Vec<SerialChain>, usize) {
+        let mut own: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for (task, item) in &self.flow {
+            own.entry(item).or_default().extend(self.own(task));
+        }
+        let position: BTreeMap<&str, usize> = own.keys().copied().zip(0..).collect();
+        let nodes: Vec<ContentionNode> = own
+            .iter()
+            .map(|(item, own)| ContentionNode {
+                id: item.to_string(),
+                own: own.iter().map(|path| path.to_string()).collect(),
+            })
+            .collect();
+        let edges: Vec<(usize, usize, u64)> = self
+            .index
+            .snapshot
+            .deps
+            .iter()
+            .filter_map(|dep| {
+                let from = position[self.flow.get(dep.blocked_by.as_str())?.as_str()];
+                let to = position[self.flow.get(dep.task_id.as_str())?.as_str()];
+                (from != to).then(|| (from, to, self.link_wait(&dep.blocked_by, &dep.task_id)))
+            })
+            .collect();
+        let found = find_serial_chains(&nodes, &edges);
+        let chains = found.chains.into_iter().enumerate().map(SerialChain::from);
+        (chains.collect(), found.plain_chains)
     }
 
     fn link_wait(&self, blocker: &str, task: &str) -> u64 {
@@ -990,105 +959,81 @@ impl RunFacts<'_> {
     }
 }
 
-fn serial_chains(links: &FlowLinks) -> Vec<SerialChain> {
-    let mut chains: Vec<SerialChain> = maximal_paths(links, |l| !l.shared.is_empty())
-        .into_iter()
-        .map(|items| serial_chain_of(links, items))
-        .collect();
-    chains.sort_by(|a, b| {
-        (b.cost_s, b.items.len(), &a.items[0]).cmp(&(a.cost_s, a.items.len(), &b.items[0]))
-    });
-    chains.truncate(CHAIN_CAP);
-    for (i, chain) in chains.iter_mut().enumerate() {
-        chain.id = format!("chain:{i}");
+type Blockers<'a> = BTreeMap<&'a str, Vec<&'a str>>;
+
+fn in_order(a: String, b: String) -> (String, String) {
+    if a < b {
+        (a, b)
+    } else {
+        (b, a)
     }
-    chains
 }
 
-fn serial_chain_of(links: &FlowLinks, items: Vec<String>) -> SerialChain {
-    let links: Vec<ChainLink> = items
-        .windows(2)
-        .map(|pair| {
-            let link = &links[&(pair[0].clone(), pair[1].clone())];
-            ChainLink {
-                from: pair[0].clone(),
-                to: pair[1].clone(),
-                shared_paths: link.shared.iter().cloned().collect(),
-                wait_s: link.wait_s,
-            }
-        })
-        .collect();
-    let shared: BTreeSet<String> = links
+fn pairs_on_path(open: &BTreeSet<(String, String)>, direct: &[&str], overlapping: &[&str]) -> u64 {
+    let pairs: BTreeSet<(String, String)> = direct
         .iter()
-        .flat_map(|l| l.shared_paths.iter().cloned())
+        .flat_map(|a| overlapping.iter().map(move |b| (a, b)))
+        .map(|(a, b)| in_order(a.to_string(), b.to_string()))
+        .filter(|pair| open.contains(pair))
         .collect();
-    SerialChain {
-        id: String::new(),
-        cost_s: links.iter().map(|l| l.wait_s).sum(),
-        shared_paths: shared.into_iter().collect(),
-        links,
-        items,
-    }
+    pairs.len() as u64
 }
 
-fn plain_chain_count(links: &FlowLinks) -> usize {
-    maximal_paths(links, |_| true)
-        .iter()
-        .filter(|items| {
-            items
-                .windows(2)
-                .all(|pair| links[&(pair[0].clone(), pair[1].clone())].shared.is_empty())
-        })
-        .count()
-}
-
-fn maximal_paths(links: &FlowLinks, keep: impl Fn(&FlowLink) -> bool) -> Vec<Vec<String>> {
-    let mut next: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    let mut has_parent: BTreeSet<&str> = BTreeSet::new();
-    for ((from, to), _) in links.iter().filter(|(_, link)| keep(link)) {
-        next.entry(from).or_default().push(to);
-        has_parent.insert(to);
-    }
-    let mut walk = PathWalk {
-        next: &next,
-        budget: DFS_EXPANSION_CAP,
-        found: Vec::new(),
-    };
-    for start in next.keys().filter(|n| !has_parent.contains(*n)) {
-        walk.extend(&mut vec![start]);
-    }
-    walk.found
-}
-
-struct PathWalk<'a> {
-    next: &'a BTreeMap<&'a str, Vec<&'a str>>,
-    budget: usize,
-    found: Vec<Vec<String>>,
-}
-
-impl<'a> PathWalk<'a> {
-    fn extend(&mut self, path: &mut Vec<&'a str>) {
-        if self.budget == 0 {
-            return;
+fn longest_path<'a>(blockers: &Blockers<'a>, ends: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut memo = BTreeMap::new();
+    let mut best = Vec::new();
+    for end in ends {
+        let path = path_to(blockers, end, &mut memo, &mut BTreeSet::new());
+        if path.len() > best.len() {
+            best = path;
         }
-        self.budget -= 1;
-        let last = path[path.len() - 1];
-        let open: Vec<&str> = self
-            .next
-            .get(last)
-            .map(|n| n.iter().copied().filter(|n| !path.contains(n)).collect())
-            .unwrap_or_default();
-        if open.is_empty() {
-            if path.len() >= MIN_CHAIN_ITEMS {
-                self.found
-                    .push(path.iter().map(|n| n.to_string()).collect());
-            }
-            return;
+    }
+    best
+}
+
+fn path_to<'a>(
+    blockers: &Blockers<'a>,
+    id: &'a str,
+    memo: &mut Blockers<'a>,
+    visiting: &mut BTreeSet<&'a str>,
+) -> Vec<&'a str> {
+    if let Some(path) = memo.get(id) {
+        return path.clone();
+    }
+    if !visiting.insert(id) {
+        return Vec::new();
+    }
+    let mut longest = Vec::new();
+    for blocker in blockers.get(id).into_iter().flatten() {
+        let path = path_to(blockers, blocker, memo, visiting);
+        if path.len() > longest.len() {
+            longest = path;
         }
-        for node in open {
-            path.push(node);
-            self.extend(path);
-            path.pop();
+    }
+    visiting.remove(id);
+    longest.push(id);
+    memo.insert(id, longest.clone());
+    longest
+}
+
+impl From<(usize, causes::SerialChain)> for SerialChain {
+    fn from((at, found): (usize, causes::SerialChain)) -> SerialChain {
+        let shared: BTreeSet<&String> = found.links.iter().flat_map(|l| &l.shared_paths).collect();
+        SerialChain {
+            id: format!("chain:{at}"),
+            shared_paths: shared.into_iter().cloned().collect(),
+            items: found.node_ids,
+            cost_s: found.total_wait_s,
+            links: found
+                .links
+                .into_iter()
+                .map(|link| ChainLink {
+                    from: link.blocker,
+                    to: link.blocked,
+                    shared_paths: link.shared_paths,
+                    wait_s: link.wait_s,
+                })
+                .collect(),
         }
     }
 }

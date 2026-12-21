@@ -130,6 +130,39 @@ impl Ledger {
         );
     }
 
+    fn shared_worktree(&self, group: &str, members: &[(&str, Option<i64>)]) {
+        let id = format!("wt-G-{group}");
+        self.sql(
+            "INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, status, created_at, group_name)
+             VALUES (?1, '/repo', ?2, ?3, 'fleet/board', 'open', ?4, ?5)",
+            &[
+                &id,
+                &format!("/repo/.worktrees/G-{group}"),
+                &format!("fleet/board-G-{group}"),
+                &stamp(0),
+                &group,
+            ],
+        );
+        self.sql(
+            "INSERT INTO worktree_modes (worktree_id, run_id, name, scratch) VALUES (?1, ?2, ?3, 0)",
+            &[&id, &self.run.run_id, &group],
+        );
+        for (task, ready_min) in members {
+            self.sql(
+                "INSERT INTO worktree_group_tasks VALUES (?1, ?2, NULL, 'sha', 'active', ?3)",
+                &[&id, task, &ready_min.map(stamp)],
+            );
+        }
+    }
+
+    fn worktree(&self, task: &str) {
+        self.sql(
+            "INSERT INTO worktrees (worktree_id, task_id, repo_root, path, branch, base, status, created_at)
+             VALUES (?1, ?2, '/repo', ?1, 'b', 'fleet/board', 'open', ?3)",
+            &[&format!("wt-{task}"), &task, &stamp(0)],
+        );
+    }
+
     fn triage(&self) -> Value {
         let store = Store::open_read_only(&self.dir.path().join("ledger.sqlite3")).unwrap();
         let board = query_run_board(store.conn(), "board", &BoardParams::live(at(600))).unwrap();
@@ -856,4 +889,69 @@ fn an_idle_gap_names_each_recorded_state_inside_it_and_the_part_without_a_record
         gaps[0]["cause"],
         json!({"recorded": true, "value": "waiting for the operator 2 h, waiting for a worker 30 m, not recorded 30 m"})
     );
+}
+
+fn grouped_run() -> Ledger {
+    let mut ledger = ledger();
+    let first = ledger.add("first", 0);
+    let second = ledger.add("second", 0);
+    let alone = ledger.add("alone", 0);
+    ledger.add("untouched", 0);
+    ledger.shared_worktree("ui", &[(&first, Some(30)), (&second, Some(50))]);
+    ledger.worktree(&alone);
+    ledger.worker(&first, "done", 0, 30);
+    let closer = ledger.worker(&second, "done", 10, 70);
+    ledger.worker(&alone, "done", 0, 40);
+    ledger.step(&second, &closer, "check", "passed", (40, 50));
+    ledger.step(&second, &closer, "recheck", "passed", (50, 55));
+    ledger.step(&second, &closer, "land", "passed", (55, 65));
+    ledger.step(&second, &closer, "cleanup", "passed", (65, 70));
+    for (task, minute) in [(&first, 70), (&second, 70), (&alone, 40)] {
+        ledger.finish(task, "done", minute);
+    }
+    ledger.close(80);
+    ledger
+}
+
+#[test]
+fn a_shared_worktree_is_1_lane_with_a_bar_per_member_and_1_landing_tail() {
+    let lanes = grouped_run().triage()["lanes"].clone();
+    assert_eq!(lanes["default_lanes_mode"], "worktree");
+    let by_worktree = lanes["lanes_by_worktree"].as_array().unwrap();
+    let labels: Vec<&Value> = by_worktree.iter().map(|lane| &lane["label"]).collect();
+    assert_eq!(labels, ["G-ui (2 tasks, 1 land)", "T-3 (1 task)"]);
+    let items = by_worktree[0]["items"].as_array().unwrap();
+    let bars: Vec<(&Value, &Value, &Value)> = items
+        .iter()
+        .map(|i| (&i["label"], &i["work"]["end"], &i["landing"]["start"]))
+        .collect();
+    assert_eq!(
+        bars,
+        [
+            (&json!("T-1"), &json!(stamp(30)), &Value::Null),
+            (&json!("T-2"), &json!(stamp(50)), &Value::Null),
+            (
+                &json!("recheck, land and cleanup"),
+                &Value::Null,
+                &json!(stamp(50))
+            ),
+        ]
+    );
+    assert_eq!(items[2]["landing"]["end"], stamp(70));
+}
+
+#[test]
+fn went_well_counts_worktrees_and_the_tasks_in_each() {
+    let went_well = grouped_run().triage()["went_well"].clone();
+    assert_eq!(went_well["worktrees_used"], 2);
+    assert_eq!(went_well["workers_per_worktree"], 1.5);
+}
+
+#[test]
+fn a_run_without_worktrees_shows_lanes_by_resource() {
+    let triage = split_wait_run().triage();
+    assert_eq!(triage["lanes"]["default_lanes_mode"], "resource");
+    assert_eq!(triage["lanes"]["lanes_by_worktree"], json!([]));
+    assert_eq!(triage["went_well"]["worktrees_used"], 0);
+    assert_eq!(triage["went_well"]["workers_per_worktree"], 0.0);
 }

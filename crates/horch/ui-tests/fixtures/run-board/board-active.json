@@ -555,6 +555,8 @@
           "role": "rust-developer-2",
           "record_id": "rec-00000002-0000-4000-8000-000000000008-2",
           "worktree": null,
+          "worktree_group": "ui",
+          "group_worker_count": 1,
           "note": "the page renders the board",
           "note_age_s": 1200,
           "command": "horch ledger show T-8"
@@ -765,7 +767,9 @@
         "on_or_under_estimate": {
           "recorded": false,
           "reason": "no Estimate line in tickets"
-        }
+        },
+        "worktrees_used": 6,
+        "workers_per_worktree": 1.0
       },
       "how_tasks_ended": {
         "total": 6,
@@ -975,6 +979,245 @@
             ]
           }
         ],
+        "lanes_by_worktree": [
+          {
+            "label": "T-1 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000001",
+                "label": "T-1",
+                "link": "task:T-1",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [],
+                "work": {
+                  "start": "2026-12-01T10:00:00Z",
+                  "end": "2026-12-01T10:30:00Z",
+                  "duration_s": 1800
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "T-3 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000003",
+                "label": "T-3",
+                "link": "task:T-3",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T10:30:00Z",
+                    "duration_s": 1800
+                  },
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:30:00Z",
+                    "end": "2026-12-01T10:40:00Z",
+                    "duration_s": 600
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T10:40:00Z",
+                  "end": "2026-12-01T11:30:00Z",
+                  "duration_s": 3000
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "T-4 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000004",
+                "label": "T-4",
+                "link": "task:T-4",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T10:30:00Z",
+                    "duration_s": 1800
+                  },
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:30:00Z",
+                    "end": "2026-12-01T10:40:00Z",
+                    "duration_s": 600
+                  },
+                  {
+                    "kind": "own_overlap",
+                    "start": "2026-12-01T10:40:00Z",
+                    "end": "2026-12-01T11:30:00Z",
+                    "duration_s": 3000
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T11:30:00Z",
+                  "end": "2026-12-01T12:20:00Z",
+                  "duration_s": 3000
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "T-5 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000005",
+                "label": "T-5",
+                "link": "task:T-5",
+                "count": 1,
+                "folded_waits": 1,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T10:30:00Z",
+                    "duration_s": 1800
+                  },
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:30:00Z",
+                    "end": "2026-12-01T10:40:00Z",
+                    "duration_s": 600
+                  },
+                  {
+                    "kind": "own_overlap",
+                    "start": "2026-12-01T10:40:00Z",
+                    "end": "2026-12-01T12:20:00Z",
+                    "duration_s": 6000
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T12:20:00Z",
+                  "end": "2026-12-01T13:10:00Z",
+                  "duration_s": 3000
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "T-6 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000006",
+                "label": "T-6",
+                "link": "task:T-6",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T13:20:00Z",
+                    "duration_s": 12000
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T13:20:00Z",
+                  "end": "2026-12-01T13:50:00Z",
+                  "duration_s": 1800
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "T-7 (1 task)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000007",
+                "label": "T-7",
+                "link": "task:T-7",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T13:50:00Z",
+                    "duration_s": 13800
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T13:50:00Z",
+                  "end": "2026-12-01T14:20:00Z",
+                  "duration_s": 1800
+                },
+                "landing": null
+              }
+            ]
+          },
+          {
+            "label": "G-ui (2 tasks, 1 land)",
+            "resource": null,
+            "wait_s": 0,
+            "items": [
+              {
+                "id": "00000002-0000-4000-8000-000000000008",
+                "label": "T-8",
+                "link": "task:T-8",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "blocked_by",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T14:20:00Z",
+                    "duration_s": 15600
+                  }
+                ],
+                "work": {
+                  "start": "2026-12-01T14:20:00Z",
+                  "end": "2026-12-01T15:15:00Z",
+                  "duration_s": 3300
+                },
+                "landing": null
+              },
+              {
+                "id": "00000002-0000-4000-8000-000000000009",
+                "label": "T-9",
+                "link": "task:T-9",
+                "count": 1,
+                "folded_waits": 0,
+                "waits": [
+                  {
+                    "kind": "no_worker",
+                    "start": "2026-12-01T10:00:00Z",
+                    "end": "2026-12-01T15:30:00Z",
+                    "duration_s": 19800
+                  }
+                ],
+                "work": null,
+                "landing": null
+              }
+            ]
+          }
+        ],
+        "default_lanes_mode": "worktree",
         "idle_gaps": [],
         "milestones": [
           {
@@ -1027,7 +1270,7 @@
           "causes": [
             {
               "tag": "shared_edit",
-              "evidence": "3 tasks own it; 3 open overlap pairs, counting tasks that own a path inside it or a folder above it; 2 h 30 false wait"
+              "evidence": "1 owners"
             }
           ],
           "remedy": "Split the file, or run 1 task first.",
@@ -1051,11 +1294,35 @@
           "causes": [
             {
               "tag": "serial_chain",
-              "evidence": "shared on a link of chain:0"
+              "evidence": "3 owners; shared on a link of a chain of 3 or more tasks"
             }
           ],
           "remedy": "Break it down first, or put a contract in front of it, before the tasks that need it.",
-          "break_down_first": false
+          "break_down_first": true,
+          "god_file": {
+            "current_owners": 3,
+            "chain_len": 3,
+            "sole_chain_len": 3,
+            "ledger": {
+              "window_runs": 2,
+              "past_owners": 3,
+              "past_runs": 1,
+              "past_waits": 2,
+              "past_conflicts": 1
+            },
+            "git": {
+              "git_task_branches": 0,
+              "git_runs": 0,
+              "lines_added": 0,
+              "lines_deleted": 0,
+              "git_net_growth_lines": 0,
+              "exists_at_head": false,
+              "current_lines": null
+            },
+            "git_source": {
+              "status": "not_a_git_repo"
+            }
+          }
         }
       ],
       "chains": [
@@ -1124,7 +1391,7 @@
               "area": 1.7320508075688772,
               "wait_s": 0,
               "members": 1,
-              "break_down_first": false,
+              "break_down_first": true,
               "mix": {
                 "running": 1,
                 "done": 2

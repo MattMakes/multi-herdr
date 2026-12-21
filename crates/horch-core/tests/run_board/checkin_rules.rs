@@ -166,6 +166,31 @@ impl Ledger {
         );
     }
 
+    fn shared_worktree(&self, group: &str, members: &[(&str, Option<i64>)]) {
+        let id = format!("wt-G-{group}");
+        self.sql(
+            "INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, status, created_at, group_name)
+             VALUES (?1, '/repo', ?2, ?3, 'fleet/board', 'open', ?4, ?5)",
+            &[
+                &id,
+                &format!("/repo/.worktrees/G-{group}"),
+                &format!("fleet/board-G-{group}"),
+                &stamp(0),
+                &group,
+            ],
+        );
+        self.sql(
+            "INSERT INTO worktree_modes (worktree_id, run_id, name, scratch) VALUES (?1, ?2, ?3, 0)",
+            &[&id, &self.run.run_id, &group],
+        );
+        for (task, ready_min) in members {
+            self.sql(
+                "INSERT INTO worktree_group_tasks VALUES (?1, ?2, NULL, 'sha', 'active', ?3)",
+                &[&id, task, &ready_min.map(stamp)],
+            );
+        }
+    }
+
     fn gate(&self, exit_code: i64, ended_min: i64) {
         self.sql(
             "INSERT INTO run_gates (run_id, tip_sha, command, exit_code, started_at, ended_at)
@@ -756,6 +781,24 @@ fn card_4_shows_each_running_task_with_its_worker_note_and_worktree() {
             "command": format!("horch ledger show {short}"),
         }])
     );
+}
+
+#[test]
+fn card_4_names_the_shared_worktree_of_a_task_and_counts_its_workers() {
+    let mut ledger = ledger();
+    let tasks = ["one", "two", "three"].map(|t| ledger.add(t, "dev", 0));
+    ledger.running(&tasks[0], 500);
+    ledger.running(&tasks[1], 510);
+    ledger.finished(&tasks[2], 500, 520);
+    let members = tasks.each_ref().map(|t| (t.as_str(), None));
+    ledger.shared_worktree("ui", &members);
+    let rows = ledger.checkin(None)["who_works"].clone();
+    assert_eq!(ids(&rows, "id"), tasks[..2].to_vec());
+    for row in rows.as_array().unwrap() {
+        assert_eq!(row["worktree_group"], "ui");
+        assert_eq!(row["group_worker_count"], 2);
+        assert_eq!(row["worktree"], "/repo/.worktrees/G-ui");
+    }
 }
 
 #[test]

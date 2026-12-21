@@ -7,7 +7,9 @@ use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::tasks::{self, NewTask};
 use horch_core::taskledger::Store;
 use horch_core::telemetry::query::run_board::types::BoardParams;
-use horch_core::telemetry::query::run_board::{query_run_board, query_run_list, query_task_dive};
+use horch_core::telemetry::query::run_board::{
+    query_resource_dive, query_run_board, query_run_list, query_task_dive,
+};
 use serde_json::{json, Value};
 
 const SLUG: &str = "board";
@@ -300,28 +302,156 @@ fn an_unlanded_task_has_no_recorded_changed_files() {
 }
 
 #[test]
-fn a_second_read_of_the_same_landed_tip_comes_from_the_cache_without_git() {
+fn a_landed_commit_is_read_by_its_id_after_the_run_branch_is_deleted() {
     if !git_available() {
         return;
     }
     let run = landed_run();
-    let first = run.project.changed_files(&run.beta);
-    std::fs::remove_dir_all(run.project.root.join(".git")).unwrap();
-    assert_eq!(run.project.changed_files(&run.beta), first);
+    let root = &run.project.root;
+    git(root, &["checkout", "-q", "main"], 20);
+    git(root, &["branch", "-q", "-D", RUN_BRANCH], 20);
+    assert_eq!(
+        recorded(&run.project.changed_files(&run.alpha)),
+        json!(["src/a.rs", "src/b.rs"])
+    );
 }
 
 #[test]
-fn a_missing_run_branch_makes_changed_files_not_recorded() {
+fn a_landed_commit_that_git_does_not_have_makes_changed_files_not_recorded() {
     if !git_available() {
         return;
     }
-    let mut project = project_with(SLUG, Some("fleet/deleted"));
+    let mut project = project();
+    git(&project.root, &["init", "-q", "-b", "main"], -60);
+    commit(&project.root, &["base.rs"], -60);
+    let task = project.add("alpha", "tickets/alpha.md", None);
+    project.land(&task, "0123456789abcdef0123456789abcdef01234567", 5);
+    assert!(reason(&project.changed_files(&task)).contains("not in the project repository"));
+}
+
+fn run_that_appends_to_the_changelog() -> Project {
+    let mut project = project();
     let root = project.root.clone();
     git(&root, &["init", "-q", "-b", "main"], -60);
-    let tip = commit(&root, &["base.rs"], 5);
-    let task = project.add("alpha", "tickets/alpha.md", None);
-    project.land(&task, &tip, 5);
-    assert!(reason(&project.changed_files(&task)).contains("fleet/deleted"));
+    commit(&root, &["base.rs"], -60);
+    for (task, minute) in [("alpha", 5), ("beta", 10), ("gamma", 15)] {
+        let id = project.add(task, "tickets/task.md", None);
+        project.sql(
+            "INSERT INTO task_files (task_id, path, mode) VALUES (?1, 'CHANGELOG.md', 'own')",
+            &[&id],
+        );
+        let log = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap_or_default();
+        std::fs::write(
+            root.join("CHANGELOG.md"),
+            format!("{log}{task} 1\n{task} 2\n"),
+        )
+        .unwrap();
+        git(&root, &["add", "CHANGELOG.md"], minute);
+        let files = ["a", "b", "c"].map(|file| format!("{task}/{file}.rs"));
+        let tip = commit(&root, &files.each_ref().map(String::as_str), minute);
+        project.land(&id, &tip, minute);
+    }
+    project
+}
+
+fn changelog_causes(project: &Project, state_root: Option<&Path>) -> Value {
+    let store = project.read_only();
+    let params = BoardParams {
+        state_root: state_root.map(Path::to_path_buf),
+        ..BoardParams::live(at(600))
+    };
+    let dive = query_resource_dive(store.conn(), SLUG, "CHANGELOG.md", &params).unwrap();
+    serde_json::to_value(dive).unwrap()["causes"].clone()
+}
+
+const APPENDED: &str =
+    "3 owners; median per task: 4 files changed, 2 lines changed and 0 lines deleted in this file";
+
+#[test]
+fn a_resource_dive_counts_the_lines_each_landed_task_changed_in_the_file() {
+    if !git_available() {
+        return;
+    }
+    let causes = changelog_causes(&run_that_appends_to_the_changelog(), None);
+    assert_eq!(causes[0]["name"], "append_collision");
+    assert_eq!(causes[0]["evidence"], APPENDED);
+}
+
+#[cfg(unix)]
+mod git_without_a_log {
+    use super::*;
+    use crate::warm::write_warmed;
+
+    const DIR: &str = "HORCH_TEST_RUN_BOARD_PROJECT";
+
+    fn state_root(dir: &Path) -> PathBuf {
+        dir.join("state")
+    }
+
+    fn path_with_a_git_that_refuses_log(project: &Project) -> std::ffi::OsString {
+        let path = std::env::var_os("PATH").unwrap();
+        let real = std::env::split_paths(&path)
+            .map(|dir| dir.join("git"))
+            .find(|bin| bin.is_file())
+            .unwrap();
+        let bin = project.dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\ncase \" $* \" in *' log '*) exit 1 ;; esac\nexec '{}' \"$@\"\n",
+            real.display()
+        );
+        assert!(write_warmed(&bin.join("git"), &script, &["--version"])
+            .status
+            .success());
+        std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path))).unwrap()
+    }
+
+    fn causes_in_a_new_process(project: &Project, path: &std::ffi::OsStr) -> Value {
+        let test = "run_board::git_plan_folder::git_without_a_log::write_the_causes";
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--ignored"])
+            .env(DIR, project.dir.path())
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains("1 passed"),
+            "{stdout}"
+        );
+        let answer = std::fs::read(project.dir.path().join("causes.json")).unwrap();
+        serde_json::from_slice(&answer).unwrap()
+    }
+
+    #[test]
+    #[ignore = "run by the test of this module in a new process"]
+    fn write_the_causes() {
+        let dir = PathBuf::from(std::env::var_os(DIR).unwrap());
+        let store = Store::open_read_only(&dir.join("ledger.sqlite3")).unwrap();
+        let params = BoardParams {
+            state_root: Some(state_root(&dir)),
+            ..BoardParams::live(at(600))
+        };
+        let dive = query_resource_dive(store.conn(), SLUG, "CHANGELOG.md", &params).unwrap();
+        let causes = serde_json::to_value(dive).unwrap()["causes"].to_string();
+        std::fs::write(dir.join("causes.json"), causes).unwrap();
+    }
+
+    #[test]
+    fn a_new_process_reads_the_churn_of_a_landed_run_from_disk() {
+        if !git_available() {
+            return;
+        }
+        let project = run_that_appends_to_the_changelog();
+        let path = path_with_a_git_that_refuses_log(&project);
+        let uncached = causes_in_a_new_process(&project, &path);
+        assert_ne!(uncached[0]["evidence"], APPENDED);
+
+        changelog_causes(&project, Some(&state_root(project.dir.path())));
+
+        let cached = causes_in_a_new_process(&project, &path);
+        assert_eq!(cached[0]["evidence"], APPENDED);
+    }
 }
 
 #[test]

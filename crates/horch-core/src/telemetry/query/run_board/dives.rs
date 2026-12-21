@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use super::plan::{self, CauseTag, ChangedFiles, ContendedResource, SerialChain};
+use super::plan::{self, ContendedResource, SerialChain};
 use super::replay::{paths_overlap, seconds};
 use super::types::{
     AllowedFile, BoardParams, BoardScope, ChainDive, DiveStep, DiveWorker, Fact, FanOutGroup,
@@ -11,6 +11,7 @@ use super::types::{
     WaitSegment, SCHEMA_VERSION,
 };
 use super::{board_task, facts, header, Index};
+use crate::taskledger::contention::causes::{remedy, ResourceCause};
 
 const TRAIL_CHARS: usize = 240;
 const DONE_CHARS: usize = 4000;
@@ -64,7 +65,7 @@ pub struct ResourceTask {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DiveCause {
-    pub name: CauseTag,
+    pub name: ResourceCause,
     pub evidence: String,
     pub remedy: &'static str,
 }
@@ -140,7 +141,7 @@ pub(super) fn resource_dive(
     history: &ProjectHistory,
     params: &BoardParams,
 ) -> ResourceDive {
-    let verdict = plan::plan_verdict(index.snapshot, history, &ChangedFiles::new(), params);
+    let verdict = plan::plan_verdict(index.snapshot, history, params);
     let contended = verdict.resources.iter().find(|r| r.path == path);
     let waits = ResourceWaits::new(index, path);
     ResourceDive {
@@ -152,6 +153,7 @@ pub(super) fn resource_dive(
         tasks: resource_tasks(index, path, &waits),
         causes: contended.map(dive_causes).unwrap_or_default(),
         remedy: contended.map(|r| r.remedy),
+        god_file: contended.and_then(|r| r.god_file.clone()),
         waited_on: waits.ranked_pairs(index),
         hotspot: Fact::recorded(hotspot(index, path, history, params)),
     }
@@ -317,9 +319,7 @@ fn timing_split(index: &Index<'_>, task: &TaskRow) -> TimingSplit {
 
 fn worktree(snapshot: &RunSnapshot, task: &str) -> Option<DiveWorktree> {
     snapshot
-        .worktrees
-        .iter()
-        .filter(|w| w.task_id.as_deref() == Some(task))
+        .worktrees_of(task)
         .max_by_key(|w| (w.landed_at, w.worktree_id.as_str()))
         .map(|w| DiveWorktree {
             path: w.path.clone(),
@@ -518,7 +518,7 @@ fn dive_causes(resource: &ContendedResource) -> Vec<DiveCause> {
         .map(|c| DiveCause {
             name: c.tag,
             evidence: c.evidence.clone(),
-            remedy: c.tag.remedy(),
+            remedy: remedy(c.tag),
         })
         .collect()
 }
@@ -537,7 +537,7 @@ fn hotspot(
         scope: BoardScope::Project,
         ..params.clone()
     };
-    let verdict = plan::plan_verdict(index.snapshot, history, &ChangedFiles::new(), &project);
+    let verdict = plan::plan_verdict(index.snapshot, history, &project);
     Hotspot {
         runs: runs.len(),
         runs_touching: owners.iter().filter(|n| **n > 0).count(),
@@ -551,8 +551,15 @@ fn hotspot(
 }
 
 fn owners_in(run: &RunSnapshot, path: &str) -> usize {
+    let counted: BTreeSet<&str> = run
+        .tasks
+        .iter()
+        .filter(|t| t.is_counted_work())
+        .map(|t| t.task_id.as_str())
+        .collect();
     run.files
         .iter()
+        .filter(|f| counted.contains(f.task_id.as_str()))
         .filter(|f| f.mode == "own" && paths_overlap(&f.path, path))
         .map(|f| f.task_id.as_str())
         .collect::<BTreeSet<_>>()
@@ -566,12 +573,7 @@ fn serial_chain(index: &Index<'_>, key: &str, params: &BoardParams) -> Option<Se
         scope: BoardScope::Run,
         ..params.clone()
     };
-    let verdict = plan::plan_verdict(
-        index.snapshot,
-        &ProjectHistory::default(),
-        &ChangedFiles::new(),
-        &run_scope,
-    );
+    let verdict = plan::plan_verdict(index.snapshot, &ProjectHistory::default(), &run_scope);
     let wanted = format!("{CHAIN_PREFIX}{key}");
     verdict.chains.into_iter().find(|c| c.id == wanted)
 }

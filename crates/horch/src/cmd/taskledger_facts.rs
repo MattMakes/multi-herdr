@@ -77,7 +77,7 @@ enum Scope {
 
 pub fn facts_cmd(ctx: &RuntimeContext, args: &FactsArgs) -> Result<ExitCode> {
     let now = clock::now();
-    let params = args.params(now)?;
+    let params = args.params(ctx, now)?;
     let store = taskledger::open_existing_read_only(ctx)?
         .with_context(|| format!("no task ledger at {}", ctx.paths.ledger_db.display()))?;
     let run = resolve_run(ctx, &store, &args.run)?;
@@ -106,7 +106,7 @@ pub fn facts_cmd(ctx: &RuntimeContext, args: &FactsArgs) -> Result<ExitCode> {
 }
 
 impl FactsArgs {
-    fn params(&self, now: DateTime<Utc>) -> Result<BoardParams> {
+    fn params(&self, ctx: &RuntimeContext, now: DateTime<Utc>) -> Result<BoardParams> {
         let as_of = self.as_of.as_deref().map(parse_as_of).transpose()?;
         Ok(BoardParams {
             scope: match self.scope {
@@ -116,6 +116,7 @@ impl FactsArgs {
             as_of,
             project_runs: usize::from(self.project_runs),
             now,
+            state_root: Some(ctx.paths.state_root.clone()),
         })
     }
 }

@@ -7,8 +7,8 @@ use rusqlite::types::Type;
 use rusqlite::{params_from_iter, Connection, Row};
 
 use super::types::{
-    DepRow, EventRow, FileRow, GateRow, OutboxRow, ProjectHistory, RunRow, RunSnapshot, StepRow,
-    TaskRow, WorkerRow, WorktreeRow,
+    BoardParams, DepRow, EventRow, Fact, FileRow, GateRow, GroupMemberRow, OutboxRow,
+    ProjectHistory, RunRow, RunSnapshot, StepRow, TaskRow, WorkerRow, WorktreeRow,
 };
 use crate::clock;
 use crate::taskledger::{facts, run_state};
@@ -18,11 +18,12 @@ const RUN_COLUMNS: &str = "r.run_id, r.project_id, p.root, r.slug, r.title, r.wo
     r.status, r.started_at, r.ended_at, r.pr_merged_at";
 
 const RUNS_SLOT: &str = "{runs}";
+const WORKTREE_GROUP_SLOT: &str = "{worktree_group}";
 
 const TASKS_SQL: &str = "SELECT run_id, task_id, seq, title, task_file, spec_ref,
     primary_persona, work_kind, parallel, wave, worktree_mode, kind, parent_task_id, status,
-    held_reason, attempts, summary, ticket_snapshot IS NOT NULL, created_at, finished_at
-    FROM tasks WHERE run_id IN {runs} ORDER BY seq";
+    held_reason, attempts, summary, ticket_snapshot IS NOT NULL, created_at, finished_at,
+    {worktree_group} FROM tasks WHERE run_id IN {runs} ORDER BY seq";
 const DEPS_SQL: &str = "SELECT t.run_id, d.task_id, d.blocked_by FROM task_deps d
     JOIN tasks t ON t.task_id = d.task_id WHERE t.run_id IN {runs}
     ORDER BY d.task_id, d.blocked_by";
@@ -33,8 +34,18 @@ const WORKERS_SQL: &str = "SELECT run_id, worker_id, kind, persona, role, task_i
     status, end_reason, handoff_path, legacy_record_id, claimed_at, ended_at
     FROM workers WHERE run_id IN {runs} ORDER BY worker_id";
 const WORKTREES_SQL: &str = "SELECT t.run_id, w.worktree_id, w.task_id, w.path, w.branch,
-    w.status, w.landed_commit, w.landed_at FROM worktrees w
+    w.status, w.base_commit, w.landed_commit, w.landed_at, NULL FROM worktrees w
     JOIN tasks t ON t.task_id = w.task_id WHERE t.run_id IN {runs} ORDER BY w.worktree_id";
+const WORKTREES_AND_GROUPS_SQL: &str = "SELECT t.run_id, w.worktree_id, w.task_id, w.path,
+    w.branch, w.status, w.base_commit, w.landed_commit, w.landed_at, w.group_name
+    FROM worktrees w JOIN tasks t ON t.task_id = w.task_id WHERE t.run_id IN {runs}
+    UNION ALL SELECT m.run_id, w.worktree_id, NULL, w.path, w.branch, w.status, w.base_commit,
+    w.landed_commit, w.landed_at, w.group_name FROM worktrees w
+    JOIN worktree_modes m ON m.worktree_id = w.worktree_id
+    WHERE w.task_id IS NULL AND w.group_name IS NOT NULL AND m.run_id IN {runs} ORDER BY 2";
+const GROUP_MEMBERS_SQL: &str = "SELECT t.run_id, g.worktree_id, g.task_id, g.member_status,
+    g.ready_at FROM worktree_group_tasks g JOIN tasks t ON t.task_id = g.task_id
+    WHERE t.run_id IN {runs} ORDER BY g.worktree_id, t.seq";
 const STEPS_SQL: &str = "SELECT t.run_id, s.task_id, s.worker_id, s.seq, s.name, s.status,
     s.evidence_path, s.started_at, s.ended_at FROM task_steps s
     JOIN tasks t ON t.task_id = s.task_id WHERE t.run_id IN {runs}
@@ -91,7 +102,10 @@ pub(super) fn load_records(
     snapshot.states = run_state::spans(conn, run_id)?;
     snapshot.waits = facts::load_waits(conn, run_id)?;
     count_rows(snapshot.states.len() + snapshot.waits.len());
-    snapshot.facts = Some(facts::load_run_facts(conn, run_id, at)?);
+    snapshot.facts = match GroupTables::found_in(conn)? {
+        GroupTables::Present => Some(facts::load_run_facts(conn, run_id, at)?),
+        GroupTables::BeforeV15 => None,
+    };
     Ok(())
 }
 
@@ -134,6 +148,7 @@ pub(super) fn load_histories(
                 .iter()
                 .filter_map(|r| by_id.get(r.run_id.as_str()).map(|s| (*s).clone()))
                 .collect(),
+            ..ProjectHistory::default()
         })
         .collect())
 }
@@ -141,8 +156,8 @@ pub(super) fn load_histories(
 fn past_runs<'a>(all: &'a [RunRow], run: &RunRow, limit: usize) -> Vec<&'a RunRow> {
     all.iter()
         .filter(|r| r.project_id == run.project_id && r.run_id != run.run_id)
-        .filter(|r| r.started_at <= run.started_at)
-        .take(limit)
+        .filter(|r| r.started_at <= run.started_at && !r.is_abandoned())
+        .take(limit.min(BoardParams::MAX_PROJECT_RUNS))
         .collect()
 }
 
@@ -179,6 +194,7 @@ struct Tables {
     files: ByRun<FileRow>,
     workers: ByRun<WorkerRow>,
     worktrees: ByRun<WorktreeRow>,
+    group_members: ByRun<GroupMemberRow>,
     steps: ByRun<StepRow>,
     events: ByRun<EventRow>,
     gates: ByRun<GateRow>,
@@ -187,12 +203,17 @@ struct Tables {
 
 impl Tables {
     fn read(conn: &Connection, ids: &[String], text: EventText) -> Result<Tables> {
+        let groups = GroupTables::found_in(conn)?;
         Ok(Tables {
-            tasks: by_run(conn, TASKS_SQL, ids, task_row)?,
+            tasks: by_run(conn, &groups.tasks_sql(), ids, task_row)?,
             deps: by_run(conn, DEPS_SQL, ids, dep_row)?,
             files: by_run(conn, FILES_SQL, ids, file_row)?,
             workers: by_run(conn, WORKERS_SQL, ids, worker_row)?,
-            worktrees: by_run(conn, WORKTREES_SQL, ids, worktree_row)?,
+            worktrees: by_run(conn, groups.worktrees_sql(), ids, worktree_row)?,
+            group_members: match groups {
+                GroupTables::Present => by_run(conn, GROUP_MEMBERS_SQL, ids, group_member_row)?,
+                GroupTables::BeforeV15 => ByRun::new(),
+            },
             steps: by_run(conn, STEPS_SQL, ids, step_row)?,
             events: by_run(conn, text.sql(), ids, event_row)?,
             gates: by_run(conn, GATES_SQL, ids, gate_row)?,
@@ -208,6 +229,7 @@ impl Tables {
             files: take(&mut self.files, id),
             workers: take(&mut self.workers, id),
             worktrees: take(&mut self.worktrees, id),
+            group_members: take(&mut self.group_members, id),
             steps: take(&mut self.steps, id),
             events: take(&mut self.events, id),
             gates: take(&mut self.gates, id),
@@ -215,7 +237,42 @@ impl Tables {
             states: Vec::new(),
             waits: Vec::new(),
             facts: None,
+            git: Fact::not_recorded("the board did not read git for this run"),
             run,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum GroupTables {
+    Present,
+    BeforeV15,
+}
+
+impl GroupTables {
+    fn found_in(conn: &Connection) -> Result<GroupTables> {
+        let present = conn.column_exists(None, "tasks", "worktree_group")?
+            && conn.column_exists(None, "worktrees", "group_name")?
+            && conn.table_exists(None, "worktree_group_tasks")?;
+        Ok(if present {
+            GroupTables::Present
+        } else {
+            GroupTables::BeforeV15
+        })
+    }
+
+    fn tasks_sql(self) -> String {
+        let column = match self {
+            GroupTables::Present => "worktree_group",
+            GroupTables::BeforeV15 => "NULL",
+        };
+        TASKS_SQL.replace(WORKTREE_GROUP_SLOT, column)
+    }
+
+    fn worktrees_sql(self) -> &'static str {
+        match self {
+            GroupTables::Present => WORKTREES_AND_GROUPS_SQL,
+            GroupTables::BeforeV15 => WORKTREES_SQL,
         }
     }
 }
@@ -332,6 +389,7 @@ fn task_row(r: &Row<'_>) -> rusqlite::Result<TaskRow> {
         has_ticket_snapshot: r.get(17)?,
         created_at: stamp(r, 18)?,
         finished_at: maybe_stamp(r, 19)?,
+        worktree_group: r.get(20)?,
     })
 }
 
@@ -374,8 +432,19 @@ fn worktree_row(r: &Row<'_>) -> rusqlite::Result<WorktreeRow> {
         path: r.get(3)?,
         branch: r.get(4)?,
         status: r.get(5)?,
-        landed_commit: r.get(6)?,
-        landed_at: maybe_stamp(r, 7)?,
+        base_commit: r.get(6)?,
+        landed_commit: r.get(7)?,
+        landed_at: maybe_stamp(r, 8)?,
+        group_name: r.get(9)?,
+    })
+}
+
+fn group_member_row(r: &Row<'_>) -> rusqlite::Result<GroupMemberRow> {
+    Ok(GroupMemberRow {
+        worktree_id: r.get(1)?,
+        task_id: r.get(2)?,
+        member_status: r.get(3)?,
+        ready_at: maybe_stamp(r, 4)?,
     })
 }
 

@@ -230,6 +230,7 @@ impl Ledger {
             &cancelled,
             "wave = 4, status = 'cancelled', finished_at = created_at",
         );
+        self.shared_worktree(&run);
         self.records(&run);
     }
 
@@ -314,6 +315,30 @@ impl Ledger {
             self.set(&task, "wave = 2");
             self.block(&task, contract);
             self.work(&task, claimed, claimed + 50);
+        }
+    }
+
+    fn shared_worktree(&self, run: &str) {
+        let tree = format!("wt-G-ui-{run}");
+        self.sql(
+            "INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, status, created_at, group_name)
+             VALUES (?1, ?2, ?3, 'fleet/run-G-ui', 'fleet/run', 'open', ?4, 'ui')",
+            &[
+                &tree,
+                &self.root.to_string_lossy().as_ref(),
+                &self.root.join(".worktrees/G-ui").to_string_lossy().as_ref(),
+                &stamp(260),
+            ],
+        );
+        self.sql(
+            "INSERT INTO worktree_modes (worktree_id, run_id, name, scratch) VALUES (?1, ?2, 'ui', 0)",
+            &[&tree, &run],
+        );
+        for seq in [8, 9] {
+            self.set(
+                &task_id(self.run_ids.len() as i64, seq),
+                "worktree_mode = 'group', worktree_group = 'ui'",
+            );
         }
     }
 
@@ -503,6 +528,18 @@ fn the_fixture_holds_every_shape_that_the_ui_must_render() {
         .unwrap()
         .iter()
         .any(|t| t["reviews"].as_array().unwrap().len() == 1));
+    let lanes = &board["verdicts"]["triage"]["lanes"];
+    assert_eq!(lanes["default_lanes_mode"], "worktree");
+    assert!(lanes["lanes_by_worktree"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|lane| lane["label"] == "G-ui (2 tasks, 1 land)"));
+    assert!(board["verdicts"]["checkin"]["who_works"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["worktree_group"] == "ui"));
     let runs = parse(&routes[0].1);
     assert_eq!(runs["workspaces"][0]["runs"].as_array().unwrap().len(), 2);
 }

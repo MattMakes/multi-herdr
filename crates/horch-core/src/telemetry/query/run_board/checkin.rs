@@ -153,6 +153,10 @@ pub struct WhoRow {
     pub role: Option<String>,
     pub record_id: Option<String>,
     pub worktree: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree_group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_worker_count: Option<usize>,
     pub note: Option<String>,
     pub note_age_s: Option<u64>,
     pub command: Option<String>,
@@ -603,14 +607,26 @@ fn actual_against_estimate(index: &Index<'_>) -> Fact<ActualAgainstEstimate> {
 fn who_works(index: &Index<'_>) -> Vec<WhoRow> {
     let mut rows: Vec<WhoRow> = Vec::new();
     let mut group_rows: BTreeMap<&str, usize> = BTreeMap::new();
-    for task in &index.visible {
-        if !matches!(
-            state_of(index, &task.task_id),
-            TaskState::Running | TaskState::Landing
-        ) {
-            continue;
-        }
-        let row = who_row(index, task);
+    let active: Vec<&TaskRow> = index
+        .visible
+        .iter()
+        .copied()
+        .filter(|t| {
+            matches!(
+                state_of(index, &t.task_id),
+                TaskState::Running | TaskState::Landing
+            )
+        })
+        .collect();
+    let mut workers_in: BTreeMap<&str, usize> = BTreeMap::new();
+    for group in active
+        .iter()
+        .filter_map(|t| index.snapshot.worktree_group_of(t))
+    {
+        *workers_in.entry(group).or_default() += 1;
+    }
+    for task in active {
+        let row = who_row(index, task, &workers_in);
         let Some(group) = index.group_of.get(&task.task_id) else {
             rows.push(row);
             continue;
@@ -639,6 +655,8 @@ fn group_row(index: &Index<'_>, group: &str) -> WhoRow {
         role: None,
         record_id: None,
         worktree: None,
+        worktree_group: None,
+        group_worker_count: None,
         note: None,
         note_age_s: None,
         command: None,
@@ -646,7 +664,8 @@ fn group_row(index: &Index<'_>, group: &str) -> WhoRow {
     }
 }
 
-fn who_row(index: &Index<'_>, task: &TaskRow) -> WhoRow {
+fn who_row(index: &Index<'_>, task: &TaskRow, workers_in: &BTreeMap<&str, usize>) -> WhoRow {
+    let worktree_group = index.snapshot.worktree_group_of(task);
     let worker = active_worker(index, &task.task_id);
     let note = task_events(index, &task.task_id)
         .into_iter()
@@ -660,6 +679,8 @@ fn who_row(index: &Index<'_>, task: &TaskRow) -> WhoRow {
         role: worker.and_then(|w| w.role.clone()),
         record_id: worker.and_then(|w| w.legacy_record_id.clone()),
         worktree: worktree_path(index.snapshot, &task.task_id),
+        worktree_group: worktree_group.map(String::from),
+        group_worker_count: worktree_group.and_then(|group| workers_in.get(group).copied()),
         note: note.map(|e| e.text.clone()),
         note_age_s: note.map(|e| replay::seconds(e.at, index.at)),
         command: Some(format!("horch ledger show T-{}", task.seq)),
@@ -668,11 +689,7 @@ fn who_row(index: &Index<'_>, task: &TaskRow) -> WhoRow {
 }
 
 fn worktree_path(snapshot: &RunSnapshot, task: &str) -> Option<String> {
-    let mine: Vec<_> = snapshot
-        .worktrees
-        .iter()
-        .filter(|w| w.task_id.as_deref() == Some(task))
-        .collect();
+    let mine: Vec<_> = snapshot.worktrees_of(task).collect();
     mine.iter()
         .find(|w| matches!(w.status.as_str(), "open" | "landing"))
         .or(mine.last())
@@ -949,6 +966,7 @@ mod tests {
             parallel: true,
             wave: None,
             worktree_mode: "worktree".into(),
+            worktree_group: None,
             kind: "work".into(),
             parent_task_id: None,
             status: "queued".into(),

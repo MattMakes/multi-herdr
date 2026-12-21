@@ -1,201 +1,133 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
-use std::io::Read;
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
-
-use super::types::{Fact, RunSnapshot, WorktreeRow};
+use super::types::{BoardParams, Fact, ProjectHistory, RunSnapshot, WorktreeRow};
 use crate::clock;
-use crate::runtime::process::{scrub_child_env, wait_until};
+use crate::taskledger::contention::git_history::{
+    scan_project_window, FileGitChurn, GitWindowResult, RunGitStats,
+};
+use crate::taskledger::contention::god_files::GitSourceStatus;
+use crate::taskledger::contention::ledger_history::LandedWorktree;
 
-const GIT_LIMIT: Duration = Duration::from_secs(2);
-const GIT_POLL: Duration = Duration::from_millis(10);
-const CACHE_ENTRIES: usize = 64;
-const COMMIT_MARK: char = '\u{1e}';
-
-type FilesByTask = BTreeMap<String, Vec<String>>;
-type CacheKey = (String, String);
-
-static CACHE: Mutex<BTreeMap<CacheKey, Arc<FilesByTask>>> = Mutex::new(BTreeMap::new());
+pub(super) fn read_into(
+    snapshot: &mut RunSnapshot,
+    history: &mut ProjectHistory,
+    params: &BoardParams,
+) {
+    let window = &mut history.god_files;
+    let is_in_window = window
+        .ledger
+        .landed
+        .iter()
+        .any(|l| l.run_id == snapshot.run.run_id);
+    if params.project_runs > 0 {
+        match scan(snapshot, params, &window.ledger.landed) {
+            Ok(found) => window.git = found,
+            Err(reason) => {
+                snapshot.git = Fact::not_recorded(reason);
+                return;
+            }
+        }
+    }
+    snapshot.git = if is_in_window {
+        run_stats(&window.git, &snapshot.run.run_id)
+    } else {
+        match scan(snapshot, params, &landings(snapshot)) {
+            Ok(found) => run_stats(&found, &snapshot.run.run_id),
+            Err(reason) => Fact::not_recorded(reason),
+        }
+    };
+}
 
 pub(super) fn changed_files(snapshot: &RunSnapshot, task_id: &str) -> Fact<Vec<String>> {
-    let landed = latest_landings(snapshot);
-    let Some(landing) = landed.get(task_id) else {
-        return Fact::not_recorded("the task has not landed");
+    let Some(commit) = landed_commit(snapshot, task_id) else {
+        return Fact::not_recorded(if landed_in_group(snapshot, task_id) {
+            "the task landed in a shared worktree, and git does not split that landing by task"
+        } else {
+            "the task has not landed"
+        });
     };
-    match files_by_task(snapshot, &landed) {
-        Ok(by_task) => match by_task.get(task_id) {
-            Some(files) => Fact::recorded(files.clone()),
-            None => Fact::not_recorded(
-                GitMiss::NotOnBranch {
-                    commit: landing.landed_commit.clone().unwrap_or_default(),
-                    branch: snapshot.run.run_branch.clone().unwrap_or_default(),
-                }
-                .to_string(),
-            ),
+    match &snapshot.git {
+        Fact::NotRecorded { reason } => Fact::not_recorded(reason.clone()),
+        Fact::Recorded { value } => match value.changed_by_task.get(task_id) {
+            Some(files) => Fact::recorded(files.keys().cloned().collect()),
+            None => Fact::not_recorded(format!(
+                "landed commit `{commit}` is not in the commits that git read for this run"
+            )),
         },
-        Err(miss) => Fact::not_recorded(miss.to_string()),
     }
 }
 
-#[derive(Debug)]
-enum GitMiss {
-    NoRunBranch,
-    Spawn(std::io::Error),
-    TimedOut { branch: String },
-    Failed { branch: String },
-    NotOnBranch { commit: String, branch: String },
+pub(super) fn churn<'a>(
+    snapshot: &'a RunSnapshot,
+    task_id: &str,
+) -> Option<&'a BTreeMap<String, FileGitChurn>> {
+    match &snapshot.git {
+        Fact::Recorded { value } => value.changed_by_task.get(task_id),
+        Fact::NotRecorded { .. } => None,
+    }
 }
 
-impl fmt::Display for GitMiss {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            GitMiss::NoRunBranch => write!(f, "the run has no run branch"),
-            GitMiss::Spawn(err) => write!(f, "git cannot run in the project root: {err}"),
-            GitMiss::TimedOut { branch } => write!(
-                f,
-                "git log of run branch `{branch}` took more than {} s",
-                GIT_LIMIT.as_secs()
-            ),
-            GitMiss::Failed { branch } => write!(
-                f,
-                "git cannot read run branch `{branch}` in the project repository"
-            ),
-            GitMiss::NotOnBranch { commit, branch } => write!(
-                f,
-                "landed commit `{commit}` is not on run branch `{branch}`"
-            ),
+fn scan(
+    snapshot: &RunSnapshot,
+    params: &BoardParams,
+    landed: &[LandedWorktree],
+) -> Result<GitWindowResult, String> {
+    let root = Path::new(&snapshot.run.project_root);
+    scan_project_window(root, params.state_root.as_deref(), landed).map_err(|err| err.to_string())
+}
+
+fn run_stats(window: &GitWindowResult, run_id: &str) -> Fact<RunGitStats> {
+    if let Some(stats) = window.runs.get(run_id) {
+        return Fact::recorded(stats.clone());
+    }
+    Fact::not_recorded(match window.status {
+        GitSourceStatus::NotAGitRepo => "the project root is not a git repository",
+        GitSourceStatus::Partial { timed_out_runs, .. } if timed_out_runs > 0 => {
+            "git did not read the landed commits of this run in time"
         }
-    }
+        _ => "the landed commits of this run are not in the project repository",
+    })
 }
 
-fn latest_landings(snapshot: &RunSnapshot) -> BTreeMap<&str, &WorktreeRow> {
-    let mut latest: BTreeMap<&str, &WorktreeRow> = BTreeMap::new();
-    for worktree in snapshot
+fn landings(snapshot: &RunSnapshot) -> Vec<LandedWorktree> {
+    let tasks: BTreeMap<&str, i64> = snapshot
+        .tasks
+        .iter()
+        .filter(|t| t.is_counted_work())
+        .map(|t| (t.task_id.as_str(), t.seq))
+        .collect();
+    snapshot
         .worktrees
         .iter()
-        .filter(|w| w.landed_commit.is_some())
-    {
-        let Some(task) = worktree.task_id.as_deref() else {
-            continue;
-        };
-        let newer = latest
-            .get(task)
-            .is_none_or(|kept| landing_order(worktree) > landing_order(kept));
-        if newer {
-            latest.insert(task, worktree);
-        }
-    }
-    latest
-}
-
-fn landing_order(worktree: &WorktreeRow) -> (Option<DateTime<Utc>>, &str) {
-    (worktree.landed_at, worktree.worktree_id.as_str())
-}
-
-fn files_by_task(
-    snapshot: &RunSnapshot,
-    landed: &BTreeMap<&str, &WorktreeRow>,
-) -> Result<Arc<FilesByTask>, GitMiss> {
-    let run = &snapshot.run;
-    let branch = run.run_branch.as_deref().ok_or(GitMiss::NoRunBranch)?;
-    let mut by_order: Vec<(&str, &WorktreeRow)> =
-        landed.iter().map(|(task, w)| (*task, *w)).collect();
-    by_order.sort_by_key(|(task, w)| (landing_order(w), *task));
-    let tip = by_order
-        .last()
-        .and_then(|(_, w)| w.landed_commit.clone())
-        .unwrap_or_default();
-    let key = (run.run_id.clone(), tip);
-    if let Some(hit) = cache().get(&key) {
-        return Ok(Arc::clone(hit));
-    }
-    let log = git_log(Path::new(&run.project_root), branch, run.started_at)?;
-    let mut owners: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for (task, worktree) in &by_order {
-        if let Some(commit) = worktree.landed_commit.as_deref() {
-            owners.entry(commit).or_default().push(task);
-        }
-    }
-    let found = Arc::new(attribute(&log, &owners));
-    let mut cache = cache();
-    if cache.len() >= CACHE_ENTRIES {
-        cache.pop_first();
-    }
-    cache.insert(key, Arc::clone(&found));
-    Ok(found)
-}
-
-fn cache() -> std::sync::MutexGuard<'static, BTreeMap<CacheKey, Arc<FilesByTask>>> {
-    CACHE.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn git_log(root: &Path, branch: &str, since: DateTime<Utc>) -> Result<String, GitMiss> {
-    let mut cmd = Command::new("git");
-    cmd.current_dir(root)
-        .args(["--no-optional-locks", "-c", "core.quotePath=false", "log"])
-        .args(["--no-merges", "--name-only", "--format=%x1e%H"])
-        .arg(format!("--since={}", clock::stamp(since)))
-        .arg(format!("refs/heads/{branch}"))
-        .arg("--")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    scrub_child_env(&mut cmd);
-    let mut child = cmd.spawn().map_err(GitMiss::Spawn)?;
-    let mut stdout = child.stdout.take().ok_or(GitMiss::Failed {
-        branch: branch.to_string(),
-    })?;
-    let reader = std::thread::spawn(move || {
-        let mut out = String::new();
-        stdout.read_to_string(&mut out).map(|_| out)
-    });
-    let finished = wait_until(&mut child, Instant::now() + GIT_LIMIT, GIT_POLL);
-    if !matches!(finished, Ok(Some(_))) {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    let failed = || GitMiss::Failed {
-        branch: branch.to_string(),
-    };
-    match finished {
-        Ok(Some(status)) if status.success() => {
-            reader.join().map_err(|_| failed())?.map_err(|_| failed())
-        }
-        Ok(None) => Err(GitMiss::TimedOut {
-            branch: branch.to_string(),
-        }),
-        Ok(Some(_)) | Err(_) => Err(failed()),
-    }
-}
-
-fn attribute(log: &str, owners: &BTreeMap<&str, Vec<&str>>) -> FilesByTask {
-    let mut by_task: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut owner: Option<&str> = None;
-    for entry in log.split(COMMIT_MARK) {
-        let mut lines = entry.lines().map(str::trim).filter(|l| !l.is_empty());
-        let Some(commit) = lines.next() else {
-            continue;
-        };
-        if let Some(tasks) = owners.get(commit) {
-            for task in tasks {
-                by_task.entry(task.to_string()).or_default();
-            }
-            owner = tasks.first().copied();
-        }
-        if let Some(task) = owner {
-            by_task
-                .entry(task.to_string())
-                .or_default()
-                .extend(lines.map(String::from));
-        }
-    }
-    by_task
-        .into_iter()
-        .map(|(task, files)| (task, files.into_iter().collect()))
+        .filter_map(|worktree| {
+            let task_id = worktree.task_id.as_deref()?;
+            Some(LandedWorktree {
+                run_id: snapshot.run.run_id.clone(),
+                task_id: task_id.to_string(),
+                base_commit: worktree.base_commit.clone(),
+                landed_commit: worktree.landed_commit.clone()?,
+                landed_at: clock::stamp(worktree.landed_at?),
+                seq: *tasks.get(task_id)?,
+            })
+        })
         .collect()
+}
+
+fn landed_commit<'a>(snapshot: &'a RunSnapshot, task_id: &str) -> Option<&'a str> {
+    let landed = |w: &&WorktreeRow| w.task_id.as_deref() == Some(task_id);
+    snapshot
+        .worktrees
+        .iter()
+        .filter(landed)
+        .filter(|w| w.landed_commit.is_some())
+        .max_by_key(|w| w.landed_at)
+        .and_then(|w| w.landed_commit.as_deref())
+}
+
+fn landed_in_group(snapshot: &RunSnapshot, task_id: &str) -> bool {
+    snapshot
+        .worktrees
+        .iter()
+        .any(|w| w.landed_commit.is_some() && snapshot.is_member(w, task_id))
 }

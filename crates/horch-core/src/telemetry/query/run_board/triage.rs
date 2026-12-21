@@ -10,7 +10,7 @@ use super::types::{
 };
 use super::{dives, facts, waits, Index};
 use crate::clock;
-use crate::taskledger::model::RunActivityState;
+use crate::taskledger::model::{RunActivityState, StepName};
 
 const IDLE_GAP_S: u64 = 3600;
 const NO_WORKER_MIN_S: u64 = 600;
@@ -18,6 +18,10 @@ const TOP_PROBLEMS: usize = 5;
 const TOP_LANE_RESOURCES: usize = 5;
 const FAN_OUT_MIN: usize = 3;
 const ENDINGS_SHOWN: usize = 100;
+
+const GROUP_TAIL: [StepName; 3] = [StepName::Recheck, StepName::Land, StepName::Cleanup];
+const BY_WORKTREE: &str = "worktree";
+const BY_RESOURCE: &str = "resource";
 
 const WORKING: &str = "working";
 const ON_OPERATOR: &str = "waiting_on_operator";
@@ -57,6 +61,8 @@ pub struct WentWell {
     pub parallel_waves: ParallelWaves,
     pub best_clean_fanout: Option<CleanFanOut>,
     pub on_or_under_estimate: Fact<Share>,
+    pub worktrees_used: usize,
+    pub workers_per_worktree: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -109,6 +115,8 @@ pub struct TaskEnding {
 pub struct TimelineLanes {
     pub window: Span,
     pub lanes: Vec<Lane>,
+    pub lanes_by_worktree: Vec<Lane>,
+    pub default_lanes_mode: &'static str,
     pub idle_gaps: Vec<IdleGap>,
     pub milestones: Vec<Milestone>,
     pub longest_chain: Vec<String>,
@@ -116,6 +124,8 @@ pub struct TimelineLanes {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Lane {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub resource: Option<String>,
     pub wait_s: u64,
     pub items: Vec<LaneItem>,
@@ -772,6 +782,11 @@ fn held_tasks(run: &Run<'_, '_>) -> Option<Problem> {
 
 fn went_well(run: &Run<'_, '_>) -> WentWell {
     let done = run.done_work();
+    let used: Vec<WorktreeUse<'_>> = worktree_uses(run)
+        .into_iter()
+        .filter(|used| used.exists)
+        .collect();
+    let workers: usize = used.iter().map(|used| used.tasks.len()).sum();
     let share_of_done = |keep: &dyn Fn(&TaskRow) -> bool| {
         share(done.iter().filter(|t| keep(t)).count(), done.len())
     };
@@ -781,6 +796,11 @@ fn went_well(run: &Run<'_, '_>) -> WentWell {
         parallel_waves: parallel_waves(run, &done),
         best_clean_fanout: best_clean_fanout(run),
         on_or_under_estimate: Fact::not_recorded("no Estimate line in tickets"),
+        worktrees_used: used.len(),
+        workers_per_worktree: match used.len() {
+            0 => 0.0,
+            worktrees => workers as f64 / worktrees as f64,
+        },
     }
 }
 
@@ -957,12 +977,14 @@ fn lanes(run: &Run<'_, '_>) -> TimelineLanes {
     let mut lanes: Vec<Lane> = resources
         .iter()
         .map(|(path, wait_s)| Lane {
+            label: None,
             resource: Some(path.clone()),
             wait_s: *wait_s,
             items: Vec::new(),
         })
         .collect();
     let mut other = Lane {
+        label: None,
         resource: None,
         wait_s: 0,
         items: Vec::new(),
@@ -976,9 +998,18 @@ fn lanes(run: &Run<'_, '_>) -> TimelineLanes {
     }
     lanes.push(other);
     lanes.retain(|l| !l.items.is_empty());
+    let worktrees = worktree_uses(run);
     TimelineLanes {
         window: span(run.start, run.end),
         lanes,
+        default_lanes_mode: match worktrees.iter().any(|used| used.group.is_some()) {
+            true => BY_WORKTREE,
+            false => BY_RESOURCE,
+        },
+        lanes_by_worktree: worktrees
+            .iter()
+            .map(|used| worktree_lane(run, used))
+            .collect(),
         idle_gaps: idle_gaps(run)
             .into_iter()
             .map(|(from, to)| IdleGap {
@@ -991,6 +1022,132 @@ fn lanes(run: &Run<'_, '_>) -> TimelineLanes {
             Fact::NotRecorded { .. } => Vec::new(),
         },
         longest_chain: dives::longest_chain(run.index),
+    }
+}
+
+struct WorktreeUse<'a> {
+    group: Option<&'a str>,
+    tasks: Vec<&'a TaskRow>,
+    exists: bool,
+}
+
+fn worktree_uses<'a>(run: &Run<'_, 'a>) -> Vec<WorktreeUse<'a>> {
+    let snapshot = run.index.snapshot;
+    let mut uses: Vec<WorktreeUse<'a>> = Vec::new();
+    let mut lane_of: BTreeMap<&str, usize> = BTreeMap::new();
+    for task in run.work().filter(|t| t.is_counted_work()) {
+        let exists = snapshot.worktrees_of(&task.task_id).next().is_some();
+        let group = snapshot.worktree_group_of(task);
+        if !exists && group.is_none() {
+            continue;
+        }
+        let at = *lane_of
+            .entry(group.unwrap_or(&task.task_id))
+            .or_insert(uses.len());
+        if at == uses.len() {
+            uses.push(WorktreeUse {
+                group,
+                tasks: Vec::new(),
+                exists: false,
+            });
+        }
+        uses[at].tasks.push(task);
+        uses[at].exists |= exists;
+    }
+    uses
+}
+
+fn worktree_lane(run: &Run<'_, '_>, used: &WorktreeUse<'_>) -> Lane {
+    let Some(group) = used.group else {
+        let task = used.tasks[0];
+        return Lane {
+            label: Some(format!("{} (1 task)", label(task))),
+            resource: None,
+            wait_s: 0,
+            items: vec![item_of(run, &used.tasks, ItemName::of_task(task))],
+        };
+    };
+    let count = count_text(used.tasks.len(), "task");
+    let mut items: Vec<LaneItem> = used.tasks.iter().map(|t| member_item(run, t)).collect();
+    items.extend(group_tail(run, group, &used.tasks));
+    Lane {
+        label: Some(format!("G-{group} ({count}, 1 land)")),
+        resource: None,
+        wait_s: 0,
+        items,
+    }
+}
+
+fn member_item(run: &Run<'_, '_>, task: &TaskRow) -> LaneItem {
+    let ready = run
+        .index
+        .snapshot
+        .group_members
+        .iter()
+        .filter(|m| m.task_id == task.task_id)
+        .filter_map(|m| m.ready_at)
+        .max();
+    let until = ready.unwrap_or_else(|| work_end(run, task));
+    LaneItem {
+        work: run
+            .first_claim(&task.task_id)
+            .map(|from| span(from, until.max(from))),
+        landing: None,
+        ..item_of(run, &[task], ItemName::of_task(task))
+    }
+}
+
+fn group_tail(run: &Run<'_, '_>, group: &str, tasks: &[&TaskRow]) -> Option<LaneItem> {
+    let steps = run
+        .index
+        .snapshot
+        .steps
+        .iter()
+        .filter(|s| GROUP_TAIL.iter().any(|name| name.as_str() == s.name))
+        .filter(|s| tasks.iter().any(|t| t.task_id == s.task_id))
+        .filter_map(|s| Some((s.started_at?, s.ended_at.unwrap_or(run.end))));
+    let landings = tasks
+        .iter()
+        .filter_map(|t| Some((landed_from(run, t)?, ends(run, t))));
+    let landing = hull(steps).or_else(|| hull(landings))?;
+    Some(LaneItem {
+        id: format!("G-{group}"),
+        label: "recheck, land and cleanup".to_string(),
+        link: format!("task:{}", label(tasks.last()?)),
+        count: tasks.len(),
+        folded_waits: 0,
+        waits: Vec::new(),
+        work: None,
+        landing: Some(landing),
+    })
+}
+
+fn ends(run: &Run<'_, '_>, task: &TaskRow) -> DateTime<Utc> {
+    task.finished_at.unwrap_or(run.end)
+}
+
+fn landed_from(run: &Run<'_, '_>, task: &TaskRow) -> Option<DateTime<Utc>> {
+    run.first_event(&task.task_id, "land_started")
+}
+
+fn work_end(run: &Run<'_, '_>, task: &TaskRow) -> DateTime<Utc> {
+    landed_from(run, task).unwrap_or_else(|| ends(run, task))
+}
+
+struct ItemName {
+    id: String,
+    label: String,
+    link: String,
+}
+
+impl ItemName {
+    fn of_task(task: &TaskRow) -> ItemName {
+        let label = label(task);
+        ItemName {
+            id: task.task_id.clone(),
+            link: format!("task:{label}"),
+            label,
+        }
     }
 }
 
@@ -1021,21 +1178,18 @@ fn owns(index: &Index<'_>, members: &[&TaskRow], path: &str) -> bool {
 }
 
 fn lane_item(run: &Run<'_, '_>, members: &[&TaskRow]) -> LaneItem {
-    let (id, label, link) = match run.index.group_of.get(&members[0].task_id) {
-        Some(g) => (
-            g.clone(),
-            format!("{g} x{}", members.len()),
-            format!("group:{g}"),
-        ),
-        None => {
-            let name = label(members[0]);
-            (
-                members[0].task_id.clone(),
-                name.clone(),
-                format!("task:{name}"),
-            )
-        }
+    let name = match run.index.group_of.get(&members[0].task_id) {
+        Some(g) => ItemName {
+            id: g.clone(),
+            label: format!("{g} x{}", members.len()),
+            link: format!("group:{g}"),
+        },
+        None => ItemName::of_task(members[0]),
     };
+    item_of(run, members, name)
+}
+
+fn item_of(run: &Run<'_, '_>, members: &[&TaskRow], name: ItemName) -> LaneItem {
     let waits: Vec<WaitSegment> = members
         .iter()
         .flat_map(|t| {
@@ -1048,21 +1202,16 @@ fn lane_item(run: &Run<'_, '_>, members: &[&TaskRow]) -> LaneItem {
     let member_waits = waits.len();
     let mut waits = merge_waits(waits);
     waits.sort_by_key(|s| (s.start, s.kind));
-    let ends = |t: &TaskRow| t.finished_at.unwrap_or(run.end);
-    let landed_from = |t: &TaskRow| run.first_event(&t.task_id, "land_started");
-    let work = members.iter().filter_map(|t| {
-        Some((
-            run.first_claim(&t.task_id)?,
-            landed_from(t).unwrap_or(ends(t)),
-        ))
-    });
+    let work = members
+        .iter()
+        .filter_map(|t| Some((run.first_claim(&t.task_id)?, work_end(run, t))));
     let landing = members
         .iter()
-        .filter_map(|t| Some((landed_from(t)?, ends(t))));
+        .filter_map(|t| Some((landed_from(run, t)?, ends(run, t))));
     LaneItem {
-        id,
-        label,
-        link,
+        id: name.id,
+        label: name.label,
+        link: name.link,
         count: members.len(),
         folded_waits: member_waits - waits.len(),
         waits: waits
