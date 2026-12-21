@@ -394,3 +394,11 @@ test('a snapshot while a fetch runs starts no second fetch', async t => {
   await first;
   assert.equal(ctx.calls.journal.length, 2);
 });
+
+test('a fetch that ends after the view is left paints nothing and does not fail', async t => {
+  const { view, ctx } = await drawn(t);
+  const root = fakeRoot();
+  const fetching = view.live(ctx, root);
+  root.nodes.clear();
+  await assert.doesNotReject(fetching);
+});

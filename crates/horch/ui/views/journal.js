@@ -188,8 +188,11 @@ function paintBar(root, day) {
   root.querySelector('#journal-next').disabled = isToday(day);
 }
 
+const isShown = root => root.querySelector('[data-part="journal"]') !== null;
+
 function paint(store, root, data, ctx) {
   store.data = data;
+  if (!isShown(root)) return;
   paintBody(root, data, ctx);
   paintBar(root, data.day);
 }
