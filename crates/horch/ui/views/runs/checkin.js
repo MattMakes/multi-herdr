@@ -18,7 +18,7 @@ const HEADLINE_SEPARATOR = '<span class="rb-headline-sep" aria-hidden="true">·<
 const openGroups = new Set();
 const scrub = { timer: null };
 
-const banner = part => `${stageLine(part.board)}${headline(part.board.headline, part.state.as_of)}${asOfSlider(part)}`;
+const banner = part => `${stageLine(part.board)}${timeInState(part.board.time_in_state)}${headline(part.board.headline, part.state.as_of)}${asOfSlider(part)}`;
 
 const render = part =>
   `${banner(part)}<div class="rb-grid rb-grid-2">${needsYou(verdictOf(part))}${stuck(verdictOf(part))}${progress(part)}</div>`
@@ -41,6 +41,10 @@ const preBuildNote = (line, stage) => isPresent(line, stage) && line.is_pre_buil
 const stageNote = stage => STAGE_NOTES[stage.state]?.(stage) ?? '';
 const stageItem = line => stage =>
   `<li class="rb-stage rb-stage-${esc(stage.state)}"${currentMark(line, stage)}${STAGE_ATTRIBUTES[stage.state] ?? ''}>${esc(stage.name)}${stageNote(stage)}</li>${preBuildNote(line, stage)}`;
+
+const stateTime = row => `${esc(row.label)} <span class="rb-dur">${esc(row.text)}</span>`;
+const stateTimes = rows => rows.length ? rows.map(stateTime).join(' · ') : 'no time yet';
+const timeInState = fact => fact ? `<p class="note" id="checkin-time-in-state">Time in each run state: ${renderFact(fact, stateTimes)}</p>` : '';
 
 const headlineParts = value => HEADLINE_PARTS.map(key => value?.[key]).filter(Boolean);
 const headlinePart = part =>

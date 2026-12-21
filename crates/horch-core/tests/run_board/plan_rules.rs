@@ -52,6 +52,7 @@ fn run(slug: &str) -> Run {
             events: Vec::new(),
             gates: Vec::new(),
             outbox: Vec::new(),
+            states: Vec::new(),
         },
         changed: ChangedFiles::new(),
     }

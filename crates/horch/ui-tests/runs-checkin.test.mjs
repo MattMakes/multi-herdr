@@ -161,6 +161,20 @@ test('a local-only run ends its stage line with closed and its total with run cl
   assert.doesNotMatch(markup, /merge wait/);
 });
 
+test('the time in each run state follows the stage line with the text of the server', () => {
+  const time_in_state = fact([
+    { state: 'working', label: 'working', duration_s: 4200, text: '1 h 10' },
+    { state: 'waiting_on_merge', label: 'waiting for the merge', duration_s: 7200, text: '2 h' }
+  ]);
+  const markup = rendered(board({ time_in_state }));
+  assert.match(markup, /<\/ol><p class="note" id="checkin-time-in-state">Time in each run state: working <span class="rb-dur">1 h 10<\/span> · waiting for the merge <span class="rb-dur">2 h<\/span><\/p>/);
+});
+
+test('a run without run state records says the time in each run state is not recorded', () => {
+  const markup = rendered(board({ time_in_state: unrecorded('run states are not recorded for this run') }));
+  assert.match(markup, /Time in each run state: <span class="rb-nr"[^>]*>not recorded yet<\/span>/);
+});
+
 test('a stage whose state is not recorded says so', () => {
   const stages = { ...STAGES_BUILD, current: 'PR', stages: [...STAGES_BUILD.stages.slice(0, 5), stage('merged', 'not_recorded')] };
   assert.match(rendered(board({ stage_line: stages })), /<li class="rb-stage rb-stage-not_recorded">merged <span class="rb-nr"[^>]*>not recorded yet<\/span><\/li>/);

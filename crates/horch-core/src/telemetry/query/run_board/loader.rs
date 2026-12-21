@@ -11,6 +11,7 @@ use super::types::{
     TaskRow, WorkerRow, WorktreeRow,
 };
 use crate::clock;
+use crate::taskledger::run_state;
 
 const RUN_COLUMNS: &str = "r.run_id, r.project_id, p.root, r.slug, r.title, r.workspace_id,
     r.run_branch, r.remote, r.pr_number, r.pr_declined_reason, r.orchestrator_worker_id,
@@ -76,8 +77,10 @@ pub(super) fn find_run(conn: &Connection, key: &str) -> Result<Option<RunRow>> {
 }
 
 pub(super) fn load_run(conn: &Connection, run: RunRow) -> Result<RunSnapshot> {
-    let mut loaded = load_runs(conn, vec![run], EventText::Full)?;
-    Ok(loaded.remove(0))
+    let mut loaded = load_runs(conn, vec![run], EventText::Full)?.remove(0);
+    loaded.states = run_state::spans(conn, &loaded.run.run_id)?;
+    count_rows(loaded.states.len());
+    Ok(loaded)
 }
 
 pub(super) fn load_history(
@@ -193,6 +196,7 @@ impl Tables {
             events: take(&mut self.events, id),
             gates: take(&mut self.gates, id),
             outbox: take(&mut self.outbox, id),
+            states: Vec::new(),
             run,
         }
     }

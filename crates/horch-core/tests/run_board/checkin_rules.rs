@@ -808,3 +808,84 @@ fn flow_strip_holds_batches_by_column_milestones_and_the_as_of_marker() {
     );
     assert_eq!(strip["milestones"][0]["label"], "run created");
 }
+
+fn time_in_state(ledger: &Ledger, as_of: Option<i64>) -> Value {
+    let params = BoardParams {
+        as_of: as_of.map(at),
+        ..BoardParams::live(at(NOW_MIN))
+    };
+    let board = query_run_board(ledger.store.conn(), "board", &params).unwrap();
+    serde_json::to_value(board).unwrap()["time_in_state"].clone()
+}
+
+fn run_state(ledger: &Ledger, state: &str, item: Option<&str>, from: i64, to: Option<i64>) {
+    ledger.sql(
+        "INSERT INTO run_states (run_id, state, item_kind, started_at, ended_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        &[
+            &ledger.run.run_id,
+            &state,
+            &item,
+            &stamp(from),
+            &to.map(stamp),
+        ],
+    );
+}
+
+fn ledger_with_run_states() -> Ledger {
+    let ledger = ledger();
+    run_state(&ledger, "working", None, 0, Some(60));
+    run_state(
+        &ledger,
+        "waiting_on_capacity",
+        Some("load_limit"),
+        60,
+        Some(75),
+    );
+    run_state(
+        &ledger,
+        "waiting_on_operator",
+        Some("operator_question"),
+        75,
+        Some(85),
+    );
+    run_state(
+        &ledger,
+        "waiting_on_operator",
+        Some("pr_merge"),
+        85,
+        Some(205),
+    );
+    run_state(&ledger, "working", None, 205, None);
+    ledger
+}
+
+#[test]
+fn time_in_state_sums_the_recorded_spans_and_gives_the_merge_its_own_row() {
+    let ledger = ledger_with_run_states();
+    let row = |state: &str, label: &str, seconds: u64, text: &str| json!({"state": state, "label": label, "duration_s": seconds, "text": text});
+    assert_eq!(
+        time_in_state(&ledger, Some(215)),
+        json!({"recorded": true, "value": [
+            row("working", "working", 4200, "1 h 10"),
+            row("waiting_on_operator", "waiting for the operator", 600, "10 m"),
+            row("waiting_on_capacity", "waiting for a worker", 900, "15 m"),
+            row("waiting_on_merge", "waiting for the merge", 7200, "2 h"),
+        ]})
+    );
+}
+
+#[test]
+fn time_in_state_replays_only_the_spans_that_had_started() {
+    let ledger = ledger_with_run_states();
+    let value = time_in_state(&ledger, Some(70))["value"].clone();
+    assert_eq!(ids(&value, "state"), ["working", "waiting_on_capacity"]);
+    assert_eq!(value[1]["duration_s"], 600);
+}
+
+#[test]
+fn time_in_state_of_a_run_without_run_state_records_is_not_recorded() {
+    let fact = time_in_state(&ledger(), None);
+    assert_eq!(fact["recorded"], false);
+    assert_eq!(fact["reason"], "run states are not recorded for this run");
+}

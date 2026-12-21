@@ -156,6 +156,10 @@
     ],
     "is_pre_build": false
   },
+  "time_in_state": {
+    "recorded": false,
+    "reason": "run states are not recorded for this run"
+  },
   "plan_folder": {
     "recorded": false,
     "reason": "no plan folder found for run `closed-pr`"

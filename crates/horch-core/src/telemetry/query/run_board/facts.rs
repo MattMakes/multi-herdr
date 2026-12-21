@@ -3,17 +3,22 @@ use std::path::Path;
 
 use chrono::{DateTime, Utc};
 
+use super::headline::duration_text;
 use super::replay::{self, WaitInputs};
 use super::types::{
     AllowedFile, AllowedFileKind, Fact, HeldKind, HeldTask, Milestone, MilestonesLifecycle,
-    OperatorGates, PlanFolder, PrMergeState, ProjectHistory, RunSnapshot, TailEstimate, TaskRow,
-    TaskState, TaskWaits,
+    OperatorGates, PlanFolder, PrMergeState, ProjectHistory, RunSnapshot, StateTime, TailEstimate,
+    TaskRow, TaskState, TaskWaits,
 };
 use super::{git, plan_folder, Index};
 use crate::clock;
+use crate::taskledger::model::RunActivityState;
+use crate::taskledger::run_state::{totals_by_state_s, RunStateSpan};
 
 const MIN_SAMPLES: usize = 3;
 const HANDOFF_PREFIX: &str = "handoff: ";
+const MERGE_ITEMS: [&str; 2] = ["pr_merge", "auto_merge"];
+const WAITING_ON_MERGE: &str = "waiting_on_merge";
 
 pub(super) fn fact_open_questions(_index: &Index<'_>) -> Fact<Vec<String>> {
     Fact::not_recorded("QUESTION and answer events with mail_id are not recorded yet")
@@ -62,6 +67,60 @@ pub(super) fn fact_task_wait_reasons(index: &Index<'_>, task: &TaskRow) -> Fact<
 
 pub(super) fn fact_run_state_spans(_index: &Index<'_>) -> Fact<BTreeMap<String, u64>> {
     Fact::not_recorded("run state spans are not recorded in the task ledger yet")
+}
+
+pub(super) fn fact_time_in_state(index: &Index<'_>) -> Fact<Vec<StateTime>> {
+    let started: Vec<RunStateSpan> = index
+        .snapshot
+        .states
+        .iter()
+        .filter(|s| clock::parse(&s.started_at).is_some_and(|at| at <= index.at))
+        .cloned()
+        .collect();
+    if started.is_empty() {
+        return Fact::not_recorded("run states are not recorded for this run");
+    }
+    let (merge, other): (Vec<_>, Vec<_>) = started.into_iter().partition(waits_for_merge);
+    let now = clock::stamp(index.at);
+    let totals = totals_by_state_s(&other, &now)
+        .and_then(|other| Ok((other, totals_by_state_s(&merge, &now)?)));
+    match totals {
+        Ok((other, merge)) => {
+            let merge_s = merge.values().sum();
+            let rows = other
+                .into_iter()
+                .map(|(state, seconds)| (state.as_str(), state_label(state), seconds))
+                .chain([(WAITING_ON_MERGE, "waiting for the merge", merge_s)]);
+            Fact::recorded(rows.filter_map(state_time).collect())
+        }
+        Err(e) => Fact::not_recorded(format!("{e:#}")),
+    }
+}
+
+fn waits_for_merge(span: &RunStateSpan) -> bool {
+    let item = span.classification.item_kind.as_deref();
+    item.is_some_and(|kind| MERGE_ITEMS.contains(&kind))
+}
+
+fn state_label(state: RunActivityState) -> &'static str {
+    match state {
+        RunActivityState::Working => "working",
+        RunActivityState::WaitingOnOperator => "waiting for the operator",
+        RunActivityState::WaitingOnOrchestrator => "waiting for the orchestrator",
+        RunActivityState::WaitingOnCapacity => "waiting for a worker",
+        RunActivityState::WaitingOnDependency => "waiting for another task",
+        RunActivityState::FinishedButNotClosed => "finished, not closed",
+    }
+}
+
+fn state_time((state, label, seconds): (&'static str, &'static str, i64)) -> Option<StateTime> {
+    let duration_s = u64::try_from(seconds).ok().filter(|s| *s > 0)?;
+    Some(StateTime {
+        state,
+        label,
+        duration_s,
+        text: duration_text(duration_s),
+    })
 }
 
 pub(super) fn fact_task_estimate(_task: &TaskRow) -> Fact<u64> {

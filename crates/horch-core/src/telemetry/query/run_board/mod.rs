@@ -264,6 +264,7 @@ fn board(snapshot: &RunSnapshot, history: &ProjectHistory, params: &BoardParams)
         headline,
         time_to_land,
         stage_line,
+        time_in_state: facts::fact_time_in_state(&index),
         plan_folder,
         milestones,
         milestones_not_recorded,

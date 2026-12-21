@@ -12,7 +12,7 @@ use horch_core::telemetry::query::run_board::headline::{
 };
 use horch_core::telemetry::query::run_board::triage::{HoursByState, Share, WentWell};
 use horch_core::telemetry::query::run_board::types::{
-    BoardParams, BoardScope, Fact, QueryWork, RunBoard, StageLine, TriageVerdict,
+    BoardParams, BoardScope, Fact, QueryWork, RunBoard, StageLine, StateTime, TriageVerdict,
 };
 use horch_core::telemetry::query::run_board::{
     query_run_board, query_run_board_work, query_task_dive,
@@ -132,13 +132,31 @@ fn print_json(value: impl Serialize) -> Result<()> {
 }
 
 fn summary(board: &RunBoard) -> Vec<String> {
-    let mut lines = vec![board.headline.text.clone(), stage_line(&board.stage_line)];
+    let mut lines = vec![
+        board.headline.text.clone(),
+        stage_line(&board.stage_line),
+        format!(
+            "Time in each run state: {}",
+            fact(&board.time_in_state, |rows| state_times(rows))
+        ),
+    ];
     lines.extend(time_to_land(&board.time_to_land));
     lines.push(run_header(board));
     lines.extend(triage(&board.verdicts.triage));
     lines.extend(contended_resources(board));
     lines.extend(serial_chains(board));
     lines
+}
+
+fn state_times(rows: &[StateTime]) -> String {
+    let rows: Vec<String> = rows
+        .iter()
+        .map(|row| format!("{} {}", row.label, row.text))
+        .collect();
+    match rows.is_empty() {
+        true => "no time yet".to_string(),
+        false => rows.join(" · "),
+    }
 }
 
 fn stage_line(line: &StageLine) -> String {

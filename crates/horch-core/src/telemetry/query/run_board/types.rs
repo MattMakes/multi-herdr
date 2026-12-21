@@ -4,6 +4,7 @@ use serde::{Serialize, Serializer};
 
 use super::checkin;
 use crate::clock;
+use crate::taskledger::run_state::RunStateSpan;
 
 pub const SCHEMA_VERSION: u32 = 1;
 
@@ -231,6 +232,7 @@ pub struct RunSnapshot {
     pub events: Vec<EventRow>,
     pub gates: Vec<GateRow>,
     pub outbox: Vec<OutboxRow>,
+    pub states: Vec<RunStateSpan>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -364,6 +366,7 @@ pub struct RunBoard {
     pub headline: super::headline::Headline,
     pub time_to_land: super::headline::TimeToLand,
     pub stage_line: StageLine,
+    pub time_in_state: Fact<Vec<StateTime>>,
     pub plan_folder: Fact<PlanFolder>,
     pub milestones: Vec<Milestone>,
     pub milestones_not_recorded: Vec<String>,
@@ -479,6 +482,14 @@ pub struct StageLine {
     pub current: String,
     pub stages: Vec<Stage>,
     pub is_pre_build: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StateTime {
+    pub state: &'static str,
+    pub label: &'static str,
+    pub duration_s: u64,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
