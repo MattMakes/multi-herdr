@@ -1,0 +1,1175 @@
+mod claim_cmd;
+mod finish_cmd;
+mod queue_cmd;
+mod read_cmd;
+mod run_cmd;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::{bail, Context, Result};
+use clap::{Args, Subcommand};
+use horch_core::runtime::RuntimeContext;
+use horch_core::taskledger::git::Git;
+use horch_core::taskledger::model::{EventKind, WorkerKind};
+use horch_core::taskledger::runs::{self, Run};
+use horch_core::taskledger::stop;
+use horch_core::taskledger::workers;
+use horch_core::taskledger::{self, Store};
+
+use super::sessionscmd::LegacyCommand;
+use super::taskledger_broker::{CommitArgs, ResolvedArgs};
+use crate::output;
+
+use claim_cmd::{claim, progress, step_cmd, worker_cmd, StepReport, WorkerCommand};
+use finish_cmd::{done_exit, reap_cmd, steps_cmd, stop_cmd, stop_targets, worktree_cmd};
+use queue_cmd::{
+    add, add_map, add_map_dry_run, cancel_cmd, fallback_cmd, hold_cmd, plan_workers_cmd,
+    refresh_cmd, requeue_cmd, set_check_cmd, task_cmd, unblock_cmd, waive_cmd, AddArgs,
+    CheckChange,
+};
+use read_cmd::{
+    dismiss_cmd, events_cmd, import_cmd, reopen_cmd, show, status_cmd, unfinished_cmd, ReopenTicket,
+};
+use run_cmd::{run_cmd, RunCommand};
+
+pub(super) use claim_cmd::{add_ticket_skills, note_handoff_warning, progress_from_worker};
+pub(super) use finish_cmd::{
+    codex_personas, done_cmd, evidence_root, handoff_cmd, is_ledger_worker, print_created,
+    reviewers_down, tools, WorktreeCommand,
+};
+pub(super) use queue_cmd::{queue_one_off, slug, TaskArgs};
+
+pub const EXIT_NOT_COMPLETE: u8 = 1;
+
+#[derive(Subcommand)]
+pub enum LedgerCommand {
+    /// The board of a run. Exits 0 only when every task is done or cancelled
+    /// and every worktree is cleaned or unlanded; 1 while work remains.
+    Status {
+        #[command(flatten)]
+        run: RunArg,
+        #[arg(long)]
+        json: bool,
+    },
+    /// 1 task (`T-<n>`) or worker (id or role) with its history.
+    Show {
+        key: String,
+        #[command(flatten)]
+        run: RunArg,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Runs: `run new <slug>` creates a run and its run branch; `run close`
+    /// ends it.
+    Run {
+        #[command(subcommand)]
+        command: RunCommand,
+    },
+    /// Queue 1 task from a ticket file.
+    Add(AddArgs),
+    /// Queue 1 one-off task in this workspace's solo run
+    /// (`solo-<title>`, from the title of its first task). Creates that run
+    /// with the minimal profile when it is absent. Prints the spawn line to
+    /// run next.
+    Task(TaskArgs),
+    /// Queue every ticket of a ticket map (MAP.md) in 1 transaction.
+    /// `--dry-run` checks the map and every ticket against the ticket
+    /// format (C1) and writes nothing.
+    AddMap {
+        map: PathBuf,
+        #[command(flatten)]
+        run: RunArg,
+        /// Check the map and its tickets; queue nothing. Exit 1 on a problem.
+        #[arg(long)]
+        dry_run: bool,
+        /// Queue a ticket again that is already a task in the run.
+        #[arg(long)]
+        again: bool,
+    },
+    /// Per persona: how many workers to spawn now.
+    PlanWorkers {
+        #[command(flatten)]
+        run: RunArg,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Let a queued task's fallback persona claim it.
+    Fallback {
+        task: String,
+        reason: String,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// Drop a task. Its worker lets go of it at once and is stopped by its
+    /// recorded PIDs and pane, as `horch ledger stop` does.
+    Cancel {
+        task: String,
+        reason: String,
+        /// Kept so that old command lines still run: a cancel always stops.
+        #[arg(long, hide = true)]
+        stop: bool,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// Drop 1 dependency: TASK no longer waits for --from (orchestrator).
+    Unblock {
+        task: String,
+        #[arg(long = "from", value_name = "BLOCKER")]
+        from: String,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// (orchestrator) Hold a queued or running task until horch ledger
+    /// requeue releases it. It leaves startable, plan-workers and the
+    /// heartbeat. A running task's worker is stopped by its recorded PIDs.
+    Hold {
+        task: String,
+        reason: String,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// Queue a held or cancelled task again (orchestrator). It keeps its
+    /// attempt history and gets the run's attempt limit anew: attempt_floor
+    /// is set to its attempt count. It also releases an operator hold.
+    Requeue {
+        task: String,
+        reason: String,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// Replace the check command of a task, or set it to none
+    /// (orchestrator). The check and recheck steps run again.
+    SetCheck {
+        task: String,
+        /// The new check command, or the word none.
+        command: String,
+        #[arg(long)]
+        reason: String,
+        /// The check timeout in seconds.
+        #[arg(long, value_name = "SECONDS")]
+        timeout: Option<u64>,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// Read the edited ticket file of a queued or held task again
+    /// (orchestrator).
+    Refresh {
+        task: String,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// (orchestrator) Rule that 1 code-sweep finding of a task's current
+    /// round does not block. Never the author.
+    Waive {
+        task: String,
+        /// The finding id in the code-sweep report, e.g. F1.
+        finding: String,
+        reason: String,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// (worker) Take the next task meant for this worker's persona.
+    Claim {
+        #[arg(long)]
+        json: bool,
+    },
+    /// (worker) Your worktree, on a branch from the run branch.
+    Worktree {
+        #[command(subcommand)]
+        command: WorktreeCommand,
+    },
+    #[command(
+        about = "(worker) Commit paths of your worktree. No hook runs. In a sandboxed pane the parent process makes the commit."
+    )]
+    Commit(CommitArgs),
+    #[command(
+        about = "(sandboxed worker) Continue the rebase that stopped with conflicts in horch ledger finish."
+    )]
+    RebaseContinue(ResolvedArgs),
+    #[command(
+        about = "(sandboxed worker) Undo the rebase that stopped with conflicts in horch ledger finish."
+    )]
+    RebaseAbort,
+    /// (worker) Run the run's finish steps in order (under `--verify full`:
+    /// check, comment-sweep, code-sweep, complexity-sweep, recheck, land, pr,
+    /// cleanup).
+    /// Stops at the first that does not pass; fix it and run finish again.
+    Finish {
+        #[arg(long)]
+        json: bool,
+        /// Start a new code-sweep round for the same tree.
+        #[arg(long)]
+        rereview: bool,
+        /// Run the steps in this process and wait for them, also in a
+        /// pane where finish would run detached.
+        #[arg(long)]
+        wait: bool,
+        /// The detached run that a plain finish starts (#160).
+        #[arg(long, hide = true)]
+        run_steps: bool,
+    },
+    /// (worker) Give the text of your task's section in the run's pull
+    /// request, before the pr step. FILE holds 3 parts: `## What changes`
+    /// (the final state), `## Why` and `## Gotchas` (or none).
+    PrNote {
+        #[arg(required_unless_present = "no_section")]
+        file: Option<PathBuf>,
+        /// The task only repairs an earlier task of the run: it gets no
+        /// section, and the ledger records the reason.
+        #[arg(long, value_name = "REASON", conflicts_with = "file")]
+        no_section: Option<String>,
+    },
+    /// (worker) Print every complexity-sweep finding of your change, before
+    /// finish. Exit 0: none. Exit 1: findings. Exit 2: no analysable file.
+    /// Without a claimed task, it judges this git worktree against main.
+    Complexity {
+        #[arg(long)]
+        json: bool,
+    },
+    /// The finish steps of a task (default: this worker's) with evidence.
+    Steps {
+        task: Option<String>,
+        #[command(flatten)]
+        run: RunArg,
+        #[arg(long)]
+        json: bool,
+    },
+    /// (worker) Finish the task. Refuses until every finish step passed.
+    Done {
+        summary: Vec<String>,
+        /// Last resort: the work cannot land. Keeps the branch and worktree.
+        #[arg(long, value_name = "REASON")]
+        unlanded: Option<String>,
+    },
+    /// (worker) Hand the running task off: this worker ends `handed_off`,
+    /// the task is queued again first with its worktree, and the next claim
+    /// reads the handoff file first. Write the file before you run it.
+    Handoff { path: PathBuf },
+    /// (worker) Record a milestone; it counts as progress.
+    Progress { text: String },
+    /// (worker) Record a note; it counts as progress.
+    Note { text: String },
+    /// (worker) Report 1 step of a skill: done, skipped or blocked. It counts
+    /// as progress. A later report of the same step replaces the earlier one.
+    Step {
+        /// The skill id; a `horch:` prefix is allowed.
+        skill: String,
+        /// A step or topic id from the skill's logic graph.
+        step_id: String,
+        #[arg(long, default_value = "done")]
+        status: String,
+        #[arg(long)]
+        note: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stop workers by the PIDs and pane each row records. Takes only
+    /// worker ids or roles: never a PID, a name or a pattern. The last
+    /// argument is the reason, unless --reason gives it.
+    Stop {
+        #[arg(required = true, num_args = 1.., value_name = "WORKER")]
+        targets: Vec<String>,
+        #[arg(long)]
+        reason: Option<String>,
+        #[command(flatten)]
+        run: RunArg,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Reap a dead worker: stop it by its recorded PIDs, end its attempt
+    /// incomplete, and queue its task again, first in line.
+    Reap {
+        worker: String,
+        reason: String,
+        #[command(flatten)]
+        run: RunArg,
+        #[arg(long)]
+        json: bool,
+    },
+    /// The watchdog: check every working worker every check interval, reap
+    /// the dead, wake the orchestrator on a verdict change. `--once` runs 1
+    /// pass (every worker, due or not, with `--force`).
+    Watch {
+        #[command(flatten)]
+        run: RunArg,
+        #[arg(long)]
+        once: bool,
+        #[arg(long)]
+        force: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Import every old JSON session ledger and worktree registry (raw first,
+    /// typed after), and record what never landed.
+    Import {
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Past work that did not finish as intended: worktrees that never
+    /// landed, work marked done that did not land, workers that ended
+    /// without done. Newest first.
+    Unfinished {
+        /// Only this project (default: the current one; `all` for every one).
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Delete the worktree triage trash refs (`refs/horch/trash/...`) of
+    /// this project that are older than 30 days (#308).
+    Gc,
+    /// Queue a task for an unfinished finding; its claim gets the old
+    /// branch, worktree and transcript.
+    Reopen {
+        finding: i64,
+        #[arg(long = "file")]
+        file: PathBuf,
+        #[arg(long)]
+        primary: String,
+        #[arg(long)]
+        fallback: Option<String>,
+        #[arg(long)]
+        check: Option<String>,
+        #[command(flatten)]
+        run: RunArg,
+    },
+    /// Close a finding with a reason. `--cleanup` removes its 1 recorded
+    /// worktree, only when no work can be lost.
+    Dismiss {
+        finding: i64,
+        reason: String,
+        #[arg(long)]
+        cleanup: bool,
+    },
+    /// Worker rows (plumbing for tests and debugging).
+    #[command(hide = true)]
+    Worker {
+        #[command(subcommand)]
+        command: WorkerCommand,
+    },
+    /// The old session-ledger plumbing.
+    Legacy {
+        #[command(subcommand)]
+        command: LegacyCommand,
+    },
+    /// The run's history: every event, oldest first (wakes included).
+    Events {
+        #[command(flatten)]
+        run: RunArg,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the task ledger's file path.
+    Path,
+    /// The run board: the Check-in headline line first, then the stage
+    /// line, the time to land and the run summary. Read-only.
+    Facts(super::taskledger_facts::FactsArgs),
+}
+
+pub fn report_request(command: &LedgerCommand) -> Option<horch_core::messaging::report::Request> {
+    match command {
+        LedgerCommand::Progress { text } => {
+            Some(horch_core::messaging::report::Request::Progress { text: text.clone() })
+        }
+        _ => None,
+    }
+}
+#[derive(Args, Clone, Default)]
+pub struct RunArg {
+    /// The run: an id or a slug. Default: the 1 active run of this project.
+    #[arg(long = "run", value_name = "RUN")]
+    pub run: Option<String>,
+}
+
+pub fn project_root(ctx: &RuntimeContext) -> Result<PathBuf> {
+    let dir = ctx.paths.project()?;
+    let git = Git::new(&ctx.bins.harness.git);
+    Ok(git
+        .main_root(&dir)
+        .unwrap_or_else(|| dir.canonicalize().unwrap_or(dir)))
+}
+
+pub fn resolve_run(ctx: &RuntimeContext, store: &Store, arg: &RunArg) -> Result<Run> {
+    let explicit = named_run(arg);
+    if explicit.is_none() {
+        if let Some(run) = worker_run(ctx, store)? {
+            return Ok(run);
+        }
+    }
+    let workspace = ctx.herdr.workspace.as_ref().map(|w| w.as_str().to_string());
+    let (run, note) = runs::resolve(
+        store.conn(),
+        &project_root(ctx)?,
+        explicit.as_deref(),
+        workspace.as_deref(),
+    )?;
+    if let Some(note) = note {
+        eprintln!("horch: {note}");
+    }
+    Ok(run)
+}
+
+fn named_run(arg: &RunArg) -> Option<String> {
+    arg.run
+        .clone()
+        .or_else(|| std::env::var("HORCH_RUN_ID").ok().filter(|v| !v.is_empty()))
+}
+
+fn worker_run(ctx: &RuntimeContext, store: &Store) -> Result<Option<Run>> {
+    let Some(wid) = worker_id_opt(ctx) else {
+        return Ok(None);
+    };
+    let Some(w) = workers::find(store.conn(), &wid)? else {
+        return Ok(None);
+    };
+    w.run_id.map(|r| runs::get(store.conn(), &r)).transpose()
+}
+
+fn orchestrator_only(ctx: &RuntimeContext, store: &Store, what: &str) -> Result<()> {
+    if let Some(wid) = worker_id_opt(ctx) {
+        if let Some(w) = workers::find(store.conn(), &wid)? {
+            if w.kind == WorkerKind::Worker.as_str() {
+                bail!("horch ledger {what} is for the orchestrator, not a worker");
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn worker_id_opt(ctx: &RuntimeContext) -> Option<String> {
+    ctx.worker.as_ref().and_then(|w| w.worker_id.clone())
+}
+
+pub fn worker_id(ctx: &RuntimeContext) -> Result<String> {
+    worker_id_opt(ctx)
+        .context("HORCH_WORKER_ID is not set: run this from a worker pane that horch spawn opened")
+}
+
+pub(super) fn json(v: &impl serde::Serialize) -> Result<()> {
+    output::println(&serde_json::to_string_pretty(v)?);
+    Ok(())
+}
+
+enum Group {
+    Board,
+    Control,
+    Worker,
+    Admin,
+}
+
+fn group_of(command: &LedgerCommand) -> Group {
+    use LedgerCommand as C;
+    if matches!(
+        command,
+        C::Status { .. }
+            | C::Show { .. }
+            | C::Run { .. }
+            | C::Add(_)
+            | C::Task(_)
+            | C::AddMap { .. }
+            | C::PlanWorkers { .. }
+            | C::Events { .. }
+    ) {
+        Group::Board
+    } else if matches!(
+        command,
+        C::Fallback { .. }
+            | C::Cancel { .. }
+            | C::Unblock { .. }
+            | C::Requeue { .. }
+            | C::SetCheck { .. }
+            | C::Refresh { .. }
+            | C::Hold { .. }
+            | C::Waive { .. }
+            | C::Stop { .. }
+            | C::Reap { .. }
+    ) {
+        Group::Control
+    } else if matches!(
+        command,
+        C::Claim { .. }
+            | C::Worktree { .. }
+            | C::Finish { .. }
+            | C::PrNote { .. }
+            | C::Complexity { .. }
+            | C::Steps { .. }
+            | C::Done { .. }
+            | C::Handoff { .. }
+            | C::Progress { .. }
+            | C::Note { .. }
+            | C::Step { .. }
+    ) {
+        Group::Worker
+    } else {
+        Group::Admin
+    }
+}
+
+pub fn run(ctx: &RuntimeContext, command: LedgerCommand) -> Result<ExitCode> {
+    if let LedgerCommand::Legacy { command } = command {
+        return super::sessionscmd::run(ctx, command);
+    }
+    if let LedgerCommand::Gc = command {
+        return super::worktree::gc(ctx).map(|()| ExitCode::SUCCESS);
+    }
+    if let LedgerCommand::Path = command {
+        output::println(&ctx.paths.ledger_db.display().to_string());
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let LedgerCommand::Facts(args) = &command {
+        return super::taskledger_facts::facts_cmd(ctx, args);
+    }
+    if let LedgerCommand::AddMap {
+        map: path,
+        dry_run: true,
+        ..
+    } = &command
+    {
+        return add_map_dry_run(ctx, path);
+    }
+    if let Some(done) = super::taskledger_broker::run(ctx, &command)? {
+        return Ok(done);
+    }
+    let store = taskledger::open(ctx)?;
+    match group_of(&command) {
+        Group::Board => board_cmd(ctx, store, command),
+        Group::Control => control_cmd(ctx, store, command),
+        Group::Worker => worker_side_cmd(ctx, store, command),
+        Group::Admin => admin_cmd(ctx, store, command),
+    }
+}
+
+fn board_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> Result<ExitCode> {
+    if let LedgerCommand::Status { run, json: as_json } = command {
+        return status_cmd(ctx, &store, &run, as_json);
+    }
+    if let LedgerCommand::Show {
+        key,
+        run,
+        json: as_json,
+    } = command
+    {
+        return show(ctx, &store, &key, &run, as_json);
+    }
+    if let LedgerCommand::Run { command } = command {
+        return run_cmd(ctx, &mut store, command);
+    }
+    if let LedgerCommand::Add(args) = command {
+        return add(ctx, &mut store, args);
+    }
+    if let LedgerCommand::Task(args) = command {
+        return task_cmd(ctx, &mut store, args);
+    }
+    if let LedgerCommand::AddMap {
+        map: path,
+        run,
+        dry_run,
+        again,
+    } = command
+    {
+        debug_assert!(
+            !dry_run,
+            "run() answers a dry run before it opens the ledger"
+        );
+        return add_map(ctx, &mut store, &path, &run, again);
+    }
+    if let LedgerCommand::PlanWorkers { run, json: as_json } = command {
+        return plan_workers_cmd(ctx, &store, &run, as_json);
+    }
+    if let LedgerCommand::Events { run, json: as_json } = command {
+        return events_cmd(ctx, &store, &run, as_json);
+    }
+    unreachable!("not a board command")
+}
+
+fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> Result<ExitCode> {
+    if let LedgerCommand::Fallback { task, reason, run } = command {
+        return fallback_cmd(ctx, &mut store, &task, &reason, &run);
+    }
+    if let LedgerCommand::Cancel {
+        task, reason, run, ..
+    } = command
+    {
+        return cancel_cmd(ctx, &mut store, &task, &reason, &run);
+    }
+    if let LedgerCommand::Unblock { task, from, run } = command {
+        return unblock_cmd(ctx, &mut store, &task, &from, &run);
+    }
+    if let LedgerCommand::Requeue { task, reason, run } = command {
+        return requeue_cmd(ctx, &mut store, &task, &reason, &run);
+    }
+    if let LedgerCommand::SetCheck {
+        task,
+        command,
+        reason,
+        timeout,
+        run,
+    } = command
+    {
+        let change = CheckChange {
+            command: &command,
+            reason: &reason,
+            timeout,
+        };
+        return set_check_cmd(ctx, &mut store, &task, &change, &run);
+    }
+    if let LedgerCommand::Refresh { task, run } = command {
+        return refresh_cmd(ctx, &mut store, &task, &run);
+    }
+    if let LedgerCommand::Hold { task, reason, run } = command {
+        return hold_cmd(ctx, &mut store, &task, &reason, &run);
+    }
+    if let LedgerCommand::Waive {
+        task,
+        finding,
+        reason,
+        run,
+    } = command
+    {
+        return waive_cmd(ctx, &mut store, &task, &finding, &reason, &run);
+    }
+    if let LedgerCommand::Stop {
+        targets,
+        reason,
+        run,
+        json: as_json,
+    } = command
+    {
+        let (workers, reason) = stop_targets(targets, reason)?;
+        return stop_cmd(ctx, &mut store, &workers, &reason, &run, as_json);
+    }
+    if let LedgerCommand::Reap {
+        worker,
+        reason,
+        run,
+        json: as_json,
+    } = command
+    {
+        return reap_cmd(ctx, &mut store, &worker, &reason, &run, as_json);
+    }
+    unreachable!("not a control command")
+}
+
+fn worker_side_cmd(
+    ctx: &RuntimeContext,
+    mut store: Store,
+    command: LedgerCommand,
+) -> Result<ExitCode> {
+    if let LedgerCommand::Claim { json: as_json } = command {
+        return claim(ctx, &mut store, as_json);
+    }
+    if let LedgerCommand::Worktree { command } = command {
+        return worktree_cmd(ctx, &mut store, command);
+    }
+    if let LedgerCommand::Finish {
+        json: as_json,
+        rereview,
+        wait,
+        run_steps,
+    } = command
+    {
+        let how = super::taskledger_finish::How {
+            as_json,
+            rereview,
+            wait,
+            run_steps,
+        };
+        return super::taskledger_finish::finish_cmd(ctx, &mut store, how);
+    }
+    if let LedgerCommand::PrNote { file, no_section } = command {
+        return super::taskledger_finish::pr_note_cmd(
+            ctx,
+            &store,
+            file.as_deref(),
+            no_section.as_deref(),
+        );
+    }
+    if let LedgerCommand::Complexity { json: as_json } = command {
+        return super::taskledger_complexity::complexity_cmd(ctx, &store, as_json);
+    }
+    if let LedgerCommand::Steps {
+        task,
+        run,
+        json: as_json,
+    } = command
+    {
+        return steps_cmd(ctx, &store, task, &run, as_json);
+    }
+    if let LedgerCommand::Done { summary, unlanded } = command {
+        drop(store);
+        return done_exit(ctx, &summary.join(" "), unlanded.as_deref());
+    }
+    if let LedgerCommand::Handoff { path } = command {
+        return handoff_cmd(ctx, store, &path).map(|()| ExitCode::SUCCESS);
+    }
+    if let LedgerCommand::Progress { text } = command {
+        return progress(ctx, EventKind::Progress, &text);
+    }
+    if let LedgerCommand::Note { text } = command {
+        return progress(ctx, EventKind::Note, &text);
+    }
+    if let LedgerCommand::Step {
+        skill,
+        step_id,
+        status,
+        note,
+        json: as_json,
+    } = command
+    {
+        let report = StepReport {
+            skill,
+            step_id,
+            status,
+            note,
+        };
+        return step_cmd(ctx, &mut store, &report, as_json);
+    }
+    unreachable!("not a worker command")
+}
+
+fn admin_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> Result<ExitCode> {
+    if let LedgerCommand::Import {
+        dry_run,
+        json: as_json,
+    } = command
+    {
+        return import_cmd(ctx, &mut store, dry_run, as_json);
+    }
+    if let LedgerCommand::Unfinished {
+        project,
+        json: as_json,
+    } = command
+    {
+        return unfinished_cmd(ctx, &mut store, project.as_deref(), as_json);
+    }
+    if let LedgerCommand::Reopen {
+        finding,
+        file,
+        primary,
+        fallback,
+        check,
+        run,
+    } = command
+    {
+        return {
+            let ticket = ReopenTicket {
+                file,
+                primary,
+                fallback,
+                check,
+            };
+            reopen_cmd(ctx, &mut store, finding, ticket, &run)
+        };
+    }
+    if let LedgerCommand::Dismiss {
+        finding,
+        reason,
+        cleanup,
+    } = command
+    {
+        return dismiss_cmd(ctx, &store, finding, &reason, cleanup);
+    }
+    if let LedgerCommand::Worker { command } = command {
+        return worker_cmd(ctx, &mut store, command);
+    }
+    if let LedgerCommand::Watch {
+        run,
+        once,
+        force,
+        json: as_json,
+    } = command
+    {
+        return {
+            let r = resolve_run(ctx, &store, &run)?;
+            super::taskledger_watch::watch(ctx, store, &r, once, force, as_json)
+        };
+    }
+    unreachable!("not a admin command")
+}
+
+pub(super) fn exit_of(complete: bool) -> ExitCode {
+    if complete {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(EXIT_NOT_COMPLETE)
+    }
+}
+
+pub fn stop_grace() -> std::time::Duration {
+    std::env::var("HORCH_STOP_GRACE_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(std::time::Duration::from_millis)
+        .unwrap_or(std::time::Duration::from_secs(10))
+}
+
+pub struct HerdrPanes(RuntimeContext);
+
+impl HerdrPanes {
+    pub fn new(ctx: &RuntimeContext) -> HerdrPanes {
+        HerdrPanes(ctx.clone())
+    }
+}
+
+impl stop::Panes for HerdrPanes {
+    fn exists(&self, pane: &str) -> bool {
+        horch_core::workspace::PaneHost::of(&self.0).pane_exists(pane)
+    }
+    fn close(&self, pane: &str) -> Result<()> {
+        horch_core::workspace::PaneHost::of(&self.0).pane_close(pane)
+    }
+    fn exists_on(&self, backend: horch_core::runtime::Backend, pane: &str) -> bool {
+        horch_core::workspace::PaneHost::for_backend(&self.0, backend).pane_exists(pane)
+    }
+    fn close_on(&self, backend: horch_core::runtime::Backend, pane: &str) -> Result<()> {
+        horch_core::workspace::PaneHost::for_backend(&self.0, backend).pane_close(pane)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::finish_cmd::Stopper;
+    use super::{claim_cmd, finish_cmd, queue_cmd, read_cmd, run_cmd, Git, LedgerCommand, Run};
+    use clap::Subcommand;
+    use horch_core::roster::{ExecDecision, Roster};
+    use horch_core::runtime::{MapEnv, RuntimeContext};
+    use horch_core::taskledger::finish;
+    use horch_core::taskledger::model::Actor;
+    use horch_core::taskledger::runs::{self, NewRun};
+    use horch_core::taskledger::stop;
+    use horch_core::taskledger::tasks::{self, ClaimOutcome, Claimed, NewTask};
+    use horch_core::taskledger::workers::{self, NewWorker};
+    use horch_core::taskledger::Store;
+    use std::path::Path;
+
+    pub(super) fn claimed(
+        dir: &Path,
+        root: &Path,
+        branch: Option<&str>,
+        shape: impl FnOnce(&mut NewTask),
+    ) -> (RuntimeContext, Store, Claimed) {
+        let ctx = RuntimeContext::from_env(&MapEnv::new(dir).with("HOME", &dir.to_string_lossy()))
+            .unwrap();
+        let mut store = Store::open(&dir.join("ledger.sqlite3")).unwrap();
+        let new_run = NewRun {
+            slug: "r1".into(),
+            run_branch: branch.map(str::to_string),
+            ..Default::default()
+        };
+        let run = store
+            .immediate(|tx| runs::create(tx, root, &new_run))
+            .unwrap();
+        let mut task = NewTask::work("t", "tickets/t.md", "dev");
+        shape(&mut task);
+        store
+            .immediate(|tx| tasks::add(tx, &run, &task, Actor::Orchestrator))
+            .unwrap();
+        let worker = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "dev".into(),
+            ..Default::default()
+        };
+        let worker = store.immediate(|tx| workers::insert(tx, &worker)).unwrap();
+        let ClaimOutcome::Claimed(c) = store.immediate(|tx| tasks::claim(tx, &worker)).unwrap()
+        else {
+            panic!("the worker claims the task");
+        };
+        (ctx, store, *c)
+    }
+
+    pub(super) fn project(dir: &Path, ticket: bool) -> std::path::PathBuf {
+        let root = dir.join("project");
+        std::fs::create_dir_all(root.join("tickets")).unwrap();
+        if ticket {
+            std::fs::write(root.join("tickets/t.md"), "# t\n").unwrap();
+        }
+        root.canonicalize().unwrap()
+    }
+
+    fn leaves(command: &clap::Command, above: &str) -> Vec<String> {
+        let below = command.get_subcommands().flat_map(|c| {
+            let name = format!("{above} {}", c.get_name());
+            let name = name.trim().to_string();
+            if c.has_subcommands() {
+                leaves(c, &name)
+            } else {
+                vec![name]
+            }
+        });
+        below.collect()
+    }
+
+    #[test]
+    fn rb_f03_every_ledger_command_says_whether_it_writes_and_claims() {
+        let ledger = LedgerCommand::augment_subcommands(clap::Command::new("ledger"));
+        let mut commands = leaves(&ledger, "");
+        commands.sort();
+        let mut listed = [
+            run_cmd::CLAIMS,
+            run_cmd::WRITES_WITHOUT_A_CLAIM,
+            run_cmd::READS,
+            queue_cmd::CLAIMS,
+            queue_cmd::WRITES_WITHOUT_A_CLAIM,
+            queue_cmd::READS,
+            claim_cmd::CLAIMS,
+            claim_cmd::WRITES_WITHOUT_A_CLAIM,
+            claim_cmd::READS,
+            finish_cmd::CLAIMS,
+            finish_cmd::WRITES_WITHOUT_A_CLAIM,
+            finish_cmd::READS,
+            read_cmd::CLAIMS,
+            read_cmd::WRITES_WITHOUT_A_CLAIM,
+            read_cmd::READS,
+        ]
+        .concat();
+        listed.sort();
+        assert_eq!(
+            commands, listed,
+            "put a new ledger command in 1 of the 3 lists of its module. A command that changes a run \
+             resolves it with run_to_change and goes in CLAIMS"
+        );
+    }
+
+    fn takes_check(cmd: &clap::Command) -> bool {
+        cmd.get_arguments().any(|a| a.get_long() == Some("check"))
+            || cmd.get_subcommands().any(takes_check)
+    }
+
+    #[test]
+    fn no_allowed_ledger_subcommand_takes_a_check_command() {
+        let roster = Roster::builtin().unwrap();
+        let ledger = LedgerCommand::augment_subcommands(clap::Command::new("ledger"));
+        let tokens = |pattern: &str| -> Vec<String> {
+            pattern
+                .split(',')
+                .map(|t| t.trim().trim_matches('"').to_string())
+                .collect()
+        };
+        let allowed = |sub: &str| {
+            let argv = ["horch", "ledger", sub];
+            let matching: Vec<ExecDecision> = roster
+                .exec_rules()
+                .iter()
+                .filter(|r| {
+                    let p = tokens(&r.pattern);
+                    p.len() <= argv.len() && p.iter().zip(argv).all(|(t, a)| t == a)
+                })
+                .map(|r| r.decision)
+                .collect();
+            !matching.is_empty() && !matching.contains(&ExecDecision::Forbidden)
+        };
+        let with_check: Vec<&str> = ledger
+            .get_subcommands()
+            .filter(|c| takes_check(c))
+            .map(|c| c.get_name())
+            .collect();
+        assert!(with_check.contains(&"add"), "{with_check:?}");
+        assert!(with_check.contains(&"reopen"), "{with_check:?}");
+        for sub in &with_check {
+            assert!(
+                !allowed(sub),
+                "'horch ledger {sub}' takes --check and is allowed"
+            );
+        }
+        for rule in roster.exec_rules() {
+            let p = tokens(&rule.pattern);
+            if p.len() > 2 && p[..2] == ["horch", "ledger"] {
+                assert!(
+                    ledger.find_subcommand(&p[2]).is_some(),
+                    "the rule {:?} names no ledger subcommand",
+                    rule.pattern
+                );
+            }
+        }
+    }
+
+    pub(super) fn git_in(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[derive(Default)]
+    pub(super) struct FakeProcs {
+        gone: std::cell::RefCell<Vec<u32>>,
+        pub(super) sent: std::cell::RefCell<Vec<(u32, horch_core::procid::Stop)>>,
+    }
+
+    impl stop::Processes for FakeProcs {
+        fn is_same(&self, pid: u32, started: u64) -> bool {
+            started == 7 && !self.gone.borrow().contains(&pid)
+        }
+        fn exists(&self, pid: u32) -> bool {
+            !self.gone.borrow().contains(&pid)
+        }
+        fn stop_same(&self, pid: u32, started: u64, how: horch_core::procid::Stop) -> bool {
+            if !self.is_same(pid, started) {
+                return false;
+            }
+            self.sent.borrow_mut().push((pid, how));
+            self.gone.borrow_mut().push(pid);
+            true
+        }
+    }
+
+    struct Nothing;
+
+    impl stop::Processes for Nothing {
+        fn is_same(&self, _: u32, _: u64) -> bool {
+            false
+        }
+        fn exists(&self, _: u32) -> bool {
+            false
+        }
+        fn stop_same(&self, _: u32, _: u64, _: horch_core::procid::Stop) -> bool {
+            false
+        }
+    }
+
+    impl stop::Panes for Nothing {
+        fn exists(&self, _: &str) -> bool {
+            false
+        }
+        fn close(&self, _: &str) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn fast() -> stop::StopOptions {
+        stop::StopOptions {
+            grace: std::time::Duration::from_millis(30),
+            poll: std::time::Duration::from_millis(5),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn no_stops() -> Stopper<'static> {
+        Stopper {
+            panes: &Nothing,
+            procs: &Nothing,
+            opts: fast(),
+        }
+    }
+
+    pub(super) fn stopper(procs: &FakeProcs) -> Stopper<'_> {
+        Stopper {
+            panes: &Nothing,
+            procs,
+            opts: fast(),
+        }
+    }
+
+    pub(super) fn running(dir: &Path) -> (RuntimeContext, Store, Run, Claimed) {
+        let root = dir.join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        let (ctx, store, c) = claimed(dir, &root, None, |_| {});
+        store
+            .conn()
+            .execute(
+                "UPDATE workers SET agent_pid = 4000, agent_started = 7,
+                    supervisor_pid = 4001, supervisor_started = 7",
+                [],
+            )
+            .unwrap();
+        let run = runs::get(store.conn(), &c.task.run_id).unwrap();
+        (ctx, store, run, c)
+    }
+
+    pub(super) fn requeues(store: &Store) -> i64 {
+        store
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM events WHERE kind = 'requeued'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    pub(super) fn term_to_both() -> Vec<(u32, horch_core::procid::Stop)> {
+        use horch_core::procid::Stop;
+        vec![(4000, Stop::Term), (4001, Stop::Term)]
+    }
+
+    pub(super) fn task_world(
+        dir: &Path,
+        root: &Path,
+        workspace: Option<&str>,
+    ) -> (RuntimeContext, Store) {
+        let mut env = MapEnv::new(root)
+            .with("HOME", &dir.to_string_lossy())
+            .with("HORCH_PROJECT_DIR", root.to_str().unwrap());
+        if let Some(ws) = workspace {
+            env = env.with("HORCH_WORKSPACE_ID", ws);
+        }
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let store = Store::open(&dir.join("ledger.sqlite3")).unwrap();
+        (ctx, store)
+    }
+
+    pub(super) fn task_args(
+        title: &str,
+        file: Option<&Path>,
+        check: Option<&str>,
+    ) -> super::TaskArgs {
+        super::TaskArgs {
+            title: title.into(),
+            persona: "opus".into(),
+            file: file.map(Path::to_path_buf),
+            check: check.map(str::to_string),
+            skills: Vec::new(),
+        }
+    }
+
+    pub(super) const HC_WORKSPACE: &str = "sp5465b3798dd0df521adb0ec7c4a3692d";
+
+    pub(super) fn git_project(dir: &Path) -> std::path::PathBuf {
+        let root = dir.join("repo");
+        std::fs::create_dir(&root).unwrap();
+        git_in(&root, &["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("a"), "a").unwrap();
+        git_in(&root, &["add", "a"]);
+        git_in(&root, &["commit", "-qm", "a"]);
+        root.canonicalize().unwrap()
+    }
+
+    pub(super) fn one_off(ctx: &RuntimeContext, store: &mut Store, title: &str) -> Run {
+        queue_cmd::queue_one_off_in(ctx, store, task_args(title, None, None))
+            .unwrap()
+            .0
+    }
+
+    pub(super) fn claimed_one_off(store: &mut Store, run: &Run) -> String {
+        let worker = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "opus".into(),
+            ..Default::default()
+        };
+        let id = store.immediate(|tx| workers::insert(tx, &worker)).unwrap();
+        let claim = store.immediate(|tx| tasks::claim(tx, &id)).unwrap();
+        assert!(matches!(claim, ClaimOutcome::Claimed(_)));
+        id
+    }
+
+    pub(super) fn new_worktree(
+        store: &mut Store,
+        worker: &str,
+        name: &str,
+        from: Option<&str>,
+        scratch: bool,
+    ) -> anyhow::Result<finish::WorktreeRow> {
+        let git = Git::new("git");
+        horch_core::taskledger::worktree_ops::create(store, &git, worker, name, from, scratch, None)
+    }
+}

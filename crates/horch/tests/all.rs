@@ -30,6 +30,18 @@ mod quota_override_cli;
 mod r_cli_cmds_ledger;
 #[path = "r_cli_cmds_selfupdate.rs"]
 mod r_cli_cmds_selfupdate;
+#[path = "rf_autospawn_cli.rs"]
+mod rf_autospawn_cli;
+#[path = "rf_facts_cli.rs"]
+mod rf_facts_cli;
+#[path = "rf_handoff_nocommit_cli.rs"]
+mod rf_handoff_nocommit_cli;
+#[path = "rf_merge_cli.rs"]
+mod rf_merge_cli;
+#[path = "rf_messaging_cli.rs"]
+mod rf_messaging_cli;
+#[path = "rf_searches_cli.rs"]
+mod rf_searches_cli;
 #[path = "roster_resilience.rs"]
 mod roster_resilience;
 #[path = "self_update_cli.rs"]

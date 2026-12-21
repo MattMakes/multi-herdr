@@ -72,7 +72,9 @@ fn no_status_literal_in_ledger_sql() {
     for entry in std::fs::read_dir(&cmd).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name.starts_with("taskledger") || name == "compact.rs" {
+        if name.starts_with("taskledger") && path.is_dir() {
+            rust_files(&path, &mut files);
+        } else if name.starts_with("taskledger") || name == "compact.rs" {
             files.push(path);
         }
     }

@@ -113,7 +113,7 @@ in `harness/capabilities.rs`.
 | `skillscmd.rs` | `horch skills` |
 | `smoke.rs` | `horch smoke messaging`, `fleet`, `tile` |
 | `spawn.rs` | `horch spawn` |
-| `taskledger.rs` | `horch ledger` (the SQLite task ledger): every subcommand except `legacy` |
+| `taskledger/` | `horch ledger` (the SQLite task ledger): every subcommand except `legacy`. `mod.rs` holds the subcommand list and the dispatch, `run_cmd.rs` the runs, `queue_cmd.rs` the changes to the queue, `claim_cmd.rs` the claim and the progress reports, `finish_cmd.rs` worktrees, finish, done and stop, `read_cmd.rs` the reads and the import |
 | `taskledger_broker.rs` | `horch ledger commit`, `rebase-continue`, `rebase-abort`, and `worktree new` and `drop` in a pane with a git broker |
 | `taskledger_claim.rs` | which orchestrator owns a run: the claim at a launch, `horch ledger run claim`, the claim by a command that changes a run, `horch ledger run notices` and the status line |
 | `taskledger_complexity.rs` | `horch ledger complexity`: every complexity-sweep finding of the change before finish, or of this worktree against main without a claimed task |
