@@ -409,6 +409,22 @@ impl QuotaView {
         self.assess_pool(pool, model_family(model), local_model)
     }
 
+    pub fn model_check(&self, agent: &str, model: &str) -> Option<ModelCheck> {
+        if model.is_empty() || pool_for(agent, model) != POOL_GOOGLE {
+            return None;
+        }
+        let listed = self
+            .file
+            .pools
+            .get(POOL_GOOGLE)
+            .and_then(|r| r.models.as_ref());
+        Some(match listed {
+            None => ModelCheck::Unchecked,
+            Some(models) if models.iter().any(|m| m == model) => ModelCheck::Known,
+            Some(_) => ModelCheck::Unknown,
+        })
+    }
+
     pub fn assess_shown(&self, pool: &str) -> Assessment {
         let scopes: Vec<&str> = self
             .file
@@ -925,6 +941,26 @@ fn codex_window(snap: &Value, slot: &str) -> Option<Window> {
         reset_stamp(w.get("resetsAt")),
         None,
     ))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelCheck {
+    Known,
+    Unknown,
+    Unchecked,
+}
+
+pub fn parse_agy_models(out: &str) -> Result<Vec<String>, String> {
+    let models: Vec<String> = out
+        .lines()
+        .filter_map(|l| l.split_once('\t'))
+        .map(|(id, _)| id.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .collect();
+    if models.is_empty() {
+        return Err("agy models listed no model".into());
+    }
+    Ok(models)
 }
 
 pub fn parse_agy_usage(reply: &Value) -> Result<Probed, String> {
@@ -1622,6 +1658,66 @@ mod tests {
             v.assess("antigravity", "claude-sonnet-5-5").state,
             State::Ok
         );
+    }
+
+    fn google_view_with_models(models: Option<&[&str]>) -> QuotaView {
+        let mut file = QuotaFile::default();
+        file.pools.insert(
+            POOL_GOOGLE.into(),
+            PoolReading {
+                models: models.map(|m| m.iter().map(|s| s.to_string()).collect()),
+                observed_at: Some(clock::stamp(now())),
+                ..Default::default()
+            },
+        );
+        QuotaView::new(file, now(), Policy::default(), false)
+    }
+
+    #[test]
+    fn the_model_check_compares_the_id_with_the_list_that_agy_prints() {
+        let listed = ["gemini-4-neon-medium", "gemini-4-neon-high"];
+        let v = google_view_with_models(Some(&listed));
+        assert_eq!(
+            v.model_check("antigravity", "gemini-4-neon-medium"),
+            Some(ModelCheck::Known)
+        );
+        assert_eq!(
+            v.model_check("antigravity", "gemini-3.8-flash"),
+            Some(ModelCheck::Unknown)
+        );
+        assert_eq!(
+            google_view_with_models(None).model_check("antigravity", "gemini-4-neon-medium"),
+            Some(ModelCheck::Unchecked)
+        );
+        assert_eq!(v.model_check("claude", "claude-opus-5-5"), None);
+        assert_eq!(v.model_check("antigravity", ""), None);
+    }
+
+    #[test]
+    fn agy_models_output_gives_the_first_column_of_each_row() {
+        let out = "Fetching available models...\n\
+                   gemini-4-neon-high\tGemini Neon (High)\n\
+                   gemini-4-neon-medium\tGemini Neon (Medium)\n\n";
+        assert_eq!(
+            parse_agy_models(out).unwrap(),
+            ["gemini-4-neon-high", "gemini-4-neon-medium"]
+        );
+        assert!(parse_agy_models("Fetching available models...\n").is_err());
+    }
+
+    #[test]
+    fn a_neon_teammate_is_gated_on_the_gemini_buckets_only() {
+        let pro = google_view(parse_agy_usage(&agy_usage("pro")).unwrap().windows);
+        let ultra = google_view(parse_agy_usage(&agy_usage("ultra")).unwrap().windows);
+        for model in ["gemini-4-neon-medium", "gemini-4-neon-high"] {
+            assert_eq!(model_family(model), Some("gemini"), "{model}");
+            assert_eq!(pro.assess("antigravity", model).state, State::Ok, "{model}");
+            assert_eq!(
+                ultra.assess("antigravity", model).state,
+                State::Exhausted,
+                "{model}"
+            );
+        }
     }
 
     #[test]

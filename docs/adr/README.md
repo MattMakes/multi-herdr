@@ -38,6 +38,9 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0228](0228-code-standard-is-the-single-code-authority.md) code-standard is the single fleet authority for code rules
 - [0229](0229-horch-review-serves-a-local-review-page.md) horch review serves a local review page
 - [0231](0231-teammate-search-ranks-a-ticket-on-its-title-and-goal-and-damps-by-category.md) Teammate search ranks a ticket on its title and Goal, and damps by category
+- [0241](0241-language-rules-are-claude-rule-files-in-the-horch-config-folder-and-in-fleet-rules.md) Language rules are Claude rule files in the horch config folder and in `.fleet/rules`
+- [0242](0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md) Claude reads language rules from a mirror in the project, and every other harness gets them as text
+- [0243](0243-a-language-rule-keeps-its-evidence-and-a-retro-archives-it-to-test-that-it-is-still-needed.md) A language rule keeps its evidence, and a retro archives it to test that it is still needed
 
 ## Across subsystems
 
@@ -134,6 +137,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0061](0061-a-broken-harness-binary-is-judged-by-harness-not-by-pool.md) A broken harness binary is judged by harness, not by pool
 - [0062](0062-a-herdr-hidden-from-stat-runs-by-its-absolute-path.md) A herdr hidden from stat runs by its absolute path
 - [0063](0063-antigravity-quota-windows-are-scoped-by-model-group.md) Antigravity quota windows are scoped by model group
+- [0220](0220-an-agy-model-id-is-checked-against-agy-models-before-the-launch.md) An agy model id is checked against `agy models` before the launch
 - [0064](0064-child-processes-get-a-scrubbed-environment.md) Child processes get a scrubbed environment
 - [0065](0065-detached-children-start-a-new-session.md) Detached children start a new session
 - [0066](0066-the-task-ledger-path-is-independent-of-the-state-root.md) The task ledger path is independent of the state root
@@ -175,6 +179,14 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0096](0096-the-watchdog-reads-the-agents-on-screen-timer.md) The watchdog reads the agent's on-screen timer to see a long turn
 - [0097](0097-worktree-triage-never-loses-work.md) Worktree triage never loses work
 - [0230](0230-a-run-changes-hands-only-when-its-orchestrator-is-provably-gone.md) A run changes hands only when its orchestrator is provably gone
+- [0232](0232-inter-agent-messages-and-artifacts-are-durable-task-ledger-records.md) Inter-agent messages and artifacts are durable task-ledger records
+- [0233](0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md) horch spawns workers for startable tasks under capacity limits
+- [0234](0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md) Pull-request auto-merge is operator opt-in and gated on 6 conditions
+- [0235](0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md) No-commit tasks with `--check none` finish as `done` with recorded outputs
+- [0236](0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md) A ledger copy starts no watchdog and spawns no worker
+- [0237](0237-one-shared-contention-rules-module-serves-add-map-and-run-board.md) One shared contention-rules module serves `add-map` and the run board
+- [0238](0238-god-file-detection-supplies-three-source-evidence-for-judgement.md) God-file detection supplies 3-source evidence for a judgement and never refuses a map
+- [0240](0240-disjoint-tasks-share-a-worktree-with-isolated-index-commits-and-group-close.md) Disjoint tasks share a worktree with isolated index commits and 1 group close
 
 ## Telemetry and version control
 
@@ -190,6 +202,8 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0107](0107-token-classes-are-priced-without-double-counting-or-guessing.md) Token classes are priced without double counting or guessing
 - [0207](0207-the-telemetry-server-serves-each-connection-on-its-own-thread.md) The telemetry server serves each connection on its own thread
 - [0210](0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md) The collector focuses a pane only when the operator clicks Jump
+- [0232](0232-the-run-board-is-read-only-and-serves-only-run-referenced-files.md) The run board is read-only and serves only files that the run names
+- [0233](0233-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md) A missing run-board signal passes through 1 fact function that the CLI and HTTP share
 
 ## Workspace and pane layout
 
@@ -285,6 +299,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0181](0181-releases-build-from-the-tip-of-main-and-lint-the-release-profile.md) Releases build from the tip of main and lint the release profile
 - [0182](0182-remove-zsh-fleet-function-edits-the-startup-file-only-when-safe.md) remove-zsh-fleet-function edits the startup file only when safe
 - [0183](0183-repository-scripts-pin-the-environment-that-git-and-horch-read.md) Repository scripts pin the environment that git and horch read
+- [0239](0239-release-notes-use-changelog-fragments-joined-at-release.md) Release notes use changelog fragments that are joined at release
 - [0184](0184-scripts-run-unchanged-on-macos-and-gnu-hosts.md) Scripts run unchanged on macOS and GNU hosts
 - [0185](0185-skill-intake-data-flows-one-way-from-c-to-d-to-k.md) skill-intake data flows one way from C to D to K
 - [0186](0186-skill-intake-passes-git-and-its-tests-only-the-environment-they-need.md) skill-intake passes git and its tests only the environment they need

@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use horch_core::roster::Roster;
 use horch_core::skills::SkillCatalog;
-use horch_core::taskledger::map;
+use horch_core::taskledger::contention::god_files::GodFileJudgement;
+use horch_core::taskledger::contention::grouping::{WorktreeGroupJudgement, WorktreeOverride};
+use horch_core::taskledger::map::{self, own};
 
 fn template() -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates/ticket-writer.md");
@@ -90,6 +92,8 @@ fn trf_02_template_example_map_parses_with_the_ticket() {
         None,
     )
     .unwrap();
+    let (_, problems) = map::check(&map_path, dir.path(), &selector).unwrap();
+    assert!(problems.is_empty(), "{problems:?}");
     let parsed = map::read(&map_path, dir.path(), &selector).expect("the example MAP parses");
     assert!(parsed
         .spec_ref
@@ -110,5 +114,110 @@ fn trf_02_template_example_map_parses_with_the_ticket() {
     assert!(
         parsed.items.iter().any(|i| !i.task.blocked_by.is_empty()),
         "the example MAP shows no blocking edge"
+    );
+}
+
+fn c1_contract() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs/ticket-format.md");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
+}
+
+#[test]
+fn trf_02_template_break_down_ticket_follows_the_own_and_worktree_rules() {
+    let ticket = fenced_after(&template(), "== Example break-down ticket ==");
+    let dir = tempfile::tempdir().unwrap();
+    let problems = own::validate_item_own_breaks_down_and_worktree(&ticket, dir.path());
+    assert!(problems.is_empty(), "{problems:?}");
+
+    let facts = map::ticket_facts(&ticket);
+    assert_eq!(facts.breaks_down.len(), 1);
+    assert!(facts.own.contains(&facts.breaks_down[0]));
+    assert!(
+        facts.own.iter().any(|path| path.ends_with('/')),
+        "the example shows no folder with a reason"
+    );
+    assert_eq!(facts.worktree_override, Some(WorktreeOverride::Isolated));
+}
+
+#[test]
+fn trf_02_template_judgements_are_read_by_add_map() {
+    let text = template();
+    let sections = fenced_after(&text, "== Example judgements ==");
+    let broken_down =
+        map::ticket_facts(&fenced_after(&text, "== Example break-down ticket ==")).breaks_down;
+
+    let god_files = own::parse_god_file_judgements(&sections);
+    assert!(
+        matches!(
+            god_files.get(&broken_down[0]),
+            Some(GodFileJudgement::BreakDown { by_keys, .. }) if by_keys == &["01"]
+        ),
+        "{god_files:?}"
+    );
+    assert!(
+        god_files
+            .values()
+            .any(|j| matches!(j, GodFileJudgement::Leave { .. })),
+        "{god_files:?}"
+    );
+
+    let groups = own::parse_worktree_group_judgements(&sections);
+    assert!(
+        groups
+            .values()
+            .any(|j| matches!(j, WorktreeGroupJudgement::Group { keys, .. } if keys.len() >= 2)),
+        "{groups:?}"
+    );
+    assert!(
+        groups
+            .values()
+            .any(|j| matches!(j, WorktreeGroupJudgement::Isolated { .. })),
+        "{groups:?}"
+    );
+}
+
+#[test]
+fn trf_02_template_and_contract_c1_show_the_same_examples() {
+    for (in_template, in_contract) in [
+        ("== Example ticket ==", "### 1.3 Example ticket"),
+        (
+            "== Example break-down ticket ==",
+            "### 1.4 Example break-down ticket",
+        ),
+        ("== Example MAP.md ==", "### 2.1 Example map"),
+        ("== Example judgements ==", "### 2.3 Example judgements"),
+    ] {
+        assert_eq!(
+            fenced_after(&template(), in_template),
+            fenced_after(&c1_contract(), in_contract),
+            "{in_template}"
+        );
+    }
+}
+
+#[test]
+fn trf_02_template_names_every_ticket_field_in_the_c1_order() {
+    let text = template();
+    let start = text.find("== Ticket file contract ==").unwrap();
+    let end = text.find("== Example ticket ==").unwrap();
+    let fields: Vec<&str> = text[start..end]
+        .lines()
+        .filter_map(|line| line.strip_prefix("- **")?.split_once(":**"))
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            "Persona",
+            "Kind",
+            "Category",
+            "Review",
+            "Check",
+            "Skills",
+            "Own",
+            "Breaks down",
+            "Worktree",
+            "Do not touch",
+        ]
     );
 }

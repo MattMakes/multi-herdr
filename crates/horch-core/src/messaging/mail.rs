@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::messaging::{file_safe, private};
+use crate::taskledger::model::EventKind;
 
 const ACK_RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
@@ -607,6 +608,21 @@ fn question_lines(original: &str, from: &str) -> String {
 
 const QUESTION_WORDS: [&str; 2] = ["QUESTION", "BLOCKED"];
 
+pub fn event_kind(from: &str, text: &str) -> EventKind {
+    let asked = question_lines(text, from);
+    if from == HORCH && closing_actions(&asked).is_empty() {
+        return EventKind::Note;
+    }
+    let tag = format!("[{from}]");
+    let first = asked.lines().next().unwrap_or_default().trim_start();
+    let first = first.strip_prefix(&tag).unwrap_or(first).trim_start();
+    match QUESTION_WORDS.map(|word| tagged(first, word).is_some()) {
+        [true, _] => EventKind::Question,
+        [_, true] => EventKind::Blocked,
+        _ => EventKind::Note,
+    }
+}
+
 fn tagged<'a>(words: &'a str, keyword: &str) -> Option<(Option<&'a str>, &'a str)> {
     let rest = words.strip_prefix(keyword)?;
     if let Some(after) = rest.strip_prefix(':') {
@@ -1123,6 +1139,24 @@ mod tests {
         let id = question(&mail, "worker", "QUESTION: which?");
         mail.enqueue("worker", "NOTE: still here").unwrap();
         assert_eq!(open_ids(&mail), vec![id]);
+    }
+
+    #[test]
+    fn a_message_has_the_event_kind_of_its_first_question_line() {
+        for (from, text, kind) in [
+            ("opus-1", "NOTE: done", EventKind::Note),
+            ("opus-1", "[opus-1] QUESTION: a?", EventKind::Question),
+            ("opus-1", "NOTE: x\nBLOCKED T-3: no key", EventKind::Blocked),
+            ("opus-1", "Your QUESTION: is old", EventKind::Note),
+            ("horch", "QUESTION: is it late?", EventKind::Note),
+            (
+                "horch",
+                "[horch] QUESTION: run horch ledger requeue T-1?",
+                EventKind::Question,
+            ),
+        ] {
+            assert_eq!(event_kind(from, text), kind, "{from}: {text}");
+        }
     }
 
     #[test]

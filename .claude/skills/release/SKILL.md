@@ -1,6 +1,6 @@
 ---
 name: release
-description: Use when the operator types /release, or asks to ship, publish or check a new version of multi-herdr so friends get it through `horch self-update`. Releases are automatic on merge to main; this skill gets a release out (merges a PR with a changelog line, or re-runs auto-release), follows the auto-release and release workflows, fixes forward on failure, and verifies the published assets. For opening a PR, use /push-pr.
+description: Use when the operator types /release, or asks to ship, publish or check a new version of multi-herdr so friends get it through `horch self-update`. Releases are automatic on merge to main; this skill gets a release out (merges a PR with a changelog fragment, or re-runs auto-release), follows the auto-release and release workflows, fixes forward on failure, and verifies the published assets. For opening a PR, use /push-pr.
 ---
 
 # /release - follow and verify an automatic release
@@ -8,12 +8,13 @@ description: Use when the operator types /release, or asks to ship, publish or c
 Releases need no hand steps. On every push to `main`,
 `.github/workflows/auto-release.yml`:
 
-1. Does nothing when `CHANGELOG.md` has no entries under `## Unreleased`.
+1. Does nothing when `changelog.d/` holds no fragment file besides `README.md`.
 2. Picks the bump: patch, or minor/major when a PR merged since the last tag
    has the label `release:minor` or `release:major`.
 3. Runs `scripts/release-prepare.sh`: bumps `[workspace.package] version` in
-   `Cargo.toml` and `Cargo.lock`, and renames `## Unreleased` to
-   `## vX.Y.Z - YYYY-MM-DD` under a new empty `## Unreleased`.
+   `Cargo.toml` and `Cargo.lock`, joins the
+   `changelog.d/` fragments under `## vX.Y.Z - YYYY-MM-DD` in `CHANGELOG.md`
+   below the empty `## Unreleased`, and deletes the fragments.
 4. Commits `Release vX.Y.Z` to `main` as github-actions[bot], tags it with
    annotated `vX.Y.Z`, and pushes both in one atomic push.
 5. Calls `.github/workflows/release.yml`, which builds 5 targets and publishes
@@ -29,15 +30,15 @@ This skill is for an operator session opened in this repository.
 
 ## 1. Get a release started
 
-- **An open PR with a changelog line:** check CI is green
+- **An open PR with a changelog fragment:** check CI is green
   (`gh pr checks <n>`), set the bump label if it should not be a patch, and
   ask the operator once: "Merge and publish? Every horch on your and your
   friends' machines will offer it." On yes,
   `gh pr merge <n> --squash --delete-branch`.
 - **Entries already on `main` but no release** (an earlier run failed before
   tagging): `gh workflow run auto-release.yml --ref main`.
-- **Nothing under `## Unreleased` on `main`:** there is nothing to release.
-  Say so; a change reaches users through `/push-pr` plus a changelog line.
+- **No fragment in `changelog.d/` on `main`:** there is nothing to release.
+  Say so; a change reaches users through `/push-pr` plus a fragment.
 
 ## 2. Follow the workflows
 
@@ -56,14 +57,14 @@ Read `gh run view <id> --log-failed` and report.
 
 - **Before the tag was pushed** (the `prepare` job failed): nothing reached
   users. Fix the cause on a branch through `/push-pr`. Merging it re-runs
-  auto-release, which still sees the Unreleased entries.
+  auto-release, which still sees the fragments.
 - **After the tag** (the `release` job failed): re-run the failed jobs
   (`gh run rerun <id> --failed`) for a flaky runner. For a broken workflow,
   merge a fix to `release.yml`, then rebuild the same tag with
   `gh workflow run release.yml -f tag=vX.Y.Z`. A publish that failed
   mid-upload leaves a draft release; a re-run deletes the draft (never the
   tag) and publishes again. A bug in horch's own code is a new release: a
-  fix PR with a changelog line.
+  fix PR with a fragment.
 
 ## 4. Verify what was published
 

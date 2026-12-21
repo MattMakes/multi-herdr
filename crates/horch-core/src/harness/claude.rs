@@ -17,7 +17,7 @@ use crate::roster::{expand_home, operator_enabled_plugins, operator_status_line}
 use crate::roster::{HarnessDefault, HorchAccess, Teammate};
 use crate::runtime::RuntimeContext;
 use crate::skills::Bundle;
-use crate::vcs::outside_root;
+use crate::vcs::outside_root::{self, PaneRoots};
 
 pub(crate) const SKILLS_PLUGIN: &str = "horch";
 
@@ -848,25 +848,35 @@ fn overlay_broker_root(
     if let Some(root) = socket.parent() {
         changed |= deny_writes(root, settings)?;
     }
-    changed |= deny_other_roots(&own, settings)?;
-    let own = own.to_string_lossy().into_owned();
-    changed |= add_entries(
-        settings,
-        [
-            (FS, "allowWrite", own.clone()),
-            (PERMS, "additionalDirectories", own),
-        ],
-    )?;
+    let roots = PaneRoots {
+        own,
+        group: env.group_worktrees.clone(),
+    };
+    changed |= deny_other_roots(&roots, settings)?;
+    for root in roots.folders() {
+        let root = root.to_string_lossy().into_owned();
+        changed |= add_entries(
+            settings,
+            [
+                (FS, "allowWrite", root.clone()),
+                (PERMS, "additionalDirectories", root),
+            ],
+        )?;
+    }
     Ok(changed)
 }
 
-fn deny_other_roots(own: &Path, settings: &mut serde_json::Map<String, Value>) -> Result<bool> {
-    let (Some(top), Some(key)) = (own.parent(), own.file_name().and_then(|key| key.to_str()))
-    else {
-        bail!("{} is not a worktree root", own.display());
+fn deny_other_roots(
+    roots: &PaneRoots,
+    settings: &mut serde_json::Map<String, Value>,
+) -> Result<bool> {
+    let folders = roots.folders();
+    let keys: Option<Vec<&str>> = folders.iter().map(|f| f.file_name()?.to_str()).collect();
+    let (Some(top), Some(keys)) = (roots.own.parent(), keys) else {
+        bail!("{} is not a worktree root", roots.own.display());
     };
     let mut changed = false;
-    for other in outside_root::other_keys(key) {
+    for other in outside_root::other_keys(&keys) {
         let rule = format!("Edit(/{}/{other}/**)", top.display());
         changed |= add_entries(settings, [(PERMS, "deny", rule)])?;
     }
@@ -1712,7 +1722,7 @@ mod tests {
         let rules = ["Edit", "Write"]
             .iter()
             .flat_map(|tool| closed.map(|dir| format!("{tool}(/{dir}/**)")));
-        let others = outside_root::other_keys(root.file_name().unwrap().to_str().unwrap());
+        let others = outside_root::other_keys(&[root.file_name().unwrap().to_str().unwrap()]);
         let others = others
             .iter()
             .map(|key| format!("Edit(//state/horch-worktrees/{key}/**)"));
@@ -1761,6 +1771,46 @@ mod tests {
                 assert_broker_settings(&plain, &with, &repo);
             }
         }
+    }
+
+    #[test]
+    fn a_broker_pane_of_a_group_member_opens_the_root_of_that_group_and_no_other() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [env, _] = sandbox_envs(tmp.path());
+        if !host_can_sandbox(&env) {
+            return;
+        }
+        let own = broker::worktree_root(Path::new(BROKER)).unwrap();
+        let group = outside_root::of_group(Path::new("/state/horch"), "run", "pair").unwrap();
+        let mut env = env;
+        env.group_worktrees = Some(group.clone());
+        let t = sandboxed(json!({}));
+
+        let settings = broker_settings(&env, &t, tmp.path(), Some(BROKER));
+
+        let listed = |section: &Value, root: &Path| {
+            let root = json!(root.to_string_lossy());
+            section.as_array().unwrap().contains(&root)
+        };
+        for root in [&own, &group] {
+            assert!(listed(
+                &settings["sandbox"]["filesystem"]["allowWrite"],
+                root
+            ));
+            assert!(listed(
+                &settings["permissions"]["additionalDirectories"],
+                root
+            ));
+        }
+        let keys = [&own, &group].map(|root| root.file_name().unwrap().to_str().unwrap());
+        let mut expected: Vec<String> = outside_root::other_keys(&keys)
+            .iter()
+            .map(|key| format!("Edit(//state/horch-worktrees/{key}/**)"))
+            .collect();
+        expected.sort();
+        let mut rules = sorted(&settings["permissions"]["deny"]);
+        rules.retain(|rule| rule.contains("horch-worktrees"));
+        assert_eq!(rules, expected);
     }
 
     #[test]

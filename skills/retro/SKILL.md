@@ -10,30 +10,52 @@ better. You propose changes to the environment the agents work in: checks,
 standards, briefings, skills and teammate files. You do not propose changes to
 the product code of the run.
 
-You write 1 file. You change nothing else and you open no issue. You use `gh`
-only to read: `gh issue list` and `gh issue view`, never a command that
-creates, edits or comments.
+You write only into `ai_docs/reflections/<slug>/`: `retro.md`, `lessons.json`,
+`judgements.json` and the candidate files. You may also write into the rule
+store, only through `horch rules` commands. You change no file of the
+repository and you open no issue. You use `gh` only to read: `gh issue list`
+and `gh issue view`, never a command that creates, edits or comments.
 
 ## 1. Collect the evidence
 
 Your ticket names the run. Keep 2 kinds of evidence apart, because the first
 kind does not depend on what an agent remembered.
 
-**Recorded by the ledger.** Read these with the run's slug:
+**Recorded by the ledger.** Read the run board with the run's slug. It
+holds the same numbers as the Runs view of the telemetry page:
 
-- `horch ledger status --run <slug>`: each task, its attempts and its state.
-- `horch ledger events --run <slug>`: the history of the run, oldest first.
-- `horch ledger show T-<n> --run <slug>`: 1 task, with its notes and steps.
+- `horch ledger facts --run <slug> --json`: the whole board of the run,
+  with its Triage verdict and its `went_well` facts.
+- `horch ledger facts --run <slug> --scope project --json`: the Plan
+  verdict across the runs of the project, with its hotspots and chains.
+- `horch ledger facts --run <slug> --task T-<n> --json`: the full trail of
+  1 task.
 
 Look for: a task with more than 1 attempt, a requeue, a handoff, a held or
 parked task and its reason, a failed check, a review finding `F<n>` and how
 it was answered or waived, a worker that was replaced.
 
-When `horch ledger status --run <slug>` reports no such run, check the slug
-against `horch ledger run list` (every run of the project). If no run matches, write no file:
-report the slug and the runs you found, and stop. When the run exists but has
-no task and no event, write the file with only the header and `Not enough
-evidence`, and report that the run has no recorded evidence.
+Run `horch telemetry url` to get the base address of the board. Each Run
+Board URL starts with it: `<base_url>?view=runs&run=<slug>&...`.
+
+When the board cannot load the run:
+
+- **Unknown slug.** Check the slug against `horch ledger run list --json`.
+  If no run matches, write no file: report the slug and the runs you found,
+  and stop.
+- **Empty run.** The run has no task and no event: write the file with only
+  the header and `Not enough evidence`, and report that the run has no
+  recorded evidence.
+- **`horch ledger facts` fails on a run that exists.** Write its exact error
+  under `Not found:` and `Not enough evidence`. Read `horch ledger status
+  --run <slug>` and `horch ledger events --run <slug>` instead. Tag each
+  finding from them `fallback: board unavailable`, and write no deep-dive
+  URL for it. When the ledger itself cannot be read, report `BLOCKED:` with
+  the error and stop.
+- **Telemetry server offline.** `horch telemetry url` exits 1. Go on with
+  `horch ledger facts --run <slug> --json`: it does not need the server.
+  Write each Run Board URL relative, starting with `?view=runs&`, and say in
+  the header that the server was not running.
 
 **Reported by agents.** Read what exists. Each of these can be absent:
 
@@ -46,6 +68,23 @@ evidence`, and report that the run has no recorded evidence.
 
 A closed run keeps its ledger records. Its plan folder is local scratch and
 can be gone: say which files you did not find, and go on.
+
+## Language rules
+
+Every retro tests each language rule that matched the code of the run. The
+check of your ticket fails until the verdicts are applied. Read
+[references/language-rules.md](references/language-rules.md)
+(`horch skills read retro references/language-rules.md`) and do its 6 steps
+in order: list the rules and the changed files, analyse the changed code,
+judge, apply, propose, record.
+
+### Works, or not needed
+
+A rule that is always given to workers cannot show whether it is still needed.
+So horch archives a rule after 5 clean runs and stops giving it to workers.
+When the pattern comes back, horch restores the rule. When 5 more runs stay
+clean, the retro proposes to remove it. A lane that could not run gives no
+evidence. Never write "clean" for a rule that no analyser checked.
 
 ## 2. Find the causes
 
@@ -112,18 +151,23 @@ Write `ai_docs/reflections/<slug>/retro.md`:
 # Retro: <slug>
 
 Run: <title or purpose>. <start> to <end>. <n> tasks, <n> attempts.
+Board: <base_url>?view=runs&run=<slug>&mode=triage&board=verdict
 Not found: <evidence files that were absent, or "nothing">.
 
 ## Findings
 
 ### 1. <one-line title> (<blocker | major | minor>)
-Evidence, ledger: <task ids, events, review findings>
+Evidence, ledger: <task ids, events, review findings>, <Run Board URL>
 Evidence, reported: <notes, summaries, files>
 Cause: <what was missing>
 Proposal (<check | standard | teammate | ticket | pointer | deletion |
 friction issue>):
 <what to change, and where>. Effort: <easy | medium | hard>. <Hard | Easy>
 to reverse.
+
+## Language rules
+- <rule id>: <verdict> [<test id>] <evidence in 1 phrase>
+<the output of horch rules pending --run <slug>>
 
 ## What went well
 - <a practice to keep, with its evidence>
@@ -136,8 +180,18 @@ Rules for the file:
 
 - Order the findings by severity: `blocker` stopped the work, `major` cost
   real time, `minor` is a papercut.
-- Each finding names its evidence. A finding with no ledger evidence says
-  "Evidence, ledger: none".
+- When no language rule exists and the run changed no code, the block
+  `## Language rules` is the 1 line `Language rules: none`.
+- The `Board:` line gives the Triage verdict URL of the run.
+- Each finding names its evidence. Its `Evidence, ledger:` line cites at
+  least 1 Run Board URL: `dive=task:T-<n>`, `dive=file:<encoded-path>`,
+  `dive=chain:<id>`, or the Triage verdict. A finding with no ledger
+  evidence says "Evidence, ledger: none". A finding tagged `fallback: board
+  unavailable` cites no URL.
+- `What went well` comes from the `went_well` facts of the Triage verdict.
+- Before you order the findings, read the Plan verdict (`--scope
+  project`). In 1 severity, put first a finding whose cause recurs across
+  the runs of the project, and say so in its `Cause:` line.
 - 1 proposal per finding. When 2 findings share a proposal, say so in the
   second one.
 - No secret and no private data in the file.

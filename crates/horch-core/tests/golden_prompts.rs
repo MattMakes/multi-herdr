@@ -259,7 +259,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                code_standard_task_skills_block(state_root_handoff_worker_block(skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                run_facts_blocks(code_standard_task_skills_block(state_root_handoff_worker_block(skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}{skills_path}"))
                     .replace(
                         lifecycle_end,
@@ -269,7 +269,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))))), name),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))))), name), RUN_FACTS_WORKER),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -679,13 +679,20 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
             &format!("{USAGE_LIMITS}{ORCHESTRATOR_CONTEXT_WATCH}{CONTEXT}"),
         )
         .replace(OLD_BLOCKED_WAIT, NEW_BLOCKED_WAIT);
+    let expected = run_board_retro_orchestrator_block(review_page_run_controls_orchestrator_block(
+        state_root_handoff_orchestrator_block(teammates_search_orchestrator_block(
+            grill_retro_orchestrator_blocks(telemetry_ui_orchestrator_block(heartbeat_blocks(
+                fleet18_orchestrator_blocks(expected),
+            ))),
+        )),
+    ));
     assert_eq!(
-        review_page_run_controls_orchestrator_block(state_root_handoff_orchestrator_block(
-            teammates_search_orchestrator_block(grill_retro_orchestrator_blocks(
-                telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(
-                    expected
-                )))
-            ))
+        language_rules_retro_orchestrator_block(run_facts_blocks(
+            run_facts_blocks(
+                writer_models_from_the_roster_block(expected, &r),
+                RUN_FACTS_ORCHESTRATOR
+            ),
+            PARALLEL_MAP_ORCHESTRATOR
         )),
         got,
         "the orchestrator briefing changed outside the named sanctioned blocks"
@@ -2253,9 +2260,8 @@ fn the_report_worker_briefing_matches_its_golden() {
         "Read brief ~/.local/state/skill-intake/clean/x/brief.md",
         &SessionMode::Fresh(None),
         &prompts::PromptContext {
-            project_facts: "(No project facts recorded.)",
             host: "test-host",
-            handoff: prompts::HANDOFF_ENV_TEXT,
+            ..prompts::PromptContext::default()
         },
     )
     .unwrap();
@@ -2275,8 +2281,8 @@ about git writes and worktrees.
   relative to the root of your worktree. No git hook runs.
 - Worktrees: only horch ledger worktree new and horch ledger worktree drop.
   horch ledger worktree scratch and horch worktree new do not work.
-- horch ledger worktree new prints the path. It is outside the project, in the
-  only worktree folder that this pane can write. If the claim gives you a
+- horch ledger worktree new prints the path. It is outside the project, in a
+  worktree folder that this pane can write. If the claim gives you a
   worktree of an earlier attempt, also run horch ledger worktree new <name>:
   it moves that worktree into the folder. Work in the path that it prints.
 - Land: only horch ledger finish. It rebases your branch, runs your check,
@@ -2447,6 +2453,74 @@ const FRICTION_RULE: &str = r###"- When you hit durable friction, record it at o
   note. Put no secret in a note.
 "###;
 
+const RUN_BOARD_RETRO_OLD_STEPS: &str = r###"A closed run keeps its ledger records, so a retro of a closed run works.
+1. Write ai_docs/plans/<slug>/retro-brief.md: "Load the retro skill. Do a
+   retro of the run <slug>. Write ai_docs/reflections/<slug>/retro.md."
+   Queue it for staff-engineer with --check none, and run the spawn line.
+2. On DONE:, show the operator each finding with its proposal, 1 time.
+3. For each proposal the operator approves:
+"###;
+const RUN_BOARD_RETRO_NEW_STEPS: &str = r###"A closed run keeps its ledger records, so a retro of a closed run works.
+The operator and the retro worker read the same run board: its Triage mode
+on the telemetry page, and horch ledger facts.
+1. Run horch telemetry url. When it prints the base address, give the
+   operator the Triage verdict of the run:
+   <base_url>?view=runs&run=<slug>&mode=triage&board=verdict
+   When it exits 1, the telemetry server is not running: tell the operator.
+   When the operator asks to open the board, run horch telemetry open --run
+   <slug> --mode triage.
+2. Write ai_docs/plans/<slug>/retro-brief.md: "Load the retro skill. Do a
+   retro of the run <slug>. Read the ledger evidence from horch ledger
+   facts --run <slug> --json. Cite a Run Board URL in every finding. Write
+   ai_docs/reflections/<slug>/retro.md." Queue it for staff-engineer with
+   --check none, and run the spawn line.
+3. To answer a question of the operator about progress or time to land,
+   run horch ledger facts --run <slug>. It prints the numbers of the board.
+4. On DONE:, show the operator each finding with its proposal, 1 time.
+5. For each proposal the operator approves:
+"###;
+const RUN_BOARD_RETRO_OLD_RECORD: &str =
+    "4. Record each approved and each declined proposal in decisions.md.\n";
+const RUN_BOARD_RETRO_NEW_RECORD: &str =
+    "6. Record each approved and each declined proposal in decisions.md.\n";
+
+fn run_board_retro_orchestrator_block(expected: String) -> String {
+    let expected = replace_sanctioned(
+        expected,
+        RUN_BOARD_RETRO_OLD_STEPS,
+        RUN_BOARD_RETRO_NEW_STEPS,
+    );
+    replace_sanctioned(
+        expected,
+        RUN_BOARD_RETRO_OLD_RECORD,
+        RUN_BOARD_RETRO_NEW_RECORD,
+    )
+}
+
+#[test]
+fn the_operator_and_the_retro_read_the_same_run_board() {
+    let skill = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/retro/SKILL.md"),
+    )
+    .unwrap();
+    for cited in [
+        "horch ledger facts --run <slug> --json",
+        "Board: <base_url>?view=runs&run=<slug>&mode=triage&board=verdict",
+        "Evidence, ledger: <task ids, events, review findings>, <Run Board URL>",
+        "`dive=task:T-<n>`",
+        "`fallback: board unavailable`",
+    ] {
+        assert!(
+            skill.contains(cited),
+            "the retro skill must cite the run board the operator reads: {cited}"
+        );
+    }
+    assert!(
+        !skill.contains("horch ledger show T-<n> --run <slug>"),
+        "the retro skill reads the board, not ad-hoc ledger calls"
+    );
+}
+
 fn replace_sanctioned(expected: String, old: &str, new: &str) -> String {
     assert_eq!(
         expected.matches(old).count(),
@@ -2461,6 +2535,59 @@ fn grill_retro_orchestrator_blocks(expected: String) -> String {
     let expected = replace_sanctioned(expected, GRILL_CORE_LOOP, &start);
     let expected = replace_sanctioned(expected, GRILL_OLD_IDEA, GRILL_NEW_IDEA);
     replace_sanctioned(expected, GRILL_OLD_CLOSE, GRILL_NEW_CLOSE)
+}
+
+const LANGUAGE_RULES_RETRO_REASON: &str =
+    "the retro tests each language rule (design ai_docs/plans/humanize-code/rules, addendum 1)";
+const LANGUAGE_RULES_RETRO_OLD_CHECK: &str = "\
+   ai_docs/reflections/<slug>/retro.md.\" Queue it for staff-engineer with
+   --check none.
+";
+const LANGUAGE_RULES_RETRO_NEW_CHECK: &str = "\
+   ai_docs/reflections/<slug>/retro.md.\" Queue it for staff-engineer with
+   --check \"horch rules evaluate --run <slug> --check\". The check passes at
+   once when no language rule exists.
+";
+const LANGUAGE_RULES_RETRO_OLD_DONE: &str = "\
+4. On DONE:, show the operator each finding with its proposal, 1 time.
+5. For each proposal the operator approves:
+";
+const LANGUAGE_RULES_RETRO_NEW_DONE: &str = "\
+4. On DONE:, show the operator each finding with its proposal, 1 time.
+   After the findings, show the output of horch rules pending --run <slug>
+   as 1 list, 1 time.
+   A rule that is always given to workers cannot show whether it is still
+   needed. So horch archives a rule after 5 clean runs and stops giving it
+   to workers. When the pattern comes back, horch restores the rule. When 5
+   more runs stay clean, the retro proposes to remove it.
+5. For each language rule in that list:
+   - a proposal the operator approves: ask \"the rule store, an AGENTS.md, or
+     both\". For the rule store, run horch rules approve <id>. For an
+     AGENTS.md, queue 1 ledger task that runs lessons.py merge of the skill
+     humanize-code on ai_docs/reflections/<slug>/lessons.json for the
+     approved ids, because an AGENTS.md is a tracked file;
+   - a proposal the operator declines: run horch rules decline <id>;
+   - a verdict the operator approves: run horch rules archive <id>,
+     horch rules restore <id> or horch rules remove <id>.
+   For each other proposal the operator approves:
+";
+
+fn language_rules_retro_orchestrator_block(expected: String) -> String {
+    run_facts_blocks(
+        expected,
+        &[
+            (
+                LANGUAGE_RULES_RETRO_REASON,
+                LANGUAGE_RULES_RETRO_OLD_CHECK,
+                LANGUAGE_RULES_RETRO_NEW_CHECK,
+            ),
+            (
+                LANGUAGE_RULES_RETRO_REASON,
+                LANGUAGE_RULES_RETRO_OLD_DONE,
+                LANGUAGE_RULES_RETRO_NEW_DONE,
+            ),
+        ],
+    )
 }
 
 const SKILLS_READ_LINE: &str =
@@ -2530,6 +2657,23 @@ fn teammates_search_orchestrator_block(expected: String) -> String {
     replace_sanctioned(expected, ROUTE_LINE, &with_search)
 }
 
+const HAND_WRITTEN_WRITER_MODEL: &str =
+    "Both writers run on Gemini 4 Argon (the google pool) and fall back to opus
+when that pool cannot serve them. horch spawn does the fallback; a
+SUBSTITUTED: line tells you it happened. If an Argon pane reports a quota or
+";
+
+fn writer_models_from_the_roster_block(expected: String, r: &Roster) -> String {
+    let rendered = format!(
+        "{}\n{}\nhorch spawn runs a writer on its fallback when its pool cannot serve it; a
+SUBSTITUTED: line tells you it happened. If a writer pane reports a quota or
+",
+        r.runs_on("spec-writer"),
+        r.runs_on("ticket-writer")
+    );
+    replace_sanctioned(expected, HAND_WRITTEN_WRITER_MODEL, &rendered)
+}
+
 #[test]
 fn mut_79_the_orchestrator_briefing_holds_the_start_together_rules() {
     let r = roster();
@@ -2572,4 +2716,328 @@ fn the_codex_orchestrator_may_run_teammates_search_and_a_worker_may_not() {
             .any(|rule| rule.pattern.contains("\"teammates\"")),
         "a worker gets no teammates rule"
     );
+}
+
+const RUN_FACTS_ORCHESTRATOR: &[(&str, &str, &str)] = &[
+    (
+        "long content pasted into a message has no file that outlives the message",
+        r###"- Put a warning before the action it applies to.
+"###,
+        r###"- Put a warning before the action it applies to.
+- Put content longer than 1 line in a file: findings, a report, a table, a
+  contract or a rule of several lines. Write the file under
+  ai_docs/plans/<slug>/ in the main checkout, or commit it when git tracks
+  it. The message names the path.
+"###,
+    ),
+    (
+        "a decision made while the operator is present was left only in the transcript",
+        r###"Record each operator decision, its reason, and rejected options when decided.
+"###,
+        r###"Record every operator decision there at once, also when the operator is
+present: the decision, its reason, the date and the rejected options.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"the work down, then spawn exactly the workers each piece needs and shut them
+down as they finish. Never spawn a worker before you know what it is for.
+"###,
+        r###"the work down and queue it as tasks. When a task can start, horch spawns its
+worker. Never queue a task before you know what it is for.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"  solo-<title>. Run the horch spawn line that horch ledger task prints.
+"###,
+        r###"  solo-<title>. Run the horch spawn line that horch ledger task prints only
+  while automatic spawning is paused.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"- horch ledger plan-workers - then spawn exactly that many workers of each
+  persona: horch spawn <persona>. Each worker claims its task.
+"###,
+        r###"- When a task can start, horch spawns its worker within the limits for load,
+  pool pace and usage. The worker claims its task. Do not spawn for a task
+  that can start. Your work is questions, failures, fallbacks, run controls
+  and operator decisions.
+- While automatic spawning is paused, run horch ledger plan-workers. Then
+  spawn exactly that many workers of each persona: horch spawn <persona>.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"- A worker that died is replaced with: horch spawn <persona> --replaces
+  <worker>. Its replacement gets the earlier transcript and worktree.
+"###,
+        r###"- When a worker dies and its task can start again, horch spawns the next
+  worker. While automatic spawning is paused, run horch spawn <persona>
+  --replaces <worker>. The next worker gets the earlier transcript and
+  worktree.
+"###,
+    ),
+    (
+        "while the run is not paused, horch sends no wake for a startable task",
+        r###"  worker stalls or dies, when tasks can start, when reviews are in, and
+  when the run is settled. Do not poll.
+"###,
+        r###"  worker stalls or dies, when a task gets no worker and needs your decision,
+  when reviews are in, and when the run is settled. Do not poll.
+"###,
+    ),
+    (
+        "a startable task in the heartbeat has a recorded reason why it gets no worker",
+        r###"  - startable T-<n>: run horch ledger plan-workers and spawn what it names.
+"###,
+        r###"  - startable T-<n>: run horch ledger auto-spawn status. It names the reason.
+    Wait for a load, pace or usage limit to clear. Do not spawn past it. When
+    spawning is paused, resume it, or spawn what horch ledger plan-workers
+    names.
+"###,
+    ),
+    (
+        "a fallback is a decision that automatic spawning leaves to the orchestrator",
+        r###"- horch ledger fallback T-<n> "<reason>" - let the fallback persona claim.
+"###,
+        r###"- horch ledger fallback T-<n> "<reason>" - let the fallback persona claim.
+  Decide it when a [horch] NOTE: line says that the pools of the persona are
+  exhausted.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"   ai_docs/reflections/<slug>/retro.md." Queue it for staff-engineer with
+   --check none, and run the spawn line.
+"###,
+        r###"   ai_docs/reflections/<slug>/retro.md." Queue it for staff-engineer with
+   --check none.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"5. Spawn every worker that plan-workers names at once. Do not spawn 1 at a
+   time.
+"###,
+        r###"5. End your turn. When a task can start, horch spawns its worker.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"8. Stop spawning when the remaining work does not justify another worker.
+"###,
+        r###"8. Stop queueing when the remaining work does not justify another task.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"   --persona spec-writer --file ai_docs/plans/<slug>/brief.md --check none.
+   Then run the spawn line it prints.
+"###,
+        r###"   --persona spec-writer --file ai_docs/plans/<slug>/brief.md --check none.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"   tickets <slug>" --persona ticket-writer --file <that brief> --check
+   none, and run the spawn line it prints.
+"###,
+        r###"   tickets <slug>" --persona ticket-writer --file <that brief> --check
+   none.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"   horch ledger add-map docs/tickets/<slug>/MAP.md. Then run horch ledger
+   plan-workers and spawn what it names. The ledger starts each ticket when
+   its blockers are done, and serializes tickets whose Own paths overlap.
+"###,
+        r###"   horch ledger add-map docs/tickets/<slug>/MAP.md. Then end your turn. A
+   ticket can start when its blockers are done, and horch spawns its worker.
+   The ledger serializes tickets whose Own paths overlap.
+"###,
+    ),
+    (
+        "the writer brief no longer has a spawn line to run again",
+        r###"sign-in error, run horch quota --refresh, then run the same spawn line again.
+"###,
+        r###"sign-in error, run horch quota --refresh. Then run horch ledger hold T-<n>
+"<reason>" and horch ledger requeue T-<n> "<reason>": a new writer starts.
+"###,
+    ),
+    (
+        "the orchestrator needs 1 run-wide control over automatic spawning",
+        r###"- horch ledger set-check T-<n> "<cmd>"|none --reason "<why>" replaces a
+"###,
+        r###"- horch ledger auto-spawn pause --reason "<why>" stops automatic spawning for
+  the whole run, for example while you re-plan or handle an incident. It
+  changes no task and stops no worker. Start it again with
+  horch ledger auto-spawn resume. horch ledger auto-spawn status shows the
+  pause, and each task that gets no worker with the reason.
+- horch ledger set-check T-<n> "<cmd>"|none --reason "<why>" replaces a
+"###,
+    ),
+    (
+        "horch spawn stays available for a manual override",
+        r###"== Spawning workers ==
+"###,
+        r###"== Spawning workers ==
+Spawn by hand only while automatic spawning is paused, or to resume an old
+session:
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"  get a startable wake. Run the spawn line it names. The next claim prints
+  "PRIOR WORK: read <path> first".
+"###,
+        r###"  get a startable wake. Run the spawn line it names only while automatic
+  spawning is paused. The next claim prints "PRIOR WORK: read <path> first".
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"   again first with its worktree. Run the spawn line of the startable wake.
+"###,
+        r###"   again first with its worktree. Run the spawn line of the startable wake
+   only while automatic spawning is paused.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"  and the grid. If you need more hands, spawn another worker.
+"###,
+        r###"  and the grid. If you need more hands, queue another task.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"closes its pane. Start a new worker for each task. A worker that continues
+earlier work gets that knowledge from its ticket or from a handoff file.
+"###,
+        r###"closes its pane. Each task gets a new worker. A worker that continues
+earlier work gets that knowledge from its ticket or from a handoff file.
+"###,
+    ),
+    (
+        "horch spawns the workers of startable tasks, so a spawn by the orchestrator is a duplicate",
+        r###"Run horch quota before you spawn a batch of workers. It"###,
+        r###"Run horch quota before you queue a batch of tasks. It"###,
+    ),
+];
+
+const PARALLEL_MAP_ORCHESTRATOR: &[(&str, &str, &str)] = &[
+    (
+        "parallel-map: a god file is a judgement, and nobody read its evidence before the map was queued",
+        r###"  and line, and queues nothing. Fix every problem before you queue.
+"###,
+        r###"  and line, and queues nothing. Fix every problem before you queue.
+  It also prints "God-file evidence" and "Worktree groups", each entry with
+  the judgement that the ticket-writer wrote in MAP.md. Entries with no
+  judgement come first. A god file is a judgement: it never refuses a map.
+  Before you queue, read both lists. Decide each unjudged entry with the
+  operator, and change a judgement that you do not agree with.
+"###,
+    ),
+    (
+        "parallel-map: tasks with disjoint Own files share 1 worktree, and the orchestrator coordinates the group",
+        r###"  time. Each one lands only with a new commit since its claim.
+"###,
+        r###"  time. Each one lands only with a new commit since its claim.
+- The tasks of a worktree group work in 1 worktree at the same time. Each
+  worker commits only its Own files. The group lands 1 time, when its last
+  member finishes. A finished member stays in landing until then.
+- When a worker of a group asks in a QUESTION: to change a file outside its
+  Own, choose 1: tell the task that owns the file to make the change, or run
+  horch ledger task-own add T-<n> <path> --reason "<why>". It refuses a path
+  that overlaps the Own of another open task.
+- When you cancel the last active member of a group and earlier members are
+  ready, run horch ledger group land <group>. It lands their work.
+"###,
+    ),
+    (
+        "parallel-map: serial chains on 1 god file kept workers idle in 8 past runs",
+        r###"3. Decompose the work into units. Give each unit its own files. Serialize
+   two units that need the same file.
+"###,
+        r###"3. Decompose the work into units. Give each unit its own files. When several
+   units need the same file, judge whether 1 task breaks that file down
+   first. Then the units can share 1 worktree. If not, serialize them.
+"###,
+    ),
+    (
+        "parallel-map: a god file is a judgement, and nobody read its evidence before the map was queued",
+        r###"   ticket-writer task. Resolve the open questions of MAP.md the same way as
+   in step 3.
+"###,
+        r###"   ticket-writer task. Resolve the open questions of MAP.md the same way as
+   in step 3. Review the judgements under ## God files and ## Worktree
+   groups against the evidence that the dry run prints.
+"###,
+    ),
+];
+
+const RUN_FACTS_WORKER: &[(&str, &str, &str)] = &[(
+    "long content pasted into a message has no file that outlives the message",
+    r###"- Put a warning before the action it applies to.
+"###,
+    r###"- Put a warning before the action it applies to.
+- Put content longer than 1 line in a file: findings, a report, a table, a
+  contract or a rule of several lines. Write the file under
+  ai_docs/plans/<slug>/ in the main checkout, or commit it when git tracks
+  it. The message names the path.
+  For a deliverable outside a worktree, run horch ledger done "<summary>"
+  --output <path>. horch records that file on your task.
+"###,
+)];
+
+fn run_facts_blocks(mut expected: String, blocks: &[(&str, &str, &str)]) -> String {
+    for (reason, old, new) in blocks {
+        assert_eq!(expected.matches(old).count(), 1, "{reason}: {old}");
+        expected = expected.replace(old, new);
+    }
+    expected
+}
+
+const AUTO_MERGE_ORCHESTRATOR: &[(&str, &str, &str)] = &[
+    (
+        "an operator who started the fleet with --auto-merge does not have to be present to merge",
+        "1. Open the run PR. You still do not merge it.\n",
+        r###"1. Open the run PR. The operator turned auto-merge on, so you may merge it as
+   step 2 of "Close the run" says. WARNING: a merge to main with a
+   CHANGELOG.md line publishes a release.
+"###,
+    ),
+    (
+        "horch checks the 6 merge conditions, so the orchestrator never judges them",
+        "2. The operator merges the run PR. You do not merge it.\n",
+        r###"2. The operator turned auto-merge on for this fleet. WARNING: a merge to main
+   with a CHANGELOG.md line publishes a release. When the run is settled and
+   horch ledger run gate passes on the PR tip, you may run
+   horch ledger run merge. It checks 6 conditions and merges the run PR only
+   when all 6 hold. When it names a condition that fails, fix the cause and
+   run it again. Never merge the PR in another way. After the merge, run
+   horch ledger run close. When horch ledger run merge says that auto-merge is
+   off for the run, the operator merges the run PR.
+"###,
+    ),
+];
+
+#[test]
+fn an_auto_merge_orchestrator_briefing_changes_only_the_2_merge_steps() {
+    let r = roster();
+    let auto_merge = prompts::PromptContext {
+        auto_merge: true,
+        ..prompts::PromptContext::default()
+    };
+    for (name, default) in orchestrator_briefings() {
+        let t = r.require(name).unwrap();
+        assert_eq!(
+            run_facts_blocks(default, AUTO_MERGE_ORCHESTRATOR),
+            prompts::agent_prompt_with_context(&r, t, "orchestrator", &auto_merge).unwrap(),
+            "{name}"
+        );
+    }
 }

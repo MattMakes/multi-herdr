@@ -1,7 +1,7 @@
 # Ticket format (contract C1)
 
 Producer: the ticket-writer (`teammates/ticket-writer.md`). Consumer: `horch ledger add-map`
-(`crates/horch-core/src/taskledger/map.rs`). Decisions D2, D5, D12 and D14 of
+(`crates/horch-core/src/taskledger/map/`). Decisions D2, D5, D12 and D14 of
 `docs/specs/trace-fixes.md` set this contract. `trf_02_*` tests pin the ticket-writer's examples to
 it.
 
@@ -25,7 +25,9 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 **Review:** none|light|full
 **Check:** `<command>`            (or the word none, meaning "this ticket has no check")
 **Skills:** `<skill-id>`           (optional, 1 to 3 ids)
-**Own:** `<path>`, `<dir/>`        (omit only for report tickets)
+**Own:** `<path>`, `<dir/>` (<reason>)   (omit only for report tickets)
+**Breaks down:** `<path>`          (optional)
+**Worktree:** <group-name>|isolated|shared   (optional)
 **Do not touch:** `<path>`         (optional)
 ```
 
@@ -48,7 +50,30 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 - `Skills`: 1 to 3 skill ids that hold the knowledge of the ticket. Omit the line when no skill
   fits. `add-map` refuses more than 3 ids and an id that is not in the skill catalog
   (`horch skills`).
-- `Own`: repo-relative files and directories the worker may edit. A directory ends with `/`.
+- `Own`: repo-relative files and folders the worker may edit, separated by commas. The task stores
+  only the paths, not the reasons. `add-map`, `add-map --dry-run` and `horch ledger refresh` refuse
+  an entry that breaks 1 of these rules, with the ticket file, the line and the path:
+  - An entry is a file, or a folder that ends with `/` and has a non-empty reason in parentheses on
+    the same line: `` `src/config/` (the new split files) ``.
+  - No path is in `ai_docs/`, which git ignores.
+  - No path is a whole crate, even with a reason: the repository root, a folder that holds crates
+    (`crates/`), a crate root, or the `src/` of a crate. A narrower folder is allowed with a reason.
+
+  In a project with a `changelog.d/` folder, a ticket with an operator-visible change owns its own
+  `changelog.d/<slug>.md` and never `CHANGELOG.md`
+  ([ADR 0239](../adr/0239-release-notes-use-changelog-fragments-joined-at-release.md)).
+- `Breaks down`: the god files that the ticket splits, separated by commas. Each one is a file, not a
+  folder, is not in `ai_docs/`, and is covered by `Own`. The ticket runs alone in its own worktree
+  and lands before the tickets it blocks.
+- `Worktree`: overrides the worktree that `add-map` computes for the ticket
+  ([ADR 0240](../adr/0240-disjoint-tasks-share-a-worktree-with-isolated-index-commits-and-group-close.md)).
+  - `<group-name>` shares 1 worktree with the other tickets of that name. The name has 1 to 40
+    characters from `a-z`, `0-9` and `-`, and does not start with `-`. `add-map` refuses the group
+    when a member has `Breaks down`, `Parallel: no`, `Kind: report` or no `Own`, when the `Own` paths
+    of 2 members overlap, or when the members differ in wave or blockers.
+  - `isolated` gives the ticket its own worktree.
+  - `shared` uses the main checkout, 1 task at a time, for large assets.
+  - Without the line, `add-map` groups the tickets that can share a worktree (section 3.2).
 - `Do not touch`: optional paths the worker must not edit.
 
 ### 1.2 Body
@@ -92,6 +117,24 @@ that many times.
 The Check passes, and a negative value gives an error that names the key.
 ```
 
+### 1.4 Example break-down ticket
+
+The first lines of a ticket that splits a god file:
+
+```markdown
+# 01: Split the config loader into 1 file per section
+
+<!-- horch-ticket: 1 -->
+**Persona:** primary `backend-developer`, fallback `opus` · **Parallel:** yes
+**Kind:** refactor
+**Category:** backend
+**Review:** light
+**Check:** `cargo test -p app-core -- config`
+**Own:** `crates/app-core/src/config.rs`, `crates/app-core/src/config/` (the new split files)
+**Breaks down:** `crates/app-core/src/config.rs`
+**Worktree:** isolated
+```
+
 ## 2. Map file
 
 `docs/tickets/<slug>/MAP.md` schedules the tickets.
@@ -111,7 +154,8 @@ The Check passes, and a negative value gives an error that names the key.
   (`docs/specs/task-ledger.md` section 5.7).
 - Wave 1 is every ticket with no blockers. Wave N is every ticket whose blockers are all in
   earlier waves.
-- Below the table: `## Waves`, `## Critical path` and `## Open questions`.
+- Below the table: `## Waves`, `## Critical path` and `## Open questions`, then the optional
+  judgements `## God files` and `## Worktree groups` (section 2.2).
 
 ### 2.1 Example map
 
@@ -139,13 +183,46 @@ Spec: `docs/specs/retry-limit.md`
 None.
 ```
 
+### 2.2 Judgements
+
+A god file is a judgement, not a rule
+([ADR 0238](../adr/0238-god-file-detection-supplies-three-source-evidence-for-judgement.md)). The
+ticket-writer writes each judgement first. The orchestrator and the operator can change it.
+
+- `## God files`: 1 bullet per file, with 1 sentence of reason. `(in <keys>)` names the break-down
+  tickets and is optional.
+  - `` - `<path>`: break down (in <keys>) - <reason> ``
+  - `` - `<path>`: leave - <reason> ``
+- `## Worktree groups`: 1 bullet per group, or per set of isolated tickets, with 1 sentence of
+  reason. `add-map` follows a bullet before it computes a group. The `Worktree` field of a ticket
+  comes before a bullet. A ticket that a bullet isolates also leaves a group that names it.
+  - `- group <name>: <keys> - <reason>`
+  - `- isolated (<keys>): <reason>`
+- The separator before a reason is `-`, `--` or an em dash. `add-map` reports no error for a line
+  that it cannot read as a judgement. `Worktree groups` in the report shows such a bullet.
+
+### 2.3 Example judgements
+
+```markdown
+## God files
+
+- `crates/app-core/src/config.rs`: break down (in 01) - 2 tickets each add a section, and each section can have its own file.
+- `crates/app-core/src/main.rs`: leave - it has 60 lines, and its tickets already run in sequence.
+
+## Worktree groups
+
+- group config-split: 02, 03 - both start from the split of 01, and their files do not overlap.
+- isolated (04): it changes `Cargo.toml`, so each build of its siblings would start again.
+```
+
 ## 3. What `add-map` does with a ticket
 
 Ticket 10 of `docs/tickets/trace-fixes/` implements the version check, the `Kind` and `Review`
 fields, the snapshot and `--dry-run`. Until it lands, `add-map` reads `Persona`, `Parallel`,
 `Check`, `Own` and `Do not touch`.
 
-- It queues 1 task per map row, with the ticket's personas, `Check`, `Skills`, `Own` and `Do not touch`.
+- It queues 1 task per map row, with the ticket's personas, `Check`, `Skills`, `Own`, `Do not touch`
+  and worktree group.
 - It stores the ticket text and its sha256 on the task (`ticket_snapshot`, `ticket_sha`). `claim`
   prints the snapshot, then the path.
 - When the ticket names skills, `claim` prints 1 line before the snapshot:
@@ -158,3 +235,47 @@ fields, the snapshot and `--dry-run`. Until it lands, `add-map` reads `Persona`,
   and the top 3 specialists of the category with a generic teammate.
 - `horch ledger refresh T-<n>` reads the edited ticket of a queued or held task again, with the
   same format checks, and replaces the stored fields and the snapshot.
+
+### 3.1 The parallelism report
+
+`add-map --dry-run` prints evidence for the judgements of section 2.2, also when it reports a
+problem. `--dry-run --json` writes the problems, the shortlists and the same report as JSON.
+
+- `God-file evidence` lists each file that the map, the past runs in the task ledger or the git
+  history mark as contended. Each file shows its numbers beside the written judgement. A judgement
+  of several files is printed once, with the numbers of each file below it.
+- `Worktree groups` lists each group with its tickets, wave, blockers and the worktrees it saves,
+  beside the written judgement. It then lists each other written bullet, and each isolated ticket
+  that no bullet names with the reason.
+- A line `written: ... | computed: ...` follows a bullet that differs from the computed groups. It
+  adds `used: ...` when `add-map` cannot follow the bullet: a `Worktree` field or another bullet
+  comes first, or the tickets cannot share a worktree. The line is information, not an error.
+- An entry with no judgement comes first in its list and says `no written judgement yet`.
+- God-file evidence and a missing judgement never refuse a map and never change the exit code. A
+  format error, an `Own` entry that breaks a rule and a `Worktree` group that cannot share a
+  worktree do: `add-map --dry-run` exits 1, and `add-map` queues nothing.
+
+`add-map` without `--dry-run` prints the God-file evidence and the worktree groups in short form
+after it queues the map.
+
+### 3.2 Computed worktree groups
+
+`add-map` puts tickets of the same wave and the same blockers, with `Own` paths that do not
+overlap, in 1 group of 2 to 4 tickets. The tasks of a group work in 1 worktree at the same time and
+land once. These 8 conditions keep a ticket out of a group:
+
+1. It has `Breaks down`.
+2. Its wave or its blockers differ from those of the group.
+3. Its `Check` needs a clean tree or the full workspace: `just gate`, `scripts/phase-gate.sh`,
+   `cargo test --workspace` or `HORCH_BLESS=1`.
+4. It has `Parallel: no`.
+5. Its `Own` overlaps the `Own` of a member.
+6. It has `Kind: report` or no `Own`.
+7. It causes a large rebuild that stalls its siblings: `Cargo.toml`, `Cargo.lock`, `build.rs`, a
+   macro crate or core shared types.
+8. It is short and unblocks an urgent ticket outside the group, which would wait for the group to
+   land.
+
+`add-map` applies 1 to 6, and knows only the commands that 3 names. The ticket-writer judges 7, 8
+and any other `Check` that needs a clean tree, and writes `**Worktree:** isolated` in the ticket or
+an `isolated` bullet in `MAP.md`.

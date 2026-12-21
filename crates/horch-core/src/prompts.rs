@@ -44,9 +44,8 @@ pub fn worker_prompt(
         task,
         session,
         &PromptContext {
-            project_facts: "(No project facts recorded.)",
             host: &host,
-            handoff: HANDOFF_ENV_TEXT,
+            ..PromptContext::default()
         },
     )
 }
@@ -57,6 +56,18 @@ pub struct PromptContext<'a> {
     pub project_facts: &'a str,
     pub host: &'a str,
     pub handoff: &'a str,
+    pub auto_merge: bool,
+}
+
+impl Default for PromptContext<'_> {
+    fn default() -> Self {
+        Self {
+            project_facts: "(No project facts recorded.)",
+            host: "",
+            handoff: HANDOFF_ENV_TEXT,
+            auto_merge: false,
+        }
+    }
 }
 
 pub fn worker_prompt_with_context(
@@ -69,7 +80,7 @@ pub fn worker_prompt_with_context(
 ) -> Result<String> {
     let base_name = match &teammate.base {
         Some(b) => b.as_str(),
-        None => return agent_prompt(roster, teammate, role),
+        None => return agent_prompt_with_context(roster, teammate, role, context),
     };
     let base = roster.require_base(base_name)?;
 
@@ -86,11 +97,21 @@ pub fn worker_prompt_with_context(
     ]);
     let roster_lines = roster.roster_lines();
     vars.insert("roster", roster_lines.as_str());
+    let writers = idea_writers(roster);
+    vars.insert("idea_writers", writers.as_str());
+    vars.extend(merge_steps(context.auto_merge));
 
     let mut out = render(&base.body, &vars)?;
 
     append_teammate_blocks(&mut out, teammate, (base_name, base), &vars)?;
     Ok(out)
+}
+
+pub fn with_language_rules(brief: String, rules: Option<&str>) -> String {
+    match rules {
+        Some(text) if !text.is_empty() => format!("{brief}\n\n{text}"),
+        _ => brief,
+    }
 }
 
 fn append_teammate_blocks(
@@ -135,8 +156,8 @@ about git writes and worktrees.
   relative to the root of your worktree. No git hook runs.
 - Worktrees: only horch ledger worktree new and horch ledger worktree drop.
   horch ledger worktree scratch and horch worktree new do not work.
-- horch ledger worktree new prints the path. It is outside the project, in the
-  only worktree folder that this pane can write. If the claim gives you a
+- horch ledger worktree new prints the path. It is outside the project, in a
+  worktree folder that this pane can write. If the claim gives you a
   worktree of an earlier attempt, also run horch ledger worktree new <name>:
   it moves that worktree into the folder. Work in the path that it prints.
 - Land: only horch ledger finish. It rebases your branch, runs your check,
@@ -181,14 +202,68 @@ fn append_required_block(
 }
 
 pub fn agent_prompt(roster: &Roster, teammate: &Teammate, role: &str) -> Result<String> {
+    agent_prompt_with_context(roster, teammate, role, &PromptContext::default())
+}
+
+pub fn agent_prompt_with_context(
+    roster: &Roster,
+    teammate: &Teammate,
+    role: &str,
+    context: &PromptContext,
+) -> Result<String> {
     let roster_lines = roster.roster_lines();
-    let mut vars = BTreeMap::from([("role", role), ("roster", roster_lines.as_str())]);
+    let writers = idea_writers(roster);
+    let mut vars = BTreeMap::from([
+        ("role", role),
+        ("roster", roster_lines.as_str()),
+        ("idea_writers", writers.as_str()),
+    ]);
+    vars.extend(merge_steps(context.auto_merge));
     let Some(base_name) = teammate.base.as_deref() else {
         return render(&teammate.persona, &vars);
     };
     let base = roster.require_base(base_name)?;
     vars.insert("persona", teammate.persona.as_str());
     render(&base.body, &vars)
+}
+
+fn merge_steps(auto_merge: bool) -> [(&'static str, &'static str); 2] {
+    if auto_merge {
+        [
+            ("absent_merge", AUTO_MERGE_WHEN_ABSENT),
+            ("close_merge", AUTO_MERGE_AT_CLOSE),
+        ]
+    } else {
+        [
+            (
+                "absent_merge",
+                "Open the run PR. You still do not merge it.",
+            ),
+            (
+                "close_merge",
+                "The operator merges the run PR. You do not merge it.",
+            ),
+        ]
+    }
+}
+
+const AUTO_MERGE_WHEN_ABSENT: &str = r#"Open the run PR. The operator turned auto-merge on, so you may merge it as
+   step 2 of "Close the run" says. WARNING: a merge to main with a
+   CHANGELOG.md line publishes a release."#;
+
+const AUTO_MERGE_AT_CLOSE: &str = r#"The operator turned auto-merge on for this fleet. WARNING: a merge to main
+   with a CHANGELOG.md line publishes a release. When the run is settled and
+   horch ledger run gate passes on the PR tip, you may run
+   horch ledger run merge. It checks 6 conditions and merges the run PR only
+   when all 6 hold. When it names a condition that fails, fix the cause and
+   run it again. Never merge the PR in another way. After the merge, run
+   horch ledger run close. When horch ledger run merge says that auto-merge is
+   off for the run, the operator merges the run PR."#;
+
+fn idea_writers(roster: &Roster) -> String {
+    ["spec-writer", "ticket-writer"]
+        .map(|name| roster.runs_on(name))
+        .join("\n")
 }
 
 pub fn context_message(roster: &Roster, key: &str, vars: &BTreeMap<&str, &str>) -> Result<String> {
@@ -252,6 +327,34 @@ mod tests {
                 assert!(game.contains(&t.name), "{} missing", t.name);
             }
         }
+    }
+
+    fn sonnet_brief() -> String {
+        let r = roster();
+        worker_prompt(
+            &r,
+            r.require("sonnet").unwrap(),
+            "s-1",
+            "do a thing",
+            &SessionMode::Fresh(None),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn no_rules_leaves_the_brief_unchanged() {
+        assert_eq!(with_language_rules(sonnet_brief(), None), sonnet_brief());
+        assert_eq!(
+            with_language_rules(sonnet_brief(), Some("")),
+            sonnet_brief()
+        );
+    }
+
+    #[test]
+    fn rules_text_is_the_end_of_the_brief() {
+        let rules = "== Language rules ==\n### Rule. [rust-a]\n";
+        let brief = with_language_rules(sonnet_brief(), Some(rules));
+        assert_eq!(brief, format!("{}\n\n{rules}", sonnet_brief()));
     }
 
     #[test]
@@ -435,6 +538,38 @@ mod tests {
                  trains_on_input block to render it into"
             )
         );
+    }
+
+    #[test]
+    fn the_orchestrator_briefing_names_the_writer_models_of_the_roster() {
+        let mut r = roster();
+        let mut spec = r.require("spec-writer").unwrap().clone();
+        spec.model = Some("gemini-4-hydrogen-low".into());
+        spec.effort = Some("low".into());
+        spec.fallbacks = vec!["sonnet".into()];
+        r.insert_for_test(spec);
+        let orchestrator = r.require("orchestrator").unwrap();
+        for p in [
+            agent_prompt(&r, orchestrator, "orchestrator").unwrap(),
+            worker_prompt(
+                &r,
+                orchestrator,
+                "orchestrator",
+                "t",
+                &SessionMode::Fresh(None),
+            )
+            .unwrap(),
+        ] {
+            assert!(
+                p.contains(
+                    "spec-writer runs gemini-4-hydrogen-low at effort low on antigravity \
+                     (the google pool) and falls back to sonnet."
+                ),
+                "{p}"
+            );
+            assert!(!p.contains("Argon"), "{p}");
+            assert!(!p.contains("{idea_writers}"), "{p}");
+        }
     }
 
     #[test]

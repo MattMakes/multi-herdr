@@ -1,9 +1,17 @@
+pub mod own;
+pub mod report;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
-use super::model::{ReviewMode, TaskKind, WorkKind, WorktreeMode, MAX_TASK_SKILLS};
+use self::report::ParallelismReport;
+use super::contention::git_history::GodFileHistory;
+use super::contention::god_files::GodFileJudgement;
+use super::contention::grouping::{WorktreeGroupJudgement, WorktreeOverride};
+use super::model::{ReviewMode, SearchHitClass, TaskKind, WorkKind, WorktreeMode, MAX_TASK_SKILLS};
+use super::searches::NewHit;
 use super::tasks::NewTask;
 use crate::roster::{offered_in, Phase, ProjectFacts, Roster, Teammate};
 use crate::routing::eligible::trains_on_input;
@@ -23,6 +31,7 @@ pub struct MapItem {
     pub task: NewTask,
     pub category_defaulted: bool,
     pub shortlist: Shortlist,
+    pub worktree_override: Option<WorktreeOverride>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +48,7 @@ pub struct Shortlist {
     pub outside: bool,
     pub picks: Vec<Pick>,
     pub generic: Option<String>,
+    pub hits: Vec<NewHit>,
 }
 
 impl Shortlist {
@@ -125,6 +135,24 @@ fn fits_phase(t: &Teammate, kind: Option<WorkKind>) -> bool {
 
 fn is_outside(t: &Teammate, category: Category) -> bool {
     !t.generic && category != Category::General && !t.categories.contains(&category)
+}
+
+fn shortlist_hits(found: &SearchResponse, picks: &[Pick], generic: Option<&str>) -> Vec<NewHit> {
+    let picked = picks
+        .iter()
+        .filter_map(|pick| found.teammates.iter().find(|hit| hit.name == pick.name))
+        .map(NewHit::from);
+    let fallback = generic.map(|name| NewHit {
+        result_id: name.to_string(),
+        score: found
+            .fallbacks
+            .iter()
+            .find(|hit| hit.name == name)
+            .map_or(0.0, |hit| hit.score),
+        hit_class: Some(SearchHitClass::Fallback),
+        in_start_together: false,
+    });
+    picked.chain(fallback).collect()
 }
 
 impl Selector {
@@ -214,6 +242,8 @@ impl Selector {
         let category = resolve_category(ticket.category, ticket.skills, &self.catalog).0;
         let found = self.search(ticket.text);
         let unlabelled = ticket.category.is_none() && ticket.skills.is_empty();
+        let picks = self.picks(&found, category, ticket.kind);
+        let generic = self.generic(ticket.kind);
         Shortlist {
             category,
             unlabelled_hint: unlabelled.then(|| self.hint(&found)),
@@ -222,8 +252,9 @@ impl Selector {
                 .primary
                 .and_then(|p| self.roster.get(p))
                 .is_some_and(|t| is_outside(t, category)),
-            picks: self.picks(&found, category, ticket.kind),
-            generic: self.generic(ticket.kind),
+            hits: shortlist_hits(&found, &picks, generic.as_deref()),
+            picks,
+            generic,
         }
     }
 
@@ -250,6 +281,9 @@ impl Selector {
 pub struct Map {
     pub spec_ref: Option<String>,
     pub items: Vec<MapItem>,
+    pub god_file_judgements: BTreeMap<String, GodFileJudgement>,
+    pub worktree_group_judgements: BTreeMap<String, WorktreeGroupJudgement>,
+    pub unread_worktree_group_notes: Vec<String>,
 }
 
 pub(crate) fn cells(line: &str) -> Option<Vec<String>> {
@@ -393,6 +427,8 @@ pub struct TicketFacts {
     pub parallel: Option<bool>,
     pub check: Option<String>,
     pub own: Vec<String>,
+    pub breaks_down: Vec<String>,
+    pub worktree_override: Option<WorktreeOverride>,
     pub no_touch: Vec<String>,
     pub version: Option<String>,
     pub kind: Option<WorkKind>,
@@ -451,9 +487,8 @@ fn parse_parallel(v: &str) -> Option<bool> {
 }
 
 type ListField = (&'static str, fn(&mut TicketFacts) -> &mut Vec<String>);
-const LIST_FIELDS: [ListField; 3] = [
+const LIST_FIELDS: [ListField; 2] = [
     ("**skills:**", |f| &mut f.skills),
-    ("**own:**", |f| &mut f.own),
     ("**do not touch:**", |f| &mut f.no_touch),
 ];
 
@@ -493,11 +528,28 @@ pub fn ticket_facts(text: &str) -> TicketFacts {
                 *field(&mut f) = ticked_list(l);
             }
         }
+        read_own_fields(&mut f, l, &lower);
     }
     f
 }
 
-const FIELDS: [&str; 8] = [
+fn read_own_fields(f: &mut TicketFacts, line: &str, lower: &str) {
+    if lower.starts_with("**own:**") {
+        f.own = own::parse_own_line(line)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| entry.path)
+            .collect();
+    }
+    if lower.starts_with("**breaks down:**") {
+        f.breaks_down = own::parse_breaks_down_line(line).unwrap_or_default();
+    }
+    if lower.starts_with("**worktree:**") {
+        f.worktree_override = own::parse_worktree_line(line).ok();
+    }
+}
+
+const FIELDS: [&str; 10] = [
     "Persona",
     "Kind",
     "Category",
@@ -505,6 +557,8 @@ const FIELDS: [&str; 8] = [
     "Check",
     "Skills",
     "Own",
+    "Breaks down",
+    "Worktree",
     "Do not touch",
 ];
 const PERSONA: usize = 0;
@@ -629,6 +683,9 @@ fn field_problem(idx: usize, line: &str, catalog: &SkillCatalog) -> Option<Strin
         "Check" => (ticked_after(line, "**check:**").is_none() && word("**check:**") != "none")
             .then(|| "Check needs a backticked command or the word none".into()),
         "Skills" => skills_field_problem(line, catalog),
+        "Own" => own::parse_own_line(line).err(),
+        "Breaks down" => own::parse_breaks_down_line(line).err(),
+        "Worktree" => own::parse_worktree_line(line).err(),
         _ => ticked_list(line).is_empty().then(|| {
             format!(
                 "{} names no backticked path",
@@ -655,6 +712,22 @@ fn field_block(lines: &[&str]) -> Result<(usize, Vec<usize>), (usize, String)> {
 }
 
 pub fn ticket_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
+    ticket_problems_in(text, catalog, None)
+}
+
+pub fn ticket_problems_in(
+    text: &str,
+    catalog: &SkillCatalog,
+    relative_to: Option<&Path>,
+) -> Vec<(usize, String)> {
+    let mut problems = format_problems(text, catalog);
+    if let Some(root) = relative_to {
+        problems.extend(own::validate_item_own_breaks_down_and_worktree(text, root));
+    }
+    problems
+}
+
+fn format_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let (start, block) = match field_block(&lines) {
         Ok(b) => b,
@@ -1004,6 +1077,9 @@ fn map_item(
         skills: facts.skills.clone(),
         category: Some(category),
         gate: gate_question(&cell(row.cells, cols.gate)),
+        supersedes_task_id: None,
+        breaks_down: facts.breaks_down.clone(),
+        worktree_group: None,
     };
     let blockers = blocker_tokens(&cell(row.cells, cols.blocked));
     let item = MapItem {
@@ -1012,6 +1088,7 @@ fn map_item(
         task,
         category_defaulted,
         shortlist,
+        worktree_override: facts.worktree_override,
     };
     Some((item, blockers))
 }
@@ -1178,18 +1255,24 @@ fn parse(
     path: &Path,
     relative_to: &Path,
     selector: &Selector,
+    history: &GodFileHistory,
     mode: Mode,
-) -> Result<(Map, Vec<Problem>)> {
+) -> Result<(Map, Vec<Problem>, ParallelismReport)> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading the ticket map {}", path.display()))?;
     let map_file = project_path(path, relative_to);
     let table = scan_table(&text);
+    let map_of = |items| Map {
+        spec_ref: table.spec_ref.clone(),
+        items,
+        god_file_judgements: own::parse_god_file_judgements(&text),
+        worktree_group_judgements: own::parse_worktree_group_judgements(&text),
+        unread_worktree_group_notes: own::unread_worktree_group_notes(&text),
+    };
     let empty = |problems| {
-        let map = Map {
-            spec_ref: table.spec_ref.clone(),
-            items: Vec::new(),
-        };
-        Ok((map, problems))
+        let map = map_of(Vec::new());
+        let report = report::analyze_map(&map, history);
+        Ok((map, problems, report))
     };
     let Some((header_line, header)) = &table.header else {
         return empty(map_problem(
@@ -1244,13 +1327,27 @@ fn parse(
             "the map lists no tickets".into(),
         );
     }
-    Ok((
-        Map {
-            spec_ref: table.spec_ref,
-            items: rows.items,
-        },
-        problems,
-    ))
+    let map = map_of(rows.items);
+    let report = report::analyze_map(&map, history);
+    problems.extend(own_problems(&map, relative_to));
+    problems.extend(report::worktree_group_problems(&map, &report));
+    Ok((map, problems, report))
+}
+
+fn own_problems(map: &Map, relative_to: &Path) -> Vec<Problem> {
+    map.items
+        .iter()
+        .flat_map(|item| {
+            let text = item.task.ticket_snapshot.as_deref().unwrap_or_default();
+            own::validate_item_own_breaks_down_and_worktree(text, relative_to)
+                .into_iter()
+                .map(|(line, problem)| Problem {
+                    file: item.task.task_file.clone(),
+                    line,
+                    problem,
+                })
+        })
+        .collect()
 }
 
 fn joined(problems: &[Problem]) -> String {
@@ -1262,15 +1359,36 @@ fn joined(problems: &[Problem]) -> String {
 }
 
 pub fn read(path: &Path, relative_to: &Path, selector: &Selector) -> Result<Map> {
-    let (map, problems) = parse(path, relative_to, selector, Mode::Queue)?;
+    read_with_history(path, relative_to, selector, &GodFileHistory::default())
+}
+
+pub fn read_with_history(
+    path: &Path,
+    relative_to: &Path,
+    selector: &Selector,
+    history: &GodFileHistory,
+) -> Result<Map> {
+    let (mut map, problems, report) = parse(path, relative_to, selector, history, Mode::Queue)?;
     if !problems.is_empty() {
         bail!("{}", joined(&problems));
     }
+    report::apply_worktree_groups(&mut map, &report);
     Ok(map)
 }
 
 pub fn check(path: &Path, relative_to: &Path, selector: &Selector) -> Result<(Map, Vec<Problem>)> {
-    parse(path, relative_to, selector, Mode::DryRun)
+    let (map, problems, _) =
+        check_with_history(path, relative_to, selector, &GodFileHistory::default())?;
+    Ok((map, problems))
+}
+
+pub fn check_with_history(
+    path: &Path,
+    relative_to: &Path,
+    selector: &Selector,
+    history: &GodFileHistory,
+) -> Result<(Map, Vec<Problem>, ParallelismReport)> {
+    parse(path, relative_to, selector, history, Mode::DryRun)
 }
 
 #[cfg(test)]
@@ -1833,6 +1951,7 @@ mod tests {
                 },
             ],
             generic: Some("sonnet".into()),
+            hits: Vec::new(),
         }
     }
 
@@ -1873,6 +1992,18 @@ mod tests {
             "{list:?}"
         );
         assert_eq!(list.generic.as_deref(), Some("sonnet"));
+        assert_eq!(
+            list.hits
+                .iter()
+                .map(|h| (h.result_id.as_str(), h.hit_class))
+                .collect::<Vec<_>>(),
+            [
+                ("rust-developer", Some(SearchHitClass::Eligible)),
+                ("sonnet", Some(SearchHitClass::Fallback)),
+            ],
+            "the hits name each offered teammate with its class"
+        );
+        assert_eq!(list.hits[0].score, list.picks[0].score);
         assert!(!list.outside);
         let report = TicketView {
             kind: Some(WorkKind::Report),

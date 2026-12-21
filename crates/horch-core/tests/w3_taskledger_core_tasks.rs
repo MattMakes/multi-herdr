@@ -602,7 +602,40 @@ fn version_11_file(path: &Path) {
     store
         .conn()
         .execute_batch(
-            "ALTER TABLE tasks DROP COLUMN category;
+            "DROP TABLE task_commits;
+             DROP TABLE worktree_group_tasks;
+             DROP INDEX worktrees_one_open_group;
+             ALTER TABLE worktrees DROP COLUMN group_name;
+             ALTER TABLE tasks DROP COLUMN worktree_group;
+             DROP TABLE search_hits;
+             DROP TABLE searches;
+             DROP TABLE run_merges;
+             DROP TABLE compactions;
+             DROP TABLE task_changed_files;
+             DROP TABLE task_conflicts;
+             DROP TABLE run_states;
+             DROP TABLE task_waits;
+             DROP TABLE run_files;
+             DROP INDEX events_by_mail;
+             ALTER TABLE events DROP COLUMN mail_id;
+             ALTER TABLE events DROP COLUMN from_role;
+             ALTER TABLE events DROP COLUMN to_role;
+             ALTER TABLE events DROP COLUMN ref_path;
+             ALTER TABLE workers DROP COLUMN controller_worker_id;
+             ALTER TABLE workers DROP COLUMN brief_path;
+             ALTER TABLE workers DROP COLUMN requested_persona;
+             ALTER TABLE workers DROP COLUMN substituted_from;
+             ALTER TABLE workers DROP COLUMN substitution_reason;
+             ALTER TABLE tasks DROP COLUMN supersedes_task_id;
+             ALTER TABLE runs DROP COLUMN auto_spawn_paused;
+             ALTER TABLE runs DROP COLUMN auto_spawn_paused_reason;
+             ALTER TABLE runs DROP COLUMN auto_merge;
+             ALTER TABLE runs DROP COLUMN merge_method;
+             ALTER TABLE runs DROP COLUMN pr_merged_at;
+             ALTER TABLE runs DROP COLUMN pr_merge_commit;
+             ALTER TABLE outbox DROP COLUMN dropped_at;
+             ALTER TABLE task_steps DROP COLUMN answers_path;
+             ALTER TABLE tasks DROP COLUMN category;
              DROP TABLE skill_steps;
              INSERT INTO projects VALUES ('p', '/r', 'now');
              PRAGMA user_version = 11;",
@@ -611,7 +644,7 @@ fn version_11_file(path: &Path) {
 }
 
 #[test]
-fn a_version_11_ledger_migrates_to_12_with_the_skill_steps_table_and_its_indexes() {
+fn a_version_11_ledger_migrates_with_the_skill_steps_table_and_its_indexes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ledger.sqlite3");
     version_11_file(&path);
@@ -620,7 +653,7 @@ fn a_version_11_ledger_migrates_to_12_with_the_skill_steps_table_and_its_indexes
         .conn()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, horch_core::taskledger::schema::VERSION);
     let projects: i64 = store
         .conn()
         .query_row("SELECT count(*) FROM projects", [], |r| r.get(0))

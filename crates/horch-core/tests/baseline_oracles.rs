@@ -24,9 +24,16 @@ fn blessing() -> bool {
     std::env::var("HORCH_BLESS").ok().as_deref() == Some("1")
 }
 
+static ORACLE_FILES: Mutex<()> = Mutex::new(());
+
+fn lock_oracle_files() -> MutexGuard<'static, ()> {
+    ORACLE_FILES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn check_oracle(rel: &str, actual: &str) {
     let path = oracles().join(rel);
     if blessing() {
+        let _files = lock_oracle_files();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, actual).unwrap();
         return;
@@ -416,11 +423,12 @@ fn arc_09_argv_matches_baseline() {
     let mut checked = 0;
     for name in oracle_names(&roster) {
         let t = roster.get(&name).unwrap();
-        let path = oracles().join(format!("launch/{name}.json"));
-        let want =
-            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let want = pretty(&launch_oracle(&world, t));
         let got = pretty(&launch_oracle_with(&world, t, &adapter_build));
-        assert_eq!(want, got, "{name}: adapter argv differs from the A0 oracle");
+        assert_eq!(
+            want, got,
+            "{name}: adapter argv differs from the legacy launch"
+        );
         checked += 1;
     }
     assert!(checked >= 33, "only {checked} teammates checked");
@@ -633,6 +641,7 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn arc_01_baseline_oracles_present() {
+    let _files = lock_oracle_files();
     let cli = Path::new(env!("CARGO_MANIFEST_DIR")).join("../horch/tests/oracles");
     let expect = [
         (oracles().join("launch"), TEAMMATES_AT_A0 + 2),

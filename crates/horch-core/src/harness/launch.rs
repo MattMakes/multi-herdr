@@ -12,6 +12,8 @@ use crate::compaction::window::{self, WindowDecision, WindowSource};
 use crate::execution::legacy::LedgerWindow;
 use crate::execution::records::SessionLedger;
 use crate::execution::SessionMode;
+use crate::langrules::deliver;
+use crate::langrules::mirror::SyncReport;
 use crate::messaging::delivery::{self, Readiness, Timing};
 use crate::messaging::mail;
 use crate::messaging::mailbox::Mailbox;
@@ -21,6 +23,7 @@ use crate::runtime::context::DEFAULT_ENV_YIELD;
 #[cfg(test)]
 use crate::runtime::BinOverrides;
 use crate::runtime::{HarnessBins, RuntimeContext};
+use crate::taskledger::git::Git;
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::host::PaneHost;
 
@@ -153,6 +156,7 @@ pub struct LaunchEnv {
     pub host_cli_reads: HostCliReads,
     pub report_socket: Option<PathBuf>,
     pub broker_socket: Option<PathBuf>,
+    pub group_worktrees: Option<PathBuf>,
     pub skill_bundle: Option<PathBuf>,
     pub roster_dir: Option<PathBuf>,
     pub handoff_dir: Option<PathBuf>,
@@ -213,6 +217,7 @@ impl LaunchEnv {
             ),
             report_socket: None,
             broker_socket: None,
+            group_worktrees: None,
             skill_bundle: None,
             roster_dir: ctx.bins.roster_override.clone(),
             handoff_dir: None,
@@ -243,6 +248,7 @@ impl LaunchEnv {
             host_cli_reads: HostCliReads::default(),
             report_socket: None,
             broker_socket: None,
+            group_worktrees: None,
             skill_bundle: None,
             roster_dir: None,
             handoff_dir: None,
@@ -481,6 +487,7 @@ pub struct LaunchRequest<'a> {
     pub record: Option<DiscoveryTarget<'a>>,
     pub fleet_window: Option<(u64, String)>,
     pub briefing_skill: Option<&'a str>,
+    pub group_worktrees: Option<&'a Path>,
 }
 
 pub const BRIEFING_SKILL: &str = "orchestrator";
@@ -568,6 +575,7 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
     if super::trust::asks_for_trust(req.teammate.agent) {
         trust_workdir(ctx, req.teammate.agent, &workdir);
     }
+    sync_rules_mirror(ctx, req, &workdir);
     let v1_catalog_ready = codex_v1_catalog_ready(ctx, req.teammate);
     let decision = window_decision(ctx, req.teammate, model, &workdir, req.fleet_window.clone());
     let shell_env = agent_shell_env(ctx, req);
@@ -590,6 +598,31 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
         decision,
         v1_catalog_ready,
     })
+}
+
+fn sync_rules_mirror(ctx: &RuntimeContext, req: &LaunchRequest<'_>, workdir: &Path) {
+    let git = Git::new(&ctx.bins.harness.git);
+    let user_root = ctx.paths.config_root.join("rules");
+    let caps = req.teammate.agent.adapter().capabilities();
+    let synced = deliver::mirror_config(&git, &user_root, workdir).and_then(|config| {
+        if deliver::native(caps, req.teammate.setting_sources.as_deref(), &config) {
+            deliver::sync_mirror(&git, &user_root, workdir)
+        } else {
+            Ok(None)
+        }
+    });
+    let reason = match synced {
+        Ok(Some(SyncReport {
+            skipped: Some(reason),
+            ..
+        })) => reason,
+        Ok(_) => return,
+        Err(e) => format!("{e:#}"),
+    };
+    eprintln!(
+        "horch[{}]: NOTE: language rules are not delivered: {reason}",
+        req.role
+    );
 }
 
 fn launch_workdir(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> PathBuf {
@@ -675,6 +708,7 @@ fn launch_command(
     env.compact_window = Some(launch.decision.clone());
     env.report_socket = report_socket(ctx, req);
     env.broker_socket = broker_socket(ctx, req);
+    env.group_worktrees = req.group_worktrees.map(Path::to_path_buf);
     if let Some((_, dir)) = req
         .child_env
         .iter()
@@ -1435,6 +1469,7 @@ mod tests {
             }),
             fleet_window: None,
             briefing_skill: None,
+            group_worktrees: None,
         };
         let launch = PreparedLaunch {
             skills: None,
@@ -3041,6 +3076,7 @@ mod tests {
                     record: None,
                     fleet_window: None,
                     briefing_skill: None,
+                    group_worktrees: None,
                 },
                 None,
             )

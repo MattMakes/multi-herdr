@@ -47,7 +47,6 @@ COPIED = "skills/copied.json"
 SKILLS_README = "skills/README.md"
 TEAMMATES_README = "teammates/README.md"
 TEAMS_DOC = "docs/skills-and-teams.md"
-CHANGELOG = "CHANGELOG.md"
 TEAMMATES_BEFORE = "## The effort-matrix personas"
 TEAMS_SECTION = "## The domain teams"
 
@@ -513,7 +512,7 @@ def write_intake_notes(intake: Intake, new: str | None) -> None:
     intake.write(TEAMS_DOC, put_section(intake.read(TEAMS_DOC), f"### Clean-room intake: {intake.cr}", text,
                                         end_of=TEAMS_SECTION))
     line = changelog_line(new, intake.mapping["existing"], intake.names, intake.cr)
-    intake.write(CHANGELOG, changelog(intake.read(CHANGELOG), line, f"`docs/cleanroom/{intake.cr}/`"))
+    intake.write(f"changelog.d/skill-intake-{intake.cr}.md", line + "\n")
 
 
 def write_new_teammate(intake: Intake) -> str:
@@ -619,27 +618,6 @@ def retract_teammate(repo: Path, old: str, state: dict, changed: Changed) -> Non
         state["removed"].append(rel)
     _write(repo, TEAMMATES_README, drop_section(_read(repo, TEAMMATES_README), f"## The {old} teammate"), changed)
     state["teammate"] = None
-
-
-def changelog(text: str, line: str, marker: str) -> str:
-    """Put `line` under `## Unreleased`, replacing an earlier line that holds `marker`."""
-    lines = text.splitlines(keepends=True)
-    if "## Unreleased\n" not in lines:
-        raise task.TaskError("CHANGELOG.md has no ## Unreleased section")
-    start = lines.index("## Unreleased\n") + 1
-    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
-    for i in range(start, end):
-        if marker in lines[i]:
-            lines[i] = line + "\n"
-            return "".join(lines)
-    at = start
-    while at < end and not lines[at].strip():
-        at += 1
-    if at < end:
-        lines.insert(at, line + "\n")
-    else:
-        lines[start:end] = ["\n", line + "\n", "\n"]
-    return "".join(lines)
 
 
 def install_skills(t: task.Task, repo: Path, state: dict, prov: dict, vdoc: dict,

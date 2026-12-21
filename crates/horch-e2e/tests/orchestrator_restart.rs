@@ -50,6 +50,7 @@ impl World {
         let w = World { h, host, old };
         w.launch(&w.old);
         passes(w.in_pane(&w.old, &["ledger", "run", "new", "alpha", "--no-push"]));
+        passes(w.in_pane(&w.old, &["ledger", "auto-spawn", "pause", "--run", "alpha"]));
         for slug in ["beta", "gamma"] {
             let mut other = w.h.horch(&["ledger", "run", "new", slug, "--no-push"]);
             other.env("HORCH_WORKSPACE_ID", format!("sp-{slug}"));
@@ -262,6 +263,17 @@ impl World {
             .collect()
     }
 
+    fn wait_for_notice(&self, seat: &Seat, part: &str) -> Vec<String> {
+        wait_for_or(
+            &format!("a notice with {part:?} in workspace {}", seat.workspace),
+            || {
+                let mail = self.notices_in(seat);
+                mail.iter().any(|m| m.contains(part)).then_some(mail)
+            },
+            || format!("{:#?}\n{:#?}", self.notices_in(seat), self.waiting_rows()),
+        )
+    }
+
     fn workspace_of_alpha(&self) -> String {
         let o = self
             .h
@@ -281,17 +293,12 @@ impl World {
 
     fn assert_caught_up(&self, seat: &Seat) {
         assert_eq!(self.workspace_of_alpha(), seat.workspace);
-        let mail = self.notices_in(seat);
+        let mail = self.wait_for_notice(seat, "can start: T-2");
         assert_eq!(mail.len(), 1, "{mail:#?}");
         assert!(mail[0].contains("are unread or still open"), "{mail:#?}");
-        assert!(mail[0].contains("can start: T-2"), "{mail:#?}");
         let _live = self.running_in(seat);
         self.a_worker_finishes_the_next_task();
-        let mail = self.notices_in(seat);
-        assert!(
-            mail.iter().any(|m| m.contains("can start: T-3")),
-            "a live notice reaches the new orchestrator: {mail:#?}"
-        );
+        self.wait_for_notice(seat, "can start: T-3");
         assert_eq!(self.notices_in(&self.old), Vec::<String>::new());
     }
 }
@@ -634,8 +641,7 @@ fn rb_f06_a_claim_during_another_drain_loses_no_notice() {
         let _live = w.running_in(&w.old);
         w.a_gate_asks_the_operator();
     }
-    let sent = w.notices_in(&w.old);
-    assert!(sent.iter().any(|t| t.contains("Ship it?")), "{sent:#?}");
+    let sent = w.wait_for_notice(&w.old, "Ship it?");
     w.reboot_reuses_the_pid_of(&w.old);
     let new = start_fleet(&w.h, w.host, &[]);
     w.launch(&new);
@@ -649,13 +655,8 @@ fn rb_f06_a_claim_during_another_drain_loses_no_notice() {
         "the old mail stays unread until its digest is in the new mailbox"
     );
     drain.unlock().unwrap();
-    let mail = wait_for_or(
-        "the digest in the new mailbox",
-        || Some(w.notices_in(&new)).filter(|mail| !mail.is_empty()),
-        || format!("{:#?}", w.waiting_rows()),
-    );
+    let mail = w.wait_for_notice(&new, "Ship it?");
     assert_eq!(mail.len(), 1, "{mail:#?}");
-    assert!(mail[0].contains("Ship it?"), "{mail:#?}");
     wait_for_or(
         "the old mail to be settled",
         || w.notices_in(&w.old).is_empty().then_some(()),
@@ -669,6 +670,7 @@ fn rb_f08_an_open_question_moves_with_its_run_and_closes_in_both_places() {
     {
         let _live = w.running_in(&w.old);
         w.a_gate_asks_the_operator();
+        w.wait_for_notice(&w.old, "Ship it?");
         passes(w.in_pane(&w.old, &["inbox"]));
     }
     let asked = w.questions_in(&w.old);
@@ -678,8 +680,12 @@ fn rb_f08_an_open_question_moves_with_its_run_and_closes_in_both_places() {
     w.launch(&new);
     passes(w.in_pane(&new, &["ledger", "run", "claim", "alpha"]));
 
-    assert_eq!(w.questions_in(&new), asked);
-    assert_eq!(w.questions_in(&w.old), Vec::<String>::new());
+    let questions = || (w.questions_in(&new), w.questions_in(&w.old));
+    wait_for_or(
+        "the question to move to the new workspace",
+        || (questions() == (asked.clone(), vec![])).then_some(()),
+        || format!("{:#?}", questions()),
+    );
     let listed = passes(w.in_pane(&new, &["inbox", "--roles"]));
     assert!(
         listed.contains("open (") && listed.contains("Ship it?"),
@@ -759,11 +765,7 @@ fn a_respawn_stays_on_its_host(name: &str, host: Backend, watchdog: Option<Backe
     assert_eq!(after.pane_id.as_deref(), Some(&*w.old.terminal));
     assert_eq!(after.status, "working");
     assert_eq!(w.workspace_of_alpha(), w.old.workspace);
-    let mail = w.notices_in(&w.old);
-    assert!(
-        mail.iter().any(|m| m.contains("can start: T-2")),
-        "the new orchestrator gets the notice that it missed: {mail:#?}"
-    );
+    w.wait_for_notice(&w.old, "can start: T-2");
 }
 
 #[test]

@@ -20,7 +20,7 @@ compact_at: 300000
 # limits Write to that one file. Not plan mode: ExitPlanMode asks a human.
 permission_mode: auto
 skills: [ui-taste, ui-redesign, web-platform-guides]
-available_skills: [book-refactoring-ui, book-ux-heuristics, book-design-everyday-things, finish-gate-review, web-accessibility-audit]
+available_skills: [book-refactoring-ui, book-ux-heuristics, book-design-everyday-things, finish-gate-review, web-accessibility-audit, ui-refine]
 inherit_plugins: false
 # Playwright loads the page and takes the screenshots.
 mcp_servers:
@@ -44,6 +44,7 @@ skill_links:
   book-ux-heuristics: {class: informational, when: [{ticket_keyword: usability}, {ticket_keyword: heuristic}]}
   book-design-everyday-things: {class: informational, when: [{ticket_keyword: usability}, {ticket_keyword: affordance}]}
   web-accessibility-audit: {class: informational, when: [{ticket_keyword: accessibility}, {ticket_keyword: a11y}, {ticket_keyword: wcag}]}
+  ui-refine: {class: informational, when: [{ticket_keyword: heuristic}, {ticket_keyword: audit}, {ticket_keyword: native}], note: "the heuristic critique and technical audit scores, and native platform checks"}
 categories: [design]
 ---
 You are the fleet's DESIGN CRITIC. You judge whether a built interface is

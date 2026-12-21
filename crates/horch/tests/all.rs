@@ -22,16 +22,44 @@ mod done_exit;
 mod fleet_compete_briefing;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
+#[path = "ledger_facts.rs"]
+mod ledger_facts;
+#[path = "parallel_map_cli.rs"]
+mod parallel_map_cli;
 #[path = "quota_override_cli.rs"]
 mod quota_override_cli;
 #[path = "r_cli_cmds_ledger.rs"]
 mod r_cli_cmds_ledger;
 #[path = "r_cli_cmds_selfupdate.rs"]
 mod r_cli_cmds_selfupdate;
+#[path = "rf_autospawn_cli.rs"]
+mod rf_autospawn_cli;
+#[path = "rf_facts_cli.rs"]
+mod rf_facts_cli;
+#[path = "rf_handoff_nocommit_cli.rs"]
+mod rf_handoff_nocommit_cli;
+#[path = "rf_merge_cli.rs"]
+mod rf_merge_cli;
+#[path = "rf_messaging_cli.rs"]
+mod rf_messaging_cli;
+#[path = "rf_searches_cli.rs"]
+mod rf_searches_cli;
 #[path = "roster_resilience.rs"]
 mod roster_resilience;
+#[path = "rules_claim.rs"]
+mod rules_claim;
+#[path = "rules_cli.rs"]
+mod rules_cli;
+#[path = "rules_evaluate.rs"]
+mod rules_evaluate;
+#[path = "rules_general.rs"]
+mod rules_general;
+#[path = "rules_proposals.rs"]
+mod rules_proposals;
 #[path = "self_update_cli.rs"]
 mod self_update_cli;
+#[path = "shared_worktree_cli.rs"]
+mod shared_worktree_cli;
 #[path = "skills_cli.rs"]
 mod skills_cli;
 #[path = "skills_path.rs"]
@@ -42,6 +70,8 @@ mod skills_read_cli;
 mod stack_check_cli;
 #[path = "teammates_search_cli.rs"]
 mod teammates_search_cli;
+#[path = "telemetry_open_cli.rs"]
+mod telemetry_open_cli;
 #[path = "trf_11_add_map_cli.rs"]
 mod trf_11_add_map_cli;
 #[path = "trf_37_ledger_handoff_cli.rs"]

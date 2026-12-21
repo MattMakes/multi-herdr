@@ -164,6 +164,12 @@ fn host_warnings(ctx: &RuntimeContext, roster: &Roster) -> (Vec<String>, Vec<Str
     .chain(reviewer_warnings(roster, &facts))
     .chain(watchdog_blind_warnings(watchdog_capabilities(roster)))
     .chain(stale_skill_warnings(&ctx.paths.home))
+    .chain(skill_tool_warnings(
+        roster,
+        path,
+        pathext,
+        ctx.bins.current_exe.as_deref(),
+    ))
     .chain(operator_effort_warnings(
         home,
         &codex_home,
@@ -660,6 +666,50 @@ fn node_problem(path: Option<&OsStr>, pathext: Option<&str>) -> Option<String> {
         )),
         Some(_) => None,
     }
+}
+
+const TOOL_SKILL: &str = "humanize-code";
+
+fn skill_tool_warnings(
+    roster: &Roster,
+    path: Option<&OsStr>,
+    pathext: Option<&str>,
+    horch_exe: Option<&Path>,
+) -> Vec<String> {
+    let mut holders: Vec<&str> = roster
+        .offered()
+        .into_iter()
+        .filter(|t| {
+            t.skills
+                .iter()
+                .chain(&t.available_skills)
+                .any(|s| s == TOOL_SKILL)
+        })
+        .map(|t| t.name.as_str())
+        .collect();
+    if holders.is_empty() {
+        return Vec::new();
+    }
+    holders.sort_unstable();
+    let of = format!("(skill {TOOL_SKILL} of {})", holders.join(", "));
+    let has_python = process::which(path, pathext, "python3").is_some()
+        || (cfg!(windows) && process::which(path, pathext, "python").is_some());
+    let python = (!has_python).then(|| {
+        format!("python3 not found on PATH {of}: no lane runs. Install Python 3.9 or newer.")
+    });
+    let node = node_problem(path, pathext).map(|problem| {
+        format!("{problem} {of}: lane C (complexity) does not run. Lanes A and S run.")
+    });
+    let analyser = super::analyser::shipped_cli(horch_exe).is_none().then(|| {
+        let dir = horch_exe
+            .and_then(Path::parent)
+            .map_or_else(|| PathBuf::from(super::analyser::DIR), |d| d.join(super::analyser::DIR));
+        format!(
+            "the complexity analyser is not at {} {of}: lane C does not run. Fix: horch self-update",
+            dir.display()
+        )
+    });
+    python.into_iter().chain(node).chain(analyser).collect()
 }
 
 fn said(tool: &str, text: &str) -> String {
@@ -1947,6 +1997,95 @@ mod tests {
                 "{version}"
             );
         }
+    }
+
+    fn roster_without_humanize_code() -> Roster {
+        let mut r = Roster::builtin().unwrap();
+        let holders: Vec<Teammate> = r
+            .offered()
+            .into_iter()
+            .filter(|t| t.available_skills.iter().any(|s| s == "humanize-code"))
+            .cloned()
+            .collect();
+        for holder in holders {
+            r.insert_for_test(Teammate {
+                offered: false,
+                ..holder
+            });
+        }
+        r
+    }
+
+    fn roster_with_humanize_code() -> Roster {
+        let mut r = roster_without_humanize_code();
+        r.insert_for_test(Teammate {
+            name: "humanize-test".into(),
+            brief_description: "Humanize".into(),
+            available_skills: vec!["humanize-code".into()],
+            ..Teammate::default()
+        });
+        r
+    }
+
+    fn host_with_python_node_and_analyser() -> tempfile::TempDir {
+        let dir = fake_node("v22.12.0", 0);
+        let python = "#!/bin/sh\nexit 0\n";
+        let out = crate::test_support::write_warmed(&dir.path().join("python3"), python, &[]);
+        assert!(out.status.success());
+        let cli = dir
+            .path()
+            .join(super::super::analyser::DIR)
+            .join("code/cli/dist");
+        std::fs::create_dir_all(&cli).unwrap();
+        std::fs::write(cli.join("index.js"), "").unwrap();
+        dir
+    }
+
+    fn skill_tool_lines(roster: &Roster, host: &Path) -> Vec<String> {
+        skill_tool_warnings(
+            roster,
+            Some(host.as_os_str()),
+            None,
+            Some(&host.join("horch")),
+        )
+    }
+
+    #[test]
+    fn doctor_names_python_node_and_the_analyser() {
+        let empty = tempfile::tempdir().unwrap();
+        let lines = skill_tool_lines(&roster_with_humanize_code(), empty.path());
+        let dir = empty.path().join("complexity-sweep");
+        assert_eq!(
+            lines,
+            vec![
+                "python3 not found on PATH (skill humanize-code of humanize-test): \
+                 no lane runs. Install Python 3.9 or newer."
+                    .to_string(),
+                format!(
+                    "node not found on PATH. {NODE_NEED} (skill humanize-code of humanize-test): \
+                     lane C (complexity) does not run. Lanes A and S run."
+                ),
+                format!(
+                    "the complexity analyser is not at {} (skill humanize-code of humanize-test): \
+                     lane C does not run. Fix: horch self-update",
+                    dir.display()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn doctor_is_silent_about_skill_tools_when_no_teammate_has_the_skill() {
+        let empty = tempfile::tempdir().unwrap();
+        let lines = skill_tool_lines(&roster_without_humanize_code(), empty.path());
+        assert!(lines.is_empty(), "{lines:?}");
+    }
+
+    #[test]
+    fn doctor_is_silent_when_python_node_and_the_analyser_are_present() {
+        let host = host_with_python_node_and_analyser();
+        let lines = skill_tool_lines(&roster_with_humanize_code(), host.path());
+        assert!(lines.is_empty(), "{lines:?}");
     }
 
     fn roster_requiring_rust() -> Roster {

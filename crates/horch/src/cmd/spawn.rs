@@ -428,6 +428,7 @@ fn spawn_worker(
         }
     }
     if let Some(l) = ledger {
+        l.record_substitution(plan.execution.routing.as_ref());
         plan.execution.run = Some(l.run.slug.clone());
     }
     let skills = read_skills(ctx, &req, &sc.roster, existing.as_ref())?;
@@ -912,6 +913,9 @@ fn launch(
         }
     }
     let out = spawned?;
+    if let Some(l) = ledger {
+        l.save_brief(ctx, &sc.mailbox, out.plan.execution.role.as_str());
+    }
     sweep_state(ctx, sandboxed);
     let launch = &out.plan.launch;
     if let Some(l) = ledger {

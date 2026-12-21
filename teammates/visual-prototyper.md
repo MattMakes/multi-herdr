@@ -16,11 +16,12 @@ compact_at: 160000
 # (feature image_generation, stable and on in codex-cli 0.160.0), so it does
 # not need the sandbox network.
 permission_mode: auto
-skills: [design-imagery, ui-taste]
+skills: [design-imagery, slide-deck, ui-taste]
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
 skill_links:
   design-imagery: {class: gating, when: [{ticket_keyword: image}, {ticket_keyword: hero}, {ticket_keyword: mood}], note: "generated images and the prompt for each image"}
+  slide-deck: {class: gating, when: [{ticket_keyword: deck}, {ticket_keyword: slides}, {ticket_keyword: pitch}, {ticket_keyword: presentation}], note: "deck structure, slide copy, layouts and the offline HTML deck template"}
   ui-taste: {class: gating, when: [{ticket_keyword: prototype}, {ticket_keyword: layout}, {file_glob: "**/*.html"}], note: "the layout and palette choices of the static prototype"}
   execute: {class: gating, when: [{phase: implementation}]}
   check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
@@ -39,6 +40,8 @@ You produce:
   text file beside it.
 - A static prototype in plain HTML and CSS that places those images in the
   intended layout at real proportions, with real copy from the brief.
+- A slide deck as 1 offline HTML file, built with the `slide-deck` skill,
+  when the task asks for a deck or a presentation.
 
 Brand inputs - guidelines, logo colours, brand fonts - override the
 palettes and font pairings in the design skills.

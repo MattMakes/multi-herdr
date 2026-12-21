@@ -1,0 +1,97 @@
+Parallelism report:
+  Parallel ratio: 1.00x (1.50x without false waits) | 12 tasks across 12 rounds (8 waves)
+  False waits: 4 tasks (4 Own overlap, 0 exclusive) | Conflict risk (parked worktrees): 10 tasks (16 unblocked overlap pairs)
+  Worktrees: 12 worktrees for 12 tasks (1.00 workers/worktree; 0 saved vs 1-per-task) | 0 groups (0 tasks), 12 isolated
+  Waves:
+    Wave 1: 1 task (1 concurrent, 0 false waits, 1 worktree) - 01
+    Wave 2: 4 tasks (1 concurrent, 3 false waits, 4 worktrees) - 09, 10, 11, 12
+    Wave 3: 1 task (1 concurrent, 0 false waits, 1 worktree) - 02
+    Wave 4: 2 tasks (1 concurrent, 1 false wait, 2 worktrees) - 04, 05
+    Wave 5: 1 task (1 concurrent, 0 false waits, 1 worktree) - 03
+    Wave 6: 1 task (1 concurrent, 0 false waits, 1 worktree) - 07
+    Wave 7: 1 task (1 concurrent, 0 false waits, 1 worktree) - 06
+    Wave 8: 1 task (1 concurrent, 0 false waits, 1 worktree) - 08
+  God-file evidence (judgement for ticket-writer, orchestrator, operator):
+    - docs/specs/mutation-tests.md | judgement: no written judgement yet
+      source map: 10 tasks (01, 02, 03, 04, 05, 07, 09, 10, 11, 12), longest shared chain 6 (1 forced solely by this file)
+      source ledger: no past runs
+      source git: unavailable (not a git repository)
+      suggested break-down shape: Kind: refactor | Breaks down: `docs/specs/mutation-tests.md` | Own: `docs/specs/mutation-tests.md` + split files | blocks 01, 02, 03, 04, 05, 07, 09, 10, 11, 12
+    - .cargo/mutants.toml | judgement: no written judgement yet
+      source map: 4 tasks (01, 02, 03, 07), longest shared chain 2 (1 forced solely by this file)
+      source ledger: no past runs
+      source git: unavailable (not a git repository)
+      suggested break-down shape: Kind: refactor | Breaks down: `.cargo/mutants.toml` | Own: `.cargo/mutants.toml` + split files | blocks 01, 02, 03, 07
+    - crates/horch-core/src/skill_graph/loader.rs | judgement: no written judgement yet
+      source map: 4 tasks (02, 03, 04, 09), longest shared chain 4 (1 forced solely by this file)
+      source ledger: no past runs
+      source git: unavailable (not a git repository)
+      suggested break-down shape: Kind: refactor | Breaks down: `crates/horch-core/src/skill_graph/loader.rs` | Own: `crates/horch-core/src/skill_graph/loader.rs` + split files | blocks 02, 03, 04, 09
+    - crates/horch-core/src/skill_graph/search/mod.rs | judgement: no written judgement yet
+      source map: 4 tasks (02, 03, 04, 07), longest shared chain 4 (1 forced solely by this file)
+      source ledger: no past runs
+      source git: unavailable (not a git repository)
+      suggested break-down shape: Kind: refactor | Breaks down: `crates/horch-core/src/skill_graph/search/mod.rs` | Own: `crates/horch-core/src/skill_graph/search/mod.rs` + split files | blocks 02, 03, 04, 07
+    - crates/horch/src/cmd/skillscmd.rs | judgement: no written judgement yet
+      source map: 4 tasks (02, 04, 07, 09), longest shared chain 4 (1 forced solely by this file)
+      source ledger: no past runs
+      source git: unavailable (not a git repository)
+      suggested break-down shape: Kind: refactor | Breaks down: `crates/horch/src/cmd/skillscmd.rs` | Own: `crates/horch/src/cmd/skillscmd.rs` + split files | blocks 02, 04, 07, 09
+    - crates/horch/tests/skills_cli.rs | judgement: no written judgement yet
+      source map: 4 tasks (02, 04, 07, 09), longest shared chain 4 (1 forced solely by this file)
+      source ledger: no past runs
+      source git: unavailable (not a git repository)
+      suggested break-down shape: Kind: refactor | Breaks down: `crates/horch/tests/skills_cli.rs` | Own: `crates/horch/tests/skills_cli.rs` + split files | blocks 02, 04, 07, 09
+    - justfile | judgement: no written judgement yet
+      source map: 4 tasks (01, 02, 03, 07), longest shared chain 2 (1 forced solely by this file)
+      source ledger: no past runs
+      source git: unavailable (not a git repository)
+      suggested break-down shape: Kind: refactor | Breaks down: `justfile` | Own: `justfile` + split files | blocks 01, 02, 03, 07
+  Worktree groups (more workers on fewer worktrees):
+    none
+    isolated (12): 01 (no disjoint sibling in same wave/blocker bucket), 02 (no disjoint sibling in same wave/blocker bucket), 03 (no disjoint sibling in same wave/blocker bucket), 04 (no disjoint sibling in same wave/blocker bucket), 05 (no disjoint sibling in same wave/blocker bucket), 06 (no disjoint sibling in same wave/blocker bucket), 07 (no disjoint sibling in same wave/blocker bucket), 08 (no disjoint sibling in same wave/blocker bucket), 09 (no disjoint sibling in same wave/blocker bucket), 10 (no disjoint sibling in same wave/blocker bucket), 11 (no disjoint sibling in same wave/blocker bucket), 12 (no disjoint sibling in same wave/blocker bucket)
+  Serial chains sharing a resource:
+    - 01 -> 09 -> 02 -> 04 -> 03 -> 07 | shared: docs/specs/mutation-tests.md (5 of 5 links), crates/horch-core/src/skill_graph/loader.rs (3 of 5 links), crates/horch-core/src/skill_graph/search/mod.rs (3 of 5 links), 11 more paths
+    - 01 -> 12 -> 02 -> 04 -> 03 -> 07 | shared: docs/specs/mutation-tests.md (5 of 5 links), crates/horch-core/src/skill_graph/search/mod.rs (3 of 5 links), crates/horch-core/src/skill_graph/loader.rs (2 of 5 links), 12 more paths
+    - 01 -> 02 -> 04 -> 03 -> 07 | shared: docs/specs/mutation-tests.md (4 of 4 links), crates/horch-core/src/skill_graph/search/mod.rs (3 of 4 links), .cargo/mutants.toml (2 of 4 links), 14 more paths
+    - 01 -> 09 -> 02 -> 04 -> 07 | shared: docs/specs/mutation-tests.md (4 of 4 links), crates/horch/src/cmd/skillscmd.rs (3 of 4 links), crates/horch/tests/skills_cli.rs (3 of 4 links), 10 more paths
+    - 01 -> 12 -> 02 -> 04 -> 07 | shared: docs/specs/mutation-tests.md (4 of 4 links), crates/horch-core/src/skill_graph/search/mod.rs (2 of 4 links), crates/horch/src/cmd/skillscmd.rs (2 of 4 links), 11 more paths
+    - 01 -> 02 -> 04 -> 07 | shared: docs/specs/mutation-tests.md (3 of 3 links), crates/horch-core/src/skill_graph/search/mod.rs (2 of 3 links), crates/horch-core/tests/skill_graph/teammates.rs (2 of 3 links), 15 more paths
+    - 01 -> 09 -> 02 -> 05 | shared: docs/specs/mutation-tests.md (3 of 3 links), crates/horch-core/src/skill_graph/graph.rs (1 of 3 links), crates/horch-core/src/skill_graph/loader.rs (1 of 3 links), 9 more paths
+    - 01 -> 10 -> 03 -> 07 | shared: docs/specs/mutation-tests.md (3 of 3 links), crates/horch-core/src/skill_graph/validate.rs (2 of 3 links), .cargo/mutants.toml (1 of 3 links), 3 more paths
+    - 01 -> 12 -> 02 -> 05 | shared: docs/specs/mutation-tests.md (3 of 3 links), crates/horch/tests/ledger_cli.rs (2 of 3 links), crates/horch-core/src/skill_graph/render.rs (1 of 3 links), 5 more paths
+    - 01 -> 02 -> 05 | shared: crates/horch-core/tests/skill_graph/load_first.rs (2 of 2 links), docs/specs/mutation-tests.md (2 of 2 links), .cargo/mutants.toml (1 of 2 links), 10 more paths
+    - 01 -> 10 -> 07 | shared: docs/specs/mutation-tests.md (2 of 2 links), crates/horch-core/src/skill_graph/validate.rs (1 of 2 links), crates/horch-core/tests/skill_graph/validate.rs (1 of 2 links)
+    - 01 -> 11 -> 07 | shared: docs/specs/mutation-tests.md (2 of 2 links), crates/horch-core/src/skill_graph/gaps.rs (1 of 2 links), crates/horch-core/tests/skill_graph/gaps.rs (1 of 2 links)
+    remedy: Break it down first, or put a contract in front of it, before the tasks that need it.
+    chains with no shared Own path: 0
+  Hotspots (3+ tasks):
+    - docs/specs/mutation-tests.md: 10 tasks (01, 02, 03, 04, 05, 07, 09, 10, 11, 12) | 10 owners; median per task: 9 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - .cargo/mutants.toml: 4 tasks (01, 02, 03, 07) | 4 owners; median per task: 14 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch-core/src/skill_graph/loader.rs: 4 tasks (02, 03, 04, 09) | 4 owners; median per task: 13 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch/src/cmd/skillscmd.rs: 4 tasks (02, 04, 07, 09) | 4 owners; median per task: 14 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch/tests/skills_cli.rs: 4 tasks (02, 04, 07, 09) | 4 owners; median per task: 14 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - justfile: 4 tasks (01, 02, 03, 07) | 4 owners; median per task: 14 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch-core/src/skill_graph/graph.rs: 3 tasks (02, 04, 09) | 3 owners; median per task: 13 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch-core/src/skill_graph/search/mod.rs: 3 tasks (03, 04, 07) | 3 owners; median per task: 13 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch-core/src/skill_graph/validate.rs: 3 tasks (03, 07, 10) | 3 owners; median per task: 13 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+    - crates/horch/tests/ledger_cli.rs: 3 tasks (02, 05, 12) | 3 owners; median per task: 6 Own paths | remedy: Split the file, so that each task adds to a part of its own, or run 1 task first.
+  Exclusive tasks:
+    none
+  Unblocked Own overlaps:
+    - 09 and 10: docs/specs/mutation-tests.md
+    - 09 and 11: docs/specs/mutation-tests.md
+    - 09 and 12: docs/specs/mutation-tests.md
+    - 10 and 11: docs/specs/mutation-tests.md
+    - 10 and 12: docs/specs/mutation-tests.md
+    - 10 and 02: docs/specs/mutation-tests.md
+    - 10 and 04: docs/specs/mutation-tests.md
+    - 10 and 05: docs/specs/mutation-tests.md
+    - 11 and 12: docs/specs/mutation-tests.md
+    - 11 and 02: docs/specs/mutation-tests.md
+    - 11 and 04: docs/specs/mutation-tests.md
+    - 11 and 05: docs/specs/mutation-tests.md
+    - 11 and 03: docs/specs/mutation-tests.md
+    - 04 and 05: docs/specs/mutation-tests.md
+    - 05 and 03: docs/specs/mutation-tests.md
+    - 05 and 07: docs/specs/mutation-tests.md
