@@ -46,6 +46,7 @@ jobs:
           version: 0.11.6
       - if: matrix.part == 'unit'
         run: |
+          cargo build --workspace --locked --bins
           cargo test --workspace --locked --lib --bins
           cargo test --workspace --locked --doc
       - if: matrix.part == 'integration'
