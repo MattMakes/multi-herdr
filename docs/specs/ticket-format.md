@@ -1,7 +1,7 @@
 # Ticket format (contract C1)
 
 Producer: the ticket-writer (`teammates/ticket-writer.md`). Consumer: `horch ledger add-map`
-(`crates/horch-core/src/taskledger/map.rs`). Decisions D2, D5, D12 and D14 of
+(`crates/horch-core/src/taskledger/map/`). Decisions D2, D5, D12 and D14 of
 `docs/specs/trace-fixes.md` set this contract. `trf_02_*` tests pin the ticket-writer's examples to
 it.
 

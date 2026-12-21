@@ -9,9 +9,11 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `src/main.rs`, `src/bootstrap.rs` (the one read of the process environment), `src/exit.rs` (exit codes), `src/output.rs` (stdout without a panic on a closed pipe)
 - `src/cmd/`: 1 file or folder per command group. `docs/architecture.md` has the table
 - `src/cmd/taskledger/`: `horch ledger`, 1 file per command group (`mod.rs` the list and dispatch, `run_cmd.rs`, `queue_cmd.rs`, `map_cmd.rs`, `group_cmd.rs`, `claim_cmd.rs`, `finish_cmd.rs`, `read_cmd.rs`, `autospawn_cmd.rs`). `src/cmd/taskledger_*.rs` hold `facts`, `claim`, `broker`, `finish`, `spawn`, `wake`, `watch` and `complexity`. The commands `facts` and `auto-spawn status` read a run (`resolve_run`). The commands `auto-spawn pause`, `auto-spawn resume` and `run merge` change a run (`run_to_change`), as `rb_f03_every_ledger_command_says_whether_it_writes_and_claims` lists
+- `src/cmd/taskledger/map_cmd.rs`: `add-map` and `add-map --dry-run [--json]`. The dry run opens the ledger read-only, queues nothing, and exits 1 on a format problem and never on god-file evidence. `--json` prints `schema_version`, `map_path`, `problems`, `shortlists` and `report`
+- `src/cmd/taskledger/group_cmd.rs`: `task-own add` and `group land`, which only the orchestrator runs and which change a run, and the shared-worktree part of the claim. The rules are in `horch_core::taskledger::group` and `finish::group`
 - `src/cmd/telemetry/`: `horch telemetry`, the collector loop and the HTTP/1.1 server on `127.0.0.1` (`server/http.rs`: 1 thread per connection, at most 64 connections, 30 s for each request head and body, a strict parser; the rules are in ADR 0201)
 - `src/cmd/telemetry/server/runs.rs`: the read-only `GET /api/runs` routes of the Run Board. `server/runs_file.rs` serves a file that the run names over `GET /api/runs/<slug>/file`, and refuses transcripts, prompts and pane screens
-- `ui/views/runs/` and `ui/runs.css`: the `Runs` view of the page
+- `ui/views/runs/` and `ui/runs.css`: the `Runs` view of the page. `lanes.js` draws the Triage lanes `By worktree` and `By resource` (`lanes=worktree|resource` in the URL, else `default_lanes_mode` of the board). `checkin.js` draws the `G-<group>` badge with the number of workers in the shared worktree
 - `src/cmd/review/server.rs`: the review page HTTP server on `127.0.0.1`. It reuses `server/http.rs` and `server/security.rs` of the telemetry server, and adds the `X-Horch-Review: 1` header check on every `POST`
 - `ui/`: the telemetry web page, in plain ES modules and CSS with no build step
 - `review-ui/`: the review page, in plain ES modules and CSS with no build step
@@ -52,6 +54,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 ## Verification
 
 - `cargo test -p horch --test all <file>::` for the command you changed
+- `cargo test -p horch --test all -- parallel_map_cli:: shared_worktree_cli::` after you change `map_cmd.rs` or `group_cmd.rs`
 - `cargo test -p horch-core --test all architecture_doc::` after you add or rename a file in `src/cmd/`
 - `cargo test -p horch ui_assets_serve_every_file` after you change `ui/`
 - `cargo test -p horch --bin horch cmd::review::` after you change `src/cmd/review/` or `review-ui/`. The `cmd` modules are in the bin target, so `--lib` runs none of their tests
