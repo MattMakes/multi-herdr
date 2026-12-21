@@ -137,6 +137,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0061](0061-a-broken-harness-binary-is-judged-by-harness-not-by-pool.md) A broken harness binary is judged by harness, not by pool
 - [0062](0062-a-herdr-hidden-from-stat-runs-by-its-absolute-path.md) A herdr hidden from stat runs by its absolute path
 - [0063](0063-antigravity-quota-windows-are-scoped-by-model-group.md) Antigravity quota windows are scoped by model group
+- [0220](0220-an-agy-model-id-is-checked-against-agy-models-before-the-launch.md) An agy model id is checked against `agy models` before the launch
 - [0064](0064-child-processes-get-a-scrubbed-environment.md) Child processes get a scrubbed environment
 - [0065](0065-detached-children-start-a-new-session.md) Detached children start a new session
 - [0066](0066-the-task-ledger-path-is-independent-of-the-state-root.md) The task ledger path is independent of the state root
