@@ -2,6 +2,7 @@ pub mod codesweep;
 pub mod comments;
 pub mod complexity;
 pub mod detach;
+pub mod group;
 pub mod land;
 pub mod pr;
 pub mod prnote;
@@ -12,6 +13,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
+use self::group::{Membership, Part};
 use super::evidence::{self, NewRunFile};
 use super::git::Git;
 use super::model::{
@@ -136,10 +138,14 @@ pub struct Ctx<'a> {
     pub evidence_dir: PathBuf,
     pub seq: i64,
     pub default_check: Option<String>,
+    pub part: Part,
 }
 
 impl Ctx<'_> {
     pub fn diff_base(&self) -> Result<String> {
+        if let Part::Member(work) = &self.part {
+            return Ok(work.base.clone());
+        }
         if !self.task.uses_worktree() {
             if let Some(start) = shared_start(&self.tools.evidence_root, &self.task.task_id) {
                 return Ok(start);
@@ -152,10 +158,29 @@ impl Ctx<'_> {
             .context("the run has no run branch")
     }
 
+    fn diff(&self, flags: &[&str], range: &[String]) -> Result<String> {
+        let args = scoped_diff(flags, range, self.part.files());
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.tools.git.run(&self.dir, &args)
+    }
+
+    fn tree(&self) -> Result<String> {
+        self.part.tree(&self.tools.git, &self.dir)
+    }
+
     pub fn without_worktree(&self) -> Option<Outcome> {
         (self.worktree.is_none() && self.task.uses_worktree() && self.task.allows_no_worktree())
             .then(|| Outcome::not_applicable("the task has no worktree and changed no file"))
     }
+}
+
+fn scoped_diff(flags: &[&str], range: &[String], files: &[String]) -> Vec<String> {
+    let mut args = vec!["diff".to_string()];
+    args.extend(flags.iter().map(|f| f.to_string()));
+    args.extend_from_slice(range);
+    args.push("--".into());
+    args.extend(files.iter().map(|f| group::literal(f)));
+    args
 }
 
 pub fn default_check(conn: &Connection, run_id: &str) -> Result<Option<String>> {
@@ -242,6 +267,27 @@ pub fn cleaned_worktree_of(conn: &Connection, task_id: &str) -> Result<Option<Wo
         [task_id],
         WorktreeRow::from_row,
     ))
+}
+
+fn live_worktree(conn: &Connection, task: &Task) -> Result<Option<WorktreeRow>> {
+    if !task.is_grouped_worktree() {
+        return worktree_of(conn, &task.task_id);
+    }
+    let is_live = |w: &WorktreeRow| {
+        let gone = sql_words::WORKTREES_GONE;
+        !gone.iter().any(|s| s.as_str() == w.status)
+    };
+    let shared = group::membership(conn, &task.task_id)?.map(|m| m.worktree);
+    Ok(shared.filter(is_live))
+}
+
+fn cleaned_worktree(conn: &Connection, task: &Task) -> Result<Option<WorktreeRow>> {
+    if !task.is_grouped_worktree() {
+        return cleaned_worktree_of(conn, &task.task_id);
+    }
+    let is_cleaned = |w: &WorktreeRow| w.status == WorktreeStatus::Cleaned.as_str();
+    let shared = group::membership(conn, &task.task_id)?.map(|m| m.worktree);
+    Ok(shared.filter(is_cleaned))
 }
 
 pub fn worktree(conn: &Connection, id: &str) -> Result<WorktreeRow> {
@@ -556,10 +602,6 @@ pub struct FinishReport {
     pub superseded_workers: Vec<String>,
 }
 
-fn tree_of(git: &Git, dir: &Path) -> Option<String> {
-    git.tree(dir).ok()
-}
-
 struct Attempt<'a> {
     tools: &'a Tools,
     run: Run,
@@ -570,6 +612,7 @@ struct Attempt<'a> {
     dir: PathBuf,
     evidence_dir: PathBuf,
     wt: Option<WorktreeRow>,
+    membership: Option<Membership>,
     default_check: Option<String>,
     land_seq: Option<i64>,
 }
@@ -591,7 +634,7 @@ fn require_worktree(conn: &Connection, task: &Task, wt: Option<&WorktreeRow>) ->
     if task.uses_worktree()
         && wt.is_none()
         && !task.allows_no_worktree()
-        && cleaned_worktree_of(conn, &task.task_id)?.is_none()
+        && cleaned_worktree(conn, task)?.is_none()
     {
         bail!(
             "{} has no worktree. Make it with horch ledger worktree new <name>, work and commit there, then run finish",
@@ -610,11 +653,16 @@ impl<'a> Attempt<'a> {
                 task.short()
             );
         }
+        Attempt::of(store, tools, w, task)
+    }
+
+    fn of(store: &Store, tools: &'a Tools, w: Worker, task: Task) -> Result<Attempt<'a>> {
         let run = runs::get(store.conn(), &task.run_id)?;
         let names = run.steps()?;
         let root = PathBuf::from(&run.project_root);
-        let wt = worktree_of(store.conn(), &task.task_id)?;
+        let wt = live_worktree(store.conn(), &task)?;
         require_worktree(store.conn(), &task, wt.as_ref())?;
+        let membership = group::membership(store.conn(), &task.task_id)?;
         let dir = work_dir(wt.as_ref(), &root);
         let evidence_dir = tools.evidence_root.join(&task.task_id).join(&w.worker_id);
         std::fs::create_dir_all(&evidence_dir)?;
@@ -631,7 +679,28 @@ impl<'a> Attempt<'a> {
             dir,
             evidence_dir,
             wt,
+            membership,
         })
+    }
+
+    fn run_steps(&self, store: &mut Store, is_due: impl Fn(StepName) -> bool) -> Result<Ran> {
+        let mut ran = Ran::default();
+        for (seq, name) in (1..).zip(self.names.iter().copied()) {
+            if ran.stopped_at.is_none() && is_due(name) && !self.still_passes(store, seq, name)? {
+                let outcome = self.run_and_record(store, seq, name)?;
+                ran.add(&self.task, name, outcome);
+            }
+        }
+        Ok(ran)
+    }
+
+    fn part(&self, store: &Store, name: StepName) -> Result<Part> {
+        let (conn, git, wt) = (store.conn(), &self.tools.git, self.wt.as_ref());
+        if self.membership.is_some() && group::is_close_step(name) {
+            Part::close(conn, git, &self.run, &self.task, wt)
+        } else {
+            Part::member(conn, git, &self.run, &self.task, wt)
+        }
     }
 
     fn seed_steps(&self, store: &mut Store) -> Result<()> {
@@ -687,16 +756,18 @@ impl<'a> Attempt<'a> {
         })
     }
 
-    fn still_passes(&self, store: &Store, seq: i64) -> Result<bool> {
+    fn still_passes(&self, store: &Store, seq: i64, name: StepName) -> Result<bool> {
         let rows = steps_of(store.conn(), &self.task.task_id, &self.w.worker_id)?;
         let row = rows.iter().find(|r| r.seq == seq).expect("inserted above");
         if !StepStatus::parse(&row.status)?.is_through() {
             return Ok(false);
         }
-        let frozen = self.frozen(&rows, seq);
-        Ok(row.judged_rev.is_none()
-            || frozen
-            || row.judged_rev.as_deref() == tree_of(&self.tools.git, &self.dir).as_deref())
+        if row.judged_rev.is_none() || self.frozen(&rows, seq) {
+            return Ok(true);
+        }
+        let part = self.part(store, name)?;
+        let tree = part.tree(&self.tools.git, &self.dir).ok();
+        Ok(row.judged_rev == tree)
     }
 
     fn frozen(&self, rows: &[Step], seq: i64) -> bool {
@@ -710,12 +781,13 @@ impl<'a> Attempt<'a> {
             run: &self.run,
             task: &self.task,
             worker: &self.w,
-            worktree: worktree_of(store.conn(), &self.task.task_id)?,
+            worktree: live_worktree(store.conn(), &self.task)?,
             dir: self.dir.clone(),
             root: self.root.clone(),
             evidence_dir: self.evidence_dir.clone(),
             seq,
             default_check: self.default_check.clone(),
+            part: self.part(store, name)?,
         };
         store.immediate(|tx| {
             tx.execute(
@@ -796,15 +868,17 @@ impl Ran {
 }
 
 pub fn finish(store: &mut Store, tools: &Tools, worker_id: &str) -> Result<FinishReport> {
+    if let Some((worker, task)) = group::settled_member(store.conn(), worker_id)? {
+        let a = Attempt::of(store, tools, worker, task)?;
+        return Ran::default().report(store, &a);
+    }
     let a = Attempt::open(store, tools, worker_id)?;
     a.seed_steps(store)?;
     a.reopen_after_land(store)?;
-    let mut ran = Ran::default();
-    for (seq, name) in (1..).zip(a.names.iter().copied()) {
-        if ran.stopped_at.is_none() && !a.still_passes(store, seq)? {
-            let outcome = a.run_and_record(store, seq, name)?;
-            ran.add(&a.task, name, outcome);
-        }
+    let is_member = a.membership.is_some();
+    let mut ran = a.run_steps(store, |name| !is_member || !group::is_close_step(name))?;
+    if is_member && ran.stopped_at.is_none() {
+        ran = group::leave_or_close(store, &a)?;
     }
     ran.report(store, &a)
 }
@@ -868,7 +942,10 @@ pub(crate) fn reset_checks(conn: &Connection, task: &Task) -> Result<()> {
 
 fn run_step(store: &mut Store, cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
     match name {
-        StepName::Check | StepName::Recheck => land::check(cx, name),
+        StepName::Check | StepName::Recheck => match &cx.part {
+            Part::Member(work) => group::check(cx, work),
+            Part::Alone | Part::Close(_) => land::check(cx, name),
+        },
         StepName::CommentSweep => comments::step(store, cx),
         StepName::CodeSweep => codesweep::step(store, cx),
         StepName::ComplexitySweep => complexity::step(cx),
@@ -984,6 +1061,9 @@ pub fn complete_with_outputs(
     if let Some(done) = already_completed(store.conn(), worker_id)? {
         return Ok(done);
     }
+    if let Some((worker, task)) = group::settled_member(store.conn(), worker_id)? {
+        return group::complete_member(store, (&worker, &task), summary, unlanded, outputs);
+    }
     let (_, task) = held_task(store.conn(), worker_id)?;
     check_completable(store.conn(), &task, worker_id, summary, unlanded)?;
     store.immediate(|tx| {
@@ -1065,9 +1145,7 @@ fn check_completable(
     unlanded: Option<&str>,
 ) -> Result<()> {
     let run = runs::get(conn, &task.run_id)?;
-    if summary.trim().is_empty() {
-        bail!("give a summary: horch ledger done \"<what you did, files, decisions, gotchas>\"");
-    }
+    require_summary(summary)?;
     if task.is_review() {
         require_findings(task)
     } else if unlanded.is_some() {
@@ -1075,6 +1153,13 @@ fn check_completable(
     } else {
         require_through(conn, &run, task, worker_id)
     }
+}
+
+fn require_summary(summary: &str) -> Result<()> {
+    if summary.trim().is_empty() {
+        bail!("give a summary: horch ledger done \"<what you did, files, decisions, gotchas>\"");
+    }
+    Ok(())
 }
 
 fn require_findings(task: &Task) -> Result<()> {
@@ -1156,20 +1241,8 @@ fn mark_done(
             task.short()
         );
     }
-    tx.execute(
-        &format!(
-            "UPDATE workers SET status = {done}, summary = ?2, end_reason = ?3, ended_at = ?4,
-                last_progress_at = ?4
-             WHERE worker_id = ?1",
-            done = word(WorkerStatus::Done)
-        ),
-        params![
-            worker_id,
-            text,
-            if unlanded { "unlanded" } else { "done" },
-            now
-        ],
-    )?;
+    let reason = if unlanded { "unlanded" } else { "done" };
+    end_worker(tx, worker_id, text, reason)?;
     util::event(
         tx,
         &About {
@@ -1185,6 +1258,19 @@ fn mark_done(
             if unlanded { "parked unlanded" } else { status }
         ),
     )
+}
+
+fn end_worker(tx: &Connection, worker_id: &str, summary: &str, reason: &str) -> Result<()> {
+    tx.execute(
+        &format!(
+            "UPDATE workers SET status = {done}, summary = ?2, end_reason = ?3, ended_at = ?4,
+                last_progress_at = ?4
+             WHERE worker_id = ?1",
+            done = word(WorkerStatus::Done)
+        ),
+        params![worker_id, summary, reason, util::now()],
+    )?;
+    Ok(())
 }
 
 fn reviews_in_for(tx: &Connection, task: &Task) -> Result<Option<(String, Option<String>)>> {

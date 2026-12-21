@@ -969,6 +969,7 @@ mod tests {
             evidence_dir,
             seq: 1,
             default_check: None,
+            part: finish::group::Part::Alone,
         };
         let check = finish::land::check(&cx, StepName::Check).unwrap();
         let land = finish::land::land(store, &cx).unwrap();

@@ -697,13 +697,7 @@ pub fn diff_range(base: &str, since_tree: Option<&str>) -> Vec<String> {
 }
 
 fn diff_of(cx: &Ctx<'_>, range: &[String]) -> Result<(String, String)> {
-    let git = &cx.tools.git;
-    let mut args = vec!["diff"];
-    args.extend(range.iter().map(String::as_str));
-    let diff = git.run(&cx.dir, &args)?;
-    args.insert(1, "--name-only");
-    let names = git.run(&cx.dir, &args)?;
-    Ok((diff, names))
+    Ok((cx.diff(&[], range)?, cx.diff(&["--name-only"], range)?))
 }
 
 fn round_diff(cx: &Ctx<'_>, base: &str, since_tree: Option<&str>, round: u32) -> Result<RoundDiff> {
@@ -905,9 +899,8 @@ fn current_round(
     cx: &Ctx<'_>,
     base: &str,
 ) -> Result<std::result::Result<(State, String), Outcome>> {
-    let git = &cx.tools.git;
-    let names = git.run(&cx.dir, &["diff", "--name-only", &format!("{base}...HEAD")])?;
-    let tree = git.tree(&cx.dir)?;
+    let names = cx.diff(&["--name-only"], &diff_range(base, None))?;
+    let tree = cx.tree()?;
     if names.trim().is_empty() {
         return Ok(Err(
             Outcome::not_applicable("the branch changes no file").judged(Some(tree))

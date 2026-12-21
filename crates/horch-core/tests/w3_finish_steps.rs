@@ -457,6 +457,7 @@ fn a_task_that_is_not_landing_lands_nothing() {
         evidence_dir: evidence,
         seq: 1,
         default_check: None,
+        part: finish::group::Part::Alone,
     };
     let o = land::land(&mut w.store, &cx).unwrap();
     assert_eq!(o.verdict.as_deref(), Some("not landed"));

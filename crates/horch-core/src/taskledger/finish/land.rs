@@ -5,13 +5,15 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
-use super::{cleaned_worktree_of, set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
+use super::group::Part;
+use super::{cleaned_worktree, set_worktree, Ctx, Outcome, WorktreeRow};
 use crate::messaging::broker::{self, Reply, Request};
 use crate::taskledger::evidence::{self, Evidence, EvidenceError, NewRunFile};
 use crate::taskledger::git::{dir_bytes, Git, Out};
 use crate::taskledger::model::{Actor, EventKind, RunFileKind, StepName, WorktreeStatus};
 use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
 use crate::taskledger::store::Store;
+use crate::taskledger::tasks::Task;
 use crate::taskledger::util::{self, About};
 use crate::taskledger::worktree_ops;
 use crate::vcs::network::PUSH_BOUND;
@@ -73,7 +75,7 @@ pub fn check_timeout(evidence_root: &Path, task_id: &str) -> Duration {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Checked {
+pub(super) enum Checked {
     Passed,
     Failed,
     TimedOut(Duration),
@@ -219,22 +221,34 @@ mod signals {
 }
 
 fn check_command<'a>(cx: &'a Ctx<'_>) -> Result<Option<&'a str>> {
+    check_of(cx.task, cx.default_check.as_deref())
+}
+
+pub(super) fn check_of<'a>(task: &'a Task, default: Option<&'a str>) -> Result<Option<&'a str>> {
     let usable = |c: &&str| !c.trim().is_empty();
-    if let Some(cmd) = cx.task.land_check.as_deref().filter(usable) {
+    if let Some(cmd) = task.land_check.as_deref().filter(usable) {
         return Ok(Some(cmd));
     }
-    if cx.task.check_none {
+    if task.check_none {
         return Ok(None);
     }
-    if let Some(cmd) = cx.default_check.as_deref().filter(usable) {
+    if let Some(cmd) = default.filter(usable) {
         return Ok(Some(cmd));
     }
     bail!(
         "{} has no check command, and the run has no default check. Give the task a check \
          (horch ledger add --check), give the run one (horch ledger run new --check), \
          or write `**Check:** none` in the ticket",
-        cx.task.short()
+        task.short()
     )
+}
+
+fn step_timeout(cx: &Ctx<'_>) -> Duration {
+    let of = |task: &Task| check_timeout(&cx.tools.evidence_root, &task.task_id);
+    match &cx.part {
+        Part::Close(members) => members.iter().map(|m| of(&m.task)).sum(),
+        Part::Alone | Part::Member(_) => of(cx.task),
+    }
 }
 
 fn check_process(cx: &Ctx<'_>, dir: &Path, command: &str, sandboxed: bool) -> Result<Command> {
@@ -260,11 +274,11 @@ fn check_process(cx: &Ctx<'_>, dir: &Path, command: &str, sandboxed: bool) -> Re
     Ok(cmd)
 }
 
-fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(Checked, String)>> {
+pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(Checked, String)>> {
     let Some(cmd) = check_command(cx)? else {
         return Ok(None);
     };
-    let timeout = check_timeout(&cx.tools.evidence_root, &cx.task.task_id);
+    let timeout = step_timeout(cx);
     let sandboxed = cx.tools.codex.runs(cx.worker);
     let process = check_process(cx, dir, cmd, sandboxed)?;
     let checked = run_check(process, dir, cmd, log, timeout)?;
@@ -307,10 +321,9 @@ pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
     if let Some(o) = cx.without_worktree() {
         return Ok(o);
     }
-    let cmd = match check_command(cx) {
-        Ok(Some(cmd)) => cmd,
-        Ok(None) => return Ok(Outcome::not_applicable("the ticket says `**Check:** none`")),
-        Err(e) => return Ok(Outcome::fail("no check", None, &format!("{e:#}"))),
+    let cmd = match checked_command(cx) {
+        Ok(cmd) => cmd,
+        Err(outcome) => return Ok(*outcome),
     };
     if cx.tools.broker.is_some() {
         require_no_rebase(&cx.tools.git, &cx.dir)?;
@@ -320,16 +333,28 @@ pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
         .evidence_dir
         .join(format!("{}-{}.log", cx.seq, name.as_str()));
     let tree = cx.tools.git.tree(&cx.dir).ok();
-    match check_in(cx, &cx.dir, &log)? {
-        None => Ok(Outcome::pass("exit 0", Some(log), &format!("`{cmd}` passed")).judged(tree)),
-        Some((checked, why)) => {
-            let verdict = match checked {
-                Checked::TimedOut(_) => "timed out",
-                _ => "red",
-            };
-            Ok(Outcome::fail(verdict, Some(log), &format!("{why}; fix it")).judged(tree))
-        }
-    }
+    let red = check_in(cx, &cx.dir, &log)?;
+    Ok(check_outcome(cmd, log, red).judged(tree))
+}
+
+pub(super) fn checked_command<'a>(cx: &'a Ctx<'_>) -> std::result::Result<&'a str, Box<Outcome>> {
+    let outcome = match check_command(cx) {
+        Ok(Some(cmd)) => return Ok(cmd),
+        Ok(None) => Outcome::not_applicable("the ticket says `**Check:** none`"),
+        Err(e) => Outcome::fail("no check", None, &format!("{e:#}")),
+    };
+    Err(Box::new(outcome))
+}
+
+pub(super) fn check_outcome(cmd: &str, log: PathBuf, red: Option<(Checked, String)>) -> Outcome {
+    let Some((checked, why)) = red else {
+        return Outcome::pass("exit 0", Some(log), &format!("`{cmd}` passed"));
+    };
+    let verdict = match checked {
+        Checked::TimedOut(_) => "timed out",
+        _ => "red",
+    };
+    Outcome::fail(verdict, Some(log), &format!("{why}; fix it"))
 }
 
 pub(crate) fn lock_stale_age(check_timeout: Duration) -> Duration {
@@ -383,7 +408,7 @@ fn task_land_lock(
         cx.worker.label(),
         std::process::id()
     );
-    let stale = lock_stale_age(check_timeout(&cx.tools.evidence_root, &cx.task.task_id));
+    let stale = lock_stale_age(step_timeout(cx));
     lock_of_repo(&cx.tools.evidence_root, &cx.root, &holder, stale, tell)
 }
 
@@ -584,13 +609,22 @@ struct LandedWork {
 }
 
 fn record_changed_files(store: &mut Store, cx: &Ctx<'_>, files: &[String]) -> Result<()> {
+    let changed: Vec<(&str, &str, &[String])> = match &cx.part {
+        Part::Close(members) => members
+            .iter()
+            .map(|m| (&*m.task.task_id, &*m.worker_id, &*m.files))
+            .collect(),
+        Part::Alone | Part::Member(_) => vec![(&cx.task.task_id, &cx.worker.worker_id, files)],
+    };
     store.immediate(|tx| {
         let mut insert = tx.prepare(
             "INSERT OR IGNORE INTO task_changed_files (task_id, worker_id, path)
              VALUES (?1, ?2, ?3)",
         )?;
-        for file in files {
-            insert.execute(params![cx.task.task_id, cx.worker.worker_id, file])?;
+        for (task, worker, files) in changed {
+            for file in files {
+                insert.execute(params![task, worker, file])?;
+            }
         }
         Ok(())
     })
@@ -817,8 +851,8 @@ fn reset_to(git: &Git, dir: &Path, tip: &str) -> Result<()> {
 
 fn still_mine(store: &Store, cx: &Ctx<'_>) -> Result<(), Stop> {
     let t = super::tasks::get(store.conn(), &cx.task.task_id)?;
-    let mine = Some(cx.worker.worker_id.as_str());
-    if (t.status.as_str(), t.current_worker_id.as_deref()) == ("landing", mine) {
+    let is_same_claim = t.current_worker_id == cx.task.current_worker_id;
+    if t.status == "landing" && is_same_claim {
         Ok(())
     } else {
         let why = format!(
@@ -1665,8 +1699,8 @@ pub fn cleanup(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
     if let Some(o) = cx.without_worktree() {
         return Ok(o);
     }
-    let Some(wt) = worktree_of(store.conn(), &cx.task.task_id)? else {
-        return Ok(match cleaned_worktree_of(store.conn(), &cx.task.task_id)? {
+    let Some(wt) = cx.worktree.clone() else {
+        return Ok(match cleaned_worktree(store.conn(), cx.task)? {
             Some(gone) => Outcome::pass("removed", None, &format!("{} is gone", gone.path)),
             None => Outcome::not_applicable("the task has no worktree"),
         });
@@ -2388,6 +2422,7 @@ mod tests {
             evidence_dir: w.tools.evidence_root.join("ev"),
             seq: 1,
             default_check: None,
+            part: Part::Alone,
         };
         let stale_after = |g: &crate::fsx::DirLockGuard| {
             let owner: serde_json::Value =

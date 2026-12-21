@@ -196,6 +196,7 @@ fn trf_18_the_diff_base_is_the_claim_commit() {
             evidence_dir: w.top.join("ev"),
             seq: 1,
             default_check: None,
+            part: finish::group::Part::Alone,
         }
         .diff_base()
         .unwrap()
