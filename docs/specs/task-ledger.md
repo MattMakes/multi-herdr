@@ -1092,6 +1092,9 @@ the pause flag, `auto_spawn_max_workers`, `auto_spawn_max_load_factor`
 `policy.json`. A refused spawn is a `spawn_refused` wait with the `sub_reason`
 `auto_spawn_paused`, `worker_limit`, `load_limit`, `pool_pace`, `usage_limit`
 or `harness_unavailable`. A task with a `held_reason` is never spawned for.
+While the run is not paused, the watchdog sends the orchestrator no
+`startable` wake. It sends 1 `held` wake for a task when a spawn needs a
+decision.
 
 - `horch ledger auto-spawn status [--run <slug>] [--json]` reads the flag.
 - `horch ledger auto-spawn pause [--run <slug>] [--reason "<why>"]` and

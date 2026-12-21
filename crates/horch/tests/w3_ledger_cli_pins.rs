@@ -230,15 +230,8 @@ fn assert_control_commands(w: &World) {
     );
     let unblock = w.run(&["ledger", "unblock", "T-2", "--from", "T-1"]);
     assert_eq!(
-        (unblock.code, unblock.out.as_str()),
-        (0, "T-2 no longer waits for T-1.\n")
-    );
-    assert!(
-        unblock
-            .err
-            .starts_with("horch ledger: the orchestrator was not woken: "),
-        "{}",
-        unblock.err
+        (unblock.code, unblock.out.as_str(), unblock.err.as_str()),
+        (0, "T-2 no longer waits for T-1.\n", "")
     );
     assert_eq!(
         w.ok(&["ledger", "cancel", "T-2", "nope"]),
@@ -323,18 +316,12 @@ fn assert_board_events(w: &World) {
         events[4],
         "orchestrator note          T-2 no longer waits for T-1."
     );
-    assert!(
-        events[5].ends_with(
-            "; it stays in the outbox until an orchestrator runs horch ledger run claim r1: [horch] NOTE: Tasks can start: T-1, T-2. Spawn: dev x1, dev2 x1."
-        ),
-        "{events:?}"
-    );
-    assert_eq!(events[6], "orchestrator cancelled     T-2 cancelled: nope");
+    assert_eq!(events[5], "orchestrator cancelled     T-2 cancelled: nope");
     assert_eq!(
-        events[7],
+        events[6],
         "orchestrator requeued      T-2 is queued again by the operator: again"
     );
-    assert_eq!(events.len(), 8, "{events:?}");
+    assert_eq!(events.len(), 7, "{events:?}");
 }
 
 fn assert_run_close(w: &World) {

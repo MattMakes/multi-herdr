@@ -1,3 +1,4 @@
+mod autospawn_cmd;
 mod claim_cmd;
 mod finish_cmd;
 mod queue_cmd;
@@ -21,6 +22,7 @@ use super::sessionscmd::LegacyCommand;
 use super::taskledger_broker::{CommitArgs, ResolvedArgs};
 use crate::output;
 
+use autospawn_cmd::{auto_spawn_cmd, AutoSpawnCommand};
 use claim_cmd::{claim, progress, step_cmd, worker_cmd, StepReport, WorkerCommand};
 use finish_cmd::{done_exit, reap_cmd, steps_cmd, stop_cmd, stop_targets, worktree_cmd};
 use queue_cmd::{
@@ -93,6 +95,12 @@ pub enum LedgerCommand {
         run: RunArg,
         #[arg(long)]
         json: bool,
+    },
+    /// Pause, resume or read the automatic spawning of workers for the tasks
+    /// of a run that can start.
+    AutoSpawn {
+        #[command(subcommand)]
+        command: AutoSpawnCommand,
     },
     /// Let a queued task's fallback persona claim it.
     Fallback {
@@ -479,7 +487,8 @@ fn group_of(command: &LedgerCommand) -> Group {
         Group::Board
     } else if matches!(
         command,
-        C::Fallback { .. }
+        C::AutoSpawn { .. }
+            | C::Fallback { .. }
             | C::Cancel { .. }
             | C::Unblock { .. }
             | C::Requeue { .. }
@@ -537,12 +546,65 @@ pub fn run(ctx: &RuntimeContext, command: LedgerCommand) -> Result<ExitCode> {
         return Ok(done);
     }
     let store = taskledger::open(ctx)?;
-    match group_of(&command) {
+    let before = match changes_waits(&command) {
+        true => Some(last_event(&store)?),
+        false => None,
+    };
+    let result = match group_of(&command) {
         Group::Board => board_cmd(ctx, store, command),
         Group::Control => control_cmd(ctx, store, command),
         Group::Worker => worker_side_cmd(ctx, store, command),
         Group::Admin => admin_cmd(ctx, store, command),
+    };
+    if let Some(event_id) = before {
+        if let Err(e) = reconcile_changed_runs(ctx, event_id) {
+            eprintln!("horch ledger: the changed runs were not read: {e:#}");
+        }
     }
+    result
+}
+
+fn changes_waits(command: &LedgerCommand) -> bool {
+    use LedgerCommand as C;
+    matches!(
+        command,
+        C::Add(_)
+            | C::AddMap { .. }
+            | C::Task(_)
+            | C::Run { .. }
+            | C::AutoSpawn { .. }
+            | C::Cancel { .. }
+            | C::Fallback { .. }
+            | C::Hold { .. }
+            | C::Reap { .. }
+            | C::Refresh { .. }
+            | C::Requeue { .. }
+            | C::Stop { .. }
+            | C::Unblock { .. }
+            | C::Claim { .. }
+            | C::Finish { .. }
+            | C::Handoff { .. }
+            | C::Reopen { .. }
+    )
+}
+
+fn last_event(store: &Store) -> Result<i64> {
+    let newest = "SELECT COALESCE(max(event_id), 0) FROM events";
+    Ok(store.conn().query_row(newest, [], |r| r.get(0))?)
+}
+
+fn reconcile_changed_runs(ctx: &RuntimeContext, after_event: i64) -> Result<()> {
+    let store = taskledger::open(ctx)?;
+    let mut changed = store
+        .conn()
+        .prepare("SELECT DISTINCT run_id FROM events WHERE event_id > ?1 AND run_id IS NOT NULL")?;
+    let runs = changed
+        .query_map([after_event], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    for run_id in runs {
+        super::taskledger_watch::reconcile_run(ctx, &store, &run_id);
+    }
+    Ok(())
 }
 
 fn board_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> Result<ExitCode> {
@@ -589,6 +651,9 @@ fn board_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> 
 }
 
 fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> Result<ExitCode> {
+    if let LedgerCommand::AutoSpawn { command } = command {
+        return auto_spawn_cmd(ctx, &mut store, command);
+    }
     if let LedgerCommand::Fallback { task, reason, run } = command {
         return fallback_cmd(ctx, &mut store, &task, &reason, &run);
     }
@@ -840,7 +905,9 @@ impl stop::Panes for HerdrPanes {
 #[cfg(test)]
 mod tests {
     use super::finish_cmd::Stopper;
-    use super::{claim_cmd, finish_cmd, queue_cmd, read_cmd, run_cmd, Git, LedgerCommand, Run};
+    use super::{
+        autospawn_cmd, claim_cmd, finish_cmd, queue_cmd, read_cmd, run_cmd, Git, LedgerCommand, Run,
+    };
     use clap::Subcommand;
     use horch_core::roster::{ExecDecision, Roster};
     use horch_core::runtime::{MapEnv, RuntimeContext};
@@ -916,6 +983,8 @@ mod tests {
         let mut commands = leaves(&ledger, "");
         commands.sort();
         let mut listed = [
+            autospawn_cmd::CLAIMS,
+            autospawn_cmd::READS,
             run_cmd::CLAIMS,
             run_cmd::WRITES_WITHOUT_A_CLAIM,
             run_cmd::READS,

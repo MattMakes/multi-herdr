@@ -1699,6 +1699,7 @@ fn the_whole_flow_on_the_fake_herdr() {
         "| # | Title | Blocked by |\n|---|---|---|\n| [1](a.md) | A | - |\n| [2](b.md) | B | - |\n| [3](c.md) | C | 1 |\n",
     )
     .unwrap();
+    ok(&h, &["ledger", "auto-spawn", "pause"]);
     ok(&h, &["ledger", "add-map", "tickets/MAP.md"]);
 
     let plan = json_of(&h, &["ledger", "plan-workers", "--json"]);
@@ -3620,6 +3621,7 @@ fn a_spawn_of_an_unknown_teammate_leaves_no_live_row() {
 fn the_watchdog_ends_pre_claim_rows_whose_process_is_gone() {
     let h = world("tl-ghosts");
     ok(&h, &["ledger", "run", "new", "a"]);
+    ok(&h, &["ledger", "auto-spawn", "pause"]);
     queue(&h, "01-a", "sonnet-x", &[]);
     let ghost = worker_new(&h, "sonnet-x");
     let ghost2 = worker_new(&h, "sonnet-x");
@@ -3850,6 +3852,7 @@ fn a_hold_stops_the_running_task_and_keeps_it_from_workers_until_requeue() {
 fn stopping_2_workers_in_1_call_sends_1_tasks_can_start_wake() {
     let h = world("tl-stop-many");
     ok(&h, &["ledger", "run", "new", "a"]);
+    ok(&h, &["ledger", "auto-spawn", "pause"]);
     queue(&h, "01-a", "sonnet-x", &[]);
     queue(&h, "02-b", "sonnet-x", &[]);
     let ws: Vec<String> = (0..2).map(|_| worker_new(&h, "sonnet-x")).collect();

@@ -50,6 +50,7 @@ impl World {
         let w = World { h, host, old };
         w.launch(&w.old);
         passes(w.in_pane(&w.old, &["ledger", "run", "new", "alpha", "--no-push"]));
+        passes(w.in_pane(&w.old, &["ledger", "auto-spawn", "pause", "--run", "alpha"]));
         for slug in ["beta", "gamma"] {
             let mut other = w.h.horch(&["ledger", "run", "new", slug, "--no-push"]);
             other.env("HORCH_WORKSPACE_ID", format!("sp-{slug}"));

@@ -487,6 +487,7 @@ fn fu_c12_add_map_asks_a_phase_01_gate_once_and_a_blocked_gate_stays_silent() {
 #[test]
 fn fu_c12_requeue_opens_the_gate() {
     let w = gated_world();
+    w.ok(&["ledger", "auto-spawn", "pause"]);
     let out = w.ok(&["ledger", "requeue", "T-1", "operator said yes"]);
     assert!(out.contains("T-1 is queued again."), "{out}");
     let show: serde_json::Value =
