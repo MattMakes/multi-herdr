@@ -56,6 +56,8 @@ mod messaging;
 mod nfr;
 #[path = "no_greedy_kills.rs"]
 mod no_greedy_kills;
+#[path = "parallel_map/mod.rs"]
+mod parallel_map;
 #[path = "pi_compact.rs"]
 mod pi_compact;
 #[path = "procid.rs"]

@@ -490,6 +490,8 @@ fn new_task(root: &Path, file: String, text: String, a: AddArgs) -> NewTask {
         ticket_snapshot: Some(text),
         gate: None,
         supersedes_task_id: a.supersedes,
+        breaks_down: facts.breaks_down,
+        worktree_group: None,
     }
 }
 

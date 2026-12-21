@@ -1,10 +1,12 @@
 pub mod auto_spawn;
 pub mod catch_up;
 pub mod compactions;
+pub mod contention;
 pub mod evidence;
 pub mod facts;
 pub mod finish;
 pub mod git;
+pub mod group;
 pub mod handoffs;
 pub mod idle_nudge;
 pub mod import;

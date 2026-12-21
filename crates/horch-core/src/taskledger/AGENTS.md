@@ -17,6 +17,8 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 - `finish/`: the finish steps of `horch ledger finish`
 - `triage/`, `worktree_ops.rs`, `git.rs`: worktrees, landing and triage
 - `import.rs`: the read of old JSON ledgers
+- `map/`: the ticket map. `mod.rs` parses a map and its tickets, `own.rs` the `Own`, `Breaks down` and `Worktree` fields and the judgements in `MAP.md`, `report.rs` the parallelism report
+- `contention/`: the causes, god-file evidence, history windows and worktree groups that `map/` uses. It never imports `map/`. `group.rs`: shared-worktree groups
 - The CLI side lives in `crates/horch/src/cmd/taskledger/` and `crates/horch/src/cmd/taskledger*.rs`. The spec is `docs/specs/task-ledger.md`
 
 ## Local Contracts
@@ -39,7 +41,7 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 - A no-commit task finishes as `done` with its outputs in `run_files` ([ADR 0235](../../../../docs/adr/0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md))
 - The finish pipeline keeps a passed step only while the tree it judged stands ([ADR 0088](../../../../docs/adr/0088-finish-keeps-a-passed-step-while-its-judged-tree-stands.md))
 - A land fast-forwards the run branch under a lock ([ADR 0082](../../../../docs/adr/0082-a-land-fast-forwards-the-run-branch-under-a-repository-lock.md))
-- `map.rs` refuses a ticket whose primary or fallback persona is not in the loaded roster. Its `Selector` builds the category shortlist that `add-map --dry-run` and `horch ledger task` print. A ticket with no persona is refused with that shortlist while `AUTO_PERSONA_ENABLED` is `false`
+- `map/mod.rs` refuses a ticket whose primary or fallback persona is not in the loaded roster. Its `Selector` builds the category shortlist that `add-map --dry-run` and `horch ledger task` print. A ticket with no persona is refused with that shortlist while `AUTO_PERSONA_ENABLED` is `false`
 - An old JSON ledger is imported without a change to the file ([ADR 0094](../../../../docs/adr/0094-old-json-ledgers-are-imported-without-changing-them.md))
 
 The "Task ledger" section of `docs/adr/README.md` lists the other decisions.

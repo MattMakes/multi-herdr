@@ -206,6 +206,8 @@ pub struct NewTask {
     pub category: Option<Category>,
     pub gate: Option<String>,
     pub supersedes_task_id: Option<String>,
+    pub breaks_down: Vec<String>,
+    pub worktree_group: Option<String>,
 }
 
 impl NewTask {
@@ -236,6 +238,8 @@ impl NewTask {
             category: None,
             gate: None,
             supersedes_task_id: None,
+            breaks_down: Vec::new(),
+            worktree_group: None,
         }
     }
 }
@@ -1571,7 +1575,8 @@ fn read_ticket(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result
     let text =
         std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
     let file = task.task_file.as_deref().unwrap_or_default();
-    let problems: Vec<String> = super::map::ticket_problems(&text, catalog)
+    let root = std::path::PathBuf::from(super::runs::get(conn, &task.run_id)?.project_root);
+    let problems: Vec<String> = super::map::ticket_problems_in(&text, catalog, Some(&root))
         .into_iter()
         .map(|(line, p)| format!("{file}:{line}: {p}"))
         .collect();
