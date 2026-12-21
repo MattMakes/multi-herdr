@@ -1004,6 +1004,7 @@ fn map_item(
         skills: facts.skills.clone(),
         category: Some(category),
         gate: gate_question(&cell(row.cells, cols.gate)),
+        supersedes_task_id: None,
     };
     let blockers = blocker_tokens(&cell(row.cells, cols.blocked));
     let item = MapItem {

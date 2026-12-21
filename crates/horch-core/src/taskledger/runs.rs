@@ -41,6 +41,12 @@ pub struct Run {
     pub origin: String,
     pub started_at: String,
     pub ended_at: Option<String>,
+    pub auto_spawn_paused: bool,
+    pub auto_spawn_paused_reason: Option<String>,
+    pub auto_merge: bool,
+    pub merge_method: Option<String>,
+    pub pr_merged_at: Option<String>,
+    pub pr_merge_commit: Option<String>,
 }
 
 impl Run {
@@ -85,6 +91,12 @@ impl Run {
             origin: r.get("origin")?,
             started_at: r.get("started_at")?,
             ended_at: r.get("ended_at")?,
+            auto_spawn_paused: r.get("auto_spawn_paused")?,
+            auto_spawn_paused_reason: r.get("auto_spawn_paused_reason")?,
+            auto_merge: r.get("auto_merge")?,
+            merge_method: r.get("merge_method")?,
+            pr_merged_at: r.get("pr_merged_at")?,
+            pr_merge_commit: r.get("pr_merge_commit")?,
         })
     }
 }
@@ -127,6 +139,8 @@ pub struct NewRun {
     pub base_commit: Option<String>,
     pub finish_steps: Vec<StepName>,
     pub thresholds: Thresholds,
+    pub auto_merge: bool,
+    pub merge_method: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -170,8 +184,8 @@ pub fn create(conn: &Connection, root: &Path, new: &NewRun) -> Result<Run> {
     let id = util::new_id();
     conn.execute(
         "INSERT INTO runs (run_id, project_id, slug, workspace_id, base_branch, run_branch,
-            remote, finish_steps, status, origin, started_at, title)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            remote, finish_steps, status, origin, started_at, title, auto_merge, merge_method)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             id,
             project,
@@ -188,6 +202,8 @@ pub fn create(conn: &Connection, root: &Path, new: &NewRun) -> Result<Run> {
                 .as_deref()
                 .map(str::trim)
                 .filter(|t| !t.is_empty()),
+            new.auto_merge,
+            new.merge_method,
         ],
     )?;
     let t = &new.thresholds;
@@ -1534,5 +1550,20 @@ mod tests {
             .unwrap();
         refuse_a_2nd_workspace_run(store.conn(), &root, &solo_new_run("w7")).unwrap();
         refuse_a_2nd_workspace_run(store.conn(), &root, &planned("free", None)).unwrap();
+    }
+
+    #[test]
+    fn a_run_reads_back_its_auto_merge_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let new = NewRun {
+            slug: "r1".into(),
+            auto_merge: true,
+            merge_method: Some("rebase".into()),
+            ..Default::default()
+        };
+        let run = create(store.conn(), dir.path(), &new).unwrap();
+        assert!(run.auto_merge && !run.auto_spawn_paused);
+        assert_eq!(run.merge_method.as_deref(), Some("rebase"));
     }
 }

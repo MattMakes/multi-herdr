@@ -61,6 +61,7 @@ pub struct Task {
     pub check_none: bool,
     pub skills: Vec<String>,
     pub category: Option<String>,
+    pub supersedes_task_id: Option<String>,
 }
 
 impl Task {
@@ -161,6 +162,7 @@ impl Task {
             check_none: r.get::<_, i64>("check_none")? != 0,
             skills: util::parse_json_list(Some(&r.get::<_, String>("skills")?)),
             category: r.get("category")?,
+            supersedes_task_id: r.get("supersedes_task_id")?,
         })
     }
 }
@@ -191,6 +193,7 @@ pub struct NewTask {
     pub skills: Vec<String>,
     pub category: Option<Category>,
     pub gate: Option<String>,
+    pub supersedes_task_id: Option<String>,
 }
 
 impl NewTask {
@@ -220,6 +223,7 @@ impl NewTask {
             skills: Vec::new(),
             category: None,
             gate: None,
+            supersedes_task_id: None,
         }
     }
 }
@@ -526,6 +530,11 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
         [&run.run_id],
         |r| r.get(0),
     )?;
+    let superseded = new
+        .supersedes_task_id
+        .as_deref()
+        .map(|key| resolve(conn, &run.run_id, key).context("finding the superseded task"))
+        .transpose()?;
     let id = util::new_id();
     let now = util::now();
     conn.execute(
@@ -533,9 +542,9 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
             primary_persona, fallback_persona, claimable_by, phase, parallel, priority, wave,
             worktree_mode, land_check, kind, parent_task_id, status, origin, created_at, updated_at,
             work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills, category,
-            held_reason)
+            held_reason, supersedes_task_id)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
+            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
         params![
             id,
             run.run_id,
@@ -567,6 +576,7 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
             new.gate
                 .as_deref()
                 .map(|q| format!("{}{q}", HeldReason::GATE_PREFIX)),
+            superseded.map(|t| t.task_id),
         ],
     )?;
     for (paths, mode) in [
@@ -2687,5 +2697,48 @@ mod tests {
             e.contains("is running") && e.contains("horch ledger stop"),
             "{e}"
         );
+    }
+
+    fn queue_superseding(store: &mut Store, run: &Run, old: &str) -> Result<Task> {
+        let new = NewTask {
+            supersedes_task_id: Some(old.to_string()),
+            ..NewTask::work("new", "new.md", "dev")
+        };
+        store.immediate(|tx| add(tx, run, &new, Actor::Orchestrator))
+    }
+
+    #[test]
+    fn a_new_task_records_the_task_that_it_supersedes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, run) = store_with_run(dir.path());
+        let old = NewTask::work("old", "old.md", "dev");
+        let old = store
+            .immediate(|tx| add(tx, &run, &old, Actor::Orchestrator))
+            .unwrap();
+        for key in [old.task_id.as_str(), "T-1"] {
+            let new = queue_superseding(&mut store, &run, key).unwrap();
+            assert_eq!(new.supersedes_task_id.as_ref(), Some(&old.task_id), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_task_cannot_supersede_itself_or_a_task_of_another_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, run) = store_with_run(dir.path());
+        let other = NewRun {
+            slug: "r2".into(),
+            ..Default::default()
+        };
+        let foreign = store
+            .immediate(|tx| {
+                let other = runs::create(tx, dir.path(), &other)?;
+                let task = NewTask::work("far", "far.md", "dev");
+                add(tx, &other, &task, Actor::Orchestrator)
+            })
+            .unwrap();
+        for key in ["T-1", foreign.task_id.as_str()] {
+            assert!(queue_superseding(&mut store, &run, key).is_err(), "{key}");
+        }
+        assert!(of_run(store.conn(), &run.run_id).unwrap().is_empty());
     }
 }

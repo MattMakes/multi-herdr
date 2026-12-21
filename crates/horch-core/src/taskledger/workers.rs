@@ -47,6 +47,11 @@ pub struct Worker {
     pub handoff_path: Option<String>,
     pub target_task_id: Option<String>,
     pub backend: crate::runtime::Backend,
+    pub controller_worker_id: Option<String>,
+    pub brief_path: Option<String>,
+    pub requested_persona: Option<String>,
+    pub substituted_from: Option<String>,
+    pub substitution_reason: Option<String>,
 }
 
 impl Worker {
@@ -108,6 +113,11 @@ impl Worker {
             handoff_path: r.get("handoff_path")?,
             target_task_id: r.get("target_task_id")?,
             backend,
+            controller_worker_id: r.get("controller_worker_id")?,
+            brief_path: r.get("brief_path")?,
+            requested_persona: r.get("requested_persona")?,
+            substituted_from: r.get("substituted_from")?,
+            substitution_reason: r.get("substitution_reason")?,
         })
     }
 }
@@ -171,13 +181,19 @@ pub struct NewWorker {
     pub legacy_record_id: Option<String>,
     pub target_task_id: Option<String>,
     pub backend: crate::runtime::Backend,
+    pub controller_worker_id: Option<String>,
+    pub requested_persona: Option<String>,
+    pub substituted_from: Option<String>,
+    pub substitution_reason: Option<String>,
 }
 
 pub fn insert(conn: &Connection, new: &NewWorker) -> Result<String> {
-    if let Some(prev) = &new.previous_worker_id {
-        let p = get(conn, prev)?;
-        if p.run_id.as_deref() != Some(new.run_id.as_str()) {
-            bail!("worker {prev} belongs to another run");
+    for linked in [&new.previous_worker_id, &new.controller_worker_id]
+        .into_iter()
+        .flatten()
+    {
+        if get(conn, linked)?.run_id.as_deref() != Some(new.run_id.as_str()) {
+            bail!("worker {linked} belongs to another run");
         }
     }
     if let Some(target) = &new.target_task_id {
@@ -194,8 +210,10 @@ pub fn insert(conn: &Connection, new: &NewWorker) -> Result<String> {
     conn.execute(
         "INSERT INTO workers (worker_id, run_id, kind, persona, role, harness, model, effort,
             host, workspace_id, pane_id, previous_worker_id, resumed_from_session,
-            legacy_record_id, status, origin, spawned_at, target_task_id, backend)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+            legacy_record_id, status, origin, spawned_at, target_task_id, backend,
+            controller_worker_id, requested_persona, substituted_from, substitution_reason)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
+            ?20, ?21, ?22, ?23)",
         params![
             id,
             new.run_id,
@@ -216,6 +234,10 @@ pub fn insert(conn: &Connection, new: &NewWorker) -> Result<String> {
             util::now(),
             new.target_task_id,
             new.backend.as_str(),
+            new.controller_worker_id,
+            new.requested_persona,
+            new.substituted_from,
+            new.substitution_reason,
         ],
     )?;
     Ok(id)
@@ -1124,5 +1146,43 @@ mod tests {
             )
             .unwrap();
         assert_eq!(rows, 0);
+    }
+
+    #[test]
+    fn a_worker_reads_back_its_controller_and_its_substitution() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let controller = author(&mut store);
+        let run_id = get(store.conn(), &controller).unwrap().run_id.unwrap();
+        let new = NewWorker {
+            run_id,
+            persona: "sonnet".into(),
+            controller_worker_id: Some(controller.clone()),
+            requested_persona: Some("opus".into()),
+            substituted_from: Some("claude".into()),
+            substitution_reason: Some("usage limit".into()),
+            ..Default::default()
+        };
+        let id = store.immediate(|tx| insert(tx, &new)).unwrap();
+        let w = get(store.conn(), &id).unwrap();
+        assert_eq!(w.controller_worker_id, Some(controller));
+        assert_eq!(w.requested_persona.as_deref(), Some("opus"));
+        assert_eq!(w.substituted_from.as_deref(), Some("claude"));
+        assert_eq!(w.substitution_reason.as_deref(), Some("usage limit"));
+    }
+
+    #[test]
+    fn a_controller_of_another_run_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let controller = author(&mut store);
+        let (other_run, _) = asker(&mut store);
+        let new = NewWorker {
+            run_id: other_run,
+            persona: "opus".into(),
+            controller_worker_id: Some(controller),
+            ..Default::default()
+        };
+        assert!(store.immediate(|tx| insert(tx, &new)).is_err());
     }
 }

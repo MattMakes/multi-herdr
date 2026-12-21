@@ -264,6 +264,109 @@ ledger_enum!(
         Imported = "imported",
         Reopened = "reopened",
         Dismissed = "dismissed",
+        AutoSpawned = "auto_spawned",
+        AutoSpawnRefused = "auto_spawn_refused",
+        PrMerged = "pr_merged",
+    }
+);
+
+ledger_enum!(
+    RunFileKind {
+        Brief = "brief",
+        Spec = "spec",
+        Map = "map",
+        Ticket = "ticket",
+        Decisions = "decisions",
+        Report = "report",
+        Handoff = "handoff",
+        ReviewNotes = "review_notes",
+        Findings = "findings",
+        Answers = "answers",
+        PrNote = "pr_note",
+        SpawnBrief = "spawn_brief",
+        MessageSpool = "message_spool",
+        Other = "other",
+    }
+);
+
+ledger_enum!(
+    TaskWaitReason {
+        Held = "held",
+        BlockedBy = "blocked_by",
+        Exclusive = "exclusive",
+        SharedCheckout = "shared_checkout",
+        OwnOverlap = "own_overlap",
+        WorkerOnItsWay = "worker_on_its_way",
+        SpawnRefused = "spawn_refused",
+        NoWorkerSpawned = "no_worker_spawned",
+    }
+);
+
+ledger_enum!(
+    SpawnRefusalReason {
+        AutoSpawnPaused = "auto_spawn_paused",
+        UsageLimit = "usage_limit",
+        PoolPace = "pool_pace",
+        LoadLimit = "load_limit",
+        WorkerLimit = "worker_limit",
+        HarnessUnavailable = "harness_unavailable",
+    }
+);
+
+ledger_enum!(
+    RunActivityState {
+        Working = "working",
+        WaitingOnOperator = "waiting_on_operator",
+        WaitingOnOrchestrator = "waiting_on_orchestrator",
+        WaitingOnCapacity = "waiting_on_capacity",
+        WaitingOnDependency = "waiting_on_dependency",
+        FinishedButNotClosed = "finished_but_not_closed",
+    }
+);
+
+ledger_enum!(
+    CompactionOutcome {
+        Requested = "requested",
+        Ready = "ready",
+        Completed = "completed",
+        Failed = "failed",
+        Refused = "refused",
+    }
+);
+
+ledger_enum!(
+    MergeOutcome {
+        Merged = "merged",
+        Blocked = "blocked",
+        DryRunReady = "dry_run_ready",
+        DryRunBlocked = "dry_run_blocked",
+        Failed = "failed",
+    }
+);
+
+ledger_enum!(
+    SearchKind { Skill = "skill", Teammate = "teammate" }
+);
+
+ledger_enum!(
+    SearchSource {
+        SkillsSearch = "skills_search",
+        TeammatesSearch = "teammates_search",
+        ClaimLoadFirst = "claim_load_first",
+        MapSelector = "map_selector",
+    }
+);
+
+ledger_enum!(
+    SearchHitClass { Eligible = "eligible", Related = "related", Fallback = "fallback" }
+);
+
+ledger_enum!(
+    SearchFollowVia {
+        SkillsRead = "skills_read",
+        SkillStep = "skill_step",
+        WorkerSpawned = "worker_spawned",
+        TaskQueued = "task_queued",
     }
 );
 

@@ -432,13 +432,41 @@ fn a_schema_2_ledger_migrates_forward_and_keeps_its_rows() {
     drop(store);
     assert_eq!(
         horch_core::taskledger::schema::VERSION,
-        13,
+        14,
         "undo the new version here (version 8 needs no undo: it builds task_steps again from its rows)"
     );
     let path = dir.path().join("ledger.sqlite3");
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
-        "ALTER TABLE tasks DROP COLUMN category;
+        "DROP TABLE search_hits;
+         DROP TABLE searches;
+         DROP TABLE run_merges;
+         DROP TABLE compactions;
+         DROP TABLE task_changed_files;
+         DROP TABLE task_conflicts;
+         DROP TABLE run_states;
+         DROP TABLE task_waits;
+         DROP TABLE run_files;
+         DROP INDEX events_by_mail;
+         ALTER TABLE events DROP COLUMN mail_id;
+         ALTER TABLE events DROP COLUMN from_role;
+         ALTER TABLE events DROP COLUMN to_role;
+         ALTER TABLE events DROP COLUMN ref_path;
+         ALTER TABLE workers DROP COLUMN controller_worker_id;
+         ALTER TABLE workers DROP COLUMN brief_path;
+         ALTER TABLE workers DROP COLUMN requested_persona;
+         ALTER TABLE workers DROP COLUMN substituted_from;
+         ALTER TABLE workers DROP COLUMN substitution_reason;
+         ALTER TABLE tasks DROP COLUMN supersedes_task_id;
+         ALTER TABLE runs DROP COLUMN auto_spawn_paused;
+         ALTER TABLE runs DROP COLUMN auto_spawn_paused_reason;
+         ALTER TABLE runs DROP COLUMN auto_merge;
+         ALTER TABLE runs DROP COLUMN merge_method;
+         ALTER TABLE runs DROP COLUMN pr_merged_at;
+         ALTER TABLE runs DROP COLUMN pr_merge_commit;
+         ALTER TABLE outbox DROP COLUMN dropped_at;
+         ALTER TABLE task_steps DROP COLUMN answers_path;
+         ALTER TABLE tasks DROP COLUMN category;
          DROP TABLE skill_steps;
          ALTER TABLE runs DROP COLUMN title;
          ALTER TABLE tasks DROP COLUMN skills;

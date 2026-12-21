@@ -2,7 +2,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use horch_core::taskledger::model::{
-    FindingStatus, RunStatus, SkillStepStatus, StepStatus, TaskStatus, WorkerStatus, WorktreeStatus,
+    CompactionOutcome, FindingStatus, MergeOutcome, RunActivityState, RunFileKind, RunStatus,
+    SearchFollowVia, SearchHitClass, SearchKind, SearchSource, SkillStepStatus, SpawnRefusalReason,
+    StepStatus, TaskStatus, TaskWaitReason, WorkerStatus, WorktreeStatus,
 };
 
 const DEFINING: &[&str] = &["model.rs", "schema.rs"];
@@ -16,6 +18,16 @@ fn status_words() -> BTreeSet<&'static str> {
     words.extend(StepStatus::ALL.iter().map(|s| s.as_str()));
     words.extend(FindingStatus::ALL.iter().map(|s| s.as_str()));
     words.extend(SkillStepStatus::ALL.iter().map(|s| s.as_str()));
+    words.extend(RunFileKind::ALL.iter().map(|s| s.as_str()));
+    words.extend(TaskWaitReason::ALL.iter().map(|s| s.as_str()));
+    words.extend(SpawnRefusalReason::ALL.iter().map(|s| s.as_str()));
+    words.extend(RunActivityState::ALL.iter().map(|s| s.as_str()));
+    words.extend(CompactionOutcome::ALL.iter().map(|s| s.as_str()));
+    words.extend(MergeOutcome::ALL.iter().map(|s| s.as_str()));
+    words.extend(SearchKind::ALL.iter().map(|s| s.as_str()));
+    words.extend(SearchSource::ALL.iter().map(|s| s.as_str()));
+    words.extend(SearchHitClass::ALL.iter().map(|s| s.as_str()));
+    words.extend(SearchFollowVia::ALL.iter().map(|s| s.as_str()));
     words
 }
 

@@ -439,6 +439,7 @@ fn new_task(root: &Path, file: String, facts: map::TicketFacts, a: AddArgs) -> N
         review_mode,
         ticket_snapshot: None,
         gate: None,
+        supersedes_task_id: None,
     }
 }
 
