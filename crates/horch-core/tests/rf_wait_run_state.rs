@@ -521,6 +521,7 @@ fn a_refusal_wins_over_no_worker_and_the_strictest_refusal_wins() {
     let w = world();
     w.add("a", |_| {});
     let strictest_first = [
+        "foreign_ledger",
         "auto_spawn_paused",
         "usage_limit",
         "pool_pace",

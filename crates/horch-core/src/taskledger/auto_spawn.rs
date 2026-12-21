@@ -50,6 +50,7 @@ pub enum SpawnOutcome {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Capacity<'a> {
+    pub foreign_ledger: Option<&'a str>,
     pub policy: &'a Policy,
     pub machine: &'a MachineSnapshot,
     pub quota: &'a QuotaView,
@@ -354,10 +355,19 @@ impl Hold {
 }
 
 fn capacity_hold(run: &Run, live: usize, persona: &str, capacity: &Capacity<'_>) -> Option<Hold> {
-    pause_hold(run)
+    foreign_ledger_hold(capacity.foreign_ledger)
+        .or_else(|| pause_hold(run))
         .or_else(|| worker_hold(live, capacity.policy))
         .or_else(|| load_hold(capacity.machine, capacity.policy))
         .or_else(|| pace_hold(persona, capacity))
+}
+
+fn foreign_ledger_hold(foreign_ledger: Option<&str>) -> Option<Hold> {
+    foreign_ledger.map(|why| Hold {
+        reason: SpawnRefusalReason::ForeignLedger,
+        subject: why.into(),
+        measured: String::new(),
+    })
 }
 
 fn pause_hold(run: &Run) -> Option<Hold> {
@@ -632,6 +642,7 @@ mod tests {
         dir: tempfile::TempDir,
         store: Store,
         run_id: String,
+        foreign_ledger: Option<&'static str>,
         policy: Policy,
         machine: MachineSnapshot,
         quota: QuotaFile,
@@ -653,6 +664,7 @@ mod tests {
                 dir,
                 store,
                 run_id: run.run_id,
+                foreign_ledger: None,
                 policy: Policy::default(),
                 machine: machine(8, 1.0),
                 quota: QuotaFile::default(),
@@ -718,6 +730,7 @@ mod tests {
             let now = crate::clock::parse(NOW).unwrap();
             let quota = QuotaView::new(self.quota.clone(), now, self.policy.clone(), false);
             let capacity = Capacity {
+                foreign_ledger: self.foreign_ledger,
                 policy: &self.policy,
                 machine: &self.machine,
                 quota: &quota,
@@ -826,6 +839,24 @@ mod tests {
             fleet.events(EventKind::AutoSpawned),
             ["horch spawned dev-7 (dev) for T-1."]
         );
+    }
+
+    #[test]
+    fn a_foreign_ledger_spawns_nothing_and_records_1_refusal_with_its_reason() {
+        let mut fleet = Fleet::new();
+        fleet.foreign_ledger = Some("the ledger is a copy");
+        fleet.add_task("a");
+        for _ in 0..2 {
+            let refusal = fleet.refused_before_spawning();
+            assert_eq!(refusal.reason, SpawnRefusalReason::ForeignLedger);
+            assert_eq!(refusal.cause_ref, "the ledger is a copy");
+        }
+        assert_eq!(
+            fleet.events(EventKind::AutoSpawnRefused),
+            ["T-1 gets no dev worker: foreign_ledger: the ledger is a copy"]
+        );
+        fleet.foreign_ledger = None;
+        assert_eq!(fleet.pass(Reply::Start).spawned.len(), 1);
     }
 
     #[test]

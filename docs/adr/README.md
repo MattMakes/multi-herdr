@@ -180,6 +180,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0233](0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md) horch spawns workers for startable tasks under capacity limits
 - [0234](0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md) Pull-request auto-merge is operator opt-in and gated on 6 conditions
 - [0235](0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md) No-commit tasks with `--check none` finish as `done` with recorded outputs
+- [0236](0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md) A ledger copy starts no watchdog and spawns no worker
 
 ## Telemetry and version control
 

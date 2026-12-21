@@ -1373,9 +1373,9 @@ fn a_watchdog_that_is_still_starting_is_not_started_twice() {
     let (h, mut teardown, o) = watched_run(h);
     teardown.kill_started(&o);
     assert_eq!(teardown.also.len(), 1, "{}", text(&o));
-    let o = h.run(&["ledger", "status"]);
+    let o = h.run(&["ledger", "auto-spawn", "resume"]);
     teardown.kill_started(&o);
-    assert!(out(&o).contains("Run zeta (active)"), "{}", text(&o));
+    assert!(out(&o).contains("of run zeta is on"), "{}", text(&o));
     assert!(!text(&o).contains("started it"), "{}", text(&o));
 }
 
@@ -1396,7 +1396,7 @@ fn a_dead_watchdog_is_restarted_and_a_second_one_is_refused() {
         (!horch_core::procid::alive(pid, Some(started))).then_some(())
     });
     wait_for("the restart", || {
-        let o = h.run(&["ledger", "status"]);
+        let o = h.run(&["ledger", "auto-spawn", "resume"]);
         text(&o).contains("started it").then_some(())
     });
     let h2 = wait_for("the new watchdog's lock", || {

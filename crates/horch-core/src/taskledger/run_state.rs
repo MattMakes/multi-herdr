@@ -402,9 +402,12 @@ fn named(state: RunActivityState, kind: &str, item_ref: String) -> RunStateClass
 fn needs_spawn_decision(wait: &TaskWait) -> bool {
     match wait.reason {
         TaskWaitReason::NoWorkerSpawned => true,
-        TaskWaitReason::SpawnRefused => {
-            wait.sub_reason.as_deref() == Some(SpawnRefusalReason::AutoSpawnPaused.as_str())
-        }
+        TaskWaitReason::SpawnRefused => [
+            SpawnRefusalReason::ForeignLedger,
+            SpawnRefusalReason::AutoSpawnPaused,
+        ]
+        .iter()
+        .any(|reason| wait.sub_reason.as_deref() == Some(reason.as_str())),
         _ => false,
     }
 }

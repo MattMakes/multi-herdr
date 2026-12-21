@@ -23,7 +23,7 @@ const CAPACITY_CAUSES: [&str; 5] = [
     "worker_limit",
     "harness_unavailable",
 ];
-const ORCHESTRATOR_CAUSES: [&str; 2] = ["no_worker_spawned", "auto_spawn_paused"];
+const ORCHESTRATOR_CAUSES: [&str; 3] = ["no_worker_spawned", "auto_spawn_paused", "foreign_ledger"];
 const WORKER_ON_ITS_WAY: &str = "worker_on_its_way";
 const CONFLICT_CAUSES: [(&str, StuckKind); 3] = [
     ("own_overlap", StuckKind::OwnOverlap),

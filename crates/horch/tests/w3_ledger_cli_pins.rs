@@ -578,8 +578,8 @@ fn watch_once_json_lists_each_checked_worker() {
 #[test]
 fn ensure_starts_a_quiet_watchdog_once() {
     let (w, _) = world_with_a_claimed_task();
-    let started = w.run_env(None, false, &["ledger", "status"]);
-    assert_eq!(started.code, 1, "{}", started.err);
+    let started = w.run_env(None, false, &["ledger", "auto-spawn", "resume"]);
+    assert_eq!(started.code, 0, "{}", started.err);
     assert!(
         started.err.starts_with(
             "horch: warning: the watchdog of run r1 was not running; started it (PID "
@@ -587,7 +587,7 @@ fn ensure_starts_a_quiet_watchdog_once() {
         "{}",
         started.err
     );
-    let again = w.run_env(None, false, &["ledger", "status"]);
+    let again = w.run_env(None, false, &["ledger", "auto-spawn", "resume"]);
     assert!(!again.err.contains("started it"), "{}", again.err);
     w.ok(&["ledger", "run", "close", "--abandon", "test over"]);
 }
@@ -595,10 +595,10 @@ fn ensure_starts_a_quiet_watchdog_once() {
 #[test]
 fn ensure_starts_nothing_with_the_watchdog_off_or_without_a_ledger() {
     let (w, _) = world_with_a_claimed_task();
-    let off = w.run_env(None, true, &["ledger", "status"]);
+    let off = w.run_env(None, true, &["ledger", "auto-spawn", "resume"]);
     assert!(!off.err.contains("watchdog"), "{}", off.err);
     let bare = World::new();
-    let none = bare.run_env(None, false, &["ledger", "path"]);
+    let none = bare.run_env(None, false, &["teammates"]);
     assert_eq!(none.code, 0);
     assert!(!none.err.contains("watchdog"), "{}", none.err);
     assert!(!bare.tmp.path().join("home/.horch/ledger.sqlite3").exists());

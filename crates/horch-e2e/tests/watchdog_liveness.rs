@@ -260,7 +260,7 @@ fn a_watchdog_of_another_build_is_stopped_by_pid_and_replaced() {
         serde_json::to_vec(&other).unwrap(),
     )
     .unwrap();
-    let o = h.run(&["ledger", "status"]);
+    let o = h.run(&["ledger", "auto-spawn", "resume"]);
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(
         err.contains("restarted the watchdog of run zeta")
@@ -285,7 +285,7 @@ fn a_watchdog_of_another_build_is_stopped_by_pid_and_replaced() {
 fn a_watchdog_of_this_build_is_left_alone() {
     let (h, run_id) = watchdog_world("wd216-same-build");
     let w = start_watchdog(&h, &run_id);
-    let o = h.run(&["ledger", "status"]);
+    let o = h.run(&["ledger", "auto-spawn", "resume"]);
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(!err.contains("restarted the watchdog"), "{err}");
     assert!(w
@@ -326,7 +326,7 @@ fn a_watchdog_of_another_path_stays_until_its_own_binary_is_replaced() {
         Some(&other_id)
     );
     for _ in 0..2 {
-        let o = h.run(&["ledger", "status"]);
+        let o = h.run(&["ledger", "auto-spawn", "resume"]);
         let err = String::from_utf8_lossy(&o.stderr);
         assert!(!err.contains("restarted the watchdog"), "{err}");
     }
@@ -336,7 +336,7 @@ fn a_watchdog_of_another_path_stays_until_its_own_binary_is_replaced() {
         .is_err());
     assert_eq!(watchdog::holder(&locks(&h), &run_id).unwrap().pid, old.pid);
     install_copy(&h, &other, std::time::SystemTime::now());
-    let o = h.run(&["ledger", "status"]);
+    let o = h.run(&["ledger", "auto-spawn", "resume"]);
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(
         err.contains(&format!(
@@ -571,7 +571,7 @@ fn a_watchdog_started_from_another_workspace_wakes_the_runs_workspace() {
     let pane_tmp = h.state.join("tmp").join("sonnet-2");
     std::fs::create_dir_all(&pane_tmp).unwrap();
     let o = h
-        .horch(&["ledger", "status", "--run", &run.run_id])
+        .horch(&["teammates"])
         .env("HORCH_WORKSPACE_ID", "w2")
         .env("HORCH_ROLE", "sonnet-2")
         .env("HORCH_WORKER_ID", "w2-worker")
@@ -637,7 +637,7 @@ fn a_detached_watchdog_does_not_inherit_the_starting_panes_workspace() {
         )
         .unwrap();
     let o = h
-        .horch(&["ledger", "status", "--run", &run.run_id])
+        .horch(&["teammates"])
         .env("HORCH_WORKSPACE_ID", "w2")
         .env("HORCH_ROLE", "sonnet-2")
         .env("HORCH_WORKER_ID", "w2-worker")

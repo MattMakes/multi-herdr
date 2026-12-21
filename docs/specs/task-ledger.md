@@ -1085,12 +1085,14 @@ JSON. `horch ledger facts --json` without `--records` stays byte-equal to
 `GET /api/runs/<slug>/board`.
 
 **Automatic spawning.** The watchdog runs `plan-workers` on every pass and
-spawns a worker for each startable task, under 4 guards
+spawns a worker for each startable task, under 5 guards
 ([ADR 0233](../adr/0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md)):
-the pause flag, `auto_spawn_max_workers`, `auto_spawn_max_load_factor`
-(default `1.0`) and `auto_spawn_max_pace` (default `1.5`), the last 3 from
-`policy.json`. A refused spawn is a `spawn_refused` wait with the `sub_reason`
-`auto_spawn_paused`, `worker_limit`, `load_limit`, `pool_pace`, `usage_limit`
+the foreign ledger, the pause flag, `auto_spawn_max_workers`,
+`auto_spawn_max_load_factor` (default `1.0`) and `auto_spawn_max_pace`
+(default `1.5`), the last 3 from `policy.json`. A ledger is foreign when
+`HORCH_LEDGER_DB` moves it and the state folder is still the default one. A
+refused spawn is a `spawn_refused` wait with the `sub_reason`
+`foreign_ledger`, `auto_spawn_paused`, `worker_limit`, `load_limit`, `pool_pace`, `usage_limit`
 or `harness_unavailable`. A task with a `held_reason` is never spawned for.
 While the run is not paused, the watchdog sends the orchestrator no
 `startable` wake. It sends 1 `held` wake for a task when a spawn needs a
@@ -1254,10 +1256,12 @@ the ledger for days while the orchestrator gives it room.
   one by one. When the agent is dead they are dead too, and the exact pane
   close ends them.
 - The watchdog itself writes a heartbeat (`watchdog_checkin_at` on the
-  `runs` row). Every `horch` command checks it. If it is older than 2 x
+  `runs` row). Every `horch` command except a ledger read (`status`, `show`,
+  `facts`, `path` and the like) checks it. If it is older than 2 x
   `check_every_s` while a task is `running`, the command restarts the
   watchdog and prints a warning, so a dead watchdog cannot hide dead
-  workers.
+  workers. The command starts no watchdog for a foreign ledger (5.8)
+  ([ADR 0236](../adr/0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md)).
 - `ledger status` marks any `working` worker whose last `checks` row is
   older than 2 x `check_every_s` as `UNWATCHED`.
 

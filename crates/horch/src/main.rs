@@ -939,6 +939,9 @@ impl Command {
     }
 
     fn watched(&self) -> bool {
+        if let Command::Grid(GridCommand::Ledger { command }) = self {
+            return command.starts_a_quiet_watchdog();
+        }
         !matches!(
             self,
             Command::Tool(
@@ -949,9 +952,7 @@ impl Command {
                             | cmd::browser::BrowserCommand::RunExclusive { .. }
                             | cmd::browser::BrowserCommand::Mcp { .. }
                     }
-            ) | Command::Grid(GridCommand::Ledger {
-                command: cmd::taskledger::LedgerCommand::Watch { .. }
-            })
+            )
         )
     }
 }
@@ -1804,7 +1805,8 @@ mod tests {
         assert!(!parse(&["horch", "worker", "r"]).watched());
         assert!(!parse(&["horch", "install"]).watched());
         assert!(!parse(&["horch", "ledger", "watch"]).watched());
-        assert!(parse(&["horch", "ledger", "path"]).watched());
+        assert!(!parse(&["horch", "ledger", "path"]).watched());
+        assert!(parse(&["horch", "ledger", "claim"]).watched());
         let supervise = parse(&["horch", "browser", "supervise"]);
         assert!(!supervise.reminds() && !supervise.watched());
         let exclusive = parse(&["horch", "browser", "run-exclusive", "--hold"]);

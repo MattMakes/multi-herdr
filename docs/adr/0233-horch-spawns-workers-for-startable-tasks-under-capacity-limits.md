@@ -4,20 +4,22 @@ The watchdog of a run spawns the workers. On each pass, after it checks and
 reaps workers, it computes `plan-workers` ([ADR 0095](0095-queued-tasks-are-planned-greedily-in-claim-order.md))
 and runs `horch spawn <persona> --run <slug>` for each persona that needs a
 worker. The orchestrator does not spawn for a startable task. Before each
-spawn the watchdog checks 4 guards in this order, and the first guard that
+spawn the watchdog checks 5 guards in this order, and the first guard that
 fails stops the spawn:
 
-1. The run is not paused (`horch ledger auto-spawn pause`).
-2. The live workers of the run are fewer than `auto_spawn_max_workers`, when
+1. The ledger is not foreign to the state folder
+   ([ADR 0236](0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md)).
+2. The run is not paused (`horch ledger auto-spawn pause`).
+3. The live workers of the run are fewer than `auto_spawn_max_workers`, when
    `policy.json` sets it.
-3. The 1-minute load average of the machine is below the number of CPUs times
+4. The 1-minute load average of the machine is below the number of CPUs times
    `auto_spawn_max_load_factor` (default `1.0`).
-4. The pace of the pool of the persona is at most `auto_spawn_max_pace`
+5. The pace of the pool of the persona is at most `auto_spawn_max_pace`
    (default `1.5`), or a fallback pool is within that pace. Exhausted pools
    and usage limits refuse the spawn, as `horch spawn` does for an operator.
 
 A refused spawn is a recorded wait reason `spawn_refused` with the reason
-`auto_spawn_paused`, `worker_limit`, `load_limit`, `pool_pace`, `usage_limit`
+`foreign_ledger`, `auto_spawn_paused`, `worker_limit`, `load_limit`, `pool_pace`, `usage_limit`
 or `harness_unavailable`. An `auto_spawned` or `auto_spawn_refused` event is
 written when the outcome changes, not on every pass. A task with a
 `held_reason` is never planned, so an operator hold, a workflow gate and a

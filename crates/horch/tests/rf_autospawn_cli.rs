@@ -346,3 +346,154 @@ fn a_paused_run_wakes_the_orchestrator_for_a_startable_task() {
         ["[horch] NOTE: Tasks can start: T-1. Spawn: opus x1."]
     );
 }
+
+struct LiveRun {
+    world: World,
+    run_id: String,
+    workspace: String,
+}
+
+impl LiveRun {
+    fn new() -> LiveRun {
+        let world = World::with_task();
+        let run_id = world.texts("SELECT run_id FROM runs").remove(0);
+        let workspace = format!("w{}", run_id.replace('-', ""));
+        let store = Store::open(&world.root.join("ledger.sqlite3")).unwrap();
+        store
+            .conn()
+            .execute("UPDATE runs SET workspace_id = ?1", [&workspace])
+            .unwrap();
+        LiveRun {
+            world,
+            run_id,
+            workspace,
+        }
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = self.world.command("10:02", args);
+        command
+            .env_remove("HORCH_NO_WATCHDOG")
+            .env_remove("HORCH_NO_WAKE")
+            .env("HORCH_HERDR_BIN", "/usr/bin/false")
+            .env("HORCH_HC_BIN", "/usr/bin/false")
+            .env("HORCH_FAULT", "watchdog-start-ms:60000");
+        command
+    }
+
+    fn command_on_a_ledger_copy(&self, args: &[&str]) -> Command {
+        let mut command = self.command(args);
+        command.env_remove("HORCH_STATE_DIR");
+        command
+    }
+
+    fn watchdog(&self) -> Option<(u32, u64)> {
+        let store = Store::open(&self.world.root.join("ledger.sqlite3")).unwrap();
+        let recorded: (Option<u32>, Option<i64>) = store
+            .conn()
+            .query_row("SELECT watchdog_pid, watchdog_started FROM runs", [], |r| {
+                r.try_into()
+            })
+            .unwrap();
+        recorded.0.zip(recorded.1.map(|started| started as u64))
+    }
+
+    fn daemons(&self) -> Vec<String> {
+        let listed = Command::new("ps")
+            .args(["-axww", "-o", "command="])
+            .output()
+            .unwrap();
+        assert!(listed.status.success());
+        String::from_utf8_lossy(&listed.stdout)
+            .lines()
+            .filter(|line| line.contains(&self.run_id) || line.contains(&self.workspace))
+            .map(String::from)
+            .collect()
+    }
+
+    fn assert_no_daemon_after(&self, args: &[&str], out: &Output) {
+        assert_eq!(self.daemons(), [""; 0], "{args:?}: {}", err_of(out));
+        assert_eq!(self.watchdog(), None, "{args:?}: {}", err_of(out));
+    }
+}
+
+impl Drop for LiveRun {
+    fn drop(&mut self) {
+        if let Some((pid, started)) = self.watchdog() {
+            horch_core::procid::signal_same(pid, started, 9);
+        }
+    }
+}
+
+#[test]
+fn a_ledger_read_starts_no_watchdog_and_no_courier() {
+    let live = LiveRun::new();
+    let reads: [&[&str]; 11] = [
+        &["ledger", "facts"],
+        &["ledger", "status"],
+        &["ledger", "show", "T-1"],
+        &["ledger", "steps", "T-1"],
+        &["ledger", "path"],
+        &["ledger", "plan-workers"],
+        &["ledger", "unfinished"],
+        &["ledger", "events"],
+        &["ledger", "auto-spawn", "status"],
+        &["ledger", "run", "list"],
+        &["ledger", "run", "notices"],
+    ];
+    for args in reads {
+        let out = live.command(args).output().unwrap();
+        assert!(!err_of(&out).contains("error:"), "{}", err_of(&out));
+        live.assert_no_daemon_after(args, &out);
+    }
+}
+
+#[test]
+fn a_ledger_write_starts_the_quiet_watchdog() {
+    let live = LiveRun::new();
+    let out = live
+        .command(&["ledger", "auto-spawn", "resume"])
+        .output()
+        .unwrap();
+    assert!(err_of(&out).contains("started it (PID"), "{}", err_of(&out));
+    assert!(live.watchdog().is_some());
+}
+
+#[test]
+fn a_write_to_a_ledger_copy_starts_no_watchdog_and_says_why() {
+    let live = LiveRun::new();
+    let args = ["ledger", "auto-spawn", "resume"];
+    let out = live.command_on_a_ledger_copy(&args).output().unwrap();
+    assert!(out.status.success(), "{}", err_of(&out));
+    live.assert_no_daemon_after(&args, &out);
+    assert!(
+        err_of(&out).contains("the watchdog of run r1 is not started: HORCH_LEDGER_DB names"),
+        "{}",
+        err_of(&out)
+    );
+}
+
+#[test]
+fn a_courier_that_ends_on_a_ledger_copy_starts_no_watchdog() {
+    let live = LiveRun::new();
+    let args = ["mail", "courier", "--workspace", &live.workspace];
+    let out = live.command_on_a_ledger_copy(&args).output().unwrap();
+    assert!(out.status.success(), "{}", err_of(&out));
+    live.assert_no_daemon_after(&args, &out);
+}
+
+#[test]
+fn a_watchdog_of_a_ledger_copy_spawns_no_worker_and_records_why() {
+    let w = World::with_task();
+    let out = w
+        .command("10:02", &["ledger", "watch", "--once"])
+        .env_remove("HORCH_STATE_DIR")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", err_of(&out));
+    let refusal = &w.status()["active_refusals"][0];
+    assert_eq!(refusal["reason"], "foreign_ledger");
+    let cause = refusal["cause_ref"].as_str().unwrap();
+    assert!(cause.contains("HORCH_STATE_DIR"), "{cause}");
+    assert_eq!(w.states().last().unwrap(), "waiting_on_orchestrator 10:01-");
+}

@@ -304,6 +304,7 @@ ledger_enum!(
 
 ledger_enum!(
     SpawnRefusalReason {
+        ForeignLedger = "foreign_ledger",
         AutoSpawnPaused = "auto_spawn_paused",
         UsageLimit = "usage_limit",
         PoolPace = "pool_pace",

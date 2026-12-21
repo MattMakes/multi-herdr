@@ -250,7 +250,9 @@ fn auto_spawn_at(
         &Default::default(),
         ctx.settings.machine_file.as_deref(),
     );
+    let foreign_ledger = ctx.paths.foreign_ledger();
     let capacity = Capacity {
+        foreign_ledger: foreign_ledger.as_deref(),
         policy: &policy,
         machine: &machine,
         quota: &quota,
@@ -704,6 +706,13 @@ fn keep_or_replace(
 
 fn restart(ctx: &RuntimeContext, store: &Store, run: &Run, root: &Path, exe: &Path) {
     if !watchdog::needs_restart(store.conn(), run).unwrap_or(false) {
+        return;
+    }
+    if let Some(why) = ctx.paths.foreign_ledger() {
+        eprintln!(
+            "horch: warning: the watchdog of run {} is not started: {why}",
+            run.slug
+        );
         return;
     }
     match start_detached(ctx, store, run, root, exe) {

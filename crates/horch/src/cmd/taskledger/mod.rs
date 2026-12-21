@@ -380,6 +380,39 @@ pub enum LedgerCommand {
     Facts(super::taskledger_facts::FactsArgs),
 }
 
+impl LedgerCommand {
+    pub fn starts_a_quiet_watchdog(&self) -> bool {
+        use LedgerCommand as C;
+        !matches!(
+            self,
+            C::Watch { .. }
+                | C::Status { .. }
+                | C::Show { .. }
+                | C::Events { .. }
+                | C::Facts(_)
+                | C::Path
+                | C::PlanWorkers { .. }
+                | C::Steps { .. }
+                | C::Complexity { .. }
+                | C::Unfinished { .. }
+                | C::AddMap { dry_run: true, .. }
+                | C::Import { dry_run: true, .. }
+                | C::AutoSpawn {
+                    command: AutoSpawnCommand::Status { .. }
+                }
+                | C::Run {
+                    command: RunCommand::List { .. } | RunCommand::Notices { .. }
+                }
+                | C::Legacy {
+                    command: LegacyCommand::Get { .. }
+                        | LegacyCommand::HasSession { .. }
+                        | LegacyCommand::List { .. }
+                        | LegacyCommand::Path
+                }
+        )
+    }
+}
+
 pub fn report_request(command: &LedgerCommand) -> Option<horch_core::messaging::report::Request> {
     match command {
         LedgerCommand::Progress { text } => {
@@ -908,7 +941,7 @@ mod tests {
     use super::{
         autospawn_cmd, claim_cmd, finish_cmd, queue_cmd, read_cmd, run_cmd, Git, LedgerCommand, Run,
     };
-    use clap::Subcommand;
+    use clap::{FromArgMatches, Subcommand};
     use horch_core::roster::{ExecDecision, Roster};
     use horch_core::runtime::{MapEnv, RuntimeContext};
     use horch_core::taskledger::finish;
@@ -1008,6 +1041,57 @@ mod tests {
             "put a new ledger command in 1 of the 3 lists of its module. A command that changes a run \
              resolves it with run_to_change and goes in CLAIMS"
         );
+    }
+
+    fn argv_of(command: &str) -> Vec<String> {
+        let ledger = LedgerCommand::augment_subcommands(clap::Command::new("ledger"));
+        let mut leaf = &ledger;
+        for name in command.split(' ') {
+            leaf = leaf.find_subcommand(name).unwrap();
+        }
+        let mut argv = vec!["ledger".to_string()];
+        argv.extend(command.split(' ').map(String::from));
+        let options = leaf.get_opts().filter(|arg| arg.is_required_set());
+        argv.extend(options.flat_map(|arg| [format!("--{}", arg.get_long().unwrap()), "1".into()]));
+        for arg in leaf.get_positionals() {
+            argv.extend(arg.is_last_set().then(|| "--".to_string()));
+            argv.push("1".into());
+        }
+        argv
+    }
+
+    fn parsed(argv: &[String]) -> LedgerCommand {
+        let ledger = LedgerCommand::augment_subcommands(clap::Command::new("ledger"));
+        let matches = ledger.try_get_matches_from(argv);
+        let matches = matches.unwrap_or_else(|e| panic!("{argv:?}: {e}"));
+        LedgerCommand::from_arg_matches(&matches).unwrap()
+    }
+
+    #[test]
+    fn only_a_command_that_changes_the_ledger_starts_a_quiet_watchdog() {
+        let starts_none: Vec<&str> = [
+            autospawn_cmd::READS,
+            run_cmd::READS,
+            queue_cmd::READS,
+            claim_cmd::READS,
+            finish_cmd::READS,
+            read_cmd::READS,
+            &["unfinished", "watch"],
+        ]
+        .concat();
+        let ledger = LedgerCommand::augment_subcommands(clap::Command::new("ledger"));
+        for command in leaves(&ledger, "") {
+            assert_eq!(
+                parsed(&argv_of(&command)).starts_a_quiet_watchdog(),
+                !starts_none.contains(&command.as_str()),
+                "{command}"
+            );
+        }
+        for command in ["add-map", "import"] {
+            let mut dry_run = argv_of(command);
+            dry_run.push("--dry-run".into());
+            assert!(!parsed(&dry_run).starts_a_quiet_watchdog(), "{command}");
+        }
     }
 
     fn takes_check(cmd: &clap::Command) -> bool {
