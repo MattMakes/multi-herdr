@@ -428,7 +428,7 @@ mod tests {
         let (status, body) = call(&f, "/api/runs/board/tasks/T-1", "");
         assert_eq!(status, 200);
         assert_eq!(body["task"]["title"], "alpha");
-        assert_eq!(body["messages"]["recorded"], false);
+        assert_eq!(body["questions"]["recorded"], false);
     }
 
     #[test]
