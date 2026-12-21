@@ -315,12 +315,15 @@ fn evidence(conn: &Connection, run_id: &str) -> Result<Vec<PathBuf>> {
         "SELECT s.evidence_path FROM task_steps s JOIN tasks t ON t.task_id = s.task_id
          WHERE t.run_id = ?1 AND s.evidence_path IS NOT NULL
          UNION
-         SELECT log_path FROM run_gates WHERE run_id = ?1 AND log_path IS NOT NULL",
+         SELECT log_path FROM run_gates WHERE run_id = ?1 AND log_path IS NOT NULL
+         UNION
+         SELECT evidence_path FROM run_files
+         WHERE run_id = ?1 AND kind = 'handoff' AND evidence_path IS NOT NULL",
     )?;
     let rows = stmt.query_map([run_id], |r| r.get::<_, String>(0))?;
     rows.map(|r| r.map(PathBuf::from))
         .collect::<rusqlite::Result<_>>()
-        .context("reading the step evidence and gate log paths of the run")
+        .context("reading the step evidence, gate log and handoff paths of the run")
 }
 
 fn transcripts(conn: &Connection, run_id: &str) -> Result<Vec<PathBuf>> {

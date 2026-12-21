@@ -687,6 +687,28 @@ fn the_file_route_refuses_the_gate_log_of_another_run() {
 }
 
 #[test]
+fn the_file_route_refuses_an_evidence_file_that_the_ledger_does_not_record_for_the_run() {
+    let w = seeded("rbapi-unrecorded");
+    let handoff = w.h.state.join("handoffs/solo-next.md");
+    write(&handoff, "next: write the parser\n");
+    as_worker(
+        &w.h,
+        "2026-12-19T13:30:00Z",
+        &w.solo_worker,
+        &["ledger", "handoff", &handoff.to_string_lossy()],
+    );
+    let s = serve(&w.h);
+    let solo = ok(&s, &format!("/api/runs/{SOLO}/tasks/T-1"));
+    let archived = task_file_of(&solo, "handoff");
+    let unrecorded = Path::new(archived).with_file_name("unrecorded-handoff.md");
+    write(&unrecorded, "not recorded\n");
+    for path in [archived, &unrecorded.to_string_lossy()] {
+        name_as_handoff(&w, path);
+        assert_refused(&s, &file_url("alpha", path), 403, NOT_ALLOWED);
+    }
+}
+
+#[test]
 fn the_file_route_gets_404_for_a_named_file_that_is_gone_and_has_no_snapshot() {
     let w = seeded("rbapi-gone");
     name_as_handoff(&w, "notes/never-written.md");
