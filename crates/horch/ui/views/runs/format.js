@@ -29,6 +29,41 @@ export const unblockerPill = who => `<span class="rb-who ${unblockerClass(who)}"
 const pathSegment = part => `<span class="rb-seg">${part}</span>`;
 export const breakablePath = path => esc(path).replaceAll('/', '/\n').split('\n').map(pathSegment).join('<wbr>');
 
+const SHOWN_PATHS = 3;
+const openPathLists = new Set();
+const joinedPaths = paths => paths.map(breakablePath).join(', ');
+const morePaths = (key, paths) =>
+  `<details class="rb-paths"${openPathLists.has(key) ? ' open' : ''}><summary id="rb-paths-${esc(key)}" data-action="run-paths" data-key="${esc(key)}">+${paths.length} more</summary>${joinedPaths(paths)}</details>`;
+export const pathList = (key, paths) =>
+  `${joinedPaths(paths.slice(0, SHOWN_PATHS))}${paths.length > SHOWN_PATHS ? morePaths(key, paths.slice(SHOWN_PATHS)) : ''}`;
+const rememberPathList = element => element.closest('details').open ? openPathLists.delete(element.dataset.key) : openPathLists.add(element.dataset.key);
+
+const grouped = value => Math.abs(value).toLocaleString('en-US');
+const counted = (value, noun) => `${grouped(value)} ${noun}${value === 1 ? '' : 's'}`;
+const signed = value => `${value < 0 ? '−' : '+'}${grouped(value)}`;
+const chainText = (length, where) => length > 1 ? [`longest chain ${where}: ${counted(length, 'task')}`] : [];
+const mapNumbers = god => [
+  `${counted(god.current_owners, 'task')} own${god.current_owners === 1 ? 's' : ''} it`,
+  ...chainText(god.chain_len, 'through it'), ...chainText(god.sole_chain_len, 'on it alone')
+].join(' · ');
+const mapText = god => god.current_owners > 0 ? mapNumbers(god) : 'not counted in the project scope';
+const ledgerText = ({ ledger }) =>
+  `${counted(ledger.past_owners, 'task')} in ${ledger.past_runs} of the last ${counted(ledger.window_runs, 'run')} · ${counted(ledger.past_waits, 'wait')} · ${counted(ledger.past_conflicts, 'landing conflict')}`;
+const presentSize = git => git.exists_at_head && Number.isFinite(git.current_lines) ? `${counted(git.current_lines, 'line')} now` : 'not in the project now';
+const gitNumbers = ({ git }) =>
+  `${grouped(git.git_task_branches)} task ${git.git_task_branches === 1 ? 'branch' : 'branches'} in ${counted(git.git_runs, 'run')} · ${signed(git.lines_added)} −${grouped(git.lines_deleted)} lines, net ${signed(git.git_net_growth_lines)} · ${presentSize(git)}`;
+const GIT_TEXTS = {
+  available: gitNumbers,
+  partial: god => `${gitNumbers(god)} · part of the history is missing`,
+  not_a_git_repo: () => 'no git history to read',
+  all_commits_missing: () => 'the commits of these runs are not in the repository'
+};
+const gitText = god => GIT_TEXTS[god.git_source.status](god);
+const GOD_FILE_SOURCES = [['This map', mapText], ['Past runs', ledgerText], ['Git history', gitText]];
+const godFileSource = god => ([label, text]) => `<div><dt>${label}</dt><dd>${esc(text(god))}</dd></div>`;
+export const godFileEvidence = god =>
+  `<p class="rb-why">Evidence for your judgement</p><dl class="rb-evidence">${GOD_FILE_SOURCES.map(godFileSource(god)).join('')}</dl>`;
+
 export const diveHref =(run, mode, dive) => runHref({ run, mode, dive });
 export const diveButton = (entry, label) =>
   `<button class="rb-link" data-action="run-dive" data-dive="${esc(entry)}">${esc(label)}</button>`;
@@ -52,4 +87,4 @@ const copied = (ctx, text) => () => ctx.toast(`Copied: ${text}`);
 const copyFailed = ctx => error => ctx.toast(`Copy failed: ${error.message}`);
 const copy = (element, ctx) => ctx.copy(element.dataset.copy).then(copied(ctx, element.dataset.copy), copyFailed(ctx));
 
-export const formatActions = { 'run-jump': jump, 'run-copy': copy };
+export const formatActions = { 'run-jump': jump, 'run-copy': copy, 'run-paths': rememberPathList };

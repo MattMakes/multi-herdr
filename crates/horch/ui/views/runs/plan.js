@@ -1,4 +1,4 @@
-import { esc, fmtSeconds, notRecorded } from './format.js';
+import { esc, fmtSeconds, godFileEvidence, notRecorded, pathList } from './format.js';
 import { foldedMap } from './treemap.js';
 
 const CAUSES = {
@@ -30,6 +30,7 @@ const causeName = tag => CAUSES[tag] ?? tag;
 const evidenceOf = cause => cause.evidence ? `: ${esc(cause.evidence)}` : '';
 const causeLine = cause => `<span class="rb-why"><strong>${esc(causeName(cause.tag))}</strong>${evidenceOf(cause)}</span>`;
 const godBadge = resource => resource.break_down_first ? '<br><strong class="rb-bad">break down first</strong>' : '';
+const evidenceRow = resource => resource.god_file ? `<tr class="rb-god-row"><td colspan="${COLUMNS.length}">${godFileEvidence(resource.god_file)}</td></tr>` : '';
 const breakablePath = path => esc(path).replaceAll('/', '/<wbr>');
 const resourceLink = path => `<button class="rb-link" data-action="run-dive" data-dive="${esc(`file:${path}`)}">${breakablePath(path)}</button>`;
 const counted = (value, one, many) => `${value} ${plural(value, one, many)}`;
@@ -44,7 +45,7 @@ const costLines = resource => [
 const resourceRow = resource =>
   `<tr><td class="rb-wrap">${resourceLink(resource.path)}${godBadge(resource)}</td>`
   + `<td class="rb-wrap rb-n">${costLines(resource).join('<br>')}</td>`
-  + `<td class="rb-wrap">${esc(resource.remedy ?? '')}${(resource.causes ?? []).map(causeLine).join('')}</td></tr>`;
+  + `<td class="rb-wrap">${esc(resource.remedy ?? '')}${(resource.causes ?? []).map(causeLine).join('')}</td></tr>${evidenceRow(resource)}`;
 
 const headRow = () => `<tr>${COLUMNS.map(name => `<th scope="col">${name}</th>`).join('')}</tr>`;
 const resourceTable = resources =>
@@ -63,8 +64,8 @@ const breakDownCard = plan => {
 const chainLabel = chain => (chain.items ?? []).join(' → ');
 const chainItem = chain =>
   `<li><button class="rb-linkable" data-action="run-dive" data-dive="${esc(chain.id)}">`
-  + `<span class="rb-what">${esc(chainLabel(chain))}<span class="rb-why">shares ${esc((chain.shared_paths ?? []).join(', '))}</span></span>`
-  + `<span class="rb-v">${esc(fmtSeconds(chain.cost_s))}</span></button></li>`;
+  + `<span class="rb-what">${esc(chainLabel(chain))}</span>`
+  + `<span class="rb-v">${esc(fmtSeconds(chain.cost_s))}</span></button><div class="rb-why rb-chain-paths">shares ${pathList(chain.id, chain.shared_paths ?? [])}</div></li>`;
 const chainList = chains => chains.length ? `<div class="rb-table-box"><ol class="rb-rank">${chains.map(chainItem).join('')}</ol></div>` : `<p class="note">${NO_CHAIN}</p>`;
 const plainLine = plain => Number.isFinite(plain)
   ? `<p class="meta">${plain} ${plural(plain, 'chain', 'chains')} of 3 or more tasks ${plural(plain, 'shares', 'share')} no file. Their order is real work order, not a file conflict.</p>`

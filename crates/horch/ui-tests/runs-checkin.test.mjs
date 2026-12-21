@@ -511,3 +511,10 @@ test('Card 3 keeps each duration of a range on 1 line', () => {
   const total = rendered(board({ time_to_land: ttl })).match(/<tr class="rb-total">[\s\S]*?<\/tr>/)[0];
   assert.match(total, /at least <span class="rb-dur">13 m<\/span> to <span class="rb-dur">1 h 34<\/span>/);
 });
+
+const runOf = seconds => board({ run: { ...BASE_BOARD.run, started_at: '2026-12-01T17:00:00Z', ended_at: new Date(Date.parse('2026-12-01T17:00:00Z') + seconds * 1000).toISOString() } });
+const sliderStep = markup => Number(markup.match(/id="rb-asof"[^>]* step="(\d+)"/)[1]);
+
+test('the as-of slider step fits the length of the run, so the live end of a short run is at the right end', () => {
+  assert.deepEqual([0, 23, 1500, 28800].map(runOf).map(value => sliderStep(rendered(value))), [1, 1, 15, 60]);
+});

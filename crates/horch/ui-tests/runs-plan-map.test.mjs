@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import plan from '../ui/views/runs/plan.js';
 import treemap, { squarify } from '../ui/views/runs/treemap.js';
+import { formatActions } from '../ui/views/runs/format.js';
+import { assertCleanRender } from './runs-real-shape.test.mjs';
 
 const HOSTILE = '<img src=x>';
 const VIEW = { x: 0, y: 0, w: 960, h: 360 };
@@ -121,7 +123,7 @@ test('card 3 ranks the serial chains with their wait cost and a chain deep dive'
   const first = html.indexOf('data-dive="chain:0"');
   const second = html.indexOf('data-dive="chain:1"');
   assert.ok(first > 0 && second > first);
-  assert.match(html, /T-1 → G2 → T-6[\s\S]*CHANGELOG\.md[\s\S]*1 h 30/);
+  assert.match(html, /T-1 → G2 → T-6[\s\S]*1 h 30[\s\S]*shares[\s\S]*CHANGELOG\.md/);
 });
 
 test('card 3 counts the plain chains that share no resource', () => {
@@ -407,4 +409,130 @@ const fileName = name => `${name}.js`;
 test('a tall folder keeps its own label and the labels of the boxes that fit below it', () => {
   const labels = drawnLabels(tallClusterHtml());
   ['horch/ui/', ...SHORT_NAMES.map(fileName)].forEach(assertLabelled(labels));
+});
+
+const GOD_FILE = {
+  current_owners: 5, chain_len: 3, sole_chain_len: 2,
+  ledger: { window_runs: 20, past_owners: 30, past_runs: 7, past_waits: 8, past_conflicts: 1 },
+  git: { git_task_branches: 63, git_runs: 9, lines_added: 1471, lines_deleted: 86, git_net_growth_lines: 1385, exists_at_head: true, current_lines: 1206 },
+  git_source: { status: 'available' }
+};
+const godRowHtml = (extra = {}) => {
+  const god = resource('CHANGELOG.md', { break_down_first: true, god_file: { ...GOD_FILE, ...extra } });
+  return verdictHtml({ verdict: planVerdict({ resources: [god, resource('docs/a.md')], treemap: [] }) }).match(/<tr class="rb-god-row">[\s\S]*?<\/tr>/g);
+};
+
+test('card 2 shows the numbers of the map, the past runs and git below a break down first file, and below no other', () => {
+  const rows = godRowHtml();
+  assert.equal(rows.length, 1);
+  assert.match(rows[0], /This map<\/dt><dd>5 tasks own it · longest chain through it: 3 tasks · longest chain on it alone: 2 tasks</);
+  assert.match(rows[0], /Past runs<\/dt><dd>30 tasks in 7 of the last 20 runs · 8 waits · 1 landing conflict</);
+  assert.match(rows[0], /Git history<\/dt><dd>63 task branches in 9 runs · \+1,471 −86 lines, net \+1,385 · 1,206 lines now</);
+});
+
+test('the evidence of card 2 is worded as input for a judgement', () => {
+  assert.match(godRowHtml()[0], /Evidence for your judgement/);
+  assert.doesNotMatch(godRowHtml()[0], /error|refused|must/i);
+});
+
+test('the evidence says when git has no history, when it is partial and when the file is gone', () => {
+  assert.match(godRowHtml({ git_source: { status: 'not_a_git_repo' } })[0], /Git history<\/dt><dd>no git history to read</);
+  assert.match(godRowHtml({ git_source: { status: 'all_commits_missing' } })[0], /Git history<\/dt><dd>the commits of these runs are not in the repository</);
+  assert.match(godRowHtml({ git_source: { status: 'partial', missing_runs: 2, missing_commits: 3, timed_out_runs: 1 } })[0], /1,206 lines now · part of the history is missing</);
+  assert.match(godRowHtml({ git: { ...GOD_FILE.git, git_net_growth_lines: -40, exists_at_head: false, current_lines: null } })[0], /net −40 · not in the project now</);
+});
+
+test('the project scope counts no task of 1 map, so the evidence says that and not 0 tasks', () => {
+  assert.match(godRowHtml({ current_owners: 0, chain_len: 0, sole_chain_len: 0 })[0], /This map<\/dt><dd>not counted in the project scope</);
+});
+
+test('card 2 renders the god-file evidence of the real board', () => {
+  const html = assertCleanRender(() => plan.render(realPart('plan'), {}));
+  assert.match(html, /rb-god-row[\s\S]*This map[\s\S]*Past runs[\s\S]*Git history/);
+});
+
+const manyPaths = count => Array.from({ length: count }, (_, index) => `crates/part_${index}/lib.rs`);
+const chainHtml = paths => verdictHtml({ verdict: planVerdict({ chains: [{ ...CHAINS[0], shared_paths: paths }], treemap: [] }) }).match(/id="plan-card-3"[\s\S]*?<\/section>/)[0];
+
+test('a chain row shows 3 shared paths and a count, and keeps the others in a closed disclosure outside its button', () => {
+  const html = chainHtml(manyPaths(120));
+  const [shown, hidden] = html.split('<details');
+  assert.equal(shown.match(/part_\d+/g).length, 3);
+  assert.equal(hidden.match(/part_\d+/g).length, 117);
+  assert.match(hidden, /^ class="rb-paths"><summary[^>]*>\+117 more<\/summary>/);
+  assert.doesNotMatch(html.match(/<button[\s\S]*?<\/button>/)[0], /<details|part_/);
+});
+
+test('a chain row with 3 shared paths has no disclosure', () => {
+  assert.doesNotMatch(chainHtml(manyPaths(3)), /<details/);
+});
+
+test('an opened list of shared paths stays open when the board draws again', () => {
+  const summary = { dataset: { key: 'chain:0' }, closest: () => ({ open: false }) };
+  formatActions['run-paths'](summary);
+  assert.match(chainHtml(manyPaths(5)), /<details class="rb-paths" open>/);
+  formatActions['run-paths']({ ...summary, closest: () => ({ open: true }) });
+  assert.doesNotMatch(chainHtml(manyPaths(5)), /<details class="rb-paths" open>/);
+});
+
+test('a long shared path can break after each folder, so the narrow card does not cut it', () => {
+  assert.match(chainHtml(['crates/horch-core/tests/parallel_map/shared_worktree_schema.rs']), /parallel_map\/<\/span><wbr><span class="rb-seg">shared_worktree_schema\.rs/);
+});
+
+const RUNS_CSS = readFileSync(new URL('../ui/runs.css', import.meta.url), 'utf8');
+
+test('the text of a row wraps, so a narrow card never cuts the task id', () => {
+  const rule = RUNS_CSS.match(/^\.rb-what \{[^}]*\}/m)[0];
+  assert.doesNotMatch(rule, /nowrap|ellipsis|hidden/);
+  assert.match(rule, /overflow-wrap: anywhere/);
+});
+
+const HOT_BOXES = ['wait_reason', 'searches_of_the_ledger', 'mod', 'land_evidence'].map(name => box(`src/${name}.rs`, { label: `${name}.rs`, friction_share: 0.6 }));
+const QUIET_BOXES = Array.from({ length: 116 }, (_, index) => box(`src/quiet_file_number_${index}.rs`));
+const hotMapHtml = (mode, groups = [{ key: 'src/', boxes: [...HOT_BOXES, ...QUIET_BOXES] }]) => treemap.render(withMap(partOf({ mode, board: 'map' }), groups), {});
+const textBlocks = html => [...html.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map(match => match[1].replace(/<[^>]*>/g, ''));
+const keyRows = html => [...(html.match(/<ol class="rb-map-key[\s\S]*?<\/ol>/)?.[0] ?? '').matchAll(/<li><span class="rb-n">(\d+)<\/span>[\s\S]*?data-dive="file:([^"]+)"/g)].map(match => [match[1], match[2]]);
+
+test('every hot box of the Map has its name in the box, or a number that the list below the map names', () => {
+  const html = hotMapHtml('triage');
+  const texts = textBlocks(html);
+  const keyed = new Map(keyRows(html).map(([number, path]) => [path, number]));
+  assert.ok(texts.includes('wait_reason.rs'));
+  assert.ok(keyed.size > 0);
+  HOT_BOXES.forEach(item => assert.ok(texts.includes(item.label) !== texts.includes(keyed.get(item.path)), item.path));
+});
+
+test('a Map with no hot box draws no list of numbers', () => {
+  assert.doesNotMatch(hotMapHtml('triage', TREEMAP.slice(2)), /rb-map-key/);
+});
+
+test('2 hot boxes with the same short name are both named: 1 in the box and 1 by its number', () => {
+  const twins = ['a', 'b'].map(folder => box(`src/${folder}/mod.rs`, { label: 'mod.rs', friction_share: 0.6 }));
+  const html = hotMapHtml('triage', [{ key: 'src/', boxes: twins }]);
+  assert.deepEqual(textBlocks(html).filter(text => text === 'mod.rs' || text === '1').sort(), ['1', 'mod.rs']);
+  assert.equal(keyRows(html).length, 1);
+});
+
+test('the hot boxes of the live Map are those with held, running or landing work', () => {
+  const live = box('src/a_very_long_name_that_has_no_room.rs', { mix: { running: 1, done: 4 }, weight: 1 });
+  const queued = box('src/another_long_name_that_has_no_room.rs', { mix: { queued: 1 }, weight: 1 });
+  assert.deepEqual(keyRows(hotMapHtml('checkin', [{ key: 'src/', boxes: [live, queued, ...QUIET_BOXES] }])), [['1', live.path]]);
+});
+
+test('a hot box whose name is the header of its group gets no number', () => {
+  const name = '(exclusive task, parallel=0)';
+  assert.doesNotMatch(verdictHtml({ verdict: planVerdict({ treemap: [{ key: name, boxes: [box(name, { wait_s: 60 })] }] }) }), /rb-map-key/);
+});
+
+test('a hot folder box with the name of its group is named in the box when the group has other boxes', () => {
+  const boxes = [box('skills/', { friction_share: 0.6 }), box('skills/hark/')];
+  assert.equal(textBlocks(hotMapHtml('triage', [{ key: 'skills/', boxes }])).filter(text => text === 'skills/').length, 2);
+});
+
+test('a map that is too narrow to read draws no label, and each box keeps its title and its name for a screen reader', () => {
+  assert.match(RUNS_CSS, /@container rb-map \(max-width: \d+px\) \{\s*\.rb-map-label, \.rb-map-key \{ display: none \}/);
+  assert.match(hotMapHtml('triage'), /<div class="rb-map"><svg/);
+  const hot = boxOf(hotMapHtml('triage'), 'src/mod.rs');
+  assert.match(hot, /aria-label="src\/mod\.rs: /);
+  assert.match(hot, /<title>src\/mod\.rs: /);
 });

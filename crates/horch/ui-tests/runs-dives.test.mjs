@@ -233,7 +233,7 @@ test('the Chain deep dive draws the flow items in order with the wait of each li
 
 test('the Chain deep dive interleaves the links with their shared paths, the total cost and the resource links', () => {
   const markup = chainMarkup();
-  assert.match(markup, /waited 15 m · shares <span class="meta">CHANGELOG.md<\/span>/);
+  assert.match(markup, /waited 15 m · shares <span class="meta"><span class="rb-seg">CHANGELOG\.md<\/span><\/span>/);
   assert.match(markup, /waited 2 m · shares no resource/);
   assert.match(markup, /The links cost <strong>17 m<\/strong> of blocked-by wait/);
   assert.match(markup, /data-dive="file:CHANGELOG.md"/);
@@ -450,4 +450,43 @@ test('recorded questions with hostile text stay text', () => {
   const data = { ...TASK_DIVE, questions: recorded([{ from: HOSTILE, asked_at: '2026-12-01T10:00:00Z', question: HOSTILE, answer: HOSTILE, open: false, text: '5 m' }]) };
   const markup = dives.render(partOf(['task:T-9'], { data }), fakeContext());
   assert.ok(!markup.includes(HOSTILE));
+});
+
+const GOD_FILE = {
+  current_owners: 4, chain_len: 2, sole_chain_len: 0,
+  ledger: { window_runs: 20, past_owners: 12, past_runs: 4, past_waits: 5, past_conflicts: 0 },
+  git: { git_task_branches: 13, git_runs: 5, lines_added: 38, lines_deleted: 0, git_net_growth_lines: 38, exists_at_head: true, current_lines: 75 },
+  git_source: { status: 'available' }
+};
+const evidenceCard = data => between(dives.render(partOf(['file:src/lib.rs'], { data }), fakeContext()), 'id="rb-dive-evidence"', '</section>');
+
+test('the File deep dive shows the god-file numbers of the map, the past runs and git as input for a judgement', () => {
+  const card = evidenceCard({ ...RESOURCE_DIVE, god_file: GOD_FILE });
+  assert.match(card, /This map<\/dt><dd>4 tasks own it · longest chain through it: 2 tasks</);
+  assert.match(card, /Past runs<\/dt><dd>12 tasks in 4 of the last 20 runs · 5 waits · 0 landing conflicts</);
+  assert.match(card, /Git history<\/dt><dd>13 task branches in 5 runs · \+38 −0 lines, net \+38 · 75 lines now</);
+  assert.match(card, /judgement/);
+  assert.doesNotMatch(card, /error|refused|must/i);
+});
+
+test('the File deep dive of a path with no god-file numbers says that the board has no evidence for it', () => {
+  assert.match(evidenceCard(RESOURCE_DIVE), /No evidence to break this path down first\./);
+});
+
+const manyPaths = count => Array.from({ length: count }, (_, index) => `crates/part_${index}/lib.rs`);
+
+test('a chain link that shares more than 100 paths shows 3 and a count, with the others in a disclosure', () => {
+  const data = { ...CHAIN_DIVE, shared: [], links: [{ wait_s: 900, shared: manyPaths(120) }, { wait_s: 120, shared: [] }] };
+  const row = between(dives.render(partOf(['chain:0'], { data }), fakeContext()), 'waited 15 m', '</tr>');
+  const [shown, hidden] = row.split('<details');
+  assert.equal(shown.match(/part_\d+/g).length, 3);
+  assert.equal(hidden.match(/part_\d+/g).length, 117);
+  assert.match(hidden, /\+117 more<\/summary>/);
+});
+
+const firstCheckText = check_first_pass => visible(between(dives.render(partOf(['task:T-9'], { data: { ...TASK_DIVE, check_first_pass, steps: [{ name: 'check', status: 'passed' }] } }), fakeContext()), 'id="rb-dive-ended"', '</section>'));
+
+test('the Task deep dive says that a check which passed on round 2 did not pass on round 1', () => {
+  assert.match(firstCheckText(false), /First check:\s+not passed on round 1/);
+  assert.match(firstCheckText(true), /First check:\s+passed\s/);
 });

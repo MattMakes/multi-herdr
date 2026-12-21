@@ -1,4 +1,4 @@
-import { breakablePath, esc, fmtSeconds, notRecorded, renderFact, diveButton, copyButton, jumpButton } from './format.js';
+import { breakablePath, esc, fmtSeconds, godFileEvidence, notRecorded, pathList, renderFact, diveButton, copyButton, jumpButton } from './format.js';
 import fileViewer from './file-viewer.js';
 
 const MODE_LABELS = { checkin: 'Check-in', triage: 'Triage', plan: 'Plan' };
@@ -84,10 +84,12 @@ const gaps = data => [...gapItems('Compactions', data.compactions, compactionTex
 const trailCard = data => card('rb-dive-trail', `Trail in order${count(plural(data.trail.length, 'record'))}`, `<ol class="rb-trail">${data.trail.map(trailRow).join('')}${gaps(data)}</ol>`);
 
 const firstCheck = steps => steps.find(step => step.name === 'check');
-const checkText = step => step ? `<strong class="${STATUS_CLASSES[step.status] ?? ''}">${esc(words(step.status))}</strong>` : 'no check step';
+const stepText = step => step ? `<strong class="${STATUS_CLASSES[step.status] ?? ''}">${esc(words(step.status))}</strong>` : 'no check step';
+const FIRST_PASS_TEXTS = new Map([[true, '<strong class="rb-ok">passed</strong>'], [false, '<strong class="rb-bad">not passed on round 1</strong>']]);
+const checkText = data => FIRST_PASS_TEXTS.get(data.check_first_pass) ?? stepText(firstCheck(data.steps));
 const summary = data => data.summary ? `<p class="rb-say">${esc(data.summary)}</p>` : note(`State ${data.task.state}. No DONE summary yet.`);
 const endedCard = data => card('rb-dive-ended', 'How it ended',
-  `${summary(data)}<p class="note">First check: ${checkText(firstCheck(data.steps))} · Attempts: <strong>${esc(data.task.attempts)}</strong></p>`);
+  `${summary(data)}<p class="note">First check: ${checkText(data)} · Attempts: <strong>${esc(data.task.attempts)}</strong></p>`);
 
 const SPLIT = [['wait_s', 'rb-fill-dep', 'wait'], ['work_s', 'rb-fill-work', 'work'], ['landing_s', 'rb-fill-landing-seg', 'landing']];
 const tenths = value => Math.round(value * 10) / 10;
@@ -204,10 +206,12 @@ const hotspotFacts = spot => `<dl class="rb-facts">${[
 ].join('')}</dl>`;
 const hotspotCard = data => card('rb-dive-hotspot', 'Across recent runs', data.hotspot ? renderFact(data.hotspot, hotspotFacts) : notRecorded());
 
+const evidenceCard = data => card('rb-dive-evidence', 'Break it down first?', data.god_file ? godFileEvidence(data.god_file) : note('No evidence to break this path down first.'));
+
 const resourceDive = (data, part) => layout({
   title: `${esc(data.path)} <span class="rb-pill rb-pill-dim">${esc(data.scope)}</span>`,
   main: resourceTasks(data, part.board),
-  side: `${causesCard(data)}${waitersCard(data, part.board)}${hotspotCard(data)}`
+  side: `${causesCard(data)}${evidenceCard(data)}${waitersCard(data, part.board)}${hotspotCard(data)}`
 });
 
 const chainItems = data => data.items ?? data.tasks.map(id => ({ id }));
@@ -216,11 +220,11 @@ const node = item => `<button class="rb-node" data-action="run-dive" data-dive="
 const arrow = link => `<span class="rb-arrow">→ ${link ? fmtSeconds(link.wait_s) : ''} →</span>`;
 const flowPart = links => (item, index) => `${index ? arrow(links[index - 1]) : ''}${node(item)}`;
 const chainLine = (items, links) => `<div class="rb-chainline">${items.map(flowPart(links)).join('')}</div>`;
-const shares = link => link.shared.length ? `<span class="meta">${esc(link.shared.join(', '))}</span>` : 'no resource';
-const linkRow = link => link ? `<tr class="rb-sub"><td colspan="2">↓ waited ${fmtSeconds(link.wait_s)} · shares ${shares(link)}</td></tr>` : '';
+const shares = (link, key) => link.shared.length ? `<span class="meta">${pathList(key, link.shared)}</span>` : 'no resource';
+const linkRow = (link, key) => link ? `<tr class="rb-sub"><td colspan="2">↓ waited ${fmtSeconds(link.wait_s)} · shares ${shares(link, key)}</td></tr>` : '';
 const itemTitle = (item, board) => item.title ?? boardTaskOf(board, item.id).title ?? '';
 const itemRow = board => item => `<tr><td>${unitButton(board)(item.id)}</td><td class="rb-wrap">${esc(itemTitle(item, board))}</td></tr>`;
-const chainRow = (links, board) => (item, index) => `${index ? linkRow(links[index - 1]) : ''}${itemRow(board)(item)}`;
+const chainRow = (links, board) => (item, index) => `${index ? linkRow(links[index - 1], `link:${index}`) : ''}${itemRow(board)(item)}`;
 const chainTable = (items, links, board) => table('<th>task</th><th>title</th>', items.map(chainRow(links, board)).join(''));
 const chainFlow = (data, board) => card('rb-dive-flow', 'Tasks in order, with the resource of each link',
   `${chainLine(chainItems(data), data.links ?? [])}${chainTable(chainItems(data), data.links ?? [], board)}`);

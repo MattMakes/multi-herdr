@@ -3,6 +3,8 @@ import strip from './strip.js';
 
 const HEADLINE_PARTS = ['done_by_work_time', 'left', 'lands_in', 'waits_on_you'];
 const SCRUB_MS = 120;
+const LONGEST_SCRUB_STEP_S = 60;
+const SCRUB_STEPS = 100;
 const HELD_KINDS = { unlanded: 'unlanded', operator_hold: 'operator hold', workflow_gate: 'workflow gate' };
 const STUCK_KINDS = {
   still: 'no progress for 10 m or more', own_overlap: 'Own overlap', exclusive: 'exclusive task', shared_checkout: 'shared checkout',
@@ -58,13 +60,14 @@ const utcLabel = iso => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 const replayTime = part => part.state.as_of || part.board.as_of || '';
 const sliderEnd = board => board.run.ended_at ?? board.generated_at;
 const sliderLabel = asOf => asOf ? utcLabel(isoOf(toSeconds(asOf))) : 'now (live)';
+const scrubStep = seconds => Math.min(LONGEST_SCRUB_STEP_S, Math.max(1, Math.floor(seconds / SCRUB_STEPS)));
 const liveButton = asOf => `<button class="rb-small" data-action="run-live"${asOf ? '' : ' disabled'}>Live</button>`;
 
 function asOfSlider(part) {
   const [start, end] = [toSeconds(part.board.run.started_at), toSeconds(sliderEnd(part.board))];
   const asOf = replayTime(part);
   if (!Number.isFinite(start) || !Number.isFinite(end)) return '';
-  return `<div class="rb-asof"><input id="rb-asof" type="range" min="${start}" max="${end}" step="60" value="${asOf ? toSeconds(asOf) : end}" data-action="run-asof" aria-label="As of" aria-valuetext="${sliderLabel(asOf)}">`
+  return `<div class="rb-asof"><input id="rb-asof" type="range" min="${start}" max="${end}" step="${scrubStep(end - start)}" value="${asOf ? toSeconds(asOf) : end}" data-action="run-asof" aria-label="As of" aria-valuetext="${sliderLabel(asOf)}">`
     + `<output for="rb-asof">${sliderLabel(asOf)}</output>${liveButton(asOf)}</div>`;
 }
 

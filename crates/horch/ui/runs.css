@@ -109,8 +109,13 @@
 .rb-rank li:has(> .rb-linkable) { padding: 0 }
 .rb-linkable { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2); align-items: baseline; width: 100%; min-height: 32px; padding: 2px var(--s1); background: var(--clear); border: 0; border-radius: 6px; text-align: left; font: inherit; color: inherit; grid-column: 1 / -1 }
 .rb-linkable:hover:not(:disabled) { background: var(--control); color: inherit }
-.rb-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.rb-what { min-width: 0; overflow-wrap: anywhere }
 .rb-why { display: block; color: var(--muted); font-size: var(--xs); white-space: normal }
+.rb-rank li:has(> .rb-chain-paths) { gap: 0 }
+.rb-chain-paths { grid-column: 1 / -1; min-width: 0; padding: 0 var(--s1) var(--s1); overflow-wrap: anywhere }
+.rb-paths { display: inline }
+.rb-paths:not([open]) { display: inline-block; margin-inline-start: var(--s1) }
+.rb-paths summary { cursor: pointer; width: fit-content; min-height: 24px; color: var(--accent) }
 .rb-v { font: var(--xs) var(--mono); color: var(--ink); white-space: nowrap; display: flex; gap: var(--s1); flex-wrap: wrap; justify-content: end }
 .rb-more { font: var(--xs) var(--mono); color: var(--muted) }
 
@@ -154,6 +159,12 @@
 .rb-table tr.rb-member[hidden] { display: none }
 .rb-table tr.rb-sub td:first-child { padding-inline-start: var(--s6); color: var(--muted) }
 .rb-table tr.rb-total td { font-weight: 600; border-top: 1px solid var(--input) }
+tr:has(+ .rb-god-row) > td { border-bottom: 0 }
+.rb-table .rb-god-row td { white-space: normal; padding-block-start: 0; padding-block-end: var(--s2) }
+.rb-evidence { margin: 0; display: grid; gap: 2px; font-size: var(--xs) }
+.rb-evidence > div { display: grid; grid-template-columns: 11ch minmax(0, 1fr); gap: var(--s2) }
+.rb-evidence dt { color: var(--muted) }
+.rb-evidence dd { margin: 0; overflow-wrap: anywhere }
 .rb-ttl { scroll-margin-top: var(--s4) }
 .rb-dur { white-space: nowrap }
 .rb-seg { display: inline-block; max-width: 100%; overflow-wrap: anywhere }
@@ -214,6 +225,14 @@
 .rb-lane-rule { stroke: var(--rule); stroke-width: 1 }
 .rb-cluster-rule { stroke: var(--rb-line-strong); stroke-width: 1; pointer-events: none }
 .rb-svg .rb-map-label { pointer-events: none; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round }
+.rb-map { container: rb-map / inline-size; display: grid; gap: var(--s2) }
+.rb-map-key { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 var(--s4); font-size: var(--xs) }
+.rb-map-key li { display: grid; grid-template-columns: 3ch minmax(0, 1fr); gap: var(--s1); align-items: baseline }
+.rb-map-key .rb-n { text-align: end; color: var(--muted) }
+.rb-map-key .rb-link { min-height: 24px; font-size: inherit; white-space: normal }
+@container rb-map (max-width: 672px) {
+  .rb-map-label, .rb-map-key { display: none }
+}
 .rb-box { stroke: var(--bg); stroke-width: 1 }
 .rb-box-folded { opacity: .4 }
 .rb-box-god { stroke: var(--exhausted); stroke-width: 1.5; stroke-dasharray: 4 3 }

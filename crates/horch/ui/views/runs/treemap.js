@@ -1,4 +1,4 @@
-import { esc, fmtSeconds } from './format.js';
+import { breakablePath, esc, fmtSeconds } from './format.js';
 
 const WIDTH = 960;
 const HEIGHTS = { verdict: 300, map: 420 };
@@ -8,10 +8,13 @@ const MIX_HEIGHT = 4;
 const QUIET_SHARE = 0.05;
 const CHAR_WIDTH = 6.2;
 const LABEL_PAD = 4;
+const NUMBER_PAD = 1;
 const MAP_MAX_HEIGHT = 960;
 const MAP_HEIGHT_PER_ROOT = 32;
 const LABEL_MIN_HEIGHT = 16;
+const LINE_HEIGHT = 12;
 const MIX_STATES = ['done', 'running', 'landing', 'queued', 'held', 'future', 'cancelled'];
+const LIVE_WORK = new Set(['held', 'running', 'landing']);
 const LIVE_ORDER = ['held', 'running', 'landing', 'queued', 'future', 'done', 'cancelled'];
 const WAIT_STEPS = [1, 1800, 7200];
 const FRICTION_STEPS = [Number.MIN_VALUE, 0.25, 0.5];
@@ -158,25 +161,66 @@ const FILLS = {
   plan: box => heatClass(box.wait_s, WAIT_STEPS)
 };
 
+const HOT = {
+  checkin: box => LIVE_WORK.has(liveState(box)),
+  triage: box => box.friction_share > 0,
+  plan: isHot
+};
+
 const labelFits = (text, rect) => rect.h >= LABEL_MIN_HEIGHT && text.length * CHAR_WIDTH <= rect.w - 2 * LABEL_PAD;
-const labelMarkup = ({ text, rect }) => `<text class="rb-label-ink rb-map-label" x="${at(rect.x + LABEL_PAD)}" y="${at(rect.y + 12)}">${esc(text)}</text>`;
-const fittingLabel = (text, rect) => labelFits(text, rect) ? [{ text, rect }] : [];
+const labelLine = rect => (line, index) => `<tspan x="${at(rect.x + LABEL_PAD)}" y="${at(rect.y + LINE_HEIGHT * (index + 1))}">${esc(line)}</tspan>`;
+const linesMarkup = ({ lines, rect }) => lines.length > 1 ? lines.map(labelLine(rect)).join('') : esc(lines[0]);
+const labelMarkup = label => `<text class="rb-label-ink rb-map-label" x="${at(label.rect.x + (label.number ? NUMBER_PAD : LABEL_PAD))}" y="${at(label.rect.y + LINE_HEIGHT)}">${linesMarkup(label)}</text>`;
+const fittingLabel = (text, rect) => labelFits(text, rect) ? [{ text, rect, lines: [text] }] : [];
+
+const NAME_BREAK = /(?<=[/_\- ])|(?=\.)/;
+const addNamePart = room => (lines, part) => lines.length && lines.at(-1).length + part.length <= room
+  ? [...lines.slice(0, -1), lines.at(-1) + part]
+  : [...lines, part];
+const wrappedName = (text, rect) => text.split(NAME_BREAK).reduce(addNamePart(Math.floor((rect.w - 2 * LABEL_PAD) / CHAR_WIDTH)), []);
+const linesFit = (lines, rect) => lines.every(line => labelFits(line, rect)) && lines.length * LINE_HEIGHT + LABEL_PAD <= rect.h;
+function hotLabel(box, text, rect) {
+  const lines = wrappedName(text, rect);
+  return { text, rect, box, lines: linesFit(lines, rect) ? lines : [] };
+}
 const itemText = item => item.type === 'fold' ? item.label : (item.box.label ?? item.box.path);
-const itemLabel = ({ item, rect }) => fittingLabel(itemText(item), rect);
+const isHotItem = (item, look) => item.type === 'resource' && look.isHot(item.box);
+const itemLabel = look => ({ item, rect }) => isHotItem(item, look) ? [hotLabel(item.box, itemText(item), rect)] : fittingLabel(itemText(item), rect);
 const allLabelsFit = placed => placed.items.every(entry => labelFits(itemText(entry.item), entry.rect));
 
-const folderLabel = placed => placed.folder ? [{ text: placed.folder, rect: placed.rect }] : [];
-const isFolderOfSmallBoxes = placed => placed.items.length > 1 && !allLabelsFit(placed);
+const folderLabel = placed => placed.folder ? [{ text: placed.folder, rect: placed.rect, lines: [placed.folder] }] : [];
+const hasHotItem = (placed, look) => placed.items.some(({ item }) => isHotItem(item, look));
+const isFolderOfSmallQuietBoxes = (placed, look) => placed.items.length > 1 && !hasHotItem(placed, look) && !allLabelsFit(placed);
 const CLUSTER_LABELS = [
-  [placed => placed.header, placed => [...folderLabel(placed), ...placed.items.flatMap(itemLabel)]],
-  [isFolderOfSmallBoxes, folderLabel],
-  [() => true, placed => placed.items.flatMap(itemLabel)]
+  [placed => placed.header, (placed, look) => [...folderLabel(placed), ...placed.items.flatMap(itemLabel(look))]],
+  [isFolderOfSmallQuietBoxes, folderLabel],
+  [() => true, (placed, look) => placed.items.flatMap(itemLabel(look))]
 ];
-const clusterLabels = placed => CLUSTER_LABELS.find(([applies]) => applies(placed))[1](placed);
-const headerLabel = placed => placed.header ? fittingLabel(placed.group.key, { ...placed.rect, h: HEADER }) : [];
-const groupLabels = placed => [...headerLabel(placed), ...placed.clusters.flatMap(clusterLabels)];
-const isFirstOfItsText = (label, index, labels) => labels.findIndex(other => other.text === label.text) === index;
-const labelsMarkup = placedGroups => placedGroups.flatMap(groupLabels).filter(isFirstOfItsText).map(labelMarkup).join('');
+const clusterLabels = look => placed => CLUSTER_LABELS.find(([applies]) => applies(placed, look))[1](placed, look);
+const asHeader = label => ({ ...label, isHeader: true });
+const headerLabel = placed => placed.header ? fittingLabel(placed.group.key, { ...placed.rect, h: HEADER }).map(asHeader) : [];
+const boxLabels = (placed, look) => placed.clusters.flatMap(clusterLabels(look));
+const isNamedByHeader = (placed, headers) => placed.group.items.length === 1 && headers.some(header => header.text === itemText(placed.group.items[0]));
+function groupLabels(look, placed) {
+  const headers = headerLabel(placed);
+  return isNamedByHeader(placed, headers) ? headers : [...headers, ...boxLabels(placed, look)];
+}
+const hasRoom = label => label.lines.length > 0;
+const isSameName = label => other => other.text === label.text && !(label.box && other.isHeader);
+const isFirstOfItsText = (label, index, labels) => labels.findIndex(isSameName(label)) === index;
+const withNumber = (label, index) => ({ ...label, number: index + 1, lines: [String(index + 1)] });
+const numberFits = ({ lines, rect }) => rect.h >= LABEL_MIN_HEIGHT && lines[0].length * CHAR_WIDTH <= rect.w - 2 * NUMBER_PAD;
+
+function namesOf(placedGroups, look) {
+  const labels = placedGroups.flatMap(groupLabels.bind(null, look));
+  const named = labels.filter(hasRoom).filter(isFirstOfItsText);
+  const numbered = labels.filter(label => label.box && !named.includes(label)).map(withNumber);
+  return { drawn: [...named, ...numbered.filter(numberFits)], numbered };
+}
+
+const keyItem = ({ box, number }) =>
+  `<li><span class="rb-n">${number}</span><button class="rb-link" data-action="run-dive" data-dive="file:${esc(box.path)}">${breakablePath(box.path)}</button></li>`;
+const mapKey = numbered => numbered.length ? `<ol class="rb-map-key" aria-label="Names of the numbered boxes">${numbered.map(keyItem).join('')}</ol>` : '';
 
 const mixEntry = (box, state) => [state, box.mix?.[state] ?? 0];
 const hasTasks = ([, count]) => count > 0;
@@ -216,7 +260,8 @@ const groupMarkup = look => placed => `${groupFrame(placed.rect)}${placed.cluste
 
 function svg(groups, height, look, name) {
   const placed = placeGroups(groups, { x: 0, y: 0, w: WIDTH, h: height });
-  return `<svg class="rb-svg" viewBox="0 0 ${WIDTH} ${height}" role="group" aria-label="${esc(name)}">${placed.map(groupMarkup(look)).join('')}${labelsMarkup(placed)}</svg>`;
+  const names = namesOf(placed, look);
+  return `<div class="rb-map"><svg class="rb-svg" viewBox="0 0 ${WIDTH} ${height}" role="group" aria-label="${esc(name)}">${placed.map(groupMarkup(look)).join('')}${names.drawn.map(labelMarkup).join('')}</svg>${mapKey(names.numbered)}</div>`;
 }
 
 const swatch = (fillClass, text) => `<span><svg width="10" height="10" aria-hidden="true"><rect width="10" height="10" class="${fillClass}"/></svg>${esc(text)}</span>`;
@@ -233,8 +278,8 @@ const refoldButton = key => `<button class="rb-small" data-action="run-refold" d
 const refoldBar = unfold => unfold.length ? `<div class="rb-actions">${unfold.map(refoldButton).join('')}</div>` : '';
 const shownUnfold = (part, groups) => (part.state.unfold ?? []).filter(key => groups.some(group => group.key === key));
 
-const VERDICT_LOOK = { fill: FILLS.plan, mix: false, dimQuiet: true };
-const mapLook = mode => ({ fill: FILLS[mode] ?? FILLS.plan, mix: true, dimQuiet: false });
+const VERDICT_LOOK = { fill: FILLS.plan, isHot: HOT.plan, mix: false, dimQuiet: true };
+const mapLook = mode => ({ fill: FILLS[mode] ?? FILLS.plan, isHot: HOT[mode] ?? HOT.plan, mix: true, dimQuiet: false });
 
 export function foldedMap(part) {
   const groups = groupsOf(part);
