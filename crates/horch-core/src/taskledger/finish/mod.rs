@@ -6,15 +6,17 @@ pub mod land;
 pub mod pr;
 pub mod prnote;
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
+use super::evidence::{self, NewRunFile};
 use super::git::Git;
 use super::model::{
-    Actor, EventKind, HeldReason, StepName, StepStatus, TaskStatus, WorkerStatus, WorktreeStatus,
+    Actor, EventKind, HeldReason, RunFileKind, StepName, StepStatus, TaskStatus, WorkerStatus,
+    WorktreeStatus,
 };
 use super::runs::{self, Run};
 use super::sql_words::{self, word};
@@ -965,6 +967,16 @@ pub fn complete(
     summary: &str,
     unlanded: Option<&str>,
 ) -> Result<Completed> {
+    complete_with_outputs(store, worker_id, summary, unlanded, &[])
+}
+
+pub fn complete_with_outputs(
+    store: &mut Store,
+    worker_id: &str,
+    summary: &str,
+    unlanded: Option<&str>,
+    outputs: &[PathBuf],
+) -> Result<Completed> {
     if let Some(done) = already_completed(store.conn(), worker_id)? {
         return Ok(done);
     }
@@ -979,6 +991,9 @@ pub fn complete(
             (status, &text, kind),
             unlanded.is_some(),
         )?;
+        for output in outputs {
+            record_output(tx, &task, worker_id, output)?;
+        }
         Ok(Completed {
             task: task.short(),
             task_id: task.task_id.clone(),
@@ -989,6 +1004,32 @@ pub fn complete(
             already: false,
         })
     })
+}
+
+fn record_output(conn: &Connection, task: &Task, worker_id: &str, output: &Path) -> Result<()> {
+    let project = PathBuf::from(runs::get(conn, &task.run_id)?.project_root);
+    let inside: PathBuf = output
+        .strip_prefix(&project)
+        .unwrap_or(output)
+        .components()
+        .filter(|part| matches!(part, Component::Normal(_)))
+        .collect();
+    let relative = Path::new(&task.task_id).join("artifacts").join(inside);
+    let copy = evidence::archive_file(&evidence::root_of(conn)?, &relative, output)
+        .with_context(|| format!("recording the output {}", output.display()))?;
+    evidence::record_run_file(
+        conn,
+        &NewRunFile {
+            run_id: &task.run_id,
+            task_id: Some(&task.task_id),
+            worker_id: Some(worker_id),
+            kind: RunFileKind::Report,
+            original_path: output,
+            evidence_path: Some(&copy.path),
+            sha256: &copy.sha256,
+        },
+    )?;
+    Ok(())
 }
 
 fn already_completed(conn: &Connection, worker_id: &str) -> Result<Option<Completed>> {

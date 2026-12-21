@@ -6,6 +6,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Serialize;
 
 use super::catch_up;
+use super::handoffs;
 use super::model::{Actor, EventKind, OutboxEvent, RunStatus, WorkerKind, WorkerStatus};
 use super::outbox::{self, Wake};
 use super::presence::{self, Evidence, Lock, Presence};
@@ -738,7 +739,8 @@ fn dead(
             )
         }
     };
-    workers::hand_off(tx, &orch.worker_id, &handoff.to_string_lossy())?;
+    let recorded = archive_handoff(tx, run, orch, handoff)?;
+    workers::hand_off(tx, &orch.worker_id, &recorded.to_string_lossy())?;
     let new_id = workers::insert(
         tx,
         &NewWorker {
@@ -803,6 +805,33 @@ fn dead(
         }),
         wake_id,
     })
+}
+
+fn archive_handoff(
+    tx: &Transaction,
+    run: &runs::Run,
+    orch: &Worker,
+    handoff: &Path,
+) -> Result<PathBuf> {
+    if !handoff.is_file() {
+        return Ok(handoff.to_path_buf());
+    }
+    let error = match handoffs::archive_final(tx, orch, handoff) {
+        Ok(copy) => return Ok(copy),
+        Err(error) => error,
+    };
+    util::event(
+        tx,
+        &About {
+            run: Some(&run.run_id),
+            worker: Some(&orch.worker_id),
+            ..Default::default()
+        },
+        Actor::Watchdog,
+        EventKind::Note,
+        &format!("The orchestrator handoff is not archived: {error:#}"),
+    )?;
+    Ok(handoff.to_path_buf())
 }
 
 enum Allowed {
@@ -1185,6 +1214,17 @@ mod tests {
             .unwrap();
     }
 
+    fn original_of(store: &Store, copy: &str) -> String {
+        store
+            .conn()
+            .query_row(
+                "SELECT original_path FROM run_files WHERE kind = 'handoff' AND evidence_path = ?1",
+                [copy],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
     fn respawn_names(store: &mut Store, run_id: &str) -> Option<String> {
         let t0 = crate::clock::now();
         let Outcome::Respawned(r) = pass(store, run_id, &at(&t0, 0), &Fake::dead()) else {
@@ -1205,10 +1245,37 @@ mod tests {
         set_started(&store, &run_id, -3_600);
         let legacy = legacy_of(&dir);
         write_at(&legacy, -60);
+        let copy = respawn_names(&mut store, &run_id).unwrap();
+        assert_eq!(Some(original_of(&store, &copy).as_str()), legacy.to_str());
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "x");
+    }
+
+    #[test]
+    fn a_handoff_over_the_evidence_limit_does_not_stop_the_respawn() {
+        let (dir, mut store, run_id) = world();
+        set_started(&store, &run_id, -3_600);
+        let legacy = legacy_of(&dir);
+        write_at(&legacy, -60);
+        std::fs::File::options()
+            .write(true)
+            .open(&legacy)
+            .unwrap()
+            .set_len(crate::taskledger::evidence::MAX_EVIDENCE_BYTES + 1)
+            .unwrap();
         assert_eq!(
             respawn_names(&mut store, &run_id).as_deref(),
             legacy.to_str()
         );
+        let noted: bool = store
+            .conn()
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM events WHERE run_id = ?1
+                    AND text LIKE '%handoff is not archived%over the evidence limit%')",
+                [&run_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(noted);
     }
 
     #[test]

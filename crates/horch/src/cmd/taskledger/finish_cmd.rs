@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use horch_core::messaging::delivery;
+use horch_core::messaging::message::MAX_INLINE;
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
@@ -47,8 +48,30 @@ pub(super) fn done_exit(
     ctx: &RuntimeContext,
     summary: &str,
     unlanded: Option<&str>,
+    outputs: &[PathBuf],
 ) -> Result<ExitCode> {
-    messaging::done(ctx, summary, unlanded).map(|()| ExitCode::SUCCESS)
+    if is_ledger_worker(ctx) {
+        warn_long_summary(summary);
+        let outputs = outputs
+            .iter()
+            .map(|path| existing_file(ctx, path, "output"))
+            .collect::<Result<Vec<_>>>()?;
+        done_with_outputs(ctx, taskledger::open(ctx)?, summary, unlanded, &outputs)?;
+    } else if outputs.is_empty() {
+        messaging::done(ctx, summary, unlanded)?;
+    } else {
+        bail!("--output needs a worker that holds a task: it records the file on that task");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn warn_long_summary(summary: &str) {
+    let length = summary.chars().count();
+    if length > MAX_INLINE {
+        eprintln!(
+            "horch ledger done: the summary has {length} characters. Put text over {MAX_INLINE} characters in a file under ai_docs/ and name its path."
+        );
+    }
 }
 
 pub(super) struct Stopper<'a> {
@@ -515,9 +538,19 @@ fn sorted_subdirs(dir: &Path) -> Option<Vec<PathBuf>> {
 
 pub fn done_cmd(
     ctx: &RuntimeContext,
+    store: Store,
+    summary: &str,
+    unlanded: Option<&str>,
+) -> Result<()> {
+    done_with_outputs(ctx, store, summary, unlanded, &[])
+}
+
+fn done_with_outputs(
+    ctx: &RuntimeContext,
     mut store: Store,
     summary: &str,
     unlanded: Option<&str>,
+    outputs: &[PathBuf],
 ) -> Result<()> {
     let wid = worker_id(ctx)?;
     let in_pane = in_worker_pane(ctx);
@@ -525,7 +558,7 @@ pub fn done_cmd(
     if budget.is_some() && in_pane {
         eprintln!("{}", messaging::CLOSING);
     }
-    let c = finish::complete(&mut store, &wid, summary, unlanded)?;
+    let c = finish::complete_with_outputs(&mut store, &wid, summary, unlanded, outputs)?;
     let run = runs::get(store.conn(), &c.run_id)?;
     let woken = std::cell::Cell::new(c.already);
     let wake = || {
@@ -546,13 +579,18 @@ pub fn done_cmd(
 
 pub fn handoff_cmd(ctx: &RuntimeContext, mut store: Store, path: &Path) -> Result<()> {
     let wid = worker_id(ctx)?;
-    let file = handoff_file(ctx, path)?;
+    let live = existing_file(ctx, path, "handoff")?;
     let in_pane = in_worker_pane(ctx);
     let budget = delivery::start_push_budget(delivery::done_push_budget(&ctx.settings.faults));
     if budget.is_some() && in_pane {
         eprintln!("{}", messaging::CLOSING);
     }
-    let out = store.immediate(|tx| tasks::handoff(tx, &wid, &file))?;
+    let out = store.immediate(|tx| tasks::handoff(tx, &wid, &live.to_string_lossy()))?;
+    let file = out
+        .worker
+        .handoff_path
+        .as_deref()
+        .context("the handoff has no recorded path")?;
     let run = runs::get(store.conn(), &out.task.run_id)?;
     let short = out.task.short();
     output::println(&format!(
@@ -574,7 +612,7 @@ pub fn handoff_cmd(ctx: &RuntimeContext, mut store: Store, path: &Path) -> Resul
     done
 }
 
-fn handoff_file(ctx: &RuntimeContext, path: &Path) -> Result<String> {
+fn existing_file(ctx: &RuntimeContext, path: &Path, what: &str) -> Result<PathBuf> {
     let full = if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -582,12 +620,11 @@ fn handoff_file(ctx: &RuntimeContext, path: &Path) -> Result<String> {
     };
     if !full.is_file() {
         bail!(
-            "the handoff file {} does not exist; write it first",
+            "the {what} file {} does not exist; write it first",
             full.display()
         );
     }
-    let full = full.canonicalize().unwrap_or(full);
-    Ok(full.to_string_lossy().into_owned())
+    Ok(full.canonicalize().unwrap_or(full))
 }
 
 fn in_worker_pane(ctx: &RuntimeContext) -> bool {

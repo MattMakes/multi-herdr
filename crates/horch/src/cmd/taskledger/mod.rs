@@ -239,6 +239,10 @@ pub enum LedgerCommand {
         /// Last resort: the work cannot land. Keeps the branch and worktree.
         #[arg(long, value_name = "REASON")]
         unlanded: Option<String>,
+        /// A file this task produced outside git, such as a report under
+        /// `ai_docs/`. horch keeps a copy. Repeat it for each file.
+        #[arg(long, value_name = "PATH")]
+        output: Vec<PathBuf>,
     },
     /// (worker) Hand the running task off: this worker ends `handed_off`,
     /// the task is queued again first with its worktree, and the next claim
@@ -697,9 +701,14 @@ fn worker_side_cmd(
     {
         return steps_cmd(ctx, &store, task, &run, as_json);
     }
-    if let LedgerCommand::Done { summary, unlanded } = command {
+    if let LedgerCommand::Done {
+        summary,
+        unlanded,
+        output,
+    } = command
+    {
         drop(store);
-        return done_exit(ctx, &summary.join(" "), unlanded.as_deref());
+        return done_exit(ctx, &summary.join(" "), unlanded.as_deref(), &output);
     }
     if let LedgerCommand::Handoff { path } = command {
         return handoff_cmd(ctx, store, &path).map(|()| ExitCode::SUCCESS);

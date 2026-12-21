@@ -4,13 +4,14 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, Row, Transaction};
 use serde::Serialize;
 
+use super::handoffs;
 use super::model::{
     Actor, EndReason, EventKind, FileMode, FindingStatus, HeldReason, Origin, OutboxEvent,
     ProgressSource, ReviewMode, SkillStepReport, SkillStepStatus, StepName, TaskKind, TaskStatus,
     WorkKind, WorkerKind, WorkerStatus, WorktreeMode, WorktreeStatus, MAX_TASK_SKILLS,
 };
 use super::outbox::{self, Wake};
-use super::runs::Run;
+use super::runs::{Run, SOLO_PREFIX};
 use super::sql_words::{self, word};
 use super::store::optional;
 use super::util::{self, About};
@@ -62,6 +63,8 @@ pub struct Task {
     pub skills: Vec<String>,
     pub category: Option<String>,
     pub supersedes_task_id: Option<String>,
+    #[serde(skip_serializing)]
+    pub in_solo_run: bool,
 }
 
 impl Task {
@@ -87,7 +90,15 @@ impl Task {
 
     pub fn allows_no_worktree(&self) -> bool {
         self.is_no_change_one_off()
+            || self.is_solo_brief_without_check()
             || (self.check_none && self.work_kind.as_deref() == Some(WorkKind::Report.as_str()))
+    }
+
+    fn is_solo_brief_without_check(&self) -> bool {
+        self.in_solo_run
+            && self.check_none
+            && self.work_kind.is_none()
+            && self.kind == TaskKind::Work.as_str()
     }
 
     pub fn check_label(&self) -> String {
@@ -163,6 +174,7 @@ impl Task {
             skills: util::parse_json_list(Some(&r.get::<_, String>("skills")?)),
             category: r.get("category")?,
             supersedes_task_id: r.get("supersedes_task_id")?,
+            in_solo_run: r.get("in_solo_run")?,
         })
     }
 }
@@ -267,9 +279,16 @@ pub fn refuse_queued(conn: &Connection, run_id: &str, items: &[(String, NewTask)
     )
 }
 
+fn task_rows() -> String {
+    format!(
+        "(SELECT tasks.*, EXISTS (SELECT 1 FROM runs WHERE runs.run_id = tasks.run_id
+            AND runs.slug GLOB '{SOLO_PREFIX}*') AS in_solo_run FROM tasks)"
+    )
+}
+
 pub fn get(conn: &Connection, task_id: &str) -> Result<Task> {
     optional(conn.query_row(
-        "SELECT * FROM tasks WHERE task_id = ?1",
+        &format!("SELECT * FROM {} WHERE task_id = ?1", task_rows()),
         [task_id],
         Task::from_row,
     ))?
@@ -284,12 +303,18 @@ pub fn resolve(conn: &Connection, run_id: &str, key: &str) -> Result<Task> {
         .and_then(|n| n.parse::<i64>().ok());
     let found = match seq {
         Some(seq) => optional(conn.query_row(
-            "SELECT * FROM tasks WHERE run_id = ?1 AND seq = ?2",
+            &format!(
+                "SELECT * FROM {} WHERE run_id = ?1 AND seq = ?2",
+                task_rows()
+            ),
             params![run_id, seq],
             Task::from_row,
         ))?,
         None => optional(conn.query_row(
-            "SELECT * FROM tasks WHERE run_id = ?1 AND task_id = ?2",
+            &format!(
+                "SELECT * FROM {} WHERE run_id = ?1 AND task_id = ?2",
+                task_rows()
+            ),
             params![run_id, key],
             Task::from_row,
         ))?,
@@ -298,7 +323,10 @@ pub fn resolve(conn: &Connection, run_id: &str, key: &str) -> Result<Task> {
 }
 
 pub fn of_run(conn: &Connection, run_id: &str) -> Result<Vec<Task>> {
-    let mut stmt = conn.prepare("SELECT * FROM tasks WHERE run_id = ?1 ORDER BY seq")?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT * FROM {} WHERE run_id = ?1 ORDER BY seq",
+        task_rows()
+    ))?;
     let rows = stmt
         .query_map([run_id], Task::from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -306,10 +334,11 @@ pub fn of_run(conn: &Connection, run_id: &str) -> Result<Vec<Task>> {
 }
 
 pub fn blockers(conn: &Connection, task_id: &str) -> Result<Vec<Task>> {
-    let mut stmt = conn.prepare(
-        "SELECT t.* FROM task_deps d JOIN tasks t ON t.task_id = d.blocked_by
+    let mut stmt = conn.prepare(&format!(
+        "SELECT t.* FROM task_deps d JOIN {} t ON t.task_id = d.blocked_by
          WHERE d.task_id = ?1 ORDER BY t.seq",
-    )?;
+        task_rows()
+    ))?;
     let rows = stmt
         .query_map([task_id], Task::from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -321,8 +350,9 @@ pub fn dependents(conn: &Connection, task_id: &str) -> Result<Vec<Task>> {
         "WITH RECURSIVE down(id) AS (
             SELECT task_id FROM task_deps WHERE blocked_by = ?1
             UNION SELECT d.task_id FROM task_deps d JOIN down ON d.blocked_by = down.id)
-         SELECT t.* FROM tasks t JOIN down ON t.task_id = down.id
+         SELECT t.* FROM {tasks} t JOIN down ON t.task_id = down.id
          WHERE t.status NOT IN ({ended}) ORDER BY t.seq",
+        tasks = task_rows(),
         ended = sql_words::list(sql_words::TASKS_ENDED)
     ))?;
     let rows = stmt
@@ -1216,10 +1246,13 @@ pub struct HandedOff {
 pub fn handoff(tx: &Transaction, worker_id: &str, path: &str) -> Result<HandedOff> {
     let w = workers::get(tx, worker_id)?;
     let task = handoff_task(tx, &w)?;
-    if !std::path::Path::new(path).is_file() {
+    let source = std::path::Path::new(path);
+    if !source.is_file() {
         bail!("the handoff file {path} does not exist; write it first");
     }
-    workers::hand_off(tx, worker_id, path)?;
+    let copy = handoffs::archive_final(tx, &w, source)?;
+    let copy = copy.to_string_lossy();
+    workers::hand_off(tx, worker_id, &copy)?;
     tx.execute(
         &format!(
             "UPDATE tasks SET status = {queued}, current_worker_id = NULL, held_reason = NULL,
@@ -1249,12 +1282,12 @@ pub fn handoff(tx: &Transaction, worker_id: &str, path: &str) -> Result<HandedOf
         Actor::Worker,
         EventKind::Requeued,
         &format!(
-            "{} handed off {}: it is queued again, first in line, with its worktree. Handoff: {path}",
+            "{} handed off {}: it is queued again, first in line, with its worktree. Handoff: {copy}",
             w.label(),
             task.short()
         ),
     )?;
-    let wake_id = outbox::write(tx, &task.run_id, &handoff_wake(&w, &task, path))?;
+    let wake_id = outbox::write(tx, &task.run_id, &handoff_wake(&w, &task, &copy))?;
     Ok(HandedOff {
         task: get(tx, &task.task_id)?,
         worker: workers::get(tx, worker_id)?,
@@ -1909,6 +1942,8 @@ pub fn spawn_refusal(conn: &Connection, run_id: &str, worker_id: &str) -> Result
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+
     use super::*;
     use crate::taskledger::model::StepStatus;
     use crate::taskledger::runs::{self, NewRun};
@@ -2353,6 +2388,14 @@ mod tests {
         (w, c.task.clone(), path.to_string_lossy().into_owned())
     }
 
+    fn archived(dir: &Path, task: &Task, worker: &str) -> PathBuf {
+        dir.canonicalize()
+            .unwrap()
+            .join("evidence")
+            .join(&task.task_id)
+            .join(format!("{worker}-handoff.md"))
+    }
+
     #[test]
     fn trf_37_handoff_ends_the_worker_and_requeues_the_task_first_with_its_worktree() {
         let dir = tempfile::tempdir().unwrap();
@@ -2361,7 +2404,9 @@ mod tests {
         let out = store.immediate(|tx| handoff(tx, &w, &path)).unwrap();
         assert_eq!(out.worker.status, WorkerStatus::Incomplete.as_str());
         assert_eq!(out.worker.end_reason.as_deref(), Some("handed_off"));
-        assert_eq!(out.worker.handoff_path.as_deref(), Some(path.as_str()));
+        let copy = out.worker.handoff_path.as_deref().unwrap();
+        assert_eq!(Path::new(copy), archived(dir.path(), &b, &w));
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "# Handoff\n");
         assert!(out.worker.ended_at.is_some());
         assert_eq!(out.task.status, TaskStatus::Queued.as_str());
         assert_eq!(out.task.current_worker_id, None);
@@ -2410,7 +2455,10 @@ mod tests {
             panic!("the replacement claims");
         };
         assert_eq!(c.task.task_id, b.task_id, "the handed-off task comes first");
-        assert_eq!(c.handoff_path.as_deref(), Some(path.as_str()));
+        assert_eq!(
+            c.handoff_path.as_deref().map(Path::new),
+            Some(archived(dir.path(), &b, &w).as_path())
+        );
         assert_eq!(c.worktree.as_deref(), Some("/repo/.worktrees/b"));
         assert_eq!(c.attempt, 2);
     }
@@ -2474,6 +2522,27 @@ mod tests {
             t.task_file = Some(ONE_OFF_TICKET.into());
         })
         .allows_no_worktree());
+    }
+
+    #[test]
+    fn only_a_work_task_of_a_solo_run_with_check_none_and_no_kind_may_skip_its_worktree() {
+        let brief = |t: &mut Task| {
+            t.in_solo_run = true;
+            t.check_none = true;
+        };
+        assert!(task_of(brief).allows_no_worktree());
+        for spoil in [
+            (|t| t.in_solo_run = false) as fn(&mut Task),
+            |t| t.check_none = false,
+            |t| t.work_kind = Some(WorkKind::Feature.as_str().into()),
+            |t| t.kind = TaskKind::Review.as_str().into(),
+        ] {
+            let t = task_of(|t| {
+                brief(t);
+                spoil(t);
+            });
+            assert!(!t.allows_no_worktree(), "{t:?}");
+        }
     }
 
     fn running_task(store: &mut Store, run: &Run) -> (Task, String) {

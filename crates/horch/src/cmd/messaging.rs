@@ -43,6 +43,7 @@ pub fn report_mode(socket: &std::path::Path, request: Option<report::Request>) -
 }
 
 pub fn tell(ctx: &RuntimeContext, role: &str, text: &str) -> Result<()> {
+    super::compact::record_ready_line(ctx, text);
     match tell_outcome(ctx, role, text)? {
         ReportStatus::Delivered => Ok(()),
         ReportStatus::Queued(cause) => {

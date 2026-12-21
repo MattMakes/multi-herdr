@@ -21,6 +21,13 @@ pub fn evidence_root(ledger_db: &Path) -> PathBuf {
     ledger_db.with_file_name("evidence")
 }
 
+pub fn root_of(conn: &Connection) -> Result<PathBuf> {
+    conn.path()
+        .filter(|path| !path.is_empty())
+        .map(|path| evidence_root(Path::new(path)))
+        .ok_or(EvidenceError::NoLedgerFile)
+}
+
 pub fn archive_file(root: &Path, relative: &Path, source: &Path) -> Result<Evidence> {
     write_evidence(root, relative, &read_source(source)?)
 }
@@ -117,6 +124,7 @@ pub enum EvidenceError {
         source: std::io::Error,
     },
     Unwritable(FsxError),
+    NoLedgerFile,
 }
 
 pub type Result<T> = std::result::Result<T, EvidenceError>;
@@ -140,6 +148,12 @@ impl fmt::Display for EvidenceError {
             ),
             EvidenceError::Unreadable { path, .. } => write!(f, "cannot read {}", path.display()),
             EvidenceError::Unwritable(_) => write!(f, "cannot write the evidence file"),
+            EvidenceError::NoLedgerFile => {
+                write!(
+                    f,
+                    "the task ledger has no file, so it has no evidence folder"
+                )
+            }
         }
     }
 }
@@ -182,6 +196,15 @@ mod tests {
         assert_eq!(
             evidence_root(Path::new("/home/.horch/ledger.sqlite3")),
             Path::new("/home/.horch/evidence")
+        );
+    }
+
+    #[test]
+    fn a_ledger_in_memory_has_no_evidence_folder() {
+        let refused = root_of(&Connection::open_in_memory().unwrap()).unwrap_err();
+        assert!(
+            matches!(refused, EvidenceError::NoLedgerFile),
+            "{refused:?}"
         );
     }
 
