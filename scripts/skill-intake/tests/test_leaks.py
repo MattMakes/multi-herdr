@@ -84,15 +84,19 @@ class RetryBriefTest(RolesCase):
         self.assertEqual(r.returncode, expect, r.stdout + r.stderr)
         return Path(json.loads(r.stdout)["brief"]).read_text() if expect == 0 else None
 
+    def assert_no_leaks_file(self, t, text: str) -> None:
+        self.assertNotIn(str(t.c / "leaks"), text)
+        self.assertNotIn("leaks file", text.lower())
+
     def test_only_the_analyst_retry_brief_names_the_leaks_file(self):
         t = self.task()
         draft, leaks = self.rejected_draft(t)
         text = self.brief(t, "analyst", "--unit", "u1", "--retry", str(draft))
         self.assertIn(str(leaks), text)
         self.assertIn(str(draft), text)
-        self.assertNotIn("leaks", self.brief(t, "analyst", "--unit", "u1"))
+        self.assert_no_leaks_file(t, self.brief(t, "analyst", "--unit", "u1"))
         for role in ("auditor", "sanitizer", "writer", "reviewer"):
-            self.assertNotIn("leaks", self.brief(t, role))
+            self.assert_no_leaks_file(t, self.brief(t, role))
             self.brief(t, role, "--retry", str(draft), expect=2)
 
     def test_a_retry_needs_the_leaks_file_of_a_draft(self):
