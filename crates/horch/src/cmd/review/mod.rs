@@ -16,6 +16,8 @@ use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::{self, util};
 use rusqlite::Connection;
 
+use super::messaging;
+
 mod answer;
 mod assets;
 mod check;
@@ -169,8 +171,22 @@ fn outlets(ctx: &RuntimeContext, doc: &server::Doc) -> server::Outlets {
     let (question, verdict, ledger) = (ctx.clone(), ctx.clone(), ctx.clone());
     let (root, slug) = (doc.root.clone(), doc.slug.clone());
     server::Outlets {
-        question: Box::new(move |line: &str| notify(&question, line)),
-        verdict: Box::new(move |line: &str| notify(&verdict, line)),
+        question: Box::new(move |line: &str| {
+            sent(messaging::tell_as(
+                &question,
+                operator(),
+                "orchestrator",
+                line,
+            ))
+        }),
+        verdict: Box::new(move |line: &str| {
+            sent(messaging::tell_recorded(
+                &verdict,
+                operator(),
+                "orchestrator",
+                line,
+            ))
+        }),
         record_verdict: Box::new(move |notes: &Path, line: &str| {
             warn_unrecorded(record_verdict(&ledger, &root, &slug, notes, line));
         }),
@@ -263,8 +279,12 @@ fn notice(target: ReviewTarget, round: u32, decision: ReviewDecision, path: &str
     format!("[{OPERATOR}] NOTE: Review {target} round {round} is {decision}: {path}")
 }
 
-fn notify(ctx: &RuntimeContext, line: &str) -> bool {
-    match super::messaging::tell_as(ctx, Some(OPERATOR.into()), "orchestrator", line) {
+fn operator() -> Option<String> {
+    Some(OPERATOR.into())
+}
+
+fn sent(told: Result<ReportStatus>) -> bool {
+    match told {
         Ok(ReportStatus::Delivered) => true,
         Ok(ReportStatus::Queued(cause)) => {
             eprintln!("horch review: mail queued ({cause})");
@@ -300,6 +320,8 @@ mod tests {
             std::fs::create_dir_all(root.join("docs/specs")).unwrap();
             let ledger = home.path().join("ledger.sqlite3");
             let mut env = MapEnv::new(&root)
+                .with_exe("/usr/bin/true")
+                .with("HORCH_HERDR_BIN", "/usr/bin/false")
                 .with("HOME", home.path().to_str().unwrap())
                 .with(
                     "HORCH_STATE_DIR",

@@ -887,7 +887,7 @@ mod tests {
         f.repo.path().join(path).exists()
     }
 
-    fn submit_without_mail(w: &LedgerWorld) -> Value {
+    fn submit_twice(w: &LedgerWorld) -> [Value; 2] {
         let doc = retry_doc(&w.root);
         std::fs::write(&doc.file, DOC).unwrap();
         let ctx = Ctx {
@@ -899,18 +899,16 @@ mod tests {
             gate: Mutex::new(()),
         };
         let body = review(&blob()).to_string();
-        let first = submit(&ctx, body.as_bytes()).ok().unwrap();
-        let again = submit(&ctx, body.as_bytes()).ok().unwrap();
-        assert_eq!(again["retried"], true, "{again}");
-        first
+        [(); 2].map(|()| submit(&ctx, body.as_bytes()).ok().unwrap())
     }
 
     #[test]
     fn rf_g8_a_verdict_is_recorded_once_even_when_its_mail_fails() {
         let w = LedgerWorld::new(None);
         let run = w.run("retry", None);
-        let sent = submit_without_mail(&w);
+        let [sent, again] = submit_twice(&w);
         assert_eq!(sent["ok"], false, "the mail fails: {sent}");
+        assert_eq!(again["retried"], true, "{again}");
         let path = "ai_docs/plans/retry/review-spec-1.md";
         let notes = w.root.join(path);
         let sha = horch_core::digest::sha256_bytes(&std::fs::read(&notes).unwrap()).hex();
@@ -931,10 +929,25 @@ mod tests {
     }
 
     #[test]
+    fn rf_g8_a_verdict_that_is_mailed_has_1_event() {
+        let w = LedgerWorld::new(Some("w1"));
+        let run = w.run("retry", Some("w1"));
+        let [sent, _] = submit_twice(&w);
+        assert_eq!(sent["ok"], true, "the mail is queued: {sent}");
+        let mail = horch_core::messaging::mail::Mail::under(&w.ctx.paths.state_root, "w1");
+        assert_eq!(mail.pending().unwrap().len(), 1);
+        let events = w.events(&run);
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert!(events[0].3.is_some(), "the event names the notes file");
+    }
+
+    #[test]
     fn rf_g8_a_verdict_outside_a_run_is_sent_and_not_recorded() {
         let w = LedgerWorld::new(None);
         let other = w.run("other", None);
-        assert_eq!(submit_without_mail(&w)["round"], 1);
+        let [sent, again] = submit_twice(&w);
+        assert_eq!(sent["round"], 1);
+        assert_eq!(again["retried"], true, "{again}");
         assert!(w.events(&other).is_empty());
         assert!(w.run_files(&other).is_empty());
     }
