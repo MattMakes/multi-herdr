@@ -80,6 +80,19 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   - The writer brief no longer has a spawn line to run again.
   - The orchestrator needs 1 run-wide control over automatic spawning.
   - `horch spawn` stays available for a manual override.
+- A change before the next try (orchestrator and worker briefings):
+  - On 2026-12-22, 11 old runs repeated the same failed launch without end.
+    Their workspaces were closed, so no later try could succeed.
+  - The orchestrator briefing offered a requeue or a new worker for a failed
+    task and asked for no change. In the ledger up to 2026-12-22, 46 of 56
+    tasks passed on the first repeat after a stall, and 3 of 7 after a second
+    stall in a row. A researcher reads the evidence of a held task, because
+    1 task alone does not show if the work is too hard or horch has a defect.
+  - 42 of 50 attempts that ended with a lost agent process ended in groups of
+    3 or more within 10 minutes. The cause is then likely the host or horch,
+    and another persona does not repair it.
+  - A worker asks after 3 red results of the same finish step. This is not a
+    limit in horch: 157 of 170 streaks with a repeated message passed later.
 - Parallel map (orchestrator briefing):
   - A god file is a judgement, and nobody read its evidence before the map
     was queued.

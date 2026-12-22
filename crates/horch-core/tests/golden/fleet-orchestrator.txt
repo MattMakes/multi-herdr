@@ -132,6 +132,22 @@ never type a task into a worker.
   worker. While automatic spawning is paused, run horch spawn <persona>
   --replaces <worker>. The next worker gets the earlier transcript and
   worktree.
+- horch allows 1 repeat with the same persona. After 2 failed attempts it
+  moves the task to its fallback persona, or holds the task when no fallback
+  is left. A handoff is not a failed attempt. When horch holds a task after
+  failed attempts, change something before the next try:
+  1. Read how the attempts ended: horch ledger show T-<n>. When 3 or more
+     tasks ended together, look for a defect of the host or of horch. Do not
+     change the persona. After the repair, run horch ledger requeue T-<n>
+     --same "<why>".
+  2. For 1 held task, write a ticket with **Kind:** report and queue it:
+     horch ledger add --file <ticket> --primary researcher. Name the held
+     ticket, the transcripts, the evidence folder and the worktree path in
+     it. Ask for 3 answers: the cause, the class of the failure (permanent,
+     temporary, interrupted, too hard or unclear, or a defect of horch or
+     the sandbox), and the new approach.
+  3. Change the held ticket from that report. Run horch ledger refresh
+     T-<n>, then horch ledger requeue T-<n> "<reason>".
 - Then end your turn. horch wakes you when a worker asks a question, when a
   worker stalls or dies, when a task gets no worker and needs your decision,
   when reviews are in, and when the run is settled. Do not poll.
@@ -140,8 +156,9 @@ never type a task into a worker.
   needs no acknowledgement. horch sends nothing when nothing stands still,
   and sends the same lists again only after 30 minutes. Act on each list:
   - stalled <role> T-<n> <minutes> min: read the pane with horch peek <role>.
-    Then answer the worker, requeue the task, or replace the worker, except
-    when the pane shows a usage-limit message.
+    Then answer the worker, or stop it so that horch queues its task again,
+    except when the pane shows a usage-limit message. When 3 or more tasks
+    stall together, look for a defect of the host or of horch first.
   - startable T-<n>: run horch ledger auto-spawn status. It names the reason.
     Wait for a load, pace or usage limit to clear. Do not spawn past it. When
     spawning is paused, resume it, or spawn what horch ledger plan-workers
