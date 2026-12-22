@@ -1354,6 +1354,140 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_start_that_fails_in_the_old_workspace_moves_to_a_new_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        let herdr_bin = tmp.path().join("herdr");
+        assert!(crate::test_support::write_warmed(
+            &herdr_bin,
+            "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n\
+             printf '%s\\n' \"$1 $2 $3\" >> \"$(dirname \"$0\")/calls\"\n\
+             case \"$1 $2 $3\" in\n\
+             'workspace list ') printf '{\"result\":{\"workspaces\":[{\"workspace_id\":\"w1\",\"label\":\"horch telemetry\"}]}}\\n' ;;\n\
+             'pane list --workspace') printf '{\"result\":{\"panes\":[{\"pane_id\":\"w1:p1\"}]}}\\n' ;;\n\
+             'workspace create --label') printf '{\"result\":{\"workspace\":{\"workspace_id\":\"w2\"},\"root_pane\":{\"pane_id\":\"w2:p1\"}}}\\n' ;;\n\
+             'pane run w2:p1') printf '{\"result\":{\"type\":\"ok\"}}\\n' ;;\n\
+             *) exit 1 ;;\n\
+             esac\n",
+            &["warm"],
+        )
+        .status
+        .success());
+        let ctx = RuntimeContext::from_env(
+            &horch_core::runtime::MapEnv::new("/")
+                .with_exe(&herdr_bin)
+                .with("HOME", &tmp.path().to_string_lossy())
+                .with("HORCH_STATE_DIR", &state.to_string_lossy())
+                .with("HORCH_HERDR_BIN", &herdr_bin.to_string_lossy())
+                .with("HORCH_HC_BIN", &tmp.path().join("no-hc").to_string_lossy()),
+        )
+        .unwrap();
+
+        assert!(matches!(
+            ensure(&ctx, &PaneHost::of(&ctx), true).unwrap(),
+            Address::Starting
+        ));
+
+        let request = start::current(&state).unwrap();
+        assert_eq!(
+            (request.workspace_id.as_str(), request.pane_id.as_str()),
+            ("w2", "w2:p1")
+        );
+        let calls = std::fs::read_to_string(tmp.path().join("calls")).unwrap();
+        let runs: Vec<&str> = calls.lines().filter(|c| c.contains("run")).collect();
+        assert_eq!(runs, ["pane run w1:p1", "pane run w2:p1"], "{calls}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_claimed_start_closes_every_other_telemetry_workspace() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        let herdr_bin = tmp.path().join("herdr");
+        assert!(crate::test_support::write_warmed(
+            &herdr_bin,
+            "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n\
+             printf '%s\\n' \"$1 $2 $3\" >> \"$(dirname \"$0\")/calls\"\n\
+             case \"$1 $2\" in\n\
+             'workspace list') printf '{\"result\":{\"workspaces\":[{\"workspace_id\":\"w1\",\"label\":\"horch telemetry\"},{\"workspace_id\":\"w2\",\"label\":\"horch telemetry\"},{\"workspace_id\":\"w3\",\"label\":\"other\"}]}}\\n' ;;\n\
+             'workspace close') printf '{\"result\":{\"type\":\"ok\"}}\\n' ;;\n\
+             *) exit 1 ;;\n\
+             esac\n",
+            &["warm"],
+        )
+        .status
+        .success());
+        let ctx = RuntimeContext::from_env(
+            &horch_core::runtime::MapEnv::new("/")
+                .with("HORCH_STATE_DIR", &state.to_string_lossy()),
+        )
+        .unwrap();
+        let request = start::Request {
+            id: "a".into(),
+            workspace_id: "w2".into(),
+            pane_id: "w2:p1".into(),
+            herdr: herdr_bin,
+            ..start::Request::default()
+        };
+        let closed_for = |started_for: Option<&str>| {
+            let calls = tmp.path().join("calls");
+            let _ = std::fs::remove_file(&calls);
+            close_after_claim(&ctx, &state, &request, started_for);
+            let calls = std::fs::read_to_string(&calls).unwrap();
+            calls
+                .lines()
+                .filter_map(|c| c.strip_prefix("workspace close "))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(closed_for(Some("a")), ["w1"]);
+        assert_eq!(closed_for(Some("b")), ["w1", "w2"]);
+        assert_eq!(closed_for(None), ["w1", "w2"]);
+
+        let (pid, ended) = fake_collector(&state, None);
+        assert!(closed_for(Some("a")).is_empty(), "the live one is unknown");
+        // SAFETY: our own child, still unreaped by its waiter.
+        unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+        ended.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_host_of_a_collector_is_found_by_its_workspace_or_its_pane() {
+        let tmp = tempfile::tempdir().unwrap();
+        let herdr_bin = tmp.path().join("herdr");
+        assert!(crate::test_support::write_warmed(
+            &herdr_bin,
+            "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n\
+             case \"$1 $2 $3\" in\n\
+             'workspace list ') printf '{\"result\":{\"workspaces\":[{\"workspace_id\":\"w1\"}]}}\\n' ;;\n\
+             'pane get w1:p1') printf '{\"result\":{\"pane\":{\"pane_id\":\"w1:p1\"}}}\\n' ;;\n\
+             *) exit 1 ;;\n\
+             esac\n",
+            &["warm"],
+        )
+        .status
+        .success());
+        let ctx = RuntimeContext::from_env(
+            &horch_core::runtime::MapEnv::new("/")
+                .with("HOME", &tmp.path().to_string_lossy())
+                .with("HORCH_HERDR_BIN", &herdr_bin.to_string_lossy())
+                .with("HORCH_HC_BIN", &tmp.path().join("no-hc").to_string_lossy()),
+        )
+        .unwrap();
+        let herdr = PaneHost::herdr_bin(&herdr_bin);
+        let found = |ws, pane| host_holding_collector(&ctx, &herdr, ws, pane).is_some();
+
+        assert!(found(Some("w1"), Some("w1:p9")));
+        assert!(found(Some("w9"), Some("w1:p1")));
+        assert!(found(None, Some("w1:p1")));
+        assert!(!found(Some("w9"), Some("w9:p1")));
+        assert!(!found(None, None));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn spc_04_sighup_ends_the_collector_like_sigterm() {
         install_signal_handlers();
         let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
