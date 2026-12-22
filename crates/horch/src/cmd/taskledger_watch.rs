@@ -337,9 +337,26 @@ impl Spawner for CliSpawn<'_> {
                     })
             }
             ReviewSpawn::Refused(line) => self.refused(request.persona, &line),
-            ReviewSpawn::Failed(reason) => SpawnOutcome::Failed { reason },
+            ReviewSpawn::Failed(reason) => failed_launch(self.ctx, request.run, reason),
         }
     }
+}
+
+fn failed_launch(ctx: &RuntimeContext, run: &Run, reason: String) -> SpawnOutcome {
+    let is_gone = run.workspace_id.as_deref().is_some_and(|workspace| {
+        lists_no_workspace(&PaneHost::for_workspace(ctx, workspace), workspace)
+    });
+    if is_gone {
+        SpawnOutcome::WorkspaceGone { reason }
+    } else {
+        SpawnOutcome::Failed { reason }
+    }
+}
+
+fn lists_no_workspace(herdr: &PaneHost, workspace: &str) -> bool {
+    herdr
+        .workspace_list()
+        .is_ok_and(|open| open.iter().all(|w| w.workspace_id != workspace))
 }
 
 impl CliSpawn<'_> {
@@ -1209,6 +1226,26 @@ mod reconcile_tests {
         std::fs::write(&orchestrator, "p7").unwrap();
         assert_eq!(pane_to_split(&ctx, &herdr, "w9").as_deref(), Some("p1"));
         assert_eq!(pane_to_split(&ctx, &herdr, "w8"), None);
+    }
+
+    #[test]
+    fn a_workspace_is_gone_only_when_a_list_that_works_does_not_name_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let herdr_that = |name: &str, answer: &str| {
+            let bin = dir.path().join(name);
+            let script = format!("#!/bin/sh\n[ \"$1\" = warm ] || {answer}\n");
+            assert!(crate::test_support::write_warmed(&bin, &script, &["warm"])
+                .status
+                .success());
+            PaneHost::herdr_bin(bin)
+        };
+        let lists_w9 = herdr_that(
+            "lists",
+            "echo '{\"result\":{\"workspaces\":[{\"workspace_id\":\"w9\"}]}}'",
+        );
+        assert!(!lists_no_workspace(&lists_w9, "w9"));
+        assert!(lists_no_workspace(&lists_w9, "w8"));
+        assert!(!lists_no_workspace(&herdr_that("fails", "exit 1"), "w8"));
     }
 
     #[test]
