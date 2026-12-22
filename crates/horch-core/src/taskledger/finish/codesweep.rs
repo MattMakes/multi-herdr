@@ -1638,4 +1638,577 @@ mod tests {
             "architect-reviewer-light"
         );
     }
+
+    use crate::taskledger::finish::land::tests::{git, World};
+    use crate::taskledger::finish::{self, FinishReport};
+    use crate::taskledger::model::StepName;
+    use crate::taskledger::workers::{self, NewWorker};
+
+    const CLEAN: &str = "## Critical\n- none\n## Important\n- none\n## Minor\n- none\n";
+    const MEH: &str = "## Critical\n- none\n## Important\n- a.rs:2 meh\n## Minor\n- none\n";
+    const BOOM: &str = "## Critical\n- a.rs:1 boom\n## Important\n- none\n## Minor\n- none\n";
+
+    struct Review {
+        id: String,
+        status: String,
+        primary: String,
+        fallback: String,
+        findings: PathBuf,
+    }
+
+    fn sweep_world(mode: ReviewMode) -> World {
+        let mut w = World::shaped(|t| t.review_mode = Some(mode));
+        w.set_steps(&[StepName::CodeSweep]);
+        let skill = w._tmp.path().join("code-sweep");
+        std::fs::create_dir_all(skill.join("reviewers")).unwrap();
+        for (_, name, _) in REVIEWERS {
+            let prompt = skill.join("reviewers").join(format!("{name}.md"));
+            std::fs::write(prompt, format!("Prompt of {name}.")).unwrap();
+        }
+        w.tools.code_sweep_dir = Some(skill);
+        w
+    }
+
+    fn commit(w: &World, file: &str) {
+        std::fs::write(w.wt.join(file), format!("{file}\n")).unwrap();
+        git(&w.wt, &["add", file]);
+        git(&w.wt, &["commit", "--quiet", "-m", file]);
+    }
+
+    fn note(r: &FinishReport) -> &str {
+        r.steps[0].note.as_deref().unwrap()
+    }
+
+    fn verdict(r: &FinishReport) -> &str {
+        r.steps[0].verdict.as_deref().unwrap()
+    }
+
+    fn reviews(w: &World) -> Vec<Review> {
+        let mut stmt = w
+            .store
+            .conn()
+            .prepare(
+                "SELECT task_id, status, primary_persona, fallback_persona, spec_ref
+                 FROM tasks WHERE kind = 'review' ORDER BY seq",
+            )
+            .unwrap();
+        stmt.query_map([], |r| {
+            Ok(Review {
+                id: r.get(0)?,
+                status: r.get(1)?,
+                primary: r.get(2)?,
+                fallback: r.get(3)?,
+                findings: PathBuf::from(r.get::<_, String>(4)?),
+            })
+        })
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
+    }
+
+    fn set_status(w: &World, id: &str, status: &str) {
+        w.store
+            .conn()
+            .execute(
+                "UPDATE tasks SET status = ?2 WHERE task_id = ?1",
+                [id, status],
+            )
+            .unwrap();
+    }
+
+    fn reviewer_of(w: &World, review: &str) -> String {
+        let reviewer = NewWorker {
+            run_id: w.run.run_id.clone(),
+            persona: "codex-reviewer".into(),
+            ..Default::default()
+        };
+        let id = workers::insert(w.store.conn(), &reviewer).unwrap();
+        w.store
+            .conn()
+            .execute(
+                "UPDATE tasks SET current_worker_id = ?2 WHERE task_id = ?1",
+                [review, &id],
+            )
+            .unwrap();
+        id
+    }
+
+    fn round_in(w: &World, texts: &[&str]) {
+        let open = reviews(w).into_iter().filter(|r| r.status == "queued");
+        for (n, review) in open.enumerate() {
+            std::fs::write(&review.findings, texts.get(n).unwrap_or(&CLEAN)).unwrap();
+            set_status(w, &review.id, "done");
+        }
+    }
+
+    fn round_folder(w: &World, round: u32) -> PathBuf {
+        w.root
+            .join(".horch/reviews")
+            .join(format!("T1-{}", &w.task_id()[..8]))
+            .join(format!("round-{round}"))
+    }
+
+    fn state_file(w: &World) -> PathBuf {
+        w.tools
+            .evidence_root
+            .join(w.task_id())
+            .join("code-sweep-state.json")
+    }
+
+    fn state_json(w: &World) -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(state_file(w)).unwrap()).unwrap()
+    }
+
+    fn waited_tasks(w: &World) -> Vec<String> {
+        workers::waiting(w.store.conn(), &w.worker)
+            .unwrap()
+            .into_iter()
+            .filter(|wait| wait.kind == "reviewers")
+            .flat_map(|wait| wait.task_ids)
+            .collect()
+    }
+
+    fn questions(w: &World) -> i64 {
+        w.store
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM outbox WHERE event = 'question'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    fn waive_as_orchestrator(w: &World, id: &str, reason: &str) -> Result<Waiver> {
+        let task = tasks::get(w.store.conn(), &w.task_id()).unwrap();
+        waive(&w.store, &w.tools.evidence_root, &task, id, reason)
+    }
+
+    #[test]
+    fn a_review_ticket_names_the_diff_the_files_the_form_and_the_prompt() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let dir = round_folder(&w, 1);
+        let ticket = std::fs::read_to_string(dir.join("bug-hunter.md")).unwrap();
+        assert_eq!(
+            ticket,
+            format!(
+                "# Review T-1: bug-hunter (correctness)\n\n\
+                 You are the bug-hunter reviewer of a code-sweep review. Review only for your concern.\n\n\
+                 - The diff: {dir}/diff.patch\n\
+                 - The changed files: feature.txt\n\
+                 - The author's worktree, for the surrounding code (read it, never edit it): {wt}\n\n\
+                 Read the surrounding code of every changed file. Do not edit any file except your findings file.\n\n\
+                 Write your findings to {dir}/bug-hunter-findings.md in exactly this form, 1 finding per `- ` line, \
+                 each with file:line, the issue and the fix. Write `- none` under a heading with no findings.\n\n\
+                 ```\n## Critical\n- <file>:<line> <issue>. Fix: <fix>\n## Important\n- none\n## Minor\n- none\n```\n\n\
+                 Then run: horch ledger done \"<1 line: how many findings of each severity>\"\n\n\
+                 ## Your reviewer prompt\n\nPrompt of bug-hunter.\n",
+                dir = dir.display(),
+                wt = w.wt.display(),
+            )
+        );
+    }
+
+    #[test]
+    fn a_later_review_ticket_adds_the_earlier_round_and_the_answers_form() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[MEH]);
+        w.finish();
+        commit(&w, "second.txt");
+        w.finish();
+        let (first, second) = (round_folder(&w, 1), round_folder(&w, 2));
+        let ticket = std::fs::read_to_string(second.join("bug-hunter.md")).unwrap();
+        let earlier = format!(
+            "except your findings file.\n\n\
+             ## Earlier rounds\n\n\
+             This round reviews only the change since round 1. The report of round 1: {report}. \
+             The author's answers: {answers}.\n\n\
+             - A finding of an earlier round that is still not fixed: write it again with its id first, \
+             as `- F<n> <file>:<line> <issue>. Fix: <fix>`.\n\
+             - Rule on each answer in {answers}: add 1 line under `## Answers`, \
+             `- F<n> accepted` or `- F<n> rejected: <why>`. \
+             Write a finding with a rejected answer again under its severity, with its id first.\n\n\
+             Write your findings to ",
+            report = first.join("report.md").display(),
+            answers = second.join("answers.md").display(),
+        );
+        assert!(ticket.contains(&earlier), "{ticket}");
+        assert!(
+            ticket.contains("## Minor\n- none\n## Answers\n- none\n```\n\nThen run:"),
+            "{ticket}"
+        );
+    }
+
+    #[test]
+    fn a_cancelled_review_is_queued_2_times_with_its_reviewers_swapped() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let first = &reviews(&w)[0];
+        assert_eq!(
+            (first.primary.as_str(), first.fallback.as_str()),
+            ("codex-reviewer", "architect-reviewer")
+        );
+        std::fs::write(&first.findings, MEH).unwrap();
+        set_status(&w, &first.id, "cancelled");
+        let r = w.finish();
+        assert_eq!(
+            note(&r),
+            "round 1: 1 cancelled reviews are queued again (T-4). waiting for reviewer tasks T-4, T-3. End your turn; horch tells you when they are in"
+        );
+        let all = reviews(&w);
+        assert_eq!(all.len(), 3);
+        assert_eq!(
+            (all[2].primary.as_str(), all[2].fallback.as_str()),
+            ("codex-reviewer", "architect-reviewer")
+        );
+        assert_eq!(all[2].findings, all[0].findings);
+        assert!(!all[2].findings.exists(), "the old findings are gone");
+        assert_eq!(waited_tasks(&w), [all[2].id.clone(), all[1].id.clone()]);
+        let added = tasks::get(w.store.conn(), &all[2].id).unwrap();
+        let old = tasks::get(w.store.conn(), &all[0].id).unwrap();
+        assert_eq!(added.title, "Review T-1: bug-hunter");
+        assert_eq!(added.task_file, old.task_file);
+        assert_eq!(added.parent_task_id, Some(w.task_id()));
+        assert_eq!((added.priority, added.uses_worktree()), (-500, false));
+        assert_eq!(
+            state_json(&w)["requeues"],
+            serde_json::json!({"b": 1, "c": 0})
+        );
+
+        set_status(&w, &all[2].id, "cancelled");
+        assert!(note(&w.finish()).contains("are queued again (T-5)"));
+        let all = reviews(&w);
+        set_status(&w, &all[3].id, "cancelled");
+        set_status(&w, &all[1].id, "done");
+        std::fs::write(&all[1].findings, CLEAN).unwrap();
+        let r = w.finish();
+        assert_eq!(reviews(&w).len(), 4, "no 3rd time");
+        assert!(
+            note(&r).starts_with("a reviewer finished without a findings file; read "),
+            "{}",
+            note(&r)
+        );
+    }
+
+    #[test]
+    fn a_round_goes_to_the_other_reviewer_only_when_that_one_can_run() {
+        let down = |p: &str| (p.to_string(), "no login".to_string());
+        let mut w = sweep_world(ReviewMode::Light);
+        w.tools.reviewers_down = vec![down("codex-reviewer")];
+        let r = w.finish();
+        assert_eq!(
+            note(&r),
+            "codex-reviewer cannot run here (no login), so the reviews go to architect-reviewer. round 1: 2 reviewer tasks queued (T-2, T-3) for architect-reviewer. horch wakes the orchestrator to spawn them, and tells you when the reviews are in. End your turn now"
+        );
+        assert!(reviews(&w)
+            .iter()
+            .all(|r| r.primary == "architect-reviewer" && r.fallback == "codex-reviewer"));
+
+        let mut w = sweep_world(ReviewMode::Light);
+        w.tools.reviewers_down = vec![down("codex-reviewer"), down("architect-reviewer")];
+        assert!(note(&w.finish()).starts_with("round 1: 2 reviewer tasks queued"));
+        assert!(reviews(&w).iter().all(|r| r.primary == "codex-reviewer"));
+    }
+
+    #[test]
+    fn a_rereview_runs_the_same_round_again_only_when_a_review_was_lost() {
+        let mut w = sweep_world(ReviewMode::Full);
+        let rereview = |w: &mut World| finish::rereview(&mut w.store, &w.tools, &w.worker);
+        assert_eq!(
+            rereview(&mut w).unwrap_err().to_string(),
+            "the task has no code-sweep round yet: run horch ledger finish"
+        );
+        w.finish();
+        round_in(&w, &[MEH]);
+        w.finish();
+        commit(&w, "second.txt");
+        w.finish();
+        assert_eq!(
+            rereview(&mut w).unwrap_err().to_string(),
+            "every review of round 2 is in or still runs, so the round stands. Fix its findings and commit, or ask the orchestrator to waive one"
+        );
+        round_in(&w, &[MEH, " \n"]);
+        assert_eq!(verdict(&w.finish()), "FAIL");
+        let before = reviews(&w);
+        rereview(&mut w).unwrap();
+        assert_eq!(state_json(&w)["tree"], "");
+        let r = w.finish();
+        assert!(note(&r).starts_with("round 2: "), "{}", note(&r));
+        let after = reviews(&w);
+        assert!(after.len() > before.len());
+        assert!(after.iter().rev().take(2).all(|r| !r.findings.exists()));
+        let diff = std::fs::read_to_string(round_folder(&w, 2).join("diff.patch")).unwrap();
+        assert!(diff.contains("second.txt") && !diff.contains("feature.txt"));
+        assert_eq!(state_json(&w)["redo"], false);
+        assert_eq!(state_json(&w)["last_id"], 1, "the ids stay");
+    }
+
+    #[test]
+    fn suspicious_a_new_tree_cancels_the_open_reviews_and_names_no_worker_to_stop() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let old = reviews(&w);
+        set_status(&w, &old[0].id, "done");
+        std::fs::write(&old[0].findings, CLEAN).unwrap();
+        let reviewer = reviewer_of(&w, &old[1].id);
+        w.store
+            .conn()
+            .execute("UPDATE tasks SET review_mode = 'full' WHERE seq = 1", [])
+            .unwrap();
+        commit(&w, "second.txt");
+        let r = w.finish();
+        assert!(note(&r).starts_with("round 2: "), "{}", note(&r));
+        assert!(r.superseded_workers.is_empty());
+        let ended = workers::get(w.store.conn(), &reviewer).unwrap();
+        assert_eq!(ended.status, "stopped");
+        let now = reviews(&w);
+        assert_eq!(
+            (now[0].status.as_str(), now[1].status.as_str()),
+            ("done", "cancelled")
+        );
+        let cancelled = tasks::get(w.store.conn(), &old[1].id).unwrap();
+        assert_eq!(
+            cancelled.summary.as_deref(),
+            Some("cancelled: superseded by round 2")
+        );
+    }
+
+    #[test]
+    fn a_waiver_needs_a_reason_a_round_and_a_finding_of_its_report() {
+        let mut w = sweep_world(ReviewMode::Light);
+        let refusal = |w: &World, id: &str, reason: &str| {
+            waive_as_orchestrator(w, id, reason)
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            refusal(&w, " f1 ", "  "),
+            "give a reason: horch ledger waive T-1 F1 \"<reason>\""
+        );
+        assert_eq!(refusal(&w, "F1", "why"), "T-1 has no code-sweep round");
+        w.finish();
+        let report = round_folder(&w, 1).join("report.md");
+        let unknown = |id: &str| {
+            format!(
+                "round 1 of T-1 has no finding {id}; read {}",
+                report.display()
+            )
+        };
+        assert_eq!(refusal(&w, "F1", "why"), unknown("F1"));
+        round_in(&w, &[BOOM]);
+        w.finish();
+        assert_eq!(refusal(&w, "F2", "why"), unknown("F2"));
+    }
+
+    #[test]
+    fn a_2nd_waiver_of_a_finding_replaces_the_1st_and_each_one_is_an_event() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        round_in(&w, &[BOOM, MEH]);
+        w.finish();
+        waive_as_orchestrator(&w, "F1", "first").unwrap();
+        waive_as_orchestrator(&w, "F2", "other").unwrap();
+        let last = waive_as_orchestrator(&w, " f1 ", " second ").unwrap();
+        let waiver = |id: &str, reason: &str| Waiver {
+            round: 1,
+            id: id.into(),
+            reason: reason.into(),
+        };
+        assert_eq!(last, waiver("F1", "second"));
+        assert_eq!(
+            waivers(&w.tools.evidence_root, &w.task_id()),
+            [waiver("F2", "other"), waiver("F1", "second")]
+        );
+        let mut stmt = w
+            .store
+            .conn()
+            .prepare(
+                "SELECT actor || ' ' || kind || ': ' || text FROM events
+                 WHERE task_id = ?1 AND text LIKE '%waived%' ORDER BY event_id",
+            )
+            .unwrap();
+        let events: Vec<String> = stmt
+            .query_map([w.task_id()], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(
+            events,
+            [
+                "orchestrator verdict: T-1 code-sweep round 1: F1 waived: first",
+                "orchestrator verdict: T-1 code-sweep round 1: F2 waived: other",
+                "orchestrator verdict: T-1 code-sweep round 1: F1 waived: second",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_critical_finding_of_the_last_round_waits_for_a_waiver() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        round_in(&w, &[BOOM, MEH]);
+        let r = w.finish();
+        let report = w
+            .tools
+            .evidence_root
+            .join(w.task_id())
+            .join(&w.worker)
+            .join("1-code-sweep-report.md");
+        assert_eq!(verdict(&r), "FAIL");
+        assert_eq!(
+            note(&r),
+            format!(
+                "1 Critical findings (F1) in round 1, the last review round (Review: light). horch asked the orchestrator to rule on them. A fix is not reviewed again: the orchestrator waives each one. Report: {}",
+                report.display()
+            )
+        );
+        assert_eq!(questions(&w), 1);
+    }
+
+    #[test]
+    fn a_missing_review_is_reported_before_a_critical_finding_and_asks_nobody() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        round_in(&w, &[BOOM, ""]);
+        let r = w.finish();
+        assert_eq!(verdict(&r), "FAIL");
+        assert!(
+            note(&r).starts_with("a reviewer finished without a findings file; read "),
+            "{}",
+            note(&r)
+        );
+        assert_eq!(questions(&w), 0);
+    }
+
+    #[test]
+    fn a_state_file_in_the_worker_folder_moves_to_the_task_folder() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let old = state_file(&w)
+            .with_file_name(&w.worker)
+            .join("code-sweep-state.json");
+        std::fs::rename(state_file(&w), &old).unwrap();
+        let r = w.finish();
+        assert!(
+            note(&r).starts_with("round 1: waiting for reviewer tasks T-2, T-3."),
+            "{}",
+            note(&r)
+        );
+        assert!(state_file(&w).is_file() && !old.exists());
+    }
+
+    #[test]
+    fn a_state_file_keeps_each_review_as_a_list_of_3_texts() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let rows: Vec<serde_json::Value> = ["b", "c"]
+            .iter()
+            .zip(reviews(&w))
+            .map(|(code, r)| serde_json::json!([code, r.id, r.findings]))
+            .collect();
+        assert_eq!(
+            state_json(&w),
+            serde_json::json!({
+                "round": 1,
+                "tree": git(&w.wt, &["rev-parse", "HEAD^{tree}"]),
+                "dir": round_folder(&w, 1),
+                "reviews": rows,
+                "requeues": {},
+                "since_tree": null,
+                "ids": {},
+                "last_id": 0,
+                "redo": false,
+            })
+        );
+    }
+
+    #[test]
+    fn a_round_reviews_the_whole_branch_when_the_last_tree_is_gone() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[]);
+        w.finish();
+        let mut state = state_json(&w);
+        state["tree"] = "0123456789012345678901234567890123456789".into();
+        std::fs::write(state_file(&w), state.to_string()).unwrap();
+        commit(&w, "second.txt");
+        w.finish();
+        let diff = std::fs::read_to_string(round_folder(&w, 2).join("diff.patch")).unwrap();
+        assert!(diff.contains("feature.txt") && diff.contains("second.txt"));
+    }
+
+    #[test]
+    fn a_wait_for_reviews_that_was_cleared_is_set_again() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let waited = waited_tasks(&w);
+        assert_eq!(waited.len(), 2);
+        workers::clear_wait(w.store.conn(), &w.worker, "reviewers").unwrap();
+        w.finish();
+        assert_eq!(waited_tasks(&w), waited);
+        round_in(&w, &[]);
+        assert!(w.finish().complete);
+        let left: i64 = w
+            .store
+            .conn()
+            .query_row("SELECT count(*) FROM worker_waits", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn the_1st_reviewer_that_rejects_an_answer_is_named_in_the_report() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[MEH]);
+        std::fs::write(
+            round_folder(&w, 1).join("answers.md"),
+            "F1: the caller checks it\n",
+        )
+        .unwrap();
+        assert!(w.finish().complete);
+        commit(&w, "second.txt");
+        w.finish();
+        let rejects = |why: &str| {
+            format!("## Important\n- F1 a.rs:2 meh\n## Answers\n- F1 rejected: {why}\n")
+        };
+        round_in(&w, &[&rejects("no"), &rejects("never")]);
+        let r = w.finish();
+        assert!(
+            note(&r).starts_with("2 Important findings without an answer (F1, F1). Fix each one"),
+            "{}",
+            note(&r)
+        );
+        let report = std::fs::read_to_string(round_folder(&w, 2).join("report.md")).unwrap();
+        assert!(
+            report.contains(
+                "## Important\n\
+                 - F1 [bug-hunter] a.rs:2 meh — answer rejected by bug-hunter: no\n\
+                 - F1 [clarity-checker] a.rs:2 meh — answer rejected by bug-hunter: no\n"
+            ),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn a_verdict_line_needs_an_id_and_a_known_word_under_the_answers_heading() {
+        let verdict = |id: &str, rejected: Option<&str>| AnswerVerdict {
+            id: id.into(),
+            reviewer: "r".into(),
+            rejected: rejected.map(String::from),
+        };
+        assert_eq!(
+            parse_verdicts(
+                "r",
+                "## ANSWERS \n  - F1: Rejected : Too Late\n- F2 rejected\n- F3: ACCEPTED now\n- F4x accepted\n- F accepted\nF5 accepted\n## Minor\n- F6 accepted\n",
+            ),
+            [
+                verdict("F1", Some("Too Late")),
+                verdict("F2", Some("")),
+                verdict("F3", None),
+            ]
+        );
+    }
 }
