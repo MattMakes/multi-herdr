@@ -1031,6 +1031,29 @@ mod tests {
     }
 
     #[test]
+    fn a_pool_that_horch_does_not_know_comes_after_the_known_pools() {
+        let pools =
+            std::collections::BTreeMap::from([("a-new-pool".to_string(), PoolReading::default())]);
+        let rows = pool_table(&pools, Utc::now(), 100, &[]);
+        let names: Vec<&str> = rows
+            .iter()
+            .filter_map(|row| row.split_whitespace().next())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "POOL",
+                "claude",
+                "codex",
+                "opencode-zen",
+                "google",
+                "local",
+                "a-new-pool"
+            ]
+        );
+    }
+
+    #[test]
     fn pool_table_rows_by_kind() {
         use horch_core::routing::quota::Window;
         let now = DateTime::parse_from_rfc3339("2026-10-30T10:00:00Z")
