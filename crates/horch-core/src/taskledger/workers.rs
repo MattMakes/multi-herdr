@@ -66,6 +66,14 @@ impl Worker {
         self.role.as_deref().unwrap_or(&self.worker_id)
     }
 
+    fn about(&self) -> About<'_> {
+        About {
+            run: self.run_id.as_deref(),
+            task: self.task_id.as_deref(),
+            worker: Some(&self.worker_id),
+        }
+    }
+
     pub(crate) fn from_row(r: &Row<'_>) -> rusqlite::Result<Worker> {
         let backend_raw: String = r.get("backend")?;
         let backend = backend_raw
@@ -191,24 +199,7 @@ pub struct NewWorker {
 }
 
 pub fn insert(conn: &Connection, new: &NewWorker) -> Result<String> {
-    for linked in [&new.previous_worker_id, &new.controller_worker_id]
-        .into_iter()
-        .flatten()
-    {
-        if get(conn, linked)?.run_id.as_deref() != Some(new.run_id.as_str()) {
-            bail!("worker {linked} belongs to another run");
-        }
-    }
-    if let Some(target) = &new.target_task_id {
-        let run: Option<String> = optional(conn.query_row(
-            "SELECT run_id FROM tasks WHERE task_id = ?1",
-            [target],
-            |r| r.get(0),
-        ))?;
-        if run.as_deref() != Some(new.run_id.as_str()) {
-            bail!("task {target} is not a task of this run");
-        }
-    }
+    refuse_links_to_other_runs(conn, new)?;
     let id = util::new_id();
     conn.execute(
         "INSERT INTO workers (worker_id, run_id, kind, persona, role, harness, model, effort,
@@ -244,6 +235,28 @@ pub fn insert(conn: &Connection, new: &NewWorker) -> Result<String> {
         ],
     )?;
     Ok(id)
+}
+
+fn refuse_links_to_other_runs(conn: &Connection, new: &NewWorker) -> Result<()> {
+    for linked in [&new.previous_worker_id, &new.controller_worker_id]
+        .into_iter()
+        .flatten()
+    {
+        if get(conn, linked)?.run_id.as_deref() != Some(new.run_id.as_str()) {
+            bail!("worker {linked} belongs to another run");
+        }
+    }
+    if let Some(target) = &new.target_task_id {
+        let run: Option<String> = optional(conn.query_row(
+            "SELECT run_id FROM tasks WHERE task_id = ?1",
+            [target],
+            |r| r.get(0),
+        ))?;
+        if run.as_deref() != Some(new.run_id.as_str()) {
+            bail!("task {target} is not a task of this run");
+        }
+    }
+    Ok(())
 }
 
 pub fn set_pane(conn: &Connection, worker_id: &str, pane_id: &str) -> Result<()> {
@@ -363,25 +376,22 @@ pub fn set_session(
              OR (transcript_path IS NULL AND ?3 IS NOT NULL))",
         params![worker_id, session_id, transcript],
     )?;
-    if n > 0 {
-        let w = get(conn, worker_id)?;
-        util::event(
-            conn,
-            &About {
-                run: w.run_id.as_deref(),
-                task: w.task_id.as_deref(),
-                worker: Some(worker_id),
-            },
-            Actor::Supervisor,
-            EventKind::Session,
-            &format!(
-                "Session {} recorded. Transcript: {}.",
-                w.session_id.as_deref().unwrap_or("(unknown)"),
-                w.transcript_path.as_deref().unwrap_or("(unknown)")
-            ),
-        )?;
+    if n == 0 {
+        return Ok(false);
     }
-    Ok(n > 0)
+    let w = get(conn, worker_id)?;
+    util::event(
+        conn,
+        &w.about(),
+        Actor::Supervisor,
+        EventKind::Session,
+        &format!(
+            "Session {} recorded. Transcript: {}.",
+            w.session_id.as_deref().unwrap_or("(unknown)"),
+            w.transcript_path.as_deref().unwrap_or("(unknown)")
+        ),
+    )?;
+    Ok(true)
 }
 
 pub fn progress(
@@ -408,18 +418,7 @@ pub fn progress(
         ProgressSource::Agent => Actor::Worker,
         _ => Actor::Watchdog,
     };
-    util::event(
-        conn,
-        &About {
-            run: w.run_id.as_deref(),
-            task: w.task_id.as_deref(),
-            worker: Some(worker_id),
-        },
-        actor,
-        kind,
-        text,
-    )?;
-    Ok(())
+    util::event(conn, &w.about(), actor, kind, text)
 }
 
 pub fn end(
@@ -463,7 +462,7 @@ pub const LAUNCH_GRACE_S: i64 = 120;
 const CLAIM_GRACE_S: i64 = 600;
 
 pub fn is_stale(w: &Worker, heartbeat_stale_s: i64, now: &str) -> bool {
-    if !matches!(w.status.as_str(), "spawning" | "starting" | "claiming") {
+    if !w.status().is_ok_and(is_before_claim) {
         return false;
     }
     let older = |t: Option<&str>, limit: i64| {
@@ -474,6 +473,13 @@ pub fn is_stale(w: &Worker, heartbeat_stale_s: i64, now: &str) -> bool {
         Some(t) => older(Some(t), heartbeat_stale_s),
         None => older(w.spawned_at.as_deref(), LAUNCH_GRACE_S),
     }
+}
+
+fn is_before_claim(status: WorkerStatus) -> bool {
+    matches!(
+        status,
+        WorkerStatus::Spawning | WorkerStatus::Starting | WorkerStatus::Claiming
+    )
 }
 
 pub fn supervisor_alive(w: &Worker) -> bool {
@@ -509,85 +515,85 @@ pub fn sweep_preclaim(
     alive: &dyn Fn(&Worker) -> bool,
 ) -> Result<Vec<Preclaim>> {
     let now = util::now();
-    let mut out = Vec::new();
+    let mut swept = Vec::new();
     for w in of_run(conn, &run.run_id)? {
         if w.kind != WorkerKind::Worker.as_str() {
             continue;
         }
         let status = w.status()?;
-        if !matches!(
-            status,
-            WorkerStatus::Spawning | WorkerStatus::Starting | WorkerStatus::Claiming
-        ) {
+        if !is_before_claim(status) {
             continue;
         }
-        let about = About {
-            run: Some(&run.run_id),
-            task: None,
-            worker: Some(&w.worker_id),
-        };
         let gone = w.supervisor_pid.is_some() && !alive(&w);
         if gone || is_stale(&w, run.heartbeat_stale_s, &now) {
-            let (end_as, why) = match (status, gone) {
-                (WorkerStatus::Claiming, true) => (
-                    WorkerStatus::NoTask,
-                    "its supervisor is gone before it claimed a task",
-                ),
-                (WorkerStatus::Claiming, false) => {
-                    (WorkerStatus::NoTask, "no checkin before it claimed a task")
-                }
-                (_, true) => (
-                    WorkerStatus::LaunchFailed,
-                    "its supervisor is gone before the agent ran",
-                ),
-                (_, false) => (
-                    WorkerStatus::LaunchFailed,
-                    "no horch worker checked in after the spawn",
-                ),
-            };
-            if end(conn, &w.worker_id, end_as, why, None)? {
-                util::event(
-                    conn,
-                    &about,
-                    Actor::Watchdog,
-                    EventKind::Exited,
-                    &format!("{} ended {end_as}: {why}.", w.label()),
-                )?;
-                out.push(Preclaim {
-                    worker: w,
-                    ended: Some(end_as.as_str().to_string()),
-                    note: why.to_string(),
-                });
-            }
-            continue;
+            swept.extend(end_preclaim(conn, w, status, gone)?);
+        } else if status == WorkerStatus::Claiming {
+            swept.extend(flag_slow_claim(conn, w, &now)?);
         }
-        let waited = w
-            .started_at
-            .as_deref()
-            .or(w.spawned_at.as_deref())
-            .and_then(|t| util::seconds_between(t, &now))
-            .unwrap_or(0);
-        if status != WorkerStatus::Claiming || waited <= CLAIM_GRACE_S {
-            continue;
-        }
-        if no_claim_flagged(conn, &w.worker_id)? {
-            continue;
-        }
-        let note = format!("{} has not claimed a task in {}s", w.label(), waited);
-        util::event(
-            conn,
-            &about,
-            Actor::Watchdog,
-            EventKind::Verdict,
-            &format!("{NO_CLAIM} {note}."),
-        )?;
-        out.push(Preclaim {
-            worker: w,
-            ended: None,
-            note,
-        });
     }
-    Ok(out)
+    Ok(swept)
+}
+
+fn end_preclaim(
+    conn: &Connection,
+    w: Worker,
+    status: WorkerStatus,
+    gone: bool,
+) -> Result<Option<Preclaim>> {
+    let (end_as, why) = match (status, gone) {
+        (WorkerStatus::Claiming, true) => (
+            WorkerStatus::NoTask,
+            "its supervisor is gone before it claimed a task",
+        ),
+        (WorkerStatus::Claiming, false) => {
+            (WorkerStatus::NoTask, "no checkin before it claimed a task")
+        }
+        (_, true) => (
+            WorkerStatus::LaunchFailed,
+            "its supervisor is gone before the agent ran",
+        ),
+        (_, false) => (
+            WorkerStatus::LaunchFailed,
+            "no horch worker checked in after the spawn",
+        ),
+    };
+    if !end(conn, &w.worker_id, end_as, why, None)? {
+        return Ok(None);
+    }
+    let text = format!("{} ended {end_as}: {why}.", w.label());
+    preclaim_event(conn, &w, EventKind::Exited, &text)?;
+    Ok(Some(Preclaim {
+        worker: w,
+        ended: Some(end_as.as_str().to_string()),
+        note: why.to_string(),
+    }))
+}
+
+fn flag_slow_claim(conn: &Connection, w: Worker, now: &str) -> Result<Option<Preclaim>> {
+    let waited = w
+        .started_at
+        .as_deref()
+        .or(w.spawned_at.as_deref())
+        .and_then(|t| util::seconds_between(t, now))
+        .unwrap_or(0);
+    if waited <= CLAIM_GRACE_S || no_claim_flagged(conn, &w.worker_id)? {
+        return Ok(None);
+    }
+    let note = format!("{} has not claimed a task in {waited}s", w.label());
+    preclaim_event(conn, &w, EventKind::Verdict, &format!("{NO_CLAIM} {note}."))?;
+    Ok(Some(Preclaim {
+        worker: w,
+        ended: None,
+        note,
+    }))
+}
+
+fn preclaim_event(conn: &Connection, w: &Worker, kind: EventKind, text: &str) -> Result<()> {
+    let about = About {
+        task: None,
+        ..w.about()
+    };
+    util::event(conn, &about, Actor::Watchdog, kind, text)
 }
 
 pub fn set_exit_code(conn: &Connection, worker_id: &str, exit_code: Option<i32>) -> Result<()> {
@@ -691,28 +697,31 @@ pub fn waiting(conn: &Connection, worker: &str) -> Result<Vec<Wait>> {
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut out = Vec::new();
+    let mut open = Vec::new();
     for (kind, reason, started_at, deadline, ids) in rows {
-        let task_ids: Vec<String> = serde_json::from_str(&ids)?;
-        let reviews_done = kind == REVIEWS_WAIT
-            && !task_ids.is_empty()
-            && task_ids.iter().all(|id| {
-                super::tasks::get(conn, id)
-                    .is_ok_and(|t| matches!(t.status.as_str(), "done" | "cancelled"))
-            });
-        if deadline <= util::now() || reviews_done {
-            clear_wait(conn, worker, &kind)?;
-            continue;
-        }
-        out.push(Wait {
+        let wait = Wait {
             kind,
             reason,
             started_at,
             deadline,
-            task_ids,
-        });
+            task_ids: serde_json::from_str(&ids)?,
+        };
+        if wait.deadline <= util::now() || reviews_are_closed(conn, &wait) {
+            clear_wait(conn, worker, &wait.kind)?;
+        } else {
+            open.push(wait);
+        }
     }
-    Ok(out)
+    Ok(open)
+}
+
+fn reviews_are_closed(conn: &Connection, wait: &Wait) -> bool {
+    wait.kind == REVIEWS_WAIT
+        && !wait.task_ids.is_empty()
+        && wait.task_ids.iter().all(|id| {
+            super::tasks::get(conn, id)
+                .is_ok_and(|t| matches!(t.status.as_str(), "done" | "cancelled"))
+        })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -738,20 +747,24 @@ pub fn message_subject(conn: &Connection, ends: &MessageEnds<'_>) -> Result<Opti
         }
     }
     for role in [ends.from, ends.to] {
-        if role == super::orchestrator::ROLE {
+        let Some(worker) = worker_in_role(conn, ends, role)? else {
             continue;
-        }
-        let worker = match ends.sender_worker.filter(|_| role == ends.from) {
-            Some(id) => find(conn, id)?,
-            None => latest_of_role(conn, ends.workspace, role)?,
         };
-        if let Some(subject) = worker.map(|w| worker_subject(conn, &w)).transpose()? {
-            if subject.is_some() {
-                return Ok(subject);
-            }
+        if let Some(subject) = worker_subject(conn, &worker)? {
+            return Ok(Some(subject));
         }
     }
     orchestrator_subject(conn, ends.workspace)
+}
+
+fn worker_in_role(conn: &Connection, ends: &MessageEnds<'_>, role: &str) -> Result<Option<Worker>> {
+    if role == super::orchestrator::ROLE {
+        return Ok(None);
+    }
+    match ends.sender_worker {
+        Some(id) if role == ends.from => find(conn, id),
+        _ => latest_of_role(conn, ends.workspace, role),
+    }
 }
 
 pub fn worker_subject(conn: &Connection, worker: &Worker) -> Result<Option<Subject>> {
@@ -858,23 +871,18 @@ fn close_acted_questions(
     mail: &crate::messaging::mail::Mail,
     workspace: &str,
 ) -> Result<()> {
-    let mut runs: Option<Vec<String>> = None;
-    for q in mail.open_questions()? {
-        if q.closes_on.is_empty() {
-            continue;
-        }
-        let runs = match &mut runs {
-            Some(runs) => runs,
-            None => {
-                let mut stmt = conn.prepare("SELECT run_id FROM runs WHERE workspace_id = ?1")?;
-                let ids = stmt
-                    .query_map([workspace], |r| r.get(0))?
-                    .collect::<rusqlite::Result<Vec<String>>>()?;
-                runs.insert(ids)
-            }
-        };
+    let mut questions = mail.open_questions()?;
+    questions.retain(|q| !q.closes_on.is_empty());
+    if questions.is_empty() {
+        return Ok(());
+    }
+    let runs = conn
+        .prepare("SELECT run_id FROM runs WHERE workspace_id = ?1")?
+        .query_map([workspace], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    for q in questions {
         let asked = crate::clock::stamp(q.created_at.into());
-        let Some((subject, action)) = acted_since(conn, runs, &q.closes_on, &asked)? else {
+        let Some((subject, action)) = acted_since(conn, &runs, &q.closes_on, &asked)? else {
             continue;
         };
         record_message(
@@ -912,13 +920,7 @@ fn acted_since(
             let Ok(task) = super::tasks::resolve(conn, run, key) else {
                 continue;
             };
-            let seen: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM events
-                 WHERE task_id = ?1 AND kind = ?2 AND at >= ?3 AND mail_id IS NULL",
-                params![task.task_id, kind.as_str(), since],
-                |r| r.get(0),
-            )?;
-            if seen > 0 {
+            if ledger_acted_since(conn, &task.task_id, kind, since)? {
                 let subject = Subject {
                     run_id: run.clone(),
                     task_id: Some(task.task_id),
@@ -929,6 +931,21 @@ fn acted_since(
         }
     }
     Ok(None)
+}
+
+fn ledger_acted_since(
+    conn: &Connection,
+    task_id: &str,
+    kind: EventKind,
+    since: &str,
+) -> Result<bool> {
+    let actions: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM events
+         WHERE task_id = ?1 AND kind = ?2 AND at >= ?3 AND mail_id IS NULL",
+        params![task_id, kind.as_str(), since],
+        |r| r.get(0),
+    )?;
+    Ok(actions > 0)
 }
 
 pub fn sync_questions(conn: &Connection, state: &std::path::Path, workspace: &str) -> Result<()> {
@@ -946,17 +963,25 @@ pub fn sync_questions(conn: &Connection, state: &std::path::Path, workspace: &st
         let question = questions
             .iter()
             .find(|q| w.role.as_deref() == Some(q.from.as_str()));
-        if let Some(q) = question {
-            let started: chrono::DateTime<chrono::Utc> = q.created_at.into();
-            let deadline = crate::clock::stamp(started + chrono::Duration::days(7));
-            let reason = format!("#{} {}", q.id.short(), q.text);
-            conn.execute("INSERT INTO worker_waits(worker_id,kind,reason,started_at,deadline) VALUES(?1,'question',?2,?3,?4)
-                ON CONFLICT(worker_id,kind) DO UPDATE SET reason=excluded.reason,started_at=excluded.started_at,deadline=excluded.deadline",
-                params![w.worker_id,reason,crate::clock::stamp(started),deadline])?;
-        } else {
-            clear_wait(conn, &w.worker_id, "question")?;
+        match question {
+            Some(q) => set_question_wait(conn, &w.worker_id, q)?,
+            None => clear_wait(conn, &w.worker_id, "question")?,
         }
     }
+    Ok(())
+}
+
+fn set_question_wait(
+    conn: &Connection,
+    worker_id: &str,
+    question: &crate::messaging::mail::Message,
+) -> Result<()> {
+    let asked: chrono::DateTime<chrono::Utc> = question.created_at.into();
+    let deadline = crate::clock::stamp(asked + chrono::Duration::days(7));
+    let reason = format!("#{} {}", question.id.short(), question.text);
+    conn.execute("INSERT INTO worker_waits(worker_id,kind,reason,started_at,deadline) VALUES(?1,'question',?2,?3,?4)
+        ON CONFLICT(worker_id,kind) DO UPDATE SET reason=excluded.reason,started_at=excluded.started_at,deadline=excluded.deadline",
+        params![worker_id,reason,crate::clock::stamp(asked),deadline])?;
     Ok(())
 }
 
