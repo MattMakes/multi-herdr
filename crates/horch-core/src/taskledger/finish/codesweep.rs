@@ -234,12 +234,36 @@ fn reviewer_name(code: &str) -> &'static str {
         .unwrap_or("reviewer")
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "(String, String, String)", into = "(String, String, String)")]
+struct RoundReview {
+    code: String,
+    task_id: String,
+    findings: String,
+}
+
+impl From<(String, String, String)> for RoundReview {
+    fn from((code, task_id, findings): (String, String, String)) -> RoundReview {
+        RoundReview {
+            code,
+            task_id,
+            findings,
+        }
+    }
+}
+
+impl From<RoundReview> for (String, String, String) {
+    fn from(review: RoundReview) -> (String, String, String) {
+        (review.code, review.task_id, review.findings)
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct State {
     round: u32,
     tree: String,
     dir: String,
-    reviews: Vec<(String, String, String)>,
+    reviews: Vec<RoundReview>,
     #[serde(default)]
     requeues: BTreeMap<String, u32>,
     #[serde(default)]
@@ -298,7 +322,11 @@ fn load(cx: &Ctx<'_>) -> Option<State> {
 }
 
 fn save(cx: &Ctx<'_>, state: &State) -> Result<()> {
-    let path = state_path(&cx.tools.evidence_root, &cx.task.task_id);
+    save_state(&cx.tools.evidence_root, &cx.task.task_id, state)
+}
+
+fn save_state(evidence_root: &Path, task_id: &str, state: &State) -> Result<()> {
+    let path = state_path(evidence_root, task_id);
     std::fs::create_dir_all(path.parent().expect("a task folder"))?;
     std::fs::write(path, serde_json::to_vec_pretty(state)?)?;
     Ok(())
@@ -309,12 +337,8 @@ pub fn forget_tree(conn: &rusqlite::Connection, evidence_root: &Path, task_id: &
         bail!("the task has no code-sweep round yet: run horch ledger finish");
     };
     let mut lost = false;
-    for (_, id, file) in &state.reviews {
-        let t = tasks::get(conn, id)?;
-        let empty = std::fs::read_to_string(file)
-            .map(|s| s.trim().is_empty())
-            .unwrap_or(true);
-        lost |= t.status == "cancelled" || (t.status == "done" && empty);
+    for review in &state.reviews {
+        lost |= is_lost(conn, review)?;
     }
     if !lost {
         bail!(
@@ -324,9 +348,14 @@ pub fn forget_tree(conn: &rusqlite::Connection, evidence_root: &Path, task_id: &
     }
     state.tree.clear();
     state.redo = true;
-    let path = state_path(evidence_root, task_id);
-    std::fs::write(path, serde_json::to_vec_pretty(&state)?)?;
-    Ok(())
+    save_state(evidence_root, task_id, &state)
+}
+
+fn is_lost(conn: &rusqlite::Connection, review: &RoundReview) -> Result<bool> {
+    let task = tasks::get(conn, &review.task_id)?;
+    let wrote_nothing = std::fs::read_to_string(&review.findings)
+        .map_or(true, |findings| findings.trim().is_empty());
+    Ok(task.status == "cancelled" || (task.status == "done" && wrote_nothing))
 }
 
 fn reviewer_persona(author_harness: Option<&str>) -> &'static str {
@@ -653,9 +682,9 @@ fn plan_round(cx: &Ctx<'_>, plan: &RoundPlan<'_>) -> Result<Vec<Planned>> {
 
 fn supersede(tx: &rusqlite::Connection, old: Option<&State>, round: u32) -> Result<Vec<String>> {
     let mut held = Vec::new();
-    for (_, id, _) in old.map(|o| o.reviews.as_slice()).unwrap_or_default() {
-        let t = tasks::get(tx, id)?;
-        if matches!(t.status.as_str(), "done" | "cancelled") {
+    for review in old.map(|o| o.reviews.as_slice()).unwrap_or_default() {
+        let t = tasks::get(tx, &review.task_id)?;
+        if has_ended(&t) {
             continue;
         }
         let t = tasks::cancel(tx, &t, &format!("superseded by round {round}"))?;
@@ -664,8 +693,12 @@ fn supersede(tx: &rusqlite::Connection, old: Option<&State>, round: u32) -> Resu
     Ok(held)
 }
 
+fn has_ended(task: &Task) -> bool {
+    matches!(task.status.as_str(), "done" | "cancelled")
+}
+
 fn review_ids(state: &State) -> Vec<String> {
-    state.reviews.iter().map(|(_, id, _)| id.clone()).collect()
+    state.reviews.iter().map(|r| r.task_id.clone()).collect()
 }
 
 fn wait_for_reviews(store: &Store, cx: &Ctx<'_>, state: &State) -> Result<()> {
@@ -743,9 +776,11 @@ fn add_round(
         for p in planned {
             let added = tasks::add(tx, cx.run, &p.task, Actor::Worker)?;
             shorts.push(added.short());
-            state
-                .reviews
-                .push((p.code.clone(), added.task_id.clone(), p.findings.clone()));
+            state.reviews.push(RoundReview {
+                code: p.code.clone(),
+                task_id: added.task_id,
+                findings: p.findings.clone(),
+            });
         }
         Ok((state, shorts, stop))
     })
@@ -797,12 +832,12 @@ fn earlier(old: Option<&State>, d: &RoundDiff, round: u32) -> Result<Option<Earl
 }
 
 fn clear_findings(old: Option<&State>) {
-    for (_, _, file) in old
+    for review in old
         .filter(|o| o.redo)
         .map(|o| o.reviews.as_slice())
         .unwrap_or_default()
     {
-        let _ = std::fs::remove_file(file);
+        let _ = std::fs::remove_file(&review.findings);
     }
 }
 
@@ -854,33 +889,18 @@ fn requeue_cancelled(store: &mut Store, cx: &Ctx<'_>, state: &mut State) -> Resu
     let (again, next) = store.immediate(|tx| {
         let mut again = Vec::new();
         let mut next = state.clone();
-        for review in next.reviews.iter_mut() {
-            let old = tasks::get(tx, &review.1)?;
-            let count = next.requeues.entry(review.0.clone()).or_default();
+        for review in &mut next.reviews {
+            let old = tasks::get(tx, &review.task_id)?;
+            let count = next.requeues.entry(review.code.clone()).or_default();
             if old.status != "cancelled" || *count >= MAX_REQUEUES {
                 continue;
             }
             *count += 1;
-            let primary = old
-                .claimable_by
-                .clone()
-                .or(old.primary_persona.clone())
-                .unwrap_or_else(|| reviewer_persona(None).to_string());
-            let fallback = other_reviewer(&primary);
-            let name = reviewer_name(&review.0);
-            let ticket = old.task_file.clone().unwrap_or_default();
-            let _ = std::fs::remove_file(&review.2);
-            let t = review_task(
-                cx,
-                name,
-                Path::new(&ticket),
-                Path::new(&review.2),
-                &primary,
-                fallback,
-            );
-            let added = tasks::add(tx, cx.run, &t, Actor::Worker)?;
+            let _ = std::fs::remove_file(&review.findings);
+            let new = repeated_review(cx, review, &old);
+            let added = tasks::add(tx, cx.run, &new, Actor::Worker)?;
             again.push(added.short());
-            review.1 = added.task_id;
+            review.task_id = added.task_id;
         }
         Ok((again, next))
     })?;
@@ -889,6 +909,22 @@ fn requeue_cancelled(store: &mut Store, cx: &Ctx<'_>, state: &mut State) -> Resu
         save(cx, state)?;
     }
     Ok(again)
+}
+
+fn repeated_review(cx: &Ctx<'_>, review: &RoundReview, old: &Task) -> NewTask {
+    let persona = old
+        .claimable_by
+        .as_deref()
+        .or(old.primary_persona.as_deref())
+        .unwrap_or_else(|| reviewer_persona(None));
+    review_task(
+        cx,
+        reviewer_name(&review.code),
+        Path::new(old.task_file.as_deref().unwrap_or_default()),
+        Path::new(&review.findings),
+        persona,
+        other_reviewer(persona),
+    )
 }
 
 fn current_round(
@@ -925,9 +961,9 @@ fn current_round(
 
 fn pending_reviews(store: &Store, state: &State) -> Result<Vec<String>> {
     let mut pending = Vec::new();
-    for (_, id, _) in &state.reviews {
-        let t = tasks::get(store.conn(), id)?;
-        if !matches!(t.status.as_str(), "done" | "cancelled") {
+    for review in &state.reviews {
+        let t = tasks::get(store.conn(), &review.task_id)?;
+        if !has_ended(&t) {
             pending.push(t.short());
         }
     }
@@ -1095,10 +1131,12 @@ fn grade_reviews(state: &mut State) -> Graded {
     let mut found_all = Vec::new();
     let mut table = Vec::new();
     let mut verdicts = Vec::new();
-    for (code, _, file) in &state.reviews {
-        let name = reviewer_name(code);
-        let text = std::fs::read_to_string(file).unwrap_or_default();
+    let mut missing = false;
+    for review in &state.reviews {
+        let name = reviewer_name(&review.code);
+        let text = std::fs::read_to_string(&review.findings).unwrap_or_default();
         let found = parse_findings(name, &text);
+        missing |= text.trim().is_empty();
         table.push(table_row(name, &text, &found));
         verdicts.extend(parse_verdicts(name, &text));
         found_all.extend(found);
@@ -1115,7 +1153,6 @@ fn grade_reviews(state: &mut State) -> Graded {
             }
         })
         .collect();
-    let missing = table.iter().any(|r| r.contains("| MISSING |"));
     Graded {
         findings,
         table,
