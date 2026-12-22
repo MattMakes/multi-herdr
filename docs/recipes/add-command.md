@@ -51,8 +51,8 @@ In the steps, `<name>` is the command, for example `agent-list`, and
    [command-flow.md](../command-flow.md) (a diagram node and a row in
    "Together or apart"). If agents should run the command, also
    `skills/orchestrate/SKILL.md` and `teammates/_base/*.md`; a change to
-   `_base` needs a sanctioned block in
-   `crates/horch-core/tests/golden_prompts.rs`.
+   `_base` changes the briefing goldens and adds its reason to ADR 0123 (see
+   [testing-and-gates.md](../testing-and-gates.md#horch_bless)).
 8. Run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
 
 ## Files this recipe touches
@@ -67,7 +67,7 @@ In the steps, `<name>` is the command, for example `agent-list`, and
 | `crates/horch/src/exit.rs` | exit code const | optional |
 | `crates/horch/tests/<file>.rs` | CLI test | required |
 | `README.md`, `docs/command-flow.md` | docs | required |
-| `skills/orchestrate/SKILL.md`, `teammates/_base/*.md`, `crates/horch-core/tests/golden_prompts.rs` | agent-facing docs | optional |
+| `skills/orchestrate/SKILL.md`, `teammates/_base/*.md`, `crates/horch-core/tests/golden/*.txt`, ADR 0123 | agent-facing docs | optional |
 
 ## Tests and oracles
 

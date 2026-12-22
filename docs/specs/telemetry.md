@@ -103,7 +103,7 @@ SPC-07 and SPC-08 were the scroll and redraw rules of the terminal screen. They 
 | BAL-04 | The gate runs in `spawn.rs` after `model_is_spawnable` and before any ledger or pane side effect. `--exact`, `--force` and `HORCH_BALANCE` behave as specified. |
 | BAL-05 | A substituted record stores `via` and `substitution_reason`. A resume of that record launches the harness it ran on. |
 | BAL-06 | `horch route <teammate> [--json]` prints the decision the gate would make, with no side effects. |
-| BAL-07 | The orchestrator briefing gains a `== Usage limits ==` section in `teammates/_base/fleet-orchestrator.md`. `golden_prompts.rs` gains a named sanctioned block for it. |
+| BAL-07 | The orchestrator briefing gains a `== Usage limits ==` section in `teammates/_base/fleet-orchestrator.md`. The golden `fleet-orchestrator.txt` holds it. |
 | BAL-08 | `horch fleet auto` picks the orchestrator flavor from pool states and prints the reason. The default flavor stays `opus`. |
 | BAL-09 | No automatic decision ever selects a trains-on-input teammate (`opencode-*`). |
 
@@ -779,7 +779,7 @@ Test names start with the requirement ID. U = unit test in the module; I = integ
 | BAL-04 | `bal_04_gate_before_side_effects`: with `HORCH_QUOTA_FILE` set to exhausted-everything, a refused spawn leaves the ledger byte-identical and fake-herdr logs no `pane split`. `bal_04_exit_code_3`. | E |
 | BAL-05 | `bal_05_substituted_record_fields`, `bal_05_resume_uses_via` | E |
 | BAL-06 | `bal_06_route_matches_gate`: for every quota fixture, `horch route --json` equals the decision the gate logs | E |
-| BAL-07 | `mut_79_the_orchestrator_briefing_differs_only_where_sanctioned` and `bal_07_the_codex_orchestrator_may_run_quota_and_route` in `golden_prompts.rs`: a named block with its reason | G |
+| BAL-07 | `mut_79_the_orchestrator_briefing_matches_its_golden` and `bal_07_the_codex_orchestrator_may_run_quota_and_route` in `golden_prompts.rs` | G |
 | BAL-08 | `bal_08_fleet_auto_choice`: 4 quota fixtures -> flavor chosen, printed reason | E |
 | BAL-09 | `bal_09_never_trains_on_input`: property test: every roster permutation of fallbacks with an `opencode-*` entry fails `--check`, and `decide()` never returns an opencode teammate | U |
 | NFR-01 | `nfr_01_no_real_binaries`: the e2e harness asserts that every spawned program's path is inside the fakes dir; a `PATH` without the fakes fails the harness | E |
@@ -822,7 +822,7 @@ Network level: Trusted (crates.io, the Ubuntu archive, GitHub).
 - Build 1 milestone per branch: `telemetry/m0-infra`, `telemetry/m1-readers`, and so on. Stack each branch on the previous one when section 18 says it depends on it.
 - Run `just verify` before every commit that claims a milestone.
 - Do not run a real `claude`, `codex`, `opencode`, `pi` or `ollama` command. Do not call any usage endpoint. Do not edit `~/.claude` or `~/.codex`.
-- Do not regenerate a prompt golden. A briefing change gets a named sanctioned block in `golden_prompts.rs`.
+- Do not regenerate a prompt golden to make a test pass. A briefing change changes its goldens in the same commit, and its reason goes in ADR 0123.
 - If a fact in this document conflicts with a fixture, stop, and write the conflict in the PR body. Do not change both to agree.
 
 **Evidence in each PR body**, under a `## Verification` heading:
@@ -841,7 +841,7 @@ Network level: Trusted (crates.io, the Ubuntu archive, GitHub).
 - The Claude probe writes exactly 1 stdin line, and removes `ANTHROPIC_API_KEY`.
 - The gate is placed before the ledger write in `spawn.rs`.
 - `decide()` is pure: no I/O, and time comes in as a parameter.
-- Every new briefing line has a sanctioned block with its reason.
+- Every new briefing line is in the golden diff, and its reason is in ADR 0123.
 - `EXPECTED.md` shows its arithmetic, and the tests compare against it, not against output captured from the code.
 
 ## 17. Local acceptance on the operator's Mac
