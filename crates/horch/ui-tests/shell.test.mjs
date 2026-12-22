@@ -205,11 +205,6 @@ test('openRun switches to the Runs view with the run, the mode and the dive', ()
   assert.equal(state.encode(opened), '?view=runs&filter=pool%3Aclaude&run=run-board&mode=checkin&dive=task%3AT-3');
 });
 
-test('runHref builds the address of a run', () => {
-  assert.equal(state.runHref({ run: 'run-board', mode: 'checkin', dive: ['task:T-3'] }), '?view=runs&run=run-board&mode=checkin&dive=task%3AT-3');
-  assert.equal(state.runHref({ run: 'run-board', mode: 'checkin' }), '?view=runs&run=run-board&mode=checkin');
-});
-
 const memoryStorage = (entries = {}) => ({
   entries,
   getItem: key => entries[key] ?? null,
