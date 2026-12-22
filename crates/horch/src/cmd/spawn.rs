@@ -141,6 +141,22 @@ impl std::fmt::Display for SpawnRefused {
 
 impl std::error::Error for SpawnRefused {}
 
+#[derive(Debug)]
+struct FailedStart {
+    role: String,
+    pane: String,
+    error: String,
+}
+
+impl std::fmt::Display for FailedStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { role, pane, error } = self;
+        write!(f, "worker {role} (pane {pane}) failed to start: {error}")
+    }
+}
+
+impl std::error::Error for FailedStart {}
+
 struct Attempt {
     row: Invocation,
     started: Instant,
@@ -358,13 +374,19 @@ fn spawn_as(
     let result = allowed
         .and_then(|()| spawn_worker(ctx, args, ledger.as_ref(), controller, sandboxed, attempt));
     if let (Err(e), Some(l)) = (&result, &ledger) {
-        let reason = match e.downcast_ref::<SpawnError>() {
-            Some(SpawnError::Refused { line, .. }) => line.clone(),
-            _ => format!("{e:#}"),
-        };
-        l.launch_failed(&reason);
+        l.launch_failed(&worker_row_reason(e));
     }
     result
+}
+
+fn worker_row_reason(e: &anyhow::Error) -> String {
+    if let Some(FailedStart { error, .. }) = e.downcast_ref() {
+        return error.clone();
+    }
+    match e.downcast_ref::<SpawnError>() {
+        Some(SpawnError::Refused { line, .. }) => line.clone(),
+        _ => format!("{e:#}"),
+    }
 }
 
 pub(crate) fn worker_task(joins_run: bool) -> &'static str {
@@ -869,11 +891,7 @@ fn launch(
     };
     let started = SystemTime::now();
     let id = plan.execution.id.clone();
-    let spawned = service.spawn(plan, role).inspect_err(|e| {
-        if let Some(l) = ledger {
-            l.launch_failed(&format!("{e:#}"));
-        }
-    });
+    let spawned = service.spawn(plan, role);
     if let Some(a) = attempt {
         if let Ok(r) = sc.store.get(id.as_str()) {
             a.created(&r.record_id, &r.role);
@@ -894,7 +912,7 @@ fn launch(
             out.plan.execution.effort.as_deref(),
         );
     }
-    wait_for_start(ctx, sc, &out, started, ledger)?;
+    wait_for_start(ctx, sc, &out, started)?;
     eprintln!("{}", spawned_line(&out));
     Ok(out.pane)
 }
@@ -1029,7 +1047,6 @@ fn wait_for_start(
     sc: &SpawnContext,
     out: &SpawnOutcome,
     started: SystemTime,
-    ledger: Option<&super::taskledger_spawn::LedgerSpawn>,
 ) -> Result<()> {
     let wait = registration_wait(ctx);
     if wait.is_zero() {
@@ -1045,8 +1062,12 @@ fn wait_for_start(
     match await_worker(data_root, &keys, started, wait, SPAWN_POLL, &mut registered) {
         WorkerStart::Registered => Ok(()),
         WorkerStart::Failed(error) => {
-            record_failed_start(sc, out, &error, ledger);
-            bail!("worker {role} (pane {pane}) failed to start: {error}")
+            record_failed_start(sc, out, &error);
+            bail!(FailedStart {
+                role: role.to_string(),
+                pane: pane.clone(),
+                error,
+            })
         }
         WorkerStart::Waiting => {
             eprintln!(
@@ -1059,12 +1080,7 @@ fn wait_for_start(
     }
 }
 
-fn record_failed_start(
-    sc: &SpawnContext,
-    out: &SpawnOutcome,
-    error: &str,
-    ledger: Option<&super::taskledger_spawn::LedgerSpawn>,
-) {
+fn record_failed_start(sc: &SpawnContext, out: &SpawnOutcome, error: &str) {
     let id = out.plan.execution.id.as_str();
     let state = ExecutionStatus::LaunchFailed {
         stage: LaunchStage::Run,
@@ -1075,9 +1091,6 @@ fn record_failed_start(
     }
     let _ = sc.herdr.pane_close(&out.pane);
     sc.mailbox.unregister(out.plan.execution.role.as_str());
-    if let Some(l) = ledger {
-        l.launch_failed(error);
-    }
 }
 
 fn spawned_line(out: &SpawnOutcome) -> String {
