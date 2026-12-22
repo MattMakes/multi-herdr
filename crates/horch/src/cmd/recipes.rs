@@ -1072,7 +1072,7 @@ pub fn pane_launch(
     require_model(kind, model)?;
     let (mailbox, _pane, _orchestrator_lock) = if kind.is_fleet() {
         let root = ctx.paths.current_dir()?;
-        let respawn = respawn_from_env().map(|(slug, _)| slug);
+        let respawn = respawn_setting(ctx).map(|(slug, _)| slug);
         register_fleet_pane(ctx, role, &identity, &root, respawn.as_deref())?
     } else {
         register_pane(ctx, role, &identity, false)?
@@ -1217,10 +1217,10 @@ fn briefing_for(
     if !kind.is_fleet() {
         return Ok(briefing);
     }
-    if let Some(profile) = verify_from_env()? {
+    if let Some(profile) = verify_setting(ctx.settings.verify.as_deref())? {
         briefing = format!("{}\n\n{}", briefing.trim_end(), verify_briefing(profile));
     }
-    Ok(match respawn_from_env() {
+    Ok(match respawn_setting(ctx) {
         Some((slug, number)) => format!(
             "{}\n\n{}",
             briefing.trim_end(),
@@ -1243,10 +1243,8 @@ fn respawn_handoff(ctx: &RuntimeContext, workspace: &str) -> Result<PathBuf> {
     }
 }
 
-fn respawn_from_env() -> Option<(String, i64)> {
-    std::env::var(orchestrator::RESPAWN_ENV)
-        .ok()
-        .and_then(|v| orchestrator::parse_respawn_env(&v))
+fn respawn_setting(ctx: &RuntimeContext) -> Option<(String, i64)> {
+    orchestrator::parse_respawn_env(ctx.settings.orchestrator_respawn.as_deref()?)
 }
 
 fn hold_orchestrator_lock(
@@ -1275,9 +1273,9 @@ fn hold_orchestrator_lock(
     }
 }
 
-fn verify_from_env() -> Result<Option<VerifyProfile>> {
-    match std::env::var(VERIFY_ENV) {
-        Ok(v) if !v.trim().is_empty() => v
+pub(super) fn verify_setting(setting: Option<&str>) -> Result<Option<VerifyProfile>> {
+    match setting {
+        Some(v) if !v.trim().is_empty() => v
             .parse()
             .map(Some)
             .with_context(|| format!("{VERIFY_ENV}='{v}' is not a verification profile")),
@@ -1335,8 +1333,8 @@ fn child_env(
     if ctx.herdr.backend == horch_core::runtime::Backend::Hc {
         env.push(("HORCH_BACKEND".into(), "hc".into()));
     }
-    if let Ok(verify) = std::env::var(VERIFY_ENV) {
-        env.push((VERIFY_ENV.into(), verify));
+    if let Some(verify) = &ctx.settings.verify {
+        env.push((VERIFY_ENV.into(), verify.clone()));
     }
     if ctx.settings.auto_merge {
         env.push((AUTO_MERGE_ENV.into(), "1".into()));
@@ -1766,6 +1764,24 @@ mod tests {
                 ("HORCH_MERGE_METHOD".to_string(), "rebase".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn the_orchestrator_agent_gets_the_verify_value_of_its_pane_unchanged() {
+        let verify_of = |pane: horch_core::runtime::MapEnv| {
+            let mut ctx = RuntimeContext::from_env(&pane).unwrap();
+            let mailbox = Mailbox::in_context(&ctx, "w1");
+            let identity = PaneIdentity::default();
+            child_env(&mut ctx, &mailbox, ("orchestrator", &identity), None)
+                .into_iter()
+                .find_map(|(name, value)| (name == VERIFY_ENV).then_some(value))
+        };
+        let pane = || horch_core::runtime::MapEnv::new("/");
+        assert_eq!(verify_of(pane()), None);
+        for value in ["minimal", "strict", ""] {
+            let got = verify_of(pane().with(VERIFY_ENV, value));
+            assert_eq!(got.as_deref(), Some(value));
+        }
     }
 
     #[test]

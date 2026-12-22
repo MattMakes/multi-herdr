@@ -15,9 +15,7 @@ use horch_core::taskledger::tasks;
 use horch_core::taskledger::workers;
 use horch_core::taskledger::{self, Store};
 
-use super::{
-    json, named_run, resolve_run, stop_grace, worker_id, worker_id_opt, HerdrPanes, RunArg,
-};
+use super::{json, resolve_run, stop_grace, worker_id, worker_id_opt, HerdrPanes, RunArg};
 use crate::cmd::taskledger_claim::run_to_change;
 use crate::cmd::{analyser, load_roster_unwarned, messaging, taskledger_wake};
 use crate::output;
@@ -86,7 +84,7 @@ impl<'a> Stopper<'a> {
             panes,
             procs: &stop::Os,
             opts: stop::StopOptions {
-                grace: stop_grace(),
+                grace: stop_grace(&panes.0),
                 ..Default::default()
             },
         }
@@ -161,7 +159,7 @@ pub(in crate::cmd) fn print_created(path: &str, branch: &str, base: &str) {
 }
 
 fn drop_run_id(ctx: &RuntimeContext, store: &Store, wid: &str, run: &RunArg) -> Result<String> {
-    if named_run(run).is_some() {
+    if run.named(ctx).is_some() {
         return Ok(resolve_run(ctx, store, run)?.run_id);
     }
     workers::get(store.conn(), wid)?
@@ -276,7 +274,7 @@ pub(super) fn stop_cmd(
         .collect::<Result<Vec<_>>>()?;
     let herdr = HerdrPanes::new(ctx);
     let opts = stop::StopOptions {
-        grace: stop_grace(),
+        grace: stop_grace(ctx),
         ..Default::default()
     };
     let mut requeued = Vec::new();
@@ -327,7 +325,7 @@ pub(super) fn reap_cmd(
         reason,
         &herdr,
         &stop::Os,
-        stop_grace(),
+        stop_grace(ctx),
     )?;
     print_stop(&report.stop, as_json)?;
     taskledger_wake::after_reap(ctx, store, &r, &report);
@@ -404,11 +402,11 @@ pub fn tools(ctx: &RuntimeContext) -> finish::Tools {
     let evidence_root = evidence_root(ctx);
     finish::Tools {
         git: Git::new(&ctx.bins.harness.git),
-        gh: tool_bin("HORCH_GH_BIN", "gh"),
-        node: tool_bin("HORCH_NODE_BIN", "node"),
-        complexity_cli: complexity_cli(ctx.bins.current_exe.as_deref(), &roots),
-        gdcomplexity_cli: gdcomplexity_cli(&evidence_root),
-        code_sweep_dir: code_sweep_dir(&roots),
+        gh: ctx.bins.gh.clone(),
+        node: ctx.bins.node.clone(),
+        complexity_cli: complexity_cli(ctx, &roots),
+        gdcomplexity_cli: gdcomplexity_cli(ctx, &evidence_root),
+        code_sweep_dir: code_sweep_dir(ctx, &roots),
         evidence_root,
         shell: PathBuf::from(if cfg!(unix) { "/bin/sh" } else { "sh" }),
         reviewers_down: Vec::new(),
@@ -421,16 +419,6 @@ pub fn tools(ctx: &RuntimeContext) -> finish::Tools {
     }
 }
 
-fn env_path(key: &str) -> Option<PathBuf> {
-    std::env::var_os(key)
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-}
-
-fn tool_bin(key: &str, default: &str) -> PathBuf {
-    env_path(key).unwrap_or_else(|| PathBuf::from(default))
-}
-
 fn is_skill_dir(p: &Path, skill: &str) -> bool {
     p.file_name().is_some_and(|n| n == skill)
         || p.parent()
@@ -438,17 +426,19 @@ fn is_skill_dir(p: &Path, skill: &str) -> bool {
             .is_some_and(|n| n == skill)
 }
 
-fn code_sweep_dir(roots: &[PathBuf]) -> Option<PathBuf> {
-    env_path("HORCH_CODE_SWEEP_DIR").or_else(|| {
+fn code_sweep_dir(ctx: &RuntimeContext, roots: &[PathBuf]) -> Option<PathBuf> {
+    ctx.bins.code_sweep_dir.clone().or_else(|| {
         find_dir(roots, |p| {
             is_skill_dir(p, "code-sweep") && p.join("reviewers").is_dir()
         })
     })
 }
 
-fn complexity_cli(horch: Option<&Path>, roots: &[PathBuf]) -> Option<PathBuf> {
-    env_path("HORCH_COMPLEXITY_CLI")
-        .or_else(|| analyser::shipped_cli(horch))
+fn complexity_cli(ctx: &RuntimeContext, roots: &[PathBuf]) -> Option<PathBuf> {
+    ctx.bins
+        .complexity_cli
+        .clone()
+        .or_else(|| analyser::shipped_cli(ctx.bins.current_exe.as_deref()))
         .or_else(|| {
             find_dir(roots, |p| {
                 is_skill_dir(p, "complexity-sweep") && p.join("code/cli/dist/index.js").is_file()
@@ -457,8 +447,10 @@ fn complexity_cli(horch: Option<&Path>, roots: &[PathBuf]) -> Option<PathBuf> {
         })
 }
 
-fn gdcomplexity_cli(evidence_root: &Path) -> Option<PathBuf> {
-    env_path("HORCH_GDCOMPLEXITY_CLI")
+fn gdcomplexity_cli(ctx: &RuntimeContext, evidence_root: &Path) -> Option<PathBuf> {
+    ctx.bins
+        .gdcomplexity_cli
+        .clone()
         .or_else(|| finish::complexity::write_gdcomplexity(evidence_root).ok())
 }
 

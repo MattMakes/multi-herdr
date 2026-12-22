@@ -192,7 +192,7 @@ fn local_only_line(ids: &[&str]) -> Option<String> {
 pub fn triage(ctx: &RuntimeContext, json: bool) -> Result<()> {
     let (rows, local) = triage_rows_and_local_runs(ctx, Measure::Full)?;
     let git = Git::new(&ctx.bins.harness.git);
-    let remote = triage::apply::pr_remote(&git, &triage_root(ctx, &git)?, &gh_bin());
+    let remote = triage::apply::pr_remote(&git, &triage_root(ctx, &git)?, &ctx.bins.gh);
     if json {
         println!("{}", triage::to_json(&rows, remote.is_some()));
         return Ok(());
@@ -224,21 +224,14 @@ fn read_reply(file: &str) -> Result<String> {
     std::fs::read_to_string(file).map_err(|e| anyhow!("reading the reply {file}: {e}"))
 }
 
-fn gh_bin() -> PathBuf {
-    std::env::var_os("HORCH_GH_BIN")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("gh"))
-}
-
 pub fn triage_apply(ctx: &RuntimeContext, file: &str, primary: &str) -> Result<()> {
     let text = read_reply(file)?;
     let git = Git::new(&ctx.bins.harness.git);
     let root = triage_root(ctx, &git)?;
     let mut store = taskledger::open(ctx)?;
     let rows = triage::collect(store.conn(), &git, &root, Measure::Ids)?;
-    let gh = gh_bin();
-    let remote = triage::apply::pr_remote(&git, &root, &gh);
+    let gh = &ctx.bins.gh;
+    let remote = triage::apply::pr_remote(&git, &root, gh);
     let local = triage::apply::local_only_runs(store.conn(), &rows)?;
     let decided = triage::reply::parse_with(&text, &rows, remote.is_some(), &local)?;
     let evidence = ctx

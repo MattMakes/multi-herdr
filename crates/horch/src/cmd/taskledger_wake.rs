@@ -20,10 +20,6 @@ use horch_core::taskledger::Store;
 use horch_core::workspace::PaneHost;
 use rusqlite::{Connection, Transaction};
 
-fn disabled() -> bool {
-    std::env::var("HORCH_NO_WAKE").is_ok_and(|v| v == "1")
-}
-
 pub fn wake(ctx: &RuntimeContext, store: &Store, run: &Run, text: &str) {
     let wake = Wake::new(event_of(text), util::new_id(), tagged(text));
     wake_as(ctx, store, run, |_| Ok(Some(wake)));
@@ -140,7 +136,8 @@ impl<'a> Sender<'a> {
             return;
         };
         let started = runs::get(self.store.conn(), run_id).and_then(|run| {
-            let workspace = run.workspace_id.filter(|_| !disabled());
+            let wakes_off = self.ctx.settings.wakes_off;
+            let workspace = run.workspace_id.filter(|_| !wakes_off);
             workspace.map_or(Ok(()), |ws| super::mail::start_courier(self.ctx, &ws))
         });
         if let Err(e) = started {
@@ -213,7 +210,7 @@ fn attempt(
             &until,
         );
     }
-    if disabled() {
+    if ctx.settings.wakes_off {
         return not_sent("wakes are off (HORCH_NO_WAKE=1)".into(), "");
     }
     let root = &ctx.paths.state_root;

@@ -219,9 +219,8 @@ pub(super) fn dismiss_cmd(
 }
 
 fn no_runs_to_show(ctx: &RuntimeContext, store: &Store, arg: &RunArg) -> Result<bool> {
-    let explicit = arg.run.is_some() || std::env::var("HORCH_RUN_ID").is_ok_and(|v| !v.is_empty());
     let all = runs::of_project(store.conn(), &project_root(ctx)?)?;
-    Ok(all.is_empty() && !explicit && worker_id_opt(ctx).is_none())
+    Ok(all.is_empty() && arg.named(ctx).is_none() && worker_id_opt(ctx).is_none())
 }
 
 fn print_no_runs(as_json: bool) -> Result<ExitCode> {

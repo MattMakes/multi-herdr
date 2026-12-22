@@ -204,7 +204,7 @@ pub fn stale_warning(ctx: &RuntimeContext) {
 
 pub fn doctor_warning(ctx: &RuntimeContext) {
     if let Some(line) = doctor_warning_text(ctx, std::io::stderr().is_terminal(), || {
-        fetch_latest(BOOT_TIMEOUT)
+        fetch_latest(ctx, BOOT_TIMEOUT)
     }) {
         eprintln!("{line}");
     }
@@ -264,7 +264,7 @@ pub fn update_before_fleet(ctx: &RuntimeContext, no_update: bool) {
     if skip_boot_update(ctx, no_update) {
         return;
     }
-    let fetch = || fetch_latest(BOOT_TIMEOUT);
+    let fetch = || fetch_latest(ctx, BOOT_TIMEOUT);
     if let Some(notice) = boot_notice(&ctx.paths.state_root, clock::now(), CURRENT, fetch) {
         install_and_restart(ctx, &notice);
     }
@@ -274,7 +274,7 @@ fn skip_boot_update(ctx: &RuntimeContext, no_update: bool) -> bool {
     no_update
         || ctx.settings.no_update
         || ctx.settings.no_self_check
-        || std::env::var_os(UPDATED_ENV).is_some()
+        || ctx.settings.self_updated
         || !std::io::stderr().is_terminal()
 }
 
@@ -287,7 +287,7 @@ fn install_and_restart(ctx: &RuntimeContext, notice: &str) {
         "horch: a newer multi-herdr is out; installing it before the fleet starts \
          (--no-update skips this)..."
     );
-    let installed = fetch_latest(DOWNLOAD_TIMEOUT)
+    let installed = fetch_latest(ctx, DOWNLOAD_TIMEOUT)
         .and_then(|release| release.context("the release went away"))
         .and_then(|release| install_release(ctx, &release, &dir).map(|()| release));
     match installed {
@@ -325,8 +325,8 @@ fn restart(dir: &Path) -> std::io::Error {
 }
 
 fn target_dir(ctx: &RuntimeContext) -> Result<PathBuf> {
-    match std::env::var_os("HORCH_SELF_UPDATE_DIR").filter(|v| !v.is_empty()) {
-        Some(dir) => Ok(PathBuf::from(dir)),
+    match &ctx.settings.self_update_dir {
+        Some(dir) => Ok(dir.clone()),
         None => install_dir(
             ctx.bins.current_exe.as_deref(),
             &super::install::default_dir(ctx),
@@ -335,7 +335,7 @@ fn target_dir(ctx: &RuntimeContext) -> Result<PathBuf> {
 }
 
 pub fn self_update(ctx: &RuntimeContext, check: bool) -> Result<ExitCode> {
-    let Some(release) = fetch_latest(DOWNLOAD_TIMEOUT)? else {
+    let Some(release) = fetch_latest(ctx, DOWNLOAD_TIMEOUT)? else {
         println!("horch: no multi-herdr release is published yet (you have v{CURRENT})");
         return Ok(ExitCode::SUCCESS);
     };
@@ -411,15 +411,9 @@ fn expected_digest(release: &Release, name: &str, sums_url: &str) -> Result<Stri
         .with_context(|| format!("SHA256SUMS of {} has no line for {name}", release.tag))
 }
 
-fn api_base() -> String {
-    std::env::var("HORCH_RELEASE_API")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| API_BASE.to_string())
-}
-
-fn fetch_latest(timeout: Duration) -> Result<Option<Release>> {
-    let url = format!("{}/releases/latest", api_base());
+fn fetch_latest(ctx: &RuntimeContext, timeout: Duration) -> Result<Option<Release>> {
+    let api = ctx.settings.release_api.as_deref().unwrap_or(API_BASE);
+    let url = format!("{api}/releases/latest");
     let response = agent(timeout)
         .get(&url)
         .header("User-Agent", USER_AGENT)

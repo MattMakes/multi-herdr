@@ -316,7 +316,7 @@ fn stop_superseded(ctx: &RuntimeContext, store: &mut Store, superseded: &[String
             &HerdrPanes::new(ctx),
             &stop::Os,
             &stop::StopOptions {
-                grace: stop_grace(),
+                grace: stop_grace(ctx),
                 ..Default::default()
             },
         );

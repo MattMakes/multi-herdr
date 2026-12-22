@@ -216,9 +216,9 @@ fn pass(
     for (path, o) in cleanup::retry_cleanup(store, &git)? {
         eprintln!("horch ledger watch: cleanup of {path}: {}", o.note);
     }
-    let every = std::env::var("HORCH_HEARTBEAT_SECS").ok();
+    let every = ctx.settings.heartbeat_secs.as_deref();
     let status = |pane: &str| herdr.pane_get(pane).ok()?.agent_status;
-    let beat = watchdog::heartbeat(store.conn(), run, &now, every.as_deref(), &status, seen)?;
+    let beat = watchdog::heartbeat(store.conn(), run, &now, every, &status, seen)?;
     taskledger_wake::wake_as(ctx, store, run, |_| Ok(beat));
     taskledger::orchestrator_heartbeat::drop_unsent(store.conn(), run)?;
     Ok(checked)
@@ -559,7 +559,7 @@ fn reap_dead(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::C
         &c.note,
         &panes,
         &stop::Os,
-        stop_grace(),
+        stop_grace(ctx),
     );
     match reaped {
         Ok(report) => taskledger_wake::after_reap(ctx, store, run, &report),
@@ -685,7 +685,7 @@ pub fn ensure(ctx: &RuntimeContext) {
 }
 
 fn quiet_runs(ctx: &RuntimeContext) -> Option<(PathBuf, Store, Vec<Run>)> {
-    if std::env::var("HORCH_NO_WATCHDOG").is_ok_and(|v| v == "1") || !ctx.paths.ledger_db.exists() {
+    if ctx.settings.watchdog_off || !ctx.paths.ledger_db.exists() {
         return None;
     }
     let Ok(root) = super::taskledger::project_root(ctx) else {
@@ -794,7 +794,7 @@ fn replace(
     exe: &Path,
     as_warning: bool,
 ) {
-    if let Err(e) = h.stop(stop_grace() + Duration::from_secs(5)) {
+    if let Err(e) = h.stop(stop_grace(ctx) + Duration::from_secs(5)) {
         eprintln!(
             "horch: warning: the watchdog of run {} (PID {}) runs another build of horch, but horch did not stop it: {e:#}",
             run.slug, h.pid

@@ -452,6 +452,12 @@ pub struct RunArg {
     pub run: Option<String>,
 }
 
+impl RunArg {
+    pub fn named(&self, ctx: &RuntimeContext) -> Option<String> {
+        self.run.clone().or_else(|| ctx.settings.run_id.clone())
+    }
+}
+
 pub fn project_root(ctx: &RuntimeContext) -> Result<PathBuf> {
     let dir = ctx.paths.project()?;
     let git = Git::new(&ctx.bins.harness.git);
@@ -461,7 +467,7 @@ pub fn project_root(ctx: &RuntimeContext) -> Result<PathBuf> {
 }
 
 pub fn resolve_run(ctx: &RuntimeContext, store: &Store, arg: &RunArg) -> Result<Run> {
-    let explicit = named_run(arg);
+    let explicit = arg.named(ctx);
     if explicit.is_none() {
         if let Some(run) = worker_run(ctx, store)? {
             return Ok(run);
@@ -478,12 +484,6 @@ pub fn resolve_run(ctx: &RuntimeContext, store: &Store, arg: &RunArg) -> Result<
         eprintln!("horch: {note}");
     }
     Ok(run)
-}
-
-fn named_run(arg: &RunArg) -> Option<String> {
-    arg.run
-        .clone()
-        .or_else(|| std::env::var("HORCH_RUN_ID").ok().filter(|v| !v.is_empty()))
 }
 
 fn worker_run(ctx: &RuntimeContext, store: &Store) -> Result<Option<Run>> {
@@ -955,11 +955,9 @@ pub(super) fn exit_of(complete: bool) -> ExitCode {
     }
 }
 
-pub fn stop_grace() -> std::time::Duration {
-    std::env::var("HORCH_STOP_GRACE_MS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .map(std::time::Duration::from_millis)
+pub fn stop_grace(ctx: &RuntimeContext) -> std::time::Duration {
+    ctx.settings
+        .stop_grace
         .unwrap_or(std::time::Duration::from_secs(10))
 }
 
