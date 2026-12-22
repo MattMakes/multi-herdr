@@ -584,6 +584,28 @@ fn assert_one_command_card(lines: &[String]) {
     }
 }
 
+fn claude_workers_in_the_teammate_files() -> Vec<String> {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates");
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "md"))
+        .filter(|path| {
+            let text = std::fs::read_to_string(path).unwrap();
+            let front_matter: Vec<&str> =
+                text.lines().skip(1).take_while(|l| *l != "---").collect();
+            front_matter.contains(&"agent: claude")
+                && ["base: fleet-worker", "base: report-worker"]
+                    .iter()
+                    .any(|base| front_matter.contains(base))
+        })
+        .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+        .filter(|name| !name.starts_with('_'))
+        .collect();
+    names.sort();
+    names
+}
+
 #[test]
 fn g58_claude_workers_share_read_only_preapprovals() {
     let r = Roster::builtin().unwrap();
@@ -605,7 +627,7 @@ fn g58_claude_workers_share_read_only_preapprovals() {
             names.push(name);
         }
     }
-    assert_eq!(names.len(), 114);
+    assert_eq!(names, claude_workers_in_the_teammate_files());
     assert!(names.contains(&"sound-engineer"), "{names:?}");
     assert!(!names.contains(&"audio-reviewer"), "{names:?}");
     for new in ["app-recreator", "intake-observer"] {

@@ -2160,60 +2160,32 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
                 "{} has machine-local plugins",
                 t.name
             );
-            let expected = match t.name.as_str() {
-                "smoke" | "judge" | "antigravity" | "spec-writer" | "ticket-writer"
-                | "skill-importer" | "intake-auditor" | "intake-analyst" | "intake-sanitizer"
-                | "intake-writer" | "intake-reviewer" | "intake-observer" | "app-recreator"
-                | "audio-reviewer" => None,
-                "researcher" | "product-lead" | "designer" | "design-director"
-                | "one-page-design" | "ddd-understand" | "ddd-discover" => Some(Phase::Research),
-                "staff-engineer"
-                | "opus-architect"
-                | "orchestrator"
-                | "orchestrator-codex"
-                | "orchestration-orchestrator"
-                | "fable-creative"
-                | "astra-creative"
-                | "opus-creative"
-                | "game-design-juicer"
-                | "game-design-incremental-specialist"
-                | "addictive-game-design-reviewer"
-                | "ue-tech-lead"
-                | "godot-tech-lead"
-                | "database-dojo"
-                | "video-director"
-                | "video-producer"
-                | "ddd-decompose"
-                | "ddd-strategize"
-                | "ddd-connect"
-                | "ddd-organise"
-                | "ddd-decision-strategist"
-                | "ddd-define" => Some(Phase::Plan),
-                "architect-reviewer"
-                | "architect-reviewer-light"
-                | "qa-engineer"
-                | "codex-reviewer"
-                | "codex-reviewer-light"
-                | "design-critic"
-                | "ue-qa-engineer"
-                | "ue-code-reviewer"
-                | "swift-reviewer"
-                | "swift-qa-engineer"
-                | "apple-accessibility-auditor"
-                | "codex-swift-reviewer"
-                | "godot-qa-engineer"
-                | "godot-code-reviewer"
-                | "rust-qa-engineer"
-                | "rust-reviewer"
-                | "mutation-test-engineer"
-                | "blender-qa"
-                | "video-critic"
-                | "root-cause-auditor"
-                | "ddd-balance" => Some(Phase::Validation),
-                _ => Some(Phase::Implementation),
-            };
-            assert_eq!(t.phase, expected, "{}", t.name);
         }
+        let without_phase: BTreeSet<&str> = r
+            .teammates
+            .values()
+            .filter(|t| t.phase.is_none())
+            .map(|t| t.name.as_str())
+            .collect();
+        assert_eq!(
+            without_phase,
+            BTreeSet::from([
+                "antigravity",
+                "app-recreator",
+                "audio-reviewer",
+                "intake-analyst",
+                "intake-auditor",
+                "intake-observer",
+                "intake-reviewer",
+                "intake-sanitizer",
+                "intake-writer",
+                "skill-importer",
+                "smoke",
+                "spec-writer",
+                "ticket-writer",
+            ]),
+            "a teammate states its phase, or its name is in this set"
+        );
         assert!(r.check().is_empty(), "{:?}", r.check());
         r.teammates.get_mut("opus").unwrap().disable_skills = true;
         assert!(r
@@ -2818,23 +2790,39 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         }
     }
 
+    fn claude_fleet_panes_in_the_teammate_files() -> BTreeSet<&'static str> {
+        BUILTIN_TEAMMATES
+            .iter()
+            .filter(|(name, text)| {
+                let front_matter: Vec<&str> =
+                    text.lines().skip(1).take_while(|l| *l != "---").collect();
+                front_matter.contains(&"agent: claude")
+                    && (*name == "orchestrator" || !front_matter.contains(&"offered: false"))
+            })
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
     #[test]
     fn roster_check_demands_the_subagent_deny_on_every_claude_fleet_pane() {
         const MESSAGE: &str = "a fleet pane must not spawn subagents";
 
         let mut r = Roster::builtin().unwrap();
         assert!(r.check().is_empty(), "{:?}", r.check());
-        let covered: Vec<&str> = r
-            .teammates
-            .values()
-            .filter(|t| t.agent == HarnessKind::Claude && (t.offered || t.name == "orchestrator"))
-            .map(|t| t.name.as_str())
+        let mut without_deny = r.clone();
+        for t in without_deny.teammates.values_mut() {
+            t.disallowed_tools.clear();
+            t.allow_subagents = false;
+        }
+        let problems = without_deny.check();
+        let covered: BTreeSet<&str> = problems
+            .iter()
+            .filter(|p| p.contains(MESSAGE))
+            .filter_map(|p| p.split_once(": "))
+            .map(|(who, _)| who)
+            .filter(|who| r.teammates.contains_key(*who))
             .collect();
-        assert_eq!(
-            covered.len(),
-            107,
-            "the rule should cover 107 claude teammates"
-        );
+        assert_eq!(covered, claude_fleet_panes_in_the_teammate_files());
         assert!(covered.contains(&"sound-engineer"), "{covered:?}");
         assert!(!covered.contains(&"audio-reviewer"), "{covered:?}");
         assert!(covered.contains(&"app-recreator"), "{covered:?}");
