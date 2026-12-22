@@ -19,7 +19,7 @@ use horch_core::runtime::{machine, Backend, RuntimeContext};
 use horch_core::taskledger::auto_spawn::{
     self, AutoSpawnPass, Capacity, SpawnOutcome, SpawnRequest, Spawner, TaskRefusal,
 };
-use horch_core::taskledger::finish::land;
+use horch_core::taskledger::finish::cleanup;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::orchestrator;
@@ -213,7 +213,7 @@ fn pass(
         super::recipes::respawn_orchestrator(ctx, r)
     });
     let git = Git::new(&ctx.bins.harness.git);
-    for (path, o) in land::retry_cleanup(store, &git)? {
+    for (path, o) in cleanup::retry_cleanup(store, &git)? {
         eprintln!("horch ledger watch: cleanup of {path}: {}", o.note);
     }
     let every = std::env::var("HORCH_HEARTBEAT_SECS").ok();

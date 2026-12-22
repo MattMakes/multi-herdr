@@ -7,8 +7,8 @@ use rusqlite::{params, Connection};
 
 use super::clean_copy::{judge_copy, CopyOf, Source};
 use super::{
-    land, pr, record, record_output, steps_of, through, Attempt, Completed, Ctx, Outcome, Ran,
-    Tools, WorktreeRow, WORKTREE_COLUMNS,
+    check, land, pr, record, record_output, steps_of, through, Attempt, Completed, Ctx, Outcome,
+    Ran, Tools, WorktreeRow, WORKTREE_COLUMNS,
 };
 use crate::fsx::{DirLock, DirLockGuard, FsxError};
 use crate::taskledger::git::{is_covered, Git};
@@ -80,7 +80,7 @@ pub fn land_group(
 fn close_lock(tools: &Tools, run_id: &str, group: &str) -> Result<DirLockGuard> {
     let dir = tools.evidence_root.join("locks");
     let name = format!("group-close-{run_id}-{group}");
-    match DirLock::acquire(&dir, &name, land::MAX_CHECK_TIMEOUT, CLOSE_LOCK_WAIT) {
+    match DirLock::acquire(&dir, &name, check::MAX_CHECK_TIMEOUT, CLOSE_LOCK_WAIT) {
         Err(FsxError::LockTimeout { .. }) => {
             bail!("another horch lands group {group} now; wait until it ends")
         }
@@ -175,7 +175,7 @@ fn with_group_check(attempt: &Attempt<'_>, landing: &[GroupMember]) -> Result<Ta
     let default = attempt.default_check.as_deref();
     let mut checks: Vec<&str> = Vec::new();
     for member in landing {
-        if let Some(check) = land::check_of(&member.task, default)? {
+        if let Some(check) = check::check_of(&member.task, default)? {
             if !checks.contains(&check) {
                 checks.push(check);
             }
@@ -640,18 +640,18 @@ fn changes_of_siblings(cx: &Ctx<'_>, work: &MemberWork) -> Result<Vec<String>> {
 }
 
 fn run_grouped_check(cx: &Ctx<'_>, work: &MemberWork) -> Result<Outcome> {
-    let cmd = match land::checked_command(cx) {
+    let cmd = match check::checked_command(cx) {
         Ok(cmd) => cmd,
         Err(outcome) => return Ok(*outcome),
     };
     let tree = Some(work.tree.clone());
     let log = |what: &str| cx.evidence_dir.join(format!("{}-check{what}.log", cx.seq));
     let in_place = log("");
-    let Some(red) = land::check_in(cx, &cx.dir, &in_place)? else {
-        return Ok(land::check_outcome(cmd, in_place, None).judged(tree));
+    let Some(red) = check::check_in(cx, &cx.dir, &in_place)? else {
+        return Ok(check::check_outcome(cmd, in_place, None).judged(tree));
     };
     let clean = log("-clean-head");
-    let on_clean_head = |dir: &Path| land::check_in(cx, dir, &clean);
+    let on_clean_head = |dir: &Path| check::check_in(cx, dir, &clean);
     let outcome = match on_clean_copy(cx, work, on_clean_head)? {
         Some((None, sibling)) => Outcome::pass(
             "exit 0",
@@ -661,8 +661,8 @@ fn run_grouped_check(cx: &Ctx<'_>, work: &MemberWork) -> Result<Outcome> {
                 sibling.trim()
             ),
         ),
-        Some((red, _)) => blamed(cx, work, land::check_outcome(cmd, clean, red))?,
-        None => blamed(cx, work, land::check_outcome(cmd, in_place, Some(red)))?,
+        Some((red, _)) => blamed(cx, work, check::check_outcome(cmd, clean, red))?,
+        None => blamed(cx, work, check::check_outcome(cmd, in_place, Some(red)))?,
     };
     Ok(outcome.judged(tree))
 }
@@ -700,7 +700,7 @@ fn passes_alone(cx: &Ctx<'_>, work: &MemberWork) -> Result<bool> {
     let of = CopyOf::OwnCommits;
     let source = work.source(&cx.tools.git, cx.run, &cx.dir, of)?;
     let log = cx.evidence_dir.join(format!("{}-check-alone.log", cx.seq));
-    let red = judge_copy(cx, of, &source, |dir| land::check_in(cx, dir, &log))?;
+    let red = judge_copy(cx, of, &source, |dir| check::check_in(cx, dir, &log))?;
     Ok(matches!(red, Some(None)))
 }
 

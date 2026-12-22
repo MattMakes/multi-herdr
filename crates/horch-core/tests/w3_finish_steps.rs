@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use horch_core::taskledger::finish::{
-    self, codesweep, land, prnote, CodexSandbox, Ctx, FinishReport, Step, Tools, WorktreeRow,
+    self, cleanup, codesweep, land, prnote, CodexSandbox, Ctx, FinishReport, Step, Tools,
+    WorktreeRow,
 };
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{Actor, ReviewMode, StepName, WorkKind, WorktreeMode};
@@ -477,7 +478,7 @@ fn unsafe_to_remove_names_the_first_reason_work_could_be_lost() {
     let head = git(&path, &["rev-parse", "HEAD"]);
     let g = w.tools.git.clone();
     let why = |wt: &WorktreeRow| {
-        land::unsafe_to_remove(&g, &w.root, wt, RUN_BRANCH, Some("origin")).unwrap()
+        cleanup::unsafe_to_remove(&g, &w.root, wt, RUN_BRANCH, Some("origin")).unwrap()
     };
     let wt = w.worktree();
     let gone = WorktreeRow {
@@ -526,7 +527,7 @@ fn a_dirty_worktree_is_kept_by_cleanup() {
     let (id, path) = w.task(None, "feature.txt");
     assert!(w.finish(&id).complete);
     std::fs::write(path.join("scratch.txt"), "x\n").unwrap();
-    let o = land::remove(&w.store, &w.tools.git, &w.worktree(), RUN_BRANCH, None).unwrap();
+    let o = cleanup::remove(&w.store, &w.tools.git, &w.worktree(), RUN_BRANCH, None).unwrap();
     assert_eq!(o.verdict.as_deref(), Some("kept"));
     assert_eq!(
         o.note,
@@ -567,7 +568,7 @@ fn a_failed_branch_delete_is_retried_by_the_watchdog() {
         )
         .unwrap();
     std::fs::remove_file(&lock).unwrap();
-    let out = land::retry_cleanup(&mut w.store, &w.tools.git).unwrap();
+    let out = cleanup::retry_cleanup(&mut w.store, &w.tools.git).unwrap();
     assert_eq!(out.len(), 1, "{out:?}");
     assert_eq!(out[0].0, path.to_string_lossy());
     assert_eq!(out[0].1.verdict.as_deref(), Some("0 bytes freed"));

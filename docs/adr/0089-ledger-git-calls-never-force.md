@@ -11,7 +11,7 @@ variables, because a `GIT_DIR` set by a git hook wins over `-C`.
 
 ## Consequences
 
-- `land::delete_worktree` sets the worktree branch's upstream to the run
+- `cleanup::delete_worktree` sets the worktree branch's upstream to the run
   branch and deletes it with `git branch -d`. `branch -d` checks that the
   branch is merged into its upstream (else into the checked-out branch), so
   git itself verifies the work is on the run branch.

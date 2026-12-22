@@ -276,7 +276,7 @@ pub(super) fn set_check_cmd(
         let t = tasks::resolve(tx, &r.run_id, task)?;
         let t = tasks::set_check(tx, &t, command, change.reason)?;
         if let Some(secs) = change.timeout {
-            finish::land::set_check_timeout(
+            finish::check::set_check_timeout(
                 &evidence_root,
                 &t.task_id,
                 std::time::Duration::from_secs(secs),
@@ -530,7 +530,7 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
     let t = add_with_ticket(store, &run, &new)?;
     follow_queued_persona(ctx, store, &t);
     if let Some(secs) = check_timeout {
-        finish::land::set_check_timeout(
+        finish::check::set_check_timeout(
             &tools(ctx).evidence_root,
             &t.task_id,
             std::time::Duration::from_secs(secs),
@@ -971,7 +971,7 @@ mod tests {
             default_check: None,
             part: finish::group::Part::Alone,
         };
-        let check = finish::land::check(&cx, StepName::Check).unwrap();
+        let check = finish::check::check(&cx, StepName::Check).unwrap();
         let land = finish::land::land(store, &cx).unwrap();
         (check, land)
     }

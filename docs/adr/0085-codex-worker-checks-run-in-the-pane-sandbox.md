@@ -2,7 +2,7 @@
 
 `horch ledger finish` runs outside a Codex worker's sandbox, and the check
 runs code the worker wrote. So for a Codex worker, `finish::CodexSandbox`
-and `land::check_process` run the check `command` in a shell inside the
+and `check::check_process` run the check `command` in a shell inside the
 `codex sandbox` of its pane, writable only in the worktree and the state
 dir, not with the operator's full rights (#181). A check that writes
 outside fails, and the file is never made. The same check of a Claude

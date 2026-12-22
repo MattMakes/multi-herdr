@@ -18,7 +18,7 @@ of the repository comes between the fast-forward and the push.
   live holder.
 - When the check runs under the lock, `rebase_and_check` refreshes the lock
   first. Its age starts again, so a waiter does not take it for stale.
-- `land::require_clean` judges committed work only: a step judges commits,
+- `check::require_clean` judges committed work only: a step judges commits,
   never a half-saved tree. In the shared checkout only tracked files count.
   Its untracked files are the operator's or other workers', not the task's.
 - `land::rebase` rebases on the target, and a conflict aborts the rebase.
@@ -31,7 +31,7 @@ of the repository comes between the fast-forward and the push.
   no longer this worker's keeps its branch as it is: another worker can use
   the worktree now.
 - The check runs in its own process group, so a terminal's signal does not
-  reach it. `land::signals` makes SIGINT, SIGTERM and SIGHUP to horch kill
+  reach it. `check::signals` makes SIGINT, SIGTERM and SIGHUP to horch kill
   the check's group too. Without this the check ran on with no deadline.
   `CheckGroup` also kills the group on drop, so no check outlives its finish.
 - `finish::create_worktree` names a task branch `<run-branch>-T<seq>-<slug>`,

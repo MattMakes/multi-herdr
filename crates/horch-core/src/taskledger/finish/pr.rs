@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use super::group::Part;
 use super::prnote::{self, PrNote, PrText};
-use super::{land, worktree_of, Ctx, Outcome};
+use super::{land, locks, worktree_of, Ctx, Outcome};
 use crate::taskledger::model::{Actor, EventKind};
 use crate::taskledger::runs;
 use crate::taskledger::store::Store;
@@ -386,7 +386,7 @@ pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
     if sections.is_empty() {
         return without_section(store, cx, &heads, &short);
     }
-    let _lock = land::land_lock(cx)?;
+    let _lock = locks::land_lock(cx)?;
     let (n, view) = sync_pr_body(store, cx, &branches, &sections)?;
     verdict(&heads, &view.head, &n, &short, &HeadWait::GITHUB)
 }

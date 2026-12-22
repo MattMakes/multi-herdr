@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::finish::{self, land};
+use horch_core::taskledger::finish::{self, cleanup};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::import;
 use horch_core::taskledger::model::{Actor, FindingStatus, SkillStepReport, WorktreeStatus};
@@ -201,7 +201,7 @@ pub(super) fn dismiss_cmd(
         };
         let w = finish::worktree(store.conn(), wt)?;
         let git = Git::new(&ctx.bins.harness.git);
-        let o = land::remove(store, &git, &w, &w.base, None)?;
+        let o = cleanup::remove(store, &git, &w, &w.base, None)?;
         if !o.status.is_through() {
             bail!("{}", o.note);
         }

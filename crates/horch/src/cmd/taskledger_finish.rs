@@ -4,7 +4,7 @@ use std::process::{Command, ExitCode, Stdio};
 use anyhow::{bail, Context, Result};
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::finish::{self, detach, land, prnote};
+use horch_core::taskledger::finish::{self, check, detach, prnote};
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::runs;
 use horch_core::taskledger::stop;
@@ -140,7 +140,7 @@ fn start_detached(
     let task = workers::get(store.conn(), wid)?
         .task_id
         .context("this worker holds no task")?;
-    let check = land::check_timeout(&tools(ctx).evidence_root, &task);
+    let check = check::check_timeout(&tools(ctx).evidence_root, &task);
     workers::set_wait(
         store.conn(),
         wid,
