@@ -52,6 +52,7 @@ open first.
 | `procid` | process identity: a pid with its start time, and the signal to that exact process | `crates/horch-core/src/procid.rs` |
 | `exeid` | which binary a long-lived horch process runs, so a stale watchdog or collector is noticed after an install | `crates/horch-core/src/exeid.rs` |
 | `heartbeat` | the liveness of background jobs (the compaction job) | `crates/horch-core/src/heartbeat.rs` |
+| `hosttools` | the host tools that a teammate or a project needs (Xcode, Blender, Godot, Rust, git-lfs, Docker, Node, Antigravity): `HostTools::report` gives the notes and warnings of `horch doctor` | `crates/horch-core/src/hosttools.rs` |
 | `sweep` | the removal of stale state whose owner is gone (records, spools, sockets, registries, mail, bundles, codex homes, temp files), run by `fleet`, `spawn` and `doctor --clean` | `crates/horch-core/src/sweep.rs` |
 | `runtime` | the process boundary: `RuntimeContext`, backend resolution (`herdr` vs `hc`), paths, binary overrides (`HORCH_*_BIN`), fault points | `crates/horch-core/src/runtime/context.rs`, `crates/horch-core/src/runtime/backend.rs`, `crates/horch-core/src/runtime/paths.rs`, `crates/horch-core/src/runtime/bins.rs` |
 | `roster` | `teammates/` files: parsing, layering, `--check` rules, effort and permission mapping | `crates/horch-core/src/roster/repository.rs`, `crates/horch-core/src/roster/validation.rs` |
