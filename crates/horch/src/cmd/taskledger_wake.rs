@@ -649,14 +649,26 @@ fn held_wake(conn: &Connection, task: &tasks::Task) -> Option<Wake> {
     }
     let ends = tasks::attempt_ends(conn, task).unwrap_or_default();
     let question = format!(
-        "QUESTION: {t} is held: {held} ({}). Ask the operator: requeue it (horch ledger requeue {t} \"<reason>\"), change the ticket, or cancel it (horch ledger cancel {t} \"<reason>\"). Spawn no replacement.",
+        "QUESTION: {t} is held: {held} ({}). Decide: send the evidence to a researcher (horch ledger add --file <ticket> --primary researcher), change the ticket and refresh it (horch ledger refresh {t}), {}or cancel it (horch ledger cancel {t} \"<reason>\"). After a change, the last step is horch ledger requeue {t} \"<reason>\". Spawn no replacement.",
         ends.join("; "),
+        fallback_choice(task).unwrap_or_default(),
         t = task.short()
     );
     Some(
         Wake::new(OutboxEvent::Held, task.task_id.clone(), tagged(&question))
             .on_board(watchdog::held_state(task)),
     )
+}
+
+fn fallback_choice(task: &tasks::Task) -> Option<String> {
+    let fallback = task.fallback_persona.as_deref()?;
+    let in_use = task.claimable_by.as_deref() == Some(fallback);
+    (!in_use).then(|| {
+        format!(
+            "move it to its fallback {fallback} (horch ledger fallback {} \"<reason>\"), ",
+            task.short()
+        )
+    })
 }
 
 pub fn after_reap(
@@ -1406,5 +1418,53 @@ mod trf_21_tests {
             .unwrap();
         let attempt = tasks::get(store.conn(), &t.task_id).unwrap();
         assert!(held_wake(store.conn(), &attempt).is_some());
+    }
+
+    fn held_text(store: &Store, task: &tasks::Task) -> String {
+        store
+            .conn()
+            .execute(
+                "UPDATE tasks SET held_reason = '3 attempts failed' WHERE task_id = ?1",
+                [&task.task_id],
+            )
+            .unwrap();
+        let held = tasks::get(store.conn(), &task.task_id).unwrap();
+        held_wake(store.conn(), &held).unwrap().text
+    }
+
+    #[test]
+    fn a_held_question_offers_research_a_new_ticket_and_cancel_then_names_requeue() {
+        let (_dir, _ctx, mut store, run) = world();
+        let t = add(&mut store, &run, "a", &[]);
+        assert_eq!(
+            held_text(&store, &t),
+            "[horch] QUESTION: T-1 is held: 3 attempts failed (). Decide: \
+             send the evidence to a researcher (horch ledger add --file <ticket> --primary researcher), \
+             change the ticket and refresh it (horch ledger refresh T-1), \
+             or cancel it (horch ledger cancel T-1 \"<reason>\"). \
+             After a change, the last step is horch ledger requeue T-1 \"<reason>\". \
+             Spawn no replacement."
+        );
+    }
+
+    #[test]
+    fn a_held_question_offers_the_fallback_only_while_it_is_not_in_use() {
+        let (_dir, _ctx, mut store, run) = world();
+        let mut new = NewTask::work("a", "a.md", "dev");
+        new.fallback = Some("opus".into());
+        let t = store
+            .immediate(|tx| tasks::add(tx, &run, &new, Actor::Orchestrator))
+            .unwrap();
+        let offer = "refresh it (horch ledger refresh T-1), \
+                     move it to its fallback opus (horch ledger fallback T-1 \"<reason>\"), \
+                     or cancel it";
+        let before = held_text(&store, &t);
+        assert!(before.contains(offer), "{before}");
+
+        let moved = store
+            .immediate(|tx| tasks::fallback(tx, &t, "2 stalls"))
+            .unwrap();
+        let after = held_text(&store, &moved);
+        assert!(!after.contains("fallback"), "{after}");
     }
 }
