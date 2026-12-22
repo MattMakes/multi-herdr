@@ -2727,18 +2727,58 @@ esac
         assert_eq!(wait("0"), Duration::ZERO);
     }
 
-    #[test]
-    fn a_worker_that_fails_to_start_is_a_launch_failure_without_its_task_text() {
+    fn world_whose_worker_fails_with(error: &str) -> World {
         let w = World::new(0.1, 0.1).with("HORCH_SPAWN_WAIT_MS", "10000");
         let errors = w.dir.path().join("data/startup-errors");
         let script = HERDR.replace(
             ": START",
             &format!(
-                "mkdir -p '{0}' && echo 'no claude: {SECRET}' > '{0}/pane-p2.txt'",
+                "mkdir -p '{0}' && echo '{error}' > '{0}/pane-p2.txt'",
                 errors.display()
             ),
         );
         w.herdr(&script);
+        w
+    }
+
+    fn failed_worker_reason(w: &World, run: &runs::Run) -> String {
+        w.store()
+            .conn()
+            .query_row(
+                "SELECT end_reason FROM workers WHERE run_id = ?1 AND status = 'launch_failed'",
+                [&run.run_id],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_failed_pane_split_stores_the_whole_error_chain_on_the_worker_row() {
+        let w = World::new(0.1, 0.1).with("HORCH_FAULT", "fail-pane-split");
+        let run = w.run(&["opus"]);
+        w.spawn(in_run("opus")).unwrap_err();
+        let id = w.records().remove(0).record_id;
+        assert_eq!(
+            failed_worker_reason(&w, &run),
+            format!("launch of {id} failed splitting a pane: HORCH_FAULT fail-pane-split")
+        );
+    }
+
+    #[test]
+    fn a_worker_that_fails_to_start_stores_only_its_own_error_on_the_worker_row() {
+        let w = world_whose_worker_fails_with("no claude");
+        let run = w.run(&["opus"]);
+        let error = w.spawn(in_run("opus")).unwrap_err();
+        assert_eq!(
+            format!("{error:#}"),
+            "worker opus-1 (pane p2) failed to start: no claude"
+        );
+        assert_eq!(failed_worker_reason(&w, &run), "no claude");
+    }
+
+    #[test]
+    fn a_worker_that_fails_to_start_is_a_launch_failure_without_its_task_text() {
+        let w = world_whose_worker_fails_with(&format!("no claude: {SECRET}"));
         let ctx = w.ctx();
         let mut attempt = Attempt::start(&ctx, &args(Some("opus")), false, Instant::now());
         attempt.as_mut().unwrap().task_text = SECRET.into();
