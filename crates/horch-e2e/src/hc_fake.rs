@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -217,6 +218,8 @@ pub fn load() -> Value {
 }
 
 pub fn save_in(dir: &Path, state: &Value) {
+    let mut state = state.clone();
+    settle_trees(&mut state);
     let path = state_file_in(dir);
     let tmp = dir.join(format!(".fake-hc.json.tmp.{}", std::process::id()));
     if std::fs::write(&tmp, state.to_string()).is_ok() {
@@ -321,6 +324,305 @@ pub fn public_terminal(t: &Value) -> Value {
         "status_ms": t["status_ms"],
         "turn": t["turn"],
     })
+}
+
+const APP_TAKES_DOCUMENT: Duration = Duration::from_millis(600);
+const WINDOW: (f64, f64) = (123.0, 38.0);
+const DIVIDER: (f64, f64) = (1.5, 3.0);
+const NOT_SHOWN: (u64, u64) = (120, 40);
+
+fn now_ms() -> u64 {
+    let since_epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX)
+}
+
+pub fn note_app_edit(state: &mut Value, action: &str) {
+    let Some(written) = state["doc_set_ms"].as_u64() else {
+        return;
+    };
+    let waited = now_ms().saturating_sub(written);
+    if Duration::from_millis(waited) < APP_TAKES_DOCUMENT {
+        push_to(
+            state,
+            "violations",
+            json!(format!("{action} came {waited} ms after a doc.set")),
+        );
+    }
+}
+
+fn push_to(state: &mut Value, key: &str, item: Value) {
+    if !state[key].is_array() {
+        state[key] = json!([]);
+    }
+    state[key].as_array_mut().unwrap().push(item);
+}
+
+fn weight(node: &Value) -> f64 {
+    node["size"]["weight"].as_f64().unwrap_or(1.0)
+}
+
+fn block(entry: &Value) -> Value {
+    json!({
+        "type": "block",
+        "id": entry["pane"],
+        "content": {"terminal": entry["terminal"]},
+    })
+}
+
+fn children_mut(node: &mut Value) -> &mut Vec<Value> {
+    node["children"].as_array_mut().expect("a container")
+}
+
+fn children(node: &Value) -> &[Value] {
+    node["children"].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn blocks(node: &Value) -> Vec<Value> {
+    if node["type"] == "block" {
+        return vec![json!({
+            "terminal": node["content"]["terminal"],
+            "pane": node["id"],
+        })];
+    }
+    children(node).iter().flat_map(blocks).collect()
+}
+
+pub fn split_block(node: &mut Value, pane: &str, direction: &str, added: &Value) -> bool {
+    let wanted = if direction == "down" { "column" } else { "row" };
+    let along = node["type"] == wanted;
+    let at = children(node)
+        .iter()
+        .position(|c| c["type"] == "block" && c["id"] == pane);
+    let Some(at) = at else {
+        return children_mut(node)
+            .iter_mut()
+            .filter(|c| c["type"] != "block")
+            .any(|c| split_block(c, pane, direction, added));
+    };
+    let siblings = children_mut(node);
+    let mut added = block(added);
+    if along {
+        let half = json!({"weight": weight(&siblings[at]) / 2.0});
+        siblings[at]["size"] = half.clone();
+        added["size"] = half;
+        siblings.insert(at + 1, added);
+    } else {
+        let mut first = siblings[at].take();
+        let mut container = json!({"type": wanted, "id": format!("s-{pane}-{direction}")});
+        if let Some(size) = first.as_object_mut().unwrap().remove("size") {
+            container["size"] = size;
+        }
+        first["size"] = json!({"weight": 0.5});
+        added["size"] = json!({"weight": 0.5});
+        container["children"] = json!([first, added]);
+        siblings[at] = container;
+    }
+    true
+}
+
+fn prune(node: &mut Value, live: &[Value]) {
+    let siblings = children_mut(node);
+    let mut at = 0;
+    while at < siblings.len() {
+        if siblings[at]["type"] != "block" {
+            prune(&mut siblings[at], live);
+        }
+        let gone = match siblings[at]["type"].as_str() {
+            Some("block") => !live.contains(&siblings[at]["content"]["terminal"]),
+            _ => children(&siblings[at]).is_empty(),
+        };
+        if gone {
+            let freed = weight(&siblings.remove(at));
+            if let Some(heir) = siblings.get_mut(at.saturating_sub(1)) {
+                heir["size"] = json!({"weight": weight(heir) + freed});
+            }
+            continue;
+        }
+        if siblings[at]["type"] != "block" && children(&siblings[at]).len() == 1 {
+            let size = siblings[at]["size"].take();
+            let mut only = children_mut(&mut siblings[at]).remove(0);
+            only.as_object_mut().unwrap().remove("size");
+            if !size.is_null() {
+                only["size"] = size;
+            }
+            siblings[at] = only;
+        }
+        at += 1;
+    }
+}
+
+fn settle_tree(tab: &mut Value) {
+    if !tab["root"].is_object() {
+        tab["root"] = json!({"type": "row", "id": tab["id"], "children": []});
+    }
+    let entries = tab["terminals"].as_array().cloned().unwrap_or_default();
+    let live: Vec<Value> = entries.iter().map(|e| e["terminal"].clone()).collect();
+    let root = &mut tab["root"];
+    prune(root, &live);
+    for entry in &entries {
+        let held = blocks(root);
+        if held.iter().any(|b| b["terminal"] == entry["terminal"]) {
+            continue;
+        }
+        match held.last().and_then(|b| b["pane"].as_str()) {
+            Some(last) => assert!(split_block(root, last, "right", entry)),
+            None => children_mut(root).push(block(entry)),
+        }
+    }
+}
+
+fn tabs_mut(state: &mut Value) -> impl Iterator<Item = &mut Value> {
+    state["spaces"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .flat_map(|sp| sp["tabs"].as_array_mut().into_iter().flatten())
+}
+
+pub fn layout_document(state: &Value) -> Value {
+    let spaces = state["spaces"].as_array().into_iter().flatten();
+    let spaces: Vec<Value> = spaces
+        .map(|sp| {
+            let tabs = sp["tabs"].as_array().into_iter().flatten();
+            let tabs: Vec<Value> = tabs
+                .map(|tb| json!({"id": tb["id"], "name": tb["name"], "root": tb["root"]}))
+                .collect();
+            json!({"id": sp["id"], "name": sp["name"], "folder": sp["folder"], "tabs": tabs})
+        })
+        .collect();
+    json!({"spaces": spaces})
+}
+
+fn settle_trees(state: &mut Value) {
+    tabs_mut(state).for_each(settle_tree);
+    let document = layout_document(state);
+    if state["document"] != document {
+        state["document"] = document;
+        state["doc_version"] = json!(state["doc_version"].as_u64().unwrap_or(0) + 1);
+    }
+}
+
+fn set_document(state: &mut Value, value: &Value) {
+    let before = layout_document(state);
+    push_to(state, "doc_sets", json!({"before": before, "after": value}));
+    state["doc_set_ms"] = json!(now_ms());
+    let spaces = value["spaces"].as_array().into_iter().flatten();
+    let written: Vec<&Value> = spaces
+        .flat_map(|sp| sp["tabs"].as_array().into_iter().flatten())
+        .collect();
+    for tab in tabs_mut(state) {
+        if let Some(new) = written.iter().find(|w| w["id"] == tab["id"]) {
+            tab["root"] = new["root"].clone();
+            tab["terminals"] = json!(blocks(&new["root"]));
+        }
+    }
+}
+
+pub fn cells(state: &Value, address: &str) -> (u64, u64) {
+    let shown = state["spaces"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|sp| sp["active"] == true)
+        .flat_map(|sp| sp["tabs"].as_array().into_iter().flatten())
+        .find(|tb| tb["active"] == true);
+    shown
+        .and_then(|tb| cells_in(&tb["root"], address, WINDOW))
+        .map_or(NOT_SHOWN, |(cols, rows)| (cols as u64, rows as u64))
+}
+
+fn cells_in(node: &Value, address: &str, room: (f64, f64)) -> Option<(f64, f64)> {
+    if node["type"] == "block" {
+        return (node["content"]["terminal"] == address).then_some(room);
+    }
+    let total: f64 = children(node).iter().map(weight).sum();
+    let dividers = children(node).len().saturating_sub(1) as f64;
+    children(node).iter().find_map(|child| {
+        let share = weight(child) / total;
+        let room = if node["type"] == "row" {
+            ((room.0 - dividers * DIVIDER.0) * share, room.1)
+        } else {
+            (room.0, (room.1 - dividers * DIVIDER.1) * share)
+        };
+        cells_in(child, address, room)
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoreDocuments {
+    Work,
+    ConflictFirst(usize),
+    HoldAnUnknownPaneType,
+}
+
+#[cfg(unix)]
+impl CoreDocuments {
+    pub fn serve(self, socket: &Path, state_dir: &Path) {
+        let _ = std::fs::remove_file(socket);
+        let listener = std::os::unix::net::UnixListener::bind(socket).expect("binding the core");
+        let dir = state_dir.to_path_buf();
+        std::thread::spawn(move || {
+            let mut writes = 0;
+            for stream in listener.incoming().flatten() {
+                let _ = self.answer(stream, &dir, &mut writes);
+            }
+        });
+    }
+
+    fn answer(
+        self,
+        stream: std::os::unix::net::UnixStream,
+        dir: &Path,
+        writes: &mut usize,
+    ) -> std::io::Result<()> {
+        use std::io::BufRead;
+        let mut line = String::new();
+        std::io::BufReader::new(stream.try_clone()?).read_line(&mut line)?;
+        let request: Value = serde_json::from_str(&line)?;
+        let _lock = StateLock::acquire_in(dir);
+        let mut state = load_in(dir);
+        let version = state["doc_version"].as_u64().unwrap_or(0);
+        let mut reply = json!({"jsonrpc": "2.0", "id": request["id"]});
+        match request["method"].as_str() {
+            Some("doc.get") => {
+                let mut value = layout_document(&state);
+                if self == Self::HoldAnUnknownPaneType {
+                    mark_blocks_unknown(&mut value);
+                }
+                reply["result"] = json!({"version": version, "value": value});
+            }
+            Some("doc.set") => {
+                *writes += 1;
+                let raced = matches!(self, Self::ConflictFirst(n) if *writes <= n);
+                if raced || request["params"]["version"] != version {
+                    reply["error"] = rpc_error("conflict");
+                } else {
+                    set_document(&mut state, &request["params"]["value"]);
+                    save_in(dir, &state);
+                    reply["result"] = json!({"version": load_in(dir)["doc_version"]});
+                }
+            }
+            _ => reply["error"] = rpc_error("unknown_method"),
+        }
+        writeln!(&stream, "{reply}")
+    }
+}
+
+fn rpc_error(kind: &str) -> Value {
+    json!({"code": -32000, "message": kind, "data": {"kind": kind}})
+}
+
+fn mark_blocks_unknown(node: &mut Value) {
+    if node["type"] == "block" {
+        node["type"] = json!("canvas");
+    }
+    match node {
+        Value::Array(items) => items.iter_mut().for_each(mark_blocks_unknown),
+        Value::Object(map) => map.values_mut().for_each(mark_blocks_unknown),
+        _ => {}
+    }
 }
 
 pub fn sync_spaces_with_terminals(state: &mut Value) {

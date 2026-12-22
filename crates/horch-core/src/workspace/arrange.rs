@@ -1,19 +1,21 @@
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 
 use crate::execution::TilingMode;
 use crate::fsx::{DirLock, DirLockGuard, FsxError};
 use crate::messaging::mailbox::Mailbox;
 use crate::runtime::process::spawn_detached;
 use crate::runtime::RuntimeContext;
+use crate::workspace::app_tree::{self, AppTab};
 use crate::workspace::balance;
+use crate::workspace::hc::{AppDocument, HcApp};
 use crate::workspace::host::PaneHost;
 use crate::workspace::layout::{self, Orchestrator};
 use crate::workspace::model::{Layout, LayoutPane, Pane};
-use crate::workspace::place::{self, Placement, TabPanes};
+use crate::workspace::place::{self, Placement, Split, WorkerTab};
 use crate::workspace::tile::{self, Fleet, FocusState, Op, Plan, TabShape, Worker};
 
 pub const TELEMETRY_WORKSPACE_LABEL: &str = "horch telemetry";
@@ -22,6 +24,9 @@ const MAX_BALANCE_OPS: usize = 24;
 
 const LOCK_WAIT: Duration = Duration::from_secs(20);
 const LOCK_STALE: Duration = Duration::from_secs(60 * 60);
+
+const APP_SHOWS_A_CHANGE: Duration = Duration::from_secs(2);
+const APP_POLL: Duration = Duration::from_millis(50);
 
 fn is_telemetry_space(herdr: &PaneHost, workspace_id: &str) -> bool {
     herdr.workspace_list().is_ok_and(|list| {
@@ -203,14 +208,138 @@ pub fn open_worker_pane(
     workspace_id: &str,
     cwd: &Path,
 ) -> Result<String> {
-    let tabs = worker_tabs(ctx, host, workspace_id)?;
-    match place::place(&tabs) {
-        Placement::Split { from, direction } => host.pane_split(&from, direction),
+    if let Some(app) = host.app() {
+        return open_worker_pane_in_app(ctx, host, app, workspace_id, cwd);
+    }
+    let tabs = worker_tabs(ctx, host, workspace_id, place::split_columns_first)?;
+    open_at(host, workspace_id, cwd, place::place(&tabs))
+}
+
+fn open_at(host: &PaneHost, workspace_id: &str, cwd: &Path, at: Placement) -> Result<String> {
+    match at {
+        Placement::Split(Split { from, direction }) => host.pane_split(&from, direction),
         Placement::NewTab { label } => host.tab_new(workspace_id, &label, &cwd.to_string_lossy()),
     }
 }
 
-fn worker_tabs(ctx: &RuntimeContext, host: &PaneHost, workspace_id: &str) -> Result<Vec<TabPanes>> {
+fn open_worker_pane_in_app(
+    ctx: &RuntimeContext,
+    host: &PaneHost,
+    app: &HcApp,
+    workspace_id: &str,
+    cwd: &Path,
+) -> Result<String> {
+    let fleet = AppFleet::of(ctx, app, workspace_id);
+    let turn = app_turn(ctx);
+    let before = turn.as_ref().map_err(|e| anyhow!("{e:#}"));
+    let before = before.and_then(|_| fleet.settled_tabs(None));
+    let tabs = match &before {
+        Ok(tabs) => tabs.iter().map(room_in).collect(),
+        Err(_) => worker_tabs(ctx, host, workspace_id, place::split_rows_first)?,
+    };
+    let pane = open_at(host, workspace_id, cwd, place::place(&tabs))?;
+    let after = app
+        .mark_worker(&pane)
+        .and(before)
+        .and_then(|_| fleet.settled_tabs(Some(&pane)));
+    if let Err(e) = after {
+        eprintln!("horch: could not check the layout of the worker tabs ({e:#}); carrying on");
+    }
+    Ok(pane)
+}
+
+fn app_turn(ctx: &RuntimeContext) -> Result<DirLockGuard> {
+    DirLock::acquire(
+        &ctx.paths.default_state_root,
+        "app-layout",
+        LOCK_STALE,
+        LOCK_WAIT,
+    )
+    .context("waiting for another horch that arranges the Herdr app")
+}
+
+fn room_in(tab: &AppTab) -> WorkerTab {
+    let next = match &tab.grid {
+        Some(grid) => grid.next_split(),
+        None => {
+            let mut workers = tab.terminals.clone();
+            workers.sort_by_key(|address| place::creation_order(address));
+            place::split_rows_first(&workers)
+        }
+    };
+    WorkerTab {
+        label: tab.label.clone(),
+        next,
+    }
+}
+
+struct AppFleet<'a> {
+    app: &'a HcApp,
+    workspace_id: &'a str,
+    roles: HashMap<String, String>,
+}
+
+impl<'a> AppFleet<'a> {
+    fn of(ctx: &RuntimeContext, app: &'a HcApp, workspace_id: &'a str) -> Self {
+        Self {
+            app,
+            workspace_id,
+            roles: roles(ctx, workspace_id),
+        }
+    }
+
+    fn settled_tabs(&self, newcomer: Option<&str>) -> Result<Vec<AppTab>> {
+        if !self.app.window_open() {
+            bail!("the window of the Herdr app is closed");
+        }
+        let until = Instant::now() + APP_SHOWS_A_CHANGE;
+        loop {
+            let document = self.app.layout_document()?;
+            let tabs = self.worker_tabs(&document)?;
+            let live = self.app.live_terminals(self.workspace_id)?;
+            let shown = |pane: &str| tabs.iter().any(|t| t.terminals.iter().any(|p| p == pane));
+            if newcomer.is_none_or(shown)
+                && tabs
+                    .iter()
+                    .flat_map(|t| &t.terminals)
+                    .all(|p| live.contains(p))
+            {
+                return Ok(tabs);
+            }
+            if Instant::now() >= until {
+                bail!(
+                    "the Herdr app did not show the change within {} s",
+                    APP_SHOWS_A_CHANGE.as_secs()
+                );
+            }
+            std::thread::sleep(APP_POLL);
+        }
+    }
+
+    fn worker_tabs(&self, document: &AppDocument) -> Result<Vec<AppTab>> {
+        let tabs = app_tree::tabs(&document.value, self.workspace_id).with_context(|| {
+            format!(
+                "the layout document of the Herdr app does not describe the tabs of {}",
+                self.workspace_id
+            )
+        })?;
+        let orchestrator = registered_orchestrator(&self.roles);
+        let is_worker_tab = |tab: &AppTab| {
+            tile::is_worker_tab_label(&tab.label)
+                && orchestrator
+                    .as_ref()
+                    .is_none_or(|o| !tab.terminals.contains(o))
+        };
+        Ok(tabs.into_iter().filter(is_worker_tab).collect())
+    }
+}
+
+fn worker_tabs(
+    ctx: &RuntimeContext,
+    host: &PaneHost,
+    workspace_id: &str,
+    next_split: fn(&[String]) -> Option<Split>,
+) -> Result<Vec<WorkerTab>> {
     let mut panes = host.pane_list(workspace_id)?;
     panes.sort_by_key(|p| place::creation_order(&p.pane_id));
     let orchestrator = registered_orchestrator(&roles(ctx, workspace_id));
@@ -225,7 +354,10 @@ fn worker_tabs(ctx: &RuntimeContext, host: &PaneHost, workspace_id: &str) -> Res
                 .map(|p| p.pane_id.clone())
                 .collect();
             let is_worker_tab = orchestrator.as_ref().is_none_or(|o| !workers.contains(o));
-            is_worker_tab.then_some(TabPanes { label, workers })
+            is_worker_tab.then(|| WorkerTab {
+                label,
+                next: next_split(&workers),
+            })
         })
         .collect())
 }

@@ -1,45 +1,68 @@
 use crate::workspace::model::Direction;
-use crate::workspace::tile::{self, CAPACITY};
+use crate::workspace::tile::{self, CAPACITY, COLUMNS};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TabPanes {
+pub(crate) struct WorkerTab {
     pub label: String,
-    pub workers: Vec<String>,
+    pub next: Option<Split>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Split {
+    pub from: String,
+    pub direction: Direction,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Placement {
-    Split { from: String, direction: Direction },
+    Split(Split),
     NewTab { label: String },
 }
 
-pub(crate) fn place(worker_tabs: &[TabPanes]) -> Placement {
+pub(crate) fn place(worker_tabs: &[WorkerTab]) -> Placement {
     worker_tabs
         .iter()
-        .filter(|tab| tab.workers.len() < CAPACITY)
-        .find_map(|tab| split_for_next(&tab.workers))
-        .unwrap_or_else(|| Placement::NewTab {
-            label: first_free_label(worker_tabs),
-        })
+        .find_map(|tab| tab.next.clone())
+        .map_or_else(
+            || Placement::NewTab {
+                label: first_free_label(worker_tabs),
+            },
+            Placement::Split,
+        )
 }
 
-fn split_for_next(workers: &[String]) -> Option<Placement> {
+fn first_free_label(worker_tabs: &[WorkerTab]) -> String {
+    (1..)
+        .map(tile::worker_tab_label)
+        .find(|label| worker_tabs.iter().all(|tab| tab.label != *label))
+        .expect("a finite list of tabs leaves a number free")
+}
+
+pub(crate) fn split_columns_first(workers: &[String]) -> Option<Split> {
+    if workers.len() >= CAPACITY {
+        return None;
+    }
     let (from, direction) = match workers {
         [] => return None,
         [only] => (only, Direction::Down),
         [.., same_row_one_column_left, _] => (same_row_one_column_left, Direction::Right),
     };
-    Some(Placement::Split {
+    Some(Split {
         from: from.clone(),
         direction,
     })
 }
 
-fn first_free_label(worker_tabs: &[TabPanes]) -> String {
-    (1..)
-        .map(tile::worker_tab_label)
-        .find(|label| worker_tabs.iter().all(|tab| tab.label != *label))
-        .expect("a finite list of tabs leaves a number free")
+pub(crate) fn split_rows_first(workers: &[String]) -> Option<Split> {
+    let (from, direction) = match workers.len() {
+        n if n >= CAPACITY => return None,
+        n if n >= COLUMNS => (&workers[n - COLUMNS], Direction::Down),
+        _ => (workers.last()?, Direction::Right),
+    };
+    Some(Split {
+        from: from.clone(),
+        direction,
+    })
 }
 
 pub(crate) fn creation_order(address: &str) -> u64 {
@@ -53,17 +76,17 @@ pub(crate) fn creation_order(address: &str) -> u64 {
 mod tests {
     use super::*;
 
-    fn tab(label: &str, workers: &[&str]) -> TabPanes {
-        TabPanes {
-            label: label.to_string(),
-            workers: workers.iter().map(|s| (*s).to_string()).collect(),
+    fn split(from: &str, direction: Direction) -> Split {
+        Split {
+            from: from.into(),
+            direction,
         }
     }
 
-    fn split(from: &str, direction: Direction) -> Placement {
-        Placement::Split {
-            from: from.into(),
-            direction,
+    fn tab(label: &str, next: Option<Split>) -> WorkerTab {
+        WorkerTab {
+            label: label.to_string(),
+            next,
         }
     }
 
@@ -73,7 +96,11 @@ mod tests {
         }
     }
 
-    const SIX: [&str; 6] = ["t2", "t3", "t4", "t5", "t6", "t7"];
+    fn six() -> Vec<String> {
+        ["t2", "t3", "t4", "t5", "t6", "t7"]
+            .map(String::from)
+            .into()
+    }
 
     #[test]
     fn hcb_09_the_first_worker_opens_a_tab_named_workers_1() {
@@ -81,37 +108,51 @@ mod tests {
     }
 
     #[test]
-    fn hcb_09_a_tab_fills_a_column_before_it_opens_the_next() {
+    fn hcb_09_on_herdr_a_tab_fills_a_column_before_it_opens_the_next() {
         let expected = [
-            split("t2", Direction::Down),
-            split("t2", Direction::Right),
-            split("t3", Direction::Right),
-            split("t4", Direction::Right),
-            split("t5", Direction::Right),
+            None,
+            Some(split("t2", Direction::Down)),
+            Some(split("t2", Direction::Right)),
+            Some(split("t3", Direction::Right)),
+            Some(split("t4", Direction::Right)),
+            Some(split("t5", Direction::Right)),
+            None,
         ];
-        for (n, expected) in (1..).zip(expected) {
-            assert_eq!(place(&[tab("workers 1", &SIX[..n])]), expected, "{n}");
+        for (n, expected) in expected.into_iter().enumerate() {
+            assert_eq!(split_columns_first(&six()[..n]), expected, "{n}");
         }
     }
 
     #[test]
-    fn hcb_09_the_seventh_worker_opens_a_tab_named_workers_2() {
-        assert_eq!(place(&[tab("workers 1", &SIX)]), new_tab("workers 2"));
+    fn hcb_16_without_the_layout_document_a_tab_opens_3_columns_and_then_a_second_row() {
+        let expected = [
+            None,
+            Some(split("t2", Direction::Right)),
+            Some(split("t3", Direction::Right)),
+            Some(split("t2", Direction::Down)),
+            Some(split("t3", Direction::Down)),
+            Some(split("t4", Direction::Down)),
+            None,
+        ];
+        for (n, expected) in expected.into_iter().enumerate() {
+            assert_eq!(split_rows_first(&six()[..n]), expected, "{n}");
+        }
     }
 
     #[test]
     fn hcb_09_a_worker_joins_the_first_tab_with_room() {
         let tabs = [
-            tab("workers 1", &SIX),
-            tab("workers 2", &["t8"]),
-            tab("workers 3", &["t9"]),
+            tab("workers 1", None),
+            tab("workers 2", Some(split("t8", Direction::Down))),
+            tab("workers 3", Some(split("t9", Direction::Down))),
         ];
-        assert_eq!(place(&tabs), split("t8", Direction::Down));
+        assert_eq!(place(&tabs), Placement::Split(split("t8", Direction::Down)));
     }
 
     #[test]
     fn hcb_09_a_new_tab_takes_the_lowest_free_number() {
-        assert_eq!(place(&[tab("workers 2", &SIX)]), new_tab("workers 1"));
+        assert_eq!(place(&[tab("workers 1", None)]), new_tab("workers 2"));
+        assert_eq!(place(&[tab("workers 2", None)]), new_tab("workers 1"));
     }
 
     #[test]

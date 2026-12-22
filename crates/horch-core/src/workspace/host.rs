@@ -165,6 +165,13 @@ impl PaneHost {
         }
     }
 
+    pub(crate) fn app(&self) -> Option<&HcApp> {
+        match &self.inner {
+            Inner::Herdr(_) => None,
+            Inner::Hc(h) => Some(h),
+        }
+    }
+
     pub fn with_timeout(mut self, t: Duration) -> Self {
         self.inner = match self.inner {
             Inner::Herdr(h) => Inner::Herdr(h.with_timeout(t)),

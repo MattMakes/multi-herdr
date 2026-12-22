@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 use horch_e2e::hc_fake::{
     create_terminal, detach_into_own_group, exec_in_terminal, find_terminal, flush_kills, load,
-    log_call, mint_pane_id, mint_space_id, mint_tab_id, remove_terminal_pid, save, state_dir,
-    sync_spaces_with_terminals, window_closed_in, NewTerminal, StateLock,
+    log_call, mint_pane_id, mint_space_id, mint_tab_id, note_app_edit, remove_terminal_pid, save,
+    split_block, state_dir, sync_spaces_with_terminals, window_closed_in, NewTerminal, StateLock,
 };
 use horch_e2e::{say, scenario_has};
 use serde_json::{json, Map, Value};
@@ -229,6 +229,9 @@ fn cmd_do(action: &str, rest: &[&str]) -> i32 {
     };
     let mut state = load();
     sync_spaces_with_terminals(&mut state);
+    if matches!(action, "tab.new" | "pane.split") {
+        note_app_edit(&mut state, action);
+    }
 
     match action {
         "space.new" => {
@@ -456,10 +459,15 @@ fn cmd_do(action: &str, rest: &[&str]) -> i32 {
                 }
                 for tb in sp["tabs"].as_array_mut().into_iter().flatten() {
                     if tb["id"].as_str() == Some(tb_id.as_str()) {
-                        tb["terminals"]
-                            .as_array_mut()
-                            .unwrap()
-                            .push(json!({"terminal": addr, "pane": pane_id}));
+                        let entry = json!({"terminal": addr, "pane": pane_id});
+                        let direction = payload.get("direction").and_then(Value::as_str);
+                        split_block(
+                            &mut tb["root"],
+                            from_pane,
+                            direction.unwrap_or("right"),
+                            &entry,
+                        );
+                        tb["terminals"].as_array_mut().unwrap().push(entry);
                     }
                 }
             }

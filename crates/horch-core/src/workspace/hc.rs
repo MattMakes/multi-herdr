@@ -819,6 +819,103 @@ impl HcApp {
     }
 }
 
+const LAYOUT_DOCUMENT: &str = "herdr-app";
+const WORKER_LABEL: &str = "horch.worker=1";
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct AppDocument {
+    pub version: u64,
+    pub value: serde_json::Value,
+}
+
+impl HcApp {
+    pub(crate) fn layout_document(&self) -> Result<AppDocument> {
+        let params = serde_json::json!({"name": LAYOUT_DOCUMENT});
+        let document = self.call_core("doc.get", &params)?;
+        serde_json::from_value(document).context("could not parse the layout document")
+    }
+
+    pub(crate) fn mark_worker(&self, address: &str) -> Result<()> {
+        self.hc_output(&["label", address, WORKER_LABEL])?;
+        Ok(())
+    }
+
+    pub(crate) fn live_terminals(&self, workspace_id: &str) -> Result<Vec<String>> {
+        let space = format!("herdr.space={workspace_id}");
+        let listed: LsResponse = self.hc_json(&["ls", "--json", "--label", &space])?;
+        Ok(listed
+            .terminals
+            .into_iter()
+            .map(|row| row.address)
+            .collect())
+    }
+
+    #[cfg(unix)]
+    fn call_core(&self, method: &str, params: &serde_json::Value) -> Result<serde_json::Value> {
+        use std::io::{BufRead, BufReader, Read, Write};
+
+        let failed = |kind: String, message: String| HcFailed {
+            command: method.to_string(),
+            kind,
+            message,
+        };
+        let request = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": method, "params": params,
+        });
+        let mut stream = std::os::unix::net::UnixStream::connect(&self.core_socket)
+            .with_context(|| format!("could not reach {}", self.core_socket.display()))?;
+        stream.set_read_timeout(Some(CORE_ANSWERS))?;
+        stream.set_write_timeout(Some(CORE_ANSWERS))?;
+        stream.write_all(format!("{request}\n").as_bytes())?;
+        let mut line = String::new();
+        BufReader::new(stream.take(CORE_REPLY_CAP)).read_line(&mut line)?;
+        let reply: CoreReply = serde_json::from_str(&line)
+            .with_context(|| format!("could not parse the {method} reply of herdr-core"))?;
+        match (reply.result, reply.error) {
+            (Some(result), _) => Ok(result),
+            (None, Some(e)) => Err(failed(e.data.kind, e.message).into()),
+            (None, None) => Err(failed("unknown".into(), "an empty reply".into()).into()),
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn call_core(&self, _method: &str, _params: &serde_json::Value) -> Result<serde_json::Value> {
+        Err(Unsupported {
+            call: "layout_document",
+            backend: Backend::Hc,
+        }
+        .into())
+    }
+}
+
+#[cfg(unix)]
+const CORE_ANSWERS: Duration = Duration::from_secs(5);
+#[cfg(unix)]
+const CORE_REPLY_CAP: u64 = 4 * 1024 * 1024;
+
+#[cfg(unix)]
+#[derive(Debug, Deserialize)]
+struct CoreReply {
+    result: Option<serde_json::Value>,
+    error: Option<CoreError>,
+}
+
+#[cfg(unix)]
+#[derive(Debug, Deserialize)]
+struct CoreError {
+    #[serde(default)]
+    message: String,
+    #[serde(default)]
+    data: CoreErrorData,
+}
+
+#[cfg(unix)]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct CoreErrorData {
+    kind: String,
+}
+
 fn is_app_unavailable(err: &anyhow::Error) -> bool {
     err.downcast_ref::<HcFailed>()
         .is_some_and(|f| f.kind == "herdr_app")

@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use crate::workspace::balance::{ResizeDir, ResizeOp};
 use crate::workspace::model::{Direction, FocusDir, Layout, Rect};
 
-const COLUMNS: usize = 3;
-const ROWS: usize = 2;
+pub(crate) const COLUMNS: usize = 3;
+pub(crate) const ROWS: usize = 2;
 pub(crate) const CAPACITY: usize = COLUMNS * ROWS;
 
 pub(crate) const TOLERANCE: i64 = 1;
