@@ -966,3 +966,325 @@ mod trf_39_tests {
         assert_eq!(text.matches("STALE").count(), 1, "{text}");
     }
 }
+
+#[cfg(test)]
+mod board_tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::clock;
+    use crate::taskledger::model::{Actor, WorkerStatus};
+    use crate::taskledger::runs::{self, NewRun};
+    use crate::taskledger::tasks::NewTask;
+    use crate::taskledger::workers::NewWorker;
+    use crate::taskledger::Store;
+
+    fn board() -> (tempfile::TempDir, Store, Run) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let run = store
+            .immediate(|tx| {
+                let new = NewRun {
+                    slug: "r1".into(),
+                    ..Default::default()
+                };
+                let run = runs::create(tx, Path::new("/repo"), &new)?;
+                let task = NewTask::work("alpha", "tickets/alpha.md", "dev");
+                tasks::add(tx, &run, &task, Actor::Orchestrator)?;
+                let worker = NewWorker {
+                    run_id: run.run_id.clone(),
+                    persona: "dev".into(),
+                    role: Some("dev-1".into()),
+                    ..Default::default()
+                };
+                workers::insert(tx, &worker)?;
+                Ok(run)
+            })
+            .unwrap();
+        (dir, store, run)
+    }
+
+    fn sql(store: &Store, text: &str) {
+        store.conn().execute_batch(text).unwrap();
+    }
+
+    fn board_report() -> Report {
+        let (_dir, store, run) = board();
+        report(store.conn(), &run).unwrap()
+    }
+
+    fn line_with(report: &Report, needle: &str) -> String {
+        render(report)
+            .lines()
+            .find(|l| l.contains(needle))
+            .unwrap_or("no such line")
+            .to_string()
+    }
+
+    fn before_now(seconds: i64) -> String {
+        clock::stamp(clock::now() - chrono::Duration::seconds(seconds))
+    }
+
+    #[test]
+    fn a_live_worker_line_shows_ages_in_seconds_minutes_and_hours() {
+        let mut r = board_report();
+        r.workers[0].progress_age_s = Some(7);
+        for (age, shown) in [
+            (None, "-"),
+            (Some(-5), "-5s"),
+            (Some(0), "0s"),
+            (Some(59), "59s"),
+            (Some(60), "1m"),
+            (Some(3599), "59m"),
+            (Some(3600), "1h0m"),
+            (Some(90_061), "25h1m"),
+        ] {
+            r.workers[0].checkin_age_s = age;
+            assert_eq!(
+                line_with(&r, "checkin"),
+                format!(
+                    "  dev-1                spawning  -     checkin {shown} ago, progress 7s ago"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_worker_with_a_live_status_is_on_the_board() {
+        let mut r = board_report();
+        let mut live = Vec::new();
+        for status in WorkerStatus::ALL {
+            r.workers[0].worker.status = status.to_string();
+            if render(&r).contains("Live workers:") {
+                live.push(status.as_str());
+            }
+        }
+        assert_eq!(live, ["spawning", "starting", "claiming", "working"]);
+        r.workers[0].worker.status = "working".into();
+        r.workers[0].worker.kind = "orchestrator".into();
+        assert!(!render(&r).contains("Live workers:"));
+    }
+
+    #[test]
+    fn unwatched_hides_stale_on_a_worker_line() {
+        let mut r = board_report();
+        let mut ends = Vec::new();
+        for (unwatched, stale) in [(false, false), (false, true), (true, false), (true, true)] {
+            r.workers[0].unwatched = unwatched;
+            r.workers[0].stale = stale;
+            let line = line_with(&r, "checkin");
+            ends.push(line.rsplit("ago").next().unwrap().to_string());
+        }
+        assert_eq!(ends, ["", "  STALE", "  UNWATCHED", "  UNWATCHED"]);
+    }
+
+    #[test]
+    fn each_wait_of_a_worker_has_a_line_above_the_worker() {
+        let mut r = board_report();
+        r.workers[0].task = Some("T-1".into());
+        r.workers[0].waiting = [("build", 5430), ("reviews", 150)]
+            .map(|(reason, started)| workers::Wait {
+                kind: "background".into(),
+                reason: reason.into(),
+                started_at: before_now(started),
+                deadline: "2999-01-01T00:00:00Z".into(),
+                task_ids: Vec::new(),
+            })
+            .to_vec();
+        let text = render(&r);
+        let live: Vec<&str> = text
+            .lines()
+            .skip_while(|l| *l != "Live workers:")
+            .take(4)
+            .collect();
+        assert_eq!(
+            live,
+            [
+                "Live workers:",
+                "  dev-1 waiting: build (1h30m ago; until 2999-01-01T00:00:00Z)",
+                "  dev-1 waiting: reviews (2m ago; until 2999-01-01T00:00:00Z)",
+                "  dev-1                spawning  T-1   checkin - ago, progress - ago",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_task_line_shows_its_wait_then_its_attempts_and_their_ends() {
+        let mut r = board_report();
+        r.tasks[0].worker = Some("dev-1".into());
+        r.tasks[0].waits = Some("waits on T-9".into());
+        r.tasks[0].task.attempts = 3;
+        let no_ends = line_with(&r, "alpha");
+        r.tasks[0].attempt_ends = vec!["dead".into(), "stopped".into()];
+        let with_ends = line_with(&r, "alpha");
+        r.tasks[0].task.attempts = 1;
+        let first_attempt = line_with(&r, "alpha");
+        let line = "T-1   queued    dev                dev-1                alpha  [waits on T-9]";
+        assert_eq!(no_ends, format!("{line}  [3 attempts]"));
+        assert_eq!(
+            with_ends,
+            format!("{line}  [3 attempts; ends: dead; stopped]")
+        );
+        assert_eq!(first_attempt, line);
+    }
+
+    #[test]
+    fn a_parked_line_rounds_its_age_down_to_1_unit() {
+        let mut r = board_report();
+        r.parked.count = 1;
+        for (age, shown) in [
+            (-5, "0s"),
+            (59, "59s"),
+            (60, "1m"),
+            (3599, "59m"),
+            (3600, "1h"),
+            (86_399, "23h"),
+            (86_400, "1d"),
+            (200_000, "2d"),
+        ] {
+            r.parked.measured_age_s = Some(age);
+            assert_eq!(
+                line_with(&r, "Parked worktrees:"),
+                format!("Parked worktrees: 1 (0 B, measured {shown} ago). Decide about them with horch worktree triage.")
+            );
+        }
+    }
+
+    #[test]
+    fn parked_adds_the_sizes_and_takes_the_oldest_measurement() {
+        let (dir, store, run) = board();
+        let now = "2026-01-02T00:00:00Z";
+        for (name, bytes, at) in [
+            ("a", "100", "'2026-01-01T23:00:00Z'"),
+            ("b", "-7", "'2026-01-01T22:00:00Z'"),
+            ("c", "30", "'2026-01-01T23:30:00Z'"),
+            ("d", "5", "NULL"),
+            ("e", "NULL", "'2025-01-01T00:00:00Z'"),
+        ] {
+            let path = dir.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            sql(&store, &format!(
+                "INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, status, origin, created_at, bytes, bytes_measured_at)
+                 VALUES ('{name}', '/repo', '{}', '{name}', 'main', 'landed', 'native', '2000-01-01T00:00:00Z', {bytes}, {at});
+                 INSERT INTO worktree_modes (worktree_id, run_id, name) VALUES ('{name}', '{}', '{name}');",
+                path.display(), run.run_id
+            ));
+        }
+        let parked = Parked::of(store.conn(), &run.run_id, now).unwrap();
+        assert_eq!(
+            parked,
+            Parked {
+                count: 5,
+                bytes: 130,
+                unmeasured: 2,
+                measured_age_s: Some(7200),
+            }
+        );
+    }
+
+    fn board_with_worktrees() -> (tempfile::TempDir, Store, Run) {
+        let (dir, store, run) = board();
+        sql(&store, &format!(
+            "INSERT INTO worktrees (worktree_id, task_id, repo_root, path, branch, base, status, origin, created_at, bytes_on_disk, reason)
+                SELECT 'second', task_id, '/repo', '/wt/second', 'fleet/b', 'main', 'unlanded', 'native', '2000-01-02T00:00:00Z', 42, 'conflict' FROM tasks;
+             INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, status, origin, created_at)
+                VALUES ('first', '/repo', '/wt/first', 'fleet/a', 'dev', 'open', 'native', '2000-01-01T00:00:00Z'),
+                       ('gone', '/repo', '/wt/gone', 'fleet/c', 'main', 'cleaned', 'native', '2000-01-03T00:00:00Z'),
+                       ('foreign', '/repo', '/wt/foreign', 'fleet/d', 'main', 'open', 'native', '2000-01-04T00:00:00Z');
+             INSERT INTO worktree_modes (worktree_id, run_id, name, scratch)
+                VALUES ('first', '{run}', 'first', 1), ('gone', '{run}', 'gone', 0);",
+            run = run.run_id
+        ));
+        (dir, store, run)
+    }
+
+    #[test]
+    fn worktrees_read_every_column_of_the_run_in_creation_order() {
+        let (_dir, store, run) = board_with_worktrees();
+        let r = report(store.conn(), &run).unwrap();
+        let rows: Vec<String> = r
+            .worktrees
+            .iter()
+            .map(|w| serde_json::to_string(w).unwrap())
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                r#"{"worktree_id":"first","task":null,"path":"/wt/first","branch":"fleet/a","base":"dev","scratch":true,"status":"open","bytes_on_disk":null,"reason":null}"#,
+                r#"{"worktree_id":"second","task":"T-1","path":"/wt/second","branch":"fleet/b","base":"main","scratch":false,"status":"unlanded","bytes_on_disk":42,"reason":"conflict"}"#,
+                r#"{"worktree_id":"gone","task":null,"path":"/wt/gone","branch":"fleet/c","base":"main","scratch":false,"status":"cleaned","bytes_on_disk":null,"reason":null}"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn the_board_lists_each_worktree_that_is_not_settled() {
+        let (_dir, store, run) = board_with_worktrees();
+        let text = render(&report(store.conn(), &run).unwrap());
+        let listed: Vec<&str> = text.lines().skip_while(|l| *l != "Worktrees:").collect();
+        assert_eq!(
+            listed,
+            [
+                "Worktrees:",
+                "  -     open           /wt/first (base dev) [scratch]",
+                "  T-1   unlanded       /wt/second (base main) (conflict)",
+                "Unsettled: T-1 (queued).",
+                "1 tasks: 0 done, 0 running, 0 landing, 1 queued, 0 cancelled. Not complete.",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_working_worker_is_unwatched_after_2_missed_checks() {
+        let (_dir, store, run) = board();
+        let limit = 2 * run.check_every_s;
+        let unwatched = |claimed: i64, checked: Option<i64>| {
+            sql(
+                &store,
+                &format!(
+                    "UPDATE workers SET status = 'working', claimed_at = '{}'; DELETE FROM checks;",
+                    before_now(claimed)
+                ),
+            );
+            if let Some(age) = checked {
+                sql(&store, &format!(
+                    "INSERT INTO checks (worker_id, at, verdict, round) SELECT worker_id, '{}', 'progress', 1 FROM workers;",
+                    before_now(age)
+                ));
+            }
+            report(store.conn(), &run).unwrap().workers[0].unwatched
+        };
+        assert_eq!(
+            [
+                unwatched(limit - 30, None),
+                unwatched(limit + 30, None),
+                unwatched(limit + 30, Some(5)),
+                unwatched(5, Some(limit + 30)),
+            ],
+            [false, true, false, true]
+        );
+    }
+
+    #[test]
+    fn a_worker_line_has_the_age_of_the_last_checkin_and_of_the_last_progress() {
+        let (_dir, store, run) = board();
+        sql(
+            &store,
+            &format!(
+                "UPDATE workers SET last_checkin_at = '{}', last_progress_at = '{}';",
+                before_now(100),
+                before_now(2000)
+            ),
+        );
+        let r = report(store.conn(), &run).unwrap();
+        let (checkin, progress) = (r.workers[0].checkin_age_s, r.workers[0].progress_age_s);
+        assert!(
+            checkin.is_some_and(|age| (100..200).contains(&age)),
+            "{checkin:?}"
+        );
+        assert!(
+            progress.is_some_and(|age| (2000..2100).contains(&age)),
+            "{progress:?}"
+        );
+    }
+}
