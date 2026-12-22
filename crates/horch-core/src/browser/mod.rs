@@ -253,11 +253,12 @@ impl BrowserRuntime for OsRuntime {
     }
 
     fn spawn(&self, spec: &LaunchSpec) -> std::io::Result<Box<dyn ChromeProcess>> {
-        Ok(Box::new(OsProcess(spawn_logged(spec)?)))
+        let chrome = process::spawn_detached(&mut logged_command(spec)?)?;
+        Ok(Box::new(OsProcess(chrome)))
     }
 
     fn spawn_supervisor(&self, spec: &LaunchSpec) -> std::io::Result<u32> {
-        Ok(spawn_logged(spec)?.id())
+        process::spawn_unattended(&mut logged_command(spec)?)
     }
 
     fn signal(&self, process: Process, how: Stop) -> bool {
@@ -300,7 +301,7 @@ impl BrowserRuntime for OsRuntime {
     }
 }
 
-fn spawn_logged(spec: &LaunchSpec) -> std::io::Result<Child> {
+fn logged_command(spec: &LaunchSpec) -> std::io::Result<Command> {
     let log = std::fs::File::create(&spec.log)?;
     let mut command = Command::new(&spec.bin);
     command
@@ -308,7 +309,7 @@ fn spawn_logged(spec: &LaunchSpec) -> std::io::Result<Child> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);
-    process::spawn_detached(&mut command)
+    Ok(command)
 }
 
 struct OsProcess(Child);
@@ -326,5 +327,27 @@ impl ChromeProcess for OsProcess {
     fn kill(&mut self) {
         process::kill_group(&mut self.0);
         let _ = self.0.wait();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_supervisor_that_ends_at_once_leaves_no_defunct_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = LaunchSpec {
+            bin: "/bin/sh".into(),
+            args: vec!["-c".into(), "exit 0".into()],
+            log: dir.path().join("supervisor.log"),
+        };
+        let pid = OsRuntime.spawn_supervisor(&spec).unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while crate::fsx::pid_alive(pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!crate::fsx::pid_alive(pid), "supervisor {pid} is defunct");
     }
 }
