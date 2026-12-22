@@ -608,7 +608,6 @@ fn recorded_agent(ctx: &RuntimeContext, worker_id: &str) -> Option<Agent> {
 struct Procs<'a> {
     me: u32,
     parent: &'a dyn Fn(u32) -> Option<u32>,
-    parent_fallback: &'a dyn Fn(u32) -> Option<u32>,
     same: &'a dyn Fn(u32, u64) -> bool,
     same_fallback: &'a dyn Fn(u32, u64) -> bool,
 }
@@ -617,8 +616,7 @@ impl Procs<'static> {
     fn os() -> Self {
         Procs {
             me: std::process::id(),
-            parent: &parent_pid,
-            parent_fallback: &horch_core::procid::parent_sandboxed,
+            parent: &horch_core::procid::parent,
             same: &horch_core::procid::is_same,
             same_fallback: &horch_core::procid::is_same_sandboxed,
         }
@@ -643,43 +641,12 @@ fn runs_in(agent: Option<Agent>, procs: &Procs) -> bool {
         if pid == agent {
             return true;
         }
-        match (procs.parent)(pid).or_else(|| (procs.parent_fallback)(pid)) {
+        match (procs.parent)(pid) {
             Some(p) if p != pid && p > 0 => pid = p,
             _ => return false,
         }
     }
     false
-}
-
-#[cfg(target_os = "macos")]
-fn parent_pid(pid: u32) -> Option<u32> {
-    let os = horch_core::procid::os_pid(pid)?;
-    // SAFETY: `proc_bsdinfo` is plain data, and an all-zero value is valid.
-    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
-    // SAFETY: the buffer is a zeroed `proc_bsdinfo` of `size` bytes.
-    let n = unsafe {
-        libc::proc_pidinfo(
-            os,
-            libc::PROC_PIDTBSDINFO,
-            0,
-            (&mut info as *mut libc::proc_bsdinfo).cast(),
-            size,
-        )
-    };
-    (n == size).then_some(info.pbi_ppid)
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn parent_pid(pid: u32) -> Option<u32> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (_, rest) = stat.rsplit_once(')')?;
-    rest.split_whitespace().nth(1)?.parse().ok()
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
-fn parent_pid(_pid: u32) -> Option<u32> {
-    None
 }
 
 struct Seat {
@@ -1315,7 +1282,6 @@ mod tests {
             &Procs {
                 me,
                 parent: &parent,
-                parent_fallback: &|_| None,
                 same: &same,
                 same_fallback: &|_, _| false,
             },
@@ -1326,7 +1292,6 @@ mod tests {
         Procs {
             me: AGENT.pid,
             parent: &|_| None,
-            parent_fallback: &|_| None,
             same: &|_, _| true,
             same_fallback: &|_, _| false,
         }
@@ -1336,7 +1301,6 @@ mod tests {
         Procs {
             me: 91,
             parent: &|pid| (pid == 91).then_some(90),
-            parent_fallback: &|_| None,
             same: &|_, _| true,
             same_fallback: &|_, _| false,
         }
@@ -1916,36 +1880,10 @@ mod tests {
         let procs = Procs {
             me: 42,
             parent: &parent,
-            parent_fallback: &|_| None,
             same: &|_, _| false,
             same_fallback: &|pid, started| (pid, started) == (40, 7),
         };
         assert!(runs_in(Some(AGENT), &procs));
-    }
-
-    #[test]
-    fn trf_43_a_blocked_parent_query_uses_the_sandbox_safe_query() {
-        let fallback = |pid: u32| match pid {
-            40 | 90 => Some(1),
-            41 => Some(40),
-            42 => Some(41),
-            91 => Some(90),
-            _ => None,
-        };
-        let procs = |me| Procs {
-            me,
-            parent: &|_| None,
-            parent_fallback: &fallback,
-            same: &|pid, started| (pid, started) == (40, 7),
-            same_fallback: &|_, _| false,
-        };
-        assert!(runs_in(Some(AGENT), &procs(42)), "a descendant passes");
-        assert!(!runs_in(Some(AGENT), &procs(91)), "a stranger still fails");
-        let blocked = Procs {
-            parent_fallback: &|_| None,
-            ..procs(42)
-        };
-        assert!(!runs_in(Some(AGENT), &blocked), "no parent, no pass");
     }
 
     #[test]
@@ -1967,10 +1905,9 @@ mod tests {
         );
         let mut pid = procs.me;
         for _ in 0..MAX_TREE_DEPTH {
-            let primary = (procs.parent)(pid);
-            let fallback = (procs.parent_fallback)(pid);
-            println!("pid {pid}: parent={primary:?} parent_fallback={fallback:?}");
-            match primary.or(fallback) {
+            let parent = (procs.parent)(pid);
+            println!("pid {pid}: parent={parent:?}");
+            match parent {
                 Some(p) if p != pid && p > 0 && pid != agent => pid = p,
                 _ => break,
             }
@@ -2060,7 +1997,7 @@ mod tests {
     #[test]
     fn trf_43_the_os_process_tree_names_the_parent() {
         let me = std::process::id();
-        let parent = parent_pid(me).expect("this process has a parent");
+        let parent = horch_core::procid::parent(me).expect("this process has a parent");
         assert_ne!(parent, me);
         let started = horch_core::procid::start_time(parent);
         let agent = Agent {

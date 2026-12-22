@@ -25,7 +25,7 @@ environment variable.
   which any worker can set, is not proof of identity (TRF-43).
 - Claude Code's macOS sandbox blocks the full process-info query for its
   agent process and for the caller's ancestors. `spawn::Procs` falls back
-  to sandbox-safe queries (`procid::parent_sandboxed`,
+  to sandbox-safe queries (`procid::parent`,
   `procid::is_same_sandboxed`) that still prove the agent's exact start
   time and walk the parent chain. Before that fallback the walk in
   `runs_in` stopped at 42 and refused valid briefs.

@@ -60,14 +60,8 @@ pub fn is_same_sandboxed(_pid: u32, _started: u64) -> bool {
     false
 }
 
-#[cfg(target_os = "macos")]
-pub fn parent_sandboxed(pid: u32) -> Option<u32> {
-    raw(pid).and_then(imp::sysctl_parent)
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn parent_sandboxed(_pid: u32) -> Option<u32> {
-    None
+pub fn parent(pid: u32) -> Option<u32> {
+    raw(pid).and_then(imp::parent)
 }
 
 #[cfg(unix)]
@@ -145,6 +139,16 @@ pub(crate) fn windows_running(pid: i32) -> bool {
 #[cfg(target_os = "macos")]
 mod imp {
     pub(super) fn start_time(pid: i32) -> Option<u64> {
+        bsd_info(pid).map(|info| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+    }
+
+    pub(super) fn parent(pid: i32) -> Option<u32> {
+        bsd_info(pid)
+            .map(|info| info.pbi_ppid)
+            .or_else(|| sysctl_parent(pid))
+    }
+
+    fn bsd_info(pid: i32) -> Option<libc::proc_bsdinfo> {
         // SAFETY: `proc_bsdinfo` is plain data, and an all-zero value is valid.
         let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
@@ -158,7 +162,7 @@ mod imp {
                 size,
             )
         };
-        (n == size).then(|| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+        (n == size).then_some(info)
     }
 
     const KINFO_PROC_SIZE: usize = 648;
@@ -217,6 +221,11 @@ mod imp {
     pub(super) fn start_time(pid: i32) -> Option<u64> {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         parse_stat(&stat)
+    }
+
+    pub(super) fn parent(pid: i32) -> Option<u32> {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        stat_field(&stat, 4)
     }
 
     pub(super) fn parse_stat(stat: &str) -> Option<u64> {
@@ -350,6 +359,10 @@ mod imp {
         Process::open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?.start_time()
     }
 
+    pub(super) fn parent(_pid: i32) -> Option<u32> {
+        None
+    }
+
     pub(super) fn started_at(pid: i32) -> Option<std::time::SystemTime> {
         Some(filetime_to_system(start_time(pid)?))
     }
@@ -393,6 +406,10 @@ mod imp {
 )))]
 mod imp {
     pub(super) fn start_time(_pid: i32) -> Option<u64> {
+        None
+    }
+
+    pub(super) fn parent(_pid: i32) -> Option<u32> {
         None
     }
 
@@ -448,6 +465,23 @@ mod tests {
         let parent = unsafe { libc::getppid() };
         assert_eq!(imp::sysctl_parent(me), u32::try_from(parent).ok());
         assert_eq!(imp::sysctl_parent(i32::MAX), None, "no such process");
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn the_parent_of_this_process_is_the_one_the_os_names() {
+        assert_eq!(
+            parent(std::process::id()),
+            Some(std::os::unix::process::parent_id())
+        );
+        assert_eq!(parent(i32::MAX as u32), None, "no such process");
+        assert_eq!(parent(0), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn trf_43_a_blocked_parent_query_uses_the_sandbox_safe_query() {
+        assert_eq!(parent(1), Some(0), "macOS blocks the full query on pid 1");
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]

@@ -42,7 +42,7 @@ keeps the pid.
 - On macOS, `imp::kinfo_proc` reads `kern.proc.pid.<pid>` (sysctl
   `KERN_PROC_PID`) for the `kinfo_proc` of a pid. Claude's macOS sandbox
   permits this query where it blocks `proc_pidinfo`, including for an
-  ancestor outside the sandbox. `is_same_sandboxed` and `parent_sandboxed`
+  ancestor outside the sandbox. `is_same_sandboxed` and `parent`
   (the parent pid) use it for that reason.
 - `Stop` sets how hard a stop is. On Unix `Stop::Term` is `SIGTERM`, which
   the process can catch to clean up, and `Stop::Kill` is `SIGKILL`. Windows
