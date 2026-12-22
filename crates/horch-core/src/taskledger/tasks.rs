@@ -21,6 +21,8 @@ use crate::skills::SkillCatalog;
 
 pub const RETRY_PRIORITY_BOOST: i64 = 1000;
 
+const TRIES_WITH_THE_SAME_PERSONA: usize = 2;
+
 pub const ONE_OFF_TICKET: &str = "(one-off: no ticket file)";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1438,6 +1440,10 @@ pub fn record_skill_step(
 }
 
 pub fn fallback(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
+    move_to_fallback(conn, task, reason, Actor::Orchestrator)
+}
+
+fn move_to_fallback(conn: &Connection, task: &Task, reason: &str, by: Actor) -> Result<Task> {
     let Some(fb) = &task.fallback_persona else {
         bail!("{} has no fallback persona", task.short());
     };
@@ -1459,7 +1465,7 @@ pub fn fallback(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
             task: Some(&task.task_id),
             worker: None,
         },
-        Actor::Orchestrator,
+        by,
         EventKind::Fallback,
         &format!("{} moves to fallback {fb}: {reason}", task.short()),
     )?;
@@ -1753,38 +1759,83 @@ pub fn requeue(conn: &Connection, task_id: &str, why: &str) -> Result<Requeue> {
     if !matches!(task.status.as_str(), "running" | "landing") {
         return Ok(Requeue::Skipped);
     }
-    let about = About {
-        run: Some(&task.run_id),
-        task: Some(task_id),
-        worker: task.current_worker_id.as_deref(),
-    };
     let max = super::runs::get(conn, &task.run_id)?.max_attempts;
-    let used = task.attempts - task.attempt_floor;
-    if used >= max {
-        let held = format!("{used} attempts failed");
-        conn.execute(
-            &format!(
-                "UPDATE tasks SET status = {queued}, current_worker_id = NULL, held_reason = ?2,
-                    updated_at = ?3
-                 WHERE task_id = ?1",
-                queued = word(TaskStatus::Queued)
-            ),
-            params![task_id, held, util::now()],
-        )?;
-        util::event(
-            conn,
-            &about,
-            Actor::Horch,
-            EventKind::Blocked,
-            &format!(
-                "{} is held for the operator: {held} ({}). Release it with horch ledger requeue {} \"<reason>\".",
-                task.short(),
-                attempt_ends(conn, &get(conn, task_id)?)?.join("; "),
-                task.short()
-            ),
-        )?;
-        return Ok(Requeue::Held);
+    let failed = failed_attempts(conn, &task)?;
+    match next_try(&task, &failed, max) {
+        NextTry::None => {
+            hold_after_failures(conn, &task, &failed)?;
+            return Ok(Requeue::Held);
+        }
+        NextTry::SamePersona => queue_first_in_line(conn, &task, why)?,
+        NextTry::Fallback { reason } => {
+            queue_first_in_line(conn, &task, why)?;
+            move_to_fallback(conn, &get(conn, task_id)?, &reason, Actor::Horch)?;
+        }
     }
+    Ok(Requeue::Queued)
+}
+
+enum NextTry {
+    SamePersona,
+    Fallback { reason: String },
+    None,
+}
+
+fn next_try(task: &Task, failed: &[Worker], max_attempts: i64) -> NextTry {
+    if failed.len() as i64 >= max_attempts {
+        return NextTry::None;
+    }
+    let of_persona: Vec<&Worker> = failed
+        .iter()
+        .filter(|w| w.persona == task.claimable_by)
+        .collect();
+    if of_persona.len() < TRIES_WITH_THE_SAME_PERSONA {
+        return NextTry::SamePersona;
+    }
+    if task.fallback_persona.is_none() || task.fallback_persona == task.claimable_by {
+        return NextTry::None;
+    }
+    NextTry::Fallback {
+        reason: format!(
+            "{} attempts of {} failed: {}",
+            of_persona.len(),
+            task.claimable_by.as_deref().unwrap_or("?"),
+            ends_of(of_persona).join("; ")
+        ),
+    }
+}
+
+fn failed_attempts(conn: &Connection, task: &Task) -> Result<Vec<Worker>> {
+    let mut attempts = counted_attempts(conn, task)?;
+    attempts.retain(|w| w.end_reason.as_deref() != Some(EndReason::HandedOff.as_str()));
+    Ok(attempts)
+}
+
+fn hold_after_failures(conn: &Connection, task: &Task, failed: &[Worker]) -> Result<()> {
+    let held = format!("{} attempts failed", failed.len());
+    conn.execute(
+        &format!(
+            "UPDATE tasks SET status = {queued}, current_worker_id = NULL, held_reason = ?2,
+                updated_at = ?3
+             WHERE task_id = ?1",
+            queued = word(TaskStatus::Queued)
+        ),
+        params![task.task_id, held, util::now()],
+    )?;
+    util::event(
+        conn,
+        &about_holder(task),
+        Actor::Horch,
+        EventKind::Blocked,
+        &format!(
+            "{t} is held for the operator: {held} ({}). Release it with horch ledger requeue {t} \"<reason>\".",
+            ends_of(failed).join("; "),
+            t = task.short()
+        ),
+    )
+}
+
+fn queue_first_in_line(conn: &Connection, task: &Task, why: &str) -> Result<()> {
     conn.execute(
         &format!(
             "UPDATE tasks SET status = {queued}, current_worker_id = NULL,
@@ -1792,24 +1843,40 @@ pub fn requeue(conn: &Connection, task_id: &str, why: &str) -> Result<Requeue> {
              WHERE task_id = ?1",
             queued = word(TaskStatus::Queued)
         ),
-        params![task_id, RETRY_PRIORITY_BOOST, util::now()],
+        params![task.task_id, RETRY_PRIORITY_BOOST, util::now()],
     )?;
     util::event(
         conn,
-        &about,
+        &about_holder(task),
         Actor::Horch,
         EventKind::Requeued,
         &format!("{} is queued again, first in line: {why}", task.short()),
-    )?;
-    Ok(Requeue::Queued)
+    )
+}
+
+fn about_holder(task: &Task) -> About<'_> {
+    About {
+        run: Some(&task.run_id),
+        task: Some(&task.task_id),
+        worker: task.current_worker_id.as_deref(),
+    }
 }
 
 pub fn attempt_ends(conn: &Connection, task: &Task) -> Result<Vec<String>> {
-    Ok(workers::attempts_at(conn, &task.task_id)?
+    Ok(ends_of(&counted_attempts(conn, task)?))
+}
+
+fn counted_attempts(conn: &Connection, task: &Task) -> Result<Vec<Worker>> {
+    let mut attempts = workers::attempts_at(conn, &task.task_id)?;
+    attempts.retain(|w| w.attempt.is_some_and(|a| a > task.attempt_floor));
+    Ok(attempts)
+}
+
+fn ends_of<'a>(attempts: impl IntoIterator<Item = &'a Worker>) -> Vec<String> {
+    attempts
         .into_iter()
-        .filter(|w| w.attempt.is_some_and(|a| a > task.attempt_floor))
-        .map(|w| w.end_reason.unwrap_or(w.status))
-        .collect())
+        .map(|w| w.end_reason.as_ref().unwrap_or(&w.status).clone())
+        .collect()
 }
 
 pub fn requeue_by_operator(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {

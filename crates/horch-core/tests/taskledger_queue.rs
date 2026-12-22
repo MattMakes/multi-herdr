@@ -423,6 +423,168 @@ fn an_agent_that_exits_on_its_last_attempt_holds_the_task() {
     assert_eq!(claimed_seq(&claim(&mut store, &third)), None);
 }
 
+fn ledger_with_max_attempts(max: i64) -> (tempfile::TempDir, Store, Run) {
+    let (dir, mut store, run) = ledger();
+    store
+        .immediate(|tx| {
+            tx.execute(
+                "UPDATE runs SET max_attempts = ?2 WHERE run_id = ?1",
+                rusqlite::params![run.run_id, max],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    (dir, store, run)
+}
+
+fn with_fallback(task: &mut NewTask) {
+    task.fallback = Some("sonnet".into());
+}
+
+fn fail_an_attempt(store: &mut Store, run: &Run, persona: &str, end: &str) -> tasks::Requeue {
+    let w = worker(store, run, persona);
+    assert_eq!(claimed_seq(&claim(store, &w)), Some(1), "{persona} claims");
+    store
+        .immediate(|tx| {
+            workers::end(tx, &w, WorkerStatus::Incomplete, end, None)?;
+            let task = workers::get(tx, &w)?.task_id.unwrap();
+            tasks::requeue(tx, &task, end)
+        })
+        .unwrap()
+}
+
+fn hand_off_an_attempt(dir: &Path, store: &mut Store, run: &Run, persona: &str) {
+    let w = worker(store, run, persona);
+    assert_eq!(claimed_seq(&claim(store, &w)), Some(1), "{persona} claims");
+    let handoff = dir.join("whats-next.md");
+    std::fs::write(&handoff, "# Handoff\n").unwrap();
+    store
+        .immediate(|tx| tasks::handoff(tx, &w, handoff.to_str().unwrap()))
+        .unwrap();
+}
+
+fn assert_waits_for(store: &Store, task: &tasks::Task, persona: &str) {
+    let now = tasks::get(store.conn(), &task.task_id).unwrap();
+    assert_eq!(now.claimable_by.as_deref(), Some(persona));
+    assert_eq!(now.held_reason, None);
+    assert_eq!(now.status, "queued");
+}
+
+fn assert_held(store: &Store, task: &tasks::Task, reason: &str) {
+    let now = tasks::get(store.conn(), &task.task_id).unwrap();
+    assert_eq!(now.held_reason.as_deref(), Some(reason));
+    assert_eq!(now.status, "queued");
+}
+
+#[test]
+fn two_failed_attempts_move_the_task_to_its_fallback_and_the_third_holds_it() {
+    let (_d, mut s, run) = ledger();
+    let t = add(&mut s, &run, "a", "opus", with_fallback);
+
+    let first = fail_an_attempt(&mut s, &run, "opus", "stalled");
+    assert_eq!(first, tasks::Requeue::Queued);
+    assert_waits_for(&s, &t, "opus");
+
+    let second = fail_an_attempt(&mut s, &run, "opus", "process gone");
+    assert_eq!(second, tasks::Requeue::Queued);
+    assert_waits_for(&s, &t, "sonnet");
+
+    let third = fail_an_attempt(&mut s, &run, "sonnet", "stalled again");
+    assert_eq!(third, tasks::Requeue::Held);
+    assert_held(&s, &t, "3 attempts failed");
+}
+
+#[test]
+fn an_automatic_move_to_the_fallback_records_the_ends_as_an_event_of_horch() {
+    let (_d, mut s, run) = ledger();
+    let t = add(&mut s, &run, "a", "opus", with_fallback);
+    fail_an_attempt(&mut s, &run, "opus", "stalled");
+    fail_an_attempt(&mut s, &run, "opus", "process gone");
+
+    let reason = "2 attempts of opus failed: stalled; process gone";
+    let moved = tasks::get(s.conn(), &t.task_id).unwrap();
+    assert_eq!(moved.fallback_reason.as_deref(), Some(reason));
+    let event: (String, String) = s
+        .conn()
+        .query_row(
+            "SELECT actor, text FROM events WHERE task_id = ?1 AND kind = 'fallback'",
+            [&t.task_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        event,
+        (
+            Actor::Horch.as_str().to_string(),
+            format!("T-1 moves to fallback sonnet: {reason}")
+        )
+    );
+}
+
+#[test]
+fn two_failed_attempts_hold_a_task_that_has_no_other_persona() {
+    let (_d, mut s, run) = ledger();
+    let t = add(&mut s, &run, "a", "opus", |_| {});
+    let first = fail_an_attempt(&mut s, &run, "opus", "stalled");
+    assert_eq!(first, tasks::Requeue::Queued);
+    let second = fail_an_attempt(&mut s, &run, "opus", "stalled");
+    assert_eq!(second, tasks::Requeue::Held);
+    assert_held(&s, &t, "2 attempts failed");
+}
+
+#[test]
+fn a_handoff_is_not_a_failed_attempt() {
+    let (dir, mut s, run) = ledger();
+    let t = add(&mut s, &run, "a", "opus", |_| {});
+    hand_off_an_attempt(dir.path(), &mut s, &run, "opus");
+    hand_off_an_attempt(dir.path(), &mut s, &run, "opus");
+    let first = fail_an_attempt(&mut s, &run, "opus", "stalled");
+    assert_eq!(first, tasks::Requeue::Queued);
+    assert_waits_for(&s, &t, "opus");
+    hand_off_an_attempt(dir.path(), &mut s, &run, "opus");
+    let second = fail_an_attempt(&mut s, &run, "opus", "stalled");
+    assert_eq!(second, tasks::Requeue::Held);
+    assert_held(&s, &t, "2 attempts failed");
+}
+
+#[test]
+fn the_attempt_limit_of_the_run_holds_a_task_before_it_reaches_its_fallback() {
+    let (_d, mut s, run) = ledger_with_max_attempts(2);
+    let t = add(&mut s, &run, "a", "opus", with_fallback);
+    fail_an_attempt(&mut s, &run, "opus", "stalled");
+    let second = fail_an_attempt(&mut s, &run, "opus", "stalled");
+    assert_eq!(second, tasks::Requeue::Held);
+    assert_held(&s, &t, "2 attempts failed");
+}
+
+#[test]
+fn two_failed_attempts_of_the_fallback_hold_the_task_under_a_higher_limit() {
+    let (_d, mut s, run) = ledger_with_max_attempts(9);
+    let t = add(&mut s, &run, "a", "opus", with_fallback);
+    fail_an_attempt(&mut s, &run, "opus", "stalled");
+    fail_an_attempt(&mut s, &run, "opus", "stalled");
+    let third = fail_an_attempt(&mut s, &run, "sonnet", "stalled");
+    assert_eq!(third, tasks::Requeue::Queued);
+    assert_waits_for(&s, &t, "sonnet");
+    let fourth = fail_an_attempt(&mut s, &run, "sonnet", "stalled");
+    assert_eq!(fourth, tasks::Requeue::Held);
+    assert_held(&s, &t, "4 attempts failed");
+}
+
+#[test]
+fn a_requeue_of_a_held_task_starts_the_count_of_failed_attempts_again() {
+    let (_d, mut s, run) = ledger();
+    let t = add(&mut s, &run, "a", "opus", |_| {});
+    fail_an_attempt(&mut s, &run, "opus", "stalled");
+    fail_an_attempt(&mut s, &run, "opus", "stalled");
+    let held = tasks::get(s.conn(), &t.task_id).unwrap();
+    s.immediate(|tx| tasks::requeue_by_operator(tx, &held, "ticket fixed"))
+        .unwrap();
+    let next = fail_an_attempt(&mut s, &run, "opus", "stalled");
+    assert_eq!(next, tasks::Requeue::Queued);
+    assert_waits_for(&s, &t, "opus");
+}
+
 #[test]
 fn a_schema_2_ledger_migrates_forward_and_keeps_its_rows() {
     let (dir, mut store, run) = ledger();

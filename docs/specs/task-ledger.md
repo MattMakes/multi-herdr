@@ -197,8 +197,8 @@ contract; the row is the routing and state around it.
 | `spec_ref` | TEXT NULL | the spec the ticket came from (issue URL or path), so the orchestrator can trace a task back to the idea |
 | `task_file` | TEXT | path of the ticket the spec/ticket writer made, e.g. `ai_docs/tickets/x/03-parser.md`. The claiming worker reads this file and nothing else for its instructions. |
 | `primary_persona` | TEXT | teammate name, e.g. `sonnet-feature`. **Only a worker of this persona may claim the task.** |
-| `fallback_persona` | TEXT NULL | the teammate to use when the primary cannot run (quota refused, harness missing). |
-| `claimable_by` | TEXT | the persona allowed to claim **now**. Starts as `primary_persona`. The orchestrator switches it to `fallback_persona` with `ledger fallback <task> "<reason>"`; nobody else changes it. |
+| `fallback_persona` | TEXT NULL | the teammate to use when the primary cannot run (quota refused, harness missing) or failed 2 attempts (5.4). |
+| `claimable_by` | TEXT | the persona allowed to claim **now**. Starts as `primary_persona`. It moves to `fallback_persona` when the orchestrator runs `ledger fallback <task> "<reason>"`, and when horch requeues the task after 2 failed attempts of the same persona (5.4). |
 | `fallback_reason` | TEXT NULL | why `claimable_by` moved to the fallback |
 | `phase` | TEXT NULL | `research`, `plan`, `implementation`, `validation`; passed to the spawn |
 | `parallel` | INTEGER 0/1 | 1: may run at the same time as other tasks. 0: runs alone - no other task of the run may be `running` while it runs. |
@@ -697,10 +697,13 @@ orchestrator can run it too). In this order:
    close `pane_id` in herdr. Each step writes a `stops` row.
 2. The worker row: `status = incomplete`, `end_reason`, `ended_at`.
 3. The task row: `status = queued`, `current_worker_id = NULL`,
-   `priority - 1000`. `claimable_by` stays.
+   `priority - 1000`. After the first failed attempt of a persona,
+   `claimable_by` stays. After the second, horch moves the task to its
+   fallback persona, or holds it (see below).
 4. Its worktree row stays `open` and keeps the branch and any uncommitted
    files. It is not cleaned.
-5. An `events` row `reaped` and `requeued`.
+5. An `events` row `reaped` and `requeued`, and `fallback` when the task
+   moved.
 6. The orchestrator spawns 1 new worker of `claimable_by`. The spawn sets
    `previous_worker_id` on the new row. Its claim takes that task first and
    prints the previous `transcript_path` (a path, never the content; the
@@ -711,6 +714,21 @@ orchestrator can run it too). In this order:
 
 The new worker gets its own `worker_id`, PIDs, session id and transcript.
 The old row is never reused.
+
+Each requeue of a task that lost its worker (a reap, a stop, an agent that
+exited) counts the failed attempts: the attempts after `attempt_floor` that
+did not end with `handed_off`. The first rule that matches decides:
+
+1. The task has the run's `max_attempts` failed attempts: it is held (5.7).
+2. The persona in `claimable_by` has fewer than 2 of them: the same persona
+   tries again.
+3. The task has a fallback persona that is not in `claimable_by`: it moves
+   there. `fallback_reason` and the `fallback` event, with the actor `horch`,
+   name the end of each attempt.
+4. Otherwise it is held.
+
+With the default limit of 3, a task with a fallback gets 2 attempts of its
+primary and 1 of its fallback. A task with no fallback gets 2 attempts.
 
 ### 5.5 The finish pipeline (worker)
 
@@ -1045,7 +1063,7 @@ added ([ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-
 | `held_reason` | set by | the task |
 |---|---|---|
 | `unlanded` | `ledger done --unlanded` | is parked with its worktree (5.5) |
-| `<n> attempts failed` | a requeue at the run's `max_attempts` (`run new --max-attempts`, default 3) | is attempt-held; the orchestrator gets a `held` question |
+| `<n> attempts failed` | a requeue at the run's `max_attempts` (`run new --max-attempts`, default 3), or after 2 failed attempts of a persona when no fallback is left (5.4). A handoff is not a failed attempt | is attempt-held; the orchestrator gets a `held` question |
 | `operator: <reason>` | `ledger hold <task> "<reason>"` | is held by the operator |
 | `gate: <question>` | `add-map`, from the `Gate` cell of the map row | waits at a workflow gate |
 

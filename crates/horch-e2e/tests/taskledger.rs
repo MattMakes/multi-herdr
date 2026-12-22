@@ -3840,6 +3840,38 @@ fn a_task_reaped_max_attempts_times_is_held_for_the_operator() {
 }
 
 #[test]
+fn a_task_reaped_twice_asks_for_a_worker_of_its_fallback() {
+    let h = world("tl-auto-fallback");
+    ok(&h, &["ledger", "run", "new", "a"]);
+    ok(&h, &["ledger", "auto-spawn", "pause"]);
+    queue(&h, "01-a", "sonnet-x", &["--fallback", "codex-terra"]);
+
+    claim_and_reap(&h, "sonnet-x", "hung in check");
+    assert!(
+        plan_line(&h).starts_with("sonnet-x: spawn 1"),
+        "{}",
+        plan_line(&h)
+    );
+    let before = wakes(&h).len();
+
+    let second = claim_and_reap(&h, "sonnet-x", "hung again");
+    assert!(
+        plan_line(&h).starts_with("codex-terra: spawn 1"),
+        "{}",
+        plan_line(&h)
+    );
+    let new = wakes(&h).split_off(before);
+    assert!(
+        new.iter()
+            .any(|w| w.contains(&format!("horch spawn codex-terra --replaces {second}"))),
+        "{new:?}"
+    );
+    claim_and_reap(&h, "codex-terra", "hung on the fallback");
+    let t = json_of(&h, &["ledger", "show", "T-1", "--json"]);
+    assert_eq!(t["task"]["held_reason"], "3 attempts failed", "{t}");
+}
+
+#[test]
 fn a_hold_stops_the_running_task_and_keeps_it_from_workers_until_requeue() {
     let h = world("tl-hold");
     ok(&h, &["ledger", "run", "new", "a"]);
