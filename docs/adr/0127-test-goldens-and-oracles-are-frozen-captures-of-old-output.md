@@ -24,7 +24,7 @@ golden (`tests/r_routing_parsers.rs`) and the A0 oracles in
   fails rather than passes. The named block is what makes the change
   reviewable.
 - The orchestrator briefing's sanctioned differences are all listed in
-  `the_orchestrator_briefing_differs_only_where_sanctioned`. A
+  `mut_79_the_orchestrator_briefing_differs_only_where_sanctioned`. A
   hand-maintained list of 5 tiers became the `{roster}` placeholder. The
   fleet no longer pre-spawns 4 idle workers for the orchestrator to
   inherit. The orchestrator is told workers never run on Fable or Astra and

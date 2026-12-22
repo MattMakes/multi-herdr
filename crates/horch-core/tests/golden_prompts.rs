@@ -625,7 +625,7 @@ const RUN_CONTROLS: &str = "== Run controls ==
 ";
 
 #[test]
-fn the_orchestrator_briefing_differs_only_where_sanctioned() {
+fn mut_79_the_orchestrator_briefing_differs_only_where_sanctioned() {
     let r = roster();
     let got =
         prompts::agent_prompt(&r, r.require("orchestrator").unwrap(), "orchestrator").unwrap();
@@ -700,26 +700,14 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
 }
 
 #[test]
-fn bal_07_usage_limits_block_sanctioned() {
-    let r = roster();
-    for name in ["orchestrator", "orchestrator-codex"] {
-        let p = prompts::agent_prompt(&r, r.require(name).unwrap(), "orchestrator").unwrap();
-        let at = p.find("== Usage limits ==").expect("the block");
-        assert!(at < p.find("== Protect your context ==").unwrap(), "{name}");
-        assert!(p.contains("Use horch route <teammate> to see the decision before you spawn."));
-    }
-    let rules: Vec<String> = r
+fn bal_07_the_codex_orchestrator_may_run_quota_and_route() {
+    let rules: Vec<String> = roster()
         .orchestrator_exec_rules()
         .iter()
         .map(|x| x.pattern.clone())
         .collect();
     assert!(rules.iter().any(|p| p.contains("\"quota\"")), "{rules:?}");
     assert!(rules.iter().any(|p| p.contains("\"route\"")), "{rules:?}");
-    let golden_was = golden("fleet-orchestrator");
-    assert!(
-        !golden_was.contains("== Usage limits =="),
-        "the golden is the OLD text"
-    );
 }
 
 #[test]
@@ -847,38 +835,8 @@ fn worker_briefing(name: &str, role: &str) -> String {
 }
 
 #[test]
-fn orchestrator_briefings_end_with_the_await_instruction() {
-    let r = roster();
-    for name in [
-        "orchestrator",
-        "orchestrator-codex",
-        "orchestration-orchestrator",
-    ] {
-        let t = r.require(name).unwrap();
-        let p = prompts::agent_prompt(&r, t, "orchestrator").unwrap();
-        assert!(
-            p.trim_end()
-                .ends_with("Acknowledge and await further instruction."),
-            "{name} briefing does not end with the await instruction"
-        );
-    }
-    for name in ["sonnet", "opus", "codex-sol"] {
-        assert!(
-            !worker_briefing(name, "sonnet-1").contains("await further instruction"),
-            "{name} worker briefing holds the await instruction"
-        );
-    }
-}
-
-#[test]
-fn ctx_09_orchestrator_briefing_names_the_checkpoints() {
-    for (name, p) in orchestrator_briefings() {
-        assert!(p.contains("horch context --over"), "{name}");
-        assert!(p.contains("after you handle each worker message"), "{name}");
-        assert!(p.contains("before\neach spawn"), "{name}");
-    }
-    let r = roster();
-    let rules: Vec<String> = r
+fn ctx_09_the_codex_orchestrator_may_run_context_and_compact() {
+    let rules: Vec<String> = roster()
         .orchestrator_exec_rules()
         .iter()
         .map(|x| x.pattern.clone())
@@ -891,16 +849,6 @@ fn ctx_09_orchestrator_briefing_names_the_checkpoints() {
         rules.iter().any(|p| p == "\"horch\", \"compact\""),
         "{rules:?}"
     );
-}
-
-#[test]
-fn ctx_11_worker_briefing_explains_compact_ready() {
-    let p = worker_briefing("sonnet", "sonnet-1");
-    assert!(p.contains("NOTE: COMPACT-READY $HORCH_HANDOFF"));
-    assert!(!p.contains("ai_docs/handoffs"));
-    assert!(p.contains("NOTE: Your context is"));
-    assert!(p.contains("NOTE: Context warning"));
-    assert!(p.contains("If horch ledger progress fails, go on to step 4."));
 }
 
 #[test]
@@ -955,50 +903,11 @@ fn ctx_12_handoff_skill_names_the_role_path() {
 }
 
 #[test]
-fn ctx_16_orchestrator_briefing_names_the_fresh_route() {
-    for (name, p) in orchestrator_briefings() {
-        assert!(p.contains("uses the fresh route"), "{name}");
-        assert!(p.contains("compact-lost"), "{name}");
-        assert!(p.contains("PRIOR WORK: read <path> first"), "{name}");
-    }
-}
-
-#[test]
-fn ctx_18_orchestrator_briefing_has_self_compaction() {
-    for (name, p) in orchestrator_briefings() {
-        assert!(p.contains("horch compact orchestrator"), "{name}");
-        assert!(
-            p.contains("Write the file that $HORCH_HANDOFF names."),
-            "{name}"
-        );
-        assert!(!p.contains("ai_docs/handoffs"), "{name}");
-    }
-}
-
-#[test]
-fn ctx_19_every_fleet_briefing_has_one_keep_list_block() {
+fn ctx_19_a_worker_with_no_golden_has_one_keep_list_block() {
     let block = "== Compact instructions ==";
-    for name in [
-        "opus",
-        "codex-sol",
-        "opencode-pickle",
-        "pi",
-        "prime",
-        "antigravity",
-    ] {
+    for name in ["opencode-pickle", "pi", "prime", "antigravity"] {
         let p = worker_briefing(name, "w-1");
         assert_eq!(p.matches(block).count(), 1, "{name}");
-    }
-    for (name, p) in orchestrator_briefings() {
-        assert_eq!(p.matches(block).count(), 1, "{name}");
-        assert!(
-            p.contains("the run slug and ai_docs/plans/<run-slug>/decisions.md"),
-            "{name}"
-        );
-        assert!(
-            p.contains("rebuild roster and ownership from horch ledger status"),
-            "{name}"
-        );
     }
 }
 
@@ -2672,25 +2581,6 @@ SUBSTITUTED: line tells you it happened. If a writer pane reports a quota or
         r.runs_on("ticket-writer")
     );
     replace_sanctioned(expected, HAND_WRITTEN_WRITER_MODEL, &rendered)
-}
-
-#[test]
-fn mut_79_the_orchestrator_briefing_holds_the_start_together_rules() {
-    let r = roster();
-    for name in ["orchestrator", "orchestrator-codex"] {
-        let p = prompts::agent_prompt(&r, r.require(name).unwrap(), "orchestrator").unwrap();
-        let block = format!("{ROUTE_LINE}{START_TOGETHER_RULES}");
-        assert_eq!(p.matches(&block).count(), 1, "{name}");
-        assert_eq!(START_TOGETHER_RULES.lines().count(), 9);
-        assert!(
-            p.contains("For each candidate, name the part of the work that it does."),
-            "{name}"
-        );
-        assert!(
-            !p.contains("to rank the teammates that can take a ticket"),
-            "{name}"
-        );
-    }
 }
 
 #[test]

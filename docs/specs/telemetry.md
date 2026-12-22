@@ -779,7 +779,7 @@ Test names start with the requirement ID. U = unit test in the module; I = integ
 | BAL-04 | `bal_04_gate_before_side_effects`: with `HORCH_QUOTA_FILE` set to exhausted-everything, a refused spawn leaves the ledger byte-identical and fake-herdr logs no `pane split`. `bal_04_exit_code_3`. | E |
 | BAL-05 | `bal_05_substituted_record_fields`, `bal_05_resume_uses_via` | E |
 | BAL-06 | `bal_06_route_matches_gate`: for every quota fixture, `horch route --json` equals the decision the gate logs | E |
-| BAL-07 | `bal_07_usage_limits_block_sanctioned` in `golden_prompts.rs`: a named block with its reason | G |
+| BAL-07 | `mut_79_the_orchestrator_briefing_differs_only_where_sanctioned` and `bal_07_the_codex_orchestrator_may_run_quota_and_route` in `golden_prompts.rs`: a named block with its reason | G |
 | BAL-08 | `bal_08_fleet_auto_choice`: 4 quota fixtures -> flavor chosen, printed reason | E |
 | BAL-09 | `bal_09_never_trains_on_input`: property test: every roster permutation of fallbacks with an `opencode-*` entry fails `--check`, and `decide()` never returns an opencode teammate | U |
 | NFR-01 | `nfr_01_no_real_binaries`: the e2e harness asserts that every spawned program's path is inside the fakes dir; a `PATH` without the fakes fails the harness | E |

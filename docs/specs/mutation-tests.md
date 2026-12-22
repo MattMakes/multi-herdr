@@ -190,7 +190,7 @@ Each subsection holds the rows of 1 change. The rules of section 2 apply to ever
 | MUT-76 | The text output prints the set after the teammates, 1 teammate on each line with its reason, and the closing line only for 2 or more. | In `print_start_together` (`horch/src/cmd/teammatescmd.rs`), print the closing line for 1. Then do not call `print_start_together`. | `mut_76_text_prints_no_closing_line_for_1_teammate` kills the 1st run. Both `mut_76_*` tests kill the 2nd. |
 | MUT-77 | The JSON output has `start_together`, the names in rank order. | In `search`, give `SearchView` an empty `start_together`. | `mut_77_json_lists_the_start_together_names_in_rank_order` kills it. |
 | MUT-78 | The skills line names only the skill hits that the `LOAD FIRST` rule of `load_first.rs` calls confident. | In `skills_to_name` (`search/mod.rs`), keep every hit. | `mut_78_the_skills_to_name_are_the_confident_hits_of_the_query` (core) and `mut_78_text_names_the_confident_skills_on_1_line` (CLI) kill it. |
-| MUT-79 | The orchestrator briefing holds the 6 start together rules in place of the old search line. | Put the old `horch teammates search` line back in `teammates/_base/fleet-orchestrator.md`. | `mut_79_the_orchestrator_briefing_holds_the_start_together_rules` and `the_orchestrator_briefing_differs_only_where_sanctioned` kill it. |
+| MUT-79 | The orchestrator briefing holds the 6 start together rules in place of the old search line. | Put the old `horch teammates search` line back in `teammates/_base/fleet-orchestrator.md`. | `mut_79_the_orchestrator_briefing_differs_only_where_sanctioned` in `golden_prompts.rs` kills it: it compares the whole briefing with the golden and the named blocks. |
 
 
 ### 7.4 Confident match
