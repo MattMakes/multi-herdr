@@ -320,6 +320,52 @@ fn nfr_02_a_record_with_no_transcript_is_not_searched_every_tick() {
     assert!(!snap.unread.iter().any(|u| u.record_id == "rec-new"));
 }
 
+fn failed_launch_ledger(w: &World, name: &str, sid: &str, stage: &str, history: &[&str]) {
+    let at = "2026-09-28T17:59:00Z";
+    let history: Vec<_> = history
+        .iter()
+        .map(|event| serde_json::json!({"at": at, "event": event, "text": "t"}))
+        .collect();
+    let ledger = serde_json::json!([{
+        "record_id": format!("rec-{name}"), "session_id": sid, "agent": "claude", "tier": "sonnet",
+        "model": "claude-sonnet-5", "role": name, "status": "done", "task": "t",
+        "state": {"state": "launch_failed", "stage": stage, "reason": "no such pane"},
+        "history": history, "created_at": at, "updated_at": at
+    }]);
+    std::fs::write(w.state.join(format!("-{name}.json")), ledger.to_string()).unwrap();
+}
+
+#[test]
+fn a_launch_that_failed_before_its_agent_ran_is_not_searched() {
+    let w = world(Part::Whole);
+    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    c.tick(now()).unwrap();
+    let before = c.searches;
+
+    failed_launch_ledger(&w, "brief", "launch-brief", "brief", &["spawned"]);
+    failed_launch_ledger(&w, "split", "launch-split", "split", &["spawned"]);
+    let snap = c.tick(at(2)).unwrap();
+    assert_eq!(c.searches - before, 0);
+    for record in ["rec-brief", "rec-split"] {
+        let row = snap.unread.iter().find(|u| u.record_id == record).unwrap();
+        assert_eq!(row.reason, "no transcript found");
+    }
+
+    failed_launch_ledger(&w, "run", "launch-run", "run", &["spawned"]);
+    c.tick(at(4)).unwrap();
+    assert_eq!(c.searches - before, 1, "its agent can have started");
+}
+
+#[test]
+fn a_failed_resume_still_reads_the_transcript_of_the_earlier_launch() {
+    let w = world(Part::Whole);
+    let sid = "66666666-6666-4666-8666-666666666666";
+    copied_session(&w, "resumed", sid, "done", "2026-09-28T17:59:00Z");
+    failed_launch_ledger(&w, "resumed", sid, "split", &["spawned", "resumed"]);
+    tick(&w);
+    assert!(!session_events(&w, sid).is_empty());
+}
+
 #[test]
 fn a_cached_transcript_that_moves_is_found_again() {
     let w = world(Part::Whole);

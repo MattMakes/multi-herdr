@@ -17,7 +17,7 @@ use super::timing::{TickSample, TickTiming};
 use super::{Event, Observation, QuotaSignal, TokenClasses, Unread};
 use crate::clock;
 use crate::execution::legacy::{Record, KIND_ORCHESTRATOR};
-use crate::execution::model::ExecutionStatus;
+use crate::execution::model::{ExecutionStatus, LaunchStage};
 use crate::execution::records::IDLE_TASK;
 use crate::execution::store as execution_store;
 use crate::routing::policy::Policy;
@@ -648,6 +648,10 @@ impl Collector {
     }
 
     fn locate(&mut self, r: &Record, sid: &str, now: DateTime<Utc>) -> Result<Located, Unreadable> {
+        if agent_never_ran(r) {
+            let why = format!("the launch of {} failed", r.record_id);
+            return Err(Unreadable::NoTranscript(why));
+        }
         if !matches!(r.agent.as_str(), "claude" | "codex" | "pi" | "prime") {
             return readers::locate(&self.loc, &r.agent, sid);
         }
@@ -815,6 +819,18 @@ impl Collector {
         let account = self.accounts.changed();
         aged || requested || first || account || file.has_passed_reset(now)
     }
+}
+
+fn agent_never_ran(r: &Record) -> bool {
+    let failed_before_run = matches!(
+        r.state,
+        Some(ExecutionStatus::LaunchFailed {
+            stage: LaunchStage::Brief | LaunchStage::Split,
+            ..
+        })
+    );
+    let resumed = r.history.iter().any(|h| h.event == "resumed");
+    failed_before_run && !resumed
 }
 
 fn cached_files(main: &Path, subagents: &mut Option<Listing>, agent: &str) -> Vec<PathBuf> {
