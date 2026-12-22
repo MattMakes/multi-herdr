@@ -1085,6 +1085,13 @@ added ([ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-
 - `ledger requeue <task> "<reason>"` releases every kind of hold. It sets
   `attempt_floor` to the attempt count, so the task gets the run's attempt
   limit anew, and resumes a parked task on its worktree.
+- A task held for failed attempts needs a change before `ledger requeue`
+  takes it: another ticket text (`ledger refresh`) or another persona
+  (`ledger fallback`) than the last attempt had. A refresh that ends at the
+  same sha256 is no change. The refusal names each choice with its command.
+  `ledger requeue <task> --same "<why>"` repeats the task with no change and
+  records why. A parked task, an operator hold, a gate hold and a cancelled
+  task need no change.
 - `ledger set-check <task> "<cmd>"|none --reason "<why>" [--timeout <s>]`
   replaces the check of an open task. It resets the `check` and `recheck`
   steps, so they run again, and writes an orchestrator note with the old
@@ -1182,7 +1189,7 @@ All under `horch ledger`. `--json` on every read command.
 | `run claim <slug> [--operator-says-gone]` | orchestrator | take a run whose orchestrator is gone (4.2); the flag is for a run that horch cannot judge, after the operator says that its orchestrator is gone |
 | `run notices [<slug>] [--since <time>]` | anyone | every notice that the run wrote for its orchestrator, oldest first |
 | `unblock <task> --from <task>` | orchestrator | drop 1 dependency (added after v0.3.0) |
-| `requeue <task> "<reason>"` | orchestrator | queue a held or cancelled task again; releases every kind of hold (5.7) |
+| `requeue <task> "<reason>"\|--same "<why>"` | orchestrator | queue a held or cancelled task again; releases every kind of hold. A task held for failed attempts needs a change or `--same` (5.7) |
 | `hold <task> "<reason>"` | orchestrator | hold a queued or running task for the operator (5.7) |
 | `set-check <task> "<cmd>"\|none --reason "<why>" [--timeout <s>]` | orchestrator | replace the check of an open task (5.7) |
 | `refresh <task>` | orchestrator | read the edited ticket of a queued or held task again (5.7) |
