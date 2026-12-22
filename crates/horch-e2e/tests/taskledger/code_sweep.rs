@@ -162,10 +162,7 @@ fn a_failed_reviews_in_tell_wakes_the_orchestrator_once() {
     assert_eq!(fallbacks(), 1, "a retry does not send it again");
 }
 
-#[test]
-fn a_failed_reviews_in_push_is_redelivered_until_the_author_runs_finish() {
-    use horch_core::messaging::mail::Mail;
-    use horch_core::taskledger::{workers, Store};
+fn claimed_by_an_author_in_a_pane() -> (Harness, String, PathBuf) {
     let mut h = finish_world("tl-reviews-courier");
     h.set("HORCH_WORKSPACE_ID", "w1");
     h.set("HORCH_FAKE_SCENARIO", "fail_first_typing");
@@ -224,6 +221,14 @@ fn a_failed_reviews_in_push_is_redelivered_until_the_author_runs_finish() {
     ok_as(&h, &w, &["ledger", "claim"]);
     let wt = ok_as(&h, &w, &["ledger", "worktree", "new", "f"]);
     let path = PathBuf::from(wt.lines().find_map(|l| l.strip_prefix("path: ")).unwrap());
+    (h, w, path)
+}
+
+#[test]
+fn a_failed_reviews_in_push_is_redelivered_until_the_author_runs_finish() {
+    use horch_core::messaging::mail::Mail;
+    use horch_core::taskledger::{workers, Store};
+    let (h, w, path) = claimed_by_an_author_in_a_pane();
     std::fs::write(path.join("a.txt"), "1\n").unwrap();
     git_in(&h, &path, &["add", "a.txt"]);
     git_in(

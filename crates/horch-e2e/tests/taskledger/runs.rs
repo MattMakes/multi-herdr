@@ -5,8 +5,7 @@ use horch_e2e::harness::{wait_for, Harness};
 
 use super::support::*;
 
-#[test]
-fn the_import_finds_work_that_never_landed() {
+fn world_with_unfinished_past_work() -> (Harness, PathBuf, PathBuf) {
     let h = world("tl-import");
     let proj = h.project.clone();
     let wtdir = proj.join(".worktrees");
@@ -73,6 +72,14 @@ fn the_import_finds_work_that_never_landed() {
         .to_string(),
     )
     .unwrap();
+    (h, un, link)
+}
+
+#[test]
+fn the_import_finds_work_that_never_landed() {
+    let (h, un, link) = world_with_unfinished_past_work();
+    let proj = h.project.clone();
+    let wtdir = proj.join(".worktrees");
 
     let dry = json_of(&h, &["ledger", "import", "--dry-run", "--json"]);
     assert_eq!(dry["dry_run"], true);

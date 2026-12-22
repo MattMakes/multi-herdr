@@ -98,8 +98,11 @@ fn a_spawned_worker_records_its_pids_session_and_checkins() {
         Path::new(w["transcript_path"].as_str().unwrap()).is_file(),
         "{w}"
     );
+    assert_the_end_of_the_agent_is_recorded(&h, &id, &w);
+}
 
-    ok_as(&h, &id, &["ledger", "claim"]);
+fn assert_the_end_of_the_agent_is_recorded(h: &Harness, id: &str, w: &Value) {
+    ok_as(h, id, &["ledger", "claim"]);
     let agent = w["agent_pid"].as_i64().unwrap() as u32;
     let started = w["agent_started"].as_i64().unwrap() as u64;
     assert!(horch_core::procid::signal_same(
@@ -108,7 +111,7 @@ fn a_spawned_worker_records_its_pids_session_and_checkins() {
         libc_sigterm()
     ));
     let w = wait_for("the exit", || {
-        let w = worker_json(&h, &id);
+        let w = worker_json(h, id);
         (w["status"] == "incomplete").then_some(w)
     });
     assert!(
@@ -121,11 +124,11 @@ fn a_spawned_worker_records_its_pids_session_and_checkins() {
     let checkin = w["last_checkin_at"].as_str().unwrap().to_string();
     std::thread::sleep(Duration::from_millis(2500));
     assert_eq!(
-        worker_json(&h, &id)["last_checkin_at"].as_str().unwrap(),
+        worker_json(h, id)["last_checkin_at"].as_str().unwrap(),
         checkin,
         "checkins stop with the agent"
     );
-    let t = json_of(&h, &["ledger", "show", "T-1", "--json"]);
+    let t = json_of(h, &["ledger", "show", "T-1", "--json"]);
     assert_eq!(t["task"]["status"], "queued");
     assert!(
         t["task"]["priority"].as_i64().unwrap() < 0,
