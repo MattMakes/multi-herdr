@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -13,6 +14,7 @@ use crate::execution::model::{
 use crate::ids::{IdError, PaneId, WorkspaceId};
 use crate::runtime::Paths;
 use crate::skills::activation::ResolvedSkillRef;
+use crate::taskledger::workers::Worker;
 use crate::workspace::client::WorkspaceClient;
 
 pub const PANE_CLOSED: &str = "pane closed without horch done";
@@ -1021,35 +1023,88 @@ fn worker_updated(w: &crate::taskledger::workers::Worker) -> Option<String> {
     .cloned()
 }
 
-fn matching_record(
-    records: &[LedgerRecordV1],
-    w: &crate::taskledger::workers::Worker,
-    taken: &std::collections::HashSet<usize>,
-    named: &std::collections::HashSet<String>,
-) -> Option<usize> {
-    if let Some(id) = &w.legacy_record_id {
-        return records.iter().rposition(|r| &r.record_id == id);
+#[cfg(test)]
+thread_local! {
+    static RECORD_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn count_record_visit() {
+    #[cfg(test)]
+    RECORD_VISITS.with(|count| count.set(count.get() + 1));
+}
+
+struct RecordIndex {
+    linked: HashMap<String, usize>,
+    unlinked: HashMap<Seat, Vec<usize>>,
+    orchestrators: Vec<usize>,
+}
+
+impl RecordIndex {
+    fn new(records: &[LedgerRecordV1], linked_ids: &HashSet<&str>) -> Self {
+        let mut index = RecordIndex {
+            linked: HashMap::new(),
+            unlinked: HashMap::new(),
+            orchestrators: Vec::new(),
+        };
+        for (i, r) in records.iter().enumerate() {
+            count_record_visit();
+            if r.is_orchestrator() {
+                index.orchestrators.push(i);
+            }
+            if linked_ids.contains(r.record_id.as_str()) {
+                index.linked.insert(r.record_id.clone(), i);
+            } else if let Some(seat) = Seat::of_record(r) {
+                index.unlinked.entry(seat).or_default().push(i);
+            }
+        }
+        for positions in index.unlinked.values_mut() {
+            positions.sort_by(|a, b| records[*a].updated_at.cmp(&records[*b].updated_at));
+        }
+        index
     }
-    let kind = if w.kind == KIND_ORCHESTRATOR {
+
+    fn take_match(&mut self, w: &Worker) -> Option<usize> {
+        match &w.legacy_record_id {
+            Some(id) => self.linked.get(id).copied(),
+            None => self.unlinked.get_mut(&Seat::of_worker(w)?)?.pop(),
+        }
+    }
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct Seat {
+    kind: String,
+    role: String,
+    workspace_id: String,
+    live: bool,
+}
+
+impl Seat {
+    fn of_record(r: &LedgerRecordV1) -> Option<Self> {
+        Some(Seat {
+            kind: r.kind.clone(),
+            role: r.role.clone(),
+            workspace_id: r.workspace_id.clone()?,
+            live: r.execution_status().is_live(),
+        })
+    }
+
+    fn of_worker(w: &Worker) -> Option<Self> {
+        Some(Seat {
+            kind: record_kind(w).to_string(),
+            role: w.role.clone()?,
+            workspace_id: w.workspace_id.clone()?,
+            live: worker_state(w).is_live(),
+        })
+    }
+}
+
+fn record_kind(w: &Worker) -> &'static str {
+    if w.kind == KIND_ORCHESTRATOR {
         KIND_ORCHESTRATOR
     } else {
         KIND_WORKER
-    };
-    let live = worker_state(w).is_live();
-    records
-        .iter()
-        .enumerate()
-        .filter(|(i, r)| {
-            !taken.contains(i)
-                && !named.contains(&r.record_id)
-                && r.kind == kind
-                && Some(r.role.as_str()) == w.role.as_deref()
-                && r.workspace_id.is_some()
-                && r.workspace_id == w.workspace_id
-                && r.execution_status().is_live() == live
-        })
-        .max_by(|(_, a), (_, b)| a.updated_at.cmp(&b.updated_at))
-        .map(|(i, _)| i)
+    }
 }
 
 fn overlay_record(r: &mut LedgerRecordV1, lw: &LedgerWorker) {
@@ -1110,13 +1165,22 @@ fn overlay_record(r: &mut LedgerRecordV1, lw: &LedgerWorker) {
     }
 }
 
-fn synthesized_record(lw: &LedgerWorker, records: &[LedgerRecordV1]) -> LedgerRecordV1 {
+fn synthesized_record(
+    lw: &LedgerWorker,
+    records: &[LedgerRecordV1],
+    orchestrators: &[usize],
+) -> LedgerRecordV1 {
     let w = &lw.worker;
     let orchestrator = w.kind == KIND_ORCHESTRATOR;
     let agent = w.harness.clone().or_else(|| {
-        records
+        let same_kind = if orchestrator { orchestrators } else { &[] };
+        same_kind
             .iter()
-            .filter(|r| r.is_orchestrator() && orchestrator && r.workspace_id == w.workspace_id)
+            .map(|i| &records[*i])
+            .filter(|r| {
+                count_record_visit();
+                r.workspace_id == w.workspace_id
+            })
             .max_by(|a, b| a.updated_at.cmp(&b.updated_at))
             .map(|r| r.agent.clone())
     });
@@ -1143,12 +1207,7 @@ fn synthesized_record(lw: &LedgerWorker, records: &[LedgerRecordV1]) -> LedgerRe
         }],
         created_at: spawned.clone(),
         updated_at: spawned,
-        kind: if orchestrator {
-            KIND_ORCHESTRATOR
-        } else {
-            KIND_WORKER
-        }
-        .to_string(),
+        kind: record_kind(w).to_string(),
         workspace_id: w.workspace_id.clone(),
         pane_id: w.pane_id.clone(),
         backend: w.backend,
@@ -1165,17 +1224,18 @@ pub fn overlay_task_ledger(records: &mut Vec<LedgerRecordV1>, db: &Path, project
     if rows.is_empty() {
         return;
     }
-    let named: std::collections::HashSet<String> = rows
+    let linked_ids: HashSet<&str> = rows
         .iter()
-        .filter_map(|lw| lw.worker.legacy_record_id.clone())
+        .filter_map(|lw| lw.worker.legacy_record_id.as_deref())
         .collect();
-    let mut taken = std::collections::HashSet::new();
+    let mut index = RecordIndex::new(records, &linked_ids);
+    let mut taken = HashSet::new();
     let mut added = Vec::new();
     for lw in &rows {
-        match matching_record(records, &lw.worker, &taken, &named) {
+        match index.take_match(&lw.worker) {
             Some(i) if taken.insert(i) => overlay_record(&mut records[i], lw),
             Some(_) => {}
-            None => added.push(synthesized_record(lw, records)),
+            None => added.push(synthesized_record(lw, records, &index.orchestrators)),
         }
     }
     added.reverse();
@@ -1284,6 +1344,110 @@ mod trf_44_tests {
             legacy_record_id: record.map(str::to_string),
             ..Default::default()
         }
+    }
+
+    fn add_records(f: &Fixture, added: impl Iterator<Item = LedgerRecordV1>) {
+        f.ledger
+            .store()
+            .update(|records| {
+                records.extend(added);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn worker_record(id: &str, role: &str, updated_at: &str) -> LedgerRecordV1 {
+        LedgerRecordV1 {
+            record_id: id.into(),
+            role: role.into(),
+            status: STATUS_WORKING.into(),
+            workspace_id: Some("w1".into()),
+            updated_at: updated_at.into(),
+            ..LedgerRecordV1::default()
+        }
+    }
+
+    #[test]
+    fn the_workers_of_a_project_do_not_each_scan_its_records() {
+        const RECORDS: usize = 300;
+        let f = fixture();
+        add_records(
+            &f,
+            (0..RECORDS).map(|i| worker_record(&format!("r{i}"), &format!("opus-{i}"), "")),
+        );
+        add_worker(&f, worker("opus-0", Some("r0")), "status = 'working'");
+        Store::open(&f.db)
+            .unwrap()
+            .immediate(|tx| {
+                let run = runs::of_project(tx, &f.project)?.remove(0);
+                for i in 1..RECORDS {
+                    let role = format!("opus-{i}");
+                    let new = match i % 3 {
+                        0 => worker(&role, Some(&format!("r{i}"))),
+                        1 => worker(&role, None),
+                        _ => worker("no-record", None),
+                    };
+                    let new = NewWorker {
+                        run_id: run.run_id.clone(),
+                        workspace_id: Some("w1".into()),
+                        ..new
+                    };
+                    workers::insert(tx, &new)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+
+        RECORD_VISITS.with(|count| count.set(0));
+        let sessions = f.ledger.read().unwrap().len();
+        let visits = RECORD_VISITS.with(std::cell::Cell::get);
+
+        assert_eq!(sessions, RECORDS + RECORDS / 3);
+        assert!(
+            visits <= 4 * RECORDS,
+            "{visits} record visits for {RECORDS} workers and {RECORDS} records"
+        );
+    }
+
+    #[test]
+    fn unlinked_workers_take_the_free_records_of_their_seat_from_the_latest_down() {
+        let f = fixture();
+        add_records(
+            &f,
+            [
+                worker_record("middle", "opus-1", "2026-01-02T00:00:00Z"),
+                worker_record("latest", "opus-1", "2026-01-03T00:00:00Z"),
+                worker_record("latest-tie", "opus-1", "2026-01-03T00:00:00Z"),
+                worker_record("oldest", "opus-1", "2026-01-01T00:00:00Z"),
+                worker_record("linked", "opus-1", "2026-01-04T00:00:00Z"),
+                worker_record("other-role", "opus-2", "2026-01-05T00:00:00Z"),
+            ]
+            .into_iter(),
+        );
+        for (day, record) in [(1, Some("linked")), (2, None), (3, None), (4, None)] {
+            add_worker(
+                &f,
+                worker("opus-1", record),
+                &format!("status = 'working', session_id = 's-{day}', spawned_at = '2026-01-0{day}T00:00:00Z'"),
+            );
+        }
+        let sessions: Vec<(String, Option<String>)> = f
+            .ledger
+            .read()
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.record_id, r.session_id))
+            .collect();
+        let expected = [
+            ("middle", Some("s-2")),
+            ("latest", Some("s-3")),
+            ("latest-tie", Some("s-4")),
+            ("oldest", None),
+            ("linked", Some("s-1")),
+            ("other-role", None),
+        ]
+        .map(|(id, session)| (id.to_string(), session.map(str::to_string)));
+        assert_eq!(sessions, expected);
     }
 
     #[test]
