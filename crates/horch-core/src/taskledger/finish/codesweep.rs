@@ -13,6 +13,7 @@ use crate::taskledger::model::{
 use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, NewTask, Task};
 use crate::taskledger::util::{self, About};
+use crate::taskledger::workers;
 
 pub const REVIEWERS: &[(&str, &str, &str)] = &[
     ("b", "bug-hunter", "correctness"),
@@ -258,7 +259,7 @@ fn review_mode(task: &Task) -> ReviewMode {
         .unwrap_or(ReviewMode::Full)
 }
 
-pub fn max_rounds(mode: ReviewMode) -> u32 {
+fn max_rounds(mode: ReviewMode) -> u32 {
     match mode {
         ReviewMode::NoReview => 0,
         ReviewMode::Light => 1,
@@ -266,7 +267,7 @@ pub fn max_rounds(mode: ReviewMode) -> u32 {
     }
 }
 
-pub fn max_reviewers(mode: ReviewMode) -> usize {
+fn max_reviewers(mode: ReviewMode) -> usize {
     match mode {
         ReviewMode::Light => 2,
         ReviewMode::NoReview | ReviewMode::Full => 3,
@@ -328,7 +329,7 @@ pub fn forget_tree(conn: &rusqlite::Connection, evidence_root: &Path, task_id: &
     Ok(())
 }
 
-pub fn reviewer_persona(author_harness: Option<&str>) -> &'static str {
+fn reviewer_persona(author_harness: Option<&str>) -> &'static str {
     match author_harness {
         Some("codex") => "architect-reviewer",
         _ => "codex-reviewer",
@@ -344,7 +345,7 @@ pub fn other_reviewer(persona: &str) -> &'static str {
     }
 }
 
-pub fn cheaper_reviewer(persona: &str) -> &'static str {
+fn cheaper_reviewer(persona: &str) -> &'static str {
     if persona == "architect-reviewer" {
         "architect-reviewer-light"
     } else {
@@ -389,15 +390,11 @@ fn waivers_path(evidence_root: &Path, task_id: &str) -> PathBuf {
     super::task_dir(evidence_root, task_id).join("code-sweep-waivers.json")
 }
 
-fn all_waivers(evidence_root: &Path, task_id: &str) -> Vec<Waiver> {
+pub fn waivers(evidence_root: &Path, task_id: &str) -> Vec<Waiver> {
     std::fs::read(waivers_path(evidence_root, task_id))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
-}
-
-pub fn waivers(evidence_root: &Path, task_id: &str) -> Vec<Waiver> {
-    all_waivers(evidence_root, task_id)
 }
 
 pub fn worker_in_pane(
@@ -440,7 +437,7 @@ pub fn waive(
             report_path.display()
         );
     }
-    let mut all = all_waivers(evidence_root, &task.task_id);
+    let mut all = waivers(evidence_root, &task.task_id);
     let w = Waiver {
         round: state.round,
         id: id.clone(),
@@ -672,13 +669,13 @@ fn review_ids(state: &State) -> Vec<String> {
 }
 
 fn wait_for_reviews(store: &Store, cx: &Ctx<'_>, state: &State) -> Result<()> {
-    super::super::workers::set_wait(
+    workers::set_wait(
         store.conn(),
         &cx.worker.worker_id,
-        super::super::workers::REVIEWS_WAIT,
+        workers::REVIEWS_WAIT,
         "waiting for reviewer tasks",
         &review_ids(state),
-        7 * 24 * 3600,
+        workers::REVIEWS_WAIT_SECS,
     )
 }
 
@@ -939,9 +936,9 @@ fn pending_reviews(store: &Store, state: &State) -> Result<Vec<String>> {
 
 fn keep_waiting(store: &Store, cx: &Ctx<'_>, state: &State, requeued: bool) -> Result<()> {
     if requeued
-        || !super::super::workers::waiting(store.conn(), &cx.worker.worker_id)?
+        || !workers::waiting(store.conn(), &cx.worker.worker_id)?
             .iter()
-            .any(|w| w.kind == super::super::workers::REVIEWS_WAIT)
+            .any(|w| w.kind == workers::REVIEWS_WAIT)
     {
         wait_for_reviews(store, cx, state)?;
     }
@@ -969,11 +966,7 @@ fn wait_for_round(
     let again = requeue_cancelled(store, cx, state)?;
     let pending = pending_reviews(store, state)?;
     if pending.is_empty() {
-        super::super::workers::clear_wait(
-            store.conn(),
-            &cx.worker.worker_id,
-            super::super::workers::REVIEWS_WAIT,
-        )?;
+        workers::clear_wait(store.conn(), &cx.worker.worker_id, workers::REVIEWS_WAIT)?;
         return Ok(None);
     }
     keep_waiting(store, cx, state, !again.is_empty())?;
@@ -1077,7 +1070,7 @@ pub fn finding_key(reviewer: &str, text: &str) -> String {
     };
     let norm = rest.join(" ").to_lowercase();
     let norm = norm.trim_end_matches(['.', ' ']);
-    crate::taskledger::tasks::ticket_sha(&format!("{file}\n{reviewer}\n{norm}"))
+    tasks::ticket_sha(&format!("{file}\n{reviewer}\n{norm}"))
 }
 
 impl State {
@@ -1157,7 +1150,7 @@ impl Rulings {
             answers_path,
             answers,
             rejected,
-            waived: all_waivers(&cx.tools.evidence_root, &cx.task.task_id),
+            waived: waivers(&cx.tools.evidence_root, &cx.task.task_id),
         }
     }
 
@@ -1331,7 +1324,7 @@ impl Judgement<'_> {
     }
 }
 
-pub fn ask_orchestrator(
+fn ask_orchestrator(
     conn: &rusqlite::Connection,
     task: &Task,
     round: u32,
