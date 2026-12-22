@@ -193,12 +193,13 @@ files. It expects 33 launch oracles (`TEAMMATES_AT_A0`).
 ## HORCH_BLESS
 
 `HORCH_BLESS=1` makes a comparison test write its expected file instead of
-comparing. The 3 files that read it behave in 2 ways:
+comparing. The 4 files that read it behave in 2 ways:
 
 | file | behavior under `HORCH_BLESS=1` |
 |---|---|
 | `crates/horch-core/tests/baseline_oracles.rs` | overwrites the oracle |
 | `crates/horch/tests/baseline_cli.rs` | overwrites the oracle |
+| `crates/horch-core/tests/run_board/ui_fixture.rs` | overwrites the run board JSON that the UI tests of `crates/horch` read |
 | `crates/horch-core/tests/harness.rs` | writes the fixture only when it is absent |
 
 The rules:

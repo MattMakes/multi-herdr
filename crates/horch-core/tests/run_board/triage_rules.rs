@@ -316,6 +316,33 @@ fn ready_no_worker_outranks_idle_and_idle_counts_only_gaps_over_1_hour() {
 }
 
 #[test]
+fn a_gap_of_3600_s_is_not_idle_and_a_gap_of_3601_s_is() {
+    let mut ledger = ledger();
+    let a = ledger.add("alpha", 0);
+    let b = ledger.add("beta", 0);
+    let c = ledger.add("gamma", 0);
+    ledger.worker(&a, "done", 0, 10);
+    ledger.finish(&a, "done", 10);
+    ledger.worker(&b, "done", 70, 80);
+    ledger.finish(&b, "done", 80);
+    let late = ledger.worker(&c, "done", 140, 150);
+    ledger.sql(
+        "UPDATE workers SET claimed_at = '2026-12-01T12:20:01Z' WHERE worker_id = ?1",
+        &[&late],
+    );
+    ledger.finish(&c, "done", 150);
+    ledger.close(150);
+    let gaps = ledger.triage()["lanes"]["idle_gaps"].clone();
+    let spans: Vec<(&Value, &Value)> = gaps
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|gap| (&gap["start"], &gap["duration_s"]))
+        .collect();
+    assert_eq!(spans, [(&json!(stamp(80)), &json!(3601))]);
+}
+
+#[test]
 fn ready_no_worker_is_preventable_by_the_orchestrator_that_spawns_workers() {
     let mut ledger = ledger();
     let a = ledger.add("alpha", 0);
