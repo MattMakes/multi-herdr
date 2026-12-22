@@ -18,9 +18,8 @@ machine without colliding.
 
 - **No layout engine on `hc`.** The Herdr desktop app owns pane geometry and
   exposes no rects, move, or resize. `horch` places each worker once at spawn
-  (`workspace::place`: up to 4 workers in 2 columns beside the orchestrator on
-  tab 1, then overflow tabs named `workers <N>` holding up to 6 workers in 3
-  columns); `horch tile` and `horch balance` are no-ops on `hc`, and
+  (`workspace::place`: tabs named `workers <N>` that hold up to 6 workers in 2
+  rows and 3 columns, [0245](0245-workers-never-share-the-orchestrators-tab.md)); `horch tile` and `horch balance` are no-ops on `hc`, and
   `horch layout` prints a sizeless space/tab/terminal tree.
 - **`pane_send_text` is refused on `hc`.** `hc send` pastes and submits with
   Enter only; there is no type-without-Enter primitive, so delivery uses only

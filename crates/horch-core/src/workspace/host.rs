@@ -286,7 +286,7 @@ impl PaneHost {
         }
     }
 
-    pub(crate) fn tab_focus(&self, tab_id: &str) -> Result<()> {
+    pub fn tab_focus(&self, tab_id: &str) -> Result<()> {
         match &self.inner {
             Inner::Herdr(h) => h.tab_focus(tab_id),
             Inner::Hc(h) => h.tab_focus(tab_id),

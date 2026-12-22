@@ -5,7 +5,7 @@ worker shutting itself down cannot re-tile in-process: by the time the hole
 it leaves exists, it has been killed. `arrange::settle_after_close`
 (`crates/horch-core/src/workspace/arrange.rs`) hands the job to a detached
 child that outlives the pane. The child fills the hole and lets herdr close
-an emptied overflow tab.
+an emptied worker tab.
 
 ## Consequences
 

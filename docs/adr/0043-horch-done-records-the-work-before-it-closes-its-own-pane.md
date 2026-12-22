@@ -48,4 +48,4 @@ The underlying agent session stays on disk and resumable.
   rather than spreading it. `settle` hands the tidy to a detached child
   process, because by the time the hole exists the pane close has killed
   `done`'s own process tree. The child pulls the last worker into the free
-  slot, and an overflow tab that lost its last worker closes itself.
+  slot, and a worker tab that lost its last worker closes itself.

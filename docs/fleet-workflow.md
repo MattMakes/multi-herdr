@@ -159,7 +159,7 @@ applies the decisions; the `worktree-steward` teammate adds judgement.
 | delete trash refs older than 30 days | anyone | `horch ledger gc` |
 
 `horch fleet` runs the triage at start. When it finds 1 or more parked
-worktrees, it spawns `worktree-steward` in a pane beside the orchestrator.
+worktrees, it spawns `worktree-steward` in a worker tab.
 With none, no steward starts. The orchestrator does not run the triage.
 
 Each row of `horch worktree triage` has an ID (`W1`, `W2`, ... in name order)

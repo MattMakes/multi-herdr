@@ -563,6 +563,7 @@ fn split_worker(sc: &Scratch, below: &str, counter: &Path) -> Result<Worker> {
 
 fn focus_worker(sc: &Scratch, watched: &str) -> Step {
     let tab = sc.herdr.pane_layout(Some(watched))?.tab_id;
+    sc.herdr.tab_focus(&tab)?;
     let focused = sc.herdr.pane_focus_walk(&tab, watched)?;
     check(
         focused,

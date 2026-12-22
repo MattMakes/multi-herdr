@@ -124,9 +124,6 @@ impl Snapshot {
 }
 
 fn gather(ctx: &RuntimeContext, herdr: &PaneHost, workspace_id: &str) -> Result<Snapshot> {
-    if is_telemetry_space(herdr, workspace_id) {
-        bail!("workspace {workspace_id} is the telemetry space; horch tile leaves it alone");
-    }
     let tabs = read_tabs(herdr, workspace_id)?;
     if tabs.is_empty() {
         bail!("workspace {workspace_id} has no panes");
@@ -384,12 +381,14 @@ pub fn run(
     if !herdr.caps().geometry {
         return Ok("the Herdr app arranges its own panes; nothing to tile\n".to_string());
     }
-    let snapshot = gather(ctx, herdr, workspace_id)?;
-    let fleet = snapshot.fleet(newcomer);
+    if is_telemetry_space(herdr, workspace_id) {
+        bail!("workspace {workspace_id} is the telemetry space; horch tile leaves it alone");
+    }
     if plan_only {
-        Ok(plan_report(&snapshot, &fleet))
+        let snapshot = gather(ctx, herdr, workspace_id)?;
+        Ok(plan_report(&snapshot, &snapshot.fleet(newcomer)))
     } else {
-        run_live(ctx, herdr, workspace_id, snapshot, &fleet)
+        run_live(ctx, herdr, workspace_id, newcomer)
     }
 }
 
@@ -425,17 +424,7 @@ fn plan_report(snapshot: &Snapshot, fleet: &Fleet) -> String {
     out
 }
 
-fn ready_to_tile(
-    ctx: &RuntimeContext,
-    zoomed_tab: Option<&str>,
-    workspace_id: &str,
-) -> Result<DirLockGuard> {
-    if let Some(tab) = zoomed_tab {
-        bail!(
-            "tab {tab} is zoomed, and herdr refuses to move panes into or out of a zoomed tab. \
-             Unzoom it, then tile again"
-        );
-    }
+fn wait_for_turn(ctx: &RuntimeContext, workspace_id: &str) -> Result<DirLockGuard> {
     let dir = Mailbox::in_context(ctx, workspace_id).dir().to_path_buf();
     tile_lock(&dir, LOCK_STALE, LOCK_WAIT)?.with_context(|| {
         format!(
@@ -449,10 +438,17 @@ fn run_live(
     ctx: &RuntimeContext,
     herdr: &PaneHost,
     workspace_id: &str,
-    snapshot: Snapshot,
-    fleet: &Fleet,
+    newcomer: Option<&str>,
 ) -> Result<String> {
-    let _lock = ready_to_tile(ctx, snapshot.zoomed_tab(fleet), workspace_id)?;
+    let _lock = wait_for_turn(ctx, workspace_id)?;
+    let snapshot = gather(ctx, herdr, workspace_id)?;
+    let fleet = &snapshot.fleet(newcomer);
+    if let Some(tab) = snapshot.zoomed_tab(fleet) {
+        bail!(
+            "tab {tab} is zoomed, and herdr refuses to move panes into or out of a zoomed tab. \
+             Unzoom it, then tile again"
+        );
+    }
     let workers = fleet.workers.len();
     let already = snapshot.is_laid_out(fleet);
     let was = snapshot.focus_state();

@@ -36,6 +36,11 @@ The terminal multiplexer and window system that owns a fleet's workspaces and
 panes: either the `herdr` TUI server or `herdr-core` (`hc`) plus the Herdr
 desktop app (`herdr-app`), reached in code through one `PaneHost` handle.
 
+**Worker tab**:
+A tab named `workers <N>` that horch opens for workers, with at most 6 of
+them in 2 rows and 3 columns. The orchestrator is never in one.
+_Avoid_: overflow tab, tab 1, tab 2
+
 **Backend**:
 Which pane host owns a fleet or process (`herdr` or `hc`), resolved once in
 `RuntimeContext` from `--backend` / `HORCH_BACKEND` / pane identity and

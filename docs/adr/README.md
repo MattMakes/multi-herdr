@@ -212,14 +212,15 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0110](0110-herdr-and-hc-calls-run-in-a-contained-process-tree.md) herdr and hc calls run in a contained process tree
 - [0111](0111-herdr-focus-moves-only-by-neighbour-steps.md) herdr focus moves only by neighbour steps
 - [0112](0112-herdr-pane-move-keeps-the-pane-and-creates-tabs.md) herdr `pane move` keeps the pane and is how horch creates tabs
-- [0113](0113-horch-tile-parks-every-worker-in-a-scratch-tab-then-places-it.md) `horch tile` parks every worker in a scratch tab, then places it
+- [0113](0113-horch-tile-moves-every-worker-into-new-worker-tabs.md) `horch tile` moves every worker into new worker tabs
 - [0114](0114-pane-command-lines-drop-forbidden-env-before-they-run.md) Pane command lines drop `FORBIDDEN_ENV` before they run
 - [0115](0115-rearranging-panes-checks-for-a-zoomed-tab-first.md) Rearranging panes checks for a zoomed tab first
 - [0116](0116-resize-loops-re-plan-from-herdrs-reply-after-every-resize.md) Resize loops re-plan from herdr's reply after every resize
 - [0117](0117-text-reaches-a-running-agent-only-through-herdr-agent-prompt.md) Text reaches a running agent only through `herdr agent prompt`
-- [0118](0118-the-herdr-wrapper-targets-herdr-0-6-1-and-tiling-needs-0-8-2.md) The herdr wrapper targets herdr 0.6.1, and only tiling needs 0.8.2
+- [0118](0118-the-herdr-wrapper-targets-herdr-0-6-1-and-tiling-needs-0-8-2.md) The herdr wrapper targets herdr 0.6.1, and worker tabs need 0.8.2
 - [0119](0119-tiling-restores-the-view-by-following-the-focused-pane.md) Tiling restores the operator's view by following the focused pane
 - [0120](0120-worker-columns-are-equalised-to-absolute-targets.md) Worker columns are equalised to absolute targets
+- [0245](0245-workers-never-share-the-orchestrators-tab.md) Workers never share the orchestrator's tab
 
 ## Core tests
 

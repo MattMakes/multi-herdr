@@ -104,7 +104,9 @@ fn world(label: &str, tabs: &[TabSpec]) -> World {
          *) echo \"unscripted: $*\" >&2; exit 1;;\nesac\n",
     );
     let script = dir.path().join("herdr");
-    let log = "[ \"$1\" = warm ] && exit 0\necho \"$*\" >> \"$(dirname \"$0\")/calls\"";
+    let log = "[ \"$1\" = warm ] && exit 0\nd=$(dirname \"$0\")\n\
+               echo \"$*\" >> \"$d/calls\"\n\
+               [ -d \"$d/state/herdr-orchestration-w1/tile.lock\" ] || echo \"unlocked $*\" >> \"$d/calls\"";
     let _ = warm::write_warmed(&script, &format!("#!/bin/sh\n{log}\n{body}"), &["warm"]);
     let state = dir.path().join("state");
     std::fs::create_dir(&state).unwrap();
@@ -274,6 +276,15 @@ fn a_view_that_did_not_move_gets_no_focus_call() {
     assert!(out.contains("focus: kept t1 p1\n"), "{out}");
     assert!(w.calls("tab focus").is_empty());
     assert!(w.calls("pane focus").is_empty());
+}
+
+#[test]
+fn a_live_run_reads_the_grid_only_under_the_tile_lock() {
+    let w = fleet(side_by_side("t2", false));
+    run(&w, false).unwrap();
+    assert!(!w.calls("pane layout").is_empty());
+    let unlocked = w.calls("unlocked pane layout");
+    assert!(unlocked.is_empty(), "{unlocked:?}");
 }
 
 #[test]

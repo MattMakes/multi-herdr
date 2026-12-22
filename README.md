@@ -391,7 +391,7 @@ terminal auto-detection.
 
 | behavior | `herdr` (TUI server) | `hc` (`herdr-core` + `herdr-app`) |
 |---|---|---|
-| layout and tiling | `horch tile` / `horch balance` resize and reflow panes; `horch layout` shows geometry | placed once at spawn (4 workers in 2 columns on tab 1, then overflow tabs `workers 2`, `workers 3`, ... with 6 workers in 3 columns); `tile` and `balance` are no-ops; `layout` prints space, tabs, and terminals without sizes |
+| layout and tiling | `horch tile` / `horch balance` resize and reflow panes; `horch layout` shows geometry | placed once at spawn, in the same worker tabs `workers 1`, `workers 2`, ... with up to 6 workers in 2 rows and 3 columns; `tile` and `balance` are no-ops; `layout` prints space, tabs, and terminals without sizes |
 | window closed | headless `herdr server` can start and run fleets | a running fleet continues via `hc` (spawns fall back to labelled `hc run` and are adopted when Herdr reopens); starting a new fleet needs an open Herdr app window |
 | supported worker harnesses | all roster harnesses | harnesses that report OSC 7501 status under `hc` (`claude`, `codex`, `antigravity`, plus `smoke`); others are refused before creating a pane |
 | Codex launch | standard `codex` | adds `--no-daemon` and passes `HORCH_BACKEND` / `HC_*` variables to the channel MCP server |
@@ -479,9 +479,11 @@ redelivery repeats the id. A tell without `--answers` closes no question.
 | `horch note --fact "<fact>"`       | anyone       | Share one project fact with later worker briefs and claims |
 | `horch ledger done "<summary>"`    | worker       | Record a summary, report, close its pane (`horch done` is the same command) |
 
-`horch tile` puts every pane where it belongs: the orchestrator full height down
-the left of tab 1, four workers beside it in a 2x2, and six per overflow tab in a
-2x3, filling a column top then bottom before opening the next one. `horch spawn`
+`horch tile` puts every pane where it belongs: the orchestrator alone in its tab,
+and the workers in tabs named `workers 1`, `workers 2` and so on. Each worker tab
+holds up to 6 workers in 2 rows and 3 columns, and fills a column top then bottom
+before it opens the next one. A new worker tab does not change the tab that you
+look at, and tabs that you make yourself stay as they are. `horch spawn`
 and `horch done` run it themselves, so the grid lays itself out after every spawn
 and every worker that finishes, and neither you nor the orchestrator ever chooses
 a pane or a direction; `horch tile --plan` shows what it would move without
