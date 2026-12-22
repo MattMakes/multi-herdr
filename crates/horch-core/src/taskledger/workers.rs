@@ -1415,4 +1415,455 @@ mod tests {
         };
         assert!(store.immediate(|tx| insert(tx, &new)).is_err());
     }
+
+    fn worker_as(
+        store: &mut Store,
+        run: &str,
+        role: &str,
+        status: WorkerStatus,
+        spawned_s_ago: i64,
+        checked_in_s_ago: Option<i64>,
+    ) -> String {
+        let ago = |s: i64| crate::clock::stamp(crate::clock::now() - chrono::Duration::seconds(s));
+        let new = NewWorker {
+            run_id: run.into(),
+            persona: "opus".into(),
+            role: Some(role.into()),
+            workspace_id: Some("w1".into()),
+            ..Default::default()
+        };
+        store
+            .immediate(|tx| {
+                let id = insert(tx, &new)?;
+                tx.execute(
+                    "UPDATE workers SET status = ?2, spawned_at = ?3, last_checkin_at = ?4,
+                        supervisor_pid = 4242 WHERE worker_id = ?1",
+                    params![
+                        id,
+                        status.as_str(),
+                        ago(spawned_s_ago),
+                        checked_in_s_ago.map(ago)
+                    ],
+                )?;
+                Ok(id)
+            })
+            .unwrap()
+    }
+
+    fn give_task(conn: &Connection, run: &str, key: &str, worker: &str) -> String {
+        let task = crate::taskledger::tasks::resolve(conn, run, key).unwrap();
+        conn.execute(
+            "UPDATE workers SET task_id = ?1 WHERE worker_id = ?2",
+            [&task.task_id, worker],
+        )
+        .unwrap();
+        task.task_id
+    }
+
+    fn events_of(conn: &Connection, worker: &str) -> Vec<[Option<String>; 5]> {
+        conn.prepare(
+            "SELECT run_id, task_id, actor, kind, text FROM events WHERE worker_id = ?1
+             ORDER BY event_id",
+        )
+        .unwrap()
+        .query_map([worker], |r| {
+            Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?])
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    }
+
+    fn assert_preclaim_end(status: WorkerStatus, alive: bool, end_as: WorkerStatus, why: &str) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run_id, _) = asker(&mut s);
+        let checked_in_s_ago = (!alive).then_some(0);
+        let id = worker_as(&mut s, &run_id, "late", status, 5000, checked_in_s_ago);
+        let run = runs::get(s.conn(), &run_id).unwrap();
+
+        let swept = sweep_preclaim(s.conn(), &run, &|_| alive).unwrap();
+
+        assert_eq!(swept.len(), 1, "{status} {alive}: {swept:?}");
+        assert_eq!(swept[0].worker.worker_id, id);
+        assert_eq!(swept[0].worker.status, status.as_str());
+        assert_eq!(swept[0].ended.as_deref(), Some(end_as.as_str()));
+        assert_eq!(swept[0].note, why);
+        let w = get(s.conn(), &id).unwrap();
+        assert_eq!(w.status, end_as.as_str());
+        assert_eq!(w.end_reason.as_deref(), Some(why));
+        assert_eq!(
+            events_of(s.conn(), &id),
+            [[
+                Some(run_id),
+                None,
+                Some("watchdog".into()),
+                Some("exited".into()),
+                Some(format!("late ended {end_as}: {why}.")),
+            ]]
+        );
+    }
+
+    #[test]
+    fn a_worker_that_dies_or_goes_silent_before_its_claim_is_ended_with_the_reason() {
+        use WorkerStatus::{Claiming, LaunchFailed, NoTask, Spawning, Starting};
+        for (status, alive, end_as, why) in [
+            (
+                Claiming,
+                false,
+                NoTask,
+                "its supervisor is gone before it claimed a task",
+            ),
+            (
+                Claiming,
+                true,
+                NoTask,
+                "no checkin before it claimed a task",
+            ),
+            (
+                Starting,
+                false,
+                LaunchFailed,
+                "its supervisor is gone before the agent ran",
+            ),
+            (
+                Spawning,
+                true,
+                LaunchFailed,
+                "no horch worker checked in after the spawn",
+            ),
+        ] {
+            assert_preclaim_end(status, alive, end_as, why);
+        }
+    }
+
+    #[test]
+    fn a_live_worker_that_claims_for_too_long_is_flagged_1_time_and_not_ended() {
+        use WorkerStatus::{Claiming, Starting};
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run_id, _) = asker(&mut s);
+        let slow = worker_as(&mut s, &run_id, "slow", Claiming, 6100, Some(0));
+        worker_as(&mut s, &run_id, "in-grace", Claiming, 500, Some(0));
+        worker_as(&mut s, &run_id, "not-claiming", Starting, 6100, Some(0));
+        let run = runs::get(s.conn(), &run_id).unwrap();
+
+        let swept = sweep_preclaim(s.conn(), &run, &|_| true).unwrap();
+
+        assert_eq!(swept.len(), 1, "{swept:?}");
+        assert_eq!(swept[0].worker.worker_id, slow);
+        assert_eq!(swept[0].ended, None);
+        let note = &swept[0].note;
+        assert!(
+            note.starts_with("slow has not claimed a task in 61"),
+            "{note}"
+        );
+        assert_eq!(
+            events_of(s.conn(), &slow),
+            [[
+                Some(run_id),
+                None,
+                Some("watchdog".into()),
+                Some("verdict".into()),
+                Some(format!("No claim: {note}.")),
+            ]]
+        );
+        assert_eq!(get(s.conn(), &slow).unwrap().status, "claiming");
+        let again = sweep_preclaim(s.conn(), &run, &|_| true).unwrap();
+        assert!(again.is_empty(), "{again:?}");
+    }
+
+    #[test]
+    fn the_preclaim_sweep_leaves_a_claimed_worker_and_the_orchestrator() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run_id, _) = asker(&mut s);
+        worker_as(&mut s, &run_id, "busy", WorkerStatus::Working, 5000, None);
+        let boss = worker_as(&mut s, &run_id, "boss", WorkerStatus::Claiming, 5000, None);
+        s.conn()
+            .execute(
+                "UPDATE workers SET kind = ?2 WHERE worker_id = ?1",
+                params![boss, WorkerKind::Orchestrator.as_str()],
+            )
+            .unwrap();
+        let run = runs::get(s.conn(), &run_id).unwrap();
+
+        let swept = sweep_preclaim(s.conn(), &run, &|_| false).unwrap();
+
+        assert!(swept.is_empty(), "{swept:?}");
+    }
+
+    #[test]
+    fn only_a_reviews_wait_ends_when_each_of_its_tasks_is_closed() {
+        use crate::taskledger::tasks;
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run, worker) = asker(&mut s);
+        let task = tasks::resolve(s.conn(), &run, "T-1").unwrap();
+        let open_waits = |kind: &str, ids: &[&str]| {
+            let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+            set_wait(s.conn(), &worker, kind, "reviews", &ids, 60).unwrap();
+            waiting(s.conn(), &worker).unwrap().len()
+        };
+
+        assert_eq!(open_waits(REVIEWS_WAIT, &[&task.task_id]), 1);
+        tasks::cancel(s.conn(), &task, "drop").unwrap();
+        let with_unknown = [task.task_id.as_str(), "no-such-task"];
+        assert_eq!(open_waits(REVIEWS_WAIT, &with_unknown), 1);
+        assert_eq!(open_waits(REVIEWS_WAIT, &[&task.task_id]), 0);
+        assert_eq!(open_waits("background", &[&task.task_id]), 1);
+    }
+
+    #[test]
+    fn a_wait_past_its_deadline_is_removed_and_the_others_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let id = author(&mut s);
+        set_wait(s.conn(), &id, "background", "build", &[], -60).unwrap();
+        set_wait(s.conn(), &id, REVIEWS_WAIT, "reviews", &["T-9".into()], 60).unwrap();
+        s.conn()
+            .execute("UPDATE workers SET stall_rounds = 2", [])
+            .unwrap();
+
+        let open = waiting(s.conn(), &id).unwrap();
+
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0].kind, REVIEWS_WAIT);
+        assert_eq!(open[0].reason, "reviews");
+        assert_eq!(open[0].task_ids, ["T-9"]);
+        let rows: i64 = s
+            .conn()
+            .query_row("SELECT COUNT(*) FROM worker_waits", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1);
+        assert_eq!(get(s.conn(), &id).unwrap().stall_rounds, 0);
+    }
+
+    #[test]
+    fn a_question_wait_lasts_7_days_from_the_question_and_keeps_the_stall_count() {
+        use crate::messaging::mail::Mail;
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (_, worker) = asker(&mut s);
+        let mail = Mail::under(dir.path(), "w1");
+        mail.enqueue("worker-1", "QUESTION: which?").unwrap();
+        s.conn()
+            .execute("UPDATE workers SET stall_rounds = 2", [])
+            .unwrap();
+
+        sync_questions(s.conn(), dir.path(), "w1").unwrap();
+
+        let wait = question_wait(s.conn(), &worker).expect("a question wait");
+        let lasts = util::seconds_between(&wait.started_at, &wait.deadline);
+        assert_eq!(lasts, Some(7 * 24 * 3600));
+        assert_eq!(get(s.conn(), &worker).unwrap().stall_rounds, 2);
+    }
+
+    #[test]
+    fn an_action_from_before_the_question_does_not_close_it() {
+        use crate::messaging::mail::Mail;
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run, _) = asker(&mut s);
+        let task = hold(s.conn(), &run);
+        crate::taskledger::tasks::requeue_by_operator(s.conn(), &task, "go").unwrap();
+        s.conn()
+            .execute("UPDATE events SET at = '2020-01-01T00:00:00Z'", [])
+            .unwrap();
+        let mail = Mail::under(dir.path(), "w1");
+        held_question(&mail, "T-1");
+
+        sync_questions(s.conn(), dir.path(), "w1").unwrap();
+
+        assert_eq!(mail.open_questions().unwrap().len(), 1);
+    }
+
+    fn subject_of(conn: &Connection, from: &str, to: &str) -> Option<Subject> {
+        let ends = MessageEnds {
+            workspace: "w1",
+            sender_worker: None,
+            from,
+            to,
+            answers: None,
+        };
+        message_subject(conn, &ends).unwrap()
+    }
+
+    fn about(run: &str, worker: Option<&str>, task: Option<&str>) -> Option<Subject> {
+        Some(Subject {
+            run_id: run.into(),
+            task_id: task.map(Into::into),
+            worker_id: worker.map(Into::into),
+        })
+    }
+
+    #[test]
+    fn a_message_is_about_the_worker_that_sends_or_receives_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run, first) = asker(&mut s);
+        let task = give_task(s.conn(), &run, "T-1", &first);
+        let second = worker_as(&mut s, &run, "worker-2", WorkerStatus::Working, 10, Some(0));
+        let conn = s.conn();
+
+        let first_subject = about(&run, Some(&first), Some(&task));
+        let second_subject = about(&run, Some(&second), None);
+        assert_eq!(subject_of(conn, "worker-1", "worker-2"), first_subject);
+        assert_eq!(subject_of(conn, "orchestrator", "worker-2"), second_subject);
+        assert_eq!(subject_of(conn, "nobody", "worker-2"), second_subject);
+        assert_eq!(
+            subject_of(conn, "nobody", "orchestrator"),
+            about(&run, None, None)
+        );
+        let known_sender = MessageEnds {
+            workspace: "w1",
+            sender_worker: Some(&second),
+            from: "worker-1",
+            to: "worker-1",
+            answers: None,
+        };
+        let subject = message_subject(conn, &known_sender).unwrap();
+        assert_eq!(subject, second_subject);
+    }
+
+    #[test]
+    fn a_message_of_a_controlled_worker_is_about_the_task_of_its_controller() {
+        use crate::taskledger::tasks::{self, NewTask};
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run, controller) = asker(&mut s);
+        let controlled = worker_as(&mut s, &run, "helper", WorkerStatus::Working, 10, Some(0));
+        let own = NewTask::work("own", "own.md", "opus");
+        let run_row = runs::get(s.conn(), &run).unwrap();
+        tasks::add(s.conn(), &run_row, &own, Actor::Orchestrator).unwrap();
+        let task = give_task(s.conn(), &run, "T-1", &controller);
+        let own_task = give_task(s.conn(), &run, "T-2", &controlled);
+
+        assert_eq!(
+            subject_of(s.conn(), "helper", "orchestrator"),
+            about(&run, Some(&controlled), Some(&own_task))
+        );
+        s.conn()
+            .execute(
+                "UPDATE workers SET controller_worker_id = ?1 WHERE worker_id = ?2",
+                [&controller, &controlled],
+            )
+            .unwrap();
+        assert_eq!(
+            subject_of(s.conn(), "helper", "orchestrator"),
+            about(&run, Some(&controlled), Some(&task))
+        );
+    }
+
+    #[test]
+    fn an_answer_is_about_its_question_and_an_ended_run_has_no_subject() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run, worker) = asker(&mut s);
+        let asked = about(&run, Some("asker-9"), Some("task-q"));
+        let question = MessageEvent {
+            subject: asked.as_ref().unwrap(),
+            actor: Actor::Worker,
+            kind: EventKind::Question,
+            mail_id: "0a1b2c3d",
+            from: "worker-9",
+            to: "orchestrator",
+            text: "QUESTION: which?",
+            ref_path: None,
+        };
+        record_message(s.conn(), &question).unwrap();
+        let answer_to = |mail_id| {
+            let ends = MessageEnds {
+                workspace: "w1",
+                sender_worker: None,
+                from: "orchestrator",
+                to: "worker-1",
+                answers: Some(mail_id),
+            };
+            message_subject(s.conn(), &ends).unwrap()
+        };
+
+        assert_eq!(answer_to("0a1b2c3d"), asked);
+        assert_eq!(answer_to("ffffffff"), about(&run, Some(&worker), None));
+        s.conn()
+            .execute("UPDATE runs SET status = ?1", [RunStatus::Done.as_str()])
+            .unwrap();
+        assert_eq!(answer_to("0a1b2c3d"), None);
+    }
+
+    #[test]
+    fn a_link_that_is_not_of_the_run_is_refused_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let outsider = author(&mut s);
+        let outside_run = get(s.conn(), &outsider).unwrap().run_id.unwrap();
+        let (run, _) = asker(&mut s);
+        let task = hold(s.conn(), &run).task_id;
+        let refused = |run_id: &str, previous: Option<&str>, target: Option<&str>| {
+            let new = NewWorker {
+                run_id: run_id.into(),
+                previous_worker_id: previous.map(Into::into),
+                target_task_id: target.map(Into::into),
+                ..Default::default()
+            };
+            insert(s.conn(), &new).unwrap_err().to_string()
+        };
+
+        assert_eq!(
+            refused(&run, Some(&outsider), Some("no-such-task")),
+            format!("worker {outsider} belongs to another run")
+        );
+        assert_eq!(
+            refused(&run, Some("w-missing"), None),
+            "no worker w-missing in the task ledger"
+        );
+        assert_eq!(
+            refused(&outside_run, None, Some(&task)),
+            format!("task {task} is not a task of this run")
+        );
+    }
+
+    #[test]
+    fn a_waiting_line_of_the_agent_opens_a_background_wait_for_1_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let id = author(&mut s);
+        let say = |source, text| progress(s.conn(), &id, source, EventKind::Progress, text);
+
+        say(ProgressSource::Agent, " waiting: the build ").unwrap();
+        say(ProgressSource::Transcript, "new tokens").unwrap();
+        let waits = waiting(s.conn(), &id).unwrap();
+        assert_eq!(waits.len(), 1, "{waits:?}");
+        assert_eq!(waits[0].kind, "background");
+        assert_eq!(waits[0].reason, "the build");
+        let left = seconds_left(&waits[0]);
+        assert!((24 * 3600 - 5..=24 * 3600).contains(&left), "{left}");
+
+        say(ProgressSource::Agent, "built").unwrap();
+        assert!(waiting(s.conn(), &id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_session_and_a_progress_line_are_events_of_the_worker_and_its_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run, worker) = asker(&mut s);
+        let task = give_task(s.conn(), &run, "T-1", &worker);
+        let conn = s.conn();
+        let say = |source, text| progress(conn, &worker, source, EventKind::Progress, text);
+
+        assert!(set_session(conn, &worker, Some("s-1"), None).unwrap());
+        assert!(!set_session(conn, &worker, Some("s-2"), None).unwrap());
+        say(ProgressSource::Agent, "built").unwrap();
+        say(ProgressSource::Transcript, "new tokens").unwrap();
+
+        let session = "Session s-1 recorded. Transcript: (unknown).";
+        let expected = [
+            ["supervisor", "session", session],
+            ["worker", "progress", "built"],
+            ["watchdog", "progress", "new tokens"],
+        ]
+        .map(|[actor, kind, text]| [&run, &task, actor, kind, text].map(|v| Some(v.into())));
+        assert_eq!(events_of(conn, &worker), expected);
+    }
 }
