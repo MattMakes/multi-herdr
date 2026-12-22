@@ -433,6 +433,53 @@ pub(super) fn check_login(herdr: &PaneHost, mailbox: &Mailbox, mail: &Mail) -> R
     Ok(mail.login_required())
 }
 
+#[cfg(all(test, unix))]
+pub(super) mod testkit {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    const PIDS: &str = "courier.pids";
+
+    pub fn courier_that_ends_at_once(dir: &Path) -> PathBuf {
+        let exe = dir.join("horch");
+        let script = format!(
+            "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\necho $$ >> \"$HORCH_STATE_DIR/{PIDS}\"\n"
+        );
+        let warm = crate::test_support::write_warmed(&exe, &script, &["warm"]);
+        assert!(warm.status.success());
+        exe
+    }
+
+    pub fn assert_couriers_are_reaped(state: &Path, at_least: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let pids = || -> Vec<libc::id_t> {
+            let text = std::fs::read_to_string(state.join(PIDS)).unwrap_or_default();
+            text.lines().map(|pid| pid.parse().unwrap()).collect()
+        };
+        while (pids().len() < at_least || pids().into_iter().any(is_unreaped_child))
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let started = pids();
+        assert!(started.len() >= at_least, "couriers started: {started:?}");
+        let left: Vec<_> = started
+            .into_iter()
+            .filter(|pid| is_unreaped_child(*pid))
+            .collect();
+        assert!(left.is_empty(), "defunct children: {left:?}");
+    }
+
+    fn is_unreaped_child(pid: libc::id_t) -> bool {
+        // SAFETY: siginfo_t is plain data, and WNOWAIT leaves the child as it is.
+        unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            let how = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+            libc::waitid(libc::P_PID, pid, &mut info, how) == 0
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, SystemTime};
@@ -453,6 +500,23 @@ mod tests {
         );
         let unknown = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
         assert!(super::start_courier(&unknown, "w1").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_courier_that_ends_leaves_no_defunct_child() {
+        use super::testkit::{assert_couriers_are_reaped, courier_that_ends_at_once};
+        use horch_core::runtime::{MapEnv, RuntimeContext};
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = RuntimeContext::from_env(
+            &MapEnv::new("/")
+                .with("HORCH_STATE_DIR", tmp.path().to_str().unwrap())
+                .with_exe(courier_that_ends_at_once(tmp.path())),
+        )
+        .unwrap();
+        super::start_courier(&ctx, "w1").unwrap();
+        super::start_courier(&ctx, "w1").unwrap();
+        assert_couriers_are_reaped(tmp.path(), 2);
     }
 
     #[test]

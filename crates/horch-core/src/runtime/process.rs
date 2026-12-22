@@ -170,6 +170,22 @@ where
     }
 }
 
+pub fn spawn_unattended(cmd: &mut Command) -> std::io::Result<u32> {
+    let child = spawn_detached(cmd)?;
+    let pid = child.id();
+    if let Err(e) = reap_at_exit(child) {
+        eprintln!("horch: warning: no thread waits for the child process {pid}: {e}");
+    }
+    Ok(pid)
+}
+
+fn reap_at_exit(mut child: Child) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("reaper".into())
+        .spawn(move || child.wait())
+        .map(drop)
+}
+
 pub fn spawn_detached(cmd: &mut Command) -> std::io::Result<Child> {
     detach(cmd);
     cmd.spawn()
@@ -292,6 +308,16 @@ mod tests {
             0,
             "grandchild still runs"
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn spawn_unattended_returns_while_its_child_runs_in_a_session_of_its_own() {
+        let pid = spawn_unattended(Command::new("sleep").arg("60")).unwrap();
+        // SAFETY: getsid takes a plain integer and touches no memory.
+        let session = unsafe { libc::getsid(pid as libc::pid_t) };
+        assert!(kill_pgid(pid), "the child has ended");
+        assert_eq!(session, pid as libc::pid_t);
     }
 
     #[test]

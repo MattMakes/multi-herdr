@@ -851,8 +851,7 @@ fn start_detached(
     if let Some(ws) = &run.workspace_id {
         cmd.env("HORCH_WORKSPACE_ID", ws);
     }
-    let child = horch_core::runtime::process::spawn_detached(&mut cmd)?;
-    let pid = child.id();
+    let pid = horch_core::runtime::process::spawn_unattended(&mut cmd)?;
     if let Err(e) = watchdog::record_start(
         store.conn(),
         &run.run_id,
@@ -2028,5 +2027,58 @@ mod orchestrator_tests {
             .unwrap(),
         );
         assert!(board.contains("Orchestrator: respawned 3 of 3"), "{board}");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod child_tests {
+    use horch_core::runtime::MapEnv;
+    use horch_core::taskledger::runs::NewRun;
+
+    use super::super::mail::testkit::{assert_couriers_are_reaped, courier_that_ends_at_once};
+    use super::*;
+
+    fn world(dir: &Path) -> (RuntimeContext, Store, Run) {
+        let db = dir.join("ledger.sqlite3");
+        let no_herdr = dir.join("no-herdr");
+        let ctx = RuntimeContext::from_env(
+            &MapEnv::new("/")
+                .with("HORCH_STATE_DIR", dir.to_str().unwrap())
+                .with("HORCH_LEDGER_DB", db.to_str().unwrap())
+                .with("HORCH_HERDR_BIN", no_herdr.to_str().unwrap())
+                .with_exe(courier_that_ends_at_once(dir)),
+        )
+        .unwrap();
+        let mut store = Store::open(&db).unwrap();
+        let new_run = NewRun {
+            slug: "r1".into(),
+            workspace_id: Some("w1".into()),
+            ..Default::default()
+        };
+        let run = store
+            .immediate(|tx| runs::create(tx, dir, &new_run))
+            .unwrap();
+        (ctx, store, run)
+    }
+
+    #[test]
+    fn a_pass_during_another_drain_leaves_no_defunct_courier() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, mut store, run) = world(dir.path());
+        let other_drain = std::fs::File::create(dir.path().join("ledger.sqlite3.outbox.lock"));
+        let other_drain = other_drain.unwrap();
+        other_drain.lock().unwrap();
+        for _ in 0..2 {
+            pass(
+                &ctx,
+                &mut store,
+                &run,
+                false,
+                &mut None,
+                &mut Guard::default(),
+            )
+            .unwrap();
+        }
+        assert_couriers_are_reaped(dir.path(), 2);
     }
 }

@@ -769,7 +769,7 @@ pub fn start_courier(ctx: &crate::runtime::RuntimeContext, workspace: &str) -> R
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    crate::runtime::process::spawn_detached(&mut cmd)
+    crate::runtime::process::spawn_unattended(&mut cmd)
         .with_context(|| format!("starting the mail courier {}", exe.display()))?;
     Ok(())
 }
