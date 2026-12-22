@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import argparse
+import io
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from base import APP_SKILL, RECREATE, load_schema
-from intakelib.recreate import app_domain, app_roles, cmd_standin, cmd_status, gate2
+from intakelib.recreate import app_domain, app_roles, cmd_standin, cmd_status, export, gate2
 
 sys.path.insert(0, str(RECREATE.parent))
 import recreate  # noqa: E402
@@ -124,6 +129,12 @@ class CommandTextTest(DocTextTestCase):
             "After a build with `--secrets-file`, give the same file to `publish`.",
             f"`--secrets-file {cmd_status.SECRETS_FILE}`",
         )
+
+    def test_standin_build_keeps_the_file_of_each_repeated_input_flag(self):
+        for name in ("scenario", "capture"):
+            with self.subTest(name):
+                args = CLI.parse_args(["standin", "build", "--task", "C", f"--{name}", "a.json", f"--{name}", "b.json"])
+                self.assertEqual(getattr(args, name), ["a.json", "b.json"])
 
     def test_the_web_reference_gives_the_sourcemap_command_no_task_and_no_secrets(self):
         web = subcommands(named_parser(["web"]))
@@ -279,6 +290,21 @@ class ExportTextTest(DocTextTestCase):
             "The destination file system must support hard links.",
             "stays in its folder under a `.recreate-<hex>` name, and the error names it.",
         )
+
+    def test_a_staged_manifest_gives_the_digest_and_mode_that_the_export_record_names(self):
+        recorded = {"sha256": "5" * 64, "mode": gate2.EXEC_MODE, "owners": ["cart"]}
+        staged = SimpleNamespace(kept={"cart/total.py": recorded}, delivered=None)
+        self.assertEqual(export._retained_rows(staged), [{"path": "cart/total.py", **recorded}])
+
+    def test_the_advice_is_1_stderr_line_before_the_delivery_starts(self):
+        with tempfile.TemporaryDirectory() as dest, redirect_stderr(io.StringIO()) as err:
+            with mock.patch.object(export, "_delivered", side_effect=lambda *_: err.getvalue()):
+                printed = export._export(SimpleNamespace(dest=Path(dest)))
+        self.assertEqual(len(printed.splitlines()), 1)
+        self.assertIn(f"keep exclusive access to {dest} while the export runs", printed)
+
+    def test_a_spare_file_has_the_documented_name(self):
+        self.assertRegex(export._spare_name(), r"\A\.recreate-[0-9a-f]+\Z")
 
 
 if __name__ == "__main__":
