@@ -2027,6 +2027,22 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_review_of_the_last_round_is_reviewed_again() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        round_in(&w, &["", CLEAN]);
+        assert_eq!(verdict(&w.finish()), "FAIL");
+        finish::rereview(&mut w.store, &w.tools, &w.worker).unwrap();
+        let r = w.finish();
+        assert!(
+            note(&r).starts_with("round 1: 2 reviewer tasks queued"),
+            "{}",
+            note(&r)
+        );
+        assert_eq!(reviews(&w).len(), 4);
+    }
+
+    #[test]
     fn suspicious_a_new_tree_cancels_the_open_reviews_and_names_no_worker_to_stop() {
         let mut w = sweep_world(ReviewMode::Light);
         w.finish();
