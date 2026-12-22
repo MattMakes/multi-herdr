@@ -1254,30 +1254,6 @@
       "resources_total": 2,
       "resources": [
         {
-          "path": "src/skills.rs",
-          "synthetic": false,
-          "folder": false,
-          "wait_s": 9000,
-          "tasks": [
-            "00000002-0000-4000-8000-000000000003",
-            "00000002-0000-4000-8000-000000000004",
-            "00000002-0000-4000-8000-000000000005"
-          ],
-          "flow_items": 1,
-          "overlap_pairs": 3,
-          "runs": [
-            "run-board-demo"
-          ],
-          "causes": [
-            {
-              "tag": "shared_edit",
-              "evidence": "1 owner"
-            }
-          ],
-          "remedy": "Split the file, or run 1 task first.",
-          "break_down_first": false
-        },
-        {
           "path": "src/core.rs",
           "synthetic": false,
           "folder": false,
@@ -1324,6 +1300,30 @@
               "status": "not_a_git_repo"
             }
           }
+        },
+        {
+          "path": "src/skills.rs",
+          "synthetic": false,
+          "folder": false,
+          "wait_s": 9000,
+          "tasks": [
+            "00000002-0000-4000-8000-000000000003",
+            "00000002-0000-4000-8000-000000000004",
+            "00000002-0000-4000-8000-000000000005"
+          ],
+          "flow_items": 1,
+          "overlap_pairs": 3,
+          "runs": [
+            "run-board-demo"
+          ],
+          "causes": [
+            {
+              "tag": "shared_edit",
+              "evidence": "1 owner"
+            }
+          ],
+          "remedy": "Split the file, or run 1 task first.",
+          "break_down_first": false
         }
       ],
       "chains": [

@@ -22,7 +22,7 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
   - `causes.rs`: the resource causes and their remedies, the serial chains and the `Own` overlaps with no blocker
   - `god_files.rs`: `detect_god_files`, the evidence from the map, the past runs and git history
   - `git_history.rs`: 1 `git log --numstat` pass for each run, cached under the state root
-  - `ledger_history.rs`: the window of the last 20 runs, read from `task_files`, `task_waits` and `task_conflicts`
+  - `ledger_history.rs`: the window of 20 past runs (the newest runs that landed work, then the newest others), read from `task_files`, `task_waits` and `task_conflicts`
   - `grouping.rs`: `propose_worktree_groups`
 - `group.rs`: the members of a shared-worktree group, the `Own` gate of a commit and `task_own_add`. `worktree_ops.rs` creates or joins the worktree of a group
 - The CLI side lives in `crates/horch/src/cmd/taskledger/` and `crates/horch/src/cmd/taskledger*.rs`. The spec is `docs/specs/task-ledger.md`
