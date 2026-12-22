@@ -1,10 +1,14 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Context, Result};
+use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 
 use super::land::{about, is_landed, no_commits_since_claim, remote_has};
-use super::{cleaned_worktree, set_worktree, Ctx, Outcome, WorktreeRow};
+use super::{cleaned_worktree, Ctx, Outcome, WorktreeRow};
+use crate::clock;
 use crate::messaging::broker::{self, Request};
 use crate::taskledger::evidence::{self, Evidence, EvidenceError, NewRunFile};
 use crate::taskledger::git::{dir_bytes, Git};
@@ -17,6 +21,10 @@ use crate::taskledger::worktree_ops;
 const OUTPUT_FOLDER: &str = "ai_docs";
 
 const BUILD_CACHES: [&str; 2] = ["target", "node_modules"];
+
+const RETRY_INTERVAL_S: i64 = 3600;
+
+static LAST_RETRIES: Mutex<BTreeMap<String, DateTime<Utc>>> = Mutex::new(BTreeMap::new());
 
 struct Removal<'a> {
     git: &'a Git,
@@ -163,24 +171,32 @@ fn about_worktree(wt: &WorktreeRow) -> About<'_> {
 }
 
 fn cleanup_failed(store: &Store, wt: &WorktreeRow, why: &str) -> Result<Outcome> {
-    set_worktree(
-        store.conn(),
-        &wt.worktree_id,
-        WorktreeStatus::CleanupFailed,
-        Some(why),
-    )?;
-    util::event(
-        store.conn(),
-        &about_worktree(wt),
-        Actor::Horch,
-        EventKind::CleanupFailed,
-        why,
-    )?;
+    if records_a_new_failure(store.conn(), &wt.worktree_id, why)? {
+        util::event(
+            store.conn(),
+            &about_worktree(wt),
+            Actor::Horch,
+            EventKind::CleanupFailed,
+            why,
+        )?;
+    }
     Ok(Outcome::fail(
         "cleanup failed",
         None,
         &format!("{why}; the watchdog retries it"),
     ))
+}
+
+fn records_a_new_failure(conn: &Connection, worktree_id: &str, why: &str) -> Result<bool> {
+    let changed = conn.execute(
+        &format!(
+            "UPDATE worktrees SET status = {failed}, reason = ?2
+             WHERE worktree_id = ?1 AND (status <> {failed} OR reason IS NOT ?2)",
+            failed = word(WorktreeStatus::CleanupFailed)
+        ),
+        params![worktree_id, why],
+    )?;
+    Ok(changed > 0)
 }
 
 fn removed(store: &Store, wt: &WorktreeRow, bytes: i64) -> Result<Outcome> {
@@ -347,11 +363,32 @@ fn retry_one(store: &Store, git: &Git, wt: WorktreeRow) -> Result<Option<(String
 }
 
 pub fn retry_cleanup(store: &mut Store, git: &Git) -> Result<Vec<(String, Outcome)>> {
+    retry_cleanup_at(store, git, clock::now())
+}
+
+fn retry_cleanup_at(
+    store: &Store,
+    git: &Git,
+    now: DateTime<Utc>,
+) -> Result<Vec<(String, Outcome)>> {
     let mut out = Vec::new();
     for wt in super::worktrees_with(store.conn(), WorktreeStatus::CleanupFailed)? {
-        out.extend(retry_one(store, git, wt)?);
+        if starts_a_retry(&wt.worktree_id, now) {
+            out.extend(retry_one(store, git, wt)?);
+        }
     }
     Ok(out)
+}
+
+fn starts_a_retry(worktree_id: &str, now: DateTime<Utc>) -> bool {
+    let mut last_retries = LAST_RETRIES.lock().unwrap_or_else(PoisonError::into_inner);
+    let retried_recently = last_retries
+        .get(worktree_id)
+        .is_some_and(|last| (0..RETRY_INTERVAL_S).contains(&(now - *last).num_seconds()));
+    if !retried_recently {
+        last_retries.insert(worktree_id.to_string(), now);
+    }
+    !retried_recently
 }
 
 #[cfg(all(test, unix))]

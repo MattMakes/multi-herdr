@@ -1,3 +1,5 @@
+use chrono::TimeDelta;
+
 use super::*;
 use crate::taskledger::finish;
 use crate::taskledger::finish::land::tests::{git, World, RUN_BRANCH};
@@ -76,4 +78,79 @@ fn fu_a25_finish_after_the_watchdog_cleaned_the_worktree_completes() {
     assert!(r.complete, "{r:?}");
     let cleanup = r.steps.iter().find(|s| s.name == "cleanup").unwrap();
     assert_eq!(cleanup.status, "passed", "{cleanup:?}");
+}
+
+fn locked_world() -> (World, WorktreeRow) {
+    let (w, row, _) = stale_world();
+    git(&w.root, &["worktree", "lock", &row.path]);
+    let failed = remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+    assert_eq!(failed.status, StepStatus::Failed, "{failed:?}");
+    (w, row)
+}
+
+fn retry_at(w: &World, now: DateTime<Utc>) -> Vec<StepStatus> {
+    retry_cleanup_at(&w.store, &w.tools.git, now)
+        .unwrap()
+        .into_iter()
+        .map(|(_, outcome)| outcome.status)
+        .collect()
+}
+
+fn failure_events(w: &World) -> Vec<String> {
+    let mut stmt = w
+        .store
+        .conn()
+        .prepare("SELECT text FROM events WHERE kind = ?1 ORDER BY event_id")
+        .unwrap();
+    let texts = stmt
+        .query_map([EventKind::CleanupFailed.as_str()], |r| r.get(0))
+        .unwrap();
+    texts.collect::<rusqlite::Result<_>>().unwrap()
+}
+
+#[test]
+fn a_cleanup_that_fails_20_times_with_the_same_reason_writes_1_event() {
+    let (w, _) = locked_world();
+    let start = clock::now();
+
+    for hour in 0..20 {
+        let tried = retry_at(&w, start + TimeDelta::hours(hour));
+        assert_eq!(tried, [StepStatus::Failed], "hour {hour}");
+    }
+
+    let events = failure_events(&w);
+    assert_eq!(events.len(), 1, "{events:?}");
+}
+
+#[test]
+fn a_cleanup_that_fails_with_a_new_reason_writes_1_more_event() {
+    let (w, row) = locked_world();
+    git(&w.root, &["worktree", "unlock", &row.path]);
+    git(
+        &w.root,
+        &["worktree", "lock", "--reason", "on a usb disk", &row.path],
+    );
+
+    assert_eq!(retry_at(&w, clock::now()), [StepStatus::Failed]);
+
+    let events = failure_events(&w);
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(events[1].contains("on a usb disk"), "{events:?}");
+    assert_eq!(w.row().reason.as_deref(), Some(events[1].as_str()));
+}
+
+#[test]
+fn a_failed_cleanup_is_tried_again_only_after_1_hour() {
+    let (w, row) = locked_world();
+    let first = clock::now();
+    assert_eq!(retry_at(&w, first), [StepStatus::Failed]);
+    git(&w.root, &["worktree", "unlock", &row.path]);
+
+    assert_eq!(retry_at(&w, first + TimeDelta::seconds(30)), []);
+    assert_eq!(retry_at(&w, first + TimeDelta::seconds(3599)), []);
+    assert!(listed(&w, &w.wt), "no try inside the hour");
+
+    let due = first + TimeDelta::hours(1);
+    assert_eq!(retry_at(&w, due), [StepStatus::Passed]);
+    assert!(!listed(&w, &w.wt));
 }
