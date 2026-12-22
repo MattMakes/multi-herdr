@@ -78,7 +78,7 @@ mod skills_exposure;
 mod smoke;
 #[path = "startup_error.rs"]
 mod startup_error;
-#[path = "taskledger.rs"]
+#[path = "taskledger/mod.rs"]
 mod taskledger;
 #[path = "telemetry_hc_restart.rs"]
 mod telemetry_hc_restart;
