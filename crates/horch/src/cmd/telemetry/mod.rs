@@ -144,6 +144,24 @@ pub fn pool_table(
         ),
         width,
     )];
+    out.extend(
+        shown_pools(pools, only_with_reading)
+            .into_iter()
+            .map(|name| {
+                let line = match pools.get(name) {
+                    None => format!("{}no reading", pad(name, 14)),
+                    Some(r) => pool_row(name, r, now, &cols),
+                };
+                clip(line.trim_end(), width)
+            }),
+    );
+    out
+}
+
+fn shown_pools<'a>(
+    pools: &'a std::collections::BTreeMap<String, PoolReading>,
+    only_with_reading: &[&str],
+) -> Vec<&'a str> {
     let mut names: Vec<&str> = POOLS
         .into_iter()
         .filter(|p| !only_with_reading.contains(p) || pools.contains_key(*p))
@@ -153,14 +171,7 @@ pub fn pool_table(
             names.push(extra);
         }
     }
-    out.extend(names.into_iter().map(|name| {
-        let line = match pools.get(name) {
-            None => format!("{}no reading", pad(name, 14)),
-            Some(r) => pool_row(name, r, now, &cols),
-        };
-        clip(line.trim_end(), width)
-    }));
-    out
+    names
 }
 
 fn pool_row(name: &str, r: &PoolReading, now: DateTime<Utc>, cols: &PoolColumns) -> String {
