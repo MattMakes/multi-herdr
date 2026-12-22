@@ -460,7 +460,7 @@ pub fn hand_off(conn: &Connection, worker_id: &str, path: &str) -> Result<()> {
 
 pub const LAUNCH_GRACE_S: i64 = 120;
 
-pub const CLAIM_GRACE_S: i64 = 600;
+const CLAIM_GRACE_S: i64 = 600;
 
 pub fn is_stale(w: &Worker, heartbeat_stale_s: i64, now: &str) -> bool {
     if !matches!(w.status.as_str(), "spawning" | "starting" | "claiming") {
@@ -960,7 +960,7 @@ pub fn sync_questions(conn: &Connection, state: &std::path::Path, workspace: &st
     Ok(())
 }
 
-pub fn latest_of_role(conn: &Connection, workspace: &str, role: &str) -> Result<Option<Worker>> {
+fn latest_of_role(conn: &Connection, workspace: &str, role: &str) -> Result<Option<Worker>> {
     optional(conn.query_row(
         "SELECT * FROM workers WHERE workspace_id=?1 AND role=?2 ORDER BY rowid DESC LIMIT 1",
         params![workspace, role],
