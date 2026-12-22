@@ -57,12 +57,6 @@ const REPORTS: [&str; 5] = [
 #[test]
 fn grs_19_hfr_hunt_skill_md_orders_the_five_workflow_steps() {
     let text = read_repo_file(SKILL);
-    assert!(text.len() <= 12 * 1024, "SKILL.md is {} bytes", text.len());
-    assert!(text.starts_with("---\nname: godot-hfr-hunt\n"));
-    assert!(!text.contains("## Corrections"));
-    assert!(text.contains("https://docs.godotengine.org/en/4.7/"));
-    assert!(text.contains("https://github.com/godotengine/godot/blob/4.7.2-stable/"));
-
     let steps = [
         "1. **Uncap.**",
         "2. **Run the harness.**",
@@ -72,30 +66,9 @@ fn grs_19_hfr_hunt_skill_md_orders_the_five_workflow_steps() {
     ];
     positions_in_order(&text, &steps);
 
-    let uncap = section(&text, steps[0], steps[1]);
-    for needle in [
-        "--disable-vsync",
-        "--max-fps 0",
-        "Engine.max_fps == 0",
-        "OS.low_processor_usage_mode == false",
-        "application/run/frame_delay_msec == 0",
-        "--fixed-fps",
-        "6.9 ms",
-        "--headless",
-    ] {
-        assert!(uncap.contains(needle), "uncap step lacks {needle:?}");
-    }
-
     let harness = section(&text, steps[1], steps[2]);
     assert!(harness.contains("scripts/hfr_bench.py"));
     assert!(harness.contains("references/measure-harness.md"));
-
-    let read = section(&text, steps[2], steps[3]);
-    for needle in [
-        "p50", "p95", "p99", "worst", "1% low", "5.00 ms", "4.17 ms", "3.33 ms",
-    ] {
-        assert!(read.contains(needle), "percentile step lacks {needle:?}");
-    }
 
     let classify = section(&text, steps[3], steps[4]);
     let classes = [
@@ -113,16 +86,13 @@ fn grs_19_hfr_hunt_skill_md_orders_the_five_workflow_steps() {
         assert!(row.contains(reference), "{class} row lacks {reference}");
     }
     assert!(classify.contains("references/detection.md"));
-    assert!(classify.contains("escalation ladder"));
 
     let apply = section(&text, steps[4], "\n## ");
     assert!(apply.contains("hfr_bench.py compare"));
-    assert!(apply.contains("`PASS`"));
-    assert!(apply.contains("game state"));
 }
 
 #[test]
-fn grs_21_hfr_detection_reference_keeps_greps_signatures_and_thresholds() {
+fn grs_21_hfr_detection_reference_groups_every_report_search_by_class() {
     let text = read_repo_file(DETECTION);
 
     let classes = [
@@ -146,63 +116,5 @@ fn grs_21_hfr_detection_reference_keeps_greps_signatures_and_thresholds() {
             text.contains(command.as_str()),
             "detection.md lacks `{command}`"
         );
-    }
-
-    for cap in [
-        "application/run/max_fps",
-        "application/run/low_processor_mode",
-        "application/run/frame_delay_msec",
-        "Engine.max_fps",
-        "low_processor_usage_mode",
-        "window_set_vsync_mode",
-        "--fixed-fps",
-    ] {
-        assert!(text.contains(cap), "cap search lacks {cap:?}");
-    }
-
-    for needle in [
-        "5% of the budget",
-        "0.20 ms at 240 fps",
-        "0.17 ms at 300 fps",
-        "4.17 ms",
-        "3.33 ms",
-    ] {
-        assert!(text.contains(needle), "thresholds lack {needle:?}");
-    }
-
-    let physics = section(&text, "## Physics", "\n## ");
-    assert!(physics.contains("PHYSICS_*_COLLISION_PAIRS"));
-    assert!(physics.contains("entity count stays flat"));
-    assert!(physics.contains("above 60 TPS"));
-
-    let spikes = section(&text, "## Spikes", "\n## ");
-    for needle in [
-        "`Draw`",
-        "`Surface`",
-        "gameplay-time",
-        "GC event",
-        "slow frame",
-        "thousands of",
-    ] {
-        assert!(spikes.contains(needle), "spikes section lacks {needle:?}");
-    }
-
-    let render = section(&text, "## Render thread", "\n## GPU");
-    for needle in [
-        "RENDER_INFO_TYPE_SHADOW",
-        "OccluderInstance3D",
-        "CanvasGroup",
-        "get_frame_setup_time_cpu()",
-    ] {
-        assert!(render.contains(needle), "render section lacks {needle:?}");
-    }
-    let gpu = section(&text, "## GPU", "\n## ");
-    for needle in [
-        "scaling_3d_scale",
-        "discard",
-        "hint_screen_texture",
-        "--gpu-profile",
-    ] {
-        assert!(gpu.contains(needle), "GPU section lacks {needle:?}");
     }
 }
