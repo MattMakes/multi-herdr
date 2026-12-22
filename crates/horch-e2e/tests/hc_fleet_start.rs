@@ -2,6 +2,8 @@ use horch_core::execution::records::SessionLedger;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::runtime::Backend;
 use horch_e2e::harness::{fixtures, Harness};
+#[cfg(unix)]
+use horch_e2e::{harness::DEADLINE, hc_fake::CoreDocuments};
 use serde_json::Value;
 
 fn err(o: &std::process::Output) -> String {
@@ -310,6 +312,68 @@ fn hc_the_seventh_worker_opens_a_second_worker_tab() {
     assert_eq!(
         tabs[2]["terminals"][0]["terminal"].as_str(),
         Some(spawned[6].as_str())
+    );
+}
+
+#[cfg(unix)]
+fn started_fleet(name: &str) -> (Harness, String) {
+    let mut h = harness(name);
+    let start = ["--backend", "hc", "fleet", "opus", "--no-update", "--cwd"];
+    let o = h.run(&[&start[..], &[&cwd(&h)]].concat());
+    assert!(o.status.success(), "{}{}", out(&o), err(&o));
+    let space = fleet_space(&h);
+    let id = space["id"].as_str().unwrap().to_string();
+    let root = &space["tabs"][0]["terminals"][0]["terminal"];
+    h.set("HC_TERMINAL_ID", root.as_str().unwrap());
+    (h, id)
+}
+
+#[cfg(unix)]
+fn spawn_worker(h: &Harness) -> (String, String) {
+    let o = h.run(&["spawn", "sonnet", "--force"]);
+    assert!(o.status.success(), "{}{}", out(&o), err(&o));
+    (out(&o).lines().last().unwrap().trim().to_string(), err(&o))
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_15_a_worker_that_closes_its_own_pane_leaves_even_columns() {
+    let (h, id) = started_fleet("grid-close-pane");
+    CoreDocuments::Work.serve(&h.hc_socket(), &h.state);
+    let workers: Vec<String> = (0..3).map(|_| spawn_worker(&h).0).collect();
+    let layout = || out(&h.run(&["layout", "--workspace", &id]));
+    let third = "column 3 row 1, 33% x 100%";
+    assert!(layout().contains(third), "{}", layout());
+
+    let closed = h
+        .horch(&["close-pane", &workers[0]])
+        .env("HC_TERMINAL_ID", &workers[0])
+        .env("HORCH_WORKSPACE_ID", &id)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(closed.status.success(), "{}{}", out(&closed), err(&closed));
+
+    let deadline = std::time::Instant::now() + DEADLINE;
+    while layout().matches("50% x 100%").count() != 2 {
+        assert!(std::time::Instant::now() < deadline, "{}", layout());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_16_an_older_core_costs_1_line_and_not_the_spawn() {
+    let (h, id) = started_fleet("grid-old-core");
+    let (_, said) = spawn_worker(&h);
+    let lines = said.lines().filter(|l| l.contains("could not even out"));
+    assert_eq!(lines.count(), 1, "{said}");
+    let tile = h.run(&["tile", "--workspace", &id]);
+    assert!(tile.status.success());
+    assert!(
+        out(&tile).starts_with("no worker tab changed: "),
+        "{}",
+        out(&tile)
     );
 }
 

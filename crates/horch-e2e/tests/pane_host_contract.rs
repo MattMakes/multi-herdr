@@ -6,6 +6,10 @@ use horch_core::runtime::{Backend, MapEnv, RuntimeContext};
 use horch_core::workspace::model::Direction;
 use horch_core::workspace::{arrange, PaneHost};
 use horch_e2e::harness::{Harness, DEADLINE};
+#[cfg(unix)]
+use horch_e2e::hc_fake::{save_in, CoreDocuments};
+#[cfg(unix)]
+use serde_json::{json, Value};
 
 #[cfg(unix)]
 fn install_sealed_wrapper(h: &Harness, name: &str, scenario: &str) -> PathBuf {
@@ -237,6 +241,277 @@ fn hcb_14_contract_on_hc() {
     run_full_contract(&host, &h.project);
     run_focus_scenario(&host, &h.project);
     run_worker_tab_scenario(&ctx, &host, &h.project);
+}
+
+#[cfg(unix)]
+struct AppFleet {
+    h: Harness,
+    ctx: RuntimeContext,
+    host: PaneHost,
+    space: String,
+    root: String,
+}
+
+#[cfg(unix)]
+impl AppFleet {
+    fn start(name: &str, documents: Option<CoreDocuments>) -> Self {
+        let h = Harness::new(name);
+        if let Some(documents) = documents {
+            documents.serve(&h.hc_socket(), &h.state);
+        }
+        let hc_bin = install_sealed_wrapper(&h, "hc", "");
+        let app_bin = install_sealed_wrapper(&h, "herdr-app", "");
+        let env = MapEnv::new(&h.project)
+            .with("HOME", &h.home.to_string_lossy())
+            .with("HORCH_STATE_DIR", &h.state.to_string_lossy())
+            .with("HORCH_BACKEND", "hc")
+            .with("HORCH_HC_BIN", &hc_bin.to_string_lossy())
+            .with("HORCH_HERDR_APP_BIN", &app_bin.to_string_lossy())
+            .with("HC_TERMINAL_SOCKET", &h.hc_socket().to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let host = PaneHost::for_backend(&ctx, Backend::Hc).with_timeout(DEADLINE);
+        let ws = host
+            .workspace_create("grid", Some(&h.project.to_string_lossy()), true)
+            .expect("workspace_create");
+        Self {
+            h,
+            ctx,
+            host,
+            space: ws.workspace_id,
+            root: ws.root_pane_id,
+        }
+    }
+
+    fn spawn(&self) -> String {
+        arrange::open_worker_pane(&self.ctx, &self.host, &self.space, &self.h.project)
+            .expect("open_worker_pane")
+    }
+
+    fn close(&self, worker: &str) -> String {
+        self.host.pane_close(worker).expect("pane_close");
+        self.tile()
+    }
+
+    fn tile(&self) -> String {
+        arrange::run(&self.ctx, &self.host, &self.space, None, false).expect("tile")
+    }
+
+    fn worker_tabs(&self) -> Vec<Value> {
+        let state = self.h.hc_state();
+        let tabs = state["spaces"][0]["tabs"].as_array().unwrap().iter();
+        tabs.filter(|t| t["name"].as_str().unwrap().starts_with("workers "))
+            .cloned()
+            .collect()
+    }
+
+    fn columns(&self, tab: usize) -> Vec<Vec<String>> {
+        let terminal = |b: &Value| b["content"]["terminal"].as_str().unwrap().to_string();
+        let root = self.worker_tabs()[tab]["root"].clone();
+        let columns = root["children"].as_array().unwrap().iter();
+        columns
+            .map(|c| match c["children"].as_array() {
+                Some(stacked) => stacked.iter().map(terminal).collect(),
+                None => vec![terminal(c)],
+            })
+            .collect()
+    }
+
+    fn panes_per_column(&self, tab: usize) -> Vec<usize> {
+        self.columns(tab).iter().map(Vec::len).collect()
+    }
+
+    fn widths(&self, tab: usize) -> Vec<f64> {
+        let root = self.worker_tabs()[tab]["root"].clone();
+        let columns = root["children"].as_array().unwrap().iter();
+        let weights: Vec<f64> = columns
+            .map(|c| c["size"]["weight"].as_f64().unwrap_or(1.0))
+            .collect();
+        let total: f64 = weights.iter().sum();
+        weights.iter().map(|w| w / total).collect()
+    }
+
+    fn assert_even(&self, tab: usize, per_column: &[usize], when: &str) {
+        assert_eq!(self.panes_per_column(tab), per_column, "{when}");
+        let even = 1.0 / per_column.len() as f64;
+        let widths = self.widths(tab);
+        assert!(
+            widths.iter().all(|w| (w - even).abs() < 1e-9),
+            "{when}: {widths:?}"
+        );
+    }
+
+    fn document_writes(&self) -> Vec<Value> {
+        let state = self.h.hc_state();
+        state["doc_sets"].as_array().cloned().unwrap_or_default()
+    }
+
+    fn assert_the_app_was_left_alone(&self) {
+        let state = self.h.hc_state();
+        assert!(state["violations"].is_null(), "{}", state["violations"]);
+        let home = &state["spaces"][0]["tabs"][0];
+        assert_eq!(home["active"], true, "the operator's tab is not shown");
+        assert_eq!(home["terminals"][0]["terminal"], self.root.as_str());
+    }
+
+    fn edit_state(&self, edit: impl FnOnce(&mut Value)) {
+        let mut state = self.h.hc_state();
+        edit(&mut state);
+        save_in(&self.h.state, &state);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_15_a_worker_tab_grows_to_3_even_columns_of_2() {
+    let fleet = AppFleet::start("grid-grow", Some(CoreDocuments::Work));
+    let shapes: [&[usize]; 6] = [
+        &[1],
+        &[1, 1],
+        &[1, 1, 1],
+        &[2, 1, 1],
+        &[2, 2, 1],
+        &[2, 2, 2],
+    ];
+    for per_column in shapes {
+        fleet.spawn();
+        fleet.assert_even(0, per_column, "growth");
+    }
+    assert_eq!(fleet.document_writes().len(), 1, "only column 3 is uneven");
+    fleet.spawn();
+    fleet.assert_even(0, &[2, 2, 2], "the seventh worker");
+    fleet.assert_even(1, &[1], "the seventh worker");
+    fleet.assert_the_app_was_left_alone();
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_15_each_closed_position_is_filled_again_in_its_own_column() {
+    let fleet = AppFleet::start("grid-close", Some(CoreDocuments::Work));
+    for _ in 0..6 {
+        fleet.spawn();
+    }
+    let writes = fleet.document_writes().len();
+    for (column, row) in [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)] {
+        let when = format!("column {column} row {row}");
+        let closed = fleet.columns(0)[column][row].clone();
+        fleet.close(&closed);
+        let mut left = [2, 2, 2];
+        left[column] = 1;
+        fleet.assert_even(0, &left, &when);
+        let added = fleet.spawn();
+        fleet.assert_even(0, &[2, 2, 2], &when);
+        assert!(fleet.columns(0)[column].contains(&added), "{when}");
+    }
+    assert_eq!(
+        fleet.document_writes().len(),
+        writes,
+        "even columns need no write"
+    );
+    fleet.assert_the_app_was_left_alone();
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_15_a_closed_column_is_built_again_from_a_full_one() {
+    let fleet = AppFleet::start("grid-column", Some(CoreDocuments::Work));
+    for _ in 0..6 {
+        fleet.spawn();
+    }
+    let first = fleet.columns(0)[0].clone();
+    fleet.close(&first[0]);
+    fleet.close(&first[1]);
+    fleet.assert_even(0, &[2, 1, 1], "an emptied column");
+    let left = fleet.columns(0).concat();
+    fleet.close(&left[0]);
+    fleet.close(&left[1]);
+    fleet.assert_even(0, &[1, 1], "2 workers left");
+    fleet.assert_the_app_was_left_alone();
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_16_a_repair_leaves_every_other_tab_byte_identical() {
+    let fleet = AppFleet::start("grid-others", Some(CoreDocuments::Work));
+    fleet
+        .host
+        .pane_split(&fleet.root, Direction::Right)
+        .unwrap();
+    fleet.edit_state(|state| {
+        let columns = &mut state["spaces"][0]["tabs"][0]["root"]["children"];
+        columns[0]["size"] = json!({"weight": 122.416_294_033_786_58, "note": "kept"});
+        columns[1]["size"] = json!({"weight": 31.245_270_191_439_438});
+    });
+    for _ in 0..3 {
+        fleet.spawn();
+    }
+    let writes = fleet.document_writes();
+    assert_eq!(writes.len(), 1);
+    let others = |document: &Value| {
+        let mut document = document.clone();
+        let tabs = document["spaces"][0]["tabs"].as_array_mut().unwrap();
+        tabs.retain(|t| t["name"] != "workers 1");
+        document.to_string()
+    };
+    assert_eq!(others(&writes[0]["after"]), others(&writes[0]["before"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_16_a_tab_with_a_pane_of_the_operator_is_not_repaired() {
+    let fleet = AppFleet::start("grid-foreign", Some(CoreDocuments::Work));
+    let first = fleet.spawn();
+    fleet.host.pane_split(&first, Direction::Right).unwrap();
+    fleet.spawn();
+    let said = fleet.tile();
+    assert!(
+        said.contains("holds a pane that horch did not open"),
+        "{said}"
+    );
+    assert!(fleet.document_writes().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_16_an_unknown_pane_type_stops_the_repair_and_not_the_spawn() {
+    let fleet = AppFleet::start("grid-unknown", Some(CoreDocuments::HoldAnUnknownPaneType));
+    for _ in 0..6 {
+        fleet.spawn();
+    }
+    assert_eq!(fleet.panes_per_column(0), [2, 2, 2]);
+    assert!(fleet.document_writes().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_16_a_conflict_is_read_and_planned_again() {
+    let fleet = AppFleet::start("grid-race", Some(CoreDocuments::ConflictFirst(9)));
+    for _ in 0..3 {
+        fleet.spawn();
+    }
+    fleet.assert_even(0, &[1, 1, 1], "after 9 conflicts");
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_16_after_10_conflicts_the_uneven_grid_stays() {
+    let fleet = AppFleet::start("grid-busy", Some(CoreDocuments::ConflictFirst(usize::MAX)));
+    for _ in 0..3 {
+        fleet.spawn();
+    }
+    assert_eq!(fleet.panes_per_column(0), [1, 1, 1]);
+    assert!(fleet.document_writes().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_16_a_core_without_documents_still_gets_worker_tabs() {
+    let fleet = AppFleet::start("grid-old", None);
+    for _ in 0..7 {
+        fleet.spawn();
+    }
+    assert_eq!(fleet.panes_per_column(0), [2, 2, 2]);
+    assert_eq!(fleet.panes_per_column(1), [1]);
+    fleet.assert_the_app_was_left_alone();
 }
 
 #[cfg(unix)]

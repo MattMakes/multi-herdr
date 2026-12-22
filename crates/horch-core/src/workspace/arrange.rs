@@ -11,7 +11,7 @@ use crate::runtime::process::spawn_detached;
 use crate::runtime::RuntimeContext;
 use crate::workspace::app_tree::{self, AppTab};
 use crate::workspace::balance;
-use crate::workspace::hc::{AppDocument, HcApp};
+use crate::workspace::hc::{AppDocument, HcApp, Saved};
 use crate::workspace::host::PaneHost;
 use crate::workspace::layout::{self, Orchestrator};
 use crate::workspace::model::{Layout, LayoutPane, Pane};
@@ -27,6 +27,8 @@ const LOCK_STALE: Duration = Duration::from_secs(60 * 60);
 
 const APP_SHOWS_A_CHANGE: Duration = Duration::from_secs(2);
 const APP_POLL: Duration = Duration::from_millis(50);
+const APP_TAKES_THE_DOCUMENT: Duration = Duration::from_secs(1);
+const MAX_CONFLICTS: usize = 10;
 
 fn is_telemetry_space(herdr: &PaneHost, workspace_id: &str) -> bool {
     herdr.workspace_list().is_ok_and(|list| {
@@ -232,20 +234,68 @@ fn open_worker_pane_in_app(
     let fleet = AppFleet::of(ctx, app, workspace_id);
     let turn = app_turn(ctx);
     let before = turn.as_ref().map_err(|e| anyhow!("{e:#}"));
-    let before = before.and_then(|_| fleet.settled_tabs(None));
+    let before = before.and_then(|_| fleet.even_out(None));
     let tabs = match &before {
-        Ok(tabs) => tabs.iter().map(room_in).collect(),
+        Ok(repair) => repair.tabs.iter().map(room_in).collect(),
         Err(_) => worker_tabs(ctx, host, workspace_id, place::split_rows_first)?,
     };
     let pane = open_at(host, workspace_id, cwd, place::place(&tabs))?;
     let after = app
         .mark_worker(&pane)
         .and(before)
-        .and_then(|_| fleet.settled_tabs(Some(&pane)));
-    if let Err(e) = after {
-        eprintln!("horch: could not check the layout of the worker tabs ({e:#}); carrying on");
+        .and_then(|_| fleet.even_out(Some(&pane)));
+    let problem = match after {
+        Ok(repair) => repair.left_alone.join("; "),
+        Err(e) => format!("{e:#}"),
+    };
+    if !problem.is_empty() {
+        eprintln!("horch: could not even out every worker tab ({problem}); carrying on");
     }
     Ok(pane)
+}
+
+fn arrange_app(
+    ctx: &RuntimeContext,
+    host: &PaneHost,
+    app: &HcApp,
+    workspace_id: &str,
+    plan_only: bool,
+) -> Result<String> {
+    let fleet = AppFleet::of(ctx, app, workspace_id);
+    let outcome = if plan_only {
+        fleet.uneven_tabs(None).map(|(_, repair)| repair)
+    } else {
+        app_turn(ctx).and_then(|_turn| fleet.even_out(None))
+    };
+    let repair = match outcome {
+        Ok(repair) => repair,
+        Err(e) => return Ok(format!("no worker tab changed: {e:#}\n")),
+    };
+    let workers: usize = repair.tabs.iter().map(|t| t.terminals.len()).sum();
+    let mut out = format!(
+        "{workers} worker(s) over {} worker tab(s): {} {}\n",
+        repair.tabs.len(),
+        if plan_only {
+            "would even out"
+        } else {
+            "evened out"
+        },
+        match repair.uneven.as_slice() {
+            [] => "nothing".to_string(),
+            uneven => labels(uneven),
+        }
+    );
+    for note in &repair.left_alone {
+        out.push_str(&format!("left alone: {note}\n"));
+    }
+    if repair.tabs.len() > tile::tab_count(workers) {
+        out.push_str("horch does not move a worker to another tab in the Herdr app\n");
+    }
+    if !plan_only {
+        out.push('\n');
+        out.push_str(&report(ctx, host, workspace_id)?);
+    }
+    Ok(out)
 }
 
 fn app_turn(ctx: &RuntimeContext) -> Result<DirLockGuard> {
@@ -273,6 +323,17 @@ fn room_in(tab: &AppTab) -> WorkerTab {
     }
 }
 
+struct Repair {
+    tabs: Vec<AppTab>,
+    uneven: Vec<AppTab>,
+    left_alone: Vec<String>,
+}
+
+fn labels(tabs: &[AppTab]) -> String {
+    let labels: Vec<&str> = tabs.iter().map(|t| t.label.as_str()).collect();
+    labels.join(", ")
+}
+
 struct AppFleet<'a> {
     app: &'a HcApp,
     workspace_id: &'a str,
@@ -288,7 +349,66 @@ impl<'a> AppFleet<'a> {
         }
     }
 
-    fn settled_tabs(&self, newcomer: Option<&str>) -> Result<Vec<AppTab>> {
+    fn even_out(&self, newcomer: Option<&str>) -> Result<Repair> {
+        let mut conflicts = 0;
+        loop {
+            let (mut document, mut repair) = self.uneven_tabs(newcomer)?;
+            if repair.uneven.is_empty() {
+                return Ok(repair);
+            }
+            for tab in &repair.uneven {
+                app_tree::even_out(&mut document.value, &tab.id);
+            }
+            match self.app.set_layout_document(&document)? {
+                Saved::Written => {
+                    std::thread::sleep(APP_TAKES_THE_DOCUMENT);
+                    repair.tabs = self.worker_tabs(&document)?;
+                    return Ok(repair);
+                }
+                Saved::Conflict => conflicts += 1,
+            }
+            if conflicts == MAX_CONFLICTS {
+                let uneven = std::mem::take(&mut repair.uneven);
+                repair.left_alone.push(format!(
+                    "{} stays uneven, because the layout changed {MAX_CONFLICTS} times \
+                     during the repair",
+                    labels(&uneven)
+                ));
+                return Ok(repair);
+            }
+        }
+    }
+
+    fn uneven_tabs(&self, newcomer: Option<&str>) -> Result<(AppDocument, Repair)> {
+        let (document, tabs) = self.settled_tabs(newcomer)?;
+        let marked = self.app.marked_workers(self.workspace_id)?;
+        let is_worker = |pane: &String| marked.contains(pane) || self.roles.contains_key(pane);
+        let mut repair = Repair {
+            tabs: Vec::new(),
+            uneven: Vec::new(),
+            left_alone: Vec::new(),
+        };
+        for tab in &tabs {
+            let label = &tab.label;
+            match &tab.grid {
+                Some(grid) if grid.is_even() => {}
+                None => repair
+                    .left_alone
+                    .push(format!("{label} has a layout that horch does not know")),
+                Some(_) if !tab.terminals.iter().all(is_worker) => repair
+                    .left_alone
+                    .push(format!("{label} holds a pane that horch did not open")),
+                Some(grid) if grid.panes() > tile::CAPACITY => repair
+                    .left_alone
+                    .push(format!("{label} holds more than {} panes", tile::CAPACITY)),
+                Some(_) => repair.uneven.push(tab.clone()),
+            }
+        }
+        repair.tabs = tabs;
+        Ok((document, repair))
+    }
+
+    fn settled_tabs(&self, newcomer: Option<&str>) -> Result<(AppDocument, Vec<AppTab>)> {
         if !self.app.window_open() {
             bail!("the window of the Herdr app is closed");
         }
@@ -304,7 +424,7 @@ impl<'a> AppFleet<'a> {
                     .flat_map(|t| &t.terminals)
                     .all(|p| live.contains(p))
             {
-                return Ok(tabs);
+                return Ok((document, tabs));
             }
             if Instant::now() >= until {
                 bail!(
@@ -510,11 +630,11 @@ pub fn run(
     newcomer: Option<&str>,
     plan_only: bool,
 ) -> Result<String> {
-    if !herdr.caps().geometry {
-        return Ok("the Herdr app arranges its own panes; nothing to tile\n".to_string());
-    }
     if is_telemetry_space(herdr, workspace_id) {
         bail!("workspace {workspace_id} is the telemetry space; horch tile leaves it alone");
+    }
+    if let Some(app) = herdr.app() {
+        return arrange_app(ctx, herdr, app, workspace_id, plan_only);
     }
     if plan_only {
         let snapshot = gather(ctx, herdr, workspace_id)?;
@@ -655,10 +775,16 @@ pub fn after_change(
     }
 }
 
-pub fn settle_after_close(ctx: &RuntimeContext, workspace_id: &str) {
-    if !PaneHost::for_workspace(ctx, workspace_id).caps().geometry {
-        return;
+pub fn close_worker_pane(ctx: &RuntimeContext, host: &PaneHost, pane: &str) -> Result<()> {
+    let space = host.app().and_then(|app| app.pane_get(pane).ok());
+    host.pane_close(pane)?;
+    if let Some(workspace_id) = space.and_then(|p| p.workspace_id) {
+        settle_after_close(ctx, &workspace_id);
     }
+    Ok(())
+}
+
+pub fn settle_after_close(ctx: &RuntimeContext, workspace_id: &str) {
     let Some(exe) = ctx.bins.current_exe.clone() else {
         return;
     };
@@ -682,8 +808,8 @@ pub fn settle_after_close(ctx: &RuntimeContext, workspace_id: &str) {
 }
 
 pub fn report(ctx: &RuntimeContext, herdr: &PaneHost, workspace_id: &str) -> Result<String> {
-    if !herdr.caps().geometry {
-        return report_without_geometry(ctx, herdr, workspace_id);
+    if let Some(app) = herdr.app() {
+        return report_app(ctx, herdr, app, workspace_id);
     }
     let tabs = read_tabs(herdr, workspace_id)?;
     let roles = roles(ctx, workspace_id);
@@ -715,15 +841,44 @@ pub fn report(ctx: &RuntimeContext, herdr: &PaneHost, workspace_id: &str) -> Res
     Ok(layout::render_all(&analyses, &notes, &roles))
 }
 
-fn report_without_geometry(
+fn app_sizes(app: &HcApp, workspace_id: &str) -> Result<HashMap<String, String>> {
+    let document = app.layout_document()?;
+    let tabs = app_tree::tabs(&document.value, workspace_id)
+        .context("the layout document does not describe this space")?;
+    let shown = app.shown_tab();
+    let mut sizes = HashMap::new();
+    for tab in &tabs {
+        for terminal in &tab.terminals {
+            let place = tab.grid.as_ref().and_then(|g| g.place_of(terminal));
+            let mut size = place.unwrap_or_else(|| "not in a grid".to_string());
+            if shown.as_ref() == Some(&tab.id) {
+                if let Some((cols, rows)) = app.cells(terminal) {
+                    size.push_str(&format!(", {cols}x{rows} cells"));
+                }
+            }
+            sizes.insert(terminal.clone(), size);
+        }
+    }
+    Ok(sizes)
+}
+
+fn report_app(
     ctx: &RuntimeContext,
     herdr: &PaneHost,
+    app: &HcApp,
     workspace_id: &str,
 ) -> Result<String> {
     let tabs = herdr.tab_list(workspace_id)?;
     let mut panes = herdr.pane_list(workspace_id)?;
     panes.sort_by_key(|p| place::creation_order(&p.pane_id));
     let roles = roles(ctx, workspace_id);
+    let (sizes, limit) = match app_sizes(app, workspace_id) {
+        Ok(sizes) => (
+            sizes,
+            "the Herdr app gives cells only for the shown tab".to_string(),
+        ),
+        Err(e) => (HashMap::new(), format!("the sizes are not known: {e:#}")),
+    };
 
     let mut out = format!("space {workspace_id}\n");
     for tab in &tabs {
@@ -738,13 +893,14 @@ fn report_without_geometry(
             tab.number, tab.tab_id
         ));
         let in_tab = |p: &&Pane| p.tab_id.as_deref() == Some(tab.tab_id.as_str());
-        push_terminals(&mut out, panes.iter().filter(in_tab), &roles);
+        push_terminals(&mut out, panes.iter().filter(in_tab), &roles, &sizes);
     }
     let untabbed: Vec<&Pane> = panes.iter().filter(|p| p.tab_id.is_none()).collect();
     if !untabbed.is_empty() {
         out.push_str("  in a tab that the Herdr app chose\n");
-        push_terminals(&mut out, untabbed.into_iter(), &roles);
+        push_terminals(&mut out, untabbed.into_iter(), &roles, &sizes);
     }
+    out.push_str(&format!("{limit}\n"));
     Ok(out)
 }
 
@@ -752,6 +908,7 @@ fn push_terminals<'p>(
     out: &mut String,
     panes: impl Iterator<Item = &'p Pane>,
     roles: &HashMap<String, String>,
+    sizes: &HashMap<String, String>,
 ) {
     for pane in panes {
         let role = roles
@@ -760,7 +917,14 @@ fn push_terminals<'p>(
             .unwrap_or_default();
         let agent = pane.agent.as_deref().unwrap_or("shell");
         let status = pane.agent_status.as_deref().unwrap_or("none");
-        out.push_str(&format!("    {}{role}: {agent} ({status})\n", pane.pane_id));
+        let size = sizes
+            .get(&pane.pane_id)
+            .map(|s| format!(", {s}"))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "    {}{role}: {agent} ({status}){size}\n",
+            pane.pane_id
+        ));
     }
 }
 
@@ -932,7 +1096,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn hcb_09_tilers_do_nothing_without_geometry() {
+    fn hcb_16_without_the_layout_document_tile_and_layout_say_why_and_change_nothing() {
         use crate::runtime::MapEnv;
         use crate::workspace::hc::HcApp;
         use crate::workspace::model::{LayoutPane, Rect};
@@ -959,6 +1123,7 @@ if [ "$1" = warm ]; then exit 0; fi
 d=$(dirname "$0")
 printf 'app %s\n' "$*" >> "$d/calls"
 case "$1" in
+status) exit 0;;
 ls) printf '{"spaces":[{"id":"sp1","name":"fleet","folder":"/w","active":true,"tabs":[{"id":"tb1","name":"1","active":true,"settled":false,"terminals":[{"terminal":"t1","pane":"p1"},{"terminal":"t2","pane":"p2"}]}]}]}\n';;
 *) exit 1;;
 esac"#;
@@ -983,11 +1148,6 @@ esac"#;
 
         after_change(&ctx, &host, "sp1", Some("t2"));
         settle_after_close(&ctx, "sp1");
-        let tile_out = run(&ctx, &host, "sp1", None, false).unwrap();
-        assert_eq!(
-            tile_out.trim(),
-            "the Herdr app arranges its own panes; nothing to tile"
-        );
 
         let dummy_layout = Layout {
             workspace_id: "sp1".into(),
@@ -1013,13 +1173,23 @@ esac"#;
         assert_eq!(equalize(&host, dummy_layout).unwrap(), 0);
         assert!(
             !dir.path().join("calls").exists(),
-            "after_change, settle_after_close, run and equalize must make zero host calls without geometry"
+            "after_change, settle_after_close and equalize must make zero host calls without geometry"
         );
+
+        let tile_out = run(&ctx, &host, "sp1", None, false).unwrap();
+        assert!(
+            tile_out.starts_with("no worker tab changed: could not reach "),
+            "{tile_out}"
+        );
+        assert_eq!(tile_out.lines().count(), 1, "{tile_out}");
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+        assert!(!calls.contains("app do "), "{calls}");
 
         let rep = report(&ctx, &host, "sp1").unwrap();
         assert!(rep.contains("sp1"), "{rep}");
         assert!(rep.contains("tb1"), "{rep}");
         assert!(rep.contains("t1") && rep.contains("idle"), "{rep}");
         assert!(rep.contains("t2") && rep.contains("working"), "{rep}");
+        assert!(rep.contains("the sizes are not known: "), "{rep}");
     }
 }

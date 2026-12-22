@@ -151,6 +151,8 @@ struct AppSpace {
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
+    active: bool,
+    #[serde(default)]
     tabs: Vec<AppTab>,
 }
 
@@ -828,6 +830,18 @@ pub(crate) struct AppDocument {
     pub value: serde_json::Value,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Saved {
+    Written,
+    Conflict,
+}
+
+#[derive(Debug, Deserialize)]
+struct TerminalSize {
+    cols: u64,
+    rows: u64,
+}
+
 impl HcApp {
     pub(crate) fn layout_document(&self) -> Result<AppDocument> {
         let params = serde_json::json!({"name": LAYOUT_DOCUMENT});
@@ -835,14 +849,53 @@ impl HcApp {
         serde_json::from_value(document).context("could not parse the layout document")
     }
 
+    pub(crate) fn set_layout_document(&self, document: &AppDocument) -> Result<Saved> {
+        let params = serde_json::json!({
+            "name": LAYOUT_DOCUMENT,
+            "value": document.value,
+            "version": document.version,
+        });
+        match self.call_core("doc.set", &params) {
+            Ok(_) => Ok(Saved::Written),
+            Err(e)
+                if e.downcast_ref::<HcFailed>()
+                    .is_some_and(|f| f.kind == "conflict") =>
+            {
+                Ok(Saved::Conflict)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     pub(crate) fn mark_worker(&self, address: &str) -> Result<()> {
         self.hc_output(&["label", address, WORKER_LABEL])?;
         Ok(())
     }
 
+    pub(crate) fn marked_workers(&self, workspace_id: &str) -> Result<Vec<String>> {
+        let space = format!("herdr.space={workspace_id}");
+        self.terminals_with(&["--label", &space, "--label", WORKER_LABEL])
+    }
+
     pub(crate) fn live_terminals(&self, workspace_id: &str) -> Result<Vec<String>> {
         let space = format!("herdr.space={workspace_id}");
-        let listed: LsResponse = self.hc_json(&["ls", "--json", "--label", &space])?;
+        self.terminals_with(&["--label", &space])
+    }
+
+    pub(crate) fn shown_tab(&self) -> Option<String> {
+        let app: AppLsResponse = self.app_json(&["ls"]).ok()?;
+        let shown = app.spaces.into_iter().find(|s| s.active)?;
+        shown.tabs.into_iter().find(|t| t.active).map(|t| t.id)
+    }
+
+    pub(crate) fn cells(&self, address: &str) -> Option<(u64, u64)> {
+        let size: TerminalSize = self.hc_json(&["get", "--json", address]).ok()?;
+        Some((size.cols, size.rows))
+    }
+
+    fn terminals_with(&self, labels: &[&str]) -> Result<Vec<String>> {
+        let args = [&["ls", "--json"], labels].concat();
+        let listed: LsResponse = self.hc_json(&args)?;
         Ok(listed
             .terminals
             .into_iter()

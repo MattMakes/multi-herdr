@@ -22,8 +22,7 @@ pub fn balance(
         None => PaneHost::of(ctx),
     };
     if !herdr.caps().geometry {
-        output::print("the Herdr app arranges its own panes; nothing to balance\n");
-        return Ok(());
+        return super::tilecmd::tile(ctx, pane, workspace, dry_run, 0);
     }
 
     let layouts = arrange::balance_targets(ctx, &herdr, pane, workspace)?;

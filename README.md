@@ -391,7 +391,7 @@ terminal auto-detection.
 
 | behavior | `herdr` (TUI server) | `hc` (`herdr-core` + `herdr-app`) |
 |---|---|---|
-| layout and tiling | `horch tile` / `horch balance` resize and reflow panes; `horch layout` shows geometry | placed once at spawn, in the same worker tabs `workers 1`, `workers 2`, ... with up to 6 workers in 2 rows and 3 columns; `tile` and `balance` are no-ops; `layout` prints space, tabs, and terminals without sizes |
+| layout and tiling | `horch tile` / `horch balance` resize and reflow panes; `horch layout` shows geometry | the same worker tabs `workers 1`, `workers 2`, ... with up to 6 workers in 2 rows and 3 even columns, kept even after each spawn and close; `tile` and `balance` even out the worker tabs and move no worker to another tab; `layout` prints the share of each pane, and its cells only for the shown tab |
 | window closed | headless `herdr server` can start and run fleets | a running fleet continues via `hc` (spawns fall back to labelled `hc run` and are adopted when Herdr reopens); starting a new fleet needs an open Herdr app window |
 | supported worker harnesses | all roster harnesses | harnesses that report OSC 7501 status under `hc` (`claude`, `codex`, `antigravity`, plus `smoke`); others are refused before creating a pane |
 | Codex launch | standard `codex` | adds `--no-daemon` and passes `HORCH_BACKEND` / `HC_*` variables to the channel MCP server |
@@ -482,7 +482,7 @@ redelivery repeats the id. A tell without `--answers` closes no question.
 `horch tile` puts every pane where it belongs: the orchestrator alone in its tab,
 and the workers in tabs named `workers 1`, `workers 2` and so on. Each worker tab
 holds up to 6 workers in 2 rows and 3 columns, and fills a column top then bottom
-before it opens the next one. A new worker tab does not change the tab that you
+before it opens the next one (in the Herdr app, it opens the 3 columns first). A new worker tab does not change the tab that you
 look at, and tabs that you make yourself stay as they are. `horch spawn`
 and `horch done` run it themselves, so the grid lays itself out after every spawn
 and every worker that finishes, and neither you nor the orchestrator ever chooses

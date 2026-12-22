@@ -16,11 +16,15 @@ machine without colliding.
 
 ## Consequences
 
-- **No layout engine on `hc`.** The Herdr desktop app owns pane geometry and
-  exposes no rects, move, or resize. `horch` places each worker once at spawn
-  (`workspace::place`: tabs named `workers <N>` that hold up to 6 workers in 2
-  rows and 3 columns, [0245](0245-workers-never-share-the-orchestrators-tab.md)); `horch tile` and `horch balance` are no-ops on `hc`, and
-  `horch layout` prints a sizeless space/tab/terminal tree.
+- **A different layout engine on `hc`.** The Herdr desktop app owns pane
+  geometry. It exposes no rects, and its `pane.resize` works only on the shown
+  tab. `horch` places each worker in a tab named `workers <N>` that holds up to
+  6 workers in 2 rows and 3 columns
+  ([0245](0245-workers-never-share-the-orchestrators-tab.md)), and evens out
+  that tab through the layout document of the core
+  ([0246](0246-worker-tabs-keep-an-even-grid-in-the-herdr-app.md)). `horch tile`
+  and `horch balance` do that repair and move no worker to another tab.
+  `horch layout` prints shares, and cells only for the shown tab.
 - **`pane_send_text` is refused on `hc`.** `hc send` pastes and submits with
   Enter only; there is no type-without-Enter primitive, so delivery uses only
   the `agent_prompt` path on `hc`.

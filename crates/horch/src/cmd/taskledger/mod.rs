@@ -958,13 +958,15 @@ impl stop::Panes for HerdrPanes {
         horch_core::workspace::PaneHost::of(&self.0).pane_exists(pane)
     }
     fn close(&self, pane: &str) -> Result<()> {
-        horch_core::workspace::PaneHost::of(&self.0).pane_close(pane)
+        let host = horch_core::workspace::PaneHost::of(&self.0);
+        horch_core::workspace::arrange::close_worker_pane(&self.0, &host, pane)
     }
     fn exists_on(&self, backend: horch_core::runtime::Backend, pane: &str) -> bool {
         horch_core::workspace::PaneHost::for_backend(&self.0, backend).pane_exists(pane)
     }
     fn close_on(&self, backend: horch_core::runtime::Backend, pane: &str) -> Result<()> {
-        horch_core::workspace::PaneHost::for_backend(&self.0, backend).pane_close(pane)
+        let host = horch_core::workspace::PaneHost::for_backend(&self.0, backend);
+        horch_core::workspace::arrange::close_worker_pane(&self.0, &host, pane)
     }
 }
 

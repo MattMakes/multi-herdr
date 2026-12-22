@@ -11,11 +11,13 @@ The `PaneHost` handle that hides the 2 pane hosts (`herdr`, and `hc` with `herdr
 - `exec.rs`: the bounded CLI command runner
 - `paneshell.rs`: the command line a pane runs
 - `place.rs`, `layout.rs`, `tile.rs`, `arrange.rs`, `balance.rs`: placement and layout
+- `app_tree.rs`: the pure planner for the split tree of the Herdr app. `AppFleet` in `arrange.rs` reads and writes that tree through `hc.rs`
 - The spec is `docs/specs/pane-host.md`. The herdr CLI reference is `herdr-docs/cli-reference.md`
 
 ## Local Contracts
 
 - The orchestrator is alone in its tab. Every worker is in a tab named `workers <N>`, with at most 6 workers in 2 rows and 3 columns. `tile.rs` is the only file that states the grid and the tab names ([ADR 0245](../../../../docs/adr/0245-workers-never-share-the-orchestrators-tab.md))
+- On `hc`, `doc.set` writes the layout document only when a worker tab is uneven, only for a tab whose panes are all workers, and with the version of the read. The lock `app-layout` covers the placement, the repair and the 1 s wait after a write. An unknown field or type means no write. Never use `pane.resize`, `terminal.keep` or `pane.zoom`, and never show another tab ([ADR 0246](../../../../docs/adr/0246-worker-tabs-keep-an-even-grid-in-the-herdr-app.md))
 - Both pane hosts sit behind one `PaneHost` handle. A new operation must work on both ([ADR 0003](../../../../docs/adr/0003-two-pane-hosts-behind-one-handle.md)). `crates/horch-e2e/tests/pane_host_contract.rs` runs 1 contract suite against `fake-herdr` and against `fake-hc` with `fake-herdr-app`
 - A herdr or hc call runs in a contained process tree, so no descendant outlives the call ([ADR 0110](../../../../docs/adr/0110-herdr-and-hc-calls-run-in-a-contained-process-tree.md))
 - A value reaches a herdr pane explicitly, never through an inherited environment. A pane does not inherit the environment of the `horch` that split it ([ADR 0014](../../../../docs/adr/0014-values-reach-a-herdr-pane-explicitly-not-through-inherited-environment.md))
@@ -28,7 +30,7 @@ The `PaneHost` handle that hides the 2 pane hosts (`herdr`, and `hc` with `herdr
 - `PaneHost::agent_focus` focuses a pane that hosts an agent by its id. Only the Jump button of the telemetry page calls it ([ADR 0210](../../../../docs/adr/0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md))
 - Tiling restores the operator's view ([ADR 0119](../../../../docs/adr/0119-tiling-restores-the-view-by-following-the-focused-pane.md))
 
-The "Workspace and pane layout" section of `docs/adr/README.md` lists the other decisions (0108 to 0120, and 0245).
+The "Workspace and pane layout" section of `docs/adr/README.md` lists the other decisions (0108 to 0120, 0245 and 0246).
 
 ## Work Guidance
 

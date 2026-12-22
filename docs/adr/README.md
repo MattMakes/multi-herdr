@@ -221,6 +221,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0119](0119-tiling-restores-the-view-by-following-the-focused-pane.md) Tiling restores the operator's view by following the focused pane
 - [0120](0120-worker-columns-are-equalised-to-absolute-targets.md) Worker columns are equalised to absolute targets
 - [0245](0245-workers-never-share-the-orchestrators-tab.md) Workers never share the orchestrator's tab
+- [0246](0246-worker-tabs-keep-an-even-grid-in-the-herdr-app.md) Worker tabs keep an even grid in the Herdr app
 
 ## Core tests
 

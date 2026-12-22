@@ -234,274 +234,286 @@ fn cmd_do(action: &str, rest: &[&str]) -> i32 {
     }
 
     match action {
-        "space.new" => {
-            let name = payload
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("space")
-                .to_string();
-            let label_fails = std::env::var("HORCH_FAKE_FAIL_LABEL")
-                .ok()
-                .is_some_and(|l| l == name);
-            if scenario_has("fail_create") || label_fails {
-                eprintln!("herdr-app: space.new refused (scenario fail_create)");
-                return 1;
-            }
-            let folder = payload
-                .get("folder")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .unwrap_or_else(|| {
-                    std::env::current_dir()
-                        .map(|d| d.to_string_lossy().into_owned())
-                        .unwrap_or_else(|_| "/".into())
-                });
-            let focus = payload
-                .get("focus")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let sp_id = mint_space_id(&mut state);
-            let tb_id = mint_tab_id(&mut state);
-            let pane_id = mint_pane_id(&mut state);
-            let addr = spawn_with_labels(&mut state, &sp_id, &tb_id, &folder, payload.get("argv"));
-            if focus {
-                for s in state["spaces"].as_array_mut().into_iter().flatten() {
-                    s["active"] = json!(false);
-                }
-            }
-            let active = focus || state["spaces"].as_array().is_none_or(Vec::is_empty);
-            state["spaces"].as_array_mut().unwrap().push(json!({
-                "id": sp_id,
-                "name": name,
-                "folder": folder,
-                "machine": Value::Null,
-                "active": active,
-                "tabs": [{
-                    "id": tb_id,
-                    "name": "1",
-                    "active": true,
-                    "settled": false,
-                    "terminals": [{"terminal": addr, "pane": pane_id}],
-                }],
-            }));
-            save(&state);
-            say(&json!({
-                "space": sp_id,
-                "tab": tb_id,
-                "terminal": addr,
-            })
-            .to_string());
-            0
-        }
-        "space.close" => {
-            let Some(sp_id) = payload.get("id").and_then(Value::as_str) else {
-                eprintln!("herdr-app: space.close missing id");
-                return 2;
-            };
-            let exists = state["spaces"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|s| s["id"].as_str() == Some(sp_id));
-            if !exists {
-                eprintln!("herdr-app: space {sp_id} not found");
-                return 1;
-            }
-            let addrs: Vec<String> = state["terminals"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|t| t["labels"]["herdr.space"].as_str() == Some(sp_id))
-                .filter_map(|t| t["address"].as_str().map(str::to_owned))
-                .collect();
-            for addr in &addrs {
-                remove_terminal_pid(&mut state, addr);
-            }
-            if let Some(terms) = state["terminals"].as_array_mut() {
-                terms.retain(|t| t["labels"]["herdr.space"].as_str() != Some(sp_id));
-            }
-            if let Some(spaces) = state["spaces"].as_array_mut() {
-                spaces.retain(|s| s["id"].as_str() != Some(sp_id));
-            }
-            save(&state);
-            say(&json!({"ok": true}).to_string());
-            0
-        }
-        "tab.new" => {
-            if scenario_has("fail_split") {
-                eprintln!("herdr-app: tab.new refused (scenario fail_split)");
-                return 1;
-            }
-            let Some(sp_id) = payload.get("space").and_then(Value::as_str) else {
-                eprintln!("herdr-app: tab.new missing space");
-                return 2;
-            };
-            let sp_id = sp_id.to_string();
-            let Some(sp_folder) = state["spaces"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|s| s["id"].as_str() == Some(sp_id.as_str()))
-                .and_then(|s| s["folder"].as_str().map(str::to_owned))
-            else {
-                eprintln!("herdr-app: space {sp_id} not found");
-                return 1;
-            };
-            let folder = payload
-                .get("folder")
-                .and_then(Value::as_str)
-                .unwrap_or(&sp_folder)
-                .to_string();
-            let focus = payload
-                .get("focus")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let tb_id = mint_tab_id(&mut state);
-            let pane_id = mint_pane_id(&mut state);
-            let addr = spawn_with_labels(&mut state, &sp_id, &tb_id, &folder, payload.get("argv"));
-            let sp = state["spaces"]
-                .as_array_mut()
-                .unwrap()
-                .iter_mut()
-                .find(|s| s["id"].as_str() == Some(sp_id.as_str()))
-                .unwrap();
-            let next_num = sp["tabs"].as_array().map_or(1, |t| t.len() + 1);
-            let default_name = next_num.to_string();
-            let name = payload
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or(&default_name)
-                .to_string();
-            if focus {
-                for tb in sp["tabs"].as_array_mut().into_iter().flatten() {
-                    tb["active"] = json!(false);
-                }
-            }
-            sp["tabs"].as_array_mut().unwrap().push(json!({
-                "id": tb_id,
-                "name": name,
-                "active": focus,
-                "settled": false,
-                "terminals": [{"terminal": addr, "pane": pane_id}],
-            }));
-            save(&state);
-            say(&json!({
-                "space": sp_id,
-                "tab": tb_id,
-                "terminal": addr,
-            })
-            .to_string());
-            0
-        }
-        "tab.select" => {
-            let Some(tb_id) = payload.get("id").and_then(Value::as_str) else {
-                eprintln!("herdr-app: tab.select missing id");
-                return 2;
-            };
-            let mut found = false;
-            for sp in state["spaces"].as_array_mut().into_iter().flatten() {
-                let has = sp["tabs"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|t| t["id"].as_str() == Some(tb_id));
-                if has {
-                    found = true;
-                    for tb in sp["tabs"].as_array_mut().into_iter().flatten() {
-                        tb["active"] = json!(tb["id"].as_str() == Some(tb_id));
-                    }
-                }
-            }
-            if !found {
-                eprintln!("herdr-app: tab {tb_id} not found");
-                return 1;
-            }
-            save(&state);
-            say(&json!({"ok": true}).to_string());
-            0
-        }
-        "pane.split" => {
-            if scenario_has("fail_split") {
-                eprintln!("herdr-app: pane.split refused (scenario fail_split)");
-                return 1;
-            }
-            let Some(from_pane) = payload.get("pane").and_then(Value::as_str) else {
-                eprintln!("herdr-app: pane.split missing pane");
-                return 2;
-            };
-            let mut target: Option<(String, String, String)> = None;
-            for sp in state["spaces"].as_array().into_iter().flatten() {
-                let sp_id = sp["id"].as_str().unwrap_or_default();
-                let sp_folder = sp["folder"].as_str().unwrap_or("/");
-                for tb in sp["tabs"].as_array().into_iter().flatten() {
-                    let tb_id = tb["id"].as_str().unwrap_or_default();
-                    for entry in tb["terminals"].as_array().into_iter().flatten() {
-                        if entry["pane"].as_str() == Some(from_pane) {
-                            let from_addr = entry["terminal"].as_str().unwrap_or_default();
-                            let cwd = find_terminal(&state, from_addr)
-                                .and_then(|t| t["cwd"].as_str())
-                                .unwrap_or(sp_folder)
-                                .to_string();
-                            target = Some((sp_id.to_string(), tb_id.to_string(), cwd));
-                        }
-                    }
-                }
-            }
-            let Some((sp_id, tb_id, cwd)) = target else {
-                eprintln!("herdr-app: pane {from_pane} not found");
-                return 1;
-            };
-            let pane_id = mint_pane_id(&mut state);
-            let addr = spawn_with_labels(&mut state, &sp_id, &tb_id, &cwd, payload.get("argv"));
-            for sp in state["spaces"].as_array_mut().into_iter().flatten() {
-                if sp["id"].as_str() != Some(sp_id.as_str()) {
-                    continue;
-                }
-                for tb in sp["tabs"].as_array_mut().into_iter().flatten() {
-                    if tb["id"].as_str() == Some(tb_id.as_str()) {
-                        let entry = json!({"terminal": addr, "pane": pane_id});
-                        let direction = payload.get("direction").and_then(Value::as_str);
-                        split_block(
-                            &mut tb["root"],
-                            from_pane,
-                            direction.unwrap_or("right"),
-                            &entry,
-                        );
-                        tb["terminals"].as_array_mut().unwrap().push(entry);
-                    }
-                }
-            }
-            save(&state);
-            say(&json!({
-                "pane": pane_id,
-                "terminal": addr,
-            })
-            .to_string());
-            0
-        }
-        "pane.focus" => {
-            let term = payload.get("terminal").and_then(Value::as_str);
-            let pane = payload.get("pane").and_then(Value::as_str);
-            let found = state["spaces"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .flat_map(|sp| sp["tabs"].as_array().into_iter().flatten())
-                .flat_map(|tb| tb["terminals"].as_array().into_iter().flatten())
-                .any(|e| {
-                    term.is_some_and(|t| e["terminal"].as_str() == Some(t))
-                        || pane.is_some_and(|p| e["pane"].as_str() == Some(p))
-                });
-            if !found {
-                eprintln!("herdr-app: pane.focus target not found");
-                return 1;
-            }
-            say(&json!({"ok": true}).to_string());
-            0
-        }
+        "space.new" => space_new(state, &payload),
+        "space.close" => space_close(state, &payload),
+        "tab.new" => tab_new(state, &payload),
+        "tab.select" => tab_select(state, &payload),
+        "pane.split" => pane_split(state, &payload),
+        "pane.focus" => pane_focus(&state, &payload),
         other => {
             eprintln!("herdr-app: unsupported action {other}");
             2
         }
     }
+}
+
+fn space_new(mut state: Value, payload: &Map<String, Value>) -> i32 {
+    let name = payload
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("space")
+        .to_string();
+    let label_fails = std::env::var("HORCH_FAKE_FAIL_LABEL")
+        .ok()
+        .is_some_and(|l| l == name);
+    if scenario_has("fail_create") || label_fails {
+        eprintln!("herdr-app: space.new refused (scenario fail_create)");
+        return 1;
+    }
+    let folder = payload
+        .get("folder")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            std::env::current_dir()
+                .map(|d| d.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| "/".into())
+        });
+    let focus = payload
+        .get("focus")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let sp_id = mint_space_id(&mut state);
+    let tb_id = mint_tab_id(&mut state);
+    let pane_id = mint_pane_id(&mut state);
+    let addr = spawn_with_labels(&mut state, &sp_id, &tb_id, &folder, payload.get("argv"));
+    if focus {
+        for s in state["spaces"].as_array_mut().into_iter().flatten() {
+            s["active"] = json!(false);
+        }
+    }
+    let active = focus || state["spaces"].as_array().is_none_or(Vec::is_empty);
+    state["spaces"].as_array_mut().unwrap().push(json!({
+        "id": sp_id,
+        "name": name,
+        "folder": folder,
+        "machine": Value::Null,
+        "active": active,
+        "tabs": [{
+            "id": tb_id,
+            "name": "1",
+            "active": true,
+            "settled": false,
+            "terminals": [{"terminal": addr, "pane": pane_id}],
+        }],
+    }));
+    save(&state);
+    say(&json!({
+        "space": sp_id,
+        "tab": tb_id,
+        "terminal": addr,
+    })
+    .to_string());
+    0
+}
+
+fn space_close(mut state: Value, payload: &Map<String, Value>) -> i32 {
+    let Some(sp_id) = payload.get("id").and_then(Value::as_str) else {
+        eprintln!("herdr-app: space.close missing id");
+        return 2;
+    };
+    let exists = state["spaces"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|s| s["id"].as_str() == Some(sp_id));
+    if !exists {
+        eprintln!("herdr-app: space {sp_id} not found");
+        return 1;
+    }
+    let addrs: Vec<String> = state["terminals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["labels"]["herdr.space"].as_str() == Some(sp_id))
+        .filter_map(|t| t["address"].as_str().map(str::to_owned))
+        .collect();
+    for addr in &addrs {
+        remove_terminal_pid(&mut state, addr);
+    }
+    if let Some(terms) = state["terminals"].as_array_mut() {
+        terms.retain(|t| t["labels"]["herdr.space"].as_str() != Some(sp_id));
+    }
+    if let Some(spaces) = state["spaces"].as_array_mut() {
+        spaces.retain(|s| s["id"].as_str() != Some(sp_id));
+    }
+    save(&state);
+    say(&json!({"ok": true}).to_string());
+    0
+}
+
+fn tab_new(mut state: Value, payload: &Map<String, Value>) -> i32 {
+    if scenario_has("fail_split") {
+        eprintln!("herdr-app: tab.new refused (scenario fail_split)");
+        return 1;
+    }
+    let Some(sp_id) = payload.get("space").and_then(Value::as_str) else {
+        eprintln!("herdr-app: tab.new missing space");
+        return 2;
+    };
+    let sp_id = sp_id.to_string();
+    let Some(sp_folder) = state["spaces"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| s["id"].as_str() == Some(sp_id.as_str()))
+        .and_then(|s| s["folder"].as_str().map(str::to_owned))
+    else {
+        eprintln!("herdr-app: space {sp_id} not found");
+        return 1;
+    };
+    let folder = payload
+        .get("folder")
+        .and_then(Value::as_str)
+        .unwrap_or(&sp_folder)
+        .to_string();
+    let focus = payload
+        .get("focus")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let tb_id = mint_tab_id(&mut state);
+    let pane_id = mint_pane_id(&mut state);
+    let addr = spawn_with_labels(&mut state, &sp_id, &tb_id, &folder, payload.get("argv"));
+    let sp = state["spaces"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|s| s["id"].as_str() == Some(sp_id.as_str()))
+        .unwrap();
+    let next_num = sp["tabs"].as_array().map_or(1, |t| t.len() + 1);
+    let default_name = next_num.to_string();
+    let name = payload
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(&default_name)
+        .to_string();
+    if focus {
+        for tb in sp["tabs"].as_array_mut().into_iter().flatten() {
+            tb["active"] = json!(false);
+        }
+    }
+    sp["tabs"].as_array_mut().unwrap().push(json!({
+        "id": tb_id,
+        "name": name,
+        "active": focus,
+        "settled": false,
+        "terminals": [{"terminal": addr, "pane": pane_id}],
+    }));
+    save(&state);
+    say(&json!({
+        "space": sp_id,
+        "tab": tb_id,
+        "terminal": addr,
+    })
+    .to_string());
+    0
+}
+
+fn tab_select(mut state: Value, payload: &Map<String, Value>) -> i32 {
+    let Some(tb_id) = payload.get("id").and_then(Value::as_str) else {
+        eprintln!("herdr-app: tab.select missing id");
+        return 2;
+    };
+    let mut found = false;
+    for sp in state["spaces"].as_array_mut().into_iter().flatten() {
+        let has = sp["tabs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|t| t["id"].as_str() == Some(tb_id));
+        if has {
+            found = true;
+            for tb in sp["tabs"].as_array_mut().into_iter().flatten() {
+                tb["active"] = json!(tb["id"].as_str() == Some(tb_id));
+            }
+        }
+    }
+    if !found {
+        eprintln!("herdr-app: tab {tb_id} not found");
+        return 1;
+    }
+    save(&state);
+    say(&json!({"ok": true}).to_string());
+    0
+}
+
+fn pane_split(mut state: Value, payload: &Map<String, Value>) -> i32 {
+    if scenario_has("fail_split") {
+        eprintln!("herdr-app: pane.split refused (scenario fail_split)");
+        return 1;
+    }
+    let Some(from_pane) = payload.get("pane").and_then(Value::as_str) else {
+        eprintln!("herdr-app: pane.split missing pane");
+        return 2;
+    };
+    let mut target: Option<(String, String, String)> = None;
+    for sp in state["spaces"].as_array().into_iter().flatten() {
+        let sp_id = sp["id"].as_str().unwrap_or_default();
+        let sp_folder = sp["folder"].as_str().unwrap_or("/");
+        for tb in sp["tabs"].as_array().into_iter().flatten() {
+            let tb_id = tb["id"].as_str().unwrap_or_default();
+            for entry in tb["terminals"].as_array().into_iter().flatten() {
+                if entry["pane"].as_str() == Some(from_pane) {
+                    let from_addr = entry["terminal"].as_str().unwrap_or_default();
+                    let cwd = find_terminal(&state, from_addr)
+                        .and_then(|t| t["cwd"].as_str())
+                        .unwrap_or(sp_folder)
+                        .to_string();
+                    target = Some((sp_id.to_string(), tb_id.to_string(), cwd));
+                }
+            }
+        }
+    }
+    let Some((sp_id, tb_id, cwd)) = target else {
+        eprintln!("herdr-app: pane {from_pane} not found");
+        return 1;
+    };
+    let pane_id = mint_pane_id(&mut state);
+    let addr = spawn_with_labels(&mut state, &sp_id, &tb_id, &cwd, payload.get("argv"));
+    for sp in state["spaces"].as_array_mut().into_iter().flatten() {
+        if sp["id"].as_str() != Some(sp_id.as_str()) {
+            continue;
+        }
+        for tb in sp["tabs"].as_array_mut().into_iter().flatten() {
+            if tb["id"].as_str() == Some(tb_id.as_str()) {
+                let entry = json!({"terminal": addr, "pane": pane_id});
+                let direction = payload.get("direction").and_then(Value::as_str);
+                split_block(
+                    &mut tb["root"],
+                    from_pane,
+                    direction.unwrap_or("right"),
+                    &entry,
+                );
+                tb["terminals"].as_array_mut().unwrap().push(entry);
+            }
+        }
+    }
+    save(&state);
+    say(&json!({
+        "pane": pane_id,
+        "terminal": addr,
+    })
+    .to_string());
+    0
+}
+
+fn pane_focus(state: &Value, payload: &Map<String, Value>) -> i32 {
+    let term = payload.get("terminal").and_then(Value::as_str);
+    let pane = payload.get("pane").and_then(Value::as_str);
+    let found = state["spaces"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|sp| sp["tabs"].as_array().into_iter().flatten())
+        .flat_map(|tb| tb["terminals"].as_array().into_iter().flatten())
+        .any(|e| {
+            term.is_some_and(|t| e["terminal"].as_str() == Some(t))
+                || pane.is_some_and(|p| e["pane"].as_str() == Some(p))
+        });
+    if !found {
+        eprintln!("herdr-app: pane.focus target not found");
+        return 1;
+    }
+    say(&json!({"ok": true}).to_string());
+    0
 }
