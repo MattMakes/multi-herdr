@@ -352,12 +352,13 @@ pub fn sync_spaces_with_terminals(state: &mut Value) {
                         });
                     }
                 }
+                tabs.retain(|tb| tb["terminals"].as_array().is_some_and(|t| !t.is_empty()));
             }
         }
     }
 
     for (addr, sp_opt, tb_opt) in live_terms {
-        let (Some(sp_id), Some(tb_id)) = (sp_opt, tb_opt) else {
+        let Some(sp_id) = sp_opt else {
             continue;
         };
         let already = state["spaces"]
@@ -370,6 +371,10 @@ pub fn sync_spaces_with_terminals(state: &mut Value) {
         if already {
             continue;
         }
+        let Some(tb_id) = tb_opt else {
+            adopt_into_a_new_tab(state, &sp_id, &addr);
+            continue;
+        };
         let target_exists = state["spaces"]
             .as_array()
             .into_iter()
@@ -394,6 +399,22 @@ pub fn sync_spaces_with_terminals(state: &mut Value) {
                 }
             }
         }
+    }
+}
+
+fn adopt_into_a_new_tab(state: &mut Value, sp_id: &str, addr: &str) {
+    let tab_id = format!("adopt:{}", mint_tab_id(state));
+    let pane_id = mint_pane_id(state);
+    let spaces = state["spaces"].as_array_mut().into_iter().flatten();
+    for sp in spaces.filter(|sp| sp["id"].as_str() == Some(sp_id)) {
+        let tabs = sp["tabs"].as_array_mut().unwrap();
+        tabs.push(json!({
+            "id": tab_id,
+            "name": (tabs.len() + 1).to_string(),
+            "active": false,
+            "settled": false,
+            "terminals": [{"terminal": addr, "pane": pane_id}],
+        }));
     }
 }
 

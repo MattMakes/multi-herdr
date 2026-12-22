@@ -499,8 +499,8 @@ enum GridCommand {
         workspace: Option<String>,
     },
 
-    /// Rearrange every pane into the fleet grid: the orchestrator full height on
-    /// the left of tab 1, 4 workers beside it in 2x2, 6 per overflow tab in 2x3.
+    /// Rearrange every worker into the fleet grid: the orchestrator alone in its
+    /// tab, and 6 workers per worker tab in 2 rows and 3 columns.
     ///
     /// `horch spawn` and `horch done` do this themselves, so run it by hand only
     /// after you have moved panes around or if the grid looks wrong.

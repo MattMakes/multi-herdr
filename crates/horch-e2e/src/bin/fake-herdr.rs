@@ -191,6 +191,7 @@ fn run(call: &mut Call) -> i32 {
         }
         ["agent", "focus", pane] => focus_agent(&mut state, pane),
         ["pane", rest @ ..] => pane_command(call, &mut state, rest),
+        ["tab", rest @ ..] => tab_command(&mut state, rest),
         _ => other_command(&args),
     }
 }
@@ -331,6 +332,69 @@ fn other_command(args: &[&str]) -> i32 {
         }
         _ => ok(json!({"type": "ok"})),
     }
+}
+
+fn tab_command(state: &mut Value, args: &[&str]) -> i32 {
+    match args {
+        ["list", rest @ ..] => {
+            let ws = flag(rest, "--workspace").unwrap_or_default();
+            let tabs = tabs_of(state, ws);
+            ok(json!({"type": "tab_list", "tabs": tabs}))
+        }
+        ["create", rest @ ..] => {
+            if scenario_has("fail_split") {
+                eprintln!("fake-herdr: tab create refused (scenario fail_split)");
+                return 1;
+            }
+            let ws = flag(rest, "--workspace").unwrap_or_default();
+            let label = flag(rest, "--label").unwrap_or_default();
+            let Some(pane) = create_tab(state, ws, label, rest.contains(&"--focus")) else {
+                eprintln!("fake-herdr: no workspace {ws}");
+                return 1;
+            };
+            save(state);
+            ok(json!({"type": "tab_created", "root_pane": pane}))
+        }
+        _ => ok(json!({"type": "ok"})),
+    }
+}
+
+fn tabs_of(state: &Value, ws: &str) -> Vec<Value> {
+    let workspaces = state["workspaces"].as_array().into_iter().flatten();
+    let mut tabs: Vec<Value> = Vec::new();
+    for workspace in workspaces.filter(|w| w["workspace_id"].as_str() == Some(ws)) {
+        for pane in workspace["panes"].as_array().into_iter().flatten() {
+            let id = pane["tab_id"].as_str().unwrap_or_default();
+            if tabs.iter().any(|t| t["tab_id"].as_str() == Some(id)) {
+                continue;
+            }
+            let number = tabs.len() + 1;
+            let label = workspace["tab_labels"][id]
+                .as_str()
+                .map_or_else(|| number.to_string(), str::to_owned);
+            tabs.push(json!({
+                "tab_id": id, "workspace_id": ws, "number": number, "label": label,
+            }));
+        }
+    }
+    tabs
+}
+
+fn create_tab(state: &mut Value, ws: &str, label: &str, focus: bool) -> Option<Value> {
+    let workspace = state["workspaces"]
+        .as_array_mut()?
+        .iter_mut()
+        .find(|w| w["workspace_id"].as_str() == Some(ws))?;
+    let n = workspace["next_pane"].as_u64()?;
+    workspace["next_pane"] = json!(n + 1);
+    let tab = format!("{ws}:t{n}");
+    let pane = json!({"pane_id": format!("{ws}:p{n}"), "workspace_id": ws, "tab_id": tab});
+    workspace["panes"].as_array_mut()?.push(pane.clone());
+    workspace["tab_labels"][&tab] = json!(label);
+    if focus {
+        workspace["active_tab_id"] = json!(tab);
+    }
+    Some(pane)
 }
 
 fn set_test_state(state: &mut Value, id: &str, rest: &[&str]) -> i32 {

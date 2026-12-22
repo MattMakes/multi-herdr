@@ -1,4 +1,4 @@
-use crate::workspace::layout::{self, Orchestrator};
+use crate::workspace::layout;
 use crate::workspace::model::{Layout, LayoutPane};
 
 const TOLERANCE: i64 = 1;
@@ -39,27 +39,18 @@ impl Row {
     }
 }
 
-fn worker_rows(layout: &Layout, orchestrator: Option<&str>) -> Option<Vec<Row>> {
-    let rows = two_rows(&grid_workers(layout, orchestrator)?)?;
-    rows_match(&rows).then_some(rows)
-}
-
-fn is_full(layout: &Layout, height: i64) -> bool {
-    layout::full_height(layout.area, height)
-}
-
-fn grid_workers<'l>(layout: &'l Layout, orchestrator: Option<&str>) -> Option<Vec<&'l LayoutPane>> {
-    let who = orchestrator.map_or(Orchestrator::Infer, Orchestrator::Pane);
-    let orch = layout::pick_orchestrator(layout, who);
-    let workers: Vec<&LayoutPane> = layout
+fn worker_rows(layout: &Layout) -> Option<Vec<Row>> {
+    let has_full_column = layout
         .panes
         .iter()
-        .filter(|p| Some(&p.pane_id) != orch.as_ref())
-        .collect();
-    Some(workers).filter(|w| !w.is_empty() && !w.iter().any(|p| is_full(layout, p.rect.height)))
+        .any(|p| layout::full_height(layout.area, p.rect.height));
+    if has_full_column {
+        return None;
+    }
+    two_rows(&layout.panes).filter(|rows| rows_match(rows))
 }
 
-fn two_rows(workers: &[&LayoutPane]) -> Option<Vec<Row>> {
+fn two_rows(workers: &[LayoutPane]) -> Option<Vec<Row>> {
     let mut ys: Vec<i64> = workers.iter().map(|p| p.rect.y).collect();
     ys.sort_unstable();
     ys.dedup();
@@ -83,12 +74,12 @@ fn rows_match(rows: &[Row]) -> bool {
     n >= 2 && rows[1].panes.len() == n && rows[0].extent() == rows[1].extent()
 }
 
-pub fn balanceable(layout: &Layout, orchestrator: Option<&str>) -> bool {
-    worker_rows(layout, orchestrator).is_some()
+pub fn balanceable(layout: &Layout) -> bool {
+    worker_rows(layout).is_some()
 }
 
-pub fn plan(layout: &Layout, orchestrator: Option<&str>) -> Vec<ResizeOp> {
-    worker_rows(layout, orchestrator)
+pub fn plan(layout: &Layout) -> Vec<ResizeOp> {
+    worker_rows(layout)
         .map(|rows| rows.iter().flat_map(row_ops).collect())
         .unwrap_or_default()
 }
@@ -147,17 +138,9 @@ mod tests {
     use super::*;
     use crate::workspace::model::{LayoutPane, Rect};
 
-    fn grid(area_w: i64, orch_w: i64, top: &[i64], bottom: &[i64]) -> Layout {
+    fn grid(top: &[i64], bottom: &[i64]) -> Layout {
         let h = 56;
-        let mut panes = vec![LayoutPane {
-            pane_id: "orch".into(),
-            rect: Rect {
-                x: 0,
-                y: 1,
-                width: orch_w,
-                height: h,
-            },
-        }];
+        let mut panes = Vec::new();
         for (row, (edges, y)) in [(top, 1), (bottom, 29)].iter().enumerate() {
             for (i, pair) in edges.windows(2).enumerate() {
                 panes.push(LayoutPane {
@@ -175,9 +158,9 @@ mod tests {
             workspace_id: "w1".into(),
             tab_id: "w1:t1".into(),
             area: Rect {
-                x: 0,
+                x: top[0],
                 y: 1,
-                width: area_w,
+                width: top[top.len() - 1] - top[0],
                 height: h,
             },
             panes,
@@ -261,7 +244,7 @@ mod tests {
 
     fn run(mut layout: Layout) -> Layout {
         for _ in 0..16 {
-            let ops = plan(&layout, Some("orch"));
+            let ops = plan(&layout);
             let Some(op) = ops.first() else { break };
             layout = apply(&layout, op);
         }
@@ -269,12 +252,12 @@ mod tests {
     }
 
     fn fresh_2x3() -> Layout {
-        grid(306, 153, &[179, 256, 294, 332], &[179, 256, 294, 332])
+        grid(&[179, 256, 294, 332], &[179, 256, 294, 332])
     }
 
     #[test]
     fn fresh_three_column_grid_needs_one_op_per_row() {
-        let ops = plan(&fresh_2x3(), Some("orch"));
+        let ops = plan(&fresh_2x3());
         assert_eq!(ops.len(), 2, "1/2,1/4,1/4 -> thirds is one divider per row");
         assert_eq!(ops[0].direction, ResizeDir::Left);
         assert_eq!(ops[0].pane, "r0c1");
@@ -291,18 +274,13 @@ mod tests {
 
     #[test]
     fn repairs_a_drifted_row() {
-        let drifted = grid(306, 153, &[179, 230, 281, 332], &[179, 256, 294, 332]);
+        let drifted = grid(&[179, 230, 281, 332], &[179, 256, 294, 332]);
         assert_balanced(&run(drifted));
     }
 
     #[test]
     fn four_columns_converge() {
-        let fresh = grid(
-            400,
-            200,
-            &[200, 300, 350, 375, 400],
-            &[200, 300, 350, 375, 400],
-        );
+        let fresh = grid(&[200, 300, 350, 375, 400], &[200, 300, 350, 375, 400]);
         assert_balanced(&run(fresh));
     }
 
@@ -310,7 +288,7 @@ mod tests {
     fn plan_is_idempotent() {
         let out = run(fresh_2x3());
         assert!(
-            plan(&out, Some("orch")).is_empty(),
+            plan(&out).is_empty(),
             "an even grid plans no work, so re-running is free"
         );
     }
@@ -318,24 +296,24 @@ mod tests {
     #[test]
     fn interleaved_passes_converge() {
         let start = fresh_2x3();
-        let stale = plan(&start, Some("orch")).remove(0);
+        let stale = plan(&start).remove(0);
         let after_a = apply(&start, &stale);
         let interleaved = apply(&after_a, &stale);
         let out = run(interleaved);
         assert_balanced(&out);
-        assert!(plan(&out, Some("orch")).is_empty());
+        assert!(plan(&out).is_empty());
     }
 
     #[test]
     fn already_even_grid_plans_nothing() {
-        let even = grid(306, 153, &[179, 230, 281, 332], &[179, 230, 281, 332]);
-        assert!(plan(&even, Some("orch")).is_empty());
+        let even = grid(&[179, 230, 281, 332], &[179, 230, 281, 332]);
+        assert!(plan(&even).is_empty());
     }
 
     #[test]
     fn ragged_grid_is_left_alone() {
-        let ragged = grid(306, 153, &[179, 256, 294, 332], &[179, 256, 332]);
-        assert!(plan(&ragged, Some("orch")).is_empty());
+        let ragged = grid(&[179, 256, 294, 332], &[179, 256, 332]);
+        assert!(plan(&ragged).is_empty());
     }
 
     #[test]
@@ -350,61 +328,24 @@ mod tests {
                 height: 56,
             },
         });
-        assert!(plan(&l, Some("orch")).is_empty());
+        assert!(plan(&l).is_empty());
     }
 
     #[test]
     fn single_column_grid_plans_nothing() {
-        let one = grid(306, 153, &[179, 332], &[179, 332]);
-        assert!(plan(&one, Some("orch")).is_empty());
-    }
-
-    #[test]
-    fn orchestrator_column_is_never_moved() {
-        let ops = plan(&fresh_2x3(), Some("orch"));
-        assert!(
-            ops.iter().all(|o| o.pane != "orch"),
-            "the orchestrator/worker boundary is not ours to move"
-        );
-        assert!(ops.iter().all(|o| o.from_x > 179 && o.to_x > 179));
-    }
-
-    #[test]
-    fn balance_excludes_the_pane_that_layout_names_orchestrator() {
-        let mut l = fresh_2x3();
-        l.panes.rotate_left(1);
-        for name in [None, Some(""), Some("orch")] {
-            let who = name.map_or(Orchestrator::Infer, Orchestrator::Pane);
-            let orch = layout::analyze_with(&l, who).orchestrator.unwrap();
-            let workers: Vec<&str> = grid_workers(&l, name)
-                .unwrap()
-                .iter()
-                .map(|p| p.pane_id.as_str())
-                .collect();
-            let others: Vec<&str> = l
-                .panes
-                .iter()
-                .map(|p| p.pane_id.as_str())
-                .filter(|id| *id != orch)
-                .collect();
-            assert_eq!(workers, others, "{name:?}");
-        }
-    }
-
-    #[test]
-    fn the_orchestrator_is_guessed_when_none_is_named() {
-        let named = plan(&fresh_2x3(), Some("orch"));
-        assert!(!named.is_empty());
-        assert_eq!(plan(&fresh_2x3(), None), named);
-        assert_eq!(plan(&fresh_2x3(), Some("")), named);
+        let one = grid(&[179, 332], &[179, 332]);
+        assert!(plan(&one).is_empty());
     }
 
     #[test]
     fn only_a_settled_two_row_grid_is_balanceable() {
-        assert!(balanceable(&fresh_2x3(), Some("orch")));
+        assert!(balanceable(&fresh_2x3()));
         let mut alone = fresh_2x3();
-        alone.panes.truncate(1);
-        assert!(!balanceable(&alone, Some("orch")));
+        alone.panes = vec![LayoutPane {
+            pane_id: "alone".into(),
+            rect: alone.area,
+        }];
+        assert!(!balanceable(&alone));
         let mut three = fresh_2x3();
         three.panes.push(LayoutPane {
             pane_id: "third".into(),
@@ -415,21 +356,21 @@ mod tests {
                 height: 10,
             },
         });
-        assert!(!balanceable(&three, Some("orch")));
-        let uneven = grid(306, 153, &[179, 256, 332], &[179, 256, 300]);
-        assert!(!balanceable(&uneven, Some("orch")));
-        assert!(plan(&uneven, Some("orch")).is_empty());
+        assert!(!balanceable(&three));
+        let uneven = grid(&[179, 256, 332], &[179, 256, 300]);
+        assert!(!balanceable(&uneven));
+        assert!(plan(&uneven).is_empty());
     }
 
     #[test]
     fn a_divider_right_of_its_target_moves_left_and_one_left_of_it_moves_right() {
-        let right_of = grid(306, 153, &[179, 290, 332], &[179, 290, 332]);
-        let ops = plan(&right_of, Some("orch"));
+        let right_of = grid(&[179, 290, 332], &[179, 290, 332]);
+        let ops = plan(&right_of);
         assert_eq!(ops.len(), 2);
         assert!(ops.iter().all(|o| o.direction == ResizeDir::Left));
         assert!(ops.iter().all(|o| o.from_x == 290 && o.to_x == 256));
-        let left_of = grid(306, 153, &[179, 200, 332], &[179, 200, 332]);
-        let ops = plan(&left_of, Some("orch"));
+        let left_of = grid(&[179, 200, 332], &[179, 200, 332]);
+        let ops = plan(&left_of);
         assert_eq!(ops.len(), 2);
         assert!(ops.iter().all(|o| o.direction == ResizeDir::Right));
         assert!(ops.iter().all(|o| o.from_x == 200 && o.to_x == 256));
@@ -437,7 +378,7 @@ mod tests {
 
     #[test]
     fn a_divider_within_the_tolerance_is_left_alone() {
-        let near = grid(306, 153, &[179, 257, 332], &[179, 255, 332]);
-        assert!(plan(&near, Some("orch")).is_empty());
+        let near = grid(&[179, 257, 332], &[179, 255, 332]);
+        assert!(plan(&near).is_empty());
     }
 }

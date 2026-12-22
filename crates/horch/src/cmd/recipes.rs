@@ -502,7 +502,7 @@ fn launch_fleet(
 
     super::delivery_probe::fleet(ctx, &ws.workspace_id, &ws.root_pane_id);
 
-    start_worktree_steward(ctx, &ws);
+    start_worktree_steward(ctx);
 
     match super::telemetry::ensure(ctx, herdr, true) {
         Ok(address) => println!("{}", address.line()),
@@ -527,7 +527,7 @@ fn launch_fleet(
     Ok(())
 }
 
-fn start_worktree_steward(ctx: &RuntimeContext, ws: &NewWorkspace) {
+fn start_worktree_steward(ctx: &RuntimeContext) {
     let rows = match super::worktree::triage_rows(ctx, horch_core::taskledger::triage::Measure::Ids)
     {
         Ok(rows) => rows,
@@ -552,7 +552,7 @@ fn start_worktree_steward(ctx: &RuntimeContext, ws: &NewWorkspace) {
             return;
         }
     };
-    let args = steward_spawn_args(&ws.root_pane_id, &run.slug);
+    let args = steward_spawn_args(&run.slug);
     if let Err(e) = super::spawn::spawn(&steward_context(ctx), args) {
         println!("warning: the worktree steward did not start: {e:#}");
     }
@@ -584,7 +584,7 @@ fn steward_task(parked: usize) -> Result<super::taskledger::TaskArgs> {
     Ok(<Task as clap::Parser>::try_parse_from(argv)?.args)
 }
 
-fn steward_spawn_args(root_pane: &str, run: &str) -> super::spawn::SpawnArgs {
+fn steward_spawn_args(run: &str) -> super::spawn::SpawnArgs {
     super::spawn::SpawnArgs {
         teammate: Some(WORKTREE_STEWARD.to_string()),
         task: String::new(),
@@ -593,7 +593,7 @@ fn steward_spawn_args(root_pane: &str, run: &str) -> super::spawn::SpawnArgs {
         effort: None,
         model: None,
         role: None,
-        from_pane: Some(root_pane.to_string()),
+        from_pane: None,
         direction: Direction::Right,
         tiling: horch_core::execution::TilingMode::Automatic,
         exact: false,
@@ -802,13 +802,7 @@ fn respawn_pane(herdr: &PaneHost, respawn: &Respawn) -> Result<NewWorkspace> {
         .filter(|p| herdr.pane_exists(p))
     {
         Some(p) => p.to_string(),
-        None => {
-            let panes = herdr.pane_list(ws)?;
-            let first = panes
-                .first()
-                .with_context(|| format!("workspace {ws} has no pane to split"))?;
-            herdr.pane_split(&first.pane_id, Direction::Right)?
-        }
+        None => herdr.tab_new(ws, "orchestrator", &respawn.project_root)?,
     };
     Ok(NewWorkspace {
         workspace_id: ws.clone(),
@@ -1456,10 +1450,10 @@ mod tests {
         assert_eq!(queued[0].status, "queued");
         assert_eq!(run.run_id, all[0].run_id);
 
-        let args = steward_spawn_args("w7:p1", &run.slug);
+        let args = steward_spawn_args(&run.slug);
         assert_eq!(args.run.as_deref(), Some("solo-parked-worktrees-3"));
         assert_eq!(args.teammate.as_deref(), Some(WORKTREE_STEWARD));
-        assert_eq!(args.from_pane.as_deref(), Some("w7:p1"));
+        assert_eq!(args.from_pane, None);
     }
 
     #[test]
@@ -2079,8 +2073,7 @@ mod tests {
             "#!/bin/sh\n\
              case \"$*\" in\n\
              'pane get p1') echo '{\"result\":{\"pane\":{\"pane_id\":\"p1\"}}}' ;;\n\
-             'pane list --workspace w1') echo '{\"result\":{\"panes\":[{\"pane_id\":\"p9\"}]}}' ;;\n\
-             'pane split p9 --direction right --no-focus') echo '{\"result\":{\"pane\":{\"pane_id\":\"p10\"}}}' ;;\n\
+             'tab create --workspace w1 --label orchestrator --cwd /repo --no-focus') echo '{\"result\":{\"root_pane\":{\"pane_id\":\"p10\"}}}' ;;\n\
              warm*) ;;\n\
              *) exit 1 ;;\n\
              esac\n",
@@ -2156,7 +2149,7 @@ mod tests {
     }
 
     #[test]
-    fn trf_38_a_respawn_runs_in_the_old_pane_or_beside_the_first_pane() {
+    fn trf_38_a_respawn_runs_in_the_old_pane_or_in_a_tab_of_its_own() {
         let dir = tempfile::tempdir().unwrap();
         let herdr = respawn_herdr(dir.path());
         let ws = respawn_pane(&herdr, &respawn(Some("p1"))).unwrap();

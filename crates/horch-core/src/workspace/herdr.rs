@@ -36,6 +36,11 @@ struct ResizeResult {
 }
 
 #[derive(Debug, Deserialize)]
+struct TabCreateResult {
+    root_pane: Pane,
+}
+
+#[derive(Debug, Deserialize)]
 struct TabListResult {
     tabs: Vec<Tab>,
 }
@@ -242,17 +247,19 @@ impl Herdr {
         Ok(tabs)
     }
 
-    pub fn tab_new(
-        &self,
-        _workspace_id: &str,
-        _label: &str,
-        _cwd: Option<&str>,
-    ) -> Result<(String, String)> {
-        Err(crate::workspace::host::Unsupported {
-            call: "tab_new",
-            backend: crate::runtime::Backend::Herdr,
-        }
-        .into())
+    pub fn tab_new(&self, workspace_id: &str, label: &str, cwd: &str) -> Result<String> {
+        let r: TabCreateResult = self.json(&[
+            "tab",
+            "create",
+            "--workspace",
+            workspace_id,
+            "--label",
+            label,
+            "--cwd",
+            cwd,
+            "--no-focus",
+        ])?;
+        Ok(r.root_pane.pane_id)
     }
 
     pub fn workspace_list(&self) -> Result<Vec<Workspace>> {

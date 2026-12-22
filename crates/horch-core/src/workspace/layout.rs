@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::workspace::model::{Direction, Layout, Rect};
+use crate::workspace::tile::CAPACITY;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Slot {
@@ -61,7 +62,7 @@ impl GridState {
                 "a column has 3+ panes stacked in it, so this tab is not a 2-row \
                  grid. Close the extra pane(s) or start a fresh workspace.",
             ),
-            GridState::Empty => Some("no worker panes yet."),
+            GridState::Empty => Some("no worker panes on this tab."),
         }
     }
 }
@@ -154,7 +155,6 @@ pub(crate) fn analyze_with(layout: &Layout, orchestrator: Orchestrator) -> Analy
             bottom: &bottom,
             top_ragged,
             bottom_ragged,
-            orchestrator: orch_id.clone(),
         },
     );
 
@@ -263,7 +263,6 @@ struct Rows<'a> {
     bottom: &'a [&'a Slot],
     top_ragged: Option<String>,
     bottom_ragged: Option<String>,
-    orchestrator: Option<String>,
 }
 
 fn next_split(state: GridState, rows: &Rows) -> Option<NextSplit> {
@@ -286,19 +285,14 @@ fn next_split(state: GridState, rows: &Rows) -> Option<NextSplit> {
             "top pane spans a boundary the bottom row already has; RIGHT subdivides it",
             None,
         ),
+        GridState::Complete if rows.top.len() + rows.bottom.len() >= CAPACITY => return None,
         GridState::Complete => (
             rightmost(rows.top),
             Direction::Right,
             "grid is 2xN; RIGHT from the top-rightmost pane opens column N+1",
             rightmost(rows.bottom),
         ),
-        GridState::Empty => (
-            rows.orchestrator.clone(),
-            Direction::Right,
-            "no workers yet; RIGHT off the orchestrator makes the first one",
-            None,
-        ),
-        GridState::Offgrid | GridState::Ragged => return None,
+        GridState::Empty | GridState::Offgrid | GridState::Ragged => return None,
     };
     from.map(|from| NextSplit {
         direction,
@@ -479,15 +473,26 @@ mod tests {
     }
 
     #[test]
-    fn empty_grid_suggests_splitting_off_the_orchestrator() {
-        let l = layout(&[("orch", 0, 0, 200, 50)]);
-        let a = analyze(&l, Some("orch"));
+    fn an_orchestrator_alone_gets_no_split_suggestion() {
+        let a = analyze(&layout(&[("orch", 0, 0, 200, 50)]), Some("orch"));
         assert_eq!(a.state, GridState::Empty);
         assert_eq!(a.columns, 0);
-        let next = a.next.unwrap();
-        assert_eq!(next.direction, Direction::Right);
-        assert_eq!(next.from, "orch");
-        assert!(next.followup.is_none());
+        assert!(a.next.is_none(), "{:?}", a.next);
+    }
+
+    #[test]
+    fn a_full_worker_tab_gets_no_split_suggestion() {
+        let l = layout(&[
+            ("a", 0, 0, 70, 25),
+            ("c", 70, 0, 70, 25),
+            ("e", 140, 0, 60, 25),
+            ("b", 0, 25, 70, 25),
+            ("d", 70, 25, 70, 25),
+            ("f", 140, 25, 60, 25),
+        ]);
+        let a = analyze_with(&l, Orchestrator::Absent);
+        assert_eq!((a.state, a.columns), (GridState::Complete, 3));
+        assert!(a.next.is_none(), "{:?}", a.next);
     }
 
     #[test]
@@ -769,7 +774,10 @@ mod tests {
         assert!(a.next.is_none());
         let out = render(&a, &HashMap::new());
         assert!(out.contains("orchestrator: none detected\n"), "{out}");
-        assert!(out.contains("        no worker panes yet.\n"), "{out}");
+        assert!(
+            out.contains("        no worker panes on this tab.\n"),
+            "{out}"
+        );
         assert!(
             !out.contains("  top     "),
             "no cell table without cells: {out}"

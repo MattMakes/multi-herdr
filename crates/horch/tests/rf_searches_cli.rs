@@ -402,7 +402,9 @@ fn a_ledger_that_cannot_be_written_changes_no_search_output() {
 
 const FAKE_HERDR: &str = r#"#!/bin/sh
 case "$1 $2" in
-  "pane split" | "pane get") echo '{"result":{"pane":{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t1"}}}' ;;
+  "tab create") echo '{"result":{"root_pane":{"pane_id":"w1:p2"}}}' ;;
+  "tab list") echo '{"result":{"tabs":[]}}' ;;
+  "pane get") echo '{"result":{"pane":{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t1"}}}' ;;
   "pane list") echo '{"result":{"panes":[]}}' ;;
   *) echo '{"result":{"type":"ok"}}' ;;
 esac

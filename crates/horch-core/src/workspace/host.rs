@@ -272,12 +272,7 @@ impl PaneHost {
         }
     }
 
-    pub fn tab_new(
-        &self,
-        workspace_id: &str,
-        label: &str,
-        cwd: Option<&str>,
-    ) -> Result<(String, String)> {
+    pub fn tab_new(&self, workspace_id: &str, label: &str, cwd: &str) -> Result<String> {
         match &self.inner {
             Inner::Herdr(h) => h.tab_new(workspace_id, label, cwd),
             Inner::Hc(h) => h.tab_new(workspace_id, label, cwd),

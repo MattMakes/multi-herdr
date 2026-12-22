@@ -684,27 +684,13 @@ impl HcApp {
             }
             .into());
         }
-        let mut args: Vec<String> = vec![
-            "run".into(),
-            "--bg".into(),
-            "--json".into(),
-            "--keep".into(),
-            "--no-parent".into(),
-        ];
-        if let Some(cwd) = from_rec.cwd.as_deref().filter(|s| !s.is_empty()) {
-            args.push("--cwd".into());
-            args.push(cwd.to_string());
-        }
-        if let Some(sp) = from_rec.labels.get("herdr.space").filter(|s| !s.is_empty()) {
-            args.push("--label".into());
-            args.push(format!("herdr.space={sp}"));
-        }
-        if let Some(tb) = from_rec.labels.get("herdr.tab").filter(|s| !s.is_empty()) {
-            args.push("--label".into());
-            args.push(format!("herdr.tab={tb}"));
-        }
-        let ran: RunResponse = scoped.hc_json(&args)?;
-        Ok(ran.address)
+        let labels: Vec<(&str, &str)> = ["herdr.space", "herdr.tab"]
+            .into_iter()
+            .filter_map(|name| Some((name, from_rec.labels.get(name)?.as_str())))
+            .filter(|(_, value)| !value.is_empty())
+            .collect();
+        let cwd = from_rec.cwd.as_deref().filter(|s| !s.is_empty());
+        scoped.labelled_run(cwd, &labels)
     }
 
     fn split_via_app(&self, from: &str, direction: Direction) -> Result<String> {
@@ -730,36 +716,34 @@ impl HcApp {
         Ok(resp.terminal)
     }
 
-    pub fn tab_new(
-        &self,
-        workspace_id: &str,
-        label: &str,
-        cwd: Option<&str>,
-    ) -> Result<(String, String)> {
+    pub fn tab_new(&self, workspace_id: &str, label: &str, cwd: &str) -> Result<String> {
         let scoped = self.scoped();
-        let mut payload = serde_json::Map::new();
-        payload.insert(
-            "space".into(),
-            serde_json::Value::String(workspace_id.to_string()),
-        );
-        payload.insert("name".into(), serde_json::Value::String(label.to_string()));
-        if let Some(folder) = cwd {
-            payload.insert(
-                "folder".into(),
-                serde_json::Value::String(folder.to_string()),
-            );
-        }
-        payload.insert("focus".into(), serde_json::Value::Bool(false));
-        let arg = serde_json::Value::Object(payload).to_string();
+        let arg = serde_json::json!({
+            "space": workspace_id,
+            "name": label,
+            "folder": cwd,
+            "focus": false,
+        })
+        .to_string();
         match scoped.app_json::<SpaceNewResponse, _>(&["do", "tab.new", &arg]) {
-            Ok(resp) => Ok((resp.tab, resp.terminal)),
-            Err(e) => {
-                if !self.window_open() {
-                    bail!("the Herdr app window is not open; open Herdr and run this again");
-                }
-                Err(e)
-            }
+            Ok(resp) => Ok(resp.terminal),
+            Err(e) if self.window_open() => Err(e),
+            Err(_) => scoped.labelled_run(Some(cwd), &[("herdr.space", workspace_id)]),
         }
+    }
+
+    fn labelled_run(&self, cwd: Option<&str>, labels: &[(&str, &str)]) -> Result<String> {
+        let mut args: Vec<String> = ["run", "--bg", "--json", "--keep", "--no-parent"]
+            .map(String::from)
+            .to_vec();
+        if let Some(cwd) = cwd {
+            args.extend(["--cwd".into(), cwd.into()]);
+        }
+        for (name, value) in labels {
+            args.extend(["--label".into(), format!("{name}={value}")]);
+        }
+        let ran: RunResponse = self.hc_json(&args)?;
+        Ok(ran.address)
     }
 
     pub fn tab_focus(&self, tab_id: &str) -> Result<()> {
@@ -1230,10 +1214,8 @@ esac"#,
         assert_eq!(ws.root_pane_id, "t1");
         assert_eq!(ws.tab_id.as_deref(), Some("tb11"));
 
-        let (tab, term) = hc
-            .tab_new("sp11", "workers 2", Some("/work/alpha"))
-            .unwrap();
-        assert_eq!((tab.as_str(), term.as_str()), ("tb22", "t5"));
+        let term = hc.tab_new("sp11", "workers 2", "/work/alpha").unwrap();
+        assert_eq!(term, "t5");
         hc.tab_focus("tb22").unwrap();
         assert!(hc.pane_focus_walk("tb22", "t5").unwrap());
 
@@ -1309,15 +1291,6 @@ exit 2"#,
                 .expect("Unsupported error");
             assert_eq!(unsup.backend, Backend::Hc);
         }
-        let herdr = crate::workspace::PaneHost::herdr_bin("no-herdr");
-        let tab_err = herdr.tab_new("w1", "workers 2", None).unwrap_err();
-        assert_eq!(
-            tab_err.downcast_ref::<Unsupported>(),
-            Some(&Unsupported {
-                call: "tab_new",
-                backend: Backend::Herdr,
-            })
-        );
     }
 
     #[cfg(unix)]

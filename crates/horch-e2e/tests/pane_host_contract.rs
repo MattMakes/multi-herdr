@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use horch_core::runtime::{Backend, MapEnv, RuntimeContext};
 use horch_core::workspace::model::Direction;
-use horch_core::workspace::PaneHost;
+use horch_core::workspace::{arrange, PaneHost};
 use horch_e2e::harness::{Harness, DEADLINE};
 
 #[cfg(unix)]
@@ -136,6 +136,51 @@ fn run_full_contract(host: &PaneHost, cwd: &Path) {
     run_scenarios_in_workspace(host, &ws.workspace_id, &ws.root_pane_id);
 }
 
+fn viewed_tab(host: &PaneHost, workspace_id: &str) -> Option<String> {
+    let listed = host.workspace_list().expect("workspace_list");
+    let workspace = listed.into_iter().find(|w| w.workspace_id == workspace_id);
+    workspace.expect("the workspace is listed").active_tab_id
+}
+
+fn tab_labels(host: &PaneHost, workspace_id: &str) -> Vec<String> {
+    let tabs = host.tab_list(workspace_id).expect("tab_list");
+    tabs.into_iter().filter_map(|t| t.label).collect()
+}
+
+fn run_worker_tab_scenario(ctx: &RuntimeContext, host: &PaneHost, cwd: &Path) {
+    let ws = host
+        .workspace_create("contract-tabs", Some(&cwd.to_string_lossy()), false)
+        .expect("workspace_create");
+    let id = ws.workspace_id.as_str();
+    let viewed = viewed_tab(host, id);
+    assert!(viewed.is_some());
+
+    let workers: Vec<String> = (0..7)
+        .map(|_| arrange::open_worker_pane(ctx, host, id, cwd).expect("open_worker_pane"))
+        .collect();
+
+    assert_eq!(tab_labels(host, id), ["1", "workers 1", "workers 2"]);
+    let tab_of = |pane: &str| host.pane_get(pane).expect("pane_get").tab_id;
+    let first = tab_of(&workers[0]);
+    assert!(workers[..6].iter().all(|w| tab_of(w) == first));
+    let root = tab_of(&ws.root_pane_id);
+    assert!(workers.iter().all(|w| tab_of(w) != root));
+    assert_eq!(viewed_tab(host, id), viewed, "a new worker moved the view");
+
+    host.pane_close(&workers[6]).expect("pane_close");
+    assert_eq!(
+        tab_labels(host, id),
+        ["1", "workers 1"],
+        "an emptied worker tab stays"
+    );
+    assert_eq!(
+        viewed_tab(host, id),
+        viewed,
+        "a closed worker moved the view"
+    );
+    host.workspace_close(id).expect("workspace_close");
+}
+
 fn run_focus_scenario(host: &PaneHost, cwd: &Path) {
     let cwd_str = cwd.to_string_lossy();
     let ws = host
@@ -167,6 +212,7 @@ fn hcb_14_contract_on_herdr() {
     let host = PaneHost::for_backend(&ctx, Backend::Herdr).with_timeout(DEADLINE);
     run_full_contract(&host, &h.project);
     run_focus_scenario(&host, &h.project);
+    run_worker_tab_scenario(&ctx, &host, &h.project);
 }
 
 #[cfg(unix)]
@@ -190,6 +236,7 @@ fn hcb_14_contract_on_hc() {
     let host = PaneHost::for_backend(&ctx, Backend::Hc).with_timeout(DEADLINE);
     run_full_contract(&host, &h.project);
     run_focus_scenario(&host, &h.project);
+    run_worker_tab_scenario(&ctx, &host, &h.project);
 }
 
 #[cfg(unix)]

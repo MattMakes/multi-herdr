@@ -888,16 +888,16 @@ fn launch(
     fleet_warnings(ctx, true);
 
     let tile = |pane: &str, tiling: TilingMode| tile_pane(ctx, sc, pane, tiling);
-    let open = |p: &ExecutionPlan| open_hc_pane(ctx, sc, p);
-    let open_pane: Option<horch_core::execution::service::OpenPane<'_>> =
-        (!sc.herdr.caps().geometry).then_some(&open);
+    let open = |_: &ExecutionPlan| {
+        arrange::open_worker_pane(ctx, &sc.herdr, sc.mailbox.workspace_id(), &sc.project)
+    };
     let service = ExecutionService {
         ctx,
         store: &sc.store,
         workspace: &sc.herdr,
         mailbox: &sc.mailbox,
         tile: &tile,
-        open_pane,
+        open_pane: Some(&open),
         ledger_worker: ledger.map(|l| l.worker_id.as_str()),
     };
     let started = SystemTime::now();
@@ -1040,64 +1040,6 @@ fn plan(req: &SpawnRequest, inputs: &PlanInputs) -> Result<ExecutionPlan> {
         .map_err(anyhow::Error::from)
 }
 
-fn open_hc_pane(ctx: &RuntimeContext, sc: &SpawnContext, _plan: &ExecutionPlan) -> Result<String> {
-    use horch_core::workspace::place::{self, Placement, TabPanes};
-
-    let ws = sc.mailbox.workspace_id();
-    let tabs = sc.herdr.tab_list(ws)?;
-    let panes = sc.herdr.pane_list(ws)?;
-    let orchestrator = sc
-        .mailbox
-        .pane_for("orchestrator")
-        .or_else(|| {
-            ctx.herdr
-                .pane
-                .as_ref()
-                .and_then(|p| sc.herdr.pane_get(p.as_str()).ok().map(|i| i.pane_id))
-        })
-        .or_else(|| {
-            panes
-                .iter()
-                .min_by(|a, b| place::address_key(&a.pane_id).cmp(&place::address_key(&b.pane_id)))
-                .map(|p| p.pane_id.clone())
-        })
-        .context(
-            "horch spawn needs --from-pane when not inside a herdr pane or a Herdr app terminal (HERDR_PANE_ID and HC_TERMINAL_ID are unset)",
-        )?;
-    let tab_panes: Vec<TabPanes> = tabs
-        .iter()
-        .map(|tab| {
-            let mut workers: Vec<String> = panes
-                .iter()
-                .filter(|p| {
-                    p.tab_id.as_deref() == Some(tab.tab_id.as_str()) && p.pane_id != orchestrator
-                })
-                .map(|p| p.pane_id.clone())
-                .collect();
-            place::sort_addresses(&mut workers);
-            TabPanes {
-                tab_id: tab.tab_id.clone(),
-                workers,
-            }
-        })
-        .collect();
-    match place::place(&orchestrator, &tab_panes) {
-        Placement::Split { from, direction } => sc.herdr.pane_split(&from, direction),
-        Placement::NewTab { label } => {
-            match sc
-                .herdr
-                .tab_new(ws, &label, Some(&sc.project.to_string_lossy()))
-            {
-                Ok((_, term)) => Ok(term),
-                Err(_) if sc.herdr.window_open() == Some(false) => {
-                    sc.herdr.pane_split(&orchestrator, Direction::Right)
-                }
-                Err(e) => Err(e),
-            }
-        }
-    }
-}
-
 fn tile_pane(ctx: &RuntimeContext, sc: &SpawnContext, pane: &str, tiling: TilingMode) {
     if !sc.herdr.caps().geometry {
         return;
@@ -1105,7 +1047,7 @@ fn tile_pane(ctx: &RuntimeContext, sc: &SpawnContext, pane: &str, tiling: Tiling
     if tiling != TilingMode::Disabled {
         arrange::after_change(ctx, &sc.herdr, sc.mailbox.workspace_id(), Some(pane));
     } else if let Ok(layout) = sc.herdr.pane_layout(Some(pane)) {
-        arrange::equalize_quietly(ctx, &sc.herdr, layout);
+        arrange::equalize_quietly(&sc.herdr, layout);
     }
 }
 
