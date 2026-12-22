@@ -1354,6 +1354,73 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_replaced_collector_starts_on_the_host_that_held_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        let herdr_bin = tmp.path().join("herdr");
+        let hc_bin = tmp.path().join("hc");
+        let app_bin = tmp.path().join("herdr-app");
+        let sock = tmp.path().join("default.sock");
+        std::fs::write(&sock, b"").unwrap();
+        for (bin, script) in [
+            (
+                &herdr_bin,
+                "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n\
+                 case \"$1 $2\" in\n\
+                 'workspace list') printf '{\"result\":{\"workspaces\":[{\"workspace_id\":\"w1\",\"label\":\"renamed\"}]}}\\n' ;;\n\
+                 'workspace create') printf '{\"result\":{\"workspace\":{\"workspace_id\":\"w2\"},\"root_pane\":{\"pane_id\":\"w2:p1\"}}}\\n' ;;\n\
+                 'pane run') printf '{\"result\":{\"type\":\"ok\"}}\\n' ;;\n\
+                 *) exit 1 ;;\n\
+                 esac\n",
+            ),
+            (
+                &hc_bin,
+                "#!/bin/sh\nif [ \"$1\" = server ]; then printf 'running\\n'; fi\n",
+            ),
+            (
+                &app_bin,
+                "#!/bin/sh\ncase \"$1\" in\n\
+                 ls) printf '{\"spaces\":[]}\\n' ;;\n\
+                 status) printf '{\"ok\":true}\\n' ;;\n\
+                 do) printf '{\"space\":\"sp1\",\"tab\":\"tb1\",\"terminal\":\"t1\"}\\n' ;;\n\
+                 esac\n",
+            ),
+        ] {
+            assert!(crate::test_support::write_warmed(bin, script, &["warm"])
+                .status
+                .success());
+        }
+        let ctx = RuntimeContext::from_env(
+            &horch_core::runtime::MapEnv::new("/")
+                .with_exe(&herdr_bin)
+                .with("HOME", &tmp.path().to_string_lossy())
+                .with("HORCH_STATE_DIR", &state.to_string_lossy())
+                .with("HORCH_HERDR_BIN", &herdr_bin.to_string_lossy())
+                .with("HORCH_HC_BIN", &hc_bin.to_string_lossy())
+                .with("HORCH_HERDR_APP_BIN", &app_bin.to_string_lossy())
+                .with("HC_TERMINAL_SOCKET", &sock.to_string_lossy())
+                .with("HC_TERMINAL_ID", "t2"),
+        )
+        .unwrap();
+        let (_, ended) = fake_collector(&state, None);
+        let path = horch_core::telemetry::dir(&state).join("collector.json");
+        let mut info: lock::LockInfo =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        info.workspace_id = Some("w1".into());
+        std::fs::write(&path, serde_json::to_string(&info).unwrap()).unwrap();
+
+        ensure(&ctx, &PaneHost::of(&ctx), true).unwrap();
+
+        ended.recv_timeout(Duration::from_secs(5)).unwrap();
+        let request = start::current(&state).unwrap();
+        assert_eq!(
+            (request.backend, request.workspace_id.as_str()),
+            (horch_core::runtime::Backend::Herdr, "w2")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_start_that_fails_in_the_old_workspace_moves_to_a_new_one() {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
