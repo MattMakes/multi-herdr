@@ -31,7 +31,7 @@ use group_cmd::{run_group, run_task_own, GroupCommand, TaskOwnCommand};
 use map_cmd::{add_map, add_map_dry_run};
 use queue_cmd::{
     add, cancel_cmd, fallback_cmd, hold_cmd, plan_workers_cmd, refresh_cmd, requeue_cmd,
-    set_check_cmd, task_cmd, unblock_cmd, waive_cmd, AddArgs, CheckChange,
+    set_check_cmd, task_cmd, unblock_cmd, waive_cmd, AddArgs, CheckChange, RequeueWhy,
 };
 use read_cmd::{
     dismiss_cmd, events_cmd, import_cmd, reopen_cmd, show, status_cmd, unfinished_cmd, ReopenTicket,
@@ -154,10 +154,18 @@ pub enum LedgerCommand {
     },
     /// Queue a held or cancelled task again (orchestrator). It keeps its
     /// attempt history and gets the run's attempt limit anew: attempt_floor
-    /// is set to its attempt count. It also releases an operator hold.
+    /// is set to its attempt count. It also releases an operator hold. A task
+    /// held for failed attempts needs a change first: another ticket text
+    /// (horch ledger refresh), another persona (horch ledger fallback), or
+    /// --same.
     Requeue {
         task: String,
-        reason: String,
+        #[arg(required_unless_present = "same")]
+        reason: Option<String>,
+        /// Repeat the task with no change, and say why, for example after a
+        /// restart of the host. It replaces REASON.
+        #[arg(long, value_name = "WHY", conflicts_with = "reason")]
+        same: Option<String>,
         #[command(flatten)]
         run: RunArg,
     },
@@ -726,8 +734,18 @@ fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -
     if let LedgerCommand::Unblock { task, from, run } = command {
         return unblock_cmd(ctx, &mut store, &task, &from, &run);
     }
-    if let LedgerCommand::Requeue { task, reason, run } = command {
-        return requeue_cmd(ctx, &mut store, &task, &reason, &run);
+    if let LedgerCommand::Requeue {
+        task,
+        reason,
+        same,
+        run,
+    } = command
+    {
+        let why = match same {
+            Some(why) => RequeueWhy::Same(why),
+            None => RequeueWhy::Reason(reason.unwrap_or_default()),
+        };
+        return requeue_cmd(ctx, &mut store, &task, &why, &run);
     }
     if let LedgerCommand::SetCheck {
         task,

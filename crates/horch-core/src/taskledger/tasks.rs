@@ -23,6 +23,8 @@ pub const RETRY_PRIORITY_BOOST: i64 = 1000;
 
 const TRIES_WITH_THE_SAME_PERSONA: usize = 2;
 
+const REFRESHED_FROM: &str = "ticket refreshed by horch ledger refresh: sha256 ";
+
 pub const ONE_OFF_TICKET: &str = "(one-off: no ticket file)";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -127,6 +129,14 @@ impl Task {
                 .held_reason
                 .as_deref()
                 .is_some_and(|r| r.starts_with(HeldReason::OPERATOR_PREFIX))
+    }
+
+    fn is_held_for_failed_attempts(&self) -> bool {
+        self.status == TaskStatus::Queued.as_str()
+            && self.held_reason.is_some()
+            && !self.is_parked()
+            && !self.is_operator_hold()
+            && !self.is_gate_hold()
     }
 
     pub fn gate_question(&self) -> Option<&str> {
@@ -1681,21 +1691,23 @@ pub fn refresh(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result
     let text = read_ticket(conn, task, catalog)?;
     store_ticket(conn, task, &text)?;
     let new = get(conn, &task.task_id)?;
-    let short = |sha: Option<&str>| {
-        sha.map(|s| s[..s.len().min(12)].to_string())
-            .unwrap_or_else(|| "none".into())
-    };
     orchestrator_note(
         conn,
         task,
         &format!(
-            "{} ticket refreshed by horch ledger refresh: sha256 {} -> {}",
+            "{} {REFRESHED_FROM}{} -> {}",
             task.short(),
-            short(task.ticket_sha.as_deref()),
-            short(new.ticket_sha.as_deref())
+            short_ticket_sha(task),
+            short_ticket_sha(&new)
         ),
     )?;
     Ok(new)
+}
+
+fn short_ticket_sha(task: &Task) -> &str {
+    task.ticket_sha
+        .as_deref()
+        .map_or("none", |sha| &sha[..sha.len().min(12)])
 }
 
 pub fn hold(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
@@ -1880,6 +1892,98 @@ fn ends_of<'a>(attempts: impl IntoIterator<Item = &'a Worker>) -> Vec<String> {
 }
 
 pub fn requeue_by_operator(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
+    if task.is_held_for_failed_attempts() && !changed_since_last_attempt(conn, task)? {
+        bail!(needs_a_change(task));
+    }
+    release(conn, task, &format!("by the operator: {reason}"), reason)
+}
+
+pub fn repeat_by_operator(conn: &Connection, task: &Task, why: &str) -> Result<Task> {
+    if why.trim().is_empty() {
+        bail!("horch ledger requeue --same needs a reason");
+    }
+    release(
+        conn,
+        task,
+        &format!("by the operator with no change: {why}"),
+        why,
+    )
+}
+
+fn changed_since_last_attempt(conn: &Connection, task: &Task) -> Result<bool> {
+    let attempts = counted_attempts(conn, task)?;
+    let Some(last) = attempts.last() else {
+        return Ok(true);
+    };
+    if last.persona != task.claimable_by {
+        return Ok(true);
+    }
+    let sha_then = ticket_sha_before_refreshes(conn, task, last)?;
+    Ok(sha_then.is_some_and(|sha| sha != short_ticket_sha(task)))
+}
+
+fn ticket_sha_before_refreshes(
+    conn: &Connection,
+    task: &Task,
+    attempt: &Worker,
+) -> Result<Option<String>> {
+    let first_refresh: Option<String> = optional(conn.query_row(
+        &format!(
+            "SELECT text FROM events
+             WHERE task_id = ?1 AND kind = {note} AND actor = {orchestrator}
+               AND instr(text, ?3) > 0
+               AND event_id > (SELECT max(event_id) FROM events
+                               WHERE task_id = ?1 AND worker_id = ?2 AND kind = {claimed})
+             ORDER BY event_id LIMIT 1",
+            note = word(EventKind::Note),
+            orchestrator = word(Actor::Orchestrator),
+            claimed = word(EventKind::Claimed)
+        ),
+        params![task.task_id, attempt.worker_id, REFRESHED_FROM],
+        |r| r.get(0),
+    ))?;
+    Ok(first_refresh.and_then(|text| {
+        let (_, shas) = text.split_once(REFRESHED_FROM)?;
+        shas.split_once(" -> ").map(|(old, _)| old.to_string())
+    }))
+}
+
+fn needs_a_change(task: &Task) -> String {
+    let t = task.short();
+    let requeue = format!("then horch ledger requeue {t} \"<reason>\"");
+    let ticket = task.task_file.as_deref().filter(|f| *f != ONE_OFF_TICKET);
+    let fallback = task
+        .fallback_persona
+        .as_deref()
+        .filter(|f| task.claimable_by.as_deref() != Some(f));
+    let choices = [
+        Some("find the cause: horch ledger add --file <ticket> --primary researcher".to_string()),
+        ticket.map(|file| {
+            format!("change the ticket: edit {file}, then horch ledger refresh {t}, {requeue}")
+        }),
+        fallback.map(|f| {
+            format!(
+                "move it to its fallback {f}: horch ledger fallback {t} \"<reason>\", {requeue}"
+            )
+        }),
+        Some(format!("cancel it: horch ledger cancel {t} \"<reason>\"")),
+        Some(format!(
+            "repeat it with no change: horch ledger requeue {t} --same \"<why>\""
+        )),
+    ];
+    let choices: Vec<String> = choices
+        .into_iter()
+        .flatten()
+        .map(|choice| format!("- {choice}"))
+        .collect();
+    format!(
+        "{t} is held: {}. Its ticket and its persona are those of the last attempt, so a requeue repeats the same try. Choose 1:\n{}",
+        task.held_reason.as_deref().unwrap_or_default(),
+        choices.join("\n")
+    )
+}
+
+fn release(conn: &Connection, task: &Task, how: &str, reason: &str) -> Result<Task> {
     let held = task.status == TaskStatus::Queued.as_str() && task.held_reason.is_some();
     if !held && task.status != TaskStatus::Cancelled.as_str() {
         bail!(
@@ -1940,7 +2044,7 @@ pub fn requeue_by_operator(conn: &Connection, task: &Task, reason: &str) -> Resu
         },
         Actor::Orchestrator,
         EventKind::Requeued,
-        &format!("{} is queued again by the operator: {reason}", task.short()),
+        &format!("{} is queued again {how}", task.short()),
     )?;
     get(conn, &task.task_id)
 }

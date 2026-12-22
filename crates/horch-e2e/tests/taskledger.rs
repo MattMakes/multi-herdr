@@ -3829,6 +3829,12 @@ fn a_task_reaped_max_attempts_times_is_held_for_the_operator() {
         text(&o)
     );
 
+    refused(
+        &h.run(&["ledger", "requeue", "T-1", "ticket fixed"]),
+        "a requeue repeats the same try",
+    );
+    ticket(&h, "01-a", &REPORT_TICKET.replace("opus", "sonnet-x"));
+    ok(&h, &["ledger", "refresh", "T-1"]);
     ok(&h, &["ledger", "requeue", "T-1", "ticket fixed"]);
     let w = worker_new(&h, "sonnet-x");
     let claim = ok_as(&h, &w, &["ledger", "claim"]);
