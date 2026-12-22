@@ -259,7 +259,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                run_facts_blocks(code_standard_task_skills_block(state_root_handoff_worker_block(skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                run_facts_blocks(run_facts_blocks(code_standard_task_skills_block(state_root_handoff_worker_block(skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}{skills_path}"))
                     .replace(
                         lifecycle_end,
@@ -269,7 +269,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))))), name), RUN_FACTS_WORKER),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))))), name), RUN_FACTS_WORKER), REPEATED_RULES_WORKER),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -2531,7 +2531,7 @@ fn skill_step_report_worker_block(expected: String) -> String {
 
 const CODE_STANDARD_TASK_SKILLS: &str = "\n\nAvailable task skills: code-standard. Read only \
     the matching SKILL.md when its\ndescription fits the current task; keep unrelated skill \
-    bodies out of context.\nA skill that LOAD FIRST names is a step of your task, not an option.";
+    bodies out of context.";
 
 fn code_standard_task_skills_block(expected: String, name: &str) -> String {
     if !["opus", "sonnet", "codex-sol", "codex-terra"].contains(&name) {
@@ -2882,6 +2882,29 @@ const RUN_FACTS_WORKER: &[(&str, &str, &str)] = &[(
   --output <path>. horch records that file on your task.
 "###,
 )];
+
+const REPEATED_RULES_WORKER: &[(&str, &str, &str)] = &[
+    (
+        "the Task ledger part explains horch ledger progress again, with the rule about 3 checks",
+        r###"- horch ledger progress "<milestone>" - record each milestone in the task
+  ledger while you work, so the orchestrator can see what this session is
+  doing and has done.
+"###,
+        "",
+    ),
+    (
+        "2 bullets gave the same order: fix every complexity finding, not only the displayed ones",
+        r###"- horch ledger complexity - print every complexity-sweep finding of your
+  change. Before the first horch ledger finish, run it and fix every finding.
+- After complexity-sweep fails, read the full evidence file it names, or run
+  horch ledger complexity. Do not fix only the findings that finish displays.
+"###,
+        r###"- horch ledger complexity prints every finding of your change. Fix all of
+  them before the first horch ledger finish, and again if complexity-sweep
+  fails.
+"###,
+    ),
+];
 
 fn run_facts_blocks(mut expected: String, blocks: &[(&str, &str, &str)]) -> String {
     for (reason, old, new) in blocks {
