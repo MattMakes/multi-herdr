@@ -7,7 +7,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use crate::execution::TilingMode;
 use crate::fsx::{DirLock, DirLockGuard, FsxError};
 use crate::messaging::mailbox::Mailbox;
-use crate::runtime::process::spawn_detached;
+use crate::runtime::process::spawn_unattended;
 use crate::runtime::RuntimeContext;
 use crate::workspace::app_tree::{self, AppTab};
 use crate::workspace::balance;
@@ -804,7 +804,7 @@ pub fn settle_after_close(ctx: &RuntimeContext, workspace_id: &str) {
     .stdin(std::process::Stdio::null())
     .stdout(std::process::Stdio::null())
     .stderr(std::process::Stdio::null());
-    let _ = spawn_detached(&mut cmd);
+    let _ = spawn_unattended(&mut cmd);
 }
 
 pub fn report(ctx: &RuntimeContext, herdr: &PaneHost, workspace_id: &str) -> Result<String> {
@@ -1191,5 +1191,42 @@ esac"#;
         assert!(rep.contains("t1") && rep.contains("idle"), "{rep}");
         assert!(rep.contains("t2") && rep.contains("working"), "{rep}");
         assert!(rep.contains("the sizes are not known: "), "{rep}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_layout_child_of_a_closed_pane_leaves_no_defunct_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let (exe, pid_file) = (dir.path().join("horch"), dir.path().join("pid"));
+        let script = format!(
+            "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\necho $$ > '{}'\n",
+            pid_file.display()
+        );
+        assert!(crate::test_support::write_warmed(&exe, &script, &["warm"])
+            .status
+            .success());
+        let env = crate::runtime::MapEnv::new(dir.path()).with_exe(exe);
+        settle_after_close(&RuntimeContext::from_env(&env).unwrap(), "w1");
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let child = || -> Option<libc::id_t> {
+            let pid = std::fs::read_to_string(&pid_file).ok()?;
+            pid.trim().parse().ok()
+        };
+        while child().is_none_or(is_unreaped_child) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let pid = child().expect("the layout child started");
+        assert!(!is_unreaped_child(pid), "child {pid} is defunct");
+    }
+
+    #[cfg(unix)]
+    fn is_unreaped_child(pid: libc::id_t) -> bool {
+        // SAFETY: siginfo_t is plain data, and WNOWAIT leaves the child as it is.
+        unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            let how = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+            libc::waitid(libc::P_PID, pid, &mut info, how) == 0
+        }
     }
 }
