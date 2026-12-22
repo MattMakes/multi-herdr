@@ -125,7 +125,10 @@ rustfmt --check <files>
 Each of `horch`, `horch-core` and `horch-e2e` builds its integration tests as
 1 target, `all`. To run 1 file, use `cargo test -p <crate> --test all <file>::`.
 A new `tests/*.rs` file needs a `mod` line in `tests/all.rs`. Without it, the
-guard test `every_test_file_is_built` fails. A file with its own `[[test]]`
+guard test `every_test_file_is_built` fails. In `horch-e2e`, the tests of
+`horch ledger` are the folder `tests/taskledger/`, 1 file per subject. A new
+file there needs a `mod` line in its `mod.rs`, and the same guard checks it.
+`taskledger::<file>::` runs 1 file of the folder. A file with its own `[[test]]`
 entry in `Cargo.toml`, such as `baseline_oracles` in `horch-core`, keeps
 `--test <file>`.
 

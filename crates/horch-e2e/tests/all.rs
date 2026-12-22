@@ -111,21 +111,53 @@ mod workflow_e2e;
 #[path = "worktree.rs"]
 mod worktree;
 
+fn names_in(dir: &std::path::Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+fn files_and_folder_files(tests: &std::path::Path) -> Vec<String> {
+    names_in(tests)
+        .into_iter()
+        .flat_map(|name| {
+            let path = tests.join(&name);
+            if path.is_dir() {
+                let files = names_in(&path).into_iter();
+                files.map(|file| format!("{name}/{file}")).collect()
+            } else {
+                vec![name]
+            }
+        })
+        .collect()
+}
+
+fn folder_list_names(tests: &std::path::Path, file: &str) -> bool {
+    let Some((folder, module)) = file.split_once('/') else {
+        return false;
+    };
+    let list = std::fs::read_to_string(tests.join(folder).join("mod.rs")).unwrap_or_default();
+    let line = format!("mod {};", module.trim_end_matches(".rs"));
+    list.lines().any(|l| l == line)
+}
+
 #[test]
 fn every_test_file_is_built() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let all = std::fs::read_to_string(root.join("tests/all.rs")).unwrap();
+    let tests = root.join("tests");
+    let all = std::fs::read_to_string(tests.join("all.rs")).unwrap();
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
-    let mut missing: Vec<String> = std::fs::read_dir(root.join("tests"))
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+    let mut missing: Vec<String> = files_and_folder_files(&tests)
+        .into_iter()
         .filter(|file| file.ends_with(".rs") && file != "all.rs")
         .filter(|file| !all.contains(&format!("#[path = \"{file}\"]\nmod ")))
         .filter(|file| !manifest.contains(&format!("path = \"tests/{file}\"")))
+        .filter(|file| !folder_list_names(&tests, file))
         .collect();
     missing.sort();
     assert!(
         missing.is_empty(),
-        "no test target builds these tests/*.rs files: {missing:?}"
+        "no test target builds these files of tests/: {missing:?}"
     );
 }
