@@ -727,13 +727,6 @@ impl ExecutionStore {
         self.update_key(key, |r| r.compact_window = Some(window.clone()))
     }
 
-    pub fn load(&self) -> Result<Vec<Execution>> {
-        self.read()?
-            .iter()
-            .map(|r| to_execution(r).map_err(anyhow::Error::from))
-            .collect()
-    }
-
     pub fn mark_starting(&self, key: &str, pane: &str) -> Result<()> {
         let at = crate::clock::now_stamp();
         self.update_key(key, |r| {

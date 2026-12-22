@@ -83,13 +83,6 @@ pub fn is_same_group(pgid: u32, started: u64) -> bool {
     }
 }
 
-pub fn group_members(pgid: u32) -> Vec<u32> {
-    match raw(pgid) {
-        Some(group) => imp::group_members(group),
-        None => Vec::new(),
-    }
-}
-
 pub fn started_by(pid: u32, t: std::time::SystemTime) -> bool {
     raw(pid).and_then(|pid| imp::started_by(pid, t)) == Some(true)
 }
@@ -217,21 +210,6 @@ mod imp {
     pub(super) fn started_by(pid: i32, t: std::time::SystemTime) -> Option<bool> {
         Some(started_at(pid)? <= t)
     }
-
-    pub(super) fn group_members(pgid: i32) -> Vec<u32> {
-        const CAP: usize = 4096;
-        let mut pids = vec![0 as libc::pid_t; CAP];
-        let bytes = std::mem::size_of_val(pids.as_slice()) as libc::c_int;
-        // SAFETY: the buffer holds `bytes` bytes of zeroed pids.
-        let n = unsafe { libc::proc_listpgrppids(pgid, pids.as_mut_ptr().cast(), bytes) };
-        if n <= 0 {
-            return Vec::new();
-        }
-        pids.truncate((n as usize).min(CAP));
-        pids.into_iter()
-            .filter_map(|p| u32::try_from(p).ok().filter(|p| *p > 0))
-            .collect()
-    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -248,21 +226,6 @@ mod imp {
     pub(super) fn stat_field<T: std::str::FromStr>(stat: &str, n: usize) -> Option<T> {
         let (_, rest) = stat.rsplit_once(')')?;
         rest.split_whitespace().nth(n - 3)?.parse().ok()
-    }
-
-    pub(super) fn group_members(pgid: i32) -> Vec<u32> {
-        let Ok(dir) = std::fs::read_dir("/proc") else {
-            return Vec::new();
-        };
-        dir.flatten()
-            .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-            .filter(|pid| {
-                std::fs::read_to_string(format!("/proc/{pid}/stat"))
-                    .ok()
-                    .and_then(|stat| stat_field::<i32>(&stat, 5))
-                    == Some(pgid)
-            })
-            .collect()
     }
 
     pub(super) fn pidfd_signal(pid: i32, signal: i32, same: impl Fn() -> bool) -> Option<bool> {
@@ -404,10 +367,6 @@ mod imp {
         Some(started_at(pid)? <= t)
     }
 
-    pub(super) fn group_members(_pgid: i32) -> Vec<u32> {
-        Vec::new()
-    }
-
     pub(super) fn running(pid: i32) -> bool {
         match Process::open(pid, PROCESS_QUERY_LIMITED_INFORMATION) {
             Some(p) => p.running(),
@@ -443,10 +402,6 @@ mod imp {
 
     pub(super) fn started_by(_pid: i32, _t: std::time::SystemTime) -> Option<bool> {
         None
-    }
-
-    pub(super) fn group_members(_pgid: i32) -> Vec<u32> {
-        Vec::new()
     }
 }
 
@@ -583,24 +538,6 @@ mod tests {
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
-    fn group_members_lists_this_group() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
-        // SAFETY: plain syscall on this process.
-        let group = unsafe { libc::getpgrp() } as u32;
-        let members = group_members(group);
-        child.kill().unwrap();
-        child.wait().unwrap();
-        assert!(members.contains(&std::process::id()), "{members:?}");
-        assert!(members.contains(&child.id()), "{members:?}");
-        assert_eq!(group_members(0), Vec::<u32>::new());
-        assert_eq!(group_members(u32::MAX), Vec::<u32>::new());
-    }
-
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    #[test]
     fn started_by_orders_a_start_with_a_time() {
         use std::time::{Duration, SystemTime};
         let before = SystemTime::now();
@@ -669,7 +606,6 @@ mod tests {
         assert!(at + Duration::from_secs(1) >= before, "{at:?} {before:?}");
         assert!(at <= SystemTime::now() + Duration::from_secs(1));
         assert!(started_by(pid, SystemTime::now() + Duration::from_secs(1)));
-        assert!(group_members(pid).is_empty());
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!(start_time(pid), None, "ended");

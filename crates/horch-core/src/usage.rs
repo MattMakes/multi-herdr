@@ -23,10 +23,6 @@ impl Tokens {
         self.output += other.output;
     }
 
-    pub fn total(&self) -> u64 {
-        self.prompt() + self.output
-    }
-
     fn prompt(&self) -> u64 {
         self.input + self.cache_write_5m + self.cache_write_1h + self.cache_read
     }

@@ -7,12 +7,6 @@
   },
   {
     "rule": "rust-test-only",
-    "path": "crates/horch-core/src/harness/trust.rs",
-    "name": "trust_fix",
-    "reason": "the trust NOTE lines print it once the trust-fix change lands; that change removes this entry"
-  },
-  {
-    "rule": "rust-test-only",
     "path": "crates/horch-core/src/roster/repository.rs",
     "name": "insert_for_test",
     "reason": "test seam: tests of horch-core and horch add a teammate to a built roster"
@@ -109,21 +103,9 @@
   },
   {
     "rule": "suppression",
-    "path": "crates/horch-core/tests/common/mod.rs",
-    "name": "#![allow(dead_code)]",
-    "reason": "shared test support: each test binary uses a subset of it"
-  },
-  {
-    "rule": "suppression",
     "path": "crates/horch-core/tests/execution_store.rs",
     "name": "#[allow(dead_code)]",
     "reason": "an old reader's record shape: the test only deserializes it"
-  },
-  {
-    "rule": "suppression",
-    "path": "crates/horch-core/tests/i308_support/mod.rs",
-    "name": "#![allow(dead_code)]",
-    "reason": "shared test support: each test binary uses a subset of it"
   },
   {
     "rule": "suppression",

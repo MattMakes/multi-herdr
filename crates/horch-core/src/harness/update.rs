@@ -68,10 +68,6 @@ pub struct UpdateResult {
 }
 
 impl UpdateResult {
-    pub fn failed(&self) -> bool {
-        matches!(self.outcome, Outcome::Failed { .. })
-    }
-
     pub fn is_note(&self) -> bool {
         matches!(
             self.outcome,

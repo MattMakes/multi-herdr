@@ -41,20 +41,6 @@ pub enum NoteKind {
     Delete,
 }
 
-impl NoteKind {
-    pub fn next(self) -> NoteKind {
-        match self {
-            NoteKind::Change => NoteKind::Question,
-            NoteKind::Question => NoteKind::Delete,
-            NoteKind::Delete => NoteKind::Change,
-        }
-    }
-
-    pub fn previous(self) -> NoteKind {
-        self.next().next()
-    }
-}
-
 impl fmt::Display for NoteKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -81,10 +67,6 @@ impl LineRange {
 
     pub fn start(&self) -> usize {
         self.start
-    }
-
-    pub fn contains(&self, line: usize) -> bool {
-        (self.start..=self.end).contains(&line)
     }
 }
 

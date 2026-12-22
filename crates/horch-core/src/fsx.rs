@@ -367,8 +367,6 @@ impl DirLockGuard {
             source: std::io::Error::other(why),
         }
     }
-
-    pub fn release(self) {}
 }
 
 impl Drop for DirLockGuard {

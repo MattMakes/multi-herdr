@@ -287,7 +287,6 @@ pub struct InvocationTail {
     files: BTreeMap<PathBuf, Tailed>,
     rows: Vec<Invocation>,
     ids: HashSet<String>,
-    since: Option<DateTime<Utc>>,
 }
 
 impl InvocationTail {
@@ -295,13 +294,8 @@ impl InvocationTail {
         &self.rows
     }
 
-    pub fn since(&self) -> Option<DateTime<Utc>> {
-        self.since
-    }
-
     pub fn tick(&mut self, state_root: &Path, now: DateTime<Utc>) -> bool {
         let since = now - Duration::days(INVOCATION_MEMORY_DAYS);
-        self.since = Some(since);
         let paths = month_paths(state_root, since, now);
         self.files.retain(|p, _| paths.contains(p));
         let mut changed = false;

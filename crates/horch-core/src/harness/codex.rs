@@ -180,12 +180,6 @@ impl Rules {
         install_rules(home, codex_home, root, role, rules)
     }
 
-    pub fn apply(&self, cmd: &mut Command) {
-        if let Rules::Private { dir } = self {
-            cmd.env("CODEX_HOME", dir);
-        }
-    }
-
     #[cfg(not(windows))]
     pub(crate) fn attach_skills(&self, skills_dir: &Path) -> Result<()> {
         let Rules::Private { dir } = self else {

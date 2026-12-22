@@ -27,15 +27,6 @@ pub enum Row {
     Bottom,
 }
 
-impl Row {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Row::Top => "top",
-            Row::Bottom => "bottom",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Slot {
     pub tab_index: usize,
