@@ -1594,6 +1594,55 @@ mod tests {
     }
 
     #[test]
+    fn the_claim_time_counts_from_the_start_of_the_worker_and_not_from_its_spawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run_id, _) = asker(&mut s);
+        let id = worker_as(&mut s, &run_id, "w", WorkerStatus::Claiming, 6100, Some(0));
+        s.conn()
+            .execute(
+                "UPDATE workers SET started_at = ?2 WHERE worker_id = ?1",
+                [&id, &util::now()],
+            )
+            .unwrap();
+        let run = runs::get(s.conn(), &run_id).unwrap();
+
+        let swept = sweep_preclaim(s.conn(), &run, &|_| true).unwrap();
+
+        assert!(swept.is_empty(), "{swept:?}");
+    }
+
+    #[test]
+    fn a_worker_with_no_recorded_supervisor_is_not_ended_as_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run_id, _) = asker(&mut s);
+        worker_as(&mut s, &run_id, "w", WorkerStatus::Spawning, 5, Some(0));
+        s.conn()
+            .execute("UPDATE workers SET supervisor_pid = NULL", [])
+            .unwrap();
+        let run = runs::get(s.conn(), &run_id).unwrap();
+
+        let swept = sweep_preclaim(s.conn(), &run, &|_| false).unwrap();
+
+        assert!(swept.is_empty(), "{swept:?}");
+    }
+
+    #[test]
+    fn a_message_of_the_orchestrator_is_about_the_worker_that_receives_it() {
+        let role = crate::taskledger::orchestrator::ROLE;
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let (run, worker) = asker(&mut s);
+        worker_as(&mut s, &run, role, WorkerStatus::Working, 10, Some(0));
+
+        assert_eq!(
+            subject_of(s.conn(), role, "worker-1"),
+            about(&run, Some(&worker), None)
+        );
+    }
+
+    #[test]
     fn only_a_reviews_wait_ends_when_each_of_its_tasks_is_closed() {
         use crate::taskledger::tasks;
         let dir = tempfile::tempdir().unwrap();
