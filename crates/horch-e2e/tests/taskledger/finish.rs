@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::process::Output;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use horch_e2e::harness::{fixtures, wait_for, Harness};
 use serde_json::Value;
@@ -571,14 +571,32 @@ fn finish_mail(h: &Harness) -> Option<String> {
 
 #[test]
 fn a_detached_finish_returns_at_once_and_mails_the_result() {
-    let (h, w) = pane_world("tl-detach", "/bin/sleep 20", Some("3"));
-    let started = Instant::now();
+    let tmp = tempfile::tempdir().unwrap();
+    let go = tmp.path().join("go");
+    let gave_up = tmp.path().join("gave-up");
+    let check = format!(
+        "n=0; until test -f {go}; do test $n -lt 600 || {{ /usr/bin/touch {gave_up}; exit 1; }}; n=$((n+1)); /bin/sleep 0.1; done",
+        go = go.display(),
+        gave_up = gave_up.display()
+    );
+    let (h, w) = pane_world("tl-detach", &check, None);
     let o = finish_in_pane(&h, &w);
     assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "finish returned after {:?}",
-        started.elapsed()
+        !gave_up.exists(),
+        "finish returned only after its check ended: {}",
+        text(&o)
     );
+    std::fs::write(&go, "").unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    detached_pid(&o);
+    let mail = wait_for("the finish mail", || finish_mail(&h));
+    assert!(mail.contains("every finish step passed"), "{mail}");
+}
+
+#[test]
+fn a_detached_finish_mails_that_its_check_timed_out() {
+    let (h, w) = pane_world("tl-detach-timeout", "/bin/sleep 20", Some("3"));
+    let o = finish_in_pane(&h, &w);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o));
     assert!(
         out(&o).contains("horch tells you the result. End your turn now"),
