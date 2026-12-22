@@ -9,12 +9,13 @@ use chrono::{DateTime, Utc};
 use clap::ValueEnum;
 use horch_core::clock;
 use horch_core::routing::quota::{self, PoolReading, POOLS};
-use horch_core::runtime::RuntimeContext;
+use horch_core::runtime::{Backend, RuntimeContext};
 use horch_core::telemetry::collect::{Collector, Probing};
 use horch_core::telemetry::lock::{self, Holder};
 use horch_core::telemetry::start;
 use horch_core::usage::Locations;
 use horch_core::workspace::arrange::TELEMETRY_WORKSPACE_LABEL as WORKSPACE_LABEL;
+use horch_core::workspace::model::Workspace;
 use horch_core::workspace::PaneHost;
 
 use crate::output;
@@ -209,15 +210,19 @@ fn no_window_row(name: &str, r: &PoolReading, cols: &PoolColumns) -> String {
     )
 }
 
-fn most_used(r: &PoolReading, now: DateTime<Utc>, scoped: bool) -> Option<&quota::Window> {
-    r.windows
-        .iter()
-        .filter(|w| w.scope_model.is_some() == scoped)
-        .max_by(|a, b| {
-            a.used_at(now)
-                .partial_cmp(&b.used_at(now))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
+fn unscoped_windows(r: &PoolReading) -> impl Iterator<Item = &quota::Window> {
+    r.windows.iter().filter(|w| w.scope_model.is_none())
+}
+
+fn most_used<'a>(
+    windows: impl Iterator<Item = &'a quota::Window>,
+    now: DateTime<Utc>,
+) -> Option<&'a quota::Window> {
+    windows.max_by(|a, b| {
+        a.used_at(now)
+            .partial_cmp(&b.used_at(now))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    })
 }
 
 fn state_cell(name: &str, r: &PoolReading) -> String {
@@ -228,7 +233,8 @@ fn state_cell(name: &str, r: &PoolReading) -> String {
 }
 
 fn scoped_cell(r: &PoolReading, now: DateTime<Utc>) -> String {
-    most_used(r, now, true)
+    let scoped = r.windows.iter().filter(|w| w.scope_model.is_some());
+    most_used(scoped, now)
         .map(|w| {
             let scope = w.scope_model.as_deref().unwrap_or_default();
             mark(format!("{scope} {}", pct(w.used_at(now))), w.manual)
@@ -242,14 +248,11 @@ fn unscoped_cell(r: &PoolReading, mins: u64, now: DateTime<Utc>) -> String {
 }
 
 fn window_row(name: &str, r: &PoolReading, now: DateTime<Utc>, cols: &PoolColumns) -> String {
-    let resets = most_used(r, now, false)
+    let resets = most_used(unscoped_windows(r), now)
         .and_then(|w| w.resets_at.as_deref())
         .map(quota::short_time)
         .unwrap_or_else(|| "-".into());
-    let headroom = r
-        .windows
-        .iter()
-        .filter(|w| w.scope_model.is_none())
+    let headroom = unscoped_windows(r)
         .map(|w| w.headroom_per_h(now))
         .fold(f64::INFINITY, f64::min);
     let headroom = if headroom.is_finite() {
@@ -284,9 +287,7 @@ fn pool_state(r: &PoolReading) -> (&str, String) {
 }
 
 fn unscoped_window(r: &PoolReading, mins: u64) -> Option<&quota::Window> {
-    r.windows
-        .iter()
-        .find(|w| w.minutes == mins && w.scope_model.is_none())
+    unscoped_windows(r).find(|w| w.minutes == mins)
 }
 
 fn unscoped_pct(r: &PoolReading, mins: u64, now: DateTime<Utc>) -> String {
@@ -619,32 +620,33 @@ fn ensure_current(
     exe: &Path,
     start_if_none: bool,
 ) -> Result<bool> {
-    let root = ctx.paths.state_root.clone();
-    let mut old_location: Option<(Option<String>, Option<String>)> = None;
-    let go = match lock::holder(&root) {
+    let root = &ctx.paths.state_root;
+    let stopped = match lock::holder(root) {
         Holder::Live(info)
             if lock::runs_other_binary(&info, horch_core::exeid::exe_identity(exe).as_ref()) =>
         {
-            old_location = Some((info.workspace_id.clone(), info.pane_id.clone()));
-            replace_other_binary(&root, &info, exe, quiet)
+            if !replace_other_binary(root, &info, exe, quiet) {
+                return Ok(false);
+            }
+            Some(info)
         }
         Holder::Live(info) => {
             report_live(&info, quiet);
-            false
+            return Ok(false);
         }
-        _ => start_if_none,
+        _ if start_if_none => None,
+        _ => return Ok(false),
     };
-    if !go {
-        return Ok(false);
-    }
-    if start_pending(ctx, &root, quiet) {
+    if start_pending(ctx, root, quiet) {
         return Ok(true);
     }
-    let stopped_pane = old_location.as_ref().and_then(|(_, pane)| pane.clone());
-    let target_host = old_location
-        .and_then(|(ws, pane)| host_holding_collector(ctx, herdr, ws.as_deref(), pane.as_deref()))
-        .unwrap_or_else(|| herdr.clone());
-    start(ctx, &target_host, quiet, exe, stopped_pane.as_deref())?;
+    let started = start(ctx, herdr, exe, stopped.as_ref())?;
+    if !quiet {
+        output::println(&format!(
+            "telemetry collector starting: workspace {}, pane {}",
+            started.workspace_id, started.pane_id
+        ));
+    }
     Ok(true)
 }
 
@@ -664,37 +666,31 @@ fn host_holding_collector(
     workspace_id: Option<&str>,
     pane_id: Option<&str>,
 ) -> Option<PaneHost> {
-    for h in candidate_hosts(ctx, primary) {
-        if let Some(ws) = workspace_id {
-            if h.workspace_list()
-                .ok()
-                .is_some_and(|all| all.iter().any(|w| w.workspace_id == ws))
-            {
-                return Some(h);
-            }
-        }
-        if let Some(pane) = pane_id {
-            if h.pane_get(pane).is_ok() {
-                return Some(h);
-            }
-        }
-    }
-    None
+    let has_workspace = |host: &PaneHost, id: &str| {
+        host.workspace_list()
+            .is_ok_and(|all| all.iter().any(|w| w.workspace_id == id))
+    };
+    candidate_hosts(ctx, primary).into_iter().find(|host| {
+        workspace_id.is_some_and(|id| has_workspace(host, id))
+            || pane_id.is_some_and(|id| host.pane_get(id).is_ok())
+    })
 }
 
 fn replace_other_binary(root: &Path, info: &lock::LockInfo, exe: &Path, quiet: bool) -> bool {
-    let stopped = lock::stop(root, info, Duration::from_secs(5));
-    match &stopped {
+    match lock::stop(root, info, Duration::from_secs(5)) {
         Err(e) => {
             eprintln!(
                 "horch: telemetry collector pid {} runs another binary, but horch did not stop it: {e:#}. To replace it, first check that pid {} runs `horch telemetry collect` (`ps -p {} -o command=`), then stop it, and run `horch telemetry ensure` again.",
                 info.pid, info.pid, info.pid
             );
             report_live(info, quiet);
+            false
         }
-        Ok(_) => output::println(&replaced_line(info.pid, info.exe.as_ref(), exe)),
+        Ok(_) => {
+            output::println(&replaced_line(info.pid, info.exe.as_ref(), exe));
+            true
+        }
     }
-    stopped.is_ok()
 }
 
 fn replaced_line(pid: u32, ran: Option<&horch_core::exeid::ExeIdentity>, exe: &Path) -> String {
@@ -760,14 +756,12 @@ enum LiveIn {
 }
 
 fn live_collector_in(herdr: &PaneHost, root: &Path) -> LiveIn {
-    match lock::holder(root) {
-        Holder::Live(info) => match info.pane_id {
-            Some(pane) => workspace_of(herdr, &pane, info.workspace_id)
-                .map_or(LiveIn::Unknown, LiveIn::Workspace),
-            None => LiveIn::Unknown,
-        },
-        _ => LiveIn::Nothing,
-    }
+    let Holder::Live(info) = lock::holder(root) else {
+        return LiveIn::Nothing;
+    };
+    info.pane_id
+        .and_then(|pane| workspace_of(herdr, &pane, info.workspace_id))
+        .map_or(LiveIn::Unknown, LiveIn::Workspace)
 }
 
 fn workspace_of(herdr: &PaneHost, pane: &str, recorded: Option<String>) -> Option<String> {
@@ -779,16 +773,17 @@ fn workspace_of(herdr: &PaneHost, pane: &str, recorded: Option<String>) -> Optio
         .or_else(|| pane.split_once(':').map(|(w, _)| w.to_string()))
 }
 
-fn old_collector_workspaces(
-    listed: &[horch_core::workspace::model::Workspace],
-    live: &LiveIn,
-) -> Vec<String> {
+fn is_telemetry_workspace(w: &Workspace) -> bool {
+    w.label.as_deref() == Some(WORKSPACE_LABEL)
+}
+
+fn old_collector_workspaces(listed: &[Workspace], live: &LiveIn) -> Vec<String> {
     if *live == LiveIn::Unknown {
         return Vec::new();
     }
     listed
         .iter()
-        .filter(|w| w.label.as_deref() == Some(WORKSPACE_LABEL))
+        .filter(|w| is_telemetry_workspace(w))
         .filter(|w| *live != LiveIn::Workspace(w.workspace_id.clone()))
         .map(|w| w.workspace_id.clone())
         .collect()
@@ -797,41 +792,31 @@ fn old_collector_workspaces(
 fn start(
     ctx: &RuntimeContext,
     herdr: &PaneHost,
-    quiet: bool,
     exe: &Path,
-    stopped_pane: Option<&str>,
-) -> Result<()> {
-    let root = ctx.paths.state_root.clone();
+    stopped: Option<&lock::LockInfo>,
+) -> Result<start::Request> {
+    let stopped_pane = stopped.and_then(|info| info.pane_id.as_deref());
+    let mut create_host = stopped
+        .and_then(|info| {
+            host_holding_collector(ctx, herdr, info.workspace_id.as_deref(), stopped_pane)
+        })
+        .unwrap_or_else(|| herdr.clone());
     let id = start::new_id();
     let command = collector_command(ctx, exe, &id);
-    let mut create_host = herdr.clone();
-    let mut started = None;
-    for host in candidate_hosts(ctx, herdr) {
+    for host in candidate_hosts(ctx, &create_host) {
         let Ok(all) = host.workspace_list() else {
             continue;
         };
-        if all
-            .iter()
-            .any(|w| w.label.as_deref() == Some(WORKSPACE_LABEL))
-        {
+        if all.iter().any(is_telemetry_workspace) {
             create_host = host.clone();
         }
-        let old = old_collector_workspaces(&all, &live_collector_in(&host, &root));
-        if let Some(reused) = start_in_old(ctx, &host, &id, &command, &old, stopped_pane)? {
-            started = Some(reused);
-            break;
+        let live = live_collector_in(&host, &ctx.paths.state_root);
+        let old = old_collector_workspaces(&all, &live);
+        if let Some(started) = start_in_old(ctx, &host, &id, &command, &old, stopped_pane)? {
+            return Ok(started);
         }
     }
-    let (ws, pane) = match started {
-        Some(started) => started,
-        None => start_in_new(ctx, &create_host, &id, &command)?,
-    };
-    if !quiet {
-        output::println(&format!(
-            "telemetry collector starting: workspace {ws}, pane {pane}"
-        ));
-    }
-    Ok(())
+    start_in_new(ctx, &create_host, &id, &command)
 }
 
 fn start_request(
@@ -858,32 +843,32 @@ fn start_in_old(
     command: &str,
     old: &[String],
     stopped_pane: Option<&str>,
-) -> Result<Option<(String, String)>> {
-    let exits_with_collector = |pane: &str| {
-        herdr.backend() == horch_core::runtime::Backend::Hc && stopped_pane == Some(pane)
-    };
-    let reusable = old.iter().find_map(|ws| match herdr.pane_list(ws) {
-        Ok(panes) if panes.len() == 1 && !exits_with_collector(&panes[0].pane_id) => {
-            Some((ws.clone(), panes[0].pane_id.clone()))
-        }
-        _ => None,
-    });
+) -> Result<Option<start::Request>> {
+    let reusable = old
+        .iter()
+        .find_map(|ws| Some((ws, reusable_pane(herdr, ws, stopped_pane)?)));
     let Some((ws, pane)) = reusable else {
         return Ok(None);
     };
-    start::record(
-        &ctx.paths.state_root,
-        &start_request(ctx, herdr, id, &ws, &pane),
-    )?;
-    Ok(herdr
-        .pane_run(&pane, command)
-        .map(|_| (ws.clone(), pane))
-        .inspect_err(|_| {
-            eprintln!(
-                "horch: the telemetry collector did not start in the old workspace {ws}; starting it in a new one"
-            )
-        })
-        .ok())
+    let request = start_request(ctx, herdr, id, ws, &pane);
+    start::record(&ctx.paths.state_root, &request)?;
+    if herdr.pane_run(&pane, command).is_err() {
+        eprintln!(
+            "horch: the telemetry collector did not start in the old workspace {ws}; starting it in a new one"
+        );
+        return Ok(None);
+    }
+    Ok(Some(request))
+}
+
+fn reusable_pane(herdr: &PaneHost, ws: &str, stopped_pane: Option<&str>) -> Option<String> {
+    let panes = herdr.pane_list(ws).ok()?;
+    let [only] = panes.as_slice() else {
+        return None;
+    };
+    let ends_with_collector =
+        herdr.backend() == Backend::Hc && stopped_pane == Some(only.pane_id.as_str());
+    (!ends_with_collector).then(|| only.pane_id.clone())
 }
 
 fn start_in_new(
@@ -891,18 +876,18 @@ fn start_in_new(
     herdr: &PaneHost,
     id: &str,
     command: &str,
-) -> Result<(String, String)> {
+) -> Result<start::Request> {
     let root = &ctx.paths.state_root;
-    let created = herdr.workspace_create(WORKSPACE_LABEL, None, false);
-    let ws = created.inspect_err(|_| start::clear(root));
-    let ws = ws.context("creating the telemetry workspace")?;
-    start::record(
-        root,
-        &start_request(ctx, herdr, id, &ws.workspace_id, &ws.root_pane_id),
-    )?;
-    let ran = herdr.pane_run(&ws.root_pane_id, command);
-    ran.inspect_err(|_| start::clear(root))?;
-    Ok((ws.workspace_id, ws.root_pane_id))
+    let ws = herdr
+        .workspace_create(WORKSPACE_LABEL, None, false)
+        .inspect_err(|_| start::clear(root))
+        .context("creating the telemetry workspace")?;
+    let request = start_request(ctx, herdr, id, &ws.workspace_id, &ws.root_pane_id);
+    start::record(root, &request)?;
+    herdr
+        .pane_run(&ws.root_pane_id, command)
+        .inspect_err(|_| start::clear(root))?;
+    Ok(request)
 }
 
 fn report_starting(request: &start::Request, quiet: bool) {
@@ -930,21 +915,21 @@ fn close_after_claim(
     started_for: Option<&str>,
 ) {
     let herdr = match request.backend {
-        horch_core::runtime::Backend::Herdr => PaneHost::herdr_bin(&request.herdr),
+        Backend::Herdr => PaneHost::herdr_bin(&request.herdr),
         backend => PaneHost::for_backend(ctx, backend),
     };
-    let keep = (started_for == Some(request.id.as_str())).then_some(request.workspace_id.as_str());
-    if let Ok(all) = herdr.workspace_list() {
-        let other = |w: &horch_core::workspace::model::Workspace| {
-            w.label.as_deref() == Some(WORKSPACE_LABEL) && Some(w.workspace_id.as_str()) != keep
-        };
-        if all.iter().any(other) {
-            let old = old_collector_workspaces(&all, &live_collector_in(&herdr, root));
-            for ws in old.iter().filter(|ws| Some(ws.as_str()) != keep) {
-                if let Err(e) = herdr.workspace_close(ws) {
-                    eprintln!("horch: could not close the old telemetry workspace {ws}: {e:#}");
-                }
-            }
+    let Ok(mut others) = herdr.workspace_list() else {
+        return;
+    };
+    if started_for == Some(request.id.as_str()) {
+        others.retain(|w| w.workspace_id != request.workspace_id);
+    }
+    if !others.iter().any(is_telemetry_workspace) {
+        return;
+    }
+    for ws in old_collector_workspaces(&others, &live_collector_in(&herdr, root)) {
+        if let Err(e) = herdr.workspace_close(&ws) {
+            eprintln!("horch: could not close the old telemetry workspace {ws}: {e:#}");
         }
     }
 }
