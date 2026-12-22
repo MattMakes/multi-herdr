@@ -14,6 +14,9 @@ const PAST_CONFLICTS_SHOWN: usize = 2;
 const TASK_BRANCHES_SHOWN: usize = 10;
 const NET_GROWTH_SHOWN: i64 = 200;
 
+const BRANCHES_OF_A_LARGE_FILE: usize = 8;
+const LARGE_FILE_LINES: u64 = 1500;
+
 const PAST_OWNERS_WITHOUT_GIT: usize = 8;
 const PAST_WAITS_WITHOUT_GIT: usize = 4;
 const PAST_CONFLICTS_WITHOUT_GIT: usize = 3;
@@ -200,7 +203,7 @@ fn map_triggered(map: &MapSignal) -> bool {
 fn history_triggered(status: &GitSourceStatus, ledger: &LedgerSignal, git: &GitSignal) -> bool {
     match status {
         GitSourceStatus::Available | GitSourceStatus::Partial { .. } => {
-            ledger_triggered(ledger) && git_triggered(git)
+            (ledger_triggered(ledger) && git_triggered(git)) || is_large_and_often_changed(git)
         }
         GitSourceStatus::NotAGitRepo | GitSourceStatus::AllCommitsMissing => {
             ledger_triggered_without_git(ledger)
@@ -223,6 +226,14 @@ fn git_triggered(git: &GitSignal) -> bool {
     git.exists_at_head
         && git.git_task_branches >= TASK_BRANCHES_SHOWN
         && git.git_net_growth_lines >= NET_GROWTH_SHOWN
+}
+
+fn is_large_and_often_changed(git: &GitSignal) -> bool {
+    git.exists_at_head
+        && git.git_task_branches >= BRANCHES_OF_A_LARGE_FILE
+        && git
+            .current_lines
+            .is_some_and(|lines| lines >= LARGE_FILE_LINES)
 }
 
 impl GodFileEvidence {

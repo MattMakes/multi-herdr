@@ -139,7 +139,7 @@ fn a_map_shows_a_file_from_4_owners_or_a_3_task_chain_on_that_file_alone() {
 }
 
 #[test]
-fn with_git_the_history_needs_both_the_ledger_and_the_git_source() {
+fn with_git_a_file_of_unknown_size_needs_both_the_ledger_and_the_git_source() {
     for (ledger, git, expected) in [
         (past(5, 2, 0), churn(10, 200, true), true),
         (past(5, 0, 2), churn(10, 200, true), true),
@@ -160,6 +160,36 @@ fn with_git_the_history_needs_both_the_ledger_and_the_git_source() {
                 git.clone(),
             );
             assert_eq!(!found.evidence.is_empty(), expected, "{ledger:?} {git:?}");
+        }
+    }
+}
+
+fn sized(git_task_branches: usize, lines: u64, exists_at_head: bool) -> GitSignal {
+    GitSignal {
+        current_lines: Some(lines),
+        ..churn(git_task_branches, 0, exists_at_head)
+    }
+}
+
+#[test]
+fn with_git_a_large_file_that_many_branches_change_needs_no_declared_owner() {
+    for (git, expected) in [
+        (sized(8, 1500, true), true),
+        (sized(7, 1500, true), false),
+        (sized(8, 1499, true), false),
+        (sized(8, 1500, false), false),
+        (sized(2, 9000, true), false),
+        (sized(90, 60, true), false),
+    ] {
+        for status in [GitSourceStatus::Available, partial()] {
+            let found = detect_one(
+                GodFileMode::ProjectPlan,
+                status,
+                MapSignal::default(),
+                LedgerSignal::default(),
+                git.clone(),
+            );
+            assert_eq!(!found.evidence.is_empty(), expected, "{git:?}");
         }
     }
 }
@@ -611,6 +641,23 @@ fn the_window_holds_the_newest_runs_up_to_the_cap() {
 }
 
 #[test]
+fn a_run_that_landed_work_comes_into_the_window_before_newer_runs_that_did_not() {
+    let mut w = World::new();
+    let landed = w.run("landed", 1);
+    let task = w.task(&landed, owning(&["src/landed.rs"]));
+    w.landed(&task, "c1", &at(1));
+    for (slug, day, file) in [("older", 2, "src/older.rs"), ("newer", 3, "src/newer.rs")] {
+        let parked = w.run(slug, day);
+        w.task(&parked, owning(&[file]));
+    }
+    let files =
+        |max_runs| -> Vec<String> { w.window(&landed, max_runs).files.into_keys().collect() };
+
+    assert_eq!(files(1), ["src/landed.rs"]);
+    assert_eq!(files(2), ["src/landed.rs", "src/newer.rs"]);
+}
+
+#[test]
 fn the_window_never_reads_more_than_50_runs() {
     let mut w = World::new();
     let runs: Vec<Run> = (0..51).map(|n| w.run(&format!("r{n}"), 1)).collect();
@@ -777,6 +824,64 @@ fn an_old_conflict_with_no_file_list_counts_for_every_file_the_task_landed() {
     assert_eq!(conflicts("own.rs"), 1);
     assert_eq!(conflicts("named.rs"), 1);
     assert_eq!(conflicts("quiet.rs"), 0);
+}
+
+const GOD_TEST_FILE: &str = "taskledger_tests.rs";
+const QUIET_LARGE_FILE: &str = "fixture_table.rs";
+const GOD_TEST_LINES: usize = 4441;
+const GOD_TEST_COMMITS: usize = 42;
+
+fn write_lines(file: &Path, count: usize) {
+    std::fs::write(file, "line\n".repeat(count)).unwrap();
+}
+
+fn land_a_god_test_file_that_no_task_declares(w: &mut World, repo: &Path) {
+    const TASKS: usize = 8;
+    git(repo, &["init", "--quiet"]);
+    write_lines(&repo.join(QUIET_LARGE_FILE), GOD_TEST_LINES);
+    commit(repo, &["base.rs"]);
+    let run = w.run("r", 1);
+    let mut lines = GOD_TEST_LINES - GOD_TEST_COMMITS;
+    for number in 0..TASKS {
+        let feature = format!("feature_{number}.rs");
+        let task = w.task(&run, owning(&[&feature]));
+        let mut tip = String::new();
+        for _ in (number..GOD_TEST_COMMITS).step_by(TASKS) {
+            lines += 1;
+            write_lines(&repo.join(GOD_TEST_FILE), lines);
+            tip = commit(repo, &[&feature]);
+        }
+        w.landed(&task, &tip, &at(number as u32));
+    }
+}
+
+#[test]
+fn a_test_file_that_grew_with_every_feature_is_named_and_a_quiet_large_file_is_not() {
+    if !git_available() {
+        return;
+    }
+    let mut w = World::new();
+    let repo = w.dir.path().join("repo");
+    land_a_god_test_file_that_no_task_declares(&mut w, &repo);
+    let history = load_god_file_history(w.store.conn(), &repo, None).unwrap();
+    let detect = |mode| {
+        let owned = [GOD_TEST_FILE, QUIET_LARGE_FILE].map(|path| (path.to_string(), owned_by(2)));
+        detect_god_files(&GodFileInput {
+            map: BTreeMap::from(owned),
+            ledger: history.ledger.signals(),
+            git: history.git.files.clone(),
+            ..input(mode, history.git.status.clone())
+        })
+    };
+
+    let project = detect(GodFileMode::ProjectPlan);
+
+    assert_eq!(shown(&project), [GOD_TEST_FILE]);
+    assert_eq!(shown(&detect(GodFileMode::MapCheck)), [GOD_TEST_FILE]);
+    let found = &project.evidence[0];
+    assert_eq!(found.ledger.past_owners, 0);
+    assert_eq!(found.git.git_task_branches, 8);
+    assert_eq!(found.git.current_lines, Some(GOD_TEST_LINES as u64));
 }
 
 #[test]
