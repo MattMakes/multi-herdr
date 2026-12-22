@@ -88,14 +88,13 @@
 .rb-headline strong { color: var(--ink) }
 
 .rb-grid { display: grid; gap: var(--rb-gap); grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)) }
-.rb-grid-3 { grid-template-columns: minmax(0, .9fr) minmax(0, 1.5fr) minmax(0, 1fr) }
 .rb-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 .rb-grid-plan { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) }
 .rb-span-all { grid-column: 1 / -1 }
 .rb-card { padding: var(--rb-pad); display: grid; align-content: start; gap: var(--s2); min-width: 0; scroll-margin-top: var(--s4) }
 .rb-card:focus-visible { outline: 2px solid var(--accent) }
 .rb-card > button { justify-self: start }
-.rb-card h2, .rb-card-title { font: 600 var(--sm) var(--body); color: var(--muted); letter-spacing: 0; display: flex; gap: var(--s2); align-items: baseline; flex-wrap: wrap }
+.rb-card h2 { font: 600 var(--sm) var(--body); color: var(--muted); letter-spacing: 0; display: flex; gap: var(--s2); align-items: baseline; flex-wrap: wrap }
 .rb-n { font-family: var(--mono); font-weight: 400 }
 .rb-say { font-size: var(--base); line-height: 1.4 }
 .rb-say strong { color: var(--ink) }
@@ -151,7 +150,6 @@
 .rb-table { table-layout: fixed; font-size: var(--xs) }
 .rb-table th { position: sticky; top: 0; z-index: 1; background: var(--panel) }
 .rb-table th, .rb-table td { padding: var(--s1) var(--s2); vertical-align: top }
-.rb-table td.rb-clip { max-width: 0; overflow: hidden; text-overflow: ellipsis }
 .rb-table td.rb-wrap { white-space: normal }
 .rb-table .rb-num { text-align: right; font-family: var(--mono) }
 .rb-table tr.rb-group td { background: var(--raised) }
@@ -221,7 +219,6 @@ tr:has(+ .rb-god-row) > td { border-bottom: 0 }
 .rb-asof-line { stroke: var(--ok); stroke-width: 1.5 }
 .rb-edge { fill: none; stroke: var(--rb-line); stroke-width: 1 }
 .rb-edge-chain { stroke: var(--accent); stroke-width: 1.6 }
-.rb-edge-false { stroke: var(--rb-w-own); stroke-dasharray: 3 2 }
 .rb-lane-rule { stroke: var(--rule); stroke-width: 1 }
 .rb-cluster-rule { stroke: var(--rb-line-strong); stroke-width: 1; pointer-events: none }
 .rb-svg .rb-map-label { pointer-events: none; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round }
@@ -280,14 +277,14 @@ tr:has(+ .rb-god-row) > td { border-bottom: 0 }
 .rb-file { margin: 0; max-height: 70dvh; overflow: auto; padding: var(--s3); border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); color: var(--ink); font: var(--xs)/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4 }
 
 @media (max-width: 1100px) {
-  .rb-grid-3, .rb-grid-plan { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .rb-grid-plan { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .rb-dive { grid-template-columns: minmax(0, 1fr) }
 }
 
 @media (max-width: 860px) {
   .rb-layout { grid-template-columns: minmax(0, 1fr) }
   .rb-picker { position: static; order: 2; max-height: 45dvh; padding: var(--s2); border: 1px solid var(--rule); border-radius: var(--radius); overscroll-behavior: contain }
-  .rb-grid-3, .rb-grid-2, .rb-grid-plan { grid-template-columns: minmax(0, 1fr) }
+  .rb-grid-2, .rb-grid-plan { grid-template-columns: minmax(0, 1fr) }
   .rb-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .rb-facts { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .rb-trail li { grid-template-columns: 10ch minmax(0, 1fr) }
