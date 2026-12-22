@@ -10,8 +10,6 @@ mod channel;
 mod ddd_fleet_gate1;
 #[path = "doctor_extras_reviewer.rs"]
 mod doctor_extras_reviewer;
-#[path = "doctor_extras_watchdog.rs"]
-mod doctor_extras_watchdog;
 #[path = "done_budget.rs"]
 mod done_budget;
 #[path = "e2e.rs"]

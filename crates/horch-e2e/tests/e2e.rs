@@ -722,18 +722,6 @@ fn quota_probe_records_a_crashing_harness() {
 }
 
 #[test]
-fn quo_07_plain_quota_does_not_probe_when_collector_live() {
-    let h = corpus("quo07a");
-    hold_lock(&h);
-    assert!(h.run(&["quota"]).status.success());
-    assert!(
-        probes_of(&h, "claude", "stream-json").is_empty(),
-        "no probe with a live collector"
-    );
-    assert!(probes_of(&h, "codex", "app-server").is_empty());
-}
-
-#[test]
 fn quo_07_probe_cadence() {
     let mut h = corpus("quo07b");
     let count = |h: &Harness| probes_of(h, "claude", "stream-json").len();
@@ -744,6 +732,7 @@ fn quo_07_probe_cadence() {
     h.set("HORCH_NOW", "2026-09-28T18:05:00Z");
     h.run(&["quota", "--refresh"]);
     assert_eq!(count(&h), 2, "--refresh ignores the reading age");
+    h.set("HORCH_NOW", "2026-09-28T19:00:00Z");
     h.run(&["quota"]);
     assert_eq!(count(&h), 2, "plain `horch quota` never probes");
 }

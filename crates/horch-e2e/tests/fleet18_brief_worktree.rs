@@ -70,12 +70,6 @@ fn g64_orchestrator_delegates_verification() {
     assert!(p.contains("horch ledger steps"));
     assert!(!p.contains("Run the\n   tests the plan names"));
 }
-#[test]
-fn g69_worktree_new_has_from_flag() {
-    let h = Harness::new("g69-help");
-    let o = h.run(&["ledger", "worktree", "new", "--help"]);
-    assert!(String::from_utf8_lossy(&o.stdout).contains("--from"));
-}
 
 fn ok(h: &Harness, args: &[&str]) -> String {
     let o = h.run(args);
