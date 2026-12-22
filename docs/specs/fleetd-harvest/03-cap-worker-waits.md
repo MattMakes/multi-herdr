@@ -236,9 +236,12 @@ the step names another file. "MAIN" is the result before the fix.
    about 2 h away. MAIN fails, because the deadline does not move.
 4. NOT RUN. H03-R3 no proof: a queued review, 7-day deadline. After 1 check, the deadline is at most
    2 h away. MAIN fails with about 7 days.
-5. NOT RUN. H03-R4 cap: copy `g70_question_wait_clears_on_orchestrator_answer_and_stalls_restart`
-   (`F18:415`). Rewrite `created_at` in the question JSON file to 13 h ago. Run `sync_questions`
-   before each check. Assert `no_progress`, `no_progress`, `dead`. MAIN fails with `progress`.
+5. NOT RUN. H03-R4 cap: copy `g70_pinned_cli_question_reply_resets_stalls` (`F18:913` on the
+   current tree). It asks at `2030-01-01T00:00:00Z`. Send no reply. Replace its checks with 3 checks
+   at 13:00, 13:10 and 13:20 of that day, so the question is 13 h old. `horch ledger watch` runs
+   `sync_questions` before each check. Assert `no_progress`, `no_progress`, `dead`. MAIN fails with
+   `progress`. In the source test, the check at `2030-01-07T00:00:00Z` asserts `progress`. The cap
+   makes that check wrong, so move it inside the 12 h.
 6. NOT RUN. H03-R4 newest: questions 13 h old and 1 h old from 1 role. Assert `progress` and the
    newest reason. MAIN fails, because it selects the oldest question.
 7. NOT RUN. H03-R5: round 1 tells the waiter, sends no orchestrator wake and writes 1 `Wait cap:`
