@@ -16,7 +16,6 @@ effort: medium
 compact_window: 200000
 compact_at: 300000
 permission_mode: auto
-subagent_model: haiku
 inherit_plugins: false
 skills: [research-codebase, trace]
 available_skills: [schema-design-relational, schema-design-nosql, schema-design-graph, agent-evaluation]
@@ -74,6 +73,5 @@ Every factual claim in the summary has a source, or a mark that says
 write that you have none.
 
 Deliverable: a findings file with the evidence inline - paths, snippets,
-versions, links - so the reader can check you rather than trust you. Delegate
-the mechanical searching to subagents and spend your own context on judging
-what the results mean.
+versions, links - so the reader can check you rather than trust you. Spend
+your context on judging what the results mean.

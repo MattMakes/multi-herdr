@@ -20,6 +20,9 @@ effort: medium
 compact_window: 150000
 compact_at: 300000
 permission_mode: auto
+# 5m: 1 of 8,199 gaps between calls was over 300 s (771 sessions, December
+# 2026). A 5-minute cache write costs $5 per MTok and a 1-hour write costs $8.
+env: {CLAUDE_CODE_PROMPT_CACHE_TTL: "5m"}
 inherit_plugins: false
 # Clean-room skills from skill-intake; see docs/cleanroom/.
 skills: [comment-pruning]
