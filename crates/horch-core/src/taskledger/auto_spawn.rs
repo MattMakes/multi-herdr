@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
+use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{params, Connection, Transaction};
 use serde::{Serialize, Serializer};
 
@@ -14,6 +15,7 @@ use super::store::{optional, Store};
 use super::tasks::{self, Task};
 use super::util::{self, About};
 use super::workers;
+use crate::clock;
 use crate::roster::Roster;
 use crate::routing::eligible::eligible_fallbacks;
 use crate::routing::policy::Policy;
@@ -193,9 +195,7 @@ impl Engine<'_> {
             if !self.settled.insert(task.task_id.clone()) {
                 continue;
             }
-            let hold = capacity_hold(&run, live, &persona, self.capacity)
-                .or_else(|| self.stopped_personas.get(&persona).cloned());
-            let hold = match hold {
+            let hold = match self.hold_before_spawn(&run, live, &task, &persona)? {
                 Some(hold) => hold,
                 None => match self.spawn(&run, &task, &persona)? {
                     Some(hold) => hold,
@@ -205,6 +205,22 @@ impl Engine<'_> {
             self.refuse(&task, &persona, &hold)?;
         }
         Ok(false)
+    }
+
+    fn hold_before_spawn(
+        &self,
+        run: &Run,
+        live: usize,
+        task: &Task,
+        persona: &str,
+    ) -> Result<Option<Hold>> {
+        let hold = capacity_hold(run, live, persona, self.capacity)
+            .or_else(|| self.stopped_personas.get(persona).cloned());
+        if hold.is_some() {
+            return Ok(hold);
+        }
+        let failed = FailedLaunches::in_a_row(self.store.conn(), &task.task_id)?;
+        Ok(failed.hold_until_retry(self.capacity.quota.now))
     }
 
     fn spawn(&mut self, run: &Run, task: &Task, persona: &str) -> Result<Option<Hold>> {
@@ -258,7 +274,7 @@ impl Engine<'_> {
         let recorded = self
             .store
             .immediate(|tx| record_refusal(tx, task, persona, hold))?;
-        let decision = self.decision(task, persona, hold, recorded.is_repeat);
+        let decision = self.decision(task, persona, hold, recorded.is_repeat)?;
         self.pass.decisions.extend(decision);
         self.pass.refusals.push(TaskRefusal {
             task_id: task.task_id.clone(),
@@ -275,27 +291,32 @@ impl Engine<'_> {
         persona: &str,
         hold: &Hold,
         is_repeat: bool,
-    ) -> Option<DecisionNeeded> {
+    ) -> Result<Option<DecisionNeeded>> {
         let pools_are_exhausted = match hold.reason {
             SpawnRefusalReason::UsageLimit => true,
             SpawnRefusalReason::PoolPace => every_pool_blocks(persona, self.capacity),
             _ => false,
         };
         if pools_are_exhausted {
-            let fallback = task.fallback_persona.clone().filter(|f| f != persona)?;
-            return Some(DecisionNeeded::MoveToFallback {
+            let fallback = task.fallback_persona.clone().filter(|f| f != persona);
+            return Ok(fallback.map(|fallback| DecisionNeeded::MoveToFallback {
                 task_id: task.task_id.clone(),
                 task: task.short(),
                 fallback_persona: fallback,
-            });
+            }));
         }
-        (is_repeat && hold.reason == SpawnRefusalReason::HarnessUnavailable).then(|| {
-            DecisionNeeded::RepeatedLaunchFailure {
+        if !is_repeat || hold.reason != SpawnRefusalReason::HarnessUnavailable {
+            return Ok(None);
+        }
+        let failed = FailedLaunches::in_a_row(self.store.conn(), &task.task_id)?;
+        let waits_after_first_failure = failed.count == 1;
+        Ok(
+            (!waits_after_first_failure).then(|| DecisionNeeded::RepeatedLaunchFailure {
                 task_id: task.task_id.clone(),
                 task: task.short(),
                 reason: hold.measured.clone(),
-            }
-        })
+            }),
+        )
     }
 }
 
@@ -352,6 +373,60 @@ impl Hold {
             recorded_cause.starts_with(&self.subject)
         }
     }
+}
+
+const FIRST_RETRY_S: i64 = 30;
+
+const LONGEST_RETRY_S: i64 = 3600;
+
+const USAGE_REFUSALS: &str = "REFUSED:%";
+
+#[derive(Debug, Default)]
+struct FailedLaunches {
+    count: u32,
+    last_ended_at: Option<DateTime<Utc>>,
+    last_reason: String,
+}
+
+impl FailedLaunches {
+    fn in_a_row(conn: &Connection, task_id: &str) -> Result<FailedLaunches> {
+        let mut newest_first = conn.prepare(&format!(
+            "SELECT status = {failed}, ended_at, COALESCE(end_reason, '') FROM workers
+             WHERE ?1 IN (target_task_id, task_id)
+                AND (status <> {failed} OR COALESCE(end_reason, '') NOT LIKE ?2)
+             ORDER BY rowid DESC",
+            failed = word(WorkerStatus::LaunchFailed)
+        ))?;
+        let mut rows = newest_first.query(params![task_id, USAGE_REFUSALS])?;
+        let mut failed = FailedLaunches::default();
+        while let Some(row) = rows.next()? {
+            if !row.get::<_, bool>(0)? {
+                break;
+            }
+            if failed.count == 0 {
+                failed.last_ended_at = row
+                    .get::<_, Option<String>>(1)?
+                    .and_then(|at| clock::parse(&at));
+                failed.last_reason = row.get(2)?;
+            }
+            failed.count += 1;
+        }
+        Ok(failed)
+    }
+
+    fn hold_until_retry(self, now: DateTime<Utc>) -> Option<Hold> {
+        let retry_at = self.last_ended_at? + retry_delay(self.count);
+        (now < retry_at).then_some(Hold {
+            reason: SpawnRefusalReason::HarnessUnavailable,
+            subject: String::new(),
+            measured: self.last_reason,
+        })
+    }
+}
+
+fn retry_delay(failures: u32) -> TimeDelta {
+    let factor = 2_i64.saturating_pow(failures.saturating_sub(1));
+    TimeDelta::seconds(FIRST_RETRY_S.saturating_mul(factor).min(LONGEST_RETRY_S))
 }
 
 fn capacity_hold(run: &Run, live: usize, persona: &str, capacity: &Capacity<'_>) -> Option<Hold> {
@@ -598,11 +673,12 @@ mod tests {
     struct FakeSpawner {
         ledger: PathBuf,
         reply: Reply,
+        now: DateTime<Utc>,
         asked: RefCell<Vec<(String, String)>>,
     }
 
     impl FakeSpawner {
-        fn start(&self, request: &SpawnRequest<'_>, from: Option<&str>) -> SpawnOutcome {
+        fn insert_worker(&self, request: &SpawnRequest<'_>) -> String {
             let mut store = Store::open(&self.ledger).unwrap();
             let new = NewWorker {
                 run_id: request.run.run_id.clone(),
@@ -610,8 +686,30 @@ mod tests {
                 target_task_id: Some(request.task_id.into()),
                 ..Default::default()
             };
+            store.immediate(|tx| workers::insert(tx, &new)).unwrap()
+        }
+
+        fn insert_failed_worker(&self, request: &SpawnRequest<'_>, end_reason: &str) {
+            let worker = self.insert_worker(request);
+            Store::open(&self.ledger)
+                .unwrap()
+                .conn()
+                .execute(
+                    "UPDATE workers SET status = ?2, end_reason = ?3, ended_at = ?4
+                     WHERE worker_id = ?1",
+                    params![
+                        worker,
+                        WorkerStatus::LaunchFailed.as_str(),
+                        end_reason,
+                        clock::stamp(self.now)
+                    ],
+                )
+                .unwrap();
+        }
+
+        fn start(&self, request: &SpawnRequest<'_>, from: Option<&str>) -> SpawnOutcome {
             SpawnOutcome::Spawned {
-                worker_id: store.immediate(|tx| workers::insert(tx, &new)).unwrap(),
+                worker_id: self.insert_worker(request),
                 role: format!("{}-7", request.persona),
                 persona: request.persona.into(),
                 substituted_from: from.map(String::from),
@@ -627,13 +725,20 @@ mod tests {
             match self.reply {
                 Reply::Start => self.start(request, None),
                 Reply::StartAs(from) => self.start(request, Some(from)),
-                Reply::Refuse(reason) => SpawnOutcome::Refused {
-                    pool: "claude".into(),
-                    reason: reason.into(),
-                },
-                Reply::Fail(reason) => SpawnOutcome::Failed {
-                    reason: reason.into(),
-                },
+                Reply::Refuse(reason) => {
+                    let line = format!("REFUSED: dev cannot start. claude exhausted ({reason}).");
+                    self.insert_failed_worker(request, &line);
+                    SpawnOutcome::Refused {
+                        pool: "claude".into(),
+                        reason: reason.into(),
+                    }
+                }
+                Reply::Fail(reason) => {
+                    self.insert_failed_worker(request, reason);
+                    SpawnOutcome::Failed {
+                        reason: reason.into(),
+                    }
+                }
             }
         }
     }
@@ -642,6 +747,7 @@ mod tests {
         dir: tempfile::TempDir,
         store: Store,
         run_id: String,
+        now: DateTime<Utc>,
         foreign_ledger: Option<&'static str>,
         policy: Policy,
         machine: MachineSnapshot,
@@ -664,6 +770,7 @@ mod tests {
                 dir,
                 store,
                 run_id: run.run_id,
+                now: clock::parse(NOW).unwrap(),
                 foreign_ledger: None,
                 policy: Policy::default(),
                 machine: machine(8, 1.0),
@@ -722,13 +829,24 @@ mod tests {
             FakeSpawner {
                 ledger: self.dir.path().join("ledger.sqlite3"),
                 reply,
+                now: self.now,
                 asked: RefCell::default(),
             }
         }
 
+        fn wait(&mut self, seconds: i64) {
+            self.now += TimeDelta::seconds(seconds);
+        }
+
+        fn tries_a_spawn(&mut self, reply: Reply) -> bool {
+            let spawner = self.spawner(reply);
+            self.pass_with(&spawner);
+            let tried = !spawner.asked.borrow().is_empty();
+            tried
+        }
+
         fn pass_with(&mut self, spawner: &FakeSpawner) -> AutoSpawnPass {
-            let now = crate::clock::parse(NOW).unwrap();
-            let quota = QuotaView::new(self.quota.clone(), now, self.policy.clone(), false);
+            let quota = QuotaView::new(self.quota.clone(), self.now, self.policy.clone(), false);
             let capacity = Capacity {
                 foreign_ledger: self.foreign_ledger,
                 policy: &self.policy,
@@ -1081,10 +1199,90 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_launch_is_not_tried_again_at_the_same_instant() {
+        let mut fleet = Fleet::new();
+        fleet.add_task("a");
+        let spawner = fleet.spawner(Reply::Fail("space sp1 not found"));
+        for _ in 0..20 {
+            let pass = fleet.pass_with(&spawner);
+            assert_eq!(pass.refusals.len(), 1);
+            assert_eq!(
+                pass.refusals[0].reason,
+                SpawnRefusalReason::HarnessUnavailable
+            );
+            assert_eq!(pass.refusals[0].cause_ref, "space sp1 not found");
+        }
+        assert_eq!(spawner.asked.borrow().len(), 1);
+        assert_eq!(fleet.events(EventKind::AutoSpawnRefused).len(), 1);
+    }
+
+    #[test]
+    fn the_wait_doubles_after_each_failed_launch_up_to_1_hour() {
+        let mut fleet = Fleet::new();
+        fleet.add_task("a");
+        let fail = Reply::Fail("space sp1 not found");
+        assert!(fleet.tries_a_spawn(fail));
+        for wait in [30, 60, 120, 240, 480, 960, 1920, 3600, 3600] {
+            fleet.wait(wait - 1);
+            assert!(!fleet.tries_a_spawn(fail), "1 s before {wait} s");
+            fleet.wait(1);
+            assert!(fleet.tries_a_spawn(fail), "after {wait} s");
+        }
+    }
+
+    #[test]
+    fn a_worker_that_started_sets_the_wait_back_to_30_seconds() {
+        let mut fleet = Fleet::new();
+        fleet.add_task("a");
+        let fail = Reply::Fail("no pane");
+        for wait in [30, 60] {
+            fleet.pass(fail);
+            fleet.wait(wait);
+        }
+        let worker = fleet.pass(Reply::Start).spawned.remove(0).worker_id;
+        fleet
+            .store
+            .conn()
+            .execute(
+                "UPDATE workers SET status = ?2 WHERE worker_id = ?1",
+                params![worker, WorkerStatus::Incomplete.as_str()],
+            )
+            .unwrap();
+        assert!(fleet.tries_a_spawn(fail));
+        fleet.wait(30);
+        assert!(fleet.tries_a_spawn(fail));
+    }
+
+    #[test]
+    fn a_task_that_waits_does_not_hold_another_task_of_its_persona() {
+        let mut fleet = Fleet::new();
+        fleet.add_task("a");
+        fleet.pass(Reply::Fail("no pane"));
+        let other = fleet.add_task("b");
+        let pass = fleet.pass(Reply::Start);
+        assert_eq!(pass.spawned.len(), 1);
+        assert_eq!(pass.spawned[0].task_id, other.task_id);
+    }
+
+    #[test]
+    fn a_usage_refusal_does_not_delay_the_next_try() {
+        let mut fleet = Fleet::new();
+        fleet.add_task("a");
+        for _ in 0..3 {
+            let pass = fleet.pass(Reply::Refuse("7d 99%"));
+            assert_eq!(pass.refusals[0].reason, SpawnRefusalReason::UsageLimit);
+        }
+        assert_eq!(fleet.pass(Reply::Start).spawned.len(), 1);
+    }
+
+    #[test]
     fn a_second_launch_failure_in_a_row_needs_a_decision() {
         let mut fleet = Fleet::new();
         fleet.add_task("a");
         assert_eq!(fleet.pass(Reply::Fail("no pane 4")).decisions, []);
+        let waiting = fleet.pass(Reply::Fail("no pane 5"));
+        assert_eq!(waiting.decisions, [], "1 failure is not a repeat");
+        fleet.wait(30);
         let second = fleet.pass(Reply::Fail("no pane 5"));
         assert!(
             matches!(
