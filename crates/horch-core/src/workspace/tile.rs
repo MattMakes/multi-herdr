@@ -48,7 +48,7 @@ fn slot(index: usize) -> Slot {
     Slot {
         tab_index: index / CAPACITY + 1,
         column: in_tab / ROWS + 1,
-        row: if in_tab % ROWS == 0 {
+        row: if in_tab.is_multiple_of(ROWS) {
             Row::Top
         } else {
             Row::Bottom
