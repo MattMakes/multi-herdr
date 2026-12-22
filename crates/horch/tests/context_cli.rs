@@ -111,7 +111,7 @@ impl World {
             stderr.is_empty()
                 || stderr
                     == "horch: NOTE: codex model catalog uses fallbacks: \
-                        astra=gpt-6.2-astra, luna=gpt-6-luna, sol=gpt-6.2-sol, \
+                        astra=gpt-6.3-astra, luna=gpt-6-luna, sol=gpt-6.2-sol, \
                         terra=gpt-6.1-terra\n",
             "horch {args:?} wrote unexpected stderr: {stderr}"
         );

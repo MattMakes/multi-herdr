@@ -34,7 +34,7 @@ Run from the project directory the fleet ran in. Its ledger is per project.
 
 ```bash
 horch cost --since <run start, e.g. 2026-09-24> --json > /tmp/cost.json
-horch cost --since <run start> --reprice claude-sonnet-5
+horch cost --since <run start> --reprice sonnet
 horch cost --since <run start> --session claude:<orchestrator session id>
 ```
 
@@ -65,8 +65,8 @@ each harness in use for these:
   track releases on their own. Codex slugs, `provider/model` ids and the
   opencode free list do not. To see what an alias resolves to, run
   `env -u ANTHROPIC_API_KEY claude -p --model <alias> --output-format json "Say ok"`
-  and read the `modelUsage` key. On 2026-11-09 `fable` was `claude-fable-5-2`
-  ($8/$40, cache read $0.20). Point `MODEL_ALIASES` in `usage.rs` at it.
+  and read the `modelUsage` key. `horch` resolves an alias to the highest
+  version of its family among the price rows, so add a row for a new id.
 - **Prices per MTok:** input, cached input or cache read, cache write, and
   output. Note any promotional price and its end date.
 - **Valid effort levels, and each model's default.** Check the flag or config
