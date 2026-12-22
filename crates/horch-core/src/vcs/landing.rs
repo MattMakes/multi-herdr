@@ -2074,4 +2074,167 @@ mod tests {
         assert!(fixture.landing.record_has_open_claims("record-1").unwrap());
         assert!(!fixture.landing.record_has_open_claims("record-2").unwrap());
     }
+
+    #[test]
+    fn registry_file_is_named_after_the_digest_of_the_git_common_dir() {
+        let fixture = Fixture::new();
+        let claim = fixture.create("worker", None, "one");
+        let common = fixture.repo.canonicalize().unwrap().join(".git");
+        let digest = <sha2::Sha256 as sha2::Digest>::digest(common.to_str().unwrap());
+        let registry = fixture.state.join(format!("worktrees/{digest:x}.json"));
+        assert!(registry.is_file(), "{}", registry.display());
+        assert_eq!(fixture.landing.claims(&claim.path).unwrap(), vec![claim]);
+    }
+
+    #[test]
+    fn create_names_the_role_when_its_name_is_taken() {
+        let fixture = Fixture::new();
+        fixture.create("worker", None, "one");
+        let error = fixture
+            .landing
+            .create(&fixture.repo, "worker", None, "one")
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "worktree name 'one' already exists for role 'worker'"
+        );
+    }
+
+    #[test]
+    fn create_names_the_retry_command_when_git_fails() {
+        let fixture = Fixture::new();
+        fs::write(fixture.repo.join(".worktrees"), "a file\n").unwrap();
+        let error = fixture
+            .landing
+            .create(&fixture.repo, "worker", None, "one")
+            .unwrap_err();
+        let top = fixture.repo.canonicalize().unwrap();
+        let top = top.display();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "creating worktree {top}/.worktrees/worker-one. Git kept the base main unchanged; retry with: git -C {top} worktree add -b wt/worker-one {top}/.worktrees/worker-one main"
+            )
+        );
+        assert!(fixture.landing.claims(&fixture.repo).unwrap().is_empty());
+    }
+
+    #[test]
+    fn land_names_the_conflicting_files_of_a_failed_rebase() {
+        let fixture = Fixture::new();
+        let claim = fixture.create("worker", None, "one");
+        fixture.commit_file(&claim.path, "common.txt", "worker\n", "worker");
+        fixture.commit_file(&fixture.repo, "common.txt", "base\n", "base");
+        let error = fixture
+            .landing
+            .land(&claim.path, "worker", Some("one"), None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with(
+                "git rebase main failed: conflicting files: common.txt\nKept branch wt/worker-one"
+            ),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn reopened_claim_counts_the_commits_of_its_branch_and_of_head() {
+        let fixture = Fixture::new();
+        let claim = land_leftover(&fixture, None, "leftover");
+        fixture.commit_file(&claim.path, "more.txt", "more\n", "more work");
+        fixture.git(&claim.path, &["switch", "-c", "other", "main"]);
+        fixture.commit_file(&claim.path, "other.txt", "other\n", "other");
+
+        let reopened = reconciled(&fixture, &claim);
+        assert_eq!(
+            last_event(&reopened).1,
+            "work after landing: 2 commits ahead, 0 uncommitted files, worktree HEAD on branch other"
+        );
+    }
+
+    #[test]
+    fn landed_claim_stays_landed_when_its_folder_is_no_worktree() {
+        let fixture = Fixture::new();
+        let claim = land_leftover(&fixture, None, "leftover");
+        fs::remove_file(claim.path.join(".git")).unwrap();
+        fs::write(claim.path.join("draft.txt"), "draft\n").unwrap();
+
+        let landed = reconciled(&fixture, &claim);
+        assert_eq!(landed.state, ClaimState::Landed);
+        assert!(landed.events.is_empty());
+    }
+
+    #[test]
+    fn landed_claim_reopens_with_the_git_error_when_its_base_is_gone() {
+        let fixture = Fixture::new();
+        let claim = land_leftover(&fixture, None, "leftover");
+        fixture.git(&fixture.repo, &["switch", "-c", "parking"]);
+        fixture.git(&fixture.repo, &["branch", "-D", "main"]);
+
+        let reopened = reconciled(&fixture, &claim);
+        assert_eq!(reopened.state, ClaimState::Open);
+        let (_, text) = last_event(&reopened);
+        assert!(
+            text.starts_with("reopen check failed: git merge-base --is-ancestor failed: "),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn unregistered_lists_a_detached_worktree_only_when_it_is_dirty() {
+        let fixture = Fixture::new();
+        let detached = |name: &str| {
+            let path = fixture.repo.join(".worktrees").join(name);
+            let text = path.to_str().unwrap();
+            fixture.git(
+                &fixture.repo,
+                &["worktree", "add", "--detach", text, "main"],
+            );
+            fixture.commit_file(&path, "loose.txt", "loose\n", "loose");
+            path.canonicalize().unwrap()
+        };
+        detached("clean");
+        let dirty = detached("dirty");
+        fs::write(dirty.join("draft.txt"), "draft\n").unwrap();
+
+        let found = fixture.landing.unregistered(&fixture.repo).unwrap();
+        assert_eq!(
+            found.entries,
+            vec![Unregistered {
+                path: dirty,
+                branch: None,
+                ahead: 1,
+                dirty: 1
+            }]
+        );
+    }
+
+    #[test]
+    fn reopening_a_record_leaves_the_claims_of_other_records() {
+        let fixture = Fixture::new();
+        fixture
+            .landing
+            .reopen_landed_for_record("record-1")
+            .expect("no registry folder is no error");
+        let other = land_leftover(&fixture, Some("record-2"), "leftover");
+        fs::write(other.path.join("draft.txt"), "draft\n").unwrap();
+        let registries = fixture.state.join("worktrees");
+        fs::write(registries.join("notes.txt"), b"not json").unwrap();
+
+        fixture
+            .landing
+            .reopen_landed_for_record("record-1")
+            .unwrap();
+        assert_eq!(
+            fixture.landing.claims(&fixture.repo).unwrap()[0].state,
+            ClaimState::Landed
+        );
+
+        fs::write(registries.join("broken.json"), b"not json").unwrap();
+        assert!(fixture
+            .landing
+            .reopen_landed_for_record("record-1")
+            .is_err());
+    }
 }
