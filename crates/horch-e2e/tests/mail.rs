@@ -46,6 +46,12 @@ pub(crate) fn fake(h: &Harness, args: &[&str]) {
     let o = cmd.args(args).output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
 }
+pub(crate) fn pane_lookups(h: &Harness) -> usize {
+    h.calls_of("herdr")
+        .iter()
+        .filter(|c| c["argv"][0] == "pane" && c["argv"][1] == "get")
+        .count()
+}
 
 pub(crate) struct Agent(pub(crate) std::process::Child);
 impl Drop for Agent {
@@ -194,7 +200,15 @@ fn trf_04_courier_stays_while_mail_is_pending_and_the_pane_is_gone() {
         || courier_holds(&lock_path)?.then_some(()),
         || format!("calls: {:?}", harness.calls_of("herdr")),
     );
-    std::thread::sleep(std::time::Duration::from_millis(1000));
+    let before = pane_lookups(&harness);
+    wait_for_or(
+        "10 courier passes, or its exit",
+        || {
+            let passed = pane_lookups(&harness) > before + 10;
+            (passed || courier_holds(&lock_path) == Some(false)).then_some(())
+        },
+        || format!("calls: {:?}", harness.calls_of("herdr")),
+    );
     assert_eq!(courier_holds(&lock_path), Some(true), "the courier stays");
     let pending = std::fs::read_dir(harness.state.join("mail/w1/pending")).unwrap();
     assert_eq!(pending.count(), 1, "the message stays pending");

@@ -1,4 +1,4 @@
-use crate::mail::{fake, worker_tell, world, Agent};
+use crate::mail::{fake, pane_lookups, worker_tell, world, Agent};
 use crate::watchdog_waits::pinned_worker;
 use horch_core::messaging::mail::Mail;
 use horch_e2e::harness::{Harness, DEADLINE};
@@ -56,7 +56,7 @@ fn g62_login_screen_is_detected_before_typing() {
 fn g62_courier_notifies_once_and_resumes_after_login() {
     use horch_e2e::harness::wait_for;
     let mut h = world("g62-login-resume");
-    h.set("HORCH_TEST_MAIL_REDELIVERY_MS", "50");
+    h.set("HORCH_TEST_MAIL_REDELIVERY_MS", "1");
     fake(&h, &["workspace", "create", "--label", "login"]);
     fake(
         &h,
@@ -76,7 +76,7 @@ fn g62_courier_notifies_once_and_resumes_after_login() {
     std::fs::create_dir_all(&mb).unwrap();
     std::fs::write(mb.join("orchestrator.id"), "w1:p1").unwrap();
     assert!(worker_tell(&h, "NOTE: login mail").status.success());
-    std::thread::sleep(Duration::from_millis(150));
+    wait_for_full_courier_pass(&h);
     let calls = h.calls_of("herdr");
     let notifications = |calls: &[serde_json::Value]| {
         calls
@@ -570,6 +570,13 @@ fn wait_for_pass_after_last_prompt(h: &Harness) {
     });
 }
 
+fn wait_for_full_courier_pass(h: &Harness) {
+    let before = pane_lookups(h);
+    horch_e2e::harness::wait_for("a full courier pass", || {
+        (pane_lookups(h) >= before + 2).then_some(())
+    });
+}
+
 fn pinned_clock_world(name: &str) -> (Harness, std::path::PathBuf) {
     let mut h = world(name);
     h.set("HORCH_NOW", "2030-01-01T00:00:00Z");
@@ -699,7 +706,7 @@ fn g60_pinned_running_courier_skips_busy_and_login_backlog_without_burst() {
         );
         wait_for_pane_state_observed(&h);
         clock_file_set(&clock, "2030-01-01T02:00:00Z");
-        std::thread::sleep(Duration::from_millis(150));
+        wait_for_full_courier_pass(&h);
         assert_eq!(prompt_count(&h), 1);
         fake(
             &h,
@@ -716,15 +723,14 @@ fn g60_pinned_running_courier_skips_busy_and_login_backlog_without_burst() {
         wait_for("single resumed retry", || {
             (prompt_count(&h) >= 2).then_some(())
         });
-        wait_for_pass_after_last_prompt(&h);
-        std::thread::sleep(Duration::from_millis(300));
+        wait_for_full_courier_pass(&h);
         assert_eq!(
             prompt_count(&h),
             2,
             "missed retries must not burst after {held}"
         );
         clock_file_set(&clock, "2030-01-01T02:14:59Z");
-        std::thread::sleep(Duration::from_millis(150));
+        wait_for_full_courier_pass(&h);
         assert_eq!(prompt_count(&h), 2);
         clock_file_set(&clock, "2030-01-01T02:15:00Z");
         wait_for("fifteen-minute digest", || {
