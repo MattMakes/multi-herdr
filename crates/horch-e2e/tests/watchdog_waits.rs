@@ -1,0 +1,457 @@
+use crate::mail::{fake, open_id, world, Agent};
+use horch_core::messaging::mail::Mail;
+use horch_e2e::harness::Harness;
+use std::time::Duration;
+
+pub(crate) fn pinned_worker(
+    name: &str,
+) -> (
+    Harness,
+    horch_core::taskledger::Store,
+    horch_core::taskledger::runs::Run,
+    String,
+    Agent,
+) {
+    use horch_core::taskledger::{
+        model::Actor,
+        runs::{self, NewRun},
+        tasks::{self, NewTask},
+        workers::{self, NewWorker},
+        Store,
+    };
+    let mut h = world(name);
+    h.set("HORCH_NO_WATCHDOG", "1");
+    h.set("HORCH_NO_WAKE", "1");
+    h.set("HORCH_FAKE_SCENARIO", "stay");
+    let db = h.root.join("ledger.sqlite3");
+    h.set("HORCH_LEDGER_DB", db.to_string_lossy());
+    let mut cmd = std::process::Command::new(h.bin.join("codex"));
+    h.seal(&mut cmd);
+    let child = cmd
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let agent = Agent(child);
+    let started = horch_e2e::harness::wait_for("fixture agent identity", || {
+        horch_core::procid::start_time(pid)
+    });
+    let mut store = Store::open(&db).unwrap();
+    let (run, worker) = store
+        .immediate(|tx| {
+            let run = runs::create(
+                tx,
+                &h.project,
+                &NewRun {
+                    slug: "pinned".into(),
+                    workspace_id: Some("w1".into()),
+                    ..Default::default()
+                },
+            )?;
+            tasks::add(
+                tx,
+                &run,
+                &NewTask::work("author", "author.md", "codex-terra"),
+                Actor::Orchestrator,
+            )?;
+            let w = workers::insert(
+                tx,
+                &NewWorker {
+                    run_id: run.run_id.clone(),
+                    persona: "codex-terra".into(),
+                    role: Some("worker-1".into()),
+                    workspace_id: Some("w1".into()),
+                    ..Default::default()
+                },
+            )?;
+            workers::supervisor_started(tx, &w, 1, Some(1))?;
+            workers::agent_started(tx, &w, pid, Some(started))?;
+            tasks::claim(tx, &w)?;
+            Ok((run, w))
+        })
+        .unwrap();
+    store.conn().execute("UPDATE workers SET claimed_at='2030-01-01T00:00:00Z', last_progress_at='2030-01-01T00:00:00Z' WHERE worker_id=?1",[&worker]).unwrap();
+    (h, store, run, worker, agent)
+}
+pub(crate) fn pinned_check(
+    h: &Harness,
+    run: &horch_core::taskledger::runs::Run,
+    at: &str,
+) -> serde_json::Value {
+    let o = h
+        .horch(&[
+            "ledger",
+            "watch",
+            "--run",
+            &run.run_id,
+            "--once",
+            "--force",
+            "--json",
+        ])
+        .env("HORCH_NOW", at)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    serde_json::from_slice::<serde_json::Value>(&o.stdout).unwrap()[0].clone()
+}
+fn pin_wait(store: &horch_core::taskledger::Store, worker: &str, kind: &str, deadline: &str) {
+    store.conn().execute("UPDATE worker_waits SET started_at='2030-01-01T00:00:00Z',deadline=?3 WHERE worker_id=?1 AND kind=?2",[worker,kind,deadline]).unwrap();
+}
+#[test]
+fn g70_pinned_cli_sixty_minute_review_wait_and_normal_reap_after_completion() {
+    use horch_core::taskledger::{
+        model::{Actor, TaskKind},
+        tasks::{self, NewTask},
+        workers,
+    };
+    let (h, mut store, run, worker, _agent) = pinned_worker("g70-pinned-review");
+    let review = store
+        .immediate(|tx| {
+            let mut t = NewTask::work("review", "review.md", "codex-terra");
+            t.kind = TaskKind::Review;
+            tasks::add(tx, &run, &t, Actor::Orchestrator)
+        })
+        .unwrap();
+    workers::set_wait(
+        store.conn(),
+        &worker,
+        "reviewers",
+        "slow code reviewers",
+        std::slice::from_ref(&review.task_id),
+        7 * 86400,
+    )
+    .unwrap();
+    pin_wait(&store, &worker, "reviewers", "2030-01-08T00:00:00Z");
+    for at in [
+        "2030-01-01T00:10:00Z",
+        "2030-01-01T00:20:00Z",
+        "2030-01-01T00:30:00Z",
+        "2030-01-01T00:40:00Z",
+        "2030-01-01T00:50:00Z",
+        "2030-01-01T01:00:00Z",
+    ] {
+        let c = pinned_check(&h, &run, at);
+        assert_eq!(c["verdict"], "progress", "{c}");
+        assert_eq!(
+            workers::get(store.conn(), &worker).unwrap().status,
+            "working"
+        );
+    }
+    let status = h
+        .horch(&["ledger", "status", "--run", &run.run_id])
+        .env("HORCH_NOW", "2030-01-01T01:00:00Z")
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&status.stdout).contains("slow code reviewers (1h0m ago"));
+    store
+        .conn()
+        .execute(
+            "UPDATE tasks SET status='done' WHERE task_id=?1",
+            [&review.task_id],
+        )
+        .unwrap();
+    for (at, want) in [
+        ("2030-01-01T01:10:00Z", "no_progress"),
+        ("2030-01-01T01:20:00Z", "no_progress"),
+        ("2030-01-01T01:30:00Z", "dead"),
+    ] {
+        assert_eq!(pinned_check(&h, &run, at)["verdict"], want);
+    }
+    assert_eq!(
+        workers::get(store.conn(), &worker).unwrap().status,
+        "incomplete"
+    );
+}
+#[test]
+fn g70_pinned_cli_question_reply_resets_stalls() {
+    use horch_core::taskledger::workers;
+    let (h, store, run, worker, _agent) = pinned_worker("g70-pinned-question");
+    fake(&h, &["workspace", "create", "--label", "question"]);
+    fake(
+        &h,
+        &[
+            "pane",
+            "test-state",
+            "w1:p1",
+            "--text",
+            "Ready",
+            "--status",
+            "idle",
+            "--agent",
+            "claude",
+        ],
+    );
+    let mb = h.state.join("herdr-orchestration-w1");
+    std::fs::create_dir_all(&mb).unwrap();
+    std::fs::write(mb.join("worker-1.id"), "w1:p1").unwrap();
+    let o = h
+        .horch(&["tell", "orchestrator", "QUESTION: choose?"])
+        .env("HORCH_ROLE", "worker-1")
+        .env("HORCH_NOW", "2030-01-01T00:00:00Z")
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    for at in [
+        "2030-01-01T00:10:00Z",
+        "2030-01-01T01:00:00Z",
+        "2030-01-07T00:00:00Z",
+    ] {
+        assert_eq!(pinned_check(&h, &run, at)["verdict"], "progress");
+    }
+    let id = open_id(&h.state);
+    let reply = h
+        .horch(&["tell", "worker-1", "--answers", &id, "Use A"])
+        .env("HORCH_NOW", "2030-01-07T00:01:00Z")
+        .output()
+        .unwrap();
+    assert!(
+        reply.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reply.stderr)
+    );
+    for (at, want) in [
+        ("2030-01-07T00:10:00Z", "no_progress"),
+        ("2030-01-07T00:20:00Z", "no_progress"),
+        ("2030-01-07T00:30:00Z", "dead"),
+    ] {
+        assert_eq!(pinned_check(&h, &run, at)["verdict"], want);
+    }
+    assert_eq!(
+        workers::get(store.conn(), &worker).unwrap().status,
+        "incomplete"
+    );
+}
+#[test]
+fn g70_pinned_cli_wait_expires_and_dead_agent_is_immediate() {
+    use horch_core::taskledger::workers;
+    let (h, store, run, worker, mut agent) = pinned_worker("g70-pinned-expiry");
+    workers::set_wait(store.conn(), &worker, "background", "build", &[], 86400).unwrap();
+    pin_wait(&store, &worker, "background", "2030-01-01T00:30:00Z");
+    assert_eq!(
+        pinned_check(&h, &run, "2030-01-01T00:10:00Z")["verdict"],
+        "progress"
+    );
+    assert_eq!(
+        pinned_check(&h, &run, "2030-01-01T00:40:00Z")["verdict"],
+        "no_progress"
+    );
+    workers::set_wait(
+        store.conn(),
+        &worker,
+        "background",
+        "another build",
+        &[],
+        86400,
+    )
+    .unwrap();
+    pin_wait(&store, &worker, "background", "2030-01-02T00:00:00Z");
+    agent.0.kill().unwrap();
+    agent.0.wait().unwrap();
+    assert_eq!(
+        pinned_check(&h, &run, "2030-01-01T00:50:00Z")["verdict"],
+        "dead"
+    );
+    assert_eq!(
+        workers::get(store.conn(), &worker).unwrap().status,
+        "incomplete"
+    );
+}
+
+#[test]
+fn g70_finish_cli_creates_reviewer_wait_and_background_progress_cli_sets_deadline() {
+    use horch_core::taskledger::{finish::codesweep::REVIEWERS, tasks, workers};
+    let (h, store, run, worker, _agent) = pinned_worker("g70-finish-cli");
+    let mut h = h.with_git();
+    let git = |args: &[&str]| {
+        let o = h.git_cmd(args).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+    git(&["checkout", "-b", "feature"]);
+    std::fs::write(
+        h.project.join("feature.rs"),
+        "pub fn answer() -> u8 { 42 }\n",
+    )
+    .unwrap();
+    git(&["add", "feature.rs"]);
+    git(&["commit", "--quiet", "--no-gpg-sign", "-m", "feature"]);
+    store
+        .conn()
+        .execute(
+            "UPDATE runs SET base_branch='main',finish_steps='[\"code-sweep\"]' WHERE run_id=?1",
+            [&run.run_id],
+        )
+        .unwrap();
+    store
+        .conn()
+        .execute(
+            "UPDATE tasks SET worktree_mode='shared' WHERE current_worker_id=?1",
+            [&worker],
+        )
+        .unwrap();
+    let sweep = h.root.join("code-sweep");
+    std::fs::create_dir_all(sweep.join("reviewers")).unwrap();
+    for (_, name, _) in REVIEWERS {
+        std::fs::write(
+            sweep.join("reviewers").join(format!("{name}.md")),
+            format!("Review {name}.\n"),
+        )
+        .unwrap();
+    }
+    h.set("HORCH_CODE_SWEEP_DIR", sweep.to_string_lossy());
+    let finish = h
+        .horch(&["ledger", "finish", "--json"])
+        .env("HORCH_WORKER_ID", &worker)
+        .env("HORCH_NOW", "2030-01-01T00:00:00Z")
+        .output()
+        .unwrap();
+    assert_eq!(
+        finish.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&finish.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&finish.stdout).unwrap();
+    assert_eq!(report["stopped_at"], "code-sweep", "{report}");
+    let reviews = report["queued_reviews"].as_array().unwrap();
+    assert!(reviews.len() >= 2);
+    let waits = workers::waiting(store.conn(), &worker).unwrap();
+    assert_eq!(waits.len(), 1);
+    assert_eq!(waits[0].kind, "reviewers");
+    assert_eq!(waits[0].task_ids.len(), reviews.len());
+    assert_eq!(waits[0].deadline, "2030-01-08T00:00:00Z");
+    for at in [
+        "2030-01-01T00:10:00Z",
+        "2030-01-01T00:20:00Z",
+        "2030-01-01T00:30:00Z",
+        "2030-01-01T00:40:00Z",
+        "2030-01-01T00:50:00Z",
+        "2030-01-01T01:00:00Z",
+    ] {
+        assert_eq!(pinned_check(&h, &run, at)["verdict"], "progress");
+    }
+    for id in reviews {
+        let review = tasks::get(store.conn(), id.as_str().unwrap()).unwrap();
+        let created = h.run(&[
+            "ledger",
+            "worker",
+            "new",
+            "--persona",
+            review.claimable_by.as_deref().unwrap(),
+        ]);
+        assert!(created.status.success());
+        let reviewer = String::from_utf8_lossy(&created.stdout).trim().to_string();
+        let claim = h
+            .horch(&["ledger", "claim"])
+            .env("HORCH_WORKER_ID", &reviewer)
+            .output()
+            .unwrap();
+        assert!(claim.status.success());
+        std::fs::write(
+            review.spec_ref.as_deref().unwrap(),
+            "## Critical\n- none\n## Important\n- none\n## Minor\n- none\n",
+        )
+        .unwrap();
+        let done = h
+            .horch(&["ledger", "done", "review complete"])
+            .env("HORCH_WORKER_ID", &reviewer)
+            .env("HORCH_NOW", "2030-01-01T01:01:00Z")
+            .output()
+            .unwrap();
+        assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+    }
+    let waits = workers::waiting(store.conn(), &worker).unwrap();
+    assert_eq!(waits.len(), 1, "{waits:?}");
+    assert_eq!(waits[0].kind, "reviewers");
+    assert!(waits[0].task_ids.is_empty(), "{waits:?}");
+    assert_eq!(waits[0].deadline, "2030-01-08T00:00:00Z");
+    for at in [
+        "2030-01-01T01:10:00Z",
+        "2030-01-01T01:20:00Z",
+        "2030-01-01T01:30:00Z",
+        "2030-01-07T23:50:00Z",
+    ] {
+        assert_eq!(pinned_check(&h, &run, at)["verdict"], "progress");
+    }
+    for (at, want) in [
+        ("2030-01-08T00:10:00Z", "no_progress"),
+        ("2030-01-08T00:20:00Z", "no_progress"),
+        ("2030-01-08T00:30:00Z", "dead"),
+    ] {
+        assert_eq!(pinned_check(&h, &run, at)["verdict"], want);
+    }
+    assert_eq!(
+        workers::get(store.conn(), &worker).unwrap().status,
+        "incomplete"
+    );
+
+    let (h, store, run, worker, _agent) = pinned_worker("g70-progress-cli");
+    let progress = h
+        .horch(&["ledger", "progress", "waiting: background command"])
+        .env("HORCH_WORKER_ID", &worker)
+        .env("HORCH_NOW", "2030-01-01T00:00:00Z")
+        .output()
+        .unwrap();
+    assert!(progress.status.success());
+    let waits = workers::waiting(store.conn(), &worker).unwrap();
+    assert_eq!(waits[0].reason, "background command");
+    assert_eq!(waits[0].deadline, "2030-01-02T00:00:00Z");
+    assert_eq!(
+        pinned_check(&h, &run, "2030-01-01T23:59:59Z")["verdict"],
+        "progress"
+    );
+    assert_eq!(
+        pinned_check(&h, &run, "2030-01-02T00:00:01Z")["verdict"],
+        "no_progress"
+    );
+}
+
+#[test]
+fn a_pass_with_an_unknown_orchestrator_ends_within_the_push_budget() {
+    let (mut h, _store, run, _worker, _agent) = pinned_worker("t177-unknown-orchestrator");
+    h.set("HORCH_NO_WAKE", "0");
+    h.set("HORCH_FAULT", "done-push-budget-ms:2000");
+    fake(&h, &["workspace", "create", "--label", "orchestrator"]);
+    fake(
+        &h,
+        &[
+            "pane",
+            "test-state",
+            "w1:p1",
+            "--status",
+            "unknown",
+            "--agent",
+            "claude",
+        ],
+    );
+    let mb = h.state.join("herdr-orchestration-w1");
+    std::fs::create_dir_all(&mb).unwrap();
+    std::fs::write(mb.join("orchestrator.id"), "w1:p1").unwrap();
+    assert!(h.run(&["--version"]).status.success());
+
+    let began = std::time::Instant::now();
+    let c = pinned_check(&h, &run, "2030-01-01T00:10:00Z");
+    let took = began.elapsed();
+
+    assert_eq!(c["verdict"], "no_progress", "{c}");
+    assert!(
+        took >= Duration::from_secs(2),
+        "the pass took {took:?}, so it did not wait out the budget"
+    );
+    assert!(
+        took < Duration::from_secs(20),
+        "the pass took {took:?}, so the budget did not end it"
+    );
+    let pending = Mail::under(&h.state, "w1").pending().unwrap();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert!(
+        pending[0].text.contains("worker-1 on") && pending[0].text.contains("shows no progress"),
+        "{pending:?}"
+    );
+    assert!(h.run(&["inbox"]).status.success());
+}

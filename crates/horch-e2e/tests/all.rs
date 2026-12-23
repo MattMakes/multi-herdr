@@ -20,8 +20,6 @@ mod fakes;
 mod fleet18_brief_worktree;
 #[path = "fleet18_delivery_probe.rs"]
 mod fleet18_delivery_probe;
-#[path = "fleet18_messaging.rs"]
-mod fleet18_messaging;
 #[path = "fleet18_observability.rs"]
 mod fleet18_observability;
 #[path = "fleet_start.rs"]
@@ -44,6 +42,10 @@ mod i308_triage;
 mod lifecycle;
 #[path = "mail.rs"]
 mod mail;
+#[path = "mail_courier.rs"]
+mod mail_courier;
+#[path = "mail_questions.rs"]
+mod mail_questions;
 #[path = "marketplace.rs"]
 mod marketplace;
 #[path = "messaging.rs"]
@@ -112,6 +114,8 @@ mod tell_grace;
 mod update;
 #[path = "watchdog_liveness.rs"]
 mod watchdog_liveness;
+#[path = "watchdog_waits.rs"]
+mod watchdog_waits;
 #[path = "workflow_e2e.rs"]
 mod workflow_e2e;
 #[path = "worktree.rs"]
