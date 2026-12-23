@@ -183,7 +183,7 @@ user-visible behavior changed.
 | location | what | test |
 |---|---|---|
 | `crates/horch-core/tests/oracles/launch/` | 1 launch argv/env/settings file per A0 teammate | `crates/horch-core/tests/baseline_oracles.rs` |
-| `crates/horch-core/tests/oracles/skills/` | skill briefings per teammate and phase | `baseline_oracles.rs`, `skills_catalog.rs` |
+| `crates/horch-core/tests/oracles/skills/` | skill briefings per teammate and phase | `baseline_oracles.rs`, `skills_catalog/activation.rs` |
 | `crates/horch-core/tests/oracles/routing/` | routing decisions per quota fixture | `baseline_oracles.rs` |
 | `crates/horch-core/tests/oracles/ledgers/` | ledger reads | `baseline_oracles.rs` |
 | `crates/horch/tests/oracles/` | `horch skills` and `horch sessions` output | `crates/horch/tests/baseline_cli.rs` |
@@ -214,11 +214,8 @@ The rules:
   `cargo test` takes only 1 name filter.
 - After you bless, run `git status` and `git diff --stat`. Only the files your
   plan names may change. Put the diff summary in your report.
-- A new teammate gets no oracle file. Add its name to `SKIP_NEW_TEAMMATES` in
-  `crates/horch-core/tests/baseline_oracles.rs` and in
-  `crates/horch-core/tests/skills_catalog.rs` (alphabetical, 1 name per
-  line). A new launch oracle file makes `arc_01_baseline_oracles_present`
-  fail, because it counts exactly 33.
+- A new teammate gets no oracle file. A new launch oracle file makes
+  `arc_01_baseline_oracles_present` fail, because it counts exactly 33.
 - The briefing goldens (`worker-*.txt`, `fleet-orchestrator.txt`,
   `orchestration-*.txt` in `crates/horch-core/tests/golden/`) hold the text
   of today. When you change a line in `teammates/_base/`, bless the matching
