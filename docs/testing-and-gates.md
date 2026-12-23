@@ -12,6 +12,10 @@ HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate
 `just gate` runs `scripts/phase-gate.sh` (16 steps). It stops at the first failure and
 prints `GATE GREEN` at the end. On a full machine it takes about 4 minutes.
 
+The first line is a warning when the local `rustc` is not the version in
+`rust-toolchain.toml`. CI uses that version, so a clippy result can differ. A
+`rustc` from Homebrew ignores the file. The gate goes on.
+
 Warning: never run the gate or a test under `git rebase -x`, or from a git
 hook. Rebase first, then run the gate as its own command. On 2026-10-03 a gate
 run under `git rebase -x` inherited `GIT_DIR`, and test fixtures that ran
@@ -66,6 +70,23 @@ To run every suite in CI, start the `ci` workflow by hand.
 
 CI runs the script as 3 parallel jobs: `scripts/script-tests.sh skill-intake`,
 `app-recreate` and `other`. With no argument the script runs all 3 parts.
+
+## Dependency scan in CI
+
+The CI job `deny` runs `cargo deny check advisories sources` with the rules in
+`deny.toml`. It fails when a crate in `Cargo.lock` has a RustSec advisory, or
+comes from a source other than crates.io. The gate does not run it.
+
+Update the crate with `cargo update -p <crate>`. When no fixed version exists,
+add 1 `ignore` entry with its reason to `deny.toml`. A new advisory can turn
+the job red with no change in the repository, and no release starts while CI on
+`main` is red ([ADR 0254](adr/0254-a-release-starts-only-after-ci-passes-on-the-tip-of-main.md)).
+
+## Rust version
+
+`rust-toolchain.toml` names the Rust version, and each `toolchain:` line in
+`.github/workflows/` repeats it. A step of the CI job `scripts` fails when they
+differ. Dependabot changes only the file: change the workflows on its branch.
 
 ## Optimisation level in CI
 

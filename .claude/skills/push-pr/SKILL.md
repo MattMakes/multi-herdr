@@ -1,12 +1,12 @@
 ---
 name: push-pr
-description: Use when the operator types /push-pr, or asks to push the current work, open a PR, or "ship this". Commits, pushes and opens a pull request against main with a description that is kept up to date as checks run. A user-visible change gets a `changelog.d/` fragment, and merging it then publishes a release automatically; a change without one ships quietly. To follow or check a published release, use /release.
+description: Use when the operator types /push-pr, or asks to push the current work, open a PR, or "ship this". Commits, pushes and opens a pull request against main with a description that is kept up to date as checks run. A user-visible change gets a `changelog.d/` fragment, and merging it then publishes a release automatically once CI passes on main; a change without one ships quietly. To follow or check a published release, use /release.
 ---
 
 # /push-pr - a PR; merging it releases when it has a changelog fragment
 
 Releases are automatic. When a merge to `main` leaves fragment files in
-`changelog.d/`, the `auto-release` workflow bumps the
+`changelog.d/`, the `auto-release` workflow waits until CI passes on `main`. It then bumps the
 version, tags it and publishes a release, and every `horch` shows an update
 notice. A merge without a fragment (docs, CI, internal tooling) lands
 quietly and ships with the next release. So the fragment in step 3 is
@@ -101,5 +101,5 @@ End the body with the PR attribution line your session requires.
 
 Give the operator the PR URL, the CI result, and one line on what merging
 does: run `ls changelog.d` and look for a file other than `README.md`. Say
-"Merging publishes vX.Y.Z (patch|minor)" when the branch adds or keeps a
+"Merging publishes vX.Y.Z (patch|minor) after CI passes on main" when the branch adds or keeps a
 fragment, or "Not a release: users get it with the next release" when there is none.

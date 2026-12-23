@@ -306,6 +306,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0179](0179-materials-capture-reaches-the-network-only-when-the-operator-allows-it.md) Materials capture reaches the network only when the operator allows it
 - [0180](0180-progression-scripts-measure-the-game-by-its-own-code-and-players.md) Progression scripts measure the game by its own code and players
 - [0181](0181-releases-build-from-the-tip-of-main-and-lint-the-release-profile.md) Releases build from the tip of main and lint the release profile
+- [0254](0254-a-release-starts-only-after-ci-passes-on-the-tip-of-main.md) A release starts only after CI passes on the tip of main
 - [0182](0182-remove-zsh-fleet-function-edits-the-startup-file-only-when-safe.md) remove-zsh-fleet-function edits the startup file only when safe
 - [0183](0183-repository-scripts-pin-the-environment-that-git-and-horch-read.md) Repository scripts pin the environment that git and horch read
 - [0239](0239-release-notes-use-changelog-fragments-joined-at-release.md) Release notes use changelog fragments that are joined at release
