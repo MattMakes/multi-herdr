@@ -778,20 +778,6 @@ pub fn start_courier(ctx: &crate::runtime::RuntimeContext, workspace: &str) -> R
     Ok(())
 }
 
-pub fn queue_notice(
-    ctx: &crate::runtime::RuntimeContext,
-    workspace: &str,
-    role: &str,
-    line: &str,
-) -> Result<Id> {
-    let mail = Mail::for_role(&ctx.paths.state_root, workspace, role);
-    let id = mail.enqueue("horch", line)?;
-    if let Err(error) = start_courier(ctx, workspace) {
-        eprintln!("horch: {error:#}; the notice stays queued");
-    }
-    Ok(id)
-}
-
 const REDELIVERY_GAPS: [u64; 6] = [30, 60, 120, 240, 300, 300];
 
 pub fn redelivery_offset(attempt: usize) -> Option<Duration> {
@@ -1055,29 +1041,6 @@ mod tests {
         assert_eq!(worker.ack_all().unwrap(), 2);
         assert!(worker.pending().unwrap().is_empty());
         assert_eq!(orchestrator.pending().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn queue_notice_leaves_pending_mail_when_no_courier_can_start() {
-        use crate::runtime::{MapEnv, RuntimeContext};
-        let root = tempfile::tempdir().unwrap();
-        let ctx = RuntimeContext::from_env(
-            &MapEnv::new("/").with("HORCH_STATE_DIR", root.path().to_str().unwrap()),
-        )
-        .unwrap();
-        assert!(ctx.bins.current_exe.is_none());
-
-        queue_notice(&ctx, "w1", "orchestrator", "[horch] BLOCKED: x").unwrap();
-        queue_notice(&ctx, "w1", "opus-1", "[horch] NOTE: y").unwrap();
-
-        let orchestrator = Mail::under(root.path(), "w1").pending().unwrap();
-        assert_eq!(orchestrator.len(), 1);
-        assert_eq!(orchestrator[0].text, "[horch] NOTE: x");
-        assert_eq!(orchestrator[0].from, "horch");
-        let worker = Mail::to_role(root.path(), "w1", "opus-1")
-            .pending()
-            .unwrap();
-        assert_eq!(worker[0].text, "[horch] NOTE: y");
     }
 
     #[cfg(unix)]
