@@ -1,7 +1,8 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
-use horch_core::messaging::{channel, delivery, mail::Mail};
+use horch_core::messaging::mail::{self, Mail};
+use horch_core::messaging::{channel, delivery};
 use horch_core::runtime::RuntimeContext;
 use horch_core::workspace::{model::Direction, paneshell::PaneShell, PaneHost};
 
@@ -89,7 +90,7 @@ pub fn fleet(ctx: &RuntimeContext, workspace: &str, pane: &str) {
 fn fleet_check(ctx: &RuntimeContext, workspace: &str, pane: &str) -> Result<&'static str> {
     let mail = Mail::under(&ctx.paths.state_root, workspace);
     let id = mail.enqueue("horch", PROBE)?;
-    if let Err(error) = super::mail::start_courier(ctx, workspace) {
+    if let Err(error) = mail::start_courier(ctx, workspace) {
         eprintln!("warning: delivery-probe courier could not start: {error:#}");
     }
     let deadline = Instant::now() + budget(ctx);

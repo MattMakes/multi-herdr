@@ -164,6 +164,7 @@ impl Bins {
 pub struct Settings {
     pub now: Option<DateTime<Utc>>,
     pub test_mail_clock_file: Option<PathBuf>,
+    pub test_channel_send_timeout: Option<Duration>,
     pub now_unparsable: Option<String>,
     pub tiling: TilingMode,
     pub balance_override: Option<String>,
@@ -213,6 +214,7 @@ impl Settings {
             now_unparsable: raw_now.filter(|_| now.is_none()),
             now,
             test_mail_clock_file: nonempty_path(env, "HORCH_TEST_MAIL_CLOCK_FILE"),
+            test_channel_send_timeout: millis("HORCH_TEST_CHANNEL_SEND_TIMEOUT_MS"),
             tiling: tiling(env.var("HORCH_TILE").as_deref()),
             balance_override: env.var("HORCH_BALANCE"),
             quota_file: nonempty_path(env, "HORCH_QUOTA_FILE"),
@@ -539,6 +541,7 @@ mod tests {
             .with("HORCH_PROBE_TIMEOUT_MS", "250")
             .with("HORCH_LOCAL_PROBE_TIMEOUT_MS", "120000")
             .with("HORCH_TELL_GRACE_MS", "0")
+            .with("HORCH_TEST_CHANNEL_SEND_TIMEOUT_MS", "100")
             .with("HORCH_SPAWN_WAIT_MS", "1500")
             .with("HORCH_FAULT", "after-append,abort-after-append")
             .with("OPENCODE_CONFIG_CONTENT", "{}")
@@ -621,6 +624,10 @@ mod tests {
         assert_eq!(s.probe_timeout, Some(Duration::from_millis(250)));
         assert_eq!(s.local_probe_timeout, Some(Duration::from_secs(120)));
         assert_eq!(s.tell_grace, Some(Duration::ZERO));
+        assert_eq!(
+            s.test_channel_send_timeout,
+            Some(Duration::from_millis(100))
+        );
         assert_eq!(s.spawn_wait, Some(Duration::from_millis(1500)));
         assert!(s.faults.has("after-append") && s.faults.has("abort-after-append"));
     }

@@ -10,14 +10,11 @@ use horch_core::messaging::mail::{
     digest_line, is_note, redelivery_due, Id, Mail, Message, DIGEST_FIRST, DIGEST_GAP,
 };
 use horch_core::messaging::mailbox::Mailbox;
+use horch_core::messaging::post::check_login;
 use horch_core::runtime::RuntimeContext;
 use horch_core::workspace::PaneHost;
 
 const POLL: Duration = Duration::from_secs(5);
-
-pub fn start_courier(ctx: &RuntimeContext, workspace: &str) -> Result<()> {
-    horch_core::messaging::mail::start_courier(ctx, workspace)
-}
 
 enum Step {
     Stop,
@@ -414,25 +411,6 @@ fn mail_now(ctx: &RuntimeContext) -> SystemTime {
     horch_core::clock::now().into()
 }
 
-pub(super) fn check_login(herdr: &PaneHost, mailbox: &Mailbox, mail: &Mail) -> Result<bool> {
-    let herdr = herdr.clone().with_timeout(Duration::from_secs(5));
-    if let Some(pane) = mailbox.pane_for("orchestrator") {
-        if let Ok(screen) = herdr.pane_read(&pane, "recent-unwrapped") {
-            let required = horch_core::messaging::mail::needs_login(&screen);
-            if mail.set_login_required(required)? {
-                if let Err(error) = herdr.notification_show(
-                    "Orchestrator needs /login",
-                    "The orchestrator needs /login in its Claude Code pane. Mail remains queued.",
-                ) {
-                    eprintln!("horch: login notification failed: {error:#}");
-                }
-            }
-            return Ok(required);
-        }
-    }
-    Ok(mail.login_required())
-}
-
 #[cfg(all(test, unix))]
 pub(super) mod testkit {
     use std::path::{Path, PathBuf};
@@ -484,7 +462,7 @@ pub(super) mod testkit {
 mod tests {
     use std::time::{Duration, SystemTime};
 
-    use horch_core::messaging::mail::Mail;
+    use horch_core::messaging::mail::{start_courier, Mail};
 
     use super::first_attempt_after;
 
@@ -493,13 +471,13 @@ mod tests {
         use horch_core::runtime::{MapEnv, RuntimeContext};
         let gone =
             RuntimeContext::from_env(&MapEnv::new("/").with_exe("/nonexistent/horch")).unwrap();
-        let err = super::start_courier(&gone, "w1").unwrap_err();
+        let err = start_courier(&gone, "w1").unwrap_err();
         assert!(
             format!("{err:#}").contains("starting the mail courier"),
             "{err:#}"
         );
         let unknown = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
-        assert!(super::start_courier(&unknown, "w1").is_err());
+        assert!(start_courier(&unknown, "w1").is_err());
     }
 
     #[cfg(unix)]
@@ -514,8 +492,8 @@ mod tests {
                 .with_exe(courier_that_ends_at_once(tmp.path())),
         )
         .unwrap();
-        super::start_courier(&ctx, "w1").unwrap();
-        super::start_courier(&ctx, "w1").unwrap();
+        start_courier(&ctx, "w1").unwrap();
+        start_courier(&ctx, "w1").unwrap();
         assert_couriers_are_reaped(tmp.path(), 2);
     }
 

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use horch_core::execution::lifecycle::ReportStatus;
 use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mail::{self, Kept, Mail};
+use horch_core::messaging::post::{self, CourierFailure, EventBy, Line};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::catch_up;
 use horch_core::taskledger::model::{Actor, EventKind};
@@ -127,7 +128,7 @@ impl<'a> Sender<'a> {
         let started = runs::get(self.store.conn(), run_id).and_then(|run| {
             let wakes_off = self.ctx.settings.wakes_off;
             let workspace = run.workspace_id.filter(|_| !wakes_off);
-            workspace.map_or(Ok(()), |ws| super::mail::start_courier(self.ctx, &ws))
+            workspace.map_or(Ok(()), |ws| mail::start_courier(self.ctx, &ws))
         });
         if let Err(e) = started {
             eprintln!("horch ledger: another drain runs, and the courier did not start: {e:#}");
@@ -245,11 +246,19 @@ fn publish(
     push: Push,
 ) -> anyhow::Result<ReportStatus> {
     let ctx = ctx.in_workspace(Some(WorkspaceId::new(workspace)?));
+    let line = from_horch(orchestrator::ROLE, line);
     match push {
-        Push::Now => {
-            super::messaging::tell_as(&ctx, Some("horch".into()), orchestrator::ROLE, line)
-        }
-        Push::ByCourier => super::messaging::queue_for_orchestrator(&ctx, line),
+        Push::Now => post::send(&ctx, &line),
+        Push::ByCourier => post::queue(&ctx, &line, CourierFailure::KeepMail)?.leave_to_courier(),
+    }
+}
+
+fn from_horch<'a>(to: &'a str, text: &'a str) -> Line<'a> {
+    Line {
+        from: post::Sender::Horch,
+        to,
+        text,
+        event: EventBy::Post,
     }
 }
 
@@ -336,7 +345,7 @@ pub fn nudge_idle(ctx: &RuntimeContext, run: &Run, role: &str) {
 }
 
 fn tell_author(ctx: &RuntimeContext, role: &str, line: &str) -> anyhow::Result<()> {
-    match super::messaging::tell_as(ctx, Some("horch".into()), role, line)? {
+    match post::send(ctx, &from_horch(role, line))? {
         ReportStatus::Delivered => Ok(()),
         ReportStatus::Queued(cause) => Err(anyhow::anyhow!(
             "{cause}; the courier types it when the pane is idle"

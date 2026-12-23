@@ -6,6 +6,7 @@ use clap::{Args, Subcommand};
 use horch_core::digest;
 use horch_core::execution::lifecycle::ReportStatus;
 use horch_core::fsx;
+use horch_core::messaging::post::{self, EventBy, Line, Sender};
 use horch_core::review::resolve::{resolve_slug, resolve_target};
 use horch_core::review::{ReviewDecision, ReviewTarget};
 use horch_core::runtime::RuntimeContext;
@@ -15,8 +16,6 @@ use horch_core::taskledger::model::{Actor, EventKind, RunFileKind, RunStatus};
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::{self, util};
 use rusqlite::Connection;
-
-use super::messaging;
 
 mod answer;
 mod assets;
@@ -178,20 +177,10 @@ fn outlets(ctx: &RuntimeContext, doc: &server::Doc) -> server::Outlets {
     let (root, slug) = (doc.root.clone(), doc.slug.clone());
     server::Outlets {
         question: Box::new(move |line: &str| {
-            sent(messaging::tell_as(
-                &question,
-                operator(),
-                "orchestrator",
-                line,
-            ))
+            sent(post::send(&question, &from_operator(line, EventBy::Post)))
         }),
         verdict: Box::new(move |line: &str| {
-            sent(messaging::tell_recorded(
-                &verdict,
-                operator(),
-                "orchestrator",
-                line,
-            ))
+            sent(post::send(&verdict, &from_operator(line, EventBy::Caller)))
         }),
         record_verdict: Box::new(move |notes: &Path, line: &str| {
             warn_unrecorded(record_verdict(&ledger, &root, &slug, notes, line));
@@ -285,8 +274,13 @@ fn notice(target: ReviewTarget, round: u32, decision: ReviewDecision, path: &str
     format!("[{OPERATOR}] NOTE: Review {target} round {round} is {decision}: {path}")
 }
 
-fn operator() -> Option<String> {
-    Some(OPERATOR.into())
+fn from_operator(text: &str, event: EventBy) -> Line<'_> {
+    Line {
+        from: Sender::Role(OPERATOR),
+        to: "orchestrator",
+        text,
+        event,
+    }
 }
 
 fn sent(told: Result<ReportStatus>) -> bool {

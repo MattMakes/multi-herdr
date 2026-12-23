@@ -94,7 +94,6 @@ fn ambient_reads(crate_name: &str) -> Vec<AmbientRead> {
 const CLI_TEST_HOOKS: &[(&str, &str)] = &[
     ("cmd/mail.rs", "\"HORCH_TEST_MAIL_REDELIVERY_MS\""),
     ("cmd/mail.rs", "std::env::var(name)"),
-    ("cmd/messaging.rs", "\"HORCH_TEST_CHANNEL_SEND_TIMEOUT_MS\""),
     ("cmd/messaging.rs", "\"HORCH_TEST_PANE_LIST_MS\""),
 ];
 

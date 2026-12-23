@@ -8,6 +8,7 @@ How the orchestrator and the workers talk: the worker brief, the mailbox, durabl
 
 - `brief.rs`: the worker brief
 - `mailbox.rs`, `mail.rs`: the mailbox and durable mail
+- `post.rs`: the send path. `send`, `answer` and `queue` are the only entries. They hold the `[role]` tag, the durable queue, the relay before the pane, the push budget, the start of the courier and the `events` row
 - `delivery.rs`, `message.rs`, `report.rs`: message forms and delivery
 - `channel.rs`: the channel relay
 - `broker.rs`: the git broker socket, for each ledger git write in a pane with a git broker: worktree, commit, land, group close and clean copy
@@ -23,7 +24,7 @@ How the orchestrator and the workers talk: the worker brief, the mailbox, durabl
 - Courier redelivery is bounded and never floods the orchestrator ([ADR 0143](../../../../docs/adr/0143-courier-redelivery-is-bounded-and-never-floods-the-orchestrator.md))
 - Orchestrator mail goes through the channel relay while the relay is live ([ADR 0133](../../../../docs/adr/0133-orchestrator-mail-goes-through-the-channel-relay-while-it-is-live.md))
 - Relay channel socket I/O is bounded by 1 deadline per request ([ADR 0058](../../../../docs/adr/0058-relay-channel-socket-io-is-bounded-by-one-deadline.md))
-- Every message of an active run writes 1 `events` row. A caller that already wrote its own row sends with `messaging::tell_recorded`, not `tell_as`
+- Every message of an active run writes 1 `events` row. A caller that already wrote its own row sends a `post::Line` with `event: EventBy::Caller`
 - Messaging state lives in private per-workspace dirs under the state root ([ADR 0057](../../../../docs/adr/0057-messaging-state-lives-in-private-per-workspace-dirs.md))
 - A Unix socket path stays under the macOS limit of 104 bytes ([ADR 0013](../../../../docs/adr/0013-unix-socket-paths-stay-under-the-macos-104-byte-limit.md))
 - `codex queue`, which delivers a message to a Codex worker, runs without `ANTHROPIC_API_KEY`: `channel.rs` calls `runtime::process::scrub_child_env` (`mut_09_codex_queue_removes_the_anthropic_key`)
@@ -33,7 +34,7 @@ How the orchestrator and the workers talk: the worker brief, the mailbox, durabl
 
 ## Verification
 
-- `cargo test -p horch-core --test all messaging::`
+- `cargo test -p horch-core --lib messaging::` and `cargo test -p horch-core --test all messaging::`
 - After `cargo build --workspace --bins`: `cargo test -p horch-e2e --test all -- messaging:: mail:: channel:: relay_first_delivery:: tell_grace::`
 - With a herdr server: `horch smoke messaging`
 

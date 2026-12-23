@@ -3,6 +3,7 @@ use std::process::{Command, ExitCode, Stdio};
 
 use anyhow::{bail, Context, Result};
 use horch_core::messaging::mailbox::Mailbox;
+use horch_core::messaging::post::{self, EventBy, Line, Sender};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::finish::{self, check, detach, prnote};
 use horch_core::taskledger::model::StopRequester;
@@ -23,8 +24,6 @@ pub struct How {
     pub wait: bool,
     pub run_steps: bool,
 }
-
-const HORCH: &str = "horch";
 
 pub fn finish_cmd(ctx: &RuntimeContext, store: &mut Store, how: How) -> Result<ExitCode> {
     let wid = worker_id(ctx)?;
@@ -196,7 +195,13 @@ fn detached_run(
     };
     detach::clear(run);
     workers::clear_wait(store.conn(), wid, detach::FINISH_WAIT)?;
-    super::messaging::tell_as(ctx, Some(HORCH.into()), &role, &text).map(|_| ExitCode::SUCCESS)
+    let line = Line {
+        from: Sender::Horch,
+        to: &role,
+        text: &text,
+        event: EventBy::Post,
+    };
+    post::send(ctx, &line).map(|_| ExitCode::SUCCESS)
 }
 
 fn result_note(report: &finish::FinishReport) -> String {
