@@ -8,6 +8,7 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 
 - `store.rs`, `schema.rs`, `model.rs`, `sql_words.rs`: the database, its schema and the status enums
 - `runs.rs`, `tasks.rs`, `workers.rs`, `status.rs`, `stop.rs`, `outbox.rs`: the ledger operations
+- `tasks.rs`: the task row, its reads, `add` and the skill steps. `tasks/board.rs`: which queued task can start and what the others wait for. `tasks/claim.rs`: claims, reservations and handoffs. `tasks/change.rs`: fallback, cancel, set-check, refresh, hold and requeue. `tasks/plan.rs`: how many workers to spawn for each persona. The 4 modules are private: callers use the `tasks::` paths
 - `watchdog.rs`, `supervisor.rs`, `orchestrator.rs`, `orchestrator_heartbeat.rs`, `timer.rs`: liveness and wakes
 - `presence.rs`: whether the orchestrator of a run is live, gone or unknown. `catch_up.rs`: the digest of what a new orchestrator missed
 - `idle_nudge.rs`: the 1 line the watchdog types into a worker pane that stays idle for 600 s

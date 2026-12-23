@@ -1,0 +1,227 @@
+use super::*;
+use crate::taskledger::model::{StepName, StepStatus};
+use crate::taskledger::runs::Run;
+use crate::taskledger::tasks::tests::{claim_id, hire, queue, store_with_run};
+use crate::taskledger::tasks::{files, resolve};
+use crate::taskledger::Store;
+
+fn running_task(store: &mut Store, run: &Run) -> (Task, String) {
+    queue(store, run, "a", "dev", |n| {
+        n.land_check = Some("just old".into())
+    });
+    let w = hire(store, run, "dev");
+    claim_id(store, &w).expect("the worker claims T-1");
+    (resolve(store.conn(), &run.run_id, "T-1").unwrap(), w)
+}
+
+fn step_row(store: &Store, task: &Task, w: &str, seq: i64, name: StepName, s: StepStatus) {
+    store
+        .conn()
+        .execute(
+            "INSERT INTO task_steps (task_id, worker_id, seq, name, status, judged_rev)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'tree-1')",
+            params![task.task_id, w, seq, name.as_str(), s.as_str()],
+        )
+        .unwrap();
+}
+
+fn steps(store: &Store, task: &Task) -> Vec<(String, String, Option<String>)> {
+    let mut stmt = store
+        .conn()
+        .prepare("SELECT name, status, judged_rev FROM task_steps WHERE task_id = ?1 ORDER BY seq")
+        .unwrap();
+    let rows = stmt
+        .query_map([&task.task_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    rows
+}
+
+fn last_note(store: &Store, task: &Task) -> (String, String) {
+    store
+        .conn()
+        .query_row(
+            "SELECT actor, text FROM events WHERE task_id = ?1 AND kind = ?2
+             ORDER BY rowid DESC LIMIT 1",
+            params![task.task_id, EventKind::Note.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+}
+
+fn pending(name: &str) -> (String, String, Option<String>) {
+    (name.into(), StepStatus::Pending.as_str().into(), None)
+}
+
+#[test]
+fn fu_a11_set_check_replaces_the_check_resets_the_check_steps_and_records_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let (task, w) = running_task(&mut store, &run);
+    step_row(&store, &task, &w, 1, StepName::Check, StepStatus::Passed);
+    step_row(
+        &store,
+        &task,
+        &w,
+        2,
+        StepName::CommentSweep,
+        StepStatus::Passed,
+    );
+    step_row(&store, &task, &w, 3, StepName::Recheck, StepStatus::Failed);
+    let t = store
+        .immediate(|tx| {
+            set_check(
+                tx,
+                &task,
+                Some("just new"),
+                "the old check names a gone test",
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        (t.land_check.as_deref(), t.check_none),
+        (Some("just new"), false)
+    );
+    let passed = (
+        "comment-sweep".into(),
+        "passed".into(),
+        Some("tree-1".into()),
+    );
+    assert_eq!(
+        steps(&store, &task),
+        vec![pending("check"), passed, pending("recheck")]
+    );
+    let (actor, text) = last_note(&store, &task);
+    assert_eq!(actor, Actor::Orchestrator.as_str());
+    for part in [
+        "`just old`",
+        "`just new`",
+        "the old check names a gone test",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+    let t = store
+        .immediate(|tx| set_check(tx, &t, None, "a report"))
+        .unwrap();
+    assert_eq!((t.land_check, t.check_none), (None, true));
+    assert!(
+        last_note(&store, &task).1.contains("to none"),
+        "{:?}",
+        last_note(&store, &task)
+    );
+}
+
+fn refusal(store: &mut Store, task: &Task) -> String {
+    let e = store
+        .immediate(|tx| set_check(tx, task, Some("true"), "why"))
+        .unwrap_err();
+    format!("{e:#}")
+}
+
+#[test]
+fn fu_a12_set_check_refuses_a_running_or_landed_step_and_a_closed_task() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let (task, w) = running_task(&mut store, &run);
+    step_row(&store, &task, &w, 1, StepName::Check, StepStatus::Running);
+    let e = refusal(&mut store, &task);
+    assert!(
+        e.contains("check step is running") && e.contains("finish"),
+        "{e}"
+    );
+    store.conn().execute("DELETE FROM task_steps", []).unwrap();
+    step_row(&store, &task, &w, 1, StepName::Land, StepStatus::Passed);
+    let e = refusal(&mut store, &task);
+    assert!(e.contains("already landed"), "{e}");
+    let t = store.immediate(|tx| cancel(tx, &task, "gone")).unwrap();
+    let e = refusal(&mut store, &t);
+    assert!(e.contains("is cancelled") && e.contains("requeue"), "{e}");
+    assert_eq!(
+        get(store.conn(), &t.task_id).unwrap().land_check.as_deref(),
+        Some("just old")
+    );
+}
+
+const OLD_TICKET: &str = "# 01: A\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `dev`\n**Kind:** feature\n**Check:** `just old`\n**Own:** `src/a.rs`\n";
+
+const NEW_TICKET: &str = "# 01: Renamed\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `opus`, fallback `dev` · **Parallel:** no\n**Kind:** report\n**Review:** full\n**Check:** none\n**Skills:** `tdd`\n**Own:** `src/b.rs`\n**Do not touch:** `src/c.rs`\n";
+
+fn ticketed(store: &mut Store, run: &Run, dir: &std::path::Path) -> Task {
+    std::fs::create_dir_all(dir.join("tickets")).unwrap();
+    std::fs::write(dir.join("tickets/a.md"), OLD_TICKET).unwrap();
+    queue(store, run, "a", "dev", |n| {
+        n.ticket_snapshot = Some(OLD_TICKET.into());
+        n.land_check = Some("just old".into());
+        n.own = vec!["src/a.rs".into()];
+    })
+}
+
+fn do_refresh(store: &mut Store, task: &Task) -> Result<Task> {
+    let catalog = SkillCatalog::bundled().unwrap();
+    store.immediate(|tx| refresh(tx, task, &catalog))
+}
+
+fn assert_new_ticket_fields(store: &Store, t: &Task) {
+    assert_eq!(t.title, "Renamed");
+    assert_eq!(t.primary_persona.as_deref(), Some("opus"));
+    assert_eq!(t.fallback_persona.as_deref(), Some("dev"));
+    assert_eq!(t.claimable_by.as_deref(), Some("opus"));
+    assert!(!t.parallel);
+    assert_eq!(t.work_kind.as_deref(), Some("report"));
+    assert_eq!(t.review_mode.as_deref(), Some("full"));
+    assert_eq!((t.land_check.as_deref(), t.check_none), (None, true));
+    assert_eq!(t.skills, vec!["tdd"]);
+    assert_eq!(
+        files(store.conn(), &t.task_id, FileMode::Own).unwrap(),
+        vec!["src/b.rs"]
+    );
+    let no_touch = files(store.conn(), &t.task_id, FileMode::DoNotTouch).unwrap();
+    assert_eq!(no_touch, vec!["src/c.rs"]);
+    assert_eq!(t.ticket_snapshot.as_deref(), Some(NEW_TICKET));
+    assert_eq!(t.ticket_sha, Some(ticket_sha(NEW_TICKET)));
+}
+
+#[test]
+fn fu_a27_refresh_reads_the_edited_ticket_into_a_held_task_and_records_both_hashes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let task = ticketed(&mut store, &run, dir.path());
+    store
+        .conn()
+        .execute("UPDATE tasks SET held_reason = '3 attempts failed'", [])
+        .unwrap();
+    std::fs::write(dir.path().join("tickets/a.md"), NEW_TICKET).unwrap();
+    let t = do_refresh(&mut store, &task).unwrap();
+    assert_new_ticket_fields(&store, &t);
+    assert_eq!(t.held_reason.as_deref(), Some("3 attempts failed"));
+    let (actor, text) = last_note(&store, &task);
+    assert_eq!(actor, Actor::Orchestrator.as_str());
+    assert!(text.contains(&ticket_sha(OLD_TICKET)[..12]), "{text}");
+    assert!(text.contains(&ticket_sha(NEW_TICKET)[..12]), "{text}");
+}
+
+#[test]
+fn fu_a27_refresh_refuses_an_invalid_ticket_a_missing_file_and_a_running_task() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let task = ticketed(&mut store, &run, dir.path());
+    let file = dir.path().join("tickets/a.md");
+    std::fs::write(&file, OLD_TICKET.replace("feature", "bogus")).unwrap();
+    let e = format!("{:#}", do_refresh(&mut store, &task).unwrap_err());
+    assert!(e.contains("tickets/a.md:5: Kind 'bogus'"), "{e}");
+    let kept = get(store.conn(), &task.task_id).unwrap();
+    assert_eq!(kept.ticket_sha, Some(ticket_sha(OLD_TICKET)));
+    std::fs::remove_file(&file).unwrap();
+    let e = format!("{:#}", do_refresh(&mut store, &task).unwrap_err());
+    assert!(e.contains("does not exist"), "{e}");
+    std::fs::write(&file, NEW_TICKET).unwrap();
+    let w = hire(&mut store, &run, "dev");
+    claim_id(&mut store, &w).unwrap();
+    let running = get(store.conn(), &task.task_id).unwrap();
+    let e = format!("{:#}", do_refresh(&mut store, &running).unwrap_err());
+    assert!(
+        e.contains("is running") && e.contains("horch ledger stop"),
+        "{e}"
+    );
+}
