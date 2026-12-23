@@ -1,0 +1,137 @@
+use super::*;
+
+fn fast_timing() -> crate::messaging::delivery::Timing {
+    crate::messaging::delivery::Timing {
+        tail_timeout: Duration::from_millis(5),
+        poll_start: Duration::from_millis(1),
+        poll_max: Duration::from_millis(1),
+        settle_short: Duration::from_millis(1),
+        settle_long: Duration::from_millis(1),
+        second_enter: Duration::from_millis(1),
+    }
+}
+
+fn opencode_pane(state: &str) -> (crate::workspace::testing::FakeWorkspace, String) {
+    let ws = crate::workspace::testing::FakeWorkspace::new();
+    let worker = ws
+        .workspace_create("fleet", None, false)
+        .unwrap()
+        .root_pane_id;
+    ws.set_agent_states(&worker, &[(Some("opencode"), Some(state))]);
+    (ws, worker)
+}
+
+#[test]
+fn an_undelivered_resume_prompt_opens_a_question_of_the_worker() {
+    let state = tempfile::tempdir().unwrap();
+    let ctx = RuntimeContext::from_env(
+        &crate::runtime::MapEnv::new("/")
+            .with("HORCH_STATE_DIR", &state.path().to_string_lossy())
+            .with("HORCH_HERDR_BIN", "/nonexistent/herdr"),
+    )
+    .unwrap();
+    let mailbox = Mailbox::under(state.path(), "w9");
+    let target = DiscoveryTarget {
+        mailbox: &mailbox,
+        record_id: "rec-1",
+        workdir: "/w",
+    };
+
+    start_typed_prompt(&ctx, "pickle-1", "TASK", Some(&target));
+
+    let mail = crate::messaging::mail::Mail::under(state.path(), "w9");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while mail.pending().unwrap().is_empty() {
+        assert!(std::time::Instant::now() < deadline, "no mail");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let asked = mail.open_questions().unwrap();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].from, "pickle-1");
+    assert!(
+        asked[0]
+            .text
+            .contains("BLOCKED: My resumed task did not reach my pane. Reason: "),
+        "{asked:?}"
+    );
+}
+
+#[test]
+fn an_undelivered_resume_prompt_is_recorded_and_reported() {
+    let fast = fast_timing();
+    let wait = crate::messaging::delivery::Readiness {
+        timeout: Duration::from_millis(20),
+        poll: Duration::from_millis(1),
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let ledger = ExecutionStore::for_project(tmp.path(), "/proj");
+    ledger
+        .start(crate::execution::legacy::Record {
+            record_id: "rec-1".into(),
+            agent: "opencode".into(),
+            tier: "opencode-pickle".into(),
+            model: "m".into(),
+            role: "pickle-1".into(),
+            session_id: Some("ses_1".into()),
+            task: "t".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let told = std::cell::RefCell::new(Vec::new());
+    let tell = |line: &str| -> Result<()> {
+        told.borrow_mut().push(line.to_string());
+        Ok(())
+    };
+    let (ws, worker) = opencode_pane("unknown");
+
+    let typed = type_resumed_prompt(
+        &ws,
+        Some(&worker),
+        "TASK",
+        "pickle-1",
+        Some((&ledger, "rec-1")),
+        &tell,
+        &wait,
+        &fast,
+    );
+    assert!(!typed);
+    let history = ledger.get("rec-1").unwrap().history;
+    let note = history.iter().find(|h| h.event == "note").unwrap();
+    assert!(note.text.contains("resumed task not delivered"), "{note:?}");
+    assert!(note.text.contains("was not idle"), "{note:?}");
+    assert!(ws.calls().iter().all(|c| c.method != "agent_prompt"));
+    let told = told.take();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with("[pickle-1] BLOCKED: My resumed task did not reach my pane. Reason: "),
+        "{told:?}"
+    );
+
+    let (ws, worker) = opencode_pane("idle");
+    assert!(type_resumed_prompt(
+        &ws,
+        Some(&worker),
+        "TASK",
+        "pickle-1",
+        None,
+        &|line| panic!("told the orchestrator: {line}"),
+        &wait,
+        &fast
+    ));
+    assert!(ws
+        .calls()
+        .iter()
+        .any(|c| c.method == "agent_prompt" && c.args == [worker.clone(), "TASK".to_string()]));
+}
+
+#[test]
+fn launch_marker_carries_the_sessions_dir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let marker = tmp.path().join(".prime-1.launch-marker");
+    let sessions = tmp.path().join("prime/prime-1-x/sessions");
+    std::fs::write(&marker, marker_contents(Some(&sessions))).unwrap();
+    assert_eq!(marker_sessions_dir(&marker), Some(sessions));
+    std::fs::write(&marker, marker_contents(None)).unwrap();
+    assert_eq!(marker_sessions_dir(&marker), None);
+    assert_eq!(marker_sessions_dir(&tmp.path().join("gone")), None);
+}

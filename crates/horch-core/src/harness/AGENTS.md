@@ -9,7 +9,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - `mod.rs`: `HarnessKind` (`claude`, `codex`, `opencode`, `pi`, `prime`, `antigravity`, and `none` for the smoke fake)
 - `capabilities.rs`: one `Capabilities` constant per kind
 - `claude.rs`, `claude_plugins.rs`, `codex.rs`, `opencode.rs`, `pi.rs`, `prime.rs`, `antigravity.rs`, `none.rs`: the adapters
-- `launch.rs`: the launch flow and `FORBIDDEN_ENV`
+- `launch.rs`: the launch flow and `FORBIDDEN_ENV`. `launch/host_reads.rs`: the host CLI paths that a sandbox may read, and the harnesses that report their status under hc. `launch/discovery.rs`: the session id after a launch, and the typed prompt of a resume. `launch.rs` re-exports their public items, so callers use `harness::launch::`
 - `trust.rs`, `update.rs`, `cooldown.rs`, `inventory.rs`: trust entries, CLI updates, the release cooldown and the `agent-list` inventory
 
 ## Local Contracts
