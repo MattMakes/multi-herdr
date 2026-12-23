@@ -766,9 +766,13 @@ pub fn start_courier(ctx: &crate::runtime::RuntimeContext, workspace: &str) -> R
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(["mail", "courier", "--workspace", workspace])
         .env("HORCH_STATE_DIR", &ctx.paths.state_root)
+        .envs(ctx.bins.overrides.env_pairs())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    if let Some(ledger) = &ctx.paths.ledger_override {
+        cmd.env("HORCH_LEDGER_DB", ledger);
+    }
     crate::runtime::process::spawn_unattended(&mut cmd)
         .with_context(|| format!("starting the mail courier {}", exe.display()))?;
     Ok(())
@@ -1074,6 +1078,45 @@ mod tests {
             .pending()
             .unwrap();
         assert_eq!(worker[0].text, "[horch] NOTE: y");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_courier_uses_the_ledger_and_the_binaries_of_its_context() {
+        use crate::runtime::{MapEnv, RuntimeContext};
+        let root = tempfile::tempdir().unwrap();
+        let path = |name: &str| root.path().join(name).to_string_lossy().into_owned();
+        let exe = root.path().join("horch");
+        crate::test_support::write_warmed(
+            &exe,
+            "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n\
+             printf '%s\\n' \"$HORCH_LEDGER_DB\" \"$HORCH_HERDR_BIN\" > \"$HORCH_STATE_DIR/seen.part\"\n\
+             mv \"$HORCH_STATE_DIR/seen.part\" \"$HORCH_STATE_DIR/seen\"\n",
+            &["warm"],
+        );
+        let ctx = RuntimeContext::from_env(
+            &MapEnv::new("/")
+                .with_exe(&path("horch"))
+                .with("HORCH_STATE_DIR", &path(""))
+                .with("HORCH_LEDGER_DB", &path("scratch.sqlite3"))
+                .with("HORCH_HERDR_BIN", &path("herdr")),
+        )
+        .unwrap();
+
+        start_courier(&ctx, "w1").unwrap();
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let seen = loop {
+            if let Ok(seen) = std::fs::read_to_string(root.path().join("seen")) {
+                break seen;
+            }
+            assert!(std::time::Instant::now() < deadline, "no courier started");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(
+            seen.lines().collect::<Vec<_>>(),
+            [path("scratch.sqlite3"), path("herdr")]
+        );
     }
 
     #[cfg(unix)]
