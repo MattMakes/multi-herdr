@@ -1,6 +1,6 @@
 # horch done records the work before it closes its own pane
 
-`horch done` (`done` in `crates/horch-core/src/execution/lifecycle.rs`) is
+`horch done` (`done` in `crates/horch-core/src/execution/lifecycle/done.rs`) is
 the worker-facing self-shutdown. It runs only when the work is truly
 complete, not while the worker waits on a question. Its order is fixed:
 queue the report to the orchestrator (`DoneSteps::queue_report`), mark the
