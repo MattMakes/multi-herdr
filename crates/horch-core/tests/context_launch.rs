@@ -438,10 +438,13 @@ fn ctx_05_launch_records_window_decision() {
     let tmp = tempfile::tempdir().unwrap();
     let store = ExecutionStore::for_project(tmp.path(), "/p");
     store
-        .insert(LedgerRecordV1 {
-            record_id: "rec-1".into(),
-            role: "codex-sol-1".into(),
-            ..LedgerRecordV1::default()
+        .update(|records| {
+            records.push(LedgerRecordV1 {
+                record_id: "rec-1".into(),
+                role: "codex-sol-1".into(),
+                ..LedgerRecordV1::default()
+            });
+            Ok(())
         })
         .unwrap();
     assert_eq!(store.get("rec-1").unwrap().compact_window, None);
@@ -518,10 +521,13 @@ fn ctx_05_recorded_applied_matches_the_command() {
 
     let store = ExecutionStore::open_in(&ctx).unwrap();
     store
-        .insert(LedgerRecordV1 {
-            record_id: "rec-opus".into(),
-            role: "opus-1".into(),
-            ..LedgerRecordV1::default()
+        .update(|records| {
+            records.push(LedgerRecordV1 {
+                record_id: "rec-opus".into(),
+                role: "opus-1".into(),
+                ..LedgerRecordV1::default()
+            });
+            Ok(())
         })
         .unwrap();
     store

@@ -1712,7 +1712,10 @@ mod tests {
         record.set_state(horch_core::execution::ExecutionStatus::Running);
         ExecutionStore::open_in(ctx)
             .unwrap()
-            .insert(record)
+            .update(|records| {
+                records.push(record);
+                Ok(())
+            })
             .unwrap();
     }
 
@@ -2306,7 +2309,7 @@ mod trf_41_tests {
 
 #[cfg(test)]
 mod invocation_tests {
-    use horch_core::execution::records::SessionLedger;
+    use horch_core::execution::store::ExecutionStore;
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::runs::{self, NewRun};
     use horch_core::taskledger::tasks::{self, NewTask};
@@ -2446,9 +2449,9 @@ esac
         }
 
         fn add_record(&self, record: Record) {
-            SessionLedger::open_in(&self.ctx())
+            ExecutionStore::open_in(&self.ctx())
                 .unwrap()
-                .insert(Record {
+                .start(Record {
                     project: self.env.vars.get("HORCH_PROJECT_DIR").cloned(),
                     ..record
                 })

@@ -13,7 +13,7 @@ use horch_core::compaction::policy::{
     EVENT_WARNED,
 };
 use horch_core::execution::legacy::Record;
-use horch_core::execution::records::SessionLedger;
+use horch_core::execution::store::ExecutionStore;
 use horch_core::harness::codex::PaneMode;
 use horch_core::harness::HarnessKind;
 use horch_core::messaging::delivery::{self, Readiness, Timing};
@@ -141,7 +141,7 @@ pub fn compact(ctx: &RuntimeContext, args: &CompactArgs) -> Result<ExitCode> {
         Err(e) => return Ok(print(Outcome::refused(format!("{e:#}")))),
     };
     let herdr = PaneHost::for_workspace(ctx, mailbox.workspace_id());
-    let ledger = SessionLedger::open_in(ctx)?;
+    let ledger = ExecutionStore::open_in(ctx)?;
     let roster = match super::load_roster_unwarned(ctx, None) {
         Ok(r) => r,
         Err(_) => horch_core::roster::Roster::builtin()?,
@@ -169,7 +169,7 @@ pub fn worker_note_context(ctx: &RuntimeContext, text: &str) -> Result<()> {
     let Some(record_id) = ctx.worker.as_ref().and_then(|w| w.record_id.as_deref()) else {
         return Ok(());
     };
-    let ledger = SessionLedger::open_in(ctx)?;
+    let ledger = ExecutionStore::open_in(ctx)?;
     let record = ledger.get(record_id)?;
     let roster = super::load_roster_unwarned(ctx, None)
         .or_else(|_| horch_core::roster::Roster::builtin())?;
@@ -517,7 +517,7 @@ fn send_request(env: &Env, t: &Target, role: &str) -> Result<String, String> {
     .map_err(why)?;
     env.src
         .ledger
-        .record_event(
+        .append(
             &record.record_id,
             EVENT_REQUESTED,
             &format!("tokens {tokens} threshold {threshold}"),
@@ -640,7 +640,7 @@ fn start_failed(
     let _ = env
         .src
         .ledger
-        .record_event(&record.record_id, EVENT_FAILED, &text);
+        .append(&record.record_id, EVENT_FAILED, &text);
     note_failed_start(env, record, reason);
     let line = env
         .failed_line(role, Step::Start.as_str(), reason, log)
@@ -889,7 +889,7 @@ fn refuse_child(
     reason: &str,
 ) -> Outcome {
     if let Some(r) = record {
-        let _ = env.src.ledger.record_event(
+        let _ = env.src.ledger.append(
             &r.record_id,
             EVENT_FAILED,
             &format!("step {}: {reason}", Step::Start),
@@ -1045,7 +1045,7 @@ impl JobPorts for Ports<'_> {
         self.env
             .src
             .ledger
-            .record_event(&self.record.record_id, event, text)
+            .append(&self.record.record_id, event, text)
     }
 
     fn record_result(
@@ -1298,7 +1298,7 @@ mod tests {
         let mut f = Fleet::new();
         f.plan_pane();
         f.w.ledger
-            .record_event("r-1", policy::EVENT_WARNED, "tokens 1 threshold 1")
+            .append("r-1", policy::EVENT_WARNED, "tokens 1 threshold 1")
             .unwrap();
         let sim = SimCodex::new(PaneMode::Plan);
         let o = f.request_on(&sim);
@@ -1314,7 +1314,7 @@ mod tests {
         let mut f = Fleet::new();
         f.plan_pane();
         f.w.ledger
-            .record_event("r-1", mode::EVENT_MODE_CHANGED, "write")
+            .append("r-1", mode::EVENT_MODE_CHANGED, "write")
             .unwrap();
         let sim = SimCodex::new(PaneMode::Write);
         let o = f.request_on(&sim);
@@ -1710,7 +1710,7 @@ mod tests {
     fn worker_in(f: &Fleet, workdir: &Path) -> Target {
         f.pane("sonnet-1");
         f.w.ledger
-            .insert(Record {
+            .start(Record {
                 record_id: "r-1".into(),
                 session_id: Some(SMALL.into()),
                 agent: "claude".into(),
@@ -1764,7 +1764,7 @@ mod tests {
 
     fn other_session(f: &Fleet, workdir: &Path, workspace: &str) {
         f.w.ledger
-            .insert(Record {
+            .start(Record {
                 record_id: "r-2".into(),
                 agent: "claude".into(),
                 tier: "sonnet".into(),

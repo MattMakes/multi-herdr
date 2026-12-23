@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use crate::execution::legacy::{HistoryEntry, Record, STATUS_DONE, STATUS_WORKING};
 use crate::execution::store::ExecutionStore;
 use crate::roster::Phase;
@@ -13,84 +11,12 @@ pub const EVENT_REPORT_FAILED: &str = "report-failed";
 
 pub const EVENT_REPORT_QUEUED: &str = "report-queued";
 
-#[derive(Debug, Clone)]
-pub struct SessionLedger {
-    store: ExecutionStore,
-    project: Option<String>,
-    workspace_id: Option<String>,
-}
-
 fn now() -> String {
     crate::clock::now_stamp()
 }
 
-pub struct NewRecord<'a> {
-    pub record_id: &'a str,
-    pub agent: &'a str,
-    pub tier: &'a str,
-    pub model: &'a str,
-    pub role: &'a str,
-    pub session_id: Option<&'a str>,
-    pub task: &'a str,
-    pub phase: Option<Phase>,
-}
-
-impl SessionLedger {
-    pub fn open_in(ctx: &crate::runtime::RuntimeContext) -> Result<Self> {
-        let root = ctx.paths.project()?;
-        let project = root.to_string_lossy().into_owned();
-        Ok(Self {
-            store: ExecutionStore::open(&ctx.paths, &root),
-            project: Some(project),
-            workspace_id: ctx.herdr.workspace.as_ref().map(|w| w.to_string()),
-        })
-    }
-
-    pub fn with_task_ledger(mut self, db: &Path, project: &Path) -> Self {
-        self.store = self.store.with_task_ledger(db, project);
-        self
-    }
-
-    pub fn with_workspace(mut self, workspace_id: Option<String>) -> Self {
-        self.workspace_id = workspace_id;
-        self
-    }
-
-    pub fn for_project(state_root: impl AsRef<Path>, project: &str) -> Self {
-        Self {
-            store: ExecutionStore::for_project(state_root, project),
-            project: None,
-            workspace_id: None,
-        }
-    }
-
-    pub fn path(&self) -> &Path {
-        self.store.path()
-    }
-
-    pub fn store(&self) -> &ExecutionStore {
-        &self.store
-    }
-
-    pub fn read(&self) -> Result<Vec<Record>> {
-        self.store.read()
-    }
-
-    pub fn add(&self, new: NewRecord<'_>) -> Result<()> {
-        self.insert(Record {
-            record_id: new.record_id.to_string(),
-            session_id: new.session_id.map(str::to_owned),
-            agent: new.agent.to_string(),
-            tier: new.tier.to_string(),
-            model: new.model.to_string(),
-            phase: new.phase,
-            role: new.role.to_string(),
-            task: new.task.to_string(),
-            ..Record::default()
-        })
-    }
-
-    pub fn insert(&self, mut record: Record) -> Result<()> {
+impl ExecutionStore {
+    pub fn start(&self, mut record: Record) -> Result<()> {
         let at = now();
         record.session_id = record.session_id.filter(|s| !s.is_empty());
         record.set_legacy_status(STATUS_WORKING);
@@ -106,19 +32,18 @@ impl SessionLedger {
             record.plan = crate::telemetry::plan_slug(&record.task);
         }
         if record.project.is_none() {
-            record.project = self.project.clone();
+            record.project = Some(self.project.clone());
         }
         if record.workspace_id.is_none() {
             record.workspace_id = self.workspace_id.clone();
         }
-        record.history = vec![HistoryEntry {
-            at: at.clone(),
-            event: "spawned".to_string(),
-            text: spawned,
-        }];
-        record.created_at = at.clone();
-        record.updated_at = at;
-        self.store.insert(record)
+        record.history = Vec::new();
+        push_event(&mut record, &at, "spawned", &spawned);
+        record.created_at = at;
+        self.update(|records| {
+            records.push(record);
+            Ok(())
+        })
     }
 
     pub fn supersede_orchestrators(&self, keep: impl Fn(&str) -> bool) -> Result<usize> {
@@ -130,19 +55,14 @@ impl SessionLedger {
         keep: impl Fn(&Record) -> bool,
     ) -> Result<usize> {
         let at = now();
-        self.store.update(|records| {
+        self.update(|records| {
             let mut n = 0;
             for r in records
                 .iter_mut()
                 .filter(|r| r.is_orchestrator() && r.execution_status().is_live() && !keep(r))
             {
                 r.set_legacy_status(STATUS_DONE);
-                r.updated_at = at.clone();
-                r.history.push(HistoryEntry {
-                    at: at.clone(),
-                    event: "done".to_string(),
-                    text: "superseded".to_string(),
-                });
+                push_event(r, &at, "done", "superseded");
                 n += 1;
             }
             Ok(n)
@@ -151,7 +71,7 @@ impl SessionLedger {
 
     pub fn set_session(&self, key: &str, session_id: &str) -> Result<()> {
         let at = now();
-        self.store.update_key(key, |r| {
+        self.update_key(key, |r| {
             r.session_id = Some(session_id.to_string());
             r.updated_at = at.clone();
         })
@@ -164,36 +84,19 @@ impl SessionLedger {
             .any(|r| r.session_id.as_deref() == Some(session_id)))
     }
 
-    pub fn resume(&self, key: &str, role: &str, task: &str) -> Result<()> {
-        self.resume_with_phase(key, role, task, None)
-    }
-
-    pub(crate) fn resume_with_phase(
-        &self,
-        key: &str,
-        role: &str,
-        task: &str,
-        phase: Option<Phase>,
-    ) -> Result<()> {
+    pub fn resume(&self, key: &str, role: &str, task: &str, phase: Option<Phase>) -> Result<()> {
         let at = now();
-        self.store.update_key(key, |r| {
+        self.update_key(key, |r| {
             r.phase = phase.or(r.phase);
             r.set_legacy_status(STATUS_WORKING);
             r.role = role.to_string();
-            r.updated_at = at.clone();
-            if !task.is_empty() {
+            if task.is_empty() {
+                push_event(r, &at, "resumed", &format!("resumed as {role}"));
+            } else {
                 r.task = task.to_string();
                 r.plan = crate::telemetry::plan_slug(task);
+                push_event(r, &at, "resumed", task);
             }
-            r.history.push(HistoryEntry {
-                at: at.clone(),
-                event: "resumed".to_string(),
-                text: if task.is_empty() {
-                    format!("resumed as {role}")
-                } else {
-                    task.to_string()
-                },
-            });
         })
     }
 
@@ -201,49 +104,31 @@ impl SessionLedger {
         Ok(pick_live(&self.read()?, role, workspace).cloned())
     }
 
-    pub fn assign(&self, role: &str, task: &str) -> Result<()> {
-        self.assign_in(role, None, task)
-    }
-
-    pub fn assign_in(&self, role: &str, workspace: Option<&str>, task: &str) -> Result<()> {
+    pub fn assign(&self, role: &str, workspace: Option<&str>, task: &str) -> Result<()> {
         let at = now();
-        self.store.update(|records| {
+        self.update(|records| {
             let Some(key) = pick_live(records, role, workspace).map(|r| r.record_id.clone()) else {
                 bail!("no working session for role '{role}'")
             };
             for r in records.iter_mut().filter(|r| r.record_id == key) {
                 r.task = task.to_string();
                 r.plan = crate::telemetry::plan_slug(task);
-                r.updated_at = at.clone();
-                r.history.push(HistoryEntry {
-                    at: at.clone(),
-                    event: "assigned".to_string(),
-                    text: task.to_string(),
-                });
+                push_event(r, &at, "assigned", task);
             }
             Ok(())
         })
     }
 
-    pub fn note(&self, key: &str, text: &str) -> Result<()> {
-        self.append_event(key, "note", text)
-    }
-
-    pub fn done(&self, key: &str, summary: &str) -> Result<()> {
+    pub fn finish(&self, key: &str, summary: &str) -> Result<()> {
         let at = now();
-        self.store.update_key(key, |r| {
+        self.update_key(key, |r| {
             r.set_legacy_status(STATUS_DONE);
             r.finished_at = Some(at.clone());
-            r.updated_at = at.clone();
-            r.history.push(HistoryEntry {
-                at: at.clone(),
-                event: "done".to_string(),
-                text: summary.to_string(),
-            });
+            push_event(r, &at, "done", summary);
         })
     }
 
-    pub fn done_recorded(&self, key: &str) -> Result<bool> {
+    pub fn finish_recorded(&self, key: &str) -> Result<bool> {
         Ok(self
             .get(key)?
             .history
@@ -253,29 +138,19 @@ impl SessionLedger {
             .is_some_and(|h| h.event == "done"))
     }
 
-    pub fn record_event(&self, key: &str, event: &str, text: &str) -> Result<()> {
-        self.append_event(key, event, text)
-    }
-
-    fn append_event(&self, key: &str, event: &str, text: &str) -> Result<()> {
+    pub fn append(&self, key: &str, event: &str, text: &str) -> Result<()> {
         let at = now();
-        self.store.update_key(key, |r| {
-            r.updated_at = at.clone();
-            r.history.push(HistoryEntry {
-                at: at.clone(),
-                event: event.to_string(),
-                text: text.to_string(),
-            });
-        })
+        self.update_key(key, |r| push_event(r, &at, event, text))
     }
+}
 
-    pub fn get(&self, key: &str) -> Result<Record> {
-        self.store.get(key)
-    }
-
-    pub fn render(&self) -> Result<String> {
-        Ok(ExecutionStore::render_text(&self.read()?))
-    }
+pub(super) fn push_event(record: &mut Record, at: &str, event: &str, text: &str) {
+    record.updated_at = at.to_string();
+    record.history.push(HistoryEntry {
+        at: at.to_string(),
+        event: event.to_string(),
+        text: text.to_string(),
+    });
 }
 
 fn pick_live<'a>(records: &'a [Record], role: &str, workspace: Option<&str>) -> Option<&'a Record> {
@@ -295,29 +170,30 @@ mod tests {
     use crate::execution::legacy::KIND_ORCHESTRATOR;
     use crate::execution::store::slug;
 
-    fn ledger() -> (tempfile::TempDir, SessionLedger) {
+    fn ledger() -> (tempfile::TempDir, ExecutionStore) {
         let tmp = tempfile::tempdir().unwrap();
-        let l = SessionLedger::for_project(tmp.path(), "/Users/a/proj");
+        let l = ExecutionStore::for_project(tmp.path(), "/Users/a/proj");
         (tmp, l)
     }
 
     #[test]
     fn phase_persists_and_resume_can_override_it() {
         let (_t, l) = ledger();
-        l.add(NewRecord {
-            record_id: "r1",
-            agent: "codex",
-            tier: "codex-sol",
-            model: "sol",
-            role: "worker",
-            session_id: Some("s1"),
-            task: "task",
+        l.start(Record {
+            record_id: "r1".into(),
+            agent: "codex".into(),
+            tier: "codex-sol".into(),
+            model: "sol".into(),
+            role: "worker".into(),
+            session_id: Some("s1".into()),
+            task: "task".into(),
             phase: Some(Phase::Research),
+            ..Default::default()
         })
         .unwrap();
-        l.resume("r1", "worker-2", "").unwrap();
+        l.resume("r1", "worker-2", "", None).unwrap();
         assert_eq!(l.get("r1").unwrap().phase, Some(Phase::Research));
-        l.resume_with_phase("r1", "worker-3", "implement", Some(Phase::Implementation))
+        l.resume("r1", "worker-3", "implement", Some(Phase::Implementation))
             .unwrap();
         assert_eq!(l.get("s1").unwrap().phase, Some(Phase::Implementation));
     }
@@ -335,7 +211,7 @@ mod tests {
         let (_t, l) = ledger();
         assert!(l.read().unwrap().is_empty());
         assert_eq!(
-            l.render().unwrap(),
+            ExecutionStore::render_text(&l.read().unwrap()),
             "no sessions recorded for this project yet\n"
         );
     }
@@ -343,15 +219,15 @@ mod tests {
     #[test]
     fn add_then_get_round_trips() {
         let (_t, l) = ledger();
-        l.add(NewRecord {
-            record_id: "r1",
-            agent: "claude",
-            tier: "sonnet",
-            model: "sonnet",
-            role: "sonnet-1",
-            session_id: Some("s1"),
-            task: "fix auth",
-            phase: None,
+        l.start(Record {
+            record_id: "r1".into(),
+            agent: "claude".into(),
+            tier: "sonnet".into(),
+            model: "sonnet".into(),
+            role: "sonnet-1".into(),
+            session_id: Some("s1".into()),
+            task: "fix auth".into(),
+            ..Default::default()
         })
         .unwrap();
 
@@ -369,15 +245,14 @@ mod tests {
     #[test]
     fn idle_spawn_gets_the_placeholder_task() {
         let (_t, l) = ledger();
-        l.add(NewRecord {
-            record_id: "r1",
-            agent: "claude",
-            tier: "opus",
-            model: "opus",
-            role: "opus-1",
-            session_id: None,
-            task: "",
-            phase: None,
+        l.start(Record {
+            record_id: "r1".into(),
+            agent: "claude".into(),
+            tier: "opus".into(),
+            model: "opus".into(),
+            role: "opus-1".into(),
+            task: "".into(),
+            ..Default::default()
         })
         .unwrap();
         let r = l.get("r1").unwrap();
@@ -389,15 +264,15 @@ mod tests {
     #[test]
     fn empty_session_id_becomes_null() {
         let (_t, l) = ledger();
-        l.add(NewRecord {
-            record_id: "r1",
-            agent: "codex",
-            tier: "codex-sol",
-            model: "gpt-6.2-sol",
-            role: "codex-sol-1",
-            session_id: Some(""),
-            task: "",
-            phase: None,
+        l.start(Record {
+            record_id: "r1".into(),
+            agent: "codex".into(),
+            tier: "codex-sol".into(),
+            model: "gpt-6.2-sol".into(),
+            role: "codex-sol-1".into(),
+            session_id: Some("".into()),
+            task: "".into(),
+            ..Default::default()
         })
         .unwrap();
         assert_eq!(l.get("r1").unwrap().session_id, None);
@@ -407,15 +282,14 @@ mod tests {
     #[test]
     fn set_session_then_has_session() {
         let (_t, l) = ledger();
-        l.add(NewRecord {
-            record_id: "r1",
-            agent: "codex",
-            tier: "codex-sol",
-            model: "gpt-6.2-sol",
-            role: "codex-sol-1",
-            session_id: None,
-            task: "",
-            phase: None,
+        l.start(Record {
+            record_id: "r1".into(),
+            agent: "codex".into(),
+            tier: "codex-sol".into(),
+            model: "gpt-6.2-sol".into(),
+            role: "codex-sol-1".into(),
+            task: "".into(),
+            ..Default::default()
         })
         .unwrap();
         assert!(!l.has_session("s9").unwrap());
@@ -427,19 +301,19 @@ mod tests {
     #[test]
     fn note_and_done_build_history_and_flip_status() {
         let (_t, l) = ledger();
-        l.add(NewRecord {
-            record_id: "r1",
-            agent: "claude",
-            tier: "sonnet",
-            model: "sonnet",
-            role: "sonnet-1",
-            session_id: Some("s1"),
-            task: "t",
-            phase: None,
+        l.start(Record {
+            record_id: "r1".into(),
+            agent: "claude".into(),
+            tier: "sonnet".into(),
+            model: "sonnet".into(),
+            role: "sonnet-1".into(),
+            session_id: Some("s1".into()),
+            task: "t".into(),
+            ..Default::default()
         })
         .unwrap();
-        l.note("r1", "halfway").unwrap();
-        l.done("s1", "all finished").unwrap();
+        l.append("r1", "note", "halfway").unwrap();
+        l.finish("s1", "all finished").unwrap();
 
         let r = l.get("r1").unwrap();
         assert_eq!(r.status, STATUS_DONE);
@@ -450,55 +324,55 @@ mod tests {
     #[test]
     fn w2_done_recorded_only_after_the_newest_start() {
         let (_t, l) = ledger();
-        l.add(NewRecord {
-            record_id: "r1",
-            agent: "claude",
-            tier: "sonnet",
-            model: "sonnet",
-            role: "sonnet-1",
-            session_id: Some("s1"),
-            task: "t",
-            phase: None,
+        l.start(Record {
+            record_id: "r1".into(),
+            agent: "claude".into(),
+            tier: "sonnet".into(),
+            model: "sonnet".into(),
+            role: "sonnet-1".into(),
+            session_id: Some("s1".into()),
+            task: "t".into(),
+            ..Default::default()
         })
         .unwrap();
-        assert!(!l.done_recorded("r1").unwrap());
-        l.record_event("r1", EVENT_REPORT_FAILED, "relay refused")
+        assert!(!l.finish_recorded("r1").unwrap());
+        l.append("r1", EVENT_REPORT_FAILED, "relay refused")
             .unwrap();
-        assert!(!l.done_recorded("r1").unwrap());
-        l.done("r1", "all finished").unwrap();
-        assert!(l.done_recorded("r1").unwrap());
-        l.resume("r1", "sonnet-1", "more").unwrap();
-        assert!(!l.done_recorded("r1").unwrap());
+        assert!(!l.finish_recorded("r1").unwrap());
+        l.finish("r1", "all finished").unwrap();
+        assert!(l.finish_recorded("r1").unwrap());
+        l.resume("r1", "sonnet-1", "more", None).unwrap();
+        assert!(!l.finish_recorded("r1").unwrap());
     }
 
     #[test]
     fn assign_targets_the_latest_working_record_for_the_role() {
         let (_t, l) = ledger();
-        l.add(NewRecord {
-            record_id: "old",
-            agent: "claude",
-            tier: "sonnet",
-            model: "sonnet",
-            role: "sonnet-1",
-            session_id: Some("s1"),
-            task: "first",
-            phase: None,
+        l.start(Record {
+            record_id: "old".into(),
+            agent: "claude".into(),
+            tier: "sonnet".into(),
+            model: "sonnet".into(),
+            role: "sonnet-1".into(),
+            session_id: Some("s1".into()),
+            task: "first".into(),
+            ..Default::default()
         })
         .unwrap();
-        l.done("old", "finished").unwrap();
-        l.add(NewRecord {
-            record_id: "live",
-            agent: "claude",
-            tier: "sonnet",
-            model: "sonnet",
-            role: "sonnet-1",
-            session_id: Some("s2"),
-            task: "second",
-            phase: None,
+        l.finish("old", "finished").unwrap();
+        l.start(Record {
+            record_id: "live".into(),
+            agent: "claude".into(),
+            tier: "sonnet".into(),
+            model: "sonnet".into(),
+            role: "sonnet-1".into(),
+            session_id: Some("s2".into()),
+            task: "second".into(),
+            ..Default::default()
         })
         .unwrap();
 
-        l.assign("sonnet-1", "third").unwrap();
+        l.assign("sonnet-1", None, "third").unwrap();
         assert_eq!(l.get("live").unwrap().task, "third");
         assert_eq!(l.get("old").unwrap().task, "first");
     }
@@ -506,34 +380,34 @@ mod tests {
     #[test]
     fn assign_without_a_live_worker_is_an_error() {
         let (_t, l) = ledger();
-        let err = l.assign("ghost", "task").unwrap_err().to_string();
+        let err = l.assign("ghost", None, "task").unwrap_err().to_string();
         assert!(err.contains("no working session for role 'ghost'"), "{err}");
     }
 
     #[test]
     fn resume_reopens_under_a_new_role_and_keeps_the_old_task_when_none_given() {
         let (_t, l) = ledger();
-        l.add(NewRecord {
-            record_id: "r1",
-            agent: "claude",
-            tier: "opus",
-            model: "opus",
-            role: "opus-1",
-            session_id: Some("s1"),
-            task: "original",
-            phase: None,
+        l.start(Record {
+            record_id: "r1".into(),
+            agent: "claude".into(),
+            tier: "opus".into(),
+            model: "opus".into(),
+            role: "opus-1".into(),
+            session_id: Some("s1".into()),
+            task: "original".into(),
+            ..Default::default()
         })
         .unwrap();
-        l.done("r1", "done for now").unwrap();
+        l.finish("r1", "done for now").unwrap();
 
-        l.resume("s1", "opus-7", "").unwrap();
+        l.resume("s1", "opus-7", "", None).unwrap();
         let r = l.get("r1").unwrap();
         assert_eq!(r.status, STATUS_WORKING);
         assert_eq!(r.role, "opus-7");
         assert_eq!(r.task, "original");
         assert_eq!(r.history.last().unwrap().text, "resumed as opus-7");
 
-        l.resume("s1", "opus-8", "new work").unwrap();
+        l.resume("s1", "opus-8", "new work", None).unwrap();
         assert_eq!(l.get("r1").unwrap().task, "new work");
     }
 
@@ -541,10 +415,10 @@ mod tests {
     fn operations_on_unknown_keys_name_the_session_records_file() {
         let (_t, l) = ledger();
         for err in [
-            l.note("nope", "x").unwrap_err(),
-            l.done("nope", "x").unwrap_err(),
+            l.append("nope", "note", "x").unwrap_err(),
+            l.finish("nope", "x").unwrap_err(),
             l.set_session("nope", "s").unwrap_err(),
-            l.resume("nope", "r", "").unwrap_err(),
+            l.resume("nope", "r", "", None).unwrap_err(),
         ] {
             let msg = err.to_string();
             assert!(msg.contains("no record matches 'nope'"), "{msg}");
@@ -555,33 +429,32 @@ mod tests {
     #[test]
     fn render_lists_newest_first_and_caps_history_at_three_entries() {
         let (_t, l) = ledger();
-        l.add(NewRecord {
-            record_id: "r1",
-            agent: "claude",
-            tier: "sonnet",
-            model: "sonnet",
-            role: "sonnet-1",
-            session_id: Some("s1"),
-            task: "first",
-            phase: None,
+        l.start(Record {
+            record_id: "r1".into(),
+            agent: "claude".into(),
+            tier: "sonnet".into(),
+            model: "sonnet".into(),
+            role: "sonnet-1".into(),
+            session_id: Some("s1".into()),
+            task: "first".into(),
+            ..Default::default()
         })
         .unwrap();
         for n in 1..=4 {
-            l.note("r1", &format!("note {n}")).unwrap();
+            l.append("r1", "note", &format!("note {n}")).unwrap();
         }
-        l.add(NewRecord {
-            record_id: "r2",
-            agent: "codex",
-            tier: "codex-sol",
-            model: "gpt-6.2-sol",
-            role: "codex-sol-1",
-            session_id: None,
-            task: "",
-            phase: None,
+        l.start(Record {
+            record_id: "r2".into(),
+            agent: "codex".into(),
+            tier: "codex-sol".into(),
+            model: "gpt-6.2-sol".into(),
+            role: "codex-sol-1".into(),
+            task: "".into(),
+            ..Default::default()
         })
         .unwrap();
 
-        let out = l.render().unwrap();
+        let out = ExecutionStore::render_text(&l.read().unwrap());
         let r2_at = out.find("record=r2").unwrap();
         let r1_at = out.find("record=r1").unwrap();
         assert!(r2_at < r1_at, "newest record must come first:\n{out}");
@@ -601,18 +474,18 @@ mod tests {
     #[test]
     fn tel_02_orchestrator_records_render_apart_and_are_superseded() {
         let (_t, l) = ledger();
-        l.add(NewRecord {
-            record_id: "w1",
-            agent: "claude",
-            tier: "sonnet",
-            model: "sonnet",
-            role: "sonnet-1",
-            session_id: Some("s1"),
-            task: "t",
-            phase: None,
+        l.start(Record {
+            record_id: "w1".into(),
+            agent: "claude".into(),
+            tier: "sonnet".into(),
+            model: "sonnet".into(),
+            role: "sonnet-1".into(),
+            session_id: Some("s1".into()),
+            task: "t".into(),
+            ..Default::default()
         })
         .unwrap();
-        l.insert(Record {
+        l.start(Record {
             record_id: "o1".into(),
             session_id: Some("s-orch".into()),
             agent: "claude".into(),
@@ -625,7 +498,7 @@ mod tests {
             ..Record::default()
         })
         .unwrap();
-        let out = l.render().unwrap();
+        let out = ExecutionStore::render_text(&l.read().unwrap());
         let orch = out.find("record=o1").unwrap();
         let workers = out.find("== workers ==").unwrap();
         assert!(
@@ -661,13 +534,10 @@ mod tests {
             workspace_id: ws.map(Into::into),
             ..Record::default()
         };
-        l.insert(rec("in-w1", Some("w1"))).unwrap();
-        l.insert(rec("in-w2", Some("w2"))).unwrap();
-        let stamp = |id: &str, at: &str| {
-            l.store()
-                .update_key(id, |r| r.updated_at = at.to_string())
-                .unwrap()
-        };
+        l.start(rec("in-w1", Some("w1"))).unwrap();
+        l.start(rec("in-w2", Some("w2"))).unwrap();
+        let stamp =
+            |id: &str, at: &str| l.update_key(id, |r| r.updated_at = at.to_string()).unwrap();
         stamp("in-w1", "2026-10-06T10:00:00Z");
         stamp("in-w2", "2026-10-06T11:00:00Z");
 
@@ -684,17 +554,17 @@ mod tests {
             None
         );
 
-        l.insert(rec("anywhere", None)).unwrap();
+        l.start(rec("anywhere", None)).unwrap();
         stamp("anywhere", "2026-10-06T12:00:00Z");
         assert_eq!(id(Some("w1")).as_deref(), Some("anywhere"));
         assert_eq!(id(Some("w3")).as_deref(), Some("anywhere"));
 
-        l.done("anywhere", "finished").unwrap();
-        l.assign_in("sonnet-1", Some("w1"), "next").unwrap();
+        l.finish("anywhere", "finished").unwrap();
+        l.assign("sonnet-1", Some("w1"), "next").unwrap();
         assert_eq!(l.get("in-w1").unwrap().task, "next");
         assert_eq!(l.get("in-w2").unwrap().task, "t");
 
-        l.record_event("in-w2", "compact-requested", "tokens 1 threshold 2")
+        l.append("in-w2", "compact-requested", "tokens 1 threshold 2")
             .unwrap();
         let last = l.get("in-w2").unwrap().history.pop().unwrap();
         assert_eq!(

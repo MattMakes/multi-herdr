@@ -5,7 +5,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use horch_core::execution::legacy::Record;
-use horch_core::execution::records::SessionLedger;
+use horch_core::execution::store::ExecutionStore;
 use horch_e2e::harness::{wait_for, Harness};
 use serde_json::{json, Value};
 
@@ -66,8 +66,8 @@ fn world(name: &str) -> Harness {
     std::fs::write(mailbox.join("orchestrator.id"), ORCHESTRATOR).unwrap();
     std::fs::write(mailbox.join(format!("{ROLE}.id")), WORKER).unwrap();
     stick_orchestrator(&h);
-    SessionLedger::for_project(&h.state, &h.project.to_string_lossy())
-        .insert(Record {
+    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
+        .start(Record {
             record_id: RECORD.into(),
             agent: "claude".into(),
             tier: "opus".into(),
@@ -109,7 +109,7 @@ fn assert_ended_with_budget(what: &str, took: Duration, o: &Output) {
 }
 
 fn record(h: &Harness) -> Value {
-    SessionLedger::for_project(&h.state, &h.project.to_string_lossy())
+    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
         .get(RECORD)
         .map(|r| serde_json::to_value(r).unwrap())
         .unwrap()

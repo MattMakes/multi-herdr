@@ -1601,26 +1601,26 @@ mod tests {
 #[cfg(test)]
 mod trf_45_tests {
     use super::*;
-    use crate::execution::records::{NewRecord, SessionLedger};
+    use crate::execution::legacy::Record;
+    use crate::execution::store::ExecutionStore;
 
     #[test]
     fn trf_45_read_ledgers_and_the_collector_read_the_session_records() {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
-        let ledger = SessionLedger::for_project(&state, "/repo");
+        let ledger = ExecutionStore::for_project(&state, "/repo");
         ledger
-            .add(NewRecord {
-                record_id: "r-1",
-                agent: "claude",
-                tier: "opus",
-                model: "opus",
-                role: "opus-1",
-                session_id: None,
-                task: "t",
-                phase: None,
+            .start(Record {
+                record_id: "r-1".into(),
+                agent: "claude".into(),
+                tier: "opus".into(),
+                model: "opus".into(),
+                role: "opus-1".into(),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
-        ledger.done("r-1", "finished").unwrap();
+        ledger.finish("r-1", "finished").unwrap();
         assert!(!ledger.path().exists(), "no JSON ledger");
 
         let records = read_ledgers(&state);

@@ -10,7 +10,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::compaction::window::{self, WindowDecision, WindowSource};
 use crate::execution::legacy::LedgerWindow;
-use crate::execution::records::SessionLedger;
+use crate::execution::store::ExecutionStore;
 use crate::execution::SessionMode;
 use crate::langrules::deliver;
 use crate::langrules::mirror::SyncReport;
@@ -956,7 +956,7 @@ struct Search<'a> {
     agent: HarnessKind,
     herdr: &'a PaneHost,
     pane: &'a str,
-    ledger: &'a SessionLedger,
+    ledger: &'a ExecutionStore,
     workdir: &'a Path,
     since: SystemTime,
     sessions_dir: Option<&'a Path>,
@@ -1009,7 +1009,7 @@ pub fn discover_now(
     if !agent.adapter().capabilities().discovers_session() || brief.session.is_resume() {
         return Ok(());
     }
-    let ledger = SessionLedger::open_in(ctx)?;
+    let ledger = ExecutionStore::open_in(ctx)?;
     if ledger.get(record_id)?.session_id.is_none() {
         discover_into_ledger(ctx, &ledger, mailbox, role, record_id, (agent, &brief))?;
     }
@@ -1018,7 +1018,7 @@ pub fn discover_now(
 
 fn discover_into_ledger(
     ctx: &RuntimeContext,
-    ledger: &SessionLedger,
+    ledger: &ExecutionStore,
     mailbox: &Mailbox,
     role: &str,
     record_id: &str,
@@ -1074,7 +1074,7 @@ fn start_typed_prompt(
     target: Option<&DiscoveryTarget<'_>>,
 ) {
     let ledger = target.and_then(|t| {
-        SessionLedger::open_in(ctx)
+        ExecutionStore::open_in(ctx)
             .ok()
             .map(|l| (l, t.record_id.to_string()))
     });
@@ -1115,7 +1115,7 @@ pub(crate) fn type_resumed_prompt(
     pane: Option<&str>,
     prompt: &str,
     role: &str,
-    ledger: Option<(&SessionLedger, &str)>,
+    ledger: Option<(&ExecutionStore, &str)>,
     orchestrator: Option<&str>,
     queue: Option<QueueLine<'_>>,
     wait: &Readiness,
@@ -1133,7 +1133,7 @@ pub(crate) fn type_resumed_prompt(
     let why = format!("resumed task not delivered: {e:#}");
     eprintln!("horch worker[{role}]: {why}");
     if let Some((ledger, record_id)) = ledger {
-        if let Err(e) = ledger.note(record_id, &why) {
+        if let Err(e) = ledger.append(record_id, "note", &why) {
             eprintln!("horch worker[{role}]: recording the failure failed: {e:#}");
         }
     }
@@ -1180,7 +1180,7 @@ fn start_discovery(
     let role = role.to_string();
     let record_id = target.record_id.to_string();
     let workdir = PathBuf::from(target.workdir);
-    let ledger = SessionLedger::open_in(ctx)?;
+    let ledger = ExecutionStore::open_in(ctx)?;
     let herdr = PaneHost::of(ctx);
     let ctx = ctx.clone();
 
@@ -2324,17 +2324,17 @@ mod tests {
             poll: Duration::from_millis(1),
         };
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = SessionLedger::for_project(tmp.path(), "/proj");
+        let ledger = ExecutionStore::for_project(tmp.path(), "/proj");
         ledger
-            .add(crate::execution::records::NewRecord {
-                record_id: "rec-1",
-                agent: "opencode",
-                tier: "opencode-pickle",
-                model: "m",
-                role: "pickle-1",
-                session_id: Some("ses_1"),
-                task: "t",
-                phase: None,
+            .start(crate::execution::legacy::Record {
+                record_id: "rec-1".into(),
+                agent: "opencode".into(),
+                tier: "opencode-pickle".into(),
+                model: "m".into(),
+                role: "pickle-1".into(),
+                session_id: Some("ses_1".into()),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
         let ws = FakeWorkspace::new();

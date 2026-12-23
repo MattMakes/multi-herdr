@@ -5,7 +5,6 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::execution::legacy::HistoryEntry;
 use crate::execution::store::ExecutionStore;
 use crate::harness::launch::{self, DiscoveryTarget, LaunchRequest};
 use crate::harness::HarnessKind;
@@ -354,34 +353,14 @@ fn fail_startup(steps: &mut dyn WorkerSteps, brief: &Brief, e: &anyhow::Error) {
 
 pub const EVENT_STARTUP_FAILED: &str = "startup-failed";
 
-pub fn record_startup_failure(store: &ExecutionStore, key: &str, error: &str) -> Result<()> {
-    let at = crate::clock::now_stamp();
-    store.update_key(key, |r| {
-        r.updated_at = at.clone();
-        r.history.push(HistoryEntry {
-            at: at.clone(),
-            event: EVENT_STARTUP_FAILED.to_string(),
-            text: error.to_string(),
-        });
-    })
-}
-
 pub const EVENT_EXITED: &str = "exited";
 
 pub fn record_early_exit(store: &ExecutionStore, key: &str, code: Option<i32>) -> Result<()> {
-    let at = crate::clock::now_stamp();
     let text = match code {
         Some(code) => format!("agent exited with code {code} before horch done"),
         None => "agent was ended by a signal before horch done".to_string(),
     };
-    store.update_key(key, |r| {
-        r.updated_at = at.clone();
-        r.history.push(HistoryEntry {
-            at: at.clone(),
-            event: EVENT_EXITED.to_string(),
-            text: text.clone(),
-        });
-    })
+    store.append(key, EVENT_EXITED, &text)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -850,7 +829,8 @@ impl WorkerSteps for PaneWorker<'_> {
     }
 
     fn startup_failed(&mut self, brief: &Brief, error: &str) -> Result<()> {
-        record_startup_failure(&self.store()?, &brief.record_id, error)
+        self.store()?
+            .append(&brief.record_id, EVENT_STARTUP_FAILED, error)
     }
 
     fn leave_startup_error(&mut self, error: &str, brief: Option<&Brief>) -> Result<()> {
@@ -2675,26 +2655,27 @@ mod tests {
         #[test]
         fn horch_sessions_shows_the_startup_error() {
             let tmp = tempfile::tempdir().unwrap();
-            let ledger = crate::execution::records::SessionLedger::for_project(tmp.path(), "/p");
+            let ledger = crate::execution::store::ExecutionStore::for_project(tmp.path(), "/p");
             ledger
-                .add(crate::execution::records::NewRecord {
-                    record_id: "r1",
-                    agent: "claude",
-                    tier: "sonnet",
-                    model: "sonnet",
-                    role: "sonnet-1",
-                    session_id: None,
-                    task: "t",
-                    phase: None,
+                .start(crate::execution::legacy::Record {
+                    record_id: "r1".into(),
+                    agent: "claude".into(),
+                    tier: "sonnet".into(),
+                    model: "sonnet".into(),
+                    role: "sonnet-1".into(),
+                    task: "t".into(),
+                    ..Default::default()
                 })
                 .unwrap();
             let store = ExecutionStore::for_project(tmp.path(), "/p");
-            record_startup_failure(&store, "r1", "project dir '/p' is missing").unwrap();
+            store
+                .append("r1", EVENT_STARTUP_FAILED, "project dir '/p' is missing")
+                .unwrap();
             let r = store.get("r1").unwrap();
             let h = r.history.last().unwrap();
             assert_eq!(h.event, EVENT_STARTUP_FAILED);
             assert_eq!(h.text, "project dir '/p' is missing");
-            let out = ledger.render().unwrap();
+            let out = ExecutionStore::render_text(&ledger.read().unwrap());
             assert!(
                 out.contains("  startup-failed @ ")
                     && out.contains(": project dir '/p' is missing\n"),
@@ -2724,17 +2705,16 @@ mod tests {
             let project = tmp.path().join("missing");
             let project_text = project.to_string_lossy().into_owned();
             let ledger =
-                crate::execution::records::SessionLedger::for_project(&state, &project_text);
+                crate::execution::store::ExecutionStore::for_project(&state, &project_text);
             ledger
-                .add(crate::execution::records::NewRecord {
-                    record_id: "r1",
-                    agent: "claude",
-                    tier: "sonnet",
-                    model: "sonnet",
-                    role: "sonnet-1",
-                    session_id: None,
-                    task: "t",
-                    phase: None,
+                .start(crate::execution::legacy::Record {
+                    record_id: "r1".into(),
+                    agent: "claude".into(),
+                    tier: "sonnet".into(),
+                    model: "sonnet".into(),
+                    role: "sonnet-1".into(),
+                    task: "t".into(),
+                    ..Default::default()
                 })
                 .unwrap();
             let home = tmp.path().join("home");
@@ -3116,16 +3096,15 @@ mod tests {
             let project = pane.project.to_string_lossy().into_owned();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
             let exited = |report_to: ReportTarget, record_id: &str| {
-                crate::execution::records::SessionLedger::for_project(&state, &project)
-                    .add(crate::execution::records::NewRecord {
-                        record_id,
-                        agent: "claude",
-                        tier: "sonnet",
-                        model: "sonnet",
-                        role: "sonnet-1",
-                        session_id: None,
-                        task: "t",
-                        phase: None,
+                crate::execution::store::ExecutionStore::for_project(&state, &project)
+                    .start(crate::execution::legacy::Record {
+                        record_id: record_id.into(),
+                        agent: "claude".into(),
+                        tier: "sonnet".into(),
+                        model: "sonnet".into(),
+                        role: "sonnet-1".into(),
+                        task: "t".into(),
+                        ..Default::default()
                     })
                     .unwrap();
                 let mut brief = pane.brief();
@@ -3208,16 +3187,15 @@ mod tests {
             let (bin, calls) = recording_horch(&pane);
             let state = pane.path("brief-state");
             let project = pane.project.to_string_lossy().into_owned();
-            crate::execution::records::SessionLedger::for_project(&state, &project)
-                .add(crate::execution::records::NewRecord {
-                    record_id: "r1",
-                    agent: "claude",
-                    tier: "sonnet",
-                    model: "sonnet",
-                    role: "sonnet-1",
-                    session_id: None,
-                    task: "t",
-                    phase: None,
+            crate::execution::store::ExecutionStore::for_project(&state, &project)
+                .start(crate::execution::legacy::Record {
+                    record_id: "r1".into(),
+                    agent: "claude".into(),
+                    tier: "sonnet".into(),
+                    model: "sonnet".into(),
+                    role: "sonnet-1".into(),
+                    task: "t".into(),
+                    ..Default::default()
                 })
                 .unwrap();
             let db = pane.path("ledger.sqlite3");

@@ -1,4 +1,4 @@
-use horch_core::execution::records::SessionLedger;
+use horch_core::execution::store::ExecutionStore;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::runtime::Backend;
 use horch_e2e::harness::{fixtures, Harness};
@@ -97,7 +97,7 @@ fn hc_fleet_start_makes_a_space_and_records_the_backend() {
         .unwrap()
         .to_string();
 
-    let records = SessionLedger::for_project(&h.state, &cwd(&h))
+    let records = ExecutionStore::for_project(&h.state, &cwd(&h))
         .read()
         .unwrap();
     let orch: Vec<_> = records.iter().filter(|r| r.is_orchestrator()).collect();
@@ -221,7 +221,7 @@ fn hc_the_first_worker_opens_a_worker_tab_and_leaves_the_view_alone() {
         Some(worker_term.as_str())
     );
 
-    let records = SessionLedger::for_project(&h.state, &cwd(&h))
+    let records = ExecutionStore::for_project(&h.state, &cwd(&h))
         .read()
         .unwrap();
     let worker = records

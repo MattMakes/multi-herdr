@@ -1,4 +1,4 @@
-use horch_core::execution::records::SessionLedger;
+use horch_core::execution::store::ExecutionStore;
 use horch_e2e::harness::{fixtures, wait_for as wait, Harness};
 use serde_json::json;
 
@@ -34,22 +34,21 @@ fn g49_offline_stale_cache_survives_age_pipe_and_no_update() {
 #[test]
 fn g51_sessions_filter_workspace_live_role_and_indent_summary() {
     let mut h = Harness::new("g51-sessions");
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     for (id, role, workspace) in [("r1", "sonnet-1", "w1"), ("r2", "sonnet-2", "w2")] {
         ledger
-            .add(horch_core::execution::records::NewRecord {
-                record_id: id,
-                agent: "claude",
-                tier: "sonnet",
-                model: "sonnet",
-                role,
-                session_id: Some(id),
-                task: "first\nsecond\nthird",
-                phase: None,
+            .start(horch_core::execution::legacy::Record {
+                record_id: id.into(),
+                agent: "claude".into(),
+                tier: "sonnet".into(),
+                model: "sonnet".into(),
+                role: role.into(),
+                session_id: Some(id.into()),
+                task: "first\nsecond\nthird".into(),
+                ..Default::default()
             })
             .unwrap();
         ledger
-            .store()
             .update(|rows| {
                 rows.iter_mut()
                     .find(|r| r.record_id == id)
@@ -261,7 +260,7 @@ fn g52_concurrent_workers_get_their_own_session_and_transcript() {
     });
     assert_ne!(workers[0]["session_id"], workers[1]["session_id"]);
     assert_ne!(workers[0]["transcript_path"], workers[1]["transcript_path"]);
-    let records = SessionLedger::for_project(&h.state, &h.project.to_string_lossy())
+    let records = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
         .read()
         .unwrap();
     for w in workers.iter().rev() {
@@ -328,7 +327,7 @@ fn g52_concurrent_workers_get_their_own_session_and_transcript() {
 }
 
 fn ledger_records(h: &Harness) -> Vec<horch_core::execution::legacy::Record> {
-    SessionLedger::for_project(&h.state, &h.project.to_string_lossy())
+    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
         .read()
         .unwrap()
 }
@@ -452,21 +451,20 @@ fn compact_world(name: &str, over: bool) -> (Harness, String) {
     std::fs::create_dir_all(mailbox.dir()).unwrap();
     std::fs::write(mailbox.dir().join("sonnet-1.id"), &pane).unwrap();
     std::fs::write(mailbox.dir().join("orchestrator.id"), "w1:p1").unwrap();
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     ledger
-        .add(horch_core::execution::records::NewRecord {
-            record_id: "r-compact",
-            agent: "claude",
-            tier: "sonnet",
-            model: "sonnet",
-            role: "sonnet-1",
-            session_id: Some(sid),
-            task: "work",
-            phase: None,
+        .start(horch_core::execution::legacy::Record {
+            record_id: "r-compact".into(),
+            agent: "claude".into(),
+            tier: "sonnet".into(),
+            model: "sonnet".into(),
+            role: "sonnet-1".into(),
+            session_id: Some(sid.into()),
+            task: "work".into(),
+            ..Default::default()
         })
         .unwrap();
     ledger
-        .store()
         .update(|rows| {
             let r = rows
                 .iter_mut()
@@ -506,9 +504,9 @@ fn g53_progress_warns_once_and_missing_handoff_is_refused() {
 #[test]
 fn g53_below_threshold_handoff_does_not_schedule() {
     let (h, _) = compact_world("g53-small", false);
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     ledger
-        .record_event("r-compact", "context-warned", "earlier warning")
+        .append("r-compact", "context-warned", "earlier warning")
         .unwrap();
     let o = h.run(&["note", &handoff_note(&h)]);
     assert!(o.status.success());
@@ -566,9 +564,9 @@ fn g50_live_foreign_runs_and_legacy_orchestrators_warn_but_do_not_block() {
 fn g50_legacy_orchestrator_and_host_load_are_advisory() {
     let mut h = fleet("g50-legacy", "");
     herdr(&h, &["workspace", "create", "--label", "legacy"]);
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     ledger
-        .insert(horch_core::execution::legacy::Record {
+        .start(horch_core::execution::legacy::Record {
             record_id: "orchestrator-old".into(),
             kind: "orchestrator".into(),
             role: "orchestrator".into(),
@@ -634,7 +632,7 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
     let again = ok(&h, &["compact", "sonnet-1"]);
     assert!(again.contains("already running"), "{again}");
     pane_state(&h, &pane, "idle");
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     wait("completed compaction", || {
         ledger
             .get("r-compact")
@@ -775,7 +773,7 @@ fn g49_spawn_doctor_and_inbox_warn_once_and_name_installed_binary() {
 #[test]
 fn g51_pane_gone_context_filters_and_completed_summaries() {
     let mut h = fleet("g51-context", "");
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     for (id, role, ws) in [
         ("a", "sonnet-1", "w1"),
         ("b", "sonnet-2", "w2"),
@@ -783,7 +781,7 @@ fn g51_pane_gone_context_filters_and_completed_summaries() {
         ("done", "sonnet-3", "w1"),
     ] {
         ledger
-            .insert(horch_core::execution::legacy::Record {
+            .start(horch_core::execution::legacy::Record {
                 record_id: id.into(),
                 role: role.into(),
                 agent: "claude".into(),
@@ -795,7 +793,7 @@ fn g51_pane_gone_context_filters_and_completed_summaries() {
             })
             .unwrap();
     }
-    ledger.done("done", "one\ntwo\nthree").unwrap();
+    ledger.finish("done", "one\ntwo\nthree").unwrap();
     let o = h.run(&["sessions", "--json"]);
     let rows: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
     assert_eq!(rows.as_array().unwrap().len(), 2);
@@ -899,7 +897,7 @@ fn g52_done_discovery_uses_the_same_launch_token() {
     )
     .trim()
     .to_string();
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     let record = ledger
         .read()
         .unwrap()

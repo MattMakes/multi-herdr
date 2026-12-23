@@ -649,9 +649,9 @@ pub fn progress_from_worker(ctx: &RuntimeContext, kind: EventKind, text: &str) -
 }
 
 pub(crate) fn note_handoff_warning(ctx: &RuntimeContext) -> Option<String> {
-    use horch_core::execution::records::SessionLedger;
+    use horch_core::execution::store::ExecutionStore;
     let record_id = ctx.worker.as_ref()?.record_id.as_deref()?;
-    let ledger = SessionLedger::open_in(ctx).ok()?;
+    let ledger = ExecutionStore::open_in(ctx).ok()?;
     let record = ledger.get(record_id).ok()?;
     if !record.execution_status().is_live() {
         return None;

@@ -1054,7 +1054,12 @@ fn arc_16_planned_record_recovery() {
         RoleName::new("sonnet-7").unwrap(),
         &WorkspaceId::new("w1").unwrap(),
     );
-    w.store.insert(from_execution(&p.execution)).unwrap();
+    w.store
+        .update(|records| {
+            records.push(from_execution(&p.execution));
+            Ok(())
+        })
+        .unwrap();
     std::fs::create_dir_all(w.mailbox.dir()).unwrap();
     std::fs::write(w.mailbox.dir().join("sonnet-7.brief.json"), "{}").unwrap();
     assert!(w.store.live().unwrap().is_empty(), "Planned is not live");
@@ -1178,7 +1183,12 @@ fn arc_18_worker_startup_order() {
 fn store_with(record: LedgerRecordV1) -> (tempfile::TempDir, ExecutionStore) {
     let tmp = tempfile::tempdir().unwrap();
     let store = ExecutionStore::for_project(tmp.path(), "/p");
-    store.insert(record).unwrap();
+    store
+        .update(|records| {
+            records.push(record);
+            Ok(())
+        })
+        .unwrap();
     (tmp, store)
 }
 

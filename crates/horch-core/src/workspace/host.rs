@@ -500,23 +500,29 @@ mod tests {
 
         let store = ExecutionStore::open_in(&ctx).unwrap();
         store
-            .insert(LedgerRecordV1 {
-                record_id: "r-hc".into(),
-                role: "orchestrator".into(),
-                status: STATUS_WORKING.into(),
-                workspace_id: Some("sp-hc".into()),
-                backend: Backend::Hc,
-                ..LedgerRecordV1::default()
+            .update(|records| {
+                records.push(LedgerRecordV1 {
+                    record_id: "r-hc".into(),
+                    role: "orchestrator".into(),
+                    status: STATUS_WORKING.into(),
+                    workspace_id: Some("sp-hc".into()),
+                    backend: Backend::Hc,
+                    ..LedgerRecordV1::default()
+                });
+                Ok(())
             })
             .unwrap();
         store
-            .insert(LedgerRecordV1 {
-                record_id: "r-herdr".into(),
-                role: "orchestrator".into(),
-                status: STATUS_WORKING.into(),
-                workspace_id: Some("ws-herdr".into()),
-                backend: Backend::Herdr,
-                ..LedgerRecordV1::default()
+            .update(|records| {
+                records.push(LedgerRecordV1 {
+                    record_id: "r-herdr".into(),
+                    role: "orchestrator".into(),
+                    status: STATUS_WORKING.into(),
+                    workspace_id: Some("ws-herdr".into()),
+                    backend: Backend::Herdr,
+                    ..LedgerRecordV1::default()
+                });
+                Ok(())
             })
             .unwrap();
 

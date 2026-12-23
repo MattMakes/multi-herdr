@@ -2,7 +2,7 @@
 
 `crates/horch-core/src/telemetry/lock.rs` holds the collector singleton
 (section 12.2, SPC-01). `telemetry/collector.lock/` is created with
-`create_dir`, which is atomic, the same idiom as `SessionLedger::lock`. The
+`create_dir`, which is atomic. The
 holder writes `collector.json` next to it. A lock whose pid is dead is
 broken, and the breaker says so. The lock is also removed on every normal
 exit. Liveness is "the pid exists and has the recorded start time"

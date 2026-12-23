@@ -5,7 +5,6 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::Subcommand;
 use horch_core::execution::legacy::Record;
-use horch_core::execution::records::SessionLedger;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::execution::TilingMode;
 use horch_core::messaging::mailbox::Mailbox;
@@ -295,13 +294,13 @@ fn fleet_run(ctx: &RuntimeContext) -> Step {
 
 fn verify_worker_done(sc: &Scratch, pane: &str) -> Step {
     let id = sc.ws.workspace_id.as_str();
-    let ledger = SessionLedger::open_in(&sc.ctx)?;
+    let ledger = ExecutionStore::open_in(&sc.ctx)?;
     let reached_done = poll(30, Duration::from_secs(1), || smoke_session_done(&ledger));
     if !reached_done {
         let mut lines = vec![format!(
             "FAIL: smoke session never reached done in the ledger. Workspace {id} left open."
         )];
-        lines.extend(ledger_dump(ledger.store()));
+        lines.extend(ledger_dump(&ledger));
         return Err(Smoke::Failed(Failure(lines)));
     }
 
@@ -743,7 +742,7 @@ fn check_survivors(sc: &Scratch, survivors: &[Worker]) -> Step {
     )
 }
 
-fn smoke_session_done(ledger: &SessionLedger) -> bool {
+fn smoke_session_done(ledger: &ExecutionStore) -> bool {
     ledger
         .read()
         .ok()
@@ -842,39 +841,39 @@ mod tests {
     #[test]
     fn smoke_session_is_done_only_with_one_finished_noted_record() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = SessionLedger::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
         assert!(!smoke_session_done(&ledger), "empty ledger");
 
         ledger
-            .add(horch_core::execution::records::NewRecord {
-                record_id: "r1",
-                agent: "none",
-                tier: "smoke",
-                model: "none",
-                role: "smoke-1",
-                session_id: Some("s1"),
-                task: "t",
-                phase: None,
+            .start(Record {
+                record_id: "r1".into(),
+                agent: "none".into(),
+                tier: "smoke".into(),
+                model: "none".into(),
+                role: "smoke-1".into(),
+                session_id: Some("s1".into()),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
         assert!(!smoke_session_done(&ledger), "still working");
 
-        ledger.note("r1", "progress").unwrap();
+        ledger.append("r1", "note", "progress").unwrap();
         assert!(!smoke_session_done(&ledger), "noted but not done");
 
-        ledger.done("r1", "finished").unwrap();
+        ledger.finish("r1", "finished").unwrap();
         assert!(smoke_session_done(&ledger));
 
         ledger
-            .add(horch_core::execution::records::NewRecord {
-                record_id: "r2",
-                agent: "none",
-                tier: "smoke",
-                model: "none",
-                role: "smoke-2",
-                session_id: Some("s2"),
-                task: "t",
-                phase: None,
+            .start(Record {
+                record_id: "r2".into(),
+                agent: "none".into(),
+                tier: "smoke".into(),
+                model: "none".into(),
+                role: "smoke-2".into(),
+                session_id: Some("s2".into()),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
         assert!(!smoke_session_done(&ledger));
@@ -883,20 +882,20 @@ mod tests {
     #[test]
     fn a_done_session_without_a_note_fails_the_check() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = SessionLedger::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
         ledger
-            .add(horch_core::execution::records::NewRecord {
-                record_id: "r1",
-                agent: "none",
-                tier: "smoke",
-                model: "none",
-                role: "smoke-1",
-                session_id: Some("s1"),
-                task: "t",
-                phase: None,
+            .start(Record {
+                record_id: "r1".into(),
+                agent: "none".into(),
+                tier: "smoke".into(),
+                model: "none".into(),
+                role: "smoke-1".into(),
+                session_id: Some("s1".into()),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
-        ledger.done("r1", "finished").unwrap();
+        ledger.finish("r1", "finished").unwrap();
         assert!(!smoke_session_done(&ledger));
     }
 
@@ -1062,20 +1061,20 @@ mod tests {
     #[test]
     fn trf_45_ledger_dump_prints_the_stored_session_records() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = SessionLedger::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
         ledger
-            .add(horch_core::execution::records::NewRecord {
-                record_id: "r1",
-                agent: "none",
-                tier: "smoke",
-                model: "none",
-                role: "smoke-1",
-                session_id: Some("s1"),
-                task: "t",
-                phase: None,
+            .start(Record {
+                record_id: "r1".into(),
+                agent: "none".into(),
+                tier: "smoke".into(),
+                model: "none".into(),
+                role: "smoke-1".into(),
+                session_id: Some("s1".into()),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
-        let store = ledger.store();
+        let store = &ledger;
         let [head, body] = ledger_dump(store);
         assert_eq!(
             head,

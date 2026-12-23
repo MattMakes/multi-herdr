@@ -174,11 +174,11 @@ fn relay_delivery_case(agent: &str) {
         .unwrap();
     h.state = short.path().to_path_buf();
     if agent == "codex" {
-        horch_core::execution::records::SessionLedger::for_project(
+        horch_core::execution::store::ExecutionStore::for_project(
             &h.state,
             &h.project.to_string_lossy(),
         )
-        .insert(horch_core::execution::legacy::Record {
+        .start(horch_core::execution::legacy::Record {
             record_id: "relay-orchestrator".into(),
             session_id: Some("thread-fleet18".into()),
             agent: "codex".into(),
@@ -265,7 +265,7 @@ fn relay_delivery_case(agent: &str) {
 #[test]
 fn g60_ledger_done_and_wake_queue_without_registration_then_courier_delivers() {
     use horch_core::{
-        execution::{legacy::Record, records::SessionLedger},
+        execution::{legacy::Record, store::ExecutionStore},
         taskledger::{
             model::{Actor, TaskKind},
             runs::{self, NewRun},
@@ -320,8 +320,8 @@ fn g60_ledger_done_and_wake_queue_without_registration_then_courier_delivers() {
         })
         .unwrap();
     drop(store);
-    SessionLedger::for_project(&h.state, &h.project.to_string_lossy())
-        .insert(Record {
+    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
+        .start(Record {
             record_id: "r-g60".into(),
             agent: "claude".into(),
             tier: "sonnet".into(),
@@ -402,7 +402,7 @@ fn g60_ledger_done_and_wake_queue_without_registration_then_courier_delivers() {
 #[test]
 fn ledger_done_finds_the_orchestrator_in_a_copied_old_registry() {
     use horch_core::{
-        execution::{legacy::Record, records::SessionLedger},
+        execution::{legacy::Record, store::ExecutionStore},
         taskledger::{
             model::{Actor, TaskKind},
             runs::{self, NewRun},
@@ -476,8 +476,8 @@ fn ledger_done_finds_the_orchestrator_in_a_copied_old_registry() {
         })
         .unwrap();
     drop(store);
-    SessionLedger::for_project(&h.state, &h.project.to_string_lossy())
-        .insert(Record {
+    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
+        .start(Record {
             record_id: "r-p09".into(),
             agent: "claude".into(),
             tier: "sonnet".into(),
@@ -753,14 +753,14 @@ fn g60_codex_queue_confirmation_stays_pending_until_inbox() {
 
 #[test]
 fn g60_plain_done_and_tell_without_registration_arrive_after_late_registration() {
-    use horch_core::execution::{legacy::Record, records::SessionLedger};
+    use horch_core::execution::{legacy::Record, store::ExecutionStore};
     use horch_e2e::harness::wait_for;
     let mut h = world("g60-plain-done");
     h.set("HORCH_TEST_MAIL_REDELIVERY_MS", "50");
     fake(&h, &["workspace", "create", "--label", "plain-done"]);
     fake(&h, &["pane", "split", "w1:p1", "--direction", "right"]);
-    SessionLedger::for_project(&h.state, &h.project.to_string_lossy())
-        .insert(Record {
+    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
+        .start(Record {
             record_id: "plain-worker".into(),
             agent: "claude".into(),
             tier: "sonnet".into(),

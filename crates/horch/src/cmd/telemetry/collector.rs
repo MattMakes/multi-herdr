@@ -417,12 +417,12 @@ mod tests {
 
     fn seed_worker(state: &std::path::Path, home: &std::path::Path) {
         use horch_core::execution::legacy::Record;
-        use horch_core::execution::records::SessionLedger;
+        use horch_core::execution::store::ExecutionStore;
         use horch_core::telemetry::skill_loads::{append, SkillLoadRecord};
 
         let session = "77777777-7777-4777-8777-777777777777";
-        SessionLedger::for_project(state, "/work/alpha")
-            .insert(Record {
+        ExecutionStore::for_project(state, "/work/alpha")
+            .start(Record {
                 record_id: WORKER_RECORD.into(),
                 session_id: Some(session.into()),
                 agent: "claude".into(),

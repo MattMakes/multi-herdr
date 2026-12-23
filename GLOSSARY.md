@@ -270,12 +270,12 @@ steps. Code: `horch_core::taskledger`. Read and written by every
 _Avoid_: ledger (alone), database
 
 **Session ledger**:
-The 1 JSON file per project under the state root that holds every spawned
+The `session_records` table of the task ledger. It holds every spawned
 session's record: role, pane, state, notes and its `horch done` summary.
-Code: `horch_core::execution::records::SessionLedger`. Read by
+Code: `horch_core::execution::store::ExecutionStore`. Read by
 `horch sessions`, `horch context` and `horch ledger legacy`; written by
 `horch spawn`, `horch note` and `horch done`. `horch ledger import` copies
-it into the task ledger.
+the old JSON file of a project into the task ledger.
 _Avoid_: ledger (alone), execution ledger
 
 ## Telemetry

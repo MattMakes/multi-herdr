@@ -717,13 +717,16 @@ mod tests {
         let ctx = env(Some("orch-1"));
         ExecutionStore::open_in(&ctx)
             .unwrap()
-            .insert(LedgerRecordV1 {
-                record_id: "orch-1".into(),
-                agent: "codex".into(),
-                model: "gpt-6.2-sol".into(),
-                role: "orchestrator".into(),
-                kind: KIND_ORCHESTRATOR.into(),
-                ..LedgerRecordV1::default()
+            .update(|records| {
+                records.push(LedgerRecordV1 {
+                    record_id: "orch-1".into(),
+                    agent: "codex".into(),
+                    model: "gpt-6.2-sol".into(),
+                    role: "orchestrator".into(),
+                    kind: KIND_ORCHESTRATOR.into(),
+                    ..LedgerRecordV1::default()
+                });
+                Ok(())
             })
             .unwrap();
         let mut store = Store::open(&db).unwrap();

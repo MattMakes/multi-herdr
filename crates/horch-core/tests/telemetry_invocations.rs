@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use horch_core::clock;
 use horch_core::execution::legacy::Record;
-use horch_core::execution::records::{NewRecord, SessionLedger};
+use horch_core::execution::store::ExecutionStore;
 use horch_core::telemetry::collect::{Collector, Probing};
 use horch_core::telemetry::invocations::{
     self, BackfillMeta, Invocation, InvocationMode, InvocationOutcome, InvocationTail, InvokedBy,
@@ -285,16 +285,15 @@ fn locations(root: &Path) -> Locations {
 
 fn state_with_a_record(root: &Path) -> PathBuf {
     let state = root.join("state");
-    SessionLedger::for_project(&state, "/repo")
-        .add(NewRecord {
-            record_id: "r-1",
-            agent: "claude",
-            tier: "opus",
-            model: "opus",
-            role: "opus-1",
-            session_id: None,
-            task: "t",
-            phase: None,
+    ExecutionStore::for_project(&state, "/repo")
+        .start(Record {
+            record_id: "r-1".into(),
+            agent: "claude".into(),
+            tier: "opus".into(),
+            model: "opus".into(),
+            role: "opus-1".into(),
+            task: "t".into(),
+            ..Default::default()
         })
         .unwrap();
     state

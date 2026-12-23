@@ -5,7 +5,8 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use horch::project::project_facts;
 use horch_core::execution::legacy::{Record, KIND_ORCHESTRATOR};
-use horch_core::execution::records::{SessionLedger, ORCHESTRATING_TASK};
+use horch_core::execution::records::ORCHESTRATING_TASK;
+use horch_core::execution::store::ExecutionStore;
 use horch_core::execution::{ExecutionStatus, LaunchStage, SessionMode};
 use horch_core::harness::launch::{self, DiscoveryTarget, LaunchRequest};
 use horch_core::harness::HarnessKind;
@@ -436,7 +437,7 @@ fn note_orchestrator_record(row: &mut Invocation, r: &Record) {
     row.ran_pool = Some(pool);
 }
 
-fn note_orchestrator_launch(row: &mut Invocation, ledger: &SessionLedger, record_id: &str) {
+fn note_orchestrator_launch(row: &mut Invocation, ledger: &ExecutionStore, record_id: &str) {
     if let Ok(r) = ledger.get(record_id) {
         row.record_id = Some(r.record_id);
         row.role = Some(r.role);
@@ -621,8 +622,8 @@ fn choose_flavor(ctx: &RuntimeContext, flavor: FleetFlavor) -> Result<FleetFlavo
     Ok(chosen)
 }
 
-fn open_ledger(ctx: &RuntimeContext, herdr: &PaneHost) -> Result<SessionLedger> {
-    let ledger = SessionLedger::open_in(ctx)?;
+fn open_ledger(ctx: &RuntimeContext, herdr: &PaneHost) -> Result<ExecutionStore> {
+    let ledger = ExecutionStore::open_in(ctx)?;
     let hosts = horch_core::workspace::Hosts::reachable(ctx);
     let mut open_by_backend: std::collections::BTreeMap<horch_core::runtime::Backend, Vec<String>> =
         std::collections::BTreeMap::new();
@@ -651,14 +652,11 @@ fn open_ledger(ctx: &RuntimeContext, herdr: &PaneHost) -> Result<SessionLedger> 
     Ok(ledger)
 }
 
-fn session_records_line(ledger: &SessionLedger) -> String {
-    format!(
-        "Session records (task ledger): {}",
-        ledger.store().db().display()
-    )
+fn session_records_line(ledger: &ExecutionStore) -> String {
+    format!("Session records (task ledger): {}", ledger.db().display())
 }
 
-fn print_fleet_ready(workspace_id: &str, ledger: &SessionLedger) {
+fn print_fleet_ready(workspace_id: &str, ledger: &ExecutionStore) {
     println!("\nDone. Fleet workspace {workspace_id} is live with one orchestrator pane.");
     println!("{}", session_records_line(ledger));
     println!("Orchestrator commands: horch sessions | horch ledger task | horch spawn [--resume]");
@@ -726,7 +724,7 @@ fn start_orchestrator(
     ctx: &mut RuntimeContext,
     herdr: &PaneHost,
     ws: &NewWorkspace,
-    ledger: &SessionLedger,
+    ledger: &ExecutionStore,
     start: OrchestratorStart<'_>,
 ) -> Result<()> {
     ctx.herdr.workspace = Some(horch_core::ids::WorkspaceId::new(ws.workspace_id.as_str())?);
@@ -739,7 +737,7 @@ fn start_orchestrator(
     record.workspace_id = Some(ws.workspace_id.clone());
     record.backend = ctx.herdr.backend;
     let (record_id, session_id) = (record.record_id.clone(), record.session_id.clone());
-    ledger.insert(record)?;
+    ledger.start(record)?;
 
     match &options.resume {
         Some(id) => println!(
@@ -770,7 +768,7 @@ fn start_orchestrator(
 fn abandon_start(
     herdr: &PaneHost,
     workspace_id: &str,
-    record: Option<(&SessionLedger, &str)>,
+    record: Option<(&ExecutionStore, &str)>,
     error: &anyhow::Error,
 ) {
     if let Some((ledger, key)) = record {
@@ -781,7 +779,7 @@ fn abandon_start(
     }
 }
 
-fn abandon_record(ledger: &SessionLedger, key: &str, error: &anyhow::Error) {
+fn abandon_record(ledger: &ExecutionStore, key: &str, error: &anyhow::Error) {
     if ledger.get(key).is_err() {
         return;
     }
@@ -789,7 +787,7 @@ fn abandon_record(ledger: &SessionLedger, key: &str, error: &anyhow::Error) {
         stage: LaunchStage::Run,
         reason: format!("{error:#}"),
     };
-    if let Err(e) = ledger.store().end_live(key, state) {
+    if let Err(e) = ledger.end_live(key, state) {
         eprintln!("warning: ending the orchestrator record {key} failed: {e:#}");
     }
 }
@@ -826,7 +824,7 @@ pub fn respawn_orchestrator(ctx: &RuntimeContext, respawn: &Respawn) -> Result<(
         project.herdr.backend = backend;
     }
     project.paths.project_dir = Some(PathBuf::from(&respawn.project_root));
-    let flavor = SessionLedger::open_in(&project)
+    let flavor = ExecutionStore::open_in(&project)
         .ok()
         .and_then(|l| {
             l.live_for_role("orchestrator", Some(&respawn.workspace_id))
@@ -2673,9 +2671,9 @@ mod tests {
     #[test]
     fn trf_45_fleet_names_the_task_ledger_for_session_records() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = SessionLedger::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
         let line = session_records_line(&ledger);
-        let db = ledger.store().db().display().to_string();
+        let db = ledger.db().display().to_string();
         assert_eq!(line, format!("Session records (task ledger): {db}"));
         assert!(!line.contains(".json"), "{line}");
     }

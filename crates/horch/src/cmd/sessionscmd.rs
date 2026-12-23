@@ -2,7 +2,6 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use clap::Subcommand;
-use horch_core::execution::records::{NewRecord, SessionLedger};
 use horch_core::execution::store::ExecutionStore;
 use horch_core::runtime::RuntimeContext;
 
@@ -210,7 +209,7 @@ fn print_list(ctx: &RuntimeContext, json: bool, all: bool) -> Result<()> {
 }
 
 pub fn run(ctx: &RuntimeContext, command: LegacyCommand) -> Result<ExitCode> {
-    let ledger = SessionLedger::open_in(ctx)?;
+    let ledger = ExecutionStore::open_in(ctx)?;
     if let LegacyCommand::HasSession { session_id } = &command {
         return has_session(&ledger, session_id);
     }
@@ -223,7 +222,7 @@ pub fn run(ctx: &RuntimeContext, command: LegacyCommand) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn has_session(ledger: &SessionLedger, session_id: &str) -> Result<ExitCode> {
+fn has_session(ledger: &ExecutionStore, session_id: &str) -> Result<ExitCode> {
     Ok(if ledger.has_session(session_id)? {
         ExitCode::SUCCESS
     } else {
@@ -231,7 +230,7 @@ fn has_session(ledger: &SessionLedger, session_id: &str) -> Result<ExitCode> {
     })
 }
 
-fn read(ctx: &RuntimeContext, ledger: &SessionLedger, command: LegacyCommand) -> Result<()> {
+fn read(ctx: &RuntimeContext, ledger: &ExecutionStore, command: LegacyCommand) -> Result<()> {
     match command {
         LegacyCommand::Get { key } => print_record(ledger, &key),
         LegacyCommand::List { json } => print_list(ctx, json, true),
@@ -245,9 +244,9 @@ fn read(ctx: &RuntimeContext, ledger: &SessionLedger, command: LegacyCommand) ->
     }
 }
 
-fn path_lines(ledger: &SessionLedger) -> [String; 2] {
+fn path_lines(ledger: &ExecutionStore) -> [String; 2] {
     [
-        ledger.store().db().display().to_string(),
+        ledger.db().display().to_string(),
         format!(
             "The old JSON session file {} is read only: horch never writes it.",
             ledger.path().display()
@@ -255,12 +254,12 @@ fn path_lines(ledger: &SessionLedger) -> [String; 2] {
     ]
 }
 
-fn print_record(ledger: &SessionLedger, key: &str) -> Result<()> {
+fn print_record(ledger: &ExecutionStore, key: &str) -> Result<()> {
     output::println(&serde_json::to_string_pretty(&ledger.get(key)?)?);
     Ok(())
 }
 
-fn write(ledger: &SessionLedger, command: LegacyCommand) -> Result<()> {
+fn write(ledger: &ExecutionStore, command: LegacyCommand) -> Result<()> {
     match command {
         LegacyCommand::Add {
             record_id,
@@ -270,23 +269,23 @@ fn write(ledger: &SessionLedger, command: LegacyCommand) -> Result<()> {
             role,
             session_id,
             task,
-        } => ledger.add(NewRecord {
-            record_id: &record_id,
-            agent: &agent,
-            tier: &tier,
-            model: &model,
-            role: &role,
-            session_id: session_id.as_deref(),
-            task: task.as_deref().unwrap_or_default(),
-            phase: None,
+        } => ledger.start(horch_core::execution::legacy::Record {
+            record_id,
+            agent,
+            tier,
+            model,
+            role,
+            session_id,
+            task: task.unwrap_or_default(),
+            ..Default::default()
         }),
         LegacyCommand::SetSession { key, session_id } => ledger.set_session(&key, &session_id),
         LegacyCommand::Resume { key, role, task } => {
-            ledger.resume(&key, &role, task.as_deref().unwrap_or_default())
+            ledger.resume(&key, &role, task.as_deref().unwrap_or_default(), None)
         }
-        LegacyCommand::Assign { role, task } => ledger.assign(&role, &task),
-        LegacyCommand::Note { key, text } => ledger.note(&key, &text),
-        LegacyCommand::Done { key, summary } => ledger.done(&key, &summary),
+        LegacyCommand::Assign { role, task } => ledger.assign(&role, None, &task),
+        LegacyCommand::Note { key, text } => ledger.append(&key, "note", &text),
+        LegacyCommand::Done { key, summary } => ledger.finish(&key, &summary),
         _ => unreachable!("run routes only the write subcommands here"),
     }
 }
@@ -431,9 +430,9 @@ mod tests {
     #[test]
     fn trf_45_legacy_path_names_the_task_ledger() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = SessionLedger::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
         let [db, note] = path_lines(&ledger);
-        assert_eq!(db, ledger.store().db().display().to_string());
+        assert_eq!(db, ledger.db().display().to_string());
         assert!(!db.ends_with(".json"), "{db}");
         assert!(
             note.contains(&ledger.path().display().to_string()),

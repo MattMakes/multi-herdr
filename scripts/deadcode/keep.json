@@ -1,12 +1,6 @@
 [
   {
     "rule": "rust-test-only",
-    "path": "crates/horch-core/src/execution/records.rs",
-    "name": "with_workspace",
-    "reason": "test seam: tests/execution_store.rs sets the workspace that open_in reads from the runtime context"
-  },
-  {
-    "rule": "rust-test-only",
     "path": "crates/horch-core/src/roster/repository.rs",
     "name": "insert_for_test",
     "reason": "test seam: tests of horch-core and horch add a teammate to a built roster"

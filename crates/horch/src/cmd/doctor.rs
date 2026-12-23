@@ -686,10 +686,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ctx = sweep_ctx(dir.path());
         let state = dir.path().join("state");
-        let ledger = horch_core::execution::records::SessionLedger::for_project(&state, "/proj");
+        let ledger = horch_core::execution::store::ExecutionStore::for_project(&state, "/proj");
         for (id, pane) in [("done-1", "p1"), ("closed-1", "p7")] {
             ledger
-                .insert(horch_core::execution::legacy::Record {
+                .start(horch_core::execution::legacy::Record {
                     record_id: id.into(),
                     role: format!("opus-{id}"),
                     workspace_id: Some("w1".into()),
@@ -698,7 +698,7 @@ mod tests {
                 })
                 .unwrap();
         }
-        ledger.done("done-1", "finished").unwrap();
+        ledger.finish("done-1", "finished").unwrap();
         let bundle = state.join("skill-bundles").join("done-1");
         std::fs::create_dir_all(&bundle).unwrap();
         let socket = horch_core::messaging::channel::socket_path(&state, "w9");

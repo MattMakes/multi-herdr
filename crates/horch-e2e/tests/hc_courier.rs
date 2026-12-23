@@ -44,17 +44,20 @@ fn hcb_06_a_detached_courier_for_an_hc_workspace_calls_hc() {
     let ctx = RuntimeContext::from_env(&env).unwrap();
     let store = ExecutionStore::open_in(&ctx).unwrap();
     store
-        .insert(LedgerRecordV1 {
-            record_id: "rec_hc_orch".into(),
-            kind: KIND_ORCHESTRATOR.into(),
-            status: STATUS_WORKING.into(),
-            role: "orchestrator".into(),
-            agent: "claude".into(),
-            project: Some(h.project.to_string_lossy().into_owned()),
-            workspace_id: Some("sp01".into()),
-            pane_id: Some(term.clone()),
-            backend: Backend::Hc,
-            ..LedgerRecordV1::default()
+        .update(|records| {
+            records.push(LedgerRecordV1 {
+                record_id: "rec_hc_orch".into(),
+                kind: KIND_ORCHESTRATOR.into(),
+                status: STATUS_WORKING.into(),
+                role: "orchestrator".into(),
+                agent: "claude".into(),
+                project: Some(h.project.to_string_lossy().into_owned()),
+                workspace_id: Some("sp01".into()),
+                pane_id: Some(term.clone()),
+                backend: Backend::Hc,
+                ..LedgerRecordV1::default()
+            });
+            Ok(())
         })
         .unwrap();
 

@@ -1,7 +1,7 @@
 use super::*;
 use crate::execution::legacy::Record;
 use crate::execution::model::{ExecutionStatus, FailureKind};
-use crate::execution::records::SessionLedger;
+use crate::execution::store::ExecutionStore;
 use crate::workspace::testing::FakeWorkspace;
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -33,13 +33,13 @@ impl World {
         self.tmp.path().join("temp")
     }
 
-    fn ledger(&self) -> SessionLedger {
-        SessionLedger::for_project(self.state(), "/proj")
+    fn ledger(&self) -> ExecutionStore {
+        ExecutionStore::for_project(self.state(), "/proj")
     }
 
     fn record(&self, id: &str, role: &str, ws: &str, pane: &str) {
         self.ledger()
-            .insert(Record {
+            .start(Record {
                 record_id: id.to_string(),
                 role: role.to_string(),
                 agent: "codex".to_string(),
@@ -51,10 +51,7 @@ impl World {
     }
 
     fn finish(&self, id: &str) {
-        self.ledger()
-            .store()
-            .set_state(id, ExecutionStatus::Done)
-            .unwrap();
+        self.ledger().set_state(id, ExecutionStatus::Done).unwrap();
     }
 
     fn status(&self, id: &str) -> ExecutionStatus {
@@ -513,10 +510,10 @@ fn run_due_leaves_bundles_only_for_live_records_once_an_hour() {
     let tmp = tempfile::tempdir().unwrap();
     let ctx = script_ctx(tmp.path());
     let state = tmp.path().join("state");
-    let ledger = SessionLedger::for_project(&state, "/proj");
+    let ledger = ExecutionStore::for_project(&state, "/proj");
     for (id, pane) in [("live-1", "p1"), ("closed-1", "p7"), ("done-1", "p1")] {
         ledger
-            .insert(Record {
+            .start(Record {
                 record_id: id.into(),
                 role: format!("opus-{id}"),
                 workspace_id: Some("w1".into()),
@@ -526,7 +523,7 @@ fn run_due_leaves_bundles_only_for_live_records_once_an_hour() {
             .unwrap();
         touch(&state.join("skill-bundles").join(id).join("x"));
     }
-    ledger.done("done-1", "finished").unwrap();
+    ledger.finish("done-1", "finished").unwrap();
 
     run_due(&ctx);
 
@@ -548,7 +545,7 @@ fn run_due_leaves_bundles_only_for_live_records_once_an_hour() {
 fn trf_45_the_sweep_ends_session_records_and_writes_no_json() {
     let w = World::new();
     w.record("table-1", "opus-1", "w7", "p9");
-    let old = SessionLedger::for_project(w.state(), "/old");
+    let old = ExecutionStore::for_project(w.state(), "/old");
     let json = crate::execution::store::ExecutionStore::render_json(&[Record {
         record_id: "json-1".to_string(),
         role: "opus-2".to_string(),
@@ -588,8 +585,8 @@ fn record_with_backend(
     pane: &str,
     backend: crate::runtime::Backend,
 ) {
-    SessionLedger::for_project(state, "/proj")
-        .insert(Record {
+    ExecutionStore::for_project(state, "/proj")
+        .start(Record {
             record_id: id.into(),
             role: role.into(),
             agent: "codex".into(),

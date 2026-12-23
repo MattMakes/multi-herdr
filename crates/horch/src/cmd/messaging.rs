@@ -5,7 +5,8 @@ use horch_core::compaction::policy;
 use horch_core::execution::lifecycle::{
     self, ClaimLine, DoneRequest, DoneSteps, ReportStatus, ReportTarget,
 };
-use horch_core::execution::records::{SessionLedger, EVENT_REPORT_FAILED, EVENT_REPORT_QUEUED};
+use horch_core::execution::records::{EVENT_REPORT_FAILED, EVENT_REPORT_QUEUED};
+use horch_core::execution::store::ExecutionStore;
 use horch_core::harness::launch;
 use horch_core::messaging::channel;
 use horch_core::messaging::delivery;
@@ -376,7 +377,7 @@ pub fn note_as(
     }
     let session = record_id
         .as_deref()
-        .map(|id| SessionLedger::open_in(ctx).and_then(|l| l.note(id, text)));
+        .map(|id| ExecutionStore::open_in(ctx).and_then(|l| l.append(id, "note", text)));
     let ledger = super::taskledger::progress_from_worker(ctx, kind, text);
     match (session, ledger) {
         (None, Ok(true)) | (Some(Ok(())), Ok(_)) => {}
@@ -417,7 +418,7 @@ fn quiet_note_check(ctx: &RuntimeContext, record_id: &str) -> Option<String> {
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let ledger = SessionLedger::open_in(ctx).ok()?;
+        let ledger = ExecutionStore::open_in(ctx).ok()?;
         let roster = super::load_roster_unwarned(ctx, None).ok()?;
         let loc = horch_core::usage::Locations::from_context(ctx);
         let cache = context::cache_dir(ctx);
@@ -755,24 +756,24 @@ impl DoneSteps for CliDone<'_> {
     }
 
     fn mark_done(&self, record_id: &str, summary: &str) -> Result<()> {
-        SessionLedger::open_in(self.ctx)?.done(record_id, summary)
+        ExecutionStore::open_in(self.ctx)?.finish(record_id, summary)
     }
 
     fn recorded(&self, record_id: &str) -> Result<bool> {
-        SessionLedger::open_in(self.ctx)?.done_recorded(record_id)
+        ExecutionStore::open_in(self.ctx)?.finish_recorded(record_id)
     }
 
     fn report_failed(&self, record_id: &str, error: &str) {
-        let noted = SessionLedger::open_in(self.ctx)
-            .and_then(|l| l.record_event(record_id, EVENT_REPORT_FAILED, error));
+        let noted = ExecutionStore::open_in(self.ctx)
+            .and_then(|l| l.append(record_id, EVENT_REPORT_FAILED, error));
         if let Err(e) = noted {
             eprintln!("horch done: could not record the failed report ({e:#})");
         }
     }
 
     fn report_queued(&self, record_id: &str, error: &str) {
-        let noted = SessionLedger::open_in(self.ctx)
-            .and_then(|ledger| ledger.record_event(record_id, EVENT_REPORT_QUEUED, error));
+        let noted = ExecutionStore::open_in(self.ctx)
+            .and_then(|ledger| ledger.append(record_id, EVENT_REPORT_QUEUED, error));
         if let Err(event_error) = noted {
             eprintln!("horch done: could not record the queued report ({event_error:#})");
         }
@@ -1165,17 +1166,16 @@ mod tests {
             RuntimeContext::from_env(&env).unwrap()
         };
         let both = ctx(Some("r-1"), Some(&wid));
-        SessionLedger::open_in(&both)
+        ExecutionStore::open_in(&both)
             .unwrap()
-            .add(horch_core::execution::records::NewRecord {
-                record_id: "r-1",
-                agent: "claude",
-                tier: "opus",
-                model: "opus",
-                role: "opus-1",
-                session_id: None,
-                task: "t",
-                phase: None,
+            .start(horch_core::execution::legacy::Record {
+                record_id: "r-1".into(),
+                agent: "claude".into(),
+                tier: "opus".into(),
+                model: "opus".into(),
+                role: "opus-1".into(),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
 
@@ -1185,7 +1185,7 @@ mod tests {
         let err = note(&ctx(None, None), "x").unwrap_err();
         assert!(format!("{err:#}").contains("HORCH_RECORD_ID"), "{err:#}");
 
-        let history: Vec<String> = SessionLedger::open_in(&both)
+        let history: Vec<String> = ExecutionStore::open_in(&both)
             .unwrap()
             .get("r-1")
             .unwrap()
@@ -1313,7 +1313,7 @@ mod tests {
         }
 
         fn note_in(w: &World, id: &str, text: &str) -> Option<String> {
-            w.ledger.note(id, text).unwrap();
+            w.ledger.append(id, "note", text).unwrap();
             note_check(&w.sources(), id).ok().flatten()
         }
 
@@ -1371,7 +1371,7 @@ mod tests {
                 });
                 assert!(super::super::super::load_roster_unwarned(&bad.ctx, None).is_err());
                 bad.worker("r-1", "sonnet-1", "claude", "sonnet", Some(OVER));
-                bad.ledger.note("r-1", "x").unwrap();
+                bad.ledger.append("r-1", "note", "x").unwrap();
                 let line = quiet_note_check(&bad.ctx, "r-1");
                 std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o700)).unwrap();
                 assert_eq!(line, None);
