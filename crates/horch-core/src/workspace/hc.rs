@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fmt;
 use std::path::PathBuf;
@@ -6,7 +6,9 @@ use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
+use serde_json::json;
 
 use crate::runtime::{Backend, RuntimeContext};
 use crate::workspace::exec::output_within;
@@ -25,6 +27,22 @@ pub struct HcFailed {
 impl HcFailed {
     pub fn is_gone(&self) -> bool {
         matches!(self.kind.as_str(), "not_found" | "finished")
+    }
+
+    fn finished(command: String, address: &str) -> Self {
+        Self {
+            command,
+            kind: "finished".into(),
+            message: format!("terminal {address} has finished"),
+        }
+    }
+
+    fn app_unavailable(command: String, message: String) -> Self {
+        Self {
+            command,
+            kind: "herdr_app".into(),
+            message,
+        }
     }
 
     fn from_stderr(command: String, stderr: &[u8]) -> Self {
@@ -97,19 +115,22 @@ struct TerminalRecord {
     status_ms: Option<i64>,
 }
 
+const SPACE_LABEL: &str = "herdr.space";
+const TAB_LABEL: &str = "herdr.tab";
+
+fn in_space(workspace_id: &str) -> String {
+    format!("{SPACE_LABEL}={workspace_id}")
+}
+
 impl TerminalRecord {
     fn into_pane(self, command: &str) -> Result<Pane, HcFailed> {
         if self.state == "finished" {
-            return Err(HcFailed {
-                command: command.to_string(),
-                kind: "finished".into(),
-                message: format!("terminal {} has finished", self.address),
-            });
+            return Err(HcFailed::finished(command.to_string(), &self.address));
         }
         Ok(Pane {
             pane_id: self.address,
-            workspace_id: self.labels.get("herdr.space").cloned(),
-            tab_id: self.labels.get("herdr.tab").cloned(),
+            workspace_id: self.labels.get(SPACE_LABEL).cloned(),
+            tab_id: self.labels.get(TAB_LABEL).cloned(),
             agent_session: None,
             agent: self.status.as_ref().and_then(|s| s.app.clone()),
             agent_status: self.status.and_then(|s| s.state),
@@ -173,6 +194,55 @@ struct AppTerminalRef {
     pane: String,
 }
 
+impl AppSpace {
+    fn into_workspace(self) -> Workspace {
+        Workspace {
+            active_tab_id: self.tabs.into_iter().find(|t| t.active).map(|t| t.id),
+            workspace_id: self.id,
+            label: self.name,
+        }
+    }
+
+    fn into_tabs(self) -> Vec<Tab> {
+        (1..)
+            .zip(self.tabs)
+            .map(|(number, tab)| Tab {
+                tab_id: tab.id,
+                workspace_id: self.id.clone(),
+                number,
+                label: tab.name,
+                pane_count: Some(tab.terminals.len() as i64),
+            })
+            .collect()
+    }
+}
+
+fn panes_per_tab(mut panes: Vec<Pane>) -> Vec<(String, i64)> {
+    panes.sort_by(|a, b| terminal_order(&a.pane_id).cmp(&terminal_order(&b.pane_id)));
+    let tab_ids = panes.into_iter().filter_map(|pane| pane.tab_id);
+    let mut counts: Vec<(String, i64)> = Vec::new();
+    for tab_id in tab_ids.filter(|id| !id.is_empty()) {
+        match counts.iter_mut().find(|(id, _)| *id == tab_id) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((tab_id, 1)),
+        }
+    }
+    counts
+}
+
+fn tabs_by_label(workspace_id: &str, panes: Vec<Pane>) -> Vec<Tab> {
+    (1..)
+        .zip(panes_per_tab(panes))
+        .map(|(number, (tab_id, count))| Tab {
+            tab_id,
+            workspace_id: workspace_id.to_string(),
+            number,
+            label: None,
+            pane_count: Some(count),
+        })
+        .collect()
+}
+
 fn terminal_order(address: &str) -> (u64, &str) {
     let num = address
         .strip_prefix('t')
@@ -182,19 +252,50 @@ fn terminal_order(address: &str) -> (u64, &str) {
 }
 
 fn missing_hc(err: std::io::Error) -> anyhow::Error {
-    if err.kind() == std::io::ErrorKind::NotFound {
-        anyhow!("hc CLI not found on PATH; open the Herdr app or install herdr-core")
-    } else {
-        anyhow!(err)
-    }
+    not_started(
+        err,
+        "hc CLI not found on PATH; open the Herdr app or install herdr-core",
+    )
 }
 
 fn missing_app(err: std::io::Error) -> anyhow::Error {
-    if err.kind() == std::io::ErrorKind::NotFound {
-        anyhow!("herdr-app CLI not found on PATH; open the Herdr app")
-    } else {
-        anyhow!(err)
+    not_started(err, "herdr-app CLI not found on PATH; open the Herdr app")
+}
+
+fn not_started(err: std::io::Error, when_missing: &'static str) -> anyhow::Error {
+    match err.kind() {
+        std::io::ErrorKind::NotFound => anyhow!(when_missing),
+        _ => anyhow!(err),
     }
+}
+
+fn joined<S: AsRef<OsStr>>(args: &[S]) -> String {
+    let words: Vec<_> = args.iter().map(|a| a.as_ref().to_string_lossy()).collect();
+    words.join(" ")
+}
+
+fn hc_stdout<S: AsRef<OsStr>>(args: &[S], out: &Output) -> Result<String> {
+    if !out.status.success() {
+        return Err(HcFailed::from_stderr(joined(args), &out.stderr).into());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn parse_reply<T: DeserializeOwned>(cli: &str, stdout: &str) -> Result<T> {
+    let reply = stdout.trim();
+    serde_json::from_str(reply).with_context(|| format!("could not parse {cli} response: {reply}"))
+}
+
+fn app_action(name: &str, params: &serde_json::Value) -> [String; 3] {
+    ["do".into(), name.into(), params.to_string()]
+}
+
+fn unsupported<T>(call: &'static str) -> Result<T> {
+    Err(Unsupported {
+        call,
+        backend: Backend::Hc,
+    }
+    .into())
 }
 
 #[derive(Debug, Clone)]
@@ -275,8 +376,7 @@ impl HcApp {
         command
     }
 
-    fn run_hc<S: AsRef<OsStr>>(&self, args: &[S]) -> std::io::Result<Output> {
-        let mut command = self.hc_command(args);
+    fn run(&self, mut command: Command) -> std::io::Result<Output> {
         match (self.timeout, self.deadline) {
             (None, None) => command.output(),
             (Some(timeout), deadline) => output_within(command, timeout, deadline),
@@ -289,22 +389,12 @@ impl HcApp {
     }
 
     fn hc_output<S: AsRef<OsStr>>(&self, args: &[S]) -> Result<String> {
-        let out = self.run_hc(args).map_err(missing_hc)?;
-        if !out.status.success() {
-            let rendered = args
-                .iter()
-                .map(|a| a.as_ref().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join(" ");
-            return Err(HcFailed::from_stderr(rendered, &out.stderr).into());
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        let out = self.run(self.hc_command(args)).map_err(missing_hc)?;
+        hc_stdout(args, &out)
     }
 
-    fn hc_json<T: for<'de> Deserialize<'de>, S: AsRef<OsStr>>(&self, args: &[S]) -> Result<T> {
-        let stdout = self.hc_output(args)?;
-        serde_json::from_str(stdout.trim())
-            .with_context(|| format!("could not parse hc response: {}", stdout.trim()))
+    fn hc_json<T: DeserializeOwned, S: AsRef<OsStr>>(&self, args: &[S]) -> Result<T> {
+        parse_reply("hc", &self.hc_output(args)?)
     }
 
     fn app_command<S: AsRef<OsStr>>(&self, args: &[S]) -> Command {
@@ -317,44 +407,23 @@ impl HcApp {
         command
     }
 
-    fn run_app<S: AsRef<OsStr>>(&self, args: &[S]) -> std::io::Result<Output> {
-        let command = self.app_command(args);
-        match (self.timeout, self.deadline) {
-            (None, None) => {
-                let mut cmd = command;
-                cmd.output()
-            }
-            (Some(timeout), deadline) => output_within(command, timeout, deadline),
-            (None, Some(deadline)) => output_within(
-                command,
-                deadline.saturating_duration_since(Instant::now()),
-                Some(deadline),
-            ),
-        }
-    }
-
     fn app_output<S: AsRef<OsStr>>(&self, args: &[S]) -> Result<String> {
-        let out = self.run_app(args).map_err(missing_app)?;
+        let out = self.run(self.app_command(args)).map_err(missing_app)?;
         if !out.status.success() {
-            let rendered = args
-                .iter()
-                .map(|a| a.as_ref().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join(" ");
-            return Err(HcFailed {
-                command: format!("herdr-app {rendered}"),
-                kind: "herdr_app".into(),
-                message: String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            }
-            .into());
+            let message = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let command = format!("herdr-app {}", joined(args));
+            return Err(HcFailed::app_unavailable(command, message).into());
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
-    fn app_json<T: for<'de> Deserialize<'de>, S: AsRef<OsStr>>(&self, args: &[S]) -> Result<T> {
-        let stdout = self.app_output(args)?;
-        serde_json::from_str(stdout.trim())
-            .with_context(|| format!("could not parse herdr-app response: {}", stdout.trim()))
+    fn app_json<T: DeserializeOwned, S: AsRef<OsStr>>(&self, args: &[S]) -> Result<T> {
+        parse_reply("herdr-app", &self.app_output(args)?)
+    }
+
+    fn app_spaces(&self) -> Result<Vec<AppSpace>> {
+        let app: AppLsResponse = self.app_json(&["ls"])?;
+        Ok(app.spaces)
     }
 
     pub fn server_reachable(&self) -> bool {
@@ -378,19 +447,20 @@ impl HcApp {
     }
 
     pub fn pane_ended(&self, address: &str) -> bool {
-        self.pane_get(address)
-            .is_err_and(|e| e.downcast_ref::<HcFailed>().is_some_and(HcFailed::is_gone))
+        self.pane_get(address).is_err_and(|e| is_gone(&e))
     }
 
     pub fn pane_list(&self, workspace_id: &str) -> Result<Vec<Pane>> {
         let scoped = self.scoped();
-        let label = format!("herdr.space={workspace_id}");
-        let listed: LsResponse = scoped.hc_json(&["ls", "--json", "--label", &label])?;
-        let mut panes = Vec::with_capacity(listed.terminals.len());
-        for row in listed.terminals {
-            match scoped.pane_get(&row.address) {
+        scoped.panes_not_gone(scoped.live_terminals(workspace_id)?)
+    }
+
+    fn panes_not_gone(&self, addresses: Vec<String>) -> Result<Vec<Pane>> {
+        let mut panes = Vec::with_capacity(addresses.len());
+        for address in addresses {
+            match self.pane_get(&address) {
                 Ok(pane) => panes.push(pane),
-                Err(e) if e.downcast_ref::<HcFailed>().is_some_and(HcFailed::is_gone) => {}
+                Err(e) if is_gone(&e) => {}
                 Err(e) => return Err(e),
             }
         }
@@ -417,13 +487,8 @@ impl HcApp {
             &secs,
         ];
         let out = self.hc_command(&args).output().map_err(missing_hc)?;
-        if !out.status.success() {
-            return Err(HcFailed::from_stderr(args.join(" "), &out.stderr).into());
-        }
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        let resp: WaitResponse = serde_json::from_str(stdout.trim())
-            .with_context(|| format!("could not parse hc wait response: {}", stdout.trim()))?;
-        Ok(resp.reason == "output")
+        let reply: WaitResponse = parse_reply("hc wait", &hc_stdout(&args, &out)?)?;
+        Ok(reply.reason == "output")
     }
 
     pub fn agent_prompt(&self, address: &str, text: &str) -> Result<()> {
@@ -449,21 +514,14 @@ impl HcApp {
     }
 
     pub fn pane_send_text(&self, _address: &str, _text: &str) -> Result<()> {
-        Err(Unsupported {
-            call: "pane_send_text",
-            backend: Backend::Hc,
-        }
-        .into())
+        unsupported("pane_send_text")
     }
 
     pub fn pane_close(&self, address: &str) -> Result<()> {
         let scoped = self.scoped();
         match scoped.hc_output(&["kill", "--json", address]) {
-            Ok(_) => {}
-            Err(e)
-                if e.downcast_ref::<HcFailed>()
-                    .is_some_and(|f| f.kind == "finished") => {}
-            Err(e) => return Err(e),
+            Err(e) if !has_kind(&e, "finished") => return Err(e),
+            _ => {}
         }
         scoped.hc_output(&["rm", address])?;
         Ok(())
@@ -481,11 +539,7 @@ impl HcApp {
         _state: &str,
         _seq: u64,
     ) -> Result<()> {
-        Err(Unsupported {
-            call: "report_agent",
-            backend: Backend::Hc,
-        }
-        .into())
+        unsupported("report_agent")
     }
 
     pub fn release_agent(
@@ -495,11 +549,7 @@ impl HcApp {
         _agent: &str,
         _seq: u64,
     ) -> Result<()> {
-        Err(Unsupported {
-            call: "release_agent",
-            backend: Backend::Hc,
-        }
-        .into())
+        unsupported("release_agent")
     }
 
     pub fn integration_status(&self) -> Option<String> {
@@ -519,58 +569,51 @@ impl HcApp {
         cwd: Option<&str>,
         focus: bool,
     ) -> Result<NewWorkspace> {
-        let scoped = self.scoped();
-        let mut payload = serde_json::Map::new();
-        payload.insert("name".into(), serde_json::Value::String(label.to_string()));
+        let mut params = json!({"name": label, "focus": focus});
         if let Some(folder) = cwd {
-            payload.insert(
-                "folder".into(),
-                serde_json::Value::String(folder.to_string()),
-            );
+            params["folder"] = folder.into();
         }
-        payload.insert("focus".into(), serde_json::Value::Bool(focus));
-        let arg = serde_json::Value::Object(payload).to_string();
-        match scoped.app_json::<SpaceNewResponse, _>(&["do", "space.new", &arg]) {
-            Ok(resp) => Ok(NewWorkspace {
-                workspace_id: resp.space,
-                root_pane_id: resp.terminal,
-                tab_id: Some(resp.tab),
+        let created = self
+            .scoped()
+            .app_json::<SpaceNewResponse, _>(&app_action("space.new", &params));
+        match created {
+            Ok(space) => Ok(NewWorkspace {
+                workspace_id: space.space,
+                root_pane_id: space.terminal,
+                tab_id: Some(space.tab),
             }),
-            Err(e) => {
-                if !self.window_open() {
-                    bail!("the Herdr app window is not open; open Herdr and run this again");
-                }
-                Err(e)
-            }
+            Err(e) if self.window_open() => Err(e),
+            Err(_) => bail!("the Herdr app window is not open; open Herdr and run this again"),
         }
     }
 
     pub fn workspace_close(&self, workspace_id: &str) -> Result<()> {
         let scoped = self.scoped();
-        let label = format!("herdr.space={workspace_id}");
-        let arg = serde_json::json!({"id": workspace_id, "confirmed": true}).to_string();
-        match scoped.app_output(&["do", "space.close", &arg]) {
-            Ok(_) => {
-                if let Ok(listed) =
-                    scoped.hc_json::<LsResponse, _>(&["ls", "--all", "--json", "--label", &label])
-                {
-                    for row in listed.terminals {
-                        if row.state == "finished" {
-                            let _ = scoped.hc_output(&["rm", &row.address]);
-                        }
-                    }
-                }
-                return Ok(());
-            }
-            Err(e) if !is_app_unavailable(&e) => return Err(e),
-            Err(_) => {}
+        let close = app_action(
+            "space.close",
+            &json!({"id": workspace_id, "confirmed": true}),
+        );
+        match if_app_available(scoped.app_output(&close))? {
+            Some(_) => scoped.remove_finished(workspace_id),
+            None => scoped.close_terminals(workspace_id)?,
         }
-        let listed: LsResponse = scoped.hc_json(&["ls", "--json", "--label", &label])?;
-        for row in listed.terminals {
-            match scoped.pane_close(&row.address) {
-                Ok(()) => {}
-                Err(e) if e.downcast_ref::<HcFailed>().is_some_and(HcFailed::is_gone) => {}
-                Err(e) => return Err(e),
+        Ok(())
+    }
+
+    fn remove_finished(&self, workspace_id: &str) {
+        let label = in_space(workspace_id);
+        let listed = self.hc_json::<LsResponse, _>(&["ls", "--all", "--json", "--label", &label]);
+        let rows = listed.map(|l| l.terminals).unwrap_or_default();
+        for row in rows.iter().filter(|row| row.state == "finished") {
+            let _ = self.hc_output(&["rm", &row.address]);
+        }
+    }
+
+    fn close_terminals(&self, workspace_id: &str) -> Result<()> {
+        for address in self.live_terminals(workspace_id)? {
+            match self.pane_close(&address) {
+                Err(e) if !is_gone(&e) => return Err(e),
+                _ => {}
             }
         }
         Ok(())
@@ -578,40 +621,18 @@ impl HcApp {
 
     pub fn workspace_list(&self) -> Result<Vec<Workspace>> {
         let scoped = self.scoped();
-        match scoped.app_json::<AppLsResponse, _>(&["ls"]) {
-            Ok(app) => {
-                return Ok(app
-                    .spaces
-                    .into_iter()
-                    .map(|s| {
-                        let active_tab_id = s.tabs.into_iter().find(|t| t.active).map(|t| t.id);
-                        Workspace {
-                            workspace_id: s.id,
-                            label: s.name,
-                            active_tab_id,
-                        }
-                    })
-                    .collect());
-            }
-            Err(e) if !is_app_unavailable(&e) => return Err(e),
-            Err(_) => {}
+        match if_app_available(scoped.app_spaces())? {
+            Some(spaces) => Ok(spaces.into_iter().map(AppSpace::into_workspace).collect()),
+            None => scoped.workspaces_by_label(),
         }
-        let listed: LsResponse = scoped.hc_json(&["ls", "--json"])?;
-        let mut spaces = std::collections::BTreeSet::new();
-        for row in listed.terminals {
-            match scoped.hc_json::<TerminalRecord, _>(&["get", "--json", &row.address]) {
-                Ok(rec) if rec.state != "finished" => {
-                    if let Some(sp) = rec.labels.get("herdr.space").filter(|s| !s.is_empty()) {
-                        spaces.insert(sp.clone());
-                    }
-                }
-                Ok(_) => {}
-                Err(e) if e.downcast_ref::<HcFailed>().is_some_and(HcFailed::is_gone) => {}
-                Err(e) => return Err(e),
-            }
-        }
-        Ok(spaces
+    }
+
+    fn workspaces_by_label(&self) -> Result<Vec<Workspace>> {
+        let panes = self.panes_not_gone(self.terminals_with(&[])?)?;
+        let ids: BTreeSet<String> = panes.into_iter().filter_map(|p| p.workspace_id).collect();
+        Ok(ids
             .into_iter()
+            .filter(|id| !id.is_empty())
             .map(|workspace_id| Workspace {
                 workspace_id,
                 label: None,
@@ -622,115 +643,64 @@ impl HcApp {
 
     pub fn tab_list(&self, workspace_id: &str) -> Result<Vec<Tab>> {
         let scoped = self.scoped();
-        match scoped.app_json::<AppLsResponse, _>(&["ls"]) {
-            Ok(app) => {
-                let space = app
-                    .spaces
-                    .into_iter()
-                    .find(|s| s.id == workspace_id)
-                    .with_context(|| format!("space {workspace_id} not found in herdr-app ls"))?;
-                return Ok(space
-                    .tabs
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, t)| Tab {
-                        tab_id: t.id,
-                        workspace_id: workspace_id.to_string(),
-                        number: (i + 1) as i64,
-                        label: t.name,
-                        pane_count: Some(t.terminals.len() as i64),
-                    })
-                    .collect());
-            }
-            Err(e) if !is_app_unavailable(&e) => return Err(e),
-            Err(_) => {}
-        }
-        let mut panes = scoped.pane_list(workspace_id)?;
-        panes.sort_by(|a, b| terminal_order(&a.pane_id).cmp(&terminal_order(&b.pane_id)));
-        let mut seen: Vec<(String, usize)> = Vec::new();
-        for pane in panes {
-            let Some(tb) = pane.tab_id.filter(|s| !s.is_empty()) else {
-                continue;
-            };
-            match seen.iter_mut().find(|(id, _)| *id == tb) {
-                Some((_, count)) => *count += 1,
-                None => seen.push((tb, 1)),
-            }
-        }
-        Ok(seen
-            .into_iter()
-            .enumerate()
-            .map(|(i, (tab_id, count))| Tab {
-                tab_id,
-                workspace_id: workspace_id.to_string(),
-                number: (i + 1) as i64,
-                label: None,
-                pane_count: Some(count as i64),
-            })
-            .collect())
+        let Some(spaces) = if_app_available(scoped.app_spaces())? else {
+            return Ok(tabs_by_label(workspace_id, scoped.pane_list(workspace_id)?));
+        };
+        let space = spaces.into_iter().find(|s| s.id == workspace_id);
+        space
+            .map(AppSpace::into_tabs)
+            .with_context(|| format!("space {workspace_id} not found in herdr-app ls"))
     }
 
     pub fn pane_split(&self, from: &str, direction: Direction) -> Result<String> {
         let scoped = self.scoped();
-        match scoped.split_via_app(from, direction) {
-            Ok(term) => return Ok(term),
-            Err(e) if !is_app_unavailable(&e) => return Err(e),
-            Err(_) => {}
+        match if_app_available(scoped.split_via_app(from, direction))? {
+            Some(terminal) => Ok(terminal),
+            None => scoped.run_beside(from),
         }
-        let from_rec: TerminalRecord = scoped.hc_json(&["get", "--json", from])?;
-        if from_rec.state == "finished" {
-            return Err(HcFailed {
-                command: format!("get --json {from}"),
-                kind: "finished".into(),
-                message: format!("terminal {from} has finished"),
-            }
-            .into());
-        }
-        let labels: Vec<(&str, &str)> = ["herdr.space", "herdr.tab"]
-            .into_iter()
-            .filter_map(|name| Some((name, from_rec.labels.get(name)?.as_str())))
-            .filter(|(_, value)| !value.is_empty())
-            .collect();
-        let cwd = from_rec.cwd.as_deref().filter(|s| !s.is_empty());
-        scoped.labelled_run(cwd, &labels)
     }
 
     fn split_via_app(&self, from: &str, direction: Direction) -> Result<String> {
-        let app: AppLsResponse = self.app_json(&["ls"])?;
-        let app_pane = app
-            .spaces
-            .into_iter()
-            .flat_map(|s| s.tabs)
+        let tabs = self.app_spaces()?.into_iter().flat_map(|s| s.tabs);
+        let app_pane = tabs
             .flat_map(|t| t.terminals)
             .find(|t| t.terminal == from)
             .map(|t| t.pane)
-            .ok_or_else(|| HcFailed {
-                command: "herdr-app ls".into(),
-                kind: "herdr_app".into(),
-                message: format!("terminal {from} has no app pane"),
+            .ok_or_else(|| {
+                let message = format!("terminal {from} has no app pane");
+                HcFailed::app_unavailable("herdr-app ls".into(), message)
             })?;
-        let arg = serde_json::json!({
-            "direction": direction.as_str(),
-            "pane": app_pane,
-        })
-        .to_string();
-        let resp: PaneSplitResponse = self.app_json(&["do", "pane.split", &arg])?;
-        Ok(resp.terminal)
+        let params = json!({"direction": direction.as_str(), "pane": app_pane});
+        let split: PaneSplitResponse = self.app_json(&app_action("pane.split", &params))?;
+        Ok(split.terminal)
+    }
+
+    fn run_beside(&self, from: &str) -> Result<String> {
+        let source: TerminalRecord = self.hc_json(&["get", "--json", from])?;
+        if source.state == "finished" {
+            return Err(HcFailed::finished(format!("get --json {from}"), from).into());
+        }
+        let labels: Vec<(&str, &str)> = [SPACE_LABEL, TAB_LABEL]
+            .into_iter()
+            .filter_map(|name| Some((name, source.labels.get(name)?.as_str())))
+            .filter(|(_, value)| !value.is_empty())
+            .collect();
+        let cwd = source.cwd.as_deref().filter(|s| !s.is_empty());
+        self.labelled_run(cwd, &labels)
     }
 
     pub fn tab_new(&self, workspace_id: &str, label: &str, cwd: &str) -> Result<String> {
         let scoped = self.scoped();
-        let arg = serde_json::json!({
+        let params = json!({
             "space": workspace_id,
             "name": label,
             "folder": cwd,
             "focus": false,
-        })
-        .to_string();
-        match scoped.app_json::<SpaceNewResponse, _>(&["do", "tab.new", &arg]) {
-            Ok(resp) => Ok(resp.terminal),
+        });
+        match scoped.app_json::<SpaceNewResponse, _>(&app_action("tab.new", &params)) {
+            Ok(tab) => Ok(tab.terminal),
             Err(e) if self.window_open() => Err(e),
-            Err(_) => scoped.labelled_run(Some(cwd), &[("herdr.space", workspace_id)]),
+            Err(_) => scoped.labelled_run(Some(cwd), &[(SPACE_LABEL, workspace_id)]),
         }
     }
 
@@ -749,31 +719,23 @@ impl HcApp {
     }
 
     pub fn tab_focus(&self, tab_id: &str) -> Result<()> {
-        let arg = serde_json::json!({"id": tab_id}).to_string();
-        self.app_output(&["do", "tab.select", &arg])?;
+        self.app_output(&app_action("tab.select", &json!({"id": tab_id})))?;
         Ok(())
     }
 
     pub fn pane_focus_walk(&self, _tab: &str, target: &str) -> Result<bool> {
-        let arg = serde_json::json!({"terminal": target}).to_string();
-        let out = self
-            .run_app(&["do", "pane.focus", &arg])
-            .map_err(missing_app)?;
+        let focus = self.app_command(&app_action("pane.focus", &json!({"terminal": target})));
+        let out = self.run(focus).map_err(missing_app)?;
         Ok(out.status.success())
     }
 
     pub fn agent_focus(&self, target: &str) -> Result<()> {
-        let arg = serde_json::json!({"terminal": target}).to_string();
-        self.app_output(&["do", "pane.focus", &arg])?;
+        self.app_output(&app_action("pane.focus", &json!({"terminal": target})))?;
         Ok(())
     }
 
     pub fn pane_layout(&self, _pane: Option<&str>) -> Result<Layout> {
-        Err(Unsupported {
-            call: "pane_layout",
-            backend: Backend::Hc,
-        }
-        .into())
+        unsupported("pane_layout")
     }
 
     pub(crate) fn pane_resize(
@@ -782,11 +744,7 @@ impl HcApp {
         _direction: &str,
         _amount: f64,
     ) -> Result<Resize> {
-        Err(Unsupported {
-            call: "pane_resize",
-            backend: Backend::Hc,
-        }
-        .into())
+        unsupported("pane_resize")
     }
 
     pub(crate) fn pane_move(
@@ -797,27 +755,15 @@ impl HcApp {
         _target: Option<&str>,
         _ratio: Option<f64>,
     ) -> Result<Move> {
-        Err(Unsupported {
-            call: "pane_move",
-            backend: Backend::Hc,
-        }
-        .into())
+        unsupported("pane_move")
     }
 
     pub(crate) fn pane_move_new_tab(&self, _pane: &str, _label: &str) -> Result<Move> {
-        Err(Unsupported {
-            call: "pane_move_new_tab",
-            backend: Backend::Hc,
-        }
-        .into())
+        unsupported("pane_move_new_tab")
     }
 
     pub fn pane_focus(&self, _origin: &str, _direction: FocusDir) -> Result<Focus> {
-        Err(Unsupported {
-            call: "pane_focus",
-            backend: Backend::Hc,
-        }
-        .into())
+        unsupported("pane_focus")
     }
 }
 
@@ -844,25 +790,20 @@ struct TerminalSize {
 
 impl HcApp {
     pub(crate) fn layout_document(&self) -> Result<AppDocument> {
-        let params = serde_json::json!({"name": LAYOUT_DOCUMENT});
+        let params = json!({"name": LAYOUT_DOCUMENT});
         let document = self.call_core("doc.get", &params)?;
         serde_json::from_value(document).context("could not parse the layout document")
     }
 
     pub(crate) fn set_layout_document(&self, document: &AppDocument) -> Result<Saved> {
-        let params = serde_json::json!({
+        let params = json!({
             "name": LAYOUT_DOCUMENT,
             "value": document.value,
             "version": document.version,
         });
         match self.call_core("doc.set", &params) {
             Ok(_) => Ok(Saved::Written),
-            Err(e)
-                if e.downcast_ref::<HcFailed>()
-                    .is_some_and(|f| f.kind == "conflict") =>
-            {
-                Ok(Saved::Conflict)
-            }
+            Err(e) if has_kind(&e, "conflict") => Ok(Saved::Conflict),
             Err(e) => Err(e),
         }
     }
@@ -873,19 +814,17 @@ impl HcApp {
     }
 
     pub(crate) fn marked_workers(&self, workspace_id: &str) -> Result<Vec<String>> {
-        let space = format!("herdr.space={workspace_id}");
-        self.terminals_with(&["--label", &space, "--label", WORKER_LABEL])
+        self.terminals_with(&["--label", &in_space(workspace_id), "--label", WORKER_LABEL])
     }
 
     pub(crate) fn live_terminals(&self, workspace_id: &str) -> Result<Vec<String>> {
-        let space = format!("herdr.space={workspace_id}");
-        self.terminals_with(&["--label", &space])
+        self.terminals_with(&["--label", &in_space(workspace_id)])
     }
 
     pub(crate) fn shown_tab(&self) -> Option<String> {
-        let app: AppLsResponse = self.app_json(&["ls"]).ok()?;
-        let shown = app.spaces.into_iter().find(|s| s.active)?;
-        shown.tabs.into_iter().find(|t| t.active).map(|t| t.id)
+        let spaces = self.app_spaces().ok()?;
+        let shown = spaces.into_iter().find(|s| s.active)?;
+        shown.into_workspace().active_tab_id
     }
 
     pub(crate) fn cells(&self, address: &str) -> Option<(u64, u64)> {
@@ -905,16 +844,19 @@ impl HcApp {
 
     #[cfg(unix)]
     fn call_core(&self, method: &str, params: &serde_json::Value) -> Result<serde_json::Value> {
-        use std::io::{BufRead, BufReader, Read, Write};
-
-        let failed = |kind: String, message: String| HcFailed {
-            command: method.to_string(),
-            kind,
-            message,
-        };
-        let request = serde_json::json!({
+        let request = json!({
             "jsonrpc": "2.0", "id": 1, "method": method, "params": params,
         });
+        let line = self.exchange_line(&request.to_string())?;
+        let reply: CoreReply = serde_json::from_str(&line)
+            .with_context(|| format!("could not parse the {method} reply of herdr-core"))?;
+        Ok(reply.into_result(method)?)
+    }
+
+    #[cfg(unix)]
+    fn exchange_line(&self, request: &str) -> Result<String> {
+        use std::io::{BufRead, BufReader, Read, Write};
+
         let mut stream = std::os::unix::net::UnixStream::connect(&self.core_socket)
             .with_context(|| format!("could not reach {}", self.core_socket.display()))?;
         stream.set_read_timeout(Some(CORE_ANSWERS))?;
@@ -922,22 +864,12 @@ impl HcApp {
         stream.write_all(format!("{request}\n").as_bytes())?;
         let mut line = String::new();
         BufReader::new(stream.take(CORE_REPLY_CAP)).read_line(&mut line)?;
-        let reply: CoreReply = serde_json::from_str(&line)
-            .with_context(|| format!("could not parse the {method} reply of herdr-core"))?;
-        match (reply.result, reply.error) {
-            (Some(result), _) => Ok(result),
-            (None, Some(e)) => Err(failed(e.data.kind, e.message).into()),
-            (None, None) => Err(failed("unknown".into(), "an empty reply".into()).into()),
-        }
+        Ok(line)
     }
 
     #[cfg(not(unix))]
     fn call_core(&self, _method: &str, _params: &serde_json::Value) -> Result<serde_json::Value> {
-        Err(Unsupported {
-            call: "layout_document",
-            backend: Backend::Hc,
-        }
-        .into())
+        unsupported("layout_document")
     }
 }
 
@@ -969,9 +901,39 @@ struct CoreErrorData {
     kind: String,
 }
 
-fn is_app_unavailable(err: &anyhow::Error) -> bool {
+#[cfg(unix)]
+impl CoreReply {
+    fn into_result(self, method: &str) -> Result<serde_json::Value, HcFailed> {
+        if let Some(result) = self.result {
+            return Ok(result);
+        }
+        let (kind, message) = match self.error {
+            Some(error) => (error.data.kind, error.message),
+            None => ("unknown".into(), "an empty reply".into()),
+        };
+        Err(HcFailed {
+            command: method.to_string(),
+            kind,
+            message,
+        })
+    }
+}
+
+fn if_app_available<T>(answer: Result<T>) -> Result<Option<T>> {
+    match answer {
+        Err(e) if has_kind(&e, "herdr_app") => Ok(None),
+        answer => answer.map(Some),
+    }
+}
+
+fn is_gone(err: &anyhow::Error) -> bool {
     err.downcast_ref::<HcFailed>()
-        .is_some_and(|f| f.kind == "herdr_app")
+        .is_some_and(HcFailed::is_gone)
+}
+
+fn has_kind(err: &anyhow::Error, kind: &str) -> bool {
+    err.downcast_ref::<HcFailed>()
+        .is_some_and(|failed| failed.kind == kind)
 }
 
 #[cfg(test)]
