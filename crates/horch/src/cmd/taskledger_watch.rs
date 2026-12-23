@@ -1170,6 +1170,43 @@ mod reconcile_tests {
         assert_eq!(rows(&store, &run, "question").len(), 2);
     }
 
+    fn stalled(verdict: &str) -> watchdog::Checked {
+        watchdog::Checked {
+            verdict: verdict.into(),
+            note: "no signal moved".into(),
+            first_stall: true,
+            permission: None,
+            ..waiting_at("")
+        }
+    }
+
+    #[test]
+    fn a_first_stall_writes_a_held_wake_that_asks_for_an_update() {
+        let (_dir, ctx, mut store, run) = world();
+        act_on(&ctx, &mut store, &run, &stalled("no_progress"));
+        assert_eq!(
+            rows(&store, &run, "held"),
+            [
+                "[horch] NOTE: rust-developer-3 on T-11 shows no progress (no signal moved). \
+                 Ask it for an update: horch tell rust-developer-3 \
+                 \"[orchestrator] QUESTION: What is your status?\""
+            ]
+        );
+    }
+
+    #[test]
+    fn a_suspect_worker_writes_a_held_wake_that_names_its_pane() {
+        let (_dir, ctx, mut store, run) = world();
+        act_on(&ctx, &mut store, &run, &stalled("suspect"));
+        assert_eq!(
+            rows(&store, &run, "held"),
+            [
+                "[horch] NOTE: rust-developer-3 on T-11 may be stuck in pane p-4: no signal moved. \
+                 The watchdog reaps it at the next check unless something else moves."
+            ]
+        );
+    }
+
     #[test]
     fn a_worker_that_horch_spawns_has_the_task_and_no_pane_identity() {
         let (_dir, ctx, store, run) = world();

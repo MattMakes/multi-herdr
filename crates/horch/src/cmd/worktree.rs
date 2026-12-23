@@ -310,7 +310,54 @@ pub fn gc(ctx: &RuntimeContext) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use horch_core::runtime::MapEnv;
+    use horch_core::taskledger::model::TriageDecision;
+    use horch_core::taskledger::outbox;
+    use horch_core::taskledger::runs::{self, NewRun};
+
     use super::*;
+
+    #[test]
+    fn a_finish_decision_writes_a_startable_wake_for_its_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("ledger.sqlite3");
+        let state = dir.path().join("state");
+        let env = MapEnv::new("/")
+            .with("HORCH_STATE_DIR", state.to_str().unwrap())
+            .with("HORCH_LEDGER_DB", db.to_str().unwrap());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let mut store = taskledger::Store::open(&db).unwrap();
+        let new = NewRun {
+            slug: "r1".into(),
+            ..Default::default()
+        };
+        let run = store
+            .immediate(|tx| runs::create(tx, dir.path(), &new))
+            .unwrap();
+        let applied = triage::apply::Applied {
+            id: "W1".into(),
+            name: "parked".into(),
+            decision: TriageDecision::Finish,
+            ok: true,
+            text: String::new(),
+            queued: Some(triage::apply::Queued {
+                run_id: run.run_id.clone(),
+                task_id: "t-1".into(),
+                task: "T-1".into(),
+            }),
+        };
+
+        wake_for_finish(&ctx, &store, &[applied]);
+
+        let rows = outbox::of_run(store.conn(), &run.run_id).unwrap();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].event, "startable");
+        assert_eq!(
+            rows[0].text,
+            "[horch] NOTE: worktree triage queued T-1 (FINISH). It inherits its worktree. \
+             Spawn a worker for it."
+        );
+    }
 
     #[test]
     fn each_claim_state_has_its_own_word() {
