@@ -12,11 +12,12 @@ use crate::compaction::window::{self, WindowDecision, WindowSource};
 use crate::execution::legacy::LedgerWindow;
 use crate::execution::store::ExecutionStore;
 use crate::execution::SessionMode;
+use crate::ids::WorkspaceId;
 use crate::langrules::deliver;
 use crate::langrules::mirror::SyncReport;
 use crate::messaging::delivery::{self, Readiness, Timing};
-use crate::messaging::mail;
 use crate::messaging::mailbox::Mailbox;
+use crate::messaging::post::{self, EventBy, Line, Sender};
 use crate::roster::{ExecRule, HarnessDefault, Teammate};
 use crate::runtime::bins::{host_tool_bin, BLENDER_APP};
 use crate::runtime::context::DEFAULT_ENV_YIELD;
@@ -1078,7 +1079,6 @@ fn start_typed_prompt(
             .ok()
             .map(|l| (l, t.record_id.to_string()))
     });
-    let orchestrator = target.and_then(|t| t.mailbox.pane_for("orchestrator"));
     let herdr = PaneHost::of(ctx);
     let role = role.to_string();
     let prompt = prompt.to_string();
@@ -1087,11 +1087,17 @@ fn start_typed_prompt(
     let ctx = ctx.clone();
     std::thread::spawn(move || {
         let ledger = ledger.as_ref().map(|(l, id)| (l, id.as_str()));
-        let queue = |line: &str| -> Result<()> {
+        let tell_orchestrator = |line: &str| -> Result<()> {
             let workspace = workspace
                 .as_deref()
                 .context("the workspace of this worker is unknown")?;
-            mail::queue_notice(&ctx, workspace, "orchestrator", line).map(|_| ())
+            let line = Line {
+                from: Sender::Role(&role),
+                to: "orchestrator",
+                text: line,
+                event: EventBy::Post,
+            };
+            post::send(&ctx.in_workspace(Some(WorkspaceId::new(workspace)?)), &line).map(|_| ())
         };
         type_resumed_prompt(
             &herdr,
@@ -1099,15 +1105,12 @@ fn start_typed_prompt(
             &prompt,
             &role,
             ledger,
-            orchestrator.as_deref(),
-            Some(&queue),
+            &tell_orchestrator,
             &Readiness::DEFAULT,
             &Timing::DEFAULT,
         );
     });
 }
-
-pub(crate) type QueueLine<'a> = &'a dyn Fn(&str) -> Result<()>;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn type_resumed_prompt(
@@ -1116,8 +1119,7 @@ pub(crate) fn type_resumed_prompt(
     prompt: &str,
     role: &str,
     ledger: Option<(&ExecutionStore, &str)>,
-    orchestrator: Option<&str>,
-    queue: Option<QueueLine<'_>>,
+    tell_orchestrator: &dyn Fn(&str) -> Result<()>,
     wait: &Readiness,
     timing: &Timing,
 ) -> bool {
@@ -1141,15 +1143,8 @@ pub(crate) fn type_resumed_prompt(
         "[{role}] BLOCKED: My resumed task did not reach my pane. Reason: {e:#}. \
          Tell me to claim it again with horch tell {role} \"Run horch ledger claim.\"."
     );
-    if let Some(queue) = queue {
-        if let Err(e) = queue(&line) {
-            eprintln!("horch worker[{role}]: queueing the BLOCKED line failed: {e:#}");
-        }
-    }
-    if let Some(orchestrator) = orchestrator {
-        if let Err(e) = delivery::send_line_with(ws, orchestrator, &line, timing) {
-            eprintln!("horch worker[{role}]: telling the orchestrator failed: {e:#}");
-        }
+    if let Err(e) = tell_orchestrator(&line) {
+        eprintln!("horch worker[{role}]: telling the orchestrator failed: {e:#}");
     }
     false
 }
@@ -2329,6 +2324,41 @@ mod tests {
     }
 
     #[test]
+    fn an_undelivered_resume_prompt_opens_a_question_of_the_worker() {
+        let state = tempfile::tempdir().unwrap();
+        let ctx = RuntimeContext::from_env(
+            &crate::runtime::MapEnv::new("/")
+                .with("HORCH_STATE_DIR", &state.path().to_string_lossy())
+                .with("HORCH_HERDR_BIN", "/nonexistent/herdr"),
+        )
+        .unwrap();
+        let mailbox = Mailbox::under(state.path(), "w9");
+        let target = DiscoveryTarget {
+            mailbox: &mailbox,
+            record_id: "rec-1",
+            workdir: "/w",
+        };
+
+        start_typed_prompt(&ctx, "pickle-1", "TASK", Some(&target));
+
+        let mail = crate::messaging::mail::Mail::under(state.path(), "w9");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while mail.pending().unwrap().is_empty() {
+            assert!(std::time::Instant::now() < deadline, "no mail");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let asked = mail.open_questions().unwrap();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert_eq!(asked[0].from, "pickle-1");
+        assert!(
+            asked[0]
+                .text
+                .contains("BLOCKED: My resumed task did not reach my pane. Reason: "),
+            "{asked:?}"
+        );
+    }
+
+    #[test]
     fn an_undelivered_resume_prompt_is_recorded_and_reported() {
         let fast = fast_timing();
         let wait = crate::messaging::delivery::Readiness {
@@ -2349,10 +2379,12 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
+        let told = std::cell::RefCell::new(Vec::new());
+        let tell = |line: &str| -> Result<()> {
+            told.borrow_mut().push(line.to_string());
+            Ok(())
+        };
         let (ws, worker) = opencode_pane("unknown");
-        let orchestrator = ws
-            .pane_split(&worker, crate::workspace::model::Direction::Right)
-            .unwrap();
 
         let typed = type_resumed_prompt(
             &ws,
@@ -2360,8 +2392,7 @@ mod tests {
             "TASK",
             "pickle-1",
             Some((&ledger, "rec-1")),
-            Some(&orchestrator),
-            None,
+            &tell,
             &wait,
             &fast,
         );
@@ -2370,37 +2401,13 @@ mod tests {
         let note = history.iter().find(|h| h.event == "note").unwrap();
         assert!(note.text.contains("resumed task not delivered"), "{note:?}");
         assert!(note.text.contains("was not idle"), "{note:?}");
-        let prompts: Vec<_> = ws
-            .calls()
-            .into_iter()
-            .filter(|c| c.method == "agent_prompt")
-            .collect();
-        assert_eq!(prompts.len(), 1, "{prompts:?}");
-        assert_eq!(prompts[0].args[0], orchestrator);
-        assert!(prompts[0].args[1].starts_with("[pickle-1] BLOCKED: "));
-
-        let state = tempfile::tempdir().unwrap();
-        let mail = mail::Mail::under(state.path(), "w1");
-        let queue = |line: &str| mail.enqueue("horch", line).map(|_| ());
-        let (ws, worker) = opencode_pane("unknown");
-        assert!(!type_resumed_prompt(
-            &ws,
-            Some(&worker),
-            "TASK",
-            "pickle-1",
-            None,
-            None,
-            Some(&queue),
-            &wait,
-            &fast,
-        ));
-        let pending = mail.pending().unwrap();
-        assert_eq!(pending.len(), 1, "{pending:?}");
+        assert!(ws.calls().iter().all(|c| c.method != "agent_prompt"));
+        let told = told.take();
+        assert_eq!(told.len(), 1, "{told:?}");
         assert!(
-            pending[0]
-                .text
+            told[0]
                 .starts_with("[pickle-1] BLOCKED: My resumed task did not reach my pane. Reason: "),
-            "{pending:?}"
+            "{told:?}"
         );
 
         let (ws, worker) = opencode_pane("idle");
@@ -2410,8 +2417,7 @@ mod tests {
             "TASK",
             "pickle-1",
             None,
-            None,
-            None,
+            &|line| panic!("told the orchestrator: {line}"),
             &wait,
             &fast
         ));
