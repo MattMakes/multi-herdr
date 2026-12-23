@@ -57,6 +57,7 @@ that starts an orchestrator.
 | sandbox-broker | `scripts/live/sandbox-broker.sh` | [sandbox-broker.md](sandbox-broker.md) | the git broker of a sandboxed Claude pane: worktree, commit, conflict, land and push with no orchestrator help; what an agy `auto` pane can do without it | `claude` and `agy` signed in, the debug binaries (`cargo build --workspace --bins`); 1 Claude and 1 agy session (paid) |
 | shared-chrome | `scripts/live/shared-chrome.sh` | [shared-chrome.md](shared-chrome.md) | `horch browser` against `chrome-headless-shell`: binary lookup, fleet isolation, idle stop, restart after `SIGKILL`, and `ui-prop-tester browser test` in shared mode (`docs/specs/shared-chrome.md`) | `HORCH_BROWSER_CHROME` or `npx`, plus `jq` and `cargo`; about 2 minutes after installation; no model session |
 | shared-worktree | `scripts/live/shared-worktree.sh` | [shared-worktree.md](shared-worktree.md) | 2 real workers in 1 shared worktree: the computed group, the `Own` gate, a finish beside a dirty sibling, 1 group land, and the sandbox with 2 open worktree roots | `claude` signed in, `python3`, `zsh`, the debug binaries (`cargo build --workspace --bins`); 2 Claude sessions (paid); about 1 minute |
+| mutation-runs | none: `just mutants` | [mutation-runs.md](mutation-runs.md) | the tests of the skill graph modules catch the mutants of each whole file, and each miss is answered or equivalent (`docs/specs/mutation-tests.md`) | `cargo-mutants`; no model session |
 
 A family whose result file does not exist yet has not run on this branch.
 

@@ -34,7 +34,8 @@ that nothing needs, before the merge.
 - **`.cargo/mutants.toml` lists every file of `skill_graph` and its 2
   telemetry files,** and
   `just mutants` runs 1 pass per file, outside the gate and CI.
-- **Each `mut_NN_*` test has a row in `docs/specs/mutation-tests.md`.** The
-  row names the mutation that made it fail.
+- **Each `mut_NN_*` test has a row in `docs/specs/mutation-tests.md` or in a
+  file of `docs/specs/mutation-tests/`.** The row names the mutation that made
+  it fail.
 - **A file whose run takes over 45 minutes is split,** not limited to named
   functions.
