@@ -11,6 +11,7 @@ use horch_core::telemetry::query::run_board::{
     query_task_dive, RunBoardMiss,
 };
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
+use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 
 const SLUG: &str = "dives";
@@ -1091,12 +1092,15 @@ struct Measured {
 }
 
 fn measure(ledger: &Ledger) -> Measured {
-    let store = ledger.read_only();
-    store
-        .conn()
-        .trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(count_statement));
+    let mut conn = Connection::open_with_flags(
+        ledger.dir.path().join("ledger.sqlite3"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(count_statement))
+        .unwrap();
     let before = STATEMENTS.load(Ordering::Relaxed);
-    let (_, work) = query_run_board_work(store.conn(), SLUG, &params()).unwrap();
+    let (_, work) = query_run_board_work(&conn, SLUG, &params()).unwrap();
     Measured {
         statements: STATEMENTS.load(Ordering::Relaxed) - before,
         work,
