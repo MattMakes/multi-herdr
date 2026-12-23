@@ -1059,7 +1059,7 @@ mod tests {
         );
         let ctx = RuntimeContext::from_env(
             &MapEnv::new("/")
-                .with_exe(&path("horch"))
+                .with_exe(path("horch"))
                 .with("HORCH_STATE_DIR", &path(""))
                 .with("HORCH_LEDGER_DB", &path("scratch.sqlite3"))
                 .with("HORCH_HERDR_BIN", &path("herdr")),
