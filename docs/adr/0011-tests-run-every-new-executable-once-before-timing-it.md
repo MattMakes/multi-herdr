@@ -57,7 +57,7 @@ of a test process pays the scan, and the others wait on the same
   the first SIGTERM, as `setsid` before that SIGTERM would, and the next
   SIGTERM ends it. It is warmed too.
 - A freshly linked fake can take longer than the relay's real 10 s queue
-  budget (`tests/fleet18_messaging.rs`). The offline path of `inbox` is
+  budget (`tests/mail_courier.rs`). The offline path of `inbox` is
   measured after one warm `h.run(&["inbox"])`
   (`tests/fleet18_observability.rs`).
 - The fake codex is started once with `codex debug models`, which records
