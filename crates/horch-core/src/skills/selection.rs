@@ -40,15 +40,6 @@ fn drops(teammate: &Teammate, name: &str) -> bool {
     teammate.disabled_skills.contains(&dropped_name(name))
 }
 
-pub fn selected(teammate: &Teammate) -> Result<Vec<String>> {
-    let catalog = SkillCatalog::bundled()?;
-    let mut names: BTreeSet<String> = teammate.skills.iter().cloned().collect();
-    names.extend(phased_names(teammate, teammate.phase));
-    names.extend(teammate.available_skills.iter().cloned());
-    check(teammate, &names, &catalog)?;
-    Ok(names.into_iter().collect())
-}
-
 pub(crate) fn operator_names(teammate: &Teammate) -> impl Iterator<Item = &str> {
     teammate
         .operator_skills

@@ -46,12 +46,6 @@ pub struct InstallOptions {
     pub fault: Option<FaultPoint>,
 }
 
-#[derive(Debug, Clone)]
-pub struct InstalledSkill {
-    pub entry: LockEntry,
-    pub path: PathBuf,
-}
-
 pub struct Installer {
     store: Store,
     git: GitRunner,
@@ -160,18 +154,6 @@ impl Installer {
             id,
             digest,
         })
-    }
-
-    pub fn installed(&self) -> Result<Vec<InstalledSkill>> {
-        let lock = Lockfile::read(&self.store.lock_path())?;
-        Ok(lock
-            .skills
-            .into_iter()
-            .filter_map(|entry| {
-                let path = self.entry_dir(&entry).ok()?;
-                path.is_dir().then_some(InstalledSkill { entry, path })
-            })
-            .collect())
     }
 
     pub fn update(&self, id: Option<&str>) -> Result<Vec<LockEntry>> {

@@ -14,7 +14,7 @@ pub mod store;
 pub use catalog::{BundledFile, BundledSkill, Catalog};
 pub use error::{MarketplaceError, Result};
 pub use git::{GitError, GitOutput, GitRunner};
-pub use installer::{FaultPoint, InstallOptions, InstalledSkill, Installer, Step};
+pub use installer::{FaultPoint, InstallOptions, Installer, Step};
 pub use lockfile::{LockEntry, Lockfile};
 pub use manifest::SkillManifest;
 pub use model::{parse_source, GitRevision, SkillId, SkillSource, SkillVersion};

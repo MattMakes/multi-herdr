@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use horch_core::harness::HarnessKind;
+use horch_core::harness::{HarnessKind, SkillExposure};
 use horch_core::roster::{Phase, Teammate};
 use horch_core::skills::{
     self, briefing, BriefingContext, InvocationPolicy, MaterializedSkills, SkillActivationPlan,
@@ -45,6 +45,22 @@ fn without_closure<'a>(plan: &'a SkillActivationPlan, t: &Teammate) -> Vec<&'a s
         .collect()
 }
 
+fn declared_and_phase_skills(t: &Teammate, catalog: &SkillCatalog) -> Vec<String> {
+    let phase_only = Teammate {
+        phase: t.phase,
+        disabled_skills: t.disabled_skills.clone(),
+        ..Teammate::default()
+    };
+    let phase_plan = plan_for(&phase_only, catalog).unwrap();
+    let names: BTreeSet<String> = without_closure(&phase_plan, &phase_only)
+        .into_iter()
+        .map(str::to_owned)
+        .chain(t.skills.iter().cloned())
+        .chain(t.available_skills.iter().cloned())
+        .collect();
+    names.into_iter().collect()
+}
+
 #[test]
 fn skl_02_activation_matches_legacy_selection() {
     let catalog = SkillCatalog::bundled().unwrap();
@@ -54,11 +70,13 @@ fn skl_02_activation_matches_legacy_selection() {
         for phase in PHASES {
             let mut t = roster.get(name).unwrap().clone();
             t.phase = phase;
-            let legacy = skills::selected(&t);
-            let plan = plan_for(&t, &catalog);
-            match (legacy, plan) {
-                (Ok(legacy), Ok(plan)) => {
-                    assert_eq!(without_closure(&plan, &t), legacy, "{name} {phase:?}");
+            let expected = declared_and_phase_skills(&t, &catalog);
+            let exposure = t.agent.capabilities().skill_exposure;
+            let loads = exposure != SkillExposure::None && !t.disable_skills;
+            match plan_for(&t, &catalog) {
+                Ok(plan) => {
+                    assert!(loads || expected.is_empty(), "{name} {phase:?}");
+                    assert_eq!(without_closure(&plan, &t), expected, "{name} {phase:?}");
                     let all: BTreeSet<&str> = plan
                         .activated
                         .iter()
@@ -67,10 +85,15 @@ fn skl_02_activation_matches_legacy_selection() {
                         .collect();
                     assert_eq!(all.len(), catalog.len(), "{name} {phase:?}");
                 }
-                (Err(legacy), Err(plan)) => {
-                    assert_eq!(format!("{plan:#}"), format!("{legacy:#}"), "{name}")
+                Err(e) => {
+                    assert!(!loads && !expected.is_empty(), "{name} {phase:?}: {e:#}");
+                    assert_eq!(
+                        format!("{e:#}"),
+                        format!(
+                            "teammate '{name}': selected skills cannot load with disabled skills or no agent"
+                        )
+                    );
                 }
-                (legacy, plan) => panic!("{name} {phase:?}: {legacy:?} vs {plan:?}"),
             }
             compared += 1;
         }
@@ -428,7 +451,7 @@ fn available_skills_are_materialized_and_named_without_description() {
     assert_eq!(policy["debug"], InvocationPolicy::Deterministic);
     assert!(plan.available.iter().all(|r| r.id.as_str() != "trace"));
     assert_eq!(
-        skills::selected(&t).unwrap(),
+        without_closure(&plan, &t),
         ["check", "debug", "execute", "handoff", "tdd", "trace"]
     );
 

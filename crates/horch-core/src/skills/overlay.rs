@@ -278,9 +278,7 @@ mod tests {
             SkillResolution::read(SkillCatalog::bundled().unwrap(), Some(t), None, |_| Ok(()))
                 .unwrap();
         let plan = skills.plan(t).unwrap();
-        let ids: Vec<String> = plan.activated_ids().into_iter().map(String::from).collect();
-        assert_eq!(ids, crate::skills::selected(t).unwrap());
-        ids
+        plan.activated_ids().into_iter().map(String::from).collect()
     }
 
     #[test]

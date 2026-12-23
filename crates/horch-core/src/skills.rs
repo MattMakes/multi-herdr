@@ -26,7 +26,6 @@ pub use materialize::MaterializedSkills;
 pub use overlay::SkillsOverlay;
 pub use resolution::{harness_support, SkillResolution, SupportCheck};
 pub(crate) use selection::phase_skills;
-pub use selection::selected;
 pub use stable::skill_dir as stable_skill_dir;
 
 include!(concat!(env!("OUT_DIR"), "/bundled_skills.rs"));
