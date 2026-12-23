@@ -140,6 +140,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0220](0220-an-agy-model-id-is-checked-against-agy-models-before-the-launch.md) An agy model id is checked against `agy models` before the launch
 - [0064](0064-child-processes-get-a-scrubbed-environment.md) Child processes get a scrubbed environment
 - [0065](0065-detached-children-start-a-new-session.md) Detached children start a new session
+- [0251](0251-a-child-that-no-caller-waits-for-is-reaped-by-a-thread.md) A child that no caller waits for is reaped by a thread
 - [0066](0066-the-task-ledger-path-is-independent-of-the-state-root.md) The task ledger path is independent of the state root
 - [0067](0067-usage-limits-are-read-only-through-each-harness-client.md) Usage limits are read only through each harness's own client
 
@@ -187,6 +188,10 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0237](0237-one-shared-contention-rules-module-serves-add-map-and-run-board.md) One shared contention-rules module serves `add-map` and the run board
 - [0238](0238-god-file-detection-supplies-three-source-evidence-for-judgement.md) God-file detection supplies 3-source evidence for a judgement and never refuses a map
 - [0240](0240-disjoint-tasks-share-a-worktree-with-isolated-index-commits-and-group-close.md) Disjoint tasks share a worktree with isolated index commits and 1 group close
+- [0247](0247-automatic-spawning-stops-a-launch-that-keeps-failing.md) Automatic spawning stops a launch that keeps failing
+- [0248](0248-a-task-changes-its-persona-after-2-failed-attempts.md) A task changes its persona after 2 failed attempts
+- [0249](0249-a-requeue-after-failed-attempts-needs-a-change.md) A requeue after failed attempts needs a change
+- [0250](0250-a-watchdog-retries-a-failed-worktree-cleanup-once-an-hour.md) A watchdog retries a failed worktree cleanup once an hour and records only a new reason
 
 ## Telemetry and version control
 
@@ -243,6 +248,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0133](0133-orchestrator-mail-goes-through-the-channel-relay-while-it-is-live.md) Orchestrator mail goes through the channel relay while it is live
 - [0134](0134-task-ledger-worktrees-are-matched-by-real-path.md) Task-ledger worktrees are recorded and looked up in the ledger
 - [0135](0135-the-e2e-harness-seals-each-test-with-linked-fakes.md) The e2e harness seals each test in its own root with linked fakes
+- [0252](0252-read-only-e2e-tests-of-a-file-share-1-world.md) Read-only e2e tests of a file share 1 world that ends with its last user
 
 ## The horch commands
 

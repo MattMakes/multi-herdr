@@ -26,7 +26,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 
 ## Local Contracts
 
-- The binary reads its environment only in `src/bootstrap.rs` ([ADR 0157](../../docs/adr/0157-the-horch-binary-reads-its-environment-only-in-bootstrap.md))
+- The binary reads its environment only in `src/bootstrap.rs` ([ADR 0157](../../docs/adr/0157-the-horch-binary-reads-its-environment-only-in-bootstrap.md)). `arc_05_no_ambient_env_in_the_cli` in `crates/horch-core/tests/arch_scan.rs` fails on any other read. Add a field in `crates/horch-core/src/runtime/context.rs` and take it from the context
 - No `set_var(` or `remove_var(` in this crate (`arc_06_env_mutation_sites_reduced` in `crates/horch-core/tests/arch_scan.rs`)
 - Pick an exit code from `src/exit.rs` by the type of the error, never by its message text
 - Bulk output exits quietly on a closed pipe. Print through `src/output.rs` ([ADR 0140](../../docs/adr/0140-bulk-output-exits-quietly-on-a-closed-pipe.md))

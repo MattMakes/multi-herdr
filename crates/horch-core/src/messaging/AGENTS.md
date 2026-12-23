@@ -13,7 +13,7 @@ How the orchestrator and the workers talk: the worker brief, the mailbox, durabl
 - `channel.rs`: the channel relay
 - `broker.rs`: the git broker socket, for each ledger git write in a pane with a git broker: worktree, commit, land, group close and clean copy
 - `private.rs`: the checks and writes for private per-workspace dirs
-- The CLI side is `crates/horch/src/cmd/messaging.rs`, `mail.rs` and `channel.rs`
+- The CLI side is `crates/horch/src/cmd/messaging.rs`, `messaging/done.rs`, `mail.rs` and `channel.rs`
 
 ## Local Contracts
 

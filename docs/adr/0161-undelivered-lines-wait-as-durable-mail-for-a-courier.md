@@ -2,8 +2,8 @@
 
 A line horch cannot be sure it delivered is queued as durable mail, and a
 courier process (`crates/horch/src/cmd/mail.rs`) redelivers it.
-`messaging::enqueue_durable` queues the line, and the courier starts either
-after the push or at once, depending on the caller. The order of queue,
+`post::enqueue_durable` (`crates/horch-core/src/messaging/post.rs`) queues the
+line, and the courier starts either after the push or at once, depending on the caller. The order of queue,
 push and courier start is chosen so that no line is lost and none is
 delivered twice (#67, #177).
 
@@ -12,7 +12,7 @@ delivered twice (#67, #177).
 - For ordinary lines `Outgoing::courier_after` starts the courier only
   after the push, as before #67. An unbounded push can outlast the
   courier's first redelivery and deliver the same line twice.
-- Inside a push budget (`horch done`), `messaging::queue_as` starts the
+- Inside a push budget (`horch done`), `post::queue` starts the
   courier before `done` marks the record done, so a process killed after
   that point still leaves the mail with a courier. The courier's first
   redelivery is 30 s after the enqueue, after the push budget ends, so it
@@ -23,8 +23,14 @@ delivered twice (#67, #177).
   `OrchestratorPush::push` sends the owed full-text resend only at the first
   redelivery slot (30 s after creation), so a `done` push still running is
   not doubled.
-- When the courier cannot start, `enqueue_durable` with `take_back` takes
-  the done report back out. `done` then fails with nothing queued, and its
+- `post::queue` and `Queued::push` are 2 calls, because `horch done` needs the
+  report on disk before it marks the record done
+  ([ADR 0043](0043-horch-done-records-the-work-before-it-closes-its-own-pane.md)).
+  `Queued::leave_to_courier` is the end for a line that nobody pushes. A line
+  whose mail key was already published gives a `Queued` whose `push` returns
+  the earlier status and types nothing.
+- When the courier cannot start, `post::queue` with `CourierFailure::TakeBack`
+  takes the done report back out. `done` then fails with nothing queued, and its
   retry queues the line once. Every other durable line (a wake) stays
   queued: a wake that is neither queued nor pushed is lost (#67).
 - `Courier::settle_empty`: with the queue empty, the courier releases its
@@ -36,11 +42,18 @@ delivered twice (#67, #177).
   watchdog pass (#67, #177). An orchestrator pane that is not ready cannot
   stall the pass. Undelivered wakes stay queued and the courier delivers
   them.
-- `compact::report` sends 1 untagged line to the mailbox's `orchestrator`
-  pane, not through `messaging::tell`, which would add a `[<role>]` tag. It
-  queues the line as durable orchestrator mail first (#177), so the courier
-  delivers it when no orchestrator pane is registered yet or the push
-  fails. A queue that fails is printed, and the line is still typed.
+- `compact::report`, the BLOCKED line of a resumed prompt
+  (`launch::start_typed_prompt`) and `PaneWorker::tell_early_exit` send through
+  `post::send`, so each line is queued before it is pushed. `compact` sends as
+  `Sender::Horch`. The other 2 send as `Sender::Role`, so their BLOCKED line
+  opens a question of that worker.
+- When `post::send` fails, `compact::report` prints the error and still types
+  the line into a registered orchestrator pane. The other 2 senders print the
+  error.
+- `mail::start_courier` gives the courier the ledger override and the binary
+  overrides of its context. A worker process gets them from its brief and not
+  from its environment, so a courier that only inherits the environment uses
+  the default ledger.
 - Task-ledger wakes follow the outbox order: write the row, send, mark
   delivered. `taskledger_wake::send_row` keys each wake's mail by the
   outbox row id (`mail::keyed`), so a replay after a crash before

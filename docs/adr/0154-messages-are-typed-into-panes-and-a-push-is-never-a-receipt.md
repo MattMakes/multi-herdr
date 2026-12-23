@@ -1,9 +1,10 @@
 # Messages are typed into panes and a push is never a receipt
 
-horch has no agent-to-agent protocol. `crates/horch/src/cmd/messaging.rs`
-(`tell`, `inbox`, `note`, `done`) delivers a message by typing it into the
-target pane's terminal and submitting it, exactly as a human who switched
-panes would. Any agent CLI works unchanged. Because typing is all there is,
+horch has no agent-to-agent protocol. `horch_core::messaging::post`
+(`crates/horch-core/src/messaging/post.rs`: `send`, `answer`, `queue`)
+delivers a message by typing it into the target pane's terminal and
+submitting it, exactly as a human who switched panes would. Any agent CLI
+works unchanged. Because typing is all there is,
 a successful push (text typed into a pane) never by itself confirms
 receipt. `crates/horch/src/cmd/delivery_probe.rs` confirms delivery only by
 a live channel relay's answer or by the orchestrator running
@@ -11,16 +12,19 @@ a live channel relay's answer or by the orchestrator running
 
 ## Consequences
 
-- From a worker (`HORCH_ROLE` set) `messaging::tell` always starts the
-  message with the worker's `[<role>]` tag. An untagged line reads as the
-  human operator.
+- From a worker (`HORCH_ROLE` set) `post::send` with `Sender::of(ctx)` always
+  starts the message with the worker's `[<role>]` tag. An untagged line reads
+  as the human operator.
+- `post` hides the order "relay, then pane" from its callers. There is no
+  `Transport` trait with a relay adapter and a pane adapter, because the
+  order of the 2 is the rule to hide.
 - A message over `message::MAX_INLINE` chars is written to a file. The pane
   gets 1 short line that quotes its head and names the file.
 - An idle orchestrator pane can hold the operator's unsent draft, and typed
   text lands on it. So a live orchestrator relay socket always comes before
   its pane: the courier (`orchestrator_target` in `cmd/mail.rs`) prefers it,
   and `delivery_probe` never types into the pane while a relay answers.
-- `messaging::try_relay` offers a line to the relay first. `None` means the
+- `post::try_relay` offers a line to the relay first. `None` means the
   relay took it. `Some(line)` means the caller types it, with a duplicate
   warning when the relay did not confirm. An error means the relay is live
   but did not take or confirm durable mail. The line is then not typed. It

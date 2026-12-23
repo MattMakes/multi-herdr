@@ -14,6 +14,8 @@ already deleted, and syspolicyd then kills the process with SIGKILL
 
 ## Consequences
 
+- Tests of 1 file that only read can share 1 root
+  ([ADR 0252](0252-read-only-e2e-tests-of-a-file-share-1-world.md)).
 - Nothing may write through a `bin/` name. `Harness::write_bin` removes an
   existing entry first, never writes through it, because it can be a link
   to a built fake.

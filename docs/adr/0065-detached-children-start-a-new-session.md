@@ -11,6 +11,8 @@ killed along with it, while one that called `setsid` survives.
 - `spawn_detached` scrubs the child's environment (`scrub_child_env`)
   right before the spawn. No detached child (the judge job, the compaction
   job, the grid tidy) can carry a forbidden key, whatever its caller set.
+- A caller that does not wait for the child uses `spawn_unattended`
+  ([ADR 0251](0251-a-child-that-no-caller-waits-for-is-reaped-by-a-thread.md)).
 - `kill_group` kills the group of a child started with `process_group(0)`
   by the child's pid. The child must not be reaped yet, so its pid still
   names its group.

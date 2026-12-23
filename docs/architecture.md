@@ -102,7 +102,7 @@ in `harness/capabilities.rs`.
 | `sessionscmd.rs` | `horch sessions`, `horch ledger legacy` (the old session-ledger plumbing) |
 | `mail.rs` | `horch mail courier` (hidden; delivers durable worker mail) |
 | `marketplacecmd.rs` | `horch marketplace` |
-| `messaging.rs` | `horch tell`, `inbox`, `peek`, `note`, `done` |
+| `messaging.rs` | `horch tell`, `inbox`, `peek`, `note`, and `done` in `messaging/done.rs` |
 | `mod.rs` | the module list and `load_roster` |
 | `mode.rs` | `horch mode` (switches a Codex pane between write and plan) |
 | `quotacmd.rs` | `horch quota`, `quota set`, `quota clear` |

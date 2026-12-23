@@ -62,7 +62,7 @@ of a test process pays the scan, and the others wait on the same
   (`tests/fleet18_observability.rs`).
 - The fake codex is started once with `codex debug models`, which records
   no call, because its scan can outlast the 2 s check timeout
-  (`tests/taskledger.rs`).
+  (`tests/taskledger/land.rs`).
 - The harness that lets the fleet update warms every fake
   (`tests/update.rs`). Every npm package's newest release there is long
   past the cooldown.

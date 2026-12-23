@@ -38,4 +38,6 @@ operator already sets for the machine and the pools.
 - `horch ledger auto-spawn pause` stops spawning for 1 run and changes no task
   and no running worker.
 - A new guard is a new `SpawnRefusalReason` word and a new row in the order
-  above.
+  above. The exception is the stop of a launch that keeps failing
+  ([ADR 0247](0247-automatic-spawning-stops-a-launch-that-keeps-failing.md)):
+  it uses `harness_unavailable` and is checked between guards 2 and 3.

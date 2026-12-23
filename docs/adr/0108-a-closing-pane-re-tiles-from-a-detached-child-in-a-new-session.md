@@ -9,6 +9,6 @@ an emptied worker tab.
 
 ## Consequences
 
-- The child is started with `spawn_detached`
-  (`crates/horch-core/src/runtime/process.rs`), which puts it in a new
-  session, so it survives the close of the pane that started it.
+- The child is started with `spawn_unattended`
+  ([ADR 0251](0251-a-child-that-no-caller-waits-for-is-reaped-by-a-thread.md)),
+  which puts it in a new session, so it survives the close of the pane that started it.
