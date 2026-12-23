@@ -1582,4 +1582,453 @@ esac"#,
             "id= scope="
         );
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_07_spaces_come_from_the_app_with_their_active_tab() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"echo hc >> "$(dirname "$0")/hc_called""#,
+            r#"printf '{"spaces":[{"id":"sp1","name":"fleet","tabs":[{"id":"tb1"},{"id":"tb2","active":true}]},{"id":"sp2"}]}\n'"#,
+        );
+        let spaces: Vec<_> = hc
+            .workspace_list()
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.workspace_id, s.label, s.active_tab_id))
+            .collect();
+        assert_eq!(
+            spaces,
+            [
+                ("sp1".into(), Some("fleet".into()), Some("tb2".into())),
+                ("sp2".into(), None, None),
+            ]
+        );
+        assert!(!dir.path().join("hc_called").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_07_tabs_come_from_the_app_numbered_from_1() {
+        let (_dir, hc) = hc_and_app_scripts(
+            "exit 1",
+            r#"printf '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1"}]},{"id":"sp2","tabs":[{"id":"tb7","name":"main","terminals":[{"terminal":"t1","pane":"p1"},{"terminal":"t2","pane":"p2"}]},{"id":"tb3"}]}]}\n'"#,
+        );
+        let tabs: Vec<_> = hc
+            .tab_list("sp2")
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.number, t.tab_id, t.workspace_id, t.label, t.pane_count))
+            .collect();
+        assert_eq!(
+            tabs,
+            [
+                (1, "tb7".into(), "sp2".into(), Some("main".into()), Some(2)),
+                (2, "tb3".into(), "sp2".into(), None, Some(0)),
+            ]
+        );
+        assert_eq!(
+            hc.tab_list("sp9").unwrap_err().to_string(),
+            "space sp9 not found in herdr-app ls"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_07_close_through_the_app_removes_only_finished_terminals() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"printf '%s\n' "$*" >> "$(dirname "$0")/calls"
+if [ "$1" = ls ]; then
+  printf '{"terminals":[{"address":"t1","state":"finished"},{"address":"t2","state":"live"},{"address":"t3","state":"finished"}]}\n'
+else
+  exit 3
+fi"#,
+            r#"printf 'app %s\n' "$*" >> "$(dirname "$0")/calls""#,
+        );
+        hc.workspace_close("sp4").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("calls")).unwrap(),
+            "app do space.close {\"confirmed\":true,\"id\":\"sp4\"}\n\
+             ls --all --json --label herdr.space=sp4\nrm t1\nrm t3\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_08_a_missing_herdr_app_is_an_error_and_not_a_closed_window() {
+        let (dir, hc) = hc_script(r#"echo hc >> "$(dirname "$0")/hc_called""#);
+        std::fs::remove_file(dir.path().join("herdr-app")).unwrap();
+        for err in [
+            hc.workspace_list().unwrap_err(),
+            hc.tab_list("sp1").unwrap_err(),
+            hc.workspace_close("sp1").unwrap_err(),
+            hc.pane_split("t1", Direction::Right).unwrap_err(),
+            hc.pane_focus_walk("tb1", "t1").unwrap_err(),
+        ] {
+            assert_eq!(
+                err.to_string(),
+                "herdr-app CLI not found on PATH; open the Herdr app"
+            );
+        }
+        assert!(!dir.path().join("hc_called").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_08_an_unreadable_app_reply_is_an_error_and_not_a_closed_window() {
+        let (dir, hc) =
+            hc_and_app_scripts(r#"echo hc >> "$(dirname "$0")/hc_called""#, "echo ' nope '");
+        for err in [
+            hc.workspace_list().unwrap_err(),
+            hc.tab_list("sp1").unwrap_err(),
+            hc.pane_split("t1", Direction::Right).unwrap_err(),
+        ] {
+            assert_eq!(err.to_string(), "could not parse herdr-app response: nope");
+        }
+        assert!(!dir.path().join("hc_called").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_08_split_of_a_terminal_with_no_app_pane_falls_back_without_empty_values() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"if [ "$1" = get ]; then
+  printf '{"address":"t1","cwd":"","state":"live","labels":{"herdr.space":"","herdr.tab":"tb9"}}\n'
+else
+  printf '%s\n' "$*" > "$(dirname "$0")/run"
+  printf '{"address":"t2"}\n'
+fi"#,
+            r#"printf '{"spaces":[]}\n'"#,
+        );
+        assert_eq!(hc.pane_split("t1", Direction::Down).unwrap(), "t2");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("run")).unwrap(),
+            "run --bg --json --keep --no-parent --label herdr.tab=tb9\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_08_split_of_a_finished_terminal_is_refused() {
+        let (_dir, hc) = hc_and_app_scripts(
+            r#"printf '{"address":"t1","state":"finished"}\n'"#,
+            "exit 2",
+        );
+        assert_eq!(
+            hc.pane_split("t1", Direction::Down)
+                .unwrap_err()
+                .to_string(),
+            "hc get --json t1 failed (finished): terminal t1 has finished"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_08_new_tab_with_the_window_closed_runs_with_the_space_label() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"printf '%s\n' "$*" > "$(dirname "$0")/run"
+printf '{"address":"t2"}\n'"#,
+            "exit 2",
+        );
+        assert_eq!(hc.tab_new("sp1", "workers 1", "/w").unwrap(), "t2");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("run")).unwrap(),
+            "run --bg --json --keep --no-parent --cwd /w --label herdr.space=sp1\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_07_a_refusal_of_an_open_window_is_the_error() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"echo hc >> "$(dirname "$0")/hc_called""#,
+            r#"[ "$1" = status ] && exit 0
+echo ' no room ' >&2
+exit 2"#,
+        );
+        assert_eq!(
+            hc.workspace_create("fleet", None, true)
+                .unwrap_err()
+                .to_string(),
+            r#"hc herdr-app do space.new {"focus":true,"name":"fleet"} failed (herdr_app): no room"#
+        );
+        assert_eq!(
+            hc.tab_new("sp1", "workers 1", "/w")
+                .unwrap_err()
+                .to_string(),
+            r#"hc herdr-app do tab.new {"focus":false,"folder":"/w","name":"workers 1","space":"sp1"} failed (herdr_app): no room"#
+        );
+        assert_eq!(
+            hc.agent_focus("t1").unwrap_err().to_string(),
+            r#"hc herdr-app do pane.focus {"terminal":"t1"} failed (herdr_app): no room"#
+        );
+        assert_eq!(
+            hc.tab_focus("tb1").unwrap_err().to_string(),
+            r#"hc herdr-app do tab.select {"id":"tb1"} failed (herdr_app): no room"#
+        );
+        assert!(!hc.pane_focus_walk("tb1", "t1").unwrap());
+        assert!(!dir.path().join("hc_called").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_08_tabs_from_labels_follow_the_terminal_numbers() {
+        let (_dir, hc) = hc_and_app_scripts(
+            r#"case "$1 $3" in
+ls*) printf '{"terminals":[{"address":"t10"},{"address":"t2"},{"address":"t3"},{"address":"t1"},{"address":"t4"}]}\n';;
+"get t10") printf '{"address":"t10","state":"live","labels":{"herdr.tab":"tbA"}}\n';;
+"get t2") printf '{"address":"t2","state":"live","labels":{"herdr.tab":"tbB"}}\n';;
+"get t3") printf '{"address":"t3","state":"live","labels":{"herdr.tab":"tbB"}}\n';;
+"get t1") printf '{"address":"t1","state":"live","labels":{"herdr.tab":""}}\n';;
+"get t4") printf '{"address":"t4","state":"live"}\n';;
+esac"#,
+            "exit 2",
+        );
+        let tabs: Vec<_> = hc
+            .tab_list("sp2")
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.number, t.tab_id, t.workspace_id, t.label, t.pane_count))
+            .collect();
+        assert_eq!(
+            tabs,
+            [
+                (1, "tbB".into(), "sp2".into(), None, Some(2)),
+                (2, "tbA".into(), "sp2".into(), None, Some(1)),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_08_spaces_from_labels_skip_ended_and_unlabelled_terminals() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"d=$(dirname "$0")
+case "$1 $3" in
+"ls ") printf '{"terminals":[{"address":"t1"},{"address":"t2"},{"address":"t3"},{"address":"t4"},{"address":"t5"}]}\n';;
+"get t1") printf '{"address":"t1","state":"finished","labels":{"herdr.space":"sp1"}}\n';;
+"get t2") echo '{"error":{"kind":"not_found"}}' >&2; exit 3;;
+"get t3") printf '{"address":"t3","state":"live","labels":{"herdr.space":""}}\n';;
+"get t4") printf '{"address":"t4","state":"live"}\n';;
+"get t5") [ -e "$d/broken" ] && { echo ' boom ' >&2; exit 1; }
+  printf '{"address":"t5","state":"live","labels":{"herdr.space":"sp5"}}\n';;
+*) exit 7;;
+esac"#,
+            "exit 2",
+        );
+        let spaces: Vec<_> = hc
+            .workspace_list()
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.workspace_id, s.label, s.active_tab_id))
+            .collect();
+        assert_eq!(spaces, [("sp5".into(), None, None)]);
+
+        std::fs::write(dir.path().join("broken"), "").unwrap();
+        assert_eq!(
+            hc.workspace_list().unwrap_err().to_string(),
+            "hc get --json t5 failed (unknown): boom"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_08_close_by_label_passes_a_gone_terminal_and_stops_at_a_failure() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"printf '%s\n' "$*" >> "$(dirname "$0")/calls"
+case "$1 $3" in
+ls*) printf '{"terminals":[{"address":"t1"},{"address":"t2"},{"address":"t3"}]}\n';;
+"kill t1") echo '{"error":{"kind":"not_found","message":"no t1"}}' >&2; exit 3;;
+"kill t2") echo '{"error":{"kind":"denied"}}' >&2; exit 4;;
+esac"#,
+            "exit 2",
+        );
+        assert_eq!(
+            hc.workspace_close("sp4").unwrap_err().to_string(),
+            r#"hc kill --json t2 failed (denied): {"error":{"kind":"denied"}}"#
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("calls")).unwrap(),
+            "ls --json --label herdr.space=sp4\nkill --json t1\nkill --json t2\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_05_wait_output_tells_a_match_from_a_timeout() {
+        let (dir, hc) = hc_script(
+            r#"printf '%s\n' "$*" >> "$(dirname "$0")/calls"
+case "$3" in
+t1) printf '{"reason":"output"}\n';;
+t2) printf '{"reason":"timeout"}\n';;
+t3) echo nope;;
+*) echo '{"error":{"kind":"not_found","message":"no terminal"}}' >&2; exit 3;;
+esac"#,
+        );
+        assert!(hc.wait_output("t1", "all ready", 1001).unwrap());
+        assert!(!hc.wait_output("t2", "ready", 1000).unwrap());
+        assert_eq!(
+            hc.wait_output("t3", "ready", 0).unwrap_err().to_string(),
+            "could not parse hc wait response: nope"
+        );
+        assert_eq!(
+            hc.wait_output("t4", "ready", 1).unwrap_err().to_string(),
+            "hc wait --json t4 --output ready --timeout 1 failed (not_found): no terminal"
+        );
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+        assert_eq!(
+            calls.lines().take(3).collect::<Vec<_>>(),
+            [
+                "wait --json t1 --output all ready --timeout 2",
+                "wait --json t2 --output ready --timeout 1",
+                "wait --json t3 --output ready --timeout 0",
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_05_read_knows_visible_and_recent_text() {
+        let (_dir, hc) = hc_script("printf ' %s \\n' \"$*\"");
+        assert_eq!(hc.pane_read("t1", "visible").unwrap(), " read t1 \n");
+        for source in ["recent", "recent-unwrapped"] {
+            assert_eq!(
+                hc.pane_read("t1", source).unwrap(),
+                " read t1 --lines 200 \n"
+            );
+        }
+        assert_eq!(
+            hc.pane_read("t1", "all").unwrap_err().to_string(),
+            "unknown pane read source 'all'"
+        );
+        assert_eq!(
+            hc.pane_get("t1").unwrap_err().to_string(),
+            "could not parse hc response: get --json t1"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_05_a_missing_hc_names_the_way_to_get_it() {
+        let (dir, hc) = hc_script("exit 0");
+        std::fs::remove_file(dir.path().join("hc")).unwrap();
+        for err in [
+            hc.pane_read("t1", "visible").unwrap_err(),
+            hc.wait_output("t1", "ready", 1).unwrap_err(),
+        ] {
+            assert_eq!(
+                err.to_string(),
+                "hc CLI not found on PATH; open the Herdr app or install herdr-core"
+            );
+        }
+        assert!(!hc.server_reachable());
+        assert!(hc.window_open());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_05_each_call_is_bounded_by_its_timeout_or_deadline() {
+        let (_dir, hc) = hc_and_app_scripts("exec sleep 20", "exec sleep 20");
+        let bound = Duration::from_millis(100);
+        let timed = hc.clone().with_timeout(bound);
+        for err in [
+            timed.pane_read("t1", "visible").unwrap_err(),
+            timed.tab_focus("tb1").unwrap_err(),
+            timed.pane_focus_walk("tb1", "t1").unwrap_err(),
+        ] {
+            assert_eq!(err.to_string(), "herdr did not answer within 100 ms");
+        }
+        for call in [
+            |hc: &HcApp| hc.pane_read("t1", "visible").map(|_| ()),
+            |hc: &HcApp| hc.tab_focus("tb1"),
+        ] {
+            let due = hc.clone().until(Some(Instant::now() + bound));
+            assert_eq!(
+                call(&due).unwrap_err().to_string(),
+                "herdr did not answer inside the push budget"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_15_worker_marks_and_sizes_are_read_from_hc() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"printf '%s\n' "$*" >> "$(dirname "$0")/calls"
+case "$1 $3" in
+ls*) printf '{"terminals":[{"address":"t2"},{"address":"t1"}]}\n';;
+"get t1") printf '{"cols":120,"rows":40}\n';;
+esac"#,
+            r#"printf '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","active":true}]},{"id":"sp2","active":true,"tabs":[{"id":"tb2"},{"id":"tb3","active":true}]}]}\n'"#,
+        );
+        hc.mark_worker("t1").unwrap();
+        assert_eq!(hc.marked_workers("sp1").unwrap(), ["t2", "t1"]);
+        assert_eq!(hc.live_terminals("sp1").unwrap(), ["t2", "t1"]);
+        assert_eq!(hc.cells("t1"), Some((120, 40)));
+        assert_eq!(hc.cells("t2"), None);
+        assert_eq!(hc.shown_tab().as_deref(), Some("tb3"));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("calls")).unwrap(),
+            "label t1 horch.worker=1\n\
+             ls --json --label herdr.space=sp1 --label horch.worker=1\n\
+             ls --json --label herdr.space=sp1\nget --json t1\nget --json t2\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_16_the_core_answers_1_line_for_each_document_call() {
+        use std::io::{BufRead, BufReader, Write};
+
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("s");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let replies = [
+            r#"{"result":{"version":7,"value":{"a":1}},"error":{"message":"ignored"}}"#,
+            r#"{"result":null,"error":null}"#,
+            r#"{"error":{"message":"boom"}}"#,
+            "nope",
+            r#"{"result":{}}"#,
+            r#"{"error":{"message":"old","data":{"kind":"conflict"}}}"#,
+            r#"{"error":{"message":"no","data":{"kind":"denied"}}}"#,
+        ];
+        let core = std::thread::spawn(move || {
+            replies.map(|reply| {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = String::new();
+                BufReader::new(stream.try_clone().unwrap())
+                    .read_line(&mut request)
+                    .unwrap();
+                stream.write_all(format!("{reply}\n").as_bytes()).unwrap();
+                request
+            })
+        });
+        let hc = HcApp::new("hc", "herdr-app", &sock);
+
+        let document = hc.layout_document().unwrap();
+        assert_eq!(document.version, 7);
+        assert_eq!(document.value, serde_json::json!({"a": 1}));
+        for message in [
+            "hc doc.get failed (unknown): an empty reply",
+            "hc doc.get failed (): boom",
+            "could not parse the doc.get reply of herdr-core",
+        ] {
+            assert_eq!(hc.layout_document().unwrap_err().to_string(), message);
+        }
+        assert_eq!(hc.set_layout_document(&document).unwrap(), Saved::Written);
+        assert_eq!(hc.set_layout_document(&document).unwrap(), Saved::Conflict);
+        assert_eq!(
+            hc.set_layout_document(&document).unwrap_err().to_string(),
+            "hc doc.set failed (denied): no"
+        );
+
+        let requests = core.join().unwrap();
+        assert_eq!(
+            requests[0],
+            "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"doc.get\",\"params\":{\"name\":\"herdr-app\"}}\n"
+        );
+        assert_eq!(
+            requests[4],
+            "{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"doc.set\",\"params\":{\"name\":\"herdr-app\",\"value\":{\"a\":1},\"version\":7}}\n"
+        );
+    }
 }
