@@ -1124,6 +1124,7 @@ mod tests {
         let output = Command::new("git")
             .arg("-C")
             .arg(dir)
+            .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
             .args(args)
             .env("GIT_CONFIG_GLOBAL", config)
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -1233,6 +1234,25 @@ mod tests {
             fixture.landing.claims(&fixture.repo).unwrap()[0].state,
             ClaimState::Landed
         );
+    }
+
+    #[test]
+    fn land_keeps_the_entry_of_a_worktree_that_another_command_is_adding() {
+        let fixture = Fixture::new();
+        let claim = fixture.create("worker", None, "one");
+        fixture.commit_file(&claim.path, "worker.txt", "work\n", "worker");
+        fixture.commit_file(&fixture.repo, "base.txt", "base\n", "base");
+        fixture.git(
+            &fixture.repo,
+            &["config", "maintenance.autoDetach", "false"],
+        );
+        let half_added = fixture.repo.join(".git/worktrees/half-added");
+        fs::create_dir(&half_added).unwrap();
+        fixture
+            .landing
+            .land(&claim.path, "worker", Some("one"), None)
+            .unwrap();
+        assert!(half_added.is_dir());
     }
 
     #[test]

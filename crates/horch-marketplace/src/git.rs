@@ -52,7 +52,11 @@ const FIXED_ENV: [(&str, &str); 3] = [
     ("GIT_CONFIG_NOSYSTEM", "1"),
 ];
 
-pub const FIXED_CONFIG: [&str; 1] = ["core.hooksPath=/dev/null"];
+pub const FIXED_CONFIG: [&str; 3] = [
+    "core.hooksPath=/dev/null",
+    "maintenance.auto=false",
+    "gc.auto=0",
+];
 
 pub fn harden(cmd: &mut Command) {
     for (k, v) in FIXED_ENV {
