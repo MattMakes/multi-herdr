@@ -21,9 +21,9 @@ level and a model that appeared nowhere in any file.
 - A codex write pane selects the fleet write profile and never also passes
   `-s`/`--sandbox`: codex would switch back to its legacy sandbox and drop
   the profile.
-- Claude Haiku has no effort setting and the claude CLI refuses `--effort`
-  for it. A model override onto Haiku drops `--effort` instead of launching
-  a claude that refuses the flag.
+- Claude Haiku 4 has no effort setting and the claude CLI refuses `--effort`
+  for it. A model override onto a Haiku 4 id drops `--effort` instead of
+  launching a claude that refuses the flag.
 - `launch_command` drops the state root, and so the codex v1 model catalog,
   when catalog regeneration failed. It does not reuse an older catalog:
   Codex can auto-update between launches, so that file may no longer match

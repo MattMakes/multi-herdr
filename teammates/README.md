@@ -660,7 +660,7 @@ Its persona holds the operator's brief word for word, so `horch spawn comment-pu
 ## The effort-matrix personas
 
 Eight more Claude specialists split the work by model tier and effort level
-rather than by discipline. Sonnet does fast, cheap execution. Opus 5.5 brings
+rather than by discipline. Sonnet does fast, cheap execution. Opus brings
 more baseline reasoning and handles complex abstraction. The effort level sets
 how deep each one checks.
 
@@ -731,7 +731,7 @@ Each teammate's `effort:` follows its role, not its model
 Rules `horch teammates --check` enforces:
 - the level must be one this agent's CLI takes;
 - an offered codex teammate must state one;
-- haiku and the free opencode models must not have one.
+- a `claude-haiku-4-*` id and the free opencode models must not have one.
 
 Change a level with the `tune-fleet` skill (`.claude/skills/tune-fleet/`),
 which works from `horch cost` numbers, and write the reason next to the line.

@@ -74,9 +74,9 @@ Native trigger rules (`compaction::window::native_trigger`):
 
 | harness | rule | formula |
 |---|---|---|
-| claude | window minus reserve | `min(setting or W, W) - 33,000`; `W` = 200,000 for a model with a `haiku` segment, else 1,000,000 |
+| claude | window minus reserve | `min(setting or W, W) - 33,000`; `W` = 200,000 for a Haiku 4 id (`claude-haiku-4-*`), else 1,000,000 |
 | codex | Codex limit | with the transcript's window `w`: `min(setting or no limit, floor(w x 18 / 19))`; without `w`: the setting (unknown when also unset) |
-| pi, prime | window minus reserve | `min(setting or W, W) - 16,384`; `W` from the model table (`anthropic/claude-opus-5-5` and `anthropic/claude-opus-5` 1,000,000, `ollama/qwen3.8` 262,144) |
+| pi, prime | window minus reserve | `min(setting or W, W) - 16,384`; `W` for `anthropic/claude-*` as in the claude row, and `ollama/qwen3.8` 262,144 |
 | opencode | per model | `opencode/big-pickle` 140,000; `opencode/nemotron-3.5-lightning-free` 230,144; `opencode/nemotron-3-ultra-free` 968,000 |
 | antigravity, none | unknown | threshold 300,000; the row is `not-read` |
 
@@ -113,7 +113,7 @@ The operator sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000` in
 | `opencode-lightning` (slice 2) | - | harness | 230,144 | 184,115 | 46,029 |
 | `opencode-pickle` (slice 2) | - | harness | 140,000 | 112,000 | 28,000 |
 | `pi` `ollama/qwen3.8` (slice 2) | - | harness | 245,760 | 196,608 | 49,152 |
-| `prime` `anthropic/claude-opus-5-5` (slice 2) | 200,000 | fleet (`compact_window` in `teammates/prime.md`) | 183,616 | 146,892 | 36,724 |
+| `prime` `anthropic/claude-*` (slice 2) | 200,000 | fleet (`compact_window` in `teammates/prime.md`) | 183,616 | 146,892 | 36,724 |
 | `antigravity` | - | - | unknown | none (`not-read`) | - |
 
 The operator's 500k Claude window plus the 300k watch is the policy the

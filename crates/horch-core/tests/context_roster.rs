@@ -465,17 +465,17 @@ fn warnings(roster: &Roster) -> Vec<String> {
 fn ctx_08_check_holds_every_windows_key_to_the_floor() {
     let dir = roster_dir(&[(
         "_base/context-windows.md",
-        windows_with("  claude/codex-sol: 50000\n  claude/haiku: 100000\n"),
+        windows_with("  claude/codex-sol: 50000\n  claude/claude-haiku-4-5: 100000\n"),
     )]);
     let roster = load(dir.path());
     assert_eq!(
         problems_with(&roster, &["headroom"]),
         vec![
+            "_base/context-windows.md: windows claude/claude-haiku-4-5 100000 leaves headroom 13400 tokens, \
+             below the 20000 floor (native trigger 67000, threshold 53600)"
+                .to_string(),
             "_base/context-windows.md: windows claude/codex-sol 50000 leaves headroom 3400 tokens, \
              below the 20000 floor (native trigger 17000, threshold 13600)"
-                .to_string(),
-            "_base/context-windows.md: windows claude/haiku 100000 leaves headroom 13400 tokens, \
-             below the 20000 floor (native trigger 67000, threshold 53600)"
                 .to_string(),
         ]
     );

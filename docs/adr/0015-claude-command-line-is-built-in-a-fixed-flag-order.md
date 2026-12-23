@@ -23,11 +23,12 @@ present and never variadic, fences them off from the prompt.
   Strict mode makes `--mcp-config` the whole truth rather than an addition,
   so an empty `mcpServers` object means "no MCP servers at all". Without
   it the operator's own MCP servers would still load.
-- Haiku 4.5 has no effort setting, and claude rejects `--effort` for it.
-  `Claude::model_takes_effort` returns false for any model name with a
-  `haiku` segment, and `push_model_args` drops the effort. A
-  `--model haiku` override can land on a teammate whose file sets an
-  effort, and dropping it is better than failing the launch.
+- Haiku 4 has no effort setting, and claude rejects `--effort` for it.
+  `Claude::model_takes_effort` returns false only for a Haiku id with major
+  version 4, and `push_model_args` drops the effort. A
+  `--model claude-haiku-4-5` override can land on a teammate whose file sets
+  an effort, and dropping it is better than failing the launch. The alias
+  `haiku` and later Haiku ids take an effort.
 - `install_system_prompt` writes the teammate's `system_prompt` text under
   the state root, named by the prompt and the first 12 hex digits of its
   SHA-256, and passes it with `--append-system-prompt-file`. The name is

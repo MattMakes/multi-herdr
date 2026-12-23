@@ -806,7 +806,7 @@ mod bal_tables {
             assert_eq!(with(requested).as_deref(), want, "{case}");
         }
         let mut no_effort_model = fb.clone();
-        no_effort_model.model = Some("haiku".into());
+        no_effort_model.model = Some("claude-haiku-4-5".into());
         assert_eq!(
             merge(&requested(), &no_effort_model).effort.as_deref(),
             Some("low"),

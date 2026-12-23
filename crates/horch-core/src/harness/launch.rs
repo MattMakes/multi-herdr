@@ -2182,7 +2182,7 @@ mod tests {
     }
 
     #[test]
-    fn a_haiku_override_launches_without_effort() {
+    fn a_haiku_4_override_launches_without_effort() {
         let r = Roster::builtin().unwrap();
         let t = r.require("opus").unwrap();
         assert!(t.effort.is_some());
@@ -2192,11 +2192,14 @@ mod tests {
                 t,
                 Session::Unmanaged,
                 "p",
-                Some("haiku"),
+                Some("claude-haiku-4-5"),
             )
             .unwrap(),
         );
-        assert!(a.windows(2).any(|w| w == ["--model", "haiku"]), "{a:?}");
+        assert!(
+            a.windows(2).any(|w| w == ["--model", "claude-haiku-4-5"]),
+            "{a:?}"
+        );
         assert!(!a.contains(&"--effort".to_string()), "{a:?}");
         let a =
             argv(&command_in(&LaunchEnv::for_test(), t, Session::Unmanaged, "p", None).unwrap());

@@ -1119,6 +1119,8 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         for (agent, model, effort) in [
             (HarnessKind::Claude, "opus", "medium"),
             (HarnessKind::Claude, "sonnet", "max"),
+            (HarnessKind::Claude, "haiku", "low"),
+            (HarnessKind::Claude, "claude-haiku-5-5", "max"),
             (HarnessKind::Codex, "gpt-6.2-sol", "none"),
             (HarnessKind::Codex, "gpt-6-astra", "xhigh"),
             (HarnessKind::OpenCode, "anthropic/claude-sonnet-5", "high"),
@@ -1138,7 +1140,12 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
                 "minimal",
                 "expected one of: low, medium",
             ),
-            (HarnessKind::Claude, "haiku", "low", "no effort setting"),
+            (
+                HarnessKind::Claude,
+                "claude-haiku-4-5",
+                "low",
+                "no effort setting",
+            ),
             (
                 HarnessKind::Claude,
                 "claude-haiku-4-5-20251001",
@@ -1194,11 +1201,11 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         );
         r.teammates.get_mut("opus").unwrap().effort = Some("medium".into());
 
-        r.teammates.get_mut("sonnet").unwrap().model = Some("haiku".into());
+        r.teammates.get_mut("sonnet").unwrap().model = Some("claude-haiku-4-5".into());
         assert!(
             r.check()
                 .iter()
-                .any(|p| p.starts_with("sonnet: haiku has no effort setting")),
+                .any(|p| p.starts_with("sonnet: claude-haiku-4-5 has no effort setting")),
             "{:?}",
             r.check()
         );

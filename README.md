@@ -412,7 +412,7 @@ The flavor picks who orchestrates and nothing else. All four read the same
 roster and spawn the same workers, so a Codex orchestrator still reaches for
 `opus` when a task wants Claude, and a Claude one still reaches for `codex-sol`.
 Opus is the default because it orchestrates well at half Fable's price
-(Opus 5.5 is $4/$20 per MTok against Fable 5.2's $8/$40).
+($4/$20 per MTok against $8/$40).
 
 ### Top-tier sessions: the orchestrator and the creative council
 
@@ -905,7 +905,7 @@ Every teammate states its model and effort in its file, and `horch teammates
 
 | agent | model | effort levels | notes |
 |---|---|---|---|
-| `claude` | alias: `fable` (Fable 5.2) `opus` `sonnet` `haiku`, or a `claude-*` id | `low` `medium` `high` `xhigh` `max` | Not on `haiku`: Haiku 4.5 has no effort setting |
+| `claude` | alias: `fable` `opus` `sonnet` `haiku`, or a `claude-*` id | `low` `medium` `high` `xhigh` `max` | Not on a pinned `claude-haiku-4-*` id: Haiku 4 has no effort setting |
 | `codex` | family alias: `sol` `terra` `luna` `astra`, or a pinned `gpt-*` slug | `none` `low` `medium` `high` `xhigh` `max` | Required on an offered teammate. Never `minimal` (API error) or `ultra` (multiplies spend) |
 | `opencode` | `provider/model` | the model's variants | The free `opencode/*` models have none, so no effort |
 | `pi` `prime` | `provider/id` | `off` `minimal` `low` `medium` `high` `xhigh` `max` | |
@@ -947,7 +947,7 @@ horch cost                              # 30d, 7d and 24h reports to ai_docs/rep
 horch cost --text                       # the same, with the tables printed
 horch cost --dir /tmp/cost              # the 3 files somewhere else
 horch cost --since 2026-09-24           # 1 report of the calls since then, on stdout
-horch cost --reprice claude-sonnet-5    # what-if: the same tokens on Sonnet
+horch cost --reprice sonnet             # what-if: the same tokens on Sonnet
 horch cost --session claude:<id>        # add a session outside the ledger
 ```
 
