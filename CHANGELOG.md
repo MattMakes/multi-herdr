@@ -4,6 +4,105 @@
 
 ## Unreleased
 
+## v0.7.15 - 2026-12-23
+
+- The watchdog no longer repeats a failed cleanup of a worktree on each pass. It
+  tries again after 1 hour, and it records a failure only when the reason
+  changes. Before, 1 worktree could write tens of thousands of events in a day.
+- In the Herdr app, each worker tab keeps an even grid of 2 rows and 3 columns
+  after each spawn and each close. A new worker fills the hole that a closed
+  worker left. `horch tile` and `horch balance` now even out the worker tabs
+  there, and `horch layout` prints the size of each pane.
+- `horch sessions` lists a worker that failed to launch 1 time, not 2 times. The
+  task ledger now records the session, the role, the harness and the model of
+  the failed launch.
+- `horch` commands that read the sessions of a project, such as `horch inbox`,
+  `horch sessions`, `horch context` and `horch spawn`, no longer slow down with
+  the square of its history. With 20,000 workers and 20,000 sessions, a read
+  took more than 20 s of CPU. It now takes less than 1 s.
+- The run board and `horch ledger add-map --dry-run` name a god file by its
+  size and its changes in git: 1500 or more lines, changed by 8 or more task
+  branches. This finds a source file or a test file that no task declared. A
+  large file that seldom changes is not named. The board lists god files
+  first, and the past-runs window takes runs that landed work before others.
+- A Claude teammate on `haiku` or `claude-haiku-5-5` can set an effort, and
+  `horch spawn --model haiku` keeps the effort. Before, horch refused or
+  dropped it. A `claude-haiku-4-*` id still takes no effort.
+- horch uses the 1M context window of Haiku 5.5, not 200,000 tokens. On pi and
+  Prime it knows the window of every `anthropic/claude-*` model.
+- The message about a task that is held after failed attempts now names each
+  choice with its command: send the evidence to a researcher, change the ticket
+  and refresh it, move the task to its fallback persona, or cancel it. It names
+  the fallback only when the task has one that is not in use, and it gives
+  `horch ledger requeue` as the last step.
+- `horch browser mcp` leaves no defunct browser supervisor behind. Before, each
+  supervisor that ended stayed as a defunct child until the MCP server ended.
+- The task ledger watchdog and the mail courier leave no defunct child
+  processes behind. Before, each watchdog pass could leave several, until the
+  machine reached its process limit and no program could start.
+- `horch cost` and the telemetry page price Opus 5.6, Sonnet 5.6, Haiku 5.5
+  and `gpt-6.3-astra`. Before, their calls had no price. Haiku 5.5 and
+  `gpt-6.3-astra` cost more for a long prompt, and each call is priced by its
+  own prompt length.
+- Sonnet 5.5 cache reads cost $0.10 per million tokens from 2026-10-07, not
+  $0.20. A cost that telemetry already stored does not change.
+- The aliases `opus`, `sonnet`, `haiku` and `astra` mean the newest model that
+  has a price, for example in `horch cost --reprice opus`. Without a Codex
+  model catalog, `astra` starts `gpt-6.3-astra`.
+- A compaction report and the BLOCKED line of a resumed task that did not
+  reach its pane now carry their mail id: `[horch #<id>]` and `[<role> #<id>]`.
+  A live channel relay gets them before the orchestrator pane, so they no
+  longer land on a half-typed prompt. The BLOCKED line of the resumed task
+  opens a question of that worker.
+- horch tells the orchestrator that an agent exited before `horch done` also
+  when `horch` is not on `PATH`. The mail courier that starts then uses the
+  ledger and the binaries of the worker's spawn.
+- `horch ledger requeue` refuses a task that is held after failed attempts
+  while its ticket and its persona are those of the last attempt. The refusal
+  names each choice with its command. Refresh a changed ticket or move the
+  task to its fallback persona first, or repeat it as it is with
+  `horch ledger requeue T-<n> --same "<why>"`.
+- The orchestrator briefing now asks for a change before a held task runs
+  again: look for a shared defect when 3 or more tasks end together, send the
+  evidence of 1 held task to a `researcher`, then change and refresh the ticket.
+- A worker now asks the orchestrator when the same step of `horch ledger finish`
+  is red 3 times.
+- After 2 failed attempts with the same teammate, horch moves a task to its
+  fallback teammate and records how the attempts ended. A task with no fallback
+  is now held after 2 failed attempts, not after 3. A task with a fallback is
+  held after the limit of the run (`--max-attempts`, default 3), as before.
+- A handoff no longer counts as a failed attempt.
+- Automatic spawning no longer repeats a launch that keeps failing. It stops
+  after 1 failure when the workspace of the run is gone, and after 3 failures
+  of a task with the same reason. Between the tries it waits 30 s, then twice
+  as long each time. The orchestrator gets 1 message with the reason and the
+  choices.
+- `horch ledger auto-spawn resume` also works on a run that is not paused: it
+  gives each task whose launch failed new tries. A requeue or a fallback does
+  the same for 1 task.
+- `horch ledger finish` stops a reviewer that still runs when a new code-sweep
+  round replaces its review. Before, the reviewer continued to work on a review
+  that no one read.
+- `comment-remover` uses the 5-minute prompt cache in place of the 1-hour
+  cache. Its cache writes cost less, and its sessions are too short to use the
+  longer cache.
+- `staff-engineer` and `researcher` no longer tell the worker to use subagents,
+  which the fleet forbids.
+- The description of `opus-creative` names Opus with no version number.
+- `horch telemetry` no longer searches for the transcript of a launch that
+  failed before its agent ran. A project with thousands of failed launches
+  used seconds of CPU for each search.
+- The orchestrator is now alone in its tab, on both pane hosts. Every worker
+  opens in a tab named `workers 1`, `workers 2` and so on, with up to 6 workers
+  in 2 rows and 3 columns. A new worker does not change the tab or the pane that
+  you look at. On `herdr`, `horch tile` moves the workers of a running fleet out
+  of the orchestrator's tab.
+- `horch balance` without `--pane` now evens the columns of every worker tab.
+- A git command that horch runs no longer starts git's automatic maintenance.
+  With git 2.54 or later, that maintenance could delete the entry of a worktree
+  that another command was adding, and `git worktree add` then failed with
+  `could not open '.git/worktrees/<name>/locked'`.
+
 ## v0.7.14 - 2026-12-21
 
 - Language rules: write a rule once, for 1 language or for all languages, and
