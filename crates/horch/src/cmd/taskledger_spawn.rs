@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Result};
+use horch_core::execution::legacy::Record;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::project_notes;
@@ -406,6 +407,26 @@ impl LedgerSpawn {
             )?;
             Ok(())
         })
+    }
+
+    pub fn name_failed_session(&self, session: &Record) {
+        let r = self.store.borrow_mut().immediate(|tx| {
+            workers::set_record(tx, &self.worker_id, &session.record_id)?;
+            workers::set_launch(
+                tx,
+                &self.worker_id,
+                &session.role,
+                &session.agent,
+                &session.model,
+                session.effort.as_deref(),
+            )
+        });
+        if let Err(e) = r {
+            eprintln!(
+                "horch spawn: the task ledger did not record session {} of the failed start: {e:#}",
+                session.record_id
+            );
+        }
     }
 
     pub fn launch_failed(&self, reason: &str) {

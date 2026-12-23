@@ -143,6 +143,7 @@ impl std::error::Error for SpawnRefused {}
 
 #[derive(Debug)]
 struct FailedStart {
+    record_id: String,
     role: String,
     pane: String,
     error: String,
@@ -150,7 +151,9 @@ struct FailedStart {
 
 impl std::fmt::Display for FailedStart {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { role, pane, error } = self;
+        let Self {
+            role, pane, error, ..
+        } = self;
         write!(f, "worker {role} (pane {pane}) failed to start: {error}")
     }
 }
@@ -475,6 +478,22 @@ fn spawn_worker(
         sandboxed,
         attempt,
     )
+    .inspect_err(|e| {
+        let record = failed_record_id(e).and_then(|id| sc.store.get(id).ok());
+        if let (Some(l), Some(r)) = (ledger, record) {
+            l.name_failed_session(&r);
+        }
+    })
+}
+
+fn failed_record_id(e: &anyhow::Error) -> Option<&str> {
+    if let Some(FailedStart { record_id, .. }) = e.downcast_ref() {
+        return Some(record_id);
+    }
+    match e.downcast_ref::<SpawnError>() {
+        Some(SpawnError::LaunchFailed { id, .. }) => Some(id.as_str()),
+        _ => None,
+    }
 }
 
 fn needs_prestaged_worktree(args: &SpawnArgs, teammate: &Teammate) -> bool {
@@ -1064,6 +1083,7 @@ fn wait_for_start(
         WorkerStart::Failed(error) => {
             record_failed_start(sc, out, &error);
             bail!(FailedStart {
+                record_id: out.plan.execution.id.to_string(),
                 role: role.to_string(),
                 pane: pane.clone(),
                 error,
@@ -2712,6 +2732,68 @@ esac
             failed_worker_reason(&w, &run),
             format!("launch of {id} failed splitting a pane: HORCH_FAULT fail-pane-split")
         );
+    }
+
+    fn only_worker(w: &World, run: &runs::Run) -> workers::Worker {
+        let mut rows = workers::of_run(w.store().conn(), &run.run_id).unwrap();
+        assert_eq!(rows.len(), 1, "{rows:#?}");
+        rows.remove(0)
+    }
+
+    #[test]
+    fn a_failed_pane_split_is_1_session_that_its_worker_row_names() {
+        let w = World::new(0.1, 0.1).with("HORCH_FAULT", "fail-pane-split");
+        let run = w.run(&["opus"]);
+        w.spawn(in_run("opus")).unwrap_err();
+        let sessions = w.records();
+        assert_eq!(sessions.len(), 1, "{sessions:#?}");
+        let worker = only_worker(&w, &run);
+        assert_eq!(
+            worker.legacy_record_id.as_ref(),
+            Some(&sessions[0].record_id)
+        );
+        assert_eq!(worker.role.as_deref(), Some("opus-1"));
+        assert_eq!(worker.status, "launch_failed");
+    }
+
+    #[test]
+    fn a_worker_that_fails_to_start_is_1_session_that_its_worker_row_names() {
+        let w = world_whose_worker_fails_with("no claude");
+        let run = w.run(&["opus"]);
+        w.spawn(in_run("opus")).unwrap_err();
+        let sessions = w.records();
+        assert_eq!(sessions.len(), 1, "{sessions:#?}");
+        assert_eq!(
+            only_worker(&w, &run).legacy_record_id.as_ref(),
+            Some(&sessions[0].record_id)
+        );
+    }
+
+    #[test]
+    fn a_resume_refused_for_its_role_does_not_name_the_session_it_did_not_start() {
+        let w = World::new(0.1, 0.1);
+        w.add_record(old_record("rec-1"));
+        ExecutionStore::open_in(&w.ctx())
+            .unwrap()
+            .end_live("rec-1", ExecutionStatus::Done)
+            .unwrap();
+        w.spawn(SpawnArgs {
+            role: Some("taken".into()),
+            ..args(Some("opus"))
+        })
+        .unwrap();
+        let run = w.run(&["opus"]);
+        let error = w
+            .spawn(SpawnArgs {
+                run: Some("r1".into()),
+                role: Some("taken".into()),
+                ..resume("rec-1")
+            })
+            .unwrap_err();
+        assert!(format!("{error:#}").contains("taken"), "{error:#}");
+        let refused = only_worker(&w, &run);
+        assert_eq!(refused.status, "launch_failed");
+        assert_eq!((refused.legacy_record_id, refused.role), (None, None));
     }
 
     #[test]
