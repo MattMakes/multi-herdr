@@ -1,7 +1,9 @@
 name: auto-release
 
 on:
-  push:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -9,11 +11,22 @@ permissions:
   contents: read
 
 concurrency:
-  group: auto-release
+  group: >-
+    auto-release-${{
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main')
+    }}
   cancel-in-progress: false
 
 jobs:
   prepare:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -25,11 +38,24 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - name: Check that CI passed on the tip of main
+        id: tip
+        env:
+          CI_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tip=$(git rev-parse HEAD)
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ] && [ "$CI_HEAD_SHA" != "$tip" ]; then
+            echo "::notice::CI passed on $CI_HEAD_SHA, but the tip of main is $tip; the CI run of the newer push releases it"
+            exit 0
+          fi
+          echo "releasable=true" >> "$GITHUB_OUTPUT"
+      - if: steps.tip.outputs.releasable == 'true'
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: stable
+          toolchain: 1.100.1
       - name: Choose the bump from PR labels
         id: bump
+        if: steps.tip.outputs.releasable == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -46,6 +72,7 @@ jobs:
           echo "bump=$bump" >> "$GITHUB_OUTPUT"
       - name: Bump version and roll the changelog
         id: prepare
+        if: steps.tip.outputs.releasable == 'true'
         run: |
           version=$(scripts/release-prepare.sh ${{ steps.bump.outputs.bump }})
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -73,7 +100,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Releasing $tag (${{ steps.bump.outputs.bump }})" >> "$GITHUB_STEP_SUMMARY"
       - name: No release
-        if: steps.prepare.outputs.version == ''
+        if: steps.tip.outputs.releasable == 'true' && steps.prepare.outputs.version == ''
         run: echo "changelog.d/ has no fragments; nothing to release." >> "$GITHUB_STEP_SUMMARY"
 
   release:
