@@ -4,6 +4,14 @@
 
 ## Unreleased
 
+## v0.7.16 - 2026-12-23
+
+- `horch` and `herdr-install` ship new versions of the libraries for TLS, JSON,
+  SQLite and ZIP files. The new versions fix 17 published security advisories.
+- `horch telemetry` exits when it is stopped, also when the machine has no free
+  local port. Before, it could wait with no limit. The server of `horch review`
+  had the same defect.
+
 ## v0.7.15 - 2026-12-23
 
 - The watchdog no longer repeats a failed cleanup of a worktree on each pass. It
