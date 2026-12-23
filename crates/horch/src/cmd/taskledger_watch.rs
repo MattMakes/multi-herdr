@@ -27,6 +27,7 @@ use horch_core::taskledger::run_state::Observed;
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::stop;
 use horch_core::taskledger::tasks;
+use horch_core::taskledger::wakes::Cause;
 use horch_core::taskledger::watchdog::{self, Observation, Observer, Sighting, SpawnDemand};
 use horch_core::taskledger::workers::{self, Worker};
 use horch_core::taskledger::{self, Store};
@@ -517,7 +518,6 @@ fn inherit_harness(store: &Store, r: &orchestrator::Respawn) -> Result<usize> {
 
 fn act_on(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Checked) {
     let who = c.role.as_deref().unwrap_or(&c.worker_id);
-    let on = c.task.as_deref().unwrap_or("its task");
     if c.nudge {
         taskledger_wake::nudge_idle(ctx, run, who);
     }
@@ -526,25 +526,12 @@ fn act_on(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Chec
     }
     match c.verdict.as_str() {
         "dead" => reap_dead(ctx, store, run, c),
-        "no_progress" if c.first_stall => taskledger_wake::wake(
-            ctx,
-            store,
-            run,
-            &format!(
-                "NOTE: {who} on {on} shows no progress ({}). Ask it for an update: horch tell {who} \"[orchestrator] QUESTION: What is your status?\"",
-                c.note
-            ),
-        ),
-        "suspect" => taskledger_wake::wake(
-            ctx,
-            store,
-            run,
-            &format!(
-                "NOTE: {who} on {on} may be stuck in pane {}: {}. The watchdog reaps it at the next check unless something else moves.",
-                c.pane_id.as_deref().unwrap_or("unknown"),
-                c.note
-            ),
-        ),
+        "no_progress" if c.first_stall => {
+            taskledger_wake::wake_for(ctx, store, run, &Cause::NoProgress(c));
+        }
+        "suspect" => {
+            taskledger_wake::wake_for(ctx, store, run, &Cause::Suspect(c));
+        }
         _ => {}
     }
 }

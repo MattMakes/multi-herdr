@@ -10,6 +10,7 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 - `runs.rs`, `tasks.rs`, `workers.rs`, `status.rs`, `stop.rs`, `outbox.rs`: the ledger operations
 - `tasks.rs`: the task row, its reads, `add` and the skill steps. `tasks/board.rs`: which queued task can start and what the others wait for. `tasks/claim.rs`: claims, reservations and handoffs. `tasks/change.rs`: fallback, cancel, set-check, refresh, hold and requeue. `tasks/plan.rs`: how many workers to spawn for each persona. The 4 modules are private: callers use the `tasks::` paths
 - `watchdog.rs`, `supervisor.rs`, `orchestrator.rs`, `orchestrator_heartbeat.rs`, `timer.rs`: liveness and wakes
+- `wakes.rs`: `decide` turns a `Cause` into the wake for the orchestrator, or into nothing when the cause no longer holds. It owns the text, the event, the subject and the board key. A wake that needs only the observations of the watchdog is decided in `watchdog.rs`. The CLI (`taskledger_wake.rs`) sends the row
 - `presence.rs`: whether the orchestrator of a run is live, gone or unknown. `catch_up.rs`: the digest of what a new orchestrator missed
 - `idle_nudge.rs`: the 1 line the watchdog types into a worker pane that stays idle for 600 s
 - `evidence.rs`: the evidence folder (`evidence/` next to the ledger file) and the copy of a file into it with its SHA-256. `facts.rs`: the projection behind `horch ledger facts --records`. `searches.rs`: the `searches` and `search_hits` records, which hold a term count and a hash and never the query text

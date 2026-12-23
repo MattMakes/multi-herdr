@@ -5,34 +5,23 @@ use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mail::{self, Kept, Mail};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::catch_up;
-use horch_core::taskledger::model::{Actor, EventKind, OutboxEvent, TaskStatus};
+use horch_core::taskledger::model::{Actor, EventKind};
 use horch_core::taskledger::orchestrator;
 use horch_core::taskledger::outbox::{self, Row, Scope, Sent, Wake, Written};
 use horch_core::taskledger::presence::{self, Presence};
 use horch_core::taskledger::runs::{self, Run};
-use horch_core::taskledger::status;
 use horch_core::taskledger::stop::Panes;
 use horch_core::taskledger::tasks;
 use horch_core::taskledger::util::{self, About};
+use horch_core::taskledger::wakes::{self, Cause};
 use horch_core::taskledger::watchdog;
 use horch_core::taskledger::workers;
 use horch_core::taskledger::Store;
 use horch_core::workspace::PaneHost;
 use rusqlite::{Connection, Transaction};
 
-pub fn wake(ctx: &RuntimeContext, store: &Store, run: &Run, text: &str) {
-    let wake = Wake::new(event_of(text), util::new_id(), tagged(text));
-    wake_as(ctx, store, run, |_| Ok(Some(wake)));
-}
-
-fn event_of(text: &str) -> OutboxEvent {
-    if text.contains("was reaped") {
-        OutboxEvent::Reaped
-    } else if text.contains("Spawn") {
-        OutboxEvent::Startable
-    } else {
-        OutboxEvent::Held
-    }
+pub fn wake_for(ctx: &RuntimeContext, store: &Store, run: &Run, cause: &Cause) -> Written {
+    wake_as(ctx, store, run, |tx| wakes::decide(tx, run, cause))
 }
 
 pub fn wake_as(
@@ -264,48 +253,6 @@ fn publish(
     }
 }
 
-fn tagged(text: &str) -> String {
-    if text.starts_with("[horch]") {
-        text.to_string()
-    } else {
-        format!("[horch] {text}")
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn settled_note(store: &Store, run: &Run) -> anyhow::Result<Option<String>> {
-    settled_line(store.conn(), run)
-}
-
-fn settled_line(conn: &Connection, run: &Run) -> anyhow::Result<Option<String>> {
-    if !status::unsettled(conn, &run.run_id)?.is_empty() {
-        return Ok(None);
-    }
-    let all = tasks::of_run(conn, &run.run_id)?;
-    let cancelled = TaskStatus::Cancelled.as_str();
-    if !all.is_empty() && all.iter().all(|t| t.status == cancelled) {
-        return Ok(Some(format!(
-            "NOTE: All {} tasks were cancelled and nothing landed. Run horch ledger status, then close the run with horch ledger run close --run {} and report to the operator.",
-            all.len(),
-            run.slug
-        )));
-    }
-    Ok(Some(format!(
-        "NOTE: All tasks are done. Run horch ledger status, verify the run, then close it with horch ledger run close --run {} and report to the operator.",
-        run.slug
-    )))
-}
-
-fn settled_wake(conn: &Connection, run: &Run) -> anyhow::Result<Option<Wake>> {
-    let Some(line) = settled_line(conn, run)? else {
-        return Ok(None);
-    };
-    let board = outbox::board(conn, &run.run_id, false)?;
-    Ok(Some(
-        Wake::new(OutboxEvent::Settled, "run", tagged(&line)).on_board(board),
-    ))
-}
-
 pub fn gate_ready_wake(ctx: &RuntimeContext, store: &Store, run: &Run) {
     let wakes = match watchdog::gate_wakes(store.conn(), run) {
         Ok(w) => w,
@@ -322,7 +269,7 @@ pub fn gate_ready_wake(ctx: &RuntimeContext, store: &Store, run: &Run) {
 pub fn after_done(ctx: &RuntimeContext, store: &Store, run: &Run) {
     super::taskledger_watch::reconcile_run(ctx, store, &run.run_id);
     gate_ready_wake(ctx, store, run);
-    if wake_as(ctx, store, run, |tx| settled_wake(tx, run)) != Written::Nothing {
+    if wake_for(ctx, store, run, &Cause::Settled) != Written::Nothing {
         return;
     }
     nudge_startable(ctx, store, run);
@@ -339,39 +286,15 @@ pub fn stalled_dependents(
     if dependents.is_empty() {
         return;
     }
-    wake_as(ctx, store, run, |tx| {
-        let t = tasks::resolve(tx, &run.run_id, task)?;
-        Ok(dependents_wake(&t, dependents))
-    });
-}
-
-fn dependents_wake(t: &tasks::Task, dependents: &[tasks::Task]) -> Option<Wake> {
-    let first = dependents.first()?;
-    let task = t.short();
-    let names: Vec<String> = dependents.iter().map(|t| t.short()).collect();
-    let (event, text) = if t.is_parked() {
-        let text = format!(
-            "NOTE: {} {}: {task} is parked unlanded. Run horch ledger requeue {task} to resume it.",
-            names.join(", "),
-            if names.len() == 1 { "waits" } else { "wait" }
-        );
-        (OutboxEvent::Held, text)
-    } else {
-        let text = format!(
-            "NOTE: {task} was cancelled. {} wait for it. Run horch ledger unblock {} --from {task}, or cancel them, or requeue {task}.",
-            names.join(", "),
-            first.short()
-        );
-        (OutboxEvent::Cancelled, text)
-    };
-    Some(Wake::new(event, task, tagged(&text)).on_board(watchdog::blocker_state(t)))
+    wake_for(ctx, store, run, &Cause::Dependents { blocker: task });
 }
 
 pub fn reviews_in(ctx: &RuntimeContext, store: &Store, run: &Run, parent: &str, role: &str) {
-    let written = outbox::write_now(store, &run.run_id, |tx| {
-        let p = tasks::resolve(tx, &run.run_id, parent)?;
-        reviews_in_wake(tx, &p, role).map(Some)
-    });
+    let cause = Cause::ReviewsIn {
+        parent,
+        author: role,
+    };
+    let written = outbox::write_now(store, &run.run_id, |tx| wakes::decide(tx, run, &cause));
     let id = match written {
         Ok(Written::New(id)) => id,
         Ok(_) => return drain_run(ctx, store, run, None),
@@ -421,68 +344,8 @@ fn tell_author(ctx: &RuntimeContext, role: &str, line: &str) -> anyhow::Result<(
     }
 }
 
-fn reviews_in_wake(conn: &Connection, parent: &tasks::Task, role: &str) -> anyhow::Result<Wake> {
-    let p = parent.short();
-    let text = format!(
-        "NOTE: The reviews of {p} are in. Make sure {role} runs horch ledger finish: horch tell {role} \"[orchestrator] NOTE: The reviews of {p} are in. Run horch ledger finish.\""
-    );
-    Ok(Wake::new(OutboxEvent::ReviewsIn, p, tagged(&text))
-        .on_board(watchdog::review_round(conn, &parent.task_id)?))
-}
-
 pub fn nudge_stuck(ctx: &RuntimeContext, store: &Store, run: &Run) {
-    wake_as(ctx, store, run, |tx| {
-        let Some(text) = stuck_line(tx, run) else {
-            return Ok(None);
-        };
-        let line = tagged(&text);
-        let prefix = format!("{}:{}:stuck", run.run_id, OutboxEvent::Held.as_str());
-        if outbox::last_text(tx, &run.run_id, &prefix)?.as_deref() == Some(line.as_str()) {
-            return Ok(None);
-        }
-        let board = outbox::board(tx, &run.run_id, true)?;
-        Ok(Some(
-            Wake::new(OutboxEvent::Held, "stuck", line).on_board(board),
-        ))
-    });
-}
-
-fn stuck_line(conn: &Connection, run: &Run) -> Option<String> {
-    let open: Vec<tasks::Task> = tasks::of_run(conn, &run.run_id)
-        .ok()?
-        .into_iter()
-        .filter(|t| matches!(t.status.as_str(), "queued" | "running" | "landing"))
-        .collect();
-    if open.is_empty() || !tasks::startable(conn, &run.run_id).ok()?.is_empty() {
-        return None;
-    }
-    let now = util::now();
-    let live = workers::of_run(conn, &run.run_id).ok()?.iter().any(|w| {
-        w.kind == "worker"
-            && w.status().is_ok_and(|s| s.is_live())
-            && !workers::is_stale(w, run.heartbeat_stale_s, &now)
-    });
-    if live {
-        return None;
-    }
-    let waits = tasks::waits(conn, &run.run_id).ok()?;
-    let parts: Vec<String> = open
-        .iter()
-        .map(|t| {
-            match (
-                &t.held_reason,
-                waits.iter().find(|(w, _)| w.task_id == t.task_id),
-            ) {
-                (Some(r), _) => format!("{} is held ({r})", t.short()),
-                (None, Some((_, w))) => format!("{}: {w}", t.short()),
-                (None, None) => format!("{} is {}", t.short(), t.status),
-            }
-        })
-        .collect();
-    Some(format!(
-        "NOTE: the run is stuck: {}. No worker is live and no task can start.",
-        parts.join("; ")
-    ))
+    wake_for(ctx, store, run, &Cause::Stuck);
 }
 
 pub fn after_watch(ctx: &RuntimeContext, store: &mut Store, run: &Run) {
@@ -502,27 +365,21 @@ fn try_reconcile_lost(
     run: &Run,
     now: &str,
 ) -> anyhow::Result<()> {
-    wake_as(ctx, store, run, |tx| settled_wake(tx, run));
+    wake_for(ctx, store, run, &Cause::Settled);
     for r in watchdog::reviews_waiting(store.conn(), run, now)? {
-        let role = r
-            .author
-            .role
-            .clone()
-            .unwrap_or_else(|| r.author.label().to_string());
-        wake_as(ctx, store, run, |tx| {
-            reviews_in_wake(tx, &r.parent, &role).map(Some)
-        });
+        let cause = Cause::ReviewsIn {
+            parent: &r.parent.task_id,
+            author: r.author.role.as_deref().unwrap_or(r.author.label()),
+        };
+        wake_for(ctx, store, run, &cause);
     }
     for t in watchdog::stalled_blockers(store.conn(), run)? {
-        wake_as(ctx, store, run, |tx| {
-            let t = tasks::get(tx, &t.task_id)?;
-            Ok(dependents_wake(&t, &tasks::dependents(tx, &t.task_id)?))
-        });
+        let blocker = &t.task_id;
+        wake_for(ctx, store, run, &Cause::Dependents { blocker });
     }
     for t in watchdog::attempt_held(store.conn(), run)? {
-        wake_as(ctx, store, run, |tx| {
-            Ok(held_wake(tx, &tasks::get(tx, &t.task_id)?))
-        });
+        let task_id = &t.task_id;
+        wake_for(ctx, store, run, &Cause::HeldAfterAttempts { task_id });
     }
     Ok(())
 }
@@ -535,43 +392,6 @@ fn startable_wake(conn: &Connection, run: &Run) -> anyhow::Result<Option<Wake>> 
     watchdog::startable_nudge(conn, run, &util::now())
 }
 
-fn spawn_advice(conn: &Connection, run: &Run) -> Option<(String, String)> {
-    if !run.auto_spawn_paused {
-        return None;
-    }
-    let plan = tasks::plan_workers(conn, &run.run_id).ok()?;
-    let spawn: Vec<String> = plan
-        .iter()
-        .filter(|p| p.spawn > 0)
-        .map(|p| {
-            if p.replaces.is_empty() {
-                format!("{} x{}", p.persona, p.spawn)
-            } else {
-                format!(
-                    "{} x{} (--replaces {})",
-                    p.persona,
-                    p.spawn,
-                    p.replaces.join(", ")
-                )
-            }
-        })
-        .collect();
-    if spawn.is_empty() {
-        return None;
-    }
-    let ready: Vec<String> = tasks::startable(conn, &run.run_id)
-        .map(|v| v.iter().map(|t| t.short()).collect())
-        .unwrap_or_default();
-    Some((
-        ready.join(","),
-        format!(
-            "Tasks can start: {}. Spawn: {}.",
-            ready.join(", "),
-            spawn.join(", ")
-        ),
-    ))
-}
-
 pub fn sweep_preclaim(ctx: &RuntimeContext, store: &mut Store, run: &Run) {
     let swept =
         match store.immediate(|tx| workers::sweep_preclaim(tx, run, &workers::supervisor_alive)) {
@@ -582,19 +402,15 @@ pub fn sweep_preclaim(ctx: &RuntimeContext, store: &mut Store, run: &Run) {
             }
         };
     let panes = super::taskledger::HerdrPanes::new(ctx);
-    let mut ended = Vec::new();
-    let mut ended_ids = Vec::new();
     for p in &swept {
         let pane = p.worker.pane_id.as_deref();
         match &p.ended {
-            Some(status) => {
+            Some(_) => {
                 if let Some(pane) = pane.filter(|id| panes.exists_on(p.worker.backend, id)) {
                     if let Err(e) = panes.close_on(p.worker.backend, pane) {
                         eprintln!("horch ledger watch: closing pane {pane} failed: {e:#}");
                     }
                 }
-                ended.push(format!("{} ({status}: {})", p.worker.label(), p.note));
-                ended_ids.push(p.worker.worker_id.clone());
             }
             None => {
                 let herdr = PaneHost::for_backend(ctx, p.worker.backend);
@@ -602,70 +418,17 @@ pub fn sweep_preclaim(ctx: &RuntimeContext, store: &mut Store, run: &Run) {
                     .and_then(|id| herdr.pane_get(id).ok())
                     .and_then(|p| p.agent_status)
                     .unwrap_or_else(|| "unknown".into());
-                let text = format!(
-                    "NOTE: {}. Look at its pane {} (herdr status {state}): it may wait at a login, trust or quota prompt.",
-                    p.note,
-                    pane.unwrap_or("(none)")
-                );
-                let subject = format!("asked:{}", p.worker.worker_id);
-                wake_as(ctx, store, run, |_| {
-                    Ok(Some(Wake::new(
-                        OutboxEvent::UnclaimedSpawn,
-                        subject,
-                        tagged(&text),
-                    )))
-                });
+                let cause = Cause::SlowClaim {
+                    preclaim: p,
+                    pane_status: &state,
+                };
+                wake_for(ctx, store, run, &cause);
             }
         }
     }
-    if !ended.is_empty() {
-        let names = ended.join(", ");
-        let subject = format!("ended:{}", ended_ids.join(","));
-        wake_as(ctx, store, run, |tx| {
-            let advice = spawn_advice(tx, run).map(|(_, a)| a).unwrap_or_default();
-            let text =
-                format!("NOTE: These workers ended before they claimed a task: {names}. {advice}");
-            Ok(Some(Wake::new(
-                OutboxEvent::UnclaimedSpawn,
-                subject,
-                tagged(text.trim_end()),
-            )))
-        });
+    if swept.iter().any(|p| p.ended.is_some()) {
+        wake_for(ctx, store, run, &Cause::EndedBeforeClaim(&swept));
     }
-}
-
-fn held_question(conn: &Connection, worker_id: &str) -> Option<Wake> {
-    let w = workers::get(conn, worker_id).ok()?;
-    held_wake(conn, &tasks::get(conn, w.task_id.as_deref()?).ok()?)
-}
-
-fn held_wake(conn: &Connection, task: &tasks::Task) -> Option<Wake> {
-    let held = task.held_reason.as_deref()?;
-    if task.is_parked() || task.is_operator_hold() || task.is_gate_hold() {
-        return None;
-    }
-    let ends = tasks::attempt_ends(conn, task).unwrap_or_default();
-    let question = format!(
-        "QUESTION: {t} is held: {held} ({}). Decide: send the evidence to a researcher (horch ledger add --file <ticket> --primary researcher), change the ticket and refresh it (horch ledger refresh {t}), {}or cancel it (horch ledger cancel {t} \"<reason>\"). After a change, the last step is horch ledger requeue {t} \"<reason>\". Spawn no replacement.",
-        ends.join("; "),
-        fallback_choice(task).unwrap_or_default(),
-        t = task.short()
-    );
-    Some(
-        Wake::new(OutboxEvent::Held, task.task_id.clone(), tagged(&question))
-            .on_board(watchdog::held_state(task)),
-    )
-}
-
-fn fallback_choice(task: &tasks::Task) -> Option<String> {
-    let fallback = task.fallback_persona.as_deref()?;
-    let in_use = task.claimable_by.as_deref() == Some(fallback);
-    (!in_use).then(|| {
-        format!(
-            "move it to its fallback {fallback} (horch ledger fallback {} \"<reason>\"), ",
-            task.short()
-        )
-    })
 }
 
 pub fn after_reap(
@@ -674,157 +437,7 @@ pub fn after_reap(
     run: &Run,
     report: &horch_core::taskledger::stop::ReapReport,
 ) {
-    let who = report
-        .stop
-        .role
-        .as_deref()
-        .unwrap_or(&report.stop.worker_id);
-    let worker_id = report.stop.worker_id.as_str();
-    let persona = report.persona.as_deref().unwrap_or("the same persona");
-    let next = if run.auto_spawn_paused {
-        format!("Spawn: horch spawn {persona} --replaces {worker_id}")
-    } else {
-        "horch spawns its next worker.".to_string()
-    };
-    let reaped = format!("NOTE: {who} was reaped and its task is queued again. {next}");
-    wake_as(ctx, store, run, |tx| {
-        if let Some(wake) = held_question(tx, worker_id) {
-            return Ok(Some(wake));
-        }
-        Ok(Some(Wake::new(
-            OutboxEvent::Reaped,
-            worker_id,
-            tagged(&reaped),
-        )))
-    });
-}
-
-#[cfg(test)]
-mod trf_15_tests {
-    use std::path::Path;
-
-    use horch_core::taskledger::runs::{self, NewRun};
-    use horch_core::taskledger::tasks::NewTask;
-
-    use super::*;
-
-    const CASES: &[(&str, bool, Option<&str>, bool)] = &[
-        ("open", true, None, false),
-        ("landing", true, None, false),
-        ("landed", true, None, false),
-        ("cleanup_failed", true, None, false),
-        ("unlanded", true, None, false),
-        ("unlanded", true, Some("KEEP"), true),
-        ("unlanded", false, None, true),
-        ("abandoned", true, None, false),
-        ("abandoned", false, None, true),
-        ("cleaned", false, None, true),
-        ("archived", false, None, true),
-        ("trashed", false, None, true),
-    ];
-
-    #[test]
-    fn trf_15_settled_wake_agrees_with_status_and_run_close() {
-        for &(status, on_disk, decision, settled) in CASES {
-            let dir = tempfile::tempdir().unwrap();
-            let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
-            let run = store
-                .immediate(|tx| {
-                    runs::create(
-                        tx,
-                        Path::new("/repo"),
-                        &NewRun {
-                            slug: "r1".into(),
-                            ..Default::default()
-                        },
-                    )
-                })
-                .unwrap();
-            let t = NewTask::work("alpha", "tickets/alpha.md", "dev");
-            let task = store
-                .immediate(|tx| tasks::add(tx, &run, &t, Actor::Orchestrator))
-                .unwrap();
-            let wt = dir.path().join("wt");
-            if on_disk {
-                std::fs::create_dir(&wt).unwrap();
-            }
-            store
-                .conn()
-                .execute(
-                    "UPDATE tasks SET status = 'done' WHERE task_id = ?1",
-                    [&task.task_id],
-                )
-                .unwrap();
-            store
-                .conn()
-                .execute(
-                    "INSERT INTO worktrees (worktree_id, task_id, repo_root, path, branch, base, status, decision, origin, created_at)
-                     VALUES ('wt1', ?1, '/repo', ?2, 'fleet/a', 'main', ?3, ?4, 'native', '2000-01-01T00:00:00Z')",
-                    (&task.task_id, wt.to_string_lossy().to_string(), status, decision),
-                )
-                .unwrap();
-            let case = (status, on_disk, decision);
-            let note = settled_note(&store, &run).unwrap();
-            assert_eq!(note.is_some(), settled, "{case:?}");
-            let board = status::report(store.conn(), &run).unwrap();
-            assert_eq!(board.complete, settled, "{case:?}");
-            let closed = runs::close_run(
-                store.conn(),
-                &horch_core::taskledger::git::Git::new("git"),
-                &run,
-                None,
-            );
-            assert_eq!(closed.is_ok(), settled, "{case:?}: {closed:?}");
-        }
-    }
-
-    fn run_with_statuses(statuses: &[&str]) -> (tempfile::TempDir, Store, Run) {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
-        let run = store
-            .immediate(|tx| {
-                runs::create(
-                    tx,
-                    Path::new("/repo"),
-                    &NewRun {
-                        slug: "r1".into(),
-                        ..Default::default()
-                    },
-                )
-            })
-            .unwrap();
-        for (n, s) in statuses.iter().enumerate() {
-            let t = NewTask::work(&format!("t{n}"), &format!("tickets/t{n}.md"), "dev");
-            let task = store
-                .immediate(|tx| tasks::add(tx, &run, &t, Actor::Orchestrator))
-                .unwrap();
-            store
-                .conn()
-                .execute(
-                    "UPDATE tasks SET status = ?2 WHERE task_id = ?1",
-                    [&task.task_id, &s.to_string()],
-                )
-                .unwrap();
-        }
-        (dir, store, run)
-    }
-
-    #[test]
-    fn fu_a32_an_all_cancelled_run_says_nothing_landed() {
-        let (_dir, store, run) = run_with_statuses(&["cancelled", "cancelled"]);
-        let note = settled_note(&store, &run).unwrap().unwrap();
-        assert!(!note.contains("All tasks are done"), "{note}");
-        assert!(note.contains("All 2 tasks were cancelled"), "{note}");
-        assert!(note.contains("nothing landed"), "{note}");
-        assert!(note.contains("horch ledger run close --run r1"), "{note}");
-    }
-
-    #[test]
-    fn fu_a32_a_run_with_a_done_task_still_says_all_tasks_are_done() {
-        let (_dir, store, run) = run_with_statuses(&["done", "cancelled"]);
-        let note = settled_note(&store, &run).unwrap().unwrap();
-        assert!(note.contains("All tasks are done"), "{note}");
-    }
+    wake_for(ctx, store, run, &Cause::Reaped(report));
 }
 
 #[cfg(test)]
@@ -834,6 +447,7 @@ mod trf_21_tests {
     use horch_core::messaging::mail::Mail;
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::auto_spawn;
+    use horch_core::taskledger::model::OutboxEvent;
     use horch_core::taskledger::orchestrator;
     use horch_core::taskledger::runs::NewRun;
     use horch_core::taskledger::tasks::NewTask;
@@ -866,6 +480,12 @@ mod trf_21_tests {
             })
             .unwrap();
         (dir, ctx, store, run)
+    }
+
+    fn wake(ctx: &RuntimeContext, store: &Store, run: &Run, text: &str) {
+        let line = format!("[horch] {text}");
+        let wake = Wake::new(OutboxEvent::Held, util::new_id(), line);
+        wake_as(ctx, store, run, |_| Ok(Some(wake)));
     }
 
     fn rows(store: &Store, run: &Run) -> Vec<(String, Option<String>)> {
@@ -1338,26 +958,6 @@ mod trf_21_tests {
         assert_eq!(orchestrator_mail(&ctx).len(), 1, "1 mail");
     }
 
-    #[test]
-    fn trf_21_free_text_wakes_get_an_event_and_are_never_deduplicated() {
-        let (_dir, ctx, store, run) = world();
-        wake(&ctx, &store, &run, "NOTE: same.");
-        wake(&ctx, &store, &run, "NOTE: same.");
-        assert_eq!(rows(&store, &run).len(), 2);
-        assert_eq!(
-            event_of("NOTE: w was reaped. Spawn: x"),
-            OutboxEvent::Reaped
-        );
-        assert_eq!(
-            event_of("NOTE: worktree triage queued T-1 (FINISH). Spawn a worker for it."),
-            OutboxEvent::Startable
-        );
-        assert_eq!(
-            event_of("NOTE: w on T-1 shows no progress"),
-            OutboxEvent::Held
-        );
-    }
-
     fn add(store: &mut Store, run: &Run, name: &str, after: &[&str]) -> tasks::Task {
         let mut t = NewTask::work(name, &format!("{name}.md"), "dev");
         t.blocked_by = after.iter().map(|a| a.to_string()).collect();
@@ -1401,67 +1001,5 @@ mod trf_21_tests {
         add(&mut store, &run, "c", &[]);
         nudge_startable(&ctx, &store, &run);
         assert_eq!(texts(&store).len(), 2, "the ready set changed");
-    }
-
-    #[test]
-    fn fu_a04_an_operator_hold_gets_no_held_question() {
-        let (_dir, _ctx, mut store, run) = world();
-        let t = add(&mut store, &run, "a", &[]);
-        let held = store.immediate(|tx| tasks::hold(tx, &t, "wait")).unwrap();
-        assert_eq!(held_wake(store.conn(), &held), None);
-        store
-            .conn()
-            .execute("UPDATE tasks SET held_reason = '2 attempts failed'", [])
-            .unwrap();
-        let attempt = tasks::get(store.conn(), &t.task_id).unwrap();
-        assert!(held_wake(store.conn(), &attempt).is_some());
-    }
-
-    fn held_text(store: &Store, task: &tasks::Task) -> String {
-        store
-            .conn()
-            .execute(
-                "UPDATE tasks SET held_reason = '3 attempts failed' WHERE task_id = ?1",
-                [&task.task_id],
-            )
-            .unwrap();
-        let held = tasks::get(store.conn(), &task.task_id).unwrap();
-        held_wake(store.conn(), &held).unwrap().text
-    }
-
-    #[test]
-    fn a_held_question_offers_research_a_new_ticket_and_cancel_then_names_requeue() {
-        let (_dir, _ctx, mut store, run) = world();
-        let t = add(&mut store, &run, "a", &[]);
-        assert_eq!(
-            held_text(&store, &t),
-            "[horch] QUESTION: T-1 is held: 3 attempts failed (). Decide: \
-             send the evidence to a researcher (horch ledger add --file <ticket> --primary researcher), \
-             change the ticket and refresh it (horch ledger refresh T-1), \
-             or cancel it (horch ledger cancel T-1 \"<reason>\"). \
-             After a change, the last step is horch ledger requeue T-1 \"<reason>\". \
-             Spawn no replacement."
-        );
-    }
-
-    #[test]
-    fn a_held_question_offers_the_fallback_only_while_it_is_not_in_use() {
-        let (_dir, _ctx, mut store, run) = world();
-        let mut new = NewTask::work("a", "a.md", "dev");
-        new.fallback = Some("opus".into());
-        let t = store
-            .immediate(|tx| tasks::add(tx, &run, &new, Actor::Orchestrator))
-            .unwrap();
-        let offer = "refresh it (horch ledger refresh T-1), \
-                     move it to its fallback opus (horch ledger fallback T-1 \"<reason>\"), \
-                     or cancel it";
-        let before = held_text(&store, &t);
-        assert!(before.contains(offer), "{before}");
-
-        let moved = store
-            .immediate(|tx| tasks::fallback(tx, &t, "2 stalls"))
-            .unwrap();
-        let after = held_text(&store, &moved);
-        assert!(!after.contains("fallback"), "{after}");
     }
 }

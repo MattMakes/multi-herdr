@@ -6,6 +6,7 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::triage::{self, Measure};
+use horch_core::taskledger::wakes::Cause;
 use horch_core::vcs::landing::{ClaimState, Landing, Skipped, Unregistered};
 
 use super::messaging;
@@ -270,15 +271,10 @@ fn wake_for_finish(
 ) {
     for q in applied.iter().filter_map(|a| a.queued.as_ref()) {
         match taskledger::runs::get(store.conn(), &q.run_id) {
-            Ok(run) => super::taskledger_wake::wake(
-                ctx,
-                store,
-                &run,
-                &format!(
-                    "NOTE: worktree triage queued {} (FINISH). It inherits its worktree. Spawn a worker for it.",
-                    q.task
-                ),
-            ),
+            Ok(run) => {
+                let cause = Cause::TriageQueued { task: &q.task };
+                super::taskledger_wake::wake_for(ctx, store, &run, &cause);
+            }
             Err(e) => eprintln!("horch worktree triage: no run {} to wake ({e:#})", q.run_id),
         }
     }
