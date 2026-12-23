@@ -1,5 +1,7 @@
 [advisories]
-ignore = []
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained and has no fixed version; the advisory names no vulnerability" },
+]
 
 [sources]
 unknown-registry = "deny"
