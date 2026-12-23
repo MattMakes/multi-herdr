@@ -262,34 +262,22 @@ fn relay_delivery_case(agent: &str) {
     assert!(relay.wait().unwrap().success());
 }
 
-#[test]
-fn g60_ledger_done_and_wake_queue_without_registration_then_courier_delivers() {
-    use horch_core::{
-        execution::{legacy::Record, store::ExecutionStore},
-        taskledger::{
-            model::{Actor, TaskKind},
-            runs::{self, NewRun},
-            tasks::{self, NewTask},
-            workers::{self, NewWorker},
-            Store,
-        },
+fn claimed_review_worker(h: &Harness, db: &std::path::Path, slug: &str) -> String {
+    use horch_core::taskledger::{
+        model::{Actor, TaskKind},
+        runs::{self, NewRun},
+        tasks::{self, NewTask},
+        workers::{self, NewWorker},
+        Store,
     };
-    use horch_e2e::harness::wait_for;
-    let mut h = world("g60-ledger-wake").with_git();
-    h.set("HORCH_NO_WATCHDOG", "1");
-    h.set("HORCH_TEST_MAIL_REDELIVERY_MS", "100");
-    let db = h.root.join("ledger.sqlite3");
-    h.set("HORCH_LEDGER_DB", db.to_string_lossy());
-    fake(&h, &["workspace", "create", "--label", "wake"]);
-    fake(&h, &["pane", "split", "w1:p1", "--direction", "right"]);
-    let mut store = Store::open(&db).unwrap();
-    let worker = store
+    Store::open(db)
+        .unwrap()
         .immediate(|tx| {
             let run = runs::create(
                 tx,
                 &h.project,
                 &NewRun {
-                    slug: "wakes-on".into(),
+                    slug: slug.into(),
                     workspace_id: Some("w1".into()),
                     ..Default::default()
                 },
@@ -318,11 +306,14 @@ fn g60_ledger_done_and_wake_queue_without_registration_then_courier_delivers() {
             tasks::claim(tx, &w)?;
             Ok(w)
         })
-        .unwrap();
-    drop(store);
+        .unwrap()
+}
+
+fn start_review_record(h: &Harness, record_id: &str) {
+    use horch_core::execution::{legacy::Record, store::ExecutionStore};
     ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
         .start(Record {
-            record_id: "r-g60".into(),
+            record_id: record_id.into(),
             agent: "claude".into(),
             tier: "sonnet".into(),
             model: "sonnet".into(),
@@ -331,14 +322,31 @@ fn g60_ledger_done_and_wake_queue_without_registration_then_courier_delivers() {
             ..Default::default()
         })
         .unwrap();
-    let done = h
-        .horch(&["ledger", "done", "review complete"])
-        .env("HORCH_WORKER_ID", &worker)
+}
+
+fn finish_review(h: &Harness, worker: &str, record_id: &str) -> std::process::Output {
+    h.horch(&["ledger", "done", "review complete"])
+        .env("HORCH_WORKER_ID", worker)
         .env("HORCH_ROLE", "worker-1")
-        .env("HORCH_RECORD_ID", "r-g60")
+        .env("HORCH_RECORD_ID", record_id)
         .env("HERDR_PANE_ID", "w1:p2")
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+fn g60_ledger_done_and_wake_queue_without_registration_then_courier_delivers() {
+    use horch_e2e::harness::wait_for;
+    let mut h = world("g60-ledger-wake").with_git();
+    h.set("HORCH_NO_WATCHDOG", "1");
+    h.set("HORCH_TEST_MAIL_REDELIVERY_MS", "100");
+    let db = h.root.join("ledger.sqlite3");
+    h.set("HORCH_LEDGER_DB", db.to_string_lossy());
+    fake(&h, &["workspace", "create", "--label", "wake"]);
+    fake(&h, &["pane", "split", "w1:p1", "--direction", "right"]);
+    let worker = claimed_review_worker(&h, &db, "wakes-on");
+    start_review_record(&h, "r-g60");
+    let done = finish_review(&h, &worker, "r-g60");
     assert!(
         done.status.success(),
         "{}",
@@ -401,16 +409,6 @@ fn g60_ledger_done_and_wake_queue_without_registration_then_courier_delivers() {
 #[cfg(unix)]
 #[test]
 fn ledger_done_finds_the_orchestrator_in_a_copied_old_registry() {
-    use horch_core::{
-        execution::{legacy::Record, store::ExecutionStore},
-        taskledger::{
-            model::{Actor, TaskKind},
-            runs::{self, NewRun},
-            tasks::{self, NewTask},
-            workers::{self, NewWorker},
-            Store,
-        },
-    };
     use std::os::unix::fs::PermissionsExt;
     let mut h = world("p09-ledger-done").with_git();
     h.set("HORCH_NO_WATCHDOG", "1");
@@ -438,64 +436,10 @@ fn ledger_done_finds_the_orchestrator_in_a_copied_old_registry() {
     std::fs::write(legacy.join("orchestrator.id"), "w1:p1").unwrap();
     std::fs::write(legacy.join("worker-1.id"), "w1:p2").unwrap();
     std::fs::set_permissions(&legacy, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let mut store = Store::open(&db).unwrap();
-    let worker = store
-        .immediate(|tx| {
-            let run = runs::create(
-                tx,
-                &h.project,
-                &NewRun {
-                    slug: "legacy".into(),
-                    workspace_id: Some("w1".into()),
-                    ..Default::default()
-                },
-            )?;
-            let mut t = NewTask::work("review", "review.md", "codex-terra");
-            t.kind = TaskKind::Review;
-            let findings = h.root.join("findings.md");
-            std::fs::write(
-                &findings,
-                "## Critical\n- none\n## Important\n- none\n## Minor\n- none\n",
-            )?;
-            t.spec_ref = Some(findings.to_string_lossy().into_owned());
-            tasks::add(tx, &run, &t, Actor::Orchestrator)?;
-            let w = workers::insert(
-                tx,
-                &NewWorker {
-                    run_id: run.run_id,
-                    persona: "codex-terra".into(),
-                    role: Some("worker-1".into()),
-                    workspace_id: Some("w1".into()),
-                    ..Default::default()
-                },
-            )?;
-            workers::supervisor_started(tx, &w, 1, Some(1))?;
-            workers::agent_started(tx, &w, 2, Some(2))?;
-            tasks::claim(tx, &w)?;
-            Ok(w)
-        })
-        .unwrap();
-    drop(store);
-    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
-        .start(Record {
-            record_id: "r-p09".into(),
-            agent: "claude".into(),
-            tier: "sonnet".into(),
-            model: "sonnet".into(),
-            role: "worker-1".into(),
-            task: "review".into(),
-            ..Default::default()
-        })
-        .unwrap();
+    let worker = claimed_review_worker(&h, &db, "legacy");
+    start_review_record(&h, "r-p09");
 
-    let done = h
-        .horch(&["ledger", "done", "review complete"])
-        .env("HORCH_WORKER_ID", &worker)
-        .env("HORCH_ROLE", "worker-1")
-        .env("HORCH_RECORD_ID", "r-p09")
-        .env("HERDR_PANE_ID", "w1:p2")
-        .output()
-        .unwrap();
+    let done = finish_review(&h, &worker, "r-p09");
 
     let stderr = String::from_utf8_lossy(&done.stderr);
     assert!(done.status.success(), "{stderr}");

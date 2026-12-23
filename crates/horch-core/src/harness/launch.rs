@@ -2307,19 +2307,31 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_undelivered_resume_prompt_is_recorded_and_reported() {
-        use crate::messaging::delivery::{Readiness, Timing};
-        use crate::workspace::testing::FakeWorkspace;
-        let fast = Timing {
+    fn fast_timing() -> crate::messaging::delivery::Timing {
+        crate::messaging::delivery::Timing {
             tail_timeout: Duration::from_millis(5),
             poll_start: Duration::from_millis(1),
             poll_max: Duration::from_millis(1),
             settle_short: Duration::from_millis(1),
             settle_long: Duration::from_millis(1),
             second_enter: Duration::from_millis(1),
-        };
-        let wait = Readiness {
+        }
+    }
+
+    fn opencode_pane(state: &str) -> (crate::workspace::testing::FakeWorkspace, String) {
+        let ws = crate::workspace::testing::FakeWorkspace::new();
+        let worker = ws
+            .workspace_create("fleet", None, false)
+            .unwrap()
+            .root_pane_id;
+        ws.set_agent_states(&worker, &[(Some("opencode"), Some(state))]);
+        (ws, worker)
+    }
+
+    #[test]
+    fn an_undelivered_resume_prompt_is_recorded_and_reported() {
+        let fast = fast_timing();
+        let wait = crate::messaging::delivery::Readiness {
             timeout: Duration::from_millis(20),
             poll: Duration::from_millis(1),
         };
@@ -2337,13 +2349,10 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        let ws = FakeWorkspace::new();
-        let created = ws.workspace_create("fleet", None, false).unwrap();
-        let worker = created.root_pane_id;
+        let (ws, worker) = opencode_pane("unknown");
         let orchestrator = ws
             .pane_split(&worker, crate::workspace::model::Direction::Right)
             .unwrap();
-        ws.set_agent_states(&worker, &[(Some("opencode"), Some("unknown"))]);
 
         let typed = type_resumed_prompt(
             &ws,
@@ -2373,12 +2382,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let mail = mail::Mail::under(state.path(), "w1");
         let queue = |line: &str| mail.enqueue("horch", line).map(|_| ());
-        let ws = FakeWorkspace::new();
-        let worker = ws
-            .workspace_create("fleet", None, false)
-            .unwrap()
-            .root_pane_id;
-        ws.set_agent_states(&worker, &[(Some("opencode"), Some("unknown"))]);
+        let (ws, worker) = opencode_pane("unknown");
         assert!(!type_resumed_prompt(
             &ws,
             Some(&worker),
@@ -2399,12 +2403,7 @@ mod tests {
             "{pending:?}"
         );
 
-        let ws = FakeWorkspace::new();
-        let worker = ws
-            .workspace_create("fleet", None, false)
-            .unwrap()
-            .root_pane_id;
-        ws.set_agent_states(&worker, &[(Some("opencode"), Some("idle"))]);
+        let (ws, worker) = opencode_pane("idle");
         assert!(type_resumed_prompt(
             &ws,
             Some(&worker),

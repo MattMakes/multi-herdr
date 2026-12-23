@@ -199,11 +199,9 @@ fn ok(h: &Harness, args: &[&str]) -> String {
     out(&o)
 }
 
-#[test]
-fn g52_concurrent_workers_get_their_own_session_and_transcript() {
-    let h = fleet("g52-race", "exec,stay");
+fn queue_race_tasks(h: &Harness) {
     ok(
-        &h,
+        h,
         &["ledger", "run", "new", "race", "--heartbeat-every", "1"],
     );
     for n in 1..=2 {
@@ -211,10 +209,13 @@ fn g52_concurrent_workers_get_their_own_session_and_transcript() {
         std::fs::write(&file, format!("# Race {n}\n**Check:** `true`\n")).unwrap();
         let file = file.to_string_lossy().into_owned();
         ok(
-            &h,
+            h,
             &["ledger", "add", "--file", &file, "--primary", "codex-terra"],
         );
     }
+}
+
+fn spawn_2_workers_at_once(h: &Harness) {
     let argv = [
         "spawn",
         "codex-terra",
@@ -243,6 +244,26 @@ fn g52_concurrent_workers_get_their_own_session_and_transcript() {
         let o = child.wait_with_output().unwrap();
         assert!(o.status.success(), "{}", err(&o));
     }
+}
+
+fn stop_live_agents(h: &Harness) {
+    let store = horch_core::taskledger::Store::open(&h.root.join("ledger.sqlite3")).unwrap();
+    let mut query=store.conn().prepare("SELECT agent_pid,agent_started FROM workers WHERE status IN ('spawning','starting','claiming','working') AND agent_pid IS NOT NULL").unwrap();
+    let pids = query
+        .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, u64>(1)?)))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    for (pid, started) in pids {
+        horch_core::procid::signal_same(pid, started, 15);
+    }
+}
+
+#[test]
+fn g52_concurrent_workers_get_their_own_session_and_transcript() {
+    let h = fleet("g52-race", "exec,stay");
+    queue_race_tasks(&h);
+    spawn_2_workers_at_once(&h);
     let workers = wait("two session transcripts", || {
         let state: serde_json::Value =
             serde_json::from_str(&out(&h.run(&["ledger", "status", "--json"]))).ok()?;
@@ -314,16 +335,7 @@ fn g52_concurrent_workers_get_their_own_session_and_transcript() {
                 .then_some(())
         });
     }
-    let store = horch_core::taskledger::Store::open(&h.root.join("ledger.sqlite3")).unwrap();
-    let mut query=store.conn().prepare("SELECT agent_pid,agent_started FROM workers WHERE status IN ('spawning','starting','claiming','working') AND agent_pid IS NOT NULL").unwrap();
-    let pids = query
-        .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, u64>(1)?)))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
-    for (pid, started) in pids {
-        horch_core::procid::signal_same(pid, started, 15);
-    }
+    stop_live_agents(&h);
 }
 
 fn ledger_records(h: &Harness) -> Vec<horch_core::execution::legacy::Record> {
