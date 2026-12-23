@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
-const PROSE: [&str; 11] = [
-    "command", "line", "marks", "only", "refuses", "respawns", "sends", "tells", "types",
+const PROSE: [&str; 12] = [
+    "allows", "command", "line", "marks", "only", "refuses", "respawns", "sends", "tells", "types",
     "watches", "yourself",
 ];
 
