@@ -136,14 +136,7 @@ fn g60_pinned_two_hour_old_mail_redelivers_and_inbox_stops_courier() {
     std::fs::write(mb.join("orchestrator.id"), "w1:p1").unwrap();
     let mail = Mail::under(&h.state, "w1");
     mail.enqueue("worker-1", "NOTE: two hours old").unwrap();
-    for entry in std::fs::read_dir(mail.dir().join("pending")).unwrap() {
-        let path = entry.unwrap().path();
-        let mut value: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        value["created_at"] =
-            serde_json::json!({"secs_since_epoch":1893456000u64,"nanos_since_epoch":0});
-        std::fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
-    }
+    date_pending_mail_at_the_start_of_2030(&mail);
     let mut courier = h
         .horch(&["mail", "courier", "--workspace", "w1"])
         .stdout(std::process::Stdio::null())
@@ -529,6 +522,16 @@ fn ledger_done_finds_the_orchestrator_in_a_copied_old_registry() {
     assert!(!legacy.join("worker-1.id").exists());
 }
 
+fn date_pending_mail_at_the_start_of_2030(mail: &Mail) {
+    for entry in std::fs::read_dir(mail.dir().join("pending")).unwrap() {
+        let path = entry.unwrap().path();
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        value["created_at"] =
+            serde_json::json!({"secs_since_epoch":1893456000u64,"nanos_since_epoch":0});
+        std::fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
+    }
+}
 fn clock_file_set(path: &std::path::Path, at: &str) {
     let temp = path.with_extension("tmp");
     std::fs::write(&temp, at).unwrap();
@@ -662,14 +665,7 @@ fn g60_pinned_running_courier_skips_busy_and_login_backlog_without_burst() {
         std::fs::write(mb.join("orchestrator.id"), "w1:p1").unwrap();
         let mail = Mail::under(&h.state, "w1");
         mail.enqueue("worker-1", "NOTE: no catch-up burst").unwrap();
-        for e in std::fs::read_dir(mail.dir().join("pending")).unwrap() {
-            let path = e.unwrap().path();
-            let mut m: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-            m["created_at"] =
-                serde_json::json!({"secs_since_epoch":1893456000u64,"nanos_since_epoch":0});
-            std::fs::write(path, serde_json::to_vec(&m).unwrap()).unwrap();
-        }
+        date_pending_mail_at_the_start_of_2030(&mail);
         let mut courier = Agent(
             h.horch(&["mail", "courier", "--workspace", "w1"])
                 .stdout(std::process::Stdio::null())

@@ -261,21 +261,10 @@ fn g70_pinned_cli_wait_expires_and_dead_agent_is_immediate() {
 
 #[test]
 fn g70_finish_cli_creates_reviewer_wait_and_background_progress_cli_sets_deadline() {
-    use horch_core::taskledger::{finish::codesweep::REVIEWERS, tasks, workers};
+    use horch_core::taskledger::workers;
     let (h, store, run, worker, _agent) = pinned_worker("g70-finish-cli");
     let mut h = h.with_git();
-    let git = |args: &[&str]| {
-        let o = h.git_cmd(args).output().unwrap();
-        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    };
-    git(&["checkout", "-b", "feature"]);
-    std::fs::write(
-        h.project.join("feature.rs"),
-        "pub fn answer() -> u8 { 42 }\n",
-    )
-    .unwrap();
-    git(&["add", "feature.rs"]);
-    git(&["commit", "--quiet", "--no-gpg-sign", "-m", "feature"]);
+    commit_a_feature(&h);
     store
         .conn()
         .execute(
@@ -290,16 +279,7 @@ fn g70_finish_cli_creates_reviewer_wait_and_background_progress_cli_sets_deadlin
             [&worker],
         )
         .unwrap();
-    let sweep = h.root.join("code-sweep");
-    std::fs::create_dir_all(sweep.join("reviewers")).unwrap();
-    for (_, name, _) in REVIEWERS {
-        std::fs::write(
-            sweep.join("reviewers").join(format!("{name}.md")),
-            format!("Review {name}.\n"),
-        )
-        .unwrap();
-    }
-    h.set("HORCH_CODE_SWEEP_DIR", sweep.to_string_lossy());
+    write_reviewer_briefs(&mut h);
     let finish = h
         .horch(&["ledger", "finish", "--json"])
         .env("HORCH_WORKER_ID", &worker)
@@ -332,38 +312,7 @@ fn g70_finish_cli_creates_reviewer_wait_and_background_progress_cli_sets_deadlin
         assert_eq!(pinned_check(&h, &run, at)["verdict"], "progress");
     }
     for id in reviews {
-        let review = tasks::get(store.conn(), id.as_str().unwrap()).unwrap();
-        let created = h.run(&[
-            "ledger",
-            "worker",
-            "new",
-            "--persona",
-            review.claimable_by.as_deref().unwrap(),
-        ]);
-        assert!(created.status.success());
-        let reviewer = String::from_utf8_lossy(&created.stdout).trim().to_string();
-        let claim = h
-            .horch(&["ledger", "claim"])
-            .env("HORCH_WORKER_ID", &reviewer)
-            .output()
-            .unwrap();
-        assert!(claim.status.success());
-        std::fs::write(
-            review.spec_ref.as_deref().unwrap(),
-            "## Critical\n- none\n## Important\n- none\n## Minor\n- none\n",
-        )
-        .unwrap();
-        let done = h
-            .horch(&["ledger", "done", "review complete"])
-            .env("HORCH_WORKER_ID", &reviewer)
-            .env("HORCH_NOW", "2030-01-01T01:01:00Z")
-            .output()
-            .unwrap();
-        assert!(
-            done.status.success(),
-            "{}",
-            String::from_utf8_lossy(&done.stderr)
-        );
+        complete_review(&h, &store, id.as_str().unwrap());
     }
     let waits = workers::waiting(store.conn(), &worker).unwrap();
     assert_eq!(waits.len(), 1, "{waits:?}");
@@ -390,6 +339,76 @@ fn g70_finish_cli_creates_reviewer_wait_and_background_progress_cli_sets_deadlin
         "incomplete"
     );
 
+    assert_progress_cli_sets_a_background_deadline();
+}
+
+fn commit_a_feature(h: &Harness) {
+    let git = |args: &[&str]| {
+        let o = h.git_cmd(args).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+    git(&["checkout", "-b", "feature"]);
+    std::fs::write(
+        h.project.join("feature.rs"),
+        "pub fn answer() -> u8 { 42 }\n",
+    )
+    .unwrap();
+    git(&["add", "feature.rs"]);
+    git(&["commit", "--quiet", "--no-gpg-sign", "-m", "feature"]);
+}
+
+fn write_reviewer_briefs(h: &mut Harness) {
+    use horch_core::taskledger::finish::codesweep::REVIEWERS;
+    let sweep = h.root.join("code-sweep");
+    std::fs::create_dir_all(sweep.join("reviewers")).unwrap();
+    for (_, name, _) in REVIEWERS {
+        std::fs::write(
+            sweep.join("reviewers").join(format!("{name}.md")),
+            format!("Review {name}.\n"),
+        )
+        .unwrap();
+    }
+    h.set("HORCH_CODE_SWEEP_DIR", sweep.to_string_lossy());
+}
+
+fn complete_review(h: &Harness, store: &horch_core::taskledger::Store, id: &str) {
+    use horch_core::taskledger::tasks;
+    let review = tasks::get(store.conn(), id).unwrap();
+    let created = h.run(&[
+        "ledger",
+        "worker",
+        "new",
+        "--persona",
+        review.claimable_by.as_deref().unwrap(),
+    ]);
+    assert!(created.status.success());
+    let reviewer = String::from_utf8_lossy(&created.stdout).trim().to_string();
+    let claim = h
+        .horch(&["ledger", "claim"])
+        .env("HORCH_WORKER_ID", &reviewer)
+        .output()
+        .unwrap();
+    assert!(claim.status.success());
+    std::fs::write(
+        review.spec_ref.as_deref().unwrap(),
+        "## Critical\n- none\n## Important\n- none\n## Minor\n- none\n",
+    )
+    .unwrap();
+    let done = h
+        .horch(&["ledger", "done", "review complete"])
+        .env("HORCH_WORKER_ID", &reviewer)
+        .env("HORCH_NOW", "2030-01-01T01:01:00Z")
+        .output()
+        .unwrap();
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+}
+
+fn assert_progress_cli_sets_a_background_deadline() {
+    use horch_core::taskledger::workers;
     let (h, store, run, worker, _agent) = pinned_worker("g70-progress-cli");
     let progress = h
         .horch(&["ledger", "progress", "waiting: background command"])
