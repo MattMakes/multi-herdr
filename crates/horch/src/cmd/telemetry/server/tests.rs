@@ -240,6 +240,17 @@ fn a_stopped_server_removes_its_file() {
 }
 
 #[test]
+fn the_accept_thread_ends_within_a_second_of_stop_without_a_connection() {
+    let mut f = serve();
+    let mut server = f.server.take().unwrap();
+    let accept = server.accept.take().unwrap();
+    server.stop.store(true, Ordering::SeqCst);
+    let (ended, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || ended.send(accept.join().is_ok()));
+    assert_eq!(wait.recv_timeout(Duration::from_secs(1)), Ok(true));
+}
+
+#[test]
 fn the_page_carries_the_token_and_a_strict_policy() {
     let f = serve();
     let got = get(&f, "/");

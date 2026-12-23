@@ -1,4 +1,4 @@
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use super::assets;
 use crate::cmd::telemetry::server::http::{header, BodyError, Conn, Method, Next, Request};
 use crate::cmd::telemetry::server::security::{self, BODY_LIMIT};
-use crate::cmd::telemetry::server::{bind, respond, Reply, Slot, IDLE};
+use crate::cmd::telemetry::server::{bind, respond, spawn_accept, Reply, Slot, IDLE};
 
 pub type Notify = Box<dyn Fn(&str) -> bool + Send + Sync>;
 pub type Record = Box<dyn Fn(&Path, &str) + Send + Sync>;
@@ -67,7 +67,6 @@ impl ReviewServer {
 impl Drop for ReviewServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        let _ = TcpStream::connect(self.addr);
         if let Some(accept) = self.accept.take() {
             let _ = accept.join();
         }
@@ -88,25 +87,16 @@ pub fn start(doc: Doc, state_root: &Path, port: u16, outlets: Outlets) -> Result
     let stop = Arc::new(AtomicBool::new(false));
     let accept = {
         let stop = Arc::clone(&stop);
-        std::thread::spawn(move || accept(&listener, &ctx, &stop))
+        let open = Arc::new(AtomicUsize::new(0));
+        spawn_accept(listener, Arc::clone(&stop), move |stream| {
+            admit(stream, &ctx, &stop, &open);
+        })?
     };
     Ok(ReviewServer {
         stop,
         accept: Some(accept),
         addr,
     })
-}
-
-fn accept(listener: &TcpListener, ctx: &Arc<Ctx>, stop: &Arc<AtomicBool>) {
-    let open = Arc::new(AtomicUsize::new(0));
-    for stream in listener.incoming() {
-        if stop.load(Ordering::SeqCst) {
-            return;
-        }
-        if let Ok(stream) = stream {
-            admit(stream, ctx, stop, &open);
-        }
-    }
 }
 
 fn admit(stream: TcpStream, ctx: &Arc<Ctx>, stop: &Arc<AtomicBool>, open: &Arc<AtomicUsize>) {
@@ -541,6 +531,17 @@ mod tests {
         };
         f.token = token_of(&f.get("/").body);
         f
+    }
+
+    #[test]
+    fn the_accept_thread_ends_within_a_second_of_stop_without_a_connection() {
+        let mut f = fixture();
+        let accept = f.server.accept.take().unwrap();
+        f.server.stop.store(true, Ordering::SeqCst);
+        let (ended, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || ended.send(accept.join().is_ok()));
+        let within = std::time::Duration::from_secs(1);
+        assert_eq!(wait.recv_timeout(within), Ok(true));
     }
 
     fn token_of(html: &str) -> String {
