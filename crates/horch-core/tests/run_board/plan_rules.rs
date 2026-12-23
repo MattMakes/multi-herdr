@@ -55,7 +55,6 @@ fn run(slug: &str) -> Run {
             steps: Vec::new(),
             events: Vec::new(),
             gates: Vec::new(),
-            outbox: Vec::new(),
             states: Vec::new(),
             waits: Vec::new(),
             facts: None,
@@ -103,7 +102,6 @@ impl Run {
         self.snapshot.workers.push(WorkerRow {
             worker_id: format!("w-{task_id}"),
             kind: "worker".into(),
-            persona: Some("rust-developer".into()),
             role: None,
             task_id: Some(task_id),
             attempt: Some(1),
@@ -758,7 +756,6 @@ fn a_failed_step_event_is_a_friction_sign() {
         event_id: 1,
         at: at(15),
         task_id: Some(run.id(3)),
-        worker_id: None,
         kind: "step_failed".into(),
         text: "check".into(),
         mail_id: None,

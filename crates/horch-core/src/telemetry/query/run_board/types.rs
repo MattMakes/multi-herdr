@@ -169,7 +169,6 @@ pub struct FileRow {
 pub struct WorkerRow {
     pub worker_id: String,
     pub kind: String,
-    pub persona: Option<String>,
     pub role: Option<String>,
     pub task_id: Option<String>,
     pub attempt: Option<i64>,
@@ -198,15 +197,12 @@ pub struct WorktreeRow {
 pub struct GroupMemberRow {
     pub worktree_id: String,
     pub task_id: String,
-    pub member_status: String,
     pub ready_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
 pub struct StepRow {
     pub task_id: String,
-    pub worker_id: String,
-    pub seq: i64,
     pub name: String,
     pub status: String,
     pub rounds: i64,
@@ -220,7 +216,6 @@ pub struct EventRow {
     pub event_id: i64,
     pub at: DateTime<Utc>,
     pub task_id: Option<String>,
-    pub worker_id: Option<String>,
     pub kind: String,
     pub text: String,
     pub mail_id: Option<String>,
@@ -228,8 +223,6 @@ pub struct EventRow {
 
 #[derive(Debug, Clone)]
 pub struct GateRow {
-    pub gate_id: i64,
-    pub tip_sha: String,
     pub exit_code: Option<i64>,
     pub log_path: Option<String>,
     pub started_at: DateTime<Utc>,
@@ -240,14 +233,6 @@ impl GateRow {
     pub fn passed(&self) -> bool {
         self.exit_code == Some(0) && self.ended_at.is_some()
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct OutboxRow {
-    pub id: String,
-    pub event: String,
-    pub created_at: DateTime<Utc>,
-    pub delivered_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -262,7 +247,6 @@ pub struct RunSnapshot {
     pub steps: Vec<StepRow>,
     pub events: Vec<EventRow>,
     pub gates: Vec<GateRow>,
-    pub outbox: Vec<OutboxRow>,
     pub states: Vec<RunStateSpan>,
     pub waits: Vec<WaitSpan>,
     pub facts: Option<RunFacts>,

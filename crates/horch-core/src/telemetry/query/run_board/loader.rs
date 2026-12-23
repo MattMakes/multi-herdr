@@ -7,8 +7,8 @@ use rusqlite::types::Type;
 use rusqlite::{params_from_iter, Connection, Row};
 
 use super::types::{
-    BoardParams, DepRow, EventRow, Fact, FileRow, GateRow, GroupMemberRow, OutboxRow,
-    ProjectHistory, RunRow, RunSnapshot, StepRow, TaskRow, WorkerRow, WorktreeRow,
+    BoardParams, DepRow, EventRow, Fact, FileRow, GateRow, GroupMemberRow, ProjectHistory, RunRow,
+    RunSnapshot, StepRow, TaskRow, WorkerRow, WorktreeRow,
 };
 use crate::clock;
 use crate::taskledger::{facts, run_state};
@@ -30,7 +30,7 @@ const DEPS_SQL: &str = "SELECT t.run_id, d.task_id, d.blocked_by FROM task_deps 
 const FILES_SQL: &str = "SELECT t.run_id, f.task_id, f.path, f.mode FROM task_files f
     JOIN tasks t ON t.task_id = f.task_id WHERE t.run_id IN {runs}
     ORDER BY f.task_id, f.path, f.mode";
-const WORKERS_SQL: &str = "SELECT run_id, worker_id, kind, persona, role, task_id, attempt,
+const WORKERS_SQL: &str = "SELECT run_id, worker_id, kind, role, task_id, attempt,
     status, end_reason, handoff_path, legacy_record_id, claimed_at, ended_at
     FROM workers WHERE run_id IN {runs} ORDER BY worker_id";
 const WORKTREES_SQL: &str = "SELECT t.run_id, w.worktree_id, w.task_id, w.path, w.branch,
@@ -43,28 +43,26 @@ const WORKTREES_AND_GROUPS_SQL: &str = "SELECT t.run_id, w.worktree_id, w.task_i
     w.landed_commit, w.landed_at, w.group_name FROM worktrees w
     JOIN worktree_modes m ON m.worktree_id = w.worktree_id
     WHERE w.task_id IS NULL AND w.group_name IS NOT NULL AND m.run_id IN {runs} ORDER BY 2";
-const GROUP_MEMBERS_SQL: &str = "SELECT t.run_id, g.worktree_id, g.task_id, g.member_status,
-    g.ready_at FROM worktree_group_tasks g JOIN tasks t ON t.task_id = g.task_id
+const GROUP_MEMBERS_SQL: &str = "SELECT t.run_id, g.worktree_id, g.task_id, g.ready_at
+    FROM worktree_group_tasks g JOIN tasks t ON t.task_id = g.task_id
     WHERE t.run_id IN {runs} ORDER BY g.worktree_id, t.seq";
-const STEPS_SQL: &str = "SELECT t.run_id, s.task_id, s.worker_id, s.seq, s.name, s.status,
+const STEPS_SQL: &str = "SELECT t.run_id, s.task_id, s.name, s.status,
     s.evidence_path, s.started_at, s.ended_at, s.rounds FROM task_steps s
     JOIN tasks t ON t.task_id = s.task_id WHERE t.run_id IN {runs}
     ORDER BY s.task_id, s.worker_id, s.seq";
-const EVENTS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id, e.worker_id, e.kind,
+const EVENTS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id, e.kind,
     e.text, e.mail_id FROM events e JOIN tasks t ON t.task_id = e.task_id WHERE t.run_id IN {runs}
-    UNION ALL SELECT run_id, event_id, at, task_id, worker_id, kind, text, mail_id FROM events
+    UNION ALL SELECT run_id, event_id, at, task_id, kind, text, mail_id FROM events
     WHERE task_id IS NULL AND run_id IN {runs} ORDER BY 3, 2";
-const EVENT_KINDS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id, e.worker_id,
+const EVENT_KINDS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id,
     e.kind, '', e.mail_id FROM events e JOIN tasks t ON t.task_id = e.task_id WHERE t.run_id IN {runs}
-    UNION ALL SELECT run_id, event_id, at, task_id, worker_id, kind, '', mail_id FROM events
+    UNION ALL SELECT run_id, event_id, at, task_id, kind, '', mail_id FROM events
     WHERE task_id IS NULL AND run_id IN {runs} ORDER BY 3, 2";
-const CLAIM_EVENTS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id, e.worker_id,
+const CLAIM_EVENTS_SQL: &str = "SELECT t.run_id, e.event_id, e.at, e.task_id,
     e.kind, '', e.mail_id FROM events e JOIN tasks t ON t.task_id = e.task_id
     WHERE t.run_id IN {runs} AND e.kind = 'claimed' ORDER BY 3, 2";
-const GATES_SQL: &str = "SELECT run_id, gate_id, tip_sha, exit_code, log_path, started_at,
-    ended_at FROM run_gates WHERE run_id IN {runs} ORDER BY gate_id";
-const OUTBOX_SQL: &str = "SELECT run_id, id, event, created_at, delivered_at FROM outbox
-    WHERE run_id IN {runs} ORDER BY created_at, id";
+const GATES_SQL: &str = "SELECT run_id, exit_code, log_path, started_at, ended_at
+    FROM run_gates WHERE run_id IN {runs} ORDER BY gate_id";
 
 pub(super) fn list_runs(conn: &Connection) -> Result<Vec<RunRow>> {
     let sql = format!(
@@ -203,7 +201,6 @@ struct Tables {
     steps: ByRun<StepRow>,
     events: ByRun<EventRow>,
     gates: ByRun<GateRow>,
-    outbox: ByRun<OutboxRow>,
 }
 
 impl Tables {
@@ -222,7 +219,6 @@ impl Tables {
             steps: by_run(conn, STEPS_SQL, ids, step_row)?,
             events: by_run(conn, text.sql(), ids, event_row)?,
             gates: by_run(conn, GATES_SQL, ids, gate_row)?,
-            outbox: by_run(conn, OUTBOX_SQL, ids, outbox_row)?,
         })
     }
 
@@ -238,7 +234,6 @@ impl Tables {
             steps: take(&mut self.steps, id),
             events: take(&mut self.events, id),
             gates: take(&mut self.gates, id),
-            outbox: take(&mut self.outbox, id),
             states: Vec::new(),
             waits: Vec::new(),
             facts: None,
@@ -417,16 +412,15 @@ fn worker_row(r: &Row<'_>) -> rusqlite::Result<WorkerRow> {
     Ok(WorkerRow {
         worker_id: r.get(1)?,
         kind: r.get(2)?,
-        persona: r.get(3)?,
-        role: r.get(4)?,
-        task_id: r.get(5)?,
-        attempt: r.get(6)?,
-        status: r.get(7)?,
-        end_reason: r.get(8)?,
-        handoff_path: r.get(9)?,
-        legacy_record_id: r.get(10)?,
-        claimed_at: maybe_stamp(r, 11)?,
-        ended_at: maybe_stamp(r, 12)?,
+        role: r.get(3)?,
+        task_id: r.get(4)?,
+        attempt: r.get(5)?,
+        status: r.get(6)?,
+        end_reason: r.get(7)?,
+        handoff_path: r.get(8)?,
+        legacy_record_id: r.get(9)?,
+        claimed_at: maybe_stamp(r, 10)?,
+        ended_at: maybe_stamp(r, 11)?,
     })
 }
 
@@ -448,22 +442,19 @@ fn group_member_row(r: &Row<'_>) -> rusqlite::Result<GroupMemberRow> {
     Ok(GroupMemberRow {
         worktree_id: r.get(1)?,
         task_id: r.get(2)?,
-        member_status: r.get(3)?,
-        ready_at: maybe_stamp(r, 4)?,
+        ready_at: maybe_stamp(r, 3)?,
     })
 }
 
 fn step_row(r: &Row<'_>) -> rusqlite::Result<StepRow> {
     Ok(StepRow {
         task_id: r.get(1)?,
-        worker_id: r.get(2)?,
-        seq: r.get(3)?,
-        name: r.get(4)?,
-        status: r.get(5)?,
-        evidence_path: r.get(6)?,
-        started_at: maybe_stamp(r, 7)?,
-        ended_at: maybe_stamp(r, 8)?,
-        rounds: r.get(9)?,
+        name: r.get(2)?,
+        status: r.get(3)?,
+        evidence_path: r.get(4)?,
+        started_at: maybe_stamp(r, 5)?,
+        ended_at: maybe_stamp(r, 6)?,
+        rounds: r.get(7)?,
     })
 }
 
@@ -472,29 +463,17 @@ fn event_row(r: &Row<'_>) -> rusqlite::Result<EventRow> {
         event_id: r.get(1)?,
         at: stamp(r, 2)?,
         task_id: r.get(3)?,
-        worker_id: r.get(4)?,
-        kind: r.get(5)?,
-        text: r.get(6)?,
-        mail_id: r.get(7)?,
+        kind: r.get(4)?,
+        text: r.get(5)?,
+        mail_id: r.get(6)?,
     })
 }
 
 fn gate_row(r: &Row<'_>) -> rusqlite::Result<GateRow> {
     Ok(GateRow {
-        gate_id: r.get(1)?,
-        tip_sha: r.get(2)?,
-        exit_code: r.get(3)?,
-        log_path: r.get(4)?,
-        started_at: stamp(r, 5)?,
-        ended_at: maybe_stamp(r, 6)?,
-    })
-}
-
-fn outbox_row(r: &Row<'_>) -> rusqlite::Result<OutboxRow> {
-    Ok(OutboxRow {
-        id: r.get(1)?,
-        event: r.get(2)?,
-        created_at: stamp(r, 3)?,
-        delivered_at: maybe_stamp(r, 4)?,
+        exit_code: r.get(1)?,
+        log_path: r.get(2)?,
+        started_at: stamp(r, 3)?,
+        ended_at: maybe_stamp(r, 4)?,
     })
 }
