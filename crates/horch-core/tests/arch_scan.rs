@@ -359,7 +359,9 @@ fn arc_10_harness_match_only_in_harness() {
         for path in &files {
             let rel = relative(path, &root);
             if name == "horch-core"
-                && (rel.starts_with("harness/") || rel == "roster/validation.rs")
+                && (rel.starts_with("harness/")
+                    || rel == "roster/validation.rs"
+                    || rel.starts_with("roster/validation/"))
             {
                 continue;
             }

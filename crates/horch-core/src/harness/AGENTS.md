@@ -14,7 +14,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 
 ## Local Contracts
 
-- Each real kind has 1 adapter file and 1 `Capabilities` constant. Code outside `harness/` and `roster/validation.rs` reads a capability and never matches a `HarnessKind` variant (`arc_10_harness_match_only_in_harness`, [ADR 0018](../../../../docs/adr/0018-harness-capabilities-record-what-each-cli-accepts.md))
+- Each real kind has 1 adapter file and 1 `Capabilities` constant. Code outside `harness/`, `roster/validation.rs` and `roster/validation/` reads a capability and never matches a `HarnessKind` variant (`arc_10_harness_match_only_in_harness`, [ADR 0018](../../../../docs/adr/0018-harness-capabilities-record-what-each-cli-accepts.md))
 - One builder per agent derives every launch from the teammate file ([ADR 0036](../../../../docs/adr/0036-one-builder-per-agent-derives-every-launch-from-the-teammate-file.md))
 - `FORBIDDEN_ENV` in `launch.rs` names `ANTHROPIC_API_KEY`. No launch passes it to an agent. A launch removes it in `Harness::build_command`, and `launch::agent_command` removes it again
 - An adapter command that is not a launch also runs without it: `opencode session list`, the Codex catalog command, the Prime status command and the updater. Each has a `mut_09_*` test
