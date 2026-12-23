@@ -51,10 +51,14 @@ fn teammate_file(name: &str, agent: &str, extra: &str) -> String {
 }
 
 fn problems_with(roster: &Roster, parts: &[&str]) -> Vec<String> {
-    roster
-        .check()
-        .into_iter()
+    naming(&roster.context_policy_problems(), parts)
+}
+
+fn naming(problems: &[String], parts: &[&str]) -> Vec<String> {
+    problems
+        .iter()
         .filter(|p| parts.iter().all(|part| p.contains(part)))
+        .cloned()
         .collect()
 }
 
@@ -73,7 +77,7 @@ fn ctx_08_roster_check_fails_headroom_below_floor() {
         shipped("sonnet.md").replace("compact_window: 150000\n", "compact_window: 100000\n"),
     )]);
     let roster = load(dir.path());
-    let errors = problems_with(&roster, &["headroom"]);
+    let errors = naming(&roster.check(), &["headroom"]);
     assert_eq!(errors.len(), 1, "{errors:?}");
     for part in ["sonnet", "13400", "20000"] {
         assert!(errors[0].contains(part), "{part} missing: {}", errors[0]);
@@ -734,22 +738,18 @@ fn check_accepts_inline_settings_json() {
             teammate_file("nofile", "claude", "settings: /no/such/settings.json\n"),
         ),
     ]);
-    let roster = load(dir.path());
-    assert!(
-        problems_with(&roster, &["good:"]).is_empty(),
-        "{:?}",
-        roster.check()
-    );
+    let problems = load(dir.path()).check();
+    assert!(naming(&problems, &["good:"]).is_empty(), "{problems:?}");
     assert_eq!(
-        problems_with(&roster, &["nostatus:"]),
+        naming(&problems, &["nostatus:"]),
         vec!["nostatus: inline settings define no statusLine, so this pane would be the only one in the fleet without one".to_string()]
     );
     assert_eq!(
-        problems_with(&roster, &["broken:"]),
+        naming(&problems, &["broken:"]),
         vec!["broken: inline settings are not a JSON object".to_string()]
     );
     assert_eq!(
-        problems_with(&roster, &["nofile:"]),
+        naming(&problems, &["nofile:"]),
         vec![
             "nofile: settings file '/no/such/settings.json' is missing or not valid JSON"
                 .to_string()
@@ -914,7 +914,7 @@ fn skill_links_leave_every_skills_when_teammate_unchanged() {
         );
     }
     assert_eq!(
-        problems_with(&roster, &["skill_links"]),
+        naming(&roster.check(), &["skill_links"]),
         Vec::<String>::new()
     );
 }
@@ -939,10 +939,10 @@ fn skill_links_with_body_source_load_on_a_harness_without_skills() {
             ),
         ),
     ]);
-    let roster = load(dir.path());
-    assert_eq!(problems_with(&roster, &["agy-links"]), Vec::<String>::new());
+    let problems = load(dir.path()).check();
+    assert_eq!(naming(&problems, &["agy-links"]), Vec::<String>::new());
     assert_eq!(
-        problems_with(&roster, &["agy-skills"]),
+        naming(&problems, &["agy-skills"]),
         vec![
             "teammate 'agy-skills': selected skills cannot load with disabled skills or no agent"
                 .to_string()
@@ -972,7 +972,7 @@ fn skill_links_need_body_source_on_a_harness_without_skills_and_a_when() {
     ]);
     let roster = load(dir.path());
     assert_eq!(
-        problems_with(&roster, &["skill_links"]),
+        naming(&roster.check(), &["skill_links"]),
         vec![
             "agy-bare: skill_links 'audio-review' needs body_source, because antigravity loads no skills".to_string(),
             "no-when: skill_links 'tdd' has no when predicate".to_string(),
@@ -1008,7 +1008,7 @@ fn check_names_a_catalog_skill_that_no_teammate_links() {
     .unwrap()
     .catalog;
     let roster = roster.with_skill_catalog(catalog);
-    let found = problems_with(&roster, &["'orphan'", "no teammate link"]);
+    let found = naming(&roster.check(), &["'orphan'", "no teammate link"]);
     assert_eq!(found.len(), 1, "{found:#?}");
 }
 
@@ -1016,8 +1016,8 @@ fn check_names_a_catalog_skill_that_no_teammate_links() {
 fn check_names_a_skill_link_to_an_unknown_skill() {
     let extra = "skill_links:\n  nope:\n    when: [always]\n    body_source: persona_body\n";
     let dir = roster_dir(&[("linker.md", teammate_file("linker", "claude", extra))]);
-    let found = problems_with(
-        &load(dir.path()),
+    let found = naming(
+        &load(dir.path()).check(),
         &["linker", "'nope'", "not a catalog skill"],
     );
     assert_eq!(found.len(), 1, "{found:#?}");

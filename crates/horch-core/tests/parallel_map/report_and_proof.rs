@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use horch_core::roster::Roster;
 use horch_core::skills::SkillCatalog;
@@ -43,18 +44,21 @@ struct Checked {
     report: ParallelismReport,
 }
 
-fn selector() -> Selector {
-    Selector::new(
-        SkillCatalog::bundled().unwrap(),
-        Roster::builtin().unwrap(),
-        None,
-    )
-    .unwrap()
+fn bundled_selector() -> &'static Selector {
+    static SELECTOR: OnceLock<Selector> = OnceLock::new();
+    SELECTOR.get_or_init(|| {
+        Selector::new(
+            SkillCatalog::bundled().unwrap(),
+            Roster::builtin().unwrap(),
+            None,
+        )
+        .unwrap()
+    })
 }
 
 fn check(map: &Path, project_root: &Path, history: &GodFileHistory) -> Checked {
     let (map, problems, report) =
-        map::check_with_history(map, project_root, &selector(), history).unwrap();
+        map::check_with_history(map, project_root, bundled_selector(), history).unwrap();
     Checked {
         map,
         problems,
@@ -93,7 +97,7 @@ impl Project {
         map::read_with_history(
             &self.map,
             self.dir.path(),
-            &selector(),
+            bundled_selector(),
             &GodFileHistory::default(),
         )
         .unwrap()

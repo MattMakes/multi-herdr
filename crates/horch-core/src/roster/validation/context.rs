@@ -36,7 +36,7 @@ fn builtin_compact_at_problems(builtins: &[(&str, &str)]) -> Vec<String> {
 }
 
 impl Roster {
-    pub(super) fn context_policy_problems(&self) -> Vec<String> {
+    pub fn context_policy_problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
         for t in self.teammates.values() {
             problems.extend(self.headroom_problem(t));
