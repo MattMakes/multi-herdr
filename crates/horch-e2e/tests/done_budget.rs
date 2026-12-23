@@ -16,6 +16,7 @@ const ROLE: &str = "opus-1";
 const RECORD: &str = "r-done";
 const CLOSING: &str = "closing: reporting to the orchestrator";
 const BUDGET: Duration = Duration::from_secs(2);
+const LIMIT: Duration = Duration::from_secs(20);
 
 fn text(o: &Output) -> String {
     format!(
@@ -94,10 +95,15 @@ fn short_budget(h: &mut Harness) {
     );
 }
 
-fn assert_waited_out_budget(what: &str, took: Duration, o: &Output) {
+fn assert_ended_with_budget(what: &str, took: Duration, o: &Output) {
     assert!(
         took >= BUDGET,
         "{what} took {took:?}, less than the {BUDGET:?} budget: {}",
+        text(o)
+    );
+    assert!(
+        took < LIMIT,
+        "{what} took {took:?}, so the {BUDGET:?} budget did not end it: {}",
         text(o)
     );
 }
@@ -146,7 +152,7 @@ fn done_finishes_in_time_against_a_stuck_orchestrator() {
         .unwrap();
     let took = started.elapsed();
     assert!(o.status.success(), "{}", text(&o));
-    assert_waited_out_budget("done", took, &o);
+    assert_ended_with_budget("done", took, &o);
     assert_eq!(
         String::from_utf8_lossy(&o.stderr).lines().next(),
         Some(CLOSING),
@@ -230,7 +236,7 @@ fn ledger_done_finishes_in_time_against_a_stuck_orchestrator() {
     let o = done.env("HORCH_WORKER_ID", &worker).output().unwrap();
     let took = started.elapsed();
     assert!(o.status.success(), "{}", text(&o));
-    assert_waited_out_budget("ledger done", took, &o);
+    assert_ended_with_budget("ledger done", took, &o);
     assert_eq!(
         String::from_utf8_lossy(&o.stderr).lines().next(),
         Some(CLOSING),
@@ -367,5 +373,5 @@ fn done_returns_in_time_when_herdr_hangs_on_pane_get() {
         .unwrap();
     let took = started.elapsed();
     std::fs::remove_file(&flag).unwrap();
-    assert_waited_out_budget("done", took, &o);
+    assert_ended_with_budget("done", took, &o);
 }

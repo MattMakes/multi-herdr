@@ -1803,9 +1803,14 @@ fn g60_optional_question_projection_error_does_not_abort_courier_startup() {
     let o = worker_tell(&h, "QUESTION: still durable");
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(Mail::under(&h.state, "w1").pending().unwrap().len(), 1);
-    horch_e2e::harness::wait_for("courier startup after projection error", || {
-        h.state.join("mail/w1/courier.lock").exists().then_some(())
-    });
+    let gone = Mail::to_role(&h.state, "w1", "gone-worker");
+    for pass in ["the first pass", "a later pass"] {
+        gone.enqueue("horch", "NOTE: nobody reads this").unwrap();
+        horch_e2e::harness::wait_for(&format!("{pass} of the courier"), || {
+            gone.pending().unwrap().is_empty().then_some(())
+        });
+    }
+    assert_eq!(Mail::under(&h.state, "w1").pending().unwrap().len(), 1);
 }
 
 #[test]
@@ -1839,6 +1844,10 @@ fn a_pass_with_an_unknown_orchestrator_ends_within_the_push_budget() {
     assert!(
         took >= Duration::from_secs(2),
         "the pass took {took:?}, so it did not wait out the budget"
+    );
+    assert!(
+        took < Duration::from_secs(20),
+        "the pass took {took:?}, so the budget did not end it"
     );
     let pending = Mail::under(&h.state, "w1").pending().unwrap();
     assert_eq!(pending.len(), 1, "{pending:?}");

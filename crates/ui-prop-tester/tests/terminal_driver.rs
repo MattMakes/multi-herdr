@@ -296,20 +296,33 @@ fn timestamps_count_from_start_and_never_go_back() {
     session.shutdown();
 }
 
-#[test]
-fn draining_a_program_that_prints_forever_stops_after_one_second() {
+fn drain_times_of_an_endless_printer() -> [Duration; 2] {
     let mut config = shell_config("while :; do echo x; done");
     config.quiescence_timeout_ms = 200;
-    let began = Instant::now();
     let mut driver = ui_prop_tester::terminal::open(&config).expect("open");
+    let began = Instant::now();
     let observation = driver.start().expect("start");
-    let elapsed = began.elapsed();
+    let start = began.elapsed();
     assert!(!observation.ended);
-    assert!(elapsed >= Duration::from_millis(1000), "{elapsed:?}");
+    let began = Instant::now();
     driver
         .apply(&json!({"kind": "scroll_to_bottom"}))
         .expect("apply");
+    let apply = began.elapsed();
     driver.shutdown().expect("shutdown");
+    [start, apply]
+}
+
+#[test]
+fn draining_a_program_that_prints_forever_stops_after_one_second() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(drain_times_of_an_endless_printer()));
+    let times = receiver
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the driver stops draining");
+    let fastest = times[0].min(times[1]);
+    assert!(fastest >= Duration::from_millis(1000), "{times:?}");
+    assert!(fastest < Duration::from_secs(4), "{times:?}");
 }
 
 #[test]
