@@ -1,5 +1,5 @@
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
@@ -87,18 +87,26 @@ pub fn extract_zip(bytes: &[u8], dest: &Path) -> Result<()> {
 
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
-        let Some(relative) = entry.enclosed_name() else {
-            bail!(
-                "archive entry '{}' escapes the extraction directory; refusing to install",
-                entry.name()
-            );
+        let name = entry.name()?.into_owned();
+        let relative = match entry.enclosed_name() {
+            Some(relative) if !is_rooted(&name) => relative,
+            _ => bail!(
+                "archive entry '{name}' escapes the extraction directory; refusing to install"
+            ),
         };
         write_entry(&mut entry, &dest.join(relative))?;
     }
     Ok(())
 }
 
-fn write_entry(entry: &mut zip::read::ZipFile<'_>, out_path: &Path) -> Result<()> {
+fn is_rooted(name: &str) -> bool {
+    matches!(
+        Path::new(name).components().next(),
+        Some(Component::Prefix(_) | Component::RootDir)
+    )
+}
+
+fn write_entry(entry: &mut zip::read::ZipFile<'_, impl Read>, out_path: &Path) -> Result<()> {
     if entry.is_dir() {
         std::fs::create_dir_all(out_path)?;
     } else {
@@ -191,7 +199,7 @@ mod tests {
         let mut buf = Vec::new();
         {
             let mut writer = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
-            let options: zip::write::FileOptions<'_, ()> = zip::write::FileOptions::default()
+            let options = zip::write::SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Stored);
             for (name, contents) in entries {
                 writer.start_file(*name, options).unwrap();
@@ -339,6 +347,16 @@ mod tests {
         let err = extract_zip(&bytes, &dest).unwrap_err().to_string();
         assert!(err.contains("escapes the extraction directory"), "{err}");
         assert!(!tmp.path().join("escaped.txt").exists());
+    }
+
+    #[test]
+    fn extract_zip_refuses_an_absolute_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bytes = zip_with(&[("/rooted.txt", b"pwned")]);
+
+        let err = extract_zip(&bytes, tmp.path()).unwrap_err().to_string();
+        assert!(err.contains("escapes the extraction directory"), "{err}");
+        assert!(!tmp.path().join("rooted.txt").exists());
     }
 
     #[test]

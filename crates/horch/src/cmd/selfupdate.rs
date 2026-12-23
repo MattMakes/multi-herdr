@@ -476,7 +476,7 @@ fn extract(archive: &[u8], dir: &Path) -> Result<()> {
         zip::ZipArchive::new(std::io::Cursor::new(archive)).context("the archive is not a .zip")?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).context("reading the archive")?;
-        let name = flat_name(entry.name())?.to_string();
+        let name = flat_name(&entry.name().context("reading the archive")?)?.to_string();
         if !entry.is_file() {
             bail!("the release archive entry {name:?} is not a file");
         }
