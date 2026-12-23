@@ -47,8 +47,8 @@ of a test process pays the scan, and the others wait on the same
   loaded test run gives `NoAnswer` and the test fails. Each fake is warmed
   before the timed section.
 - Where a test can avoid a new executable, it does: the complexity
-  analyser in `crates/horch-core/tests/w3_finish_steps.rs` runs as `node
-  <script>` with node = `/bin/sh`.
+  analyser in `crates/horch-core/tests/w3_finish_steps/complexity.rs` runs
+  as `node <script>` with node = `/bin/sh`.
 - In the e2e tests, `Harness::write_warmed` runs each sealed fake once with
   a `warm` argument before any timed step or deadline. The fake that is
   deaf to SIGTERM, in its own process group, must be warm because the scan
