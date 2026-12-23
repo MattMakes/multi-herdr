@@ -209,6 +209,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0210](0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md) The collector focuses a pane only when the operator clicks Jump
 - [0232](0232-the-run-board-is-read-only-and-serves-only-run-referenced-files.md) The run board is read-only and serves only files that the run names
 - [0233](0233-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md) A missing run-board signal passes through 1 fact function that the CLI and HTTP share
+- [0253](0253-a-git-command-of-horch-starts-no-automatic-maintenance.md) A git command of horch starts no automatic maintenance
 
 ## Workspace and pane layout
 

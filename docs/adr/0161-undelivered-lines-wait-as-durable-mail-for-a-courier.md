@@ -44,7 +44,8 @@ delivered twice (#67, #177).
   them.
 - `compact::report`, the BLOCKED line of a resumed prompt
   (`launch::start_typed_prompt`) and `PaneWorker::tell_early_exit` send through
-  `post::send`, so each line is queued before it is pushed. `compact` sends as
+  `post::send`, so each line is queued before it is pushed and the
+  pushed line carries its mail id. `compact` sends as
   `Sender::Horch`. The other 2 send as `Sender::Role`, so their BLOCKED line
   opens a question of that worker.
 - When `post::send` fails, `compact::report` prints the error and still types
