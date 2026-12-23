@@ -944,77 +944,218 @@ fn spc_03_a_live_collector_keeps_every_workspace() {
     assert!(h.calls_of("herdr").is_empty(), "no herdr call at all");
 }
 
+const ROLLUP_ROW_KEYS: [&str; 8] = [
+    "cache_hit",
+    "cost_per_done",
+    "cost_usd",
+    "done",
+    "key",
+    "records",
+    "tokens",
+    "unpriced_events",
+];
+
+fn sorted_keys(object: &Value) -> Vec<&str> {
+    let mut keys: Vec<&str> = object
+        .as_object()
+        .unwrap_or_else(|| panic!("not an object: {object}"))
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+fn row_of<'a>(rows: &'a Value, field: &str, name: &str) -> &'a Value {
+    rows.as_array()
+        .unwrap_or_else(|| panic!("not a list: {rows}"))
+        .iter()
+        .find(|row| row[field] == name)
+        .unwrap_or_else(|| panic!("no row with {field} {name}: {rows}"))
+}
+
+fn assert_close(object: &Value, field: &str, want: f64) {
+    let got = object[field]
+        .as_f64()
+        .unwrap_or_else(|| panic!("{field} is not a number: {object}"));
+    assert!((got - want).abs() < 1e-9, "{field}: {got}, expected {want}");
+}
+
 #[test]
 fn spc_05_usage_json_schema() {
     let h = corpus("spc05u");
     let u = json(&h.run(&["usage", "--json", "--by", "plan", "--window", "7d"]));
-    for key in [
-        "generated_at",
-        "since",
-        "by",
-        "rows",
-        "records",
-        "total",
-        "live",
-        "insights",
-        "unread",
-    ] {
-        assert!(u.get(key).is_some(), "usage --json lacks {key}");
-    }
-    let row = &u["rows"][0];
-    for key in [
-        "key",
-        "tokens",
-        "cost_usd",
-        "records",
-        "done",
-        "cache_hit",
-        "cost_per_done",
-    ] {
-        assert!(row.get(key).is_some(), "rollup row lacks {key}");
-    }
-    for class in [
-        "input",
-        "cache_write_5m",
-        "cache_write_1h",
-        "cache_read",
-        "output",
-        "reasoning",
-    ] {
-        assert!(row["tokens"][class].is_u64(), "{class}");
-    }
-    assert!(u["live"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|l| l["kind"] == "orchestrator"));
+    assert_usage_report(&u);
+    assert_plan_row(row_of(&u["rows"], "key", "golden-prompts-whitespace"));
+    assert_orchestrator_live_row(row_of(&u["live"], "kind", "orchestrator"));
     let snap: Value = serde_json::from_str(
         &std::fs::read_to_string(h.state.join("telemetry/snapshot.json")).unwrap(),
     )
     .unwrap();
-    for key in [
-        "schema",
-        "generated_at",
-        "collector",
-        "pools",
-        "live",
-        "rollups",
-        "insights",
-        "unread",
-    ] {
-        assert!(snap.get(key).is_some(), "snapshot lacks {key}");
-    }
-    for w in ["5h", "today", "7d"] {
-        for g in [
-            "by_teammate",
-            "by_phase",
-            "by_agent",
-            "by_project",
-            "by_plan",
-            "by_kind",
-        ] {
-            assert!(snap["rollups"][w][g].is_array(), "{w} {g}");
-        }
+    assert_snapshot(&snap);
+    assert_project_row(row_of(
+        &snap["rollups"]["7d"]["by_project"],
+        "key",
+        "/work/alpha",
+    ));
+}
+
+fn assert_usage_report(usage: &Value) {
+    assert_eq!(
+        sorted_keys(usage),
+        [
+            "by",
+            "generated_at",
+            "insights",
+            "live",
+            "project",
+            "records",
+            "rows",
+            "since",
+            "source",
+            "total",
+            "unpriced",
+            "unread",
+            "window",
+        ]
+    );
+    assert_eq!(usage["generated_at"], NOW);
+    assert_eq!(usage["since"], "2026-09-21T18:00:00Z");
+    assert_eq!(usage["window"], "7d");
+    assert_eq!(usage["by"], "plan");
+    assert_close(&usage["total"], "cost_usd", 0.1459586);
+    assert_insights(&usage["insights"]);
+}
+
+fn assert_insights(insights: &Value) {
+    assert_eq!(
+        sorted_keys(insights),
+        [
+            "cache_hit",
+            "idle_spend_share",
+            "orchestrator_share",
+            "top_plan"
+        ]
+    );
+    assert_eq!(insights["top_plan"], "golden-prompts-whitespace");
+    assert_close(insights, "orchestrator_share", 0.067428 / 0.1459586);
+}
+
+fn assert_plan_row(row: &Value) {
+    assert_eq!(sorted_keys(row), ROLLUP_ROW_KEYS);
+    assert_eq!(
+        row["tokens"],
+        serde_json::json!({
+            "input": 400,
+            "cache_write_5m": 0,
+            "cache_write_1h": 2502,
+            "cache_read": 185563,
+            "output": 2010,
+            "reasoning": 370,
+        })
+    );
+    assert_eq!(row["records"], 2);
+    assert_eq!(row["done"], 2);
+    assert_eq!(row["unpriced_events"], 0);
+    assert_close(row, "cost_usd", 0.0641806 + 0.00768);
+    assert_close(row, "cost_per_done", (0.0641806 + 0.00768) / 2.0);
+    assert_close(row, "cache_hit", 185563.0 / (185563.0 + 400.0 + 2502.0));
+}
+
+fn assert_project_row(row: &Value) {
+    assert_eq!(sorted_keys(row), ROLLUP_ROW_KEYS);
+    assert_eq!(
+        row["tokens"],
+        serde_json::json!({
+            "input": 577,
+            "cache_write_5m": 1900,
+            "cache_write_1h": 4502,
+            "cache_read": 341563,
+            "output": 2705,
+            "reasoning": 490,
+        })
+    );
+    assert_eq!(row["records"], 3);
+    assert_eq!(row["done"], 2);
+    assert_eq!(row["unpriced_events"], 0);
+    assert_close(row, "cost_usd", 0.067428 + 0.0641806 + 0.00768);
+    assert_close(row, "cost_per_done", (0.0641806 + 0.00768) / 2.0);
+    assert_close(
+        row,
+        "cache_hit",
+        341563.0 / (341563.0 + 577.0 + 1900.0 + 4502.0),
+    );
+}
+
+fn assert_orchestrator_live_row(row: &Value) {
+    assert_close(row, "cost_usd", 0.067428);
+    let mut row = row.clone();
+    row.as_object_mut().unwrap().remove("cost_usd");
+    assert_eq!(
+        row,
+        serde_json::json!({
+            "project": "/work/alpha",
+            "record_id": "rec-o1",
+            "role": "orchestrator",
+            "teammate": "orchestrator",
+            "via": null,
+            "kind": "orchestrator",
+            "agent": "claude",
+            "model": "claude-opus-5-5",
+            "effort": "xhigh",
+            "phase": "plan",
+            "plan": null,
+            "status": "working",
+            "task_head": "(orchestrating)",
+            "tokens": {
+                "input": 177,
+                "cache_write_5m": 1900,
+                "cache_write_1h": 2000,
+                "cache_read": 156000,
+                "output": 695,
+                "reasoning": 120,
+            },
+            "rate_tokens_per_min": 0.0,
+            "rate_usd_per_hour": 0.0,
+            "last_event_at": "2026-09-28T17:10:00Z",
+            "idle": true,
+            "pool": "claude",
+            "pool_state": "exhausted",
+        })
+    );
+}
+
+fn assert_snapshot(snapshot: &Value) {
+    assert_eq!(
+        sorted_keys(snapshot),
+        [
+            "collector",
+            "generated_at",
+            "insights",
+            "live",
+            "pools",
+            "projects",
+            "rollups",
+            "schema",
+            "unread",
+        ]
+    );
+    assert_eq!(snapshot["schema"], 1);
+    assert_eq!(snapshot["generated_at"], NOW);
+    assert_eq!(sorted_keys(&snapshot["rollups"]), ["5h", "7d", "today"]);
+    for window in ["5h", "today", "7d"] {
+        assert_eq!(
+            sorted_keys(&snapshot["rollups"][window]),
+            [
+                "by_agent",
+                "by_kind",
+                "by_phase",
+                "by_plan",
+                "by_project",
+                "by_teammate",
+            ],
+            "{window}"
+        );
     }
 }
 
@@ -1023,28 +1164,97 @@ fn spc_05_quota_json_schema() {
     let mut h = corpus("spc05q");
     h.set("HORCH_QUOTA_FILE", quota_fixture("all-exhausted"));
     let q = json(&h.run(&["quota", "--json"]));
+    assert_eq!(sorted_keys(&q), ["pools", "schema", "written_at"]);
     assert_eq!(q["schema"], 1);
-    for pool in ["claude", "codex", "opencode-zen", "local"] {
-        assert!(q["pools"][pool]["state"].is_string(), "{pool}");
+    assert_eq!(q["written_at"], "2026-09-28T17:55:00Z");
+    assert_eq!(
+        sorted_keys(&q["pools"]),
+        ["claude", "codex", "local", "opencode-zen"]
+    );
+    assert_exhausted_providers(&q["pools"]);
+    assert_probe_free_pools(&q["pools"]);
+}
+
+fn assert_exhausted_providers(pools: &Value) {
+    assert_eq!(
+        without_reason(&pools["claude"], "100%"),
+        serde_json::json!({
+            "state": "exhausted",
+            "observed_at": "2026-09-28T17:55:00Z",
+            "source": "get_usage",
+            "harness_version": "2.1.284",
+            "windows": [
+                {
+                    "name": "5h",
+                    "minutes": 300,
+                    "scope_model": null,
+                    "used": 0.03,
+                    "resets_at": "2026-09-28T19:19:59Z",
+                },
+                {
+                    "name": "7d",
+                    "minutes": 10080,
+                    "scope_model": null,
+                    "used": 1.0,
+                    "resets_at": "2026-10-02T13:59:59Z",
+                },
+                {
+                    "name": "7d",
+                    "minutes": 10080,
+                    "scope_model": "fable",
+                    "used": 0.03,
+                    "resets_at": "2026-10-02T13:59:59Z",
+                },
+            ],
+            "refusal_seen_at": null,
+            "error": null,
+        })
+    );
+    assert_eq!(
+        without_reason(&pools["codex"], "99%"),
+        serde_json::json!({
+            "state": "exhausted",
+            "observed_at": "2026-09-28T17:55:00Z",
+            "source": "app-server",
+            "harness_version": "0.158.0",
+            "windows": [
+                {
+                    "name": "7d",
+                    "minutes": 10080,
+                    "scope_model": null,
+                    "used": 0.99,
+                    "resets_at": "2026-10-03T19:15:49Z",
+                },
+            ],
+            "refusal_seen_at": null,
+            "error": null,
+            "ordinary_usage_allowed": true,
+        })
+    );
+}
+
+fn without_reason(pool: &Value, used: &str) -> Value {
+    let mut pool = pool.clone();
+    let reason = pool.as_object_mut().unwrap().remove("reason");
+    let reason = reason.as_ref().and_then(Value::as_str).unwrap_or_default();
+    assert!(
+        reason.starts_with("7d ") && reason.contains(used) && reason.ends_with("(>= 0.98)"),
+        "the reason names the window, its use and the limit: {reason:?}"
+    );
+    pool
+}
+
+fn assert_probe_free_pools(pools: &Value) {
+    let zen = &pools["opencode-zen"];
+    assert_eq!(zen["state"], "ok");
+    assert_eq!(zen["no_signal"], true);
+    let local = &pools["local"];
+    assert_eq!(local["state"], "broken");
+    assert_eq!(local["error"], "pi --version exited 1");
+    for pool in [zen, local] {
+        assert_eq!(pool["observed_at"], "2026-09-28T17:55:00Z", "{pool}");
+        assert_eq!(pool["windows"], serde_json::json!([]), "{pool}");
     }
-    let c = &q["pools"]["claude"];
-    for key in [
-        "state",
-        "reason",
-        "observed_at",
-        "source",
-        "harness_version",
-        "windows",
-        "refusal_seen_at",
-        "error",
-    ] {
-        assert!(c.get(key).is_some(), "claude lacks {key}");
-    }
-    for key in ["name", "minutes", "scope_model", "used", "resets_at"] {
-        assert!(c["windows"][0].get(key).is_some(), "window lacks {key}");
-    }
-    assert_eq!(q["pools"]["local"]["state"], "broken");
-    assert_eq!(q["pools"]["codex"]["ordinary_usage_allowed"], true);
 }
 
 #[test]
