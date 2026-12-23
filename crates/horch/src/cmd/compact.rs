@@ -16,8 +16,11 @@ use horch_core::execution::legacy::Record;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::harness::codex::PaneMode;
 use horch_core::harness::HarnessKind;
+use horch_core::ids::WorkspaceId;
 use horch_core::messaging::delivery::{self, Readiness, Timing};
+use horch_core::messaging::mail::horch_line;
 use horch_core::messaging::mailbox::Mailbox;
+use horch_core::messaging::post::{self, EventBy, Line, Sender};
 use horch_core::prompts;
 use horch_core::runtime::process::spawn_detached;
 use horch_core::runtime::RuntimeContext;
@@ -913,23 +916,31 @@ fn refuse_child(
 }
 
 fn report(env: &Env, line: &str) -> Result<()> {
-    let line = &horch_core::messaging::mail::horch_line(line);
-    if let Err(error) = horch_core::messaging::mail::queue_notice(
-        env.src.ctx,
-        env.workspace(),
-        "orchestrator",
-        line,
-    ) {
-        eprintln!("horch: queueing the line as mail failed: {error:#}");
-    }
+    let ctx = env
+        .src
+        .ctx
+        .in_workspace(Some(WorkspaceId::new(env.workspace())?));
+    let sent = post::send(
+        &ctx,
+        &Line {
+            from: Sender::Horch,
+            to: "orchestrator",
+            text: line,
+            event: EventBy::Post,
+        },
+    );
     let pane = env
         .mailbox
         .pane_for("orchestrator")
         .context("no orchestrator is registered in this workspace; the line is queued as mail")?;
+    let Err(error) = sent else {
+        return Ok(());
+    };
+    eprintln!("horch: queueing the line as mail failed: {error:#}");
     delivery::send_line_when_ready(
         env.ws,
         &pane,
-        line,
+        &horch_line(line),
         Duration::ZERO,
         &Readiness::DEFAULT,
         &Timing::DEFAULT,
@@ -1125,6 +1136,7 @@ mod tests {
     use super::super::context::testkit::*;
     use super::super::mode::sim::SimCodex;
     use super::*;
+    use horch_core::messaging::mail::{Mail, Message};
     use horch_core::roster::{PermissionMode, Teammate};
     use horch_core::workspace::testing::FakeWorkspace;
 
@@ -1138,8 +1150,9 @@ mod tests {
 
     impl Fleet {
         fn new() -> Fleet {
-            let w = World::new();
-            let mailbox = Mailbox::under(w.tmp.path().join("mail"), "w1");
+            let mut w = World::new();
+            w.ctx.bins.harness.herdr = w.tmp.path().join("herdr");
+            let mailbox = Mailbox::under(&w.ctx.paths.state_root, "w1");
             std::fs::create_dir_all(mailbox.dir()).unwrap();
             Fleet {
                 exe: PathBuf::from("/nonexistent/horch"),
@@ -1231,6 +1244,37 @@ mod tests {
                 .filter(|c| c.method == "agent_prompt" && c.args[0] == pane)
                 .map(|c| c.args[1].clone())
                 .collect()
+        }
+
+        #[cfg(unix)]
+        fn start_herdr(&self) {
+            crate::test_support::write_warmed(
+                &self.w.ctx.bins.harness.herdr,
+                "#!/bin/sh\n\
+                 case \"$1 $2\" in\n\
+                 'pane get') echo '{\"result\":{\"pane\":{\"pane_id\":\"'\"$3\"'\",\"workspace_id\":\"w1\",\"agent\":\"claude\",\"agent_status\":\"idle\"}}}' ;;\n\
+                 'agent prompt') printf '%s\\n' \"$4\" >> \"$0.$3\" ;;\n\
+                 warm*) ;;\n\
+                 *) exit 1 ;;\n\
+                 esac\n",
+                &["warm"],
+            );
+        }
+
+        #[cfg(unix)]
+        fn typed_by_herdr(&self, pane: &str) -> Vec<String> {
+            let herdr = self.w.ctx.bins.harness.herdr.display();
+            std::fs::read_to_string(format!("{herdr}.{pane}"))
+                .unwrap_or_default()
+                .lines()
+                .map(Into::into)
+                .collect()
+        }
+
+        fn mail(&self) -> Vec<Message> {
+            Mail::under(&self.w.ctx.paths.state_root, "w1")
+                .pending()
+                .unwrap()
         }
 
         fn handoff(&self, role: &str) -> PathBuf {
@@ -1983,9 +2027,11 @@ mod tests {
         assert!(matches!(exited(&dir, status), Handshake::Scheduled));
     }
 
+    #[cfg(unix)]
     #[test]
     fn ctx_15_foreground_refusal_records_failed_and_reports() {
         let f = Fleet::new();
+        f.start_herdr();
         let orch = f.pane("orchestrator");
         f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
@@ -2001,14 +2047,15 @@ mod tests {
             "{failed:?}"
         );
         let dir = f.env().job_dir("sonnet-1");
-        let reported = f.typed(&orch);
-        assert_eq!(reported.len(), 1, "{reported:?}");
-        assert!(reported[0].starts_with(
+        let logged = last_blocked_line(&dir.join(LOG_FILE)).unwrap();
+        assert!(logged.starts_with(
             "[horch] BLOCKED: Compaction of sonnet-1 failed at step start: refused: handoff "
         ));
+        let mail = f.mail();
+        assert_eq!(mail.len(), 1, "{mail:?}");
         assert_eq!(
-            last_blocked_line(&dir.join(LOG_FILE)).as_ref(),
-            Some(&reported[0])
+            f.typed_by_herdr(&orch),
+            [logged.replacen("[horch]", &format!("[horch #{}]", mail[0].id.short()), 1)]
         );
         assert!(!dir.join(JOB_FILE).exists());
 
@@ -2023,7 +2070,52 @@ mod tests {
         let second = f.run("sonnet-1", |a| a.foreground = true);
         assert_eq!(second, Outcome::code(0));
         assert_eq!(f.w.events("r-1", EVENT_FAILED).len(), 1);
-        assert_eq!(f.typed(&orch).len(), 1);
+        assert_eq!(f.typed_by_herdr(&orch).len(), 1);
+    }
+
+    #[cfg(unix)]
+    fn live_relay(state_root: &Path) -> std::sync::mpsc::Receiver<String> {
+        use std::io::{BufRead, BufReader};
+        let socket = horch_core::messaging::channel::socket_path(state_root, "w1");
+        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let (tx, taken) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().map_while(Result::ok) {
+                let mut request = String::new();
+                let read = BufReader::new(&stream).read_line(&mut request);
+                if read.is_err() || stream.write_all(b"ok\n").is_err() {
+                    continue;
+                }
+                if !request.contains("\"ping\"") && tx.send(request).is_err() {
+                    return;
+                }
+            }
+        });
+        taken
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_live_relay_gets_the_report_and_the_orchestrator_pane_gets_no_text() {
+        let f = Fleet::new();
+        f.start_herdr();
+        let orch = f.pane("orchestrator");
+        let taken = live_relay(&f.w.ctx.paths.state_root);
+
+        report(
+            &f.env(),
+            "[horch] NOTE: sonnet-1 compacted. Context 9 -> 1 tokens.",
+        )
+        .unwrap();
+
+        assert_eq!(f.typed(&orch), Vec::<String>::new());
+        assert_eq!(f.typed_by_herdr(&orch), Vec::<String>::new());
+        let request = taken.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(
+            request.contains("NOTE: sonnet-1 compacted. Context 9 -> 1 tokens."),
+            "{request}"
+        );
     }
 
     #[test]
