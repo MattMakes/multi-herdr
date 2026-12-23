@@ -718,7 +718,7 @@ fn supersede(tx: &rusqlite::Connection, old: Option<&State>, round: u32) -> Resu
         if has_ended(&t) {
             continue;
         }
-        let t = tasks::cancel(tx, &t, &format!("superseded by round {round}"))?;
+        tasks::cancel(tx, &t, &format!("superseded by round {round}"))?;
         held.extend(t.current_worker_id);
     }
     Ok(held)
@@ -2043,12 +2043,13 @@ mod tests {
     }
 
     #[test]
-    fn suspicious_a_new_tree_cancels_the_open_reviews_and_names_no_worker_to_stop() {
+    fn a_new_tree_cancels_the_open_reviews_and_names_only_their_workers_to_stop() {
         let mut w = sweep_world(ReviewMode::Light);
         w.finish();
         let old = reviews(&w);
         set_status(&w, &old[0].id, "done");
         std::fs::write(&old[0].findings, CLEAN).unwrap();
+        reviewer_of(&w, &old[0].id);
         let reviewer = reviewer_of(&w, &old[1].id);
         w.store
             .conn()
@@ -2057,7 +2058,7 @@ mod tests {
         commit(&w, "second.txt");
         let r = w.finish();
         assert!(note(&r).starts_with("round 2: "), "{}", note(&r));
-        assert!(r.superseded_workers.is_empty());
+        assert_eq!(r.superseded_workers, [reviewer.as_str()]);
         let ended = workers::get(w.store.conn(), &reviewer).unwrap();
         assert_eq!(ended.status, "stopped");
         let now = reviews(&w);
@@ -2070,6 +2071,24 @@ mod tests {
             cancelled.summary.as_deref(),
             Some("cancelled: superseded by round 2")
         );
+    }
+
+    #[test]
+    fn a_new_tree_names_no_worker_of_a_review_that_was_cancelled_before() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        for review in reviews(&w) {
+            reviewer_of(&w, &review.id);
+            set_status(&w, &review.id, "cancelled");
+        }
+        w.store
+            .conn()
+            .execute("UPDATE tasks SET review_mode = 'full' WHERE seq = 1", [])
+            .unwrap();
+        commit(&w, "second.txt");
+        let r = w.finish();
+        assert!(note(&r).starts_with("round 2: "), "{}", note(&r));
+        assert!(r.superseded_workers.is_empty());
     }
 
     #[test]
