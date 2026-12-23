@@ -141,6 +141,25 @@ impl std::fmt::Display for SpawnRefused {
 
 impl std::error::Error for SpawnRefused {}
 
+#[derive(Debug)]
+struct FailedStart {
+    record_id: String,
+    role: String,
+    pane: String,
+    error: String,
+}
+
+impl std::fmt::Display for FailedStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            role, pane, error, ..
+        } = self;
+        write!(f, "worker {role} (pane {pane}) failed to start: {error}")
+    }
+}
+
+impl std::error::Error for FailedStart {}
+
 struct Attempt {
     row: Invocation,
     started: Instant,
@@ -358,13 +377,19 @@ fn spawn_as(
     let result = allowed
         .and_then(|()| spawn_worker(ctx, args, ledger.as_ref(), controller, sandboxed, attempt));
     if let (Err(e), Some(l)) = (&result, &ledger) {
-        let reason = match e.downcast_ref::<SpawnError>() {
-            Some(SpawnError::Refused { line, .. }) => line.clone(),
-            _ => format!("{e:#}"),
-        };
-        l.launch_failed(&reason);
+        l.launch_failed(&worker_row_reason(e));
     }
     result
+}
+
+fn worker_row_reason(e: &anyhow::Error) -> String {
+    if let Some(FailedStart { error, .. }) = e.downcast_ref() {
+        return error.clone();
+    }
+    match e.downcast_ref::<SpawnError>() {
+        Some(SpawnError::Refused { line, .. }) => line.clone(),
+        _ => format!("{e:#}"),
+    }
 }
 
 pub(crate) fn worker_task(joins_run: bool) -> &'static str {
@@ -453,6 +478,22 @@ fn spawn_worker(
         sandboxed,
         attempt,
     )
+    .inspect_err(|e| {
+        let record = failed_record_id(e).and_then(|id| sc.store.get(id).ok());
+        if let (Some(l), Some(r)) = (ledger, record) {
+            l.name_failed_session(&r);
+        }
+    })
+}
+
+fn failed_record_id(e: &anyhow::Error) -> Option<&str> {
+    if let Some(FailedStart { record_id, .. }) = e.downcast_ref() {
+        return Some(record_id);
+    }
+    match e.downcast_ref::<SpawnError>() {
+        Some(SpawnError::LaunchFailed { id, .. }) => Some(id.as_str()),
+        _ => None,
+    }
 }
 
 fn needs_prestaged_worktree(args: &SpawnArgs, teammate: &Teammate) -> bool {
@@ -608,7 +649,6 @@ fn recorded_agent(ctx: &RuntimeContext, worker_id: &str) -> Option<Agent> {
 struct Procs<'a> {
     me: u32,
     parent: &'a dyn Fn(u32) -> Option<u32>,
-    parent_fallback: &'a dyn Fn(u32) -> Option<u32>,
     same: &'a dyn Fn(u32, u64) -> bool,
     same_fallback: &'a dyn Fn(u32, u64) -> bool,
 }
@@ -617,8 +657,7 @@ impl Procs<'static> {
     fn os() -> Self {
         Procs {
             me: std::process::id(),
-            parent: &parent_pid,
-            parent_fallback: &horch_core::procid::parent_sandboxed,
+            parent: &horch_core::procid::parent,
             same: &horch_core::procid::is_same,
             same_fallback: &horch_core::procid::is_same_sandboxed,
         }
@@ -643,43 +682,12 @@ fn runs_in(agent: Option<Agent>, procs: &Procs) -> bool {
         if pid == agent {
             return true;
         }
-        match (procs.parent)(pid).or_else(|| (procs.parent_fallback)(pid)) {
+        match (procs.parent)(pid) {
             Some(p) if p != pid && p > 0 => pid = p,
             _ => return false,
         }
     }
     false
-}
-
-#[cfg(target_os = "macos")]
-fn parent_pid(pid: u32) -> Option<u32> {
-    let os = horch_core::procid::os_pid(pid)?;
-    // SAFETY: `proc_bsdinfo` is plain data, and an all-zero value is valid.
-    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
-    // SAFETY: the buffer is a zeroed `proc_bsdinfo` of `size` bytes.
-    let n = unsafe {
-        libc::proc_pidinfo(
-            os,
-            libc::PROC_PIDTBSDINFO,
-            0,
-            (&mut info as *mut libc::proc_bsdinfo).cast(),
-            size,
-        )
-    };
-    (n == size).then_some(info.pbi_ppid)
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn parent_pid(pid: u32) -> Option<u32> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (_, rest) = stat.rsplit_once(')')?;
-    rest.split_whitespace().nth(1)?.parse().ok()
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
-fn parent_pid(_pid: u32) -> Option<u32> {
-    None
 }
 
 struct Seat {
@@ -888,25 +896,21 @@ fn launch(
     fleet_warnings(ctx, true);
 
     let tile = |pane: &str, tiling: TilingMode| tile_pane(ctx, sc, pane, tiling);
-    let open = |p: &ExecutionPlan| open_hc_pane(ctx, sc, p);
-    let open_pane: Option<horch_core::execution::service::OpenPane<'_>> =
-        (!sc.herdr.caps().geometry).then_some(&open);
+    let open = |_: &ExecutionPlan| {
+        arrange::open_worker_pane(ctx, &sc.herdr, sc.mailbox.workspace_id(), &sc.project)
+    };
     let service = ExecutionService {
         ctx,
         store: &sc.store,
         workspace: &sc.herdr,
         mailbox: &sc.mailbox,
         tile: &tile,
-        open_pane,
+        open_pane: Some(&open),
         ledger_worker: ledger.map(|l| l.worker_id.as_str()),
     };
     let started = SystemTime::now();
     let id = plan.execution.id.clone();
-    let spawned = service.spawn(plan, role).inspect_err(|e| {
-        if let Some(l) = ledger {
-            l.launch_failed(&format!("{e:#}"));
-        }
-    });
+    let spawned = service.spawn(plan, role);
     if let Some(a) = attempt {
         if let Ok(r) = sc.store.get(id.as_str()) {
             a.created(&r.record_id, &r.role);
@@ -927,7 +931,7 @@ fn launch(
             out.plan.execution.effort.as_deref(),
         );
     }
-    wait_for_start(ctx, sc, &out, started, ledger)?;
+    wait_for_start(ctx, sc, &out, started)?;
     eprintln!("{}", spawned_line(&out));
     Ok(out.pane)
 }
@@ -1040,64 +1044,6 @@ fn plan(req: &SpawnRequest, inputs: &PlanInputs) -> Result<ExecutionPlan> {
         .map_err(anyhow::Error::from)
 }
 
-fn open_hc_pane(ctx: &RuntimeContext, sc: &SpawnContext, _plan: &ExecutionPlan) -> Result<String> {
-    use horch_core::workspace::place::{self, Placement, TabPanes};
-
-    let ws = sc.mailbox.workspace_id();
-    let tabs = sc.herdr.tab_list(ws)?;
-    let panes = sc.herdr.pane_list(ws)?;
-    let orchestrator = sc
-        .mailbox
-        .pane_for("orchestrator")
-        .or_else(|| {
-            ctx.herdr
-                .pane
-                .as_ref()
-                .and_then(|p| sc.herdr.pane_get(p.as_str()).ok().map(|i| i.pane_id))
-        })
-        .or_else(|| {
-            panes
-                .iter()
-                .min_by(|a, b| place::address_key(&a.pane_id).cmp(&place::address_key(&b.pane_id)))
-                .map(|p| p.pane_id.clone())
-        })
-        .context(
-            "horch spawn needs --from-pane when not inside a herdr pane or a Herdr app terminal (HERDR_PANE_ID and HC_TERMINAL_ID are unset)",
-        )?;
-    let tab_panes: Vec<TabPanes> = tabs
-        .iter()
-        .map(|tab| {
-            let mut workers: Vec<String> = panes
-                .iter()
-                .filter(|p| {
-                    p.tab_id.as_deref() == Some(tab.tab_id.as_str()) && p.pane_id != orchestrator
-                })
-                .map(|p| p.pane_id.clone())
-                .collect();
-            place::sort_addresses(&mut workers);
-            TabPanes {
-                tab_id: tab.tab_id.clone(),
-                workers,
-            }
-        })
-        .collect();
-    match place::place(&orchestrator, &tab_panes) {
-        Placement::Split { from, direction } => sc.herdr.pane_split(&from, direction),
-        Placement::NewTab { label } => {
-            match sc
-                .herdr
-                .tab_new(ws, &label, Some(&sc.project.to_string_lossy()))
-            {
-                Ok((_, term)) => Ok(term),
-                Err(_) if sc.herdr.window_open() == Some(false) => {
-                    sc.herdr.pane_split(&orchestrator, Direction::Right)
-                }
-                Err(e) => Err(e),
-            }
-        }
-    }
-}
-
 fn tile_pane(ctx: &RuntimeContext, sc: &SpawnContext, pane: &str, tiling: TilingMode) {
     if !sc.herdr.caps().geometry {
         return;
@@ -1105,7 +1051,7 @@ fn tile_pane(ctx: &RuntimeContext, sc: &SpawnContext, pane: &str, tiling: Tiling
     if tiling != TilingMode::Disabled {
         arrange::after_change(ctx, &sc.herdr, sc.mailbox.workspace_id(), Some(pane));
     } else if let Ok(layout) = sc.herdr.pane_layout(Some(pane)) {
-        arrange::equalize_quietly(ctx, &sc.herdr, layout);
+        arrange::equalize_quietly(&sc.herdr, layout);
     }
 }
 
@@ -1120,7 +1066,6 @@ fn wait_for_start(
     sc: &SpawnContext,
     out: &SpawnOutcome,
     started: SystemTime,
-    ledger: Option<&super::taskledger_spawn::LedgerSpawn>,
 ) -> Result<()> {
     let wait = registration_wait(ctx);
     if wait.is_zero() {
@@ -1136,8 +1081,13 @@ fn wait_for_start(
     match await_worker(data_root, &keys, started, wait, SPAWN_POLL, &mut registered) {
         WorkerStart::Registered => Ok(()),
         WorkerStart::Failed(error) => {
-            record_failed_start(sc, out, &error, ledger);
-            bail!("worker {role} (pane {pane}) failed to start: {error}")
+            record_failed_start(sc, out, &error);
+            bail!(FailedStart {
+                record_id: out.plan.execution.id.to_string(),
+                role: role.to_string(),
+                pane: pane.clone(),
+                error,
+            })
         }
         WorkerStart::Waiting => {
             eprintln!(
@@ -1150,12 +1100,7 @@ fn wait_for_start(
     }
 }
 
-fn record_failed_start(
-    sc: &SpawnContext,
-    out: &SpawnOutcome,
-    error: &str,
-    ledger: Option<&super::taskledger_spawn::LedgerSpawn>,
-) {
+fn record_failed_start(sc: &SpawnContext, out: &SpawnOutcome, error: &str) {
     let id = out.plan.execution.id.as_str();
     let state = ExecutionStatus::LaunchFailed {
         stage: LaunchStage::Run,
@@ -1166,9 +1111,6 @@ fn record_failed_start(
     }
     let _ = sc.herdr.pane_close(&out.pane);
     sc.mailbox.unregister(out.plan.execution.role.as_str());
-    if let Some(l) = ledger {
-        l.launch_failed(error);
-    }
 }
 
 fn spawned_line(out: &SpawnOutcome) -> String {
@@ -1373,7 +1315,6 @@ mod tests {
             &Procs {
                 me,
                 parent: &parent,
-                parent_fallback: &|_| None,
                 same: &same,
                 same_fallback: &|_, _| false,
             },
@@ -1384,7 +1325,6 @@ mod tests {
         Procs {
             me: AGENT.pid,
             parent: &|_| None,
-            parent_fallback: &|_| None,
             same: &|_, _| true,
             same_fallback: &|_, _| false,
         }
@@ -1394,7 +1334,6 @@ mod tests {
         Procs {
             me: 91,
             parent: &|pid| (pid == 91).then_some(90),
-            parent_fallback: &|_| None,
             same: &|_, _| true,
             same_fallback: &|_, _| false,
         }
@@ -1773,7 +1712,10 @@ mod tests {
         record.set_state(horch_core::execution::ExecutionStatus::Running);
         ExecutionStore::open_in(ctx)
             .unwrap()
-            .insert(record)
+            .update(|records| {
+                records.push(record);
+                Ok(())
+            })
             .unwrap();
     }
 
@@ -1974,36 +1916,10 @@ mod tests {
         let procs = Procs {
             me: 42,
             parent: &parent,
-            parent_fallback: &|_| None,
             same: &|_, _| false,
             same_fallback: &|pid, started| (pid, started) == (40, 7),
         };
         assert!(runs_in(Some(AGENT), &procs));
-    }
-
-    #[test]
-    fn trf_43_a_blocked_parent_query_uses_the_sandbox_safe_query() {
-        let fallback = |pid: u32| match pid {
-            40 | 90 => Some(1),
-            41 => Some(40),
-            42 => Some(41),
-            91 => Some(90),
-            _ => None,
-        };
-        let procs = |me| Procs {
-            me,
-            parent: &|_| None,
-            parent_fallback: &fallback,
-            same: &|pid, started| (pid, started) == (40, 7),
-            same_fallback: &|_, _| false,
-        };
-        assert!(runs_in(Some(AGENT), &procs(42)), "a descendant passes");
-        assert!(!runs_in(Some(AGENT), &procs(91)), "a stranger still fails");
-        let blocked = Procs {
-            parent_fallback: &|_| None,
-            ..procs(42)
-        };
-        assert!(!runs_in(Some(AGENT), &blocked), "no parent, no pass");
     }
 
     #[test]
@@ -2025,10 +1941,9 @@ mod tests {
         );
         let mut pid = procs.me;
         for _ in 0..MAX_TREE_DEPTH {
-            let primary = (procs.parent)(pid);
-            let fallback = (procs.parent_fallback)(pid);
-            println!("pid {pid}: parent={primary:?} parent_fallback={fallback:?}");
-            match primary.or(fallback) {
+            let parent = (procs.parent)(pid);
+            println!("pid {pid}: parent={parent:?}");
+            match parent {
                 Some(p) if p != pid && p > 0 && pid != agent => pid = p,
                 _ => break,
             }
@@ -2118,7 +2033,7 @@ mod tests {
     #[test]
     fn trf_43_the_os_process_tree_names_the_parent() {
         let me = std::process::id();
-        let parent = parent_pid(me).expect("this process has a parent");
+        let parent = horch_core::procid::parent(me).expect("this process has a parent");
         assert_ne!(parent, me);
         let started = horch_core::procid::start_time(parent);
         let agent = Agent {
@@ -2394,7 +2309,7 @@ mod trf_41_tests {
 
 #[cfg(test)]
 mod invocation_tests {
-    use horch_core::execution::records::SessionLedger;
+    use horch_core::execution::store::ExecutionStore;
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::runs::{self, NewRun};
     use horch_core::taskledger::tasks::{self, NewTask};
@@ -2534,9 +2449,9 @@ esac
         }
 
         fn add_record(&self, record: Record) {
-            SessionLedger::open_in(&self.ctx())
+            ExecutionStore::open_in(&self.ctx())
                 .unwrap()
-                .insert(Record {
+                .start(Record {
                     project: self.env.vars.get("HORCH_PROJECT_DIR").cloned(),
                     ..record
                 })
@@ -2785,18 +2700,120 @@ esac
         assert_eq!(wait("0"), Duration::ZERO);
     }
 
-    #[test]
-    fn a_worker_that_fails_to_start_is_a_launch_failure_without_its_task_text() {
+    fn world_whose_worker_fails_with(error: &str) -> World {
         let w = World::new(0.1, 0.1).with("HORCH_SPAWN_WAIT_MS", "10000");
         let errors = w.dir.path().join("data/startup-errors");
         let script = HERDR.replace(
             ": START",
             &format!(
-                "mkdir -p '{0}' && echo 'no claude: {SECRET}' > '{0}/pane-p2.txt'",
+                "mkdir -p '{0}' && echo '{error}' > '{0}/pane-p2.txt'",
                 errors.display()
             ),
         );
         w.herdr(&script);
+        w
+    }
+
+    fn failed_worker_reason(w: &World, run: &runs::Run) -> String {
+        w.store()
+            .conn()
+            .query_row(
+                "SELECT end_reason FROM workers WHERE run_id = ?1 AND status = 'launch_failed'",
+                [&run.run_id],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_failed_pane_split_stores_the_whole_error_chain_on_the_worker_row() {
+        let w = World::new(0.1, 0.1).with("HORCH_FAULT", "fail-pane-split");
+        let run = w.run(&["opus"]);
+        w.spawn(in_run("opus")).unwrap_err();
+        let id = w.records().remove(0).record_id;
+        assert_eq!(
+            failed_worker_reason(&w, &run),
+            format!("launch of {id} failed splitting a pane: HORCH_FAULT fail-pane-split")
+        );
+    }
+
+    fn only_worker(w: &World, run: &runs::Run) -> workers::Worker {
+        let mut rows = workers::of_run(w.store().conn(), &run.run_id).unwrap();
+        assert_eq!(rows.len(), 1, "{rows:#?}");
+        rows.remove(0)
+    }
+
+    #[test]
+    fn a_failed_pane_split_is_1_session_that_its_worker_row_names() {
+        let w = World::new(0.1, 0.1).with("HORCH_FAULT", "fail-pane-split");
+        let run = w.run(&["opus"]);
+        w.spawn(in_run("opus")).unwrap_err();
+        let sessions = w.records();
+        assert_eq!(sessions.len(), 1, "{sessions:#?}");
+        let worker = only_worker(&w, &run);
+        assert_eq!(
+            worker.legacy_record_id.as_ref(),
+            Some(&sessions[0].record_id)
+        );
+        assert_eq!(worker.role.as_deref(), Some("opus-1"));
+        assert_eq!(worker.status, "launch_failed");
+    }
+
+    #[test]
+    fn a_worker_that_fails_to_start_is_1_session_that_its_worker_row_names() {
+        let w = world_whose_worker_fails_with("no claude");
+        let run = w.run(&["opus"]);
+        w.spawn(in_run("opus")).unwrap_err();
+        let sessions = w.records();
+        assert_eq!(sessions.len(), 1, "{sessions:#?}");
+        assert_eq!(
+            only_worker(&w, &run).legacy_record_id.as_ref(),
+            Some(&sessions[0].record_id)
+        );
+    }
+
+    #[test]
+    fn a_resume_refused_for_its_role_does_not_name_the_session_it_did_not_start() {
+        let w = World::new(0.1, 0.1);
+        w.add_record(old_record("rec-1"));
+        ExecutionStore::open_in(&w.ctx())
+            .unwrap()
+            .end_live("rec-1", ExecutionStatus::Done)
+            .unwrap();
+        w.spawn(SpawnArgs {
+            role: Some("taken".into()),
+            ..args(Some("opus"))
+        })
+        .unwrap();
+        let run = w.run(&["opus"]);
+        let error = w
+            .spawn(SpawnArgs {
+                run: Some("r1".into()),
+                role: Some("taken".into()),
+                ..resume("rec-1")
+            })
+            .unwrap_err();
+        assert!(format!("{error:#}").contains("taken"), "{error:#}");
+        let refused = only_worker(&w, &run);
+        assert_eq!(refused.status, "launch_failed");
+        assert_eq!((refused.legacy_record_id, refused.role), (None, None));
+    }
+
+    #[test]
+    fn a_worker_that_fails_to_start_stores_only_its_own_error_on_the_worker_row() {
+        let w = world_whose_worker_fails_with("no claude");
+        let run = w.run(&["opus"]);
+        let error = w.spawn(in_run("opus")).unwrap_err();
+        assert_eq!(
+            format!("{error:#}"),
+            "worker opus-1 (pane p2) failed to start: no claude"
+        );
+        assert_eq!(failed_worker_reason(&w, &run), "no claude");
+    }
+
+    #[test]
+    fn a_worker_that_fails_to_start_is_a_launch_failure_without_its_task_text() {
+        let w = world_whose_worker_fails_with(&format!("no claude: {SECRET}"));
         let ctx = w.ctx();
         let mut attempt = Attempt::start(&ctx, &args(Some("opus")), false, Instant::now());
         attempt.as_mut().unwrap().task_text = SECRET.into();

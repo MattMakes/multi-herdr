@@ -766,26 +766,16 @@ pub fn start_courier(ctx: &crate::runtime::RuntimeContext, workspace: &str) -> R
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(["mail", "courier", "--workspace", workspace])
         .env("HORCH_STATE_DIR", &ctx.paths.state_root)
+        .envs(ctx.bins.overrides.env_pairs())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    crate::runtime::process::spawn_detached(&mut cmd)
+    if let Some(ledger) = &ctx.paths.ledger_override {
+        cmd.env("HORCH_LEDGER_DB", ledger);
+    }
+    crate::runtime::process::spawn_unattended(&mut cmd)
         .with_context(|| format!("starting the mail courier {}", exe.display()))?;
     Ok(())
-}
-
-pub fn queue_notice(
-    ctx: &crate::runtime::RuntimeContext,
-    workspace: &str,
-    role: &str,
-    line: &str,
-) -> Result<Id> {
-    let mail = Mail::for_role(&ctx.paths.state_root, workspace, role);
-    let id = mail.enqueue("horch", line)?;
-    if let Err(error) = start_courier(ctx, workspace) {
-        eprintln!("horch: {error:#}; the notice stays queued");
-    }
-    Ok(id)
 }
 
 const REDELIVERY_GAPS: [u64; 6] = [30, 60, 120, 240, 300, 300];
@@ -1053,27 +1043,43 @@ mod tests {
         assert_eq!(orchestrator.pending().unwrap().len(), 1);
     }
 
+    #[cfg(unix)]
     #[test]
-    fn queue_notice_leaves_pending_mail_when_no_courier_can_start() {
+    fn a_courier_uses_the_ledger_and_the_binaries_of_its_context() {
         use crate::runtime::{MapEnv, RuntimeContext};
         let root = tempfile::tempdir().unwrap();
+        let path = |name: &str| root.path().join(name).to_string_lossy().into_owned();
+        let exe = root.path().join("horch");
+        crate::test_support::write_warmed(
+            &exe,
+            "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n\
+             printf '%s\\n' \"$HORCH_LEDGER_DB\" \"$HORCH_HERDR_BIN\" > \"$HORCH_STATE_DIR/seen.part\"\n\
+             mv \"$HORCH_STATE_DIR/seen.part\" \"$HORCH_STATE_DIR/seen\"\n",
+            &["warm"],
+        );
         let ctx = RuntimeContext::from_env(
-            &MapEnv::new("/").with("HORCH_STATE_DIR", root.path().to_str().unwrap()),
+            &MapEnv::new("/")
+                .with_exe(path("horch"))
+                .with("HORCH_STATE_DIR", &path(""))
+                .with("HORCH_LEDGER_DB", &path("scratch.sqlite3"))
+                .with("HORCH_HERDR_BIN", &path("herdr")),
         )
         .unwrap();
-        assert!(ctx.bins.current_exe.is_none());
 
-        queue_notice(&ctx, "w1", "orchestrator", "[horch] BLOCKED: x").unwrap();
-        queue_notice(&ctx, "w1", "opus-1", "[horch] NOTE: y").unwrap();
+        start_courier(&ctx, "w1").unwrap();
 
-        let orchestrator = Mail::under(root.path(), "w1").pending().unwrap();
-        assert_eq!(orchestrator.len(), 1);
-        assert_eq!(orchestrator[0].text, "[horch] NOTE: x");
-        assert_eq!(orchestrator[0].from, "horch");
-        let worker = Mail::to_role(root.path(), "w1", "opus-1")
-            .pending()
-            .unwrap();
-        assert_eq!(worker[0].text, "[horch] NOTE: y");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let seen = loop {
+            if let Ok(seen) = std::fs::read_to_string(root.path().join("seen")) {
+                break seen;
+            }
+            assert!(std::time::Instant::now() < deadline, "no courier started");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(
+            seen.lines().collect::<Vec<_>>(),
+            [path("scratch.sqlite3"), path("herdr")]
+        );
     }
 
     #[cfg(unix)]
@@ -1262,6 +1268,48 @@ mod tests {
             redelivery_due(created_at, 7),
             Some(created_at + Duration::from_secs(1350))
         );
+        assert_eq!(
+            redelivery_due(created_at, 30),
+            Some(created_at + Duration::from_secs(8250))
+        );
+    }
+
+    #[test]
+    fn g62_login_matcher_has_a_saved_current_screen() {
+        assert!(needs_login(include_str!("fixtures/claude-login.txt")));
+        assert!(!needs_login("Ready to work"));
+    }
+
+    #[test]
+    fn g70_concurrent_expired_question_pruners_are_idempotent() {
+        use std::sync::Barrier;
+        let dir = tempfile::tempdir().unwrap();
+        let mail = Arc::new(Mail::under(dir.path(), "w1"));
+        for _ in 0..64 {
+            mail.enqueue("worker-1", "QUESTION: old").unwrap();
+        }
+        for entry in std::fs::read_dir(mail.dir().join("questions")).unwrap() {
+            let path = entry.unwrap().path();
+            let mut message: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            message["created_at"] = serde_json::json!({"secs_since_epoch":0,"nanos_since_epoch":0});
+            std::fs::write(path, serde_json::to_vec(&message).unwrap()).unwrap();
+        }
+        let barrier = Arc::new(Barrier::new(16));
+        let readers: Vec<_> = (0..16)
+            .map(|_| {
+                let mail = mail.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    mail.open_questions()
+                })
+            })
+            .collect();
+        for reader in readers {
+            assert!(reader.join().unwrap().unwrap().is_empty());
+        }
+        assert!(mail.open_questions().unwrap().is_empty());
     }
 
     #[test]

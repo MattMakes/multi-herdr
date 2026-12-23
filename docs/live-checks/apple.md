@@ -41,7 +41,7 @@ Steps:
 - `xcode-skills-export`: on Xcode 27 or later,
   `xcrun agent skills export --help` runs and names `--output-dir`.
   `horch doctor` runs the same check (`xcode_export_check` in
-  `crates/horch/src/cmd/doctor.rs`) when an offered teammate has
+  `crates/horch-core/src/hosttools.rs`) when an offered teammate has
   `requires: xcode` and `operator_skills:`. Below Xcode 27, doctor prints a
   `note:` line, not a warning.
 

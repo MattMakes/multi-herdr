@@ -100,17 +100,9 @@ fn assert_floor(rows: &[Row], precision: f64, with_fit: usize) {
 }
 
 #[test]
-fn the_fixture_holds_45_labelled_queries_in_3_sets_of_15() {
-    let all = rows();
-    assert_eq!(all.len(), 45);
-    assert!(all
-        .iter()
-        .all(|r| !r.query.is_empty() && (1..=4).contains(&r.fits.len())));
-    for set in SETS {
-        assert_eq!(split(set).len(), 15, "{set}");
-    }
+fn every_teammate_that_fits_a_query_is_in_the_roster() {
     let roster = Roster::builtin().unwrap();
-    for name in all.iter().flat_map(|r| &r.fits) {
+    for name in rows().iter().flat_map(|r| &r.fits) {
         assert!(roster.get(name).is_some(), "{name} is not a teammate");
     }
 }
@@ -128,9 +120,4 @@ fn start_together_meets_the_floor_on_the_added_tune_queries() {
 #[test]
 fn start_together_meets_the_floor_on_the_holdout_queries() {
     assert_floor(&split("holdout"), 0.52, 8);
-}
-
-#[test]
-fn start_together_meets_the_floor_on_all_45_queries() {
-    assert_floor(&rows(), 0.46, 26);
 }

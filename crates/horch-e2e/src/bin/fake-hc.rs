@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use horch_e2e::hc_fake::{
-    core_stopped_in, create_terminal, detach_into_own_group, exec_in_terminal, find_terminal,
-    find_terminal_mut, flush_kills, load, log_call, public_terminal, remove_terminal_pid, save,
-    state_dir, sync_spaces_with_terminals, terminal_screen, NewTerminal, StateLock,
+    cells, core_stopped_in, create_terminal, detach_into_own_group, exec_in_terminal,
+    find_terminal, find_terminal_mut, flush_kills, load, log_call, public_terminal,
+    remove_terminal_pid, save, state_dir, sync_spaces_with_terminals, terminal_screen, NewTerminal,
+    StateLock,
 };
 use horch_e2e::{say, scenario_has};
 use serde_json::{json, Value};
@@ -257,7 +258,11 @@ fn cmd_get(args: &[&str]) -> i32 {
     let Some(term) = find_terminal(&state, addr) else {
         return hc_error("not_found", &format!("terminal {addr} not found"), 3);
     };
-    say(&public_terminal(term).to_string());
+    let (cols, rows) = cells(&state, addr);
+    let mut shown = public_terminal(term);
+    shown["cols"] = json!(cols);
+    shown["rows"] = json!(rows);
+    say(&shown.to_string());
     0
 }
 

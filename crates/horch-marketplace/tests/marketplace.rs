@@ -359,13 +359,14 @@ fn mkt_05_install_is_transactional() {
             .count(),
         1
     );
-    assert!(installer.installed().unwrap().is_empty());
 
     let entry = installer.install(&local(&dir), &opts(), None).unwrap();
-    let installed = installer.installed().unwrap();
-    assert_eq!(installed.len(), 1);
-    assert_eq!(installed[0].entry, entry);
-    assert!(installed[0].path.join("SKILL.md").is_file());
+    let installed = installer.store().version_dir(
+        &SkillId::parse(&entry.id).unwrap(),
+        &SkillVersion(entry.version.clone()),
+    );
+    assert!(installed.join("SKILL.md").is_file());
+    assert_eq!(lock(installer.store()).skills, [entry]);
     assert_eq!(
         fs::read_dir(installer.store().staging_dir())
             .unwrap()

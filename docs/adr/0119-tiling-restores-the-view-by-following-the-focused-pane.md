@@ -2,20 +2,18 @@
 
 `arrange::restore_focus` (`crates/horch-core/src/workspace/arrange.rs`) puts
 the operator's view back after `horch tile`, using the rule in
-`tile::focus_target` (`crates/horch-core/src/workspace/tile.rs`). The park
-phase moves every worker out of its tab with `--no-focus`, so herdr hands
-that tab's focus to a pane that stayed, on tab 1 always the orchestrator.
-Nothing gives it back, because every later move also passes `--no-focus`.
-Restoring the tab alone, or the tab by id, is not enough: an overflow tab
-loses its last pane to the park phase, herdr closes it and the tiler
-rebuilds it under a new id. The view follows the pane.
+`tile::focus_target` (`crates/horch-core/src/workspace/tile.rs`). The tiler
+moves every worker out of its tab with `--no-focus`, so an operator who looks
+at a worker tab loses it: the tab loses its last pane, herdr closes it, and
+the tiler rebuilds it under a new id. Restoring the tab by id is not enough.
+The view follows the pane.
 
 ## Consequences
 
 - The tab rule, in priority: the viewed tab stays viewed if it still exists,
   else the tab that now holds the previously focused pane, else the
   orchestrator's tab. The middle case is common: matching the old tab id
-  alone failed for every overflow tab in a live run.
+  alone failed for every worker tab in a live run.
 - The pane rule: the focused pane stays focused if it is on the viewed tab,
   else the orchestrator pane when the viewed tab is the orchestrator's, and
   herdr's own choice on any other tab.
@@ -31,5 +29,7 @@ rebuilds it under a new id. The view follows the pane.
   before the rebuild. The snapshot taken after only names the tab herdr
   happened to land on, which is what is being corrected.
 - Focus is restored once, after the balance, so the view settles on the
-  finished grid. The fast path moved nothing and skips it, because a focus
-  call herdr does not need pulls the workspace into view for no reason.
+  finished grid. When the viewed tab and pane did not change, tiling makes no
+  focus call, because a call that herdr does not need pulls the workspace into
+  view for no reason. That is the usual case: the operator looks at the
+  orchestrator's tab, and no move touches it.

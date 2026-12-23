@@ -9,7 +9,7 @@ use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{
-    MergeOutcome, RunFileKind, StepName, VerifyProfile, WorkerKind, WorkerStatus, VERIFY_ENV,
+    MergeOutcome, RunFileKind, StepName, VerifyProfile, WorkerKind, WorkerStatus,
 };
 use horch_core::taskledger::orchestrator::By;
 use horch_core::taskledger::run_merge;
@@ -22,6 +22,7 @@ use horch_core::taskledger::{self, Store};
 
 use super::finish_cmd::{stop_holders, tools, Stopper};
 use super::{json, project_root, HerdrPanes, RunArg};
+use crate::cmd::recipes::verify_setting;
 use crate::cmd::sessionscmd;
 use crate::cmd::taskledger_claim::{self, run_to_change};
 use crate::output;
@@ -399,8 +400,8 @@ fn new_run_cmd(
     root: &Path,
     a: NewRunArgs,
 ) -> Result<ExitCode> {
-    let env = std::env::var(VERIFY_ENV).ok();
-    let steps = local_steps(run_steps(&a.steps, a.verify, env.as_deref())?, &a)?;
+    let verify = ctx.settings.verify.as_deref();
+    let steps = local_steps(run_steps(&a.steps, a.verify, verify)?, &a)?;
     let git = Git::new(&ctx.bins.harness.git);
     let is_repo = git.main_root(root).is_some();
     let (run_branch, base, remote) = default_branches(&git, root, is_repo, &a)?;
@@ -470,12 +471,9 @@ fn run_steps(
     if !steps.is_empty() {
         return Ok(steps);
     }
-    let profile = match (verify, env.filter(|v| !v.trim().is_empty())) {
-        (Some(p), _) => p,
-        (None, Some(v)) => v
-            .parse()
-            .with_context(|| format!("{VERIFY_ENV}='{v}' is not a verification profile"))?,
-        (None, None) => VerifyProfile::DEFAULT,
+    let profile = match verify {
+        Some(profile) => profile,
+        None => verify_setting(env)?.unwrap_or(VerifyProfile::DEFAULT),
     };
     Ok(profile.steps())
 }
@@ -719,13 +717,16 @@ mod tests {
         let ctx = env(Some("orch-1"));
         ExecutionStore::open_in(&ctx)
             .unwrap()
-            .insert(LedgerRecordV1 {
-                record_id: "orch-1".into(),
-                agent: "codex".into(),
-                model: "gpt-6.2-sol".into(),
-                role: "orchestrator".into(),
-                kind: KIND_ORCHESTRATOR.into(),
-                ..LedgerRecordV1::default()
+            .update(|records| {
+                records.push(LedgerRecordV1 {
+                    record_id: "orch-1".into(),
+                    agent: "codex".into(),
+                    model: "gpt-6.2-sol".into(),
+                    role: "orchestrator".into(),
+                    kind: KIND_ORCHESTRATOR.into(),
+                    ..LedgerRecordV1::default()
+                });
+                Ok(())
             })
             .unwrap();
         let mut store = Store::open(&db).unwrap();

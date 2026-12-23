@@ -5,7 +5,6 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::Subcommand;
 use horch_core::execution::legacy::Record;
-use horch_core::execution::records::SessionLedger;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::execution::TilingMode;
 use horch_core::messaging::mailbox::Mailbox;
@@ -181,11 +180,11 @@ impl Scratch {
     }
 
     fn spawn_smoke(&self) -> Result<String> {
-        spawn(&self.ctx, smoke_spawn_args(&self.ws.root_pane_id))
+        spawn(&self.ctx, smoke_spawn_args())
     }
 }
 
-fn smoke_spawn_args(root_pane: &str) -> SpawnArgs {
+fn smoke_spawn_args() -> SpawnArgs {
     SpawnArgs {
         teammate: Some("smoke".to_string()),
         task: String::new(),
@@ -194,7 +193,7 @@ fn smoke_spawn_args(root_pane: &str) -> SpawnArgs {
         model: None,
         resume: None,
         role: None,
-        from_pane: Some(root_pane.to_string()),
+        from_pane: None,
         direction: Direction::Right,
         tiling: TilingMode::Automatic,
         exact: false,
@@ -295,13 +294,13 @@ fn fleet_run(ctx: &RuntimeContext) -> Step {
 
 fn verify_worker_done(sc: &Scratch, pane: &str) -> Step {
     let id = sc.ws.workspace_id.as_str();
-    let ledger = SessionLedger::open_in(&sc.ctx)?;
+    let ledger = ExecutionStore::open_in(&sc.ctx)?;
     let reached_done = poll(30, Duration::from_secs(1), || smoke_session_done(&ledger));
     if !reached_done {
         let mut lines = vec![format!(
             "FAIL: smoke session never reached done in the ledger. Workspace {id} left open."
         )];
-        lines.extend(ledger_dump(ledger.store()));
+        lines.extend(ledger_dump(&ledger));
         return Err(Smoke::Failed(Failure(lines)));
     }
 
@@ -345,79 +344,46 @@ fn tabs_of(herdr: &PaneHost, workspace_id: &str) -> Result<Vec<Layout>> {
     Ok(out)
 }
 
-fn rows(layout: &Layout, orchestrator: Option<&str>) -> (Option<Rect>, Vec<Rect>, Vec<Rect>) {
+fn rows(layout: &Layout) -> (Vec<Rect>, Vec<Rect>) {
     let area = layout.area;
-    let orch = orchestrator.and_then(|id| {
-        layout
-            .panes
-            .iter()
-            .find(|p| p.pane_id == id)
-            .map(|p| p.rect)
-    });
-    let mut top: Vec<Rect> = Vec::new();
-    let mut bottom: Vec<Rect> = Vec::new();
-    for pane in &layout.panes {
-        if Some(pane.pane_id.as_str()) == orchestrator {
-            continue;
-        }
-        if (pane.rect.y - area.y).abs() <= 1 {
-            top.push(pane.rect);
-        } else {
-            bottom.push(pane.rect);
-        }
-    }
+    let (mut top, mut bottom): (Vec<Rect>, Vec<Rect>) = layout
+        .panes
+        .iter()
+        .map(|p| p.rect)
+        .partition(|r| (r.y - area.y).abs() <= 1);
     top.sort_by_key(|r| r.x);
     bottom.sort_by_key(|r| r.x);
-    (orch, top, bottom)
+    (top, bottom)
 }
 
 fn off(a: i64, b: i64) -> bool {
     (a - b).abs() > 1
 }
 
-fn tab_complaints(layout: &Layout, orchestrator: Option<&str>, workers: usize) -> Vec<String> {
+fn tab_complaints(layout: &Layout, workers: usize) -> Vec<String> {
     let area = layout.area;
-    let (orch, top, bottom) = rows(layout, orchestrator);
+    let (top, bottom) = rows(layout);
     let tab = &layout.tab_id;
-    let (mut bad, x0) = orchestrator_complaints(tab, area, orchestrator.is_some(), orch);
-    match shape_complaint(tab, (top.len(), bottom.len()), workers) {
-        Some(shape) => bad.push(shape),
-        None => {
-            for (name, row) in [("top", &top), ("bottom", &bottom)] {
-                bad.extend(row_complaints(tab, area, x0, name, row));
-            }
-            bad.extend(bottom_complaints(tab, area, &top, &bottom));
-        }
+    if let Some(shape) = shape_complaint(tab, (top.len(), bottom.len()), workers) {
+        return vec![shape];
     }
+    let mut bad = Vec::new();
+    for (name, row) in [("top", &top), ("bottom", &bottom)] {
+        bad.extend(row_complaints(tab, area, area.x, name, row));
+    }
+    bad.extend(bottom_complaints(tab, area, &top, &bottom));
     bad
 }
 
-fn orchestrator_complaints(
-    tab: &str,
-    area: Rect,
-    expected: bool,
-    orch: Option<Rect>,
-) -> (Vec<String>, i64) {
-    match (expected, orch) {
-        (false, _) => (Vec::new(), area.x),
-        (true, None) => (
-            vec![format!("{tab}: the orchestrator pane is not on this tab")],
-            area.x,
-        ),
-        (true, Some(o)) => {
-            let mut bad = Vec::new();
-            if off(o.height, area.height) {
-                bad.push(format!(
-                    "{tab}: the orchestrator is {} rows tall, not the full {}",
-                    o.height, area.height
-                ));
-            }
-            bad.extend(
-                off(o.x, area.x)
-                    .then(|| format!("{tab}: the orchestrator is not leftmost (x {})", o.x)),
-            );
-            (bad, o.x + o.width)
-        }
+fn orchestrator_complaints(layout: &Layout, orchestrator: &str) -> Vec<String> {
+    let panes: Vec<&str> = layout.panes.iter().map(|p| p.pane_id.as_str()).collect();
+    if panes == [orchestrator] {
+        Vec::new()
+    } else {
+        vec![format!(
+            "{}: holds {panes:?}, not the orchestrator {orchestrator} alone",
+            layout.tab_id
+        )]
     }
 }
 
@@ -505,18 +471,17 @@ fn grid_complaints(
     per_tab: &[usize],
 ) -> Result<Vec<String>> {
     let tabs = tabs_of(herdr, workspace_id)?;
-    if tabs.len() != per_tab.len() {
+    if tabs.len() != per_tab.len() + 1 {
         return Ok(vec![format!(
-            "{} tab(s), expected {}: {:?}",
+            "{} tab(s), expected the orchestrator's and {} worker tab(s): {:?}",
             tabs.len(),
             per_tab.len(),
             tabs.iter().map(|t| t.tab_id.clone()).collect::<Vec<_>>()
         )]);
     }
-    let mut bad = Vec::new();
-    for (i, layout) in tabs.iter().enumerate() {
-        let orch = if i == 0 { Some(orchestrator) } else { None };
-        bad.extend(tab_complaints(layout, orch, per_tab[i]));
+    let mut bad = orchestrator_complaints(&tabs[0], orchestrator);
+    for (layout, workers) in tabs[1..].iter().zip(per_tab) {
+        bad.extend(tab_complaints(layout, *workers));
     }
     Ok(bad)
 }
@@ -553,8 +518,9 @@ fn tile_run(ctx: &RuntimeContext) -> Step {
         .tempdir()?;
     let dir = counters.path();
     let mut workers = build_bad_shape(&sc, dir)?;
-    let (tab1, watched) = tile_bad_shape(&sc, &workers)?;
-    let spawned = spawn_tiles(&sc, dir, &mut workers, (&tab1, &watched))?;
+    tile_bad_shape(&sc, &workers)?;
+    let watched = workers[0].0.clone();
+    let spawned = spawn_tiles(&sc, dir, &mut workers, &watched)?;
     check_spawn_view(&sc, &watched)?;
     refill(&sc, &workers, &spawned)?;
     Ok(sc.herdr.workspace_close(&sc.ws.workspace_id)?)
@@ -594,23 +560,21 @@ fn split_worker(sc: &Scratch, below: &str, counter: &Path) -> Result<Worker> {
     Ok((pane, counter.to_path_buf()))
 }
 
-fn focus_worker(sc: &Scratch, (tab1, watched): (&str, &str), when: &str) -> Step {
-    let focused = sc.herdr.pane_focus_walk(tab1, watched)?;
+fn focus_worker(sc: &Scratch, watched: &str) -> Step {
+    let tab = sc.herdr.pane_layout(Some(watched))?.tab_id;
+    sc.herdr.tab_focus(&tab)?;
+    let focused = sc.herdr.pane_focus_walk(&tab, watched)?;
     check(
         focused,
         &sc.ws.workspace_id,
-        &format!("could not put the focus on a worker pane {when}"),
-        &[format!("wanted {watched} on {tab1}")],
+        "could not put the focus on a worker pane before spawning",
+        &[format!("wanted {watched} on {tab}")],
     )
 }
 
-fn tile_bad_shape(sc: &Scratch, workers: &[Worker]) -> Step<(String, String)> {
+fn tile_bad_shape(sc: &Scratch, workers: &[Worker]) -> Step {
     let id = sc.ws.workspace_id.clone();
     let before = counts(workers);
-
-    let tab1 = sc.herdr.pane_layout(Some(&sc.ws.root_pane_id))?.tab_id;
-    let watched = workers[0].0.clone();
-    focus_worker(sc, (&tab1, &watched), "before tiling")?;
     let (tab_before, pane_before) = viewed(&sc.herdr, &id)?;
 
     println!("Tiling...");
@@ -618,11 +582,13 @@ fn tile_bad_shape(sc: &Scratch, workers: &[Worker]) -> Step<(String, String)> {
 
     let (tab_after, pane_after) = viewed_unmoved(sc, (&tab_before, &pane_before))?;
 
-    check_grid(sc, &[4, 3], "tiling did not produce the canonical grid")?;
+    check_grid(sc, &[6, 1], "tiling did not produce the canonical grid")?;
     check_alive(sc, workers, &before)?;
-    println!("PASS: a bad shape became the canonical grid over 2 tabs, all 7 panes still running.");
+    println!(
+        "PASS: a bad shape became the canonical grid over 2 worker tabs, all 7 panes still running."
+    );
     println!("PASS: focus stayed on {tab_after} {pane_after}.");
-    Ok((tab1, watched))
+    Ok(())
 }
 
 fn counts(workers: &[Worker]) -> Vec<u64> {
@@ -689,16 +655,11 @@ fn missing_panes(sc: &Scratch, workers: &[Worker]) -> Vec<String> {
     gone
 }
 
-fn spawn_tiles(
-    sc: &Scratch,
-    dir: &Path,
-    workers: &mut Vec<Worker>,
-    watched_on: (&str, &str),
-) -> Step<String> {
+fn spawn_tiles(sc: &Scratch, dir: &Path, workers: &mut Vec<Worker>, watched: &str) -> Step<String> {
     println!("Breaking the shape again, then spawning a worker with no placement flags...");
     workers.push(split_worker(sc, &workers[0].0, &dir.join("w8"))?);
 
-    focus_worker(sc, watched_on, "before spawning")?;
+    focus_worker(sc, watched)?;
     let spawned = sc.spawn_smoke()?;
     let complaints = grid_after_spawn(sc, &spawned)?;
     check(
@@ -713,11 +674,11 @@ fn spawn_tiles(
 
 fn grid_after_spawn(sc: &Scratch, spawned: &str) -> Result<Vec<String>> {
     let (herdr, id, orchestrator) = (&sc.herdr, &sc.ws.workspace_id, &sc.ws.root_pane_id);
-    let complaints = grid_complaints(herdr, id, orchestrator, &[4, 5])?;
+    let complaints = grid_complaints(herdr, id, orchestrator, &[6, 3])?;
     if complaints.is_empty() || herdr.pane_exists(spawned) {
         return Ok(complaints);
     }
-    grid_complaints(herdr, id, orchestrator, &[4, 4])
+    grid_complaints(herdr, id, orchestrator, &[6, 2])
 }
 
 fn check_spawn_view(sc: &Scratch, watched: &str) -> Step {
@@ -754,7 +715,7 @@ fn refill(sc: &Scratch, workers: &[Worker], spawned: &str) -> Step {
     check_grid(sc, &[4], "the hole a departing worker left was not filled")?;
     check_survivors(sc, survivors)?;
     println!(
-        "PASS: four workers left, the remaining four are on tab 1, and the overflow tab is gone."
+        "PASS: 4 workers left, the remaining 4 are on 1 worker tab, and the emptied tab is gone."
     );
     Ok(())
 }
@@ -781,7 +742,7 @@ fn check_survivors(sc: &Scratch, survivors: &[Worker]) -> Step {
     )
 }
 
-fn smoke_session_done(ledger: &SessionLedger) -> bool {
+fn smoke_session_done(ledger: &ExecutionStore) -> bool {
     ledger
         .read()
         .ok()
@@ -851,9 +812,9 @@ mod tests {
 
     #[test]
     fn trf_43_the_smoke_spawn_carries_no_task_text() {
-        let args = smoke_spawn_args("w1:p1");
+        let args = smoke_spawn_args();
         assert_eq!(args.teammate.as_deref(), Some("smoke"));
-        assert_eq!(args.from_pane.as_deref(), Some("w1:p1"));
+        assert_eq!(args.from_pane, None);
         assert!(args.run.is_none(), "smoke joins no task-ledger run");
     }
 
@@ -880,39 +841,39 @@ mod tests {
     #[test]
     fn smoke_session_is_done_only_with_one_finished_noted_record() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = SessionLedger::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
         assert!(!smoke_session_done(&ledger), "empty ledger");
 
         ledger
-            .add(horch_core::execution::records::NewRecord {
-                record_id: "r1",
-                agent: "none",
-                tier: "smoke",
-                model: "none",
-                role: "smoke-1",
-                session_id: Some("s1"),
-                task: "t",
-                phase: None,
+            .start(Record {
+                record_id: "r1".into(),
+                agent: "none".into(),
+                tier: "smoke".into(),
+                model: "none".into(),
+                role: "smoke-1".into(),
+                session_id: Some("s1".into()),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
         assert!(!smoke_session_done(&ledger), "still working");
 
-        ledger.note("r1", "progress").unwrap();
+        ledger.append("r1", "note", "progress").unwrap();
         assert!(!smoke_session_done(&ledger), "noted but not done");
 
-        ledger.done("r1", "finished").unwrap();
+        ledger.finish("r1", "finished").unwrap();
         assert!(smoke_session_done(&ledger));
 
         ledger
-            .add(horch_core::execution::records::NewRecord {
-                record_id: "r2",
-                agent: "none",
-                tier: "smoke",
-                model: "none",
-                role: "smoke-2",
-                session_id: Some("s2"),
-                task: "t",
-                phase: None,
+            .start(Record {
+                record_id: "r2".into(),
+                agent: "none".into(),
+                tier: "smoke".into(),
+                model: "none".into(),
+                role: "smoke-2".into(),
+                session_id: Some("s2".into()),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
         assert!(!smoke_session_done(&ledger));
@@ -921,20 +882,20 @@ mod tests {
     #[test]
     fn a_done_session_without_a_note_fails_the_check() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = SessionLedger::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
         ledger
-            .add(horch_core::execution::records::NewRecord {
-                record_id: "r1",
-                agent: "none",
-                tier: "smoke",
-                model: "none",
-                role: "smoke-1",
-                session_id: Some("s1"),
-                task: "t",
-                phase: None,
+            .start(Record {
+                record_id: "r1".into(),
+                agent: "none".into(),
+                tier: "smoke".into(),
+                model: "none".into(),
+                role: "smoke-1".into(),
+                session_id: Some("s1".into()),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
-        ledger.done("r1", "finished").unwrap();
+        ledger.finish("r1", "finished").unwrap();
         assert!(!smoke_session_done(&ledger));
     }
 
@@ -966,11 +927,10 @@ mod tests {
 
     fn canonical() -> Vec<(&'static str, Rect)> {
         vec![
-            ("o", rect(0, 0, 30, 40)),
-            ("a", rect(30, 0, 35, 20)),
-            ("b", rect(65, 0, 35, 20)),
-            ("c", rect(30, 20, 35, 20)),
-            ("d", rect(65, 20, 35, 20)),
+            ("a", rect(0, 0, 50, 20)),
+            ("b", rect(50, 0, 50, 20)),
+            ("c", rect(0, 20, 50, 20)),
+            ("d", rect(50, 20, 50, 20)),
         ]
     }
 
@@ -981,57 +941,43 @@ mod tests {
     #[test]
     fn a_canonical_tab_has_no_complaints() {
         let layout = tab(&canonical());
-        assert!(tab_complaints(&layout, Some("o"), 4).is_empty());
+        assert!(tab_complaints(&layout, 4).is_empty());
     }
 
     #[test]
-    fn an_odd_overflow_tab_lets_the_last_bottom_span_the_free_slot() {
+    fn an_odd_worker_tab_lets_the_last_bottom_span_the_free_slot() {
         let layout = tab(&[
             ("a", rect(0, 0, 50, 20)),
             ("b", rect(50, 0, 50, 20)),
             ("c", rect(0, 20, 100, 20)),
         ]);
-        assert!(tab_complaints(&layout, None, 3).is_empty());
+        assert!(tab_complaints(&layout, 3).is_empty());
     }
 
     #[test]
     fn rows_split_the_workers_into_sorted_top_and_bottom_rows() {
-        let layout = tab(&canonical());
-        let (orch, top, bottom) = rows(&layout, Some("o"));
-        assert_eq!(orch.unwrap().width, 30);
-        assert_eq!(top.iter().map(|r| r.x).collect::<Vec<_>>(), [30, 65]);
-        assert_eq!(bottom.iter().map(|r| r.x).collect::<Vec<_>>(), [30, 65]);
-        let (none, _, _) = rows(&layout, Some("missing"));
-        assert!(none.is_none());
+        let (top, bottom) = rows(&tab(&canonical()));
+        assert_eq!(top.iter().map(|r| r.x).collect::<Vec<_>>(), [0, 50]);
+        assert_eq!(bottom.iter().map(|r| r.x).collect::<Vec<_>>(), [0, 50]);
     }
 
     #[test]
-    fn a_missing_orchestrator_is_a_complaint() {
-        let layout = tab(&canonical()[1..]);
-        let bad = tab_complaints(&layout, Some("o"), 4);
-        assert_eq!(bad[0], "t1: the orchestrator pane is not on this tab");
-        assert_eq!(bad.len(), 3, "the rows are still checked: {bad:?}");
-    }
-
-    #[test]
-    fn a_short_or_misplaced_orchestrator_is_a_complaint() {
-        let mut panes = canonical();
-        replace(&mut panes, "o", rect(2, 0, 28, 30));
-        let bad = tab_complaints(&tab(&panes), Some("o"), 4);
+    fn an_orchestrator_that_is_not_alone_is_a_complaint() {
+        let alone = tab(&[("o", rect(0, 0, 100, 40))]);
+        assert!(orchestrator_complaints(&alone, "o").is_empty());
+        assert_eq!(orchestrator_complaints(&alone, "gone").len(), 1);
+        let shared = tab(&[("o", rect(0, 0, 50, 40)), ("a", rect(50, 0, 50, 40))]);
         assert_eq!(
-            bad[..2],
-            [
-                "t1: the orchestrator is 30 rows tall, not the full 40",
-                "t1: the orchestrator is not leftmost (x 2)",
-            ]
+            orchestrator_complaints(&shared, "o"),
+            [r#"t1: holds ["o", "a"], not the orchestrator o alone"#]
         );
     }
 
     #[test]
     fn a_wrong_worker_count_stops_the_check() {
-        let layout = tab(&canonical()[..4]);
+        let layout = tab(&canonical()[..3]);
         assert_eq!(
-            tab_complaints(&layout, Some("o"), 4),
+            tab_complaints(&layout, 4),
             ["t1: 3 worker pane(s), expected 4"]
         );
     }
@@ -1039,10 +985,10 @@ mod tests {
     #[test]
     fn a_wrong_row_split_stops_the_check() {
         let mut panes = canonical();
-        replace(&mut panes, "b", rect(65, 20, 35, 20));
-        replace(&mut panes, "d", rect(65, 20, 35, 20));
+        replace(&mut panes, "b", rect(50, 20, 50, 20));
+        replace(&mut panes, "d", rect(50, 20, 50, 20));
         assert_eq!(
-            tab_complaints(&tab(&panes), Some("o"), 4),
+            tab_complaints(&tab(&panes), 4),
             ["t1: 1 top and 3 bottom, expected 2 top and 2 bottom"]
         );
     }
@@ -1050,16 +996,16 @@ mod tests {
     #[test]
     fn a_row_that_misses_either_edge_or_has_a_gap_is_a_complaint() {
         let mut panes = canonical();
-        replace(&mut panes, "a", rect(34, 0, 31, 20));
-        replace(&mut panes, "b", rect(70, 0, 25, 20));
+        replace(&mut panes, "a", rect(4, 0, 46, 20));
+        replace(&mut panes, "b", rect(55, 0, 40, 20));
         assert_eq!(
-            tab_complaints(&tab(&panes), Some("o"), 4),
+            tab_complaints(&tab(&panes), 4),
             [
-                "t1: the top row starts at 34, not 30",
+                "t1: the top row starts at 4, not 0",
                 "t1: the top row ends at 95, not 100",
-                "t1: a gap or overlap in the top row at x 70",
-                "t1: bottom pane at x 30 is not under the column at x 34",
-                "t1: bottom pane at x 65 is not under the column at x 70",
+                "t1: a gap or overlap in the top row at x 55",
+                "t1: bottom pane at x 0 is not under the column at x 4",
+                "t1: bottom pane at x 50 is not under the column at x 55",
             ]
         );
     }
@@ -1067,15 +1013,15 @@ mod tests {
     #[test]
     fn a_bottom_row_must_sit_under_the_top_row_in_the_same_columns() {
         let mut panes = canonical();
-        replace(&mut panes, "c", rect(30, 25, 35, 10));
-        replace(&mut panes, "d", rect(70, 25, 30, 10));
+        replace(&mut panes, "c", rect(0, 25, 50, 10));
+        replace(&mut panes, "d", rect(55, 25, 45, 10));
         assert_eq!(
-            tab_complaints(&tab(&panes), Some("o"), 4),
+            tab_complaints(&tab(&panes), 4),
             [
-                "t1: a gap or overlap in the bottom row at x 70",
+                "t1: a gap or overlap in the bottom row at x 55",
                 "t1: the bottom row starts at y 25, not under the top row at 20",
                 "t1: the two rows are 30 rows, not the tab's 40",
-                "t1: bottom pane at x 70 is not under the column at x 65",
+                "t1: bottom pane at x 55 is not under the column at x 50",
             ]
         );
     }
@@ -1115,20 +1061,20 @@ mod tests {
     #[test]
     fn trf_45_ledger_dump_prints_the_stored_session_records() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = SessionLedger::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
         ledger
-            .add(horch_core::execution::records::NewRecord {
-                record_id: "r1",
-                agent: "none",
-                tier: "smoke",
-                model: "none",
-                role: "smoke-1",
-                session_id: Some("s1"),
-                task: "t",
-                phase: None,
+            .start(Record {
+                record_id: "r1".into(),
+                agent: "none".into(),
+                tier: "smoke".into(),
+                model: "none".into(),
+                role: "smoke-1".into(),
+                session_id: Some("s1".into()),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
-        let store = ledger.store();
+        let store = &ledger;
         let [head, body] = ledger_dump(store);
         assert_eq!(
             head,

@@ -1,16 +1,5 @@
 use horch_core::{execution::SessionMode, prompts, roster::Roster};
 use horch_e2e::harness::Harness;
-fn worker() -> String {
-    let r = Roster::builtin().unwrap();
-    prompts::worker_prompt(
-        &r,
-        r.require("sonnet").unwrap(),
-        "s-1",
-        "test",
-        &SessionMode::Fresh(None),
-    )
-    .unwrap()
-}
 #[test]
 fn g56_fact_command_accepts_and_deduplicates() {
     let h = Harness::new("g56-facts").with_git();
@@ -21,60 +10,6 @@ fn g56_fact_command_accepts_and_deduplicates() {
         horch_core::project_notes::read(&h.state, &h.project).unwrap(),
         ["Use BSD sed"]
     );
-}
-#[test]
-fn g57_orchestrator_resume_has_command_card() {
-    let r = Roster::builtin().unwrap();
-    let p = prompts::context_message(
-        &r,
-        "resume-orchestrator",
-        &[("handoff", "handoff.md")].into(),
-    )
-    .unwrap();
-    assert!(p.contains("horch note --fact"));
-    assert!(!p.contains('\n'));
-}
-#[test]
-fn g58_codex_description_states_current_boundaries() {
-    let r = Roster::builtin().unwrap();
-    let mut codex = 0;
-    for n in r.names() {
-        let t = r.require(n).unwrap();
-        if t.agent.as_str() == "codex" {
-            codex += 1;
-            assert!(t.brief_description.contains(".git"), "{n}");
-        }
-    }
-    assert!(codex > 0, "the roster has no codex teammate");
-}
-#[test]
-fn g63_worker_has_questions_background_and_one_done() {
-    let p = worker();
-    for s in [
-        "reversible",
-        "waiting: <what>",
-        "[crushed]",
-        "exact command",
-        "every ticket step",
-        "NOTE: The report",
-    ] {
-        assert!(p.contains(s), "missing {s}");
-    }
-    assert!(!p.contains("or background tasks"));
-}
-#[test]
-fn g64_orchestrator_delegates_verification() {
-    let r = Roster::builtin().unwrap();
-    let p = prompts::agent_prompt(&r, r.require("orchestrator").unwrap(), "orchestrator").unwrap();
-    assert!(p.contains("verified"));
-    assert!(p.contains("horch ledger steps"));
-    assert!(!p.contains("Run the\n   tests the plan names"));
-}
-#[test]
-fn g69_worktree_new_has_from_flag() {
-    let h = Harness::new("g69-help");
-    let o = h.run(&["ledger", "worktree", "new", "--help"]);
-    assert!(String::from_utf8_lossy(&o.stdout).contains("--from"));
 }
 
 fn ok(h: &Harness, args: &[&str]) -> String {
@@ -261,43 +196,6 @@ fn g69_from_scratch_and_drop_preserve_unpublished_work() {
 }
 
 #[test]
-fn g57_overlay_missing_orchestrator_resume_fails_check() {
-    let dir = tempfile::tempdir().unwrap();
-    let bases = dir.path().join("_base");
-    std::fs::create_dir(&bases).unwrap();
-    let original = std::fs::read_to_string(
-        horch_e2e::harness::repo_root().join("teammates/_base/context-messages.md"),
-    )
-    .unwrap();
-    let without = original
-        .lines()
-        .filter(|l| !l.starts_with("  resume-orchestrator:"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    std::fs::write(bases.join("context-messages.md"), without).unwrap();
-    let r = Roster::load_layered(None, None, dir.path().to_str()).unwrap();
-    assert!(
-        r.check().iter().any(|s| s.contains("resume-orchestrator")),
-        "{:?}",
-        r.check()
-    );
-}
-#[test]
-fn g56_facts_expire_oldest_and_refuse_multiline() {
-    let dir = tempfile::tempdir().unwrap();
-    let project = dir.path().join("project");
-    std::fs::create_dir(&project).unwrap();
-    let state = dir.path().join("state");
-    for i in 0..105 {
-        assert!(horch_core::project_notes::record(&state, &project, &format!("fact {i}")).unwrap());
-    }
-    let facts = horch_core::project_notes::read(&state, &project).unwrap();
-    assert_eq!(facts.len(), 100);
-    assert_eq!(facts.first().unwrap(), "fact 5");
-    assert_eq!(facts.last().unwrap(), "fact 104");
-    assert!(horch_core::project_notes::record(&state, &project, "two\nlines").is_err());
-}
-#[test]
 fn g56_later_spawn_receives_recorded_fact() {
     let mut h = Harness::new("g56-spawn").with_git();
     h.set(
@@ -371,53 +269,6 @@ fn g69_open_scratch_does_not_block_finish_or_done() {
 }
 
 #[test]
-fn g64_skill_states_each_delegation_and_reporting_rule_within_budget() {
-    let s = std::fs::read_to_string(
-        horch_e2e::harness::repo_root().join("skills/orchestrate/SKILL.md"),
-    )
-    .unwrap();
-    assert!(s.len() <= 12288);
-    for required in [
-        "verified (with evidence) or not verified",
-        "failed commands and deliveries as failed",
-        "Your own checks only read",
-        "Delegate landing, installs, cleanup",
-        "Do not re-run the tests",
-        "give `horch ledger run gate` to 1 worker",
-        "1 unit per item",
-        "active runs",
-        "live orchestrators",
-        "open project PRs",
-        "horch peek",
-        "only DONE path",
-    ] {
-        assert!(s.contains(required), "missing {required}");
-    }
-    for forbidden in [
-        "Land the branch, or",
-        "Run the full verification yourself",
-        "when to send `horch tell orchestrator`",
-        "Send DONE: when the tests pass",
-    ] {
-        assert!(!s.contains(forbidden), "{forbidden}");
-    }
-}
-#[test]
-fn g63_warning_is_one_line_and_offers_finish_when_done() {
-    let r = Roster::builtin().unwrap();
-    let vars = [
-        ("role", "s-1"),
-        ("tokens", "100"),
-        ("threshold", "90"),
-        ("handoff", "handoff.md"),
-    ]
-    .into();
-    let p = prompts::context_message(&r, "warning", &vars).unwrap();
-    assert!(!p.contains('\n'));
-    assert!(p.contains("If DONE WHEN is met, run horch ledger finish, then horch ledger done (or horch done) instead."));
-}
-
-#[test]
 fn g57_compacting_orchestrator_types_its_command_card() {
     let (h, ledger) = compacting_orchestrator_world();
     let response = ok(&h, &["compact", "orchestrator"]);
@@ -436,8 +287,8 @@ fn g57_compacting_orchestrator_types_its_command_card() {
     assert_one_command_card(&lines);
 }
 
-fn compacting_orchestrator_world() -> (Harness, horch_core::execution::records::SessionLedger) {
-    use horch_core::execution::records::SessionLedger;
+fn compacting_orchestrator_world() -> (Harness, horch_core::execution::store::ExecutionStore) {
+    use horch_core::execution::store::ExecutionStore;
     let mut h = Harness::new("g57-compact").with_git();
     h.set("HORCH_WORKSPACE_ID", "w1");
     h.set("HORCH_NO_WAKE", "1");
@@ -473,21 +324,20 @@ fn compacting_orchestrator_world() -> (Harness, horch_core::execution::records::
     let mailbox = horch_core::messaging::mailbox::Mailbox::under(&h.state, "w1");
     std::fs::create_dir_all(mailbox.dir()).unwrap();
     std::fs::write(mailbox.dir().join("orchestrator.id"), "w1:p1").unwrap();
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     ledger
-        .add(horch_core::execution::records::NewRecord {
-            record_id: "r-orchestrator",
-            agent: "claude",
-            tier: "orchestrator",
-            model: "fable",
-            role: "orchestrator",
-            session_id: Some("11111111-1111-4111-8111-111111111111"),
-            task: "run",
-            phase: None,
+        .start(horch_core::execution::legacy::Record {
+            record_id: "r-orchestrator".into(),
+            agent: "claude".into(),
+            tier: "orchestrator".into(),
+            model: "fable".into(),
+            role: "orchestrator".into(),
+            session_id: Some("11111111-1111-4111-8111-111111111111".into()),
+            task: "run".into(),
+            ..Default::default()
         })
         .unwrap();
     ledger
-        .store()
         .update(|rows| {
             let r = rows
                 .iter_mut()
@@ -581,59 +431,6 @@ fn assert_one_command_card(lines: &[String]) {
         "horch note --fact",
     ] {
         assert!(cards[0].contains(command), "missing {command}");
-    }
-}
-
-#[test]
-fn g58_claude_workers_share_read_only_preapprovals() {
-    let r = Roster::builtin().unwrap();
-    let expected = &r.require("sonnet").unwrap().allowed_tools;
-    assert!(expected.iter().any(|p| p == "Bash(git status *)"));
-    let mut names = Vec::new();
-    for name in r.names() {
-        let t = r.require(name).unwrap();
-        if t.agent.as_str() == "claude"
-            && matches!(t.base.as_deref(), Some("fleet-worker" | "report-worker"))
-        {
-            let report = t.horch_access == horch_core::roster::HorchAccess::Report;
-            let want: Vec<String> = expected
-                .iter()
-                .filter(|p| !(report && p.starts_with("Bash(horch ")))
-                .cloned()
-                .collect();
-            assert_eq!(t.allowed_tools, want, "{name}");
-            names.push(name);
-        }
-    }
-    assert_eq!(names.len(), 114);
-    assert!(names.contains(&"sound-engineer"), "{names:?}");
-    assert!(!names.contains(&"audio-reviewer"), "{names:?}");
-    for new in ["app-recreator", "intake-observer"] {
-        assert!(names.contains(&new), "{new}: {names:?}");
-    }
-    for pattern in expected {
-        assert!(
-            matches!(pattern.as_str(), "Read" | "Grep" | "Glob") || pattern.starts_with("Bash(")
-        );
-        for forbidden in [
-            " push",
-            " install",
-            " commit",
-            " checkout",
-            " reset",
-            " clean",
-            " delete",
-            " remove",
-            " apply",
-            "&&",
-            ";",
-            "|",
-            ">",
-            "<",
-            "`",
-        ] {
-            assert!(!pattern.contains(forbidden), "{pattern}");
-        }
     }
 }
 

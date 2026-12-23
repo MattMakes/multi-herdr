@@ -36,7 +36,7 @@ these rules by accident:
 | `arc_05_no_ambient_env_in_core` | No `std::env` read in `horch-core` outside `runtime/` | Read the value in `runtime/` into `RuntimeContext` (`crates/horch/src/bootstrap.rs` builds it once) and pass it down |
 | `arc_06_env_mutation_sites_reduced` | No `set_var(` or `remove_var(` in `horch-core` or `horch` | Put the variable on the child `Command` |
 | `arc_22_no_error_string_matching` | No branch on an error's message text | Match a typed error (`downcast_ref`); pick an exit code from `crates/horch/src/exit.rs` by type |
-| `arc_10_harness_match_only_in_harness` | Outside tests, `HarnessKind` variants are matched only under `harness/` and in `roster/validation.rs` | Add a field to `Capabilities` in `harness/capabilities.rs` and read it |
+| `arc_10_harness_match_only_in_harness` | Outside tests, `HarnessKind` variants are matched only under `harness/`, in `roster/validation.rs` and under `roster/validation/` | Add a field to `Capabilities` in `harness/capabilities.rs` and read it |
 | `arc_25_no_shim_modules` | No file that only re-exports; each `pub use` names one of the file's own child modules | Import an item from the module that owns it; make an item `pub(crate)` when nothing outside the crate uses it |
 
 ## horch-core modules
@@ -52,9 +52,10 @@ open first.
 | `procid` | process identity: a pid with its start time, and the signal to that exact process | `crates/horch-core/src/procid.rs` |
 | `exeid` | which binary a long-lived horch process runs, so a stale watchdog or collector is noticed after an install | `crates/horch-core/src/exeid.rs` |
 | `heartbeat` | the liveness of background jobs (the compaction job) | `crates/horch-core/src/heartbeat.rs` |
+| `hosttools` | the host tools that a teammate or a project needs (Xcode, Blender, Godot, Rust, git-lfs, Docker, Node, Antigravity): `HostTools::report` gives the notes and warnings of `horch doctor` | `crates/horch-core/src/hosttools.rs` |
 | `sweep` | the removal of stale state whose owner is gone (records, spools, sockets, registries, mail, bundles, codex homes, temp files), run by `fleet`, `spawn` and `doctor --clean` | `crates/horch-core/src/sweep.rs` |
 | `runtime` | the process boundary: `RuntimeContext`, backend resolution (`herdr` vs `hc`), paths, binary overrides (`HORCH_*_BIN`), fault points | `crates/horch-core/src/runtime/context.rs`, `crates/horch-core/src/runtime/backend.rs`, `crates/horch-core/src/runtime/paths.rs`, `crates/horch-core/src/runtime/bins.rs` |
-| `roster` | `teammates/` files: parsing, layering, `--check` rules, effort and permission mapping | `crates/horch-core/src/roster/repository.rs`, `crates/horch-core/src/roster/validation.rs` |
+| `roster` | `teammates/` files: parsing, layering, `--check` rules, effort and permission mapping | `crates/horch-core/src/roster/repository.rs`, `crates/horch-core/src/roster/validation.rs` (rule families in `crates/horch-core/src/roster/validation/`) |
 | `prompts` | rendering briefings from `teammates/` | `crates/horch-core/src/prompts.rs` |
 | `skills` | skill catalogs, phase selection, activation plans, launch bundles | `crates/horch-core/src/skills/selection.rs`, `crates/horch-core/src/skills/catalog.rs` |
 | `skill_graph` | the skill graph: the `graph/logic.yaml` schema of a skill, teammate-to-skill links from the activation plan and `skill_links`, the validator (`horch skills graph check`), the ranked gap report (`horch skills graph gaps`) and search (`horch skills search`, `horch teammates search`). `search/` holds 1 unit per rule: tokenizing and word folding, the BM25 index, scoring, graph propagation, teammates and eligibility, the `LOAD FIRST` confident match, the findability check (`horch skills graph check`, `not_findable` gaps) and the synonym file `synonyms.yaml`; `params.rs` names every weight | `crates/horch-core/src/skill_graph/mod.rs`, `crates/horch-core/src/skill_graph/validate.rs`, `crates/horch-core/src/skill_graph/search/mod.rs`, `crates/horch-core/src/skill_graph/search/params.rs` |
@@ -62,7 +63,7 @@ open first.
 | `harness` | 1 adapter per agent CLI (claude, codex, OpenCode, pi, Prime, Antigravity), capabilities, the launch flow, the `agent-list` inventory | `crates/horch-core/src/harness/mod.rs`, `crates/horch-core/src/harness/launch.rs` |
 | `routing` | quota-aware routing: policy, quota pools, the spawn decision, manual overrides and their merge (`merge_overrides`), the quota history | `crates/horch-core/src/routing/decision.rs`, `crates/horch-core/src/routing/quota.rs`, `crates/horch-core/src/routing/quota_override.rs`, `crates/horch-core/src/routing/snapshot.rs` |
 | `execution` | executions: model, the session record (`horch sessions`) and its store in the `session_records` table, spawn plan, the spawn service, lifecycle (`done`) | `crates/horch-core/src/execution/service.rs`, `crates/horch-core/src/execution/store.rs` |
-| `messaging` | the worker brief, the mailbox and message delivery | `crates/horch-core/src/messaging/brief.rs`, `crates/horch-core/src/messaging/mailbox.rs` |
+| `messaging` | the worker brief, the mailbox, and the send path of a message (`post`: `send`, `answer`, `queue`) | `crates/horch-core/src/messaging/post.rs`, `crates/horch-core/src/messaging/brief.rs`, `crates/horch-core/src/messaging/mailbox.rs` |
 | `project_notes` | durable project facts (`horch note --fact`) and the host line of every brief | `crates/horch-core/src/project_notes.rs` |
 | `review` | the operator review: the notes file, the blob hash, the slug, target and round resolver, the walkthrough sidecar, and the store of drafts and question threads | `crates/horch-core/src/review/notes.rs`, `crates/horch-core/src/review/walk.rs`, `crates/horch-core/src/review/store.rs` |
 | `taskledger` | the SQLite task ledger (`horch ledger`): runs, tasks, claims, workers, the watchdog, the finish steps, deterministic stop, the import of old JSON ledgers, the worktree triage of parked worktrees (`taskledger/triage/`) | `crates/horch-core/src/taskledger/mod.rs`, `crates/horch-core/src/taskledger/finish/mod.rs` |
@@ -73,7 +74,6 @@ open first.
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |
 | `digest` | sha256 digests | `crates/horch-core/src/digest.rs` |
-| `testkit` | the in-repo PRNG and property-test runner | `crates/horch-core/src/testkit.rs` |
 
 The harness kinds are in `harness/mod.rs` (`HarnessKind`): `claude`, `codex`,
 `opencode`, `pi`, `prime`, `antigravity`, and `none` (the smoke fake). Each
@@ -102,7 +102,7 @@ in `harness/capabilities.rs`.
 | `sessionscmd.rs` | `horch sessions`, `horch ledger legacy` (the old session-ledger plumbing) |
 | `mail.rs` | `horch mail courier` (hidden; delivers durable worker mail) |
 | `marketplacecmd.rs` | `horch marketplace` |
-| `messaging.rs` | `horch tell`, `inbox`, `peek`, `note`, `done` |
+| `messaging.rs` | `horch tell`, `inbox`, `peek`, `note`, and `done` in `messaging/done.rs` |
 | `mod.rs` | the module list and `load_roster` |
 | `mode.rs` | `horch mode` (switches a Codex pane between write and plan) |
 | `quotacmd.rs` | `horch quota`, `quota set`, `quota clear` |

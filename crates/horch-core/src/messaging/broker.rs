@@ -10,7 +10,7 @@ use crate::runtime::EnvSource;
 use crate::taskledger::finish::clean_copy::{CopyOf, Place};
 use crate::taskledger::finish::group::{self as finish_group, MemberWork};
 use crate::taskledger::finish::land::{self, Advance, Rebased};
-use crate::taskledger::finish::{self, WorktreeRow};
+use crate::taskledger::finish::{self, cleanup, WorktreeRow};
 use crate::taskledger::git::{Git, Stop};
 use crate::taskledger::group;
 use crate::taskledger::model::{FileMode, StepStatus, TaskStatus, WorktreeStatus};
@@ -658,7 +658,7 @@ impl<'a> Held<'a> {
             bail!("the worktree {} did not land; it is {}", wt.path, wt.status);
         }
         let remote = self.run.remote.as_deref();
-        let outcome = land::remove(&self.store, git, wt, self.run_branch()?, remote)?;
+        let outcome = cleanup::remove(&self.store, git, wt, self.run_branch()?, remote)?;
         if outcome.status != StepStatus::Passed {
             bail!(outcome.note);
         }
@@ -715,6 +715,7 @@ mod ledger_tests {
     use super::tests::{send_line, short_tmp};
     use super::*;
     use crate::runtime::MapEnv;
+    use crate::taskledger::finish::locks;
     use crate::taskledger::model::Actor;
     use crate::taskledger::runs::NewRun;
     use crate::taskledger::tasks::NewTask;
@@ -1825,7 +1826,7 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
         let wt = w.open();
         let tested = w.commit(&wt, "a.txt");
         let before = w.head_of(RUN_BRANCH);
-        let held = land::repo_land_lock(&w.exec.evidence_root, &w.root, "a test").unwrap();
+        let held = locks::repo_land_lock(&w.exec.evidence_root, &w.root, "a test").unwrap();
         let me = w.me.clone();
         let exec = LedgerExecutor {
             ledger: w.exec.ledger.clone(),
@@ -2018,7 +2019,7 @@ fi",
         let w = world();
         let wt = w.open();
         let tested = w.commit(&wt, "a.txt");
-        let held = land::repo_land_lock(&w.exec.evidence_root, &w.root, "a test").unwrap();
+        let held = locks::repo_land_lock(&w.exec.evidence_root, &w.root, "a test").unwrap();
         let before = w.head_of(RUN_BRANCH);
         let (root, git) = (w.root.clone(), w.git.clone());
         let lock = held.path().to_path_buf();

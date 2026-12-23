@@ -99,6 +99,6 @@ fn no_core_type_is_named_plain_ledger() {
     assert!(files.len() > 100, "scanned {} files", files.len());
     assert!(
         found.is_empty(),
-        "name the store (SessionLedger, taskledger::store::Store): {found:?}"
+        "name the store (ExecutionStore, taskledger::store::Store): {found:?}"
     );
 }

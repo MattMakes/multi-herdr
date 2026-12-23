@@ -1,3 +1,7 @@
+mod pane;
+mod respawn;
+mod steward;
+
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -5,21 +9,15 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use horch::project::project_facts;
 use horch_core::execution::legacy::{Record, KIND_ORCHESTRATOR};
-use horch_core::execution::records::{SessionLedger, ORCHESTRATING_TASK};
-use horch_core::execution::{ExecutionStatus, LaunchStage, SessionMode};
-use horch_core::harness::launch::{self, DiscoveryTarget, LaunchRequest};
-use horch_core::harness::HarnessKind;
+use horch_core::execution::records::ORCHESTRATING_TASK;
+use horch_core::execution::store::ExecutionStore;
+use horch_core::execution::{ExecutionStatus, LaunchStage};
 use horch_core::ids::SessionId;
-use horch_core::messaging::mailbox::Mailbox;
-use horch_core::prompts;
-use horch_core::roster::{ExecRule, Roster, Teammate};
 use horch_core::routing::quota::{self, QuotaView, State};
-use horch_core::runtime::{Backend, RuntimeContext};
+use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{harness_support, SkillResolution};
 use horch_core::taskledger::model::{VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::orchestrator::{self, Respawn};
-use horch_core::taskledger::presence::Lock;
-use horch_core::taskledger::workers;
 use horch_core::telemetry::invocations::{
     Invocation, InvocationMode, InvocationOutcome, InvokedBy,
 };
@@ -28,7 +26,12 @@ use horch_core::workspace::paneshell::PaneShell;
 use horch_core::workspace::PaneHost;
 
 use super::doctor;
-use super::taskledger_claim::{self, Launch};
+use respawn::respawn_pane;
+use steward::start_worktree_steward;
+
+pub(super) use pane::register_pane;
+pub use pane::{pane_launch, PaneIdentity};
+pub use respawn::respawn_orchestrator;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaneKind {
@@ -436,7 +439,7 @@ fn note_orchestrator_record(row: &mut Invocation, r: &Record) {
     row.ran_pool = Some(pool);
 }
 
-fn note_orchestrator_launch(row: &mut Invocation, ledger: &SessionLedger, record_id: &str) {
+fn note_orchestrator_launch(row: &mut Invocation, ledger: &ExecutionStore, record_id: &str) {
     if let Ok(r) = ledger.get(record_id) {
         row.record_id = Some(r.record_id);
         row.role = Some(r.role);
@@ -502,7 +505,7 @@ fn launch_fleet(
 
     super::delivery_probe::fleet(ctx, &ws.workspace_id, &ws.root_pane_id);
 
-    start_worktree_steward(ctx, &ws);
+    start_worktree_steward(ctx);
 
     match super::telemetry::ensure(ctx, herdr, true) {
         Ok(address) => println!("{}", address.line()),
@@ -527,82 +530,6 @@ fn launch_fleet(
     Ok(())
 }
 
-fn start_worktree_steward(ctx: &RuntimeContext, ws: &NewWorkspace) {
-    let rows = match super::worktree::triage_rows(ctx, horch_core::taskledger::triage::Measure::Ids)
-    {
-        Ok(rows) => rows,
-        Err(e) => {
-            println!("warning: the worktree triage did not run: {e:#}");
-            return;
-        }
-    };
-    if rows.is_empty() {
-        return;
-    }
-    println!(
-        "{} parked worktrees: starting the worktree steward...",
-        rows.len()
-    );
-    let queued =
-        steward_task(rows.len()).and_then(|args| super::taskledger::queue_one_off(ctx, args));
-    let run = match queued {
-        Ok(run) => run,
-        Err(e) => {
-            println!("warning: the worktree steward task was not queued: {e:#}");
-            return;
-        }
-    };
-    let args = steward_spawn_args(&ws.root_pane_id, &run.slug);
-    if let Err(e) = super::spawn::spawn(&steward_context(ctx), args) {
-        println!("warning: the worktree steward did not start: {e:#}");
-    }
-}
-
-fn steward_context(ctx: &RuntimeContext) -> RuntimeContext {
-    let mut ctx = ctx.clone();
-    ctx.settings.invoked_by = Some(InvokedBy::HORCH.to_string());
-    ctx
-}
-
-const WORKTREE_STEWARD: &str = "worktree-steward";
-
-fn steward_task(parked: usize) -> Result<super::taskledger::TaskArgs> {
-    #[derive(clap::Parser)]
-    struct Task {
-        #[command(flatten)]
-        args: super::taskledger::TaskArgs,
-    }
-    let title = format!("parked worktrees: {parked}");
-    let argv = [
-        "task",
-        title.as_str(),
-        "--persona",
-        WORKTREE_STEWARD,
-        "--check",
-        "none",
-    ];
-    Ok(<Task as clap::Parser>::try_parse_from(argv)?.args)
-}
-
-fn steward_spawn_args(root_pane: &str, run: &str) -> super::spawn::SpawnArgs {
-    super::spawn::SpawnArgs {
-        teammate: Some(WORKTREE_STEWARD.to_string()),
-        task: String::new(),
-        resume: None,
-        phase: None,
-        effort: None,
-        model: None,
-        role: None,
-        from_pane: Some(root_pane.to_string()),
-        direction: Direction::Right,
-        tiling: horch_core::execution::TilingMode::Automatic,
-        exact: false,
-        force: false,
-        replaces: None,
-        run: Some(run.to_string()),
-    }
-}
-
 fn choose_flavor(ctx: &RuntimeContext, flavor: FleetFlavor) -> Result<FleetFlavor> {
     if flavor != FleetFlavor::Auto {
         return Ok(flavor);
@@ -621,8 +548,8 @@ fn choose_flavor(ctx: &RuntimeContext, flavor: FleetFlavor) -> Result<FleetFlavo
     Ok(chosen)
 }
 
-fn open_ledger(ctx: &RuntimeContext, herdr: &PaneHost) -> Result<SessionLedger> {
-    let ledger = SessionLedger::open_in(ctx)?;
+fn open_ledger(ctx: &RuntimeContext, herdr: &PaneHost) -> Result<ExecutionStore> {
+    let ledger = ExecutionStore::open_in(ctx)?;
     let hosts = horch_core::workspace::Hosts::reachable(ctx);
     let mut open_by_backend: std::collections::BTreeMap<horch_core::runtime::Backend, Vec<String>> =
         std::collections::BTreeMap::new();
@@ -651,14 +578,11 @@ fn open_ledger(ctx: &RuntimeContext, herdr: &PaneHost) -> Result<SessionLedger> 
     Ok(ledger)
 }
 
-fn session_records_line(ledger: &SessionLedger) -> String {
-    format!(
-        "Session records (task ledger): {}",
-        ledger.store().db().display()
-    )
+fn session_records_line(ledger: &ExecutionStore) -> String {
+    format!("Session records (task ledger): {}", ledger.db().display())
 }
 
-fn print_fleet_ready(workspace_id: &str, ledger: &SessionLedger) {
+fn print_fleet_ready(workspace_id: &str, ledger: &ExecutionStore) {
     println!("\nDone. Fleet workspace {workspace_id} is live with one orchestrator pane.");
     println!("{}", session_records_line(ledger));
     println!("Orchestrator commands: horch sessions | horch ledger task | horch spawn [--resume]");
@@ -726,7 +650,7 @@ fn start_orchestrator(
     ctx: &mut RuntimeContext,
     herdr: &PaneHost,
     ws: &NewWorkspace,
-    ledger: &SessionLedger,
+    ledger: &ExecutionStore,
     start: OrchestratorStart<'_>,
 ) -> Result<()> {
     ctx.herdr.workspace = Some(horch_core::ids::WorkspaceId::new(ws.workspace_id.as_str())?);
@@ -739,7 +663,7 @@ fn start_orchestrator(
     record.workspace_id = Some(ws.workspace_id.clone());
     record.backend = ctx.herdr.backend;
     let (record_id, session_id) = (record.record_id.clone(), record.session_id.clone());
-    ledger.insert(record)?;
+    ledger.start(record)?;
 
     match &options.resume {
         Some(id) => println!(
@@ -770,7 +694,7 @@ fn start_orchestrator(
 fn abandon_start(
     herdr: &PaneHost,
     workspace_id: &str,
-    record: Option<(&SessionLedger, &str)>,
+    record: Option<(&ExecutionStore, &str)>,
     error: &anyhow::Error,
 ) {
     if let Some((ledger, key)) = record {
@@ -781,7 +705,7 @@ fn abandon_start(
     }
 }
 
-fn abandon_record(ledger: &SessionLedger, key: &str, error: &anyhow::Error) {
+fn abandon_record(ledger: &ExecutionStore, key: &str, error: &anyhow::Error) {
     if ledger.get(key).is_err() {
         return;
     }
@@ -789,83 +713,9 @@ fn abandon_record(ledger: &SessionLedger, key: &str, error: &anyhow::Error) {
         stage: LaunchStage::Run,
         reason: format!("{error:#}"),
     };
-    if let Err(e) = ledger.store().end_live(key, state) {
+    if let Err(e) = ledger.end_live(key, state) {
         eprintln!("warning: ending the orchestrator record {key} failed: {e:#}");
     }
-}
-
-fn respawn_pane(herdr: &PaneHost, respawn: &Respawn) -> Result<NewWorkspace> {
-    let ws = &respawn.workspace_id;
-    let pane = match respawn
-        .old_pane_id
-        .as_deref()
-        .filter(|p| herdr.pane_exists(p))
-    {
-        Some(p) => p.to_string(),
-        None => {
-            let panes = herdr.pane_list(ws)?;
-            let first = panes
-                .first()
-                .with_context(|| format!("workspace {ws} has no pane to split"))?;
-            herdr.pane_split(&first.pane_id, Direction::Right)?
-        }
-    };
-    Ok(NewWorkspace {
-        workspace_id: ws.clone(),
-        root_pane_id: pane,
-        tab_id: None,
-    })
-}
-
-fn backend_of_old_orchestrator(ctx: &RuntimeContext, respawn: &Respawn) -> Result<Option<Backend>> {
-    let Some(store) = horch_core::taskledger::open_existing(ctx)? else {
-        return Ok(None);
-    };
-    let old = workers::find(store.conn(), &respawn.old_worker_id)
-        .context("reading the backend of the earlier orchestrator from the task ledger")?;
-    Ok(old.map(|o| o.backend))
-}
-
-pub fn respawn_orchestrator(ctx: &RuntimeContext, respawn: &Respawn) -> Result<()> {
-    let mut project = ctx.clone();
-    if let Some(backend) = backend_of_old_orchestrator(ctx, respawn)? {
-        project.herdr.backend = backend;
-    }
-    project.paths.project_dir = Some(PathBuf::from(&respawn.project_root));
-    let flavor = SessionLedger::open_in(&project)
-        .ok()
-        .and_then(|l| {
-            l.live_for_role("orchestrator", Some(&respawn.workspace_id))
-                .ok()
-                .flatten()
-        })
-        .map(|r| flavor_of_model(&r.model))
-        .unwrap_or_default();
-    let steps: Vec<_> = respawn
-        .finish_steps
-        .iter()
-        .filter_map(|s| horch_core::taskledger::model::StepName::parse(s).ok())
-        .collect();
-    let options = FleetOptions {
-        no_update: true,
-        resume: None,
-        verify: VerifyProfile::of_steps(&steps),
-        auto_merge: None,
-        respawn: Some(respawn.clone()),
-    };
-    fleet_with(&project, Some(&respawn.project_root), flavor, &options)
-}
-
-fn flavor_of_model(model: &str) -> FleetFlavor {
-    [
-        FleetFlavor::Opus,
-        FleetFlavor::Fable,
-        FleetFlavor::Astra,
-        FleetFlavor::Sol,
-    ]
-    .into_iter()
-    .find(|f| f.model() == model)
-    .unwrap_or_default()
 }
 
 pub fn fleet_stop(ctx: &RuntimeContext, cwd: Option<&str>) -> Result<ExitCode> {
@@ -1059,231 +909,9 @@ fn lay_out_orchestration(ctx: &RuntimeContext, herdr: &PaneHost, ws: &NewWorkspa
     Ok(())
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct PaneIdentity {
-    pub record_id: Option<String>,
-    pub session_id: Option<String>,
-    pub resume: bool,
-    pub state_dir: Option<String>,
-}
-
-pub fn pane_launch(
-    ctx: &mut RuntimeContext,
-    role: &str,
-    kind: PaneKind,
-    model: Option<&str>,
-    teammates_dir: Option<&str>,
-    identity: PaneIdentity,
-) -> Result<ExitCode> {
-    require_model(kind, model)?;
-    let (mailbox, _pane, _orchestrator_lock) = if kind.is_fleet() {
-        let root = ctx.paths.current_dir()?;
-        let respawn = respawn_from_env().map(|(slug, _)| slug);
-        register_fleet_pane(ctx, role, &identity, &root, respawn.as_deref())?
-    } else {
-        register_pane(ctx, role, &identity, false)?
-    };
-    let child_env = child_env(ctx, &mailbox, (role, &identity), teammates_dir);
-    let ctx: &RuntimeContext = ctx;
-    let roster = launch_roster(ctx, kind, teammates_dir)?;
-    let teammate = launch_teammate(&roster, kind, model)?;
-    if kind.is_fleet() {
-        let model = model.or(teammate.model.as_deref());
-        if let Err(e) = record_orchestrator_harness(ctx, mailbox.workspace_id(), &teammate, model) {
-            eprintln!("horch: the task ledger did not record the orchestrator harness: {e:#}");
-        }
-    }
-    let handoff = respawn_handoff(ctx, mailbox.workspace_id())?;
-    let prompt = briefing_for(ctx, kind, &roster, &teammate, role, &handoff)?;
-    let exec_rules = exec_rules_for(kind, &roster);
-    let (session, workdir) = session_for(&identity, ctx)?;
-    let first_message = if identity.resume { "" } else { prompt.as_str() };
-    launch::run_flow(
-        ctx,
-        LaunchRequest {
-            role,
-            teammate: &teammate,
-            session: &session,
-            prompt: first_message,
-            model_override: model,
-            exec_rules,
-            child_env,
-            record: identity.record_id.as_deref().zip(workdir.as_deref()).map(
-                |(record_id, workdir)| DiscoveryTarget {
-                    mailbox: &mailbox,
-                    record_id,
-                    workdir,
-                },
-            ),
-            fleet_window: roster.fleet_window(
-                &teammate,
-                model.or(teammate.model.as_deref()).unwrap_or_default(),
-            ),
-            briefing_skill: kind.is_fleet().then_some(prompt.as_str()),
-            group_worktrees: None,
-        },
-    )
-}
-
-pub(super) fn register_pane(
-    ctx: &mut RuntimeContext,
-    role: &str,
-    identity: &PaneIdentity,
-    fleet: bool,
-) -> Result<(Mailbox, String, Option<horch_core::fsx::DirLockGuard>)> {
-    register_pane_then(ctx, role, identity, fleet, |ctx, workspace, pane| {
-        if fleet {
-            taskledger_claim::refuse_beside_a_live_one(ctx, workspace, pane)?;
-        }
-        Ok(())
-    })
-}
-
-fn register_fleet_pane(
-    ctx: &mut RuntimeContext,
-    role: &str,
-    identity: &PaneIdentity,
-    root: &Path,
-    respawn: Option<&str>,
-) -> Result<(Mailbox, String, Option<horch_core::fsx::DirLockGuard>)> {
-    let mut missed = None;
-    let seat = register_pane_then(ctx, role, identity, true, |ctx, workspace, pane| {
-        missed = taskledger_claim::at_launch(
-            ctx,
-            &Launch {
-                root,
-                workspace,
-                pane,
-                respawn,
-                identity,
-            },
-        )?;
-        Ok(())
-    })?;
-    if let Some(run) = missed {
-        taskledger_claim::deliver_missed(ctx, &run);
-    }
-    Ok(seat)
-}
-
-fn register_pane_then(
-    ctx: &mut RuntimeContext,
-    role: &str,
-    identity: &PaneIdentity,
-    fleet: bool,
-    before_route: impl FnOnce(&RuntimeContext, &str, &str) -> Result<()>,
-) -> Result<(Mailbox, String, Option<horch_core::fsx::DirLockGuard>)> {
-    let herdr = PaneHost::of(ctx);
-    if let Some(dir) = &identity.state_dir {
-        ctx.paths.set_state_dir(dir);
-    }
-    let (mailbox, pane) = Mailbox::locate_in(&herdr, ctx)?;
-    let lock = fleet
-        .then(|| hold_orchestrator_lock(ctx, mailbox.workspace_id()))
-        .transpose()?;
-    before_route(ctx, mailbox.workspace_id(), &pane)?;
-    mailbox.register_role(role, &pane)?;
-    Ok((mailbox, pane, lock))
-}
-
-fn record_orchestrator_harness(
-    ctx: &RuntimeContext,
-    workspace: &str,
-    teammate: &Teammate,
-    model: Option<&str>,
-) -> Result<usize> {
-    let Some(store) = horch_core::taskledger::open_existing(ctx)? else {
-        return Ok(0);
-    };
-    let live =
-        horch_core::taskledger::sql_words::list(horch_core::taskledger::sql_words::WORKERS_LIVE);
-    Ok(store.conn().execute(
-        &format!(
-            "UPDATE workers SET harness = ?2, model = coalesce(model, ?3)
-             WHERE kind = 'orchestrator' AND workspace_id = ?1 AND harness IS NULL
-               AND status IN ({live})"
-        ),
-        rusqlite::params![workspace, teammate.agent.as_str(), model],
-    )?)
-}
-
-fn briefing_for(
-    ctx: &RuntimeContext,
-    kind: PaneKind,
-    roster: &Roster,
-    teammate: &Teammate,
-    role: &str,
-    handoff: &Path,
-) -> Result<String> {
-    let context = prompts::PromptContext {
-        auto_merge: ctx.settings.auto_merge,
-        ..prompts::PromptContext::default()
-    };
-    let mut briefing = prompts::agent_prompt_with_context(roster, teammate, role, &context)?;
-    if !kind.is_fleet() {
-        return Ok(briefing);
-    }
-    if let Some(profile) = verify_from_env()? {
-        briefing = format!("{}\n\n{}", briefing.trim_end(), verify_briefing(profile));
-    }
-    Ok(match respawn_from_env() {
-        Some((slug, number)) => format!(
-            "{}\n\n{}",
-            briefing.trim_end(),
-            orchestrator::first_instruction(&slug, number, handoff)
-        ),
-        None => briefing,
-    })
-}
-
-fn respawn_handoff(ctx: &RuntimeContext, workspace: &str) -> Result<PathBuf> {
-    let state_root = &ctx.paths.state_root;
-    match horch_core::taskledger::open_existing(ctx)? {
-        Some(store) => orchestrator::respawn_handoff(store.conn(), state_root, workspace)
-            .context("reading the handoff of the earlier orchestrator from the task ledger"),
-        None => Ok(horch_core::compaction::policy::handoff_path(
-            state_root,
-            workspace,
-            orchestrator::ROLE,
-        )),
-    }
-}
-
-fn respawn_from_env() -> Option<(String, i64)> {
-    std::env::var(orchestrator::RESPAWN_ENV)
-        .ok()
-        .and_then(|v| orchestrator::parse_respawn_env(&v))
-}
-
-fn hold_orchestrator_lock(
-    ctx: &RuntimeContext,
-    workspace: &str,
-) -> Result<horch_core::fsx::DirLockGuard> {
-    let dir = orchestrator::lock_dir(&ctx.paths.ledger_db);
-    std::fs::create_dir_all(&dir)
-        .with_context(|| format!("creating the lock folder {}", dir.display()))?;
-    match orchestrator::lock(&dir, workspace)? {
-        Some(guard) => Ok(guard),
-        None => {
-            let pid = match orchestrator::lock_owner(&dir, workspace) {
-                Lock::Held(h) => format!(" (PID {})", h.pid),
-                Lock::Unclear(why) | Lock::Foreign(why) => anyhow::bail!(
-                    "horch cannot tell whether an orchestrator runs in workspace {workspace} \
-                     ({why}); 1 workspace has 1 orchestrator. Start this one in another workspace"
-                ),
-                Lock::Free | Lock::Ended(_) => String::new(),
-            };
-            anyhow::bail!(
-                "an orchestrator already runs in workspace {workspace}{pid}; \
-                 1 workspace has 1 orchestrator"
-            )
-        }
-    }
-}
-
-fn verify_from_env() -> Result<Option<VerifyProfile>> {
-    match std::env::var(VERIFY_ENV) {
-        Ok(v) if !v.trim().is_empty() => v
+pub(super) fn verify_setting(setting: Option<&str>) -> Result<Option<VerifyProfile>> {
+    match setting {
+        Some(v) if !v.trim().is_empty() => v
             .parse()
             .map(Some)
             .with_context(|| format!("{VERIFY_ENV}='{v}' is not a verification profile")),
@@ -1291,136 +919,13 @@ fn verify_from_env() -> Result<Option<VerifyProfile>> {
     }
 }
 
-fn exec_rules_for(kind: PaneKind, roster: &Roster) -> &[ExecRule] {
-    match kind {
-        PaneKind::FleetCodexOrchestrator => roster.orchestrator_exec_rules(),
-        _ => roster.exec_rules(),
-    }
-}
-
-fn require_model(kind: PaneKind, model: Option<&str>) -> Result<()> {
-    let worker = matches!(
-        kind,
-        PaneKind::OrchestrationClaude | PaneKind::OrchestrationCodex
-    );
-    if worker && model.is_none() {
-        anyhow::bail!("--model is required for an orchestration worker pane");
-    }
-    Ok(())
-}
-
-fn child_env(
-    ctx: &mut RuntimeContext,
-    mailbox: &Mailbox,
-    (role, identity): (&str, &PaneIdentity),
-    teammates_dir: Option<&str>,
-) -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> = vec![
-        (
-            "HORCH_WORKSPACE_ID".into(),
-            mailbox.workspace_id().to_string(),
-        ),
-        (
-            "HORCH_STATE_DIR".into(),
-            ctx.paths.state_root.to_string_lossy().into_owned(),
-        ),
-        (
-            "HORCH_HANDOFF".into(),
-            horch_core::compaction::policy::handoff_path(
-                &ctx.paths.state_root,
-                mailbox.workspace_id(),
-                role,
-            )
-            .to_string_lossy()
-            .into_owned(),
-        ),
-    ];
-    if let Some(record_id) = &identity.record_id {
-        env.push(("HORCH_RECORD_ID".into(), record_id.clone()));
-    }
-    if ctx.herdr.backend == horch_core::runtime::Backend::Hc {
-        env.push(("HORCH_BACKEND".into(), "hc".into()));
-    }
-    if let Ok(verify) = std::env::var(VERIFY_ENV) {
-        env.push((VERIFY_ENV.into(), verify));
-    }
-    if ctx.settings.auto_merge {
-        env.push((AUTO_MERGE_ENV.into(), "1".into()));
-        if let Some(method) = &ctx.settings.merge_method {
-            env.push((MERGE_METHOD_ENV.into(), method.clone()));
-        }
-    }
-    if let Some(dir) = teammates_dir {
-        env.push(("HORCH_TEAMMATES_DIR".into(), dir.to_string()));
-    }
-    if let Some(project) = ctx
-        .paths
-        .project_dir
-        .clone()
-        .filter(|p| Some(p) != ctx.paths.cwd.as_ref())
-    {
-        if std::env::set_current_dir(&project).is_ok() {
-            ctx.paths.cwd = Some(project);
-        }
-    }
-    if let Some(path) = ctx.prepend_own_dir_to_path() {
-        env.push(("PATH".into(), path.to_string_lossy().into_owned()));
-    }
-    env
-}
-
-fn launch_roster(
-    ctx: &RuntimeContext,
-    kind: PaneKind,
-    teammates_dir: Option<&str>,
-) -> Result<Roster> {
-    let mut roster = super::load_resolved_roster(ctx, teammates_dir)?;
-    if kind.is_fleet() {
-        if let Ok(project) = ctx.paths.project() {
-            roster = roster.with_project_facts(project_facts(&project));
-        }
-    }
-    Ok(roster)
-}
-
-fn launch_teammate(roster: &Roster, kind: PaneKind, model: Option<&str>) -> Result<Teammate> {
-    let mut teammate = roster.for_launch(roster.require(kind.teammate_file())?.clone());
-    if let Some(model) = model.filter(|_| kind.is_fleet()) {
-        teammate.model = Some(model.to_string());
-    }
-    if kind == PaneKind::OrchestrationCodex {
-        teammate.agent = HarnessKind::Codex;
-        teammate.effort = None;
-    }
-    Ok(teammate)
-}
-
-fn session_for(
-    identity: &PaneIdentity,
-    ctx: &RuntimeContext,
-) -> Result<(SessionMode, Option<String>)> {
-    let session_id = identity
-        .session_id
-        .clone()
-        .map(SessionId::new)
-        .transpose()?;
-    let session = match session_id {
-        Some(id) if identity.resume => SessionMode::Resume(id),
-        id => SessionMode::Fresh(id),
-    };
-    let workdir = match &identity.record_id {
-        Some(_) => Some(ctx.paths.project()?.to_string_lossy().into_owned()),
-        None => None,
-    };
-    Ok((session, workdir))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cmd::taskledger_claim::{self, Launch};
     use horch_core::roster::ProjectFacts;
 
-    fn test_ctx() -> RuntimeContext {
+    pub(super) fn test_ctx() -> RuntimeContext {
         RuntimeContext::from_env(
             &horch_core::runtime::MapEnv::new("/").with_exe("/opt/horch/bin/horch"),
         )
@@ -1429,37 +934,6 @@ mod tests {
 
     fn label(path: &Path) -> String {
         workspace_label(path, std::env::current_dir().ok().as_deref())
-    }
-
-    #[test]
-    fn trf_43_the_steward_task_is_queued_and_its_spawn_has_no_task_text() {
-        use horch_core::taskledger::{runs, tasks, Store};
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("proj");
-        std::fs::create_dir_all(&root).unwrap();
-        let env = horch_core::runtime::MapEnv::new(&root)
-            .with("HORCH_PROJECT_DIR", root.to_str().unwrap())
-            .with("HORCH_WORKSPACE_ID", "w7");
-        let mut ctx = RuntimeContext::from_env(&env).unwrap();
-        ctx.paths.ledger_db = dir.path().join("ledger.sqlite3");
-
-        let run = super::super::taskledger::queue_one_off(&ctx, steward_task(3).unwrap()).unwrap();
-
-        let store = Store::open(&ctx.paths.ledger_db).unwrap();
-        let all = runs::of_project(store.conn(), &root.canonicalize().unwrap()).unwrap();
-        assert_eq!(all.len(), 1, "{all:?}");
-        assert_eq!(all[0].workspace_id.as_deref(), Some("w7"));
-        let queued = tasks::of_run(store.conn(), &all[0].run_id).unwrap();
-        assert_eq!(queued.len(), 1);
-        assert_eq!(queued[0].title, "parked worktrees: 3");
-        assert_eq!(queued[0].claimable_by.as_deref(), Some(WORKTREE_STEWARD));
-        assert_eq!(queued[0].status, "queued");
-        assert_eq!(run.run_id, all[0].run_id);
-
-        let args = steward_spawn_args("w7:p1", &run.slug);
-        assert_eq!(args.run.as_deref(), Some("solo-parked-worktrees-3"));
-        assert_eq!(args.teammate.as_deref(), Some(WORKTREE_STEWARD));
-        assert_eq!(args.from_pane.as_deref(), Some("w7:p1"));
     }
 
     #[test]
@@ -1754,52 +1228,6 @@ mod tests {
     }
 
     #[test]
-    fn the_orchestrator_agent_gets_the_auto_merge_variables_of_its_pane() {
-        let agent_env = |env: horch_core::runtime::MapEnv| {
-            let mut ctx = RuntimeContext::from_env(&env).unwrap();
-            let mailbox = Mailbox::in_context(&ctx, "w1");
-            let identity = PaneIdentity::default();
-            let mut env = child_env(&mut ctx, &mailbox, ("orchestrator", &identity), None);
-            env.retain(|(name, _)| [AUTO_MERGE_ENV, MERGE_METHOD_ENV].contains(&name.as_str()));
-            env
-        };
-        let pane = || horch_core::runtime::MapEnv::new("/").with("HORCH_MERGE_METHOD", "rebase");
-        assert_eq!(agent_env(pane()), []);
-        assert_eq!(
-            agent_env(pane().with("HORCH_AUTO_MERGE", "1")),
-            [
-                ("HORCH_AUTO_MERGE".to_string(), "1".to_string()),
-                ("HORCH_MERGE_METHOD".to_string(), "rebase".to_string()),
-            ]
-        );
-    }
-
-    #[test]
-    fn the_orchestrator_briefing_follows_the_auto_merge_variable_of_its_pane() {
-        let briefing = |env: horch_core::runtime::MapEnv| {
-            let ctx = RuntimeContext::from_env(&env).unwrap();
-            let roster = Roster::builtin().unwrap();
-            let teammate = roster.require("orchestrator").unwrap();
-            let kind = PaneKind::FleetOrchestrator;
-            briefing_for(
-                &ctx,
-                kind,
-                &roster,
-                teammate,
-                "orchestrator",
-                Path::new("/h.md"),
-            )
-            .unwrap()
-        };
-        let off = briefing(horch_core::runtime::MapEnv::new("/"));
-        assert!(off.contains("You do not merge it."), "{off}");
-        assert!(!off.contains("horch ledger run merge"), "{off}");
-        let on = briefing(horch_core::runtime::MapEnv::new("/").with("HORCH_AUTO_MERGE", "1"));
-        assert!(!on.contains("You do not merge it."), "{on}");
-        assert!(on.contains("horch ledger run merge"), "{on}");
-    }
-
-    #[test]
     fn fleet_help_warns_that_a_merge_can_publish_a_release() {
         let mut cli = <crate::Cli as clap::CommandFactory>::command();
         let help = cli
@@ -1957,67 +1385,6 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_pane_needs_a_model_and_the_others_do_not() {
-        for kind in [PaneKind::OrchestrationClaude, PaneKind::OrchestrationCodex] {
-            let err = require_model(kind, None).unwrap_err();
-            assert!(
-                err.to_string()
-                    .contains("--model is required for an orchestration worker pane"),
-                "{err}"
-            );
-            assert!(require_model(kind, Some("sonnet")).is_ok());
-        }
-        assert!(require_model(PaneKind::FleetOrchestrator, None).is_ok());
-        assert!(require_model(PaneKind::OrchestrationOrchestrator, None).is_ok());
-    }
-
-    #[test]
-    fn launch_teammate_patches_the_teammate_per_kind() {
-        let roster = Roster::builtin().unwrap();
-        let file_model = |name: &str| roster.require(name).unwrap().model.clone();
-
-        let fleet = launch_teammate(&roster, PaneKind::FleetOrchestrator, Some("opus")).unwrap();
-        assert_eq!(fleet.name, "orchestrator");
-        assert_eq!(fleet.model.as_deref(), Some("opus"));
-
-        let claude = launch_teammate(&roster, PaneKind::OrchestrationClaude, Some("opus")).unwrap();
-        assert_eq!(claude.name, "orchestration-worker");
-        assert_eq!(claude.model, file_model("orchestration-worker"));
-        assert_ne!(claude.agent, HarnessKind::Codex);
-
-        let codex = launch_teammate(&roster, PaneKind::OrchestrationCodex, Some("x")).unwrap();
-        assert_eq!(codex.agent, HarnessKind::Codex);
-        assert_eq!(codex.effort, None);
-    }
-
-    #[test]
-    fn session_for_resumes_only_when_asked_and_has_no_workdir_without_a_record() {
-        let ctx = test_ctx();
-        let id = "11111111-1111-4111-8111-111111111111";
-        let identity = PaneIdentity {
-            session_id: Some(id.into()),
-            ..PaneIdentity::default()
-        };
-        let (session, workdir) = session_for(&identity, &ctx).unwrap();
-        assert_eq!(session, SessionMode::Fresh(Some(id.parse().unwrap())));
-        assert_eq!(workdir, None);
-
-        let resume = PaneIdentity {
-            resume: true,
-            ..identity.clone()
-        };
-        assert_eq!(
-            session_for(&resume, &ctx).unwrap().0,
-            SessionMode::Resume(id.parse().unwrap())
-        );
-        let none = PaneIdentity::default();
-        assert_eq!(
-            session_for(&none, &ctx).unwrap().0,
-            SessionMode::Fresh(None)
-        );
-    }
-
-    #[test]
     fn resolved_path_is_nothing_for_an_empty_path_or_an_unknown_current_directory() {
         let cwd = Path::new("/base");
         assert_eq!(resolved_path(Path::new(""), Some(cwd)), None);
@@ -2059,7 +1426,7 @@ mod tests {
         );
     }
 
-    fn ledger_ctx(dir: &Path) -> RuntimeContext {
+    pub(super) fn ledger_ctx(dir: &Path) -> RuntimeContext {
         RuntimeContext::from_env(
             &horch_core::runtime::MapEnv::new("/")
                 .with_exe("/opt/horch/bin/horch")
@@ -2072,25 +1439,7 @@ mod tests {
         .unwrap()
     }
 
-    fn respawn_herdr(dir: &Path) -> PaneHost {
-        let bin = dir.join("herdr");
-        let warm = crate::test_support::write_warmed(
-            &bin,
-            "#!/bin/sh\n\
-             case \"$*\" in\n\
-             'pane get p1') echo '{\"result\":{\"pane\":{\"pane_id\":\"p1\"}}}' ;;\n\
-             'pane list --workspace w1') echo '{\"result\":{\"panes\":[{\"pane_id\":\"p9\"}]}}' ;;\n\
-             'pane split p9 --direction right --no-focus') echo '{\"result\":{\"pane\":{\"pane_id\":\"p10\"}}}' ;;\n\
-             warm*) ;;\n\
-             *) exit 1 ;;\n\
-             esac\n",
-            &["warm"],
-        );
-        assert!(warm.status.success());
-        PaneHost::herdr_bin(bin)
-    }
-
-    fn respawn(old_pane: Option<&str>) -> Respawn {
+    pub(super) fn respawn(old_pane: Option<&str>) -> Respawn {
         Respawn {
             run_id: "run-1".into(),
             slug: "r1".into(),
@@ -2102,78 +1451,6 @@ mod tests {
             number: 2,
             finish_steps: Vec::new(),
         }
-    }
-
-    #[test]
-    fn trf_39_losing_launch_keeps_the_live_route() {
-        let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("herdr");
-        let warm = crate::test_support::write_warmed(
-            &bin,
-            "#!/bin/sh\n\
-             case \"$*\" in\n\
-             'pane get p2') echo '{\"result\":{\"pane\":{\"pane_id\":\"p2\",\"workspace_id\":\"w1\"}}}' ;;\n\
-             warm*) ;;\n\
-             *) exit 1 ;;\n\
-             esac\n",
-            &["warm"],
-        );
-        assert!(warm.status.success());
-        let db = dir.path().join("ledger.sqlite3");
-        let mut ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
-                .with(
-                    "HORCH_STATE_DIR",
-                    dir.path().join("state").to_str().unwrap(),
-                )
-                .with("HORCH_LEDGER_DB", db.to_str().unwrap())
-                .with("HORCH_HERDR_BIN", bin.to_str().unwrap())
-                .with("HERDR_PANE_ID", "p2"),
-        )
-        .unwrap();
-        let lock_dir = orchestrator::lock_dir(&db);
-        std::fs::create_dir_all(&lock_dir).unwrap();
-        let a = orchestrator::lock(&lock_dir, "w1").unwrap().unwrap();
-        let mailbox = Mailbox::under(&ctx.paths.state_root, "w1");
-        std::fs::create_dir_all(mailbox.dir()).unwrap();
-        mailbox.register_role("orchestrator", "p1").unwrap();
-
-        let Err(err) = register_pane(&mut ctx, "orchestrator", &PaneIdentity::default(), true)
-        else {
-            panic!("a 2nd orchestrator refuses");
-        };
-        let err = err.to_string();
-        assert!(err.contains("already runs in workspace w1"), "{err}");
-        assert_eq!(mailbox.pane_for("orchestrator").as_deref(), Some("p1"));
-
-        drop(a);
-        let (_mb, pane, lock) =
-            register_pane(&mut ctx, "orchestrator", &PaneIdentity::default(), true).unwrap();
-        assert_eq!(pane, "p2");
-        assert!(lock.is_some());
-        assert_eq!(mailbox.pane_for("orchestrator").as_deref(), Some("p2"));
-    }
-
-    #[test]
-    fn trf_38_a_respawn_runs_in_the_old_pane_or_beside_the_first_pane() {
-        let dir = tempfile::tempdir().unwrap();
-        let herdr = respawn_herdr(dir.path());
-        let ws = respawn_pane(&herdr, &respawn(Some("p1"))).unwrap();
-        assert_eq!(
-            (ws.workspace_id.as_str(), ws.root_pane_id.as_str()),
-            ("w1", "p1")
-        );
-        let ws = respawn_pane(&herdr, &respawn(Some("p-gone"))).unwrap();
-        assert_eq!(
-            ws.root_pane_id, "p10",
-            "a gone pane: a new pane in the same workspace"
-        );
-        let ws = respawn_pane(&herdr, &respawn(None)).unwrap();
-        assert_eq!(
-            (ws.workspace_id.as_str(), ws.root_pane_id.as_str()),
-            ("w1", "p10")
-        );
     }
 
     #[test]
@@ -2211,12 +1488,6 @@ mod tests {
         ] {
             assert!(first.contains(item), "{first}");
         }
-    }
-
-    #[test]
-    fn the_steward_is_spawned_by_horch() {
-        let ctx = steward_context(&test_ctx());
-        assert_eq!(ctx.settings.invoked_by.as_deref(), Some("horch"));
     }
 
     #[test]
@@ -2367,19 +1638,6 @@ mod tests {
         assert_eq!(row.workspace.as_deref(), Some("w5"));
     }
 
-    #[test]
-    fn trf_38_a_respawn_keeps_the_flavor_of_the_dead_orchestrator() {
-        for f in [
-            FleetFlavor::Opus,
-            FleetFlavor::Fable,
-            FleetFlavor::Astra,
-            FleetFlavor::Sol,
-        ] {
-            assert_eq!(flavor_of_model(f.model()), f);
-        }
-        assert_eq!(flavor_of_model("some-model"), FleetFlavor::Opus);
-    }
-
     fn launch_in_w2(ctx: &RuntimeContext, root: &Path) {
         let launch = Launch {
             root,
@@ -2426,186 +1684,6 @@ mod tests {
         );
     }
 
-    fn held_run_fixture(
-        dir: &Path,
-    ) -> (
-        RuntimeContext,
-        PathBuf,
-        horch_core::taskledger::Store,
-        horch_core::taskledger::runs::Run,
-        Mailbox,
-        PathBuf,
-        horch_core::fsx::DirLockGuard,
-    ) {
-        let bin = dir.join("herdr");
-        let warm = crate::test_support::write_warmed(
-            &bin,
-            "#!/bin/sh\n\
-             case \"$*\" in\n\
-             'pane get p2') echo '{\"result\":{\"pane\":{\"pane_id\":\"p2\",\"workspace_id\":\"w2\"}}}' ;;\n\
-             warm*) ;;\n\
-             *) exit 1 ;;\n\
-             esac\n",
-            &["warm"],
-        );
-        assert!(warm.status.success());
-        let db = dir.join("ledger.sqlite3");
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
-                .with("HORCH_STATE_DIR", dir.join("state").to_str().unwrap())
-                .with("HORCH_LEDGER_DB", db.to_str().unwrap())
-                .with("HORCH_HERDR_BIN", bin.to_str().unwrap())
-                .with("HERDR_PANE_ID", "p2"),
-        )
-        .unwrap();
-        let root = dir.join("repo");
-        std::fs::create_dir_all(&root).unwrap();
-        let mut store = horch_core::taskledger::open(&ctx).unwrap();
-        let run = store
-            .immediate(|tx| {
-                horch_core::taskledger::runs::create(
-                    tx,
-                    &root,
-                    &horch_core::taskledger::runs::NewRun {
-                        slug: "r1".into(),
-                        workspace_id: Some("w1".into()),
-                        ..Default::default()
-                    },
-                )
-            })
-            .unwrap();
-        let lock_dir = orchestrator::lock_dir(&db);
-        std::fs::create_dir_all(&lock_dir).unwrap();
-        let a = orchestrator::lock(&lock_dir, "w1").unwrap().unwrap();
-        let w1 = Mailbox::under(&ctx.paths.state_root, "w1");
-        std::fs::create_dir_all(w1.dir()).unwrap();
-        w1.register_role("orchestrator", "p1").unwrap();
-        (ctx, root, store, run, w1, lock_dir, a)
-    }
-
-    #[test]
-    fn trf_38_a_fleet_beside_a_live_run_starts_without_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut ctx, root, store, run, w1, lock_dir, _a) = held_run_fixture(dir.path());
-        let before = horch_core::taskledger::runs::get(store.conn(), &run.run_id).unwrap();
-
-        let (_, pane, lock) = register_fleet_pane(
-            &mut ctx,
-            "orchestrator",
-            &PaneIdentity::default(),
-            &root,
-            None,
-        )
-        .expect("a fleet beside a live run starts");
-        assert_eq!(pane, "p2");
-        assert!(lock.is_some());
-        let w2 = Mailbox::under(&ctx.paths.state_root, "w2");
-        assert_eq!(w2.pane_for("orchestrator").as_deref(), Some("p2"));
-        let Lock::Held(holder) = orchestrator::lock_owner(&lock_dir, "w2") else {
-            panic!("the launch holds the lock of its workspace")
-        };
-        assert_eq!(holder.pid, std::process::id());
-        assert_eq!(w1.pane_for("orchestrator").as_deref(), Some("p1"));
-        assert_eq!(
-            horch_core::taskledger::runs::get(store.conn(), &run.run_id).unwrap(),
-            before
-        );
-    }
-
-    #[test]
-    fn trf_38_a_refused_respawn_writes_no_route() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut ctx, root, store, run, w1, lock_dir, _a) = held_run_fixture(dir.path());
-        let before = horch_core::taskledger::runs::get(store.conn(), &run.run_id).unwrap();
-
-        let Err(err) = register_fleet_pane(
-            &mut ctx,
-            "orchestrator",
-            &PaneIdentity::default(),
-            &root,
-            Some("r1"),
-        ) else {
-            panic!("a skipped claim refuses the respawn");
-        };
-        assert_eq!(
-            err.to_string(),
-            format!(
-                "the launch starts no orchestrator: run r1 is held in workspace w1 by PID {}",
-                std::process::id()
-            )
-        );
-        let w2 = Mailbox::under(&ctx.paths.state_root, "w2");
-        assert_eq!(w2.pane_for("orchestrator"), None);
-        assert!(!w2.dir().join("orchestrator.id").exists());
-        assert_eq!(orchestrator::lock_owner(&lock_dir, "w2"), Lock::Free);
-        assert_eq!(w1.pane_for("orchestrator").as_deref(), Some("p1"));
-        assert_eq!(
-            horch_core::taskledger::runs::get(store.conn(), &run.run_id).unwrap(),
-            before
-        );
-    }
-
-    #[test]
-    fn trf_44_a_fleet_launch_writes_the_harness_on_its_orchestrator_rows() {
-        let dir = tempfile::tempdir().unwrap();
-        let ctx = ledger_ctx(dir.path());
-        let root = dir.path().join("repo");
-        std::fs::create_dir_all(&root).unwrap();
-        let roster = Roster::builtin().unwrap();
-        let teammate =
-            launch_teammate(&roster, PaneKind::FleetCodexOrchestrator, Some("gpt-x")).unwrap();
-        assert_eq!(
-            record_orchestrator_harness(&ctx, "w1", &teammate, Some("gpt-x")).unwrap(),
-            0
-        );
-        assert!(!ctx.paths.ledger_db.exists());
-
-        let mut store = horch_core::taskledger::open(&ctx).unwrap();
-        let (live, ended) = store
-            .immediate(|tx| {
-                use horch_core::taskledger::model::WorkerKind;
-                use horch_core::taskledger::workers::{self, NewWorker};
-                let run = horch_core::taskledger::runs::create(
-                    tx,
-                    &root,
-                    &horch_core::taskledger::runs::NewRun {
-                        slug: "r1".into(),
-                        workspace_id: Some("w1".into()),
-                        ..Default::default()
-                    },
-                )?;
-                let row = |tx: &rusqlite::Transaction, status: &str| {
-                    let id = workers::insert(
-                        tx,
-                        &NewWorker {
-                            run_id: run.run_id.clone(),
-                            kind: Some(WorkerKind::Orchestrator),
-                            persona: "orchestrator".into(),
-                            role: Some("orchestrator".into()),
-                            workspace_id: Some("w1".into()),
-                            ..Default::default()
-                        },
-                    )?;
-                    tx.execute(
-                        "UPDATE workers SET status = ?2 WHERE worker_id = ?1",
-                        rusqlite::params![id, status],
-                    )?;
-                    anyhow::Ok(id)
-                };
-                Ok((row(tx, "working")?, row(tx, "stopped")?))
-            })
-            .unwrap();
-        assert_eq!(
-            record_orchestrator_harness(&ctx, "w1", &teammate, Some("gpt-x")).unwrap(),
-            1
-        );
-        let get = |id: &str| horch_core::taskledger::workers::get(store.conn(), id).unwrap();
-        assert_eq!(get(&live).harness.as_deref(), Some("codex"));
-        assert_eq!(get(&live).model.as_deref(), Some("gpt-x"));
-        assert_eq!(get(&ended).harness, None);
-    }
-
     #[test]
     fn trf_39_fleet_stop_records_the_stop_of_each_active_run() {
         let dir = tempfile::tempdir().unwrap();
@@ -2638,35 +1716,11 @@ mod tests {
     }
 
     #[test]
-    fn trf_40_a_second_fleet_orchestrator_in_a_workspace_refuses() {
-        let dir = tempfile::tempdir().unwrap();
-        let ctx = ledger_ctx(dir.path());
-        let held = hold_orchestrator_lock(&ctx, "w1").unwrap();
-        let err = hold_orchestrator_lock(&ctx, "w1").unwrap_err().to_string();
-        assert!(
-            err.contains(&format!(
-                "an orchestrator already runs in workspace w1 (PID {})",
-                std::process::id()
-            )),
-            "{err}"
-        );
-        assert!(
-            hold_orchestrator_lock(&ctx, "w2").is_ok(),
-            "1 lock per workspace"
-        );
-        drop(held);
-        assert!(
-            hold_orchestrator_lock(&ctx, "w1").is_ok(),
-            "free after the agent ends"
-        );
-    }
-
-    #[test]
     fn trf_45_fleet_names_the_task_ledger_for_session_records() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = SessionLedger::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
         let line = session_records_line(&ledger);
-        let db = ledger.store().db().display().to_string();
+        let db = ledger.db().display().to_string();
         assert_eq!(line, format!("Session records (task ledger): {db}"));
         assert!(!line.contains(".json"), "{line}");
     }

@@ -47,8 +47,8 @@ of a test process pays the scan, and the others wait on the same
   loaded test run gives `NoAnswer` and the test fails. Each fake is warmed
   before the timed section.
 - Where a test can avoid a new executable, it does: the complexity
-  analyser in `crates/horch-core/tests/w3_finish_steps.rs` runs as `node
-  <script>` with node = `/bin/sh`.
+  analyser in `crates/horch-core/tests/w3_finish_steps/complexity.rs` runs
+  as `node <script>` with node = `/bin/sh`.
 - In the e2e tests, `Harness::write_warmed` runs each sealed fake once with
   a `warm` argument before any timed step or deadline. The fake that is
   deaf to SIGTERM, in its own process group, must be warm because the scan
@@ -57,12 +57,12 @@ of a test process pays the scan, and the others wait on the same
   the first SIGTERM, as `setsid` before that SIGTERM would, and the next
   SIGTERM ends it. It is warmed too.
 - A freshly linked fake can take longer than the relay's real 10 s queue
-  budget (`tests/fleet18_messaging.rs`). The offline path of `inbox` is
+  budget (`tests/mail_courier.rs`). The offline path of `inbox` is
   measured after one warm `h.run(&["inbox"])`
   (`tests/fleet18_observability.rs`).
 - The fake codex is started once with `codex debug models`, which records
   no call, because its scan can outlast the 2 s check timeout
-  (`tests/taskledger.rs`).
+  (`tests/taskledger/land.rs`).
 - The harness that lets the fleet update warms every fake
   (`tests/update.rs`). Every npm package's newest release there is long
   past the cooldown.

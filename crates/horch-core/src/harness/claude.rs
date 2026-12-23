@@ -44,9 +44,7 @@ impl Harness for Claude {
     }
 
     fn model_takes_effort(&self, model: &str) -> bool {
-        !model
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .any(|seg| seg.eq_ignore_ascii_case("haiku"))
+        !is_haiku_4(model)
     }
 
     fn skill_namespace(&self) -> Option<&'static str> {
@@ -224,6 +222,13 @@ fn push_tool_args(cmd: &mut Command, env: &LaunchEnv, teammate: &Teammate) {
     if teammate.worker_channel {
         cmd.args(["--dangerously-load-development-channels", "server:horch"]);
     }
+}
+
+pub(crate) fn is_haiku_4(model: &str) -> bool {
+    let segments: Vec<&str> = model.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+    segments
+        .windows(2)
+        .any(|pair| pair[0].eq_ignore_ascii_case("haiku") && pair[1] == "4")
 }
 
 fn push_model_args(cmd: &mut Command, teammate: &Teammate, model: &str) {
@@ -2757,9 +2762,23 @@ mod tests {
     }
 
     #[test]
+    fn only_haiku_4_takes_no_effort() {
+        for model in ["haiku", "claude-haiku-5-5", "opus", "claude-opus-4-8"] {
+            assert!(Claude.model_takes_effort(model), "{model}");
+        }
+        for model in [
+            "claude-haiku-4-5",
+            "claude-haiku-4-5-20251001",
+            "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+        ] {
+            assert!(!Claude.model_takes_effort(model), "{model}");
+        }
+    }
+
+    #[test]
     fn a_session_resume_or_none_and_the_effort_drop() {
         let env = LaunchEnv::for_test();
-        let t = quiet("haiku");
+        let t = quiet("claude-haiku-4-5");
         let mut with_effort = t.clone();
         with_effort.effort = Some("high".into());
         let fresh = built(&env, &with_effort, Session::Fresh("S"), "P");

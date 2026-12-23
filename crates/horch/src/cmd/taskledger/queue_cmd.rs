@@ -237,18 +237,26 @@ pub(super) fn unblock_cmd(
     Ok(ExitCode::SUCCESS)
 }
 
+pub(super) enum RequeueWhy {
+    Reason(String),
+    Same(String),
+}
+
 pub(super) fn requeue_cmd(
     ctx: &RuntimeContext,
     store: &mut Store,
     task: &str,
-    reason: &str,
+    why: &RequeueWhy,
     run: &RunArg,
 ) -> Result<ExitCode> {
     orchestrator_only(ctx, store, "requeue")?;
     let r = run_to_change(ctx, store, run)?;
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
-        tasks::requeue_by_operator(tx, &t, reason)
+        match why {
+            RequeueWhy::Reason(reason) => tasks::requeue_by_operator(tx, &t, reason),
+            RequeueWhy::Same(why) => tasks::repeat_by_operator(tx, &t, why),
+        }
     })?;
     output::println(&format!("{} is queued again.", t.short()));
     taskledger_wake::nudge_startable(ctx, store, &r);
@@ -276,7 +284,7 @@ pub(super) fn set_check_cmd(
         let t = tasks::resolve(tx, &r.run_id, task)?;
         let t = tasks::set_check(tx, &t, command, change.reason)?;
         if let Some(secs) = change.timeout {
-            finish::land::set_check_timeout(
+            finish::check::set_check_timeout(
                 &evidence_root,
                 &t.task_id,
                 std::time::Duration::from_secs(secs),
@@ -530,7 +538,7 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
     let t = add_with_ticket(store, &run, &new)?;
     follow_queued_persona(ctx, store, &t);
     if let Some(secs) = check_timeout {
-        finish::land::set_check_timeout(
+        finish::check::set_check_timeout(
             &tools(ctx).evidence_root,
             &t.task_id,
             std::time::Duration::from_secs(secs),
@@ -803,13 +811,13 @@ mod tests {
     use horch_core::runtime::RuntimeContext;
     use horch_core::taskledger::finish;
     use horch_core::taskledger::git::Git;
-    use horch_core::taskledger::model::Actor;
+    use horch_core::taskledger::model::{Actor, WorkerStatus};
     use horch_core::taskledger::runs::{self, NewRun, Run};
     use horch_core::taskledger::tasks::{self, ClaimOutcome, NewTask};
     use horch_core::taskledger::workers::{self, NewWorker};
     use horch_core::taskledger::Store;
 
-    use super::tools;
+    use super::{tools, RequeueWhy, RunArg};
     use crate::cmd::taskledger::tests::{
         claimed_one_off, git_in, git_project, new_worktree, one_off, project, requeues, running,
         stopper, task_args, task_world, term_to_both, FakeProcs, HC_WORKSPACE,
@@ -835,6 +843,63 @@ mod tests {
             "cancelled"
         );
         assert_eq!(requeues(&store), 0);
+    }
+
+    #[derive(clap::Parser)]
+    struct Ledger {
+        #[command(subcommand)]
+        command: crate::cmd::taskledger::LedgerCommand,
+    }
+
+    fn requeue_line(args: &[&str]) -> Result<(Option<String>, Option<String>), clap::Error> {
+        let line = [&["ledger", "requeue", "T-1"], args].concat();
+        match <Ledger as clap::Parser>::try_parse_from(line)?.command {
+            crate::cmd::taskledger::LedgerCommand::Requeue { reason, same, .. } => {
+                Ok((reason, same))
+            }
+            _ => panic!("requeue parses to another command"),
+        }
+    }
+
+    #[test]
+    fn requeue_takes_a_reason_or_same_and_never_both_or_none() {
+        assert_eq!(requeue_line(&["go"]).unwrap(), (Some("go".into()), None));
+        assert_eq!(
+            requeue_line(&["--same", "host restart"]).unwrap(),
+            (None, Some("host restart".into()))
+        );
+        assert!(requeue_line(&[]).is_err());
+        assert!(requeue_line(&["go", "--same", "host restart"]).is_err());
+    }
+
+    #[test]
+    fn requeue_same_repeats_a_task_that_a_plain_requeue_refuses() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = project(dir.path(), false);
+        let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
+        let run = one_off(&ctx, &mut store, "tidy");
+        for _ in 0..2 {
+            let worker = claimed_one_off(&mut store, &run);
+            store
+                .immediate(|tx| {
+                    let task = workers::get(tx, &worker)?.task_id.unwrap();
+                    workers::end(tx, &worker, WorkerStatus::Incomplete, "stalled", None)?;
+                    tasks::requeue(tx, &task, "stalled")
+                })
+                .unwrap();
+        }
+        let arg = RunArg {
+            run: Some(run.slug.clone()),
+        };
+        let mut requeue = |why: RequeueWhy| super::requeue_cmd(&ctx, &mut store, "T-1", &why, &arg);
+        let refused = requeue(RequeueWhy::Reason("go".into())).unwrap_err();
+        assert!(
+            refused.to_string().contains("requeue T-1 --same"),
+            "{refused:#}"
+        );
+        requeue(RequeueWhy::Same("host restart".into())).unwrap();
+        let t = &tasks::of_run(store.conn(), &run.run_id).unwrap()[0];
+        assert_eq!((t.status.as_str(), &t.held_reason), ("queued", &None));
     }
 
     #[test]
@@ -971,7 +1036,7 @@ mod tests {
             default_check: None,
             part: finish::group::Part::Alone,
         };
-        let check = finish::land::check(&cx, StepName::Check).unwrap();
+        let check = finish::check::check(&cx, StepName::Check).unwrap();
         let land = finish::land::land(store, &cx).unwrap();
         (check, land)
     }

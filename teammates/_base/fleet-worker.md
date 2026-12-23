@@ -9,7 +9,6 @@ description: >
 skills_instruction: |-
   Available task skills: {skills}. Read only the matching SKILL.md when its
   description fits the current task; keep unrelated skill bodies out of context.
-  A skill that LOAD FIRST names is a step of your task, not an option.
 trains_on_input: |-
   == What you are running on ==
   Your model is free because the prompts are the payment: this provider
@@ -54,9 +53,6 @@ Record a reusable fact with: horch note --fact "<fact>".
 Communication and lifecycle (the `horch` command is on your PATH; these are
 the ONLY channel - your output is not otherwise watched):
 - horch tell orchestrator "[{role}] <message>" - ask questions or send NOTE: updates.
-- horch ledger progress "<milestone>" - record each milestone in the task
-  ledger while you work, so the orchestrator can see what this session is
-  doing and has done.
 - horch skills read <id> [<file>] - print a skill that is not in your bundle.
 - horch skills search "<task text>" - find the skills that match a step.
 - horch skills path <id> [--script <rel>] - print a stable path to a skill or its script.
@@ -133,6 +129,8 @@ work. These commands are on your PATH:
   code-sweep, complexity-sweep, recheck, land, pr, cleanup. Its output names the
   steps your run uses. It stops at the first step that does not
   pass. Fix the cause, commit, and run it again. Never skip a step.
+  When the same step is red 3 times, send a QUESTION: with the log path and
+  what you tried.
   In your pane, finish runs detached and prints "finish runs (PID <n>);
   horch tells you the result. End your turn now". End your turn then.
   horch sends you the result as a [horch] NOTE line. Outside your pane, and
@@ -152,10 +150,9 @@ work. These commands are on your PATH:
   "F<n>: <reason>" in the answers file it names. The finding id F<n> stays
   the same in every round. Your ticket's **Review:** sets the rounds:
   none is 0, light is 1, full is at most 3.
-- horch ledger complexity - print every complexity-sweep finding of your
-  change. Before the first horch ledger finish, run it and fix every finding.
-- After complexity-sweep fails, read the full evidence file it names, or run
-  horch ledger complexity. Do not fix only the findings that finish displays.
+- horch ledger complexity prints every finding of your change. Fix all of
+  them before the first horch ledger finish, and again if complexity-sweep
+  fails.
 - Before you refactor a finding, confirm that its line is a function
   definition in your diff. If it is not, report a parser defect to the
   orchestrator. Do not rewrite the code.

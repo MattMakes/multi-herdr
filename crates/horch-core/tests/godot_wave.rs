@@ -226,17 +226,6 @@ fn budget_bytes<'a>(files: &[(&'a str, &[u8])]) -> std::collections::BTreeMap<&'
 }
 
 #[test]
-fn gdw_04_the_size_budget_ignores_the_graph_folder() {
-    let big = vec![b'x'; MAX_SKILL_DIR_BYTES + 1];
-    let files: [(&str, &[u8]); 3] = [
-        ("godot-demo/SKILL.md", b"body"),
-        ("godot-demo/graph/logic.yaml", &big),
-        ("godot-demo/references/a.md", b"refs"),
-    ];
-    assert_eq!(budget_bytes(&files)["godot-demo"], 8);
-}
-
-#[test]
 fn gdw_04_a_godot_skill_over_the_size_budget_gives_a_reason() {
     let catalog = SkillCatalog::bundled().unwrap();
     let dir_bytes = budget_bytes(BUNDLED_SKILL_FILES);
@@ -380,11 +369,10 @@ fn gdw_06_copied_failures_fail_only_above_the_baseline() {
 }
 
 #[test]
-fn gdw_07_the_catalog_has_82_godot_skills_and_no_excluded_one() {
-    let skills = godot_skills();
-    assert_eq!(skills.len(), 84, "{skills:?}");
+fn gdw_07_the_catalog_holds_no_excluded_godot_skill() {
+    let catalog = SkillCatalog::bundled().unwrap();
     for name in EXCLUDED {
-        assert!(!skills.contains(name), "{name} is excluded");
+        assert!(catalog.lookup(name).is_none(), "{name} is excluded");
     }
 }
 

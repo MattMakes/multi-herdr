@@ -2,7 +2,7 @@
 
 A `horch_access: report` pane gets a report socket (`messaging::report`)
 for the life of its agent. `start_report_server` in
-`crates/horch-core/src/execution/lifecycle.rs` serves it from the worker
+`crates/horch-core/src/execution/lifecycle/parent_servers.rs` serves it from the worker
 process, which runs outside the agent's sandbox. Each request runs as
 `horch` with the brief's identity in the environment, never the pane's, so
 a sandboxed agent cannot act as another role.

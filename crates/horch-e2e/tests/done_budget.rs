@@ -5,7 +5,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use horch_core::execution::legacy::Record;
-use horch_core::execution::records::SessionLedger;
+use horch_core::execution::store::ExecutionStore;
 use horch_e2e::harness::{wait_for, Harness};
 use serde_json::{json, Value};
 
@@ -16,6 +16,7 @@ const ROLE: &str = "opus-1";
 const RECORD: &str = "r-done";
 const CLOSING: &str = "closing: reporting to the orchestrator";
 const BUDGET: Duration = Duration::from_secs(2);
+const LIMIT: Duration = Duration::from_secs(20);
 
 fn text(o: &Output) -> String {
     format!(
@@ -65,8 +66,8 @@ fn world(name: &str) -> Harness {
     std::fs::write(mailbox.join("orchestrator.id"), ORCHESTRATOR).unwrap();
     std::fs::write(mailbox.join(format!("{ROLE}.id")), WORKER).unwrap();
     stick_orchestrator(&h);
-    SessionLedger::for_project(&h.state, &h.project.to_string_lossy())
-        .insert(Record {
+    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
+        .start(Record {
             record_id: RECORD.into(),
             agent: "claude".into(),
             tier: "opus".into(),
@@ -94,16 +95,21 @@ fn short_budget(h: &mut Harness) {
     );
 }
 
-fn assert_waited_out_budget(what: &str, took: Duration, o: &Output) {
+fn assert_ended_with_budget(what: &str, took: Duration, o: &Output) {
     assert!(
         took >= BUDGET,
         "{what} took {took:?}, less than the {BUDGET:?} budget: {}",
         text(o)
     );
+    assert!(
+        took < LIMIT,
+        "{what} took {took:?}, so the {BUDGET:?} budget did not end it: {}",
+        text(o)
+    );
 }
 
 fn record(h: &Harness) -> Value {
-    SessionLedger::for_project(&h.state, &h.project.to_string_lossy())
+    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
         .get(RECORD)
         .map(|r| serde_json::to_value(r).unwrap())
         .unwrap()
@@ -146,7 +152,7 @@ fn done_finishes_in_time_against_a_stuck_orchestrator() {
         .unwrap();
     let took = started.elapsed();
     assert!(o.status.success(), "{}", text(&o));
-    assert_waited_out_budget("done", took, &o);
+    assert_ended_with_budget("done", took, &o);
     assert_eq!(
         String::from_utf8_lossy(&o.stderr).lines().next(),
         Some(CLOSING),
@@ -230,7 +236,7 @@ fn ledger_done_finishes_in_time_against_a_stuck_orchestrator() {
     let o = done.env("HORCH_WORKER_ID", &worker).output().unwrap();
     let took = started.elapsed();
     assert!(o.status.success(), "{}", text(&o));
-    assert_waited_out_budget("ledger done", took, &o);
+    assert_ended_with_budget("ledger done", took, &o);
     assert_eq!(
         String::from_utf8_lossy(&o.stderr).lines().next(),
         Some(CLOSING),
@@ -367,5 +373,5 @@ fn done_returns_in_time_when_herdr_hangs_on_pane_get() {
         .unwrap();
     let took = started.elapsed();
     std::fs::remove_file(&flag).unwrap();
-    assert_waited_out_budget("done", took, &o);
+    assert_ended_with_budget("done", took, &o);
 }

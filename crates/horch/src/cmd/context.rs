@@ -8,7 +8,7 @@ use horch_core::compaction::jobfile::{self, LOG_FILE};
 use horch_core::compaction::policy::{self, JobLiveness, RowInputs, RowState, EVENT_FAILED};
 use horch_core::compaction::window::{self, WindowDecision, WindowSource, HEADROOM_FLOOR};
 use horch_core::execution::legacy::Record;
-use horch_core::execution::records::SessionLedger;
+use horch_core::execution::store::ExecutionStore;
 use horch_core::harness::codex::PaneMode;
 use horch_core::harness::{launch, HarnessKind};
 use horch_core::roster::{Roster, Teammate};
@@ -26,7 +26,7 @@ const NONE_OVER: &str = "no session is over its threshold";
 
 pub(crate) struct Sources<'a> {
     pub ctx: &'a RuntimeContext,
-    pub ledger: &'a SessionLedger,
+    pub ledger: &'a ExecutionStore,
     pub roster: &'a Roster,
     pub loc: &'a Locations,
     pub cache_dir: &'a Path,
@@ -249,7 +249,7 @@ pub(crate) fn warn_unrecorded(src: &Sources, record_id: &str, event: &str, text:
 }
 
 fn record_or_warning(src: &Sources, record_id: &str, event: &str, text: &str) -> Option<String> {
-    let error = src.ledger.record_event(record_id, event, text).err()?;
+    let error = src.ledger.append(record_id, event, text).err()?;
     Some(format!(
         "horch: could not record {event} for {record_id} ({error:#})"
     ))
@@ -342,7 +342,7 @@ fn report(
     json: bool,
     filter: super::sessionscmd::SessionFilter<'_>,
 ) -> Result<Result<String>> {
-    let ledger = SessionLedger::open_in(ctx)?;
+    let ledger = ExecutionStore::open_in(ctx)?;
     let loc = Locations::from_context(ctx);
     let cache = cache_dir(ctx);
     let src = Sources {
@@ -831,7 +831,7 @@ pub(crate) mod testkit {
     pub struct World {
         pub tmp: tempfile::TempDir,
         pub ctx: RuntimeContext,
-        pub ledger: SessionLedger,
+        pub ledger: ExecutionStore,
         pub roster: Roster,
         pub loc: Locations,
         pub cache: PathBuf,
@@ -866,7 +866,7 @@ pub(crate) mod testkit {
             )
             .unwrap();
             let ctx = RuntimeContext::from_env(&f(env)).unwrap();
-            let ledger = SessionLedger::open_in(&ctx).unwrap();
+            let ledger = ExecutionStore::open_in(&ctx).unwrap();
             let loc = Locations::from_context(&ctx);
             let cache = cache_dir(&ctx);
             World {
@@ -895,7 +895,7 @@ pub(crate) mod testkit {
 
         pub fn worker(&self, id: &str, role: &str, agent: &str, tier: &str, sid: Option<&str>) {
             self.ledger
-                .insert(Record {
+                .start(Record {
                     record_id: id.into(),
                     session_id: sid.map(Into::into),
                     agent: agent.into(),
@@ -911,7 +911,7 @@ pub(crate) mod testkit {
 
         pub fn orchestrator(&self, id: &str, sid: Option<&str>) {
             self.ledger
-                .insert(Record {
+                .start(Record {
                     record_id: id.into(),
                     session_id: sid.map(Into::into),
                     agent: "claude".into(),
@@ -928,7 +928,6 @@ pub(crate) mod testkit {
 
         pub fn event_at(&self, id: &str, at: &str, event: &str, text: &str) {
             self.ledger
-                .store()
                 .update(|records| {
                     for r in records.iter_mut().filter(|r| r.record_id == id) {
                         r.history.push(HistoryEntry {
@@ -1105,7 +1104,7 @@ mod tests {
         assert!(!out.contains("[write]"), "{out}");
 
         w.ledger
-            .record_event("r-p", super::super::mode::EVENT_MODE_CHANGED, "write")
+            .append("r-p", super::super::mode::EVENT_MODE_CHANGED, "write")
             .unwrap();
         assert_eq!(
             mode_of(&w),
@@ -1124,7 +1123,7 @@ mod tests {
         let w = World::new();
         w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
         w.worker("r-2", "sonnet-2", "claude", "sonnet", Some(SMALL));
-        w.ledger.done("r-2", "finished").unwrap();
+        w.ledger.finish("r-2", "finished").unwrap();
         let out = text(&w, false);
         assert_eq!(out.lines().count(), 2, "{out}");
         assert!(!out.contains("sonnet-2"), "{out}");
@@ -1223,7 +1222,7 @@ mod tests {
         w.worker("r-ok", "sonnet-2", "claude", "sonnet", Some(SMALL));
         w.worker("r-asked", "sonnet-3", "claude", "sonnet", Some(SMALL));
         w.ledger
-            .record_event("r-asked", policy::EVENT_REQUESTED, "tokens 1 threshold 2")
+            .append("r-asked", policy::EVENT_REQUESTED, "tokens 1 threshold 2")
             .unwrap();
         w.worker("r-none", "sonnet-4", "claude", "sonnet", None);
         w.worker("r-pend", "sonnet-5", "claude", "sonnet", Some(PENDING));
@@ -1383,7 +1382,7 @@ mod tests {
             ("r-2", "sonnet-2", None),
         ] {
             w.ledger
-                .insert(Record {
+                .start(Record {
                     record_id: id.into(),
                     session_id: Some(SMALL.into()),
                     agent: "claude".into(),

@@ -156,7 +156,6 @@ const withDive = (value, entry) => ({ ...value, runs: { ...value.runs, dive: [..
 export const pushDive = (value, entry) => isDive(entry) ? withDive(value, entry) : value;
 export const popDive = value => ({ ...value, runs: { ...value.runs, dive: value.runs.dive.slice(0, -1) } });
 export const openRun = (value, params) => ({ ...setView(value, 'runs'), runs: cleanRuns({ ...RUN_DEFAULTS, ...params }) });
-export const runHref = params => encode(openRun(decode(''), params));
 
 export const boardChoice = (board, storage) => RUN_BOARDS.has(board) ? board : pick(storage?.getItem(BOARD_KEY), RUN_BOARDS, 'verdict');
 export const rememberBoard = (storage, board) => RUN_BOARDS.has(board) && storage.setItem(BOARD_KEY, board);

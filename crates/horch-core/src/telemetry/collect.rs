@@ -17,7 +17,7 @@ use super::timing::{TickSample, TickTiming};
 use super::{Event, Observation, QuotaSignal, TokenClasses, Unread};
 use crate::clock;
 use crate::execution::legacy::{Record, KIND_ORCHESTRATOR};
-use crate::execution::model::ExecutionStatus;
+use crate::execution::model::{ExecutionStatus, LaunchStage};
 use crate::execution::records::IDLE_TASK;
 use crate::execution::store as execution_store;
 use crate::routing::policy::Policy;
@@ -232,10 +232,6 @@ pub struct Collector {
 }
 
 impl Collector {
-    pub fn open(state_root: &Path, loc: Locations, probing: Probing) -> Result<Collector> {
-        Self::open_at(state_root, loc, probing, clock::now())
-    }
-
     pub fn open_at(
         state_root: &Path,
         loc: Locations,
@@ -648,6 +644,10 @@ impl Collector {
     }
 
     fn locate(&mut self, r: &Record, sid: &str, now: DateTime<Utc>) -> Result<Located, Unreadable> {
+        if agent_never_ran(r) {
+            let why = format!("the launch of {} failed", r.record_id);
+            return Err(Unreadable::NoTranscript(why));
+        }
         if !matches!(r.agent.as_str(), "claude" | "codex" | "pi" | "prime") {
             return readers::locate(&self.loc, &r.agent, sid);
         }
@@ -815,6 +815,18 @@ impl Collector {
         let account = self.accounts.changed();
         aged || requested || first || account || file.has_passed_reset(now)
     }
+}
+
+fn agent_never_ran(r: &Record) -> bool {
+    let failed_before_run = matches!(
+        r.state,
+        Some(ExecutionStatus::LaunchFailed {
+            stage: LaunchStage::Brief | LaunchStage::Split,
+            ..
+        })
+    );
+    let resumed = r.history.iter().any(|h| h.event == "resumed");
+    failed_before_run && !resumed
 }
 
 fn cached_files(main: &Path, subagents: &mut Option<Listing>, agent: &str) -> Vec<PathBuf> {
@@ -1080,10 +1092,8 @@ pub fn build_snapshot(
     quota: QuotaView,
     unread: Vec<Unread>,
     now: DateTime<Utc>,
-    policy: &Policy,
     collector: CollectorInfo,
 ) -> Snapshot {
-    let _ = policy;
     let table = Table::from_events(events);
     let records: Vec<&Record> = records.iter().collect();
     build_indexed(&records, &table, quota, unread, now, collector)
@@ -1591,26 +1601,26 @@ mod tests {
 #[cfg(test)]
 mod trf_45_tests {
     use super::*;
-    use crate::execution::records::{NewRecord, SessionLedger};
+    use crate::execution::legacy::Record;
+    use crate::execution::store::ExecutionStore;
 
     #[test]
     fn trf_45_read_ledgers_and_the_collector_read_the_session_records() {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
-        let ledger = SessionLedger::for_project(&state, "/repo");
+        let ledger = ExecutionStore::for_project(&state, "/repo");
         ledger
-            .add(NewRecord {
-                record_id: "r-1",
-                agent: "claude",
-                tier: "opus",
-                model: "opus",
-                role: "opus-1",
-                session_id: None,
-                task: "t",
-                phase: None,
+            .start(Record {
+                record_id: "r-1".into(),
+                agent: "claude".into(),
+                tier: "opus".into(),
+                model: "opus".into(),
+                role: "opus-1".into(),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
-        ledger.done("r-1", "finished").unwrap();
+        ledger.finish("r-1", "finished").unwrap();
         assert!(!ledger.path().exists(), "no JSON ledger");
 
         let records = read_ledgers(&state);

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::execution::legacy::{LedgerWindow, LedgerWindowSource};
 use crate::harness::capabilities::TriggerRule;
+use crate::harness::claude::is_haiku_4;
 
 pub const BASE_THRESHOLD: u64 = 300_000;
 
@@ -13,11 +14,7 @@ pub const OPENCODE_TRIGGERS: &[(&str, u64)] = &[
     ("opencode/nemotron-3-ultra-free", 968_000),
 ];
 
-pub const MODEL_WINDOWS: &[(&str, u64)] = &[
-    ("anthropic/claude-opus-5-5", 1_000_000),
-    ("anthropic/claude-opus-5", 1_000_000),
-    ("ollama/qwen3.8", 262_144),
-];
+pub const MODEL_WINDOWS: &[(&str, u64)] = &[("ollama/qwen3.8", 262_144)];
 
 const CLAUDE_SMALL_WINDOW: u64 = 200_000;
 const CLAUDE_WINDOW: u64 = 1_000_000;
@@ -93,18 +90,18 @@ pub fn model_window(harness: &str, model: &str, rule: TriggerRule) -> Option<u64
         return None;
     }
     match harness {
-        "claude" => {
-            let haiku = model
-                .split(|c: char| !c.is_ascii_alphanumeric())
-                .any(|segment| segment.eq_ignore_ascii_case("haiku"));
-            Some(if haiku {
-                CLAUDE_SMALL_WINDOW
-            } else {
-                CLAUDE_WINDOW
-            })
-        }
+        "claude" => Some(claude_window(model)),
+        "pi" | "prime" if model.starts_with("anthropic/claude-") => Some(claude_window(model)),
         "pi" | "prime" => lookup(MODEL_WINDOWS, model),
         _ => None,
+    }
+}
+
+fn claude_window(model: &str) -> u64 {
+    if is_haiku_4(model) {
+        CLAUDE_SMALL_WINDOW
+    } else {
+        CLAUDE_WINDOW
     }
 }
 
@@ -170,5 +167,44 @@ impl WindowDecision {
             detail: w.detail.clone(),
             applied: w.applied,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window(harness: &str, model: &str) -> Option<u64> {
+        model_window(
+            harness,
+            model,
+            TriggerRule::WindowMinusReserve { reserve: 0 },
+        )
+    }
+
+    #[test]
+    fn a_claude_model_has_a_1m_window_except_haiku_4() {
+        for model in ["haiku", "claude-haiku-5-5", "claude-opus-5-6"] {
+            assert_eq!(window("claude", model), Some(1_000_000), "{model}");
+        }
+        for model in ["claude-haiku-4-5", "claude-haiku-4-5-20251001"] {
+            assert_eq!(window("claude", model), Some(200_000), "{model}");
+        }
+    }
+
+    #[test]
+    fn pi_and_prime_know_the_window_of_every_anthropic_claude_model() {
+        for harness in ["pi", "prime"] {
+            for (model, want) in [
+                ("anthropic/claude-opus-5-6", Some(1_000_000)),
+                ("anthropic/claude-haiku-5-5", Some(1_000_000)),
+                ("anthropic/claude-haiku-4-5-20251001", Some(200_000)),
+                ("ollama/qwen3.8", Some(262_144)),
+                ("anthropic/other", None),
+                ("other/claude-opus-5-6", None),
+            ] {
+                assert_eq!(window(harness, model), want, "{harness} {model}");
+            }
+        }
     }
 }

@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -10,9 +11,11 @@ use crate::execution::legacy::{
 use crate::execution::model::{
     Execution, ExecutionKind, ExecutionStatus, FailureKind, LaunchStage, SessionState, Task,
 };
+use crate::execution::records::push_event;
 use crate::ids::{IdError, PaneId, WorkspaceId};
 use crate::runtime::Paths;
 use crate::skills::activation::ResolvedSkillRef;
+use crate::taskledger::workers::Worker;
 use crate::workspace::client::WorkspaceClient;
 
 pub const PANE_CLOSED: &str = "pane closed without horch done";
@@ -474,9 +477,10 @@ pub fn read_all_sessions(
 pub struct ExecutionStore {
     path: PathBuf,
     db: PathBuf,
-    project: String,
+    pub(super) project: String,
     slug: String,
     task_ledger: Option<(PathBuf, PathBuf)>,
+    pub(super) workspace_id: Option<String>,
 }
 
 impl ExecutionStore {
@@ -493,6 +497,7 @@ impl ExecutionStore {
             project: project.to_string(),
             slug,
             task_ledger: None,
+            workspace_id: None,
         }
     }
 
@@ -506,7 +511,13 @@ impl ExecutionStore {
     }
 
     pub fn open_in(ctx: &crate::runtime::RuntimeContext) -> Result<Self> {
-        Ok(Self::open(&ctx.paths, &ctx.paths.project()?))
+        let workspace = ctx.herdr.workspace.as_ref().map(|w| w.to_string());
+        Ok(Self::open(&ctx.paths, &ctx.paths.project()?).with_workspace(workspace))
+    }
+
+    pub fn with_workspace(mut self, workspace_id: Option<String>) -> Self {
+        self.workspace_id = workspace_id;
+        self
     }
 
     pub fn with_task_ledger(mut self, db: &Path, project: &Path) -> Self {
@@ -690,13 +701,6 @@ impl ExecutionStore {
         })
     }
 
-    pub fn insert(&self, record: LedgerRecordV1) -> Result<()> {
-        self.update(|records| {
-            records.push(record);
-            Ok(())
-        })
-    }
-
     pub fn get(&self, key: &str) -> Result<LedgerRecordV1> {
         self.read()?
             .into_iter()
@@ -723,13 +727,6 @@ impl ExecutionStore {
 
     pub fn set_compact_window(&self, key: &str, window: &LedgerWindow) -> Result<()> {
         self.update_key(key, |r| r.compact_window = Some(window.clone()))
-    }
-
-    pub fn load(&self) -> Result<Vec<Execution>> {
-        self.read()?
-            .iter()
-            .map(|r| to_execution(r).map_err(anyhow::Error::from))
-            .collect()
     }
 
     pub fn mark_starting(&self, key: &str, pane: &str) -> Result<()> {
@@ -885,12 +882,7 @@ fn mark_pane_vanished(records: &mut [LedgerRecordV1], record_id: &str, at: &str)
         if r.finished_at.is_none() {
             r.finished_at = Some(at.to_string());
         }
-        r.updated_at = at.to_string();
-        r.history.push(HistoryEntry {
-            at: at.to_string(),
-            event: "ended".to_string(),
-            text: PANE_CLOSED.to_string(),
-        });
+        push_event(r, at, "ended", PANE_CLOSED);
         ended = true;
     }
     ended
@@ -922,7 +914,7 @@ fn render_records(records: &[LedgerRecordV1], out: &mut String) {
             ));
         }
         out.push_str(&format!("  task: {}\n", r.task.replace('\n', "\n        ")));
-        let notable: Vec<&crate::execution::legacy::HistoryEntry> = r
+        let notable: Vec<&HistoryEntry> = r
             .history
             .iter()
             .filter(|h| {
@@ -1021,35 +1013,88 @@ fn worker_updated(w: &crate::taskledger::workers::Worker) -> Option<String> {
     .cloned()
 }
 
-fn matching_record(
-    records: &[LedgerRecordV1],
-    w: &crate::taskledger::workers::Worker,
-    taken: &std::collections::HashSet<usize>,
-    named: &std::collections::HashSet<String>,
-) -> Option<usize> {
-    if let Some(id) = &w.legacy_record_id {
-        return records.iter().rposition(|r| &r.record_id == id);
+#[cfg(test)]
+thread_local! {
+    static RECORD_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn count_record_visit() {
+    #[cfg(test)]
+    RECORD_VISITS.with(|count| count.set(count.get() + 1));
+}
+
+struct RecordIndex {
+    linked: HashMap<String, usize>,
+    unlinked: HashMap<Seat, Vec<usize>>,
+    orchestrators: Vec<usize>,
+}
+
+impl RecordIndex {
+    fn new(records: &[LedgerRecordV1], linked_ids: &HashSet<&str>) -> Self {
+        let mut index = RecordIndex {
+            linked: HashMap::new(),
+            unlinked: HashMap::new(),
+            orchestrators: Vec::new(),
+        };
+        for (i, r) in records.iter().enumerate() {
+            count_record_visit();
+            if r.is_orchestrator() {
+                index.orchestrators.push(i);
+            }
+            if linked_ids.contains(r.record_id.as_str()) {
+                index.linked.insert(r.record_id.clone(), i);
+            } else if let Some(seat) = Seat::of_record(r) {
+                index.unlinked.entry(seat).or_default().push(i);
+            }
+        }
+        for positions in index.unlinked.values_mut() {
+            positions.sort_by(|a, b| records[*a].updated_at.cmp(&records[*b].updated_at));
+        }
+        index
     }
-    let kind = if w.kind == KIND_ORCHESTRATOR {
+
+    fn take_match(&mut self, w: &Worker) -> Option<usize> {
+        match &w.legacy_record_id {
+            Some(id) => self.linked.get(id).copied(),
+            None => self.unlinked.get_mut(&Seat::of_worker(w)?)?.pop(),
+        }
+    }
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct Seat {
+    kind: String,
+    role: String,
+    workspace_id: String,
+    live: bool,
+}
+
+impl Seat {
+    fn of_record(r: &LedgerRecordV1) -> Option<Self> {
+        Some(Seat {
+            kind: r.kind.clone(),
+            role: r.role.clone(),
+            workspace_id: r.workspace_id.clone()?,
+            live: r.execution_status().is_live(),
+        })
+    }
+
+    fn of_worker(w: &Worker) -> Option<Self> {
+        Some(Seat {
+            kind: record_kind(w).to_string(),
+            role: w.role.clone()?,
+            workspace_id: w.workspace_id.clone()?,
+            live: worker_state(w).is_live(),
+        })
+    }
+}
+
+fn record_kind(w: &Worker) -> &'static str {
+    if w.kind == KIND_ORCHESTRATOR {
         KIND_ORCHESTRATOR
     } else {
         KIND_WORKER
-    };
-    let live = worker_state(w).is_live();
-    records
-        .iter()
-        .enumerate()
-        .filter(|(i, r)| {
-            !taken.contains(i)
-                && !named.contains(&r.record_id)
-                && r.kind == kind
-                && Some(r.role.as_str()) == w.role.as_deref()
-                && r.workspace_id.is_some()
-                && r.workspace_id == w.workspace_id
-                && r.execution_status().is_live() == live
-        })
-        .max_by(|(_, a), (_, b)| a.updated_at.cmp(&b.updated_at))
-        .map(|(i, _)| i)
+    }
 }
 
 fn overlay_record(r: &mut LedgerRecordV1, lw: &LedgerWorker) {
@@ -1110,13 +1155,22 @@ fn overlay_record(r: &mut LedgerRecordV1, lw: &LedgerWorker) {
     }
 }
 
-fn synthesized_record(lw: &LedgerWorker, records: &[LedgerRecordV1]) -> LedgerRecordV1 {
+fn synthesized_record(
+    lw: &LedgerWorker,
+    records: &[LedgerRecordV1],
+    orchestrators: &[usize],
+) -> LedgerRecordV1 {
     let w = &lw.worker;
     let orchestrator = w.kind == KIND_ORCHESTRATOR;
     let agent = w.harness.clone().or_else(|| {
-        records
+        let same_kind = if orchestrator { orchestrators } else { &[] };
+        same_kind
             .iter()
-            .filter(|r| r.is_orchestrator() && orchestrator && r.workspace_id == w.workspace_id)
+            .map(|i| &records[*i])
+            .filter(|r| {
+                count_record_visit();
+                r.workspace_id == w.workspace_id
+            })
             .max_by(|a, b| a.updated_at.cmp(&b.updated_at))
             .map(|r| r.agent.clone())
     });
@@ -1143,12 +1197,7 @@ fn synthesized_record(lw: &LedgerWorker, records: &[LedgerRecordV1]) -> LedgerRe
         }],
         created_at: spawned.clone(),
         updated_at: spawned,
-        kind: if orchestrator {
-            KIND_ORCHESTRATOR
-        } else {
-            KIND_WORKER
-        }
-        .to_string(),
+        kind: record_kind(w).to_string(),
         workspace_id: w.workspace_id.clone(),
         pane_id: w.pane_id.clone(),
         backend: w.backend,
@@ -1165,17 +1214,18 @@ pub fn overlay_task_ledger(records: &mut Vec<LedgerRecordV1>, db: &Path, project
     if rows.is_empty() {
         return;
     }
-    let named: std::collections::HashSet<String> = rows
+    let linked_ids: HashSet<&str> = rows
         .iter()
-        .filter_map(|lw| lw.worker.legacy_record_id.clone())
+        .filter_map(|lw| lw.worker.legacy_record_id.as_deref())
         .collect();
-    let mut taken = std::collections::HashSet::new();
+    let mut index = RecordIndex::new(records, &linked_ids);
+    let mut taken = HashSet::new();
     let mut added = Vec::new();
     for lw in &rows {
-        match matching_record(records, &lw.worker, &taken, &named) {
+        match index.take_match(&lw.worker) {
             Some(i) if taken.insert(i) => overlay_record(&mut records[i], lw),
             Some(_) => {}
-            None => added.push(synthesized_record(lw, records)),
+            None => added.push(synthesized_record(lw, records, &index.orchestrators)),
         }
     }
     added.reverse();
@@ -1185,7 +1235,7 @@ pub fn overlay_task_ledger(records: &mut Vec<LedgerRecordV1>, db: &Path, project
 #[cfg(test)]
 mod trf_44_tests {
     use super::*;
-    use crate::execution::records::{NewRecord, SessionLedger};
+    use crate::execution::legacy::Record;
     use crate::taskledger::model::Actor;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::{self, NewTask};
@@ -1196,7 +1246,7 @@ mod trf_44_tests {
         _tmp: tempfile::TempDir,
         project: PathBuf,
         db: PathBuf,
-        ledger: SessionLedger,
+        ledger: ExecutionStore,
     }
 
     fn fixture() -> Fixture {
@@ -1205,7 +1255,7 @@ mod trf_44_tests {
         std::fs::create_dir_all(&project).unwrap();
         let db = tmp.path().join("ledger.sqlite3");
         let ledger =
-            SessionLedger::for_project(tmp.path().join("state"), project.to_str().unwrap())
+            ExecutionStore::for_project(tmp.path().join("state"), project.to_str().unwrap())
                 .with_task_ledger(&db, &project);
         Fixture {
             _tmp: tmp,
@@ -1217,19 +1267,17 @@ mod trf_44_tests {
 
     fn add_record(f: &Fixture, id: &str, role: &str, task: &str) {
         f.ledger
-            .add(NewRecord {
-                record_id: id,
-                agent: "claude",
-                tier: "opus",
-                model: "opus",
-                role,
-                session_id: None,
-                task,
-                phase: None,
+            .start(Record {
+                record_id: id.into(),
+                agent: "claude".into(),
+                tier: "opus".into(),
+                model: "opus".into(),
+                role: role.into(),
+                task: task.into(),
+                ..Default::default()
             })
             .unwrap();
         f.ledger
-            .store()
             .update_key(id, |r| r.workspace_id = Some("w1".into()))
             .unwrap();
     }
@@ -1286,13 +1334,116 @@ mod trf_44_tests {
         }
     }
 
+    fn add_records(f: &Fixture, added: impl Iterator<Item = LedgerRecordV1>) {
+        f.ledger
+            .update(|records| {
+                records.extend(added);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn worker_record(id: &str, role: &str, updated_at: &str) -> LedgerRecordV1 {
+        LedgerRecordV1 {
+            record_id: id.into(),
+            role: role.into(),
+            status: STATUS_WORKING.into(),
+            workspace_id: Some("w1".into()),
+            updated_at: updated_at.into(),
+            ..LedgerRecordV1::default()
+        }
+    }
+
+    #[test]
+    fn the_workers_of_a_project_do_not_each_scan_its_records() {
+        const RECORDS: usize = 300;
+        let f = fixture();
+        add_records(
+            &f,
+            (0..RECORDS).map(|i| worker_record(&format!("r{i}"), &format!("opus-{i}"), "")),
+        );
+        add_worker(&f, worker("opus-0", Some("r0")), "status = 'working'");
+        Store::open(&f.db)
+            .unwrap()
+            .immediate(|tx| {
+                let run = runs::of_project(tx, &f.project)?.remove(0);
+                for i in 1..RECORDS {
+                    let role = format!("opus-{i}");
+                    let new = match i % 3 {
+                        0 => worker(&role, Some(&format!("r{i}"))),
+                        1 => worker(&role, None),
+                        _ => worker("no-record", None),
+                    };
+                    let new = NewWorker {
+                        run_id: run.run_id.clone(),
+                        workspace_id: Some("w1".into()),
+                        ..new
+                    };
+                    workers::insert(tx, &new)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+
+        RECORD_VISITS.with(|count| count.set(0));
+        let sessions = f.ledger.read().unwrap().len();
+        let visits = RECORD_VISITS.with(std::cell::Cell::get);
+
+        assert_eq!(sessions, RECORDS + RECORDS / 3);
+        assert!(
+            visits <= 4 * RECORDS,
+            "{visits} record visits for {RECORDS} workers and {RECORDS} records"
+        );
+    }
+
+    #[test]
+    fn unlinked_workers_take_the_free_records_of_their_seat_from_the_latest_down() {
+        let f = fixture();
+        add_records(
+            &f,
+            [
+                worker_record("middle", "opus-1", "2026-01-02T00:00:00Z"),
+                worker_record("latest", "opus-1", "2026-01-03T00:00:00Z"),
+                worker_record("latest-tie", "opus-1", "2026-01-03T00:00:00Z"),
+                worker_record("oldest", "opus-1", "2026-01-01T00:00:00Z"),
+                worker_record("linked", "opus-1", "2026-01-04T00:00:00Z"),
+                worker_record("other-role", "opus-2", "2026-01-05T00:00:00Z"),
+            ]
+            .into_iter(),
+        );
+        for (day, record) in [(1, Some("linked")), (2, None), (3, None), (4, None)] {
+            add_worker(
+                &f,
+                worker("opus-1", record),
+                &format!("status = 'working', session_id = 's-{day}', spawned_at = '2026-01-0{day}T00:00:00Z'"),
+            );
+        }
+        let sessions: Vec<(String, Option<String>)> = f
+            .ledger
+            .read()
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.record_id, r.session_id))
+            .collect();
+        let expected = [
+            ("middle", Some("s-2")),
+            ("latest", Some("s-3")),
+            ("latest-tie", Some("s-4")),
+            ("oldest", None),
+            ("linked", Some("s-1")),
+            ("other-role", None),
+        ]
+        .map(|(id, session)| (id.to_string(), session.map(str::to_string)));
+        assert_eq!(sessions, expected);
+    }
+
     #[test]
     fn trf_44_without_the_ledger_file_records_read_as_written() {
         let f = fixture();
         add_record(&f, "r1", "opus-1", "Run horch ledger claim.");
         assert!(!f.db.exists());
         let read = f.ledger.read().unwrap();
-        let raw = f.ledger.store().read_file().unwrap();
+        let raw = f.ledger.read_file().unwrap();
         assert_eq!(
             ExecutionStore::render_json(&read).unwrap(),
             ExecutionStore::render_json(&raw).unwrap()
@@ -1317,7 +1468,7 @@ mod trf_44_tests {
         let text = ExecutionStore::render_text(&records);
         assert!(text.contains("task: T-1: Fix the parser"), "{text}");
         assert_eq!(
-            f.ledger.store().read_file().unwrap()[0].task,
+            f.ledger.read_file().unwrap()[0].task,
             "Run horch ledger claim."
         );
     }
@@ -1391,7 +1542,7 @@ mod trf_44_tests {
     fn trf_44_an_orchestrator_row_is_its_record_and_shows_its_harness() {
         let f = fixture();
         f.ledger
-            .insert(LedgerRecordV1 {
+            .start(LedgerRecordV1 {
                 record_id: "o1".into(),
                 agent: "claude".into(),
                 tier: "orchestrator".into(),
@@ -1422,7 +1573,7 @@ mod trf_44_tests {
     fn trf_44_an_orchestrator_row_without_a_record_takes_a_harness() {
         let f = fixture();
         f.ledger
-            .insert(LedgerRecordV1 {
+            .start(LedgerRecordV1 {
                 record_id: "o-old".into(),
                 agent: "codex".into(),
                 role: "orchestrator".into(),
@@ -1431,7 +1582,7 @@ mod trf_44_tests {
                 ..LedgerRecordV1::default()
             })
             .unwrap();
-        f.ledger.done("o-old", "superseded").unwrap();
+        f.ledger.finish("o-old", "superseded").unwrap();
         let orchestrator = || NewWorker {
             kind: Some(crate::taskledger::model::WorkerKind::Orchestrator),
             persona: "orchestrator".into(),
@@ -1458,7 +1609,7 @@ mod trf_44_tests {
 #[cfg(test)]
 mod trf_45_tests {
     use super::*;
-    use crate::execution::records::{NewRecord, SessionLedger};
+    use crate::execution::legacy::Record;
 
     fn json_files(dir: &Path) -> Vec<String> {
         std::fs::read_dir(dir)
@@ -1471,17 +1622,16 @@ mod trf_45_tests {
             .unwrap_or_default()
     }
 
-    fn add(ledger: &SessionLedger, id: &str) {
+    fn add(ledger: &ExecutionStore, id: &str) {
         ledger
-            .add(NewRecord {
-                record_id: id,
-                agent: "claude",
-                tier: "opus",
-                model: "opus",
-                role: "opus-1",
-                session_id: None,
-                task: "t",
-                phase: None,
+            .start(Record {
+                record_id: id.into(),
+                agent: "claude".into(),
+                tier: "opus".into(),
+                model: "opus".into(),
+                role: "opus-1".into(),
+                task: "t".into(),
+                ..Default::default()
             })
             .unwrap();
     }
@@ -1490,14 +1640,14 @@ mod trf_45_tests {
     fn trf_45_every_session_write_goes_to_the_table_and_no_json_file() {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
-        let ledger = SessionLedger::for_project(&state, "/repo");
-        let store = ledger.store().clone();
+        let ledger = ExecutionStore::for_project(&state, "/repo");
+        let store = ledger.clone();
         add(&ledger, "r-1");
         store.set_skills("r-1", Vec::new()).unwrap();
         store.mark_starting("r-1", "w1:p2").unwrap();
         store.mark_running("r-1").unwrap();
-        ledger.note("r-1", "progress").unwrap();
-        ledger.done("r-1", "finished").unwrap();
+        ledger.append("r-1", "note", "progress").unwrap();
+        ledger.finish("r-1", "finished").unwrap();
         store.record_exit("r-1", Some(0)).unwrap();
         add(&ledger, "r-2");
         store
@@ -1532,9 +1682,12 @@ mod trf_45_tests {
         let store = ExecutionStore::for_project(tmp.path(), "/repo");
         for id in ids {
             store
-                .insert(LedgerRecordV1 {
-                    record_id: (*id).into(),
-                    ..LedgerRecordV1::default()
+                .update(|records| {
+                    records.push(LedgerRecordV1 {
+                        record_id: (*id).into(),
+                        ..LedgerRecordV1::default()
+                    });
+                    Ok(())
                 })
                 .unwrap();
         }
@@ -1594,9 +1747,12 @@ mod trf_45_tests {
         assert_eq!(take_writes(&store), Vec::new());
 
         store
-            .insert(LedgerRecordV1 {
-                record_id: "r-4".into(),
-                ..LedgerRecordV1::default()
+            .update(|records| {
+                records.push(LedgerRecordV1 {
+                    record_id: "r-4".into(),
+                    ..LedgerRecordV1::default()
+                });
+                Ok(())
             })
             .unwrap();
         assert_eq!(take_writes(&store), vec![write("insert", "r-4")]);
@@ -1678,9 +1834,12 @@ mod trf_45_tests {
             .unwrap();
         let store = ExecutionStore::in_db(tmp.path(), &db, "/repo");
         store
-            .insert(LedgerRecordV1 {
-                record_id: "r-1".into(),
-                ..LedgerRecordV1::default()
+            .update(|records| {
+                records.push(LedgerRecordV1 {
+                    record_id: "r-1".into(),
+                    ..LedgerRecordV1::default()
+                });
+                Ok(())
             })
             .unwrap();
         let linked: Option<String> = ledger
@@ -1807,23 +1966,29 @@ mod trf_45_tests {
         let store = ExecutionStore::in_db(tmp.path(), &db, "/repo")
             .with_task_ledger(&db, Path::new("/repo"));
         store
-            .insert(LedgerRecordV1 {
-                record_id: "r-herdr".into(),
-                role: "sonnet-1".into(),
-                status: STATUS_WORKING.into(),
-                workspace_id: Some("ws-herdr".into()),
-                backend: crate::runtime::Backend::Herdr,
-                ..LedgerRecordV1::default()
+            .update(|records| {
+                records.push(LedgerRecordV1 {
+                    record_id: "r-herdr".into(),
+                    role: "sonnet-1".into(),
+                    status: STATUS_WORKING.into(),
+                    workspace_id: Some("ws-herdr".into()),
+                    backend: crate::runtime::Backend::Herdr,
+                    ..LedgerRecordV1::default()
+                });
+                Ok(())
             })
             .unwrap();
         store
-            .insert(LedgerRecordV1 {
-                record_id: "r-hc".into(),
-                role: "sonnet-2".into(),
-                status: STATUS_WORKING.into(),
-                workspace_id: Some("sp-rec".into()),
-                backend: crate::runtime::Backend::Hc,
-                ..LedgerRecordV1::default()
+            .update(|records| {
+                records.push(LedgerRecordV1 {
+                    record_id: "r-hc".into(),
+                    role: "sonnet-2".into(),
+                    status: STATUS_WORKING.into(),
+                    workspace_id: Some("sp-rec".into()),
+                    backend: crate::runtime::Backend::Hc,
+                    ..LedgerRecordV1::default()
+                });
+                Ok(())
             })
             .unwrap();
 
@@ -1871,7 +2036,12 @@ mod trf_45_tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = ExecutionStore::for_project(tmp.path(), "/repo");
         for r in records {
-            store.insert(r).unwrap();
+            store
+                .update(|records| {
+                    records.push(r);
+                    Ok(())
+                })
+                .unwrap();
         }
         let closed = store.recover_abandoned(crate::clock::now()).unwrap();
         let ids = closed.iter().map(|r| r.record_id.clone()).collect();

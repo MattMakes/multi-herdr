@@ -9,7 +9,7 @@ The domain of horch: roster, harnesses, routing, executions, messaging, workspac
 - Every module that `src/lib.rs` lists. `docs/architecture.md` has 1 row per module with the file to open first
 - `build.rs`: compiles `teammates/` and `skills/` into the crate
 - The child docs own `src/taskledger/`, `src/harness/`, `src/workspace/`, `src/messaging/`, `src/telemetry/` and `tests/`
-- This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `sweep`, `runtime`, `roster`, `prompts`, `skills`, `skill_graph`, `langrules`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `digest`, `testkit`
+- This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `hosttools`, `sweep`, `runtime`, `roster`, `prompts`, `skills`, `skill_graph`, `langrules`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `digest`, `testkit`
 
 ## Local Contracts
 
@@ -20,7 +20,7 @@ Tests in `tests/arch_scan.rs` and `tests/architecture_doc.rs` enforce these rule
 | No `std::env` read outside `src/runtime/` | `arc_05_no_ambient_env_in_core` | Read the value in `runtime/` into `RuntimeContext` and pass it down |
 | No `set_var(` or `remove_var(` | `arc_06_env_mutation_sites_reduced` | Put the variable on the child `Command` |
 | No branch on the text of an error message | `arc_22_no_error_string_matching` | Match a typed error with `downcast_ref` |
-| Outside tests, `HarnessKind` variants are matched only under `harness/` and in `roster/validation.rs` | `arc_10_harness_match_only_in_harness` | Add a field to `Capabilities` in `harness/capabilities.rs` and read it |
+| Outside tests, `HarnessKind` variants are matched only under `harness/`, in `roster/validation.rs` and under `roster/validation/` | `arc_10_harness_match_only_in_harness` | Add a field to `Capabilities` in `harness/capabilities.rs` and read it |
 | No file that only re-exports | `arc_25_no_shim_modules` | Import an item from the module that owns it |
 | `env_remove` of the API key appears only in `runtime/` and `harness/launch.rs` | `arc_88_children_are_scrubbed_in_one_place` | Call `runtime::process::scrub_child_env` |
 | Every `FORBIDDEN_ENV` list names the same keys as the one in `harness/launch.rs` | `mut_10_every_forbidden_env_list_names_the_same_keys` | Change every list in the same change |
@@ -37,9 +37,10 @@ Decisions that hold across modules:
 - Do durable and bounded file I/O through `fsx` ([ADR 0072](../../docs/adr/0072-durable-and-bounded-file-io-goes-through-fsx.md)). A cross-process lock is a directory ([ADR 0070](../../docs/adr/0070-cross-process-locks-are-directories-published-with-their-owner.md))
 - Name a process by its pid and start time, and stop a worker only by that recorded identity ([ADR 0050](../../docs/adr/0050-a-process-is-named-by-its-pid-and-start-time.md), [ADR 0002](../../docs/adr/0002-stop-workers-only-by-recorded-pid.md))
 - Every child process gets a scrubbed environment, and none receives `ANTHROPIC_API_KEY` ([ADR 0064](../../docs/adr/0064-child-processes-get-a-scrubbed-environment.md), [ADR 0008](../../docs/adr/0008-no-child-process-receives-anthropic-api-key.md))
+- Start a child that no caller waits for with `runtime::process::spawn_unattended`. A dropped `Child` stays defunct until its parent ends ([ADR 0251](../../docs/adr/0251-a-child-that-no-caller-waits-for-is-reaped-by-a-thread.md))
 - Identifiers are typed values from `ids` ([ADR 0074](../../docs/adr/0074-identifiers-are-typed-values-with-fixed-formats.md))
 - The sweep removes state only when its owner is provably gone ([ADR 0079](../../docs/adr/0079-the-sweep-removes-state-only-when-its-owner-is-provably-gone.md))
-- Every command that starts an agent CLI, `git` over the network or a probe runs without the `FORBIDDEN_ENV` keys, also outside a launch: session discovery, the updater, a quota probe, `codex queue`. Each such place has a `mut_09_*` test
+- Every command that starts an agent CLI, `git` over the network or a probe runs without the `FORBIDDEN_ENV` keys, also outside a launch: session discovery, the updater, a quota probe, a host tool check (`hosttools.rs` `probe`), `codex queue`. Each such place has a `mut_09_*` test
 - A new field of `Teammate` needs a row in 3 tables, and their tests do not compile without it: `every_field` and the JSON round trip in `src/roster/teammate.rs`, and the owner table of `merge` in `src/routing/decision.rs`. `persona` is the only field that serde skips
 - Session records stay byte-compatible with older horch versions ([ADR 0048](../../docs/adr/0048-session-records-stay-byte-compatible-with-older-horch-versions.md))
 - A skill bundle closes only over skill links that set `class: gating` explicitly and are not `conflicts_with` (`skills/resolution.rs` `close_over_gating`, [ADR 0224](../../docs/adr/0224-skill-bundles-close-over-explicit-gating-edges.md))
@@ -59,7 +60,8 @@ Decisions that hold across modules:
 
 - Before you change a module, read its section of `docs/adr/README.md`. The records are grouped by subsystem
 - To add a teammate, a skill or a harness, follow `docs/recipes/add-teammate.md`, `add-skill.md` or `add-harness.md`
-- The roster rules that `horch teammates --check` applies are in `src/roster/validation.rs`. They include the coverage rule: a bundled skill that no built-in teammate links fails
+- The roster rules that `horch teammates --check` applies are in `src/roster/validation.rs`: `check`, `check_teammate` and the rules of 1 teammate. `src/roster/validation/` has 1 file per rule family: `context.rs` (compaction and context windows), `defaults.rs` (harness defaults), `fallback.rs` (fallbacks) and `skills.rs` (skill links, categories, coverage). The tests of a family are in `<family>/tests.rs`. The rules include the coverage rule: a bundled skill that no built-in teammate links fails
+- `src/execution/lifecycle.rs` holds the worker process: `WorkerSteps`, `run_worker` and `PaneWorker`. `src/execution/lifecycle/` has 1 file per other subject: `done.rs` (`horch done`), `startup.rs` (startup errors and the wait of `horch spawn`) and `parent_servers.rs` (the report and broker servers of the parent). `lifecycle.rs` re-exports their public items
 - `skill_graph` is pure: it reads a `SkillCatalog` and a `Roster`, and it does no I/O and no routing. It owns the `graph/logic.yaml` schema, the links built from `plan_activation` and `skill_links`, the validator (it also runs `skills::workflow::validate_workflow` on each skill that ships `references/workflow.md`), the gap report, `horch skills search` ranking and the step map and trigger list renderers. To change a graph, follow `docs/recipes/add-skill-graph.md`
 - `skill_graph::Inputs::load` is the 1 way to build graph inputs. Runtime callers pass the roster and the catalog that horch loads on the machine, so user teammates and operator skills are in the graph. Each node and gap row records its origin, `builtin` or `user`. The repository completeness test and the CI coverage gate stay on `Roster::builtin` and `SkillCatalog::bundled`
 - A new field of `Teammate`, such as `skill_links`, also needs a line in `teammates/_template.md`. The task ledger table `skill_steps` (written by `horch ledger step`) belongs to `src/taskledger/`; `horch ledger finish` never reads it ([ADR 0206](../../docs/adr/0206-step-maps-are-delivered-and-measured-before-any-finish-gate-exists.md))

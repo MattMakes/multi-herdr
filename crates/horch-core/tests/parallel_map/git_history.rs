@@ -179,6 +179,26 @@ fn each_landed_task_owns_the_changes_of_its_own_commits() {
 }
 
 #[test]
+fn a_direct_commit_on_the_run_branch_between_2_landings_belongs_to_no_task() {
+    let Some(repo) = repo() else { return };
+    let start = repo.commit_file("src/hot.rs", numbered(1, 10));
+    let first = repo.commit_file("src/hot.rs", numbered(1, 14));
+    repo.write("src/direct.rs", numbered(1, 7));
+    let direct = repo.commit_file("src/hot.rs", numbered(1, 114));
+    let second = repo.commit_file("src/hot.rs", numbered(3, 117));
+
+    let result = repo.scan(&[
+        landing("r1", "t1", Some(&start), &first, 1),
+        landing("r1", "t2", Some(&direct), &second, 2),
+    ]);
+
+    assert_eq!(changed(&result, "r1", "t1"), [row("src/hot.rs", 4, 0)]);
+    assert_eq!(changed(&result, "r1", "t2"), [row("src/hot.rs", 3, 2)]);
+    let files: Vec<&str> = result.files.keys().map(String::as_str).collect();
+    assert_eq!(files, ["src/hot.rs"]);
+}
+
+#[test]
 fn file_signals_add_up_the_runs_and_read_the_file_as_it_is_now() {
     let Some(repo) = repo() else { return };
     let landed = two_landed_runs(&repo);

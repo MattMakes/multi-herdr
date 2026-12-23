@@ -56,7 +56,5 @@ rows on the same integers, so it repairs the advisor.
   writes to a file, not by screen text. A pane squeezed to a few columns by
   a deliberately bad split shows nothing readable, and `pane read` would
   report it as a dead process.
-- `horch tile` restores the viewed tab and the pane that tab hands the
-  keyboard to. Its park phase moves the focused pane out with `--no-focus`,
-  and herdr then hands focus to a pane that stayed. Before the restore,
-  tiling put the keyboard on the orchestrator pane every time.
+- `horch balance` without `--pane` evens every worker tab. The orchestrator is
+  alone in its tab, so that tab has no column to even.

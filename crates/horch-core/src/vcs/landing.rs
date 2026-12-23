@@ -1,14 +1,15 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, Utc};
 use horch_marketplace::git::{GitOutput, GitRunner};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
 
+use crate::digest::sha256_bytes;
 use crate::fsx::{self, DirLock, PRIVATE_FILE};
 use crate::vcs::outside_root;
 
@@ -53,11 +54,10 @@ pub struct ClaimEvent {
 
 impl Claim {
     fn open(
+        top: &Path,
         role: &str,
         name: &str,
         record_id: Option<&str>,
-        path: PathBuf,
-        branch: String,
         base: String,
         base_commit: String,
     ) -> Claim {
@@ -66,8 +66,8 @@ impl Claim {
             name: name.to_owned(),
             role: role.to_owned(),
             record_id: record_id.map(str::to_owned),
-            path,
-            branch,
+            path: top.join(".worktrees").join(format!("{role}-{name}")),
+            branch: format!("wt/{role}-{name}"),
             base,
             base_commit,
             created_at: Utc::now(),
@@ -151,7 +151,6 @@ pub struct Landing {
 #[derive(Debug)]
 struct Repo {
     top: PathBuf,
-    registry_dir: PathBuf,
     key: String,
 }
 
@@ -198,14 +197,12 @@ impl Landing {
         validate_component("name", name)?;
         let repo = self.repo(dir)?;
         let base = self.attached_branch(dir, "create a worktree")?;
-        let base_commit = self.text(dir, &["rev-parse", "--verify", "HEAD"])?;
-        let branch = format!("wt/{role}-{name}");
-        let path = repo.top.join(".worktrees").join(format!("{role}-{name}"));
+        let base_commit = self.commit_of(dir, "HEAD")?;
 
         let (_guard, claims) = self.lock_and_load(&repo)?;
-        self.check_free(&repo, &claims, role, name, &path, &branch)?;
-        self.add_worktree(&repo, &path, &branch, &base)?;
-        let claim = Claim::open(role, name, record_id, path, branch, base, base_commit);
+        let claim = Claim::open(&repo.top, role, name, record_id, base, base_commit);
+        self.check_free(&repo, &claims, &claim)?;
+        self.add_worktree(&repo, &claim)?;
         self.register(&repo, claims, claim)
     }
 
@@ -220,31 +217,29 @@ impl Landing {
         Ok(claim)
     }
 
-    fn check_free(
-        &self,
-        repo: &Repo,
-        claims: &[Claim],
-        role: &str,
-        name: &str,
-        path: &Path,
-        branch: &str,
-    ) -> Result<()> {
+    fn check_free(&self, repo: &Repo, claims: &[Claim], wanted: &Claim) -> Result<()> {
+        let Claim {
+            role, name, branch, ..
+        } = wanted;
         if claims
             .iter()
-            .any(|claim| claim.role == role && claim.name == name)
+            .any(|claim| claim.role == *role && claim.name == *name)
         {
             bail!("worktree name '{name}' already exists for role '{role}'");
         }
-        if path.exists() || self.ref_exists(&repo.top, &format!("refs/heads/{branch}"))? {
+        if wanted.path.exists() || self.ref_exists(&repo.top, &format!("refs/heads/{branch}"))? {
             bail!(
                 "worktree name '{name}' already exists at {} or branch {branch} exists",
-                path.display()
+                wanted.path.display()
             );
         }
         Ok(())
     }
 
-    fn add_worktree(&self, repo: &Repo, path: &Path, branch: &str, base: &str) -> Result<()> {
+    fn add_worktree(&self, repo: &Repo, claim: &Claim) -> Result<()> {
+        let Claim {
+            path, branch, base, ..
+        } = claim;
         let path_arg = path_text(path)?;
         self.run(
             &repo.top,
@@ -328,8 +323,8 @@ impl Landing {
     }
 
     fn status_of_live(&self, claim: &Claim) -> Result<ClaimStatus> {
-        let dirty = line_count(&self.text(&claim.path, &["status", "--porcelain"])?);
-        let ahead = self.commits_ahead(&claim.path, claim)?;
+        let dirty = self.dirty_entries(&claim.path)?;
+        let ahead = self.commits_between(&claim.path, &claim.base, &claim.branch)?;
         let contained = self.is_ancestor(&claim.path, &claim.branch, &claim.base)?;
         Ok(ClaimStatus {
             ahead,
@@ -349,7 +344,7 @@ impl Landing {
         let (ahead, contained) =
             if self.ref_exists(repo, &format!("refs/heads/{}", claim.branch))? {
                 (
-                    self.commits_ahead(repo, claim)?,
+                    self.commits_between(repo, &claim.base, &claim.branch)?,
                     self.is_ancestor(repo, &claim.branch, &claim.base)?,
                 )
             } else {
@@ -363,15 +358,6 @@ impl Landing {
         })
     }
 
-    fn commits_ahead(&self, dir: &Path, claim: &Claim) -> Result<usize> {
-        Ok(self
-            .lines(
-                dir,
-                &["rev-list", &format!("{}..{}", claim.base, claim.branch)],
-            )?
-            .len())
-    }
-
     pub fn reconcile(&self, dir: &Path) -> Result<Vec<Claim>> {
         let repo = self.repo(dir)?;
         let (_guard, mut claims) = self.lock_and_load(&repo)?;
@@ -382,31 +368,28 @@ impl Landing {
     }
 
     pub fn reopen_landed_for_record(&self, record_id: &str) -> Result<()> {
-        let registry_dir = self.state_root.join("worktrees");
-        let of_record = |claim: &Claim| claim.record_id.as_deref() == Some(record_id);
-        for entry in read_dir_if_exists(&registry_dir)?.into_iter().flatten() {
-            let path = entry
-                .with_context(|| format!("reading {}", registry_dir.display()))?
-                .path();
-            if path.extension().and_then(|extension| extension.to_str()) != Some("json") {
-                continue;
-            }
-            let Some(key) = path.file_stem().and_then(|stem| stem.to_str()) else {
-                continue;
-            };
-            if !registry_claims(&path)?
-                .iter()
-                .any(|claim| of_record(claim) && has_leftover(claim))
-            {
-                continue;
-            }
-            let _guard =
-                DirLock::acquire(&registry_dir, key, self.lock_stale_after, self.lock_timeout)?;
-            let mut claims = registry_claims(&path)?;
-            if self.reopen_landed(&mut claims, of_record) {
-                let bytes = serde_json::to_vec_pretty(&claims)?;
-                fsx::write_atomic(&path, &bytes, PRIVATE_FILE)?;
-            }
+        for path in registry_files(&self.registry_dir())? {
+            self.reopen_in_registry(&path?, |claim| {
+                claim.record_id.as_deref() == Some(record_id)
+            })?;
+        }
+        Ok(())
+    }
+
+    fn reopen_in_registry(&self, path: &Path, wanted: impl Fn(&Claim) -> bool) -> Result<()> {
+        let Some(key) = path.file_stem().and_then(|stem| stem.to_str()) else {
+            return Ok(());
+        };
+        if !registry_claims(path)?
+            .iter()
+            .any(|claim| wanted(claim) && has_leftover(claim))
+        {
+            return Ok(());
+        }
+        let _guard = self.lock(key)?;
+        let mut claims = registry_claims(path)?;
+        if self.reopen_landed(&mut claims, wanted) {
+            write_registry(path, &claims)?;
         }
         Ok(())
     }
@@ -439,15 +422,8 @@ impl Landing {
         if top.canonicalize()? != dir.canonicalize()? {
             return Ok(None);
         }
-        let dirty = line_count(&self.text(dir, &["status", "--porcelain"])?);
-        let mut tips = Vec::new();
-        if self.ref_exists(dir, &format!("refs/heads/{}", claim.branch))? {
-            tips.push(self.text(dir, &["rev-parse", "--verify", &claim.branch])?);
-        }
-        let head = self.text(dir, &["rev-parse", "--verify", "HEAD"])?;
-        if !tips.contains(&head) {
-            tips.push(head);
-        }
+        let dirty = self.dirty_entries(dir)?;
+        let tips = self.leftover_tips(claim)?;
         let mut unmerged = false;
         for tip in &tips {
             unmerged |= !self.is_ancestor(dir, tip, &claim.base)?;
@@ -455,27 +431,43 @@ impl Landing {
         if dirty == 0 && !unmerged {
             return Ok(None);
         }
-        let not_base = format!("^{}", claim.base);
-        let mut count = vec!["rev-list", "--count", &not_base];
-        count.extend(tips.iter().map(String::as_str));
-        let ahead: usize = self
-            .text(dir, &count)?
-            .parse()
-            .context("reading the commit count of a reopened claim")?;
-        let mut text =
-            format!("work after landing: {ahead} commits ahead, {dirty} uncommitted files");
-        match self.current_branch(dir)? {
-            Some(branch) if branch == claim.branch => {}
-            Some(branch) => text += &format!(", worktree HEAD on branch {branch}"),
-            None => text += ", worktree HEAD detached",
+        let ahead = self.commits_outside_base(claim, &tips)?;
+        let head = match self.current_branch(dir)? {
+            Some(branch) if branch == claim.branch => String::new(),
+            Some(branch) => format!(", worktree HEAD on branch {branch}"),
+            None => ", worktree HEAD detached".to_owned(),
+        };
+        Ok(Some(format!(
+            "work after landing: {ahead} commits ahead, {dirty} uncommitted files{head}"
+        )))
+    }
+
+    fn leftover_tips(&self, claim: &Claim) -> Result<Vec<String>> {
+        let dir = &claim.path;
+        let mut tips = Vec::new();
+        if self.ref_exists(dir, &format!("refs/heads/{}", claim.branch))? {
+            tips.push(self.commit_of(dir, &claim.branch)?);
         }
-        Ok(Some(text))
+        let head = self.commit_of(dir, "HEAD")?;
+        if !tips.contains(&head) {
+            tips.push(head);
+        }
+        Ok(tips)
+    }
+
+    fn commits_outside_base(&self, claim: &Claim, tips: &[String]) -> Result<usize> {
+        let not_base = format!("^{}", claim.base);
+        let mut args = vec!["rev-list", "--count", &not_base];
+        args.extend(tips.iter().map(String::as_str));
+        self.text(&claim.path, &args)?
+            .parse()
+            .context("reading the commit count of a reopened claim")
     }
 
     pub fn claims(&self, dir: &Path) -> Result<Vec<Claim>> {
         let repo = self.repo(dir)?;
-        let _guard = self.lock(&repo)?;
-        self.load_unlocked(&repo)
+        let (_guard, claims) = self.lock_and_load(&repo)?;
+        Ok(claims)
     }
 
     pub fn open_claims_for_record(&self, dir: &Path, record_id: &str) -> Result<Vec<Claim>> {
@@ -487,17 +479,11 @@ impl Landing {
     }
 
     pub fn record_has_open_claims(&self, record_id: &str) -> Result<bool> {
-        let registry_dir = self.state_root.join("worktrees");
         let mut found = false;
-        for entry in read_dir_if_exists(&registry_dir)?.into_iter().flatten() {
-            let path = entry
-                .with_context(|| format!("reading {}", registry_dir.display()))?
-                .path();
-            if path.extension().and_then(|extension| extension.to_str()) == Some("json") {
-                found |= registry_claims(&path)?
-                    .iter()
-                    .any(|claim| claim.is_open_for_record(record_id));
-            }
+        for path in registry_files(&self.registry_dir())? {
+            found |= registry_claims(&path?)?
+                .iter()
+                .any(|claim| claim.is_open_for_record(record_id));
         }
         Ok(found)
     }
@@ -570,13 +556,11 @@ impl Landing {
     }
 
     fn changed_worktree(&self, worktree: Worktree, base: &str) -> Result<Option<Unregistered>> {
-        let dirty = line_count(&self.text(&worktree.path, &["status", "--porcelain"])?);
+        let dirty = self.dirty_entries(&worktree.path)?;
         if worktree.branch.is_none() && dirty == 0 {
             return Ok(None);
         }
-        let ahead = self
-            .lines(&worktree.path, &["rev-list", &format!("{base}..HEAD")])?
-            .len();
+        let ahead = self.commits_between(&worktree.path, base, "HEAD")?;
         Ok((ahead != 0 || dirty != 0).then_some(Unregistered {
             path: worktree.path,
             branch: worktree.branch,
@@ -592,31 +576,35 @@ impl Landing {
         check: Option<&str>,
         guard: &fsx::DirLockGuard,
     ) -> Result<(Landed, bool)> {
-        let base_checkout = self.check_landable(repo, claim)?;
-        let old_branch = self.text(&claim.path, &["rev-parse", "--verify", &claim.branch])?;
-        let base_tip = self.text(&repo.top, &["rev-parse", "--verify", &claim.base])?;
+        self.check_landable(claim)?;
+        let base_checkout = self.only_base_checkout(repo, claim)?;
+        let old_branch = self.commit_of(&claim.path, &claim.branch)?;
+        let base_tip = self.commit_of(&repo.top, &claim.base)?;
         let rebase = self.output(&claim.path, &["rebase", &claim.base])?;
         if rebase.status != 0 {
             return Err(self.abort_rebase(claim, &old_branch, &rebase));
         }
-        let new_branch = self.text(&claim.path, &["rev-parse", "--verify", &claim.branch])?;
+        let new_branch = self.commit_of(&claim.path, &claim.branch)?;
         self.run_landing_check(claim, check, guard)
             .and_then(|()| self.finish_land(repo, claim, &base_tip, &new_branch, base_checkout))
             .map_err(|error| note_rebased(error, claim, &old_branch, &new_branch))
     }
 
-    fn check_landable(&self, repo: &Repo, claim: &Claim) -> Result<Option<PathBuf>> {
+    fn check_landable(&self, claim: &Claim) -> Result<()> {
         if !claim.path.is_dir() {
             bail!("worktree {} does not exist", claim.path.display());
         }
-        let dirty = self.text(&claim.path, &["status", "--porcelain"])?;
-        if !dirty.is_empty() {
+        let dirty = self.dirty_entries(&claim.path)?;
+        if dirty != 0 {
             bail!(
-                "refused to land: worktree {} has {} modified, staged, or untracked entries",
-                claim.path.display(),
-                line_count(&dirty)
+                "refused to land: worktree {} has {dirty} modified, staged, or untracked entries",
+                claim.path.display()
             );
         }
+        Ok(())
+    }
+
+    fn only_base_checkout(&self, repo: &Repo, claim: &Claim) -> Result<Option<PathBuf>> {
         let base_checkouts = self
             .worktrees(&repo.top)?
             .into_iter()
@@ -640,7 +628,8 @@ impl Landing {
 
     fn abort_rebase(&self, claim: &Claim, old_branch: &str, rebase: &GitOutput) -> anyhow::Error {
         let conflicts = self
-            .text_allow_failure(&claim.path, &["diff", "--name-only", "--diff-filter=U"])
+            .output(&claim.path, &["diff", "--name-only", "--diff-filter=U"])
+            .map(|diff| diff.stdout_text())
             .unwrap_or_default();
         match self.restore_after_rebase(claim, old_branch) {
             Err(error) => error,
@@ -660,7 +649,7 @@ impl Landing {
                 stderr(&abort)
             );
         }
-        let restored = self.text(&claim.path, &["rev-parse", "--verify", &claim.branch])?;
+        let restored = self.commit_of(&claim.path, &claim.branch)?;
         if restored != old_branch {
             bail!("git rebase --abort did not restore branch {}", claim.branch);
         }
@@ -692,12 +681,7 @@ impl Landing {
         new_branch: &str,
         base_checkout: Option<PathBuf>,
     ) -> Result<(Landed, bool)> {
-        let commits = self
-            .lines(
-                &claim.path,
-                &["rev-list", &format!("{base_tip}..{new_branch}")],
-            )?
-            .len();
+        let commits = self.commits_between(&claim.path, base_tip, new_branch)?;
         self.fast_forward(repo, claim, base_checkout.as_deref())?;
         let landed = Landed {
             branch: claim.branch.clone(),
@@ -734,27 +718,28 @@ impl Landing {
         guard: &fsx::DirLockGuard,
     ) -> Result<std::process::ExitStatus> {
         std::thread::scope(|scope| {
-            let (stop, stopped) = std::sync::mpsc::channel();
-            let heartbeat = scope.spawn(move || -> fsx::Result<()> {
-                loop {
-                    match stopped.recv_timeout(self.lock_heartbeat) {
-                        Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                            return Ok(())
-                        }
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => guard.refresh()?,
-                    }
-                }
-            });
+            let (stop, stopped) = mpsc::channel();
+            let heartbeat = scope.spawn(move || self.refresh_until_stopped(guard, &stopped));
             let status = self.run_check(dir, command);
             let _ = stop.send(());
             let refreshed = heartbeat
                 .join()
                 .expect("lock heartbeat thread does not panic");
-            status.and_then(|status| {
-                refreshed.map_err(anyhow::Error::from)?;
-                Ok(status)
-            })
+            let status = status?;
+            refreshed?;
+            Ok(status)
         })
+    }
+
+    fn refresh_until_stopped(
+        &self,
+        guard: &fsx::DirLockGuard,
+        stopped: &mpsc::Receiver<()>,
+    ) -> fsx::Result<()> {
+        while stopped.recv_timeout(self.lock_heartbeat) == Err(RecvTimeoutError::Timeout) {
+            guard.refresh()?;
+        }
+        Ok(())
     }
 
     fn repo(&self, dir: &Path) -> Result<Repo> {
@@ -764,37 +749,35 @@ impl Landing {
             .next()
             .map(|worktree| worktree.path)
             .ok_or_else(|| anyhow!("git worktree list returned no main worktree"))?;
-        let common_text = self.text(&top, &["rev-parse", "--git-common-dir"])?;
-        let common = PathBuf::from(common_text);
-        let common = if common.is_absolute() {
-            common
-        } else {
-            top.join(common)
-        };
+        let common = top.join(self.text(&top, &["rev-parse", "--git-common-dir"])?);
         let common = common
             .canonicalize()
             .with_context(|| format!("canonicalizing git common dir {}", common.display()))?;
-        let digest = Sha256::digest(common.as_os_str().to_string_lossy().as_bytes());
-        let key = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-        Ok(Repo {
-            top,
-            registry_dir: self.state_root.join("worktrees"),
-            key,
-        })
+        let key = sha256_bytes(common.to_string_lossy().as_bytes()).hex();
+        Ok(Repo { top, key })
     }
 
-    fn lock(&self, repo: &Repo) -> Result<fsx::DirLockGuard> {
+    fn lock_and_load(&self, repo: &Repo) -> Result<(fsx::DirLockGuard, Vec<Claim>)> {
+        let guard = self.lock(&repo.key)?;
+        Ok((guard, self.load_unlocked(repo)?))
+    }
+
+    fn lock(&self, key: &str) -> Result<fsx::DirLockGuard> {
         DirLock::acquire(
-            &repo.registry_dir,
-            &repo.key,
+            &self.registry_dir(),
+            key,
             self.lock_stale_after,
             self.lock_timeout,
         )
         .map_err(Into::into)
     }
 
+    fn registry_dir(&self) -> PathBuf {
+        self.state_root.join("worktrees")
+    }
+
     fn registry_path(&self, repo: &Repo) -> PathBuf {
-        repo.registry_dir.join(format!("{}.json", repo.key))
+        self.registry_dir().join(format!("{}.json", repo.key))
     }
 
     fn load_unlocked(&self, repo: &Repo) -> Result<Vec<Claim>> {
@@ -808,10 +791,10 @@ impl Landing {
     }
 
     fn write_unlocked(&self, repo: &Repo, claims: &[Claim]) -> Result<()> {
-        std::fs::create_dir_all(&repo.registry_dir)
-            .with_context(|| format!("creating {}", repo.registry_dir.display()))?;
-        let bytes = serde_json::to_vec_pretty(claims)?;
-        fsx::write_atomic(&self.registry_path(repo), &bytes, PRIVATE_FILE).map_err(Into::into)
+        let registry_dir = self.registry_dir();
+        std::fs::create_dir_all(&registry_dir)
+            .with_context(|| format!("creating {}", registry_dir.display()))?;
+        write_registry(&self.registry_path(repo), claims)
     }
 
     fn run(&self, dir: &Path, args: &[&str]) -> Result<GitOutput> {
@@ -826,27 +809,23 @@ impl Landing {
         Ok(self.run(dir, args)?.stdout_text())
     }
 
-    fn text_allow_failure(&self, dir: &Path, args: &[&str]) -> Result<String> {
-        Ok(self.output(dir, args)?.stdout_text())
+    fn commit_of(&self, dir: &Path, revision: &str) -> Result<String> {
+        self.text(dir, &["rev-parse", "--verify", revision])
     }
 
-    fn lines(&self, dir: &Path, args: &[&str]) -> Result<Vec<String>> {
-        Ok(self
-            .text(dir, args)?
-            .lines()
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned)
-            .collect())
+    fn commits_between(&self, dir: &Path, from: &str, to: &str) -> Result<usize> {
+        let commits = self.text(dir, &["rev-list", &format!("{from}..{to}")])?;
+        Ok(line_count(&commits))
+    }
+
+    fn dirty_entries(&self, dir: &Path) -> Result<usize> {
+        let status = self.text(dir, &["status", "--porcelain"])?;
+        Ok(line_count(&status))
     }
 
     fn attached_branch(&self, dir: &Path, doing: &str) -> Result<String> {
         self.current_branch(dir)?
             .ok_or_else(|| anyhow!("cannot {doing} from a detached HEAD"))
-    }
-
-    fn lock_and_load(&self, repo: &Repo) -> Result<(fsx::DirLockGuard, Vec<Claim>)> {
-        let guard = self.lock(repo)?;
-        Ok((guard, self.load_unlocked(repo)?))
     }
 
     fn current_branch(&self, dir: &Path) -> Result<Option<String>> {
@@ -878,34 +857,7 @@ impl Landing {
 
     fn worktrees(&self, repo: &Path) -> Result<Vec<Worktree>> {
         let text = self.text(repo, &["worktree", "list", "--porcelain"])?;
-        let mut result = Vec::new();
-        for block in text.split("\n\n") {
-            let mut path = None;
-            let mut branch = None;
-            let mut prunable = None;
-            for line in block.lines() {
-                if let Some(value) = line.strip_prefix("worktree ") {
-                    path = Some(PathBuf::from(value));
-                } else if let Some(value) = line.strip_prefix("branch ") {
-                    branch = Some(
-                        value
-                            .strip_prefix("refs/heads/")
-                            .unwrap_or(value)
-                            .to_owned(),
-                    );
-                } else if let Some(value) = line.strip_prefix("prunable") {
-                    prunable = Some(value.trim().to_owned());
-                }
-            }
-            if let Some(path) = path {
-                result.push(Worktree {
-                    path,
-                    branch,
-                    prunable,
-                });
-            }
-        }
-        Ok(result)
+        Ok(text.split("\n\n").filter_map(parse_worktree).collect())
     }
 
     fn run_check(&self, dir: &Path, command: &str) -> Result<std::process::ExitStatus> {
@@ -922,6 +874,19 @@ impl Landing {
             .status()
             .with_context(|| format!("running check: {command}"))
     }
+}
+
+fn parse_worktree(block: &str) -> Option<Worktree> {
+    let last_value = |key: &str| block.lines().rev().find_map(|line| line.strip_prefix(key));
+    let short_name = |branch: &str| {
+        let name = branch.strip_prefix("refs/heads/").unwrap_or(branch);
+        name.to_owned()
+    };
+    Some(Worktree {
+        path: PathBuf::from(last_value("worktree ")?),
+        branch: last_value("branch ").map(short_name),
+        prunable: last_value("prunable").map(|reason| reason.trim().to_owned()),
+    })
 }
 
 fn select_open(claims: &[Claim], role: &str, name: Option<&str>) -> Result<usize> {
@@ -1007,6 +972,16 @@ fn is_private_worktree(root: &Path, path: &Path) -> bool {
         .is_some_and(|part| part.as_os_str().to_string_lossy().starts_with('_'))
 }
 
+fn registry_files(dir: &Path) -> Result<impl Iterator<Item = Result<PathBuf>> + '_> {
+    let entries = read_dir_if_exists(dir)?.into_iter().flatten();
+    let paths = entries.map(move |entry| {
+        let entry = entry.with_context(|| format!("reading {}", dir.display()))?;
+        Ok(entry.path())
+    });
+    let is_registry = |path: &PathBuf| path.extension().is_some_and(|kind| kind == "json");
+    Ok(paths.filter(move |path| path.as_ref().map_or(true, is_registry)))
+}
+
 fn read_dir_if_exists(dir: &Path) -> Result<Option<std::fs::ReadDir>> {
     match std::fs::read_dir(dir) {
         Ok(entries) => Ok(Some(entries)),
@@ -1020,6 +995,11 @@ fn registry_claims(path: &Path) -> Result<Vec<Claim>> {
         .with_context(|| format!("reading claim registry {}", path.display()))?;
     serde_json::from_slice(&bytes)
         .with_context(|| format!("reading claim registry {}", path.display()))
+}
+
+fn write_registry(path: &Path, claims: &[Claim]) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(claims)?;
+    fsx::write_atomic(path, &bytes, PRIVATE_FILE).map_err(Into::into)
 }
 
 fn validate_component(label: &str, value: &str) -> Result<()> {
@@ -1144,6 +1124,7 @@ mod tests {
         let output = Command::new("git")
             .arg("-C")
             .arg(dir)
+            .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
             .args(args)
             .env("GIT_CONFIG_GLOBAL", config)
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -1253,6 +1234,25 @@ mod tests {
             fixture.landing.claims(&fixture.repo).unwrap()[0].state,
             ClaimState::Landed
         );
+    }
+
+    #[test]
+    fn land_keeps_the_entry_of_a_worktree_that_another_command_is_adding() {
+        let fixture = Fixture::new();
+        let claim = fixture.create("worker", None, "one");
+        fixture.commit_file(&claim.path, "worker.txt", "work\n", "worker");
+        fixture.commit_file(&fixture.repo, "base.txt", "base\n", "base");
+        fixture.git(
+            &fixture.repo,
+            &["config", "maintenance.autoDetach", "false"],
+        );
+        let half_added = fixture.repo.join(".git/worktrees/half-added");
+        fs::create_dir(&half_added).unwrap();
+        fixture
+            .landing
+            .land(&claim.path, "worker", Some("one"), None)
+            .unwrap();
+        assert!(half_added.is_dir());
     }
 
     #[test]
@@ -2073,5 +2073,168 @@ mod tests {
 
         assert!(fixture.landing.record_has_open_claims("record-1").unwrap());
         assert!(!fixture.landing.record_has_open_claims("record-2").unwrap());
+    }
+
+    #[test]
+    fn registry_file_is_named_after_the_digest_of_the_git_common_dir() {
+        let fixture = Fixture::new();
+        let claim = fixture.create("worker", None, "one");
+        let common = fixture.repo.canonicalize().unwrap().join(".git");
+        let digest = <sha2::Sha256 as sha2::Digest>::digest(common.to_str().unwrap());
+        let registry = fixture.state.join(format!("worktrees/{digest:x}.json"));
+        assert!(registry.is_file(), "{}", registry.display());
+        assert_eq!(fixture.landing.claims(&claim.path).unwrap(), vec![claim]);
+    }
+
+    #[test]
+    fn create_names_the_role_when_its_name_is_taken() {
+        let fixture = Fixture::new();
+        fixture.create("worker", None, "one");
+        let error = fixture
+            .landing
+            .create(&fixture.repo, "worker", None, "one")
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "worktree name 'one' already exists for role 'worker'"
+        );
+    }
+
+    #[test]
+    fn create_names_the_retry_command_when_git_fails() {
+        let fixture = Fixture::new();
+        fs::write(fixture.repo.join(".worktrees"), "a file\n").unwrap();
+        let error = fixture
+            .landing
+            .create(&fixture.repo, "worker", None, "one")
+            .unwrap_err();
+        let top = fixture.repo.canonicalize().unwrap();
+        let top = top.display();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "creating worktree {top}/.worktrees/worker-one. Git kept the base main unchanged; retry with: git -C {top} worktree add -b wt/worker-one {top}/.worktrees/worker-one main"
+            )
+        );
+        assert!(fixture.landing.claims(&fixture.repo).unwrap().is_empty());
+    }
+
+    #[test]
+    fn land_names_the_conflicting_files_of_a_failed_rebase() {
+        let fixture = Fixture::new();
+        let claim = fixture.create("worker", None, "one");
+        fixture.commit_file(&claim.path, "common.txt", "worker\n", "worker");
+        fixture.commit_file(&fixture.repo, "common.txt", "base\n", "base");
+        let error = fixture
+            .landing
+            .land(&claim.path, "worker", Some("one"), None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with(
+                "git rebase main failed: conflicting files: common.txt\nKept branch wt/worker-one"
+            ),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn reopened_claim_counts_the_commits_of_its_branch_and_of_head() {
+        let fixture = Fixture::new();
+        let claim = land_leftover(&fixture, None, "leftover");
+        fixture.commit_file(&claim.path, "more.txt", "more\n", "more work");
+        fixture.git(&claim.path, &["switch", "-c", "other", "main"]);
+        fixture.commit_file(&claim.path, "other.txt", "other\n", "other");
+
+        let reopened = reconciled(&fixture, &claim);
+        assert_eq!(
+            last_event(&reopened).1,
+            "work after landing: 2 commits ahead, 0 uncommitted files, worktree HEAD on branch other"
+        );
+    }
+
+    #[test]
+    fn landed_claim_stays_landed_when_its_folder_is_no_worktree() {
+        let fixture = Fixture::new();
+        let claim = land_leftover(&fixture, None, "leftover");
+        fs::remove_file(claim.path.join(".git")).unwrap();
+        fs::write(claim.path.join("draft.txt"), "draft\n").unwrap();
+
+        let landed = reconciled(&fixture, &claim);
+        assert_eq!(landed.state, ClaimState::Landed);
+        assert!(landed.events.is_empty());
+    }
+
+    #[test]
+    fn landed_claim_reopens_with_the_git_error_when_its_base_is_gone() {
+        let fixture = Fixture::new();
+        let claim = land_leftover(&fixture, None, "leftover");
+        fixture.git(&fixture.repo, &["switch", "-c", "parking"]);
+        fixture.git(&fixture.repo, &["branch", "-D", "main"]);
+
+        let reopened = reconciled(&fixture, &claim);
+        assert_eq!(reopened.state, ClaimState::Open);
+        let (_, text) = last_event(&reopened);
+        assert!(
+            text.starts_with("reopen check failed: git merge-base --is-ancestor failed: "),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn unregistered_lists_a_detached_worktree_only_when_it_is_dirty() {
+        let fixture = Fixture::new();
+        let detached = |name: &str| {
+            let path = fixture.repo.join(".worktrees").join(name);
+            let text = path.to_str().unwrap();
+            fixture.git(
+                &fixture.repo,
+                &["worktree", "add", "--detach", text, "main"],
+            );
+            fixture.commit_file(&path, "loose.txt", "loose\n", "loose");
+            path.canonicalize().unwrap()
+        };
+        detached("clean");
+        let dirty = detached("dirty");
+        fs::write(dirty.join("draft.txt"), "draft\n").unwrap();
+
+        let found = fixture.landing.unregistered(&fixture.repo).unwrap();
+        assert_eq!(
+            found.entries,
+            vec![Unregistered {
+                path: dirty,
+                branch: None,
+                ahead: 1,
+                dirty: 1
+            }]
+        );
+    }
+
+    #[test]
+    fn reopening_a_record_leaves_the_claims_of_other_records() {
+        let fixture = Fixture::new();
+        fixture
+            .landing
+            .reopen_landed_for_record("record-1")
+            .expect("no registry folder is no error");
+        let other = land_leftover(&fixture, Some("record-2"), "leftover");
+        fs::write(other.path.join("draft.txt"), "draft\n").unwrap();
+        let registries = fixture.state.join("worktrees");
+        fs::write(registries.join("notes.txt"), b"not json").unwrap();
+
+        fixture
+            .landing
+            .reopen_landed_for_record("record-1")
+            .unwrap();
+        assert_eq!(
+            fixture.landing.claims(&fixture.repo).unwrap()[0].state,
+            ClaimState::Landed
+        );
+
+        fs::write(registries.join("broken.json"), b"not json").unwrap();
+        assert!(fixture
+            .landing
+            .reopen_landed_for_record("record-1")
+            .is_err());
     }
 }

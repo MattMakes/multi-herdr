@@ -72,25 +72,19 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
    `teammates/`. Check: `cargo build --workspace --bins` and then
    `./target/debug/horch teammates --check` exits 0, and
    `./target/debug/horch teammates --matrix` shows a row for `<name>`.
-5. Tell the tests about it. All 3 are needed or the gate fails. Do not
-   create oracle files for it: the oracle tests cover only the 33 A0
-   teammates that have oracle files, and
+5. Run the roster tests. They read the teammate files, so a new teammate
+   needs no test edit, with 1 exception: add a teammate with no `phase` to
+   the set in `builtin_phase_defaults_are_portable_and_disabling_conflicts`
+   (`crates/horch-core/src/roster/validation.rs`). The `allowed_tools` of an
+   `agent: claude` teammate whose `base` is `fleet-worker` or `report-worker`
+   must equal those of `sonnet`. With `horch_access: report`, leave out the
+   `Bash(horch ...)` entries. Do not create oracle files for it: the oracle
+   tests cover only the 33 A0 teammates that have oracle files, and
    `arc_01_baseline_oracles_present` counts exactly 33 launch oracles.
-   - In `crates/horch-core/src/roster/validation.rs`, test
-     `builtin_phase_defaults_are_portable_and_disabling_conflicts`: add
-     `<name>` to the arm of its phase, unless its phase is `implementation`
-     (the default arm). A teammate with no `phase` goes in the `None` arm.
-   - In the same file, test
-     `roster_check_demands_the_subagent_deny_on_every_claude_fleet_pane`:
-     raise the count by 1 for a spawnable `agent: claude` teammate.
-   - In `crates/horch-e2e/tests/fleet18_brief_worktree.rs`, test
-     `g58_claude_workers_share_read_only_preapprovals`: raise the count by 1
-     for an `agent: claude` teammate whose `base` is `fleet-worker` or
-     `report-worker`. Its `allowed_tools` must equal those of `sonnet`.
    Check: `cargo test -p horch-core --test baseline_oracles`,
    `cargo test -p horch-core --test all skills_catalog::`,
    `cargo test -p horch-core roster::`,
-   `cargo test -p horch-e2e --test all fleet18_brief_worktree::`.
+   `cargo test -p horch-core --test all fleet_contracts::`.
 6. Add the teammate to the team tables in `teammates/README.md` and, for a
    commonly used role, to the teammate table in `README.md`. If the
    orchestrator needs to know when to use it beyond the `brief_description`,
@@ -103,8 +97,7 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
 | file | change | required or optional |
 |---|---|---|
 | `teammates/<name>.md` | the teammate | required |
-| `crates/horch-core/src/roster/validation.rs` | phase-defaults arm; Claude fleet-pane count | required when not implementation phase; required for a spawnable Claude teammate |
-| `crates/horch-e2e/tests/fleet18_brief_worktree.rs` | Claude worker count in `g58_claude_workers_share_read_only_preapprovals` | required for a Claude `fleet-worker` or `report-worker` teammate |
+| `crates/horch-core/src/roster/validation.rs` | the set of teammates with no phase | required only for a teammate with no `phase` |
 | `teammates/README.md` | team table | required |
 | `README.md` | teammate table | optional |
 | `skills/orchestrate/SKILL.md` | when to pick it | optional |
@@ -210,8 +203,7 @@ harness with no skill exposure needs `body_source` on every entry.
 ## Worked example
 
 `git show --stat 841f434` (D07) added 6 design personas: 6 teammate files,
-`SKIP_NEW_TEAMMATES` in 2 test files, the phase arms in
-`roster/validation.rs`, the README team table and section 9 of
-`skills/orchestrate/SKILL.md`. It also attached skills to 2 existing
-teammates (`designer`, `frontend-developer`), which re-blessed their oracles
-on purpose.
+the README team table and section 9 of `skills/orchestrate/SKILL.md`. It also
+attached skills to 2 existing teammates (`designer`, `frontend-developer`),
+which re-blessed their oracles on purpose. Its edits to `SKIP_NEW_TEAMMATES`
+and to the phase arms in `roster/validation.rs` are no longer needed.

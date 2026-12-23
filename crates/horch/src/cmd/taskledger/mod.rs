@@ -31,7 +31,7 @@ use group_cmd::{run_group, run_task_own, GroupCommand, TaskOwnCommand};
 use map_cmd::{add_map, add_map_dry_run};
 use queue_cmd::{
     add, cancel_cmd, fallback_cmd, hold_cmd, plan_workers_cmd, refresh_cmd, requeue_cmd,
-    set_check_cmd, task_cmd, unblock_cmd, waive_cmd, AddArgs, CheckChange,
+    set_check_cmd, task_cmd, unblock_cmd, waive_cmd, AddArgs, CheckChange, RequeueWhy,
 };
 use read_cmd::{
     dismiss_cmd, events_cmd, import_cmd, reopen_cmd, show, status_cmd, unfinished_cmd, ReopenTicket,
@@ -154,10 +154,18 @@ pub enum LedgerCommand {
     },
     /// Queue a held or cancelled task again (orchestrator). It keeps its
     /// attempt history and gets the run's attempt limit anew: attempt_floor
-    /// is set to its attempt count. It also releases an operator hold.
+    /// is set to its attempt count. It also releases an operator hold. A task
+    /// held for failed attempts needs a change first: another ticket text
+    /// (horch ledger refresh), another persona (horch ledger fallback), or
+    /// --same.
     Requeue {
         task: String,
-        reason: String,
+        #[arg(required_unless_present = "same")]
+        reason: Option<String>,
+        /// Repeat the task with no change, and say why, for example after a
+        /// restart of the host. It replaces REASON.
+        #[arg(long, value_name = "WHY", conflicts_with = "reason")]
+        same: Option<String>,
         #[command(flatten)]
         run: RunArg,
     },
@@ -444,6 +452,12 @@ pub struct RunArg {
     pub run: Option<String>,
 }
 
+impl RunArg {
+    pub fn named(&self, ctx: &RuntimeContext) -> Option<String> {
+        self.run.clone().or_else(|| ctx.settings.run_id.clone())
+    }
+}
+
 pub fn project_root(ctx: &RuntimeContext) -> Result<PathBuf> {
     let dir = ctx.paths.project()?;
     let git = Git::new(&ctx.bins.harness.git);
@@ -453,7 +467,7 @@ pub fn project_root(ctx: &RuntimeContext) -> Result<PathBuf> {
 }
 
 pub fn resolve_run(ctx: &RuntimeContext, store: &Store, arg: &RunArg) -> Result<Run> {
-    let explicit = named_run(arg);
+    let explicit = arg.named(ctx);
     if explicit.is_none() {
         if let Some(run) = worker_run(ctx, store)? {
             return Ok(run);
@@ -470,12 +484,6 @@ pub fn resolve_run(ctx: &RuntimeContext, store: &Store, arg: &RunArg) -> Result<
         eprintln!("horch: {note}");
     }
     Ok(run)
-}
-
-fn named_run(arg: &RunArg) -> Option<String> {
-    arg.run
-        .clone()
-        .or_else(|| std::env::var("HORCH_RUN_ID").ok().filter(|v| !v.is_empty()))
 }
 
 fn worker_run(ctx: &RuntimeContext, store: &Store) -> Result<Option<Run>> {
@@ -726,8 +734,18 @@ fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -
     if let LedgerCommand::Unblock { task, from, run } = command {
         return unblock_cmd(ctx, &mut store, &task, &from, &run);
     }
-    if let LedgerCommand::Requeue { task, reason, run } = command {
-        return requeue_cmd(ctx, &mut store, &task, &reason, &run);
+    if let LedgerCommand::Requeue {
+        task,
+        reason,
+        same,
+        run,
+    } = command
+    {
+        let why = match same {
+            Some(why) => RequeueWhy::Same(why),
+            None => RequeueWhy::Reason(reason.unwrap_or_default()),
+        };
+        return requeue_cmd(ctx, &mut store, &task, &why, &run);
     }
     if let LedgerCommand::SetCheck {
         task,
@@ -937,11 +955,9 @@ pub(super) fn exit_of(complete: bool) -> ExitCode {
     }
 }
 
-pub fn stop_grace() -> std::time::Duration {
-    std::env::var("HORCH_STOP_GRACE_MS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .map(std::time::Duration::from_millis)
+pub fn stop_grace(ctx: &RuntimeContext) -> std::time::Duration {
+    ctx.settings
+        .stop_grace
         .unwrap_or(std::time::Duration::from_secs(10))
 }
 
@@ -958,13 +974,15 @@ impl stop::Panes for HerdrPanes {
         horch_core::workspace::PaneHost::of(&self.0).pane_exists(pane)
     }
     fn close(&self, pane: &str) -> Result<()> {
-        horch_core::workspace::PaneHost::of(&self.0).pane_close(pane)
+        let host = horch_core::workspace::PaneHost::of(&self.0);
+        horch_core::workspace::arrange::close_worker_pane(&self.0, &host, pane)
     }
     fn exists_on(&self, backend: horch_core::runtime::Backend, pane: &str) -> bool {
         horch_core::workspace::PaneHost::for_backend(&self.0, backend).pane_exists(pane)
     }
     fn close_on(&self, backend: horch_core::runtime::Backend, pane: &str) -> Result<()> {
-        horch_core::workspace::PaneHost::for_backend(&self.0, backend).pane_close(pane)
+        let host = horch_core::workspace::PaneHost::for_backend(&self.0, backend);
+        horch_core::workspace::arrange::close_worker_pane(&self.0, &host, pane)
     }
 }
 

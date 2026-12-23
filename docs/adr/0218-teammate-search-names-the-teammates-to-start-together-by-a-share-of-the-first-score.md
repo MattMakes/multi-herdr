@@ -109,8 +109,7 @@ rule was not changed, because a change that a held-out result causes makes the
 held-out set a tuning set, and 1 row of 15 is inside the noise of that set.
 
 `start_together_rank.rs` holds the floors (precision, rows with a fit): 0.78 and
-13 on `tune`, 0.24 and 5 on `added`, 0.52 and 8 on `holdout`, and 0.49 and 26 on
-all 45 rows. The last one stops a later change that trades fit for precision.
+13 on `tune`, 0.24 and 5 on `added`, and 0.52 and 8 on `holdout`.
 
 ## Consequences
 

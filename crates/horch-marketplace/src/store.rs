@@ -31,10 +31,6 @@ impl Store {
         self.contentions.load(Ordering::SeqCst)
     }
 
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
     pub fn staging_dir(&self) -> PathBuf {
         self.root.join("staging")
     }

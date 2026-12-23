@@ -205,11 +205,6 @@ test('openRun switches to the Runs view with the run, the mode and the dive', ()
   assert.equal(state.encode(opened), '?view=runs&filter=pool%3Aclaude&run=run-board&mode=checkin&dive=task%3AT-3');
 });
 
-test('runHref builds the address of a run', () => {
-  assert.equal(state.runHref({ run: 'run-board', mode: 'checkin', dive: ['task:T-3'] }), '?view=runs&run=run-board&mode=checkin&dive=task%3AT-3');
-  assert.equal(state.runHref({ run: 'run-board', mode: 'checkin' }), '?view=runs&run=run-board&mode=checkin');
-});
-
 const memoryStorage = (entries = {}) => ({
   entries,
   getItem: key => entries[key] ?? null,
@@ -903,11 +898,9 @@ test('run picker text from the server is escaped', async () => {
 });
 
 test('the run board formats durations as seconds, minutes and hours', async () => {
-  const { fmtSeconds, fmtHours, fmtWorkerHours } = await import('../ui/views/runs/format.js');
+  const { fmtSeconds } = await import('../ui/views/runs/format.js');
   assert.deepEqual([fmtSeconds(42), fmtSeconds(27 * MINUTE / 1000), fmtSeconds(7800), fmtSeconds(7200), fmtSeconds(Number.NaN)], ['42 s', '27 m', '2 h 10', '2 h', '—']);
   assert.deepEqual([fmtSeconds(59.9), fmtSeconds(119), fmtSeconds(3659)], ['59 s', '1 m', '1 h'], 'floors like the server formatter');
-  assert.equal(fmtHours(9 * 3600), '9.0 h');
-  assert.equal(fmtWorkerHours(5400), '1.5 worker-h');
 });
 
 const bold = value => `<b>${value}</b>`;
@@ -926,10 +919,9 @@ test('a Jump button appears only for a reachable pane of a live agent', async ()
   assert.match(jumpButton('r3', agents), /No live pane/);
 });
 
-test('a deep dive link pushes its entry and its address carries the whole stack', async () => {
-  const { diveButton, diveHref } = await import('../ui/views/runs/format.js');
+test('a deep dive link carries its escaped entry', async () => {
+  const { diveButton } = await import('../ui/views/runs/format.js');
   assert.equal(diveButton('file:<a>.md', '<a>.md'), '<button class="rb-link" data-action="run-dive" data-dive="file:&lt;a&gt;.md">&lt;a&gt;.md</button>');
-  assert.equal(diveHref('run-board', 'plan', ['chain:0', 'task:T-9']), '?view=runs&run=run-board&mode=plan&dive=chain%3A0&dive=task%3AT-9');
 });
 
 test('the Copy button carries the exact command and names it for a screen reader', async () => {

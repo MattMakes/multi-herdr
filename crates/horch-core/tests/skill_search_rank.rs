@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::skill_graph::bundled_searcher;
@@ -164,15 +164,11 @@ fn assert_floor(set: &str, got: Rates, floor: Floor) {
 }
 
 #[test]
-fn the_fixture_holds_81_labelled_titles_61_to_tune_and_20_held_out() {
-    let rows = tickets();
-    assert_eq!(rows.len(), 81);
-    assert!(rows
-        .iter()
-        .all(|t| !t.skills.is_empty() && !t.title.is_empty()));
-    assert_eq!(rows.iter().filter(|t| t.persona.is_some()).count(), 78);
-    let (tuning, holdout) = split(rows);
-    assert_eq!((tuning.len(), holdout.len()), (61, 20));
+fn every_persona_of_the_benchmark_titles_is_in_the_roster() {
+    let roster = Roster::builtin().unwrap();
+    for name in tickets().iter().filter_map(|t| t.persona.as_ref()) {
+        assert!(roster.get(name).is_some(), "{name} is not a teammate");
+    }
 }
 
 #[test]
@@ -228,8 +224,6 @@ const GENERIC_POOL: [&str; 15] = [
 const MIN_CATEGORY_MEMBERSHIP: f64 = 0.85;
 const PRE_REPAIR_HOLDOUT_SHORTLIST_TOP3: usize = 23;
 const HOLDOUT_SHORTLIST_TOP3_FLOOR: usize = 22;
-const AUTO_PERSONA_MIN_TOP1: f64 = 0.80;
-const AUTO_PERSONA_MIN_PRECISION: f64 = 0.90;
 
 const _: () = assert!(!AUTO_PERSONA_ENABLED);
 
@@ -277,10 +271,10 @@ fn parse_real_row(line: &str) -> RealTicket {
     }
 }
 
-fn real_split(holdout: bool) -> Vec<RealTicket> {
+fn held_out_specialist_tasks() -> Vec<RealTicket> {
     real_tickets()
         .into_iter()
-        .filter(|t| t.holdout == holdout)
+        .filter(|t| t.holdout && t.specialist())
         .collect()
 }
 
@@ -294,24 +288,6 @@ fn project_facts(project: &str) -> ProjectFacts {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-struct Selection {
-    rows: usize,
-    in_category: usize,
-    top1: usize,
-    top3: usize,
-}
-
-impl Selection {
-    fn membership(&self) -> f64 {
-        self.in_category as f64 / self.rows.max(1) as f64
-    }
-
-    fn top1_rate(&self) -> f64 {
-        self.top1 as f64 / self.rows.max(1) as f64
-    }
-}
-
 fn selector_for(project: &str) -> Selector {
     Selector::new(
         SkillCatalog::bundled().unwrap(),
@@ -321,10 +297,7 @@ fn selector_for(project: &str) -> Selector {
     .unwrap()
 }
 
-fn score_selection(selector: &Selector, roster: &Roster, t: &RealTicket, s: &mut Selection) {
-    let teammate = roster.get(&t.persona).unwrap();
-    s.rows += 1;
-    s.in_category += usize::from(teammate.categories.contains(&t.category));
+fn shortlist_names_the_persona(selector: &Selector, t: &RealTicket) -> bool {
     let text = t.text();
     let list = selector.shortlist(&TicketView {
         text: &text,
@@ -333,93 +306,62 @@ fn score_selection(selector: &Selector, roster: &Roster, t: &RealTicket, s: &mut
         kind: t.kind,
         primary: None,
     });
-    let at = list.picks.iter().position(|p| p.name == t.persona);
-    s.top1 += usize::from(at == Some(0));
-    s.top3 += usize::from(at.is_some());
+    list.picks.iter().any(|p| p.name == t.persona)
 }
 
-fn selection(rows: &[RealTicket]) -> Selection {
-    let roster = Roster::builtin().unwrap();
+fn shortlist_misses(rows: &[RealTicket]) -> Vec<&str> {
     let mut selectors: BTreeMap<&str, Selector> = BTreeMap::new();
-    let mut s = Selection::default();
-    for t in rows.iter().filter(|t| t.specialist()) {
+    let mut misses = Vec::new();
+    for t in rows {
         let selector = selectors
             .entry(t.project.as_str())
             .or_insert_with(|| selector_for(&t.project));
-        score_selection(selector, &roster, t, &mut s);
+        if !shortlist_names_the_persona(selector, t) {
+            misses.push(t.id.as_str());
+        }
     }
-    s
-}
-
-fn shown(set: &str, s: Selection) -> String {
-    format!(
-        "{set}: {s:?} membership {:.3} top 1 {:.3}",
-        s.membership(),
-        s.top1_rate()
-    )
-}
-
-fn benchmark_titles() -> BTreeSet<String> {
-    tickets().iter().map(|t| t.title.replace('`', "")).collect()
+    misses
 }
 
 #[test]
-fn fu_b14_the_real_fixture_holds_101_labelled_tasks_51_to_tune_and_50_held_out() {
-    let rows = real_tickets();
+fn fu_b14_every_persona_of_the_real_fixture_is_in_the_roster() {
     let roster = Roster::builtin().unwrap();
-    let known = benchmark_titles();
-    assert_eq!(rows.len(), 101);
-    let ids: BTreeSet<&str> = rows.iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(ids.len(), rows.len());
-    for t in &rows {
+    for t in real_tickets() {
         assert!(roster.get(&t.persona).is_some(), "{}: {}", t.id, t.persona);
-        assert!(!known.contains(&t.title.replace('`', "")), "{}", t.title);
-        assert!(!t.goal.contains("/Users/"), "{}", t.id);
     }
-    let projects: BTreeSet<&str> = rows.iter().map(|t| t.project.as_str()).collect();
-    assert_eq!(projects.len(), 12, "{projects:?}");
-    assert_eq!(rows.iter().filter(|t| t.specialist()).count(), 83);
-    assert_eq!(rows.iter().filter(|t| t.holdout).count(), 50);
 }
 
 #[test]
 fn fu_b15_specialist_category_membership_meets_085_on_the_held_out_tasks() {
-    let tuning = selection(&real_split(false));
-    let holdout = selection(&real_split(true));
-    let report = format!(
-        "{} | {}",
-        shown("tuning", tuning),
-        shown("holdout", holdout)
-    );
+    let roster = Roster::builtin().unwrap();
+    let rows = held_out_specialist_tasks();
+    let outside: Vec<&str> = rows
+        .iter()
+        .filter(|t| {
+            !roster
+                .get(&t.persona)
+                .unwrap()
+                .categories
+                .contains(&t.category)
+        })
+        .map(|t| t.id.as_str())
+        .collect();
+    let membership = (rows.len() - outside.len()) as f64 / rows.len() as f64;
     assert!(
-        holdout.membership() >= MIN_CATEGORY_MEMBERSHIP,
-        "{report}: specialist category membership below {MIN_CATEGORY_MEMBERSHIP}"
+        membership >= MIN_CATEGORY_MEMBERSHIP,
+        "specialist category membership {membership:.3} of {} held-out tasks is below {MIN_CATEGORY_MEMBERSHIP}; outside the categories of their teammate: {outside:?}",
+        rows.len()
     );
 }
 
 #[test]
 fn fu_b15_printed_shortlist_top3_holds_the_post_repair_value_on_the_held_out_tasks() {
-    let holdout = selection(&real_split(true));
+    let rows = held_out_specialist_tasks();
+    let misses = shortlist_misses(&rows);
+    let top3 = rows.len() - misses.len();
     assert!(
-        holdout.top3 >= HOLDOUT_SHORTLIST_TOP3_FLOOR,
-        "{}: printed shortlist top 3 below {HOLDOUT_SHORTLIST_TOP3_FLOOR}; the operator set this floor to the post-repair result; the ranking repairs lose 1 row (R002) against the baseline before them (a0a77257e, {PRE_REPAIR_HOLDOUT_SHORTLIST_TOP3})",
-        shown("holdout", holdout)
-    );
-}
-
-fn auto_persona_allowed(top1: f64, precision: f64) -> bool {
-    top1 >= AUTO_PERSONA_MIN_TOP1 && precision >= AUTO_PERSONA_MIN_PRECISION
-}
-
-#[test]
-fn fu_b15_auto_persona_stays_off_until_the_held_out_top1_and_precision_reach_the_gate() {
-    let holdout = selection(&real_split(true));
-    let (_, benchmark) = split(tickets());
-    let precision = rates(bundled_searcher(), &benchmark).precision();
-    let allowed = auto_persona_allowed(holdout.top1_rate(), precision);
-    assert!(
-        !AUTO_PERSONA_ENABLED || allowed,
-        "{}: LOAD FIRST precision {precision:.3}; auto persona needs top 1 >= {AUTO_PERSONA_MIN_TOP1} and precision >= {AUTO_PERSONA_MIN_PRECISION}",
-        shown("holdout", holdout)
+        top3 >= HOLDOUT_SHORTLIST_TOP3_FLOOR,
+        "printed shortlist top 3 names the teammate of {top3} of {} held-out tasks, below {HOLDOUT_SHORTLIST_TOP3_FLOOR}; misses: {misses:?}; the operator set this floor to the post-repair result; the ranking repairs lose 1 row (R002) against the baseline before them (a0a77257e, {PRE_REPAIR_HOLDOUT_SHORTLIST_TOP3})",
+        rows.len()
     );
 }

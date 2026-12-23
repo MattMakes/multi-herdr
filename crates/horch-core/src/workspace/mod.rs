@@ -1,3 +1,4 @@
+pub(crate) mod app_tree;
 pub mod arrange;
 pub mod balance;
 pub mod client;
@@ -47,6 +48,7 @@ mod tests {
             ("tile.rs", include_str!("tile.rs")),
             ("balance.rs", include_str!("balance.rs")),
             ("place.rs", include_str!("place.rs")),
+            ("app_tree.rs", include_str!("app_tree.rs")),
         ];
         for (name, source) in sources {
             assert_eq!(

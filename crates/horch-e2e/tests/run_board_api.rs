@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use horch_core::taskledger::Store;
 use horch_e2e::harness::{self, copy_tree, fixtures, Harness};
+use read_only::shared_board;
 use serde_json::{json, Value};
 
 const SERVER_NOW: &str = "2026-12-19T18:00:00Z";
@@ -330,6 +331,50 @@ fn serve(h: &Harness) -> Served {
     served
 }
 
+mod read_only {
+    use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+    use super::{seeded, serve, write, Served, World, OUTSIDE_WORDS};
+
+    pub struct ReadOnlyBoard {
+        server: Served,
+        world: World,
+    }
+
+    static LIVE_BOARD: Mutex<Weak<ReadOnlyBoard>> = Mutex::new(Weak::new());
+
+    pub fn shared_board() -> Arc<ReadOnlyBoard> {
+        let mut live = LIVE_BOARD.lock().unwrap_or_else(PoisonError::into_inner);
+        live.upgrade().unwrap_or_else(|| {
+            let board = Arc::new(ReadOnlyBoard::start());
+            *live = Arc::downgrade(&board);
+            board
+        })
+    }
+
+    impl ReadOnlyBoard {
+        fn start() -> Self {
+            let world = seeded("rbapi-shared");
+            write(&world.h.root.join("outside.md"), OUTSIDE_WORDS);
+            let server = serve(&world.h);
+            Self { server, world }
+        }
+
+        pub fn server(&self) -> &Served {
+            &self.server
+        }
+
+        pub fn absolute_project_path(&self, path: &str) -> String {
+            let path = self.world.h.project.join(path);
+            path.to_string_lossy().into_owned()
+        }
+
+        pub fn assert_no_gh_call(&self) {
+            super::assert_no_gh_call(&self.world.h);
+        }
+    }
+}
+
 struct Resp {
     status: u16,
     body: String,
@@ -443,9 +488,9 @@ fn assert_headline(headline: &Value, done: u64, total: u64, open: u64) {
 
 #[test]
 fn the_run_list_groups_runs_by_workspace_with_active_runs_first() {
-    let w = seeded("rbapi-list");
-    let s = serve(&w.h);
-    let list = ok(&s, "/api/runs");
+    let board = shared_board();
+    let s = board.server();
+    let list = ok(s, "/api/runs");
     assert_eq!(list["default_run"], SOLO);
     assert_eq!(list["default_mode"], "checkin");
     assert_eq!(
@@ -466,14 +511,14 @@ fn the_run_list_groups_runs_by_workspace_with_active_runs_first() {
     assert!(runs[2]["stage_line"].is_null(), "{runs:#}");
     assert_headline(&list["workspaces"][0]["workspace_total_headline"], 0, 3, 3);
     assert!(list["workspaces"][1]["workspace_total_headline"].is_null());
-    assert_no_gh_call(&w.h);
+    board.assert_no_gh_call();
 }
 
 #[test]
 fn the_run_list_shows_a_plan_folder_with_no_run_as_an_idea_without_its_text() {
-    let w = seeded("rbapi-idea");
-    let s = serve(&w.h);
-    let got = get(&s, "/api/runs");
+    let board = shared_board();
+    let s = board.server();
+    let got = get(s, "/api/runs");
     assert_eq!(got.status, 200, "{}", got.body);
     let ideas = &got.json()["pre_run_ideas"];
     assert_eq!(texts(ideas, "slug"), ["idea-x"]);
@@ -509,34 +554,34 @@ fn assert_dives(s: &Served, run: &str, own: &str, tasks: &[&str]) {
 
 #[test]
 fn the_board_and_dive_routes_answer_for_an_active_and_a_closed_run_without_gh() {
-    let w = seeded("rbapi-board");
-    let s = serve(&w.h);
-    assert_board(&s, "alpha", "active", "build");
-    assert_board(&s, "shipped", "done", "closed");
-    assert_dives(&s, "alpha", "src/lib.rs", &["T-1", "T-2"]);
-    assert_dives(&s, "shipped", "worker.txt", &["T-1"]);
-    let shipped = ok(&s, "/api/runs/shipped/tasks/T-1");
+    let board = shared_board();
+    let s = board.server();
+    assert_board(s, "alpha", "active", "build");
+    assert_board(s, "shipped", "done", "closed");
+    assert_dives(s, "alpha", "src/lib.rs", &["T-1", "T-2"]);
+    assert_dives(s, "shipped", "worker.txt", &["T-1"]);
+    let shipped = ok(s, "/api/runs/shipped/tasks/T-1");
     assert!(
         shipped["summary"].as_str().unwrap().contains(DONE_WORDS),
         "{shipped:#}"
     );
-    let active = get(&s, "/api/runs/alpha/tasks/T-1");
+    let active = get(s, "/api/runs/alpha/tasks/T-1");
     assert!(active.body.contains(EVENT_WORDS), "{}", active.body);
-    assert_no_gh_call(&w.h);
+    board.assert_no_gh_call();
 }
 
 #[test]
 fn unknown_names_get_404_and_bad_parameters_get_400() {
-    let w = seeded("rbapi-404");
-    let s = serve(&w.h);
-    assert_refused(&s, "/api/runs/nope/board", 404, "no run `nope`");
-    assert_refused(&s, &file_url("nope", "notes.txt"), 404, "no run `nope`");
+    let board = shared_board();
+    let s = board.server();
+    assert_refused(s, "/api/runs/nope/board", 404, "no run `nope`");
+    assert_refused(s, &file_url("nope", "notes.txt"), 404, "no run `nope`");
     let task = "no task `T-9` in run `alpha`";
-    assert_refused(&s, "/api/runs/alpha/tasks/T-9", 404, task);
+    assert_refused(s, "/api/runs/alpha/tasks/T-9", 404, task);
     let chain = "no chain `7` in run `alpha`";
-    assert_refused(&s, "/api/runs/alpha/chains/7", 404, chain);
+    assert_refused(s, "/api/runs/alpha/chains/7", 404, chain);
     for query in ["as_of=yesterday", "scope=fleet"] {
-        let got = get(&s, &format!("/api/runs/alpha/board?{query}"));
+        let got = get(s, &format!("/api/runs/alpha/board?{query}"));
         assert_eq!(got.status, 400, "{query}: {}", got.body);
     }
 }
@@ -594,12 +639,10 @@ fn the_file_route_serves_the_handoff_and_the_finish_reports_of_a_run() {
 
 #[test]
 fn the_file_route_refuses_a_path_that_the_run_does_not_name() {
-    let w = seeded("rbapi-unref");
-    let outside = w.h.root.join("outside.md");
-    write(&outside, OUTSIDE_WORDS);
-    let s = serve(&w.h);
+    let board = shared_board();
+    let s = board.server();
     let brief = "ai_docs/plans/idea-x/brief.md";
-    let absolute = w.h.project.join(brief).to_string_lossy().into_owned();
+    let absolute = board.absolute_project_path(brief);
     for path in [
         "notes.txt",
         brief,
@@ -608,7 +651,7 @@ fn the_file_route_refuses_a_path_that_the_run_does_not_name() {
         "ai_docs/plans/shipped/tickets/01.md",
     ] {
         let error = "file is not referenced by run `alpha`";
-        assert_refused(&s, &file_url("alpha", path), 403, error);
+        assert_refused(s, &file_url("alpha", path), 403, error);
     }
 }
 
@@ -776,11 +819,11 @@ fn no_run_board_request_writes_the_task_ledger() {
 
 #[test]
 fn a_foreign_host_gets_403_on_every_run_board_route() {
-    let w = seeded("rbapi-host");
-    let s = serve(&w.h);
+    let board = shared_board();
+    let s = board.server();
     let foreign = [("Host", format!("evil.example:{}", s.port))];
     for route in run_routes() {
-        let got = send(&s, "GET", &route, &foreign, "");
+        let got = send(s, "GET", &route, &foreign, "");
         assert_eq!(got.status, 403, "{route}: {}", got.body);
         assert!(!got.body.contains(TICKET_WORDS), "{route}: {}", got.body);
     }

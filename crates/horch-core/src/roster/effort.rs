@@ -65,9 +65,9 @@ mod tests {
     #[test]
     fn each_rule_gives_its_exact_message_and_the_first_rule_wins() {
         assert_eq!(
-            effort_problem(HarnessKind::Claude, Some("haiku"), "low").as_deref(),
+            effort_problem(HarnessKind::Claude, Some("claude-haiku-4-5"), "low").as_deref(),
             Some(
-                "haiku has no effort setting on claude; remove effort (it would be \
+                "claude-haiku-4-5 has no effort setting on claude; remove effort (it would be \
                  ignored, or refused)"
             )
         );
@@ -100,8 +100,10 @@ mod tests {
             effort_problem(HarnessKind::Codex, Some("gpt-6.2-sol"), "none"),
             None
         );
-        assert!(effort_problem(HarnessKind::Claude, Some("haiku"), "bogus")
-            .unwrap()
-            .starts_with("haiku has no effort setting"));
+        assert!(
+            effort_problem(HarnessKind::Claude, Some("claude-haiku-4-5"), "bogus")
+                .unwrap()
+                .starts_with("claude-haiku-4-5 has no effort setting")
+        );
     }
 }

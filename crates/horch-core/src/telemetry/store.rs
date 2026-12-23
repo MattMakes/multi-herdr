@@ -15,8 +15,6 @@ use crate::execution::legacy::Record;
 use crate::routing::quota;
 use crate::usage::{self, Price};
 
-pub type Key = (String, String, String);
-
 pub type SharedTable = Arc<RwLock<Table>>;
 
 pub fn read_table(table: &SharedTable) -> RwLockReadGuard<'_, Table> {
@@ -352,14 +350,6 @@ impl Store {
         self.table().is_empty()
     }
 
-    pub fn contains(&self, key: &Key) -> bool {
-        let (Some(agent), Some(session)) = (self.agents.get(&key.0), self.sessions.get(&key.1))
-        else {
-            return false;
-        };
-        self.keys.contains(&(agent, session, key.2.as_str().into()))
-    }
-
     fn expired(&self, ts: &str) -> bool {
         let date = file_date(ts);
         date != "undated" && date < self.oldest.as_str()
@@ -576,20 +566,6 @@ pub struct Rollup {
     pub unpriced: Vec<UnpricedRow>,
 }
 
-impl Rollup {
-    pub fn group(&self, name: &str) -> Option<&[RollupRow]> {
-        Some(match name {
-            "teammate" => &self.by_teammate,
-            "phase" => &self.by_phase,
-            "agent" => &self.by_agent,
-            "project" => &self.by_project,
-            "plan" => &self.by_plan,
-            "kind" => &self.by_kind,
-            _ => return None,
-        })
-    }
-}
-
 pub const GROUPS: [&str; 6] = ["teammate", "phase", "agent", "project", "plan", "kind"];
 
 pub(crate) fn group_key<'a>(e: &'a Event, group: &str) -> &'a str {
@@ -741,9 +717,8 @@ mod tests {
         assert_eq!(s.append(vec![a.clone(), a.clone()]).unwrap(), 1);
         drop(s);
         let mut s = Store::open(tmp.path(), now(), 35).unwrap();
-        assert_eq!(s.append(vec![a.clone()]).unwrap(), 0, "already stored");
+        assert_eq!(s.append(vec![a]).unwrap(), 0, "already stored");
         assert_eq!(s.len(), 1);
-        assert!(s.contains(&a.key()));
         assert!(tmp.path().join("events-2026-09-28.jsonl").is_file());
     }
 
@@ -851,7 +826,7 @@ mod tests {
                 .collect()
         };
         assert_eq!(resolved(&s.table()), resolved(&Table::from_events(&all)));
-        assert!(all.iter().all(|e| s.contains(&e.key())));
+        assert_eq!(s.append(all).unwrap(), 0, "already stored");
         assert_eq!(s.keys.len(), 80);
 
         let lines = 81;
@@ -908,9 +883,8 @@ mod tests {
             std::fs::write(tmp.path().join(name), text).unwrap();
         }
         let s = Store::open(tmp.path(), now(), 35).unwrap();
-        assert_eq!(s.len(), 2);
-        assert!(s.contains(&edge.key()) && s.contains(&undated.key()));
-        assert!(!s.contains(&before.key()));
+        let stored: Vec<String> = (s.table().kept.iter()).map(|k| k.ts.to_string()).collect();
+        assert_eq!(stored, [edge.ts, undated.ts]);
         for (name, kept) in [
             ("events-2026-08-23.jsonl", false),
             ("events-2026-08-24.jsonl", true),
@@ -1083,6 +1057,6 @@ mod tests {
         assert_eq!(row.cost_per_done, Some(3.0));
         assert_eq!(row.tokens.output, 30);
         assert!((row.cache_hit.unwrap() - 0.9).abs() < 1e-12);
-        assert_eq!(r.group("plan").unwrap()[0].key, "-");
+        assert_eq!(r.by_plan[0].key, "-");
     }
 }

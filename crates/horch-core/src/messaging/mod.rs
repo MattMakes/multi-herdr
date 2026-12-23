@@ -5,6 +5,7 @@ pub mod delivery;
 pub mod mail;
 pub mod mailbox;
 pub mod message;
+pub mod post;
 mod private;
 pub mod report;
 

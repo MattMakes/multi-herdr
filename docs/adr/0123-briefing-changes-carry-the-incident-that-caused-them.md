@@ -1,10 +1,16 @@
 # Briefing changes carry the incident that caused them
 
-Each sanctioned change to the orchestrator or worker briefing is a pinned
-block in `crates/horch-core/tests/golden_prompts.rs`, and each block exists
-because of a named incident or fact. The briefing text states the rule. The
-test records why it is there, so the rule is not dropped as noise. The
-worker briefing differs from its golden in exactly 10 places.
+Each change to the orchestrator briefing, the worker briefing or the report
+worker briefing exists because of a named incident or fact. The briefing text
+states the rule, and the golden in `crates/horch-core/tests/golden/` holds the
+whole text. This record says why the rule is there, so the rule is not dropped
+as noise. A change to a rule in `teammates/_base/` adds its reason to the list
+below in the same commit as the golden.
+
+Before 2026-12-22 the reasons were in `golden_prompts.rs`, next to an old and
+a new text for each change. That file grew to 2956 lines, and tasks that had
+nothing in common edited it. The goldens were then captured again from the
+text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-of-old-output.md)).
 
 ## Consequences
 
@@ -19,42 +25,91 @@ worker briefing differs from its golden in exactly 10 places.
   pinned to 1 agent and 1 model.
 - Workers end their turn when they need a reply or are blocked, instead of
   waiting or polling. A worker once polled a wait tool for 32 minutes. The
-  worker briefing (ninth sanctioned change) says the reply arrives as the
-  worker's next message. The orchestrator briefing (seventeenth sanctioned
-  change) says blocked workers end their turn rather than WAIT.
-- The orchestrator briefing has a stale-skill guard (its tenth change). 2
+  orchestrator briefing says blocked workers end their turn rather than
+  WAIT.
+- The orchestrator briefing has a stale-skill guard. 2
   `~/.claude/skills` symlinks, `herdr-orchestrator` and `herdr-worker`,
   describe an older horch and trigger on the words the briefing is full of.
   Claude teammates switch them off by name. The briefing tells the
   orchestrator not to load them, which covers a pane whose operator
   settings horch does not control.
-- Tell-retry block (ported from fe9c5db6): a failed `horch tell` lost a
+- Tell-retry rule (ported from fe9c5db6): a failed `horch tell` lost a
   worker's COMPACT-READY report. A worker tries `horch tell` 1 more time,
-  then records the message with `horch note`, which the orchestrator reads.
-- Ledger-worktree block (#202): a ledger worker made a worktree with the
+  then records the message in the ledger, which the orchestrator reads.
+- Ledger-worktree rule (#202): a ledger worker made a worktree with the
   plain `horch worktree new`, which the ledger does not record, so `finish`
   could not check or land it. In a ledger run the section names only 1
   worktree command, `horch ledger worktree new`.
-- Ledger read and run-alone block (#181): a Codex execpolicy allow rule
+- Ledger read and run-alone rule (#181): a Codex execpolicy allow rule
   lifts the sandbox only for a command that is the whole exec call. So the
   briefing tells workers to run ledger read commands alone, and those read
   commands are allowed by name.
 - Codex execpolicy rules render exactly as before, so an existing
   `~/.codex/execpolicy` is not duplicated on upgrade. The 3 old blocks stay
-  unchanged. 2 additions are sanctioned and pinned in the test. The
-  `horch skills read` rule (SKL-09) has no golden, so its block is pinned
-  there. Second (#181): the 1 broad `["horch", "ledger"]` allow rule let a
-  worker run any check command outside its sandbox. It is replaced by 1
-  allow rule per worker subcommand and 3 forbidden rules for the
-  subcommands that take a check command.
-- Friction rule (the worker briefing's tenth change): a worker records
+  unchanged. 2 additions are sanctioned and pinned in
+  `execpolicy_blocks_are_unchanged`. The `horch skills read` rule (SKL-09)
+  has no golden, so its block is pinned there. Second (#181): the 1 broad
+  `["horch", "ledger"]` allow rule let a worker run any check command outside
+  its sandbox. It is replaced by 1 allow rule per worker subcommand and 3
+  forbidden rules for the subcommands that take a check command.
+- Friction rule (worker briefing): a worker records
   durable friction with `horch note "FRICTION ..."` when it meets it. Before
   this rule, what slowed a run down was known only to the worker that met
   it, and a retro had nothing but the ledger to read.
-- Session start, grill and retro blocks (orchestrator briefing): the
+- Session start, grill and retro sections (orchestrator briefing): the
   operator asked for 3 ways to begin a session (grill an idea, do a retro of
   a past run, get ideas for what to do next), offered as 1 question. Before
   this, an idea reached the spec writer through free chat, so a wrong
   assumption showed up late, as an open question in the spec or a review
   note. The idea-to-tickets steps start with a grill step, and closing a
   run says that a retro is available.
+- Language rules in the retro (orchestrator briefing): the retro tests each
+  language rule (design `ai_docs/plans/humanize-code/rules`, addendum 1).
+- Long content goes in a file (orchestrator and worker briefings): long
+  content pasted into a message has no file that outlives the message.
+- Decisions are recorded at once (orchestrator briefing): a decision made
+  while the operator is present was left only in the transcript.
+- Automatic spawning (orchestrator briefing):
+  - horch spawns the workers of startable tasks, so a spawn by the
+    orchestrator is a duplicate.
+  - While the run is not paused, horch sends no wake for a startable task.
+  - A startable task in the heartbeat has a recorded reason why it gets no
+    worker.
+  - A fallback is a decision that automatic spawning leaves to the
+    orchestrator.
+  - The writer brief no longer has a spawn line to run again.
+  - The orchestrator needs 1 run-wide control over automatic spawning.
+  - `horch spawn` stays available for a manual override.
+- A change before the next try (orchestrator and worker briefings):
+  - On 2026-12-22, 11 old runs repeated the same failed launch without end.
+    Their workspaces were closed, so no later try could succeed.
+  - The orchestrator briefing offered a requeue or a new worker for a failed
+    task and asked for no change. In the ledger up to 2026-12-22, 46 of 56
+    tasks passed on the first repeat after a stall, and 3 of 7 after a second
+    stall in a row. A researcher reads the evidence of a held task, because
+    1 task alone does not show if the work is too hard or horch has a defect.
+  - 42 of 50 attempts that ended with a lost agent process ended in groups of
+    3 or more within 10 minutes. The cause is then likely the host or horch,
+    and another persona does not repair it.
+  - A worker asks after 3 red results of the same finish step. This is not a
+    limit in horch: 157 of 170 streaks with a repeated message passed later.
+- Parallel map (orchestrator briefing):
+  - A god file is a judgement, and nobody read its evidence before the map
+    was queued.
+  - Tasks with disjoint Own files share 1 worktree, and the orchestrator
+    coordinates the group.
+  - Serial chains on 1 god file kept workers idle in 8 past runs.
+- Repeated rules removed (worker briefing):
+  - The Task ledger part explains `horch ledger progress` again, with the
+    rule about 3 checks.
+  - 2 bullets gave the same order: fix every complexity finding, not only the
+    displayed ones.
+- Intake roles (report worker briefing):
+  - The 5 shared intake roles carry `app-recreate` as well, because
+    app-recreator spawns them for app recreation tasks
+    (`docs/specs/recreate.md`, decision 1).
+  - A recreation writer followed the harvest playbook, because the shared
+    persona named only `skill-intake` (review R12-F12). The brief now selects
+    the role file.
+  - A blocked read must not stall an intake pane: the pane blocks a read that
+    it cannot check, and then waits for a person who is not there.

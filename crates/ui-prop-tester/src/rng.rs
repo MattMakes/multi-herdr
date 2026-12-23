@@ -32,10 +32,6 @@ impl SplitMix64 {
     pub fn unit_f64(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
     }
-
-    pub fn fork(&mut self) -> Self {
-        Self::new(self.next_u64())
-    }
 }
 
 pub fn seed_from_clock() -> u64 {

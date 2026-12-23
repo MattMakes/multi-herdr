@@ -21,10 +21,12 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
    in `skills/<id>/references/*.md`. Only `.md` and `.txt` files; `SKILL.md`
    at most 12 KiB; the whole directory at most 160 KiB. Check:
    `skills_bundled_size_budget` and `skills_bundled_text_only` in
-   `crates/horch-core/tests/skills_catalog.rs`. A skill that must ship
-   scripts is added by name to `EXEMPT_FROM_TEXT_ONLY` there, and a licence
+   `crates/horch-core/tests/skills_catalog/budget.rs`. A skill that must ship
+   scripts is added by name to `EXEMPT_FROM_TEXT_ONLY`, and a licence
    file by its exact path to `ALLOWED_LICENCE_FILES` (today only the
-   `elkjs` licence of `ddd-orchestrate`). Ask before you edit either list.
+   `elkjs` licence of `ddd-orchestrate`), both in
+   `crates/horch-core/tests/skills_catalog.rs`. Ask before you edit either
+   list.
 2. Do not register it in Rust. `crates/horch-core/build.rs` embeds every file
    under `skills/` on the next build. Check:
    `cargo build --workspace --bins && ./target/debug/horch skills show <id>`
@@ -83,7 +85,7 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
   something else. A teammate names it only in `available_skills`, with an
   informational link, never in `skills` or `skills_when`. No bundled file
   holds a shop, affiliate or referral link. Checks: `fu_c03_*`, `fu_c04_*`
-  and `fu_c05_*` in `crates/horch-core/tests/skills_catalog.rs`.
+  and `fu_c05_*` in `crates/horch-core/tests/skills_catalog/books.rs`.
 - **Workflows.** A skill is a workflow when it ships
   `references/workflow.md`, which starts with `<!-- horch-workflow: 1 -->`
   and holds an intake, a table of phases and 1 brief for each phase
@@ -145,7 +147,9 @@ A verbatim skill is an unchanged copy. Use it when a skill is good as it is
 ## Tests and oracles
 
 - `crates/horch-core/tests/skills_catalog.rs` checks the catalog against the
-  directories, the digests, `copied.json` and the size budget.
+  directories, the digests and `copied.json`. It also holds the lists that a
+  new skill can edit. `skills_catalog/budget.rs` checks the size budget and
+  the text-only rule.
 - `horch skills` and `horch skills --json` oracles
   (`crates/horch/tests/oracles/skills/skills.txt`, `skills-json.txt`) do not
   change for a new skill: `oracle_cli_skills_match` in

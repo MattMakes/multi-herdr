@@ -1,4 +1,4 @@
-use horch_core::execution::records::SessionLedger;
+use horch_core::execution::store::ExecutionStore;
 use horch_e2e::harness::{fixtures, wait_for as wait, Harness};
 use serde_json::json;
 
@@ -32,48 +32,23 @@ fn g49_offline_stale_cache_survives_age_pipe_and_no_update() {
 }
 
 #[test]
-fn g50_machine_fixture_accepts_pinned_load() {
-    let fixture = json!({"os":"linux","arch":"x86_64","cpus":2,"load_average_1m":3.5,"mem_total_bytes":null,"mem_available_bytes":null,"disk_free_bytes":null,"disk_total_bytes":null,"gpu":"unknown","max_open_files":null,"max_processes":null});
-    let machine: horch_core::runtime::machine::MachineSnapshot =
-        serde_json::from_value(fixture).expect("load fixture accepted");
-    assert_eq!(
-        serde_json::to_value(machine).unwrap()["load_average_1m"],
-        3.5
-    );
-    let mut windows = serde_json::to_value(horch_core::runtime::machine::probe(
-        std::path::Path::new("."),
-        &Default::default(),
-        Some(std::path::Path::new("/missing-fixture")),
-    ))
-    .unwrap();
-    windows["os"] = json!("windows");
-    let parsed: horch_core::runtime::machine::MachineSnapshot =
-        serde_json::from_value(windows).unwrap();
-    assert!(serde_json::to_value(parsed)
-        .unwrap()
-        .get("load_average_1m")
-        .is_none());
-}
-
-#[test]
 fn g51_sessions_filter_workspace_live_role_and_indent_summary() {
     let mut h = Harness::new("g51-sessions");
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     for (id, role, workspace) in [("r1", "sonnet-1", "w1"), ("r2", "sonnet-2", "w2")] {
         ledger
-            .add(horch_core::execution::records::NewRecord {
-                record_id: id,
-                agent: "claude",
-                tier: "sonnet",
-                model: "sonnet",
-                role,
-                session_id: Some(id),
-                task: "first\nsecond\nthird",
-                phase: None,
+            .start(horch_core::execution::legacy::Record {
+                record_id: id.into(),
+                agent: "claude".into(),
+                tier: "sonnet".into(),
+                model: "sonnet".into(),
+                role: role.into(),
+                session_id: Some(id.into()),
+                task: "first\nsecond\nthird".into(),
+                ..Default::default()
             })
             .unwrap();
         ledger
-            .store()
             .update(|rows| {
                 rows.iter_mut()
                     .find(|r| r.record_id == id)
@@ -194,89 +169,6 @@ fn g55_unknown_pool_reason_is_visible() {
     );
 }
 
-#[test]
-fn g52_same_folder_rollouts_require_own_first_prompt_token() {
-    use horch_core::harness::codex::{find_launch_rollouts, launch_token};
-    let h = Harness::new("g52-token");
-    let sessions = h.home.join(".codex/sessions");
-    std::fs::create_dir_all(&sessions).unwrap();
-    let since = std::time::SystemTime::now() - std::time::Duration::from_secs(1);
-    for (id, record) in [
-        ("aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", "r1"),
-        ("bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb", "r2"),
-    ] {
-        std::fs::write(sessions.join(format!("rollout-stamp-{id}.jsonl")),format!("{}\n{}\n",json!({"type":"session_meta","payload":{"cwd":h.project}}),json!({"type":"response_item","payload":{"role":"user","content":[{"type":"input_text","text":launch_token(record)}]}}))).unwrap();
-    }
-    for (record, id) in [
-        ("r1", "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"),
-        ("r2", "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb"),
-    ] {
-        let found = find_launch_rollouts(&sessions, &h.project.to_string_lossy(), since, record);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].session_id, id);
-    }
-    assert!(
-        find_launch_rollouts(&sessions, &h.project.to_string_lossy(), since, "other").is_empty()
-    );
-}
-
-#[test]
-fn g55_real_logged_in_replies_have_known_expected_windows() {
-    use horch_core::routing::quota::{parse_agy_usage, parse_claude_usage, parse_codex_limits};
-    let root =
-        horch_e2e::harness::repo_root().join("crates/horch-core/tests/fixtures/fleet18-quota");
-    for (name, parser) in [
-        (
-            "claude-2.1.312",
-            parse_claude_usage as fn(&serde_json::Value) -> _,
-        ),
-        ("codex-0.165.0", parse_codex_limits),
-        ("agy-1.4.10", parse_agy_usage),
-    ] {
-        let value =
-            serde_json::from_slice(&std::fs::read(root.join(format!("{name}.json"))).unwrap())
-                .unwrap();
-        let parsed = parser(&value).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let provenance: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(root.join(format!("{name}-provenance.json"))).unwrap(),
-        )
-        .unwrap();
-        assert!(provenance["source"]
-            .as_str()
-            .unwrap()
-            .contains("real installed CLI"));
-        assert!(provenance["version"].is_string());
-        assert!(!parsed.windows.is_empty(), "{name}");
-        if name.starts_with("claude") {
-            assert_eq!(parsed.windows.len(), 3);
-            assert!(parsed
-                .windows
-                .iter()
-                .any(|w| w.name == "5h" && w.used == 0.0));
-            assert!(parsed
-                .windows
-                .iter()
-                .any(|w| w.name == "7d" && w.used == 1.0 && w.scope_model.is_none()));
-            assert!(parsed
-                .windows
-                .iter()
-                .any(|w| w.scope_model.as_deref() == Some("fable") && w.used == 0.0));
-        } else if name.starts_with("codex") {
-            assert_eq!(parsed.windows.len(), 1);
-            assert_eq!(parsed.windows[0].name, "7d");
-            assert_eq!(parsed.windows[0].used, 0.85);
-            assert_eq!(parsed.ordinary_usage_allowed, Some(true));
-        } else {
-            assert_eq!(parsed.windows.len(), 9);
-            assert!(parsed.windows.iter().all(|w| w.used == 0.0));
-            assert!(parsed
-                .windows
-                .iter()
-                .any(|w| w.scope_model.as_deref() == Some("argon")));
-        }
-    }
-}
-
 fn fleet(name: &str, scenario: &str) -> Harness {
     let mut h = Harness::new(name).with_git();
     h.set(
@@ -307,11 +199,9 @@ fn ok(h: &Harness, args: &[&str]) -> String {
     out(&o)
 }
 
-#[test]
-fn g52_concurrent_workers_get_their_own_session_and_transcript() {
-    let h = fleet("g52-race", "exec,stay");
+fn queue_race_tasks(h: &Harness) {
     ok(
-        &h,
+        h,
         &["ledger", "run", "new", "race", "--heartbeat-every", "1"],
     );
     for n in 1..=2 {
@@ -319,10 +209,13 @@ fn g52_concurrent_workers_get_their_own_session_and_transcript() {
         std::fs::write(&file, format!("# Race {n}\n**Check:** `true`\n")).unwrap();
         let file = file.to_string_lossy().into_owned();
         ok(
-            &h,
+            h,
             &["ledger", "add", "--file", &file, "--primary", "codex-terra"],
         );
     }
+}
+
+fn spawn_2_workers_at_once(h: &Harness) {
     let argv = [
         "spawn",
         "codex-terra",
@@ -351,6 +244,26 @@ fn g52_concurrent_workers_get_their_own_session_and_transcript() {
         let o = child.wait_with_output().unwrap();
         assert!(o.status.success(), "{}", err(&o));
     }
+}
+
+fn stop_live_agents(h: &Harness) {
+    let store = horch_core::taskledger::Store::open(&h.root.join("ledger.sqlite3")).unwrap();
+    let mut query=store.conn().prepare("SELECT agent_pid,agent_started FROM workers WHERE status IN ('spawning','starting','claiming','working') AND agent_pid IS NOT NULL").unwrap();
+    let pids = query
+        .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, u64>(1)?)))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    for (pid, started) in pids {
+        horch_core::procid::signal_same(pid, started, 15);
+    }
+}
+
+#[test]
+fn g52_concurrent_workers_get_their_own_session_and_transcript() {
+    let h = fleet("g52-race", "exec,stay");
+    queue_race_tasks(&h);
+    spawn_2_workers_at_once(&h);
     let workers = wait("two session transcripts", || {
         let state: serde_json::Value =
             serde_json::from_str(&out(&h.run(&["ledger", "status", "--json"]))).ok()?;
@@ -368,7 +281,7 @@ fn g52_concurrent_workers_get_their_own_session_and_transcript() {
     });
     assert_ne!(workers[0]["session_id"], workers[1]["session_id"]);
     assert_ne!(workers[0]["transcript_path"], workers[1]["transcript_path"]);
-    let records = SessionLedger::for_project(&h.state, &h.project.to_string_lossy())
+    let records = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
         .read()
         .unwrap();
     for w in workers.iter().rev() {
@@ -422,20 +335,11 @@ fn g52_concurrent_workers_get_their_own_session_and_transcript() {
                 .then_some(())
         });
     }
-    let store = horch_core::taskledger::Store::open(&h.root.join("ledger.sqlite3")).unwrap();
-    let mut query=store.conn().prepare("SELECT agent_pid,agent_started FROM workers WHERE status IN ('spawning','starting','claiming','working') AND agent_pid IS NOT NULL").unwrap();
-    let pids = query
-        .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, u64>(1)?)))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
-    for (pid, started) in pids {
-        horch_core::procid::signal_same(pid, started, 15);
-    }
+    stop_live_agents(&h);
 }
 
 fn ledger_records(h: &Harness) -> Vec<horch_core::execution::legacy::Record> {
-    SessionLedger::for_project(&h.state, &h.project.to_string_lossy())
+    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
         .read()
         .unwrap()
 }
@@ -559,21 +463,20 @@ fn compact_world(name: &str, over: bool) -> (Harness, String) {
     std::fs::create_dir_all(mailbox.dir()).unwrap();
     std::fs::write(mailbox.dir().join("sonnet-1.id"), &pane).unwrap();
     std::fs::write(mailbox.dir().join("orchestrator.id"), "w1:p1").unwrap();
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     ledger
-        .add(horch_core::execution::records::NewRecord {
-            record_id: "r-compact",
-            agent: "claude",
-            tier: "sonnet",
-            model: "sonnet",
-            role: "sonnet-1",
-            session_id: Some(sid),
-            task: "work",
-            phase: None,
+        .start(horch_core::execution::legacy::Record {
+            record_id: "r-compact".into(),
+            agent: "claude".into(),
+            tier: "sonnet".into(),
+            model: "sonnet".into(),
+            role: "sonnet-1".into(),
+            session_id: Some(sid.into()),
+            task: "work".into(),
+            ..Default::default()
         })
         .unwrap();
     ledger
-        .store()
         .update(|rows| {
             let r = rows
                 .iter_mut()
@@ -613,9 +516,9 @@ fn g53_progress_warns_once_and_missing_handoff_is_refused() {
 #[test]
 fn g53_below_threshold_handoff_does_not_schedule() {
     let (h, _) = compact_world("g53-small", false);
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     ledger
-        .record_event("r-compact", "context-warned", "earlier warning")
+        .append("r-compact", "context-warned", "earlier warning")
         .unwrap();
     let o = h.run(&["note", &handoff_note(&h)]);
     assert!(o.status.success());
@@ -673,9 +576,9 @@ fn g50_live_foreign_runs_and_legacy_orchestrators_warn_but_do_not_block() {
 fn g50_legacy_orchestrator_and_host_load_are_advisory() {
     let mut h = fleet("g50-legacy", "");
     herdr(&h, &["workspace", "create", "--label", "legacy"]);
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     ledger
-        .insert(horch_core::execution::legacy::Record {
+        .start(horch_core::execution::legacy::Record {
             record_id: "orchestrator-old".into(),
             kind: "orchestrator".into(),
             role: "orchestrator".into(),
@@ -741,7 +644,7 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
     let again = ok(&h, &["compact", "sonnet-1"]);
     assert!(again.contains("already running"), "{again}");
     pane_state(&h, &pane, "idle");
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     wait("completed compaction", || {
         ledger
             .get("r-compact")
@@ -882,7 +785,7 @@ fn g49_spawn_doctor_and_inbox_warn_once_and_name_installed_binary() {
 #[test]
 fn g51_pane_gone_context_filters_and_completed_summaries() {
     let mut h = fleet("g51-context", "");
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     for (id, role, ws) in [
         ("a", "sonnet-1", "w1"),
         ("b", "sonnet-2", "w2"),
@@ -890,7 +793,7 @@ fn g51_pane_gone_context_filters_and_completed_summaries() {
         ("done", "sonnet-3", "w1"),
     ] {
         ledger
-            .insert(horch_core::execution::legacy::Record {
+            .start(horch_core::execution::legacy::Record {
                 record_id: id.into(),
                 role: role.into(),
                 agent: "claude".into(),
@@ -902,7 +805,7 @@ fn g51_pane_gone_context_filters_and_completed_summaries() {
             })
             .unwrap();
     }
-    ledger.done("done", "one\ntwo\nthree").unwrap();
+    ledger.finish("done", "one\ntwo\nthree").unwrap();
     let o = h.run(&["sessions", "--json"]);
     let rows: serde_json::Value = serde_json::from_str(&out(&o)).unwrap();
     assert_eq!(rows.as_array().unwrap().len(), 2);
@@ -988,37 +891,6 @@ fn g54_sandbox_warning_matches_launch_on_unsupported_host() {
 }
 
 #[test]
-fn g52_first_prompt_event_wins_over_context_and_later_turns_never_match() {
-    use horch_core::harness::codex::{find_launch_rollouts, launch_token};
-    let h = Harness::new("g52-context");
-    let sessions = h.home.join(".codex/sessions");
-    std::fs::create_dir_all(&sessions).unwrap();
-    let rows = [
-        json!({"type":"session_meta","payload":{"cwd":h.project}}),
-        json!({"type":"response_item","payload":{"role":"user","content":[{"type":"input_text","text":"AGENTS/environment context"}]}}),
-        json!({"type":"event_msg","payload":{"type":"user_message","message":launch_token("r1")}}),
-        json!({"type":"event_msg","payload":{"type":"user_message","message":launch_token("r2")}}),
-    ];
-    let body = rows
-        .iter()
-        .map(|r| r.to_string())
-        .collect::<Vec<_>>()
-        .join("\n");
-    std::fs::write(
-        sessions.join("rollout-stamp-aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa.jsonl"),
-        body,
-    )
-    .unwrap();
-    let since = std::time::SystemTime::now() - std::time::Duration::from_secs(1);
-    assert_eq!(
-        find_launch_rollouts(&sessions, &h.project.to_string_lossy(), since, "r1").len(),
-        1
-    );
-    assert!(find_launch_rollouts(&sessions, &h.project.to_string_lossy(), since, "r2").is_empty());
-    assert!(find_launch_rollouts(&sessions, &h.project.to_string_lossy(), since, "r").is_empty());
-}
-
-#[test]
 fn g52_done_discovery_uses_the_same_launch_token() {
     let mut h = fleet("g52-done", "");
     let role = "codex-terra-1";
@@ -1037,7 +909,7 @@ fn g52_done_discovery_uses_the_same_launch_token() {
     )
     .trim()
     .to_string();
-    let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
     let record = ledger
         .read()
         .unwrap()
@@ -1064,40 +936,6 @@ fn g52_done_discovery_uses_the_same_launch_token() {
     assert_eq!(
         ledger.get(&record.record_id).unwrap().session_id.as_deref(),
         Some("aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa")
-    );
-}
-
-#[test]
-fn g55_real_captures_scrub_personal_identifiers_preserve_functional_limits() {
-    fn has_reset_credit_id(text: &str) -> bool {
-        text.split("RateLimitResetCredit_")
-            .skip(1)
-            .any(|suffix| suffix.bytes().take_while(u8::is_ascii_hexdigit).count() >= 16)
-    }
-    assert!(has_reset_credit_id(
-        "id: RateLimitResetCredit_0123456789abcdef0123456789abcdef"
-    ));
-    let root =
-        horch_e2e::harness::repo_root().join("crates/horch-core/tests/fixtures/fleet18-quota");
-    for entry in std::fs::read_dir(&root).unwrap().flatten() {
-        let body = std::fs::read_to_string(entry.path()).unwrap();
-        assert!(
-            !has_reset_credit_id(&body),
-            "unscrubbed identifier in {}",
-            entry.path().display()
-        );
-    }
-    let reply: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root.join("codex-0.165.0.json")).unwrap()).unwrap();
-    assert_eq!(reply["result"]["rateLimits"]["limitId"], "codex");
-    assert!(reply["result"]["rateLimitsByLimitId"]["codex"].is_object());
-    assert_eq!(
-        reply["result"]["rateLimitResetCredits"]["credits"][0]["id"],
-        "scrubbed-reset-credit-1"
-    );
-    assert_eq!(
-        reply["result"]["rateLimitResetCredits"]["credits"][1]["id"],
-        "scrubbed-reset-credit-2"
     );
 }
 

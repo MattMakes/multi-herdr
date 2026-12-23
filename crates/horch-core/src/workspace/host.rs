@@ -165,6 +165,13 @@ impl PaneHost {
         }
     }
 
+    pub(crate) fn app(&self) -> Option<&HcApp> {
+        match &self.inner {
+            Inner::Herdr(_) => None,
+            Inner::Hc(h) => Some(h),
+        }
+    }
+
     pub fn with_timeout(mut self, t: Duration) -> Self {
         self.inner = match self.inner {
             Inner::Herdr(h) => Inner::Herdr(h.with_timeout(t)),
@@ -272,12 +279,7 @@ impl PaneHost {
         }
     }
 
-    pub fn tab_new(
-        &self,
-        workspace_id: &str,
-        label: &str,
-        cwd: Option<&str>,
-    ) -> Result<(String, String)> {
+    pub fn tab_new(&self, workspace_id: &str, label: &str, cwd: &str) -> Result<String> {
         match &self.inner {
             Inner::Herdr(h) => h.tab_new(workspace_id, label, cwd),
             Inner::Hc(h) => h.tab_new(workspace_id, label, cwd),
@@ -291,7 +293,7 @@ impl PaneHost {
         }
     }
 
-    pub(crate) fn tab_focus(&self, tab_id: &str) -> Result<()> {
+    pub fn tab_focus(&self, tab_id: &str) -> Result<()> {
         match &self.inner {
             Inner::Herdr(h) => h.tab_focus(tab_id),
             Inner::Hc(h) => h.tab_focus(tab_id),
@@ -498,23 +500,29 @@ mod tests {
 
         let store = ExecutionStore::open_in(&ctx).unwrap();
         store
-            .insert(LedgerRecordV1 {
-                record_id: "r-hc".into(),
-                role: "orchestrator".into(),
-                status: STATUS_WORKING.into(),
-                workspace_id: Some("sp-hc".into()),
-                backend: Backend::Hc,
-                ..LedgerRecordV1::default()
+            .update(|records| {
+                records.push(LedgerRecordV1 {
+                    record_id: "r-hc".into(),
+                    role: "orchestrator".into(),
+                    status: STATUS_WORKING.into(),
+                    workspace_id: Some("sp-hc".into()),
+                    backend: Backend::Hc,
+                    ..LedgerRecordV1::default()
+                });
+                Ok(())
             })
             .unwrap();
         store
-            .insert(LedgerRecordV1 {
-                record_id: "r-herdr".into(),
-                role: "orchestrator".into(),
-                status: STATUS_WORKING.into(),
-                workspace_id: Some("ws-herdr".into()),
-                backend: Backend::Herdr,
-                ..LedgerRecordV1::default()
+            .update(|records| {
+                records.push(LedgerRecordV1 {
+                    record_id: "r-herdr".into(),
+                    role: "orchestrator".into(),
+                    status: STATUS_WORKING.into(),
+                    workspace_id: Some("ws-herdr".into()),
+                    backend: Backend::Herdr,
+                    ..LedgerRecordV1::default()
+                });
+                Ok(())
             })
             .unwrap();
 

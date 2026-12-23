@@ -94,7 +94,10 @@ fn newest_runs(conn: &Connection, project_id: &str, limit: usize) -> Result<Vec<
         conn,
         &format!(
             "SELECT run_id FROM runs WHERE project_id = ?1 AND status != {abandoned}
-             ORDER BY started_at DESC, rowid DESC LIMIT ?2",
+             ORDER BY EXISTS (
+                 SELECT 1 FROM tasks t JOIN worktrees w ON w.task_id = t.task_id
+                 WHERE t.run_id = runs.run_id AND w.landed_commit IS NOT NULL
+             ) DESC, started_at DESC, rowid DESC LIMIT ?2",
             abandoned = word(RunStatus::Abandoned)
         ),
         params![project_id, limit as i64],

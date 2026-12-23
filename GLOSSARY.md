@@ -36,6 +36,11 @@ The terminal multiplexer and window system that owns a fleet's workspaces and
 panes: either the `herdr` TUI server or `herdr-core` (`hc`) plus the Herdr
 desktop app (`herdr-app`), reached in code through one `PaneHost` handle.
 
+**Worker tab**:
+A tab named `workers <N>` that horch opens for workers, with at most 6 of
+them in 2 rows and 3 columns. The orchestrator is never in one.
+_Avoid_: overflow tab, tab 1, tab 2
+
 **Backend**:
 Which pane host owns a fleet or process (`herdr` or `hc`), resolved once in
 `RuntimeContext` from `--backend` / `HORCH_BACKEND` / pane identity and
@@ -265,12 +270,12 @@ steps. Code: `horch_core::taskledger`. Read and written by every
 _Avoid_: ledger (alone), database
 
 **Session ledger**:
-The 1 JSON file per project under the state root that holds every spawned
+The `session_records` table of the task ledger. It holds every spawned
 session's record: role, pane, state, notes and its `horch done` summary.
-Code: `horch_core::execution::records::SessionLedger`. Read by
+Code: `horch_core::execution::store::ExecutionStore`. Read by
 `horch sessions`, `horch context` and `horch ledger legacy`; written by
 `horch spawn`, `horch note` and `horch done`. `horch ledger import` copies
-it into the task ledger.
+the old JSON file of a project into the task ledger.
 _Avoid_: ledger (alone), execution ledger
 
 ## Telemetry

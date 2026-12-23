@@ -6,6 +6,7 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::triage::{self, Measure};
+use horch_core::taskledger::wakes::Cause;
 use horch_core::vcs::landing::{ClaimState, Landing, Skipped, Unregistered};
 
 use super::messaging;
@@ -192,7 +193,7 @@ fn local_only_line(ids: &[&str]) -> Option<String> {
 pub fn triage(ctx: &RuntimeContext, json: bool) -> Result<()> {
     let (rows, local) = triage_rows_and_local_runs(ctx, Measure::Full)?;
     let git = Git::new(&ctx.bins.harness.git);
-    let remote = triage::apply::pr_remote(&git, &triage_root(ctx, &git)?, &gh_bin());
+    let remote = triage::apply::pr_remote(&git, &triage_root(ctx, &git)?, &ctx.bins.gh);
     if json {
         println!("{}", triage::to_json(&rows, remote.is_some()));
         return Ok(());
@@ -224,21 +225,14 @@ fn read_reply(file: &str) -> Result<String> {
     std::fs::read_to_string(file).map_err(|e| anyhow!("reading the reply {file}: {e}"))
 }
 
-fn gh_bin() -> PathBuf {
-    std::env::var_os("HORCH_GH_BIN")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("gh"))
-}
-
 pub fn triage_apply(ctx: &RuntimeContext, file: &str, primary: &str) -> Result<()> {
     let text = read_reply(file)?;
     let git = Git::new(&ctx.bins.harness.git);
     let root = triage_root(ctx, &git)?;
     let mut store = taskledger::open(ctx)?;
     let rows = triage::collect(store.conn(), &git, &root, Measure::Ids)?;
-    let gh = gh_bin();
-    let remote = triage::apply::pr_remote(&git, &root, &gh);
+    let gh = &ctx.bins.gh;
+    let remote = triage::apply::pr_remote(&git, &root, gh);
     let local = triage::apply::local_only_runs(store.conn(), &rows)?;
     let decided = triage::reply::parse_with(&text, &rows, remote.is_some(), &local)?;
     let evidence = ctx
@@ -277,15 +271,10 @@ fn wake_for_finish(
 ) {
     for q in applied.iter().filter_map(|a| a.queued.as_ref()) {
         match taskledger::runs::get(store.conn(), &q.run_id) {
-            Ok(run) => super::taskledger_wake::wake(
-                ctx,
-                store,
-                &run,
-                &format!(
-                    "NOTE: worktree triage queued {} (FINISH). It inherits its worktree. Spawn a worker for it.",
-                    q.task
-                ),
-            ),
+            Ok(run) => {
+                let cause = Cause::TriageQueued { task: &q.task };
+                super::taskledger_wake::wake_for(ctx, store, &run, &cause);
+            }
             Err(e) => eprintln!("horch worktree triage: no run {} to wake ({e:#})", q.run_id),
         }
     }
@@ -317,7 +306,54 @@ pub fn gc(ctx: &RuntimeContext) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use horch_core::runtime::MapEnv;
+    use horch_core::taskledger::model::TriageDecision;
+    use horch_core::taskledger::outbox;
+    use horch_core::taskledger::runs::{self, NewRun};
+
     use super::*;
+
+    #[test]
+    fn a_finish_decision_writes_a_startable_wake_for_its_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("ledger.sqlite3");
+        let state = dir.path().join("state");
+        let env = MapEnv::new("/")
+            .with("HORCH_STATE_DIR", state.to_str().unwrap())
+            .with("HORCH_LEDGER_DB", db.to_str().unwrap());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let mut store = taskledger::Store::open(&db).unwrap();
+        let new = NewRun {
+            slug: "r1".into(),
+            ..Default::default()
+        };
+        let run = store
+            .immediate(|tx| runs::create(tx, dir.path(), &new))
+            .unwrap();
+        let applied = triage::apply::Applied {
+            id: "W1".into(),
+            name: "parked".into(),
+            decision: TriageDecision::Finish,
+            ok: true,
+            text: String::new(),
+            queued: Some(triage::apply::Queued {
+                run_id: run.run_id.clone(),
+                task_id: "t-1".into(),
+                task: "T-1".into(),
+            }),
+        };
+
+        wake_for_finish(&ctx, &store, &[applied]);
+
+        let rows = outbox::of_run(store.conn(), &run.run_id).unwrap();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].event, "startable");
+        assert_eq!(
+            rows[0].text,
+            "[horch] NOTE: worktree triage queued T-1 (FINISH). It inherits its worktree. \
+             Spawn a worker for it."
+        );
+    }
 
     #[test]
     fn each_claim_state_has_its_own_word() {

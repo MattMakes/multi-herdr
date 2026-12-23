@@ -391,7 +391,7 @@ terminal auto-detection.
 
 | behavior | `herdr` (TUI server) | `hc` (`herdr-core` + `herdr-app`) |
 |---|---|---|
-| layout and tiling | `horch tile` / `horch balance` resize and reflow panes; `horch layout` shows geometry | placed once at spawn (4 workers in 2 columns on tab 1, then overflow tabs `workers 2`, `workers 3`, ... with 6 workers in 3 columns); `tile` and `balance` are no-ops; `layout` prints space, tabs, and terminals without sizes |
+| layout and tiling | `horch tile` / `horch balance` resize and reflow panes; `horch layout` shows geometry | the same worker tabs `workers 1`, `workers 2`, ... with up to 6 workers in 2 rows and 3 even columns, kept even after each spawn and close; `tile` and `balance` even out the worker tabs and move no worker to another tab; `layout` prints the share of each pane, and its cells only for the shown tab |
 | window closed | headless `herdr server` can start and run fleets | a running fleet continues via `hc` (spawns fall back to labelled `hc run` and are adopted when Herdr reopens); starting a new fleet needs an open Herdr app window |
 | supported worker harnesses | all roster harnesses | harnesses that report OSC 7501 status under `hc` (`claude`, `codex`, `antigravity`, plus `smoke`); others are refused before creating a pane |
 | Codex launch | standard `codex` | adds `--no-daemon` and passes `HORCH_BACKEND` / `HC_*` variables to the channel MCP server |
@@ -412,7 +412,7 @@ The flavor picks who orchestrates and nothing else. All four read the same
 roster and spawn the same workers, so a Codex orchestrator still reaches for
 `opus` when a task wants Claude, and a Claude one still reaches for `codex-sol`.
 Opus is the default because it orchestrates well at half Fable's price
-(Opus 5.5 is $4/$20 per MTok against Fable 5.2's $8/$40).
+($4/$20 per MTok against $8/$40).
 
 ### Top-tier sessions: the orchestrator and the creative council
 
@@ -479,9 +479,11 @@ redelivery repeats the id. A tell without `--answers` closes no question.
 | `horch note --fact "<fact>"`       | anyone       | Share one project fact with later worker briefs and claims |
 | `horch ledger done "<summary>"`    | worker       | Record a summary, report, close its pane (`horch done` is the same command) |
 
-`horch tile` puts every pane where it belongs: the orchestrator full height down
-the left of tab 1, four workers beside it in a 2x2, and six per overflow tab in a
-2x3, filling a column top then bottom before opening the next one. `horch spawn`
+`horch tile` puts every pane where it belongs: the orchestrator alone in its tab,
+and the workers in tabs named `workers 1`, `workers 2` and so on. Each worker tab
+holds up to 6 workers in 2 rows and 3 columns, and fills a column top then bottom
+before it opens the next one (in the Herdr app, it opens the 3 columns first). A new worker tab does not change the tab that you
+look at, and tabs that you make yourself stay as they are. `horch spawn`
 and `horch done` run it themselves, so the grid lays itself out after every spawn
 and every worker that finishes, and neither you nor the orchestrator ever chooses
 a pane or a direction; `horch tile --plan` shows what it would move without
@@ -903,7 +905,7 @@ Every teammate states its model and effort in its file, and `horch teammates
 
 | agent | model | effort levels | notes |
 |---|---|---|---|
-| `claude` | alias: `fable` (Fable 5.2) `opus` `sonnet` `haiku`, or a `claude-*` id | `low` `medium` `high` `xhigh` `max` | Not on `haiku`: Haiku 4.5 has no effort setting |
+| `claude` | alias: `fable` `opus` `sonnet` `haiku`, or a `claude-*` id | `low` `medium` `high` `xhigh` `max` | Not on a pinned `claude-haiku-4-*` id: Haiku 4 has no effort setting |
 | `codex` | family alias: `sol` `terra` `luna` `astra`, or a pinned `gpt-*` slug | `none` `low` `medium` `high` `xhigh` `max` | Required on an offered teammate. Never `minimal` (API error) or `ultra` (multiplies spend) |
 | `opencode` | `provider/model` | the model's variants | The free `opencode/*` models have none, so no effort |
 | `pi` `prime` | `provider/id` | `off` `minimal` `low` `medium` `high` `xhigh` `max` | |
@@ -945,7 +947,7 @@ horch cost                              # 30d, 7d and 24h reports to ai_docs/rep
 horch cost --text                       # the same, with the tables printed
 horch cost --dir /tmp/cost              # the 3 files somewhere else
 horch cost --since 2026-09-24           # 1 report of the calls since then, on stdout
-horch cost --reprice claude-sonnet-5    # what-if: the same tokens on Sonnet
+horch cost --reprice sonnet             # what-if: the same tokens on Sonnet
 horch cost --session claude:<id>        # add a session outside the ledger
 ```
 

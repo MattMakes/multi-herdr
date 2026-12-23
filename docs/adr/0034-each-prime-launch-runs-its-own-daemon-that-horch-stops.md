@@ -72,7 +72,7 @@ that launch's `TMPDIR`. A daemon of another launch is never killed.
   and still has a socket (either layout), and only those, through
   `Daemon::finish` with the launcher file's time as the install time. It
   does nothing for a pane that ran no Prime launch. `horch done`
-  (`crates/horch/src/cmd/messaging.rs`) calls
+  (`crates/horch/src/cmd/messaging/done.rs`) calls
   `harness::prime::finish_pane` only after it closes the pane, and only
   when the close worked: herdr sends SIGHUP, then SIGTERM, then SIGKILL to
   a closed pane's processes within about 1 s, so the launcher's own finish

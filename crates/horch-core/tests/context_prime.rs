@@ -446,10 +446,13 @@ fn ctx_05_prime_launch_records_the_applied_window() {
     t.available_skills.clear();
     let store = ExecutionStore::open_in(&ctx).unwrap();
     store
-        .insert(LedgerRecordV1 {
-            record_id: "rec-1".into(),
-            role: "prime-1".into(),
-            ..LedgerRecordV1::default()
+        .update(|records| {
+            records.push(LedgerRecordV1 {
+                record_id: "rec-1".into(),
+                role: "prime-1".into(),
+                ..LedgerRecordV1::default()
+            });
+            Ok(())
         })
         .unwrap();
     let mailbox = Mailbox::under(w.tmp.path().join("mail"), "ws");

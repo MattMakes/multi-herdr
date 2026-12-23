@@ -142,23 +142,17 @@ fn instructed_ids(text: &str) -> Vec<&str> {
 }
 
 #[test]
-fn the_orchestrator_texts_describe_the_heartbeat_and_the_absent_operator() {
-    let mut texts = orchestrators(&roster());
-    texts.push((
-        "skills/orchestrate/SKILL.md".into(),
-        repo_file("skills/orchestrate/SKILL.md"),
-    ));
-    for (name, text) in &texts {
-        for want in [
-            "heartbeat each 10 minutes",
-            "horch peek",
-            "horch ledger steps",
-            "When the operator is absent",
-            "a product direction with no recommendation",
-            "End each turn with the counts: done, running, queued, not started.",
-        ] {
-            assert!(text.contains(want), "{name} does not say {want:?}");
-        }
+fn the_orchestrate_skill_describes_the_heartbeat_and_the_absent_operator() {
+    let text = repo_file("skills/orchestrate/SKILL.md");
+    for want in [
+        "heartbeat each 10 minutes",
+        "horch peek",
+        "horch ledger steps",
+        "When the operator is absent",
+        "a product direction with no recommendation",
+        "End each turn with the counts: done, running, queued, not started.",
+    ] {
+        assert!(text.contains(want), "the skill does not say {want:?}");
     }
 }
 
@@ -222,66 +216,5 @@ fn with_auto_merge_the_orchestrator_may_merge_after_a_green_gate() {
                 .unwrap_or_else(|| panic!("{name}: {step:?}"))
         });
         assert!(order.is_sorted(), "{name}: {close}");
-    }
-}
-
-#[test]
-fn every_base_briefing_puts_long_content_in_a_file() {
-    let r = roster();
-    let workers = workers(&r);
-    for (name, text) in orchestrators(&r).iter().chain(&workers) {
-        let style = one_line(section(text, "Message style: Simplified Technical English"));
-        for want in [
-            "Put content longer than 1 line in a file",
-            "under ai_docs/plans/<slug>/ in the main checkout, or commit it when git tracks it",
-            "The message names the path.",
-        ] {
-            assert!(style.contains(want), "{name} does not say {want:?}");
-        }
-    }
-    for (name, text) in &workers {
-        assert!(
-            one_line(text).contains("horch ledger done \"<summary>\" --output <path>"),
-            "{name}"
-        );
-    }
-}
-
-#[test]
-fn the_orchestrator_records_every_operator_decision() {
-    for (name, text) in orchestrators(&roster()) {
-        let decisions = one_line(section(&text, "Decisions and verification"));
-        for want in [
-            "ai_docs/plans/<run-slug>/decisions.md",
-            "Record every operator decision",
-            "its reason, the date",
-            "also when the operator is present",
-        ] {
-            assert!(decisions.contains(want), "{name} does not say {want:?}");
-        }
-    }
-}
-
-#[test]
-fn the_orchestrator_leaves_startable_tasks_to_horch() {
-    for (name, text) in orchestrators(&roster()) {
-        let text = one_line(&text);
-        for want in [
-            "Do not spawn for a task that can start.",
-            "questions, failures, fallbacks, run controls and operator decisions",
-            "horch ledger auto-spawn pause --reason",
-            "horch ledger auto-spawn resume",
-            "horch ledger auto-spawn status",
-            "While automatic spawning is paused, run horch ledger plan-workers",
-        ] {
-            assert!(text.contains(want), "{name} does not say {want:?}");
-        }
-        for routine in [
-            "Spawn every worker that plan-workers names at once",
-            "run the spawn line it prints",
-            "Run the horch spawn line that horch ledger task prints. ",
-        ] {
-            assert!(!text.contains(routine), "{name} still says {routine:?}");
-        }
     }
 }

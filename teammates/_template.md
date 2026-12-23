@@ -66,7 +66,7 @@ agent: claude
 # codex:    a family alias (sol | terra | luna | astra), or a pinned gpt-* slug.
 # opencode: provider/model, e.g. opencode/big-pickle. `opencode models` lists
 #           them; the `opencode/...` provider is the free tier.
-# pi/prime: provider/model too, e.g. ollama/qwen3.8 or anthropic/claude-opus-5-5.
+# pi/prime: provider/model too, e.g. ollama/qwen3.8 or anthropic/claude-*.
 # Not fable, and not gpt-6-astra: only the orchestrator and the 2 code-defined
 # creative seats may use those tiers. A seat starts only by its exact name;
 # routers, planners, fallbacks and competitions never choose it. Adding a file
@@ -84,7 +84,7 @@ model: opus
 fallbacks: []
 
 # claude   -> `--effort <level>`   (low | medium | high | xhigh | max)
-#             Not on haiku: Haiku 4.5 has no effort setting.
+#             Not on a claude-haiku-4-* id: Haiku 4 has no effort setting.
 # codex    -> `-c model_reasoning_effort="<level>"`
 #             (none | low | medium | high | xhigh | max). Never `minimal` (an
 #             API error on gpt-5.6) or `ultra` (fans out, multiplies spend).

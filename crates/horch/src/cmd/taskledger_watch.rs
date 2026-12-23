@@ -19,7 +19,7 @@ use horch_core::runtime::{machine, Backend, RuntimeContext};
 use horch_core::taskledger::auto_spawn::{
     self, AutoSpawnPass, Capacity, SpawnOutcome, SpawnRequest, Spawner, TaskRefusal,
 };
-use horch_core::taskledger::finish::land;
+use horch_core::taskledger::finish::cleanup;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::orchestrator;
@@ -27,6 +27,7 @@ use horch_core::taskledger::run_state::Observed;
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::stop;
 use horch_core::taskledger::tasks;
+use horch_core::taskledger::wakes::Cause;
 use horch_core::taskledger::watchdog::{self, Observation, Observer, Sighting, SpawnDemand};
 use horch_core::taskledger::workers::{self, Worker};
 use horch_core::taskledger::{self, Store};
@@ -213,12 +214,12 @@ fn pass(
         super::recipes::respawn_orchestrator(ctx, r)
     });
     let git = Git::new(&ctx.bins.harness.git);
-    for (path, o) in land::retry_cleanup(store, &git)? {
+    for (path, o) in cleanup::retry_cleanup(store, &git)? {
         eprintln!("horch ledger watch: cleanup of {path}: {}", o.note);
     }
-    let every = std::env::var("HORCH_HEARTBEAT_SECS").ok();
+    let every = ctx.settings.heartbeat_secs.as_deref();
     let status = |pane: &str| herdr.pane_get(pane).ok()?.agent_status;
-    let beat = watchdog::heartbeat(store.conn(), run, &now, every.as_deref(), &status, seen)?;
+    let beat = watchdog::heartbeat(store.conn(), run, &now, every, &status, seen)?;
     taskledger_wake::wake_as(ctx, store, run, |_| Ok(beat));
     taskledger::orchestrator_heartbeat::drop_unsent(store.conn(), run)?;
     Ok(checked)
@@ -337,9 +338,26 @@ impl Spawner for CliSpawn<'_> {
                     })
             }
             ReviewSpawn::Refused(line) => self.refused(request.persona, &line),
-            ReviewSpawn::Failed(reason) => SpawnOutcome::Failed { reason },
+            ReviewSpawn::Failed(reason) => failed_launch(self.ctx, request.run, reason),
         }
     }
+}
+
+fn failed_launch(ctx: &RuntimeContext, run: &Run, reason: String) -> SpawnOutcome {
+    let is_gone = run.workspace_id.as_deref().is_some_and(|workspace| {
+        lists_no_workspace(&PaneHost::for_workspace(ctx, workspace), workspace)
+    });
+    if is_gone {
+        SpawnOutcome::WorkspaceGone { reason }
+    } else {
+        SpawnOutcome::Failed { reason }
+    }
+}
+
+fn lists_no_workspace(herdr: &PaneHost, workspace: &str) -> bool {
+    herdr
+        .workspace_list()
+        .is_ok_and(|open| open.iter().all(|w| w.workspace_id != workspace))
 }
 
 impl CliSpawn<'_> {
@@ -500,7 +518,6 @@ fn inherit_harness(store: &Store, r: &orchestrator::Respawn) -> Result<usize> {
 
 fn act_on(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Checked) {
     let who = c.role.as_deref().unwrap_or(&c.worker_id);
-    let on = c.task.as_deref().unwrap_or("its task");
     if c.nudge {
         taskledger_wake::nudge_idle(ctx, run, who);
     }
@@ -509,25 +526,12 @@ fn act_on(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Chec
     }
     match c.verdict.as_str() {
         "dead" => reap_dead(ctx, store, run, c),
-        "no_progress" if c.first_stall => taskledger_wake::wake(
-            ctx,
-            store,
-            run,
-            &format!(
-                "NOTE: {who} on {on} shows no progress ({}). Ask it for an update: horch tell {who} \"[orchestrator] QUESTION: What is your status?\"",
-                c.note
-            ),
-        ),
-        "suspect" => taskledger_wake::wake(
-            ctx,
-            store,
-            run,
-            &format!(
-                "NOTE: {who} on {on} may be stuck in pane {}: {}. The watchdog reaps it at the next check unless something else moves.",
-                c.pane_id.as_deref().unwrap_or("unknown"),
-                c.note
-            ),
-        ),
+        "no_progress" if c.first_stall => {
+            taskledger_wake::wake_for(ctx, store, run, &Cause::NoProgress(c));
+        }
+        "suspect" => {
+            taskledger_wake::wake_for(ctx, store, run, &Cause::Suspect(c));
+        }
         _ => {}
     }
 }
@@ -542,7 +546,7 @@ fn reap_dead(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::C
         &c.note,
         &panes,
         &stop::Os,
-        stop_grace(),
+        stop_grace(ctx),
     );
     match reaped {
         Ok(report) => taskledger_wake::after_reap(ctx, store, run, &report),
@@ -668,7 +672,7 @@ pub fn ensure(ctx: &RuntimeContext) {
 }
 
 fn quiet_runs(ctx: &RuntimeContext) -> Option<(PathBuf, Store, Vec<Run>)> {
-    if std::env::var("HORCH_NO_WATCHDOG").is_ok_and(|v| v == "1") || !ctx.paths.ledger_db.exists() {
+    if ctx.settings.watchdog_off || !ctx.paths.ledger_db.exists() {
         return None;
     }
     let Ok(root) = super::taskledger::project_root(ctx) else {
@@ -777,7 +781,7 @@ fn replace(
     exe: &Path,
     as_warning: bool,
 ) {
-    if let Err(e) = h.stop(stop_grace() + Duration::from_secs(5)) {
+    if let Err(e) = h.stop(stop_grace(ctx) + Duration::from_secs(5)) {
         eprintln!(
             "horch: warning: the watchdog of run {} (PID {}) runs another build of horch, but horch did not stop it: {e:#}",
             run.slug, h.pid
@@ -834,8 +838,7 @@ fn start_detached(
     if let Some(ws) = &run.workspace_id {
         cmd.env("HORCH_WORKSPACE_ID", ws);
     }
-    let child = horch_core::runtime::process::spawn_detached(&mut cmd)?;
-    let pid = child.id();
+    let pid = horch_core::runtime::process::spawn_unattended(&mut cmd)?;
     if let Err(e) = watchdog::record_start(
         store.conn(),
         &run.run_id,
@@ -1154,6 +1157,43 @@ mod reconcile_tests {
         assert_eq!(rows(&store, &run, "question").len(), 2);
     }
 
+    fn stalled(verdict: &str) -> watchdog::Checked {
+        watchdog::Checked {
+            verdict: verdict.into(),
+            note: "no signal moved".into(),
+            first_stall: true,
+            permission: None,
+            ..waiting_at("")
+        }
+    }
+
+    #[test]
+    fn a_first_stall_writes_a_held_wake_that_asks_for_an_update() {
+        let (_dir, ctx, mut store, run) = world();
+        act_on(&ctx, &mut store, &run, &stalled("no_progress"));
+        assert_eq!(
+            rows(&store, &run, "held"),
+            [
+                "[horch] NOTE: rust-developer-3 on T-11 shows no progress (no signal moved). \
+                 Ask it for an update: horch tell rust-developer-3 \
+                 \"[orchestrator] QUESTION: What is your status?\""
+            ]
+        );
+    }
+
+    #[test]
+    fn a_suspect_worker_writes_a_held_wake_that_names_its_pane() {
+        let (_dir, ctx, mut store, run) = world();
+        act_on(&ctx, &mut store, &run, &stalled("suspect"));
+        assert_eq!(
+            rows(&store, &run, "held"),
+            [
+                "[horch] NOTE: rust-developer-3 on T-11 may be stuck in pane p-4: no signal moved. \
+                 The watchdog reaps it at the next check unless something else moves."
+            ]
+        );
+    }
+
     #[test]
     fn a_worker_that_horch_spawns_has_the_task_and_no_pane_identity() {
         let (_dir, ctx, store, run) = world();
@@ -1209,6 +1249,26 @@ mod reconcile_tests {
         std::fs::write(&orchestrator, "p7").unwrap();
         assert_eq!(pane_to_split(&ctx, &herdr, "w9").as_deref(), Some("p1"));
         assert_eq!(pane_to_split(&ctx, &herdr, "w8"), None);
+    }
+
+    #[test]
+    fn a_workspace_is_gone_only_when_a_list_that_works_does_not_name_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let herdr_that = |name: &str, answer: &str| {
+            let bin = dir.path().join(name);
+            let script = format!("#!/bin/sh\n[ \"$1\" = warm ] || {answer}\n");
+            assert!(crate::test_support::write_warmed(&bin, &script, &["warm"])
+                .status
+                .success());
+            PaneHost::herdr_bin(bin)
+        };
+        let lists_w9 = herdr_that(
+            "lists",
+            "echo '{\"result\":{\"workspaces\":[{\"workspace_id\":\"w9\"}]}}'",
+        );
+        assert!(!lists_no_workspace(&lists_w9, "w9"));
+        assert!(lists_no_workspace(&lists_w9, "w8"));
+        assert!(!lists_no_workspace(&herdr_that("fails", "exit 1"), "w8"));
     }
 
     #[test]
@@ -1991,5 +2051,58 @@ mod orchestrator_tests {
             .unwrap(),
         );
         assert!(board.contains("Orchestrator: respawned 3 of 3"), "{board}");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod child_tests {
+    use horch_core::runtime::MapEnv;
+    use horch_core::taskledger::runs::NewRun;
+
+    use super::super::mail::testkit::{assert_couriers_are_reaped, courier_that_ends_at_once};
+    use super::*;
+
+    fn world(dir: &Path) -> (RuntimeContext, Store, Run) {
+        let db = dir.join("ledger.sqlite3");
+        let no_herdr = dir.join("no-herdr");
+        let ctx = RuntimeContext::from_env(
+            &MapEnv::new("/")
+                .with("HORCH_STATE_DIR", dir.to_str().unwrap())
+                .with("HORCH_LEDGER_DB", db.to_str().unwrap())
+                .with("HORCH_HERDR_BIN", no_herdr.to_str().unwrap())
+                .with_exe(courier_that_ends_at_once(dir)),
+        )
+        .unwrap();
+        let mut store = Store::open(&db).unwrap();
+        let new_run = NewRun {
+            slug: "r1".into(),
+            workspace_id: Some("w1".into()),
+            ..Default::default()
+        };
+        let run = store
+            .immediate(|tx| runs::create(tx, dir, &new_run))
+            .unwrap();
+        (ctx, store, run)
+    }
+
+    #[test]
+    fn a_pass_during_another_drain_leaves_no_defunct_courier() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, mut store, run) = world(dir.path());
+        let other_drain = std::fs::File::create(dir.path().join("ledger.sqlite3.outbox.lock"));
+        let other_drain = other_drain.unwrap();
+        other_drain.lock().unwrap();
+        for _ in 0..2 {
+            pass(
+                &ctx,
+                &mut store,
+                &run,
+                false,
+                &mut None,
+                &mut Guard::default(),
+            )
+            .unwrap();
+        }
+        assert_couriers_are_reaped(dir.path(), 2);
     }
 }

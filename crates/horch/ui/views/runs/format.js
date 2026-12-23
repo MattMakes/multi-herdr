@@ -1,11 +1,9 @@
 import { esc } from '../../format.js';
-import { runHref } from '../../state.js';
 
 export { esc };
 
 const DASH = '—';
 const MINUTE = 60;
-const HOUR = 60 * MINUTE;
 const UNBLOCKERS = new Set(['operator', 'orchestrator', 'capacity', 'dependency', 'capacity or orchestrator']);
 
 const twoDigits = value => String(value).padStart(2, '0');
@@ -15,8 +13,6 @@ const secondsText = seconds => seconds < MINUTE ? `${Math.floor(seconds)} s` : m
 const finite = write => value => Number.isFinite(value) && value >= 0 ? write(value) : DASH;
 
 export const fmtSeconds = finite(secondsText);
-export const fmtHours = finite(seconds => `${(seconds / HOUR).toFixed(1)} h`);
-export const fmtWorkerHours = finite(seconds => `${(seconds / HOUR).toFixed(1)} worker-h`);
 
 export const notRecorded = reason => `<span class="rb-nr" data-tip="${esc(reason || 'not recorded yet')}" tabindex="0">not recorded yet</span>`;
 export const renderFact = (fact, show) => fact?.recorded === true ? show(fact.value) : notRecorded(fact?.reason);
@@ -64,7 +60,6 @@ const godFileSource = god => ([label, text]) => `<div><dt>${label}</dt><dd>${esc
 export const godFileEvidence = god =>
   `<p class="rb-why">Evidence for your judgement</p><dl class="rb-evidence">${GOD_FILE_SOURCES.map(godFileSource(god)).join('')}</dl>`;
 
-export const diveHref =(run, mode, dive) => runHref({ run, mode, dive });
 export const diveButton = (entry, label) =>
   `<button class="rb-link" data-action="run-dive" data-dive="${esc(entry)}">${esc(label)}</button>`;
 

@@ -297,6 +297,26 @@ fn a_burst_of_5_tasks_is_1_batch_and_the_rest_group_by_date() {
 }
 
 #[test]
+fn a_burst_holds_gaps_of_120_s_and_a_gap_of_121_s_ends_it() {
+    let mut ledger = ledger();
+    let joined: Vec<String> = [0, 2, 4, 6, 8]
+        .map(|minute| ledger.add(&format!("joined{minute}"), "dev", minute))
+        .to_vec();
+    let next_day = 60 * 24;
+    let split: Vec<String> = [0, 2, 4, 6, 8]
+        .map(|minute| ledger.add(&format!("split{minute}"), "dev", next_day + minute))
+        .to_vec();
+    ledger.set(&split[4], "created_at = '2026-12-02T10:08:01Z'");
+    assert_eq!(
+        ledger.board(None)["batches"],
+        json!([
+            {"index": 0, "label": "queued together · 12-01 10:00", "burst": true, "tasks": joined},
+            {"index": 1, "label": "added 1 by 1 · 12-02", "burst": false, "tasks": split},
+        ])
+    );
+}
+
+#[test]
 fn columns_use_waves_when_a_batch_has_2_waves_else_blocked_by_depth() {
     let mut ledger = ledger();
     let first = ledger.add("first", "dev", 0);

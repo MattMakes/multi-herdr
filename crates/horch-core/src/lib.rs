@@ -9,6 +9,7 @@ pub mod exeid;
 pub mod fsx;
 pub mod harness;
 pub mod heartbeat;
+pub mod hosttools;
 pub mod ids;
 pub mod langrules;
 pub mod messaging;
@@ -24,7 +25,6 @@ pub mod skills;
 pub mod sweep;
 pub mod taskledger;
 pub mod telemetry;
-pub mod testkit;
 pub mod usage;
 pub mod vcs;
 pub mod workspace;
@@ -35,6 +35,9 @@ pub fn mint_uuid() -> String {
 
 #[cfg(all(test, unix))]
 pub(crate) mod test_support;
+
+#[cfg(test)]
+mod testkit;
 
 #[cfg(test)]
 mod tests {

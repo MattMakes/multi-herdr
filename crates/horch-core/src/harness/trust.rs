@@ -262,25 +262,6 @@ fn toml_basic(body: &str) -> Option<(String, &str)> {
     None
 }
 
-pub fn trust_fix(harness: HarnessKind, root: &Path) -> String {
-    let quoted = format!("'{}'", root.to_string_lossy().replace('\'', "'\\''"));
-    match harness {
-        HarnessKind::Claude => {
-            format!("cd {quoted} && claude  (choose \"Yes, I trust this folder\", then exit)")
-        }
-        HarnessKind::Codex => {
-            format!("cd {quoted} && codex  (choose \"Trust and continue\", then exit)")
-        }
-        HarnessKind::Antigravity => {
-            format!("cd {quoted} && agy  (accept the trust question, then exit)")
-        }
-        other => format!(
-            "cd {quoted} && {}  (accept the trust question, then exit)",
-            other.as_str()
-        ),
-    }
-}
-
 #[cfg(test)]
 fn read_trust(
     harnesses: &[HarnessKind],
@@ -2489,10 +2470,5 @@ mod tests {
             trust_note(HarnessKind::Codex, w, &Err(anyhow::anyhow!("boom"))).unwrap(),
             "horch: NOTE: horch could not trust /w for codex: boom"
         );
-        assert_eq!(
-            trust_fix(HarnessKind::Codex, Path::new("/a b/it's")),
-            "cd '/a b/it'\\''s' && codex  (choose \"Trust and continue\", then exit)"
-        );
-        assert!(trust_fix(HarnessKind::Pi, w).contains("&& pi  (accept"));
     }
 }

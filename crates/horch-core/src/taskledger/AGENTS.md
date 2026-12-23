@@ -8,13 +8,15 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 
 - `store.rs`, `schema.rs`, `model.rs`, `sql_words.rs`: the database, its schema and the status enums
 - `runs.rs`, `tasks.rs`, `workers.rs`, `status.rs`, `stop.rs`, `outbox.rs`: the ledger operations
+- `tasks.rs`: the task row, its reads, `add` and the skill steps. `tasks/board.rs`: which queued task can start and what the others wait for. `tasks/claim.rs`: claims, reservations and handoffs. `tasks/change.rs`: fallback, cancel, set-check, refresh, hold and requeue ([ADR 0248](../../../../docs/adr/0248-a-task-changes-its-persona-after-2-failed-attempts.md), [ADR 0249](../../../../docs/adr/0249-a-requeue-after-failed-attempts-needs-a-change.md)). `tasks/plan.rs`: how many workers to spawn for each persona. The 4 modules are private: callers use the `tasks::` paths
 - `watchdog.rs`, `supervisor.rs`, `orchestrator.rs`, `orchestrator_heartbeat.rs`, `timer.rs`: liveness and wakes
+- `wakes.rs`: `decide` turns a `Cause` into the wake for the orchestrator, or into nothing when the cause no longer holds. It owns the text, the event, the subject and the board key. A wake that needs only the observations of the watchdog is decided in `watchdog.rs`. The CLI (`taskledger_wake.rs`) sends the row
 - `presence.rs`: whether the orchestrator of a run is live, gone or unknown. `catch_up.rs`: the digest of what a new orchestrator missed
 - `idle_nudge.rs`: the 1 line the watchdog types into a worker pane that stays idle for 600 s
 - `evidence.rs`: the evidence folder (`evidence/` next to the ledger file) and the copy of a file into it with its SHA-256. `facts.rs`: the projection behind `horch ledger facts --records`. `searches.rs`: the `searches` and `search_hits` records, which hold a term count and a hash and never the query text
 - `wait_reason.rs`: the `task_waits` spans. `run_state.rs`: the `run_states` spans
-- `auto_spawn.rs`: the watchdog step that spawns workers for startable tasks under the pause, worker, load and pace guards ([ADR 0233](../../../../docs/adr/0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md)). `run_merge.rs`: the 6 conditions and the merge of `horch ledger run merge` ([ADR 0234](../../../../docs/adr/0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md))
-- `finish/`: the finish steps of `horch ledger finish`. `finish/group.rs`: the finish of 1 task in a shared worktree, and the group close. `finish/clean_copy.rs`: the detached copy that a check runs on when a sibling has uncommitted files
+- `auto_spawn.rs`: the watchdog step that spawns workers for startable tasks under the pause, worker, load and pace guards ([ADR 0233](../../../../docs/adr/0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md)), and stops a launch that keeps failing ([ADR 0247](../../../../docs/adr/0247-automatic-spawning-stops-a-launch-that-keeps-failing.md)). `run_merge.rs`: the 6 conditions and the merge of `horch ledger run merge` ([ADR 0234](../../../../docs/adr/0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md))
+- `finish/`: the finish steps of `horch ledger finish`. `finish/check.rs`: the check command, its timeout and its process group. `finish/land.rs`: the rebase, the fast-forward and the push. `finish/locks.rs`: the land lock and the push lock of a repository. `finish/cleanup.rs`: the removal of a landed worktree and its hourly retry ([ADR 0250](../../../../docs/adr/0250-a-watchdog-retries-a-failed-worktree-cleanup-once-an-hour.md)). `finish/group.rs`: the finish of 1 task in a shared worktree, and the group close. `finish/clean_copy.rs`: the detached copy that a check runs on when a sibling has uncommitted files
 - `triage/`, `worktree_ops.rs`, `git.rs`: worktrees, landing and triage
 - `import.rs`: the read of old JSON ledgers
 - `map/`: the ticket map. `mod.rs` parses a map and its tickets, `own.rs` the `Own`, `Breaks down` and `Worktree` fields and the judgements in `MAP.md`, `report.rs` the parallelism report
@@ -22,7 +24,7 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
   - `causes.rs`: the resource causes and their remedies, the serial chains and the `Own` overlaps with no blocker
   - `god_files.rs`: `detect_god_files`, the evidence from the map, the past runs and git history
   - `git_history.rs`: 1 `git log --numstat` pass for each run, cached under the state root
-  - `ledger_history.rs`: the window of the last 20 runs, read from `task_files`, `task_waits` and `task_conflicts`
+  - `ledger_history.rs`: the window of 20 past runs (the newest runs that landed work, then the newest others), read from `task_files`, `task_waits` and `task_conflicts`
   - `grouping.rs`: `propose_worktree_groups`
 - `group.rs`: the members of a shared-worktree group, the `Own` gate of a commit and `task_own_add`. `worktree_ops.rs` creates or joins the worktree of a group
 - The CLI side lives in `crates/horch/src/cmd/taskledger/` and `crates/horch/src/cmd/taskledger*.rs`. The spec is `docs/specs/task-ledger.md`

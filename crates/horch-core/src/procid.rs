@@ -60,14 +60,8 @@ pub fn is_same_sandboxed(_pid: u32, _started: u64) -> bool {
     false
 }
 
-#[cfg(target_os = "macos")]
-pub fn parent_sandboxed(pid: u32) -> Option<u32> {
-    raw(pid).and_then(imp::sysctl_parent)
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn parent_sandboxed(_pid: u32) -> Option<u32> {
-    None
+pub fn parent(pid: u32) -> Option<u32> {
+    raw(pid).and_then(imp::parent)
 }
 
 #[cfg(unix)]
@@ -80,13 +74,6 @@ pub fn is_same_group(pgid: u32, started: u64) -> bool {
         Some(now) => now == started && (unsafe { libc::getpgid(group) }) == group,
         // SAFETY: signal 0 checks that the group has a member; nothing is sent.
         None => (unsafe { libc::kill(-group, 0) }) == 0,
-    }
-}
-
-pub fn group_members(pgid: u32) -> Vec<u32> {
-    match raw(pgid) {
-        Some(group) => imp::group_members(group),
-        None => Vec::new(),
     }
 }
 
@@ -152,6 +139,16 @@ pub(crate) fn windows_running(pid: i32) -> bool {
 #[cfg(target_os = "macos")]
 mod imp {
     pub(super) fn start_time(pid: i32) -> Option<u64> {
+        bsd_info(pid).map(|info| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+    }
+
+    pub(super) fn parent(pid: i32) -> Option<u32> {
+        bsd_info(pid)
+            .map(|info| info.pbi_ppid)
+            .or_else(|| sysctl_parent(pid))
+    }
+
+    fn bsd_info(pid: i32) -> Option<libc::proc_bsdinfo> {
         // SAFETY: `proc_bsdinfo` is plain data, and an all-zero value is valid.
         let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
@@ -165,7 +162,7 @@ mod imp {
                 size,
             )
         };
-        (n == size).then(|| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+        (n == size).then_some(info)
     }
 
     const KINFO_PROC_SIZE: usize = 648;
@@ -217,21 +214,6 @@ mod imp {
     pub(super) fn started_by(pid: i32, t: std::time::SystemTime) -> Option<bool> {
         Some(started_at(pid)? <= t)
     }
-
-    pub(super) fn group_members(pgid: i32) -> Vec<u32> {
-        const CAP: usize = 4096;
-        let mut pids = vec![0 as libc::pid_t; CAP];
-        let bytes = std::mem::size_of_val(pids.as_slice()) as libc::c_int;
-        // SAFETY: the buffer holds `bytes` bytes of zeroed pids.
-        let n = unsafe { libc::proc_listpgrppids(pgid, pids.as_mut_ptr().cast(), bytes) };
-        if n <= 0 {
-            return Vec::new();
-        }
-        pids.truncate((n as usize).min(CAP));
-        pids.into_iter()
-            .filter_map(|p| u32::try_from(p).ok().filter(|p| *p > 0))
-            .collect()
-    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -241,6 +223,11 @@ mod imp {
         parse_stat(&stat)
     }
 
+    pub(super) fn parent(pid: i32) -> Option<u32> {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        stat_field(&stat, 4)
+    }
+
     pub(super) fn parse_stat(stat: &str) -> Option<u64> {
         stat_field(stat, 22)
     }
@@ -248,21 +235,6 @@ mod imp {
     pub(super) fn stat_field<T: std::str::FromStr>(stat: &str, n: usize) -> Option<T> {
         let (_, rest) = stat.rsplit_once(')')?;
         rest.split_whitespace().nth(n - 3)?.parse().ok()
-    }
-
-    pub(super) fn group_members(pgid: i32) -> Vec<u32> {
-        let Ok(dir) = std::fs::read_dir("/proc") else {
-            return Vec::new();
-        };
-        dir.flatten()
-            .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-            .filter(|pid| {
-                std::fs::read_to_string(format!("/proc/{pid}/stat"))
-                    .ok()
-                    .and_then(|stat| stat_field::<i32>(&stat, 5))
-                    == Some(pgid)
-            })
-            .collect()
     }
 
     pub(super) fn pidfd_signal(pid: i32, signal: i32, same: impl Fn() -> bool) -> Option<bool> {
@@ -387,6 +359,10 @@ mod imp {
         Process::open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?.start_time()
     }
 
+    pub(super) fn parent(_pid: i32) -> Option<u32> {
+        None
+    }
+
     pub(super) fn started_at(pid: i32) -> Option<std::time::SystemTime> {
         Some(filetime_to_system(start_time(pid)?))
     }
@@ -402,10 +378,6 @@ mod imp {
 
     pub(super) fn started_by(pid: i32, t: std::time::SystemTime) -> Option<bool> {
         Some(started_at(pid)? <= t)
-    }
-
-    pub(super) fn group_members(_pgid: i32) -> Vec<u32> {
-        Vec::new()
     }
 
     pub(super) fn running(pid: i32) -> bool {
@@ -437,16 +409,16 @@ mod imp {
         None
     }
 
+    pub(super) fn parent(_pid: i32) -> Option<u32> {
+        None
+    }
+
     pub(super) fn started_at(_pid: i32) -> Option<std::time::SystemTime> {
         None
     }
 
     pub(super) fn started_by(_pid: i32, _t: std::time::SystemTime) -> Option<bool> {
         None
-    }
-
-    pub(super) fn group_members(_pgid: i32) -> Vec<u32> {
-        Vec::new()
     }
 }
 
@@ -493,6 +465,23 @@ mod tests {
         let parent = unsafe { libc::getppid() };
         assert_eq!(imp::sysctl_parent(me), u32::try_from(parent).ok());
         assert_eq!(imp::sysctl_parent(i32::MAX), None, "no such process");
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn the_parent_of_this_process_is_the_one_the_os_names() {
+        assert_eq!(
+            parent(std::process::id()),
+            Some(std::os::unix::process::parent_id())
+        );
+        assert_eq!(parent(i32::MAX as u32), None, "no such process");
+        assert_eq!(parent(0), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn trf_43_a_blocked_parent_query_uses_the_sandbox_safe_query() {
+        assert_eq!(parent(1), Some(0), "macOS blocks the full query on pid 1");
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -583,24 +572,6 @@ mod tests {
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
-    fn group_members_lists_this_group() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
-        // SAFETY: plain syscall on this process.
-        let group = unsafe { libc::getpgrp() } as u32;
-        let members = group_members(group);
-        child.kill().unwrap();
-        child.wait().unwrap();
-        assert!(members.contains(&std::process::id()), "{members:?}");
-        assert!(members.contains(&child.id()), "{members:?}");
-        assert_eq!(group_members(0), Vec::<u32>::new());
-        assert_eq!(group_members(u32::MAX), Vec::<u32>::new());
-    }
-
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    #[test]
     fn started_by_orders_a_start_with_a_time() {
         use std::time::{Duration, SystemTime};
         let before = SystemTime::now();
@@ -669,7 +640,6 @@ mod tests {
         assert!(at + Duration::from_secs(1) >= before, "{at:?} {before:?}");
         assert!(at <= SystemTime::now() + Duration::from_secs(1));
         assert!(started_by(pid, SystemTime::now() + Duration::from_secs(1)));
-        assert!(group_members(pid).is_empty());
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!(start_time(pid), None, "ended");

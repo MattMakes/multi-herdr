@@ -22,19 +22,16 @@ pub fn balance(
         None => PaneHost::of(ctx),
     };
     if !herdr.caps().geometry {
-        output::print("the Herdr app arranges its own panes; nothing to balance\n");
-        return Ok(());
+        return super::tilecmd::tile(ctx, pane, workspace, dry_run, 0);
     }
 
-    let layout = arrange::balance_target(ctx, &herdr, pane, workspace)?;
-    let orch = arrange::orchestrator_of(ctx, &layout);
-    output::print(&balance_text(
-        ctx,
-        &herdr,
-        layout,
-        orch.as_deref(),
-        dry_run,
-    )?);
+    let layouts = arrange::balance_targets(ctx, &herdr, pane, workspace)?;
+    if layouts.is_empty() {
+        output::print("no worker tab in this workspace; nothing to balance\n");
+    }
+    for layout in layouts {
+        output::print(&balance_text(&herdr, layout, dry_run)?);
+    }
     Ok(())
 }
 
@@ -42,19 +39,13 @@ const NOT_SETTLED: &str = "not a settled 2-row grid (a column is half built or h
                            leaving the columns alone\n";
 const ALREADY_EVEN: &str = "worker columns are already even; nothing to do\n";
 
-fn balance_text(
-    ctx: &RuntimeContext,
-    herdr: &PaneHost,
-    layout: Layout,
-    orch: Option<&str>,
-    dry_run: bool,
-) -> Result<String> {
-    if !balance::balanceable(&layout, orch) {
+fn balance_text(herdr: &PaneHost, layout: Layout, dry_run: bool) -> Result<String> {
+    if !balance::balanceable(&layout) {
         Ok(NOT_SETTLED.to_string())
     } else if dry_run {
-        Ok(dry_run_text(&balance::plan(&layout, orch)))
+        Ok(dry_run_text(&balance::plan(&layout)))
     } else {
-        arrange::equalize(ctx, herdr, layout).map(applied_text)
+        arrange::equalize(herdr, layout).map(applied_text)
     }
 }
 

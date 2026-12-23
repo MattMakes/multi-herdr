@@ -1,21 +1,17 @@
+mod discovery;
+mod host_reads;
+
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime};
 
 use anyhow::{bail, Context, Result};
 
 use crate::compaction::window::{self, WindowDecision, WindowSource};
 use crate::execution::legacy::LedgerWindow;
-use crate::execution::records::SessionLedger;
 use crate::execution::SessionMode;
 use crate::langrules::deliver;
 use crate::langrules::mirror::SyncReport;
-use crate::messaging::delivery::{self, Readiness, Timing};
-use crate::messaging::mail;
 use crate::messaging::mailbox::Mailbox;
 use crate::roster::{ExecRule, HarnessDefault, Teammate};
 use crate::runtime::bins::{host_tool_bin, BLENDER_APP};
@@ -24,118 +20,12 @@ use crate::runtime::context::DEFAULT_ENV_YIELD;
 use crate::runtime::BinOverrides;
 use crate::runtime::{HarnessBins, RuntimeContext};
 use crate::taskledger::git::Git;
-use crate::workspace::client::WorkspaceClient;
-use crate::workspace::host::PaneHost;
 
 use super::{Capabilities, CommandSpec, HarnessKind, PrepareRequest, WindowInputs};
 
-pub const HC_STATUS_HARNESSES: &[HarnessKind] = &[
-    HarnessKind::Claude,
-    HarnessKind::Codex,
-    HarnessKind::Antigravity,
-];
-
-pub fn refusal_on_hc(kind: HarnessKind) -> Option<String> {
-    if kind == HarnessKind::None || HC_STATUS_HARNESSES.contains(&kind) {
-        None
-    } else {
-        Some(format!(
-            "{kind} does not report its status under hc, so horch cannot deliver to it there; run this fleet in the herdr TUI"
-        ))
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct HostCliReads {
-    pub links: Vec<PathBuf>,
-    pub targets: Vec<PathBuf>,
-}
-
-const MAX_LINK_HOPS: usize = 40;
-
-pub fn host_cli_reads(
-    backend: crate::runtime::Backend,
-    bins: &HarnessBins,
-    path: Option<&std::ffi::OsStr>,
-    pathext: Option<&str>,
-) -> HostCliReads {
-    let clis = match backend {
-        crate::runtime::Backend::Herdr => vec![&bins.herdr],
-        crate::runtime::Backend::Hc => vec![&bins.hc, &bins.herdr_app],
-    };
-    let mut reads = HostCliReads::default();
-    for found in clis
-        .into_iter()
-        .filter_map(|bin| locate_cli(bin, path, pathext))
-    {
-        reads.follow(found);
-    }
-    reads
-}
-
-fn locate_cli(
-    bin: &Path,
-    path: Option<&std::ffi::OsStr>,
-    pathext: Option<&str>,
-) -> Option<PathBuf> {
-    let found = if bin.is_absolute() {
-        bin.to_path_buf()
-    } else {
-        crate::runtime::process::which(path, pathext, bin.to_str()?)?
-    };
-    found.is_absolute().then_some(found)
-}
-
-impl HostCliReads {
-    fn follow(&mut self, start: PathBuf) {
-        let mut pending = start;
-        for _ in 0..MAX_LINK_HOPS {
-            let Some((link, resolved)) = first_link(&pending) else {
-                break;
-            };
-            push_new(&mut self.links, link);
-            pending = resolved;
-        }
-        if let Ok(real) = std::fs::canonicalize(&pending) {
-            let target = app_bundle(&real).unwrap_or(real);
-            push_new(&mut self.targets, target);
-        }
-    }
-}
-
-fn first_link(path: &Path) -> Option<(PathBuf, PathBuf)> {
-    let mut prefix = PathBuf::new();
-    let mut rest = path.components();
-    while let Some(component) = rest.next() {
-        match component {
-            std::path::Component::ParentDir => {
-                prefix.pop();
-            }
-            std::path::Component::CurDir => {}
-            other => prefix.push(other),
-        }
-        if let Ok(target) = std::fs::read_link(&prefix) {
-            let base = prefix.parent().unwrap_or(Path::new("/"));
-            let mut resolved = base.join(target);
-            resolved.extend(rest);
-            return Some((prefix, resolved));
-        }
-    }
-    None
-}
-
-fn app_bundle(real: &Path) -> Option<PathBuf> {
-    real.ancestors()
-        .filter(|dir| dir.extension().is_some_and(|ext| ext == "app"))
-        .last()
-        .map(Path::to_path_buf)
-}
-
-fn push_new(list: &mut Vec<PathBuf>, path: PathBuf) {
-    if !list.contains(&path) {
-        list.push(path);
-    }
-}
+pub use discovery::discover_now;
+use discovery::{start_discovery, start_typed_prompt, Discovery};
+pub use host_reads::{host_cli_reads, refusal_on_hc, HostCliReads, HC_STATUS_HARNESSES};
 
 #[derive(Debug, Clone)]
 pub struct LaunchEnv {
@@ -932,303 +822,6 @@ fn agent_command_in(
     Ok(cmd)
 }
 
-pub(crate) struct Discovery {
-    done: Arc<AtomicBool>,
-}
-
-impl Discovery {
-    pub(crate) fn stop(&self) {
-        self.done.store(true, Ordering::Relaxed);
-    }
-}
-
-const POLL_SCHEDULE: [Duration; 62] = {
-    let mut schedule = [Duration::from_secs(3); 62];
-    schedule[0] = Duration::from_millis(500);
-    schedule[1] = Duration::from_secs(1);
-    schedule[2] = Duration::from_secs(2);
-    schedule
-};
-
-#[derive(Clone, Copy)]
-struct Search<'a> {
-    ctx: &'a RuntimeContext,
-    agent: HarnessKind,
-    herdr: &'a PaneHost,
-    pane: &'a str,
-    ledger: &'a SessionLedger,
-    workdir: &'a Path,
-    since: SystemTime,
-    sessions_dir: Option<&'a Path>,
-}
-
-fn discover_once(search: &Search<'_>, record_id: &str) -> Option<String> {
-    let Search {
-        ctx,
-        agent,
-        herdr,
-        pane,
-        ledger,
-        workdir,
-        since,
-        sessions_dir,
-    } = *search;
-    (herdr.backend() != crate::runtime::Backend::Hc && !pane.is_empty())
-        .then(|| herdr.pane_get(pane).ok())
-        .flatten()
-        .and_then(|p| p.agent_session_id())
-        .or_else(|| {
-            if agent == HarnessKind::Codex {
-                super::codex::find_launch_rollouts(
-                    &crate::usage::Locations::from_context(ctx).codex_sessions,
-                    &workdir.to_string_lossy(),
-                    since,
-                    record_id,
-                )
-                .into_iter()
-                .map(|c| c.session_id)
-                .collect::<Vec<_>>()
-            } else {
-                agent
-                    .adapter()
-                    .discover_sessions(ctx, workdir, since, sessions_dir)
-            }
-            .into_iter()
-            .find(|id| !ledger.has_session(id).unwrap_or(false))
-        })
-}
-
-pub fn discover_now(
-    ctx: &RuntimeContext,
-    mailbox: &Mailbox,
-    role: &str,
-    record_id: &str,
-) -> Result<()> {
-    let brief = mailbox.read_brief(role)?;
-    let agent = brief.agent()?;
-    if !agent.adapter().capabilities().discovers_session() || brief.session.is_resume() {
-        return Ok(());
-    }
-    let ledger = SessionLedger::open_in(ctx)?;
-    if ledger.get(record_id)?.session_id.is_none() {
-        discover_into_ledger(ctx, &ledger, mailbox, role, record_id, (agent, &brief))?;
-    }
-    Ok(())
-}
-
-fn discover_into_ledger(
-    ctx: &RuntimeContext,
-    ledger: &SessionLedger,
-    mailbox: &Mailbox,
-    role: &str,
-    record_id: &str,
-    (agent, brief): (HarnessKind, &crate::messaging::brief::Brief),
-) -> Result<()> {
-    let marker = mailbox.launch_marker_read_path(role);
-    let since = std::fs::metadata(&marker).and_then(|m| m.modified())?;
-    let sessions_dir = marker_sessions_dir(&marker);
-    let herdr = PaneHost::of(ctx);
-    let pane = ctx
-        .herdr
-        .pane
-        .as_ref()
-        .map(|p| p.to_string())
-        .unwrap_or_default();
-    let workdir = PathBuf::from(brief.workdir_or_project());
-    if let Some(session_id) = discover_once(
-        &Search {
-            ctx,
-            agent,
-            herdr: &herdr,
-            pane: &pane,
-            ledger,
-            workdir: &workdir,
-            since,
-            sessions_dir: sessions_dir.as_deref(),
-        },
-        record_id,
-    ) {
-        ledger.set_session(record_id, &session_id)?;
-        let _ = std::fs::remove_file(&marker);
-    }
-    Ok(())
-}
-
-fn marker_contents(sessions_dir: Option<&Path>) -> String {
-    sessions_dir
-        .map(|d| d.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-fn marker_sessions_dir(marker: &Path) -> Option<PathBuf> {
-    std::fs::read_to_string(marker)
-        .ok()
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-}
-
-fn start_typed_prompt(
-    ctx: &RuntimeContext,
-    role: &str,
-    prompt: &str,
-    target: Option<&DiscoveryTarget<'_>>,
-) {
-    let ledger = target.and_then(|t| {
-        SessionLedger::open_in(ctx)
-            .ok()
-            .map(|l| (l, t.record_id.to_string()))
-    });
-    let orchestrator = target.and_then(|t| t.mailbox.pane_for("orchestrator"));
-    let herdr = PaneHost::of(ctx);
-    let role = role.to_string();
-    let prompt = prompt.to_string();
-    let pane = ctx.herdr.pane.as_ref().map(|p| p.to_string());
-    let workspace = target.map(|t| t.mailbox.workspace_id().to_string());
-    let ctx = ctx.clone();
-    std::thread::spawn(move || {
-        let ledger = ledger.as_ref().map(|(l, id)| (l, id.as_str()));
-        let queue = |line: &str| -> Result<()> {
-            let workspace = workspace
-                .as_deref()
-                .context("the workspace of this worker is unknown")?;
-            mail::queue_notice(&ctx, workspace, "orchestrator", line).map(|_| ())
-        };
-        type_resumed_prompt(
-            &herdr,
-            pane.as_deref(),
-            &prompt,
-            &role,
-            ledger,
-            orchestrator.as_deref(),
-            Some(&queue),
-            &Readiness::DEFAULT,
-            &Timing::DEFAULT,
-        );
-    });
-}
-
-pub(crate) type QueueLine<'a> = &'a dyn Fn(&str) -> Result<()>;
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn type_resumed_prompt(
-    ws: &dyn WorkspaceClient,
-    pane: Option<&str>,
-    prompt: &str,
-    role: &str,
-    ledger: Option<(&SessionLedger, &str)>,
-    orchestrator: Option<&str>,
-    queue: Option<QueueLine<'_>>,
-    wait: &Readiness,
-    timing: &Timing,
-) -> bool {
-    let result = match pane {
-        Some(pane) => delivery::deliver_when_idle(ws, pane, prompt, wait, timing),
-        None => Err(anyhow::anyhow!(
-            "not inside a herdr pane or a Herdr app terminal (HERDR_PANE_ID and HC_TERMINAL_ID are unset), so the resumed task cannot be typed"
-        )),
-    };
-    let Err(e) = result else {
-        return true;
-    };
-    let why = format!("resumed task not delivered: {e:#}");
-    eprintln!("horch worker[{role}]: {why}");
-    if let Some((ledger, record_id)) = ledger {
-        if let Err(e) = ledger.note(record_id, &why) {
-            eprintln!("horch worker[{role}]: recording the failure failed: {e:#}");
-        }
-    }
-    let line = format!(
-        "[{role}] BLOCKED: My resumed task did not reach my pane. Reason: {e:#}. \
-         Tell me to claim it again with horch tell {role} \"Run horch ledger claim.\"."
-    );
-    if let Some(queue) = queue {
-        if let Err(e) = queue(&line) {
-            eprintln!("horch worker[{role}]: queueing the BLOCKED line failed: {e:#}");
-        }
-    }
-    if let Some(orchestrator) = orchestrator {
-        if let Err(e) = delivery::send_line_with(ws, orchestrator, &line, timing) {
-            eprintln!("horch worker[{role}]: telling the orchestrator failed: {e:#}");
-        }
-    }
-    false
-}
-
-fn start_discovery(
-    ctx: &RuntimeContext,
-    role: &str,
-    agent: HarnessKind,
-    target: &DiscoveryTarget<'_>,
-    sessions_dir: Option<PathBuf>,
-) -> Result<Discovery> {
-    let marker = target.mailbox.launch_marker(role);
-    std::fs::write(&marker, marker_contents(sessions_dir.as_deref()))
-        .with_context(|| format!("writing launch marker {}", marker.display()))?;
-    let since = std::fs::metadata(&marker)
-        .and_then(|m| m.modified())
-        .unwrap_or_else(|_| SystemTime::now());
-
-    let done = Arc::new(AtomicBool::new(false));
-    let flag = done.clone();
-    let pane = ctx
-        .herdr
-        .pane
-        .as_ref()
-        .map(|p| p.to_string())
-        .unwrap_or_default();
-    let log_path = target.mailbox.harvest_log(role);
-    let role = role.to_string();
-    let record_id = target.record_id.to_string();
-    let workdir = PathBuf::from(target.workdir);
-    let ledger = SessionLedger::open_in(ctx)?;
-    let herdr = PaneHost::of(ctx);
-    let ctx = ctx.clone();
-
-    std::thread::spawn(move || {
-        for delay in POLL_SCHEDULE {
-            std::thread::sleep(delay);
-            if flag.load(Ordering::Relaxed) {
-                return;
-            }
-
-            let found = discover_once(
-                &Search {
-                    ctx: &ctx,
-                    agent,
-                    herdr: &herdr,
-                    pane: &pane,
-                    ledger: &ledger,
-                    workdir: &workdir,
-                    since,
-                    sessions_dir: sessions_dir.as_deref(),
-                },
-                &record_id,
-            );
-            if let Some(session_id) = found {
-                if let Err(e) = ledger.set_session(&record_id, &session_id) {
-                    eprintln!("horch worker[{role}]: recording session id failed: {e:#}");
-                    return;
-                }
-                let _ = std::fs::remove_file(&marker);
-                return;
-            }
-        }
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_path)
-        {
-            let _ = writeln!(
-                file,
-                "horch worker[{role}]: could not capture the {agent} session id \
-                 (resume disabled for this session)"
-            );
-        }
-    });
-
-    Ok(Discovery { done })
-}
-
 fn exit_code(code: Option<i32>) -> ExitCode {
     match code {
         Some(0) => ExitCode::SUCCESS,
@@ -1286,116 +879,6 @@ mod tests {
                 .unwrap(),
             source: "bundled".into(),
             policy: crate::skills::activation::InvocationPolicy::Explicit,
-        }
-    }
-
-    #[cfg(unix)]
-    struct HostTree {
-        _tmp: tempfile::TempDir,
-        root: PathBuf,
-    }
-
-    #[cfg(unix)]
-    impl HostTree {
-        fn new() -> HostTree {
-            let tmp = tempfile::tempdir().unwrap();
-            let root = std::fs::canonicalize(tmp.path()).unwrap();
-            let tree = HostTree { _tmp: tmp, root };
-            tree.program("share/herdr-core/active/Herdr Core.app/Contents/MacOS/herdr-core");
-            tree.program("apps/Herdr.app/Contents/MacOS/Herdr");
-            tree.program("cellar/herdr/bin/herdr");
-            tree.program("bin/other");
-            tree.link(
-                "share/herdr-core/current",
-                &tree.at("share/herdr-core/active/Herdr Core.app"),
-            );
-            tree.link(
-                "bin/hc",
-                &tree.at("share/herdr-core/current/Contents/MacOS/herdr-core"),
-            );
-            tree.link(
-                "bin/herdr-app",
-                Path::new("../apps/Herdr.app/Contents/MacOS/Herdr"),
-            );
-            tree.link("bin/herdr", Path::new("../cellar/herdr/bin/herdr"));
-            tree
-        }
-
-        fn at(&self, rel: &str) -> PathBuf {
-            self.root.join(rel)
-        }
-
-        fn program(&self, rel: &str) {
-            let path = self.at(rel);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, "#!/bin/sh\n").unwrap();
-            crate::runtime::process::make_executable(&path).unwrap();
-        }
-
-        fn link(&self, rel: &str, target: &Path) {
-            std::os::unix::fs::symlink(target, self.at(rel)).unwrap();
-        }
-
-        fn reads(&self, backend: crate::runtime::Backend) -> HostCliReads {
-            let path = std::env::join_paths([self.at("bin")]).unwrap();
-            let bins = HarnessBins::resolve(&BinOverrides::default(), Some(&path), None);
-            host_cli_reads(backend, &bins, Some(&path), None)
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn hc_reads_follow_every_link_of_hc_and_herdr_app_to_their_app_bundles() {
-        let tree = HostTree::new();
-        let reads = tree.reads(crate::runtime::Backend::Hc);
-        assert_eq!(
-            reads.links,
-            vec![
-                tree.at("bin/hc"),
-                tree.at("share/herdr-core/current"),
-                tree.at("bin/herdr-app"),
-            ]
-        );
-        assert_eq!(
-            reads.targets,
-            vec![
-                tree.at("share/herdr-core/active/Herdr Core.app"),
-                tree.at("apps/Herdr.app"),
-            ]
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn herdr_reads_cover_only_the_herdr_link_and_its_binary() {
-        let tree = HostTree::new();
-        let reads = tree.reads(crate::runtime::Backend::Herdr);
-        assert_eq!(reads.links, vec![tree.at("bin/herdr")]);
-        assert_eq!(reads.targets, vec![tree.at("cellar/herdr/bin/herdr")]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_link_to_a_file_resolves_with_no_trailing_separator() {
-        let tree = HostTree::new();
-        let (link, resolved) = first_link(&tree.at("bin/herdr")).unwrap();
-        assert_eq!(link, tree.at("bin/herdr"));
-        assert_eq!(
-            resolved.as_os_str(),
-            tree.at("bin/../cellar/herdr/bin/herdr").as_os_str()
-        );
-    }
-
-    #[test]
-    fn a_host_cli_that_is_not_installed_adds_no_read() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = std::env::join_paths([tmp.path()]).unwrap();
-        let bins = HarnessBins::resolve(&BinOverrides::default(), Some(&path), None);
-        for backend in [crate::runtime::Backend::Hc, crate::runtime::Backend::Herdr] {
-            assert_eq!(
-                host_cli_reads(backend, &bins, Some(&path), None),
-                HostCliReads::default()
-            );
         }
     }
 
@@ -2182,7 +1665,7 @@ mod tests {
     }
 
     #[test]
-    fn a_haiku_override_launches_without_effort() {
+    fn a_haiku_4_override_launches_without_effort() {
         let r = Roster::builtin().unwrap();
         let t = r.require("opus").unwrap();
         assert!(t.effort.is_some());
@@ -2192,11 +1675,14 @@ mod tests {
                 t,
                 Session::Unmanaged,
                 "p",
-                Some("haiku"),
+                Some("claude-haiku-4-5"),
             )
             .unwrap(),
         );
-        assert!(a.windows(2).any(|w| w == ["--model", "haiku"]), "{a:?}");
+        assert!(
+            a.windows(2).any(|w| w == ["--model", "claude-haiku-4-5"]),
+            "{a:?}"
+        );
         assert!(!a.contains(&"--effort".to_string()), "{a:?}");
         let a =
             argv(&command_in(&LaunchEnv::for_test(), t, Session::Unmanaged, "p", None).unwrap());
@@ -2302,121 +1788,6 @@ mod tests {
         ] {
             assert!(!kind.adapter().resume_prompt_typed(), "{kind:?}");
         }
-    }
-
-    #[test]
-    fn an_undelivered_resume_prompt_is_recorded_and_reported() {
-        use crate::messaging::delivery::{Readiness, Timing};
-        use crate::workspace::testing::FakeWorkspace;
-        let fast = Timing {
-            tail_timeout: Duration::from_millis(5),
-            poll_start: Duration::from_millis(1),
-            poll_max: Duration::from_millis(1),
-            settle_short: Duration::from_millis(1),
-            settle_long: Duration::from_millis(1),
-            second_enter: Duration::from_millis(1),
-        };
-        let wait = Readiness {
-            timeout: Duration::from_millis(20),
-            poll: Duration::from_millis(1),
-        };
-        let tmp = tempfile::tempdir().unwrap();
-        let ledger = SessionLedger::for_project(tmp.path(), "/proj");
-        ledger
-            .add(crate::execution::records::NewRecord {
-                record_id: "rec-1",
-                agent: "opencode",
-                tier: "opencode-pickle",
-                model: "m",
-                role: "pickle-1",
-                session_id: Some("ses_1"),
-                task: "t",
-                phase: None,
-            })
-            .unwrap();
-        let ws = FakeWorkspace::new();
-        let created = ws.workspace_create("fleet", None, false).unwrap();
-        let worker = created.root_pane_id;
-        let orchestrator = ws
-            .pane_split(&worker, crate::workspace::model::Direction::Right)
-            .unwrap();
-        ws.set_agent_states(&worker, &[(Some("opencode"), Some("unknown"))]);
-
-        let typed = type_resumed_prompt(
-            &ws,
-            Some(&worker),
-            "TASK",
-            "pickle-1",
-            Some((&ledger, "rec-1")),
-            Some(&orchestrator),
-            None,
-            &wait,
-            &fast,
-        );
-        assert!(!typed);
-        let history = ledger.get("rec-1").unwrap().history;
-        let note = history.iter().find(|h| h.event == "note").unwrap();
-        assert!(note.text.contains("resumed task not delivered"), "{note:?}");
-        assert!(note.text.contains("was not idle"), "{note:?}");
-        let prompts: Vec<_> = ws
-            .calls()
-            .into_iter()
-            .filter(|c| c.method == "agent_prompt")
-            .collect();
-        assert_eq!(prompts.len(), 1, "{prompts:?}");
-        assert_eq!(prompts[0].args[0], orchestrator);
-        assert!(prompts[0].args[1].starts_with("[pickle-1] BLOCKED: "));
-
-        let state = tempfile::tempdir().unwrap();
-        let mail = mail::Mail::under(state.path(), "w1");
-        let queue = |line: &str| mail.enqueue("horch", line).map(|_| ());
-        let ws = FakeWorkspace::new();
-        let worker = ws
-            .workspace_create("fleet", None, false)
-            .unwrap()
-            .root_pane_id;
-        ws.set_agent_states(&worker, &[(Some("opencode"), Some("unknown"))]);
-        assert!(!type_resumed_prompt(
-            &ws,
-            Some(&worker),
-            "TASK",
-            "pickle-1",
-            None,
-            None,
-            Some(&queue),
-            &wait,
-            &fast,
-        ));
-        let pending = mail.pending().unwrap();
-        assert_eq!(pending.len(), 1, "{pending:?}");
-        assert!(
-            pending[0]
-                .text
-                .starts_with("[pickle-1] BLOCKED: My resumed task did not reach my pane. Reason: "),
-            "{pending:?}"
-        );
-
-        let ws = FakeWorkspace::new();
-        let worker = ws
-            .workspace_create("fleet", None, false)
-            .unwrap()
-            .root_pane_id;
-        ws.set_agent_states(&worker, &[(Some("opencode"), Some("idle"))]);
-        assert!(type_resumed_prompt(
-            &ws,
-            Some(&worker),
-            "TASK",
-            "pickle-1",
-            None,
-            None,
-            None,
-            &wait,
-            &fast
-        ));
-        assert!(ws
-            .calls()
-            .iter()
-            .any(|c| c.method == "agent_prompt" && c.args == [worker.clone(), "TASK".to_string()]));
     }
 
     #[test]
@@ -2873,18 +2244,6 @@ mod tests {
         assert!(err.contains("agent: none"), "{err}");
     }
 
-    #[test]
-    fn launch_marker_carries_the_sessions_dir() {
-        let tmp = tempfile::tempdir().unwrap();
-        let marker = tmp.path().join(".prime-1.launch-marker");
-        let sessions = tmp.path().join("prime/prime-1-x/sessions");
-        std::fs::write(&marker, marker_contents(Some(&sessions))).unwrap();
-        assert_eq!(marker_sessions_dir(&marker), Some(sessions));
-        std::fs::write(&marker, marker_contents(None)).unwrap();
-        assert_eq!(marker_sessions_dir(&marker), None);
-        assert_eq!(marker_sessions_dir(&tmp.path().join("gone")), None);
-    }
-
     #[cfg(unix)]
     #[test]
     fn an_agent_launch_drops_the_git_repository_variables() {
@@ -3099,34 +2458,5 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(home.join(".claude.json")).unwrap())
                 .unwrap();
         assert_eq!(kept["numStartups"], 3);
-    }
-
-    #[test]
-    fn hcb_12_spawn_refuses_a_harness_without_status_on_hc() {
-        assert_eq!(
-            super::HC_STATUS_HARNESSES,
-            &[
-                HarnessKind::Claude,
-                HarnessKind::Codex,
-                HarnessKind::Antigravity,
-            ]
-        );
-        for ok in [
-            HarnessKind::Claude,
-            HarnessKind::Codex,
-            HarnessKind::Antigravity,
-            HarnessKind::None,
-        ] {
-            assert_eq!(super::refusal_on_hc(ok), None, "{ok:?}");
-        }
-        for bad in [HarnessKind::OpenCode, HarnessKind::Pi, HarnessKind::Prime] {
-            let msg = super::refusal_on_hc(bad).expect("refused on hc");
-            assert_eq!(
-                msg,
-                format!(
-                    "{bad} does not report its status under hc, so horch cannot deliver to it there; run this fleet in the herdr TUI"
-                )
-            );
-        }
     }
 }

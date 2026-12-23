@@ -26,6 +26,6 @@ write goes through `ExecutionStore` in
 - `plan::fresh_session` mints a session id before launch only when the
   harness accepts a caller-chosen one. Codex and OpenCode reveal theirs
   after launch, so the record has `None` and the worker discovers it.
-- `SessionLedger::has_session` is true when any record already claims a
+- `ExecutionStore::has_session` is true when any record already claims a
   session id. It stops 2 concurrently spawned codex workers from harvesting
   the same rollout file as their session.

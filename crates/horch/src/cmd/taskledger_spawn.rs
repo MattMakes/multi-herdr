@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Result};
+use horch_core::execution::legacy::Record;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::project_notes;
@@ -45,7 +46,7 @@ pub fn prepare(
     controller: Option<&str>,
 ) -> Result<Option<LedgerSpawn>> {
     let mut store = taskledger::open(ctx)?;
-    let role_run = controller_run(&store, args, controller)?;
+    let role_run = controller_run(ctx, &store, args, controller)?;
     let run = match &role_run {
         Some(run) => run.clone(),
         None if !args.task.trim().is_empty() => return Ok(None),
@@ -82,7 +83,7 @@ fn ledger_run_wanted(
     run_to_join(
         store,
         &project_root(ctx)?,
-        explicit_run(args),
+        explicit_run(ctx, args),
         workspace.as_deref(),
         args,
     )
@@ -155,6 +156,7 @@ fn note_other_workspaces(active: &[Run], workspace: Option<&str>) {
 }
 
 fn controller_run(
+    ctx: &RuntimeContext,
     store: &Store,
     args: &SpawnArgs,
     controller: Option<&str>,
@@ -162,7 +164,7 @@ fn controller_run(
     let Some(wid) = controller else {
         return Ok(None);
     };
-    if explicit_run(args).is_some() || args.task.trim().is_empty() {
+    if explicit_run(ctx, args).is_some() || args.task.trim().is_empty() {
         return Ok(None);
     }
     let Some(run_id) = workers::find(store.conn(), wid)?.and_then(|w| w.run_id) else {
@@ -191,10 +193,9 @@ fn mark_no_claim(store: &mut Store, run: &Run, worker_id: &str, controller: &str
     })
 }
 
-fn explicit_run(args: &SpawnArgs) -> Option<String> {
-    args.run
-        .clone()
-        .or_else(|| std::env::var("HORCH_RUN_ID").ok().filter(|v| !v.is_empty()))
+fn explicit_run(ctx: &RuntimeContext, args: &SpawnArgs) -> Option<String> {
+    let run = args.run.clone();
+    RunArg { run }.named(ctx)
 }
 
 fn active_runs(store: &Store, root: &Path) -> Result<Vec<Run>> {
@@ -224,7 +225,7 @@ fn insert_row(
                 workspace_id: ctx.herdr.workspace.as_ref().map(|w| w.as_str().to_string()),
                 previous_worker_id: args.replaces.clone(),
                 resumed_from_session: args.resume.clone(),
-                target_task_id: claim_target(),
+                target_task_id: ctx.settings.claim_target.clone(),
                 backend: ctx.herdr.backend,
                 controller_worker_id,
                 ..Default::default()
@@ -252,14 +253,9 @@ fn controller_in_run(store: &Store, run: &Run, controller: Option<&str>) -> Resu
         .map(|w| w.worker_id))
 }
 
-fn claim_target() -> Option<String> {
-    std::env::var(CLAIM_TARGET_ENV)
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-}
-
 pub(super) fn known_task(ctx: &RuntimeContext, args: &SpawnArgs) -> Option<String> {
-    task_of(ctx, args.replaces.as_deref(), claim_target())
+    let target = ctx.settings.claim_target.clone();
+    task_of(ctx, args.replaces.as_deref(), target)
 }
 
 fn task_of(ctx: &RuntimeContext, replaces: Option<&str>, target: Option<String>) -> Option<String> {
@@ -411,6 +407,26 @@ impl LedgerSpawn {
             )?;
             Ok(())
         })
+    }
+
+    pub fn name_failed_session(&self, session: &Record) {
+        let r = self.store.borrow_mut().immediate(|tx| {
+            workers::set_record(tx, &self.worker_id, &session.record_id)?;
+            workers::set_launch(
+                tx,
+                &self.worker_id,
+                &session.role,
+                &session.agent,
+                &session.model,
+                session.effort.as_deref(),
+            )
+        });
+        if let Err(e) = r {
+            eprintln!(
+                "horch spawn: the task ledger did not record session {} of the failed start: {e:#}",
+                session.record_id
+            );
+        }
     }
 
     pub fn launch_failed(&self, reason: &str) {

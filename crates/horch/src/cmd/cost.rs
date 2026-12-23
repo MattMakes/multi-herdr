@@ -324,7 +324,7 @@ impl Reports<'_> {
     }
 }
 
-const PRICES_AS_OF: &str = "2026-09-24";
+const PRICES_AS_OF: &str = "2026-12-22";
 
 #[derive(Debug, Serialize)]
 pub struct Summary {
@@ -880,12 +880,7 @@ mod tests {
 
         let summary: serde_json::Value = serde_json::from_str(&out).unwrap();
         let dir = project.join("ai_docs/reports/cost");
-        for name in ["30d", "7d", "24h"] {
-            let want = dir.join(format!("{}_{name}.json", prefix()));
-            assert!(want.is_file(), "{}", want.display());
-            assert_eq!(summary["files"][name], want.to_str().unwrap());
-        }
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        assert_3_window_files(&summary, &dir);
         assert_eq!(summary["project"], project.to_str().unwrap());
         let generated = summary["generated_at"].as_str().unwrap();
         assert!(
@@ -894,6 +889,27 @@ mod tests {
         );
         assert!(!generated.ends_with('Z') || Local::now().offset().local_minus_utc() == 0);
 
+        assert_window_totals(&summary);
+
+        let day = read_json(&dir.join(format!("{}_24h.json", prefix())));
+        assert_day_report(&day);
+        let month = read_json(&dir.join(format!("{}_30d.json", prefix())));
+        assert_eq!(month["not_priced"][0]["record_id"], "gone");
+        assert_eq!(summary["windows"]["30d"]["unpriced_sessions"], 1);
+
+        assert_teammate_table(&month);
+    }
+
+    fn assert_3_window_files(summary: &serde_json::Value, dir: &Path) {
+        for name in ["30d", "7d", "24h"] {
+            let want = dir.join(format!("{}_{name}.json", prefix()));
+            assert!(want.is_file(), "{}", want.display());
+            assert_eq!(summary["files"][name], want.to_str().unwrap());
+        }
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 3);
+    }
+
+    fn assert_window_totals(summary: &serde_json::Value) {
         for (name, calls, sessions) in [("24h", 2, 2), ("7d", 3, 2), ("30d", 4, 2)] {
             let w = &summary["windows"][name];
             assert_eq!(w["calls"], calls, "{name}");
@@ -902,11 +918,12 @@ mod tests {
         }
         assert_eq!(summary["windows"]["24h"]["start"], "2026-10-06T10:00:00Z");
         assert_eq!(summary["windows"]["30d"]["start"], "2026-09-07T10:00:00Z");
+    }
 
-        let day = read_json(&dir.join(format!("{}_24h.json", prefix())));
+    fn assert_day_report(day: &serde_json::Value) {
         assert_eq!(day["window"]["name"], "24h");
         assert_eq!(day["window"]["start"], "2026-10-06T10:00:00Z");
-        assert_eq!(day["prices_as_of"], "2026-09-24");
+        assert_eq!(day["prices_as_of"], "2026-12-22");
         let w1 = day["rows"]
             .as_array()
             .unwrap()
@@ -917,9 +934,6 @@ mod tests {
         assert_eq!(w1["tokens"]["output"], 400);
         assert_eq!(w1["skills_used"], serde_json::json!({"check": 1}));
         assert_eq!(day["not_priced"].as_array().unwrap().len(), 0);
-        let month = read_json(&dir.join(format!("{}_30d.json", prefix())));
-        assert_eq!(month["not_priced"][0]["record_id"], "gone");
-        assert_eq!(summary["windows"]["30d"]["unpriced_sessions"], 1);
 
         let tiers = day["tables"]["tiers"].as_array().unwrap();
         assert_eq!(tiers.len(), 2);
@@ -928,6 +942,10 @@ mod tests {
         assert_eq!(tiers[1]["sessions"], 1);
         let orch = day["tables"]["orchestrator"].as_array().unwrap();
         assert_eq!(orch[0]["output"], 1000);
+        assert!(day["skill_use"].is_array());
+    }
+
+    fn assert_teammate_table(month: &serde_json::Value) {
         let mates = month["tables"]["teammates"].as_array().unwrap();
         let keys: Vec<&str> = mates.iter().map(|t| t["key"].as_str().unwrap()).collect();
         assert_eq!(keys, ["backend-developer", "orchestrator"]);
@@ -951,7 +969,6 @@ mod tests {
         ] {
             assert!(mates[0].get(key).is_some(), "{key}");
         }
-        assert!(day["skill_use"].is_array());
     }
 
     fn keys(v: &serde_json::Value, out: &mut Vec<String>) {

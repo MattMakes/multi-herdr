@@ -116,9 +116,43 @@ pub struct Bins {
     pub harness: HarnessBins,
     pub overrides: BinOverrides,
     pub chrome: Option<PathBuf>,
+    pub gh: PathBuf,
+    pub node: PathBuf,
+    pub complexity_cli: Option<PathBuf>,
+    pub gdcomplexity_cli: Option<PathBuf>,
+    pub code_sweep_dir: Option<PathBuf>,
 }
 
 impl Bins {
+    fn from_env(env: &dyn EnvSource, inherited: &Inherited) -> Bins {
+        let tool =
+            |key: &str, name: &str| nonempty_path(env, key).unwrap_or_else(|| PathBuf::from(name));
+        let overrides = BinOverrides::from_env(env);
+        let current_exe = env.current_exe();
+        Bins {
+            roster_override: nonempty_path(env, "HORCH_TEAMMATES_DIR"),
+            installed_horch: process::which(
+                inherited.path.as_deref(),
+                inherited.pathext.as_deref(),
+                "horch",
+            ),
+            horch_exe: horch_exe(current_exe.as_deref(), inherited),
+            harness: HarnessBins::resolve(
+                &overrides,
+                inherited.path.as_deref(),
+                inherited.pathext.as_deref(),
+            ),
+            current_exe,
+            overrides,
+            chrome: nonempty_path(env, "HORCH_BROWSER_CHROME"),
+            gh: tool("HORCH_GH_BIN", "gh"),
+            node: tool("HORCH_NODE_BIN", "node"),
+            complexity_cli: nonempty_path(env, "HORCH_COMPLEXITY_CLI"),
+            gdcomplexity_cli: nonempty_path(env, "HORCH_GDCOMPLEXITY_CLI"),
+            code_sweep_dir: nonempty_path(env, "HORCH_CODE_SWEEP_DIR"),
+        }
+    }
+
     pub fn exe(&self) -> Result<PathBuf> {
         self.current_exe
             .clone()
@@ -130,6 +164,7 @@ impl Bins {
 pub struct Settings {
     pub now: Option<DateTime<Utc>>,
     pub test_mail_clock_file: Option<PathBuf>,
+    pub test_channel_send_timeout: Option<Duration>,
     pub now_unparsable: Option<String>,
     pub tiling: TilingMode,
     pub balance_override: Option<String>,
@@ -151,6 +186,73 @@ pub struct Settings {
     pub run_id: Option<String>,
     pub auto_merge: bool,
     pub merge_method: Option<String>,
+    pub wakes_off: bool,
+    pub watchdog_off: bool,
+    pub heartbeat_secs: Option<String>,
+    pub stop_grace: Option<Duration>,
+    pub claim_target: Option<String>,
+    pub verify: Option<String>,
+    pub orchestrator_respawn: Option<String>,
+    pub self_updated: bool,
+    pub self_update_dir: Option<PathBuf>,
+    pub release_api: Option<String>,
+    pub npm_registry: Option<String>,
+}
+
+impl Settings {
+    fn from_env(env: &dyn EnvSource) -> Settings {
+        let nonempty = |key: &str| env.var(key).filter(|s| !s.is_empty());
+        let millis = |key: &str| {
+            nonempty(key)
+                .and_then(|ms| ms.parse::<u64>().ok())
+                .map(Duration::from_millis)
+        };
+        let is_1 = |key: &str| env.var(key).as_deref() == Some("1");
+        let raw_now = env.var("HORCH_NOW").filter(|s| !s.trim().is_empty());
+        let now = raw_now.as_deref().and_then(crate::clock::parse);
+        Settings {
+            now_unparsable: raw_now.filter(|_| now.is_none()),
+            now,
+            test_mail_clock_file: nonempty_path(env, "HORCH_TEST_MAIL_CLOCK_FILE"),
+            test_channel_send_timeout: millis("HORCH_TEST_CHANNEL_SEND_TIMEOUT_MS"),
+            tiling: tiling(env.var("HORCH_TILE").as_deref()),
+            balance_override: env.var("HORCH_BALANCE"),
+            quota_file: nonempty_path(env, "HORCH_QUOTA_FILE"),
+            machine_file: nonempty_path(env, "HORCH_MACHINE_FILE"),
+            probe_timeout: millis("HORCH_PROBE_TIMEOUT_MS"),
+            local_probe_timeout: millis("HORCH_LOCAL_PROBE_TIMEOUT_MS"),
+            tell_grace: millis("HORCH_TELL_GRACE_MS"),
+            spawn_wait: millis("HORCH_SPAWN_WAIT_MS"),
+            no_update: is_1("HORCH_NO_UPDATE"),
+            no_self_check: is_1("HORCH_NO_SELF_CHECK"),
+            update_timeout: millis("HORCH_UPDATE_TIMEOUT_MS").unwrap_or(DEFAULT_UPDATE_TIMEOUT),
+            update_cooldown_days: nonempty("HORCH_UPDATE_COOLDOWN_DAYS")
+                .and_then(|days| days.trim().parse::<u32>().ok())
+                .unwrap_or(crate::harness::cooldown::DEFAULT_DAYS),
+            faults: Faults::parse(env.var("HORCH_FAULT").as_deref()),
+            browser: BrowserSettings::from_env(env),
+            telemetry_port: nonempty("HORCH_TELEMETRY_PORT")
+                .and_then(|port| port.parse::<u16>().ok()),
+            browser_bin: nonempty_path(env, "HORCH_BROWSER_BIN"),
+            invoked_by: nonempty("HORCH_INVOKED_BY"),
+            run_id: nonempty("HORCH_RUN_ID"),
+            auto_merge: matches!(env.var("HORCH_AUTO_MERGE").as_deref(), Some("1" | "true")),
+            merge_method: nonempty("HORCH_MERGE_METHOD"),
+            wakes_off: is_1("HORCH_NO_WAKE"),
+            watchdog_off: is_1("HORCH_NO_WATCHDOG"),
+            heartbeat_secs: env.var("HORCH_HEARTBEAT_SECS"),
+            stop_grace: millis("HORCH_STOP_GRACE_MS"),
+            claim_target: env
+                .var("HORCH_CLAIM_TARGET")
+                .filter(|target| !target.trim().is_empty()),
+            verify: env.var(crate::taskledger::model::VERIFY_ENV),
+            orchestrator_respawn: env.var(crate::taskledger::orchestrator::RESPAWN_ENV),
+            self_updated: env.var_os("HORCH_SELF_UPDATED").is_some(),
+            self_update_dir: nonempty_path(env, "HORCH_SELF_UPDATE_DIR"),
+            release_api: nonempty("HORCH_RELEASE_API"),
+            npm_registry: nonempty("HORCH_NPM_REGISTRY"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,6 +305,8 @@ pub struct Inherited {
     pub herdr_socket_path: Option<PathBuf>,
     pub hc_terminal_socket: Option<PathBuf>,
     pub herdr_app_home: Option<PathBuf>,
+    pub herdr_config_path: Option<PathBuf>,
+    pub app_data: Option<PathBuf>,
     pub opencode_disable_external_skills: Option<String>,
     pub rlm_max_depth: Option<String>,
     pub claude_code_auto_compact_window: Option<String>,
@@ -248,6 +352,8 @@ impl Inherited {
             herdr_socket_path: nonempty_path(env, "HERDR_SOCKET_PATH"),
             hc_terminal_socket: nonempty_path(env, "HC_TERMINAL_SOCKET"),
             herdr_app_home: nonempty_path(env, "HERDR_APP_HOME"),
+            herdr_config_path: nonempty_path(env, "HERDR_CONFIG_PATH"),
+            app_data: nonempty_path(env, "APPDATA"),
             opencode_disable_external_skills: env.var("OPENCODE_DISABLE_EXTERNAL_SKILLS"),
             rlm_max_depth: env.var("RLM_MAX_DEPTH"),
             claude_code_auto_compact_window: env.var("CLAUDE_CODE_AUTO_COMPACT_WINDOW"),
@@ -337,72 +443,11 @@ impl RuntimeContext {
             pane: pane_raw.map(PaneId::new).transpose().context(pane_var)?,
         };
 
-        let overrides = BinOverrides::from_env(env);
-        let current_exe = env.current_exe();
-        let bins = Bins {
-            roster_override: nonempty_path(env, "HORCH_TEAMMATES_DIR"),
-            installed_horch: process::which(
-                inherited.path.as_deref(),
-                inherited.pathext.as_deref(),
-                "horch",
-            ),
-            horch_exe: horch_exe(current_exe.as_deref(), &inherited),
-            harness: HarnessBins::resolve(
-                &overrides,
-                inherited.path.as_deref(),
-                inherited.pathext.as_deref(),
-            ),
-            current_exe,
-            overrides,
-            chrome: nonempty_path(env, "HORCH_BROWSER_CHROME"),
-        };
-
-        let raw_now = env.var("HORCH_NOW").filter(|s| !s.trim().is_empty());
-        let now = raw_now.as_deref().and_then(crate::clock::parse);
-        let settings = Settings {
-            now_unparsable: raw_now.filter(|_| now.is_none()),
-            now,
-            test_mail_clock_file: nonempty_path(env, "HORCH_TEST_MAIL_CLOCK_FILE"),
-            tiling: tiling(env.var("HORCH_TILE").as_deref()),
-            balance_override: env.var("HORCH_BALANCE"),
-            quota_file: nonempty_path(env, "HORCH_QUOTA_FILE"),
-            machine_file: nonempty_path(env, "HORCH_MACHINE_FILE"),
-            probe_timeout: nonempty("HORCH_PROBE_TIMEOUT_MS")
-                .and_then(|ms| ms.parse::<u64>().ok())
-                .map(Duration::from_millis),
-            local_probe_timeout: nonempty("HORCH_LOCAL_PROBE_TIMEOUT_MS")
-                .and_then(|ms| ms.parse::<u64>().ok())
-                .map(Duration::from_millis),
-            tell_grace: nonempty("HORCH_TELL_GRACE_MS")
-                .and_then(|ms| ms.parse::<u64>().ok())
-                .map(Duration::from_millis),
-            spawn_wait: nonempty("HORCH_SPAWN_WAIT_MS")
-                .and_then(|ms| ms.parse::<u64>().ok())
-                .map(Duration::from_millis),
-            no_update: env.var("HORCH_NO_UPDATE").as_deref() == Some("1"),
-            no_self_check: env.var("HORCH_NO_SELF_CHECK").as_deref() == Some("1"),
-            update_timeout: nonempty("HORCH_UPDATE_TIMEOUT_MS")
-                .and_then(|ms| ms.parse::<u64>().ok())
-                .map_or(DEFAULT_UPDATE_TIMEOUT, Duration::from_millis),
-            update_cooldown_days: nonempty("HORCH_UPDATE_COOLDOWN_DAYS")
-                .and_then(|days| days.trim().parse::<u32>().ok())
-                .unwrap_or(crate::harness::cooldown::DEFAULT_DAYS),
-            faults: Faults::parse(env.var("HORCH_FAULT").as_deref()),
-            browser: BrowserSettings::from_env(env),
-            telemetry_port: nonempty("HORCH_TELEMETRY_PORT")
-                .and_then(|port| port.parse::<u16>().ok()),
-            browser_bin: nonempty_path(env, "HORCH_BROWSER_BIN"),
-            invoked_by: nonempty("HORCH_INVOKED_BY"),
-            run_id: nonempty("HORCH_RUN_ID"),
-            auto_merge: matches!(env.var("HORCH_AUTO_MERGE").as_deref(), Some("1" | "true")),
-            merge_method: nonempty("HORCH_MERGE_METHOD"),
-        };
-
         Ok(RuntimeContext {
             paths: Paths::from_env(env),
             herdr,
-            bins,
-            settings,
+            bins: Bins::from_env(env, &inherited),
+            settings: Settings::from_env(env),
             inherited,
             worker: WorkerEnv::from_env(env),
             report_socket: nonempty_path(env, crate::messaging::report::ENV),
@@ -496,6 +541,7 @@ mod tests {
             .with("HORCH_PROBE_TIMEOUT_MS", "250")
             .with("HORCH_LOCAL_PROBE_TIMEOUT_MS", "120000")
             .with("HORCH_TELL_GRACE_MS", "0")
+            .with("HORCH_TEST_CHANNEL_SEND_TIMEOUT_MS", "100")
             .with("HORCH_SPAWN_WAIT_MS", "1500")
             .with("HORCH_FAULT", "after-append,abort-after-append")
             .with("OPENCODE_CONFIG_CONTENT", "{}")
@@ -578,6 +624,10 @@ mod tests {
         assert_eq!(s.probe_timeout, Some(Duration::from_millis(250)));
         assert_eq!(s.local_probe_timeout, Some(Duration::from_secs(120)));
         assert_eq!(s.tell_grace, Some(Duration::ZERO));
+        assert_eq!(
+            s.test_channel_send_timeout,
+            Some(Duration::from_millis(100))
+        );
         assert_eq!(s.spawn_wait, Some(Duration::from_millis(1500)));
         assert!(s.faults.has("after-append") && s.faults.has("abort-after-append"));
     }
@@ -763,6 +813,102 @@ mod tests {
             (Some("rebase".to_string()), Some("run-7".to_string()))
         );
         assert_eq!(read("", ""), (None, None));
+    }
+
+    fn command_env() -> MapEnv {
+        MapEnv::new("/")
+            .with("HORCH_RUN_ID", "run-7")
+            .with("HORCH_NO_WAKE", "1")
+            .with("HORCH_NO_WATCHDOG", "1")
+            .with("HORCH_HEARTBEAT_SECS", "45")
+            .with("HORCH_STOP_GRACE_MS", "2500")
+            .with("HORCH_CLAIM_TARGET", "T-9")
+            .with("HORCH_VERIFY", "minimal")
+            .with("HORCH_ORCHESTRATOR_RESPAWN", "demo:2")
+            .with("HORCH_SELF_UPDATED", "1")
+            .with("HORCH_SELF_UPDATE_DIR", "/update")
+            .with("HORCH_RELEASE_API", "http://release")
+            .with("HORCH_NPM_REGISTRY", "http://npm")
+    }
+
+    fn settings_of(env: &MapEnv) -> Settings {
+        RuntimeContext::from_env(env).unwrap().settings
+    }
+
+    #[test]
+    fn the_command_settings_read_their_variables() {
+        let s = settings_of(&command_env());
+        assert!(s.wakes_off && s.watchdog_off && s.self_updated);
+        assert_eq!(s.run_id.as_deref(), Some("run-7"));
+        assert_eq!(s.heartbeat_secs.as_deref(), Some("45"));
+        assert_eq!(s.stop_grace, Some(Duration::from_millis(2500)));
+        assert_eq!(s.claim_target.as_deref(), Some("T-9"));
+        assert_eq!(s.verify.as_deref(), Some("minimal"));
+        assert_eq!(s.orchestrator_respawn.as_deref(), Some("demo:2"));
+        assert_eq!(s.self_update_dir, Some(PathBuf::from("/update")));
+        assert_eq!(s.release_api.as_deref(), Some("http://release"));
+        assert_eq!(s.npm_registry.as_deref(), Some("http://npm"));
+    }
+
+    #[test]
+    fn a_blank_command_setting_counts_as_unset_except_where_the_command_judges_it() {
+        let mut env = command_env();
+        for value in env.vars.values_mut() {
+            value.clear();
+        }
+        let s = settings_of(&env.with("HORCH_CLAIM_TARGET", " "));
+        assert!(!s.wakes_off && !s.watchdog_off);
+        assert_eq!(s.stop_grace, None);
+        assert_eq!((s.run_id, s.claim_target), (None, None));
+        assert_eq!(s.self_update_dir, None);
+        assert_eq!((s.release_api, s.npm_registry), (None, None));
+        assert!(s.self_updated, "any value marks the restarted horch");
+        assert_eq!(s.verify.as_deref(), Some(""), "a child gets it unchanged");
+    }
+
+    #[test]
+    fn only_1_switches_wakes_and_the_watchdog_off() {
+        let s = settings_of(
+            &MapEnv::new("/")
+                .with("HORCH_NO_WAKE", "0")
+                .with("HORCH_NO_WATCHDOG", "true"),
+        );
+        assert!(!s.wakes_off && !s.watchdog_off);
+    }
+
+    #[test]
+    fn a_context_for_another_workspace_keeps_the_settings() {
+        let ctx = RuntimeContext::from_env(&command_env()).unwrap();
+        let other = ctx.in_workspace(Some(WorkspaceId::new("w8").unwrap()));
+        assert_ne!(other.herdr, ctx.herdr);
+        assert_eq!(other.settings, ctx.settings);
+    }
+
+    #[test]
+    fn the_finish_tools_and_the_herdr_config_read_their_variables() {
+        let env = MapEnv::new("/")
+            .with("HORCH_GH_BIN", "/t/gh")
+            .with("HORCH_NODE_BIN", "/t/node")
+            .with("HORCH_COMPLEXITY_CLI", "/t/index.js")
+            .with("HORCH_GDCOMPLEXITY_CLI", "/t/gd.py")
+            .with("HORCH_CODE_SWEEP_DIR", "/t/sweep")
+            .with("HERDR_CONFIG_PATH", "/t/config.toml")
+            .with("APPDATA", "/t/roaming");
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        assert_eq!(ctx.bins.gh, PathBuf::from("/t/gh"));
+        assert_eq!(ctx.bins.node, PathBuf::from("/t/node"));
+        assert_eq!(ctx.bins.complexity_cli, Some("/t/index.js".into()));
+        assert_eq!(ctx.bins.gdcomplexity_cli, Some("/t/gd.py".into()));
+        assert_eq!(ctx.bins.code_sweep_dir, Some("/t/sweep".into()));
+        assert_eq!(
+            ctx.inherited.herdr_config_path,
+            Some("/t/config.toml".into())
+        );
+        assert_eq!(ctx.inherited.app_data, Some("/t/roaming".into()));
+
+        let plain = RuntimeContext::from_env(&MapEnv::new("/").with("HORCH_GH_BIN", "")).unwrap();
+        assert_eq!(plain.bins.gh, PathBuf::from("gh"));
+        assert_eq!(plain.bins.node, PathBuf::from("node"));
     }
 
     #[test]

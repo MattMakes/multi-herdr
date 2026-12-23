@@ -71,5 +71,5 @@ missing tool fails the step.
   exits before a piped stdout drains, and a pipe keeps only the first 64 KiB
   of the report. The step reads the whole report. The e2e test
   `a_complexity_report_past_64_kib_is_read_whole` in
-  `crates/horch-e2e/tests/taskledger.rs` puts the violation past 64 KiB to
+  `crates/horch-e2e/tests/taskledger/complexity.rs` puts the violation past 64 KiB to
   prove it.

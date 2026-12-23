@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -37,7 +35,7 @@ pub fn write(dir: &Path, file: &str, body: &str) {
 }
 
 pub struct World {
-    pub tmp: tempfile::TempDir,
+    _tmp: tempfile::TempDir,
     pub top: PathBuf,
     pub root: PathBuf,
     pub store: Store,
@@ -65,7 +63,7 @@ impl World {
         git(&root, &["commit", "--quiet", "--amend", "--no-edit"]);
         let store = Store::open(&top.join("ledger.sqlite3")).unwrap();
         World {
-            tmp,
+            _tmp: tmp,
             top,
             root,
             store,

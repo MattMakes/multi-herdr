@@ -1,12 +1,6 @@
+use crate::usage::{builtin_prices, newest_in_family};
 use serde_json::Value;
 use std::path::Path;
-
-const FALLBACKS: [(&str, &str); 4] = [
-    ("sol", "gpt-6.2-sol"),
-    ("astra", "gpt-6.2-astra"),
-    ("terra", "gpt-6.1-terra"),
-    ("luna", "gpt-6-luna"),
-];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedModel {
@@ -28,7 +22,9 @@ pub fn resolve_codex_model(model: &str, catalog: Result<&Value, &str>) -> String
 }
 
 fn resolve(model: &str, catalog: Result<&Value, &str>) -> ResolvedModel {
-    let Some((family, fallback)) = FALLBACKS.iter().find(|(family, _)| *family == model) else {
+    let prices = builtin_prices();
+    let priced = prices.keys().map(String::as_str);
+    let Some(fallback) = newest_codex_model(priced, model) else {
         return ResolvedModel {
             slug: model.to_string(),
             alias: None,
@@ -41,15 +37,17 @@ fn resolve(model: &str, catalog: Result<&Value, &str>) -> ResolvedModel {
         .into_iter()
         .flatten()
         .filter(|entry| entry.get("visibility").and_then(Value::as_str) == Some("list"))
-        .filter_map(|entry| entry.get("slug").and_then(Value::as_str))
-        .filter_map(|slug| version(slug, family).map(|version| (version, slug)))
-        .max_by(|(left, _), (right, _)| left.cmp(right))
-        .map(|(_, slug)| slug.to_string());
+        .filter_map(|entry| entry.get("slug").and_then(Value::as_str));
+    let listed = newest_codex_model(listed, model);
     ResolvedModel {
-        slug: listed.clone().unwrap_or_else(|| (*fallback).to_string()),
-        alias: Some((*family).to_string()),
+        slug: listed.unwrap_or(fallback).to_string(),
+        alias: Some(model.to_string()),
         used_fallback: listed.is_none(),
     }
+}
+
+fn newest_codex_model<'a>(ids: impl Iterator<Item = &'a str>, family: &str) -> Option<&'a str> {
+    newest_in_family(ids.filter(|id| id.starts_with("gpt-")), family)
 }
 
 fn models(catalog: &Value) -> Option<&Vec<Value>> {
@@ -58,18 +56,6 @@ fn models(catalog: &Value) -> Option<&Vec<Value>> {
         Value::Array(models) => Some(models),
         _ => None,
     }
-}
-
-fn version(slug: &str, family: &str) -> Option<Vec<u64>> {
-    let version = slug
-        .strip_prefix("gpt-")?
-        .strip_suffix(&format!("-{family}"))?;
-    let numbers = version
-        .split('.')
-        .map(str::parse)
-        .collect::<Result<Vec<u64>, _>>()
-        .ok()?;
-    (!numbers.is_empty()).then_some(numbers)
 }
 
 #[cfg(test)]
@@ -110,6 +96,11 @@ mod tests {
     }
 
     #[test]
+    fn a_claude_family_is_not_a_codex_alias() {
+        assert_eq!(resolve_codex_model("opus", Err("unavailable")), "opus");
+    }
+
+    #[test]
     fn catalog_failure_uses_the_family_fallback() {
         assert_eq!(
             resolve_codex_model("sol", Err("unavailable")),
@@ -117,7 +108,7 @@ mod tests {
         );
         assert_eq!(
             resolve_codex_model("astra", Err("unavailable")),
-            "gpt-6.2-astra"
+            "gpt-6.3-astra"
         );
         assert_eq!(
             resolve_codex_model("terra", Err("unavailable")),

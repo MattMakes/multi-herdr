@@ -1,10 +1,13 @@
+pub mod check;
 pub mod clean_copy;
+pub mod cleanup;
 pub mod codesweep;
 pub mod comments;
 pub mod complexity;
 pub mod detach;
 pub mod group;
 pub mod land;
+pub mod locks;
 pub mod pr;
 pub mod prnote;
 
@@ -945,14 +948,14 @@ fn run_step(store: &mut Store, cx: &Ctx<'_>, name: StepName) -> Result<Outcome> 
     match name {
         StepName::Check | StepName::Recheck => match &cx.part {
             Part::Member(work) => group::check(cx, work),
-            Part::Alone | Part::Close(_) => land::check(cx, name),
+            Part::Alone | Part::Close(_) => check::check(cx, name),
         },
         StepName::CommentSweep => comments::step(store, cx),
         StepName::CodeSweep => codesweep::step(store, cx),
         StepName::ComplexitySweep => complexity::step(cx),
         StepName::Land => land::land(store, cx),
         StepName::Pr => pr::step(store, cx),
-        StepName::Cleanup => land::cleanup(store, cx),
+        StepName::Cleanup => cleanup::cleanup(store, cx),
     }
 }
 

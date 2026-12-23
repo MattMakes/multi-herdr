@@ -1,115 +1,39 @@
+mod done;
+mod parent_servers;
+mod startup;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use serde::{Deserialize, Serialize};
 
-use crate::execution::legacy::HistoryEntry;
 use crate::execution::store::ExecutionStore;
 use crate::harness::launch::{self, DiscoveryTarget, LaunchRequest};
 use crate::harness::HarnessKind;
+use crate::ids::WorkspaceId;
 use crate::langrules::deliver::{self, Delivered};
 use crate::langrules::injections::{self, Channel, Injection};
 use crate::langrules::select::Scope;
 use crate::messaging::brief::Brief;
 use crate::messaging::mailbox::Mailbox;
-#[cfg(unix)]
-use crate::messaging::message;
-use crate::messaging::message::strip_done_prefix;
+use crate::messaging::post::{self, EventBy, Line, Sender};
 use crate::messaging::{broker, report};
-use crate::roster::{HorchAccess, Roster, Teammate};
+use crate::roster::{Roster, Teammate};
+use crate::runtime::context::WorkerEnv;
 use crate::runtime::{process, RuntimeContext};
 use crate::taskledger::git::Git;
 use crate::taskledger::supervisor::{Checkins, Ended};
 use crate::taskledger::tasks;
 use crate::vcs::outside_root;
-#[cfg(unix)]
-use crate::vcs::outside_root::PaneRoots;
-use crate::workspace::client::WorkspaceClient;
 use crate::workspace::host::PaneHost;
-use crate::workspace::model::Pane;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReportTarget {
-    Orchestrator,
-    None,
-}
-
-#[derive(Debug, Clone)]
-pub struct DoneRequest<'a> {
-    pub record_id: &'a str,
-    pub role: &'a str,
-    pub pane: &'a str,
-    pub workspace: Option<&'a str>,
-    pub summary: &'a str,
-    pub report_to: ReportTarget,
-    pub unlanded: Option<&'a str>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClaimLine {
-    pub branch: String,
-    pub short_sha: String,
-    pub ahead: usize,
-    pub base: String,
-    pub path: PathBuf,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReportStatus {
-    Delivered,
-    Queued(String),
-}
-
-pub trait DoneSteps {
-    fn open_claims(&self, _record_id: &str) -> Result<Vec<ClaimLine>> {
-        Ok(Vec::new())
-    }
-    fn mark_unlanded(&self, _record_id: &str, _reason: &str) -> Result<Vec<ClaimLine>> {
-        Ok(Vec::new())
-    }
-    fn unregistered(&self) -> Result<Vec<String>> {
-        Ok(Vec::new())
-    }
-    fn mark_done(&self, record_id: &str, summary: &str) -> Result<()>;
-    fn queue_report(&self, line: &str) -> Result<()>;
-    fn push_report(&self) -> ReportStatus {
-        ReportStatus::Delivered
-    }
-    fn after_mark_done(&self) {}
-    fn recorded(&self, _record_id: &str) -> Result<bool> {
-        Ok(false)
-    }
-    fn report_failed(&self, _record_id: &str, _error: &str) {}
-    fn report_queued(&self, _record_id: &str, _error: &str) {}
-    fn unregister(&self, workspace: &str, role: &str);
-    fn try_unregister(&self, workspace: &str, role: &str) -> Result<()> {
-        self.unregister(workspace, role);
-        Ok(())
-    }
-    fn settle(&self, workspace: &str);
-    fn record_session(&self, _workspace: &str, _role: &str, _record_id: &str) -> Result<()> {
-        Ok(())
-    }
-    fn record_run(&self, _record_id: &str) -> Result<()> {
-        Ok(())
-    }
-    fn closes_later(&self, _pane: &str) -> bool {
-        false
-    }
-    fn close_failed(&self, _pane: &str, _error: &anyhow::Error) {}
-}
-
-pub fn done(ws: &dyn WorkspaceClient, steps: &dyn DoneSteps, req: &DoneRequest) -> Result<()> {
-    if steps.recorded(req.record_id)? {
-        eprintln!("horch done: an earlier horch done recorded this summary; closing the pane");
-    } else {
-        report_and_record(steps, req)?;
-    }
-    close(ws, steps, req)
-}
+pub use done::{done, ClaimLine, DoneRequest, DoneSteps, ReportStatus, ReportTarget};
+use parent_servers::{broker_socket, start_broker, start_report_server};
+pub use startup::{
+    await_worker, record_early_exit, startup_error_path, take_startup_error, write_startup_error,
+    StartupKey, WorkerStart, EVENT_EXITED, EVENT_STARTUP_FAILED,
+};
 
 fn warn_err(result: Result<()>, what: impl std::fmt::Display) {
     if let Err(e) = result {
@@ -119,170 +43,6 @@ fn warn_err(result: Result<()>, what: impl std::fmt::Display) {
 
 fn warn_worker(role: &str, what: &str, result: Result<()>) {
     warn_err(result, format!("horch worker[{role}]: {what}"));
-}
-
-fn report_and_record(steps: &dyn DoneSteps, req: &DoneRequest) -> Result<()> {
-    let open = steps.open_claims(req.record_id)?;
-    refuse_open_claims(&open, req.unlanded)?;
-    let summary = done_summary(req, &open, unregistered_entries(steps));
-    queue_done_report(steps, req, &summary)?;
-    if let Some(reason) = req.unlanded {
-        steps.mark_unlanded(req.record_id, reason)?;
-    }
-    steps.mark_done(req.record_id, &summary)?;
-    steps.after_mark_done();
-    if req.report_to == ReportTarget::Orchestrator {
-        note_queued(steps, req, steps.push_report());
-    }
-    Ok(())
-}
-
-fn describe_claim(claim: &ClaimLine) -> String {
-    format!(
-        "{} at {} ({} commits ahead of {}), worktree {}",
-        claim.branch,
-        claim.short_sha,
-        claim.ahead,
-        claim.base,
-        claim.path.display()
-    )
-}
-
-fn refuse_open_claims(open: &[ClaimLine], unlanded: Option<&str>) -> Result<()> {
-    if open.is_empty() || unlanded.is_some() {
-        return Ok(());
-    }
-    let claims = open
-        .iter()
-        .map(describe_claim)
-        .collect::<Vec<_>>()
-        .join("\n");
-    bail!(
-        "horch done refused because this record has an open worktree claim:\n{claims}\n\
-         Run: horch worktree land\n\
-         If it cannot land: horch done --unlanded \"<reason>\" \"<summary>\""
-    );
-}
-
-fn unregistered_entries(steps: &dyn DoneSteps) -> Vec<String> {
-    steps.unregistered().unwrap_or_else(|error| {
-        eprintln!("horch done: could not inspect unregistered worktrees ({error:#})");
-        Vec::new()
-    })
-}
-
-fn done_summary(req: &DoneRequest, open: &[ClaimLine], unregistered: Vec<String>) -> String {
-    let mut summary = strip_done_prefix(req.summary, req.role).to_owned();
-    if let Some(reason) = req.unlanded {
-        for claim in open {
-            summary.push_str(&format!(" | UNLANDED: {}: {reason}", describe_claim(claim)));
-        }
-    }
-    for entry in unregistered {
-        summary.push_str(&format!(" | UNREGISTERED: {entry}"));
-    }
-    summary
-}
-
-fn queue_done_report(steps: &dyn DoneSteps, req: &DoneRequest, summary: &str) -> Result<()> {
-    if req.report_to != ReportTarget::Orchestrator {
-        return Ok(());
-    }
-    steps
-        .queue_report(&format!("[{}] DONE: {summary}", req.role))
-        .inspect_err(|e| steps.report_failed(req.record_id, &format!("{e:#}")))
-        .map_err(|e| {
-            e.context(
-                "horch done: the report did not reach the orchestrator.\n\
-                 This pane stays open. The record is not done. Your role stays registered.\n\
-                 Fix the cause if you can, then run the same horch done command again.\n\
-                 If it fails again, record your summary with horch note and end your turn.\n\
-                 Do not close this pane.\n\
-                 The cause",
-            )
-        })
-}
-
-fn note_queued(steps: &dyn DoneSteps, req: &DoneRequest, status: ReportStatus) {
-    if let ReportStatus::Queued(cause) = status {
-        eprintln!("horch done: queued, not yet acknowledged ({cause}); redelivered until horch inbox reads it");
-        steps.report_queued(req.record_id, &cause);
-    }
-}
-
-const HERDR_UNREACHABLE: &str =
-    "herdr is unreachable: the summary is recorded, but this pane may still be open";
-
-fn close(ws: &dyn WorkspaceClient, steps: &dyn DoneSteps, req: &DoneRequest) -> Result<()> {
-    let (pane, unreachable) = lookup_pane(ws, req.pane);
-    let workspace = req
-        .workspace
-        .map(str::to_owned)
-        .or_else(|| pane.as_ref().and_then(|p| p.workspace_id.clone()));
-    let workspace = match (workspace, &pane) {
-        (Some(workspace), _) => Some(workspace),
-        (None, Some(_)) => bail!("could not resolve this pane's workspace"),
-        (None, None) => None,
-    };
-
-    if let Some(workspace) = &workspace {
-        if let Err(e) = steps.record_session(workspace, req.role, req.record_id) {
-            eprintln!("horch done: could not record the session id ({e:#}); shutting down anyway");
-        }
-        warn_err(steps.try_unregister(workspace, req.role), "horch done");
-
-        steps.settle(workspace);
-    }
-
-    warn_err(
-        steps.record_run(req.record_id),
-        "horch: NOTE: fleet run row not written",
-    );
-
-    let pane = pane.filter(|p| !steps.closes_later(&p.pane_id));
-    close_pane(ws, pane, unreachable).inspect_err(|e| steps.close_failed(req.pane, e))
-}
-
-fn lookup_pane(ws: &dyn WorkspaceClient, pane: &str) -> (Option<Pane>, Option<anyhow::Error>) {
-    match ws.pane_get(pane) {
-        Ok(pane) => (Some(pane), None),
-        Err(e) if !ws.server_reachable() => {
-            eprintln!(
-                "horch done: herdr is unreachable ({e:#}); the summary is recorded, \
-                 but this pane may still be open"
-            );
-            (None, Some(e))
-        }
-        Err(e) => {
-            eprintln!("horch done: this pane is gone ({e:#}); it is closed already");
-            (None, None)
-        }
-    }
-}
-
-fn close_pane(
-    ws: &dyn WorkspaceClient,
-    pane: Option<Pane>,
-    unreachable: Option<anyhow::Error>,
-) -> Result<()> {
-    match (unreachable, pane) {
-        (Some(e), _) => Err(e.context(HERDR_UNREACHABLE)),
-        (None, None) => Ok(()),
-        (None, Some(pane)) => match ws.pane_close(&pane.pane_id) {
-            Err(e) => closed_or(ws, &pane.pane_id, e),
-            Ok(_) => Ok(()),
-        },
-    }
-}
-
-fn closed_or(ws: &dyn WorkspaceClient, pane_id: &str, e: anyhow::Error) -> Result<()> {
-    if ws.pane_get(pane_id).is_ok() {
-        Err(e)
-    } else if !ws.server_reachable() {
-        Err(e.context(HERDR_UNREACHABLE))
-    } else {
-        Ok(())
-    }
 }
 
 pub trait WorkerSteps {
@@ -350,137 +110,6 @@ fn fail_startup(steps: &mut dyn WorkerSteps, brief: &Brief, e: &anyhow::Error) {
         steps.leave_startup_error(&format!("{e:#}"), Some(brief)),
     );
     warn_worker(role, "could not close the pane", steps.close_pane());
-}
-
-pub const EVENT_STARTUP_FAILED: &str = "startup-failed";
-
-pub fn record_startup_failure(store: &ExecutionStore, key: &str, error: &str) -> Result<()> {
-    let at = crate::clock::now_stamp();
-    store.update_key(key, |r| {
-        r.updated_at = at.clone();
-        r.history.push(HistoryEntry {
-            at: at.clone(),
-            event: EVENT_STARTUP_FAILED.to_string(),
-            text: error.to_string(),
-        });
-    })
-}
-
-pub const EVENT_EXITED: &str = "exited";
-
-pub fn record_early_exit(store: &ExecutionStore, key: &str, code: Option<i32>) -> Result<()> {
-    let at = crate::clock::now_stamp();
-    let text = match code {
-        Some(code) => format!("agent exited with code {code} before horch done"),
-        None => "agent was ended by a signal before horch done".to_string(),
-    };
-    store.update_key(key, |r| {
-        r.updated_at = at.clone();
-        r.history.push(HistoryEntry {
-            at: at.clone(),
-            event: EVENT_EXITED.to_string(),
-            text: text.clone(),
-        });
-    })
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StartupKey<'a> {
-    Record(&'a str),
-    Pane(&'a str),
-}
-
-impl StartupKey<'_> {
-    fn file_name(&self) -> Option<String> {
-        match *self {
-            StartupKey::Record(id) => is_plain(id).then(|| format!("record-{id}.txt")),
-            StartupKey::Pane(pane) => {
-                let name = pane.replace(':', "_");
-                is_plain(&name).then(|| format!("pane-{name}.txt"))
-            }
-        }
-    }
-}
-
-fn is_plain(s: &str) -> bool {
-    !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-}
-
-pub fn startup_error_path(data_root: &Path, key: StartupKey<'_>) -> Option<PathBuf> {
-    Some(data_root.join("startup-errors").join(key.file_name()?))
-}
-
-pub fn write_startup_error(data_root: &Path, key: StartupKey<'_>, error: &str) -> Result<()> {
-    let path = startup_error_path(data_root, key)
-        .with_context(|| format!("{key:?} does not name a startup error file"))?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
-    crate::fsx::write_atomic(&path, error.as_bytes(), 0o600)
-        .with_context(|| format!("writing {}", path.display()))
-}
-
-pub fn take_startup_error(
-    data_root: &Path,
-    key: StartupKey<'_>,
-    since: SystemTime,
-) -> Option<String> {
-    let path = startup_error_path(data_root, key)?;
-    let written = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
-    let since = since
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| SystemTime::UNIX_EPOCH + Duration::from_secs(d.as_secs()))
-        .unwrap_or(since);
-    let text = (written >= since)
-        .then(|| std::fs::read_to_string(&path).ok())
-        .flatten();
-    let _ = std::fs::remove_file(&path);
-    text.map(|t| t.trim_end().to_string())
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WorkerStart {
-    Registered,
-    Failed(String),
-    Waiting,
-}
-
-pub fn await_worker(
-    data_root: &Path,
-    keys: &[StartupKey<'_>],
-    since: SystemTime,
-    limit: Duration,
-    poll: Duration,
-    registered: &mut dyn FnMut() -> bool,
-) -> WorkerStart {
-    let until = Instant::now() + limit;
-    loop {
-        if let Some(start) = poll_start(data_root, keys, since, registered) {
-            break start;
-        }
-        let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            break WorkerStart::Waiting;
-        }
-        std::thread::sleep(poll.min(left));
-    }
-}
-
-fn poll_start(
-    data_root: &Path,
-    keys: &[StartupKey<'_>],
-    since: SystemTime,
-    registered: &mut dyn FnMut() -> bool,
-) -> Option<WorkerStart> {
-    let error = keys
-        .iter()
-        .find_map(|key| take_startup_error(data_root, *key, since));
-    match error {
-        Some(error) => Some(WorkerStart::Failed(error)),
-        None => registered().then_some(WorkerStart::Registered),
-    }
 }
 
 struct AgentPlan<'a> {
@@ -599,18 +228,31 @@ impl<'a> PaneWorker<'a> {
         code: Option<i32>,
         requeued: Option<String>,
     ) -> Result<()> {
-        let env = child_env(
-            self.mailbox()?,
-            brief,
-            &self.ctx.paths.state_root,
-            self.path.clone(),
-        );
+        let workspace = WorkspaceId::new(self.mailbox()?.workspace_id())?;
+        let mut ctx = self.ctx.in_workspace(Some(workspace));
+        ctx.worker = Some(WorkerEnv {
+            role: Some(brief.role.clone()),
+            worker_id: brief.worker_id.clone(),
+            ..WorkerEnv::default()
+        });
         let mut line = early_exit_line(brief, code);
         line.extend(requeued);
+        let sent = post::send(
+            &ctx,
+            &Line {
+                from: Sender::Role(&brief.role),
+                to: "orchestrator",
+                text: &line,
+                event: EventBy::Post,
+            },
+        );
+        if let Ok(ReportStatus::Queued(cause)) = &sent {
+            eprintln!("horch tell: queued, not yet acknowledged ({cause}); redelivered until horch inbox reads it");
+        }
         warn_worker(
             &brief.role,
             "could not tell the orchestrator about the exit",
-            run_horch(&env, &["tell", "orchestrator", &line]),
+            sent.map(|_| ()),
         );
         Ok(())
     }
@@ -850,7 +492,8 @@ impl WorkerSteps for PaneWorker<'_> {
     }
 
     fn startup_failed(&mut self, brief: &Brief, error: &str) -> Result<()> {
-        record_startup_failure(&self.store()?, &brief.record_id, error)
+        self.store()?
+            .append(&brief.record_id, EVENT_STARTUP_FAILED, error)
     }
 
     fn leave_startup_error(&mut self, error: &str, brief: Option<&Brief>) -> Result<()> {
@@ -886,62 +529,6 @@ impl WorkerSteps for PaneWorker<'_> {
         }
         out
     }
-}
-
-fn report_target(brief: &Brief) -> Option<String> {
-    report::target(brief)
-}
-
-fn report_args(request: &report::Request) -> Vec<&str> {
-    match request {
-        report::Request::Progress { text } => vec!["ledger", "progress", text],
-        report::Request::Tell { to, text } => vec!["tell", to, text],
-        report::Request::Done { text } => vec!["done", text],
-        report::Request::Message { name } => vec!["message", name],
-    }
-}
-
-#[cfg(unix)]
-fn start_report_server(
-    ctx: &RuntimeContext,
-    brief: &Brief,
-    teammate: &Teammate,
-    workspace: &str,
-    env: &[(String, String)],
-) -> Result<Option<report::Server>> {
-    if teammate.horch_access != HorchAccess::Report {
-        return Ok(None);
-    }
-    let path = report::socket_path(&ctx.paths.state_root, &brief.record_id);
-    let env = env.to_vec();
-    let state_root = ctx.paths.state_root.clone();
-    let (workspace, role) = (workspace.to_string(), brief.role.clone());
-    let exec: Box<report::Executor> = Box::new(move |request: &report::Request| match request {
-        report::Request::Message { name } => {
-            message::read_spooled_in(&state_root, &workspace, &role, name).map(Some)
-        }
-        other => run_horch_quiet(&env, &report_args(other)).map(|()| None),
-    });
-    report::Server::start(path, report_target(brief), exec).map(Some)
-}
-
-#[cfg(not(unix))]
-fn start_report_server(
-    _ctx: &RuntimeContext,
-    _brief: &Brief,
-    teammate: &Teammate,
-    _workspace: &str,
-    _env: &[(String, String)],
-) -> Result<Option<()>> {
-    if teammate.horch_access == HorchAccess::Report {
-        bail!("horch_access: report needs a Unix host");
-    }
-    Ok(None)
-}
-
-fn broker_socket(ctx: &RuntimeContext, brief: &Brief, teammate: &Teammate) -> Option<PathBuf> {
-    let worker_id = brief.worker_id.as_deref();
-    broker::socket_for(&ctx.paths.state_root, teammate, worker_id, &brief.record_id)
 }
 
 fn add_broker_rules(
@@ -1001,69 +588,6 @@ fn group_worktrees(ctx: &RuntimeContext, brief: &Brief, teammate: &Teammate) -> 
         &task.run_id,
         task.worktree_group.as_deref()?,
     )
-}
-
-#[cfg(unix)]
-struct OutsideRoot(PathBuf);
-
-#[cfg(unix)]
-impl OutsideRoot {
-    fn open(folder: PathBuf) -> Result<Self> {
-        broker::open_outside(&folder)?;
-        Ok(Self(folder))
-    }
-}
-
-#[cfg(unix)]
-impl Drop for OutsideRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir(&self.0);
-    }
-}
-
-#[cfg(unix)]
-fn start_broker(
-    ctx: &RuntimeContext,
-    brief: &Brief,
-    teammate: &Teammate,
-    group: Option<&Path>,
-) -> Result<Option<(report::Server, Vec<OutsideRoot>)>> {
-    let worker_id = brief.worker_id.as_deref();
-    let socket = broker_socket(ctx, brief, teammate);
-    let (Some(socket), Some(worker_id)) = (socket, worker_id) else {
-        return Ok(None);
-    };
-    let own = broker::worktree_root(&socket).context("the broker socket has no worktree root")?;
-    let roots = PaneRoots {
-        own,
-        group: group.map(Path::to_path_buf),
-    };
-    let opened = roots.folders().into_iter().map(OutsideRoot::open);
-    let opened = opened.collect::<Result<Vec<_>>>()?;
-    let ledger = ctx.paths.ledger_db.clone();
-    let exec = broker::LedgerExecutor {
-        git: ctx.bins.harness.git.clone(),
-        evidence_root: ledger.with_file_name("evidence"),
-        hooks: broker::hooks_dir(&socket).context("the broker socket has no folder")?,
-        worktrees: Some(roots),
-        env: std::sync::Arc::new(crate::runtime::ProcessEnv),
-        ledger,
-    };
-    let identity = broker::Identity {
-        worker_id: worker_id.to_string(),
-    };
-    let server = broker::serve(socket, identity, Box::new(exec))?;
-    Ok(Some((server, opened)))
-}
-
-#[cfg(not(unix))]
-fn start_broker(
-    _ctx: &RuntimeContext,
-    _brief: &Brief,
-    _teammate: &Teammate,
-    _group: Option<&Path>,
-) -> Result<Option<()>> {
-    Ok(None)
 }
 
 fn session_lookup(
@@ -1193,8 +717,8 @@ mod tests {
     use crate::harness::launch::{agent_command, Session};
     use crate::messaging::brief::SCHEMA;
     use crate::runtime::{BinOverrides, MapEnv};
+    use crate::workspace::client::WorkspaceClient;
     use crate::workspace::testing::FakeWorkspace;
-    use std::cell::RefCell;
 
     fn process_env() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
         let mut vars: Vec<_> = std::env::vars_os().collect();
@@ -1202,315 +726,7 @@ mod tests {
         vars
     }
 
-    struct ClaimSteps {
-        open: RefCell<Result<Vec<ClaimLine>, String>>,
-        marked_unlanded: RefCell<Vec<String>>,
-        marked_done: RefCell<Vec<String>>,
-        reports: RefCell<Vec<String>>,
-        unregistered: RefCell<Result<Vec<String>, String>>,
-        recorded: bool,
-        fail_report: bool,
-        report_failures: RefCell<Vec<String>>,
-        push_misses: Option<String>,
-        queued: RefCell<Vec<String>>,
-        order: RefCell<Vec<&'static str>>,
-        fail_mark_done: bool,
-    }
-
-    impl Default for ClaimSteps {
-        fn default() -> Self {
-            Self {
-                open: RefCell::new(Ok(Vec::new())),
-                marked_unlanded: RefCell::new(Vec::new()),
-                marked_done: RefCell::new(Vec::new()),
-                reports: RefCell::new(Vec::new()),
-                unregistered: RefCell::new(Ok(Vec::new())),
-                recorded: false,
-                fail_report: false,
-                report_failures: RefCell::new(Vec::new()),
-                push_misses: None,
-                queued: RefCell::new(Vec::new()),
-                order: RefCell::new(Vec::new()),
-                fail_mark_done: false,
-            }
-        }
-    }
-
-    impl ClaimSteps {
-        fn with_claim() -> Self {
-            Self {
-                open: RefCell::new(Ok(vec![ClaimLine {
-                    branch: "wt/sonnet-1-unit".into(),
-                    short_sha: "abc1234".into(),
-                    ahead: 2,
-                    base: "main".into(),
-                    path: PathBuf::from("/repo/.worktrees/sonnet-1-unit"),
-                }])),
-                ..Self::default()
-            }
-        }
-    }
-
-    impl DoneSteps for ClaimSteps {
-        fn open_claims(&self, _: &str) -> Result<Vec<ClaimLine>> {
-            self.open.borrow().clone().map_err(anyhow::Error::msg)
-        }
-
-        fn mark_unlanded(&self, _: &str, reason: &str) -> Result<Vec<ClaimLine>> {
-            self.marked_unlanded.borrow_mut().push(reason.into());
-            self.open_claims("r1")
-        }
-
-        fn unregistered(&self) -> Result<Vec<String>> {
-            self.unregistered
-                .borrow()
-                .clone()
-                .map_err(anyhow::Error::msg)
-        }
-
-        fn mark_done(&self, _: &str, summary: &str) -> Result<()> {
-            self.marked_done.borrow_mut().push(summary.into());
-            self.order.borrow_mut().push("mark_done");
-            if self.fail_mark_done {
-                bail!("the ledger is locked");
-            }
-            Ok(())
-        }
-
-        fn queue_report(&self, line: &str) -> Result<()> {
-            self.reports.borrow_mut().push(line.into());
-            if self.fail_report {
-                bail!("channel relay refused");
-            }
-            Ok(())
-        }
-
-        fn recorded(&self, _: &str) -> Result<bool> {
-            Ok(self.recorded)
-        }
-
-        fn report_failed(&self, _: &str, error: &str) {
-            self.report_failures.borrow_mut().push(error.into());
-        }
-
-        fn after_mark_done(&self) {
-            self.order.borrow_mut().push("after_mark_done");
-        }
-
-        fn push_report(&self) -> ReportStatus {
-            self.order.borrow_mut().push("push");
-            match &self.push_misses {
-                Some(cause) => ReportStatus::Queued(cause.clone()),
-                None => ReportStatus::Delivered,
-            }
-        }
-
-        fn report_queued(&self, _: &str, error: &str) {
-            self.queued.borrow_mut().push(error.into());
-        }
-
-        fn unregister(&self, _: &str, _: &str) {
-            self.order.borrow_mut().push("unregister");
-        }
-        fn settle(&self, _: &str) {}
-        fn close_failed(&self, _: &str, _: &anyhow::Error) {
-            self.order.borrow_mut().push("close_failed");
-        }
-    }
-
-    fn claim_request<'a>(pane: &'a str, unlanded: Option<&'a str>) -> DoneRequest<'a> {
-        DoneRequest {
-            record_id: "r1",
-            role: "sonnet-1",
-            pane,
-            workspace: None,
-            summary: "finished",
-            report_to: ReportTarget::Orchestrator,
-            unlanded,
-        }
-    }
-
-    #[test]
-    fn arc_31_done_refuses_with_an_open_claim() {
-        let ws = FakeWorkspace::new();
-        let steps = ClaimSteps::with_claim();
-        let error = done(&ws, &steps, &claim_request("p1", None)).unwrap_err();
-        let text = error.to_string();
-        assert!(text.contains("wt/sonnet-1-unit at abc1234"), "{text}");
-        assert!(text.contains("Run: horch worktree land"), "{text}");
-        assert!(
-            text.contains("horch done --unlanded \"<reason>\" \"<summary>\""),
-            "{text}"
-        );
-        assert!(steps.marked_done.borrow().is_empty());
-        assert!(steps.reports.borrow().is_empty());
-    }
-
-    #[test]
-    fn arc_31_done_unlanded_marks_and_reports_one_line() {
-        let ws = FakeWorkspace::new();
-        let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-        let steps = ClaimSteps::with_claim();
-        done(&ws, &steps, &claim_request(&pane, Some("cannot rebase"))).unwrap();
-        assert_eq!(&*steps.marked_unlanded.borrow(), &["cannot rebase"]);
-        let reports = steps.reports.borrow();
-        assert_eq!(reports.len(), 1);
-        assert_eq!(reports[0].lines().count(), 1);
-        assert!(reports[0].contains(" | UNLANDED: wt/sonnet-1-unit at abc1234 (2 commits ahead of main), worktree /repo/.worktrees/sonnet-1-unit: cannot rebase"));
-    }
-
-    #[test]
-    fn arc_31_done_without_claims_is_unchanged() {
-        let ws = FakeWorkspace::new();
-        let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-        let steps = ClaimSteps::default();
-        done(&ws, &steps, &claim_request(&pane, None)).unwrap();
-        assert_eq!(&*steps.marked_done.borrow(), &["finished"]);
-        assert_eq!(&*steps.reports.borrow(), &["[sonnet-1] DONE: finished"]);
-    }
-
-    #[test]
-    fn w2_failed_report_leaves_the_claim_open_for_the_retry() {
-        let ws = FakeWorkspace::new();
-        let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-        let steps = ClaimSteps {
-            fail_report: true,
-            ..ClaimSteps::with_claim()
-        };
-        let error = done(&ws, &steps, &claim_request(&pane, Some("cannot rebase"))).unwrap_err();
-        assert!(
-            format!("{error:#}").contains("This pane stays open. The record is not done."),
-            "{error:#}"
-        );
-        assert!(
-            format!("{error:#}").ends_with("The cause: channel relay refused"),
-            "{error:#}"
-        );
-        assert!(steps.marked_unlanded.borrow().is_empty());
-        assert!(steps.marked_done.borrow().is_empty());
-        assert_eq!(steps.report_failures.borrow().len(), 1);
-        assert!(steps.report_failures.borrow()[0].contains("channel relay refused"));
-        assert_eq!(ws.pane_ids(), vec![pane.clone()], "the pane stays open");
-
-        let retry = ClaimSteps::with_claim();
-        done(&ws, &retry, &claim_request(&pane, Some("cannot rebase"))).unwrap();
-        assert_eq!(&*retry.reports.borrow(), &*steps.reports.borrow());
-        assert_eq!(&*retry.marked_unlanded.borrow(), &["cannot rebase"]);
-        assert_eq!(retry.marked_done.borrow().len(), 1);
-        assert!(ws.pane_ids().is_empty(), "the retry closes the pane");
-    }
-
-    #[test]
-    fn done_marks_the_record_before_the_push() {
-        let ws = FakeWorkspace::new();
-        let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-        let steps = ClaimSteps {
-            push_misses: Some("the push budget ran out".into()),
-            ..ClaimSteps::default()
-        };
-        done(&ws, &steps, &claim_request(&pane, None)).unwrap();
-        assert_eq!(
-            &*steps.order.borrow(),
-            &["mark_done", "after_mark_done", "push", "unregister"]
-        );
-        assert_eq!(&*steps.queued.borrow(), &["the push budget ran out"]);
-        assert!(ws.pane_ids().is_empty(), "the pane is closed");
-    }
-
-    #[test]
-    fn done_pushes_between_the_record_and_the_close() {
-        let ws = FakeWorkspace::new();
-        let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-        let steps = ClaimSteps::default();
-        done(&ws, &steps, &claim_request(&pane, None)).unwrap();
-        assert_eq!(
-            &*steps.order.borrow(),
-            &["mark_done", "after_mark_done", "push", "unregister"]
-        );
-
-        let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-        let silent = ClaimSteps::default();
-        let req = DoneRequest {
-            report_to: ReportTarget::None,
-            ..claim_request(&pane, None)
-        };
-        done(&ws, &silent, &req).unwrap();
-        assert_eq!(
-            &*silent.order.borrow(),
-            &["mark_done", "after_mark_done", "unregister"]
-        );
-    }
-
-    #[test]
-    fn done_stops_before_the_push_when_the_record_is_not_written() {
-        let ws = FakeWorkspace::new();
-        let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-        let steps = ClaimSteps {
-            fail_mark_done: true,
-            ..ClaimSteps::default()
-        };
-        let error = done(&ws, &steps, &claim_request(&pane, None)).unwrap_err();
-        assert_eq!(error.to_string(), "the ledger is locked");
-        assert_eq!(steps.reports.borrow().len(), 1, "the report is queued");
-        assert_eq!(&*steps.order.borrow(), &["mark_done"], "no push, no close");
-        assert_eq!(ws.pane_ids(), vec![pane], "the pane stays open");
-    }
-
-    #[test]
-    fn done_does_not_push_a_report_that_failed() {
-        let ws = FakeWorkspace::new();
-        let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-        let steps = ClaimSteps {
-            fail_report: true,
-            ..ClaimSteps::default()
-        };
-        done(&ws, &steps, &claim_request(&pane, None)).unwrap_err();
-        assert!(steps.order.borrow().is_empty(), "no mark, no push");
-    }
-
-    #[test]
-    fn w2_done_retry_after_a_recorded_done_only_closes() {
-        let ws = FakeWorkspace::new();
-        let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-        let steps = ClaimSteps {
-            recorded: true,
-            ..ClaimSteps::default()
-        };
-        done(&ws, &steps, &claim_request(&pane, None)).unwrap();
-        assert!(steps.reports.borrow().is_empty());
-        assert!(steps.marked_done.borrow().is_empty());
-        assert!(ws.pane_ids().is_empty(), "the pane is closed");
-    }
-
-    #[test]
-    fn arc_31_done_refuses_when_claims_cannot_be_read() {
-        let ws = FakeWorkspace::new();
-        let steps = ClaimSteps {
-            open: RefCell::new(Err("registry is unreadable".into())),
-            ..ClaimSteps::default()
-        };
-        let error = done(&ws, &steps, &claim_request("p1", None)).unwrap_err();
-        assert_eq!(error.to_string(), "registry is unreadable");
-        assert!(steps.marked_done.borrow().is_empty());
-        assert!(steps.reports.borrow().is_empty());
-    }
-
-    #[test]
-    fn arc_31_done_reports_unregistered_worktrees() {
-        let ws = FakeWorkspace::new();
-        let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-        let steps = ClaimSteps {
-            unregistered: RefCell::new(Ok(vec![
-                "/repo/.worktrees/manual branch manual ahead 1 dirty 0".into(),
-            ])),
-            ..ClaimSteps::default()
-        };
-        done(&ws, &steps, &claim_request(&pane, None)).unwrap();
-        assert!(steps.reports.borrow()[0]
-            .contains(" | UNREGISTERED: /repo/.worktrees/manual branch manual ahead 1 dirty 0"));
-    }
-
-    fn report_brief(report_to: ReportTarget) -> Brief {
+    pub(super) fn report_brief(report_to: ReportTarget) -> Brief {
         Brief {
             schema: SCHEMA,
             role: "intake-auditor-1".into(),
@@ -1537,149 +753,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_report_request_maps_to_1_horch_command() {
-        let text = || "x".to_string();
-        assert_eq!(
-            report_args(&report::Request::Progress { text: text() }),
-            ["ledger", "progress", "x"]
-        );
-        assert_eq!(
-            report_args(&report::Request::Tell {
-                to: "orchestrator".into(),
-                text: text()
-            }),
-            ["tell", "orchestrator", "x"]
-        );
-        assert_eq!(
-            report_args(&report::Request::Done { text: text() }),
-            ["done", "x"]
-        );
-        assert_eq!(
-            report_target(&report_brief(ReportTarget::Orchestrator)).as_deref(),
-            Some("orchestrator")
-        );
-        assert_eq!(report_target(&report_brief(ReportTarget::None)), None);
-    }
-
     #[cfg(unix)]
-    #[test]
-    fn the_parent_serves_the_report_socket_only_for_report() {
-        let tmp = tempfile::Builder::new()
-            .tempdir_in("/tmp")
-            .or_else(|_| tempfile::tempdir())
-            .unwrap();
-        let mut ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
-        ctx.paths.state_root = tmp.path().to_path_buf();
-        let brief = report_brief(ReportTarget::Orchestrator);
-        let env = vec![(
-            "PATH".to_string(),
-            tmp.path().to_string_lossy().into_owned(),
-        )];
-        let mut t = Teammate::default();
-        assert!(start_report_server(&ctx, &brief, &t, "w9", &env)
-            .unwrap()
-            .is_none());
-
-        t.horch_access = HorchAccess::Report;
-        let server = start_report_server(&ctx, &brief, &t, "w9", &env)
-            .unwrap()
-            .unwrap();
-        let path = report::socket_path(tmp.path(), "r1");
-        assert_eq!(server.path(), path);
-        let err = report::send(
-            &path,
-            &report::Request::Tell {
-                to: "sonnet-1".into(),
-                text: "x".into(),
-            },
-        )
-        .unwrap_err();
-        assert!(err.to_string().contains("only to orchestrator"), "{err}");
-        let err = report::send(&path, &report::Request::Progress { text: "x".into() }).unwrap_err();
-        assert!(err.to_string().contains("running horch"), "{err}");
-        drop(server);
-        assert!(!path.exists());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_report_pane_reads_only_the_spooled_messages_of_its_role() {
-        let tmp = tempfile::Builder::new()
-            .tempdir_in("/tmp")
-            .or_else(|_| tempfile::tempdir())
-            .unwrap();
-        let mut ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
-        ctx.paths.state_root = tmp.path().to_path_buf();
-        let brief = report_brief(ReportTarget::Orchestrator);
-        let t = Teammate {
-            horch_access: HorchAccess::Report,
-            ..Teammate::default()
-        };
-        let add = |workspace: &str, to: &str| {
-            let dir = message::spool_dir(tmp.path(), workspace);
-            let path = message::spool(&dir, workspace, "orchestrator", to, "long text").unwrap();
-            path.file_name().unwrap().to_str().unwrap().to_string()
-        };
-        let mine = add("w9", &brief.role);
-        let other = add("w9", "sonnet-9");
-        let elsewhere = add("w8", &brief.role);
-        let _server = start_report_server(&ctx, &brief, &t, "w9", &[])
-            .unwrap()
-            .unwrap();
-        let socket = report::socket_path(tmp.path(), "r1");
-        let read = |name: &str| {
-            let name = name.to_string();
-            report::send(&socket, &report::Request::Message { name })
-        };
-
-        assert_eq!(read(&mine).unwrap().as_deref(), Some("long text"));
-        for name in [other, elsewhere, "../w8/x.md".into()] {
-            assert!(read(&name).is_err(), "{name}");
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_parent_serves_the_broker_only_for_a_sandboxed_full_ledger_worker() {
-        let tmp = tempfile::Builder::new()
-            .tempdir_in("/tmp")
-            .or_else(|_| tempfile::tempdir())
-            .unwrap();
-        let mut ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
-        ctx.paths.state_root = tmp.path().join("state");
-        ctx.paths.ledger_db = tmp.path().join("ledger.sqlite3");
-        let socket = tmp.path().join("state-broker/r1.sock");
-        let mut brief = report_brief(ReportTarget::Orchestrator);
-        let mut t = Teammate {
-            agent: HarnessKind::Claude,
-            sandbox: Some(serde_json::Map::new()),
-            ..Teammate::default()
-        };
-        assert!(start_broker(&ctx, &brief, &t, None).unwrap().is_none());
-
-        let root = broker::worktree_root(&socket).unwrap();
-        assert!(!root.exists());
-
-        brief.worker_id = Some("w1".into());
-        let pane = start_broker(&ctx, &brief, &t, None).unwrap().unwrap();
-        assert_eq!(pane.0.path(), socket);
-        assert!(root.is_dir());
-        let reply = ask_broker(&socket, r#"{"verb": "land_rebase"}"#);
-        assert!(reply.error.unwrap().contains("no worker w1"));
-        let reply = ask_broker(&socket, r#"{"verb": "spawn"}"#);
-        assert!(reply.error.unwrap().contains("not a broker request"));
-        drop(pane);
-        assert!(!socket.exists());
-        assert!(!root.exists(), "an empty root is removed");
-
-        t.sandbox = None;
-        assert!(start_broker(&ctx, &brief, &t, None).unwrap().is_none());
-        assert!(!root.exists());
-    }
-
-    #[cfg(unix)]
-    fn broker_pane(tmp: &Path) -> (RuntimeContext, Brief, Teammate, PathBuf) {
+    pub(super) fn broker_pane(tmp: &Path) -> (RuntimeContext, Brief, Teammate, PathBuf) {
         let mut ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
         ctx.paths.state_root = tmp.join("state");
         ctx.paths.ledger_db = tmp.join("ledger.sqlite3");
@@ -1736,62 +811,6 @@ mod tests {
             teammate.sandbox = None;
             assert_eq!(group_worktrees(&ctx, &brief, &teammate), None);
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_group_root_is_open_during_the_pane_and_stays_while_it_has_a_worktree() {
-        let tmp = tempfile::Builder::new()
-            .tempdir_in("/tmp")
-            .or_else(|_| tempfile::tempdir())
-            .unwrap();
-        let (ctx, brief, teammate, _) = broker_pane(tmp.path());
-        let root = outside_root::of_group(&ctx.paths.state_root, "run", "pair").unwrap();
-
-        let pane = start_broker(&ctx, &brief, &teammate, Some(&root)).unwrap();
-        assert!(root.is_dir());
-        drop(pane);
-        assert!(!root.exists());
-
-        let pane = start_broker(&ctx, &brief, &teammate, Some(&root)).unwrap();
-        std::fs::create_dir(root.join("G-pair")).unwrap();
-        drop(pane);
-        assert!(root.join("G-pair").is_dir());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_worktree_that_is_left_in_the_root_of_the_pane_is_kept() {
-        let tmp = tempfile::Builder::new()
-            .tempdir_in("/tmp")
-            .or_else(|_| tempfile::tempdir())
-            .unwrap();
-        let (ctx, brief, teammate, root) = broker_pane(tmp.path());
-        let pane = start_broker(&ctx, &brief, &teammate, None).unwrap();
-        std::fs::create_dir(root.join("T1-left")).unwrap();
-
-        drop(pane);
-
-        assert!(root.join("T1-left").is_dir());
-        assert!(start_broker(&ctx, &brief, &teammate, None)
-            .unwrap()
-            .is_some());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_broker_does_not_start_with_a_worktree_root_that_is_a_symlink() {
-        let tmp = tempfile::Builder::new()
-            .tempdir_in("/tmp")
-            .or_else(|_| tempfile::tempdir())
-            .unwrap();
-        let (ctx, brief, teammate, root) = broker_pane(tmp.path());
-        std::fs::create_dir_all(root.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(tmp.path(), &root).unwrap();
-
-        let error = start_broker(&ctx, &brief, &teammate, None).err().unwrap();
-
-        assert!(error.to_string().contains("not a plain folder"), "{error}");
     }
 
     #[cfg(unix)]
@@ -1876,16 +895,6 @@ mod tests {
         let delivered = rules_for_brief(&Git::new("git"), &store, &project, false, &claude);
 
         assert_eq!(delivered.unwrap(), None);
-    }
-
-    #[cfg(unix)]
-    fn ask_broker(socket: &Path, line: &str) -> broker::Reply {
-        use std::io::{BufRead, BufReader, Write};
-        let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
-        stream.write_all(format!("{line}\n").as_bytes()).unwrap();
-        let mut reply = String::new();
-        BufReader::new(stream).read_line(&mut reply).unwrap();
-        serde_json::from_str(&reply).unwrap()
     }
 
     #[cfg(unix)]
@@ -1985,315 +994,6 @@ mod tests {
             std::ffi::OsStr::new("/fake/HORCH_CLAUDE_BIN")
         );
         assert_eq!(process_env(), before, "the test process env did not change");
-    }
-
-    struct ClosedElsewhere<'a> {
-        ws: &'a FakeWorkspace,
-        pane: String,
-    }
-
-    impl DoneSteps for ClosedElsewhere<'_> {
-        fn mark_done(&self, _: &str, _: &str) -> Result<()> {
-            Ok(())
-        }
-        fn queue_report(&self, _: &str) -> Result<()> {
-            Ok(())
-        }
-        fn unregister(&self, _: &str, _: &str) {}
-        fn settle(&self, _: &str) {
-            if !self.pane.is_empty() {
-                self.ws.pane_close(&self.pane).unwrap();
-            }
-        }
-    }
-
-    #[test]
-    fn done_close_is_idempotent() {
-        fn request(pane: &str) -> DoneRequest<'_> {
-            DoneRequest {
-                record_id: "r1",
-                role: "candidate-A",
-                pane,
-                workspace: None,
-                summary: "finished",
-                report_to: ReportTarget::None,
-                unlanded: None,
-            }
-        }
-        fn one_pane() -> (FakeWorkspace, String) {
-            let ws = FakeWorkspace::new();
-            let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-            (ws, pane)
-        }
-
-        let (ws, pane) = one_pane();
-        let steps = ClosedElsewhere {
-            ws: &ws,
-            pane: pane.clone(),
-        };
-        done(&ws, &steps, &request(&pane)).expect("the pane is gone, so it is closed");
-        assert!(ws.pane_ids().is_empty());
-
-        let (ws, pane) = one_pane();
-        let steps = ClosedElsewhere {
-            ws: &ws,
-            pane: String::new(),
-        };
-        ws.fail_next("pane_close", "herdr is down");
-        let err = done(&ws, &steps, &request(&pane)).unwrap_err();
-        assert!(err.to_string().contains("herdr is down"), "{err}");
-        assert_eq!(ws.pane_ids(), [pane]);
-    }
-
-    struct UnregisterFails {
-        ran: RefCell<Vec<String>>,
-    }
-
-    impl DoneSteps for UnregisterFails {
-        fn mark_done(&self, _: &str, _: &str) -> Result<()> {
-            self.ran.borrow_mut().push("mark_done".into());
-            Ok(())
-        }
-        fn queue_report(&self, _: &str) -> Result<()> {
-            Ok(())
-        }
-        fn unregister(&self, _: &str, _: &str) {}
-        fn try_unregister(&self, _: &str, role: &str) -> Result<()> {
-            self.ran.borrow_mut().push(format!("unregister {role}"));
-            bail!("removing /state/{role}.id failed; role '{role}' stays registered")
-        }
-        fn settle(&self, _: &str) {
-            self.ran.borrow_mut().push("settle".into());
-        }
-    }
-
-    #[test]
-    fn done_closes_the_pane_when_unregister_fails() {
-        let ws = FakeWorkspace::new();
-        let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-        let steps = UnregisterFails {
-            ran: RefCell::new(Vec::new()),
-        };
-        let request = DoneRequest {
-            record_id: "r1",
-            role: "sonnet-1",
-            pane: &pane,
-            workspace: None,
-            summary: "finished",
-            report_to: ReportTarget::None,
-            unlanded: None,
-        };
-
-        done(&ws, &steps, &request).expect("a failed unregister does not fail done");
-
-        assert!(ws.pane_ids().is_empty());
-        assert_eq!(
-            *steps.ran.borrow(),
-            ["mark_done", "unregister sonnet-1", "settle"]
-        );
-    }
-
-    struct HerdrDown<'a> {
-        ws: &'a FakeWorkspace,
-        pane: &'a str,
-        close_pane: bool,
-        at: Step,
-        ran: std::cell::RefCell<Vec<String>>,
-        failed: std::cell::RefCell<Vec<String>>,
-    }
-
-    impl HerdrDown<'_> {
-        fn reach(&self, step: Step) {
-            if step != self.at {
-                return;
-            }
-            if self.close_pane {
-                self.ws.pane_close(self.pane).unwrap();
-            } else {
-                self.ws.set_reachable(false);
-            }
-        }
-    }
-
-    impl DoneSteps for HerdrDown<'_> {
-        fn mark_done(&self, _: &str, summary: &str) -> Result<()> {
-            self.ran.borrow_mut().push(format!("mark_done {summary}"));
-            self.reach(Step::PaneGet);
-            Ok(())
-        }
-        fn queue_report(&self, _: &str) -> Result<()> {
-            unreachable!("the request reports to nobody")
-        }
-        fn record_session(&self, workspace: &str, _: &str, _: &str) -> Result<()> {
-            self.ran
-                .borrow_mut()
-                .push(format!("record_session {workspace}"));
-            Ok(())
-        }
-        fn unregister(&self, workspace: &str, _: &str) {
-            self.ran
-                .borrow_mut()
-                .push(format!("unregister {workspace}"));
-        }
-        fn settle(&self, workspace: &str) {
-            self.ran.borrow_mut().push(format!("settle {workspace}"));
-            self.reach(Step::Close);
-        }
-        fn close_failed(&self, pane: &str, _: &anyhow::Error) {
-            self.failed.borrow_mut().push(pane.to_string());
-        }
-    }
-
-    #[test]
-    fn done_fails_when_herdr_is_unreachable_but_not_when_the_pane_is_gone() {
-        for at in [Step::PaneGet, Step::Close] {
-            for workspace in [Some("w1"), None] {
-                for close_pane in [false, true] {
-                    let ws = FakeWorkspace::new();
-                    let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-                    let steps = HerdrDown {
-                        ws: &ws,
-                        pane: &pane,
-                        close_pane,
-                        at,
-                        ran: Default::default(),
-                        failed: Default::default(),
-                    };
-                    let req = DoneRequest {
-                        record_id: "r1",
-                        role: "candidate-A",
-                        pane: &pane,
-                        workspace,
-                        summary: "finished",
-                        report_to: ReportTarget::None,
-                        unlanded: None,
-                    };
-                    let case = format!("{at:?}, {workspace:?}, close_pane {close_pane}");
-                    let got = done(&ws, &steps, &req);
-                    let failed = steps.failed.into_inner();
-                    assert_eq!(failed.is_empty(), got.is_ok(), "{case}: {failed:?}");
-                    let ran = steps.ran.into_inner();
-                    assert_eq!(ran[0], "mark_done finished", "{case}");
-                    let known = workspace.is_some() || at == Step::Close;
-                    assert_eq!(ran.len(), if known { 4 } else { 1 }, "{case}: {ran:?}");
-                    ws.set_reachable(true);
-                    if close_pane {
-                        got.unwrap_or_else(|e| panic!("{case}: {e:#}"));
-                        assert!(ws.pane_ids().is_empty(), "{case}");
-                    } else {
-                        let err = got.expect_err(&case);
-                        assert!(
-                            format!("{err:#}").contains("herdr is unreachable"),
-                            "{case}: {err:#}"
-                        );
-                        assert_eq!(ws.pane_ids(), std::slice::from_ref(&pane), "{case}");
-                    }
-                    assert!(
-                        ws.calls().iter().any(|c| c.method == "server_reachable"),
-                        "{case}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[derive(Debug, Clone, Copy, PartialEq)]
-    enum Step {
-        MarkDone,
-        Report,
-        PaneGet,
-        RecordSession,
-        Unregister,
-        Settle,
-        Close,
-    }
-
-    struct VanishBefore<'a> {
-        ws: &'a FakeWorkspace,
-        pane: &'a str,
-        vanish: Step,
-        ran: std::cell::RefCell<Vec<String>>,
-    }
-
-    impl VanishBefore<'_> {
-        fn at(&self, step: Step) {
-            if step == self.vanish {
-                self.ws.pane_close(self.pane).unwrap();
-            }
-        }
-    }
-
-    impl DoneSteps for VanishBefore<'_> {
-        fn mark_done(&self, _: &str, summary: &str) -> Result<()> {
-            self.at(Step::MarkDone);
-            self.ran.borrow_mut().push(format!("mark_done {summary}"));
-            self.at(Step::Report);
-            self.at(Step::PaneGet);
-            Ok(())
-        }
-        fn queue_report(&self, _: &str) -> Result<()> {
-            unreachable!("the request reports to nobody")
-        }
-        fn record_session(&self, workspace: &str, _: &str, _: &str) -> Result<()> {
-            self.at(Step::RecordSession);
-            self.ran
-                .borrow_mut()
-                .push(format!("record_session {workspace}"));
-            Ok(())
-        }
-        fn unregister(&self, workspace: &str, _: &str) {
-            self.at(Step::Unregister);
-            self.ran
-                .borrow_mut()
-                .push(format!("unregister {workspace}"));
-        }
-        fn settle(&self, workspace: &str) {
-            self.at(Step::Settle);
-            self.ran.borrow_mut().push(format!("settle {workspace}"));
-            self.at(Step::Close);
-        }
-    }
-
-    #[test]
-    fn done_succeeds_when_the_pane_vanishes_before_any_step() {
-        use Step::*;
-        for vanish in [
-            MarkDone,
-            Report,
-            PaneGet,
-            RecordSession,
-            Unregister,
-            Settle,
-            Close,
-        ] {
-            for workspace in [Some("w1"), None] {
-                let ws = FakeWorkspace::new();
-                let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
-                let steps = VanishBefore {
-                    ws: &ws,
-                    pane: &pane,
-                    vanish,
-                    ran: Default::default(),
-                };
-                let req = DoneRequest {
-                    record_id: "r1",
-                    role: "candidate-A",
-                    pane: &pane,
-                    workspace,
-                    summary: "finished",
-                    report_to: ReportTarget::None,
-                    unlanded: None,
-                };
-                done(&ws, &steps, &req)
-                    .unwrap_or_else(|e| panic!("vanish before {vanish:?}, {workspace:?}: {e:#}"));
-                assert!(ws.pane_ids().is_empty(), "{vanish:?}");
-                let ran = steps.ran.into_inner();
-                assert_eq!(ran[0], "mark_done finished", "{vanish:?}");
-                let known = workspace.is_some() || ![MarkDone, Report, PaneGet].contains(&vanish);
-                let expected = if known { 4 } else { 1 };
-                assert_eq!(ran.len(), expected, "{vanish:?}, {workspace:?}: {ran:?}");
-            }
-        }
     }
 
     mod startup_failure {
@@ -2500,166 +1200,6 @@ mod tests {
             assert_eq!(flow.calls, ["set_running", "launch", "agent_exited(None)"]);
         }
 
-        const KEY: StartupKey<'static> = StartupKey::Record("e1");
-
-        #[test]
-        fn a_startup_error_is_read_once_then_deleted() {
-            let tmp = tempfile::tempdir().unwrap();
-            let since = std::time::SystemTime::now() - Duration::from_secs(1);
-            write_startup_error(tmp.path(), KEY, "no brief\n").unwrap();
-            let path = startup_error_path(tmp.path(), KEY).unwrap();
-            assert!(path.is_file());
-            assert_eq!(
-                take_startup_error(tmp.path(), KEY, since).as_deref(),
-                Some("no brief")
-            );
-            assert!(!path.exists(), "the file is deleted after it is read");
-            assert_eq!(take_startup_error(tmp.path(), KEY, since), None);
-        }
-
-        #[test]
-        fn a_stale_startup_error_is_deleted_and_ignored() {
-            let tmp = tempfile::tempdir().unwrap();
-            write_startup_error(tmp.path(), KEY, "old").unwrap();
-            let later = std::time::SystemTime::now() + Duration::from_secs(60);
-            assert_eq!(take_startup_error(tmp.path(), KEY, later), None);
-            assert!(!startup_error_path(tmp.path(), KEY).unwrap().exists());
-        }
-
-        fn write_startup_error_at(dir: &Path, at: SystemTime) {
-            write_startup_error(dir, KEY, "boom").unwrap();
-            let path = startup_error_path(dir, KEY).unwrap();
-            let file = std::fs::File::options().write(true).open(path).unwrap();
-            file.set_modified(at).unwrap();
-        }
-
-        #[test]
-        fn a_startup_error_in_the_spawns_second_counts() {
-            let tmp = tempfile::tempdir().unwrap();
-            let second = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-            write_startup_error_at(tmp.path(), second);
-            let since = second + Duration::from_millis(900);
-            assert_eq!(
-                take_startup_error(tmp.path(), KEY, since).as_deref(),
-                Some("boom")
-            );
-        }
-
-        #[test]
-        fn a_startup_error_from_the_second_before_is_stale() {
-            let tmp = tempfile::tempdir().unwrap();
-            let second = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-            write_startup_error_at(tmp.path(), second - Duration::from_millis(1));
-            let since = second + Duration::from_millis(900);
-            assert_eq!(take_startup_error(tmp.path(), KEY, since), None);
-            assert!(!startup_error_path(tmp.path(), KEY).unwrap().exists());
-        }
-
-        #[test]
-        fn a_key_that_is_a_path_writes_no_startup_error() {
-            let tmp = tempfile::tempdir().unwrap();
-            for key in [
-                StartupKey::Record("../x"),
-                StartupKey::Record(""),
-                StartupKey::Pane("w1:../x"),
-                StartupKey::Pane(""),
-            ] {
-                assert!(startup_error_path(tmp.path(), key).is_none(), "{key:?}");
-                assert!(write_startup_error(tmp.path(), key, "e").is_err());
-            }
-            assert!(!tmp.path().join("x.txt").exists());
-        }
-
-        #[test]
-        fn a_startup_key_names_its_file_by_its_kind() {
-            for (key, want) in [
-                (StartupKey::Record("e1"), Some("record-e1.txt")),
-                (StartupKey::Record("Rec_a-9"), Some("record-Rec_a-9.txt")),
-                (StartupKey::Pane("w1:p2"), Some("pane-w1_p2.txt")),
-                (StartupKey::Pane("w-1:p_2"), Some("pane-w-1_p_2.txt")),
-                (StartupKey::Pane("a:b:c"), Some("pane-a_b_c.txt")),
-                (StartupKey::Pane(":"), Some("pane-_.txt")),
-                (StartupKey::Record(""), None),
-                (StartupKey::Record("w1:p2"), None),
-                (StartupKey::Record("a.b"), None),
-                (StartupKey::Record("a b"), None),
-                (StartupKey::Record("é"), None),
-                (StartupKey::Record("a/b"), None),
-                (StartupKey::Record("a\\b"), None),
-                (StartupKey::Pane(""), None),
-                (StartupKey::Pane("w1:p2.json"), None),
-                (StartupKey::Pane("w1:p 2"), None),
-                (StartupKey::Pane("w1:é"), None),
-                (StartupKey::Pane("w1/2:p"), None),
-            ] {
-                assert_eq!(key.file_name().as_deref(), want, "{key:?}");
-            }
-        }
-
-        #[test]
-        fn an_error_reaches_only_the_wait_of_its_record() {
-            let tmp = tempfile::tempdir().unwrap();
-            let since = std::time::SystemTime::now() - Duration::from_secs(1);
-            let poll = Duration::from_millis(5);
-            let short = Duration::from_millis(30);
-            let a = [StartupKey::Record("rec-a"), StartupKey::Pane("wA:p2")];
-            let b = [StartupKey::Record("rec-b"), StartupKey::Pane("wB:p2")];
-            write_startup_error(tmp.path(), StartupKey::Record("rec-b"), "B failed").unwrap();
-            assert_eq!(
-                await_worker(tmp.path(), &a, since, short, poll, &mut || false),
-                WorkerStart::Waiting,
-                "A does not take B's error"
-            );
-            assert_eq!(
-                await_worker(tmp.path(), &b, since, short, poll, &mut || false),
-                WorkerStart::Failed("B failed".into())
-            );
-
-            let no_brief = StartupKey::Pane("wA:p2");
-            write_startup_error(tmp.path(), no_brief, "A has no brief").unwrap();
-            assert_eq!(
-                await_worker(tmp.path(), &b, since, short, poll, &mut || false),
-                WorkerStart::Waiting
-            );
-            assert_eq!(
-                await_worker(tmp.path(), &a, since, short, poll, &mut || false),
-                WorkerStart::Failed("A has no brief".into())
-            );
-        }
-
-        #[test]
-        fn await_worker_returns_the_first_of_error_registration_and_timeout() {
-            let tmp = tempfile::tempdir().unwrap();
-            let since = std::time::SystemTime::now() - Duration::from_secs(1);
-            let poll = Duration::from_millis(5);
-            let long = Duration::from_secs(30);
-            assert_eq!(
-                await_worker(tmp.path(), &[KEY], since, long, poll, &mut || true),
-                WorkerStart::Registered
-            );
-            assert_eq!(
-                await_worker(
-                    tmp.path(),
-                    &[KEY],
-                    since,
-                    Duration::from_millis(30),
-                    poll,
-                    &mut || false
-                ),
-                WorkerStart::Waiting
-            );
-            let mut polls = 0;
-            let start = await_worker(tmp.path(), &[KEY], since, long, poll, &mut || {
-                polls += 1;
-                if polls == 3 {
-                    write_startup_error(tmp.path(), KEY, "boom").unwrap();
-                }
-                false
-            });
-            assert_eq!(start, WorkerStart::Failed("boom".into()));
-            assert!(!startup_error_path(tmp.path(), KEY).unwrap().exists());
-        }
-
         #[test]
         fn records_the_startup_error_text_before_the_pane_closes() {
             let ws = FakeWorkspace::new();
@@ -2670,36 +1210,6 @@ mod tests {
                 Some(format!("{e:#}").as_str())
             );
             assert_eq!(steps.startup_error.as_deref(), Some("enter_context failed"));
-        }
-
-        #[test]
-        fn horch_sessions_shows_the_startup_error() {
-            let tmp = tempfile::tempdir().unwrap();
-            let ledger = crate::execution::records::SessionLedger::for_project(tmp.path(), "/p");
-            ledger
-                .add(crate::execution::records::NewRecord {
-                    record_id: "r1",
-                    agent: "claude",
-                    tier: "sonnet",
-                    model: "sonnet",
-                    role: "sonnet-1",
-                    session_id: None,
-                    task: "t",
-                    phase: None,
-                })
-                .unwrap();
-            let store = ExecutionStore::for_project(tmp.path(), "/p");
-            record_startup_failure(&store, "r1", "project dir '/p' is missing").unwrap();
-            let r = store.get("r1").unwrap();
-            let h = r.history.last().unwrap();
-            assert_eq!(h.event, EVENT_STARTUP_FAILED);
-            assert_eq!(h.text, "project dir '/p' is missing");
-            let out = ledger.render().unwrap();
-            assert!(
-                out.contains("  startup-failed @ ")
-                    && out.contains(": project dir '/p' is missing\n"),
-                "{out}"
-            );
         }
 
         #[test]
@@ -2724,17 +1234,16 @@ mod tests {
             let project = tmp.path().join("missing");
             let project_text = project.to_string_lossy().into_owned();
             let ledger =
-                crate::execution::records::SessionLedger::for_project(&state, &project_text);
+                crate::execution::store::ExecutionStore::for_project(&state, &project_text);
             ledger
-                .add(crate::execution::records::NewRecord {
-                    record_id: "r1",
-                    agent: "claude",
-                    tier: "sonnet",
-                    model: "sonnet",
-                    role: "sonnet-1",
-                    session_id: None,
-                    task: "t",
-                    phase: None,
+                .start(crate::execution::legacy::Record {
+                    record_id: "r1".into(),
+                    agent: "claude".into(),
+                    tier: "sonnet".into(),
+                    model: "sonnet".into(),
+                    role: "sonnet-1".into(),
+                    task: "t".into(),
+                    ..Default::default()
                 })
                 .unwrap();
             let home = tmp.path().join("home");
@@ -2919,6 +1428,7 @@ mod tests {
                         &tmp.path().join("own-state").to_string_lossy(),
                     )
                     .with("PATH", &tmp.path().join("no-bin").to_string_lossy())
+                    .with("HORCH_HERDR_BIN", "/nonexistent/herdr")
                     .with_exe("/opt/horch/bin/horch");
                 WorkerPane { tmp, project, env }
             }
@@ -3097,35 +1607,31 @@ mod tests {
             assert_eq!(launched(&brief), vec![pane.path("wt")]);
         }
 
-        #[cfg(unix)]
+        fn told_orchestrator(state: &Path) -> Vec<String> {
+            crate::messaging::mail::Mail::under(state, "w9")
+                .pending()
+                .unwrap()
+                .into_iter()
+                .map(|m| m.text)
+                .collect()
+        }
+
         #[test]
         fn mut_02_only_a_brief_that_reports_to_the_orchestrator_tells_it_of_an_early_exit() {
-            use std::os::unix::fs::PermissionsExt;
             let pane = WorkerPane::new();
-            let bin = pane.path("bin");
-            std::fs::create_dir_all(&bin).unwrap();
-            let fake = bin.join("horch");
-            std::fs::write(
-                &fake,
-                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${0%/*}/calls\"\n",
-            )
-            .unwrap();
-            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-            let calls = bin.join("calls");
             let state = pane.path("brief-state");
             let project = pane.project.to_string_lossy().into_owned();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
             let exited = |report_to: ReportTarget, record_id: &str| {
-                crate::execution::records::SessionLedger::for_project(&state, &project)
-                    .add(crate::execution::records::NewRecord {
-                        record_id,
-                        agent: "claude",
-                        tier: "sonnet",
-                        model: "sonnet",
-                        role: "sonnet-1",
-                        session_id: None,
-                        task: "t",
-                        phase: None,
+                crate::execution::store::ExecutionStore::for_project(&state, &project)
+                    .start(crate::execution::legacy::Record {
+                        record_id: record_id.into(),
+                        agent: "claude".into(),
+                        tier: "sonnet".into(),
+                        model: "sonnet".into(),
+                        role: "sonnet-1".into(),
+                        task: "t".into(),
+                        ..Default::default()
                     })
                     .unwrap();
                 let mut brief = pane.brief();
@@ -3136,39 +1642,22 @@ mod tests {
                 let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
                 worker.enter_context(&brief).unwrap();
                 worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
-                worker.path = Some(bin.clone().into_os_string());
                 worker.launched = true;
                 worker.agent_exited(&brief, Some(3)).unwrap();
-                std::fs::read_to_string(&calls).unwrap_or_default()
+                told_orchestrator(&state)
             };
 
-            assert_eq!(exited(ReportTarget::None, "r1"), "", "report_to none");
-            let told = exited(ReportTarget::Orchestrator, "r2");
             assert!(
-                told.starts_with(
-                    "tell orchestrator [sonnet-1] BLOCKED: My agent exited with code 3"
-                ),
-                "{told}"
+                exited(ReportTarget::None, "r1").is_empty(),
+                "report_to none"
+            );
+            assert_eq!(
+                exited(ReportTarget::Orchestrator, "r2"),
+                ["[sonnet-1] BLOCKED: My agent exited with code 3 before horch done. The work can be \
+                  incomplete. Resume it with: horch spawn --resume r2"]
             );
         }
 
-        #[cfg(unix)]
-        fn recording_horch(pane: &WorkerPane) -> (PathBuf, PathBuf) {
-            use std::os::unix::fs::PermissionsExt;
-            let bin = pane.path("bin");
-            std::fs::create_dir_all(&bin).unwrap();
-            let fake = bin.join("horch");
-            std::fs::write(
-                &fake,
-                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${0%/*}/calls\"\n",
-            )
-            .unwrap();
-            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-            let calls = bin.join("calls");
-            (bin, calls)
-        }
-
-        #[cfg(unix)]
         fn ledger_worker(db: &Path, status: &str) -> String {
             use crate::taskledger::{runs, workers};
             let mut store = crate::taskledger::Store::open(db).unwrap();
@@ -3200,24 +1689,25 @@ mod tests {
                 .unwrap()
         }
 
-        #[cfg(unix)]
-        fn exit_with_ledger_status(
-            status: &str,
-        ) -> (String, crate::execution::legacy::LedgerRecordV1) {
+        struct LedgerExit {
+            told: Vec<String>,
+            message_events: i64,
+            record: crate::execution::legacy::LedgerRecordV1,
+        }
+
+        fn exit_with_ledger_status(status: &str) -> LedgerExit {
             let pane = WorkerPane::new();
-            let (bin, calls) = recording_horch(&pane);
             let state = pane.path("brief-state");
             let project = pane.project.to_string_lossy().into_owned();
-            crate::execution::records::SessionLedger::for_project(&state, &project)
-                .add(crate::execution::records::NewRecord {
-                    record_id: "r1",
-                    agent: "claude",
-                    tier: "sonnet",
-                    model: "sonnet",
-                    role: "sonnet-1",
-                    session_id: None,
-                    task: "t",
-                    phase: None,
+            crate::execution::store::ExecutionStore::for_project(&state, &project)
+                .start(crate::execution::legacy::Record {
+                    record_id: "r1".into(),
+                    agent: "claude".into(),
+                    tier: "sonnet".into(),
+                    model: "sonnet".into(),
+                    role: "sonnet-1".into(),
+                    task: "t".into(),
+                    ..Default::default()
                 })
                 .unwrap();
             let db = pane.path("ledger.sqlite3");
@@ -3225,57 +1715,54 @@ mod tests {
             let mut brief = pane.brief();
             brief.record_id = "r1".into();
             brief.state_dir = Some(state.to_string_lossy().into_owned());
+            brief.ledger_db = Some(db.to_string_lossy().into_owned());
+            brief.worker_id = Some(id.clone());
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
             let mut ctx = pane.ctx();
             let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
             worker.enter_context(&brief).unwrap();
             worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
-            worker.path = Some(bin.into_os_string());
-            worker.ledger = Some((db, id));
             worker.launched = true;
             worker.agent_exited(&brief, Some(0)).unwrap();
-            let record = ExecutionStore::for_project(&state, &project)
-                .get("r1")
+            let message_events = crate::taskledger::Store::open(&db)
+                .unwrap()
+                .conn()
+                .query_row(
+                    "SELECT count(*) FROM events WHERE mail_id IS NOT NULL AND worker_id = ?1",
+                    [&id],
+                    |r| r.get(0),
+                )
                 .unwrap();
-            (std::fs::read_to_string(&calls).unwrap_or_default(), record)
+            LedgerExit {
+                told: told_orchestrator(&state),
+                message_events,
+                record: ExecutionStore::for_project(&state, &project)
+                    .get("r1")
+                    .unwrap(),
+            }
         }
 
-        #[cfg(unix)]
         #[test]
         fn fu_a26_an_agent_that_exits_after_ledger_done_tells_nothing() {
-            let (told, record) = exit_with_ledger_status("done");
-            assert_eq!(told, "");
+            let exit = exit_with_ledger_status("done");
+            assert!(exit.told.is_empty(), "{:?}", exit.told);
             assert!(
-                record.history.iter().all(|h| h.event != EVENT_EXITED),
+                exit.record.history.iter().all(|h| h.event != EVENT_EXITED),
                 "{:?}",
-                record.history
+                exit.record.history
             );
         }
 
-        #[cfg(unix)]
         #[test]
         fn fu_a26_an_agent_that_exits_before_ledger_done_still_tells() {
-            let (told, _) = exit_with_ledger_status("incomplete");
+            let exit = exit_with_ledger_status("incomplete");
+            assert_eq!(exit.told.len(), 1, "{:?}", exit.told);
             assert!(
-                told.starts_with(
-                    "tell orchestrator [sonnet-1] BLOCKED: My agent exited with code 0"
-                ),
-                "{told}"
+                exit.told[0].starts_with("[sonnet-1] BLOCKED: My agent exited with code 0"),
+                "{:?}",
+                exit.told
             );
-        }
-
-        #[test]
-        fn mut_02_the_report_target_follows_the_controller_and_report_to() {
-            let mut brief = report_brief(ReportTarget::Orchestrator);
-            assert_eq!(report_target(&brief).as_deref(), Some("orchestrator"));
-            brief.report_to = ReportTarget::None;
-            assert_eq!(report_target(&brief), None, "report_to none");
-            brief.controller = Some("skill-importer-1".into());
-            assert_eq!(
-                report_target(&brief).as_deref(),
-                Some("skill-importer-1"),
-                "a controller"
-            );
+            assert_eq!(exit.message_events, 1, "the message event names the worker");
         }
     }
 }

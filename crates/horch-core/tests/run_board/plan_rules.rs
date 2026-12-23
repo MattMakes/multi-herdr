@@ -55,7 +55,6 @@ fn run(slug: &str) -> Run {
             steps: Vec::new(),
             events: Vec::new(),
             gates: Vec::new(),
-            outbox: Vec::new(),
             states: Vec::new(),
             waits: Vec::new(),
             facts: None,
@@ -103,7 +102,6 @@ impl Run {
         self.snapshot.workers.push(WorkerRow {
             worker_id: format!("w-{task_id}"),
             kind: "worker".into(),
-            persona: Some("rust-developer".into()),
             role: None,
             task_id: Some(task_id),
             attempt: Some(1),
@@ -758,7 +756,6 @@ fn a_failed_step_event_is_a_friction_sign() {
         event_id: 1,
         at: at(15),
         task_id: Some(run.id(3)),
-        worker_id: None,
         kind: "step_failed".into(),
         text: "check".into(),
         mail_id: None,
@@ -828,6 +825,35 @@ fn the_board_keeps_the_top_resources_and_counts_the_rest() {
     assert_eq!(board.resources.len(), 20);
     assert_eq!(board.resources[..], full.resources[..20]);
     assert_eq!(board.resources[0].path, "src/f29.rs");
+}
+
+#[test]
+fn project_scope_lists_a_god_test_file_that_no_task_declared_before_every_wait() {
+    let mut run = run("waits");
+    run.plain(1, &["src/lib.rs"], 0, (0, 30));
+    run.plain(2, &["src/lib.rs"], 0, (30, 60));
+    let changed_by = |git_task_branches| GitSignal {
+        git_task_branches,
+        exists_at_head: true,
+        current_lines: Some(4441),
+        ..GitSignal::default()
+    };
+    let mut history = ProjectHistory::default();
+    history.god_files.git.status = GitSourceStatus::Available;
+    history.god_files.git.files.extend([
+        ("tests/taskledger.rs".to_string(), changed_by(8)),
+        ("tests/quiet_table.rs".to_string(), changed_by(2)),
+    ]);
+    let paths = |scope| -> Vec<String> {
+        let verdict = plan_verdict(&run.snapshot, &history, &params(scope, 20));
+        verdict.resources.into_iter().map(|r| r.path).collect()
+    };
+
+    assert_eq!(
+        paths(BoardScope::Project),
+        ["tests/taskledger.rs", "src/lib.rs"]
+    );
+    assert_eq!(paths(BoardScope::Run), ["src/lib.rs"]);
 }
 
 fn one_wait_on_three_paths() -> Run {

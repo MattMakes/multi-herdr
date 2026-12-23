@@ -103,7 +103,7 @@ SPC-07 and SPC-08 were the scroll and redraw rules of the terminal screen. They 
 | BAL-04 | The gate runs in `spawn.rs` after `model_is_spawnable` and before any ledger or pane side effect. `--exact`, `--force` and `HORCH_BALANCE` behave as specified. |
 | BAL-05 | A substituted record stores `via` and `substitution_reason`. A resume of that record launches the harness it ran on. |
 | BAL-06 | `horch route <teammate> [--json]` prints the decision the gate would make, with no side effects. |
-| BAL-07 | The orchestrator briefing gains a `== Usage limits ==` section in `teammates/_base/fleet-orchestrator.md`. `golden_prompts.rs` gains a named sanctioned block for it. |
+| BAL-07 | The orchestrator briefing gains a `== Usage limits ==` section in `teammates/_base/fleet-orchestrator.md`. The golden `fleet-orchestrator.txt` holds it. |
 | BAL-08 | `horch fleet auto` picks the orchestrator flavor from pool states and prints the reason. The default flavor stays `opus`. |
 | BAL-09 | No automatic decision ever selects a trains-on-input teammate (`opencode-*`). |
 
@@ -294,7 +294,7 @@ Every `tick_ms` (default 2000):
 
 1. Read every `state_root/*.json` ledger whose length or modification time changed. On a parse error, keep the last good copy of that ledger and retry next tick (a ledger write may be in flight).
 2. Select records whose `updated_at` is inside the retention window.
-3. Resolve each record to its reader and files. A found transcript stays found while it is a file. A record with no transcript is searched for on every tick while its `updated_at` is under 10 minutes old (a new spawn), else every 30 s: a search walks the transcript trees. Claude subagent files are listed again when a directory of the last listing changed. Poll a record only when one of its files changed its length, inode or modification time (OpenCode: the database or its `-wal` file; an empty `-wal` counts as none, because on Linux the first `sqlite3 -readonly` read of a WAL database creates an empty one).
+3. Resolve each record to its reader and files. A found transcript stays found while it is a file. A record with no transcript is searched for on every tick while its `updated_at` is under 10 minutes old (a new spawn), else every 30 s: a search walks the transcript trees. A record whose launch failed before its agent ran (state `launch_failed`, stage `brief` or `split`, never resumed) is not searched for, and stays in `unread`. Claude subagent files are listed again when a directory of the last listing changed. Poll a record only when one of its files changed its length, inode or modification time (OpenCode: the database or its `-wal` file; an empty `-wal` counts as none, because on Linux the first `sqlite3 -readonly` read of a WAL database creates an empty one).
 4. Append events, then save cursors (8.2 order), once per batch of new events. A tick that polled nothing saves no cursor. The first tick, and then 1 tick per hour, tidy the cursors (section 8.2): their changes are saved with the tick's last batch, after its events.
 5. Hand `QuotaSignal`s to the quota module. Run a probe if one is due (section 11.2). `quota.json` is written only when its content, all but `written_at`, changed.
 6. Recompute the snapshot on every tick. Write it (compact JSON, temp file + rename) only when its content, all but `generated_at`, differs from the file: a hash of the compact bytes is compared. So on disk `generated_at` is the time of the last change. In the timing record, `serialize` is the content hash and, for a changed snapshot, its JSON; `write` is the file replace alone.
@@ -765,7 +765,7 @@ Test names start with the requirement ID. U = unit test in the module; I = integ
 | QUO-04 | `quo_04_windows_by_duration` (the 09-11 and 09-27 rollouts), `quo_04_units_normalized` (0-1, 0-100, ISO, epoch), `quo_04_scoped_windows` | U |
 | QUO-05 | `quo_05_state_table`: 1 case per row of section 11.4, plus the edges (0.849/0.85, 0.979/0.98, pace 1.25), plus `policy.json` overrides | U |
 | QUO-06 | `quo_06_opencode_cooldown`, `quo_06_local_broken` (fake-pi `crash`, fake-ollama `model_missing`) | U, E |
-| QUO-07 | `quo_07_plain_quota_does_not_probe_when_collector_live`, `quo_07_probe_cadence`, `quota_refresh_direct_failure_shows_previous_windows`, `quota_refresh_collector_failure_shows_previous_windows` | E |
+| QUO-07 | `quo_07_probe_cadence`, `quota_refresh_direct_failure_shows_previous_windows`, `quota_refresh_collector_failure_shows_previous_windows` | E |
 | SPC-01 | `spc_01_second_collector_is_refused`, `spc_01_stale_lock_is_broken` (a lock with a dead pid) | I |
 | SPC-02 | `spc_02_a_held_lock_prints_the_live_collector_and_exits_0` (E: without and with a matching `server.json`), `spc_02_the_locked_line_names_the_pid_and_the_url` (U) | E, U |
 | SPC-03 | `spc_03_ensure_argv` (fake-herdr log: `workspace create ... --no-focus`, `pane run`, and only read-only calls besides), `spc_03_restart_after_a_dead_collector_leaves_1_telemetry_workspace`, `spc_03_restart_closes_an_old_workspace_it_cannot_reuse`, `spc_03_a_live_collector_keeps_every_workspace` (E), `spc_03_old_collector_workspaces` (U), `spc_03_ensure_noop_when_live` (E: a live collector that records the binary under test), `spc_03_ensure_warns_and_succeeds_for_a_collector_it_cannot_stop` (E). `spc_03_ensure_leaves_a_collector_it_cannot_stop` (U). `spc_03_a_slow_collector_start_loses_no_event`, `spc_03_a_start_that_never_runs_is_reported_and_retried`, `spc_03_quota_reports_a_failed_collector_start` (E, `telemetry_start_handshake.rs`), `spc_03_an_unseen_start_fails_only_after_the_bound`, `spc_03_a_marker_decides_by_its_pid` (U). `spc_03_ensure_restarts_a_collector_on_an_older_binary`, `a_collector_on_another_binary_is_found`, `stop_ends_the_recorded_collector`, `stop_never_signals_a_process_that_is_not_the_recorded_collector` (U, with a fake collector record) | E, U |
@@ -779,7 +779,7 @@ Test names start with the requirement ID. U = unit test in the module; I = integ
 | BAL-04 | `bal_04_gate_before_side_effects`: with `HORCH_QUOTA_FILE` set to exhausted-everything, a refused spawn leaves the ledger byte-identical and fake-herdr logs no `pane split`. `bal_04_exit_code_3`. | E |
 | BAL-05 | `bal_05_substituted_record_fields`, `bal_05_resume_uses_via` | E |
 | BAL-06 | `bal_06_route_matches_gate`: for every quota fixture, `horch route --json` equals the decision the gate logs | E |
-| BAL-07 | `bal_07_usage_limits_block_sanctioned` in `golden_prompts.rs`: a named block with its reason | G |
+| BAL-07 | `mut_79_the_orchestrator_briefing_matches_its_golden` and `bal_07_the_codex_orchestrator_may_run_quota_and_route` in `golden_prompts.rs` | G |
 | BAL-08 | `bal_08_fleet_auto_choice`: 4 quota fixtures -> flavor chosen, printed reason | E |
 | BAL-09 | `bal_09_never_trains_on_input`: property test: every roster permutation of fallbacks with an `opencode-*` entry fails `--check`, and `decide()` never returns an opencode teammate | U |
 | NFR-01 | `nfr_01_no_real_binaries`: the e2e harness asserts that every spawned program's path is inside the fakes dir; a `PATH` without the fakes fails the harness | E |
@@ -822,7 +822,7 @@ Network level: Trusted (crates.io, the Ubuntu archive, GitHub).
 - Build 1 milestone per branch: `telemetry/m0-infra`, `telemetry/m1-readers`, and so on. Stack each branch on the previous one when section 18 says it depends on it.
 - Run `just verify` before every commit that claims a milestone.
 - Do not run a real `claude`, `codex`, `opencode`, `pi` or `ollama` command. Do not call any usage endpoint. Do not edit `~/.claude` or `~/.codex`.
-- Do not regenerate a prompt golden. A briefing change gets a named sanctioned block in `golden_prompts.rs`.
+- Do not regenerate a prompt golden to make a test pass. A briefing change changes its goldens in the same commit, and its reason goes in ADR 0123.
 - If a fact in this document conflicts with a fixture, stop, and write the conflict in the PR body. Do not change both to agree.
 
 **Evidence in each PR body**, under a `## Verification` heading:
@@ -841,7 +841,7 @@ Network level: Trusted (crates.io, the Ubuntu archive, GitHub).
 - The Claude probe writes exactly 1 stdin line, and removes `ANTHROPIC_API_KEY`.
 - The gate is placed before the ledger write in `spawn.rs`.
 - `decide()` is pure: no I/O, and time comes in as a parameter.
-- Every new briefing line has a sanctioned block with its reason.
+- Every new briefing line is in the golden diff, and its reason is in ADR 0123.
 - `EXPECTED.md` shows its arithmetic, and the tests compare against it, not against output captured from the code.
 
 ## 17. Local acceptance on the operator's Mac

@@ -361,6 +361,25 @@ fn card_2_level_1_a_silent_running_task_waits_on_the_orchestrator() {
 }
 
 #[test]
+fn card_2_a_running_task_is_still_from_600_s_without_progress() {
+    let mut ledger = ledger();
+    let at_the_limit = ledger.add("limit", "dev", 0);
+    let under_the_limit = ledger.add("under", "dev", 0);
+    ledger.running(&at_the_limit, NOW_MIN - 10);
+    ledger.running(&under_the_limit, NOW_MIN - 10);
+    ledger.sql(
+        "UPDATE workers SET claimed_at = '2026-12-01T19:50:01Z' WHERE task_id = ?1",
+        &[&under_the_limit],
+    );
+    let checkin = ledger.checkin(None);
+    let still: Vec<(&Value, &Value)> = stuck_rows(&checkin)
+        .iter()
+        .map(|row| (&row["tasks"], &row["age_s"]))
+        .collect();
+    assert_eq!(still, [(&json!([at_the_limit]), &json!(600))]);
+}
+
+#[test]
 fn card_2_a_still_row_of_hours_states_hours_and_minutes() {
     let mut ledger = ledger();
     let silent = ledger.add("silent", "dev", 0);

@@ -22,7 +22,7 @@ filled in later.
 - `Ports::reading` in `crates/horch/src/cmd/compact.rs` reads the session
   id from the ledger again on every reading instead of trusting the value
   captured at launch.
-- `discover_once` in `crates/horch-core/src/harness/launch.rs` uses herdr's
+- `discover_once` in `crates/horch-core/src/harness/launch/discovery.rs` uses herdr's
   native `agent_session_id` for the pane first, else the harness's records
   for the workdir, newest first. It skips ids already claimed by another
   ledger record: concurrently spawned workers in the same directory would

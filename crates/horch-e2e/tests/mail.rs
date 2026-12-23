@@ -23,6 +23,104 @@ fn courier_holds(path: &Path) -> Option<bool> {
     Some(false)
 }
 
+pub(crate) fn worker_tell(h: &Harness, text: &str) -> std::process::Output {
+    h.horch(&["tell", "orchestrator", text])
+        .env("HORCH_ROLE", "worker-1")
+        .output()
+        .unwrap()
+}
+pub(crate) fn world(name: &str) -> Harness {
+    let mut h = Harness::new(name);
+    h.set("HORCH_WORKSPACE_ID", "w1");
+    h.set("HORCH_TEST_MAIL_POLL_MS", "10");
+    h
+}
+pub(crate) fn open_id(state: &std::path::Path) -> String {
+    Mail::under(state, "w1").open_questions().unwrap()[0]
+        .id
+        .short()
+}
+pub(crate) fn fake(h: &Harness, args: &[&str]) {
+    let mut cmd = std::process::Command::new(h.bin.join("herdr"));
+    h.seal(&mut cmd);
+    let o = cmd.args(args).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}
+pub(crate) fn pane_lookups(h: &Harness) -> usize {
+    h.calls_of("herdr")
+        .iter()
+        .filter(|c| c["argv"][0] == "pane" && c["argv"][1] == "get")
+        .count()
+}
+
+pub(crate) struct Agent(pub(crate) std::process::Child);
+impl Drop for Agent {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn g59_peek_unknown_role_is_clear() {
+    let h = world("g59-peek");
+    let o = h.run(&["peek", "missing", "--lines", "5"]);
+    assert!(!o.status.success());
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains("role 'missing' is not registered"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}
+
+#[test]
+fn g59_statuses_and_five_line_peek_are_read_only() {
+    let h = world("g59-status-tail");
+    fake(&h, &["workspace", "create", "--label", "roles"]);
+    let mb = h.state.join("herdr-orchestration-w1");
+    std::fs::create_dir_all(&mb).unwrap();
+    std::fs::write(mb.join("idle.id"), "w1:p1").unwrap();
+    std::fs::write(mb.join("closed.id"), "w1:p99").unwrap();
+    fake(
+        &h,
+        &[
+            "pane",
+            "test-state",
+            "w1:p1",
+            "--text",
+            "zero\none\ntwo\nthree\nfour\nfive\n",
+            "--status",
+            "idle",
+            "--agent",
+            "claude",
+        ],
+    );
+    for status in ["idle", "working", "blocked", "done", "unknown"] {
+        fake(&h, &["pane", "test-state", "w1:p1", "--status", status]);
+        for args in [&["inbox", "--roles"][..], &["inbox"][..]] {
+            let o = h.run(args);
+            let text = String::from_utf8_lossy(&o.stdout);
+            assert!(o.status.success());
+            assert!(text.contains(&format!("idle: {status}")), "{text}");
+            assert!(text.contains("pane closed"), "{text}");
+        }
+    }
+    let before = h.calls_of("herdr").len();
+    let o = h.run(&["peek", "idle", "--lines", "5"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "one\ntwo\nthree\nfour\nfive\n"
+    );
+    for call in h.calls_of("herdr").iter().skip(before) {
+        let args = call["argv"].to_string();
+        assert!(
+            !args.contains("prompt") && !args.contains("send-text") && !args.contains("send-keys"),
+            "{call}"
+        );
+    }
+}
+
 fn fleet() -> Harness {
     let mut harness = Harness::new("mail-courier");
     harness.set("HORCH_WORKSPACE_ID", "w1");
@@ -102,7 +200,15 @@ fn trf_04_courier_stays_while_mail_is_pending_and_the_pane_is_gone() {
         || courier_holds(&lock_path)?.then_some(()),
         || format!("calls: {:?}", harness.calls_of("herdr")),
     );
-    std::thread::sleep(std::time::Duration::from_millis(1000));
+    let before = pane_lookups(&harness);
+    wait_for_or(
+        "10 courier passes, or its exit",
+        || {
+            let passed = pane_lookups(&harness) > before + 10;
+            (passed || courier_holds(&lock_path) == Some(false)).then_some(())
+        },
+        || format!("calls: {:?}", harness.calls_of("herdr")),
+    );
     assert_eq!(courier_holds(&lock_path), Some(true), "the courier stays");
     let pending = std::fs::read_dir(harness.state.join("mail/w1/pending")).unwrap();
     assert_eq!(pending.count(), 1, "the message stays pending");

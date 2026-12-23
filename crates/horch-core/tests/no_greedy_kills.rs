@@ -17,11 +17,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "forbids the pattern kill",
     ),
     (
-        "crates/horch-core/tests/golden_prompts.rs",
-        "Never run pkill",
-        "pins the briefing lines that forbid the pattern kill",
-    ),
-    (
         "crates/horch-core/tests/no_greedy_kills.rs",
         "",
         "this test names the patterns it bans",

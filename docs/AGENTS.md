@@ -10,7 +10,7 @@ The contributor handbook and the project's records: where each concern lives, th
 - `skills-and-teams.md`, `phase-skills.md`, `runtime-skill-checks.md`: reference pages
 - `recipes/`: step-by-step changes (add a harness, a skill, a teammate, a command)
 - `adr/`: 1 file per decision, with the index `adr/README.md`
-- `specs/`: 1 spec per feature. `tickets/<slug>/`: the tickets and the map of a spec
+- `specs/`: 1 spec per feature. `specs/mutation-tests/`: 1 file per mutation area, under the rules of `specs/mutation-tests.md`. `tickets/<slug>/`: the tickets and the map of a spec
 - `live-checks/`: the tracked result of each live-check family
 - `cleanroom/`, `research/`, `security/`: notes and reviews
 - `research/schema-design/`: the sources of the skills `schema-design-relational`, `schema-design-nosql` and `schema-design-graph`. It holds 5 cited reports, the synthesis `README.md`, `guidance/` (1 file per database type, which its skill is built from), `pdfs/` (lists of where each source PDF can be had; no PDF is committed) and `gaps.md`

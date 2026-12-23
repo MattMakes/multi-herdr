@@ -23,8 +23,8 @@ impl Tokens {
         self.output += other.output;
     }
 
-    pub fn total(&self) -> u64 {
-        self.input + self.cache_write_5m + self.cache_write_1h + self.cache_read + self.output
+    fn prompt(&self) -> u64 {
+        self.input + self.cache_write_5m + self.cache_write_1h + self.cache_read
     }
 }
 
@@ -58,6 +58,14 @@ pub struct Price {
     pub until: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub then: Option<Box<Price>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long_prompt: Option<Box<LongPrompt>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LongPrompt {
+    pub over: u64,
+    pub price: Price,
 }
 
 impl Price {
@@ -70,6 +78,7 @@ impl Price {
             cache_write_1h: None,
             until: None,
             then: None,
+            long_prompt: None,
         }
     }
 
@@ -86,6 +95,23 @@ impl Price {
             until: Some(end.to_string()),
             then: Some(Box::new(then)),
             ..self
+        }
+    }
+
+    fn over(self, prompt_tokens: u64, price: Price) -> Self {
+        Price {
+            long_prompt: Some(Box::new(LongPrompt {
+                over: prompt_tokens,
+                price,
+            })),
+            ..self
+        }
+    }
+
+    fn for_request(&self, request: &Tokens) -> &Price {
+        match self.long_prompt.as_deref() {
+            Some(long) if request.prompt() > long.over => &long.price,
+            _ => self,
         }
     }
 
@@ -119,13 +145,20 @@ pub fn builtin_prices() -> BTreeMap<String, Price> {
     let mut m = BTreeMap::new();
     m.insert("claude-fable-5-2".into(), Price::new(8.0, 40.0, 0.20));
     m.insert("claude-fable-5-1".into(), Price::new(10.0, 50.0, 0.25));
+    m.insert("claude-opus-5-6".into(), Price::new(4.0, 20.0, 0.20));
     m.insert("claude-opus-5-5".into(), Price::new(4.0, 20.0, 0.20));
     m.insert("claude-opus-5".into(), Price::new(5.0, 25.0, 0.50));
-    m.insert("claude-sonnet-5-5".into(), Price::new(2.0, 10.0, 0.20));
+    m.insert("claude-sonnet-5-6".into(), Price::new(2.0, 10.0, 0.10));
+    let sonnet_5_5 = Price::new(2.0, 10.0, 0.20).until("2026-10-07", Price::new(2.0, 10.0, 0.10));
+    m.insert("claude-sonnet-5-5".into(), sonnet_5_5);
     m.insert("claude-sonnet-5".into(), Price::new(2.0, 10.0, 0.20));
+    let haiku_5_5 = Price::new(0.10, 0.50, 0.01).over(100_000, Price::new(0.50, 2.50, 0.05));
+    m.insert("claude-haiku-5-5".into(), haiku_5_5);
     m.insert("claude-haiku-4-5".into(), Price::new(1.0, 5.0, 0.10));
     m.insert("gpt-6-astra".into(), Price::new(10.0, 50.0, 1.0));
     m.insert("gpt-6.2-astra".into(), Price::new(10.0, 50.0, 1.0));
+    let astra_6_3 = Price::new(8.0, 40.0, 0.40).over(272_000, Price::new(16.0, 60.0, 0.80));
+    m.insert("gpt-6.3-astra".into(), astra_6_3);
     m.insert("gpt-6.2-sol".into(), Price::new(4.0, 20.0, 0.40));
     m.insert("gpt-6.1-terra".into(), Price::new(2.0, 12.0, 0.20));
     m.insert("gpt-6-luna".into(), Price::new(0.20, 1.20, 0.02));
@@ -198,23 +231,36 @@ pub fn load_prices(path: Option<&Path>) -> Result<BTreeMap<String, Price>> {
     Ok(prices)
 }
 
-pub(crate) fn canonical_model(model: &str) -> String {
+pub(crate) fn canonical_model(prices: &BTreeMap<String, Price>, model: &str) -> String {
     let lowered = model.trim().to_ascii_lowercase();
     let m = strip_model_noise(&lowered);
-    let alias = MODEL_ALIASES.iter().find(|(name, _)| *name == m);
-    alias.map_or(m, |(_, key)| key).to_string()
+    newest_in_family(prices.keys().map(String::as_str), m)
+        .unwrap_or(m)
+        .to_string()
 }
 
-const MODEL_ALIASES: [(&str, &str); 8] = [
-    ("fable", "claude-fable-5-2"),
-    ("opus", "claude-opus-5-5"),
-    ("sonnet", "claude-sonnet-5-5"),
-    ("haiku", "claude-haiku-4-5"),
-    ("sol", "gpt-6.2-sol"),
-    ("astra", "gpt-6.2-astra"),
-    ("terra", "gpt-6.1-terra"),
-    ("luna", "gpt-6-luna"),
-];
+pub(crate) fn newest_in_family<'a>(
+    ids: impl Iterator<Item = &'a str>,
+    family: &str,
+) -> Option<&'a str> {
+    ids.filter_map(|id| version_in_family(id, family).map(|version| (version, id)))
+        .max()
+        .map(|(_, id)| id)
+}
+
+fn version_in_family(id: &str, family: &str) -> Option<Vec<u64>> {
+    let claude = id
+        .strip_prefix("claude-")
+        .and_then(|rest| rest.strip_prefix(family)?.strip_prefix('-'));
+    let gpt = id
+        .strip_prefix("gpt-")
+        .and_then(|rest| rest.strip_suffix(family)?.strip_suffix('-'));
+    claude
+        .map(|version| version.split('-'))
+        .or_else(|| gpt.map(|version| version.split('.')))?
+        .map(|part| part.parse().ok())
+        .collect()
+}
 
 fn strip_model_noise(m: &str) -> &str {
     let m = m.strip_suffix("[1m]").unwrap_or(m);
@@ -242,7 +288,7 @@ pub fn price_for(prices: &BTreeMap<String, Price>, model: &str) -> Option<Price>
     }
     prices
         .get(model)
-        .or_else(|| prices.get(&canonical_model(model)))
+        .or_else(|| prices.get(&canonical_model(prices, model)))
         .cloned()
 }
 
@@ -252,7 +298,7 @@ pub fn cost_of(
     ts: &str,
     tokens: &Tokens,
 ) -> Option<f64> {
-    price_for(prices, model).map(|p| p.at(ts).cost(tokens))
+    price_for(prices, model).map(|p| p.at(ts).for_request(tokens).cost(tokens))
 }
 
 pub(crate) fn find_claude_transcript(projects: &Path, session_id: &str) -> Option<PathBuf> {
@@ -754,11 +800,9 @@ mod tests {
             ("claude-haiku-4-5-20251001", "claude-haiku-4-5"),
             ("anthropic/claude-opus-5-5", "claude-opus-5-5"),
             ("claude-opus-5-5[1m]", "claude-opus-5-5"),
-            ("opus", "claude-opus-5-5"),
-            ("sonnet", "claude-sonnet-5-5"),
             ("GPT-5.6-Sol", "gpt-5.6-sol"),
         ] {
-            assert_eq!(canonical_model(raw), key, "{raw}");
+            assert_eq!(canonical_model(&builtin_prices(), raw), key, "{raw}");
         }
         let prices = builtin_prices();
         assert_eq!(
@@ -780,6 +824,7 @@ mod tests {
 
     #[test]
     fn canonical_model_strips_each_noise_form_and_resolves_every_alias() {
+        let prices = builtin_prices();
         for (raw, key) in [
             ("  Claude-Opus-5-5  ", "claude-opus-5-5"),
             ("openai/gpt-5.6-sol", "gpt-5.6-sol"),
@@ -788,14 +833,96 @@ mod tests {
                 "claude-haiku-4-5",
             ),
             ("fable", "claude-fable-5-2"),
-            ("haiku", "claude-haiku-4-5"),
+            ("opus", "claude-opus-5-6"),
+            ("sonnet", "claude-sonnet-5-6"),
+            ("haiku", "claude-haiku-5-5"),
+            ("sol", "gpt-6.2-sol"),
+            ("astra", "gpt-6.3-astra"),
+            ("terra", "gpt-6.1-terra"),
+            ("luna", "gpt-6-luna"),
             ("claude-opus-5-5-2025101", "claude-opus-5-5-2025101"),
             ("claude-opus-5-5-2025101x", "claude-opus-5-5-2025101x"),
             ("gpt-5.6-sol", "gpt-5.6-sol"),
             ("nodashname", "nodashname"),
         ] {
-            assert_eq!(canonical_model(raw), key, "{raw}");
+            assert_eq!(canonical_model(&prices, raw), key, "{raw}");
         }
+    }
+
+    #[test]
+    fn an_alias_takes_the_highest_version_by_number_from_a_pricing_file_too() {
+        let mut prices = builtin_prices();
+        prices.insert("claude-opus-5-10".into(), Price::new(7.0, 7.0, 7.0));
+        prices.insert("gpt-6.10-sol".into(), Price::new(9.0, 9.0, 9.0));
+        assert_eq!(price_for(&prices, "opus").unwrap().input, 7.0);
+        assert_eq!(price_for(&prices, "sol").unwrap().input, 9.0);
+    }
+
+    const LATE_DECEMBER: &str = "2026-12-22T00:00:00Z";
+
+    #[test]
+    fn the_5_6_models_and_sonnet_5_5_have_their_published_prices() {
+        let prices = builtin_prices();
+        let write_each = Tokens {
+            cache_write_5m: 1_000_000,
+            cache_write_1h: 1_000_000,
+            ..MILLION_EACH
+        };
+        for (model, want) in [
+            ("claude-opus-5-6", 4.0 + 20.0 + 0.20 + 5.0 + 8.0),
+            ("claude-sonnet-5-6", 2.0 + 10.0 + 0.10 + 2.50 + 4.0),
+            ("claude-sonnet-5-5", 2.0 + 10.0 + 0.10 + 2.50 + 4.0),
+        ] {
+            let got = cost_of(&prices, model, LATE_DECEMBER, &write_each).unwrap();
+            assert_close(got, want, model);
+        }
+    }
+
+    #[test]
+    fn a_request_over_the_long_prompt_limit_pays_the_long_prompt_price_for_every_token() {
+        let prices = builtin_prices();
+        let request = |cache_read| Tokens {
+            input: 20_000,
+            cache_write_5m: 20_000,
+            cache_write_1h: 20_000,
+            cache_read,
+            output: 1_000_000,
+        };
+        let haiku = |t: &Tokens| cost_of(&prices, "claude-haiku-5-5", LATE_DECEMBER, t).unwrap();
+        let short = 0.02 * (0.10 + 0.125 + 0.20) + 0.04 * 0.01 + 0.50;
+        assert_close(haiku(&request(40_000)), short, "100,000 tokens");
+        let long = 0.02 * (0.50 + 0.625 + 1.0) + 0.040_001 * 0.05 + 2.50;
+        assert_close(haiku(&request(40_001)), long, "100,001 tokens");
+
+        let astra = |cache_read| {
+            cost_of(
+                &prices,
+                "gpt-6.3-astra",
+                LATE_DECEMBER,
+                &request(cache_read),
+            )
+            .unwrap()
+        };
+        let short = 0.02 * (8.0 + 10.0 + 16.0) + 0.212 * 0.40 + 40.0;
+        assert_close(astra(212_000), short, "272,000 tokens");
+        let long = 0.02 * (16.0 + 20.0 + 32.0) + 0.212_001 * 0.80 + 60.0;
+        assert_close(astra(212_001), long, "272,001 tokens");
+    }
+
+    #[test]
+    fn a_session_with_many_short_prompts_never_pays_the_long_prompt_price() {
+        let call = |ts: &str| {
+            let mut event = sol_event(ts, "claude-haiku-5-5");
+            event.tokens.input = 60_000;
+            event
+        };
+        let session = Session {
+            path: PathBuf::from("t.jsonl"),
+            events: vec![call("2026-12-22T12:00:00Z"), call("2026-12-22T12:01:00Z")],
+            skill_loads: Vec::new(),
+        };
+        let (cost, _) = session.cost(&Span::default(), &builtin_prices(), "");
+        assert_close(cost, 0.12 * 0.10 + 2.0 * 0.50, "2 short prompts");
     }
 
     #[test]
@@ -1133,6 +1260,16 @@ mod tests {
     fn a_promotional_row_switches_to_its_list_price_at_its_end_date() {
         let prices = builtin_prices();
         for (model, ts, want) in [
+            (
+                "claude-sonnet-5-5",
+                "2026-10-06T23:59:59Z",
+                2.0 + 10.0 + 0.20,
+            ),
+            (
+                "claude-sonnet-5-5",
+                "2026-10-07T00:00:00Z",
+                2.0 + 10.0 + 0.10,
+            ),
             ("gpt-5.6-sol", "2026-11-20T23:59:59Z", 4.0 + 20.0 + 0.40),
             ("gpt-5.6-sol", "2026-11-21T00:00:00Z", 5.0 + 30.0 + 0.50),
             (

@@ -10,8 +10,6 @@ mod channel;
 mod ddd_fleet_gate1;
 #[path = "doctor_extras_reviewer.rs"]
 mod doctor_extras_reviewer;
-#[path = "doctor_extras_watchdog.rs"]
-mod doctor_extras_watchdog;
 #[path = "done_budget.rs"]
 mod done_budget;
 #[path = "e2e.rs"]
@@ -22,8 +20,6 @@ mod fakes;
 mod fleet18_brief_worktree;
 #[path = "fleet18_delivery_probe.rs"]
 mod fleet18_delivery_probe;
-#[path = "fleet18_messaging.rs"]
-mod fleet18_messaging;
 #[path = "fleet18_observability.rs"]
 mod fleet18_observability;
 #[path = "fleet_start.rs"]
@@ -46,6 +42,10 @@ mod i308_triage;
 mod lifecycle;
 #[path = "mail.rs"]
 mod mail;
+#[path = "mail_courier.rs"]
+mod mail_courier;
+#[path = "mail_questions.rs"]
+mod mail_questions;
 #[path = "marketplace.rs"]
 mod marketplace;
 #[path = "messaging.rs"]
@@ -56,12 +56,16 @@ mod model_family;
 mod orchestrator_restart;
 #[path = "pane_host_contract.rs"]
 mod pane_host_contract;
+#[path = "quota.rs"]
+mod quota;
 #[path = "relay_first_delivery.rs"]
 mod relay_first_delivery;
 #[path = "restored_pane.rs"]
 mod restored_pane;
 #[path = "review.rs"]
 mod review;
+#[path = "routing_gate.rs"]
+mod routing_gate;
 #[path = "routing_provenance.rs"]
 mod routing_provenance;
 #[path = "run_board_api.rs"]
@@ -80,8 +84,10 @@ mod skills_exposure;
 mod smoke;
 #[path = "startup_error.rs"]
 mod startup_error;
-#[path = "taskledger.rs"]
+#[path = "taskledger/mod.rs"]
 mod taskledger;
+#[path = "telemetry_collector.rs"]
+mod telemetry_collector;
 #[path = "telemetry_hc_restart.rs"]
 mod telemetry_hc_restart;
 #[path = "telemetry_server_smoke.rs"]
@@ -108,26 +114,60 @@ mod tell_grace;
 mod update;
 #[path = "watchdog_liveness.rs"]
 mod watchdog_liveness;
+#[path = "watchdog_waits.rs"]
+mod watchdog_waits;
 #[path = "workflow_e2e.rs"]
 mod workflow_e2e;
 #[path = "worktree.rs"]
 mod worktree;
 
+fn names_in(dir: &std::path::Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+fn files_and_folder_files(tests: &std::path::Path) -> Vec<String> {
+    names_in(tests)
+        .into_iter()
+        .flat_map(|name| {
+            let path = tests.join(&name);
+            if path.is_dir() {
+                let files = names_in(&path).into_iter();
+                files.map(|file| format!("{name}/{file}")).collect()
+            } else {
+                vec![name]
+            }
+        })
+        .collect()
+}
+
+fn folder_list_names(tests: &std::path::Path, file: &str) -> bool {
+    let Some((folder, module)) = file.split_once('/') else {
+        return false;
+    };
+    let list = std::fs::read_to_string(tests.join(folder).join("mod.rs")).unwrap_or_default();
+    let line = format!("mod {};", module.trim_end_matches(".rs"));
+    list.lines().any(|l| l == line)
+}
+
 #[test]
 fn every_test_file_is_built() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let all = std::fs::read_to_string(root.join("tests/all.rs")).unwrap();
+    let tests = root.join("tests");
+    let all = std::fs::read_to_string(tests.join("all.rs")).unwrap();
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
-    let mut missing: Vec<String> = std::fs::read_dir(root.join("tests"))
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+    let mut missing: Vec<String> = files_and_folder_files(&tests)
+        .into_iter()
         .filter(|file| file.ends_with(".rs") && file != "all.rs")
         .filter(|file| !all.contains(&format!("#[path = \"{file}\"]\nmod ")))
         .filter(|file| !manifest.contains(&format!("path = \"tests/{file}\"")))
+        .filter(|file| !folder_list_names(&tests, file))
         .collect();
     missing.sort();
     assert!(
         missing.is_empty(),
-        "no test target builds these tests/*.rs files: {missing:?}"
+        "no test target builds these files of tests/: {missing:?}"
     );
 }

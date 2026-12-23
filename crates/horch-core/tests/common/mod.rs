@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 
 use horch_core::runtime::bins::{self, BinOverrides};

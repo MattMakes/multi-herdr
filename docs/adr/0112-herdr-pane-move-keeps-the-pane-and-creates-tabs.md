@@ -4,9 +4,11 @@
 `herdr pane move <pane> --tab <tab> --split <d> [--target-pane <target>]
 [--ratio <r>] --no-focus`. Verified against herdr 0.8.2, a move keeps the
 pane id and the running process, so tiling rearranges live agents without
-restarting them. horch creates a tab by moving an existing pane into it
+restarting them. The tiler creates a tab by moving an existing pane into it
 (`Herdr::pane_move_new_tab`, tile `Op::NewTab`), not with `tab create`, which
-would add a fresh shell pane that then has to be disposed of.
+would add a fresh shell pane that then has to be disposed of. `horch spawn`
+needs that fresh shell pane for the new worker, so it uses `tab create`
+(`Herdr::tab_new`).
 
 ## Consequences
 

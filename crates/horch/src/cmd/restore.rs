@@ -7,12 +7,12 @@ use horch_core::runtime::{RuntimeContext, WorkerEnv};
 use horch_core::workspace::PaneHost;
 
 fn herdr_config_path(ctx: &RuntimeContext) -> PathBuf {
-    if let Some(p) = std::env::var_os("HERDR_CONFIG_PATH").filter(|p| !p.is_empty()) {
-        return PathBuf::from(p);
+    if let Some(path) = &ctx.inherited.herdr_config_path {
+        return path.clone();
     }
     if cfg!(windows) {
-        if let Some(app) = std::env::var_os("APPDATA").filter(|p| !p.is_empty()) {
-            return Path::new(&app).join("herdr").join("config.toml");
+        if let Some(app) = &ctx.inherited.app_data {
+            return app.join("herdr").join("config.toml");
         }
     }
     ctx.paths

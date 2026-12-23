@@ -191,6 +191,7 @@ impl Survey {
         }
         let tallies = merge(tallies);
         let god_files = god_files(&tallies, &current.map_signals, history, params.scope);
+        let tallies = with_undeclared(tallies, god_files.keys());
         Survey {
             all: tallies
                 .into_iter()
@@ -214,7 +215,12 @@ impl Survey {
             .cloned()
             .collect();
         resources.sort_by(|a, b| {
-            (b.wait_s, b.overlap_pairs, &a.path).cmp(&(a.wait_s, a.overlap_pairs, &b.path))
+            (b.break_down_first, b.wait_s, b.overlap_pairs, &a.path).cmp(&(
+                a.break_down_first,
+                a.wait_s,
+                a.overlap_pairs,
+                &b.path,
+            ))
         });
         let runs_counted = match params.scope {
             BoardScope::Run => 1,
@@ -287,7 +293,7 @@ fn plural(count: usize, one: &'static str, many: &'static str) -> &'static str {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct Tally {
     evidence: ResourceEvidence,
     wait_s: u64,
@@ -343,6 +349,25 @@ fn merge(tallies: Vec<Tally>) -> Vec<Tally> {
         }
     }
     merged.into_values().collect()
+}
+
+fn with_undeclared<'a>(
+    mut tallies: Vec<Tally>,
+    god_files: impl Iterator<Item = &'a String>,
+) -> Vec<Tally> {
+    let declared: BTreeSet<String> = tallies.iter().map(|t| t.evidence.path.clone()).collect();
+    tallies.extend(
+        god_files
+            .filter(|path| !declared.contains(*path))
+            .map(|path| Tally {
+                evidence: ResourceEvidence {
+                    path: path.clone(),
+                    ..ResourceEvidence::default()
+                },
+                ..Tally::default()
+            }),
+    );
+    tallies
 }
 
 fn god_files(

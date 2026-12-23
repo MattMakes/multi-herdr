@@ -4,7 +4,7 @@ Status: proposed. Target: `main` at `06930d95`. Source of the idea: fleetd at `9
 Report id: FM-3. Size: S.
 
 Path short forms: `TL` is `crates/horch-core/src/taskledger`. `CMD` is `crates/horch/src/cmd`.
-`F18` is `crates/horch-e2e/tests/fleet18_messaging.rs`. `FD` is
+`F18` is `crates/horch-e2e/tests/watchdog_waits.rs`. `FD` is
 `crates/horch-core/src/fleetd` at FINISH.
 
 Labels: `CODE` (read at the pinned commit), `MEASURED` (read-only query, 2026-11-22), `REPORT`,
@@ -31,7 +31,7 @@ The exact cause:
 5. No code checks during the wait that the agent can still respond. `CODE TL/watchdog.rs:330`
 
 The stall steps after a wait already work. When a wait ends, the next checks give `no_progress`,
-`no_progress`, `dead`. `CODE F18:339`
+`no_progress`, `dead`. `CODE F18:155`
 
 ## Evidence on main
 
@@ -192,7 +192,7 @@ No new user setting and no schema change. The 3 constants are:
 ### Automated (NOT RUN)
 
 Crate: `horch-e2e`. File: `F18`. Copy `g70_pinned_cli_wait_expires_and_dead_agent_is_immediate`
-(`F18:1079`). It uses `pinned_worker` (`F18:858`) and `pinned_check` (`F18:930`).
+(`F18:227`). It uses `pinned_worker` (`F18:6`) and `pinned_check` (`F18:78`).
 
 ```rust
 #[test]
@@ -236,9 +236,12 @@ the step names another file. "MAIN" is the result before the fix.
    about 2 h away. MAIN fails, because the deadline does not move.
 4. NOT RUN. H03-R3 no proof: a queued review, 7-day deadline. After 1 check, the deadline is at most
    2 h away. MAIN fails with about 7 days.
-5. NOT RUN. H03-R4 cap: copy `g70_question_wait_clears_on_orchestrator_answer_and_stalls_restart`
-   (`F18:415`). Rewrite `created_at` in the question JSON file to 13 h ago. Run `sync_questions`
-   before each check. Assert `no_progress`, `no_progress`, `dead`. MAIN fails with `progress`.
+5. NOT RUN. H03-R4 cap: copy `g70_pinned_cli_question_reply_resets_stalls` (`F18:168` on the
+   current tree). It asks at `2030-01-01T00:00:00Z`. Send no reply. Replace its checks with 3 checks
+   at 13:00, 13:10 and 13:20 of that day, so the question is 13 h old. `horch ledger watch` runs
+   `sync_questions` before each check. Assert `no_progress`, `no_progress`, `dead`. MAIN fails with
+   `progress`. In the source test, the check at `2030-01-07T00:00:00Z` asserts `progress`. The cap
+   makes that check wrong, so move it inside the 12 h.
 6. NOT RUN. H03-R4 newest: questions 13 h old and 1 h old from 1 role. Assert `progress` and the
    newest reason. MAIN fails, because it selects the oldest question.
 7. NOT RUN. H03-R5: round 1 tells the waiter, sends no orchestrator wake and writes 1 `Wait cap:`

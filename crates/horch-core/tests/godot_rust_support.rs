@@ -14,18 +14,8 @@ mod hfr_bench;
 mod hfr_references;
 #[path = "godot_rust_support/hfr_skill.rs"]
 mod hfr_skill;
-#[path = "godot_rust_support/live_checks.rs"]
-mod live_checks;
-#[path = "godot_rust_support/multithreading.rs"]
-mod multithreading;
 #[path = "godot_rust_support/native_engineer.rs"]
 mod native_engineer;
-#[path = "godot_rust_support/optimization_cpu_draw.rs"]
-mod optimization_cpu_draw;
-#[path = "godot_rust_support/optimization_physics.rs"]
-mod optimization_physics;
-#[path = "godot_rust_support/perf_measure.rs"]
-mod perf_measure;
 #[path = "godot_rust_support/rust_team.rs"]
 mod rust_team;
 #[path = "godot_rust_support/stack_check.rs"]

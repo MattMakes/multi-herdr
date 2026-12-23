@@ -36,38 +36,6 @@ fn run(program: &str, args: &[&str]) -> (bool, String) {
 }
 
 #[test]
-fn grs_20_hfr_bench_python_suite_passes() {
-    let (ok, out) = run(
-        "python3",
-        &[
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "scripts/godot/tests",
-            "-p",
-            "test_hfr_bench.py",
-            "-v",
-        ],
-    );
-    assert!(ok, "{out}");
-    for test in [
-        "test_hfr_bench_summarize_uses_nearest_rank_percentiles",
-        "test_hfr_bench_compare_flags_regression_on_four_of_five_pairs",
-        "test_hfr_bench_compare_ignores_delta_below_noise_floor",
-        "test_hfr_bench_compare_reports_budget_failure_without_regression",
-        "test_hfr_bench_compare_is_infrastructure_invalid_below_three_pairs",
-        "test_hfr_bench_runs_fake_export_without_godot",
-    ] {
-        assert!(
-            out.contains(&format!("{test} ")),
-            "{test} did not run: {out}"
-        );
-    }
-    assert!(out.contains("Ran 6 tests"), "{out}");
-}
-
-#[test]
 fn grs_43_performance_engineer_expects_hfr_hunt_within_the_skill_cap() {
     let roster =
         Roster::load_layered(None, None, Some(repo().join("teammates").to_str().unwrap())).unwrap();

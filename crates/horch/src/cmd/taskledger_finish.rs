@@ -3,8 +3,9 @@ use std::process::{Command, ExitCode, Stdio};
 
 use anyhow::{bail, Context, Result};
 use horch_core::messaging::mailbox::Mailbox;
+use horch_core::messaging::post::{self, EventBy, Line, Sender};
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::finish::{self, detach, land, prnote};
+use horch_core::taskledger::finish::{self, check, detach, prnote};
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::runs;
 use horch_core::taskledger::stop;
@@ -23,8 +24,6 @@ pub struct How {
     pub wait: bool,
     pub run_steps: bool,
 }
-
-const HORCH: &str = "horch";
 
 pub fn finish_cmd(ctx: &RuntimeContext, store: &mut Store, how: How) -> Result<ExitCode> {
     let wid = worker_id(ctx)?;
@@ -140,7 +139,7 @@ fn start_detached(
     let task = workers::get(store.conn(), wid)?
         .task_id
         .context("this worker holds no task")?;
-    let check = land::check_timeout(&tools(ctx).evidence_root, &task);
+    let check = check::check_timeout(&tools(ctx).evidence_root, &task);
     workers::set_wait(
         store.conn(),
         wid,
@@ -196,7 +195,13 @@ fn detached_run(
     };
     detach::clear(run);
     workers::clear_wait(store.conn(), wid, detach::FINISH_WAIT)?;
-    super::messaging::tell_as(ctx, Some(HORCH.into()), &role, &text).map(|_| ExitCode::SUCCESS)
+    let line = Line {
+        from: Sender::Horch,
+        to: &role,
+        text: &text,
+        event: EventBy::Post,
+    };
+    post::send(ctx, &line).map(|_| ExitCode::SUCCESS)
 }
 
 fn result_note(report: &finish::FinishReport) -> String {
@@ -316,7 +321,7 @@ fn stop_superseded(ctx: &RuntimeContext, store: &mut Store, superseded: &[String
             &HerdrPanes::new(ctx),
             &stop::Os,
             &stop::StopOptions {
-                grace: stop_grace(),
+                grace: stop_grace(ctx),
                 ..Default::default()
             },
         );
@@ -342,4 +347,87 @@ fn print_finish(report: &finish::FinishReport, as_json: bool) -> Result<ExitCode
     }
     output::println(&report.message);
     Ok(exit_of(report.complete))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::process::ExitStatusExt;
+    use std::path::Path;
+    use std::process::{Child, Command};
+
+    use horch_core::procid;
+    use horch_core::runtime::{MapEnv, RuntimeContext};
+    use horch_core::taskledger::model::Actor;
+    use horch_core::taskledger::runs::{self, NewRun};
+    use horch_core::taskledger::tasks::{self, NewTask};
+    use horch_core::taskledger::workers::{self, NewWorker};
+    use horch_core::taskledger::Store;
+
+    const SIGTERM: i32 = 15;
+
+    fn context(dir: &Path) -> RuntimeContext {
+        RuntimeContext::from_env(&MapEnv::new(dir).with("HOME", &dir.to_string_lossy())).unwrap()
+    }
+
+    fn reviewer_process() -> (Child, u64) {
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        let started = procid::start_time(child.id()).unwrap();
+        (child, started)
+    }
+
+    fn superseded_reviewer(store: &mut Store, root: &Path, pid: u32, started: u64) -> String {
+        store
+            .immediate(|tx| {
+                let run = runs::create(
+                    tx,
+                    root,
+                    &NewRun {
+                        slug: format!("r{pid}"),
+                        ..Default::default()
+                    },
+                )?;
+                let review = NewTask::work("review", "review.md", "codex-reviewer");
+                let review = tasks::add(tx, &run, &review, Actor::Worker)?;
+                let reviewer = NewWorker {
+                    run_id: run.run_id.clone(),
+                    persona: "codex-reviewer".into(),
+                    ..Default::default()
+                };
+                let reviewer = workers::insert(tx, &reviewer)?;
+                tasks::claim(tx, &reviewer)?;
+                workers::agent_started(tx, &reviewer, pid, Some(started))?;
+                let held = tasks::get(tx, &review.task_id)?;
+                assert_eq!(held.current_worker_id.as_deref(), Some(reviewer.as_str()));
+                tasks::cancel(tx, &held, "superseded by round 2")?;
+                Ok(reviewer)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn only_the_recorded_process_of_a_superseded_reviewer_is_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let (mut recorded, started) = reviewer_process();
+        let (mut reused_pid, other_start) = reviewer_process();
+        let (mut unrecorded, _) = reviewer_process();
+        let superseded = [
+            superseded_reviewer(&mut store, dir.path(), recorded.id(), started),
+            superseded_reviewer(&mut store, dir.path(), reused_pid.id(), other_start - 1),
+        ];
+        let ended = workers::get(store.conn(), &superseded[0]).unwrap();
+        assert_eq!(ended.status, "stopped", "the cancel ended the worker");
+
+        let recorded = std::thread::spawn(move || recorded.wait().unwrap());
+        super::stop_superseded(&context(dir.path()), &mut store, &superseded);
+
+        let bystanders = [&mut reused_pid, &mut unrecorded].map(|child| {
+            let runs = child.try_wait().unwrap().is_none();
+            child.kill().unwrap();
+            child.wait().unwrap();
+            runs
+        });
+        assert_eq!(recorded.join().unwrap().signal(), Some(SIGTERM));
+        assert_eq!(bystanders, [true, true], "a reused PID, an unrecorded one");
+    }
 }

@@ -140,6 +140,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0220](0220-an-agy-model-id-is-checked-against-agy-models-before-the-launch.md) An agy model id is checked against `agy models` before the launch
 - [0064](0064-child-processes-get-a-scrubbed-environment.md) Child processes get a scrubbed environment
 - [0065](0065-detached-children-start-a-new-session.md) Detached children start a new session
+- [0251](0251-a-child-that-no-caller-waits-for-is-reaped-by-a-thread.md) A child that no caller waits for is reaped by a thread
 - [0066](0066-the-task-ledger-path-is-independent-of-the-state-root.md) The task ledger path is independent of the state root
 - [0067](0067-usage-limits-are-read-only-through-each-harness-client.md) Usage limits are read only through each harness's own client
 
@@ -187,6 +188,10 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0237](0237-one-shared-contention-rules-module-serves-add-map-and-run-board.md) One shared contention-rules module serves `add-map` and the run board
 - [0238](0238-god-file-detection-supplies-three-source-evidence-for-judgement.md) God-file detection supplies 3-source evidence for a judgement and never refuses a map
 - [0240](0240-disjoint-tasks-share-a-worktree-with-isolated-index-commits-and-group-close.md) Disjoint tasks share a worktree with isolated index commits and 1 group close
+- [0247](0247-automatic-spawning-stops-a-launch-that-keeps-failing.md) Automatic spawning stops a launch that keeps failing
+- [0248](0248-a-task-changes-its-persona-after-2-failed-attempts.md) A task changes its persona after 2 failed attempts
+- [0249](0249-a-requeue-after-failed-attempts-needs-a-change.md) A requeue after failed attempts needs a change
+- [0250](0250-a-watchdog-retries-a-failed-worktree-cleanup-once-an-hour.md) A watchdog retries a failed worktree cleanup once an hour and records only a new reason
 
 ## Telemetry and version control
 
@@ -204,6 +209,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0210](0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md) The collector focuses a pane only when the operator clicks Jump
 - [0232](0232-the-run-board-is-read-only-and-serves-only-run-referenced-files.md) The run board is read-only and serves only files that the run names
 - [0233](0233-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md) A missing run-board signal passes through 1 fact function that the CLI and HTTP share
+- [0253](0253-a-git-command-of-horch-starts-no-automatic-maintenance.md) A git command of horch starts no automatic maintenance
 
 ## Workspace and pane layout
 
@@ -212,14 +218,16 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0110](0110-herdr-and-hc-calls-run-in-a-contained-process-tree.md) herdr and hc calls run in a contained process tree
 - [0111](0111-herdr-focus-moves-only-by-neighbour-steps.md) herdr focus moves only by neighbour steps
 - [0112](0112-herdr-pane-move-keeps-the-pane-and-creates-tabs.md) herdr `pane move` keeps the pane and is how horch creates tabs
-- [0113](0113-horch-tile-parks-every-worker-in-a-scratch-tab-then-places-it.md) `horch tile` parks every worker in a scratch tab, then places it
+- [0113](0113-horch-tile-moves-every-worker-into-new-worker-tabs.md) `horch tile` moves every worker into new worker tabs
 - [0114](0114-pane-command-lines-drop-forbidden-env-before-they-run.md) Pane command lines drop `FORBIDDEN_ENV` before they run
 - [0115](0115-rearranging-panes-checks-for-a-zoomed-tab-first.md) Rearranging panes checks for a zoomed tab first
 - [0116](0116-resize-loops-re-plan-from-herdrs-reply-after-every-resize.md) Resize loops re-plan from herdr's reply after every resize
 - [0117](0117-text-reaches-a-running-agent-only-through-herdr-agent-prompt.md) Text reaches a running agent only through `herdr agent prompt`
-- [0118](0118-the-herdr-wrapper-targets-herdr-0-6-1-and-tiling-needs-0-8-2.md) The herdr wrapper targets herdr 0.6.1, and only tiling needs 0.8.2
+- [0118](0118-the-herdr-wrapper-targets-herdr-0-6-1-and-tiling-needs-0-8-2.md) The herdr wrapper targets herdr 0.6.1, and worker tabs need 0.8.2
 - [0119](0119-tiling-restores-the-view-by-following-the-focused-pane.md) Tiling restores the operator's view by following the focused pane
 - [0120](0120-worker-columns-are-equalised-to-absolute-targets.md) Worker columns are equalised to absolute targets
+- [0245](0245-workers-never-share-the-orchestrators-tab.md) Workers never share the orchestrator's tab
+- [0246](0246-worker-tabs-keep-an-even-grid-in-the-herdr-app.md) Worker tabs keep an even grid in the Herdr app
 
 ## Core tests
 
@@ -241,6 +249,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0133](0133-orchestrator-mail-goes-through-the-channel-relay-while-it-is-live.md) Orchestrator mail goes through the channel relay while it is live
 - [0134](0134-task-ledger-worktrees-are-matched-by-real-path.md) Task-ledger worktrees are recorded and looked up in the ledger
 - [0135](0135-the-e2e-harness-seals-each-test-with-linked-fakes.md) The e2e harness seals each test in its own root with linked fakes
+- [0252](0252-read-only-e2e-tests-of-a-file-share-1-world.md) Read-only e2e tests of a file share 1 world that ends with its last user
 
 ## The horch commands
 

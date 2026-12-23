@@ -6,7 +6,8 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 
 ## Ownership
 
-- `src/main.rs`, `src/bootstrap.rs` (the one read of the process environment), `src/exit.rs` (exit codes), `src/output.rs` (stdout without a panic on a closed pipe)
+- `src/main.rs` (`Cli`, `Command`, the rules that apply to every command, and the tests of all groups), `src/bootstrap.rs` (the one read of the process environment), `src/exit.rs` (exit codes), `src/output.rs` (stdout without a panic on a closed pipe)
+- `src/cli/`: the flags and the `dispatch` of each command, 1 file per variant of `Command`: `launch.rs`, `messaging.rs`, `session.rs`, `project.rs`, `measure.rs`, `grid.rs`, `tool.rs`. A new command goes in the file of its group, with its parse tests. `horch --help` lists the commands in the order of the groups, then of the variants (`help_lists_the_same_commands_in_the_same_order` in `src/main.rs`)
 - `src/cmd/`: 1 file or folder per command group. `docs/architecture.md` has the table
 - `src/cmd/rulescmd.rs`: `horch rules`. The command gathers facts (the stores, the files of a task, the diff of a run) and `langrules` in `horch-core` decides
 - `src/cmd/taskledger/`: `horch ledger`, 1 file per command group (`mod.rs` the list and dispatch, `run_cmd.rs`, `queue_cmd.rs`, `map_cmd.rs`, `group_cmd.rs`, `claim_cmd.rs`, `finish_cmd.rs`, `read_cmd.rs`, `autospawn_cmd.rs`). `src/cmd/taskledger_*.rs` hold `facts`, `claim`, `broker`, `finish`, `spawn`, `wake`, `watch` and `complexity`. The commands `facts` and `auto-spawn status` read a run (`resolve_run`). The commands `auto-spawn pause`, `auto-spawn resume` and `run merge` change a run (`run_to_change`), as `rb_f03_every_ledger_command_says_whether_it_writes_and_claims` lists
@@ -25,7 +26,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 
 ## Local Contracts
 
-- The binary reads its environment only in `src/bootstrap.rs` ([ADR 0157](../../docs/adr/0157-the-horch-binary-reads-its-environment-only-in-bootstrap.md))
+- The binary reads its environment only in `src/bootstrap.rs` ([ADR 0157](../../docs/adr/0157-the-horch-binary-reads-its-environment-only-in-bootstrap.md)). `arc_05_no_ambient_env_in_the_cli` in `crates/horch-core/tests/arch_scan.rs` fails on any other read. Add a field in `crates/horch-core/src/runtime/context.rs` and take it from the context
 - No `set_var(` or `remove_var(` in this crate (`arc_06_env_mutation_sites_reduced` in `crates/horch-core/tests/arch_scan.rs`)
 - Pick an exit code from `src/exit.rs` by the type of the error, never by its message text
 - Bulk output exits quietly on a closed pipe. Print through `src/output.rs` ([ADR 0140](../../docs/adr/0140-bulk-output-exits-quietly-on-a-closed-pipe.md))

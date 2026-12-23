@@ -1735,7 +1735,7 @@ A rule in this table changes only together with its test. The test files are:
 - `mkt_08_runtime_needs_no_network` and
   `mkt_09_legacy_skills_flags_output_unchanged`: `crates/horch/tests/skills_cli.rs`.
 - `arc_12_decisions_match_baseline`: `crates/horch-core/tests/routing.rs`.
-- `bal_04`: `crates/horch-e2e/tests/e2e.rs`.
+- `bal_04`: `crates/horch-e2e/tests/routing_gate.rs`.
 
 ---
 

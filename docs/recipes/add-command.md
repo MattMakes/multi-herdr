@@ -26,11 +26,12 @@ In the steps, `<name>` is the command, for example `agent-list`, and
    roster with `super::load_roster(ctx, None)` when you need it. Add
    `pub mod <file>;` to `crates/horch/src/cmd/mod.rs` (alphabetical). Check:
    `cargo build -p horch`.
-3. In `crates/horch/src/main.rs`: add a variant to `enum Command` with doc
+3. In `crates/horch/src/cli/<group>.rs`: add a variant to the enum of the
+   group (`MeasureCommand` in `measure.rs`) with doc
    comments. The doc comments are the `--help` text; clap derives the
    kebab-case name (`AgentList` becomes `agent-list`). Add the dispatch arm
-   in `run()` (model: `Command::AgentList { json, no_probe } =>
-   cmd::agentlist::agent_list(ctx, json, no_probe)?`). Check:
+   in `dispatch()` (model: `MeasureCommand::AgentList { json, no_probe } =>
+   done(cmd::agentlist::agent_list(ctx, json, no_probe))`). Check:
    `cli_definition_is_valid` passes and `./target/debug/horch <name> --help`
    prints your text.
 4. Errors and exit codes: return `anyhow::Result`. For a non-1 exit code, add
@@ -51,8 +52,8 @@ In the steps, `<name>` is the command, for example `agent-list`, and
    [command-flow.md](../command-flow.md) (a diagram node and a row in
    "Together or apart"). If agents should run the command, also
    `skills/orchestrate/SKILL.md` and `teammates/_base/*.md`; a change to
-   `_base` needs a sanctioned block in
-   `crates/horch-core/tests/golden_prompts.rs`.
+   `_base` changes the briefing goldens and adds its reason to ADR 0123 (see
+   [testing-and-gates.md](../testing-and-gates.md#horch_bless)).
 8. Run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
 
 ## Files this recipe touches
@@ -63,11 +64,11 @@ In the steps, `<name>` is the command, for example `agent-list`, and
 | `crates/horch-core/src/<module>/mod.rs` | `pub mod` line | with a new core file |
 | `crates/horch/src/cmd/<file>.rs` | the command | required |
 | `crates/horch/src/cmd/mod.rs` | `pub mod` line | required |
-| `crates/horch/src/main.rs` | `Command` variant and dispatch arm | required |
+| `crates/horch/src/cli/<group>.rs` | variant of the group enum and dispatch arm | required |
 | `crates/horch/src/exit.rs` | exit code const | optional |
 | `crates/horch/tests/<file>.rs` | CLI test | required |
 | `README.md`, `docs/command-flow.md` | docs | required |
-| `skills/orchestrate/SKILL.md`, `teammates/_base/*.md`, `crates/horch-core/tests/golden_prompts.rs` | agent-facing docs | optional |
+| `skills/orchestrate/SKILL.md`, `teammates/_base/*.md`, `crates/horch-core/tests/golden/*.txt`, ADR 0123 | agent-facing docs | optional |
 
 ## Tests and oracles
 

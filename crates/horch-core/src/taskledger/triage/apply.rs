@@ -8,7 +8,7 @@ use rusqlite::{params, Connection};
 use super::reply::Decided;
 use super::{human_bytes, listed_worktrees, refs, Row};
 use crate::runtime::process::scrub_child_env;
-use crate::taskledger::finish::{self, land, WorktreeRow};
+use crate::taskledger::finish::{self, cleanup, locks, WorktreeRow};
 use crate::taskledger::git::{dir_bytes, Git};
 use crate::taskledger::model::{Actor, EventKind, FindingStatus, TriageDecision, WorktreeStatus};
 use crate::taskledger::sql_words::word;
@@ -348,7 +348,7 @@ fn must_be_safe(git: &Git, root: &Path, wt: &WorktreeRow, holder: &str, tip: &st
     w.branch = git
         .current_branch(Path::new(&wt.path))
         .unwrap_or_else(|| tip.to_string());
-    if let Some(why) = land::unsafe_to_remove(git, root, &w, holder, None)? {
+    if let Some(why) = cleanup::unsafe_to_remove(git, root, &w, holder, None)? {
         bail!("the worktree stays: {why}");
     }
     Ok(())
@@ -535,7 +535,7 @@ fn short(sha: &str) -> &str {
 }
 
 fn remove_landed(store: &Store, env: &Env<'_>, wt: &WorktreeRow, on: &str) -> Result<String> {
-    let o = land::remove(store, env.git, wt, on, None)?;
+    let o = cleanup::remove(store, env.git, wt, on, None)?;
     if !o.status.is_through() {
         bail!("{}", o.note);
     }
@@ -583,7 +583,7 @@ fn land_on(
             row.name,
             std::process::id()
         );
-        let _lock = land::repo_land_lock(env.evidence_root, root, &holder)?;
+        let _lock = locks::repo_land_lock(env.evidence_root, root, &holder)?;
         if git.current_branch(root).as_deref() != Some(dest) {
             bail!(
                 "the main checkout left {dest} during the land; the rebased branch {} stays",

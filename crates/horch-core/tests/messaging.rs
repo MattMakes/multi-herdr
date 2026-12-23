@@ -252,7 +252,12 @@ fn end_if_pane_closed_ends_only_a_vanished_pane() {
     let (ws, pane) = one_pane();
     let tmp = tempfile::tempdir().unwrap();
     let store = ExecutionStore::for_project(tmp.path(), "/work/alpha");
-    store.insert(working(&pane)).unwrap();
+    store
+        .update(|records| {
+            records.push(working(&pane));
+            Ok(())
+        })
+        .unwrap();
     assert!(!store.end_if_pane_closed("r1", &ws).unwrap());
     assert_eq!(store.get("r1").unwrap().status, "working");
 

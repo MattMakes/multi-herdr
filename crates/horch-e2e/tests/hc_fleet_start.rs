@@ -1,7 +1,9 @@
-use horch_core::execution::records::SessionLedger;
+use horch_core::execution::store::ExecutionStore;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::runtime::Backend;
 use horch_e2e::harness::{fixtures, Harness};
+#[cfg(unix)]
+use horch_e2e::{harness::DEADLINE, hc_fake::CoreDocuments};
 use serde_json::Value;
 
 fn err(o: &std::process::Output) -> String {
@@ -31,6 +33,16 @@ fn harness(name: &str) -> Harness {
 
 fn cwd(h: &Harness) -> String {
     h.project.to_string_lossy().into_owned()
+}
+
+fn app_actions(h: &Harness, action: &str) -> Vec<Value> {
+    h.hc_calls()
+        .into_iter()
+        .filter(|c| c["program"].as_str() == Some("herdr-app"))
+        .filter_map(|c| serde_json::from_value::<Vec<String>>(c["argv"].clone()).ok())
+        .filter(|argv| argv.len() == 3 && argv[0] == "do" && argv[1] == action)
+        .filter_map(|argv| serde_json::from_str(&argv[2]).ok())
+        .collect()
 }
 
 fn fleet_space(h: &Harness) -> Value {
@@ -85,7 +97,7 @@ fn hc_fleet_start_makes_a_space_and_records_the_backend() {
         .unwrap()
         .to_string();
 
-    let records = SessionLedger::for_project(&h.state, &cwd(&h))
+    let records = ExecutionStore::for_project(&h.state, &cwd(&h))
         .read()
         .unwrap();
     let orch: Vec<_> = records.iter().filter(|r| r.is_orchestrator()).collect();
@@ -153,7 +165,7 @@ fn hc_fleet_start_makes_a_space_and_records_the_backend() {
 }
 
 #[test]
-fn hc_spawn_splits_right_of_the_orchestrator() {
+fn hc_the_first_worker_opens_a_worker_tab_and_leaves_the_view_alone() {
     let mut h = harness("hc-spawn-right");
     let o = h.run(&[
         "--backend",
@@ -172,11 +184,6 @@ fn hc_spawn_splits_right_of_the_orchestrator() {
         .as_str()
         .unwrap()
         .to_string();
-    let root_pane = space["tabs"][0]["terminals"][0]["pane"]
-        .as_str()
-        .unwrap()
-        .to_string();
-
     let mailbox = Mailbox::under(&h.state, &sp_id);
     std::fs::create_dir_all(mailbox.dir()).unwrap();
     #[cfg(unix)]
@@ -201,22 +208,20 @@ fn hc_spawn_splits_right_of_the_orchestrator() {
         })
         .collect();
     assert!(herdr_non_list.is_empty(), "{herdr_non_list:?}");
-    let splits: Vec<Value> = h
-        .hc_calls()
-        .into_iter()
-        .filter(|c| c["program"].as_str() == Some("herdr-app"))
-        .filter_map(|c| {
-            let argv: Vec<String> = serde_json::from_value(c["argv"].clone()).ok()?;
-            (argv.first().map(String::as_str) == Some("do")
-                && argv.get(1).map(String::as_str) == Some("pane.split"))
-            .then(|| serde_json::from_str::<Value>(argv.get(2)?).ok())?
-        })
-        .collect();
-    assert_eq!(splits.len(), 1, "{splits:?}");
-    assert_eq!(splits[0]["direction"].as_str(), Some("right"));
-    assert_eq!(splits[0]["pane"].as_str(), Some(root_pane.as_str()));
+    assert!(app_actions(&h, "pane.split").is_empty());
+    let tabs_made = app_actions(&h, "tab.new");
+    assert_eq!(tabs_made.len(), 1, "{tabs_made:?}");
+    assert_eq!(tabs_made[0]["name"].as_str(), Some("workers 1"));
+    assert_eq!(tabs_made[0]["focus"].as_bool(), Some(false));
+    let tabs = fleet_space(&h)["tabs"].clone();
+    assert_eq!(tabs[0]["terminals"].as_array().unwrap().len(), 1);
+    assert_eq!(tabs[0]["active"].as_bool(), Some(true));
+    assert_eq!(
+        tabs[1]["terminals"][0]["terminal"].as_str(),
+        Some(worker_term.as_str())
+    );
 
-    let records = SessionLedger::for_project(&h.state, &cwd(&h))
+    let records = ExecutionStore::for_project(&h.state, &cwd(&h))
         .read()
         .unwrap();
     let worker = records
@@ -251,7 +256,7 @@ fn hc_spawn_splits_right_of_the_orchestrator() {
 }
 
 #[test]
-fn hc_spawn_fifth_worker_gets_a_new_tab() {
+fn hc_the_seventh_worker_opens_a_second_worker_tab() {
     let mut h = harness("hc-spawn-tab2");
     let o = h.run(&[
         "--backend",
@@ -282,7 +287,7 @@ fn hc_spawn_fifth_worker_gets_a_new_tab() {
     h.set("HC_TERMINAL_ID", &root_term);
 
     let mut spawned = Vec::new();
-    for i in 1..=5 {
+    for i in 1..=7 {
         let so = h.run(&["spawn", "sonnet", "--force"]);
         assert!(
             so.status.success(),
@@ -296,13 +301,79 @@ fn hc_spawn_fifth_worker_gets_a_new_tab() {
 
     let updated = fleet_space(&h);
     let tabs = updated["tabs"].as_array().unwrap();
-    assert_eq!(tabs.len(), 2, "expected 2 tabs after 5th worker: {tabs:#?}");
-    assert_eq!(tabs[0]["terminals"].as_array().unwrap().len(), 5);
-    assert_eq!(tabs[1]["name"].as_str(), Some("workers 2"));
-    assert_eq!(tabs[1]["terminals"].as_array().unwrap().len(), 1);
+    let shape: Vec<(&str, usize)> = tabs
+        .iter()
+        .map(|t| {
+            let terminals = t["terminals"].as_array().unwrap();
+            (t["name"].as_str().unwrap(), terminals.len())
+        })
+        .collect();
+    assert_eq!(shape, [("1", 1), ("workers 1", 6), ("workers 2", 1)]);
     assert_eq!(
-        tabs[1]["terminals"][0]["terminal"].as_str(),
-        Some(spawned[4].as_str())
+        tabs[2]["terminals"][0]["terminal"].as_str(),
+        Some(spawned[6].as_str())
+    );
+}
+
+#[cfg(unix)]
+fn started_fleet(name: &str) -> (Harness, String) {
+    let mut h = harness(name);
+    let start = ["--backend", "hc", "fleet", "opus", "--no-update", "--cwd"];
+    let o = h.run(&[&start[..], &[&cwd(&h)]].concat());
+    assert!(o.status.success(), "{}{}", out(&o), err(&o));
+    let space = fleet_space(&h);
+    let id = space["id"].as_str().unwrap().to_string();
+    let root = &space["tabs"][0]["terminals"][0]["terminal"];
+    h.set("HC_TERMINAL_ID", root.as_str().unwrap());
+    (h, id)
+}
+
+#[cfg(unix)]
+fn spawn_worker(h: &Harness) -> (String, String) {
+    let o = h.run(&["spawn", "sonnet", "--force"]);
+    assert!(o.status.success(), "{}{}", out(&o), err(&o));
+    (out(&o).lines().last().unwrap().trim().to_string(), err(&o))
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_15_a_worker_that_closes_its_own_pane_leaves_even_columns() {
+    let (h, id) = started_fleet("grid-close-pane");
+    CoreDocuments::Work.serve(&h.hc_socket(), &h.state);
+    let workers: Vec<String> = (0..3).map(|_| spawn_worker(&h).0).collect();
+    let layout = || out(&h.run(&["layout", "--workspace", &id]));
+    let third = "column 3 row 1, 33% x 100%";
+    assert!(layout().contains(third), "{}", layout());
+
+    let closed = h
+        .horch(&["close-pane", &workers[0]])
+        .env("HC_TERMINAL_ID", &workers[0])
+        .env("HORCH_WORKSPACE_ID", &id)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(closed.status.success(), "{}{}", out(&closed), err(&closed));
+
+    let deadline = std::time::Instant::now() + DEADLINE;
+    while layout().matches("50% x 100%").count() != 2 {
+        assert!(std::time::Instant::now() < deadline, "{}", layout());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn hcb_16_an_older_core_costs_1_line_and_not_the_spawn() {
+    let (h, id) = started_fleet("grid-old-core");
+    let (_, said) = spawn_worker(&h);
+    let lines = said.lines().filter(|l| l.contains("could not even out"));
+    assert_eq!(lines.count(), 1, "{said}");
+    let tile = h.run(&["tile", "--workspace", &id]);
+    assert!(tile.status.success());
+    assert!(
+        out(&tile).starts_with("no worker tab changed: "),
+        "{}",
+        out(&tile)
     );
 }
 
@@ -322,7 +393,6 @@ fn hc_spawn_with_the_window_closed_uses_a_labelled_run() {
 
     let space = fleet_space(&h);
     let sp_id = space["id"].as_str().unwrap().to_string();
-    let tb_id = space["tabs"][0]["id"].as_str().unwrap().to_string();
     let root_term = space["tabs"][0]["terminals"][0]["terminal"]
         .as_str()
         .unwrap()
@@ -352,9 +422,12 @@ fn hc_spawn_with_the_window_closed_uses_a_labelled_run() {
         .collect();
     assert_eq!(runs.len(), 1, "expected 1 labelled hc run: {runs:?}");
     let space_label = format!("herdr.space={sp_id}");
-    let tab_label = format!("herdr.tab={tb_id}");
     assert!(runs[0].contains(&space_label), "{:?}", runs[0]);
-    assert!(runs[0].contains(&tab_label), "{:?}", runs[0]);
+    assert!(
+        !runs[0].iter().any(|a| a.starts_with("herdr.tab=")),
+        "{:?}",
+        runs[0]
+    );
 
     h.open_hc_window();
     let ls = h.horch(&["--backend", "hc", "sessions"]).output().unwrap();
@@ -366,6 +439,15 @@ fn hc_spawn_with_the_window_closed_uses_a_labelled_run() {
         .iter()
         .any(|t| t["address"].as_str() == Some(worker_term.as_str()));
     assert!(found, "worker terminal {worker_term} missing in {state:#?}");
+
+    let layout = h.run(&["layout", "--workspace", &sp_id]);
+    assert!(out(&layout).contains(&worker_term), "{}", out(&layout));
+    let tabs = fleet_space(&h)["tabs"].clone();
+    assert_eq!(tabs[0]["terminals"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        tabs[1]["terminals"][0]["terminal"].as_str(),
+        Some(worker_term.as_str())
+    );
 }
 
 #[test]

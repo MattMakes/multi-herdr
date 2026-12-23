@@ -18,7 +18,7 @@ tier must not depend on a CLI default. The checks live in
   effort. A model id with the level in it (`gemini-3.8-flash-low`) states
   it too.
 - `model_takes_effort` decides whether a model has any effort setting at
-  all on an agent, and each harness module owns its rule. Claude's Haiku 4.5
+  all on an agent, and each harness module owns its rule. Claude's Haiku 4
   has none, so claude rejects `--effort` for it. The OpenCode free-tier
   models report `variants: {}` (`opencode models --verbose`), so an effort
   there is silently a no-op. horch rejects effort for such models, because

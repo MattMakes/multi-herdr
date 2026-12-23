@@ -64,29 +64,75 @@ fn relative(path: &Path, root: &Path) -> String {
         .replace('\\', "/")
 }
 
-#[test]
-fn arc_05_no_ambient_env_in_core() {
-    let root = crate_src("horch-core");
+struct AmbientRead {
+    file: String,
+    line: String,
+    shown: String,
+}
+
+fn ambient_reads(crate_name: &str) -> Vec<AmbientRead> {
+    let root = crate_src(crate_name);
     let mut files = Vec::new();
     rust_files(&root, &mut files);
     assert!(files.len() > 20, "scanned only {} files", files.len());
-
-    let mut found = Vec::new();
-    let mut pending_used = Vec::new();
+    let mut reads = Vec::new();
     for path in &files {
-        let rel = relative(path, &root);
-        if rel.starts_with("runtime/") {
-            continue;
-        }
+        let file = relative(path, &root);
         for (n, line) in code_lines(path) {
             if let Some(needle) = AMBIENT.iter().find(|a| line.contains(*a)) {
-                if PENDING.contains(&rel.as_str()) {
-                    pending_used.push(rel.clone());
-                    continue;
-                }
-                found.push(format!("{rel}:{n}: {needle}: {}", line.trim()));
+                reads.push(AmbientRead {
+                    file: file.clone(),
+                    shown: format!("{file}:{n}: {needle}: {}", line.trim()),
+                    line,
+                });
             }
         }
+    }
+    reads
+}
+
+const CLI_TEST_HOOKS: &[(&str, &str)] = &[
+    ("cmd/mail.rs", "\"HORCH_TEST_MAIL_REDELIVERY_MS\""),
+    ("cmd/mail.rs", "std::env::var(name)"),
+    ("cmd/messaging.rs", "\"HORCH_TEST_PANE_LIST_MS\""),
+];
+
+#[test]
+fn arc_05_no_ambient_env_in_the_cli() {
+    let (hooks, found): (Vec<_>, Vec<_>) = ambient_reads("horch").into_iter().partition(|read| {
+        CLI_TEST_HOOKS
+            .iter()
+            .any(|(file, text)| read.file == *file && read.line.contains(text))
+    });
+    let found: Vec<&str> = found.iter().map(|read| read.shown.as_str()).collect();
+    assert!(
+        found.is_empty(),
+        "read these in RuntimeContext::from_env, and take them from the context:\n{}",
+        found.join("\n")
+    );
+    for (file, text) in CLI_TEST_HOOKS {
+        assert!(
+            hooks
+                .iter()
+                .any(|read| read.file == *file && read.line.contains(text)),
+            "CLI_TEST_HOOKS entry {file} {text} matches nothing any more; remove it"
+        );
+    }
+}
+
+#[test]
+fn arc_05_no_ambient_env_in_core() {
+    let mut found = Vec::new();
+    let mut pending_used = Vec::new();
+    for read in ambient_reads("horch-core") {
+        if read.file.starts_with("runtime/") {
+            continue;
+        }
+        if PENDING.contains(&read.file.as_str()) {
+            pending_used.push(read.file);
+            continue;
+        }
+        found.push(read.shown);
     }
     assert!(
         found.is_empty(),
@@ -312,7 +358,9 @@ fn arc_10_harness_match_only_in_harness() {
         for path in &files {
             let rel = relative(path, &root);
             if name == "horch-core"
-                && (rel.starts_with("harness/") || rel == "roster/validation.rs")
+                && (rel.starts_with("harness/")
+                    || rel == "roster/validation.rs"
+                    || rel.starts_with("roster/validation/"))
             {
                 continue;
             }

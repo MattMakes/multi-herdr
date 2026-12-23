@@ -27,7 +27,8 @@ const HERDR_WARNING: &str = "horch: NOTE: herdr update can stop the herdr server
 
 pub fn run_step(ctx: &RuntimeContext, harnesses: &[HarnessKind], skip_fresh: bool) -> bool {
     println!("Updating agent CLIs (horch fleet --no-update skips this)...");
-    let results = update::update_all(ctx, harnesses, &npm_packument, skip_fresh);
+    let packument = |package: &str| npm_packument(ctx, package);
+    let results = update::update_all(ctx, harnesses, &packument, skip_fresh);
     for result in &results {
         if result.is_note() {
             eprintln!("{}", line(result));
@@ -76,15 +77,9 @@ pub fn update(ctx: &RuntimeContext, names: &[String]) -> Result<std::process::Ex
     })
 }
 
-fn npm_registry() -> String {
-    std::env::var("HORCH_NPM_REGISTRY")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| cooldown::NPM_REGISTRY.to_string())
-}
-
-pub fn npm_packument(package: &str) -> Result<Packument, String> {
-    let url = cooldown::packument_url(&npm_registry(), package);
+fn npm_packument(ctx: &RuntimeContext, package: &str) -> Result<Packument, String> {
+    let registry = ctx.settings.npm_registry.as_deref();
+    let url = cooldown::packument_url(registry.unwrap_or(cooldown::NPM_REGISTRY), package);
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(REGISTRY_TIMEOUT))
         .build()

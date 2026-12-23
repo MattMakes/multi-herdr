@@ -32,6 +32,7 @@ pub mod timer;
 pub mod triage;
 pub mod util;
 pub mod wait_reason;
+pub mod wakes;
 pub mod watchdog;
 pub mod workers;
 pub mod worktree_ops;

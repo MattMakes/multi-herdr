@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use horch_core::execution::legacy::{HistoryEntry, Record};
-use horch_core::execution::records::SessionLedger;
+use horch_core::execution::store::ExecutionStore;
 use horch_core::harness::codex::{
     parse_permissions_menu, status_permissions, status_shows, PaneMode,
 };
@@ -231,7 +231,7 @@ pub(crate) fn is_plan_pane(roster: &Roster, record: &Record) -> bool {
 }
 
 pub(crate) fn switch_record(
-    ledger: &SessionLedger,
+    ledger: &ExecutionStore,
     ws: &dyn WorkspaceClient,
     record: &Record,
     pane: &str,
@@ -240,10 +240,10 @@ pub(crate) fn switch_record(
 ) -> Result<(), SwitchError> {
     match switch(ws, pane, mode, timing) {
         Ok(()) => ledger
-            .record_event(&record.record_id, EVENT_MODE_CHANGED, mode.as_str())
+            .append(&record.record_id, EVENT_MODE_CHANGED, mode.as_str())
             .map_err(|e| SwitchError::Failed(format!("{e:#}"))),
         Err(SwitchError::Failed(r)) => {
-            let _ = ledger.record_event(
+            let _ = ledger.append(
                 &record.record_id,
                 EVENT_MODE_FAILED,
                 &format!("{}: {r}", mode.as_str()),
@@ -255,7 +255,7 @@ pub(crate) fn switch_record(
 }
 
 pub(crate) struct Env<'a> {
-    pub ledger: &'a SessionLedger,
+    pub ledger: &'a ExecutionStore,
     pub roster: &'a Roster,
     pub ws: &'a dyn WorkspaceClient,
     pub mailbox: &'a Mailbox,
@@ -301,7 +301,7 @@ pub fn mode(ctx: &RuntimeContext, args: &ModeArgs) -> Result<ExitCode> {
         }
     };
     let herdr = PaneHost::for_workspace(ctx, mailbox.workspace_id());
-    let ledger = SessionLedger::open_in(ctx)?;
+    let ledger = ExecutionStore::open_in(ctx)?;
     let roster = match super::load_roster_unwarned(ctx, None) {
         Ok(r) => r,
         Err(_) => Roster::builtin()?,

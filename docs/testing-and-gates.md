@@ -125,7 +125,10 @@ rustfmt --check <files>
 Each of `horch`, `horch-core` and `horch-e2e` builds its integration tests as
 1 target, `all`. To run 1 file, use `cargo test -p <crate> --test all <file>::`.
 A new `tests/*.rs` file needs a `mod` line in `tests/all.rs`. Without it, the
-guard test `every_test_file_is_built` fails. A file with its own `[[test]]`
+guard test `every_test_file_is_built` fails. In `horch-e2e`, the tests of
+`horch ledger` are the folder `tests/taskledger/`, 1 file per subject. A new
+file there needs a `mod` line in its `mod.rs`, and the same guard checks it.
+`taskledger::<file>::` runs 1 file of the folder. A file with its own `[[test]]`
 entry in `Cargo.toml`, such as `baseline_oracles` in `horch-core`, keeps
 `--test <file>`.
 
@@ -180,7 +183,7 @@ user-visible behavior changed.
 | location | what | test |
 |---|---|---|
 | `crates/horch-core/tests/oracles/launch/` | 1 launch argv/env/settings file per A0 teammate | `crates/horch-core/tests/baseline_oracles.rs` |
-| `crates/horch-core/tests/oracles/skills/` | skill briefings per teammate and phase | `baseline_oracles.rs`, `skills_catalog.rs` |
+| `crates/horch-core/tests/oracles/skills/` | skill briefings per teammate and phase | `baseline_oracles.rs`, `skills_catalog/activation.rs` |
 | `crates/horch-core/tests/oracles/routing/` | routing decisions per quota fixture | `baseline_oracles.rs` |
 | `crates/horch-core/tests/oracles/ledgers/` | ledger reads | `baseline_oracles.rs` |
 | `crates/horch/tests/oracles/` | `horch skills` and `horch sessions` output | `crates/horch/tests/baseline_cli.rs` |
@@ -193,12 +196,14 @@ files. It expects 33 launch oracles (`TEAMMATES_AT_A0`).
 ## HORCH_BLESS
 
 `HORCH_BLESS=1` makes a comparison test write its expected file instead of
-comparing. The 3 files that read it behave in 2 ways:
+comparing. The 5 files that read it behave in 2 ways:
 
 | file | behavior under `HORCH_BLESS=1` |
 |---|---|
 | `crates/horch-core/tests/baseline_oracles.rs` | overwrites the oracle |
 | `crates/horch/tests/baseline_cli.rs` | overwrites the oracle |
+| `crates/horch-core/tests/run_board/ui_fixture.rs` | overwrites the run board JSON that the UI tests of `crates/horch` read |
+| `crates/horch-core/tests/golden_prompts.rs` | overwrites the briefing goldens, not `execpolicy-*.txt` |
 | `crates/horch-core/tests/harness.rs` | writes the fixture only when it is absent |
 
 The rules:
@@ -209,18 +214,18 @@ The rules:
   `cargo test` takes only 1 name filter.
 - After you bless, run `git status` and `git diff --stat`. Only the files your
   plan names may change. Put the diff summary in your report.
-- A new teammate gets no oracle file. Add its name to `SKIP_NEW_TEAMMATES` in
-  `crates/horch-core/tests/baseline_oracles.rs` and in
-  `crates/horch-core/tests/skills_catalog.rs` (alphabetical, 1 name per
-  line). A new launch oracle file makes `arc_01_baseline_oracles_present`
-  fail, because it counts exactly 33.
+- A new teammate gets no oracle file. A new launch oracle file makes
+  `arc_01_baseline_oracles_present` fail, because it counts exactly 33.
 - The briefing goldens (`worker-*.txt`, `fleet-orchestrator.txt`,
-  `execpolicy-*.txt` in `crates/horch-core/tests/golden/`) have no bless.
-  They hold the OLD text. When you change a line in `teammates/_base/`, add
-  a named block with the reason to the matching test in
-  `crates/horch-core/tests/golden_prompts.rs` (for example
-  `every_worker_briefing_differs_only_where_sanctioned`). Do not overwrite
-  the golden.
+  `orchestration-*.txt` in `crates/horch-core/tests/golden/`) hold the text
+  of today. When you change a line in `teammates/_base/`, bless the matching
+  test, for example `HORCH_BLESS=1 cargo test -p horch-core --test all every_worker_briefing_matches_its_golden`.
+  Read the golden diff: it must show only your change. Add the reason to
+  [ADR 0123](adr/0123-briefing-changes-carry-the-incident-that-caused-them.md)
+  in the same commit. `{host}`, `{roster}` and `{idea_writers}` in a golden
+  are values that the test fills in.
+- The `execpolicy-*.txt` goldens have no bless. A new rule gets its own check
+  in `execpolicy_blocks_are_unchanged`.
 
 ## Hermetic tests and fakes
 

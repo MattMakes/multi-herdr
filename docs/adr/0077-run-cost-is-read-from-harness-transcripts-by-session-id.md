@@ -24,6 +24,10 @@ Each harness's transcript and token record:
 
 - Prices are per million tokens and dated. `--pricing <file.json>`
   overrides any row without a rebuild.
+- A row can hold a second price for long prompts (`long_prompt`: `over` and
+  `price`). `cost_of` chooses it for each request alone, when input, cache
+  writes and cache reads together are over the limit. The higher price then
+  applies to the whole request.
 - `find_claude_transcript` searches every directory under
   `~/.claude/projects/` for `<sid>.jsonl` instead of re-deriving Claude
   Code's cwd slug. The slug rule belongs to Claude Code, and the session
@@ -43,15 +47,22 @@ Each harness's transcript and token record:
   model. The totals are not split per turn.
 - A Codex skill load is a shell or tool call that reads a
   `skills/<name>/SKILL.md`.
-- `builtin_prices` takes Anthropic prices from cezaar#49
-  (platform.claude.com pricing).
+- `builtin_prices` takes Anthropic prices from
+  platform.claude.com/docs/en/about-claude/pricing (read 2026-12-22).
+  Cache writes are 1.25x (5 minutes) and 2x (1 hour) the input price.
+- Opus 5.6 is $4 / $20 per Mtok, cache reads $0.20. Sonnet 5.6 is $2 / $10,
+  cache reads $0.10. Haiku 5.5 is $0.10 / $0.50, cache reads $0.01, and for
+  a prompt over 100,000 tokens $0.50 / $2.50, cache reads $0.05.
 - Fable 5.2 is $8 / $40 per Mtok, cache reads $0.20, cache writes 1.25x
   and 2x (anthropic.com/claude/fable and the Fable 5.2 migration guide,
   read 2026-11-09). The `claude-fable-5-1` row stays because old
   transcripts name it.
-- Sonnet 5.5 is $2 / $10 per Mtok, cache hits $0.20, cache writes 1.25x
-  and 2x (platform.claude.com/docs/en/about-claude/pricing, read
-  2026-10-04).
+- Sonnet 5.5 is $2 / $10 per Mtok. Its cache reads cost $0.20 until
+  2026-10-07 and $0.10 from that day
+  (platform.claude.com/docs/en/release-notes/overview, read 2026-12-22).
+- `gpt-6.3-astra` is $8 / $40 per Mtok, cached input $0.40, and for a prompt
+  over 272,000 tokens $16 / $60, cached input $0.80
+  (developers.openai.com/api/docs/models/gpt-6.3-astra, read 2026-12-22).
 - OpenAI publishes the cache write price of `gpt-6-astra`: $12.50 per
   Mtok, that is 1.25x input.
 - `codex-auto-review` has no price row, on purpose. It is Codex's approval
@@ -63,8 +74,9 @@ Each harness's transcript and token record:
 - agy names a model once per thinking level (`agy models`, 2026-10-05),
   for example `gemini-3.1-pro-high` and `gemini-3.1-pro-low`. Each Gemini
   name gets its own price row.
-- `MODEL_ALIASES` tracks what Claude Code currently resolves an alias to.
-  Claude Code 2.1.321 resolves `fable` to Fable 5.2: a `claude -p --model
-  fable` result names `claude-fable-5-2` (seen 2026-11-09). Claude Code
-  resolves `sonnet` to Sonnet 5.5: its transcripts name
-  `claude-sonnet-5-5` (seen 2026-10-04).
+- An alias (`opus`, `sol`) has no table of its own. `newest_in_family`
+  resolves it to the highest version of the family among the price rows, and
+  the Codex fallbacks in `roster/models.rs` use the same function. A model
+  release needs 1 new price row. Claude Code 2.1.355 resolves `opus`,
+  `sonnet`, `haiku` and `fable` to the same ids as the rows (seen
+  2026-12-22).

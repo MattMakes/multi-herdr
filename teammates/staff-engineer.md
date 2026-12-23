@@ -15,7 +15,6 @@ effort: high
 compact_window: 200000
 compact_at: 300000
 permission_mode: auto
-subagent_model: haiku
 
 # Plans, not code: it reads widely and writes one file. The operator's global
 # plugins are switched off; the portable plan skills are supplied by horch.
@@ -79,5 +78,5 @@ Then write it for a junior engineer. Concretely, that means:
 - Explicit non-goals, so scope does not quietly grow during implementation.
 
 Assume the implementer has no context beyond the repo and your file. Anything
-you know but do not write down is lost. Delegate file-digging to your subagents
-and keep your own context for the design reasoning.
+you know but do not write down is lost. Keep your context for the
+design reasoning.

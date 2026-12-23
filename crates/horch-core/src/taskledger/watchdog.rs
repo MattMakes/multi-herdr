@@ -845,8 +845,10 @@ pub fn decision_wakes(conn: &Connection, decisions: &[DecisionNeeded]) -> Result
                 } => (
                     task_id,
                     format!(
-                        "[horch] NOTE: {task} gets no worker: horch spawn fails again and again: {reason}. \
-                         Fix the cause, or hold the task with horch ledger hold {task} \"<reason>\"."
+                        "[horch] NOTE: {task} gets no worker: horch stopped its launch tries: {reason}. \
+                         Fix the cause and run horch ledger auto-spawn resume. \
+                         Or move the task to its fallback with horch ledger fallback {task} \"<reason>\", \
+                         or drop it with horch ledger cancel {task} \"<reason>\"."
                     ),
                 ),
             };
@@ -2286,6 +2288,28 @@ mod reconcile_tests {
         assert!(!send(&mut s, "no pane 5"), "the same row of failures");
         refuse(&s);
         assert!(send(&mut s, "no pane 6"), "it failed again after a change");
+    }
+
+    #[test]
+    fn a_stopped_launch_names_its_reason_and_a_command_for_each_choice() {
+        let (_dir, s, _run) = world();
+        let decision = DecisionNeeded::RepeatedLaunchFailure {
+            task_id: "t".into(),
+            task: "T-1".into(),
+            reason: "no pane 4".into(),
+        };
+        let text = decision_wakes(s.conn(), &[decision])
+            .unwrap()
+            .remove(0)
+            .text;
+        for part in [
+            "no pane 4",
+            "horch ledger auto-spawn resume",
+            "horch ledger fallback T-1 \"<reason>\"",
+            "horch ledger cancel T-1 \"<reason>\"",
+        ] {
+            assert!(text.contains(part), "{text:?} lacks {part:?}");
+        }
     }
 
     #[test]

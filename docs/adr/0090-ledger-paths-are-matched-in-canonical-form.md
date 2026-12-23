@@ -15,7 +15,7 @@ The tests and the e2e fakes canonicalize paths the same way.
   spelling than its claim recorded. Comparing raw strings would report
   live worktrees as orphans. The import test spells each old record's path
   through a symlink, and it must still match git's real paths
-  (`crates/horch-e2e/tests/taskledger.rs`).
+  (`crates/horch-e2e/tests/taskledger/runs.rs`).
 - A pane started with a symlinked `--cwd` runs from the canonicalised cwd,
   which can differ from the given path (`/tmp` and `/private/tmp` on
   macOS). The hc pane-launch test runs the launch line, inside the root

@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use horch_core::digest::Digest;
 use horch_core::execution::legacy::{HistoryEntry, LedgerRecordV1};
 use horch_core::execution::legacy::{Record, KIND_WORKER, STATUS_DONE, STATUS_WORKING};
-use horch_core::execution::records::SessionLedger;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::execution::{ExecutionStatus, FailureKind, LaunchStage};
 use horch_core::ids::SkillId;
@@ -25,9 +24,9 @@ fn fixture_store(tmp: &Path, name: &str) -> ExecutionStore {
     store
 }
 
-fn ledger() -> (tempfile::TempDir, SessionLedger) {
+fn ledger() -> (tempfile::TempDir, ExecutionStore) {
     let tmp = tempfile::tempdir().unwrap();
-    let l = SessionLedger::for_project(tmp.path(), "/Users/a/proj");
+    let l = ExecutionStore::for_project(tmp.path(), "/Users/a/proj");
     (tmp, l)
 }
 
@@ -50,9 +49,14 @@ fn arc_17_legacy_ledgers_load_and_resume() {
         let Some(worker) = records.iter().find(|r| r.kind == KIND_WORKER) else {
             continue;
         };
-        let ledger = SessionLedger::for_project(tmp.path(), &format!("/oracle/{name}"));
+        let ledger = ExecutionStore::for_project(tmp.path(), &format!("/oracle/{name}"));
         ledger
-            .resume(&worker.record_id, "opus-9", "resume ai_docs/plans/next.md")
+            .resume(
+                &worker.record_id,
+                "opus-9",
+                "resume ai_docs/plans/next.md",
+                None,
+            )
             .unwrap();
         let after = store.read().unwrap();
         assert_eq!(after.len(), records.len(), "{name}");
@@ -158,21 +162,20 @@ fn arc_17_old_reader_sees_compat_status() {
     let statuses = every_status();
     for (i, state) in statuses.iter().enumerate() {
         let id = format!("r{i}");
-        l.add(horch_core::execution::records::NewRecord {
-            record_id: &id,
-            agent: "claude",
-            tier: "sonnet",
-            model: "sonnet",
-            role: "sonnet-1",
-            session_id: None,
-            task: "t",
-            phase: None,
+        l.start(horch_core::execution::legacy::Record {
+            record_id: id.clone(),
+            agent: "claude".into(),
+            tier: "sonnet".into(),
+            model: "sonnet".into(),
+            role: "sonnet-1".into(),
+            task: "t".into(),
+            ..Default::default()
         })
         .unwrap();
-        l.store().set_state(&id, state.clone()).unwrap();
+        l.set_state(&id, state.clone()).unwrap();
     }
 
-    let raw = l.store().stored_json().unwrap();
+    let raw = l.stored_json().unwrap();
     let old: Vec<OldRecord> = serde_json::from_str(&raw).unwrap();
     assert_eq!(old.len(), statuses.len());
     for (r, state) in old.iter().zip(&statuses) {
@@ -190,13 +193,7 @@ fn arc_17_old_reader_sees_compat_status() {
         assert_eq!(r.execution_status(), *state);
         assert_eq!(r.finished_at.is_some(), state.is_terminal(), "{state:?}");
     }
-    let live: Vec<String> = l
-        .store()
-        .live()
-        .unwrap()
-        .into_iter()
-        .map(|r| r.record_id)
-        .collect();
+    let live: Vec<String> = l.live().unwrap().into_iter().map(|r| r.record_id).collect();
     assert_eq!(live, ["r1", "r2"], "only Starting and Running are live");
 
     let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
@@ -206,12 +203,12 @@ fn arc_17_old_reader_sees_compat_status() {
     );
     assert_eq!(value[11]["status"], "done");
 
-    l.resume("r11", "sonnet-2", "").unwrap();
+    l.resume("r11", "sonnet-2", "", None).unwrap();
     assert_eq!(
         l.get("r11").unwrap().execution_status(),
         ExecutionStatus::Running
     );
-    l.done("r0", "finished").unwrap();
+    l.finish("r0", "finished").unwrap();
     let r0 = l.get("r0").unwrap();
     assert_eq!(
         (r0.status.as_str(), r0.execution_status()),
@@ -222,18 +219,18 @@ fn arc_17_old_reader_sees_compat_status() {
 #[test]
 fn skl_04_execution_records_skill_refs() {
     let (_t, l) = ledger();
-    l.add(horch_core::execution::records::NewRecord {
-        record_id: "r1",
-        agent: "claude",
-        tier: "opus",
-        model: "opus",
-        role: "opus-1",
-        session_id: Some("s1"),
-        task: "t",
-        phase: None,
+    l.start(horch_core::execution::legacy::Record {
+        record_id: "r1".into(),
+        agent: "claude".into(),
+        tier: "opus".into(),
+        model: "opus".into(),
+        role: "opus-1".into(),
+        session_id: Some("s1".into()),
+        task: "t".into(),
+        ..Default::default()
     })
     .unwrap();
-    let raw = l.store().stored_json().unwrap();
+    let raw = l.stored_json().unwrap();
     assert!(
         !raw.contains("\"skills\""),
         "no skills stay off disk: {raw}"
@@ -255,12 +252,12 @@ fn skl_04_execution_records_skill_refs() {
             policy: InvocationPolicy::Deterministic,
         },
     ];
-    l.store().set_skills("s1", skills.clone()).unwrap();
+    l.set_skills("s1", skills.clone()).unwrap();
     assert_eq!(l.get("r1").unwrap().skills, skills);
 
-    l.note("r1", "halfway").unwrap();
+    l.append("r1", "note", "halfway").unwrap();
     assert_eq!(l.get("r1").unwrap().skills, skills);
-    assert!(l.store().set_skills("missing", Vec::new()).is_err());
+    assert!(l.set_skills("missing", Vec::new()).is_err());
 }
 
 #[test]
@@ -298,9 +295,12 @@ fn store_dirlock_excludes_concurrent_writers() {
                 let store = ExecutionStore::for_project(&root, "/p");
                 for n in 0..50 {
                     store
-                        .insert(LedgerRecordV1 {
-                            record_id: format!("w{w}-{n}"),
-                            ..LedgerRecordV1::default()
+                        .update(|records| {
+                            records.push(LedgerRecordV1 {
+                                record_id: format!("w{w}-{n}"),
+                                ..LedgerRecordV1::default()
+                            });
+                            Ok(())
                         })
                         .unwrap();
                 }
@@ -324,20 +324,20 @@ fn store_dirlock_excludes_concurrent_writers() {
 #[test]
 fn effort_is_recorded_rendered_and_optional_on_disk() {
     let (_t, l) = ledger();
-    l.add(horch_core::execution::records::NewRecord {
-        record_id: "r1",
-        agent: "claude",
-        tier: "opus",
-        model: "opus",
-        role: "opus-1",
-        session_id: Some("s1"),
-        task: "t",
-        phase: None,
+    l.start(horch_core::execution::legacy::Record {
+        record_id: "r1".into(),
+        agent: "claude".into(),
+        tier: "opus".into(),
+        model: "opus".into(),
+        role: "opus-1".into(),
+        session_id: Some("s1".into()),
+        task: "t".into(),
+        ..Default::default()
     })
     .unwrap();
     assert_eq!(l.get("r1").unwrap().effort, None);
-    assert!(!l.store().stored_json().unwrap().contains("effort"));
-    l.insert(Record {
+    assert!(!l.stored_json().unwrap().contains("effort"));
+    l.start(Record {
         record_id: "r2".into(),
         session_id: Some("s2".into()),
         agent: "claude".into(),
@@ -350,15 +350,15 @@ fn effort_is_recorded_rendered_and_optional_on_disk() {
     })
     .unwrap();
     assert_eq!(l.get("r2").unwrap().effort.as_deref(), Some("medium"));
-    assert!(l.render().unwrap().contains("model=opus effort=medium"));
-    assert!(l.store().stored_json().unwrap().contains("effort"));
+    assert!(ExecutionStore::render_text(&l.read().unwrap()).contains("model=opus effort=medium"));
+    assert!(l.stored_json().unwrap().contains("effort"));
 }
 
 #[test]
 fn tel_08_insert_fills_plan_project_and_workspace() {
     let (_t, l) = ledger();
     let l = l.with_workspace(Some("w7".into()));
-    l.insert(Record {
+    l.start(Record {
         record_id: "r1".into(),
         session_id: Some("s1".into()),
         agent: "claude".into(),
@@ -377,23 +377,24 @@ fn tel_08_insert_fills_plan_project_and_workspace() {
     assert_eq!(r.project.as_deref(), Some("/work/alpha"));
     assert_eq!(r.workspace_id.as_deref(), Some("w7"));
     assert_eq!(r.status, STATUS_WORKING);
-    let raw = l.store().stored_json().unwrap();
+    let raw = l.stored_json().unwrap();
     assert!(
         !raw.contains("\"kind\""),
         "a worker's kind stays implicit: {raw}"
     );
     assert!(!raw.contains("\"via\""), "{raw}");
 
-    l.assign("sonnet-1", "now ai_docs/plans/other.md").unwrap();
+    l.assign("sonnet-1", None, "now ai_docs/plans/other.md")
+        .unwrap();
     assert_eq!(l.get("r1").unwrap().plan.as_deref(), Some("other"));
-    l.assign("sonnet-1", "no plan").unwrap();
+    l.assign("sonnet-1", None, "no plan").unwrap();
     assert_eq!(l.get("r1").unwrap().plan, None);
 }
 
 #[test]
 fn reads_a_ledger_written_by_the_bash_version() {
     let tmp = tempfile::tempdir().unwrap();
-    let l = SessionLedger::for_project(tmp.path(), "/p");
+    let l = ExecutionStore::for_project(tmp.path(), "/p");
     std::fs::create_dir_all(tmp.path()).unwrap();
     std::fs::write(
         l.path(),
@@ -412,6 +413,6 @@ fn reads_a_ledger_written_by_the_bash_version() {
     assert_eq!(r.role, "codex-sol-1");
     assert_eq!(r.phase, None);
     assert_eq!(r.session_id, None);
-    l.note("3f2b", "still going").unwrap();
+    l.append("3f2b", "note", "still going").unwrap();
     assert_eq!(l.get("3f2b").unwrap().history.len(), 2);
 }

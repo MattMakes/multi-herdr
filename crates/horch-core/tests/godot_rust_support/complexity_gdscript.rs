@@ -107,23 +107,3 @@ fn grs_04_not_applicable_message_names_all_routed_languages_and_tools() {
         "no changed file is in a language that the analyser (TypeScript, JavaScript, Python), clippy (Rust) or gdcomplexity (GDScript) reads"
     );
 }
-
-#[test]
-fn grs_04_adr_0086_documents_rust_and_gdscript_routes() {
-    let adr = Path::new(env!("CARGO_MANIFEST_DIR")).join(
-        "../../docs/adr/0086-complexity-sweep-sends-each-language-to-a-tool-that-parses-it.md",
-    );
-    let text = std::fs::read_to_string(&adr).unwrap();
-    for needle in [
-        "nearest `Cargo.toml`",
-        "clippy::cognitive_complexity",
-        "clippy::too_many_lines",
-        "clippy::too_many_arguments",
-        "scripts/godot/gdcomplexity.py",
-        "gdtoolkit.parser",
-        "HORCH_GDCOMPLEXITY_CLI",
-        "no gdscript analyser",
-    ] {
-        assert!(text.contains(needle), "ADR 0086 lacks {needle}");
-    }
-}

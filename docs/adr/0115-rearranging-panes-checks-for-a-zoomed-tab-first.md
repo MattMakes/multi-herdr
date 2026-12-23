@@ -7,7 +7,8 @@ ignored zoom would walk through its whole plan achieving nothing. So
 true while 1 pane fills the tab, and `arrange::run`
 (`crates/horch-core/src/workspace/arrange.rs`) looks up the zoomed tab
 (`zoomed_tab`) before it moves anything and refuses to tile, telling the
-operator to unzoom.
+operator to unzoom. A zoomed tab without workers does not matter: no move
+touches it.
 
 ## Consequences
 
