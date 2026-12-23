@@ -18,7 +18,7 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 scraper = "0.21"
 ego-tree = "0.9"
 htmd = "0.1"
-quick-xml = "0.37"
+quick-xml = "0.42"
 
 [dev-dependencies]
 tempfile = "3"

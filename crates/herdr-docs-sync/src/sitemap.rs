@@ -1,5 +1,6 @@
 use anyhow::{anyhow, bail, Result};
-use quick_xml::events::Event;
+use quick_xml::escape::resolve_xml_entity;
+use quick_xml::events::{BytesRef, Event};
 use quick_xml::Reader;
 
 pub const DOCS_PREFIX: &str = "https://herdr.dev/docs/";
@@ -12,7 +13,6 @@ pub enum Sitemap {
 
 pub fn parse(xml: &str) -> Result<Sitemap> {
     let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(true);
 
     let mut scan = SitemapScan::default();
     let mut buf = Vec::new();
@@ -37,38 +37,46 @@ fn next_event<'b>(reader: &mut Reader<&[u8]>, buf: &'b mut Vec<u8>) -> Result<Ev
 struct SitemapScan {
     is_index: bool,
     in_loc: bool,
+    location: String,
     depth: i32,
     locations: Vec<String>,
 }
 
 impl SitemapScan {
     fn event(&mut self, event: Event<'_>) -> Result<bool> {
+        if !matches!(event, Event::Text(_) | Event::GeneralRef(_)) {
+            self.finish_location();
+        }
         match event {
             Event::Eof => return Ok(false),
             Event::Start(e) => self.start(e.name().as_ref()),
             Event::End(e) => self.end(e.name().as_ref()),
-            Event::Text(text) if self.in_loc => self.text(text.unescape()?.into_owned()),
+            Event::Text(text) if self.in_loc => self.location.push_str(&text),
+            Event::GeneralRef(reference) if self.in_loc => {
+                self.location.push_str(&resolve(&reference)?);
+            }
             _ => {}
         }
         Ok(true)
     }
 
-    fn start(&mut self, name: &[u8]) {
+    fn start(&mut self, name: &str) {
         self.depth += 1;
         let name = local_name(name);
-        self.is_index |= name == b"sitemapindex";
-        self.in_loc |= name == b"loc";
+        self.is_index |= name == "sitemapindex";
+        self.in_loc |= name == "loc";
     }
 
-    fn end(&mut self, name: &[u8]) {
+    fn end(&mut self, name: &str) {
         self.depth -= 1;
-        self.in_loc &= local_name(name) != b"loc";
+        self.in_loc &= local_name(name) != "loc";
     }
 
-    fn text(&mut self, value: String) {
-        let value = value.trim();
-        if !value.is_empty() {
-            self.locations.push(value.to_string());
+    fn finish_location(&mut self) {
+        let text = std::mem::take(&mut self.location);
+        let location = text.trim();
+        if !location.is_empty() {
+            self.locations.push(location.to_string());
         }
     }
 
@@ -88,11 +96,17 @@ impl SitemapScan {
     }
 }
 
-fn local_name(name: &[u8]) -> &[u8] {
-    match name.iter().rposition(|b| *b == b':') {
-        Some(i) => &name[i + 1..],
-        None => name,
+fn resolve(reference: &BytesRef<'_>) -> Result<String> {
+    if let Some(character) = reference.resolve_char_ref()? {
+        return Ok(character.to_string());
     }
+    resolve_xml_entity(reference)
+        .map(str::to_string)
+        .ok_or_else(|| anyhow!("unknown entity &{};", &**reference))
+}
+
+fn local_name(name: &str) -> &str {
+    name.rsplit_once(':').map_or(name, |(_, local)| local)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -184,6 +198,22 @@ mod tests {
             parse(xml).unwrap(),
             Sitemap::Urls(vec!["https://herdr.dev/docs/a/".to_string()])
         );
+    }
+
+    #[test]
+    fn a_location_with_references_is_1_url() {
+        let xml = "<urlset><url><loc> https://herdr.dev/?a=1&amp;b=2&#38;c=x &lt; y </loc></url></urlset>";
+        assert_eq!(
+            parse(xml).unwrap(),
+            Sitemap::Urls(vec!["https://herdr.dev/?a=1&b=2&c=x < y".to_string()])
+        );
+    }
+
+    #[test]
+    fn rejects_an_unknown_entity_in_a_location() {
+        let xml = "<urlset><url><loc>https://herdr.dev/&nope;</loc></url></urlset>";
+        let err = parse(xml).unwrap_err().to_string();
+        assert!(err.contains("nope"), "{err}");
     }
 
     #[test]
