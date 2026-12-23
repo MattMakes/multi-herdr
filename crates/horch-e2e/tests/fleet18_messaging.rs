@@ -1,4 +1,4 @@
-use horch_core::messaging::mail::{redelivery_offset, Mail};
+use horch_core::messaging::mail::Mail;
 use horch_e2e::harness::{Harness, DEADLINE};
 use std::time::Duration;
 
@@ -94,10 +94,6 @@ fn ended_ledger_worker(h: &Harness, db: &std::path::Path, role: &str) {
             Ok(())
         })
         .unwrap();
-}
-#[test]
-fn g60_redelivery_continues_two_hours_after_enqueue() {
-    assert!(redelivery_offset(30).is_some_and(|d| d > Duration::from_secs(2 * 3600)));
 }
 #[test]
 fn g70_question_survives_ack_without_a_task_run() {
@@ -313,14 +309,6 @@ fn g62_courier_notifies_once_and_resumes_after_login() {
     assert_eq!(notifications(&h.calls_of("herdr")), 1);
     assert_eq!(Mail::under(&h.state, "w1").pending().unwrap().len(), 1);
     assert!(h.run(&["inbox"]).status.success());
-}
-
-#[test]
-fn g62_login_matcher_has_a_saved_current_screen() {
-    assert!(horch_core::messaging::mail::needs_login(include_str!(
-        "../../horch-core/src/messaging/fixtures/claude-login.txt"
-    )));
-    assert!(!horch_core::messaging::mail::needs_login("Ready to work"));
 }
 
 #[test]
@@ -1191,38 +1179,6 @@ fn g70_delayed_older_reply_cannot_reopen_newer_answered_question() {
         .open_questions()
         .unwrap()
         .is_empty());
-}
-
-#[test]
-fn g70_concurrent_expired_question_pruners_are_idempotent() {
-    use std::sync::{Arc, Barrier};
-    let dir = tempfile::tempdir().unwrap();
-    let mail = Arc::new(Mail::under(dir.path(), "w1"));
-    for _ in 0..64 {
-        mail.enqueue("worker-1", "QUESTION: old").unwrap();
-    }
-    for entry in std::fs::read_dir(mail.dir().join("questions")).unwrap() {
-        let path = entry.unwrap().path();
-        let mut message: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        message["created_at"] = serde_json::json!({"secs_since_epoch":0,"nanos_since_epoch":0});
-        std::fs::write(path, serde_json::to_vec(&message).unwrap()).unwrap();
-    }
-    let barrier = Arc::new(Barrier::new(16));
-    let readers: Vec<_> = (0..16)
-        .map(|_| {
-            let mail = mail.clone();
-            let barrier = barrier.clone();
-            std::thread::spawn(move || {
-                barrier.wait();
-                mail.open_questions()
-            })
-        })
-        .collect();
-    for reader in readers {
-        assert!(reader.join().unwrap().unwrap().is_empty());
-    }
-    assert!(mail.open_questions().unwrap().is_empty());
 }
 
 fn clock_file_set(path: &std::path::Path, at: &str) {

@@ -1,16 +1,5 @@
 use horch_core::{execution::SessionMode, prompts, roster::Roster};
 use horch_e2e::harness::Harness;
-fn worker() -> String {
-    let r = Roster::builtin().unwrap();
-    prompts::worker_prompt(
-        &r,
-        r.require("sonnet").unwrap(),
-        "s-1",
-        "test",
-        &SessionMode::Fresh(None),
-    )
-    .unwrap()
-}
 #[test]
 fn g56_fact_command_accepts_and_deduplicates() {
     let h = Harness::new("g56-facts").with_git();
@@ -21,54 +10,6 @@ fn g56_fact_command_accepts_and_deduplicates() {
         horch_core::project_notes::read(&h.state, &h.project).unwrap(),
         ["Use BSD sed"]
     );
-}
-#[test]
-fn g57_orchestrator_resume_has_command_card() {
-    let r = Roster::builtin().unwrap();
-    let p = prompts::context_message(
-        &r,
-        "resume-orchestrator",
-        &[("handoff", "handoff.md")].into(),
-    )
-    .unwrap();
-    assert!(p.contains("horch note --fact"));
-    assert!(!p.contains('\n'));
-}
-#[test]
-fn g58_codex_description_states_current_boundaries() {
-    let r = Roster::builtin().unwrap();
-    let mut codex = 0;
-    for n in r.names() {
-        let t = r.require(n).unwrap();
-        if t.agent.as_str() == "codex" {
-            codex += 1;
-            assert!(t.brief_description.contains(".git"), "{n}");
-        }
-    }
-    assert!(codex > 0, "the roster has no codex teammate");
-}
-#[test]
-fn g63_worker_has_questions_background_and_one_done() {
-    let p = worker();
-    for s in [
-        "reversible",
-        "waiting: <what>",
-        "[crushed]",
-        "exact command",
-        "every ticket step",
-        "NOTE: The report",
-    ] {
-        assert!(p.contains(s), "missing {s}");
-    }
-    assert!(!p.contains("or background tasks"));
-}
-#[test]
-fn g64_orchestrator_delegates_verification() {
-    let r = Roster::builtin().unwrap();
-    let p = prompts::agent_prompt(&r, r.require("orchestrator").unwrap(), "orchestrator").unwrap();
-    assert!(p.contains("verified"));
-    assert!(p.contains("horch ledger steps"));
-    assert!(!p.contains("Run the\n   tests the plan names"));
 }
 
 fn ok(h: &Harness, args: &[&str]) -> String {
@@ -255,43 +196,6 @@ fn g69_from_scratch_and_drop_preserve_unpublished_work() {
 }
 
 #[test]
-fn g57_overlay_missing_orchestrator_resume_fails_check() {
-    let dir = tempfile::tempdir().unwrap();
-    let bases = dir.path().join("_base");
-    std::fs::create_dir(&bases).unwrap();
-    let original = std::fs::read_to_string(
-        horch_e2e::harness::repo_root().join("teammates/_base/context-messages.md"),
-    )
-    .unwrap();
-    let without = original
-        .lines()
-        .filter(|l| !l.starts_with("  resume-orchestrator:"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    std::fs::write(bases.join("context-messages.md"), without).unwrap();
-    let r = Roster::load_layered(None, None, dir.path().to_str()).unwrap();
-    assert!(
-        r.check().iter().any(|s| s.contains("resume-orchestrator")),
-        "{:?}",
-        r.check()
-    );
-}
-#[test]
-fn g56_facts_expire_oldest_and_refuse_multiline() {
-    let dir = tempfile::tempdir().unwrap();
-    let project = dir.path().join("project");
-    std::fs::create_dir(&project).unwrap();
-    let state = dir.path().join("state");
-    for i in 0..105 {
-        assert!(horch_core::project_notes::record(&state, &project, &format!("fact {i}")).unwrap());
-    }
-    let facts = horch_core::project_notes::read(&state, &project).unwrap();
-    assert_eq!(facts.len(), 100);
-    assert_eq!(facts.first().unwrap(), "fact 5");
-    assert_eq!(facts.last().unwrap(), "fact 104");
-    assert!(horch_core::project_notes::record(&state, &project, "two\nlines").is_err());
-}
-#[test]
 fn g56_later_spawn_receives_recorded_fact() {
     let mut h = Harness::new("g56-spawn").with_git();
     h.set(
@@ -362,53 +266,6 @@ fn g69_open_scratch_does_not_block_finish_or_done() {
     assert!(o.status.success(), "{o:?}");
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     assert_eq!(v["complete"], true);
-}
-
-#[test]
-fn g64_skill_states_each_delegation_and_reporting_rule_within_budget() {
-    let s = std::fs::read_to_string(
-        horch_e2e::harness::repo_root().join("skills/orchestrate/SKILL.md"),
-    )
-    .unwrap();
-    assert!(s.len() <= 12288);
-    for required in [
-        "verified (with evidence) or not verified",
-        "failed commands and deliveries as failed",
-        "Your own checks only read",
-        "Delegate landing, installs, cleanup",
-        "Do not re-run the tests",
-        "give `horch ledger run gate` to 1 worker",
-        "1 unit per item",
-        "active runs",
-        "live orchestrators",
-        "open project PRs",
-        "horch peek",
-        "only DONE path",
-    ] {
-        assert!(s.contains(required), "missing {required}");
-    }
-    for forbidden in [
-        "Land the branch, or",
-        "Run the full verification yourself",
-        "when to send `horch tell orchestrator`",
-        "Send DONE: when the tests pass",
-    ] {
-        assert!(!s.contains(forbidden), "{forbidden}");
-    }
-}
-#[test]
-fn g63_warning_is_one_line_and_offers_finish_when_done() {
-    let r = Roster::builtin().unwrap();
-    let vars = [
-        ("role", "s-1"),
-        ("tokens", "100"),
-        ("threshold", "90"),
-        ("handoff", "handoff.md"),
-    ]
-    .into();
-    let p = prompts::context_message(&r, "warning", &vars).unwrap();
-    assert!(!p.contains('\n'));
-    assert!(p.contains("If DONE WHEN is met, run horch ledger finish, then horch ledger done (or horch done) instead."));
 }
 
 #[test]
@@ -575,81 +432,6 @@ fn assert_one_command_card(lines: &[String]) {
         "horch note --fact",
     ] {
         assert!(cards[0].contains(command), "missing {command}");
-    }
-}
-
-fn claude_workers_in_the_teammate_files() -> Vec<String> {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates");
-    let mut names: Vec<String> = std::fs::read_dir(folder)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|e| e == "md"))
-        .filter(|path| {
-            let text = std::fs::read_to_string(path).unwrap();
-            let front_matter: Vec<&str> =
-                text.lines().skip(1).take_while(|l| *l != "---").collect();
-            front_matter.contains(&"agent: claude")
-                && ["base: fleet-worker", "base: report-worker"]
-                    .iter()
-                    .any(|base| front_matter.contains(base))
-        })
-        .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
-        .filter(|name| !name.starts_with('_'))
-        .collect();
-    names.sort();
-    names
-}
-
-#[test]
-fn g58_claude_workers_share_read_only_preapprovals() {
-    let r = Roster::builtin().unwrap();
-    let expected = &r.require("sonnet").unwrap().allowed_tools;
-    assert!(expected.iter().any(|p| p == "Bash(git status *)"));
-    let mut names = Vec::new();
-    for name in r.names() {
-        let t = r.require(name).unwrap();
-        if t.agent.as_str() == "claude"
-            && matches!(t.base.as_deref(), Some("fleet-worker" | "report-worker"))
-        {
-            let report = t.horch_access == horch_core::roster::HorchAccess::Report;
-            let want: Vec<String> = expected
-                .iter()
-                .filter(|p| !(report && p.starts_with("Bash(horch ")))
-                .cloned()
-                .collect();
-            assert_eq!(t.allowed_tools, want, "{name}");
-            names.push(name);
-        }
-    }
-    assert_eq!(names, claude_workers_in_the_teammate_files());
-    assert!(names.contains(&"sound-engineer"), "{names:?}");
-    assert!(!names.contains(&"audio-reviewer"), "{names:?}");
-    for new in ["app-recreator", "intake-observer"] {
-        assert!(names.contains(&new), "{new}: {names:?}");
-    }
-    for pattern in expected {
-        assert!(
-            matches!(pattern.as_str(), "Read" | "Grep" | "Glob") || pattern.starts_with("Bash(")
-        );
-        for forbidden in [
-            " push",
-            " install",
-            " commit",
-            " checkout",
-            " reset",
-            " clean",
-            " delete",
-            " remove",
-            " apply",
-            "&&",
-            ";",
-            "|",
-            ">",
-            "<",
-            "`",
-        ] {
-            assert!(!pattern.contains(forbidden), "{pattern}");
-        }
     }
 }
 

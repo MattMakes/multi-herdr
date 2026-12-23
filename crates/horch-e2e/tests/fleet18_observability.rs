@@ -32,30 +32,6 @@ fn g49_offline_stale_cache_survives_age_pipe_and_no_update() {
 }
 
 #[test]
-fn g50_machine_fixture_accepts_pinned_load() {
-    let fixture = json!({"os":"linux","arch":"x86_64","cpus":2,"load_average_1m":3.5,"mem_total_bytes":null,"mem_available_bytes":null,"disk_free_bytes":null,"disk_total_bytes":null,"gpu":"unknown","max_open_files":null,"max_processes":null});
-    let machine: horch_core::runtime::machine::MachineSnapshot =
-        serde_json::from_value(fixture).expect("load fixture accepted");
-    assert_eq!(
-        serde_json::to_value(machine).unwrap()["load_average_1m"],
-        3.5
-    );
-    let mut windows = serde_json::to_value(horch_core::runtime::machine::probe(
-        std::path::Path::new("."),
-        &Default::default(),
-        Some(std::path::Path::new("/missing-fixture")),
-    ))
-    .unwrap();
-    windows["os"] = json!("windows");
-    let parsed: horch_core::runtime::machine::MachineSnapshot =
-        serde_json::from_value(windows).unwrap();
-    assert!(serde_json::to_value(parsed)
-        .unwrap()
-        .get("load_average_1m")
-        .is_none());
-}
-
-#[test]
 fn g51_sessions_filter_workspace_live_role_and_indent_summary() {
     let mut h = Harness::new("g51-sessions");
     let ledger = SessionLedger::for_project(&h.state, &h.project.to_string_lossy());
@@ -192,89 +168,6 @@ fn g55_unknown_pool_reason_is_visible() {
             .any(|l| l == "claude: probe timed out after 10s"),
         "{text}"
     );
-}
-
-#[test]
-fn g52_same_folder_rollouts_require_own_first_prompt_token() {
-    use horch_core::harness::codex::{find_launch_rollouts, launch_token};
-    let h = Harness::new("g52-token");
-    let sessions = h.home.join(".codex/sessions");
-    std::fs::create_dir_all(&sessions).unwrap();
-    let since = std::time::SystemTime::now() - std::time::Duration::from_secs(1);
-    for (id, record) in [
-        ("aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", "r1"),
-        ("bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb", "r2"),
-    ] {
-        std::fs::write(sessions.join(format!("rollout-stamp-{id}.jsonl")),format!("{}\n{}\n",json!({"type":"session_meta","payload":{"cwd":h.project}}),json!({"type":"response_item","payload":{"role":"user","content":[{"type":"input_text","text":launch_token(record)}]}}))).unwrap();
-    }
-    for (record, id) in [
-        ("r1", "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"),
-        ("r2", "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb"),
-    ] {
-        let found = find_launch_rollouts(&sessions, &h.project.to_string_lossy(), since, record);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].session_id, id);
-    }
-    assert!(
-        find_launch_rollouts(&sessions, &h.project.to_string_lossy(), since, "other").is_empty()
-    );
-}
-
-#[test]
-fn g55_real_logged_in_replies_have_known_expected_windows() {
-    use horch_core::routing::quota::{parse_agy_usage, parse_claude_usage, parse_codex_limits};
-    let root =
-        horch_e2e::harness::repo_root().join("crates/horch-core/tests/fixtures/fleet18-quota");
-    for (name, parser) in [
-        (
-            "claude-2.1.312",
-            parse_claude_usage as fn(&serde_json::Value) -> _,
-        ),
-        ("codex-0.165.0", parse_codex_limits),
-        ("agy-1.4.10", parse_agy_usage),
-    ] {
-        let value =
-            serde_json::from_slice(&std::fs::read(root.join(format!("{name}.json"))).unwrap())
-                .unwrap();
-        let parsed = parser(&value).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let provenance: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(root.join(format!("{name}-provenance.json"))).unwrap(),
-        )
-        .unwrap();
-        assert!(provenance["source"]
-            .as_str()
-            .unwrap()
-            .contains("real installed CLI"));
-        assert!(provenance["version"].is_string());
-        assert!(!parsed.windows.is_empty(), "{name}");
-        if name.starts_with("claude") {
-            assert_eq!(parsed.windows.len(), 3);
-            assert!(parsed
-                .windows
-                .iter()
-                .any(|w| w.name == "5h" && w.used == 0.0));
-            assert!(parsed
-                .windows
-                .iter()
-                .any(|w| w.name == "7d" && w.used == 1.0 && w.scope_model.is_none()));
-            assert!(parsed
-                .windows
-                .iter()
-                .any(|w| w.scope_model.as_deref() == Some("fable") && w.used == 0.0));
-        } else if name.starts_with("codex") {
-            assert_eq!(parsed.windows.len(), 1);
-            assert_eq!(parsed.windows[0].name, "7d");
-            assert_eq!(parsed.windows[0].used, 0.85);
-            assert_eq!(parsed.ordinary_usage_allowed, Some(true));
-        } else {
-            assert_eq!(parsed.windows.len(), 9);
-            assert!(parsed.windows.iter().all(|w| w.used == 0.0));
-            assert!(parsed
-                .windows
-                .iter()
-                .any(|w| w.scope_model.as_deref() == Some("argon")));
-        }
-    }
 }
 
 fn fleet(name: &str, scenario: &str) -> Harness {
@@ -988,37 +881,6 @@ fn g54_sandbox_warning_matches_launch_on_unsupported_host() {
 }
 
 #[test]
-fn g52_first_prompt_event_wins_over_context_and_later_turns_never_match() {
-    use horch_core::harness::codex::{find_launch_rollouts, launch_token};
-    let h = Harness::new("g52-context");
-    let sessions = h.home.join(".codex/sessions");
-    std::fs::create_dir_all(&sessions).unwrap();
-    let rows = [
-        json!({"type":"session_meta","payload":{"cwd":h.project}}),
-        json!({"type":"response_item","payload":{"role":"user","content":[{"type":"input_text","text":"AGENTS/environment context"}]}}),
-        json!({"type":"event_msg","payload":{"type":"user_message","message":launch_token("r1")}}),
-        json!({"type":"event_msg","payload":{"type":"user_message","message":launch_token("r2")}}),
-    ];
-    let body = rows
-        .iter()
-        .map(|r| r.to_string())
-        .collect::<Vec<_>>()
-        .join("\n");
-    std::fs::write(
-        sessions.join("rollout-stamp-aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa.jsonl"),
-        body,
-    )
-    .unwrap();
-    let since = std::time::SystemTime::now() - std::time::Duration::from_secs(1);
-    assert_eq!(
-        find_launch_rollouts(&sessions, &h.project.to_string_lossy(), since, "r1").len(),
-        1
-    );
-    assert!(find_launch_rollouts(&sessions, &h.project.to_string_lossy(), since, "r2").is_empty());
-    assert!(find_launch_rollouts(&sessions, &h.project.to_string_lossy(), since, "r").is_empty());
-}
-
-#[test]
 fn g52_done_discovery_uses_the_same_launch_token() {
     let mut h = fleet("g52-done", "");
     let role = "codex-terra-1";
@@ -1064,40 +926,6 @@ fn g52_done_discovery_uses_the_same_launch_token() {
     assert_eq!(
         ledger.get(&record.record_id).unwrap().session_id.as_deref(),
         Some("aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa")
-    );
-}
-
-#[test]
-fn g55_real_captures_scrub_personal_identifiers_preserve_functional_limits() {
-    fn has_reset_credit_id(text: &str) -> bool {
-        text.split("RateLimitResetCredit_")
-            .skip(1)
-            .any(|suffix| suffix.bytes().take_while(u8::is_ascii_hexdigit).count() >= 16)
-    }
-    assert!(has_reset_credit_id(
-        "id: RateLimitResetCredit_0123456789abcdef0123456789abcdef"
-    ));
-    let root =
-        horch_e2e::harness::repo_root().join("crates/horch-core/tests/fixtures/fleet18-quota");
-    for entry in std::fs::read_dir(&root).unwrap().flatten() {
-        let body = std::fs::read_to_string(entry.path()).unwrap();
-        assert!(
-            !has_reset_credit_id(&body),
-            "unscrubbed identifier in {}",
-            entry.path().display()
-        );
-    }
-    let reply: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root.join("codex-0.165.0.json")).unwrap()).unwrap();
-    assert_eq!(reply["result"]["rateLimits"]["limitId"], "codex");
-    assert!(reply["result"]["rateLimitsByLimitId"]["codex"].is_object());
-    assert_eq!(
-        reply["result"]["rateLimitResetCredits"]["credits"][0]["id"],
-        "scrubbed-reset-credit-1"
-    );
-    assert_eq!(
-        reply["result"]["rateLimitResetCredits"]["credits"][1]["id"],
-        "scrubbed-reset-credit-2"
     );
 }
 

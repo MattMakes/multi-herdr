@@ -26,6 +26,8 @@ mod ddd_fleet;
 mod execution_plan;
 #[path = "execution_store.rs"]
 mod execution_store;
+#[path = "fleet_contracts.rs"]
+mod fleet_contracts;
 #[path = "git_network_bound.rs"]
 mod git_network_bound;
 #[path = "godot_rust_support.rs"]

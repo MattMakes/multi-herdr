@@ -1262,6 +1262,48 @@ mod tests {
             redelivery_due(created_at, 7),
             Some(created_at + Duration::from_secs(1350))
         );
+        assert_eq!(
+            redelivery_due(created_at, 30),
+            Some(created_at + Duration::from_secs(8250))
+        );
+    }
+
+    #[test]
+    fn g62_login_matcher_has_a_saved_current_screen() {
+        assert!(needs_login(include_str!("fixtures/claude-login.txt")));
+        assert!(!needs_login("Ready to work"));
+    }
+
+    #[test]
+    fn g70_concurrent_expired_question_pruners_are_idempotent() {
+        use std::sync::Barrier;
+        let dir = tempfile::tempdir().unwrap();
+        let mail = Arc::new(Mail::under(dir.path(), "w1"));
+        for _ in 0..64 {
+            mail.enqueue("worker-1", "QUESTION: old").unwrap();
+        }
+        for entry in std::fs::read_dir(mail.dir().join("questions")).unwrap() {
+            let path = entry.unwrap().path();
+            let mut message: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            message["created_at"] = serde_json::json!({"secs_since_epoch":0,"nanos_since_epoch":0});
+            std::fs::write(path, serde_json::to_vec(&message).unwrap()).unwrap();
+        }
+        let barrier = Arc::new(Barrier::new(16));
+        let readers: Vec<_> = (0..16)
+            .map(|_| {
+                let mail = mail.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    mail.open_questions()
+                })
+            })
+            .collect();
+        for reader in readers {
+            assert!(reader.join().unwrap().unwrap().is_empty());
+        }
+        assert!(mail.open_questions().unwrap().is_empty());
     }
 
     #[test]
