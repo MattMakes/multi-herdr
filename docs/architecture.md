@@ -74,7 +74,6 @@ open first.
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |
 | `digest` | sha256 digests | `crates/horch-core/src/digest.rs` |
-| `testkit` | the in-repo PRNG and property-test runner | `crates/horch-core/src/testkit.rs` |
 
 The harness kinds are in `harness/mod.rs` (`HarnessKind`): `claude`, `codex`,
 `opencode`, `pi`, `prime`, `antigravity`, and `none` (the smoke fake). Each

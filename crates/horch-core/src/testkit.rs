@@ -1,8 +1,8 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SplitMix64(pub u64);
+pub(crate) struct SplitMix64(u64);
 
 impl SplitMix64 {
-    pub fn new(seed: u64) -> Self {
+    pub(crate) fn new(seed: u64) -> Self {
         SplitMix64(seed)
     }
 
@@ -14,7 +14,7 @@ impl SplitMix64 {
         z ^ (z >> 31)
     }
 
-    pub fn below(&mut self, n: u64) -> u64 {
+    pub(crate) fn below(&mut self, n: u64) -> u64 {
         assert!(n > 0, "SplitMix64::below(0)");
         let threshold = n.wrapping_neg() % n;
         loop {
@@ -26,7 +26,7 @@ impl SplitMix64 {
     }
 }
 
-pub fn property<F: FnMut(&mut SplitMix64)>(seed: u64, cases: u32, mut f: F) {
+pub(crate) fn property<F: FnMut(&mut SplitMix64)>(seed: u64, cases: u32, mut f: F) {
     let mut seeds = SplitMix64::new(seed);
     for case in 0..cases {
         let case_seed = seeds.next_u64();

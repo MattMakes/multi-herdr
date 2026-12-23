@@ -184,15 +184,13 @@ fn arc_23_failed_executions_are_never_live() {
         .iter()
         .map(|id| event(id, recent))
         .collect();
-    let policy = Policy::default();
-    let quota = QuotaView::new(QuotaFile::default(), now(), policy.clone(), false);
+    let quota = QuotaView::new(QuotaFile::default(), now(), Policy::default(), false);
     let snap = build_snapshot(
         &records,
         &events,
         quota,
         Vec::new(),
         now(),
-        &policy,
         CollectorInfo::default(),
     );
     assert_eq!(

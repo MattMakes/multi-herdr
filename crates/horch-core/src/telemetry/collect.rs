@@ -232,10 +232,6 @@ pub struct Collector {
 }
 
 impl Collector {
-    pub fn open(state_root: &Path, loc: Locations, probing: Probing) -> Result<Collector> {
-        Self::open_at(state_root, loc, probing, clock::now())
-    }
-
     pub fn open_at(
         state_root: &Path,
         loc: Locations,
@@ -1096,10 +1092,8 @@ pub fn build_snapshot(
     quota: QuotaView,
     unread: Vec<Unread>,
     now: DateTime<Utc>,
-    policy: &Policy,
     collector: CollectorInfo,
 ) -> Snapshot {
-    let _ = policy;
     let table = Table::from_events(events);
     let records: Vec<&Record> = records.iter().collect();
     build_indexed(&records, &table, quota, unread, now, collector)
