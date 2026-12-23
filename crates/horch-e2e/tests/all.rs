@@ -54,12 +54,16 @@ mod model_family;
 mod orchestrator_restart;
 #[path = "pane_host_contract.rs"]
 mod pane_host_contract;
+#[path = "quota.rs"]
+mod quota;
 #[path = "relay_first_delivery.rs"]
 mod relay_first_delivery;
 #[path = "restored_pane.rs"]
 mod restored_pane;
 #[path = "review.rs"]
 mod review;
+#[path = "routing_gate.rs"]
+mod routing_gate;
 #[path = "routing_provenance.rs"]
 mod routing_provenance;
 #[path = "run_board_api.rs"]
@@ -80,6 +84,8 @@ mod smoke;
 mod startup_error;
 #[path = "taskledger/mod.rs"]
 mod taskledger;
+#[path = "telemetry_collector.rs"]
+mod telemetry_collector;
 #[path = "telemetry_hc_restart.rs"]
 mod telemetry_hc_restart;
 #[path = "telemetry_server_smoke.rs"]
