@@ -1,14 +1,15 @@
 ---
 name: release
-description: Use when the operator types /release, or asks to ship, publish or check a new version of multi-herdr so friends get it through `horch self-update`. Releases are automatic on merge to main; this skill gets a release out (merges a PR with a changelog fragment, or re-runs auto-release), follows the auto-release and release workflows, fixes forward on failure, and verifies the published assets. For opening a PR, use /push-pr.
+description: Use when the operator types /release, or asks to ship, publish or check a new version of multi-herdr so friends get it through `horch self-update`. Releases are automatic after CI passes on main; this skill gets a release out (merges a PR with a changelog fragment, or re-runs auto-release), follows the auto-release and release workflows, fixes forward on failure, and verifies the published assets. For opening a PR, use /push-pr.
 ---
 
 # /release - follow and verify an automatic release
 
-Releases need no hand steps. On every push to `main`,
-`.github/workflows/auto-release.yml`:
+Releases need no hand steps. When the `ci` workflow passes for a push to
+`main`, `.github/workflows/auto-release.yml`:
 
-1. Does nothing when `changelog.d/` holds no fragment file besides `README.md`.
+1. Does nothing when `main` has a newer commit than the one CI tested (the CI
+   run of that commit releases it), or when `changelog.d/` holds no fragment file besides `README.md`.
 2. Picks the bump: patch, or minor/major when a PR merged since the last tag
    has the label `release:minor` or `release:major`.
 3. Runs `scripts/release-prepare.sh`: bumps `[workspace.package] version` in
@@ -36,19 +37,27 @@ This skill is for an operator session opened in this repository.
   friends' machines will offer it." On yes,
   `gh pr merge <n> --squash --delete-branch`.
 - **Entries already on `main` but no release** (an earlier run failed before
-  tagging): `gh workflow run auto-release.yml --ref main`.
+  tagging): `gh workflow run auto-release.yml --ref main`. This start does not
+  look at CI, so first check that CI passed on the tip of `main`:
+  `gh run list --workflow ci.yml --branch main --event push --limit 1`. When
+  that run is red, fix `main` first.
 - **No fragment in `changelog.d/` on `main`:** there is nothing to release.
   Say so; a change reaches users through `/push-pr` plus a fragment.
 
 ## 2. Follow the workflows
 
-1. `gh run list --workflow auto-release.yml --limit 3 --json databaseId,headSha,status,conclusion,url`
-   and take the run for the merge commit (retry for up to a minute while it
-   registers). `gh run watch <id> --exit-status`.
-2. The run summary says `Releasing vX.Y.Z (<bump>)` or that there was
+1. Take the `ci` run of the merge commit from
+   `gh run list --workflow ci.yml --branch main --event push --limit 3 --json databaseId,headSha,status,conclusion,url`
+   and run `gh run watch <id> --exit-status`. No release starts when it fails.
+   When a newer push cancelled it, follow the run of that push.
+2. `gh run list --workflow auto-release.yml --limit 3 --json databaseId,headSha,status,conclusion,url`
+   and take the run that started when CI ended (retry for up to a minute while
+   it registers). A skipped run belongs to a CI run that releases nothing. `gh run watch <id> --exit-status`.
+3. The run summary says `Releasing vX.Y.Z (<bump>)` or that there was
    nothing to release. A notice "main moved while preparing" means a newer
-   push's run will release; follow that run instead.
-3. The `release` job runs `release.yml` inside the same run, so the watch
+   push's run will release; follow that run instead. The notice "CI passed on
+   <sha>, but the tip of main is <sha>" means the same.
+4. The `release` job runs `release.yml` inside the same run, so the watch
    above covers the build and publish too.
 
 ## 3. On failure
@@ -56,8 +65,8 @@ This skill is for an operator session opened in this repository.
 Read `gh run view <id> --log-failed` and report.
 
 - **Before the tag was pushed** (the `prepare` job failed): nothing reached
-  users. Fix the cause on a branch through `/push-pr`. Merging it re-runs
-  auto-release, which still sees the fragments.
+  users. Fix the cause on a branch through `/push-pr`. Merging it runs
+  CI and then auto-release, which still sees the fragments.
 - **After the tag** (the `release` job failed): re-run the failed jobs
   (`gh run rerun <id> --failed`) for a flaky runner. For a broken workflow,
   merge a fix to `release.yml`, then rebuild the same tag with

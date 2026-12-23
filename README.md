@@ -140,10 +140,11 @@ on your machine; layers 5 and 6 run on GitHub.
 |                       --locked, with RUSTDOCFLAGS=-D warnings            |
 |   release-lint        cargo clippy --workspace --bins --release          |
 |                       --locked -- -D warnings                            |
+|   deny                cargo deny check advisories sources                |
 +--------------------------------------------------------------------------+
   v
 +--------------------------------------------------------------------------+
-| 6 release              GitHub, after the merge to main                   |
+| 6 release              GitHub, after CI passes on main                   |
 |   auto-release.yml  bump from the PR labels, scripts/release-prepare.sh, |
 |                     commit "Release vX.Y.Z", tag, push                   |
 |   release.yml       tag = Cargo.toml version; cargo build --release      |
@@ -331,8 +332,8 @@ changes, run `git pull` yourself, then `just install` again.
 ## Releases
 
 Releases are automatic. When a merge to `main` leaves entries under
-`## Unreleased` in `CHANGELOG.md`, the `auto-release` workflow bumps the
-version, moves those entries under `## vX.Y.Z - <date>`, commits
+`## Unreleased` in `CHANGELOG.md`, the `auto-release` workflow waits until CI
+passes on `main`. It then bumps the version, moves those entries under `## vX.Y.Z - <date>`, commits
 `Release vX.Y.Z` to `main` and tags it. It then runs the `release` workflow,
 which builds 5 targets (macOS arm64 and x86_64, Linux arm64 and x86_64,
 Windows x86_64) and publishes them to a GitHub release with a `SHA256SUMS`

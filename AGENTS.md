@@ -96,6 +96,9 @@ The root owns what no child doc covers:
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
 - `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate` and `/validate-skill`
 - `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`
+- `.github/dependabot.yml`: weekly update pull requests for the crates, the GitHub actions and the Rust version
+- `deny.toml`: the rules of the CI job `deny`. An `ignore` entry states its reason
+- `rust-toolchain.toml`: the Rust version of every build. The 3 workflows repeat it as `toolchain:`. Change them together: a step of the CI job `scripts` fails when they differ
 - `changelog.d/`: 1 fragment file `<kebab-slug>.md` per operator-visible change. `scripts/release-prepare.sh` joins the fragments into `CHANGELOG.md` at release. Rules: `changelog.d/README.md`
 - `README.md` (user guide), `GLOSSARY.md` (terms), `CHANGELOG.md` (release history, written by `scripts/release-prepare.sh`), `ai_docs/` (design notes and reports)
 
@@ -140,13 +143,13 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - Use the recipes in `docs/recipes/` to add a harness, a skill, a teammate or a command
 - Use the terms of `GLOSSARY.md`, and not the words an entry lists under "Avoid"
 - While you work, run only the tests you touch: `cargo test -p <crate> --test all <file>::` in `horch`, `horch-core` and `horch-e2e`, which build their integration tests as 1 target, and `cargo test -p <crate> --test <file>` elsewhere. Run the full gate once, before you report ready
-- A user-visible change adds 1 fragment file `changelog.d/<kebab-slug>.md`. Never edit `## Unreleased` in `CHANGELOG.md`: `scripts/check-changelog-fragments.sh` fails when it is not empty. `auto-release.yml` runs on every push to `main`. Use `/push-pr` to open a pull request and `/release` to follow a release
+- A user-visible change adds 1 fragment file `changelog.d/<kebab-slug>.md`. Never edit `## Unreleased` in `CHANGELOG.md`: `scripts/check-changelog-fragments.sh` fails when it is not empty. `auto-release.yml` runs after `ci.yml` passes on a push to `main` ([ADR 0254](docs/adr/0254-a-release-starts-only-after-ci-passes-on-the-tip-of-main.md)). Use `/push-pr` to open a pull request and `/release` to follow a release
 - Set `HORCH_BLESS=1` only when the plan says an oracle changes. The rules are in `crates/horch-core/tests/AGENTS.md`
 
 ## Verification
 
 - The gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`. It runs `scripts/phase-gate.sh` and prints `GATE GREEN`. `docs/testing-and-gates.md` explains each step and each failure
-- CI (`.github/workflows/ci.yml`), on a pull request and on a push to `main`: the unit and the integration tests of the workspace as 2 parallel jobs on Linux and on macOS, the comment lint, the dead-code check and `scripts/script-tests.sh` (every test suite that is not Rust; a slow one only when its files change), `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, and a Windows build
+- CI (`.github/workflows/ci.yml`), on a pull request and on a push to `main`: the unit and the integration tests of the workspace as 2 parallel jobs on Linux and on macOS, the comment lint, the dead-code check and `scripts/script-tests.sh` (every test suite that is not Rust; a slow one only when its files change), `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, a Windows build, and the job `deny` (`cargo deny check advisories sources`)
 - Roster: `just teammates-check`
 - Mutation tests, outside the gate and CI: `just mutants`. It needs `cargo-mutants`, runs 1 pass per file of `.cargo/mutants.toml` and writes its reports to `target/mutants/`. `docs/specs/mutation-tests.md` section 4 has the limits of the tool
 
