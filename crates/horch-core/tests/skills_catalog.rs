@@ -130,6 +130,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "plain-explanation",
     "product-requirements",
     "property-testing",
+    "research-critique",
     "research-ground-rules",
     "research-manuscript",
     "research-records",

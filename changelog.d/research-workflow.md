@@ -8,3 +8,5 @@
 - New teammate `research-writer` writes papers and reports from verified
   evidence. It carries the new skills `research-manuscript`,
   `document-preview`, `research-records` and `session-lookup`.
+- New teammate `research-reviewer` peer-reviews a paper or a research report and
+  never edits it. It carries the new skill `research-critique`.

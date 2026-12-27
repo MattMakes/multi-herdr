@@ -681,6 +681,14 @@ It carries `claim-source-check` and `paper-code-check`, written clean-room with 
 
 It carries `document-preview`, `research-manuscript`, `research-records` and `session-lookup`, written clean-room with `skill-intake` (see [docs/cleanroom/document-preview/](../docs/cleanroom/document-preview/)). It is offered in every project.
 
+## The research-reviewer teammate
+
+| teammate | phase | agent, model, effort | fallback | use for |
+|---|---|---|---|---|
+| `research-reviewer` | research | claude, sonnet, medium | `codex-sol` | Peer review of a paper or research report: severity-ranked findings on method, evidence and claims. Never edits. |
+
+It carries `research-critique`, written clean-room with `skill-intake` (see [docs/cleanroom/research-critique/](../docs/cleanroom/research-critique/)). It is offered in every project.
+
 ## The effort-matrix personas
 
 Eight more Claude specialists split the work by model tier and effort level

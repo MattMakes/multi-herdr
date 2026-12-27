@@ -634,3 +634,13 @@ The specs the writer worked from and the sweep result are in [docs/cleanroom/doc
 | [research-records](research-records/SKILL.md) | own text (clean-room) |
 | [session-lookup](session-lookup/SKILL.md) | own text (clean-room) |
 
+## Clean-room intake: research-critique
+
+`research-critique` belongs to no phase. It is own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/research-critique/](../docs/cleanroom/research-critique/).
+
+| Skill | Kind |
+| --- | --- |
+| [research-critique](research-critique/SKILL.md) | own text (clean-room) |
+
