@@ -766,7 +766,15 @@ impl<'a> Attempt<'a> {
         if !StepStatus::parse(&row.status)?.is_through() {
             return Ok(false);
         }
-        if row.judged_rev.is_none() || self.frozen(&rows, seq) {
+        if self.frozen(&rows, seq) {
+            return Ok(true);
+        }
+        if let Some(gone) = self.gone_worktree(store.conn())? {
+            if let Some(land) = self.land_that_is_through(&rows) {
+                return Ok(self.run_branch_holds(&gone, land));
+            }
+        }
+        if row.judged_rev.is_none() {
             return Ok(true);
         }
         let part = self.part(store, name)?;
@@ -775,8 +783,29 @@ impl<'a> Attempt<'a> {
     }
 
     fn frozen(&self, rows: &[Step], seq: i64) -> bool {
-        self.land_seq
-            .is_some_and(|ls| seq < ls && rows.iter().any(|r| r.seq == ls && through(&r.status)))
+        self.land_that_is_through(rows)
+            .is_some_and(|land| seq < land.seq)
+    }
+
+    fn land_that_is_through<'r>(&self, rows: &'r [Step]) -> Option<&'r Step> {
+        rows.iter()
+            .find(|r| Some(r.seq) == self.land_seq && through(&r.status))
+    }
+
+    fn gone_worktree(&self, conn: &Connection) -> Result<Option<WorktreeRow>> {
+        match live_worktree(conn, &self.task)? {
+            Some(live) => Ok((!Path::new(&live.path).exists()).then_some(live)),
+            None => cleaned_worktree(conn, &self.task),
+        }
+    }
+
+    fn run_branch_holds(&self, gone: &WorktreeRow, land: &Step) -> bool {
+        match (&gone.landed_commit, &self.run.run_branch) {
+            (Some(landed), Some(run_branch)) => {
+                self.tools.git.is_ancestor(&self.root, landed, run_branch)
+            }
+            _ => land.status == StepStatus::NotApplicable.as_str(),
+        }
     }
 
     fn run_and_record(&self, store: &mut Store, seq: i64, name: StepName) -> Result<Outcome> {

@@ -62,7 +62,7 @@ fn with_undo_errors(
     undo: impl IntoIterator<Item = Option<anyhow::Error>>,
 ) -> anyhow::Error {
     undo.into_iter().flatten().fold(failed, |failed, e| {
-        anyhow::anyhow!("{failed:#}; the undo failed: {e:#}")
+        failed.context(format!("the undo failed: {e:#}"))
     })
 }
 

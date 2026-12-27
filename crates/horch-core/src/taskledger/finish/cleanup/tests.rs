@@ -3,7 +3,7 @@ use chrono::TimeDelta;
 use super::*;
 use crate::taskledger::finish;
 use crate::taskledger::finish::land::tests::{git, World, RUN_BRANCH};
-use crate::taskledger::model::{StepName, StepStatus};
+use crate::taskledger::model::{StepName, StepStatus, WorkKind};
 
 fn stale_world() -> (World, WorktreeRow, PathBuf) {
     let w = World::shaped(|_| {});
@@ -283,4 +283,112 @@ fn the_broker_drops_a_worktree_with_no_landed_work_whose_folder_is_gone() {
     let request = removal_request(&w.tools.git, &row).unwrap();
 
     assert!(matches!(request, Request::WorktreeDrop { .. }));
+}
+
+fn rounds(r: &finish::FinishReport, name: &str) -> i64 {
+    r.steps.iter().find(|s| s.name == name).unwrap().rounds
+}
+
+fn finish_again(w: &mut World) -> finish::FinishReport {
+    finish::finish(&mut w.store, &w.tools, &w.worker).unwrap()
+}
+
+fn move_the_main_checkout_to_another_tree(w: &World) {
+    std::fs::write(w.root.join("other.txt"), "other\n").unwrap();
+    git(&w.root, &["add", "other.txt"]);
+    git(&w.root, &["commit", "--quiet", "-m", "other"]);
+}
+
+fn report_task_with_a_failed_cleanup() -> (World, PathBuf) {
+    let mut w = World::shaped(|t| {
+        t.land_check = Some("true".into());
+        t.work_kind = Some(WorkKind::Report);
+    });
+    w.remove_feature_commit();
+    w.set_steps(&[StepName::Land, StepName::Pr, StepName::Cleanup]);
+    move_the_main_checkout_to_another_tree(&w);
+    let lock = hold_branch_lock(&w, &w.row());
+    let r = w.finish();
+    assert_eq!(r.stopped_at.as_deref(), Some("cleanup"), "{r:?}");
+    assert!(!w.wt.exists());
+    (w, lock)
+}
+
+fn assert_only_cleanup_ran(r: &finish::FinishReport) {
+    assert!(r.complete, "{r:?}");
+    assert_eq!((rounds(r, "land"), rounds(r, "pr")), (1, 1));
+    assert_eq!(rounds(r, "cleanup"), 2);
+}
+
+#[test]
+fn a_2nd_finish_of_a_report_task_runs_only_the_cleanup() {
+    let (mut w, lock) = report_task_with_a_failed_cleanup();
+    let branch = w.row().branch;
+    std::fs::remove_file(lock).unwrap();
+
+    let r = finish_again(&mut w);
+
+    assert_only_cleanup_ran(&r);
+    assert!(!w.tools.git.branch_exists(&w.root, &branch));
+}
+
+#[test]
+fn a_2nd_finish_passes_after_the_watchdog_removed_the_worktree_of_a_report_task() {
+    let (mut w, lock) = report_task_with_a_failed_cleanup();
+    std::fs::remove_file(lock).unwrap();
+    let retried = retry_cleanup(&mut w.store, &w.tools.git).unwrap();
+    assert_eq!(retried[0].1.status, StepStatus::Passed, "{retried:?}");
+
+    assert_only_cleanup_ran(&finish_again(&mut w));
+}
+
+fn landed_task_that_the_watchdog_cleaned() -> (World, String) {
+    let mut w = World::new("true");
+    let before = git(&w.root, &["rev-parse", RUN_BRANCH]);
+    w.set_steps(&[StepName::Land, StepName::Cleanup]);
+    let lock = hold_branch_lock(&w, &w.row());
+    assert_eq!(w.finish().stopped_at.as_deref(), Some("cleanup"));
+    std::fs::remove_file(lock).unwrap();
+    let retried = retry_cleanup(&mut w.store, &w.tools.git).unwrap();
+    assert_eq!(retried[0].1.status, StepStatus::Passed, "{retried:?}");
+    (w, before)
+}
+
+#[test]
+fn a_2nd_finish_does_not_land_again_while_the_run_branch_holds_the_landed_commit() {
+    let (mut w, _) = landed_task_that_the_watchdog_cleaned();
+
+    let r = finish_again(&mut w);
+
+    assert!(r.complete, "{r:?}");
+    assert_eq!(rounds(&r, "land"), 1);
+}
+
+#[test]
+fn a_2nd_finish_lands_again_when_the_run_branch_lost_the_landed_commit() {
+    let (mut w, before) = landed_task_that_the_watchdog_cleaned();
+    git(
+        &w.root,
+        &["update-ref", &format!("refs/heads/{RUN_BRANCH}"), &before],
+    );
+
+    let r = finish_again(&mut w);
+
+    assert_eq!(r.stopped_at.as_deref(), Some("land"), "{r:?}");
+    assert_eq!(rounds(&r, "land"), 2);
+}
+
+#[test]
+fn a_finish_refuses_a_task_that_never_landed_and_whose_worktree_is_gone() {
+    let mut w = World::new("true");
+    w.set_steps(&[StepName::Check, StepName::Land, StepName::Cleanup]);
+    git(&w.root, &["worktree", "lock", w.wt.to_str().unwrap()]);
+    std::fs::remove_dir_all(&w.wt).unwrap();
+    let branch = w.row().branch;
+
+    let r = w.finish();
+
+    assert!(!r.complete, "{r:?}");
+    assert_eq!(r.stopped_at.as_deref(), Some("land"), "{r:?}");
+    assert!(w.tools.git.branch_exists(&w.root, &branch));
 }
