@@ -1,0 +1,16 @@
+{
+  "session_id": "00000000-0000-0000-0000-000000000000",
+  "turn_id": "00000000-0000-0000-0000-000000000000",
+  "transcript_path": "/work/rollout.jsonl",
+  "cwd": "/work/project",
+  "hook_event_name": "PostToolUse",
+  "model": "gpt-6.2-sol",
+  "permission_mode": "default",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Update File: a.rs\n@@\n-fn main() {}\n+fn start() {}\n*** Add File: src/b.rs\n+x\n*** End Patch\n"
+  },
+  "tool_response": "Exit code: 0\nWall time: 0.1 seconds\nOutput:\nSuccess. Updated the following files:\nA src/b.rs\nM a.rs\n",
+  "tool_use_id": "call_1",
+  "tool_target_is_remote": false
+}

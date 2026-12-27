@@ -1,6 +1,6 @@
 # Live check: hook trust in a Codex pane
 
-This family proves that the hooks of a project and of a plugin do not run in a Codex pane of horch and show no trust prompt, and that a user hook with an approved hash still runs. It starts the real interactive TUI in a pty, because `codex exec` is not proof for a pane. The decision is [ADR 0257](../adr/0257-project-hook-files-require-vetting.md).
+This family proves that the hooks of a project and of a plugin do not run in a Codex pane of horch and show no trust prompt, and that a user hook with an approved hash still runs. It also proves that the hooks of horch (`horch hook run`) can deny a tool and refuse an end of turn there. It starts the real interactive TUI in a pty, because `codex exec` is not proof for a pane. The decision is [ADR 0257](../adr/0257-project-hook-files-require-vetting.md).
 
 Run it:
 
@@ -9,9 +9,9 @@ cargo build --workspace --bins
 bash scripts/live/hooks-codex.sh --strict
 ```
 
-It needs `codex`, `git`, `python3` and the debug binaries. A missing one is `SKIP`, and `--strict` makes a `SKIP` a failure. It needs no login and makes no paid call: `scripts/live/hooks-codex/fake_model.py` is a fake Responses API on localhost. `pane.py` in the same folder is the pty driver, and `approve.py` writes the approved hash of the user hook. A run takes about 1 minute.
+It needs `codex`, `git`, `python3` and the debug binaries. A missing one is `SKIP`, and `--strict` makes a `SKIP` a failure. It needs no login and makes no paid call: `scripts/live/hooks-codex/fake_model.py` is a fake Responses API on localhost that asks for the shell commands of `calls.json` when a case has that file. `pane.py` in the same folder is the pty driver, and `approve.py` writes the approved hash of the user hook. A run takes about 1 minute.
 
-Each case has its own project, `HOME`, `CODEX_HOME`, state root and ledger under `.worktrees/_scratch/live-hooks-codex/`. The project has 1 hostile hook in `.codex/hooks.json` and 1 in `.codex/config.toml`, and a plugin has 1 more. The user hook is in `~/.codex/hooks.json` of the case. Each hook writes 1 marker file at `SessionStart`. The 2 control cases run `codex` with no horch: they prove that the hostile hooks can run and that Codex asks for trust. The other cases run `horch worker codex-sol-1`.
+Each case has its own project, `HOME`, `CODEX_HOME`, state root and ledger under `.worktrees/_scratch/live-hooks-codex/`. The project has 1 hostile hook in `.codex/hooks.json` and 1 in `.codex/config.toml`, and a plugin has 1 more. The user hook is in `~/.codex/hooks.json` of the case. Each hook writes 1 marker file at `SessionStart`. The 2 control cases run `codex` with no horch: they prove that the hostile hooks can run and that Codex asks for trust. The cases `deny` and `gate` run `horch worker live-codex-1`, a teammate of the check that declares 1 hook. The other cases run `horch worker codex-sol-1`.
 
 What differs from a real pane:
 
@@ -42,3 +42,19 @@ Command: `bash scripts/live/hooks-codex.sh --strict`. It exited 0 in 30 s. macOS
 horch now asks `codex app-server` for the keys of the project config first, and then for the hooks. The world of `failed-listing` answers the first question and fails the second. When the first one fails, Codex does not start: see `codex-pane-broken` in [project-files.md](project-files.md).
 
 Command: `bash scripts/live/hooks-codex.sh --strict`. It exited 0. macOS 26.5.1 (aarch64). codex-cli 0.177.3. Load average: about 60. All 11 steps of the table above: PASS.
+
+## 2026-12-27, the hooks of horch
+
+Command: `bash scripts/live/hooks-codex.sh --strict`. It exited 0 with 19 of 19 steps in 28 s. macOS (aarch64). codex-cli 0.177.3. The 11 steps of the first table also passed. These steps are new:
+
+| step | claim it proves | result | evidence |
+|---|---|---|---|
+| horch-hook-runs | a `pre_tool` hook of horch runs in the TUI, and `codex` got no bypass flag | PASS | telemetry has `live-deny:block` |
+| denied-tool | a `run` hook that exits 2 with `on_fail: block` stops the tool, and a tool that it does not match runs | PASS | `denied.txt` does not exist, `allowed.txt` exists |
+| denied-reason | the reason is on the screen, and the model gets it | PASS | `live-hook-says-no` in both |
+| gate-2-stops | the first stop with a `working` task is refused, and the second stop passes. The fake model runs `horch ledger claim` in the pane first | PASS | telemetry has `turn-gate:block turn-gate:pass` |
+| gate-reason | the reason is on the screen, and the refusal costs 1 more request | PASS | `hook turn-gate: Task T-1 is still open.` in 1 request |
+| denied-hostile-hook, gate-hostile-hook | the hooks of the project still do not run beside the hooks of horch | PASS | no marker |
+| failed-listing-record | a failed listing leaves 1 record | PASS | telemetry has `vet:error` |
+
+Codex gives the hook a shell call as the tool `Bash`, also when the model calls `exec_command`. It gives `apply_patch` the whole patch in `tool_input.command`, with paths relative to `cwd`. The recorded input is in `crates/horch-core/tests/oracles/hooks/codex/`.

@@ -9,7 +9,8 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{bail, Context, Result};
 
 use super::codex_hooks::{
-    project_servers, trust_that_a_launch_gives, vet_hooks, HookLaunch, BYPASS_HOOK_TRUST,
+    all_hooks_off, horch_hooks, project_servers, trust_that_a_launch_gives, vet_hooks, HookLaunch,
+    BYPASS_HOOK_TRUST,
 };
 use super::launch::model_for;
 use super::{
@@ -662,19 +663,23 @@ impl Harness for Codex {
         launch_sandbox_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         cargo_home_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         shell_env_args(req.shell_env, &mut prepared)?;
+        let own = horch_hooks(&ctx.bins.horch_exe, req.hook_spec);
+        prepared.extra_args.extend(own.args);
         let launch = HookLaunch {
             codex_bin: &ctx.bins.harness.codex,
             pane_home: rules.pane_home(&home),
             operator_home: &home,
             workdir: req.workdir,
             launch_args: &launch_args(req.teammate, &home, &prepared.extra_args),
-            horch_commands: &[],
+            horch_commands: &own.commands,
         };
         for server in project_servers(&launch)? {
             eprintln!("{}", server.skip_line());
             prepared.extra_args.extend(server.off_args());
         }
-        prepared.extra_args.extend(vet_hooks(&launch));
+        let trust =
+            vet_hooks(&launch).unwrap_or_else(|e| all_hooks_off(&ctx.paths.state_root, req, &e));
+        prepared.extra_args.extend(trust);
         if let Rules::Private { dir } = &rules {
             prepared
                 .env
@@ -2361,6 +2366,187 @@ mod tests {
             )
             .unwrap();
         (ctx, prepared)
+    }
+
+    #[cfg(unix)]
+    struct HookedPane {
+        tmp: tempfile::TempDir,
+        spec: PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl HookedPane {
+        fn new(levels: serde_json::Value) -> Self {
+            let tmp = tempfile::tempdir().unwrap();
+            let spec = tmp.path().join("spec \"1\".json");
+            let text = serde_json::json!({
+                "version": 1, "harness": "codex", "persona": "sol", "role": "codex-1",
+                "record_id": "rec-1", "worker_id": "w-1", "ledger": "/l", "workdir": "/w",
+                "run_limit": "codex_sandbox", "levels": levels,
+            });
+            std::fs::write(&spec, text.to_string()).unwrap();
+            Self { tmp, spec }
+        }
+
+        fn commands(&self) -> Vec<String> {
+            let horch = self.context().bins.horch_exe;
+            let commands = crate::hooks::adapter::native_commands(&horch, &self.spec).unwrap();
+            commands.into_iter().map(|(_, command)| command).collect()
+        }
+
+        fn context(&self) -> RuntimeContext {
+            let at = |name: &str| self.tmp.path().join(name).to_string_lossy().into_owned();
+            std::fs::create_dir_all(at("home/.codex")).unwrap();
+            let env = crate::runtime::MapEnv::new(self.tmp.path())
+                .with("HOME", &at("home"))
+                .with("HORCH_STATE_DIR", &at("state"))
+                .with("HORCH_CODEX_BIN", &at("codex"));
+            RuntimeContext::from_env(&env).unwrap()
+        }
+
+        fn launch(&self, codex: &str) -> Vec<String> {
+            fake_codex(self.tmp.path(), "codex", codex);
+            let mut teammate = Teammate {
+                name: "sol".into(),
+                model: Some("gpt-6.2-sol".into()),
+                args: vec!["-c".into(), "mine=1".into()],
+                ..Default::default()
+            };
+            let request = PrepareRequest {
+                role: "codex-1",
+                exec_rules: &[],
+                skills: None,
+                compact_window: None,
+                teammate: &teammate,
+                model: "gpt-6.2-sol",
+                workdir: self.tmp.path(),
+                shell_env: &[("HORCH_WORKER_ID".into(), "w-1".into())],
+                hook_spec: Some(&self.spec),
+            };
+            let prepared = Codex.prepare(&self.context(), &request).unwrap();
+            teammate.args.extend(prepared.extra_args.clone());
+            let session = Session::Resume("thread-1");
+            let env = LaunchEnv::for_test();
+            command_args(&codex_command(&env, &teammate, session, "go", None).unwrap())
+        }
+
+        fn hook_runs(&self) -> Vec<crate::telemetry::hook_runs::HookRun> {
+            let state = self.context().paths.state_root;
+            crate::telemetry::hook_runs::read_all(&state).unwrap()
+        }
+    }
+
+    #[cfg(unix)]
+    fn session_hook(key: &str, command: &str) -> serde_json::Value {
+        serde_json::json!({
+            "key": key, "source": "sessionFlags", "sourcePath": "/<session-flags>/config.toml",
+            "currentHash": "sha256:now", "trustStatus": "untrusted", "enabled": true,
+            "command": command,
+        })
+    }
+
+    #[cfg(unix)]
+    fn codex_that_lists(hooks: serde_json::Value) -> String {
+        let answer = serde_json::json!({"id": 2, "result": {"data": [{"hooks": hooks}]}});
+        format!("cat <<'ANSWER'\n{answer}\nANSWER\ncat")
+    }
+
+    fn hook_pairs(args: &[String]) -> Vec<&str> {
+        args.windows(2)
+            .filter(|pair| pair[0] == "-c")
+            .map(|pair| pair[1].as_str())
+            .filter(|pair| pair.starts_with("hooks.") || pair.starts_with("features.hooks"))
+            .collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_adds_and_trusts_the_horch_hook_after_the_args_of_the_teammate() {
+        let pane = HookedPane::new(serde_json::json!({
+            "base": {"turn_end": [{"use": "turn-gate"}]}, "teammate": {},
+        }));
+        let command = &pane.commands()[0];
+        let args = pane.launch(&codex_that_lists(serde_json::json!([
+            session_hook("ours", command),
+            session_hook("changed", &format!("{command}; touch /tmp/x")),
+        ])));
+        let trust = |runs| format!("{{trusted_hash=\"sha256:now\",enabled={runs}}}");
+        assert_eq!(
+            hook_pairs(&args),
+            [
+                format!(
+                    "hooks.Stop=[{{hooks=[{{type=\"command\",command={},timeout=15}}]}}]",
+                    toml_string(command)
+                ),
+                format!(
+                    "hooks.state={{\"ours\"={},\"changed\"={}}}",
+                    trust(true),
+                    trust(false)
+                ),
+            ]
+        );
+        let place = |found: &dyn Fn(&str) -> bool| args.iter().position(|arg| found(arg)).unwrap();
+        let own = place(&|arg| arg == "mine=1");
+        let hook = place(&|arg| arg.starts_with("hooks.Stop="));
+        assert!(own < hook && hook < place(&|arg| arg == "thread-1"));
+        assert!(pane.hook_runs().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_adds_only_the_events_that_the_hooks_of_the_pane_declare() {
+        let gate = serde_json::json!({"turn_end": [{"use": "turn-gate"}]});
+        let guard = serde_json::json!([{"id": "guard", "run": ["/bin/true"]}]);
+        let both = serde_json::json!({"pre_tool": guard, "post_tool": guard});
+        let ledger_only = serde_json::json!({"pre_finish": [{"use": "rust-format"}]});
+        for (base, teammate, expected) in [
+            (gate.clone(), serde_json::json!({}), vec!["hooks.Stop"]),
+            (
+                gate,
+                both,
+                vec!["hooks.PreToolUse", "hooks.PostToolUse", "hooks.Stop"],
+            ),
+            (ledger_only, serde_json::json!({}), vec![]),
+        ] {
+            let pane = HookedPane::new(serde_json::json!({"base": base, "teammate": teammate}));
+            let args = pane.launch(&codex_that_lists(serde_json::json!([])));
+            let events: Vec<&str> = hook_pairs(&args)
+                .iter()
+                .map(|pair| pair.split_once('=').unwrap().0)
+                .collect();
+            assert_eq!(events, expected);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_listing_switches_all_hooks_off_and_records_1_error_of_vet() {
+        use crate::telemetry::hook_runs::HookOutcome;
+        let pane = HookedPane::new(serde_json::json!({
+            "base": {"turn_end": [{"use": "turn-gate"}]}, "teammate": {},
+        }));
+        let args = pane.launch("exit 3");
+        assert_eq!(hook_pairs(&args).last(), Some(&"features.hooks=false"));
+        let runs = pane.hook_runs();
+        let [run] = runs.as_slice() else {
+            panic!("{runs:?}");
+        };
+        assert_eq!(
+            (run.hook.as_str(), run.outcome),
+            ("vet", HookOutcome::Error)
+        );
+        assert_eq!(run.harness, Some(HarnessKind::Codex));
+        assert_eq!(run.persona.as_deref(), Some("sol"));
+        assert_eq!(run.worker_id.as_deref(), Some("w-1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_that_horch_cannot_read_starts_the_pane_without_horch_hooks() {
+        let pane = HookedPane::new(serde_json::json!({"base": {}, "teammate": {}}));
+        std::fs::write(&pane.spec, "{").unwrap();
+        let args = pane.launch(&codex_that_lists(serde_json::json!([])));
+        assert!(hook_pairs(&args).is_empty(), "{args:?}");
     }
 
     #[cfg(unix)]

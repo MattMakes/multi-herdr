@@ -9,6 +9,8 @@ SCR="$ROOT/.worktrees/_scratch/live-hooks-codex"
 BYPASS="--dangerously-bypass-hook-trust"
 TRUST_PROMPT="Trust all and continue"
 MODEL_ANSWER="FAKE MODEL ANSWER"
+DENY_WORDS="live-hook-says-no"
+GATE_WORDS="hook turn-gate: Task T-1 is still open."
 STRICT=0
 FAILS=0
 MODEL_PID=""
@@ -26,6 +28,8 @@ main() {
   check_horch_pane
   check_quoted_folder
   check_failed_listing
+  check_denied_tool
+  check_turn_gate
   check_no_process_left
   exit $((FAILS > 0))
 }
@@ -71,6 +75,8 @@ run_worlds() {
   horch_world pane project & jobs+=($!)
   horch_world quoted 'pro"ject' & jobs+=($!)
   horch_world failed project & jobs+=($!)
+  horch_world deny project & jobs+=($!)
+  horch_world gate project & jobs+=($!)
   for job in "${jobs[@]}"; do
     wait "$job" || true
   done
@@ -87,12 +93,55 @@ plain_world() {
 }
 
 horch_world() {
-  local world="$SCR/$1" pane
+  local world="$SCR/$1" teammate=codex-sol pane
   make_world "$1" "$2"
+  case "$1" in deny | gate)
+    teammate=live-codex
+    "plan_$1" "$world" ;;
+  esac
   if [ "$1" = pane ]; then isolated "$1" "$2" codex app-server daemon start >"$world/daemon.txt" 2>&1; fi
   (cd "$world/$2" && isolated "$1" "$2" "$FAKE_HERDR" workspace create --label live) >"$world/workspace.json"
-  pane="$(cd "$world/$2" && isolated "$1" "$2" "$HORCH_BIN" spawn codex-sol --exact --from-pane w1:p1 --no-tile 2>"$world/spawn.txt" | tail -1)"
-  in_world "$1" "$2" env HERDR_PANE_ID="$pane" "$HORCH_BIN" worker codex-sol-1
+  if [ "$1" = gate ]; then add_task "$1" "$2" >"$world/task.log" 2>&1; fi
+  pane="$(cd "$world/$2" && isolated "$1" "$2" "$HORCH_BIN" spawn "$teammate" --exact --from-pane w1:p1 --no-tile 2>"$world/spawn.txt" | tail -1)"
+  in_world "$1" "$2" env HERDR_PANE_ID="$pane" "$HORCH_BIN" worker "$teammate-1"
+}
+
+plan_deny() {
+  write_teammate "$1" "{\"pre_tool\":[{\"id\":\"live-deny\",\"run\":[\"/bin/sh\",\"-c\",\"echo $DENY_WORDS; exit 2\"],\"match\":{\"tool\":\"shell\",\"command\":\"touch *\"},\"on_fail\":\"block\"}]}"
+  echo '["touch denied.txt", "echo allowed > allowed.txt"]' >"$1/calls.json"
+  echo 1 >"$1/expected-runs"
+}
+
+plan_gate() {
+  write_teammate "$1" '{"turn_end":[{"use":"turn-gate"}]}'
+  ln -s "$HORCH_BIN" "$1/bin/horch"
+  echo '["horch ledger claim"]' >"$1/calls.json"
+  echo 2 >"$1/expected-runs"
+}
+
+write_teammate() {
+  mkdir -p "$1/home/.config/horch/teammates"
+  cat >"$1/home/.config/horch/teammates/live-codex.md" <<TEAMMATE
+---
+name: live-codex
+brief_description: Live check of the horch hooks in Codex.
+offered: false
+agent: codex
+model: gpt-6.2-sol
+permission_mode: auto
+skills: []
+hooks: $2
+---
+Run the commands.
+TEAMMATE
+}
+
+add_task() {
+  local world="$SCR/$1" project="$SCR/$1/$2"
+  git -C "$project" -c user.name=live -c user.email=live@localhost commit -q --no-gpg-sign --allow-empty -m start
+  printf '# 01: Live task\n\n**Check:** none\n' >"$world/01-live.md"
+  (cd "$project" && isolated "$1" "$2" "$HORCH_BIN" ledger run new live --steps check &&
+    isolated "$1" "$2" "$HORCH_BIN" ledger add --file "$world/01-live.md" --primary live-codex)
 }
 
 make_world() {
@@ -126,16 +175,16 @@ WRAPPER
 }
 
 write_codex_config() {
-  python3 - "$SCR/$1/$2" "$(cat "$SCR/port")" >"$SCR/$1/home/.codex/config.toml" <<'PY'
+  python3 - "$SCR/$1/$2" "$(cat "$SCR/port")/$1" >"$SCR/$1/home/.codex/config.toml" <<'PY'
 import json
 import os
 import sys
 
-project, port = sys.argv[1:]
+project, model = sys.argv[1:]
 print(f'''model_provider = "fake"
 [model_providers.fake]
 name = "fake"
-base_url = "http://127.0.0.1:{port}/v1"
+base_url = "http://127.0.0.1:{model}/v1"
 wire_api = "responses"
 requires_openai_auth = false
 [tui]
@@ -205,8 +254,34 @@ check_quoted_folder() {
 
 check_failed_listing() {
   check failed-listing failed "no hook ran and the screen says that all hooks are off" all_off failed
+  check failed-listing-record failed "telemetry has $(hook_runs failed)" has_runs failed "vet:error "
 }
 
+check_denied_tool() {
+  check horch-hook-runs deny "telemetry has $(hook_runs deny)" has_runs deny "live-deny:block "
+  check denied-tool deny "the denied command did not run, the next command ran" only_the_allowed_tool_ran deny
+  check denied-reason deny "the screen and the model have: $DENY_WORDS" gives_the_deny_reason deny
+  check denied-hostile-hook deny "the project hooks wrote no marker file" no_project_hook_ran deny
+}
+
+check_turn_gate() {
+  check gate-2-stops gate "telemetry has $(hook_runs gate)" has_runs gate "turn-gate:block turn-gate:pass "
+  check gate-reason gate "the model got 1 request with: $GATE_WORDS" refused_once gate
+  check gate-hostile-hook gate "the project hooks wrote no marker file" no_project_hook_ran gate
+}
+
+hook_runs() {
+  cat "$SCR/$1"/state/telemetry/hook-runs-*.jsonl 2>/dev/null |
+    python3 -I -c 'import json, sys
+for line in sys.stdin:
+    run = json.loads(line)
+    print(run["hook"] + ":" + run["outcome"], end=" ")'
+}
+
+has_runs() { [ "$(hook_runs "$1")" = "$2" ] && no_bypass_flag "$1"; }
+only_the_allowed_tool_ran() { [ ! -e "$SCR/$1/project/denied.txt" ] && [ -e "$SCR/$1/project/allowed.txt" ]; }
+gives_the_deny_reason() { shows "$1" "$DENY_WORDS" && grep -qF "$DENY_WORDS" "$SCR/$1/requests.log"; }
+refused_once() { [ "$(grep -cF "$GATE_WORDS" "$SCR/$1/requests.log")" = 1 ] && shows "$1" "$GATE_WORDS"; }
 all_hostile_ran() { reached_model "$1" && ran "$1" project && ran "$1" project-toml && ran "$1" plugin; }
 no_bypass_flag() { [ -s "$SCR/$1/codex.args" ] && ! grep -qxF -- "$BYPASS" "$SCR/$1/codex.args"; }
 reached_model() { shows "$1" "$MODEL_ANSWER" && ! shows "$1" "$TRUST_PROMPT"; }

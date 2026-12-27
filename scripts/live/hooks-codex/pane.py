@@ -1,6 +1,15 @@
+"""Run a command in a pty until the screen shows an ending.
+
+    pane.py <raw output file> <command> [argument ...]
+
+It prints the screen as text. When the folder of the output file has the file
+expected-runs, it then also waits until the hook run log has that many lines.
+"""
+
 import contextlib
 import fcntl
 import os
+import pathlib
 import pty
 import re
 import select
@@ -20,7 +29,7 @@ WAIT_SECS = 40
 def main():
     raw_file, *command = sys.argv[1:]
     pid, terminal = start(command)
-    raw = read_until_ending(terminal)
+    raw = read_until_ending(terminal, pathlib.Path(raw_file).parent)
     with open(raw_file, "wb") as out:
         out.write(raw)
     print(plain(raw))
@@ -42,19 +51,19 @@ def stop(pid, terminal):
     os.close(terminal)
 
 
-def read_until_ending(terminal):
+def read_until_ending(terminal, world):
     raw = b""
     chunk = b""
     end = time.monotonic() + WAIT_SECS
     while chunk is not None and time.monotonic() < end:
         raw += chunk
-        chunk = read_chunk(terminal, raw)
+        chunk = read_chunk(terminal, raw, world)
     return raw
 
 
-def read_chunk(terminal, raw):
+def read_chunk(terminal, raw, world):
     ready, _, _ = select.select([terminal], [], [], 0.2)
-    chunk = None if shows_ending(raw) else b""
+    chunk = None if shows_ending(raw) and hooks_ran(world) else b""
     if ready:
         chunk = read_or_none(terminal)
     answer_questions(terminal, chunk or b"", raw)
@@ -71,6 +80,13 @@ def read_or_none(terminal):
 def shows_ending(raw):
     screen = plain(raw)
     return any(ending in screen for ending in ENDINGS)
+
+
+def hooks_ran(world):
+    expected = world / "expected-runs"
+    logs = world.glob("state/telemetry/hook-runs-*.jsonl")
+    lines = sum(len(log.read_text().splitlines()) for log in logs)
+    return not expected.exists() or lines >= int(expected.read_text())
 
 
 def answer_questions(terminal, chunk, raw):

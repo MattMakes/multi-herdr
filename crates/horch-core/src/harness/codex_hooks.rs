@@ -10,7 +10,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::codex::{codex_config_value, read_config, toml_string};
+use super::{HarnessKind, PrepareRequest};
+use crate::hooks::adapter::native_commands;
+use crate::roster::hooks::HookEvent;
 use crate::runtime::process;
+use crate::telemetry::hook_runs::{self, HookOutcome, HookRun};
 
 pub(crate) const BYPASS_HOOK_TRUST: &str = "--dangerously-bypass-hook-trust";
 
@@ -19,6 +23,7 @@ const CONFIG_LIMIT: Duration = Duration::from_secs(20);
 const STDERR_LIMIT: Duration = Duration::from_secs(1);
 const MAX_ANSWER_BYTES: u64 = 16 * 1024 * 1024;
 const REQUEST_ID: u64 = 2;
+const HOOK_LIMIT_S: u32 = 15;
 
 pub(super) struct HookLaunch<'a> {
     pub codex_bin: &'a Path,
@@ -29,16 +34,67 @@ pub(super) struct HookLaunch<'a> {
     pub horch_commands: &'a [String],
 }
 
-pub(super) fn vet_hooks(launch: &HookLaunch<'_>) -> Vec<String> {
-    let workdir = canonical(launch.workdir);
-    let hooks = match list_hooks(launch, &workdir, LIST_LIMIT) {
-        Ok(hooks) => hooks,
-        Err(e) => {
-            let cause = printable(&format!("{e:#}"));
-            eprintln!("codex: all hooks are off in this pane: {cause}");
-            return vec!["-c".into(), "features.hooks=false".into()];
-        }
+#[derive(Default)]
+pub(super) struct HorchHooks {
+    pub args: Vec<String>,
+    pub commands: Vec<String>,
+}
+
+pub(super) fn horch_hooks(horch: &Path, spec: Option<&Path>) -> HorchHooks {
+    let Some(spec) = spec.filter(|_| cfg!(unix)) else {
+        return HorchHooks::default();
     };
+    let native = native_commands(horch, spec).unwrap_or_else(|e| {
+        eprintln!("codex: NOTE: the native hooks of horch are off in this pane: {e:#}");
+        Vec::new()
+    });
+    let mut hooks = HorchHooks::default();
+    for (event, command) in native {
+        let Some(name) = native_name(event) else {
+            continue;
+        };
+        let quoted = toml_string(&command);
+        hooks.args.extend([
+            "-c".into(),
+            format!("hooks.{name}=[{{hooks=[{{type=\"command\",command={quoted},timeout={HOOK_LIMIT_S}}}]}}]"),
+        ]);
+        hooks.commands.push(command);
+    }
+    hooks
+}
+
+fn native_name(event: HookEvent) -> Option<&'static str> {
+    match event {
+        HookEvent::PreTool => Some("PreToolUse"),
+        HookEvent::PostTool => Some("PostToolUse"),
+        HookEvent::TurnEnd => Some("Stop"),
+        _ => None,
+    }
+}
+
+pub(super) fn all_hooks_off(
+    state_root: &Path,
+    req: &PrepareRequest<'_>,
+    e: &anyhow::Error,
+) -> Vec<String> {
+    let cause = printable(&format!("{e:#}"));
+    eprintln!("codex: all hooks are off in this pane: {cause}");
+    let worker = req.shell_env.iter().rfind(|(k, _)| k == "HORCH_WORKER_ID");
+    let run = HookRun {
+        persona: Some(req.teammate.name.clone()),
+        harness: Some(HarnessKind::Codex),
+        worker_id: worker.map(|(_, id)| id.clone()),
+        ..HookRun::new(HookEvent::TurnEnd, "vet", None, HookOutcome::Error)
+    };
+    if let Err(e) = hook_runs::append(state_root, &run) {
+        eprintln!("horch: the hook run was not recorded: {e:#}");
+    }
+    vec!["-c".into(), "features.hooks=false".into()]
+}
+
+pub(super) fn vet_hooks(launch: &HookLaunch<'_>) -> Result<Vec<String>> {
+    let workdir = canonical(launch.workdir);
+    let hooks = list_hooks(launch, &workdir, LIST_LIMIT)?;
     let operator = OperatorTrust::read(launch);
     let decisions: Vec<Decision> = hooks
         .iter()
@@ -47,7 +103,7 @@ pub(super) fn vet_hooks(launch: &HookLaunch<'_>) -> Vec<String> {
     for line in skip_lines(&decisions, &workdir) {
         eprintln!("{line}");
     }
-    state_args(&decisions)
+    Ok(state_args(&decisions))
 }
 
 const SAFE_PROJECT_KEYS: [&str; 10] = [
