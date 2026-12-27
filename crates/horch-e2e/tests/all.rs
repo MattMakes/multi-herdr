@@ -8,6 +8,8 @@ mod broker_client;
 mod channel;
 #[path = "codex_hook_trust.rs"]
 mod codex_hook_trust;
+#[path = "claude_project_settings.rs"]
+mod claude_project_settings;
 #[path = "ddd_fleet_gate1.rs"]
 mod ddd_fleet_gate1;
 #[path = "doctor_extras_reviewer.rs"]

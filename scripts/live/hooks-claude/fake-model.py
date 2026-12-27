@@ -1,27 +1,31 @@
-"""A fake Anthropic Messages API on localhost that asks for 1 Bash call.
+"""A fake Anthropic Messages API on localhost that asks for tool calls.
 
     fake-model.py <port file> <done file> <command>
 
 It writes its port to the port file, and makes the done file when it has
-answered the result of the Bash call.
+answered the result of its last call. The last call is Bash with the command.
+Files beside the port file:
+
+    calls.json   optional: the [tool, input] pairs to ask for before the Bash
+                 call. "read the named files" asks for 1 Read for each "- <path>"
+                 line of the system prompt
+    results.log  the tool results that arrived
+    saw-login    made when a request carries a login header
 """
 
 import http.server
+import itertools
 import json
 import pathlib
 import sys
 
 PORT_FILE, DONE_FILE = (pathlib.Path(p) for p in sys.argv[1:3])
-COMMAND = sys.argv[3]
-CALL_ID = "toolu_live"
-TOOL_CALL = (
-    {"type": "tool_use", "id": CALL_ID, "name": "Bash", "input": {}},
-    {
-        "type": "input_json_delta",
-        "partial_json": json.dumps({"command": COMMAND, "description": "live check"}),
-    },
-    "tool_use",
+CALLS_FILE, RESULTS_FILE, LOGIN_FILE = (
+    PORT_FILE.with_name(name) for name in ("calls.json", "results.log", "saw-login")
 )
+LAST_CALL = ["Bash", {"command": sys.argv[3], "description": "live check"}]
+FIRST_CALLS = json.loads(CALLS_FILE.read_text()) if CALLS_FILE.exists() else []
+READ_NAMED_FILES = "read the named files"
 TEXT = ({"type": "text", "text": ""}, {"type": "text_delta", "text": "done"}, "end_turn")
 
 
@@ -51,13 +55,43 @@ def events(model, reply):
     }
 
 
-def has_call_result(request):
-    return CALL_ID in json.dumps(request.get("messages", []))
+def named_files(request):
+    system = request.get("system", [])
+    blocks = [{"text": system}] if isinstance(system, str) else system
+    lines = "\n".join(block.get("text", "") for block in blocks).splitlines()
+    return [line[2:] for line in lines if line.startswith("- /")]
+
+
+def planned_calls(request):
+    for call in [*FIRST_CALLS, LAST_CALL]:
+        if call == READ_NAMED_FILES:
+            yield from (["Read", {"file_path": path}] for path in named_files(request))
+        else:
+            yield call
+
+
+def tool_results(request):
+    contents = [message.get("content") for message in request.get("messages", [])]
+    blocks = [block for content in contents if isinstance(content, list) for block in content]
+    return [block for block in blocks if block.get("type") == "tool_result"]
+
+
+def next_call(request):
+    done = len(tool_results(request))
+    return next(itertools.islice(planned_calls(request), done, None), None)
+
+
+def tool_call(number, call):
+    name, arguments = call
+    block = {"type": "tool_use", "id": f"toolu_live_{number}", "name": name, "input": {}}
+    delta = {"type": "input_json_delta", "partial_json": json.dumps(arguments)}
+    return block, delta, "tool_use"
 
 
 def choose_reply(request):
     tools = [tool.get("name") for tool in request.get("tools", [])]
-    return TOOL_CALL if "Bash" in tools and not has_call_result(request) else TEXT
+    call = next_call(request) if "Bash" in tools else None
+    return tool_call(len(tool_results(request)), call) if call else TEXT
 
 
 def as_stream(named):
@@ -75,6 +109,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
+        if self.headers.get("authorization") or self.headers.get("x-api-key"):
+            LOGIN_FILE.touch()
         body = self.rfile.read(int(self.headers.get("content-length", 0)))
         known = self.path.split("?")[0].endswith("/messages")
         self.answer(json.loads(body)) if known else self.send_error(404)
@@ -84,8 +120,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("content-type", "text/event-stream")
         self.end_headers()
         self.wfile.write(as_stream(events(request.get("model"), choose_reply(request))))
-        if has_call_result(request):
-            DONE_FILE.touch()
+        results = tool_results(request)
+        if results:
+            RESULTS_FILE.write_text(json.dumps(results))
+            if next_call(request) is None:
+                DONE_FILE.touch()
 
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)

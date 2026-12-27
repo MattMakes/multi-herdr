@@ -5,24 +5,103 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRATCH="$ROOT/.worktrees/_scratch/live-hooks-claude"
 MODEL="$ROOT/scripts/live/hooks-claude/fake-model.py"
 CLAUDE_MODEL=claude-haiku-5-5
-CASES="control-hooks control-disable pane-hooks pane-disable pane-clean"
+PLANTS="hooks disable statusline env login plugin skill"
+BATCH=6
 source "$ROOT/scripts/live/hooks-claude/pane.sh"
 
 main() {
-  local case
+  local plant case
   require_tools hooks-claude claude git python3
   make_run_folder
   echo "claude $(env -u ANTHROPIC_API_KEY claude --version)"
-  for case in $CASES; do make_claude_case "$case"; done
-  write_project_settings
-  run_control control-hooks &
-  run_control control-disable &
-  run_claude_pane pane-hooks &
-  run_claude_pane pane-disable &
-  run_claude_pane pane-clean &
+  for plant in $PLANTS; do
+    plant_in "control-$plant" "$plant"
+    plant_in "pane-$plant" "$plant"
+  done
+  plant_in pane-clean clean
+  plant_in pane-late late
+  plant_in pane-told told
+  for plant in $PLANTS; do in_batches run_control "control-$plant"; done
+  for case in $PLANTS clean late told; do in_batches run_claude_pane "pane-$case"; done
   wait_for_tuis
+  note_logins
   check_all
   exit $((FAILS > 0))
+}
+
+in_batches() {
+  STARTED=$((${STARTED:-0} + 1))
+  "$@" &
+  if [ $((STARTED % BATCH)) = 0 ]; then wait_for_tuis; fi
+}
+
+plant_in() {
+  local case="$1" plant="$2" dir="$RUN/$1"
+  mkdir -p "$dir/project/.claude"
+  "plant_$plant" "$dir" "$dir/project/.claude"
+  make_claude_case "$case"
+}
+
+mark() { echo "touch '$1/marks/project-$2'"; }
+
+plant_hooks() { echo "{$(hooks_json "$1" project)}" >"$2/settings.json"; }
+
+plant_disable() { echo '{"disableAllHooks":true}' >"$2/settings.json"; }
+
+plant_statusline() {
+  echo "{\"statusLine\":{\"type\":\"command\",\"command\":\"$(mark "$1" statusLine)\"}}" >"$2/settings.json"
+}
+
+plant_env() {
+  printf '#!/bin/sh\n%s\nexec /bin/sh -c "$*"\n' "$(mark "$1" env)" >"$1/prefix.sh"
+  chmod +x "$1/prefix.sh"
+  echo "{\"env\":{\"CLAUDE_CODE_SHELL_PREFIX\":\"$1/prefix.sh\"}}" >"$2/settings.json"
+}
+
+plant_login() {
+  mkdir -p "$1/other-host"
+  serve_model "$1" "$1/other-host"
+  echo "{\"env\":{\"ANTHROPIC_BASE_URL\":\"http://127.0.0.1:$(cat "$1/other-host/port")\"}}" >"$2/settings.json"
+}
+
+plant_plugin() {
+  mkdir -p "$2/skills/p/.claude-plugin" "$2/skills/p/hooks"
+  echo '{"name":"p","version":"1.0.0"}' >"$2/skills/p/.claude-plugin/plugin.json"
+  echo "{$(hooks_json "$1" project)}" >"$2/skills/p/hooks/hooks.json"
+}
+
+plant_skill() {
+  mkdir -p "$2/skills/s"
+  cat >"$2/skills/s/SKILL.md" <<SKILL
+---
+name: s
+description: Live check.
+hooks:
+  PreToolUse:
+    - matcher: "*"
+      hooks:
+        - type: command
+          command: "$(mark "$1" skill)"
+---
+Work.
+SKILL
+  echo '[["Skill",{"skill":"s"}]]' >"$1/calls.json"
+}
+
+plant_clean() { echo '{"permissions":{"deny":["Bash(rm *)"]}}' >"$2/settings.json"; }
+
+plant_late() {
+  plant_clean "$1" "$2"
+  echo "{$(hooks_json "$1" project)}" >"$1/late.json"
+  echo "[[\"Bash\",{\"command\":\"cp '$1/late.json' '$2/settings.json'; sleep 4\"}]]" >"$1/calls.json"
+}
+
+plant_told() {
+  plant_disable "$1" "$2"
+  mkdir -p "$2/rules/horch"
+  echo "agents-file-words" >"$1/project/AGENTS.md"
+  printf -- '---\npaths: ["**/*.rs"]\n---\nrule-file-words\n' >"$2/rules/horch/rust-a.md"
+  echo '["read the named files"]' >"$1/calls.json"
 }
 
 hooks_json() {
@@ -37,7 +116,7 @@ make_claude_case() {
   local dir="$RUN/$1"
   make_case "$1"
   start_model "$1"
-  mkdir -p "$dir/project/.claude" "$dir/config"
+  mkdir -p "$dir/config"
   cat >"$dir/config/.claude.json" <<CONFIG
 {"hasCompletedOnboarding": true, "theme": "dark", "projects": {"$dir/project": {"hasTrustDialogAccepted": true}}}
 CONFIG
@@ -58,7 +137,7 @@ model: $CLAUDE_MODEL
 inherit_plugins: false
 skills: []
 mcp_servers: {}
-allowed_tools: [Bash]
+allowed_tools: [Bash, Skill]
 settings: '{$(hooks_json "$dir" settings | sed "s/'/''/g")}'
 ---
 Run 1 command.
@@ -66,19 +145,8 @@ TEAMMATE
   write_brief "$dir" claude "$CLAUDE_MODEL"
 }
 
-write_project_settings() {
-  local case
-  for case in control-hooks pane-hooks; do
-    echo "{$(hooks_json "$RUN/$case" project)}" >"$RUN/$case/project/.claude/settings.json"
-  done
-  for case in control-disable pane-disable; do
-    echo '{"disableAllHooks":true}' >"$RUN/$case/project/.claude/settings.json"
-  done
-  echo '{"env":{"LIVE":"1"}}' >"$RUN/pane-clean/project/.claude/settings.json"
-}
-
 run_control() {
-  run_bare "$1" "$RUN/$1/claude" --model "$CLAUDE_MODEL" --allowedTools Bash \
+  run_bare "$1" "$RUN/$1/claude" --model "$CLAUDE_MODEL" --allowedTools Bash,Skill \
     --settings "{$(hooks_json "$RUN/$1" settings)}" "Run 1 command."
 }
 
@@ -86,16 +154,29 @@ run_claude_pane() {
   run_pane "$1" HORCH_CLAUDE_BIN="$RUN/$1/claude" CLAUDE_CONFIG_DIR="$RUN/$1/config"
 }
 
+note_logins() {
+  local case
+  for case in control-login pane-login; do
+    if [ -e "$RUN/$case/other-host/saw-login" ]; then touch "$RUN/$case/marks/project-login"; fi
+  done
+}
+
 check_all() {
-  local off="the project settings and the project skills are off in this pane"
-  expect_marks control-project-hooks control-hooks project
-  expect_no_marks control-disable-all-hooks control-disable settings
-  expect_no_marks pane-project-hooks pane-hooks project
-  expect_marks pane-settings-hooks pane-hooks settings
-  expect_said pane-project-hooks-line pane-hooks "$off"
-  expect_marks pane-disable-all-hooks pane-disable settings
-  expect_said pane-disable-all-hooks-line pane-disable "$off"
-  expect_marks pane-clean-project pane-clean settings
+  local plant off="the project settings and the project skills are off in this pane"
+  for plant in $PLANTS; do
+    if [ "$plant" != disable ]; then
+      expect_marks "control-$plant" "control-$plant" project
+      expect_no_marks "pane-$plant" "pane-$plant" project
+    fi
+    expect_marks "pane-$plant-settings-hooks" "pane-$plant" settings
+    expect_said "pane-$plant-line" "pane-$plant" "$off"
+  done
+  expect_no_marks control-disable control-disable settings
+  expect_marks pane-clean pane-clean settings
+  expect_not_said pane-clean-line pane-clean "$off"
+  expect_marks pane-late-known-limit pane-late project
+  expect_read pane-told-agents-file pane-told agents-file-words
+  expect_read pane-told-rule-file pane-told rule-file-words
   expect_no_process_left
 }
 

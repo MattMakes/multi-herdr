@@ -54,11 +54,13 @@ make_case() {
   git -C "$dir/project" init -q -b main
 }
 
-start_model() {
-  local dir="$RUN/$1" tries=0
-  python3 -I "$MODEL" "$dir/port" "$dir/done" "echo x > '$dir/project/ran.txt'" >"$dir/model.log" 2>&1 &
+start_model() { serve_model "$RUN/$1" "$RUN/$1"; }
+
+serve_model() {
+  local dir="$1" place="$2" tries=0
+  python3 -I "$MODEL" "$place/port" "$dir/done" "echo x > '$dir/project/ran.txt'" >"$place/model.log" 2>&1 &
   MODEL_PIDS="$MODEL_PIDS $!"
-  while [ ! -s "$dir/port" ] && [ "$tries" -lt 50 ]; do
+  while [ ! -s "$place/port" ] && [ "$tries" -lt 50 ]; do
     tries=$((tries + 1))
     sleep 0.1
   done
@@ -72,7 +74,8 @@ sealed() {
     HORCH_STATE_DIR="$dir/state" HORCH_LEDGER_DB="$dir/ledger.sqlite3" HORCH_PROJECT_DIR="$dir/project" \
     HORCH_TEAMMATES_DIR="$dir/teammates" HORCH_HERDR_BIN="$FAKE_HERDR" HORCH_BACKEND=herdr \
     HORCH_FAKE_LOG="$dir/fake.log" HORCH_NO_UPDATE=1 HORCH_NO_WAKE=1 HORCH_NO_WATCHDOG=1 \
-    HORCH_TELEMETRY_PORT=0 HERDR_PANE_ID=w1:p1 HORCH_WORKSPACE_ID=w1 "$@")
+    HORCH_TELEMETRY_PORT=0 HERDR_PANE_ID=w1:p1 HORCH_WORKSPACE_ID=w1 \
+    HORCH_ANTIGRAVITY_BIN="$dir/no-agy" "$@")
 }
 
 write_brief() {
@@ -147,6 +150,26 @@ expect_said() {
     pass "$step" "1 line with: $text"
   else
     fail "$step" "$count lines with: $text; screen: $(last_lines "$case")"
+  fi
+}
+
+expect_not_said() {
+  local step="$1" case="$2" text="$3"
+  if ! tool_ran "$case"; then
+    fail "$step" "the TUI made no tool call: $(last_lines "$case")"
+  elif grep -qF "$text" "$RUN/$case/screen"; then
+    fail "$step" "a line with: $text"
+  else
+    pass "$step" "0 lines with: $text"
+  fi
+}
+
+expect_read() {
+  local step="$1" case="$2" words="$3"
+  if grep -qF "$words" "$RUN/$case/results.log" 2>/dev/null; then
+    pass "$step" "a tool result has the text: $words"
+  else
+    fail "$step" "no tool result has the text: $words; screen: $(last_lines "$case")"
   fi
 }
 
