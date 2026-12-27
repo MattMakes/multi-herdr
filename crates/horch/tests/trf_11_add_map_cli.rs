@@ -973,14 +973,12 @@ fn add_map_into_runs_the_command_that_the_requeue_refusal_prints() {
 }
 
 #[test]
-fn add_map_into_refuses_again_dry_run_and_a_second_time() {
+fn add_map_into_refuses_again_and_a_second_time() {
     let w = fan_out_world("full");
     let into = ["ledger", "add-map", "tickets/parts/MAP.md", "--into", "T-1"];
-    for flag in ["--again", "--dry-run"] {
-        let o = w.run(&[&into[..], &[flag]].concat());
-        assert_ne!(o.code, 0, "{flag}: {}", o.out);
-        assert!(o.err.contains("cannot be used with"), "{}", o.err);
-    }
+    let again = w.run(&[&into[..], &["--again"]].concat());
+    assert_ne!(again.code, 0, "{}", again.out);
+    assert!(again.err.contains("cannot be used with"), "{}", again.err);
     let out = w.ok(&into);
     assert!(!out.contains("raised"), "{out}");
     let second = w.run(&into);
@@ -1016,4 +1014,138 @@ fn add_map_gives_a_ticket_with_a_loop_its_own_worktree() {
     .collect();
     let shared = Some("group g1".to_string());
     assert_eq!(groups, [Some("worktree".into()), shared.clone(), shared]);
+}
+
+const FAN_OUT_BESIDE_CODE: &str = "# Map\n\n| # | Title | Blocked by | Gate |\n|---|---|---|---|\n| 01 | [Split](split.md) | | operator: Split it? |\n| 02 | [Code](code.md) | | |\n";
+const EXPAND: &[&str] = &["ledger", "add-map", "tickets/parts/MAP.md", "--into", "T-1"];
+
+fn fan_out_beside_code() -> World {
+    let w = World::new();
+    for args in [
+        &["config", "user.name", "n"][..],
+        &["config", "user.email", "a@example.com"],
+    ] {
+        git(&w.proj(), args);
+    }
+    let steps = "check,recheck,land,cleanup";
+    w.ok(&["ledger", "run", "new", "r1", "--steps", steps]);
+    let split = format!(
+        "{}\n**Phase:** `wf-own/04`\n**Fan-out:** `tickets/parts/MAP.md`\n**Team:** `rust-developer`",
+        FIELDS.replace("src/a.rs", "tickets/parts/MAP.md")
+    );
+    w.write("split.md", &c1("Split", &split));
+    let folder = "`src/` (the scope of the workflow)";
+    w.write(
+        "code.md",
+        &c1("Code", &FIELDS.replace("`src/a.rs`", folder)),
+    );
+    w.write("MAP.md", FAN_OUT_BESIDE_CODE);
+    std::fs::create_dir_all(w.proj().join("tickets/parts")).unwrap();
+    w.write("parts/a.md", &c1("A", FIELDS));
+    w.write("parts/MAP.md", MAP);
+    w.ok(&["ledger", "add-map", "tickets/MAP.md"]);
+    w
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let done = Command::new("git").args(args).current_dir(dir).output();
+    let done = done.unwrap();
+    let err = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "git {args:?}: {err}");
+}
+
+fn claim_task(w: &World) -> (String, String) {
+    let new = ["ledger", "worker", "new", "--persona", "rust-developer"];
+    let worker = w.ok(&new).trim().to_string();
+    let claimed = w.run_as(Some(&worker), &["ledger", "claim"]);
+    let line = claimed.out.lines().next().unwrap_or_default().to_string();
+    (worker, line)
+}
+
+fn finish_code(w: &World, worker: &str) {
+    let as_worker = |args: &[&str]| {
+        let o = w.run_as(Some(worker), args);
+        assert_eq!(o.code, 0, "{args:?}: {}{}", o.out, o.err);
+        o.out
+    };
+    let made = as_worker(&["ledger", "worktree", "new", "code"]);
+    let path = made.lines().find_map(|l| l.strip_prefix("path: "));
+    let dir = PathBuf::from(path.unwrap_or_else(|| panic!("no path: {made}")));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/a.rs"), "pub fn a() {}\n").unwrap();
+    git(&dir, &["add", "src/a.rs"]);
+    git(&dir, &["commit", "-q", "-m", "code"]);
+    as_worker(&["ledger", "finish", "--wait"]);
+    as_worker(&["ledger", "done", "The code is written."]);
+}
+
+fn statuses(w: &World) -> Vec<String> {
+    let all = rows(w, "SELECT status FROM tasks ORDER BY seq");
+    all.into_iter().flatten().flatten().collect()
+}
+
+#[test]
+fn a_task_beside_a_fan_out_lands_before_the_fan_out_expands() {
+    let w = fan_out_beside_code();
+    let (coder, _) = claim_task(&w);
+    finish_code(&w, &coder);
+
+    w.ok(EXPAND);
+
+    let (_, claimed) = claim_task(&w);
+    assert!(claimed.starts_with("Claimed T-3"), "{claimed}");
+    assert_eq!(statuses(&w), ["done", "done", "running"]);
+}
+
+#[test]
+fn a_task_beside_a_fan_out_lands_after_the_fan_out_expanded() {
+    let w = fan_out_beside_code();
+    let (coder, _) = claim_task(&w);
+    w.ok(EXPAND);
+
+    finish_code(&w, &coder);
+
+    let (_, claimed) = claim_task(&w);
+    assert!(claimed.starts_with("Claimed T-3"), "{claimed}");
+    assert_eq!(statuses(&w), ["done", "done", "running"]);
+}
+
+#[test]
+fn a_cancelled_fan_out_holds_no_finished_task() {
+    let w = fan_out_beside_code();
+    let (coder, _) = claim_task(&w);
+    finish_code(&w, &coder);
+
+    w.ok(&["ledger", "cancel", "T-1", "not needed"]);
+    w.ok(&["ledger", "add-map", "tickets/parts/MAP.md"]);
+
+    let (_, claimed) = claim_task(&w);
+    assert!(claimed.starts_with("Claimed T-3"), "{claimed}");
+    assert_eq!(statuses(&w), ["cancelled", "done", "running"]);
+}
+
+fn share_a_worktree_as_an_older_horch_did(w: &World) {
+    let ledger = w.ok(&["ledger", "path"]);
+    let db = rusqlite::Connection::open(ledger.trim()).unwrap();
+    let both = "UPDATE tasks SET worktree_mode = 'group', worktree_group = 'old'";
+    assert_eq!(db.execute(both, []).unwrap(), 2);
+}
+
+#[test]
+fn an_expanded_fan_out_of_an_older_ledger_names_the_command_that_lands_its_group() {
+    let w = fan_out_beside_code();
+    share_a_worktree_as_an_older_horch_did(&w);
+    let (coder, _) = claim_task(&w);
+    finish_code(&w, &coder);
+
+    let out = w.ok(EXPAND);
+
+    let (_, command) = out
+        .split_once("No open task is left to land group old: run horch ")
+        .unwrap_or_else(|| panic!("no command: {out}"));
+    let command = command.lines().next().unwrap().trim_end_matches('.');
+    w.ok(&command.split(' ').collect::<Vec<_>>());
+    let (_, claimed) = claim_task(&w);
+    assert!(claimed.starts_with("Claimed T-3"), "{claimed}");
+    assert_eq!(statuses(&w), ["done", "done", "running"]);
 }

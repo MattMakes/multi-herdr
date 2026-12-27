@@ -290,6 +290,11 @@ fn is_report(item: &MapItem) -> bool {
     item.task.work_kind == Some(WorkKind::Report)
 }
 
+fn is_fan_out(item: &MapItem) -> bool {
+    let text = item.task.ticket_snapshot.as_deref().unwrap_or_default();
+    ticket_facts(text).fan_out.is_some()
+}
+
 fn blocker_edges(items: &[MapItem]) -> Vec<(usize, usize)> {
     let index: BTreeMap<&str, usize> = items
         .iter()
@@ -354,6 +359,7 @@ fn grouping_tasks(graph: &TaskGraph) -> Vec<GroupingTask> {
             own: item.task.own.clone(),
             parallel: item.task.parallel,
             is_report: is_report(item),
+            is_fan_out: is_fan_out(item),
             check: item.task.land_check.clone(),
             breaks_down: item.task.breaks_down.clone(),
             worktree_override: item.worktree_override.clone(),
@@ -558,6 +564,8 @@ fn tasks_without_worktree(items: &[MapItem]) -> Vec<TaskWithoutWorktree> {
         .filter_map(|item| {
             let reason = if is_report(item) {
                 "Kind: report"
+            } else if is_fan_out(item) {
+                "Fan-out"
             } else if uses_shared_checkout(item) {
                 "Worktree: shared"
             } else {

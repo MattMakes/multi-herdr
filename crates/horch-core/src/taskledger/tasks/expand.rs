@@ -2,6 +2,7 @@ use anyhow::{bail, Result};
 use rusqlite::{params, Connection};
 
 use super::{add_many, blockers, gate, get, refuse_queued, NewTask, Task};
+use crate::taskledger::finish::group::waits_for_no_task;
 use crate::taskledger::map::{self, TicketFacts, TICKET_VERSION};
 use crate::taskledger::model::{Actor, EventKind, ReviewMode, TaskStatus};
 use crate::taskledger::runs::Run;
@@ -204,12 +205,21 @@ fn end_placeholder(conn: &Connection, placeholder: &Task, tasks: &[Task]) -> Res
     };
     conn.execute(
         &format!(
-            "UPDATE tasks SET status = {done}, summary = ?2, held_reason = NULL, updated_at = ?3,
-                finished_at = ?3
+            "UPDATE tasks SET status = {done}, held_reason = NULL, updated_at = ?2, finished_at = ?2
              WHERE task_id = ?1",
             done = word(TaskStatus::Done)
         ),
-        params![placeholder.task_id, summary, util::now()],
+        params![placeholder.task_id, util::now()],
+    )?;
+    let summary = match group_left_to_land(conn, placeholder)? {
+        Some(group) => format!(
+            "{summary}. No open task is left to land group {group}: run horch ledger group land {group}"
+        ),
+        None => summary,
+    };
+    conn.execute(
+        "UPDATE tasks SET summary = ?2 WHERE task_id = ?1",
+        params![placeholder.task_id, summary],
     )?;
     util::event(
         conn,
@@ -223,6 +233,13 @@ fn end_placeholder(conn: &Connection, placeholder: &Task, tasks: &[Task]) -> Res
         &format!("{} is done: {summary}.", placeholder.short()),
     )?;
     get(conn, &placeholder.task_id)
+}
+
+fn group_left_to_land<'a>(conn: &Connection, ended: &'a Task) -> Result<Option<&'a str>> {
+    let Some(group) = ended.worktree_group.as_deref() else {
+        return Ok(None);
+    };
+    Ok(waits_for_no_task(conn, &ended.run_id, group)?.then_some(group))
 }
 
 pub(super) fn refuse_requeue(task: &Task) -> Result<()> {

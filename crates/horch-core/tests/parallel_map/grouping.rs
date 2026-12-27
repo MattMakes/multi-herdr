@@ -20,6 +20,7 @@ fn task(key: &str, wave: usize, blockers: &[&str], own: &[&str]) -> GroupingTask
         own: strings(own),
         parallel: true,
         is_report: false,
+        is_fan_out: false,
         check: Some("cargo test -p horch-core --test all parallel_map::".into()),
         breaks_down: Vec::new(),
         worktree_override: None,
@@ -249,6 +250,25 @@ fn a_report_uses_no_worktree() {
 
     assert_eq!(isolated(&result), [("01", "report / no tracked Own files")]);
     assert_eq!(result.summary, WorktreeSummary::default());
+}
+
+#[test]
+fn a_fan_out_uses_no_worktree_and_joins_no_group() {
+    let fan_out = GroupingTask {
+        is_fan_out: true,
+        ..task("01", 1, &[], &["tickets/parts/MAP.md"])
+    };
+    let sibling = task("02", 1, &[], &["src/a.rs"]);
+
+    let computed = propose(&[fan_out.clone(), sibling.clone()]);
+    let explicit = propose(&[in_group("pair", fan_out), in_group("pair", sibling)]);
+
+    assert_eq!(members(&computed), []);
+    assert_eq!(computed.summary.worktrees_total, 1);
+    assert_eq!(
+        explicit.errors[0].problem,
+        "Worktree group `pair`: 01 cannot share a worktree: Fan-out: other tickets replace it"
+    );
 }
 
 #[test]

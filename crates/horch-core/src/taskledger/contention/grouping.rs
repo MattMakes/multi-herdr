@@ -30,6 +30,7 @@ pub struct GroupingTask {
     pub own: Vec<String>,
     pub parallel: bool,
     pub is_report: bool,
+    pub is_fan_out: bool,
     pub check: Option<String>,
     pub breaks_down: Vec<String>,
     pub worktree_override: Option<WorktreeOverride>,
@@ -202,6 +203,8 @@ fn never_shares(task: &GroupingTask) -> Option<String> {
     if !task.breaks_down.is_empty() {
         let paths = ticked(&task.breaks_down);
         Some(format!("Breaks down {paths} — runs alone first"))
+    } else if task.is_fan_out {
+        Some("Fan-out: other tickets replace it".into())
     } else if task.is_report || task.own.is_empty() {
         Some("report / no tracked Own files".into())
     } else if !task.parallel {
@@ -454,7 +457,9 @@ fn written_group_reason(
 fn summarize(tasks: &[GroupingTask], placement: &Placement) -> WorktreeSummary {
     let isolated_tasks_count = tasks
         .iter()
-        .filter(|task| !task.is_report && placement.isolated.contains_key(&task.key))
+        .filter(|task| {
+            !task.is_report && !task.is_fan_out && placement.isolated.contains_key(&task.key)
+        })
         .count();
     let grouped_tasks_count = placement.groups.iter().map(|g| g.member_keys.len()).sum();
     let worktree_groups_count = placement.groups.len();

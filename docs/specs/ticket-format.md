@@ -81,8 +81,8 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
   ([ADR 0240](../adr/0240-disjoint-tasks-share-a-worktree-with-isolated-index-commits-and-group-close.md)).
   - `<group-name>` shares 1 worktree with the other tickets of that name. The name has 1 to 40
     characters from `a-z`, `0-9` and `-`, and does not start with `-`. `add-map` refuses the group
-    when a member has `Breaks down`, `Parallel: no`, `Kind: report` or no `Own`, when the `Own` paths
-    of 2 members overlap, or when the members differ in wave or blockers.
+    when a member has `Breaks down`, `Parallel: no`, `Kind: report`, `Fan-out` or no `Own`, when the
+    `Own` paths of 2 members overlap, or when the members differ in wave or blockers.
   - `isolated` gives the ticket its own worktree.
   - `shared` uses the main checkout, 1 task at a time, for large assets.
   - Without the line, `add-map` groups the tickets that can share a worktree (section 3.2).
@@ -296,7 +296,7 @@ land once. These 8 conditions keep a ticket out of a group:
    `cargo test --workspace` or `HORCH_BLESS=1`.
 4. It has `Parallel: no`.
 5. Its `Own` overlaps the `Own` of a member.
-6. It has `Kind: report` or no `Own`.
+6. It has `Kind: report`, `Fan-out` or no `Own`.
 7. It causes a large rebuild that stalls its siblings: `Cargo.toml`, `Cargo.lock`, `build.rs`, a
    macro crate or core shared types.
 8. It is short and unblocks an urgent ticket outside the group, which would wait for the group to
