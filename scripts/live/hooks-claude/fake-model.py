@@ -99,7 +99,10 @@ def choose_reply(request):
     return tool_call(len(tool_results(request)), call) if call else TEXT
 
 
-def note_results(request, results):
+def note_results(request):
+    results = tool_results(request)
+    if not results:
+        return
     RESULTS_FILE.write_text(json.dumps(results))
     if next_call(request) is None:
         DONE_FILE.touch()
@@ -131,9 +134,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("content-type", "text/event-stream")
         self.end_headers()
         self.wfile.write(as_stream(events(request.get("model"), choose_reply(request))))
-        results = tool_results(request)
-        if results:
-            note_results(request, results)
+        note_results(request)
 
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
