@@ -22,6 +22,8 @@ mod context_readers;
 mod context_roster;
 #[path = "ddd_fleet.rs"]
 mod ddd_fleet;
+#[path = "event_storm.rs"]
+mod event_storm;
 #[path = "execution_plan.rs"]
 mod execution_plan;
 #[path = "execution_store.rs"]
