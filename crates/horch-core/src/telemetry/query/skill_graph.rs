@@ -26,6 +26,7 @@ use crate::taskledger::Store;
 use crate::telemetry::cursor::SkillLoadTail;
 use crate::telemetry::invocations::{Invocation, InvocationOutcome};
 use crate::telemetry::skill_loads::SkillLoadRecord;
+use crate::telemetry::transcripts::ClaudeTranscripts;
 use crate::usage::{self, Locations};
 
 pub const LOW_USAGE_SESSIONS: u64 = 3;
@@ -101,6 +102,14 @@ struct CachedSession {
 }
 
 impl CachedSession {
+    fn missing(r: &Record) -> CachedSession {
+        CachedSession {
+            updated_at: r.updated_at.clone(),
+            file: None,
+            loads: Vec::new(),
+        }
+    }
+
     fn read(loc: &Locations, r: &Record) -> CachedSession {
         let found = usage::read_session_events(loc, &r.agent, r.session_id.as_deref());
         let (file, loads) = match found {
@@ -130,22 +139,37 @@ impl CachedSession {
 #[derive(Debug, Default)]
 pub struct TranscriptLoads {
     sessions: HashMap<String, CachedSession>,
+    claude: ClaudeTranscripts,
 }
 
 impl TranscriptLoads {
     pub fn refresh(&mut self, loc: &Locations, records: &[Record]) -> Vec<MeasuredLoad> {
         let ids: HashSet<&str> = records.iter().map(|r| r.record_id.as_str()).collect();
         self.sessions.retain(|id, _| ids.contains(id.as_str()));
+        let mut indexed = false;
         for r in records {
             let current = (self.sessions.get(&r.record_id)).is_some_and(|c| c.is_current(r));
-            if !current {
-                self.sessions
-                    .insert(r.record_id.clone(), CachedSession::read(loc, r));
+            if current {
+                continue;
             }
+            if !std::mem::replace(&mut indexed, true) {
+                self.claude.refresh(&loc.claude_projects);
+            }
+            let session = if self.has_no_transcript(r) {
+                CachedSession::missing(r)
+            } else {
+                CachedSession::read(loc, r)
+            };
+            self.sessions.insert(r.record_id.clone(), session);
         }
         (self.sessions.values())
             .flat_map(|c| c.loads.iter().cloned())
             .collect()
+    }
+
+    fn has_no_transcript(&self, r: &Record) -> bool {
+        let session = r.session_id.as_deref().unwrap_or_default();
+        r.agent == "claude" && self.claude.find(session).is_none()
     }
 }
 

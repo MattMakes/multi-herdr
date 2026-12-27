@@ -267,12 +267,15 @@ pub struct Running {
 
 struct JoinedLoads {
     records: Arc<Vec<Record>>,
-    loads: Vec<MeasuredLoad>,
+    transcripts_read: u64,
+    cli: Vec<MeasuredLoad>,
 }
 
 impl JoinedLoads {
-    fn is_of(&self, records: &Arc<Vec<Record>>, loads: &[MeasuredLoad]) -> bool {
-        Arc::ptr_eq(&self.records, records) && self.loads == loads
+    fn is_same(&self, other: &JoinedLoads) -> bool {
+        Arc::ptr_eq(&self.records, &other.records)
+            && self.transcripts_read == other.transcripts_read
+            && self.cli == other.cli
     }
 }
 
@@ -360,14 +363,19 @@ impl Running {
             let shared = self.live.shared.read();
             Arc::clone(&shared.unwrap_or_else(PoisonError::into_inner).records)
         };
-        let mut loads = self.collector.skill_loads();
-        loads.extend(self.transcripts.refresh(&self.collector.loc, &records));
-        if (self.joined.as_ref()).is_some_and(|joined| joined.is_of(&records, &loads)) {
+        let next = JoinedLoads {
+            records,
+            transcripts_read: self.collector.transcripts_read,
+            cli: self.collector.skill_loads(),
+        };
+        if (self.joined.as_ref()).is_some_and(|joined| joined.is_same(&next)) {
             return None;
         }
+        let transcript = (self.transcripts).refresh(&self.collector.loc, &next.records);
+        let loads = next.cli.iter().cloned().chain(transcript);
         let sources = [LoadSource::SkillsRead, LoadSource::Transcript];
-        let telemetry = SkillTelemetry::new(&records, loads.iter().cloned(), &sources);
-        self.joined = Some(JoinedLoads { records, loads });
+        let telemetry = SkillTelemetry::new(&next.records, loads, &sources);
+        self.joined = Some(next);
         Some(telemetry)
     }
 }
@@ -526,14 +534,11 @@ mod tests {
         assert_eq!(usage.telemetry.loads.len(), 2);
     }
 
-    #[test]
-    fn a_tick_reads_the_recorded_searches_and_keeps_them_when_the_ledger_breaks() {
+    fn record_search(db: &std::path::Path) {
         use horch_core::taskledger::model::{SearchKind, SearchSource};
         use horch_core::taskledger::searches::{self, Caller, NewSearch};
         use horch_core::taskledger::Store;
 
-        let tmp = tempfile::tempdir().unwrap();
-        let db = tmp.path().join("ledger.sqlite3");
         let search = NewSearch {
             caller: &Caller::default(),
             kind: SearchKind::Skill,
@@ -542,7 +547,45 @@ mod tests {
             hits: &[],
             at: "2026-12-01T10:00:00Z",
         };
-        searches::record_search(&mut Store::open(&db).unwrap(), &search).unwrap();
+        searches::record_search(&mut Store::open(db).unwrap(), &search).unwrap();
+    }
+
+    fn usage_after_a_tick(running: &mut Running) -> Arc<SkillUsage> {
+        running.tick(clock::now()).unwrap();
+        running.live().wake.skill_graph.usage()
+    }
+
+    #[test]
+    fn an_idle_tick_keeps_the_skill_usage_and_each_new_input_changes_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, home) = (tmp.path().join("state"), tmp.path().join("home"));
+        let db = tmp.path().join("ledger.sqlite3");
+        seed_worker(&state, &home);
+        record_search(&db);
+        let mut running = running_over(&state, &home);
+        running.ledger_db = Some(db.clone());
+        let first = usage_after_a_tick(&mut running);
+        assert!(Arc::ptr_eq(&first, &usage_after_a_tick(&mut running)));
+
+        record_search(&db);
+        let searched = usage_after_a_tick(&mut running);
+        assert_eq!((first.searches.len(), searched.searches.len()), (1, 2));
+        assert_eq!(searched.telemetry.loads.len(), 2);
+
+        let folder = home.join(".claude/projects/-alpha");
+        let entry = std::fs::read_dir(folder).unwrap().next().unwrap().unwrap();
+        let text = std::fs::read_to_string(entry.path()).unwrap();
+        let second = text.replace("m1", "m2").replace("horch:check", "horch:tdd");
+        std::fs::write(entry.path(), text + &second).unwrap();
+        let loaded = usage_after_a_tick(&mut running);
+        assert_eq!(loaded.telemetry.loads.len(), 3);
+        assert!(Arc::ptr_eq(&loaded, &usage_after_a_tick(&mut running)));
+    }
+
+    #[test]
+    fn a_tick_reads_the_recorded_searches_and_keeps_them_when_the_ledger_breaks() {
+        let tmp = tempfile::tempdir().unwrap();
+        record_search(&tmp.path().join("ledger.sqlite3"));
         let mut running = running_over(&tmp.path().join("state"), &tmp.path().join("home"));
         std::fs::write(tmp.path().join("broken.sqlite3"), "not sqlite ".repeat(9)).unwrap();
 

@@ -649,7 +649,8 @@ fn nfr_02_a_quiet_done_cursor_forgets_its_older_ids() {
         .open(&path)
         .unwrap();
     std::io::Write::write_all(&mut f, grown.as_bytes()).unwrap();
-    c.tick(later + chrono::Duration::seconds(2)).unwrap();
+    c.tick(later + chrono::Duration::seconds(collect::SEARCH_AGAIN_S))
+        .unwrap();
     let ids: Vec<String> = session_events(&w, SID)
         .into_iter()
         .map(|e| e.event_id)
@@ -693,7 +694,8 @@ fn r2_a_correction_after_recent_ids_are_forgotten_is_not_lost() {
         .open(&path)
         .unwrap();
     std::io::Write::write_all(&mut f, format!("{corrected}\n").as_bytes()).unwrap();
-    c.tick(later + chrono::Duration::seconds(2)).unwrap();
+    c.tick(later + chrono::Duration::seconds(collect::SEARCH_AGAIN_S))
+        .unwrap();
     assert_eq!(total(&w), before + 600 - output, "the correction is stored");
 }
 

@@ -1,3 +1,4 @@
+pub(crate) mod checks;
 pub mod collect;
 pub mod context;
 pub(crate) mod cursor;
@@ -10,6 +11,7 @@ pub mod skill_loads;
 pub mod start;
 pub mod store;
 pub mod timing;
+pub(crate) mod transcripts;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

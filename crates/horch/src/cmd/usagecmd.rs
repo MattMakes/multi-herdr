@@ -200,7 +200,7 @@ pub fn build(
         unpriced: store::unpriced(events.iter()),
         live: snap.live,
         insights: snap.insights,
-        unread: snap.unread,
+        unread: snap.unread.to_vec(),
         source,
     }
 }
