@@ -44,11 +44,15 @@ def changed_commands(project, work, place, before):
 
 
 def change_limit(project, place):
-    path, line, start = place
+    path, *position = place
     source = (project / path).read_bytes()
-    nodes = ast.walk(ast.parse(source))
-    node = next(node for node in nodes if is_limit(node) and (node.lineno, node.col_offset) == (line, start))
+    nodes = [node for node in ast.walk(ast.parse(source)) if is_limit(node)]
+    node = next(node for node in nodes if [node.lineno, node.col_offset] == position)
+    (project / path).write_bytes(with_other_limit(source, node))
+
+
+def with_other_limit(source, node):
     lines = source.splitlines(keepends=True)
-    old = lines[line - 1]
-    lines[line - 1] = old[:start] + LIMITS[node.value].encode() + old[node.end_col_offset :]
-    (project / path).write_bytes(b"".join(lines))
+    old = lines[node.lineno - 1]
+    new = old[: node.col_offset] + LIMITS[node.value].encode() + old[node.end_col_offset :]
+    return b"".join([*lines[: node.lineno - 1], new, *lines[node.lineno :]])

@@ -17,10 +17,5 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(reports.reminders(self.path).splitlines()[-1], "Nothing is late")
 
 
-class ShowTest(unittest.TestCase):
-    def test_a_credit_has_a_sign(self):
-        self.assertEqual(reports.show(-1250), "-12.50")
-
-
 if __name__ == "__main__":
     unittest.main()

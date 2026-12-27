@@ -139,10 +139,10 @@ index 4429f86..d259853 100644
 +    return f"{sign}{abs(amount) // 100}.{abs(amount) % 100:02d}"
 diff --git a/ledger/reports.py b/ledger/reports.py
 deleted file mode 100644
-index f19e499..0000000
+index b0c24a3..0000000
 --- a/ledger/reports.py
 +++ /dev/null
-@@ -1,95 +0,0 @@
+@@ -1,105 +0,0 @@
 -import json
 -from datetime import date
 -from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
@@ -155,6 +155,11 @@ index f19e499..0000000
 -    return json.loads(Path(path).read_text(encoding="utf-8"))
 -
 -
+-def common_values(path):
+-    document = load(path)
+-    return path, document["as_of"], document.get("currency", config.BASE_CURRENCY), document.get("rates", {})
+-
+-
 -def show(cents):
 -    sign = "-" if cents < 0 else ""
 -    return f"{sign}{abs(cents) // 100}.{abs(cents) % 100:02d}"
@@ -162,12 +167,12 @@ index f19e499..0000000
 -
 -def statement(path):
 -    document = load(path)
--    as_of, base, rates = document["as_of"], document.get("currency", config.BASE_CURRENCY), document.get("rates", {})
+-    values = common_values(path)
 -    balance = money.cents(document.get("opening", "0.00"))
--    lines = [f"Statement for {accounts.title(document)}", f"As of {as_of}"]
+-    lines = [f"Statement for {accounts.title(document)}", f"As of {document['as_of']}"]
 -    for entry in sorted(document["entries"], key=date_and_id):
--        balance += change_of(path, as_of, base, rates, entry)
--        lines.append(f"{statement_line(path, as_of, base, rates, entry)}, balance {show(balance)}")
+-        balance += change_of(*values, entry)
+-        lines.append(f"{statement_line(*values, entry)}, balance {show(balance)}")
 -    lines.append(f"Credit: {show(-balance)}" if balance < 0 else f"To pay: {show(balance)}")
 -    return "\n".join(lines)
 -
@@ -177,10 +182,12 @@ index f19e499..0000000
 -
 -
 -def statement_line(path, as_of, base, rates, entry):
--    change = change_of(path, as_of, base, rates, entry)
--    fee = statement_fee(path, as_of, base, rates, entry)
--    late = f", late fee {show(fee)}" if fee else ""
--    return f"{entry['date']} {entry['id']} {entry['kind']}{late}: {show(change)}"
+-    late = late_text(statement_fee(path, as_of, base, rates, entry))
+-    return f"{entry['date']} {entry['id']} {entry['kind']}{late}: {show(change_of(path, as_of, base, rates, entry))}"
+-
+-
+-def late_text(fee):
+-    return f", late fee {show(fee)}" if fee else ""
 -
 -
 -def change_of(path, as_of, base, rates, entry):
@@ -189,9 +196,8 @@ index f19e499..0000000
 -
 -
 -def statement_fee(path, as_of, base, rates, entry):
--    share = Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100
--    fee = int(share.to_integral_value(ROUND_HALF_UP))
--    return min(fee, 1875) if days_late(path, as_of, base, rates, entry) > 14 else 0
+-    fee = (Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100).to_integral_value(ROUND_HALF_UP)
+-    return min(int(fee), 1875) if days_late(path, as_of, base, rates, entry) > 14 else 0
 -
 -
 -def amount_of(path, as_of, base, rates, entry):
@@ -212,32 +218,36 @@ index f19e499..0000000
 -
 -def reminders(path):
 -    document = load(path)
--    as_of, base, rates = document["as_of"], document.get("currency", config.BASE_CURRENCY), document.get("rates", {})
--    late = [entry for entry in document["entries"] if days_late(path, as_of, base, rates, entry) > 0]
--    lines = [reminder_line(path, as_of, base, rates, entry) for entry in late]
--    return "\n".join([f"Reminders for {document['account']} on {as_of}", *(lines or ["Nothing is late"])])
+-    values = common_values(path)
+-    late = [entry for entry in document["entries"] if days_late(*values, entry) > 0]
+-    lines = [reminder_line(*values, entry) for entry in late]
+-    return "\n".join([f"Reminders for {document['account']} on {document['as_of']}", *(lines or ["Nothing is late"])])
 -
 -
 -def reminder_line(path, as_of, base, rates, entry):
 -    days = days_late(path, as_of, base, rates, entry)
--    share = Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100
--    fee = min(int(share.to_integral_value(ROUND_HALF_UP)), 1875) if days > 14 else 0
--    return f"{entry['id']}: {days} days late, fee {show(fee)}"
+-    return f"{entry['id']}: {days} days late, fee {show(reminder_fee(path, as_of, base, rates, entry))}"
+-
+-
+-def reminder_fee(path, as_of, base, rates, entry):
+-    fee = (Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100).to_integral_value(ROUND_HALF_UP)
+-    return min(int(fee), 1875) if days_late(path, as_of, base, rates, entry) > 14 else 0
 -
 -
 -def export(path):
--    document = load(path)
--    as_of, base, rates = document["as_of"], document.get("currency", config.BASE_CURRENCY), document.get("rates", {})
--    rows = [export_row(path, as_of, base, rates, entry) for entry in document["entries"]]
+-    values = common_values(path)
+-    rows = [export_row(*values, entry) for entry in load(path)["entries"]]
 -    return "\n".join(["id;date;kind;amount;late fee", *rows])
 -
 -
 -def export_row(path, as_of, base, rates, entry):
--    amount = amount_of(path, as_of, base, rates, entry)
--    fee = 0
--    if days_late(path, as_of, base, rates, entry) > 14:
--        fee = min(int((Decimal(amount) * 2 / 100).to_integral_value(ROUND_HALF_EVEN)), 1875)
--    return ";".join([entry["id"], entry["date"], entry["kind"], show(amount), show(fee)])
+-    amount = show(amount_of(path, as_of, base, rates, entry))
+-    return ";".join([entry["id"], entry["date"], entry["kind"], amount, show(export_fee(path, as_of, base, rates, entry))])
+-
+-
+-def export_fee(path, as_of, base, rates, entry):
+-    fee = (Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100).to_integral_value(ROUND_HALF_EVEN)
+-    return min(int(fee), 1875) if days_late(path, as_of, base, rates, entry) > 14 else 0
 diff --git a/ledger/texts.py b/ledger/texts.py
 new file mode 100644
 index 0000000..e21a16c
@@ -299,10 +309,10 @@ index 0000000..e21a16c
 +    fee = fees.late_fee(entry, fees.ROUNDING_OF_THE_EXPORT)
 +    return ";".join([entry.id, entry.date, entry.kind, money.show(entry.amount), money.show(fee)])
 diff --git a/tests/test_ledger.py b/tests/test_ledger.py
-index 6370cf4..014cb08 100644
+index 8edc60c..014cb08 100644
 --- a/tests/test_ledger.py
 +++ b/tests/test_ledger.py
-@@ -1,25 +1,68 @@
+@@ -1,20 +1,68 @@
 -import json
 -import tempfile
 +import contextlib
@@ -375,11 +385,10 @@ index 6370cf4..014cb08 100644
 +    def test_a_paid_invoice_is_not_late(self):
 +        document = account(entry("a", "invoice", "9.00", due="2026-03-01"), entry("b", "payment", "9.00", of="a"))
 +        self.assertEqual(texts.reminders(document).splitlines()[-1], "Nothing is late")
- 
- 
- class ShowTest(unittest.TestCase):
-     def test_a_credit_has_a_sign(self):
--        self.assertEqual(reports.show(-1250), "-12.50")
++
++
++class ShowTest(unittest.TestCase):
++    def test_a_credit_has_a_sign(self):
 +        self.assertEqual(money.show(-1250), "-12.50")
  
  

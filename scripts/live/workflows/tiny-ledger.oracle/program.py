@@ -2,17 +2,16 @@ import json
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 COMMANDS = ["statement", "reminders", "export"]
 
 
 def run_ledger(project, work, command, document):
-    text = json.dumps(document)
-    with tempfile.NamedTemporaryFile("w", dir=work, suffix=".json", encoding="utf-8") as source:
-        print(text, file=source, flush=True)
-        arguments = [sys.executable, "-m", "ledger", command, source.name]
-        run = subprocess.run(arguments, cwd=project, capture_output=True, text=True, timeout=60)
-    return run
+    source = Path(tempfile.mkdtemp(dir=work)) / "document.json"
+    source.write_text(json.dumps(document), encoding="utf-8")
+    arguments = [sys.executable, "-m", "ledger", command, str(source)]
+    return subprocess.run(arguments, cwd=project, capture_output=True, text=True, timeout=60)
 
 
 def outputs(project, work, document):

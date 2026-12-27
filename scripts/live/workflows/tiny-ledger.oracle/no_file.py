@@ -10,7 +10,8 @@ state = {"calculates": False}
 
 def refuse_files(event, arguments):
     is_code = event == "open" and str(arguments[0]).endswith(CODE)
-    if state["calculates"] and event in ACCESS and not is_code:
+    is_refused = state["calculates"] and event in ACCESS and not is_code
+    if is_refused:
         raise PermissionError(f"the calculation uses {event} {arguments[0]}")
 
 
