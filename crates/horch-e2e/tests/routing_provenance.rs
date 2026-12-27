@@ -270,6 +270,7 @@ mod hooks_unsupported {
             workdir: h.project.clone(),
             codex: h.bin.join("codex"),
             git: "git".into(),
+            rustfmt: "rustfmt".into(),
         }
     }
 }
