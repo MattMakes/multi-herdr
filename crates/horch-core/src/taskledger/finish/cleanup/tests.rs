@@ -280,9 +280,23 @@ fn a_drop_reports_a_branch_that_it_could_not_delete_and_can_run_again() {
 fn the_broker_drops_a_worktree_with_no_landed_work_whose_folder_is_gone() {
     let (w, row, _) = stale_world();
 
-    let request = removal_request(&w.tools.git, &row).unwrap();
+    let request = removal_request(&w.tools.git, &row, Some(RUN_BRANCH)).unwrap();
 
     assert!(matches!(request, Request::WorktreeDrop { .. }));
+}
+
+#[test]
+fn the_broker_drops_a_worktree_that_only_moved_forward_with_a_known_run_branch() {
+    let w = World::without_commit(|_| {});
+    w.move_run_branch();
+    git(&w.wt, &["merge", "--quiet", RUN_BRANCH]);
+    let row = w.row();
+
+    let known = removal_request(&w.tools.git, &row, Some(RUN_BRANCH)).unwrap();
+    let unknown = removal_request(&w.tools.git, &row, None).unwrap();
+
+    assert!(matches!(known, Request::WorktreeDrop { .. }), "{known:?}");
+    assert!(matches!(unknown, Request::WorktreeRemove {}), "{unknown:?}");
 }
 
 fn rounds(r: &finish::FinishReport, name: &str) -> i64 {

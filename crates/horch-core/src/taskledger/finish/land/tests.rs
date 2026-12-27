@@ -49,6 +49,12 @@ impl World {
     }
 
     pub(crate) fn shaped(shape: impl FnOnce(&mut NewTask)) -> World {
+        let w = World::without_commit(shape);
+        commit(&w.wt, "feature.txt");
+        w
+    }
+
+    pub(crate) fn without_commit(shape: impl FnOnce(&mut NewTask)) -> World {
         let tmp = tempfile::tempdir().unwrap();
         let top = tmp.path().canonicalize().unwrap();
         let root = top.join("repo");
@@ -114,7 +120,6 @@ impl World {
             .unwrap();
         let row = finish::worktree_new(&mut store, &tools.git, &worker, "feat").unwrap();
         let wt = PathBuf::from(&row.path);
-        commit(&wt, "feature.txt");
         World {
             _tmp: tmp,
             root,
@@ -359,6 +364,135 @@ fn a_clean_zero_commit_task_skips_push_and_pr_then_cleans_up_and_finishes() {
         tasks::Requeue::Skipped,
         "a completed zero-commit task never re-queues"
     );
+}
+
+fn finish_while_another_task_lands(w: &mut World) -> FinishReport {
+    let held =
+        finish::locks::repo_land_lock(&w.tools.evidence_root, &w.root, "T-9 (PID 1)").unwrap();
+    let (finished, wait_for_finish) = std::sync::mpsc::channel::<()>();
+    let other_task = std::thread::spawn(move || {
+        let _ = wait_for_finish.recv_timeout(std::time::Duration::from_secs(5));
+        drop(held);
+    });
+    let r = w.finish();
+    drop(finished);
+    other_task.join().unwrap();
+    r
+}
+
+fn assert_nothing_to_land(r: &FinishReport) {
+    let land = r.steps.iter().find(|s| s.name == "land").unwrap();
+    assert_eq!(land.status, "not_applicable", "{land:?}");
+    assert_eq!(land.note.as_deref(), Some("no commits"), "{land:?}");
+}
+
+fn assert_lands(w: &mut World) {
+    let head = w.head();
+    let r = w.finish();
+    let (verdict, note) = land_note(&r);
+    assert_eq!(verdict, head, "{note}");
+    assert_eq!(w.row().landed_commit, Some(head));
+}
+
+#[test]
+fn a_worktree_that_only_moved_forward_finishes_while_another_task_lands() {
+    for forward in [
+        ["merge", "--quiet", RUN_BRANCH].as_slice(),
+        &["merge", "--quiet", "-m", "newer run branch", RUN_BRANCH],
+        &["pull", "--quiet", "--ff-only", ".", RUN_BRANCH],
+        &["rebase", "--quiet", RUN_BRANCH],
+    ] {
+        let mut w = World::without_commit(|t| t.land_check = Some("true".into()));
+        w.set_steps(&[StepName::Land, StepName::Pr, StepName::Cleanup]);
+        for _ in 0..2 {
+            w.move_run_branch();
+            git(&w.wt, forward);
+        }
+        w.move_run_branch();
+
+        let r = finish_while_another_task_lands(&mut w);
+
+        assert_nothing_to_land(&r);
+        assert!(r.complete, "{forward:?}: {r:?}");
+        assert!(!w.wt.exists(), "cleanup removed the worktree");
+    }
+}
+
+#[test]
+fn a_task_whose_commit_was_reset_away_still_lands() {
+    let mut w = World::new("true");
+    w.move_run_branch();
+    git(&w.wt, &["reset", "--hard", "--quiet", RUN_BRANCH]);
+
+    assert_lands(&mut w);
+}
+
+#[test]
+fn a_task_whose_commit_is_on_the_run_branch_but_not_recorded_still_lands() {
+    let mut w = World::new("true");
+    let head = w.head();
+    let (remote, _) = w.remote(false);
+    let run_ref = format!("refs/heads/{RUN_BRANCH}");
+    git(&w.root, &["update-ref", &run_ref, &head]);
+
+    let r = w.finish();
+
+    assert!(r.complete, "{r:?}");
+    assert_eq!(w.row().landed_commit, Some(head.clone()));
+    assert_eq!(git(&remote, &["rev-parse", RUN_BRANCH]), head);
+}
+
+#[test]
+fn a_landed_task_that_moves_forward_keeps_its_landed_commit() {
+    let mut w = World::new("true");
+    let landed = w.head();
+    assert!(w.finish().complete);
+    w.move_run_branch();
+    git(&w.wt, &["merge", "--quiet", RUN_BRANCH]);
+
+    let r = w.finish();
+
+    let (verdict, note) = land_note(&r);
+    assert_eq!(verdict, landed, "{note}");
+    assert_eq!(w.row().landed_commit, Some(landed));
+}
+
+#[test]
+fn a_moved_forward_worktree_with_uncommitted_files_still_fails_land() {
+    let mut w = World::without_commit(|t| t.land_check = Some("true".into()));
+    w.move_run_branch();
+    git(&w.wt, &["merge", "--quiet", RUN_BRANCH]);
+    std::fs::write(w.wt.join("dirty.txt"), "dirty\n").unwrap();
+
+    let r = w.finish();
+
+    assert!(!r.complete, "{r:?}");
+    let (_, note) = land_note(&r);
+    assert!(note.contains("has uncommitted changes"), "{note}");
+}
+
+#[test]
+fn a_commit_outside_the_run_branch_is_work_to_land_also_after_a_fast_forward() {
+    let mut w = World::without_commit(|t| t.land_check = Some("true".into()));
+    git(&w.root, &["switch", "--quiet", "-c", "other", RUN_BRANCH]);
+    let other = commit(&w.root, "other.txt");
+    git(&w.wt, &["merge", "--quiet", "other"]);
+
+    let r = w.finish();
+
+    assert!(r.complete, "{r:?}");
+    assert_eq!(git(&w.root, &["rev-parse", RUN_BRANCH]), other);
+}
+
+#[test]
+fn a_branch_with_a_shortened_reflog_still_lands() {
+    let mut w = World::without_commit(|t| t.land_check = Some("true".into()));
+    w.move_run_branch();
+    git(&w.wt, &["merge", "--quiet", RUN_BRANCH]);
+    let branch = format!("refs/heads/{}", w.row().branch);
+    git(&w.root, &["reflog", "delete", &format!("{branch}@{{1}}")]);
+
+    assert_lands(&mut w);
 }
 
 #[test]

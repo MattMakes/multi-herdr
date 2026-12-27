@@ -38,7 +38,7 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         return Ok(refused);
     }
     if let Some(wt) = cx.worktree.as_ref() {
-        if no_commits_since_claim(&cx.tools.git, wt)? {
+        if has_nothing_to_land(&cx.tools.git, wt, Some(&run_branch))? {
             return Ok(Outcome::not_applicable("no commits")
                 .judged(cx.tools.git.tree(Path::new(&wt.path)).ok()));
         }
@@ -157,12 +157,56 @@ fn waits_for_fix(store: &Store, cx: &Ctx<'_>) -> Result<Option<Outcome>> {
     Ok(Some(Outcome::fail("waits for a fix", None, &note)))
 }
 
-pub(crate) fn no_commits_since_claim(git: &Git, wt: &WorktreeRow) -> Result<bool> {
+pub(crate) fn has_nothing_to_land(
+    git: &Git,
+    wt: &WorktreeRow,
+    run_branch: Option<&str>,
+) -> Result<bool> {
     let Some(base) = wt.base_commit.as_deref() else {
         return Ok(false);
     };
     let dir = Path::new(&wt.path);
-    Ok(dir.exists() && git.dirty(dir)?.is_empty() && git.rev(dir, "HEAD")? == base)
+    if !dir.exists() || !git.dirty(dir)?.is_empty() {
+        return Ok(false);
+    }
+    if git.rev(dir, "HEAD")? == base {
+        return Ok(true);
+    }
+    match run_branch {
+        Some(run_branch) if !is_landed(wt) => only_moved_forward(git, wt, base, run_branch),
+        _ => Ok(false),
+    }
+}
+
+fn only_moved_forward(git: &Git, wt: &WorktreeRow, base: &str, run_branch: &str) -> Result<bool> {
+    let dir = Path::new(&wt.path);
+    if git.current_branch(dir).as_deref() != Some(wt.branch.as_str()) {
+        return Ok(false);
+    }
+    let own_branch = format!("refs/heads/{}", wt.branch);
+    let moves = git.run(dir, &["log", "-g", "--format=%H %gs", &own_branch, "--"])?;
+    let moves: Vec<(&str, &str)> = moves.lines().filter_map(|l| l.split_once(' ')).collect();
+    let Some(((created_at, _), later)) = moves.split_last() else {
+        return Ok(false);
+    };
+    if *created_at != base || !later.iter().all(|(tip, how)| is_fast_forward(tip, how)) {
+        return Ok(false);
+    }
+    let not_run_branch = format!("^refs/heads/{run_branch}");
+    let mut args = vec!["rev-list", "--max-count=1", &own_branch, &not_run_branch];
+    args.extend(later.iter().map(|(tip, _)| *tip));
+    Ok(git.run(dir, &args)?.is_empty())
+}
+
+fn is_fast_forward(tip: &str, how: &str) -> bool {
+    let Some((command, result)) = how.split_once(": ") else {
+        return false;
+    };
+    match command.split(' ').next() {
+        Some("merge" | "pull") => result.starts_with("Fast-forward"),
+        Some("rebase") => result.ends_with(&format!(" onto {tip}")),
+        _ => false,
+    }
 }
 
 fn reopen_landing(store: &Store, wt: &WorktreeRow, why: &str) -> Result<()> {

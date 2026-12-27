@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 
-use super::land::{about, is_landed, no_commits_since_claim, remote_has};
+use super::land::{about, has_nothing_to_land, is_landed, remote_has};
 use super::{cleaned_worktree, Ctx, Outcome, WorktreeRow};
 use crate::clock;
 use crate::messaging::broker::{self, Request};
@@ -262,7 +262,7 @@ pub fn cleanup(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
     };
     archive_ignored_outputs(store, cx, &wt)?;
     if let Some(socket) = &cx.tools.broker {
-        return cleanup_by_broker(&cx.tools.git, &wt, socket);
+        return cleanup_by_broker(cx, &wt, socket);
     }
     let run_branch = cx
         .run
@@ -357,19 +357,19 @@ fn tell_not_kept(conn: &Connection, cx: &Ctx<'_>, files: &[String]) -> Result<()
     util::event(conn, &about(cx), Actor::Horch, EventKind::Progress, &text)
 }
 
-fn cleanup_by_broker(git: &Git, wt: &WorktreeRow, socket: &Path) -> Result<Outcome> {
-    let request = removal_request(git, wt)?;
+fn cleanup_by_broker(cx: &Ctx<'_>, wt: &WorktreeRow, socket: &Path) -> Result<Outcome> {
+    let request = removal_request(&cx.tools.git, wt, cx.run.run_branch.as_deref())?;
     Ok(match broker::send(socket, &request) {
         Ok(_) => Outcome::pass("removed", None, &format!("{} is gone", wt.path)),
         Err(e) => Outcome::fail("kept", None, &format!("the worktree stays: {e:#}")),
     })
 }
 
-fn removal_request(git: &Git, wt: &WorktreeRow) -> Result<Request> {
+fn removal_request(git: &Git, wt: &WorktreeRow, run_branch: Option<&str>) -> Result<Request> {
     let dir = Path::new(&wt.path);
     let name = dir.file_name().and_then(|n| n.to_str());
-    let has_nothing_to_land = !dir.exists() || no_commits_since_claim(git, wt)?;
-    if wt.group_name.is_some() || is_landed(wt) || !has_nothing_to_land {
+    let is_droppable = !dir.exists() || has_nothing_to_land(git, wt, run_branch)?;
+    if wt.group_name.is_some() || is_landed(wt) || !is_droppable {
         return Ok(Request::WorktreeRemove {});
     }
     Ok(Request::WorktreeDrop {

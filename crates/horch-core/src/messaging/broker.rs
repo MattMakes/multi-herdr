@@ -654,7 +654,9 @@ impl<'a> Held<'a> {
     fn remove(&self, git: &Git) -> Result<Reply> {
         let wt = &self.landing()?;
         let landed = WORKTREES_LANDED.iter().any(|s| s.as_str() == wt.status);
-        if !landed && !(wt.group_name.is_some() && land::no_commits_since_claim(git, wt)?) {
+        let run_branch = self.run.run_branch.as_deref();
+        if !landed && !(wt.group_name.is_some() && land::has_nothing_to_land(git, wt, run_branch)?)
+        {
             bail!("the worktree {} did not land; it is {}", wt.path, wt.status);
         }
         let remote = self.run.remote.as_deref();

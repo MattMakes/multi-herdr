@@ -342,7 +342,7 @@ pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         return Ok(o);
     }
     if let Some(wt) = cx.worktree.as_ref() {
-        if land::no_commits_since_claim(&cx.tools.git, wt)? {
+        if land::has_nothing_to_land(&cx.tools.git, wt, cx.run.run_branch.as_deref())? {
             return Ok(Outcome::not_applicable("no commits")
                 .judged(cx.tools.git.tree(Path::new(&wt.path)).ok()));
         }
