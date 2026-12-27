@@ -360,7 +360,7 @@ mod tests {
         let mut w = World::new(FAN_OUT, |_| {});
         let plan = queue(&mut w.store, &w.run, "plan", "dev", |_| {});
         w.placeholder
-            .also_wait_for(w.store.conn(), &[plan.clone()])
+            .also_wait_for(w.store.conn(), std::slice::from_ref(&plan))
             .unwrap();
         for status in [
             TaskStatus::Queued,
