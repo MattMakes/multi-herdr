@@ -47,12 +47,12 @@ questions:
     ask: Is growth the core of the game, as in an idle game or a game about upgrades and costs?
     type: yes_no
     default: no
-    informs: ["01", "04"]
+    informs: ["01", "04", "10"]
   - id: xr
     ask: Does a person play the game with a VR or AR headset?
     type: yes_no
     default: no
-    informs: ["01", "03", "04", "09"]
+    informs: ["01", "03", "04", "06", "09", "10"]
   - id: reel
     ask: Do you want a gameplay video at the end?
     type: yes_no
@@ -69,7 +69,12 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Draw the game on 1 sheet, with the loop that the player repeats, the controls, the rules, each screen and the sounds that matter.
-    rule: Design only the game or the slice of the request. Keep each limit of the request and of README.md. Number each rule, so that a ticket and a test can name it. Mark each choice that the request does not give as an assumption.
+    rule: >-
+      Design only the game or the slice of the request.
+      When you have no request, or it does not say what the player does, ask the orchestrator and do not finish before the answer.
+      Keep each limit of the request and of README.md.
+      Number each rule, so that a ticket and a test can name it.
+      Mark each other choice that the request does not give as an assumption.
     done_when: The page checker of the skill passes. The sheet shows how a run starts, how the player gains, how the player loses and what the player does next, and each rule has a number.
   - id: "02"
     title: Progression math with a proof
@@ -83,7 +88,9 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Give the costs, gains, unlocks and resets of the game, with a proof and a simulation of different players.
-    rule: Write no game code. Put the model and the workbook in the folder of this ticket, and put each number that a builder needs into 02-balance.md. A design that is not ready does not go to the build. Report the rows that fail and ask.
+    rule: >-
+      Write no game code. Put the model and the workbook in the folder of this ticket, and put each number that a builder needs into 02-balance.md.
+      A design that is not ready does not go to the build. Report the rows that fail, ask, and do not finish before the answer.
     done_when: The verdict of the skill is ready or ready (simulated), and the file has each formula, each start value, the content list and the pace of each player type.
   - id: "03"
     title: Project setup, context file and language choice
@@ -97,8 +104,20 @@ phases:
     review: none
     checks: [artifacts, repo]
     goal: Make a Godot project that starts, with its input actions, folders, test runner, check command and .agents/godot-project-context.md.
-    rule: Build no gameplay. In an existing project, keep its settings and add only what is absent. The answer to language is the decision of the operator for the whole project. When a project setting or a target platform makes that language impossible, ask. When scripts/check.sh is the check command and does not exist, write it. It imports the project, parses each script, runs the tests and runs the main scene without a window, and it fails on an error line in the output and on 0 tests. Put an empty .gdignore file in docs/, so that Godot does not import the reports. Download nothing.
-    done_when: The main scene starts, 1 test runs and passes, and the check fails when you put an error into a script and passes after you remove it. The file names the engine version, the language, the target platforms, the frame budget in milliseconds, the check command and the test command.
+    rule: >-
+      Build no gameplay. In an existing project, keep its settings and add only what is absent.
+      The answer to language is the decision of the operator for the whole project.
+      When a project setting or a target platform makes that language impossible, ask, and do not finish before the answer.
+      Download nothing. When the project has no test framework, copy the test runner of the skill godot-test-loop, which needs no download.
+      When scripts/check.sh is the check command and does not exist, write it.
+      It imports the project, parses each script, runs the tests and runs the main scene without a window, and it fails on an error line in the output and on 0 tests.
+      It gives Godot a private HOME, so that no run touches the save files of the operator.
+      Put an empty .gdignore file in docs/ and in ai_docs/, so that Godot imports no report, no recording and no build of this run.
+    done_when: >-
+      The main scene starts, and 1 test runs and passes.
+      The check fails when you put an error into a script, fails when you break the test, and passes after you undo both.
+      The file names the engine version, the language, the target platforms, the frame budget in milliseconds, the check command and the test command.
+      It lists each name that README.md or the request gives, for example a scene path, a group, an autoload, the save file and an export preset.
   - id: "04"
     title: Systems, scenes and tickets
     category: godot
@@ -110,7 +129,20 @@ phases:
     edits: artifact
     checks: [artifacts, tickets]
     goal: Choose the systems and the scene tree of the game, and write MAP.md and 1 ticket for each part.
-    rule: The first ticket gives a loop that a person can play from start to loss with plain shapes. Each other ticket adds 1 part and can land alone. 2 tickets that can run together own no common file, and project.godot and each autoload are common files. Give each ticket a check command and a teammate from the Team line of ticket 05, which is in the folder of this ticket. Write tickets for the menu, the sounds and the art too, and say where each asset comes from. When multiplayer is yes, 1 ticket tests what a dishonest client can send. Use what the genre guide names only when a rule of the design sheet needs it.
+    rule: >-
+      The first ticket gives a loop that a person can play from start to loss with plain shapes, and each other ticket waits for it.
+      Each other ticket adds 1 part and can land alone.
+      2 tickets that can run together own no common file, and project.godot and each autoload are common files.
+      Use each name that 03-setup.md lists. When 02-balance.md and the design sheet or 03-setup.md do not agree, ask before you write tickets.
+      Give each ticket the check command of 03-setup.md, and a primary and a fallback teammate from the Team line of ticket 05, which is in the folder of this ticket.
+      Name a teammate only when this host has its program, for example Blender for blender-builder.
+      A builder sees only its own ticket. So write in each ticket the skills that fit its language, and these 2 rules:
+      start with a failing test, and read the output of Godot and not only its exit code, because Godot can exit 0 after a script error.
+      Write tickets for the menu, the sounds and the art too, say where each asset comes from, and name the ticket that puts it into a scene.
+      Tell the worker of such a ticket to commit each asset file that the game loads, because these teammates commit no generated media by default.
+      When multiplayer is yes, 1 ticket tests what a dishonest client can send,
+      and a test that opens a port takes a free one, because builders run the check at the same time.
+      Use what the genre guide names only when a rule of the design sheet needs it.
     done_when: The map check passes, each numbered rule and each screen of the design sheet is in 1 or more tickets, and each ticket names its scene, its signals and the test that proves it.
   - id: "05"
     title: Build the gameplay, UI, world and art
@@ -145,7 +177,7 @@ phases:
     reviewers: [godot-code-reviewer]
     checks: [repo]
     goal: Build each ticket of the map.
-    rule: Start each ticket with a failing test. Read the output of Godot and not only its exit code, because Godot can exit 0 after a script error.
+    rule: Each ticket of the map holds its own rules, because phase 04 wrote them there.
     done_when: Each ticket of the map is done, and the check of the repository passes.
   - id: "06"
     title: Juice ideas that fit the loop
@@ -158,7 +190,11 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Study the built game and propose the feedback in picture, sound and motion that makes each action feel right.
-    rule: Change no game file. Change no rule of play. Number the ideas from the most to the least useful, because the operator chooses by number. Name the actions that must stay plain.
+    rule: >-
+      Change no game file. Change no rule of play. Never touch the save files of the operator.
+      Number the ideas from the most to the least useful, because the operator chooses by number.
+      Name the actions that must stay plain.
+      When xr is yes, propose nothing that moves or shakes the view of the player, because it makes people ill.
     done_when: Each idea has its number, the action, the place in the code, the start values, its cost and a way to check it.
   - id: "07"
     title: Build the approved juice
@@ -166,7 +202,7 @@ phases:
     teammate: { primary: godot-technical-artist, fallback: godot-gameplay-programmer }
     skills: [godot-particles-vfx, godot-tween-animation, godot-sound-design]
     after: ["06"]
-    inputs: [docs/game/06-juice.md]
+    inputs: [docs/game/01-design.html, docs/game/06-juice.md]
     artifact: docs/game/07-juice-build.md
     edits: scope
     gate: { ask: "Which ideas of docs/game/06-juice.md do you want?" }
@@ -174,8 +210,19 @@ phases:
     reviewers: [godot-code-reviewer]
     checks: [artifacts, repo]
     goal: Build the ideas that the operator chose, and record the sound of the game for the review in phase 08.
-    rule: Build no other idea. When this ticket does not give the choice of the operator, ask for it. Respect the reduced-motion setting of the game when it has one. Record 20 to 40 seconds of play with its real sound mix as a WAV file. Save it in the folder of this ticket and not in git. When the operator chose no idea, change no game file and only make the recording and the sound list.
-    done_when: The file has the result of each chosen idea with its check, and a section Sound list with the absolute path of the recording and, for each sound, its game event, its WAV path and its purpose. The sound list does not say how a sound was made.
+    rule: >-
+      The choice of the operator is on the line requeued of horch ledger show for your task. Ask only when it is not there. Build no other idea.
+      Respect the reduced-motion setting of the game when it has one.
+      Record 20 to 40 seconds of play with its real sound mix as a WAV file.
+      This ticket permits 1 game window for the recording, because Godot records nothing without a window.
+      Save the recording in the folder of this ticket and not in git. Never touch the save files of the operator.
+      When the operator chose no idea, change no game file and only make the recording and the sound list.
+    done_when: >-
+      The file starts with this order for a later worker: after a change of a sound, make the recording and the sound list again.
+      It has the result of each chosen idea with its check, the steps that make the recording again, and a section Sound list.
+      The section has the absolute path of the recording and 1 row for each sound of the game and of the design sheet, with its game event, its WAV path and its purpose.
+      A sound in another format has a WAV copy next to the recording, because the reviewer hears only WAV. A sound of the design sheet that the game does not have is a row with the word absent.
+      The sound list does not say how a sound was made.
   - id: "08"
     title: Listen to the sound mix
     category: audio
@@ -186,10 +233,15 @@ phases:
     artifact: docs/game/08-audio.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["07"], max_rounds: 2 }
+    loop: { fix: ["07", "05"], max_rounds: 2 }
     goal: Judge each sound and the mix by ear and with the measurements of hark.
-    rule: Read only the section Sound list of the input, because the review is blind. Change no file of the game. Use the last line of this ticket and not the VERDICT line of the skill. When the game has no sound, write that fact and accept.
-    done_when: "Each sound and the recording have a score and the measurement that supports it. Each BLOCKER, and each score under 3, is a line that starts with - [ ] and names the file and the target value. A POLISH line is a normal list line. The last line is Verdict: accept when no line is open, else Verdict: changes."
+    rule: >-
+      Read only the section Sound list of the input, because the review is blind. Change no file of the game.
+      In a later round, score each sound before you read the earlier report.
+      When no method of the skill lets you hear, say so in the first line and judge only with the measurements.
+      Use the last line of this ticket and not the VERDICT line of the skill.
+      When the list has no sound and no absent sound, write that fact and accept.
+    done_when: "Each sound and the recording have a score and the measurement that supports it. Each BLOCKER, each score under 3 and each absent sound is a line that starts with - [ ] and names the file and the target value. A POLISH line is a normal list line. The last line is Verdict: accept when no line is open, else Verdict: changes."
   - id: "09"
     title: Frame budget
     category: godot
@@ -203,7 +255,12 @@ phases:
     reviewers: [godot-code-reviewer]
     checks: [artifacts, repo]
     goal: Measure the busiest moment of the game against the frame budget of 03-setup.md, and fix what is over it.
-    rule: Measure before you change code. This ticket permits a game window, because a run without a window does not measure drawing. Use 1 window at a time. Change no rule of play, and keep the look and the sound that phases 07 and 08 accepted. When the game is inside its budget, change nothing.
+    rule: >-
+      Measure before you change code. This ticket permits a game window, because a run without a window does not measure drawing. Use 1 window at a time.
+      Change no rule of play, and keep the look and the sound that phases 07 and 08 accepted. When the game is inside its budget, change nothing.
+      Put no time limit into the check of the repository, because a busy host then fails each later phase.
+      Never touch the save files of the operator.
+      When xr is yes, use the budget of the headset, and name the measurement that a person must repeat on the device.
     done_when: The file has the host, the scene, the command, the median and the 99th percentile frame time in milliseconds, and for each change the number before and after. The game is inside its budget, or the file names what is left and its cost.
   - id: "10"
     title: Headless tests, bots and visual checks
@@ -211,15 +268,26 @@ phases:
     teammate: { primary: godot-qa-engineer, fallback: opus }
     skills: [godot-testing, godot-headless-runs, godot-visual-verification]
     after: ["09"]
-    inputs: [docs/game/01-design.html, docs/game/09-perf.md]
+    inputs: [docs/game/01-design.html, docs/game/02-balance.md, docs/game/09-perf.md]
     artifact: docs/game/10-tests.md
     edits: scope
     review: none
     checks: [artifacts, repo, verdict]
-    loop: { fix: ["05", "07"], max_rounds: 3 }
+    loop: { fix: ["05", "07", "09"], max_rounds: 3 }
     goal: Prove each numbered rule of the design sheet in the running game, as a player meets it.
-    rule: Change tests and test tools only. Play the whole loop with a bot that uses the input actions, from the menu to a loss and into a second run. Look at a picture of each screen. This ticket permits a game window for the pictures, 1 at a time. When the game saves data, close it, open it again and look for the data. Never touch the save files of the operator. When multiplayer is yes, connect 2 running games.
-    done_when: "Each rule and each screen has its command or picture and its result. Each rule that fails or that you could not test is a line that starts with - [ ]. The last line is Verdict: accept when no line is open, else Verdict: changes."
+    rule: >-
+      Change tests and test tools only. Commit only tests that pass, and put the text of a failing test in the report, because a failing check stops the fix.
+      Play the whole loop with a bot that uses the input actions, from the menu to a loss and into a second run. Look at a picture of each screen.
+      This ticket permits a game window for the pictures, 1 at a time. Keep each test that needs a window or a long run out of the check of the repository.
+      When the game saves data, close it, open it again and look for the data. Never touch the save files of the operator.
+      When incremental is yes, compare the pace of the bot with 02-balance.md. When multiplayer is yes, connect 2 running games.
+      When xr is yes, test with simulated input.
+      In a later round, run each command of the earlier report again, and measure the scene of 09-perf.md again.
+    done_when: >-
+      Each rule and each screen has its command or picture and its result, with the path and the seed of the bot.
+      Each rule that fails, and each rule that a test on this host could prove and did not, is a line that starts with - [ ] and names the file to change.
+      A check that only a person or a real device can do, and each sound that a fix changed after phase 08, is a normal list line in the section Left for a person.
+      The last line is Verdict: accept when no line is open, else Verdict: changes.
   - id: "11"
     title: Release exports, saves and store page, no upload
     category: godot
@@ -233,8 +301,17 @@ phases:
     review: none
     checks: [artifacts, repo]
     goal: Export a release build for each target platform, start each build that this host can run, and draft the text of the store page.
-    rule: Upload, sign and publish nothing. Change only export settings, the version, the icon and the export script. Write 1 script that makes all builds again. Put the builds in the folder of this ticket and not in the worktree, because horch deletes the worktree. Download no export template. When one is absent, report its version. Claim nothing on the store page that the game does not do.
-    done_when: The file has for each build its command, absolute path, size and version, and the result of a run of 10 seconds with no error. It says where the game keeps its saves, if a save of this build loads after an update, and how to go back to the build before. It has the store text and each step that is left for a person.
+    rule: >-
+      Upload, sign and publish nothing. Change only export settings, the version, the icon and the export script.
+      When a build fails because of the game code, do not change that code: report the fault and ask.
+      Write 1 script that makes all builds again. Put the builds in the folder of this ticket and not in the worktree, because horch deletes the worktree.
+      Start each build with an empty HOME, so that it does not touch the save files of the operator.
+      Download no export template. When one is absent, report its version and ask.
+      Claim nothing on the store page that the game does not do.
+    done_when: >-
+      The file has for each build its command, absolute path, size and version, and the result of a run of 10 seconds with no error.
+      It says where the game keeps its saves, if a save of this build loads after an update, and how to go back to the build before.
+      It has the store text and each step that is left for a person, with the section Left for a person of 10-tests.md.
   - id: "12"
     title: Gameplay reel
     category: video
