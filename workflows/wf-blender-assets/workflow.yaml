@@ -50,8 +50,21 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: List each asset with its size, its budget and its exported file, and give the 1 style that all assets share.
-    rule: Write only this file. It takes the place of the direction contract and the storyboard, because no page is built. Add no asset that the request does not name. The names, sizes and limits of the request and of README.md win over the habits of a skill. When a budget is absent, take it from the budget table of the skill blender-game-optimization. For a render, give the camera, the light, the picture size and, for a moving shot, the frame rate and the frame range. For a printer, give the process (FDM or resin), the build volume, the smallest wall and the size in millimetres in place of triangles and textures. Mark each value that you chose as an assumption.
-    done_when: Each asset has its name, its size in real units, its recipe, its budget, its exported file and format, and its levels of detail, skeleton and clips when it has them. The style gives the shapes, the wear, and each material with its colour values. No entry offers 2 choices.
+    rule: >-
+      Write only this file. It takes the place of the direction contract and the storyboard, because no page is built.
+      When the request names no asset, or an answer does not fit the request, ask the orchestrator and do not finish before the answer.
+      Do the same for a printer when the request does not give the process (FDM or resin), the build volume or the size, because no gate comes before phase 04.
+      Add no asset that the request does not name.
+      The names, sizes and limits of the request and of README.md win over the habits of a skill.
+      When a budget is absent, take it from the budget table of the skill blender-game-optimization, and name the platform row that you used.
+      For a render, give the camera, the light, the picture size and, for a moving shot, the frame rate and the frame range.
+      The exported file of an asset for a render is its .blend file.
+      For a printer, give the process, the build volume, the smallest wall and the size in millimetres in place of triangles, textures and materials.
+      Mark each value that you chose as an assumption.
+    done_when: >-
+      Each asset has its name, its size in real units, its recipe, its budget, its exported file and format, and its levels of detail, skeleton and clips when it has them.
+      The style gives the shapes, the wear, and each material with its colour values. For a printer, the shapes are enough.
+      No entry offers 2 choices.
   - id: "02"
     title: Tickets, 1 for each asset
     category: blender
@@ -64,8 +77,24 @@ phases:
     edits: artifact
     checks: [artifacts, tickets]
     goal: Write MAP.md and 1 ticket for each asset, from the first shape to the exported file.
-    rule: Make no asset. Each asset has its own .blend file, script, textures and file with its numbers, so that 2 tickets that can run together own no common file. A material or a texture that several assets share gets 1 ticket, and those assets wait for it. Each ticket has a check command that loads the exported file in a new Blender process and compares it with the numbers of the brief. When scripts/check.sh is the check command and does not exist, the first ticket writes it, and each other ticket waits for that ticket. The script finds Blender with BLENDER_PATH, on PATH or in /Applications, checks each asset that has a file with numbers, and fails when it finds no asset. Read ticket 03, which is in the folder of this ticket. Copy its rule into each ticket that you write, and take each teammate from its Team line. blender-builder is the usual one. Use blender-artist only for Unreal and only when .agents/ue-project-context.md exists. Use blender-cinematographer only for a picture or a shot that the brief names. That ticket waits for its assets and gives the scene id, the frame rate, the frame range and the picture size, because no timeline.json exists. It names the absolute path of the folder renders beside this ticket for the finished picture or video, and its check command tests that file.
-    done_when: The map check passes. Each asset, picture and shot of the brief is in 1 ticket with its numbers, its recipe, its files and its check command.
+    rule: >-
+      Make no asset. Use the form of MAP.md and of the tickets in the folder of this ticket.
+      Each asset has its own .blend file, script, textures and file with its numbers, so that 2 tickets that can run together own no common file.
+      A material or a texture that several assets share gets 1 ticket with its own file with numbers, and those assets wait for it.
+      Each ticket has a check command that loads the exported file in a new Blender process and compares it with the numbers of the brief.
+      When scripts/check.sh is the check command and does not exist, the first ticket writes it, and each other ticket waits for that ticket.
+      The script finds Blender with BLENDER_PATH, on PATH or in /Applications, checks each file with numbers, and fails when it finds none. It renders nothing and has no time limit.
+      The first ticket proves that the script fails on a wrong number and on a Python error.
+      Read ticket 03, which is in the folder of this ticket. A builder sees only its own ticket.
+      So copy the rule of ticket 03 into each ticket that you write, name docs/assets/01-brief.md, and give 1 to 3 skills that fit the work.
+      Write the line **Worktree:** isolated into each ticket, because the check would also read the half-done asset of another ticket in the same worktree.
+      Take each primary and each fallback from the Team line of ticket 03, and leave the fallback out when no other member can do the work.
+      blender-builder is the usual primary. Use blender-artist only for Unreal and only when .agents/ue-project-context.md exists.
+      Use blender-cinematographer only for a picture or a shot that the brief names.
+      That ticket waits for its assets and gives the scene id, the frame rate, the frame range and the picture size, because no timeline.json exists.
+      It names the absolute path of the folder renders beside this ticket for the finished picture or video, and its check command tests that file.
+      In a repository with a project.godot, put the .blend files, scripts and source textures into a folder with an empty .gdignore file, because a .blend file stops the import of the game. Put the exported file where the game loads it, and own its .import file too.
+    done_when: The map check passes. Each asset, picture and shot of the brief is in 1 ticket with its numbers, its recipe, its files, its skills and its check command.
   - id: "03"
     title: Model, UV, texture and export
     category: blender
@@ -82,7 +111,14 @@ phases:
     review: none
     checks: [repo]
     goal: Build each ticket of the map.
-    rule: Work with Blender in the background and from a script, so that a second run makes the same asset. Start Blender with --python-exit-code 1, because without it Blender exits 0 after a Python error. Commit the script, the .blend file, the textures and the exported file. Save finished pictures and videos in the folder renders that the ticket names, and not in the worktree, because horch deletes the worktree. Download no asset.
+    rule: >-
+      Work with Blender in the background and from a script. Before you finish, run the script again and compare the numbers, because a second run must make the same asset.
+      Write --python-exit-code 1 before --python in each Blender command. Without it, or after --python, Blender exits 0 after a Python error.
+      Commit the script, the .blend file, the textures and the exported file.
+      Delete each .blend1 file, the backup that Blender makes when it saves again, because horch refuses a worktree with a file that is not in git.
+      When Godot writes an .import file beside the exported file, commit it and do not edit it.
+      Save finished pictures and videos in the folder renders that the ticket names, and not in the worktree, because horch deletes the worktree.
+      Download no asset.
     done_when: Each ticket of the map is done, each exported file is in git, and the check of the repository passes.
   - id: "04"
     title: Printable mesh
@@ -97,7 +133,17 @@ phases:
     review: none
     checks: [artifacts, repo]
     goal: Make 1 file that a slicer can read for each part of the brief, in millimetres and with walls that the printer can build.
-    rule: Start from the mesh that the request names, and never overwrite it. When there is none, model the part from a script first. Run the check before a fix and after it, with the process, wall and build volume of the brief. Use a fix that loses detail only for the check that needs it, 1 at a time, and give the reason. When scripts/check.sh is the check command and does not exist, write it. It finds Blender with BLENDER_PATH, on PATH or in /Applications, runs print_check.py on each exported part with the limits of the brief, and fails when it finds no part. Commit the source, the exported part and the JSON record of its last check. Print nothing and send nothing to a printer.
+    rule: >-
+      Start from the mesh that the request names, and never overwrite it. When there is none, model the part from a script first.
+      Run the check before a fix and after it, with the process, wall and build volume of the brief.
+      Use a fix that loses detail only for the check that needs it, 1 at a time, and give the reason.
+      When a part can pass only with a shape or a size that the request does not permit, ask, and do not finish before the answer.
+      When scripts/check.sh is the check command and does not exist, write it.
+      It finds Blender with BLENDER_PATH, on PATH or in /Applications, and print_check.py with "horch skills path blender-3d-print --script scripts/print_check.py".
+      It runs print_check.py on each exported part with the limits of the brief, and fails when it finds no part.
+      Prove that it fails on a part with a wall that is too thin.
+      Commit the source, the exported part and the JSON record of its last check. Delete each .blend1 file, because horch refuses a worktree with a file that is not in git.
+      Print nothing and send nothing to a printer.
     done_when: Each part passes each hard check of print_check.py. The file gives for each part its path, its size in millimetres, the command with all options, the result before and after, each fix, and each WARN line with what it means for the person who prints.
   - id: "05"
     title: Numbers, renders and an import test
@@ -111,8 +157,26 @@ phases:
     checks: [artifacts, verdict]
     loop: { fix: ["03", "04"], max_rounds: 3 }
     goal: Prove that each exported file of the brief has the right numbers, looks right and loads outside the file that made it.
-    rule: Change no asset, script or check. Measure the exported file and not only the .blend file, and measure it yourself. Look at each asset from the front, the side, the top and an angle, and at each level of detail alone. Keep your renders in the folder of this ticket and out of git. For a render, compare each finished picture and shot in the folder renders beside this ticket with the brief too. Import each file into an empty scene of a new Blender process. For Godot, import it also into a new empty project outside this repository when Godot is on this computer. When the engine is absent or no worker can start it, write "not tested in the engine" in the report. That line is not an open finding. Bend each skeleton to its limits and play each clip. For a printer, use the print profile and run print_check.py of the skill blender-3d-print again with the options of 04-print.md, and leave out the budgets of a game.
-    done_when: "Each asset has a table with each number of the brief, the measured number and the command, the absolute path of each render, and the result of each import. Each number, render or import that fails is a line that starts with - [ ] and names the object, the measured value, the rule and the file. The last line is Verdict: accept when no line is open, else Verdict: changes."
+    rule: >-
+      Change no asset, script or check. Measure the exported file and not only the .blend file, and measure it yourself.
+      Read the topology from the .blend file, because a glTF export splits the vertices at each hard edge and seam.
+      Run qa_check.py on 1 level of detail at a time, because 2 levels in the same place give a false z-fighting error.
+      Look at each asset from the front, the side, the top and an angle, and at each level of detail alone.
+      Keep your scripts and renders in the folder of this ticket and out of git.
+      For a render, compare each finished picture and shot in the folder renders beside this ticket with the brief too.
+      Import each file into an empty scene of a new Blender process.
+      For Godot, import it also into a new empty project outside this repository when Godot is on this computer.
+      Read the output of Godot for ERROR lines, because it exits 0 after an import that failed.
+      When the engine is absent or no worker can start it, write "not tested in the engine" in the report. That line is not an open finding.
+      A WARN line of a check script is not an open finding when it breaks no number of the brief. Write what it means.
+      Bend each skeleton to its limits and play each clip.
+      For a printer, use the print profile and run print_check.py of the skill blender-3d-print again with the options of 04-print.md, and leave out the budgets of a game.
+      In a later round, measure and render each asset again, because a fix of a shared material changes more than 1 asset.
+    done_when: >-
+      Each asset has a table with each number of the brief, the measured number and the command, the absolute path of each script and render, and the result of each import.
+      A new session can repeat each measurement from the report.
+      Each number, render or import that fails is a line that starts with - [ ] and names the object, the measured value, the rule and the file to change.
+      The last line is Verdict: accept when no line is open, else Verdict: changes.
 
 final_review: "05"
 deliverables: [docs/assets/05-qa.md]

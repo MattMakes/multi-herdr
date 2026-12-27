@@ -33,29 +33,34 @@ The workflow does not download assets, put the assets into your game, upload a f
 horch workflow check wf-blender-assets --tools
 ```
 
-**More programs.** `check --tools` looks only for Blender. Some answers need more:
+**More programs.** `check --tools` looks only for Blender, and not for its version. The run needs more:
 
+- Each answer: `python3` for the scripts of the skills, and `uvx` for the Blender server that most of the Blender teammates start.
 - `godot`: with Godot on this computer, the last review also imports each file into an empty Godot project. Without Godot, the report says that the engine was not tested.
 - `unreal`: `blender-artist` needs `git-lfs` and the file `.agents/ue-project-context.md`. Without that file, `blender-builder` does the work.
-- `render`: a shot needs `ffmpeg`, `ffprobe` and `python3`.
+- `render`: a picture or a shot needs `ffmpeg` and `ffprobe`.
+
+**Repository.** The run lands its work on a git branch. In an empty folder, run `git init` and make 1 commit first. When the repository has a remote, horch pushes the run branch each time a ticket lands, also before you see the result. For assets that nobody must see yet, use a private repository, or tell the orchestrator to make the run with `--no-push`. Such a run opens no pull request.
 
 **Large files.** `.blend` files and textures can be large. If you want Git LFS for them, add its rules to `.gitattributes` before the run.
 
-**The request.** Name each asset, its size in real units and the file names that your game expects. For a printer, name the process (FDM or resin), the build volume, the smallest wall and the mesh to start from, if you have one. The brief marks each value that you leave out as an assumption.
+**Request.** Name each asset, its size in real units and the file names that your game expects. For a game or a web page, name the platform, for example mobile or PC, because the budgets depend on it. For a printer, give the size, the process (FDM or resin) and the build volume, or the first phase asks you for them. Name the smallest wall and the mesh to start from too, if you have them. The brief marks each other value that you leave out as an assumption.
 
-**Check command.** For an empty folder, pass `sh scripts/check.sh`, and the first worker that makes an asset writes that file. For a repository with a `project.godot`, horch finds a check itself, and you can leave out `--check`.
+**Check command.** Pass `sh scripts/check.sh`, and the first worker that makes an asset writes that file when it does not exist. For a repository with its own command that runs all tests, pass that command. Do not leave out `--check` when the repository has a `project.godot`: the check that horch then finds does not compare an asset with its numbers.
 
-Start the plan with your answers:
+**Start.** Give your request and your answers:
 
 ```
-horch workflow plan wf-blender-assets --answer target=godot --answer rigged=no --answer animated=no --check "sh scripts/check.sh" --out ai_docs/plans/my-assets/
+horch workflow plan wf-blender-assets --request "<each asset, its size and its file name>" --answer target=godot --answer rigged=no --answer animated=no --check "sh scripts/check.sh" --out ai_docs/plans/my-assets/
 ```
 
-Replace `my-assets` with a short name for the run. An answer that you leave out gets its default. To see the plan and write nothing, add `--dry-run`.
+Replace `my-assets` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. An answer that you leave out gets its default. To see the plan and write nothing, add `--dry-run`.
 
-**Access.** No account and no network access.
+The command writes `MAP.md` and the tickets, and starts nothing. Then tell the orchestrator to queue `ai_docs/plans/my-assets/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.
 
-**Cost.** The estimate for 1 crate with 2 levels of detail is 6 sessions and 31 USD at list price, with no fix round. Each fix round adds about 7 USD. Each asset adds at least 1 session. The estimate comes from the price of earlier sessions, not from a run of this workflow.
+**Access.** No account. The first start of the Blender server downloads its program from GitHub or projects.blender.org and its parts from PyPI. No worker downloads an asset.
+
+**Cost.** The estimate for 1 crate with 2 levels of detail is 6 sessions and 31 USD at list price, with no fix round. Each fix round adds about 5 USD. Each asset adds at least 1 session. The estimate comes from the price of earlier sessions, not from a run of this workflow.
 
 ## The phases
 
@@ -77,18 +82,20 @@ With `target=print`, keep `rigged` and `animated` at `no`.
 
 The run stops 1 time for you, before the build: "Approve the brief docs/assets/01-brief.md and the tickets in docs/assets/tickets/?" Look first at the assumptions in the brief, then at the sizes, the budgets and the file names. The gate has no time limit and no default answer.
 
-With `target=print`, the run has no gate. Read `docs/assets/01-brief.md` while phase 04 works, and tell the orchestrator at once when a size, a wall or the build volume is wrong.
+With `target=print`, the run has no gate. The first phase asks you when the request does not give the size, the process or the build volume. Read `docs/assets/01-brief.md` while phase 04 works, and tell the orchestrator at once when a value is wrong.
 
 ## When it goes wrong
 
 - **`plan` says that the repository has no stack check.** Pass `--check "sh scripts/check.sh"`, as in "Before you start".
 - **A worker reports that Blender is absent.** Install Blender, or set `BLENDER_PATH` to its program file in the shell that starts the fleet. Then tell the orchestrator to continue.
-- **You do not like the style or a budget.** Say no at the gate and name the asset and the value. The build does not start, and the orchestrator queues a fix.
+- **A Blender teammate reports that the tool `get_addon_status` is missing.** The Blender server did not start. Install `uv`, which has `uvx`, and look at the network connection. Then tell the orchestrator to continue.
+- **You gave a wrong answer.** Tell the orchestrator before the build starts. Make the plan again with the right answer, because `target` decides which phases exist.
+- **You do not like the style or a budget.** Say no at the gate and name the asset and the value. The build does not start. The orchestrator queues a fix of the brief, and the tickets must then match the new brief.
 - **horch refuses the ticket map.** A ticket names a teammate outside the team, has no check, or shares a file with a parallel ticket. The orchestrator sends the map back for a correction.
-- **The last review asks for changes.** horch adds a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks you. Read the open lines `- [ ]` of the report before you say yes.
-- **The numbers are right and the asset looks wrong.** Open the renders that `docs/assets/05-qa.md` names. Tell the orchestrator which asset is wrong, from which side, and what you expect.
+- **The last review asks for changes.** horch adds a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks you if the run continues. Read the open lines `- [ ]` of the report first. A yes starts 1 more fix and 1 more review. To accept the assets with these findings, say no, and tell the orchestrator to cancel that fix and that review. The run ends only after that.
+- **The numbers are right and the asset looks wrong.** Open the renders that `docs/assets/05-qa.md` names. Tell the orchestrator which asset is wrong, from which side, and what you expect. Ask for a fix and a new review of the asset.
 - **The report says "not tested in the engine".** The engine was absent, or no worker could start it. Import the file yourself before you merge the pull request.
-- **A printable part has thin walls near a sharp edge.** This is a true result. Accept a rounder or thicker edge, or ask for a larger part.
+- **A printable part has thin walls near a sharp edge.** This is a true result, and the worker of phase 04 asks you what to change. Accept a rounder or thicker edge, or ask for a larger part.
 
 ## Next workflow
 
