@@ -197,10 +197,13 @@ final: []
 
 fire:
   fixture: tiny-ledger
-  request: We are afraid to change the 180-line function of tiny-ledger. Bring it to a state where an edit is low-risk.
+  request: >-
+    We are afraid to change ledger/reports.py of tiny-ledger. It mixes the calculation, the text and the access
+    to files, and it has the rule of the late fee 3 times. Bring it to a state where an edit is low-risk. Each
+    input must give the same output as now.
   answers:
     purpose_and_risk: "It adds up the entries of a ledger. A bug gives a wrong balance."
-    important_modules: "The module with the 180-line function."
+    important_modules: "The module ledger/reports.py."
     tests: "Some tests exist and pass. The command is in README.md."
     stack: "Python standard library only. No web framework and no database."
     live_volume: "Not live."

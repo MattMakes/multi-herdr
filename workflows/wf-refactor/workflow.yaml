@@ -154,7 +154,9 @@ final:
 fire:
   fixture: tiny-ledger
   request: >-
-    Refactor the ledger module. 1 function has about 180 lines, and the tests cover only 40 % of the module.
-    Split the function, and move its parts to more than 1 file. Each input must give the same output as now.
-    At the end no function has more than 60 lines, and the tests cover 80 % or more of the lines.
+    Refactor the module ledger/reports.py of tiny-ledger. It mixes the calculation, the text and the access to
+    files, so nobody can test a calculation without a file, and the tests cover only 40 % of the lines. The rule
+    of the late fee is written 3 times. Split the module into more than 1 file. Each input must give the same
+    output as now. At the end the calculation runs with no file and no patch, as README.md describes for
+    ledger.texts, the rule of the late fee exists 1 time, and the tests cover 80 % or more of the lines.
   answers: { tests_cover_area: no, public_api: no, split_files: yes }
