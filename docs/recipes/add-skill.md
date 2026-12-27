@@ -68,7 +68,15 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
    `./target/debug/horch skills graph check --skill <id>` and
    `./target/debug/horch teammates --check`. The second fails on a skill that
    no built-in teammate links.
-7. Run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
+7. Evaluate the skill, and write the record to the path that
+   `python3 scripts/skill-evals/evals.py next <id>` prints. Do this for a new
+   skill and for each change of its content. A change of `graph/` alone needs
+   no record. The format is in
+   [eval-results/README.md](../../eval-results/README.md). Do this step after
+   the last edit of the skill, because the record holds its digest. Check:
+   `python3 scripts/skill-evals/evals.py check`. It fails when no record has
+   the current digest.
+8. Run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
 
 ## Code rules, book skills and workflows
 
@@ -121,6 +129,8 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
 | `skills/<id>/SKILL.md` | the skill | required |
 | `skills/<id>/references/*.md` | deep material | optional |
 | `skills/<id>/graph/logic.yaml` | the logic graph | required |
+| `eval-results/<id>/spec.yaml` | the compliance spec | required |
+| `eval-results/<id>/ER-<nnn>.md` | 1 new evaluation record | required |
 | `skills/copied.json` | 1 entry | required |
 | `skills/README.md` | 1 row | required |
 | `teammates/<name>.md` | `skills:` entry | when attached by name |

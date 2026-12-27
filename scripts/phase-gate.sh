@@ -37,6 +37,10 @@ dead_code() {
   python3 scripts/deadcode/dead_lint.py check
 }
 
+skill_evals() {
+  python3 scripts/skill-evals/evals.py check
+}
+
 godot_skills() {
   local dirs=(skills/godot-*/)
   if [ ! -d "${dirs[0]}" ]; then
@@ -62,6 +66,7 @@ warn_on_other_rust_version
 step no_spec_todo
 step comment_ban
 step dead_code
+step skill_evals
 step scripts/check-changelog-fragments.sh
 step cargo fmt --all --check
 step cargo build --workspace --all-targets

@@ -103,6 +103,7 @@ other_suites() {
   step_if_changed godot scripts/godot 'skills/godot-*' skills/copied.json teammates \
     -- python3 -m unittest discover -s scripts/godot/tests
   step python3 -m unittest discover -s tests/skills/design-system -p 'test_*.py'
+  step python3 -m unittest discover -s tests/skills/skill-evals -p 'test_*.py'
   step python3 -m unittest discover -s tests/skills/humanize-code -p 'test_*.py'
   step python3 -m unittest discover -s tests/skills/humanize-code-lanes/complexity -p 'test_*.py'
   step python3 -m unittest discover -s tests/skills/humanize-code-lanes/depth -p 'test_*.py'

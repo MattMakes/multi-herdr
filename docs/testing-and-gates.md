@@ -9,7 +9,7 @@ to read a failure, and the rules for oracles, goldens and fakes.
 HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate
 ```
 
-`just gate` runs `scripts/phase-gate.sh` (16 steps). It stops at the first failure and
+`just gate` runs `scripts/phase-gate.sh` (18 steps). It stops at the first failure and
 prints `GATE GREEN` at the end. On a full machine it takes about 4 minutes.
 
 The first line is a warning when the local `rustc` is not the version in
@@ -33,19 +33,21 @@ of defence. Do not depend on it.
 | 1 | `no_spec_todo` (`git grep` for an unresolved spec marker: the spec-todo token in any file, or a Markdown line that starts with a `PENDING:` placeholder) | a file holds an unresolved spec marker; the step prints each hit | the file and line in the output; close the marker |
 | 2 | `comment_ban` (`scripts/comments/comment_lint.py check`) | a file holds more comment lines than `scripts/comments/baseline.json` allows; a file the baseline does not name may hold none ([ADR 0004](adr/0004-no-comments-in-code.md)) | the `file:line` list in the output; delete those comments. Never raise the baseline to pass |
 | 3 | `dead_code` (`scripts/deadcode/dead_lint.py check`) | an item nothing uses, in a place the compiler does not judge: a `pub` item of a library crate, an item under `allow(dead_code)`, a script definition, a fixture, or a test file that no suite runs; or an entry of `scripts/deadcode/keep.json` that matches nothing ([ADR 0198](adr/0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md)) | the `FAIL dead-lint:` lines; delete the item or give it a caller. Add it to `keep.json` only when it must stay unused, with the reason |
-| 4 | `cargo fmt --all --check` | the formatting differs | run `cargo fmt --all` |
-| 5 | `cargo build --workspace --all-targets` | code or a test does not compile | the first `error[...]` in the output |
-| 6 | `cargo build --workspace --bins` | a binary does not compile (the e2e tests need all of them) | the same |
-| 7 | `cargo clippy --workspace --all-targets -- -D warnings` | a clippy warning; every warning is an error | the first `warning:` in the output |
-| 8 | `cargo clippy --workspace --bins --release -- -D warnings` | a clippy warning in the release build only, for example in code that `cfg(debug_assertions)` hides from step 7; `just install` builds release | the first `warning:` in the output |
-| 9 | `env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace` | a rustdoc warning, for example a public doc that links to a private or renamed item | the first `-->` location; make the link plain code or point it at the current item |
-| 10 | `cargo test --workspace --no-fail-fast` | a test failed; every test runs, so read the summary at the end | the failing test file |
-| 11 | `env HORCH_TEAMMATES_DIR=teammates cargo run --quiet --bin horch -- teammates --check` | a file in `teammates/` breaks a roster rule | the named teammate file; rules in `crates/horch-core/src/roster/validation.rs` |
-| 12 | `scripts/check-req-coverage.sh` | a requirement ID has no test | the ID's requirement table in `docs/specs/` |
-| 13 | `scripts/check-deps.sh` | a crate has a dependency that is not allowed | the `Cargo.toml` you changed |
-| 14 | `scripts/verify-telemetry-e2e.sh` | the hermetic telemetry story changed | `crates/horch-e2e/tests/scenario.rs` |
-| 15 | `scripts/script-tests.sh` (every suite that is not Rust: the Python tests of `scripts/` and of the skills that ship tests, and the `node --test` suite of the telemetry page; the Godot check tests also run the 4 GW9 gameplay scenarios headless when Godot is present) | a script test or a gameplay scenario failed. The slow suites run only when their files change (see [Slow script suites](#slow-script-suites)); if not, the step prints a `skipped:` line. When the hark engine tests run, `skills/hark/scripts/check_deps.py` checks the python of `HARK_PYTHON` (default the hark venv) for the base and `dev` packages of `skills/hark/engine/pyproject.toml`, before pytest starts. A gap prints 1 line `hark-deps-missing: <what> in <python>. Fix: <command>` and fails the step; with `CI` set, the same line is a `skipped:` line. The gate installs nothing. `scripts/script-tests.sh hark-deps` runs only this check; `crates/horch-core/tests/nfr.rs` (`script_tests_hark_step_*`) tests it | the failing suite in the output. A worker sends a `hark-deps-missing:` line to the orchestrator, which asks the operator before anyone runs the fix |
-| 16 | `godot_skills` (the Python checks in `scripts/godot/`) | a Godot skill names an unknown engine API, a code block does not parse or compile, a cross-reference does not resolve, or a copied file has more failing blocks or deprecated names than `scripts/godot/copied-baseline.json` allows; the Godot and dotnet checks skip when those tools are absent | the first failing script in the output, then the named file in `skills/godot-*/` |
+| 4 | `skill_evals` (`scripts/skill-evals/evals.py check`) | the content of a skill differs from `origin/main` and no evaluation record has its new digest; or a record breaks the format, leaves a gap in the numbers, or was edited or deleted (see [Evaluation records](#evaluation-records)) | the `FAIL skill-evals:` lines; evaluate the skill and write the record that the line names. A `pending:` line is not a failure |
+| 5 | `scripts/check-changelog-fragments.sh` | `## Unreleased` in `CHANGELOG.md` is not empty, or a `changelog.d/` fragment breaks the format | the named file; rules in `changelog.d/README.md` |
+| 6 | `cargo fmt --all --check` | the formatting differs | run `cargo fmt --all` |
+| 7 | `cargo build --workspace --all-targets` | code or a test does not compile | the first `error[...]` in the output |
+| 8 | `cargo build --workspace --bins` | a binary does not compile (the e2e tests need all of them) | the same |
+| 9 | `cargo clippy --workspace --all-targets -- -D warnings` | a clippy warning; every warning is an error | the first `warning:` in the output |
+| 10 | `cargo clippy --workspace --bins --release -- -D warnings` | a clippy warning in the release build only, for example in code that `cfg(debug_assertions)` hides from step 9; `just install` builds release | the first `warning:` in the output |
+| 11 | `env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace` | a rustdoc warning, for example a public doc that links to a private or renamed item | the first `-->` location; make the link plain code or point it at the current item |
+| 12 | `cargo test --workspace --no-fail-fast` | a test failed; every test runs, so read the summary at the end | the failing test file |
+| 13 | `env HORCH_TEAMMATES_DIR=teammates cargo run --quiet --bin horch -- teammates --check` | a file in `teammates/` breaks a roster rule | the named teammate file; rules in `crates/horch-core/src/roster/validation.rs` |
+| 14 | `scripts/check-req-coverage.sh` | a requirement ID has no test | the ID's requirement table in `docs/specs/` |
+| 15 | `scripts/check-deps.sh` | a crate has a dependency that is not allowed | the `Cargo.toml` you changed |
+| 16 | `scripts/verify-telemetry-e2e.sh` | the hermetic telemetry story changed | `crates/horch-e2e/tests/scenario.rs` |
+| 17 | `scripts/script-tests.sh` (every suite that is not Rust: the Python tests of `scripts/` and of the skills that ship tests, and the `node --test` suite of the telemetry page; the Godot check tests also run the 4 GW9 gameplay scenarios headless when Godot is present) | a script test or a gameplay scenario failed. The slow suites run only when their files change (see [Slow script suites](#slow-script-suites)); if not, the step prints a `skipped:` line. When the hark engine tests run, `skills/hark/scripts/check_deps.py` checks the python of `HARK_PYTHON` (default the hark venv) for the base and `dev` packages of `skills/hark/engine/pyproject.toml`, before pytest starts. A gap prints 1 line `hark-deps-missing: <what> in <python>. Fix: <command>` and fails the step; with `CI` set, the same line is a `skipped:` line. The gate installs nothing. `scripts/script-tests.sh hark-deps` runs only this check; `crates/horch-core/tests/nfr.rs` (`script_tests_hark_step_*`) tests it | the failing suite in the output. A worker sends a `hark-deps-missing:` line to the orchestrator, which asks the operator before anyone runs the fix |
+| 18 | `godot_skills` (the Python checks in `scripts/godot/`) | a Godot skill names an unknown engine API, a code block does not parse or compile, a cross-reference does not resolve, or a copied file has more failing blocks or deprecated names than `scripts/godot/copied-baseline.json` allows; the Godot and dotnet checks skip when those tools are absent | the first failing script in the output, then the named file in `skills/godot-*/` |
 
 `HORCH_REQUIRE_GIT=1` and `HORCH_REQUIRE_SQLITE=1` turn a skip into a
 failure. Without them, a test that cannot find `git` (for example in
@@ -54,6 +56,26 @@ failure. Without them, a test that cannot find `git` (for example in
 `crates/horch-e2e/src/harness.rs`) or a working `sqlite3`
 (`crates/horch-e2e/tests/fakes.rs`) returns early and passes. Always set
 both on a development Mac.
+
+## Evaluation records
+
+`eval-results/<skill>/ER-<nnn>.md` holds 1 evaluation of 1 skill.
+[eval-results/README.md](../eval-results/README.md) has the format and says when
+to run an evaluation. `scripts/skill-evals/evals.py check` compares the content of
+each skill with the commit where the branch left `origin/main`. Name another
+commit with `--base <ref>`. A change of `graph/` alone needs no record.
+
+The check exits 2 when the checkout does not have the base, or has no common
+commit with it: run `git fetch origin`. An old `origin/main` makes the check
+compare too much, and a fetch corrects that too. The CI job `scripts` uses the
+base of the slow suites, `HEAD^1`. A manual run of the workflow has no such base:
+it checks out the full history and compares with `origin/main`.
+
+The digest is the `content_digest` of `crates/horch-core/src/skills/catalog.rs`,
+written again in Python because the CI job `scripts` builds no Rust.
+`tests/skills/skill-evals/` compares it with a value that horch printed, and with
+the built `target/debug/horch` when that file exists, as it does in the gate. A
+change of the Rust rule changes both.
 
 ## Slow script suites
 

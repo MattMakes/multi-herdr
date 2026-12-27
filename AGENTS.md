@@ -93,6 +93,7 @@ The root owns what no child doc covers:
 - `teammates/`: 1 file per teammate, plus `_base/`, `_template.md` and `system_prompt/`. Rules: `teammates/README.md`
 - `skills/`: 1 folder per bundled skill, plus `copied.json`. Rules: `skills/README.md`
 - `herdr-docs/`: the mirror of the herdr.dev docs that `crates/herdr-docs-sync` writes
+- `eval-results/`: the evaluation records of the skills, `<skill>/ER-<nnn>.md`, and the compliance spec `<skill>/spec.yaml`. Run the evaluation each time a skill is added or its content changes. Never edit or delete an older record. Rules: `eval-results/README.md`
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
 - `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate` and `/validate-skill`
 - `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`
@@ -149,7 +150,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 ## Verification
 
 - The gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`. It runs `scripts/phase-gate.sh` and prints `GATE GREEN`. `docs/testing-and-gates.md` explains each step and each failure
-- CI (`.github/workflows/ci.yml`), on a pull request and on a push to `main`: the unit and the integration tests of the workspace as 2 parallel jobs on Linux and on macOS, the comment lint, the dead-code check and `scripts/script-tests.sh` (every test suite that is not Rust; a slow one only when its files change), `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, a Windows build, and the job `deny` (`cargo deny check advisories sources`)
+- CI (`.github/workflows/ci.yml`), on a pull request and on a push to `main`: the unit and the integration tests of the workspace as 2 parallel jobs on Linux and on macOS, the comment lint, the dead-code check, the check of the evaluation records and `scripts/script-tests.sh` (every test suite that is not Rust; a slow one only when its files change), `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, a Windows build, and the job `deny` (`cargo deny check advisories sources`)
 - Roster: `just teammates-check`
 - Mutation tests, outside the gate and CI: `just mutants`. It needs `cargo-mutants`, runs 1 pass per file of `.cargo/mutants.toml` and writes its reports to `target/mutants/`. `docs/specs/mutation-tests.md` section 4 has the limits of the tool
 
