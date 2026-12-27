@@ -148,9 +148,13 @@ def _located(t, path: Path, fault: str) -> dict:
     return {"located": located, "leaks": str(leaks)}
 
 
+def _draft_fault(t, path: Path) -> str:
+    return handoff.load_draft(path)[1] if is_within(path, t.d / "drafts") else ""
+
+
 def _scan_one(t, path: Path, locate: bool) -> dict:
     findings = scan.scan_file(path, t)
-    fault = handoff.load_draft(path)[1] if is_within(path, t.d / "drafts") else ""
+    fault = _draft_fault(t, path)
     result = {"path": str(path), "passed": scan.passed(findings) and not fault,
               "findings": [_finding(f, locate) for f in findings]}
     if fault:

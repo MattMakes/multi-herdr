@@ -50,42 +50,57 @@ def load_draft(path: Path) -> tuple[dict | None, str]:
     return spec, ""
 
 
+def _approved_spec(path: Path, drafts_dir: Path) -> tuple[dict | None, str]:
+    if not is_within(path, drafts_dir) or not path.is_file():
+        return None, f"drafts must be files in {drafts_dir}"
+    spec, fault = load_draft(path)
+    if fault:
+        return None, fault
+    review = spec.get("review", {})
+    if review.get("status") != "approved":
+        return None, f"not approved by the sanitizer (review.status={review.get('status')!r})"
+    return {k: v for k, v in spec.items() if k not in STRIPPED}, ""
+
+
+def _leak_refusal(task: Task, path: Path, clean: dict) -> str:
+    findings = scan.scan_text("\n".join(scan.strings_of(clean)), task, scan.public_names(clean))
+    if scan.passed(findings):
+        return ""
+    blocking = [f for f in findings if f.severity == "block"]
+    checks = [f.check for f in blocking]
+    inc = _incident(task, path, checks, "; ".join(f.detail for f in blocking))
+    return f"leakage ({', '.join(checks)}); quarantined as {inc}"
+
+
+def _write_item(out_dir: Path, clean: dict) -> dict:
+    body = (json.dumps(clean, indent=2, ensure_ascii=False) + "\n").encode()
+    fname = f"{clean['spec_id']}.json"
+    (out_dir / fname).write_bytes(body)
+    return {"spec_id": clean["spec_id"], "file": fname, "sha256": hashlib.sha256(body).hexdigest()}
+
+
+def _cross(task: Task, path: Path) -> tuple[dict | None, str]:
+    clean, refusal = _approved_spec(path, task.d / "drafts")
+    refusal = refusal or _leak_refusal(task, path, clean)
+    if refusal:
+        return None, f"{path.name}: {refusal}"
+    return _write_item(task.k / "handoff", clean), ""
+
+
 def handoff(task: Task, drafts: list[str]) -> tuple[list[str], list[str]]:
     """Return (handed-off spec ids, failure messages)."""
-    drafts_dir = task.d / "drafts"
-    out_dir = task.k / "handoff"
-    pkg_path = out_dir / "package.json"
+    pkg_path = task.k / "handoff" / "package.json"
     package = read_json(pkg_path) if pkg_path.is_file() else {"task_id": task.id, "created": now(), "items": []}
     done, failures = [], []
 
     for raw in drafts:
-        path = resolve(raw)
-        if not is_within(path, drafts_dir) or not path.is_file():
-            failures.append(f"{path.name}: drafts must be files in {drafts_dir}")
+        item, failure = _cross(task, resolve(raw))
+        if failure:
+            failures.append(failure)
             continue
-        spec, fault = load_draft(path)
-        if fault:
-            failures.append(f"{path.name}: {fault}")
-            continue
-        review = spec.get("review", {})
-        if review.get("status") != "approved":
-            failures.append(f"{path.name}: not approved by the sanitizer (review.status={review.get('status')!r})")
-            continue
-
-        clean = {k: v for k, v in spec.items() if k not in STRIPPED}
-        findings = scan.scan_text("\n".join(scan.strings_of(clean)), task, scan.public_names(clean))
-        if not scan.passed(findings):
-            checks = [f.check for f in findings if f.severity == "block"]
-            inc = _incident(task, path, checks, "; ".join(f.detail for f in findings if f.severity == "block"))
-            failures.append(f"{path.name}: leakage ({', '.join(checks)}); quarantined as {inc}")
-            continue
-
-        body = (json.dumps(clean, indent=2, ensure_ascii=False) + "\n").encode()
-        fname = f"{clean['spec_id']}.json"
-        (out_dir / fname).write_bytes(body)
-        package["items"] = [i for i in package["items"] if i["spec_id"] != clean["spec_id"]]
-        package["items"].append({"spec_id": clean["spec_id"], "file": fname, "sha256": hashlib.sha256(body).hexdigest()})
-        done.append(clean["spec_id"])
+        package["items"] = [i for i in package["items"] if i["spec_id"] != item["spec_id"]]
+        package["items"].append(item)
+        done.append(item["spec_id"])
 
     package["created"] = now()
     write_json(pkg_path, package)
