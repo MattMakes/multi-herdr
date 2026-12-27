@@ -31,7 +31,7 @@ questions:
     ask: Does code outside this repository call the area?
     type: yes_no
     default: no
-    informs: ["01", "03", "04", "05"]
+    informs: ["01", "03", "04", "05", "07"]
   - id: split_files
     ask: Does code move to other files or modules, so that callers must change?
     type: yes_no
@@ -48,9 +48,9 @@ phases:
     artifact: docs/refactor/01-impact.md
     edits: artifact
     checks: [artifacts]
-    goal: List each change point of the area, each caller, each effect and the test points.
-    rule: Change no code. Cite a path and a line for each caller and effect. Compare the code with the 3 answers in this ticket, and name each answer that the code contradicts.
-    done_when: Each change point has its callers, its effects, and the test that fails when it breaks or the words "no test".
+    goal: Give the area and the limits of the request, then list each change point of the area, each caller, each effect and the test points.
+    rule: Take the area and each limit, such as a function length or a test coverage, from the request, and write them at the top of the file. Ask the operator when the request does not name the area or the limits, and do not guess. Change no code. Cite a path and a line for each caller and effect. Compare the code with each yes or no answer in this ticket, and name each answer that the code contradicts.
+    done_when: The file starts with the files or functions of the area and each limit, or the words "no limit" when the operator wants none. Each change point has its callers, its effects, and the test that fails when it breaks or the words "no test".
   - id: "02"
     title: Pin the present behaviour
     category: general
@@ -64,8 +64,8 @@ phases:
     review: none
     checks: [artifacts, repo]
     goal: Write tests that record what each change point does now, bugs included.
-    rule: Take each expected value from a run of the present code. Fix no bug. Change product code only to open a seam, in its own commit.
-    done_when: Each change point runs in a test, a deliberate break of each one fails a test at an assertion, and the report lists each break and each suspicious behaviour.
+    rule: Take each expected value from a run of the present code. Fix no bug. Undo each deliberate break. Change product code only to open a seam, in its own commit. When docs/refactor/01-impact.md has a limit for the tests, such as coverage, meet it in this phase.
+    done_when: Each change point runs in a test, a deliberate break of each one fails a test at an assertion, and the report lists each break, each commit that opens a seam and each suspicious behaviour.
   - id: "03"
     title: Choose the target shape
     category: general
@@ -77,8 +77,8 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Compare 2 or more shapes for the area, choose 1, and give its modules, its interfaces and the order of the steps.
-    rule: Change no code and no behaviour. Name the exact files and functions. Give each limit of the request, such as a function length, as a condition that a command can check.
-    done_when: The file has the options, the choice with its reason, numbered conditions of the target shape, and each caller that must change.
+    rule: Change no code and no behaviour. Name the exact files and functions. Give each limit in docs/refactor/01-impact.md, such as a function length, as a condition that a command can check. Start the file with each answer that docs/refactor/01-impact.md or the chosen shape contradicts, or with the words "no answer is wrong", because the operator reads this file at the gate.
+    done_when: The file has the check of the answers, the options, the choice with its reason, numbered conditions of the target shape, and each caller that must change.
   - id: "04"
     title: Swap the code in small steps
     category: general
@@ -92,8 +92,8 @@ phases:
     review: full
     checks: [artifacts, repo]
     goal: Move the area to the target shape in commits that change structure only.
-    rule: Change no assertion and no expected value of a test. Stop and report when a change point has no test. When split_files is yes, keep the old entry points working and leave the callers to phase 05. When public_api is yes, keep each entry point that outside code calls.
-    done_when: The area has the target shape, the tests pass, no assertion differs from the start commit, and the report lists each commit and each old entry point that stays.
+    rule: Change no assertion and no expected value of a test. Stop and report when a change point has no test. When split_files is yes, keep the old entry points working and leave the callers to phase 05. When split_files is no, change each caller in the commit that changes its entry point. When public_api is yes, keep each entry point that outside code calls.
+    done_when: The area has the target shape, the tests pass, no assertion differs from the start commit, and the report lists each commit. For each old entry point that stays, it gives the new one and who still calls the old one (this repository, outside code or both).
   - id: "05"
     title: Sweep the callers to the new shape
     category: general
@@ -107,7 +107,7 @@ phases:
     review: light
     checks: [artifacts, repo]
     goal: Move each caller in this repository to the new entry points, then delete the old ones that nothing calls.
-    rule: Make the same mechanical change at each caller. Change no behaviour. When public_api is yes, keep each old entry point that outside code calls.
+    rule: Make the same mechanical change at each caller. A test that uses an old entry point is a caller too. Change no behaviour, no assertion and no expected value. When public_api is yes, keep each old entry point that outside code calls.
     done_when: The report has 1 row for each caller, and a search shows no caller of a deleted entry point.
   - id: "06"
     title: Deprecation path for outside callers
@@ -120,9 +120,9 @@ phases:
     artifact: docs/refactor/06-deprecation.md
     edits: artifact
     checks: [artifacts]
-    goal: Give outside callers the way from each old entry point to the new one, and the condition for its removal.
-    rule: Change no code. Remove an old entry point only in a later major version. Show the old call and the new call for each one.
-    done_when: Each old entry point that stays has its replacement, its notice, its earliest removal version and its way back.
+    goal: Give outside callers the way from each old entry point that they call to the new one, and the condition for its removal.
+    rule: Change no code. Leave out an old entry point that only this repository calls, because phase 05 can delete it. Remove an old entry point only in a later major version. Show the old call and the new call for each one.
+    done_when: Each old entry point that outside code calls has its replacement, its notice, its earliest removal version and its way back, or the file says that no outside caller must change.
   - id: "07"
     title: Prove the target shape of 03, and that the pinning tests can fail
     category: general
@@ -139,10 +139,10 @@ phases:
     artifact: docs/refactor/07-mutants.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["02", "04"], max_rounds: 2 }
+    loop: { fix: ["04", "02"], max_rounds: 2 }
     goal: Prove with commands that the code has the target shape, that the behaviour is the same, and that the tests of the area fail on a fault.
-    rule: Revert each mutation and leave no change in the code. Count only a failed assertion as a kill. Try to refute each finding before you list it. Write each open finding as a line that starts with "- [ ]".
-    done_when: Each condition of docs/refactor/03-target.md has a command and its output, each change point has 1 or more mutations with a result, each survivor has a class, and the last line is the verdict.
+    rule: Revert each mutation and leave no change in the code. Count only a failed assertion as a kill. A test that records the old output on purpose is a valid pin and not a finding. When docs/refactor/02-tests.md exists, read each seam commit that it lists, because no code review saw them. When public_api is yes, prove that each entry point that outside code calls still works. Try to refute each finding before you list it. Write each open finding as a line that starts with "- [ ]".
+    done_when: "Each condition of docs/refactor/03-target.md has a command and its output, each change point has 1 or more mutations with a result, and each survivor has a class. The last line is `Verdict: accept` when no finding is open, else `Verdict: changes`."
 
 final_review: "07"
 deliverables: [docs/refactor/07-mutants.md]
