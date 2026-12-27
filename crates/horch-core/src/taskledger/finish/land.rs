@@ -8,7 +8,7 @@ use super::group::Part;
 use super::locks::{
     broker_lock, land_lock_noted, lock_stale_age, write_note_keeping_waits, LAND_LOCK, PUSH_LOCK,
 };
-use super::{set_worktree, Ctx, Outcome, WorktreeRow};
+use super::{cleaned_worktree, set_worktree, Ctx, Outcome, WorktreeRow};
 use crate::messaging::broker::{self, Reply, Request};
 use crate::taskledger::debug;
 use crate::taskledger::git::{Git, Out};
@@ -34,6 +34,9 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         .clone()
         .context("the run has no run branch")?;
     let log = cx.evidence_dir.join(format!("{}-land.log", cx.seq));
+    if let Some(refused) = unlanded_work_of_a_gone_worktree(store, cx, &run_branch)? {
+        return Ok(refused);
+    }
     if let Some(wt) = cx.worktree.as_ref() {
         if no_commits_since_claim(&cx.tools.git, wt)? {
             return Ok(Outcome::not_applicable("no commits")
@@ -75,6 +78,55 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
             Err(e)
         }
     }
+}
+
+fn unlanded_work_of_a_gone_worktree(
+    store: &Store,
+    cx: &Ctx<'_>,
+    run_branch: &str,
+) -> Result<Option<Outcome>> {
+    if !cx.task.uses_worktree() {
+        return Ok(None);
+    }
+    let gone = match &cx.worktree {
+        Some(live) => (!Path::new(&live.path).exists()).then(|| live.clone()),
+        None => cleaned_worktree(store.conn(), cx.task)?,
+    };
+    let Some(gone) = gone else {
+        return Ok(None);
+    };
+    let missing = unlanded_commits(&cx.tools.git, &cx.root, &gone, run_branch)?;
+    if missing.is_empty() {
+        return Ok(None);
+    }
+    let commits: Vec<&str> = missing.iter().map(|c| &c[..c.len().min(12)]).collect();
+    let why = format!(
+        "the worktree {} is gone, and these commits of {} are not on {run_branch}: {}",
+        gone.path,
+        gone.branch,
+        commits.join(", ")
+    );
+    Ok(Some(Outcome::fail("not landed", None, &why)))
+}
+
+fn unlanded_commits(
+    git: &Git,
+    root: &Path,
+    wt: &WorktreeRow,
+    run_branch: &str,
+) -> Result<Vec<String>> {
+    let branch = git
+        .branch_exists(root, &wt.branch)
+        .then_some(wt.branch.as_str());
+    let mut missing = Vec::new();
+    for tip in branch.into_iter().chain(wt.landed_commit.as_deref()) {
+        for commit in git.commits_missing_from(root, tip, run_branch)? {
+            if !missing.contains(&commit) {
+                missing.push(commit);
+            }
+        }
+    }
+    Ok(missing)
 }
 
 fn waits_for_fix(store: &Store, cx: &Ctx<'_>) -> Result<Option<Outcome>> {

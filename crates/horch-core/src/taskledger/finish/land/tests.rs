@@ -2,7 +2,7 @@ use std::process::Command;
 
 use super::*;
 use crate::taskledger::finish::{self, CodexSandbox, FinishReport, Tools};
-use crate::taskledger::model::{Actor, StepName};
+use crate::taskledger::model::{Actor, StepName, WorkKind};
 use crate::taskledger::runs::{self, NewRun, Run};
 use crate::taskledger::tasks::{self, NewTask};
 use crate::taskledger::workers::{self, NewWorker};
@@ -574,4 +574,48 @@ fn a_landed_worktree_is_not_landed_again() {
     assert!(why.to_string().contains("is landed"), "{why}");
     let why = land_rebase(&hard(&w), &w.row(), RUN_BRANCH).unwrap_err();
     assert!(why.to_string().contains("is landed"), "{why}");
+}
+
+fn assert_land_refuses(w: &mut World, branch: &str, unlanded: &str) {
+    let before = git(&w.root, &["rev-parse", RUN_BRANCH]);
+
+    let r = w.finish();
+
+    assert_eq!(r.stopped_at.as_deref(), Some("land"), "{r:?}");
+    let (verdict, note) = land_note(&r);
+    assert_eq!(verdict, "not landed", "{note}");
+    assert!(note.contains(branch), "{note}");
+    assert!(note.contains(&unlanded[..12]), "{note}");
+    assert_eq!(git(&w.root, &["rev-parse", RUN_BRANCH]), before);
+}
+
+#[test]
+fn a_removed_worktree_folder_with_an_unlanded_commit_never_passes_land() {
+    let mut w = World::new("true");
+    git(&w.root, &["switch", "--quiet", RUN_BRANCH]);
+    let (branch, unlanded) = (w.row().branch, w.head());
+    std::fs::remove_dir_all(&w.wt).unwrap();
+
+    assert_land_refuses(&mut w, &branch, &unlanded);
+}
+
+#[test]
+fn a_cleaned_worktree_never_passes_land_when_the_run_branch_lost_its_commit() {
+    let feature = |t: &mut NewTask| t.land_check = Some("true".into());
+    let report = |t: &mut NewTask| {
+        t.check_none = true;
+        t.work_kind = Some(WorkKind::Report);
+    };
+    for shape in [feature as fn(&mut NewTask), report] {
+        let mut w = World::shaped(shape);
+        w.set_steps(&[StepName::Land, StepName::Cleanup]);
+        git(&w.root, &["switch", "--quiet", RUN_BRANCH]);
+        let before = git(&w.root, &["rev-parse", RUN_BRANCH]);
+        let (branch, landed) = (w.row().branch, w.head());
+        let r = w.finish();
+        assert!(r.complete && !w.wt.exists(), "{r:?}");
+        git(&w.root, &["reset", "--hard", "--quiet", &before]);
+
+        assert_land_refuses(&mut w, &branch, &landed);
+    }
 }
