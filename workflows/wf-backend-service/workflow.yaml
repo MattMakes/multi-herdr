@@ -26,7 +26,7 @@ questions:
     ask: Does the service keep data that must survive a restart?
     type: yes_no
     default: yes
-    informs: ["01", "02", "09"]
+    informs: ["01", "02", "07", "09", "10"]
   - id: public_api
     ask: Do clients that your team does not control call the service?
     type: yes_no
@@ -50,7 +50,7 @@ phases:
     checks: [artifacts]
     goal: State who calls the service, each operation as a numbered acceptance criterion, and the targets for load and failure.
     rule: Give each target a number and a unit. Mark a number that the request does not give as an assumption. List what is out of scope.
-    done_when: Each criterion can be proved by a request and its response, and the file has targets for requests per second, latency, data size and the behaviour when a dependency is down.
+    done_when: Each criterion can be proved by a request and its response, and the file has targets for requests per second, latency, data size and the behaviour when each dependency, the store too, is down. With no dependency, the file says so.
   - id: "02"
     title: Service design and threat model
     category: backend
@@ -75,7 +75,7 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Give each endpoint with its request, response, limits, errors, access rule and behaviour on a repeated request.
-    rule: Write 1 example request and response for each result, errors too. Add no endpoint that no criterion needs. Write no code.
+    rule: Write 1 example request and response for each result, errors too. When public_api is yes, also give the rate limit of each caller and the rule for a compatible change. Add no endpoint that no criterion needs. Write no code.
     done_when: Each criterion of the requirements has an endpoint, and each endpoint has its input limits, status codes, error body, timeout and idempotency rule.
   - id: "04"
     title: Schema and migration order
@@ -102,7 +102,7 @@ phases:
     edits: artifact
     checks: [artifacts, tickets]
     goal: Write MAP.md and 1 ticket for each slice of the service.
-    rule: Each slice works from the request to the response and can land alone. 2 tickets that can run together own no common file. Each ticket has a check command and a teammate from backend-developer, rust-developer, codex-sol, sonnet-feature and opus-domain. When the repository has no check command, the first ticket writes scripts/check.sh and the skeleton of the service, and each other ticket waits for it.
+    rule: Each slice works from the request to the response and can land alone. 2 tickets that can run together own no common file. Each ticket has a check command, and its primary and its fallback are from backend-developer, rust-developer, codex-sol, sonnet-feature and opus-domain. The builder sees only the ticket, so each ticket names docs/service/03-contract.md and the skills tdd, api-contracts and code-standard, and says to start with a failing test of the contract and to change the contract only with the approval of the operator. When a schema file exists, compare it with the contract, because the 2 were written at the same time. When they do not fit, for example an idempotency key that no table keeps, send a QUESTION to the orchestrator. When the repository has no check command, the first ticket writes scripts/check.sh and the skeleton of the service, and each other ticket waits for it.
     done_when: The map check passes, and each endpoint, error and migration is in 1 or more tickets.
   - id: "06"
     title: Build the endpoints
@@ -132,7 +132,7 @@ phases:
     edits: scope
     review: light
     checks: [artifacts, repo]
-    goal: Make the service survive a slow or absent dependency, and make each failure visible in its logs and metrics.
+    goal: Make the service survive a slow or absent dependency, the store too, and make each failure visible in its logs and metrics.
     rule: Give each wait a limit. Retry only a call that is safe to repeat, with a limit and a growing delay. Write no secret and no personal data to a log.
     done_when: A test proves each timeout and retry, and the file lists each limit, log event, metric, health check and alert with its threshold and reason.
   - id: "08"
@@ -145,10 +145,10 @@ phases:
     artifact: docs/service/08-security.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["06"], max_rounds: 3 }
+    loop: { fix: ["06", "07"], max_rounds: 3 }
     goal: Try to break each threat control of the design and each input of the contract, with generated inputs too.
-    rule: Change no code and keep the fuzz scripts out of the repository. Attack only a local copy of the service. Try to refute each finding before you list it.
-    done_when: "Each input has a fuzz command with its seed and result. Each open finding is a line that starts with `- [ ]` and has a path, an attack and a severity. The last line is `Verdict: accept` when no finding is open, else `Verdict: changes`."
+    rule: Change no code and commit no script. Put the text of each fuzz script in the report, so that another session can run it again. Attack only a local copy of the service. Try to refute each finding before you list it.
+    done_when: "Each input has a fuzz script, its command, its seed and its result. Each open finding is 1 line that starts with `- [ ]` and has a path, the smallest input that shows it, its effect and a severity. The last line is `Verdict: accept` when no finding is open, else `Verdict: changes`."
   - id: "09"
     title: Contract and load tests
     category: backend
@@ -160,10 +160,10 @@ phases:
     edits: scope
     review: none
     checks: [artifacts, repo, verdict]
-    loop: { fix: ["06"], max_rounds: 3 }
+    loop: { fix: ["06", "07"], max_rounds: 3 }
     goal: Prove each criterion, each response of the contract and each load and failure target against the running service.
-    rule: Add or change tests only. Start the service as its users do. Test the restart when the service has a store. Name the host and its load next to each measured number. A criterion with no command output is not proved.
-    done_when: "Each criterion, response and target has a command and its output. Each one that fails is a line that starts with `- [ ]`. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
+    rule: Add or change tests only. Commit only tests that pass, because the check of the repository must pass, and put the text of a test that fails in the report. Keep the load tests out of that check, because their numbers change with the load of the host. When the code changed after docs/service/08-security.md, run the fuzz scripts of that report again. Start the service as its users do. Test the restart when the service has a store. Name the host and its load next to each measured number. A criterion with no command output is not proved.
+    done_when: "Each criterion, response and target has a command and its output. Each one that fails, and each fuzz input that breaks the service, is 1 line that starts with `- [ ]` and has the command and the wrong result. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
   - id: "10"
     title: Runbook, severity tiers and rollback
     category: backend
