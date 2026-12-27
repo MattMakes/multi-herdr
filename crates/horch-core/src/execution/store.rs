@@ -1238,6 +1238,13 @@ struct LedgerWorker {
     worker: crate::taskledger::workers::Worker,
     task: Option<String>,
     run: Option<String>,
+    row_number: i64,
+}
+
+impl LedgerWorker {
+    fn age_key(&self) -> (Option<&str>, i64) {
+        (self.worker.spawned_at.as_deref(), self.row_number)
+    }
 }
 
 type WorkersByRoot = HashMap<String, Vec<LedgerWorker>>;
@@ -1254,13 +1261,12 @@ fn read_workers(db: &Path, root: Option<&str>) -> WorkersByRoot {
 fn workers_by_root(conn: &rusqlite::Connection, root: Option<&str>) -> Result<WorkersByRoot> {
     let mut stmt = conn.prepare(
         "SELECT w.*, t.seq AS task_seq, t.title AS task_title, r.slug AS run_slug,
-                p.root AS project_root
+                p.root AS project_root, w.rowid AS row_number
          FROM workers w
          JOIN runs r ON r.run_id = w.run_id
          JOIN projects p ON p.project_id = r.project_id
          LEFT JOIN tasks t ON t.task_id = w.task_id
-         WHERE ?1 IS NULL OR p.root = ?1
-         ORDER BY w.spawned_at DESC, w.rowid DESC",
+         WHERE ?1 IS NULL OR p.root = ?1",
     )?;
     let mut rows = stmt.query([root])?;
     let mut workers = WorkersByRoot::new();
@@ -1271,11 +1277,15 @@ fn workers_by_root(conn: &rusqlite::Connection, root: Option<&str>) -> Result<Wo
             worker: Worker::from_row(row)?,
             task: seq.zip(title).map(|(s, t)| format!("T-{s}: {t}")),
             run: row.get("run_slug")?,
+            row_number: row.get("row_number")?,
         };
         workers
             .entry(row.get("project_root")?)
             .or_default()
             .push(worker);
+    }
+    for rows in workers.values_mut() {
+        rows.sort_unstable_by(|a, b| b.age_key().cmp(&a.age_key()));
     }
     Ok(workers)
 }

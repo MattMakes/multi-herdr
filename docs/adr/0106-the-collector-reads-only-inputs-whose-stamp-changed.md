@@ -4,7 +4,7 @@ A collector tick in `crates/horch-core/src/telemetry/collect.rs` must stay
 cheap (NFR-02). Parsing every ledger took most of a tick, and so did opening
 every transcript of every record. So the collector keeps a change stamp per
 ledger, per input and per directory, and reads only what changed since the
-last tick. `Collector::refresh_ledgers` reads the ledgers whose length,
+last tick. `Collector::refresh_legacy` reads the JSON ledgers whose length,
 inode or modification time changed. `Collector::poll` polls the inputs of a
 record only when they changed since its last poll, reading at most `limit`
 observations, and returns `None` when nothing changed.
