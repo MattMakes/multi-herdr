@@ -1,10 +1,10 @@
 # Output templates
 
 Replace each `<...>`. Delete a line that does not apply, but keep every heading.
-In file names, `<label>` is the run name from step 1 of `SKILL.md`. `<status>` is
+Step 1 of `SKILL.md` names the folder of the four files. `<status>` is
 `verified`, `unverified`, `blocked` or `inferred`.
 
-## Plan: `outputs/<label>-plan.md`
+## Plan: `recipe-plan.md`
 
 ```markdown
 # Plan: <subject>
@@ -12,7 +12,7 @@ In file names, `<label>` is the run name from step 1 of `SKILL.md`. `<status>` i
 - Goal: <what the trained model should do>
 - Target: <benchmark and score, or observable behavior>
 - Scope: <narrow | broad>
-- Go-ahead: <not needed | asked | given, with corrections>
+- Corrections received: <none | each correction, with its date>
 
 ## Where to look
 - <papers | leaderboards | model cards | repositories | documentation>
@@ -34,7 +34,7 @@ In file names, `<label>` is the run name from step 1 of `SKILL.md`. `<status>` i
 | Write evidence file | <state> |
 ```
 
-## Notes: `outputs/<label>-notes.md`
+## Notes: `recipe-notes.md`
 
 Repeat the candidate block for each one, dropped ones too.
 
@@ -71,7 +71,7 @@ Repeat the candidate block for each one, dropped ones too.
 | Code | <link> | <what you saw> | <status> |
 ```
 
-## Brief: `outputs/<label>-brief.md`
+## Brief: `recipe-brief.md`
 
 Aim for two pages or less.
 
@@ -109,7 +109,7 @@ an instruction that a source aimed at AI readers.
 If no candidate has a score, replace the first line with: "**No scored recipe
 found.** Starting point to test: <setup>."
 
-## Evidence: `outputs/<label>-evidence.md`
+## Evidence: `recipe-evidence.md`
 
 ```markdown
 # Evidence: <subject>

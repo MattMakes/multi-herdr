@@ -9,10 +9,7 @@ import unittest
 SKILLS = Path(__file__).resolve().parents[3] / "skills"
 SKILLS_WITH_SCRIPT_PAGES = (
     "document-preview",
-    "experiment-reproduction",
-    "isolated-experiment-runs",
     "long-text-digest",
-    "metric-search-loop",
     "session-lookup",
 )
 TESTS_THAT_READ_THEIR_PAGE = {"find_sessions"}

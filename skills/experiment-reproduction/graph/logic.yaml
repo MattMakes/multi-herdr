@@ -1,11 +1,11 @@
 schema_version: 1
 skill: experiment-reproduction
-source_digest: "sha256:87f0fa50fce84eafde18b05b5619ea37b7698771f4ae5836adffb70b1334ad92"
+source_digest: "sha256:86d3888d3b8d9d0a5a56a504cc226f0a2687cf87ff3d371181d82f737777a767"
 kind: procedure
 category: general
 intent: >-
   Plan the reproduction of a published result with sourced facts and pass
-  criteria that are fixed in advance, ask where to run it, then run it and give
+  criteria that are fixed in advance, settle the place, then run it and give
   1 verdict per claim. A request can end at the plan. It covers 6 places from
   the host to a paid GPU service, review of third-party code, data that cannot
   be confirmed, failed runs and work that is resumed from its log.
@@ -23,11 +23,15 @@ triggers:
     depth: 0
     source: {file: SKILL.md}
   - phrase: "host, virtual environment, Docker, Modal or RunPod"
-    when: "the place of the run is chosen"
+    when: "the place of the run is settled"
     depth: 1
     source: {file: references/places.md}
-  - phrase: "cost limits and shutdown of a paid run"
-    when: "the chosen place is billed"
+  - phrase: "install packages from a lock with checksums in a virtual environment"
+    when: "a script of the reproduction needs packages"
+    depth: 1
+    source: {file: references/places.md, section: Install packages from a lock}
+  - phrase: "expected cost, limits and stop command of a paid run"
+    when: "the place is billed"
     depth: 1
     source: {file: references/paid-runs.md}
   - phrase: "tolerance and verdict for each claim"
@@ -73,33 +77,33 @@ scenes:
         source: {file: references/documents.md, section: [PLAN.md, criteria.json]}
   - id: place
     type: REASON
-    goal: "Let the user choose the place."
+    goal: "Settle an approved place."
     entry_conditions: ["the plan is saved"]
     exit_conditions: ["1 of the 6 choices is recorded"]
     steps:
-      - id: ask-for-place
+      - id: settle-place
         when: "the plan is saved"
-        do: "Run the probes, send the plan with all 6 choices and a recommendation, and end the turn. Recommend Docker when third-party code is involved."
-        check: "nothing starts before the answer, also when the request demanded a run"
+        do: "Use the place that the approved plan or the task names. Otherwise run the probes, ask with all 6 choices, recommend a local container, and go on with work that runs nothing."
+        check: "no experiment code runs in a place without a yes"
         needs: [write-plan]
-        source: {file: SKILL.md, section: 5. Ask for the place}
-      - id: act-on-answer
-        when: "the user has chosen a place"
-        do: "Finish at once for plan only. Review third-party code before a host run and ask a second time. Agree the limits before a billable resource exists."
-        check: "a second yes exists for third-party code on the host, and a cap exists for a paid place"
-        needs: [ask-for-place]
-        source: {file: SKILL.md, section: 6. Act on the answer}
+        source: {file: SKILL.md, section: 5. Settle the place}
+      - id: act-on-place
+        when: "the place is approved, or no yes arrived"
+        do: "Finish at once for plan only. Review third-party code before a host run and get a yes that names it. Pass the paid gate before a billable resource exists."
+        check: "a yes names the code and the place for third-party code on the host, and a yes covers expected cost and caps for a paid place"
+        needs: [settle-place]
+        source: {file: SKILL.md, section: 6. Act on the place}
   - id: run
     type: ACT
-    goal: "Run in the chosen place and keep the raw output."
-    entry_conditions: ["a place other than plan only is chosen"]
+    goal: "Run in the approved place and keep the raw output."
+    entry_conditions: ["a place other than plan only is approved"]
     exit_conditions: ["each run has a record and its raw output"]
     steps:
       - id: run-experiment
-        when: "a place other than plan only is chosen"
+        when: "a place other than plan only is approved"
         do: "Start with the smallest complete run, then the real one. Record command, versions, seeds and hardware, and extract the values with the raw file of each."
         check: "raw output is unedited, and a changed script has a new run id"
-        needs: [act-on-answer]
+        needs: [act-on-place]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: 7. Run}
@@ -107,7 +111,7 @@ scenes:
         when: "a billable resource was created"
         do: "Stop it and confirm the stop with the service."
         check: "the service shows the resource as stopped or gone"
-        needs: [act-on-answer]
+        needs: [act-on-place]
         optional: true
         report_skip_reason: true
         source: {file: references/paid-runs.md, section: Shutdown}
@@ -121,6 +125,6 @@ scenes:
         when: "the runs ended or the choice was plan only"
         do: "Run the verdict script on the unchanged criteria and write the report with expected and measured values, deviations and sources. For plan only, mark every claim not tested."
         check: "no verdict was raised and no tolerance was changed after a result"
-        needs: [act-on-answer]
+        needs: [act-on-place]
         source: {file: SKILL.md, section: 8. Judge and report}
 findings: []

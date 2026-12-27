@@ -11,7 +11,7 @@ the project states none.
 | PyTorch models | `pytorch/pytorch` | the tag that matches the project's PyTorch and CUDA versions |
 | TensorFlow models | `tensorflow/tensorflow` | the tag that matches the project, with `-gpu` for a GPU |
 | Other Python | `python` | 3.11 |
-| Node.js | `node` | 20 |
+| Node.js | `node` | 24 |
 | R, also for statistical analysis | `rocker/r-ver` | 4 |
 | Programs written in Julia | `julia` | 1.10 |
 | Several languages | `ubuntu` | 24.04, plus the tools (see below) |
@@ -60,7 +60,7 @@ report of these points.
 
 After approval:
 
-1. Create `experiment-runs/<experiment>/build/` with the Dockerfile and only
+1. Create the `build/` folder of the experiment with the Dockerfile and only
    the files that its `COPY` and `ADD` lines use. Take them from the stage.
 2. Put a `.dockerignore` file in that folder:
 
@@ -74,7 +74,7 @@ After approval:
    **/*.key
    **/id_*
    **/credentials*
-   experiment-runs
+   ai_docs/research
    out
    results
    ```
@@ -87,19 +87,26 @@ After approval:
    docker build --network none --pull=false
      --label research-image.experiment=<name>
      --iidfile <records>/image-id.txt
+     --build-arg HTTP_PROXY= --build-arg http_proxy=
+     --build-arg HTTPS_PROXY= --build-arg https_proxy=
+     --build-arg FTP_PROXY= --build-arg ftp_proxy=
+     --build-arg NO_PROXY= --build-arg no_proxy=
+     --build-arg ALL_PROXY= --build-arg all_proxy=
      --file <build>/Dockerfile <build>
    ```
 
+   The empty build arguments matter: a Docker client that is configured with a
+   proxy otherwise passes the proxy address, and a password in it, to the build.
+
    Keep `research-run.*` labels off the image. Containers inherit image
-   labels, so the cleanup filter would also match one that the user started.
+   labels, so the list of this experiment would also show one that the user
+   started.
 
 5. If a step stops for lack of a connection, name the step and what it wants.
    Ask for network access for this one build. With approval, repeat it with
    `--network default`, and record the approval as a loosened limit.
 
-Do not add `--secret`, `--ssh`, `--allow` or `--security-opt` to a build. A
-Docker client that is configured with a proxy passes the proxy address to
-builds. Add `--build-arg HTTP_PROXY= --build-arg HTTPS_PROXY=` to block that.
+Do not add `--secret`, `--ssh`, `--allow` or `--security-opt` to a build.
 
 Build steps run as root inside the builder and without the memory and process
 limits of a run. Say so in the plan. Docker offers no equal limits there.

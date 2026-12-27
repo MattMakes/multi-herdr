@@ -1,8 +1,8 @@
 # Packages and data
 
 The order is always: lock, fetch online, install offline, run offline. Build
-each container command below with `docker_args.py`. Only the part after `--` is
-shown. Execute it through `run_limited.py`. A fetch is online by design, so
+each container command below with `docker_args.py`, always with `--records`.
+Only the part after `--` is shown. Execute it through `run_limited.py`. A fetch is online by design, so
 pass `--relaxed "network: package fetch, no project in view"` there. A `run`
 container always needs an empty `--out` folder, also for a short check.
 
@@ -156,16 +156,35 @@ variable, so for such code use the private copy in `failures.md` and link
 `/deps/node_modules` into it.
 
 **R.** An `renv.lock` file fixes versions but has no checksum of the archive.
-Get the archive addresses, fetch them once with `-` as the checksum in
-`files.txt`, and propose the printed SHA-256 values as the lock. Tell the user
-that the first download is not verified against another source. Most R
-archives are source packages, so the rules for packages without a wheel apply:
-install with `R CMD INSTALL --library=/deps` offline, and set
-`--env R_LIBS=/deps` for the runs.
+Most R images, `rocker/r-ver` among them, have no Python, and `fetch_file.py`
+needs it. So use 2 images:
+
+1. Fetch with a pinned `python` image. It gets its own approval and digest,
+   like the R image. The files land in `downloads/` on the host, so the R
+   container can read them.
+2. List the archive addresses in `files.txt` with `-` as the checksum, fetch
+   them once, and propose the printed SHA-256 values as the lock. Tell the user
+   that the first download is not verified against another source.
+3. After approval of that lock, fetch again into an empty `downloads/` with the
+   SHA-256 values in `files.txt`.
+4. Install with the R image, offline, in an `install` container. Most R
+   archives are source packages, so this executes the author's code, and the
+   approval for packages without a wheel applies. Name the archives in the
+   order in which they depend on each other:
+
+   ```text
+   -- R CMD INSTALL --library=/deps /downloads/<archive> /downloads/<archive>
+   ```
+
+5. Set `--env R_LIBS=/deps` for the runs.
+
+If the user does not agree to the `python` image, report the absent packages.
+Do not install Python in the R image during a run.
 
 **Julia.** `Manifest.toml` fixes versions and content hashes, and Julia checks
-them. Fetch with `--env JULIA_DEPOT_PATH=/downloads` and with precompilation
-and package builds turned off. If that version of Julia cannot turn builds
+them. Fetch with `--env JULIA_DEPOT_PATH=/downloads`, with
+`--env JULIA_PKG_PRECOMPILE_AUTO=0`, which stops precompilation, and with
+package builds turned off. If that version of Julia cannot turn builds
 off, do not fetch this way: handle the packages as source archives. Copy the
 depot to `/deps` in an `install` container, do the builds there after approval,
 and set `--env JULIA_DEPOT_PATH=/tmp/depot:/deps` for the runs.
@@ -178,7 +197,8 @@ and set `--env JULIA_DEPOT_PATH=/tmp/depot:/deps` for the runs.
 2. Ask, and name the hosts and the expected size.
 3. Fetch into an empty `data/` folder: the `fetch` kind with
    `--downloads <data>`, `--lock <folder with files.txt>` and `--scripts`. The
-   image must have Python. No research code is in view.
+   image must have Python. If the image of the experiment has none, use a
+   pinned `python` image for this step. No research code is in view.
 4. Mount it with `--data`. Change the command or a setting so that the code
    reads `/data` and does not download.
 

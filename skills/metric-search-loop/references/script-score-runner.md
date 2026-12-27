@@ -1,21 +1,23 @@
 # Script: score runner
 
-The first block is the template for `experiment-loop.sh`. Copy it to the workspace,
-then change 2 things to match the approved plan:
+The block below is the template for `experiment-loop.sh`. Copy it to the folder of
+the loop, then change 3 things to match the plan:
 
 1. Set `METRIC_NAME` to the label that stands before the score in the output. Put a
    backslash before each `/`, `.`, `*`, `[` or `\` in it, as in `tokens\/s`.
-2. Replace the line `./approved-benchmark` with the scoring command.
+2. Set `PROJECT_FOLDER` to the absolute path of the folder in which the scoring
+   command runs.
+3. Replace the line `./approved-benchmark` with the scoring command.
 
 After the baseline, do not change the file again.
 
-The runner starts in its own folder, so that every run sees the same paths. It
-shows the output of the command and ends with 1 status line:
+The runner changes to `PROJECT_FOLDER` first, so that every run sees the same paths.
+It shows the output of the command and ends with 1 status line:
 
 | Last line | Exit code | Meaning |
 |---|---|---|
 | `status=ok score=<number>` | 0 | Use this score |
-| `status=command-failed exit=<code>` | The code of the command | Crash |
+| `status=command-failed exit=<code>` | The code of the command, or 1 when `PROJECT_FOLDER` is absent | Crash |
 | `status=no-score` | 3 | The command finished, but no number was found |
 
 Read the last line, not only the exit code, because a command can itself exit
@@ -33,6 +35,7 @@ shows only what went to standard error.
 ```sh
 #!/bin/sh
 METRIC_NAME='score'
+PROJECT_FOLDER='/absolute/path/of/the/project'
 
 run_benchmark() {
   ./approved-benchmark
@@ -46,7 +49,10 @@ is_number() {
   printf '%s\n' "$1" | grep -Eq '^[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?$'
 }
 
-CDPATH= cd -- "$(dirname -- "$0")" || exit 1
+if ! CDPATH= cd -- "$PROJECT_FOLDER"; then
+  echo "status=command-failed exit=1"
+  exit 1
+fi
 
 output=$(run_benchmark)
 code=$?
@@ -64,48 +70,4 @@ else
   echo "status=no-score"
   exit 3
 fi
-```
-
-## Test
-
-The second block tests the template. Its argument is the path of the extracted
-first block. It writes only to the folder that holds that file.
-
-```sh
-#!/bin/sh
-template=$1
-folder=$(CDPATH= cd -- "$(dirname -- "$template")" && pwd) || exit 1
-runner=$folder/experiment-loop.sh
-failures=0
-
-check() {
-  label=$1
-  benchmark=$2
-  want_code=$3
-  want_line=$4
-  printf '%s\n' "$benchmark" > "$folder/bench.sh"
-  sed 's|^  \./approved-benchmark$|  sh ./bench.sh|' "$template" > "$runner"
-  got=$(cd / && sh "$runner" 2>/dev/null)
-  got_code=$?
-  got_line=$(printf '%s\n' "$got" | tail -n 1)
-  if [ "$got_code" -eq "$want_code" ] && [ "$got_line" = "$want_line" ]; then
-    echo "ok: $label"
-  else
-    echo "FAIL: $label (exit $got_code, last line: $got_line)"
-    failures=$((failures + 1))
-  fi
-}
-
-check 'reads a score' 'echo "score: 0.71"' 0 'status=ok score=0.71'
-check 'takes the last match' 'echo "score=1"; echo "score = 2"' 0 'status=ok score=2'
-check 'accepts sign and exponent' 'echo "score: -1.5e-3"' 0 'status=ok score=-1.5e-3'
-check 'passes on a crash code' 'echo "score: 9"; exit 7' 7 'status=command-failed exit=7'
-check 'reports missing score' 'echo "done"' 3 'status=no-score'
-check 'refuses nan' 'echo "score: nan"' 3 'status=no-score'
-check 'refuses an attached unit' 'echo "score: 190ms"' 3 'status=no-score'
-check 'ignores a longer name' 'echo "best_score: 5"' 3 'status=no-score'
-check 'ignores standard error' 'echo "score: 4" >&2' 3 'status=no-score'
-
-[ "$failures" -eq 0 ] || exit 1
-echo 'all checks passed'
 ```

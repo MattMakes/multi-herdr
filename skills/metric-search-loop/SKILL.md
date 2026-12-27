@@ -9,18 +9,33 @@ One number, one frozen way to measure it, one idea per attempt, one log line per
 attempt. Winning edits stay. Everything else is rolled back. The closing report
 shows the failures as well as the wins.
 
-**Requester** means whoever gave you the task. If an orchestrator did, every
-question and approval below goes to it as a message, and you end your turn until
-the reply comes. Silence is not approval. Neither is a counter-question.
+**Requester** means whoever gave you the task. An orchestrator speaks for the user.
+The approved `plan.md` of the research run, or the task itself, approves what it
+names. For anything else, *ask*: send 1 message with the question and your
+recommendation, leave that action undone, and go on with work that does not need
+it. No reply counts as a no, and so does a counter-question.
+
+There is 1 full stop, the paid gate: no command that creates, starts or resizes a
+paid resource runs before a yes to its expected cost. See
+[references/plan-and-locations.md](references/plan-and-locations.md).
+
+## The folder
+
+Everything that this skill writes, apart from the edits themselves, goes in
+`ai_docs/research/<slug>/` of the project. `<slug>` is the name of the research run.
+
+| Path | Holds |
+|---|---|
+| `experiments/experiment-loop.md`, `.jsonl`, `.sh` | The 3 state files |
+| `experiments/restore/` | Copies for rollback. Never commit it |
+| `experiment.md` | The closing report |
 
 ## Rules that hold throughout
 
-1. Until the plan is approved, edit nothing, measure nothing, create no state
-   file and start nothing billable. Only the lookups in step 1 and step 2 are
-   allowed.
-2. Touch the in-scope files and the 3 state files. Copies for rollback go in a
-   separate folder. Leave the changelog alone: progress belongs in
-   `experiment-loop.md`.
+1. Until goal, scoring command, files, limits and location are all approved, edit
+   nothing and measure nothing. Only the lookups in step 1 and step 2 are allowed.
+2. Touch the in-scope files and the folder above, nothing else. Leave the changelog
+   alone: progress belongs in `experiment-loop.md`.
 3. Log every attempt, including crashes. The log is append-only.
 4. Freeze the scorer. If it has to change, pause, get the new scorer approved,
    and take a fresh baseline. Never compare scores across two scorers.
@@ -32,27 +47,29 @@ the reply comes. Silence is not approval. Neither is a counter-question.
 
 ## Step 1: look for a previous session
 
-Look in the workspace for `experiment-loop.md` and `experiment-loop.jsonl`.
+Look in `experiments/` for `experiment-loop.md` and `experiment-loop.jsonl`.
 
 | Found | Do this |
 |---|---|
 | Neither | Go to step 2. If a stray `experiment-loop.sh` exists, ask before replacing it. |
-| Both | Ask: continue, or start over? |
-| Just one | Say which of the two is absent and that the old session is therefore only partly there. Wait for the requester to pick the next move. |
+| Both | Do what the task says. If it does not say, ask: continue, or start over? |
+| Just one | Say which of the two is absent and that the old session is therefore only partly there. Ask for the next move. |
 
-**Continue:** read both files in full before anything else. Present the saved
-plan again, with the attempts, time and money already used, and wait for a new
-approval. Check that the in-scope files still match the last kept state, and ask
+**Continue:** read both files in full before anything else. The saved plan is still
+approved, with what is left of its limits. Report the attempts, time and money
+already used. Check that the in-scope files still match the last kept state, and ask
 if they do not. Number the next attempt one above the last: after 4 attempts
-comes 5. Leave existing lines untouched. After the yes, go straight to step 5,
-because the logged baseline and the restore folder still apply.
+comes 5. Leave existing lines untouched. Go straight to step 5, because the logged
+baseline and the restore folder still apply. A hosted resource passes the paid gate
+again.
 
 **Start over:** run "Wipe a session" below first. If the wipe is refused, the old
 session stays, so do not begin a new one over it.
 
-## Step 2: agree the plan
+## Step 2: complete the plan
 
-Collect what is missing in one message. Do not ask again for what you were told.
+Take these from the approved plan or the task. Ask for all that is missing in one
+message, with a value that you suggest for each.
 
 - Goal
 - Scoring command
@@ -63,26 +80,24 @@ Collect what is missing in one message. Do not ask again for what you were told.
   - total running time
   - spending, if anything paid is involved
   - failures in a row: suggest 3
-- Location: in place, on a fresh git branch, in a venv, in Docker, or hosted
-  (RunPod, Modal)
+- Location: a local Docker container (suggest this), in place, on a fresh git
+  branch, in a venv, or hosted (RunPod, Modal)
 
 A *failure* is an attempt with no usable score: a crash, a timeout or unreadable
 output. An attempt that scores but loses is *rejected*, which resets the
 failures-in-a-row count. Put this definition in the plan.
 
-Never choose the location yourself. List Modal or RunPod only after a lookup
-shows that its client is present and set up. Read
+Do not switch to another location without a yes. List Modal or RunPod only after a
+lookup shows that its client is present and set up. Read
 [references/plan-and-locations.md](references/plan-and-locations.md) for the
-lookups, the advice on hosted options, the extra cost approval and the plan
-template.
+lookups, the container command, the paid gate and the plan template.
 
-Then send the whole plan as one message and ask for a yes. If the reply is a
-question, answer it and ask for the yes again. If the reply changes a term, send
-the corrected plan.
+When every item has an approved value, save the plan in `experiment-loop.md`, send it
+as a notice, and go on.
 
 ## Step 3: make a restore point
 
-Do this after approval and before any edit.
+Do this before any edit.
 
 - **Git project:** run `git status --porcelain --ignored -- <in-scope files>`.
   - No output: the current commit is the restore point. Note its hash.
@@ -99,7 +114,7 @@ ends. Create a new branch, if one was chosen, only after this check.
 1. Set up the 3 state files: notes, log and runner. Names and formats:
    [references/state-files.md](references/state-files.md). Runner:
    [references/script-score-runner.md](references/script-score-runner.md).
-2. Run `sh experiment-loop.sh` once on the untouched project.
+2. Run `sh experiment-loop.sh` in `experiments/` once on the untouched project.
 3. Log the result as attempt 0, kind `baseline`, and add a progress note.
 
 If the command fails, report the failure and make no attempts. If it finishes
@@ -117,7 +132,8 @@ Skip or cut short an attempt that would overrun the time or spending limit.
    restore folder. Note any file that does not exist yet.
 3. **Edit.** Make one small change. Copy the edited files to `attempt-<n>/after/`.
 4. **Measure.** Run `sh experiment-loop.sh` in the foreground with a time limit on
-   the call. After a timeout, make sure the process you started has ended.
+   the call. After a timeout, make sure the process or the container that you
+   started has ended.
 5. **Decide.** Hold the score against two others: baseline and best kept.
    - Beats both in the agreed direction: `kept`.
    - Ties or loses: `rejected`, then roll back.
@@ -166,7 +182,8 @@ Stop as soon as the requester interrupts or any limit is reached. Then:
    removal cannot be confirmed, immediately send the resource name and a warning
    that billing may be continuing.
 3. Name the exact cause, such as "3 failures in a row (attempts 4, 5, 6)".
-4. Write the report from [references/report.md](references/report.md).
+4. Write the report from [references/report.md](references/report.md) to
+   `ai_docs/research/<slug>/experiment.md`.
 
 ## Switch the loop off
 
@@ -196,11 +213,12 @@ number comes next. The closing report lists the line as a gap.
 | Read | The 3 `experiment-loop.*` files | To continue, decide and report |
 | Read | Git status | To find unsaved work |
 | Read | The restore folder | To compare and put back earlier versions |
-| Read | Whether `RUNPOD_API_KEY` is set, never its value | To know if RunPod can be offered |
+| Read | Whether `RUNPOD_API_KEY` or `~/.runpod/config.toml` exists, never its content | To know if RunPod can be offered |
 | Read | Whether a Modal login exists, never its content | To know if Modal can be offered |
 | Write | In-scope project files | The experiments |
 | Write | The 3 `experiment-loop.*` files | Plan, log and runner |
 | Write | The restore folder | Rollback without touching other work |
+| Write | `ai_docs/research/<slug>/experiment.md` | The closing report |
 | Run | The approved scoring command, through `sh` | To get the score |
 | Run | `git` | Status, and a new branch if chosen |
 | Run | `python3` | A virtual environment, if chosen |

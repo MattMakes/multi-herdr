@@ -1,9 +1,8 @@
 # Script: stage_copy.py
 
 Finds credentials, key files and version-control folders in a project, and
-copies the project without them. Save the first block as `stage_copy.py` in
-the `tools/` folder of the experiment. The second block is its test: save it
-as `test_stage_copy.py` in the same folder.
+copies the project without them. Save the Python block as `stage_copy.py` in
+the `tools/` folder of the experiment.
 
 ```text
 python3 stage_copy.py scan <project>
@@ -20,6 +19,8 @@ python3 stage_copy.py copy <project> <stage> --refresh
   folder itself stays, so a running container sees the new files.
 - Links and special files are left out too, because a link can lead outside
   the project. Share linked data as its own `/data` folder.
+- The folder `ai_docs/research` of the project is left out: it holds the stage
+  itself and the records of all runs.
 - The content check reads the first 1 MB of each file and knows common token
   shapes only. List the file names of the folder that you will mount, and
   look for other secrets yourself as well.
@@ -34,7 +35,7 @@ import shutil
 import stat
 import sys
 
-RUNS_DIR = "experiment-runs"
+RESEARCH_DIR = os.path.join("ai_docs", "research")
 SKIP_DIRS = {
     ".git": "version control",
     ".hg": "version control",
@@ -46,7 +47,6 @@ SKIP_DIRS = {
     ".gnupg": "credentials",
     ".kube": "credentials",
     ".ssh": "credentials",
-    RUNS_DIR: "earlier runs",
 }
 SECRET_NAMES = [
     ".env", ".env.*", "*.env", ".envrc", ".netrc", "_netrc", ".npmrc",
@@ -89,15 +89,24 @@ def file_reason(path, name):
     return "credential in content" if SECRET_TEXT.search(head) else None
 
 
+def folder_reason(path, relative):
+    if os.path.islink(path):
+        return "link"
+    if relative == RESEARCH_DIR:
+        return "research records"
+    return SKIP_DIRS.get(os.path.basename(path))
+
+
 def survey(source):
     keep, omit = [], []
     for folder, dirs, files in os.walk(source):
         for name in sorted(dirs):
             path = os.path.join(folder, name)
-            reason = "link" if os.path.islink(path) else SKIP_DIRS.get(name)
+            relative = os.path.relpath(path, source)
+            reason = folder_reason(path, relative)
             if reason:
                 dirs.remove(name)
-                omit.append((os.path.relpath(path, source), reason))
+                omit.append((relative, reason))
         for name in sorted(files):
             path = os.path.join(folder, name)
             relative = os.path.relpath(path, source)
@@ -123,8 +132,8 @@ def check_stage(source, stage):
     if os.path.commonpath([source, stage]) == stage:
         raise Refused("the stage would hold the project itself")
     if os.path.commonpath([source, stage]) == source:
-        if RUNS_DIR not in os.path.relpath(stage, source).split(os.sep):
-            raise Refused(f"a stage inside the project goes under {RUNS_DIR}/")
+        if not os.path.relpath(stage, source).startswith(RESEARCH_DIR + os.sep):
+            raise Refused(f"a stage inside the project goes under {RESEARCH_DIR}/")
 
 
 def empty_folder(folder):
@@ -185,90 +194,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-```
-
-```python
-import json
-import os
-import subprocess
-import sys
-import tempfile
-import unittest
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-TOOL = os.path.join(HERE, "stage_copy.py")
-
-
-def write(root, relative, text="x"):
-    path = os.path.join(root, relative)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
-
-
-def tool(*args, home=None):
-    env = dict(os.environ)
-    if home:
-        env["HOME"] = home
-    return subprocess.run(
-        [sys.executable, TOOL, *args], capture_output=True, text=True, env=env
-    )
-
-
-class StageCopy(unittest.TestCase):
-    def setUp(self):
-        holder = tempfile.TemporaryDirectory()
-        self.addCleanup(holder.cleanup)
-        self.root = os.path.realpath(holder.name)
-        self.project = os.path.join(self.root, "project")
-        self.stage = os.path.join(self.project, "experiment-runs/a/stage")
-        write(self.project, "train.py", "print(1)")
-        write(self.project, "data/x.csv", "1,2")
-
-    def test_clean_project_scans_clean(self):
-        self.assertEqual(tool("scan", self.project).returncode, 0)
-
-    def test_secrets_are_left_out_and_named(self):
-        value = "cloud-value-1234"
-        write(self.project, ".env", "CLOUD=" + value)
-        write(self.project, ".git/config")
-        write(self.project, "notes.txt", "AKIA" + "A" * 16)
-        os.symlink("/", os.path.join(self.project, "outside"))
-        self.assertEqual(tool("scan", self.project).returncode, 1)
-        result = tool("copy", self.project, self.stage)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(sorted(os.listdir(self.stage)), ["data", "train.py"])
-        for name in (".env", ".git", "notes.txt", "outside"):
-            self.assertIn(f"left out: {name} ", result.stdout)
-        self.assertNotIn(value, result.stdout)
-        with open(self.stage + ".manifest.json", encoding="utf-8") as handle:
-            self.assertEqual(json.load(handle)["copied"], 2)
-
-    def test_refresh_keeps_the_folder_and_updates_the_files(self):
-        tool("copy", self.project, self.stage)
-        before = os.stat(self.stage).st_ino
-        os.unlink(os.path.join(self.project, "train.py"))
-        write(self.project, "eval.py")
-        result = tool("copy", self.project, self.stage, "--refresh")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(os.stat(self.stage).st_ino, before)
-        self.assertEqual(sorted(os.listdir(self.stage)), ["data", "eval.py"])
-
-    def test_refresh_spares_a_folder_it_did_not_make(self):
-        other = os.path.join(self.root, "other")
-        write(other, "keep.txt")
-        result = tool("copy", self.project, other, "--refresh")
-        self.assertEqual(result.returncode, 2)
-        self.assertEqual(os.listdir(other), ["keep.txt"])
-
-    def test_wide_folders_and_bad_stages_are_refused(self):
-        self.assertEqual(tool("scan", self.root, home=self.project).returncode, 2)
-        self.assertEqual(tool("scan", self.project, home=self.project).returncode, 2)
-        inside = os.path.join(self.project, "copy")
-        self.assertEqual(tool("copy", self.project, inside).returncode, 2)
-        self.assertEqual(tool("copy", self.project, self.root).returncode, 2)
-
-
-if __name__ == "__main__":
-    unittest.main()
 ```

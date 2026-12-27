@@ -1,6 +1,6 @@
 schema_version: 1
 skill: isolated-experiment-runs
-source_digest: "sha256:dcedc222529c61e4e3f834471a5b63d1e6848fec925769b1ca4b0072df8259b3"
+source_digest: "sha256:86585fcad937942bb587c8c327d3c97fc02f404ccade50b97d98eed032a4f3ea"
 kind: procedure
 category: general
 intent: >-
@@ -45,38 +45,38 @@ skill_links:
 scenes:
   - id: prepare
     type: PREPARE
-    goal: "Check Docker, read the project and get the plan approved."
-    entry_conditions: ["research code and Docker as the chosen place"]
-    exit_conditions: ["the plan has a yes"]
+    goal: "Check Docker and Python, read the project and compare the run with the approved plan."
+    entry_conditions: ["research code and Docker as the place"]
+    exit_conditions: ["each point of the run is approved"]
     steps:
       - id: check-docker
         when: "the request is about research code"
-        do: "Ask Docker for the server version and the endpoint. Stop when no server answers, and ask when the endpoint is another computer."
-        check: "a server version is printed and the endpoint is local or approved"
-        source: {file: SKILL.md, section: [Check the trigger, 1. Check Docker]}
+        do: "Ask Docker for the server version and the endpoint, and test that the host has python3 3.9 or later. Stop when 1 of them is missing, and ask when the endpoint is another computer."
+        check: "a server version is printed, the endpoint is local or approved, and the Python test exits 0"
+        source: {file: SKILL.md, section: [Check the trigger, 1. Check Docker and Python]}
       - id: inspect-project
         when: "Docker answers"
         do: "Read the entry point, the package list and any Dockerfile, scan the smallest folder that is needed, and make a stage without secrets after any finding."
         check: "the folder to mount has no finding of the scan"
         needs: [check-docker]
         source: {file: SKILL.md, section: 2. Look at the project without running it}
-      - id: approve-plan
+      - id: compare-plan
         when: "the project is inspected"
-        do: "Send image, folders, command, limits, online steps with hosts and left-out items, state how strong the isolation is, and end the turn."
-        check: "no pull and no container starts before the answer"
+        do: "Settle image, folders, command, limits, online steps with hosts and left-out items. Ask about each one that the approved plan does not name, and leave only that action undone."
+        check: "no pull, install, network access, GPU or looser limit is used without a yes that names it"
         needs: [inspect-project]
-        source: {file: SKILL.md, section: 3. Send the plan and ask}
+        source: {file: SKILL.md, section: 3. Compare the run with the approved plan}
   - id: environment
     type: ACQUIRE
     goal: "Pin the image and install the locked packages offline."
-    entry_conditions: ["the plan is approved"]
+    entry_conditions: ["the image and the online steps are approved"]
     exit_conditions: ["the image is used by digest, and any packages are installed"]
     steps:
       - id: pin-image
-        when: "the plan is approved"
+        when: "the image is approved"
         do: "Pull the approved tag, read and report its digest, and use the digest from then on."
         check: "each later command names the digest"
-        needs: [approve-plan]
+        needs: [compare-plan]
         source: {file: references/images-and-gpus.md, section: Pin it}
       - id: install-packages
         when: "the project needs packages"
@@ -118,8 +118,8 @@ scenes:
     steps:
       - id: clean-up-idle
         when: "an idle container was used for repeated runs"
-        do: "Remove the container of this experiment by the labels of the skill."
-        check: "no container of the finished experiment is left"
+        do: "Run the removal script, which removes only containers whose id Docker wrote to the records folder. Report each container that it left alone."
+        check: "the script exits 0, and no container without a recorded id was touched"
         needs: [run-container]
         optional: true
         report_skip_reason: true

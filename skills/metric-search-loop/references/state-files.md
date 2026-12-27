@@ -1,7 +1,7 @@
 # State files
 
-The 3 files live at the top of the workspace. Create them after approval. Their
-names are fixed, so that a later session can find them.
+The 3 files live in `ai_docs/research/<slug>/experiments/`. Create them when the plan
+is complete. Their names are fixed, so that a later session can find them.
 
 | File | Holds |
 |---|---|
@@ -87,7 +87,7 @@ attempt 6, even if the attempt limit is 20.
 ## Restore folder
 
 ```text
-<restore folder>/
+ai_docs/research/<slug>/experiments/restore/
   original/            in-scope files before the session, when git is not the restore point
   attempt-1/before/    touched files as they were when attempt 1 began
   attempt-1/after/     the same files right after the edit

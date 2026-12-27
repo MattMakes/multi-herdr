@@ -20,28 +20,34 @@ Docker setups for a product.
    `references/script-docker-args.md` printed. It adds the limits and rejects
    unsafe combinations. Do not edit the printed command.
 2. A container that can see the project is offline. The exceptions are 1 run
-   or 1 image build for which the orchestrator passed on an approval.
+   or 1 image build with its own approval.
 3. Never use privileged mode, a host namespace, a root user, Docker's control
    socket, the user's home folder or the disk root. Never hand over a
    credential or a variable from the host environment.
 4. Pass the program and every argument as separate words. For several steps,
    write a short script into `scripts/`, show it in the plan, and mount that
    folder. Do not put shell text inside a `sh -c` argument.
-5. Touch a container only if it has the labels of this skill.
+5. Stop or remove a container only if its id is in a `.cid` file of
+   `records/`. Labels do not prove that this skill started it, because a
+   container takes over the labels of its image.
 6. Loosen a limit only after approval, and list it in the final report.
+7. Install packages only in an `install` container, from a complete lock, or in
+   an approved image build. Never install on the host.
 
-**Approvals.** Where this skill says *ask*, send the orchestrator a question
-with your recommendation, then end your turn. The orchestrator speaks for the
-user. One question can cover a whole plan. Ask again when something in the
-plan changes. This skill grants no tool permission in advance: the host
+**Approvals.** The approved `plan.md`, or the task you received, approves
+what it names. For anything else, *ask*: send the orchestrator 1 question with
+your recommendation, leave that action undone, and go on with work that does
+not need it. No reply counts as a no. A pull, a package install, network in a
+run, a GPU and a looser limit each need a yes that names them. The host
 application still applies its own checks to each command.
 
 ## Folders
 
-Create this tree in the workspace, with a short experiment name:
+Create this tree at the top of the project, with the slug of the research run
+and a short experiment name:
 
 ```text
-experiment-runs/<experiment>/
+ai_docs/research/<slug>/experiments/<experiment>/
   tools/            helper scripts that you run on the host
   scripts/          small scripts that containers run (read-only there)
   stage/            project copy without secrets, when one is needed
@@ -52,7 +58,7 @@ experiment-runs/<experiment>/
   data/             fetched datasets
   deps-<n>/         installed packages, 1 folder per lock
   out/<run-id>/     results, 1 new folder per run
-  records/          run records, console logs, container commands
+  records/          run records, console logs, container commands and ids
 ```
 
 `tools/`, `records/` and `lock/` never appear in a container that executes
@@ -60,16 +66,22 @@ research code.
 
 ## Workflow
 
-### 1. Check Docker
+### 1. Check Docker and Python
+
+The host needs 2 programs: `docker`, and `python3` 3.9 or later for the helper
+scripts. The scripts need no package.
 
 ```text
 docker version --format "{{.Server.Version}}"
 docker context inspect --format "{{.Endpoints.docker.Host}}"
+python3 -c "import sys; sys.exit(sys.version_info < (3, 9))"
 ```
 
 - Client missing, or no server version: report which one it is, tell the user
   to install Docker or start its service (Docker Desktop, or the `docker`
   service on Linux), and end your turn. Do not try the code on the host.
+- `python3` missing, or the last command exits 1: report it and end your turn.
+  Do not type the `docker run` commands by hand instead.
 - An endpoint that starts with `tcp://` or `ssh://` is another computer. Ask
   before you use it, because folders and results would be on that computer.
 
@@ -79,15 +91,15 @@ docker context inspect --format "{{.Endpoints.docker.Host}}"
   where the code writes files or opens connections.
 - Run `scan` from `references/script-stage-copy.md` on the smallest folder
   that holds the needed code and data.
-  - No finding, and `experiment-runs/` is elsewhere: mount that folder.
-  - Any finding, or the folder contains `experiment-runs/`: make a stage with
+  - No finding, and `ai_docs/research/` is elsewhere: mount that folder.
+  - Any finding, or the folder contains `ai_docs/research/`: make a stage with
     `copy` and mount the stage. Tell the user which items were left out.
 - A dataset that the code would download needs its own fetch step. See
   `references/packages-and-data.md`.
 
-### 3. Send the plan and ask
+### 3. Compare the run with the approved plan
 
-Name each of these in the plan:
+Settle each of these. Ask about the ones that the approved plan does not name:
 
 - the image, and why it fits (`references/images-and-gpus.md`)
 - the host folders in view, and which one is writable
@@ -102,8 +114,6 @@ author of the code is a stranger to them: containers use the kernel of the
 host, so they isolate less than a virtual machine does. If the code may be
 malicious, advise a throwaway virtual machine or a spare computer. Never call
 a container fully safe. There is also no cap on disk use in `/out`.
-
-Start nothing, not even a pull, before the answer arrives.
 
 ### 4. Pin the image
 
@@ -129,7 +139,7 @@ For 1 command, create an empty `out/<run-id>/`, then build the command:
 
 ```text
 python3 <tools>/docker_args.py run --experiment <name> --id <run-id>
-  --image <image>@sha256:<digest> --user <uid>:<gid>
+  --image <image>@sha256:<digest> --user <uid>:<gid> --records <records>
   --code <stage or project> --deps <deps folder> --out <out>/<run-id>
   -- python /code/train.py --save-dir /out
 ```
@@ -139,7 +149,7 @@ python3 <tools>/docker_args.py run --experiment <name> --id <run-id>
   and give it the output folder.
 - Execute the printed command through `references/script-run-limited.md`. Pass
   `--lock` when packages were installed, so that the record lists them. It
-  enforces the time limit by stopping the container by name, keeps partial
+  enforces the time limit by stopping the container by its recorded id, keeps partial
   results, and writes the console log and the record. If your shell tool ends
   long commands early, start this script as a background task: once it is
   killed, nothing enforces the time limit.
@@ -204,3 +214,4 @@ it only after approval.
 - `references/script-docker-args.md`: prints the limited `docker run` command
 - `references/script-run-limited.md`: time limit, console log, run record
 - `references/script-fetch-file.md`: downloads listed files with checksums
+- `references/script-remove-containers.md`: removes the containers of 1 experiment

@@ -1,13 +1,13 @@
 schema_version: 1
 skill: training-recipe-finder
-source_digest: "sha256:83076f8f6bb08679eb1a07e87d7fae40d2feb7eef60539224c1e687b07b72574"
+source_digest: "sha256:1a35a297eb6cb70ea4a9bb65f9cc21fda3ae6f2a6d88b2458876299beb6de5d1"
 kind: procedure
 category: general
 intent: >-
   Research which model training or fine-tuning setup to try first and write a
   ranked brief from published scores, with checks of the datasets and the code.
   It starts no training. It covers a narrow question about 1 paper, a broad
-  survey that needs a go-ahead, a goal with no scored candidate, and private or
+  survey under a source limit, a goal with no scored candidate, and private or
   gated resources that need consent.
 triggers:
   - phrase: "which hyperparameters and dataset fit this fine-tuning goal"
@@ -42,17 +42,17 @@ scenes:
     type: PREPARE
     goal: "Name the run, save the plan and settle the scope."
     entry_conditions: ["a paper or a training goal"]
-    exit_conditions: ["the plan is saved and a broad scope has a go-ahead"]
+    exit_conditions: ["the plan is saved and the orchestrator knows the scope"]
     steps:
       - id: save-plan
         when: "the task arrives"
-        do: "Make a free label and save the plan with goal, target, places to look, constraints and tasks. Ask when neither a paper nor a goal is given."
+        do: "Take the slug of the research run, or make one, and save the plan with goal, target, places to look, constraints and tasks. Ask when neither a paper nor a goal is given."
         check: "unknown constraints are written as assumptions"
         source: {file: SKILL.md, section: [1. Name the run, 2. Save the plan]}
-      - id: ask-for-broad-scope
+      - id: send-broad-scope
         when: "papers and repositories must be surveyed"
-        do: "Send goal, source types, constraints and the candidate limit, and end the turn."
-        check: "the first search starts after the go-ahead"
+        do: "Send goal, source types, constraints and the candidate limit as a notice, and carry on. Put a correction into the plan when it arrives."
+        check: "the notice is sent, and each correction is in the plan"
         needs: [save-plan]
         optional: true
         report_skip_reason: true

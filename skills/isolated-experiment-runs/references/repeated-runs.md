@@ -12,7 +12,7 @@ iterations with the same packages.
 
    ```text
    python3 <tools>/docker_args.py keep --experiment <name> --id <series>
-     --image <image>@sha256:<digest> --user <uid>:<gid>
+     --image <image>@sha256:<digest> --user <uid>:<gid> --records <records>
      --code <stage or project> --deps <deps folder> --out <out>/<series>
    ```
 
@@ -59,23 +59,19 @@ folders and 5 records. The container is removed once, at the end.
 
 Do this when the series is over, or when the user asks for it.
 
-1. List the containers of this experiment. Both filters are required:
+1. Remove the containers of this experiment (`script-remove-containers.md`):
 
    ```text
-   docker ps --all --filter label=research-run.owner=isolated-experiment-runs
-     --filter label=research-run.experiment=<name>
-     --format "{{.Names}} {{.Status}}"
+   python3 <tools>/remove_containers.py <records> --experiment <name>
    ```
 
-2. For each name in this list, and for no other container:
-
-   ```text
-   docker stop <container>
-   docker rm --volumes <container>
-   ```
-
-3. Run the list again. It must be empty.
-4. Report what is still there: the results and records, the images
+   It removes only containers whose id Docker wrote to `<records>`. Do not
+   use `docker stop` or `docker rm` with a name or a label instead: a container
+   of the user can carry the same labels.
+2. Exit 0 means that none is left. After another exit, report what the script
+   printed. Tell the user about each line "left alone, not started by this
+   skill", and do not touch that container.
+3. Report what is still there: the results and records, the images
    (`docker image ls --digests`), and the `downloads/`, `data/` and
    `deps-<n>/` folders with their sizes. Delete one of these only when the
    user asks for that item.

@@ -128,11 +128,13 @@ Add new entries at the end. Keep each one to a few lines.
 - Next: <one concrete action>
 ```
 
-Log these too when they occur: the chosen place, the criteria fingerprint that
-the verdict script prints, agreed limits, second go-aheads, accepted
+Log these too when they occur: the place, the criteria fingerprint that the
+verdict script prints, each yes with what it covers, agreed limits, accepted
 deviations, and the id and state of each paid resource.
 
-## REPORT.md
+## reproduction.md
+
+The report. It is in `ai_docs/research/<slug>/`, above the `experiments/` folder.
 
 ```markdown
 # Reproduction report: <target>

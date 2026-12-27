@@ -1,6 +1,6 @@
 schema_version: 1
 skill: metric-search-loop
-source_digest: "sha256:515de8d3afccbc6842c2d02a077c09dd0d080dcbb0d786768b082d0cb9cf8948"
+source_digest: "sha256:9075110de858e16c55d88f25bc2ea53017c0158e71766fe70056342c6af442cb"
 kind: procedure
 category: general
 intent: >-
@@ -30,10 +30,14 @@ triggers:
     when: "a record is appended or limits are computed from the log"
     depth: 1
     source: {file: references/state-files.md, section: experiment-loop.jsonl}
+  - phrase: "limited docker run command for a scoring command"
+    when: "the loop runs in a local container"
+    depth: 1
+    source: {file: references/plan-and-locations.md, section: The container command}
   - phrase: "hourly price and spending limit of a hosted machine"
     when: "the loop runs on Modal or RunPod"
     depth: 1
-    source: {file: references/plan-and-locations.md, section: Extra approval for hosted options}
+    source: {file: references/plan-and-locations.md, section: The paid gate}
 skill_links:
   - type: similar_to
     target: experiment-reproduction
@@ -44,32 +48,32 @@ skill_links:
 scenes:
   - id: plan
     type: PREPARE
-    goal: "Settle an earlier session and get the plan approved."
+    goal: "Settle an earlier session and complete the plan."
     entry_conditions: ["a goal with a number that a command can print"]
-    exit_conditions: ["the whole plan has a yes"]
+    exit_conditions: ["each item of the plan has an approved value"]
     steps:
       - id: find-session
         when: "the task arrives"
-        do: "Look for the state files. Ask to continue or start over when both exist, and ask for the next move when 1 is absent."
+        do: "Look for the state files. When both exist, continue or start over as the task says, and ask when it does not say. Ask for the next move when 1 is absent."
         check: "no state file is replaced without an answer"
         source: {file: SKILL.md, section: "Step 1: look for a previous session"}
-      - id: agree-plan
+      - id: complete-plan
         when: "the state of the earlier session is settled"
-        do: "Collect goal, scorer, metric, files, limits and location in 1 message, send the whole plan, and wait for a yes. A hosted location needs its 5 cost lines."
-        check: "nothing is edited, measured or billed before the yes"
+        do: "Take goal, scorer, metric, files, limits and location from the approved plan or the task, and ask for all missing items in 1 message. Suggest a local container. Save the plan, send it as a notice and go on. A hosted location passes the paid gate first."
+        check: "nothing is edited or measured before each item is approved, and nothing is billed before a yes to its expected cost"
         needs: [find-session]
-        source: {file: SKILL.md, section: "Step 2: agree the plan"}
+        source: {file: SKILL.md, section: "Step 2: complete the plan"}
   - id: baseline
     type: ACQUIRE
     goal: "Make a restore point and measure the untouched project."
-    entry_conditions: ["the plan is approved"]
+    entry_conditions: ["the plan is complete"]
     exit_conditions: ["attempt 0 is logged with a score"]
     steps:
       - id: make-restore-point
-        when: "a new session starts after the yes"
+        when: "a new session starts with a complete plan"
         do: "Check git status of the in-scope files or copy them to a restore folder outside the edited locations. Stop when the user has unsaved work there."
         check: "the original version of each in-scope file can be restored"
-        needs: [agree-plan]
+        needs: [complete-plan]
         source: {file: SKILL.md, section: "Step 3: make a restore point"}
       - id: take-baseline
         when: "the restore point exists"
@@ -113,7 +117,7 @@ scenes:
     steps:
       - id: clean-up-host
         when: "a hosted resource was created"
-        do: "Remove the resource by its recorded id and confirm the state with the provider. Warn at once when the removal cannot be confirmed."
+        do: "Stop the resource by its recorded id and confirm the state with the provider. Warn at once when the removal cannot be confirmed."
         check: "the provider lists the resource as gone or stopped, or the warning is sent"
         needs: [run-attempt]
         optional: true

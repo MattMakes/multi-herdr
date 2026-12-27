@@ -1,6 +1,7 @@
 # Closing report
 
-Build the report from `experiment-loop.jsonl`, not from memory. Send it after
+Build the report from `experiment-loop.jsonl`, not from memory. Save it as
+`ai_docs/research/<slug>/experiment.md`, and send its path and the RESULT line after
 every ending, planned or not.
 
 ## Template
