@@ -163,7 +163,7 @@ isolated() {
 in_world() {
   local world="$SCR/$1" project="$SCR/$1/$2"
   touch "$world/codex.approved"
-  isolated "$1" "$2" python3 "$HELPERS/pane.py" "$world/screen.raw" "$project" "${@:3}" >"$world/screen.txt"
+  (cd "$project" && isolated "$1" "$2" python3 "$HELPERS/pane.py" "$world/screen.raw" "${@:3}") >"$world/screen.txt"
 }
 
 ran() { [ -e "$SCR/$1/$2-ran" ]; }
@@ -228,7 +228,7 @@ stop_daemons() {
 stop_updater() {
   local pid
   pid="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["pid"])' "$1" 2>/dev/null)" || return 0
-  if ps -o command= -p "$pid" | grep -qF "$SCR/"; then kill "$pid"; fi
+  if [[ "$(ps -o command= -p "$pid")" == *"$SCR/"* ]]; then kill "$pid"; fi
 }
 
 check_no_process_left() {

@@ -3,18 +3,24 @@ import json
 import sys
 
 
+ANSWER = {
+    "type": "message",
+    "id": "m1",
+    "role": "assistant",
+    "content": [{"type": "output_text", "text": "FAKE MODEL ANSWER"}],
+}
+USAGE = {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}
+
+
 class FakeModel(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self.rfile.read(int(self.headers.get("content-length", 0)))
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()
-        text = {"type": "output_text", "text": "FAKE MODEL ANSWER"}
-        message = {"type": "message", "id": "m1", "role": "assistant", "content": [text]}
-        usage = {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}
         self.send_event("response.created", response={"id": "r1"})
-        self.send_event("response.output_item.done", output_index=0, item=message)
-        self.send_event("response.completed", response={"id": "r1", "usage": usage})
+        self.send_event("response.output_item.done", output_index=0, item=ANSWER)
+        self.send_event("response.completed", response={"id": "r1", "usage": USAGE})
 
     def do_GET(self):
         self.send_response(404)

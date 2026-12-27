@@ -1,3 +1,4 @@
+import contextlib
 import fcntl
 import os
 import pty
@@ -17,41 +18,65 @@ WAIT_SECS = 40
 
 
 def main():
-    raw_file, folder, *command = sys.argv[1:]
-    pid, terminal = pty.fork()
-    if pid == 0:
-        os.chdir(folder)
-        os.execvp(command[0], command)
-    fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 400, 0, 0))
+    raw_file, *command = sys.argv[1:]
+    pid, terminal = start(command)
     raw = read_until_ending(terminal)
     with open(raw_file, "wb") as out:
         out.write(raw)
     print(plain(raw))
-    if os.waitpid(pid, os.WNOHANG) == (0, 0):
+    stop(pid, terminal)
+
+
+def start(command):
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.execvp(command[0], command)
+    fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 400, 0, 0))
+    return pid, terminal
+
+
+def stop(pid, terminal):
+    with contextlib.suppress(OSError):
         os.killpg(pid, signal.SIGKILL)
-        os.waitpid(pid, 0)
+    os.waitpid(pid, 0)
     os.close(terminal)
 
 
 def read_until_ending(terminal):
     raw = b""
+    chunk = b""
     end = time.monotonic() + WAIT_SECS
-    while time.monotonic() < end:
-        ready, _, _ = select.select([terminal], [], [], 0.2)
-        if not ready:
-            if any(ending in plain(raw) for ending in ENDINGS):
-                break
-            continue
-        try:
-            chunk = os.read(terminal, 65536)
-        except OSError:
-            break
+    while chunk is not None and time.monotonic() < end:
         raw += chunk
-        if CURSOR_QUESTION in chunk:
-            os.write(terminal, CURSOR_ANSWER % (raw.count(b"\n") + 1))
-        if DEVICE_QUESTION in chunk:
-            os.write(terminal, DEVICE_ANSWER)
+        chunk = read_chunk(terminal, raw)
     return raw
+
+
+def read_chunk(terminal, raw):
+    ready, _, _ = select.select([terminal], [], [], 0.2)
+    chunk = None if shows_ending(raw) else b""
+    if ready:
+        chunk = read_or_none(terminal)
+    answer_questions(terminal, chunk or b"", raw)
+    return chunk
+
+
+def read_or_none(terminal):
+    with contextlib.suppress(OSError):
+        return os.read(terminal, 65536)
+    return None
+
+
+def shows_ending(raw):
+    screen = plain(raw)
+    return any(ending in screen for ending in ENDINGS)
+
+
+def answer_questions(terminal, chunk, raw):
+    if CURSOR_QUESTION in chunk:
+        os.write(terminal, CURSOR_ANSWER % ((raw + chunk).count(b"\n") + 1))
+    if DEVICE_QUESTION in chunk:
+        os.write(terminal, DEVICE_ANSWER)
 
 
 def plain(raw):
