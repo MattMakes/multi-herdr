@@ -14,3 +14,6 @@
   measured experiment loops. It carries the new skills
   `experiment-reproduction`, `metric-search-loop`, `training-recipe-finder` and
   `isolated-experiment-runs`.
+- The `researcher` teammate can load 5 new skills on demand:
+  `scholarly-search`, `paper-reading`, `document-reading`, `model-hub-lookup`
+  and `web-evidence-search`.

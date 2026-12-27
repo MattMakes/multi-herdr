@@ -657,3 +657,17 @@ The specs the writer worked from and the sweep result are in [docs/cleanroom/exp
 | [metric-search-loop](metric-search-loop/SKILL.md) | own text (clean-room) |
 | [training-recipe-finder](training-recipe-finder/SKILL.md) | own text (clean-room) |
 
+## Clean-room intake: document-reading
+
+`document-reading`, `model-hub-lookup`, `paper-reading`, `scholarly-search` and `web-evidence-search` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/document-reading/](../docs/cleanroom/document-reading/).
+
+| Skill | Kind |
+| --- | --- |
+| [document-reading](document-reading/SKILL.md) | own text (clean-room) |
+| [model-hub-lookup](model-hub-lookup/SKILL.md) | own text (clean-room) |
+| [paper-reading](paper-reading/SKILL.md) | own text (clean-room) |
+| [scholarly-search](scholarly-search/SKILL.md) | own text (clean-room) |
+| [web-evidence-search](web-evidence-search/SKILL.md) | own text (clean-room) |
+

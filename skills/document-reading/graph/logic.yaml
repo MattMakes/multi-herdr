@@ -1,0 +1,100 @@
+schema_version: 1
+skill: document-reading
+source_digest: "sha256:436bfc6a7b02568f7748cba1e368c15bbffa249d8f59c0977a01a82129b9ac80"
+kind: procedure
+category: general
+intent: >-
+  Answer questions from supplied scientific PDFs with a page for every fact: map
+  the whole paper, read the pages that matter, record each origin and test each
+  claim against methods, figures and supplement. It covers several papers in 1
+  comparison, scanned or encrypted files, notes on request and a text helper for
+  Word manuscripts.
+triggers:
+  - phrase: "answer from this PDF with page references"
+    when: "a supplied paper holds the answer and each fact needs its page"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "collect figure readings and accession numbers from papers"
+    when: "values, references or accession numbers must be gathered"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "does the paper support its own conclusion"
+    when: "a claim must be tested against the rest of its paper"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Test each claim}
+  - phrase: "text of a .docx manuscript without an office converter"
+    when: "a Word manuscript must be read and no converter is installed"
+    depth: 1
+    source: {file: references/script-docx-text.md}
+skill_links:
+  - type: similar_to
+    target: long-text-digest
+    reason: "long-text-digest summarizes 1 document; document-reading answers questions with a page for each fact."
+  - type: similar_to
+    target: paper-reading
+    reason: "paper-reading fetches arXiv papers from the network; document-reading works on supplied files."
+scenes:
+  - id: map
+    type: PREPARE
+    goal: "Map every page."
+    entry_conditions: ["1 or more supplied documents"]
+    exit_conditions: ["the pages of each part are noted, and unreadable pages are named"]
+    steps:
+      - id: map-pages
+        when: "the documents are named"
+        do: "Go through all pages 1 time and note the pages of methods, figures, tables, supplements and references."
+        check: "the end of each file was reached, or the unread pages are listed"
+        source: {file: SKILL.md, section: 1. Map the paper}
+  - id: read
+    type: ACQUIRE
+    goal: "Read the evidence and write down its origin."
+    entry_conditions: ["the map is complete"]
+    exit_conditions: ["each needed fact has a page"]
+    steps:
+      - id: read-closely
+        when: "the map is complete"
+        do: "Open the page of each needed fact, read the passage, table or figure itself, and write the page beside it at once."
+        check: "no fact rests on the abstract alone, and each one has a page"
+        needs: [map-pages]
+        source: {file: SKILL.md, section: [2. Read closely, 3. Record the origin]}
+      - id: read-word-file
+        when: "a Word manuscript must be read and no converter is installed"
+        do: "Run the text helper and pass on its notice. Cite a heading or the first words of a paragraph."
+        check: "the report says that the text is partial and has no pages"
+        needs: [map-pages]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Word manuscripts (secondary aid)}
+  - id: test
+    type: VERIFY
+    goal: "Give each claim a verdict."
+    entry_conditions: ["the facts are recorded"]
+    exit_conditions: ["each claim has 1 of the 4 verdicts"]
+    steps:
+      - id: test-claims
+        when: "the facts are recorded"
+        do: "Hold each conclusion against methods, captions, supplement and cited papers, and give 1 verdict."
+        check: "absent material leads to not checked, never to supported"
+        needs: [read-closely]
+        source: {file: SKILL.md, section: 4. Test each claim}
+  - id: report
+    type: FINALIZE
+    goal: "Report the answer with its origins."
+    entry_conditions: ["the claims are tested"]
+    exit_conditions: ["the reply holds the answer, the conflicts and the gaps"]
+    steps:
+      - id: report-answer
+        when: "the claims are tested"
+        do: "Start with the answer, attach the origin to each fact, and list conflicts, gaps and unread parts."
+        check: "each fact in the reply has a page or a stated reason for none"
+        needs: [test-claims]
+        source: {file: SKILL.md, section: 5. Report}
+      - id: write-notes
+        when: "the requester asked for notes"
+        do: "Write 1 entry per item at the accepted path and do not overwrite a file."
+        check: "the reply names the path"
+        needs: [test-claims]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Notes on request}
+findings: []

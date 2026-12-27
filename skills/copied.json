@@ -971,6 +971,11 @@
       "verbatim": false
     },
     {
+      "name": "document-reading",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "drift-audit",
       "copied_files": [],
       "verbatim": false
@@ -1999,6 +2004,11 @@
       "verbatim": false
     },
     {
+      "name": "model-hub-lookup",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "motion-gsap",
       "copied_files": [
         "SKILL.md"
@@ -2043,6 +2053,11 @@
     },
     {
       "name": "paper-code-check",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "paper-reading",
       "copied_files": [],
       "verbatim": false
     },
@@ -2172,6 +2187,11 @@
     },
     {
       "name": "schema-design-relational",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "scholarly-search",
       "copied_files": [],
       "verbatim": false
     },
@@ -2906,6 +2926,11 @@
     },
     {
       "name": "web-discoverability",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "web-evidence-search",
       "copied_files": [],
       "verbatim": false
     },

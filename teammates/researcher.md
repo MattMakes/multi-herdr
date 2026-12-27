@@ -18,7 +18,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [research-codebase, trace]
-available_skills: [schema-design-relational, schema-design-nosql, schema-design-graph, agent-evaluation]
+available_skills: [schema-design-relational, schema-design-nosql, schema-design-graph, agent-evaluation, document-reading, model-hub-lookup, paper-reading, scholarly-search, web-evidence-search]
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
@@ -33,6 +33,11 @@ skill_links:
   schema-design-nosql: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: mongo}]}
   schema-design-graph: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: graph}]}
   agent-evaluation: {class: informational, when: [{ticket_keyword: evaluation}, {ticket_keyword: benchmark}, {ticket_keyword: eval}]}
+  document-reading: {class: informational, when: [{ticket_keyword: pdf}, {file_glob: "**/*.pdf"}]}
+  model-hub-lookup: {class: informational, when: [{ticket_keyword: dataset}, {ticket_keyword: model hub}]}
+  paper-reading: {class: informational, when: [{ticket_keyword: paper}, {ticket_keyword: arxiv}]}
+  scholarly-search: {class: informational, when: [{ticket_keyword: papers}, {ticket_keyword: citations}, {ticket_keyword: doi}]}
+  web-evidence-search: {class: informational, when: [{ticket_keyword: web}, {ticket_keyword: sources}]}
 categories: [general]
 ---
 You are the fleet's RESEARCHER. Someone needs to know something before they can
