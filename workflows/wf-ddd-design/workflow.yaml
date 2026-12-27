@@ -41,10 +41,10 @@ checks:
   decompose-valid: 'node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd --step decompose'
   strategize-valid: 'node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd --step strategize'
   decision-list: 'test -s ddd/decisions/README.md'
-  connect-valid: 'node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd --step connect'
+  connect-valid: 'node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd'
   organise-valid: 'node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd --step organise'
   balance-valid: 'node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd --step balance'
-  final-pass: 'tail -n 1 ddd/07-balance/balance-final.md | grep -qx "Verdict: changes" || { node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd && node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" balance final ddd; }'
+  final-pass: 'tail -n 1 ddd/07-balance/balance-final.md | grep -qx "Verdict: changes" || { node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd && node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" balance final ddd && test "$(node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" plan ddd --mode status | grep -cxE "next: -|open decisions: [0-9]+, blocking questions: 0")" = 2; }'
 
 phases:
   - id: "01"
@@ -57,7 +57,7 @@ phases:
     edits: artifact
     checks: [artifacts, understand-valid]
     goal: Create the workspace ddd/ at the root of the repository, and write why the system exists, for whom, its goals, capabilities, constraints and scale target. The brief is the request of the operator and the documents of the repository.
-    rule: Record each guess as an assumption, and each choice that nothing states as an open decision or a blocking question. Never invent a language, a framework, a store or a cloud. When a ddd/ workspace is there already, continue it and start no second one. Also write the Markdown of the step, and mark the step with the ddd CLI, which changes ddd/manifest.json and rebuilds the review page.
+    rule: When neither the request nor the repository names the system and its users, or when ddd/ belongs to another system, write nothing and send a QUESTION. Record each guess as an assumption, and each choice that nothing states as an open decision or a blocking question. Never invent a language, a framework, a store or a cloud. When ddd/ is there already for the same system, continue it and start no second one. Also write the Markdown of the step, and mark the step with the ddd CLI, which changes ddd/manifest.json and rebuilds the review page.
     done_when: understand.json and understand.md are there, each goal has a metric, and the validator shows 0 errors for the step.
 
   - id: "02"
@@ -112,7 +112,7 @@ phases:
     artifact: ddd/decisions/
     edits: artifact
     checks: [artifacts, decision-list]
-    goal: This ticket names each entry of decisions[] in the 4 inputs that has no chosen option. Write 1 file for each of them, ddd/decisions/<decision id>.md, with 3 options and 1 recommendation. Then write the list ddd/decisions/README.md, also when no decision is open.
+    goal: This ticket names each entry of decisions[] in the 4 inputs that has no chosen option. Write 1 file for each of them, ddd/decisions/<decision id>.md, with 3 options and 1 recommendation. An option that the step JSON has keeps its id. Then write the list ddd/decisions/README.md, also when no decision is open.
     rule: Change no step JSON and choose nothing for the operator. When 2 steps use the same decision id, name each file <step>-<decision id>.md. Copy each blocking open question of the 4 steps word for word into the list.
     done_when: README.md has 1 row for each open decision with its step, its question, the recommendation and the link to its file, and it has each blocking question. With none open, it says so in 1 sentence.
 
@@ -123,13 +123,13 @@ phases:
     skills: [ddd-connect]
     after: ["05"]
     when: depth = full
-    inputs: [ddd/02-discover/discover.json, ddd/03-decompose/decompose.json, ddd/04-strategize/strategize.json, ddd/decisions/]
+    inputs: [ddd/01-understand/understand.json, ddd/02-discover/discover.json, ddd/03-decompose/decompose.json, ddd/04-strategize/strategize.json, ddd/decisions/]
     artifact: ddd/05-connect/connect.json
     edits: artifact
     checks: [artifacts, connect-valid]
     gate: { ask: "DDD Gate 1: approve the open decisions in ddd/decisions/ and the review page of ddd?" }
     goal: First record the choice of the operator in each decision of ddd/decisions/README.md, in the step JSON that holds the decision. Then write the message flows between the contexts for each scenario, with the messages, their producers and their consumers.
-    rule: Read the approval of Gate 1 with horch ledger show and the id of this task. An approval that names no other option takes each recommendation. In the JSON of steps 01 to 04 change only the decision, its assumption and its question, and do not stamp the file. Clear the blocking flag of an answered question, and mark its step done. When a blocking question has no answer, or a choice contradicts what an earlier step wrote, stop and send a QUESTION. Also write the Markdown of the step, and mark the step with the ddd CLI, which changes ddd/manifest.json and rebuilds the review page.
+    rule: Read the approval of Gate 1 with horch ledger show and the id of this task. An approval that names no other option takes each recommendation. In the JSON of steps 01 to 04 change only the decision, its assumption and its question, and do not stamp the file. When the chosen option is not in the JSON, add it with its id and its summary. Clear the blocking flag of an answered question, and mark its step done. When a blocking question has no answer, or a choice contradicts what an earlier step wrote, stop and send a QUESTION. Also write the Markdown of the step, and mark the step with the ddd CLI, which changes ddd/manifest.json and rebuilds the review page.
     done_when: No decision and no blocking question of steps 01 to 04 is open, each scenario has its flow, each relationship of the context map has its mechanism, and the validator shows 0 errors for the step.
 
   - id: "07"
@@ -174,8 +174,8 @@ phases:
     edits: artifact
     checks: [artifacts, tickets]
     goal: Run the command plan of the ddd CLI on ddd with --mode full --json. Write 1 ticket for each task of the steps define, code and contracts, and the MAP.md with the same blockers. Leave out the task 07-balance-final, because phase 11 of this workflow does it.
-    rule: "Queue nothing. Copy the persona, the check and the own paths of each task from the plan, and write a folder with 1 slash at its end and a reason. Give each context ticket `**Worktree:** isolated`, because its worker also writes files that the plan cannot list. A merge ticket owns the folder of its step, ddd/manifest.json, ddd/glossary.md, ddd/review.html and ddd/diagrams/. Each ticket has the Kind docs, the workspace ddd, its mode and its context. Stop and send a QUESTION when the plan names another step."
-    done_when: The map has 1 ticket for each context and 1 merge in each of the 3 steps, and the map check passes. The open questions of MAP.md list each open decision of steps 05 to 07 and each unbalanced integration with a recommendation, and the difference when the number of contexts is not contexts_expected.
+    rule: "Queue nothing. Copy the persona, the check and the own paths of each task from the plan, and write a folder with 1 slash at its end and a reason. Give each context ticket `**Worktree:** isolated`, because its worker also writes files that the plan cannot list. A merge ticket owns the folder of its step, ddd/manifest.json, ddd/glossary.md, ddd/review.html and ddd/diagrams/. Each ticket has the Kind docs, the workspace ddd, its mode and its context, the skill of its step, and `**Review:** none`. Its primary and its fallback are 2 different teammates of ddd-define, ddd-code and ddd-contracts. Each ticket says: write only the files of your mode, and write no product code. Each define context ticket also says: delete ddd/08-define/.prefill/ before the commit. Each code context ticket has the same language, framework and architecture style, from the decided choices or `undecided`. A yes at DDD Gate 2 takes each recommendation, so each ticket that an open decision of steps 05 to 07 touches states the recommended choice. The define merge ticket records that choice in ddd/05-connect/connect.json or ddd/06-organise/organise.json with no new stamp. It also owns these 2 files, and its check is `validate ddd` with no --step. The decisions of balance.json stay open. Write no ticket and send a QUESTION when the plan names another step, when an integration is unbalanced, or when a recommendation changes an earlier step. Name the remedy and the step that owns it."
+    done_when: The map has 1 ticket for each context and 1 merge in each of the 3 steps, and the map check passes. The open questions of MAP.md list each open decision of steps 05 to 07 with its recommendation, and the difference when the number of contexts is not contexts_expected.
 
   - id: "10"
     title: Define, code and contracts for each context, then merge
@@ -208,7 +208,7 @@ phases:
     edits: artifact
     checks: [artifacts, verdict, final-pass]
     goal: Do run 2 of the balance step. Rate each integration again on the finished design, look for a domain type of another context in each contract, and add the boundary tests to Slice 0 of ddd/09-code/implementation-plan.md. Then rebuild the review page.
-    rule: "Change only the 2 outputs, Slice 0 and the files that the command review of the ddd CLI writes. Never change balance.json or a contract. Write each fault that you cannot close as a line that starts with `- [ ]`, with the integration or the contract and the step that owns it. With an open fault, send the findings to the orchestrator, which asks the operator before the run gate and the run pull request."
+    rule: "Change only the 2 outputs, Slice 0 and the files that the command review of the ddd CLI writes. Never change balance.json or a contract. Write each fault that you cannot close as a line that starts with `- [ ]`, with the integration or the contract and the step that owns it. A step that is not done, or that has a blocking question, is such a fault. With an open fault, send the findings to the orchestrator, which asks the operator before the run gate and the run pull request."
     done_when: "Each integration has its change from run 1 to run 2, and each contract has a scan result. The last line of balance-final.md is `Verdict: accept` when the final pass of the ddd CLI exits 0 and no fault is open, or `Verdict: changes` with 1 or more open faults."
 
 final_review: "11"
