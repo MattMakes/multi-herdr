@@ -10,6 +10,7 @@ use horch_core::messaging::broker::{
 };
 use horch_core::messaging::report::Server;
 use horch_core::runtime::MapEnv;
+use horch_core::taskledger::finish::claim::claim_task;
 use horch_core::taskledger::finish::{self, CodexSandbox, FinishReport, Step, Tools};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{Actor, StepName, WorktreeMode};
@@ -448,8 +449,13 @@ fn a_second_land_of_a_task_adds_its_files_to_the_first() {
 fn a_shared_checkout_land_leaves_out_the_files_of_a_merge_from_main() {
     let mut w = World::new(&[StepName::Land], WorktreeMode::Shared);
     git(&w.root, &["switch", "--quiet", RUN_BRANCH]);
-    let task = tasks::get(w.store.conn(), &w.task_id()).unwrap();
-    finish::shared_claim(&w.tools, &w.run, &task).unwrap();
+    claim_task(
+        &mut w.store,
+        &w.tools.git,
+        &w.tools.evidence_root,
+        &w.worker,
+    )
+    .unwrap();
     commit(&w.root, &["before.txt"], "task\n");
     git(&w.root, &["switch", "--quiet", "main"]);
     commit(&w.root, &["main.txt"], "main\n");

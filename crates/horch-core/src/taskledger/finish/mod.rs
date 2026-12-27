@@ -1,4 +1,5 @@
 pub mod check;
+pub mod claim;
 pub mod clean_copy;
 pub mod cleanup;
 pub mod codesweep;
@@ -344,34 +345,6 @@ pub(crate) fn shared_start(evidence_root: &Path, task_id: &str) -> Option<String
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-}
-
-pub fn shared_claim(tools: &Tools, run: &Run, task: &Task) -> Result<()> {
-    if task.uses_worktree() || task.is_review() {
-        return Ok(());
-    }
-    let Some(run_branch) = run.run_branch.as_deref() else {
-        return Ok(());
-    };
-    let root = Path::new(&run.project_root);
-    let on = tools.git.current_branch(root);
-    if on.as_deref() != Some(run_branch) {
-        bail!(
-            "{} works in the shared checkout, and {} is on {}, not {run_branch}. \
-             Ask the orchestrator to run this in {}: git switch {run_branch}",
-            task.short(),
-            root.display(),
-            on.as_deref().unwrap_or("a detached HEAD"),
-            root.display()
-        );
-    }
-    let path = shared_start_path(&tools.evidence_root, &task.task_id);
-    if !path.exists() {
-        let head = tools.git.rev(root, "HEAD")?;
-        std::fs::create_dir_all(path.parent().expect("a task folder"))?;
-        std::fs::write(&path, format!("{head}\n"))?;
-    }
-    Ok(())
 }
 
 pub(crate) fn held_task(conn: &Connection, worker_id: &str) -> Result<(Worker, Task)> {

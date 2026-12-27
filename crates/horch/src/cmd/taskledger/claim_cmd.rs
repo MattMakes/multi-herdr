@@ -16,7 +16,7 @@ use horch_core::skill_graph::search::load_first::{resolve_load_first_skills, LOA
 use horch_core::skill_graph::search::{SearchRequest, Searcher};
 use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use horch_core::skills::{SkillCatalog, SkillResolution};
-use horch_core::taskledger::finish;
+use horch_core::taskledger::finish::claim::claim_task;
 use horch_core::taskledger::finish::hooks::after_claim;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::map;
@@ -31,7 +31,7 @@ use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{self, Store};
 use horch_core::workflows::catalog::WorkflowCatalog;
 
-use super::finish_cmd::{tools, tools_with_hooks};
+use super::finish_cmd::{evidence_root, tools_with_hooks};
 use super::queue_cmd::work_name;
 use super::{json, project_root, worker_id, worker_id_opt, RunArg};
 use crate::cmd::taskledger_claim::run_to_change;
@@ -167,7 +167,8 @@ pub(super) fn step_cmd(
 
 pub(super) fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> Result<ExitCode> {
     let wid = worker_id(ctx)?;
-    let mut outcome = claim_task(store, &tools(ctx), &wid)?;
+    let git = Git::new(&ctx.bins.harness.git);
+    let mut outcome = claim_task(store, &git, &evidence_root(ctx), &wid)?;
     if let ClaimOutcome::Claimed(c) = &mut outcome {
         absolute_ticket_if_missing(ctx, store, c);
     }
@@ -210,16 +211,6 @@ fn claimed_run_slug(store: &Store, outcome: &ClaimOutcome) -> Option<String> {
         ClaimOutcome::Claimed(c) => runs::get(store.conn(), &c.task.run_id).ok().map(|r| r.slug),
         ClaimOutcome::NoTask { .. } => None,
     }
-}
-
-fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<ClaimOutcome> {
-    store.immediate(|tx| {
-        let o = tasks::claim(tx, wid)?;
-        if let ClaimOutcome::Claimed(c) = &o {
-            finish::shared_claim(tools, &runs::get(tx, &c.task.run_id)?, &c.task)?;
-        }
-        Ok(o)
-    })
 }
 
 fn print_claim(

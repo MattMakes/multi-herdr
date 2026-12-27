@@ -1,7 +1,5 @@
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
@@ -13,14 +11,12 @@ use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, NewTask};
 use crate::taskledger::workers::{self, NewWorker};
 use crate::taskledger::worktree_ops::{create, drop_worktree};
+use crate::test_support::{self, another_writer, git_wrapper};
 use crate::vcs::outside_root::PaneRoots;
 
 const OP: &str = "HORCH_TEST_WORKTREE_OP";
 const TOP: &str = "HORCH_TEST_WORKTREE_TOP";
 const WORKER: &str = "HORCH_TEST_WORKTREE_WORKER";
-
-const HORCH_DIES: &str = "horch_dies() { \
-    kill -9 $PPID; while kill -0 $PPID 2>/dev/null; do sleep 0.01; done; exit 1; }";
 
 const DIES_BEFORE_GIT: &str = "horch_dies";
 const DIES_AFTER_GIT: &str = "git \"$@\"; horch_dies";
@@ -149,13 +145,7 @@ fn perform(top: &Path, git: &Git, worker: &str, op: Op) -> Result<WorktreeRow> {
 
 impl Scene {
     fn git_that(&self, on: &str, does: &str) -> Git {
-        let bin = self.top.join("git-wrapper");
-        let script = format!(
-            "#!/bin/sh\n{HORCH_DIES}\ncase \" $* \" in {on}) {does} ;; esac\nexec git \"$@\"\n"
-        );
-        std::fs::write(&bin, script).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Git::new(bin)
+        git_wrapper(&self.top, on, does)
     }
 
     fn killed(&self, op: Op, on: &str, does: &str) {
@@ -260,41 +250,18 @@ fn child_runs_1_command() {
     perform(&top, &git, &worker, op.unwrap()).unwrap();
 }
 
-fn wait_for(file: &Path) {
-    let end = Instant::now() + Duration::from_secs(60);
-    while !file.exists() {
-        assert!(Instant::now() < end, "{} never came", file.display());
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 fn while_git_waits<T>(s: &Scene, op: Op, meanwhile: impl FnOnce() -> T) -> (T, WorktreeRow) {
-    let (started, go) = (s.top.join("started"), s.top.join("go"));
-    let waits = format!(
-        ": > '{}'; n=0; while [ ! -e '{}' ] && [ $n -lt 6000 ]; do sleep 0.01; n=$((n+1)); done",
-        started.display(),
-        go.display()
-    );
-    let slow = s.git_that(TREE_COMMANDS, &waits);
-    std::thread::scope(|scope| {
-        let (top, worker) = (&s.top, &s.worker);
-        let slow_command = scope.spawn(move || perform(top, &slow, worker, op));
-        wait_for(&started);
-        let seen = meanwhile();
-        std::fs::write(&go, "").unwrap();
-        (seen, slow_command.join().unwrap().unwrap())
-    })
+    let (top, worker) = (&s.top, &s.worker);
+    let command = |slow: &Git| perform(top, slow, worker, op).unwrap();
+    test_support::while_git_waits(top, TREE_COMMANDS, command, meanwhile)
 }
 
 #[test]
 fn a_slow_git_command_does_not_block_another_writer() {
     for_each(OPS, |op| {
         let s = scene(op);
-        let (written, row) = while_git_waits(&s, op, || {
-            let mut other = Store::open(&s.top.join("ledger.sqlite3")).unwrap();
-            other.conn().busy_timeout(Duration::from_secs(1)).unwrap();
-            other.immediate(|tx| runs::get(tx, &s.run))
-        });
+        let ledger = s.top.join("ledger.sqlite3");
+        let (written, row) = while_git_waits(&s, op, || another_writer(&ledger));
         assert!(written.is_ok(), "{op:?}: {:#}", written.unwrap_err());
         s.assert_done(op, &row);
     });
