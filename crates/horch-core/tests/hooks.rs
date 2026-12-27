@@ -451,23 +451,23 @@ fn a_bad_spec_or_input_allows_the_action_and_is_recorded() {
     let answer =
         |path: &Path, stdin: &[u8]| answer_native(&world.host, path, HookEvent::TurnEnd, stdin);
 
+    let good: &[u8] = br#"{"stop_hook_active": false}"#;
     let spec = world.write_session(&session);
-    assert_eq!(answer(&spec.with_file_name("absent.json"), b"{}"), None);
+    assert_eq!(answer(&spec.with_file_name("absent.json"), good), None);
     let mut large = vec![b' '; 1024 * 1024];
-    large.extend(b"{}");
+    large.extend(good);
     assert_eq!(answer(&spec, &large), None);
     assert_eq!(answer(&spec, b"not json"), None);
+    assert_eq!(answer(&spec, b"{}"), None);
     session.spec.version = 2;
-    assert_eq!(answer(&world.write_session(&session), b"{}"), None);
+    assert_eq!(answer(&world.write_session(&session), good), None);
     assert!(!Path::new(&marker).exists());
-    let faults = ["spec", "input", "input", "spec"].map(|id| (id.to_string(), HookOutcome::Error));
+    let faults =
+        ["spec", "input", "input", "input", "spec"].map(|id| (id.to_string(), HookOutcome::Error));
     assert_eq!(world.outcomes(), faults);
 
     session.spec.version = 1;
-    answer(
-        &world.write_session(&session),
-        br#"{"stop_hook_active": false}"#,
-    );
+    answer(&world.write_session(&session), good);
     assert!(
         Path::new(&marker).exists(),
         "a good spec and input run the hook"
