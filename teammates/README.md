@@ -689,6 +689,14 @@ It carries `document-preview`, `research-manuscript`, `research-records` and `se
 
 It carries `research-critique`, written clean-room with `skill-intake` (see [docs/cleanroom/research-critique/](../docs/cleanroom/research-critique/)). It is offered in every project.
 
+## The experiment-runner teammate
+
+| teammate | phase | agent, model, effort | fallback | use for |
+|---|---|---|---|---|
+| `experiment-runner` | implementation | claude, sonnet, medium | `codex-sol` | Reproduces paper results and runs measured experiment loops in an isolated environment. |
+
+It carries `experiment-reproduction`, `isolated-experiment-runs`, `metric-search-loop` and `training-recipe-finder`, written clean-room with `skill-intake` (see [docs/cleanroom/experiment-reproduction/](../docs/cleanroom/experiment-reproduction/)). It is offered in every project.
+
 ## The effort-matrix personas
 
 Eight more Claude specialists split the work by model tier and effort level

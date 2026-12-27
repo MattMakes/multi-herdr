@@ -1,0 +1,133 @@
+schema_version: 1
+skill: isolated-experiment-runs
+source_digest: "sha256:dcedc222529c61e4e3f834471a5b63d1e6848fec925769b1ca4b0072df8259b3"
+kind: procedure
+category: general
+intent: >-
+  Run research code in tightly limited Docker containers on the machine of the
+  user: offline execution, a pinned image, locked packages, 1 results folder and
+  1 record for each run. Bundled scripts scan and copy the project, check the
+  lock, fetch files with checksums, print the limited command and enforce the
+  time limit. It covers GPUs, the Dockerfile of a project, repeated runs in 1
+  idle container and failures.
+triggers:
+  - phrase: "run the code of a paper in a Docker container"
+    when: "third-party research code must run apart from the host"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "isolated offline container for a research experiment"
+    when: "an experiment would install packages or change files on the host"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "lock with checksums before an offline package install"
+    when: "the experiment needs packages"
+    depth: 1
+    source: {file: references/packages-and-data.md, section: 1. Check the lock}
+  - phrase: "GPU access for an experiment container"
+    when: "the research code needs a GPU"
+    depth: 1
+    source: {file: references/images-and-gpus.md, section: GPUs}
+  - phrase: "many iterations in 1 idle container"
+    when: "the same environment is used for repeated runs"
+    depth: 1
+    source: {file: references/repeated-runs.md}
+  - phrase: "the container was killed, timed out or could not write"
+    when: "a run fails"
+    depth: 1
+    source: {file: references/failures.md}
+skill_links:
+  - type: composes_with
+    target: experiment-reproduction
+    reason: "experiment-reproduction plans the test and judges it; this skill runs its code when Docker is the chosen place."
+  - type: composes_with
+    target: metric-search-loop
+    reason: "metric-search-loop can use a container as the location of its scoring command."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Check Docker, read the project and get the plan approved."
+    entry_conditions: ["research code and Docker as the chosen place"]
+    exit_conditions: ["the plan has a yes"]
+    steps:
+      - id: check-docker
+        when: "the request is about research code"
+        do: "Ask Docker for the server version and the endpoint. Stop when no server answers, and ask when the endpoint is another computer."
+        check: "a server version is printed and the endpoint is local or approved"
+        source: {file: SKILL.md, section: [Check the trigger, 1. Check Docker]}
+      - id: inspect-project
+        when: "Docker answers"
+        do: "Read the entry point, the package list and any Dockerfile, scan the smallest folder that is needed, and make a stage without secrets after any finding."
+        check: "the folder to mount has no finding of the scan"
+        needs: [check-docker]
+        source: {file: SKILL.md, section: 2. Look at the project without running it}
+      - id: approve-plan
+        when: "the project is inspected"
+        do: "Send image, folders, command, limits, online steps with hosts and left-out items, state how strong the isolation is, and end the turn."
+        check: "no pull and no container starts before the answer"
+        needs: [inspect-project]
+        source: {file: SKILL.md, section: 3. Send the plan and ask}
+  - id: environment
+    type: ACQUIRE
+    goal: "Pin the image and install the locked packages offline."
+    entry_conditions: ["the plan is approved"]
+    exit_conditions: ["the image is used by digest, and any packages are installed"]
+    steps:
+      - id: pin-image
+        when: "the plan is approved"
+        do: "Pull the approved tag, read and report its digest, and use the digest from then on."
+        check: "each later command names the digest"
+        needs: [approve-plan]
+        source: {file: references/images-and-gpus.md, section: Pin it}
+      - id: install-packages
+        when: "the project needs packages"
+        do: "Check the lock, fetch in an online container that sees the lock and no project file, confirm that it is gone, and install in an offline container."
+        check: "every package has an exact version and a checksum in an approved lock"
+        needs: [pin-image]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/packages-and-data.md, section: [1. Check the lock, 2. Fetch, 3. Install]}
+  - id: run
+    type: ACT
+    goal: "Run the experiment inside the limits."
+    entry_conditions: ["the image is pinned and any packages are installed"]
+    exit_conditions: ["the output folder and the record exist"]
+    steps:
+      - id: run-container
+        when: "the environment is ready"
+        do: "Print the command with the argument script into an empty run folder and execute it unedited through the time-limit script."
+        check: "the record shows the digest, the limits and the real exit status"
+        needs: [pin-image]
+        source: {file: SKILL.md, section: 6. Run the experiment}
+  - id: read-results
+    type: VERIFY
+    goal: "Read the output as untrusted data."
+    entry_conditions: ["the run ended"]
+    exit_conditions: ["the results are read without running an output file on the host"]
+    steps:
+      - id: scan-output
+        when: "the run ended"
+        do: "Scan the output folder first, open no link in it, and inspect checkpoints and notebooks in another offline container."
+        check: "no output file was executed, imported or unpickled on the host"
+        needs: [run-container]
+        source: {file: SKILL.md, section: 7. Read the results with care}
+  - id: report
+    type: FINALIZE
+    goal: "Report the run and what stays on disk."
+    entry_conditions: ["the results are read"]
+    exit_conditions: ["no container of this experiment is left without a mention"]
+    steps:
+      - id: clean-up-idle
+        when: "an idle container was used for repeated runs"
+        do: "Remove the container of this experiment by the labels of the skill."
+        check: "no container of the finished experiment is left"
+        needs: [run-container]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/repeated-runs.md, section: Clean up}
+      - id: report-run
+        when: "the results are read"
+        do: "State the output folder, the record, the exit status, the log lines that explain a failure, each loosened limit with its approval, and what remains on disk."
+        check: "a non-zero status is reported as a failure"
+        needs: [scan-output]
+        source: {file: SKILL.md, section: 8. Report}
+findings: []

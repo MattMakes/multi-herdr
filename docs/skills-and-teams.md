@@ -515,6 +515,10 @@ fallbacks are in "The DDD team" of
 
 `research-reviewer` carries the clean-room skill `research-critique`. The skill was imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
 
+### Clean-room intake: experiment-reproduction
+
+`experiment-runner` carries the clean-room skills `experiment-reproduction`, `isolated-experiment-runs`, `metric-search-loop` and `training-recipe-finder`. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
 ## `horch agent-list`: which harnesses can this machine run
 
 ```bash

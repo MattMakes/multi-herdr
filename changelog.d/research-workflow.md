@@ -10,3 +10,7 @@
   `document-preview`, `research-records` and `session-lookup`.
 - New teammate `research-reviewer` peer-reviews a paper or a research report and
   never edits it. It carries the new skill `research-critique`.
+- New teammate `experiment-runner` reproduces published results and runs
+  measured experiment loops. It carries the new skills
+  `experiment-reproduction`, `metric-search-loop`, `training-recipe-finder` and
+  `isolated-experiment-runs`.

@@ -988,6 +988,11 @@
       "verbatim": false
     },
     {
+      "name": "experiment-reproduction",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "finish-gate-review",
       "copied_files": [],
       "verbatim": false
@@ -1962,6 +1967,11 @@
       "verbatim": false
     },
     {
+      "name": "isolated-experiment-runs",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "landing-page",
       "copied_files": [
         "SKILL.md"
@@ -1980,6 +1990,11 @@
     },
     {
       "name": "make-videos",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "metric-search-loop",
       "copied_files": [],
       "verbatim": false
     },
@@ -2443,6 +2458,11 @@
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "training-recipe-finder",
+      "copied_files": [],
       "verbatim": false
     },
     {

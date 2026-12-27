@@ -644,3 +644,16 @@ The specs the writer worked from and the sweep result are in [docs/cleanroom/res
 | --- | --- |
 | [research-critique](research-critique/SKILL.md) | own text (clean-room) |
 
+## Clean-room intake: experiment-reproduction
+
+`experiment-reproduction`, `isolated-experiment-runs`, `metric-search-loop` and `training-recipe-finder` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/experiment-reproduction/](../docs/cleanroom/experiment-reproduction/).
+
+| Skill | Kind |
+| --- | --- |
+| [experiment-reproduction](experiment-reproduction/SKILL.md) | own text (clean-room) |
+| [isolated-experiment-runs](isolated-experiment-runs/SKILL.md) | own text (clean-room) |
+| [metric-search-loop](metric-search-loop/SKILL.md) | own text (clean-room) |
+| [training-recipe-finder](training-recipe-finder/SKILL.md) | own text (clean-room) |
+
