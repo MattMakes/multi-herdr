@@ -158,7 +158,9 @@ time. The 2 files that they can both change are these:
   tickets with the same `Own` path run one after the other. Name the line in
   the steps of the ticket, and set `**Worktree:** isolated`: horch refuses a
   commit outside `Own` in a shared worktree, and only reports it in an
-  isolated one. `.gitattributes` sets `merge=union` for these files, so git
+  isolated one. Do not add the path later with `horch ledger task-own add`:
+  it refuses a path that another task owns, and an owned `all.rs` makes the
+  next ticket wait. `.gitattributes` sets `merge=union` for these files, so git
   keeps the pairs of both tasks.
 - `teammates/<name>.md`, when both skills go to the same teammate. Give the 2
   tickets an order, or attach the skills in 1 later ticket.
