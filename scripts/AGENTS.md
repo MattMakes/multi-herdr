@@ -39,6 +39,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - The gate never runs a live check. A live check prints `PASS`, `FAIL` or `SKIP` per step, and a missing tool is `SKIP`
 - A live check writes only under `.worktrees/_scratch/live-<family>/`, never `/tmp`
 - A harness live check sends only dummy prompts on the operator's logins ([ADR 0177](../docs/adr/0177-harness-live-checks-send-only-dummy-prompts-on-the-operators-logins.md)). It never uses `ANTHROPIC_API_KEY`
+- `skill-intake/tests/fixtures.f_repo` copies the repository files from `HEAD`, never from the working tree: commit a change of one of them first, then run the suite
 
 ## Work Guidance
 
