@@ -85,6 +85,15 @@ The suites are `skill-intake`, `app-recreate`, `godot`, `ddd` and the hark
 engine. The file list of each suite is in the script. When a suite starts to
 read a new file, add the file to its list.
 
+The script finds each folder under `tests/skills/` that holds a `test_*.py`
+file, and runs it as 1 suite. A new suite needs no line in the script. The
+suite `tests/skills/<id>/` runs only when `skills/<id>/`, `tests/skills/<id>/`
+or the runner differs from the base. When it reads another file, write the path
+in `tests/skills/<id>/reads.txt`, 1 path on each line. A suite with no folder
+`skills/<id>/` always runs. A file in a `fixtures/` folder is not a suite.
+`scripts/deadcode/dead_lint.py check` fails on a test file that no suite runs,
+for example `tests/skills/<id>/tool_test.py`.
+
 The base is `SCRIPT_TESTS_BASE`, else the merge base with `main`. A base that
 git cannot read runs every suite. A change to `scripts/script-tests.sh` runs
 every suite except the hark engine.

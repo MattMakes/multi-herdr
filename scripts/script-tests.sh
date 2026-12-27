@@ -105,18 +105,33 @@ app_recreate_suite() {
     -- python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate --jobs "$JOBS"
 }
 
+python_suites_of_tests_skills() {
+  find tests/skills -name 'test_*.py' -not -path '*/fixtures/*' -not -path 'tests/skills/app-recreate/*' |
+    sed 's|/[^/]*$||' | sort -u
+}
+
+found_skill_suites() {
+  local suites suite id reads runner=scripts/skill-intake/run_recreate_tests.py
+  suites=$(python_suites_of_tests_skills)
+  for suite in $suites; do
+    id=$(cut -d/ -f3 <<<"$suite")
+    if [ ! -d "skills/$id" ]; then
+      step python3 -B "$runner" --start "$suite" --jobs "$JOBS"
+      continue
+    fi
+    reads=$([ ! -f "tests/skills/$id/reads.txt" ] || cat "tests/skills/$id/reads.txt")
+    step_if_changed "$suite" "skills/$id" "tests/skills/$id" "$runner" $reads \
+      -- python3 -B "$runner" --start "$suite" --jobs "$JOBS"
+  done
+}
+
 other_suites() {
   step python3 -m unittest discover -s scripts/comments/tests
   step python3 -m unittest discover -s scripts/deadcode/tests
   step python3 -m unittest discover -s scripts/changelog/tests
   step_if_changed godot scripts/godot 'skills/godot-*' skills/copied.json teammates \
     -- python3 -m unittest discover -s scripts/godot/tests
-  step python3 -m unittest discover -s tests/skills/design-system -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/skill-evals -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/humanize-code -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/humanize-code-lanes/complexity -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/humanize-code-lanes/depth -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/humanize-code-lanes/lessons -p 'test_*.py'
+  found_skill_suites
   step python3 -m unittest discover -s skills/one-page-design/scripts/tests -t skills/one-page-design/scripts
   step python3 -m unittest discover -s skills/incremental-game-design/scripts/tests
   step python3 -I -B skills/web-platform-guides/scripts/test_check_index.py

@@ -35,6 +35,8 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[2]
 KEEP = Path(__file__).resolve().parent / "keep.json"
 RUNNER = "scripts/script-tests.sh"
+RUNNER_FIND = re.compile(r"\bfind ([\w./\-]+) -name '([^']+)'")
+RUNNER_PATH = re.compile(r"[\w.\-]+(?:/[\w.\-]+)+(?![\w.\-]|/\$)")
 UNREAD = ("scripts/deadcode/tests/", "scripts/deadcode/keep.json")
 
 TEST_CRATES = ("crates/horch-e2e/",)
@@ -310,9 +312,14 @@ def fixture_findings(files: dict[str, str]) -> list[Finding]:
     return out
 
 
+def found_by_name(here: PurePosixPath, finds: list[tuple[str, str]]) -> bool:
+    return any(here.is_relative_to(root) and here.match(name) for root, name in finds)
+
+
 def suite_findings(files: dict[str, str]) -> list[Finding]:
     runner = files.get(RUNNER, "")
-    listed = set(re.findall(r"[A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)+", runner))
+    finds = RUNNER_FIND.findall(runner)
+    listed = set(RUNNER_PATH.findall(RUNNER_FIND.sub("", runner)))
     skip = copied(files)
     out = []
     for path in files:
@@ -321,7 +328,7 @@ def suite_findings(files: dict[str, str]) -> list[Finding]:
         here = PurePosixPath(path)
         if "fixtures" in here.parts:
             continue
-        if not any(str(p) in listed for p in [here, *here.parents]):
+        if not found_by_name(here, finds) and not any(str(p) in listed for p in [here, *here.parents]):
             out.append(Finding("suite-unlisted", path, here.name))
     return out
 

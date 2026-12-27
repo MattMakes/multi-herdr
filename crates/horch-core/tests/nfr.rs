@@ -453,6 +453,60 @@ fn script_tests_run_every_slow_suite_when_the_runner_changes_or_no_base_is_known
     assert_eq!(ran(Some("HEAD")), [true, true]);
 }
 
+#[cfg(unix)]
+fn repo_with_skill_suites() -> SuiteRepo {
+    let repo = SuiteRepo::new();
+    for name in [
+        "skills/plain/SKILL.md",
+        "tests/skills/plain/test_a.py",
+        "tests/skills/plain/fixtures/repo/test_sample.py",
+        "tests/skills/lanes/depth/test_b.py",
+    ] {
+        repo.write(name, b"");
+    }
+    repo.write("tests/skills/plain/reads.txt", b"docs/plain.md\n");
+    repo.commit();
+    repo
+}
+
+#[cfg(unix)]
+#[test]
+fn script_tests_find_each_python_suite_of_tests_skills_and_limit_its_jobs() {
+    let repo = repo_with_skill_suites();
+    repo.write("skills/plain/SKILL.md", b"new");
+    let ran = repo.suites("other", None);
+    let found: Vec<&str> = ran
+        .lines()
+        .filter_map(|l| l.split_once("--start tests/skills/"))
+        .map(|(_, suite)| suite)
+        .collect();
+    let names: Vec<&str> = found.iter().map(|s| s.split(' ').next().unwrap()).collect();
+    assert_eq!(names, ["lanes/depth", "plain"], "{ran}");
+    assert!(found.iter().all(|s| s.contains(" --jobs ")), "{ran}");
+}
+
+#[cfg(unix)]
+#[test]
+fn script_tests_run_a_found_suite_only_when_its_files_change_or_no_skill_has_its_name() {
+    for (changed, plain) in [
+        ("README.md", false),
+        ("skills/plain/SKILL.md", true),
+        ("tests/skills/plain/test_a.py", true),
+        ("docs/plain.md", true),
+        ("scripts/skill-intake/run_recreate_tests.py", true),
+    ] {
+        let repo = repo_with_skill_suites();
+        repo.write(changed, b"new");
+        let ran = repo.suites("other", None);
+        assert_eq!(
+            ran.contains("--start tests/skills/plain "),
+            plain,
+            "{changed}: {ran}"
+        );
+        assert!(ran.contains("--start tests/skills/lanes/depth "), "{ran}");
+    }
+}
+
 fn marker_scan(files: &[(&str, &str)]) -> Option<(bool, String)> {
     let found = std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path)

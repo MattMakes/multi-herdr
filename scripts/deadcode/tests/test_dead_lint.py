@@ -181,6 +181,22 @@ class FileRules(unittest.TestCase):
         }
         self.assertEqual(found(files), [("suite-unlisted", "skills/s/scripts/test_tool.py", "test_tool.py")])
 
+    def test_a_test_file_that_the_runner_finds_by_name_is_listed(self):
+        files = {
+            dead_lint.RUNNER: "find tests/skills -name 'test_*.py'\nstep_if_changed \"tests/skills/$id\"\n",
+            "tests/skills/new/test_new.py": "",
+            "tests/skills/lanes/depth/test_depth.py": "",
+        }
+        self.assertEqual(found(files), [])
+
+    def test_a_test_file_that_the_find_of_the_runner_does_not_match_is_unlisted(self):
+        files = {
+            dead_lint.RUNNER: "find tests/skills -name 'test_*.py'\nstep_if_changed \"tests/skills/$id\"\n",
+            "tests/skills/new/new_test.py": "",
+            "tests/skills/new/page.test.mjs": "",
+        }
+        self.assertEqual([path for _, path, _ in found(files)], ["tests/skills/new/new_test.py", "tests/skills/new/page.test.mjs"])
+
 
 class Keep(unittest.TestCase):
     FOUND = [Finding("rust-unused", "a.rs", "lonely", 3), Finding("rust-test-only", "fake.rs", "Fake", 1)]
