@@ -55,8 +55,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        request = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
-        messages = messages_after_the_first_call(request)
+        size = int(self.headers.get("content-length", 0))
+        self.answer(messages_after_the_first_call(json.loads(self.rfile.read(size))))
+
+    def answer(self, messages):
         results = sum(message.get("role") == "tool" for message in messages)
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")

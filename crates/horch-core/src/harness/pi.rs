@@ -705,13 +705,14 @@ console.log(JSON.stringify({ out, told }));
     #[test]
     fn the_extension_refuses_1_stop_for_each_prompt() {
         let refuse = r#"grep -q 'Active":false' && echo '{"continue":true,"entries":["no"]}'"#;
-        let stop = json!(["agent_before_settle", {"entries": ["old"]}]);
+        let stop = json!(["agent_before_settle", {"entries": ["old"], "continue": false}]);
         let events = json!([stop, stop, ["input", {}], stop]);
         let Some(ran) = drive_extension(json!({"turn_end": refuse}), events) else {
             return;
         };
         let refused = json!({"continue": true, "entries": ["old", "no"]});
-        assert_eq!(ran["out"], json!([refused, null, null, refused]));
+        let passed = json!({"continue": false, "entries": ["old"]});
+        assert_eq!(ran["out"], json!([refused, passed, null, refused]));
     }
 
     #[test]
