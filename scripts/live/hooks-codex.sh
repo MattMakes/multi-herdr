@@ -153,6 +153,7 @@ isolated() {
   shift 2
   env -i HOME="$world/home" CODEX_HOME="$world/home/.codex" USER=live SHELL=/bin/sh TERM=xterm-256color \
     TMPDIR="${TMPDIR:-/tmp}" PATH="$world/bin:$PATH" HORCH_CODEX_BIN="$world/bin/codex" \
+    HORCH_ANTIGRAVITY_BIN="$world/bin/no-agy" \
     HORCH_STATE_DIR="$world/state" HORCH_LEDGER_DB="$world/ledger/ledger.sqlite3" \
     HORCH_PROJECT_DIR="$project" HORCH_TEAMMATES_DIR="$ROOT/teammates" \
     HORCH_HERDR_BIN="$FAKE_HERDR" HORCH_BACKEND=herdr HORCH_FAKE_LOG="$world/fake.log" \
