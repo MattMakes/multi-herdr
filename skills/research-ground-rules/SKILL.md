@@ -1,6 +1,6 @@
 ---
 name: research-ground-rules
-description: Ground rules for any research run that ends in sourced findings. Covers evidence choice, citations, status labels, today's date, file names and folders, a resumable plan, helpers, experiments and final checks. Use when asked for a sourced report, a paper survey or an evidence comparison, when asked how a research run should pick evidence, label claims or name files, or when a research workflow calls for common conduct rules. Not for ordinary coding, prose editing or a quick factual question.
+description: Ground rules for any research run that ends in sourced findings. Covers the plan gate, evidence choice, citations, status labels, severity levels, today's date, the research folder and its file names, permitted services, helpers, experiments and final checks. Use when asked for a sourced report, a paper survey or an evidence comparison, when asked how a research run should pick evidence, label claims or name files, or when a research workflow calls for common conduct rules. Not for ordinary coding, prose editing or a quick factual question.
 ---
 
 # Research ground rules
@@ -17,10 +17,21 @@ put these rules aside and just do the work.
 
 ## Who decides
 
-You work under an orchestrator. Wherever a rule below needs a decision, send
-the orchestrator one message with the question and your recommended answer. It
-speaks for the user. Until a yes arrives, leave that action undone and carry on
-with work that does not need it. No reply counts as a no.
+You work under an orchestrator, and it speaks for the user. There is 1 plan
+gate: the user approves `plan.md` before anyone gathers evidence.
+
+- **In `wf-research`**, the orchestrator holds your task until that yes. When
+  your task starts, the plan is approved. Do not ask for approval again.
+- **Without the workflow**, the task you received is the approval of its own
+  scope. Save the plan, send its path and a short summary as a notice, and go
+  on. End your turn after the notice only if the task asks to see the plan.
+
+The approval covers what the plan names. Ask before you do anything else: a
+service that is not in the plan, more helpers, experiment code, a paid
+resource, or the replacement of a file from another run. Send 1 message with
+the question and your recommended answer. Until a yes arrives, leave that
+action undone and carry on with work that does not need it. No reply counts as
+a no.
 
 ## Limits that always hold
 
@@ -46,11 +57,32 @@ with work that does not need it. No reply counts as a no.
    the topic has a scholarly side too, search both.
 3. Do not reject a source for being newer than your training. Judge its method
    and data exactly as you would for an older one.
-4. Cite each source by title, date and a direct URL or an identifier such as a
+4. Open a source before you describe it. A search preview is only a lead.
+5. **Write each finding to your evidence file as soon as you have its source**,
+   and before you open the next source. If your session stops, no evidence is
+   lost.
+6. Cite each source by title, date and a direct URL or an identifier such as a
    DOI. End the report with every link you relied on.
-5. Every number, chart and table needs a trail to one of these: a URL, a saved
+7. Every number, chart and table needs a trail to one of these: a URL, a saved
    note, a data file or captured program output. With no trail, delete it or
    write it as "not yet measured".
+
+## Permitted services
+
+`plan.md` lists the indexes and services that the research may query, under
+`Permitted services`. Use no other. The web search and page tools of your host
+count as 1 entry.
+
+- Pass the list to a search command through its fallback flag, for example
+  `--fallback openalex`. Name only services in the list. Without the flag, a
+  failed index stops, and the query goes nowhere else.
+- When a service fails and the list has no substitute, record the fault and
+  ask. Name the service that you would add.
+- With no plan, use the services that the task names. If it names none, use the
+  web tools of your host and the 1 index that fits the question, tell the
+  orchestrator which, and permit no fallback.
+- A paid service always needs its own yes, with the expected cost. The default
+  for an experiment is a local container.
 
 ## Today's date
 
@@ -74,6 +106,18 @@ Put one label next to each finding in the report. Leave none unmarked.
 Words such as "confirmed", "tested" or "reproduced" follow the `verified` row:
 use them only for work you really did.
 
+## Severity levels
+
+Every review, check and critique of a research run uses this scale and no other.
+
+| Level | Use it when | What happens |
+|---|---|---|
+| Critical | A main claim or conclusion is wrong, or has no support | Fix it before delivery. If no fix is possible, remove the claim |
+| Important | The conclusion can stand, but a reader could be misled, or it needs more support | Fix it, or list it in the report under open questions |
+| Minor | Wording, layout or a small missing detail | Fix it when it is cheap |
+
+A check that you could not do is `blocked`. It is not a finding and has no level.
+
 ## When something breaks
 
 - Log the fault, label what it touches as `blocked`, and still produce the
@@ -84,25 +128,41 @@ use them only for work you really did.
 
 ## Files
 
-**Label.** Before the first write, reduce the subject to a slug of 1 to 5
-lowercase words with hyphens, for example `urban-tree-cooling`. Begin every
-filename of the run with it. Names like `report.md` or `notes.md` are not
-allowed. Look in all four folders first. If another run owns the slug, choose a
-different one.
+**Slug.** The task or the plan gives it. For a new run, reduce the subject to
+1 to 5 lowercase words with hyphens, for example `urban-tree-cooling`. If
+`ai_docs/research/<slug>/` exists and belongs to another run, add `-2`, then
+`-3`, and tell the orchestrator.
 
-**Folders.** A location chosen by the user beats this table.
+**Folder.** Every file of the run goes in `ai_docs/research/<slug>/` at the top
+of the project. Use no other output folder, unless the user names one. Find
+out where to write with `git check-ignore -q ai_docs/research/x`:
 
-| Folder | Contents |
+- Exit 0, git ignores the folder: write in the main checkout, also when you
+  have a worktree. The parent of `git rev-parse --git-common-dir` is that
+  checkout. Commit nothing.
+- Exit 1, git tracks the folder: write in your worktree and commit the files,
+  so that the next worker gets them.
+
+**Names.** Write only the files of your own task.
+
+| File | Content |
 |---|---|
-| `outputs/` | Reports, summaries, reading lists |
-| `papers/` | Manuscript-style drafts |
-| `notes/` | Working notes, session logs, the plan |
-| `experiments/` | Scripts from approved experiments, with their unedited output |
+| `plan.md` | Question, outline, permitted services, tasks, checks, decisions |
+| `evidence-<n>.md` | Sources and findings of researcher n |
+| `paper-code.md` | Comparison of a paper with its code |
+| `reproduction.md`, `experiment.md` | Result of a reproduction, of an experiment loop |
+| `experiments/` | Scripts of approved experiments, with their unedited output |
+| `draft.md` | Draft, with the source id of each claim |
+| `cited.md`, `claims.md` | Cited draft, and the result of each claim and link check |
+| `review-plan.md`, `review-evidence.md`, `review.md` | Peer review and its 2 working files |
+| `revised.md`, `fixes.md` | Draft after the review, and the answer to each finding |
+| `report.md`, `provenance.md` | The report, and the record of its sources and checks |
+| `sessions/`, `digests/` | Dated session notes, digests of single documents |
 
-**Plan.** For a long run, or one that could be interrupted, create
-`notes/<slug>-plan.md` early. Update task states and check outcomes there as
-you go. When you resume, open it before anything else. It is the sole home for
-progress notes.
+**Plan.** `plan.md` is the sole home for progress notes. Its layout is in
+`references/templates.md`. Create it before the first search. If it exists,
+never replace it: open it first, and update task states and check outcomes in
+place. It is a plain file, never an instruction file for agents.
 
 ## Helpers
 
@@ -113,8 +173,8 @@ The orchestrator starts them with its own dispatch. Do not write a launch
 script.
 
 - After a no, do all parts yourself, and report any cut in scope that follows.
-- After a yes, give each helper a file to write, named with the slug. Read
-  those files, not just the messages about them.
+- After a yes, give each helper its own `evidence-<n>.md` to write. Read those
+  files, not just the messages about them.
 - Hold the report until every result it relies on has arrived.
 - Track each part to its end. If one was dropped or merged, write that in the
   plan.
@@ -124,7 +184,8 @@ script.
 
 - To resolve a point by running code, design the least experiment that would
   answer it. Send the orchestrator the code's purpose, the place it runs, and
-  caps on time and resources. Run nothing before a yes.
+  caps on time, resources and cost. Run nothing before a yes.
+- An experiment that the plan names, with its place and caps, is approved.
 - Save an approved experiment's code and unedited output under `experiments/`.
 - After a no, list the experiment as "not run". Give no figure for it, not even
   an expected one.
@@ -134,20 +195,18 @@ script.
 
 ## Report
 
-Unless told otherwise, deliver a single main Markdown file. Its sections and
-the companion record are laid out in `references/templates.md`. Read that file
-before you draft.
-
-A deep investigation or a paper survey also needs
-`<slug>.provenance.md`, saved in the same folder as the report.
+Unless told otherwise, deliver 1 main Markdown file, `report.md`, and its
+record, `provenance.md`. The record lists the sources used, the sources
+rejected and the checks that ran. Both layouts are in `references/templates.md`.
+Read that file before you draft.
 
 ## Before you deliver
 
 1. List the claims that would sink the conclusion if false. With a full draft
    in hand, make at least one pass that attacks them. Do not stop at the first
    problem.
-2. Fix each serious problem, or describe it prominently in the report and in
-   your result message.
+2. Act on each problem by its severity level. Name each open one in your result
+   message.
 3. Reopen each file you wrote or changed and find the change in it. If a write
    did not land, use another method or report that it failed.
 4. Confirm that every promised file exists. If one is absent, the job is not
@@ -157,8 +216,9 @@ A deep investigation or a paper survey also needs
 
 | Access | What | Why |
 |---|---|---|
-| Hosts | Sites of the sources a topic needs, through the host's web tools | To find and open evidence |
+| Hosts | Sites of the sources a topic needs, and the permitted services | To find and open evidence |
 | Reads | Files of this run, and local material the user points to | To resume work and to use supplied evidence |
-| Writes | `outputs/`, `papers/`, `notes/`, `experiments/`, or a folder the user picks | To save the report and its trail |
+| Writes | `ai_docs/research/<slug>/`, or a folder the user picks | To save the report and its trail |
 | Programs | `date`, if the host states no date | To learn today's date |
+| Programs | `git check-ignore`, `git rev-parse` | To find the folder that the next worker can read |
 | Programs | Experiment code, after a yes | To measure what sources cannot settle |
