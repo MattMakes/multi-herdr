@@ -10,6 +10,8 @@ use super::schema;
 
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 
+pub(crate) const LOG_LIMIT: u64 = 16 * 1024 * 1024;
+
 const OPEN_LOCK_STALE_AFTER: Duration = Duration::from_secs(5 * 60);
 
 const OPEN_LOCK_NAME: &str = "task-ledger-open";
@@ -189,6 +191,25 @@ impl Store {
 
     pub fn conn(&self) -> &Connection {
         &self.conn
+    }
+
+    pub(crate) fn trim_log(&self) -> Result<()> {
+        let mut log = std::ffi::OsString::from(self.conn.path().unwrap_or_default());
+        log.push("-wal");
+        if !std::fs::metadata(&log).is_ok_and(|log| log.len() > LOG_LIMIT) {
+            return Ok(());
+        }
+        self.checkpoint("PASSIVE")?;
+        self.conn.busy_timeout(Duration::ZERO)?;
+        let truncated = self.checkpoint("TRUNCATE");
+        self.conn.busy_timeout(BUSY_TIMEOUT)?;
+        truncated
+    }
+
+    fn checkpoint(&self, mode: &str) -> Result<()> {
+        self.conn
+            .query_row(&format!("PRAGMA wal_checkpoint({mode})"), [], |_| Ok(()))
+            .with_context(|| format!("running a {mode} checkpoint of the task ledger"))
     }
 
     pub fn immediate<T>(&mut self, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
@@ -408,6 +429,71 @@ mod tests {
         let failures = open_together(&path, 8, Store::open);
         held.commit().unwrap();
         assert_eq!(failures, Vec::<String>::new());
+    }
+
+    fn log_len(path: &Path) -> u64 {
+        let mut log = path.as_os_str().to_owned();
+        log.push("-wal");
+        std::fs::metadata(log).unwrap().len()
+    }
+
+    fn ledger_with_a_large_log(path: &Path) -> Store {
+        let store = Store::open(path).unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO projects VALUES ('p', hex(zeroblob(?1)), 'now')",
+                [LOG_LIMIT],
+            )
+            .unwrap();
+        assert!(log_len(path) > LOG_LIMIT);
+        store
+    }
+
+    #[test]
+    fn a_large_log_is_emptied_and_a_small_one_is_left_alone() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        let store = ledger_with_a_large_log(&path);
+        store.trim_log().unwrap();
+        assert_eq!(log_len(&path), 0);
+
+        store
+            .conn
+            .execute("INSERT INTO projects VALUES ('q', '/q', 'now')", [])
+            .unwrap();
+        let small = log_len(&path);
+        assert!(small > 0);
+        store.trim_log().unwrap();
+        assert_eq!(log_len(&path), small);
+    }
+
+    #[test]
+    fn a_reader_defers_the_trim_and_the_store_keeps_its_busy_timeout() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        let reader = Store::open(&path).unwrap();
+        let open_read = reader.conn.unchecked_transaction().unwrap();
+        let count = || -> i64 {
+            open_read
+                .query_row("SELECT count(*) FROM projects", [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(count(), 0);
+        let store = ledger_with_a_large_log(&path);
+
+        store.trim_log().unwrap();
+        assert!(log_len(&path) > LOG_LIMIT);
+        assert_eq!(count(), 0, "the reader keeps its view");
+        let timeout: u64 = store
+            .conn
+            .query_row("PRAGMA busy_timeout", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(u128::from(timeout), BUSY_TIMEOUT.as_millis());
+
+        open_read.finish().unwrap();
+        store.trim_log().unwrap();
+        assert_eq!(log_len(&path), 0);
     }
 
     #[test]

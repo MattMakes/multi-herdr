@@ -52,6 +52,8 @@ mod i308_triage_facts;
 mod i308_triage_reply;
 #[path = "intake_roster.rs"]
 mod intake_roster;
+#[path = "ledger_contention.rs"]
+mod ledger_contention;
 #[path = "messaging.rs"]
 mod messaging;
 #[path = "nfr.rs"]

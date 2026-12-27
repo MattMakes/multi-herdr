@@ -31,7 +31,7 @@ fn is_herdr(backend: &crate::runtime::Backend) -> bool {
 
 pub type Record = LedgerRecordV1;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LedgerRecordV1 {
     pub record_id: String,
     pub session_id: Option<String>,

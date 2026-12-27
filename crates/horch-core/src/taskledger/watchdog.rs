@@ -166,6 +166,9 @@ pub fn check_run(
     observer: &dyn Observer,
     force: bool,
 ) -> Result<Vec<Checked>> {
+    if let Err(e) = store.trim_log() {
+        eprintln!("horch ledger watch: {e:#}");
+    }
     check_run_at(store, run, observer, force, util::now())
 }
 
@@ -1325,6 +1328,22 @@ mod tests {
             })
             .unwrap();
         (dir, s, run, w)
+    }
+
+    #[test]
+    fn a_pass_of_the_watchdog_empties_a_large_log() {
+        let (dir, mut s, run, _) = setup();
+        s.conn()
+            .execute(
+                "INSERT INTO projects VALUES ('large', hex(zeroblob(?1)), 'now')",
+                [crate::taskledger::store::LOG_LIMIT],
+            )
+            .unwrap();
+        let log = dir.path().join("l.sqlite3-wal");
+        let len = || std::fs::metadata(&log).unwrap().len();
+        assert!(len() > crate::taskledger::store::LOG_LIMIT);
+        check_run(&mut s, &run, &Script(RefCell::new(Vec::new())), false).unwrap();
+        assert_eq!(len(), 0);
     }
 
     fn screen(mins: u64) -> Option<String> {

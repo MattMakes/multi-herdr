@@ -40,10 +40,7 @@ impl ExecutionStore {
         record.history = Vec::new();
         push_event(&mut record, &at, "spawned", &spawned);
         record.created_at = at;
-        self.update(|records| {
-            records.push(record);
-            Ok(())
-        })
+        self.insert(record)
     }
 
     pub fn supersede_orchestrators(&self, keep: impl Fn(&str) -> bool) -> Result<usize> {

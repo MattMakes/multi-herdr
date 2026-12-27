@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -296,6 +297,22 @@ pub fn session_files(state_root: &Path) -> (PathBuf, Option<PathBuf>) {
     }
 }
 
+struct RawRow {
+    project_root: String,
+    slug: String,
+    json: String,
+}
+
+impl RawRow {
+    fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawRow> {
+        Ok(RawRow {
+            project_root: row.get("project_root")?,
+            slug: row.get("slug")?,
+            json: row.get("record_json")?,
+        })
+    }
+}
+
 struct SessionRow {
     project_root: String,
     slug: String,
@@ -304,42 +321,142 @@ struct SessionRow {
 }
 
 impl SessionRow {
-    fn into_stored(self) -> (StoredRow, LedgerRecordV1) {
+    fn parse(raw: RawRow) -> Option<SessionRow> {
+        Some(SessionRow {
+            record: serde_json::from_str(&raw.json).ok()?,
+            project_root: raw.project_root,
+            slug: raw.slug,
+            json: raw.json,
+        })
+    }
+
+    fn into_stored(self) -> Result<(StoredRow, LedgerRecordV1)> {
+        let mut written = self.record.clone();
+        written.sync_legacy_status();
         let stored = StoredRow {
-            record_id: self.record.record_id.clone(),
             project_root: self.project_root,
             json: self.json,
+            written_json: serde_json::to_string(&written)?,
+            written,
         };
-        (stored, self.record)
+        Ok((stored, self.record))
     }
 }
 
 struct StoredRow {
-    record_id: String,
     project_root: String,
     json: String,
+    written: LedgerRecordV1,
+    written_json: String,
+}
+
+impl StoredRow {
+    fn record_id(&self) -> &str {
+        &self.written.record_id
+    }
 }
 
 struct RecordRow<'a> {
     record_id: &'a str,
-    json: String,
+    json: Cow<'a, str>,
     updated_at: &'a str,
 }
+
+struct Snapshot {
+    data_version: i64,
+    stored: Vec<StoredRow>,
+    records: Vec<LedgerRecordV1>,
+}
+
+impl Snapshot {
+    fn read(conn: &rusqlite::Connection, slug: &str) -> Result<Snapshot> {
+        let data_version = data_version(conn)?;
+        let (stored, records) = session_rows(conn, Some(slug))?
+            .into_iter()
+            .map(SessionRow::into_stored)
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .unzip();
+        Ok(Snapshot {
+            data_version,
+            stored,
+            records,
+        })
+    }
+
+    fn refresh(self, tx: &rusqlite::Transaction, slug: &str) -> Result<Snapshot> {
+        let data_version = data_version(tx)?;
+        if data_version == self.data_version {
+            return Ok(self);
+        }
+        let mut known: HashMap<String, (StoredRow, LedgerRecordV1)> = self
+            .stored
+            .into_iter()
+            .zip(self.records)
+            .map(|(stored, record)| (stored.record_id().to_string(), (stored, record)))
+            .collect();
+        let mut stmt = tx.prepare(SESSION_ROWS)?;
+        let mut rows = stmt.query([slug])?;
+        let (mut stored, mut records) = (Vec::new(), Vec::new());
+        while let Some(row) = rows.next()? {
+            #[cfg(test)]
+            trf_45_tests::count_locked(tx, 1);
+            let kept = known
+                .remove(row.get_ref("record_id")?.as_str()?)
+                .filter(|(old, _)| is_same_row(old, row).unwrap_or(false));
+            let current = match kept {
+                Some(kept) => Some(kept),
+                None => SessionRow::parse(RawRow::from_row(row)?)
+                    .map(SessionRow::into_stored)
+                    .transpose()?,
+            };
+            if let Some((row, record)) = current {
+                stored.push(row);
+                records.push(record);
+            }
+        }
+        Ok(Snapshot {
+            data_version,
+            stored,
+            records,
+        })
+    }
+}
+
+fn is_same_row(old: &StoredRow, row: &rusqlite::Row<'_>) -> Result<bool> {
+    Ok(row.get_ref("record_json")?.as_str()? == old.json
+        && row.get_ref("project_root")?.as_str()? == old.project_root)
+}
+
+fn data_version(conn: &rusqlite::Connection) -> Result<i64> {
+    Ok(conn.query_row("PRAGMA data_version", [], |r| r.get(0))?)
+}
+
+const SESSION_ROWS: &str = "SELECT record_id, project_root, slug, record_json
+     FROM session_records WHERE ?1 IS NULL OR slug = ?1 ORDER BY rowid";
 
 const WORKER_OF_RECORD: &str = "(SELECT worker_id FROM workers
      WHERE worker_id = ?1 OR legacy_record_id = ?1
      ORDER BY rowid DESC LIMIT 1)";
 
-fn record_rows(records: &mut [LedgerRecordV1]) -> Result<Vec<RecordRow<'_>>> {
+fn record_rows<'a>(
+    stored: &'a [StoredRow],
+    records: &'a mut [LedgerRecordV1],
+) -> Result<Vec<RecordRow<'a>>> {
     records
         .iter_mut()
         .for_each(LedgerRecordV1::sync_legacy_status);
+    let by_id: HashMap<&str, &StoredRow> = stored.iter().map(|s| (s.record_id(), s)).collect();
     records
         .iter()
         .map(|r| {
+            let json = match by_id.get(r.record_id.as_str()) {
+                Some(s) if s.written == *r => Cow::Borrowed(s.written_json.as_str()),
+                _ => Cow::Owned(serde_json::to_string(r)?),
+            };
             Ok(RecordRow {
                 record_id: &r.record_id,
-                json: serde_json::to_string(r)?,
+                json,
                 updated_at: &r.updated_at,
             })
         })
@@ -353,38 +470,32 @@ fn keeps_order(stored: &[StoredRow], rows: &[RecordRow]) -> bool {
     }
     let kept: Vec<&str> = stored
         .iter()
-        .map(|s| s.record_id.as_str())
+        .map(StoredRow::record_id)
         .filter(|id| written.contains(id))
         .collect();
     rows[..kept.len()].iter().map(|r| r.record_id).eq(kept)
 }
 
 fn session_rows(conn: &rusqlite::Connection, slug: Option<&str>) -> Result<Vec<SessionRow>> {
-    let mut stmt = conn.prepare(
-        "SELECT project_root, slug, record_json FROM session_records
-         WHERE ?1 IS NULL OR slug = ?1 ORDER BY rowid",
-    )?;
+    let mut stmt = conn.prepare(SESSION_ROWS)?;
     let rows = stmt
-        .query_map([slug], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })?
+        .query_map([slug], RawRow::from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(project_root, slug, json)| {
-            let record = serde_json::from_str(&json).ok()?;
-            Some(SessionRow {
-                project_root,
-                slug,
-                json,
-                record,
-            })
-        })
-        .collect())
+    #[cfg(test)]
+    trf_45_tests::count_locked(conn, rows.len());
+    Ok(rows.into_iter().filter_map(SessionRow::parse).collect())
+}
+
+fn session_row(conn: &rusqlite::Connection, slug: &str, id: &str) -> Result<Option<SessionRow>> {
+    let row = crate::taskledger::store::optional(conn.query_row(
+        "SELECT project_root, slug, record_json FROM session_records
+         WHERE record_id = ?1 AND slug = ?2",
+        [id, slug],
+        RawRow::from_row,
+    ))?;
+    #[cfg(test)]
+    trf_45_tests::count_locked(conn, row.iter().len());
+    Ok(row.and_then(SessionRow::parse))
 }
 
 fn read_session_rows(db: &Path, slug: Option<&str>) -> Vec<SessionRow> {
@@ -592,7 +703,7 @@ impl ExecutionStore {
         stored: &[StoredRow],
         records: &mut [LedgerRecordV1],
     ) -> Result<()> {
-        let rows = record_rows(records)?;
+        let rows = record_rows(stored, records)?;
         if keeps_order(stored, &rows) {
             self.write_changed(tx, stored, &rows)
         } else {
@@ -612,17 +723,14 @@ impl ExecutionStore {
         rows: &[RecordRow],
     ) -> Result<()> {
         let written: std::collections::HashSet<&str> = rows.iter().map(|r| r.record_id).collect();
-        for gone in stored
-            .iter()
-            .filter(|s| !written.contains(s.record_id.as_str()))
-        {
+        for gone in stored.iter().filter(|s| !written.contains(s.record_id())) {
             tx.execute(
                 "DELETE FROM session_records WHERE record_id = ?1",
-                [&gone.record_id],
+                [gone.record_id()],
             )?;
         }
         let by_id: std::collections::HashMap<&str, &StoredRow> =
-            stored.iter().map(|s| (s.record_id.as_str(), s)).collect();
+            stored.iter().map(|s| (s.record_id(), s)).collect();
         for row in rows {
             match by_id.get(row.record_id) {
                 None => self.insert_row(tx, row)?,
@@ -665,19 +773,23 @@ impl ExecutionStore {
         Ok(())
     }
 
-    pub fn update<T>(&self, f: impl FnOnce(&mut Vec<LedgerRecordV1>) -> Result<T>) -> Result<T> {
+    fn open_db(&self) -> Result<crate::taskledger::Store> {
         if let Some(dir) = self.db.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
-        let mut store = crate::taskledger::Store::open(&self.db)
-            .with_context(|| format!("opening the session records in {}", self.db.display()))?;
+        crate::taskledger::Store::open(&self.db)
+            .with_context(|| format!("opening the session records in {}", self.db.display()))
+    }
+
+    pub fn update<T>(&self, f: impl FnOnce(&mut Vec<LedgerRecordV1>) -> Result<T>) -> Result<T> {
+        let mut store = self.open_db()?;
+        let legacy = self.read_legacy()?;
+        let snapshot = Snapshot::read(store.conn(), &self.slug)?;
         store.immediate(|tx| {
-            let (stored, rows): (Vec<StoredRow>, Vec<LedgerRecordV1>) =
-                session_rows(tx, Some(&self.slug))?
-                    .into_iter()
-                    .map(SessionRow::into_stored)
-                    .unzip();
-            let mut records = merge_legacy(self.read_legacy()?, rows);
+            let Snapshot {
+                stored, records, ..
+            } = snapshot.refresh(tx, &self.slug)?;
+            let mut records = merge_legacy(legacy, records);
             let out = f(&mut records)?;
             self.write(tx, &stored, &mut records)?;
             Ok(out)
@@ -689,6 +801,9 @@ impl ExecutionStore {
         key: &str,
         mut f: impl FnMut(&mut LedgerRecordV1),
     ) -> Result<()> {
+        if self.update_stored(key, &mut f)? {
+            return Ok(());
+        }
         self.update(|records| {
             if !records.iter().any(|r| r.matches(key)) {
                 bail!("no record matches '{key}' in {}", self.db.display())
@@ -697,6 +812,40 @@ impl ExecutionStore {
                 .iter_mut()
                 .filter(|r| r.matches(key))
                 .for_each(&mut f);
+            Ok(())
+        })
+    }
+
+    fn update_stored(&self, id: &str, f: &mut impl FnMut(&mut LedgerRecordV1)) -> Result<bool> {
+        self.open_db()?.immediate(|tx| {
+            let Some(row) = session_row(tx, &self.slug, id)? else {
+                return Ok(false);
+            };
+            let (stored, mut record) = row.into_stored()?;
+            f(&mut record);
+            self.write(tx, &[stored], &mut [record])?;
+            Ok(true)
+        })
+    }
+
+    pub(crate) fn insert(&self, record: LedgerRecordV1) -> Result<()> {
+        let mut records = [record];
+        let is_new = self.open_db()?.immediate(|tx| {
+            let taken: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM session_records WHERE record_id = ?1)",
+                [&records[0].record_id],
+                |r| r.get(0),
+            )?;
+            if !taken {
+                self.write(tx, &[], &mut records)?;
+            }
+            Ok(!taken)
+        })?;
+        if is_new {
+            return Ok(());
+        }
+        self.update(|all| {
+            all.extend(records);
             Ok(())
         })
     }
@@ -1766,6 +1915,107 @@ mod trf_45_tests {
         assert_eq!(take_writes(&store), vec![write("delete", "r-1")]);
         assert_eq!(stored_ids(&store), ["r-2", "r-3", "r-4"]);
         assert_eq!(store.get("r-2").unwrap().task, "changed");
+    }
+
+    thread_local! {
+        static LOCKED_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    pub(super) fn count_locked(conn: &rusqlite::Connection, rows: usize) {
+        if !conn.is_autocommit() {
+            LOCKED_ROWS.with(|count| count.set(count.get() + rows));
+        }
+    }
+
+    fn locked_rows(work: impl FnOnce()) -> usize {
+        LOCKED_ROWS.with(|count| count.set(0));
+        work();
+        LOCKED_ROWS.with(std::cell::Cell::get)
+    }
+
+    fn record(id: &str) -> LedgerRecordV1 {
+        LedgerRecordV1 {
+            record_id: id.into(),
+            ..LedgerRecordV1::default()
+        }
+    }
+
+    #[test]
+    fn a_change_of_1_record_reads_no_other_record_under_the_write_lock() {
+        let ids: Vec<String> = (0..30).map(|i| format!("r-{i}")).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let (_tmp, store) = store_with(&ids);
+        assert_eq!(locked_rows(|| store.append("r-7", "note", "x").unwrap()), 1);
+        assert_eq!(locked_rows(|| store.start(record("new")).unwrap()), 0);
+        assert_eq!(locked_rows(|| store.update(|_| Ok(())).unwrap()), 0);
+        store.set_session("r-7", "s-7").unwrap();
+        assert_eq!(locked_rows(|| store.append("s-7", "note", "y").unwrap()), 0);
+        let texts: Vec<String> = store
+            .get("r-7")
+            .unwrap()
+            .history
+            .into_iter()
+            .map(|h| h.text)
+            .collect();
+        assert_eq!(texts, ["x", "y"]);
+        assert_eq!(store.read().unwrap().len(), 31);
+    }
+
+    #[test]
+    fn a_commit_between_the_snapshot_and_the_write_lock_is_not_lost() {
+        let (_tmp, store) = store_with(&["r-1", "r-2", "r-3"]);
+        let mut db = store.open_db().unwrap();
+        let snapshot = Snapshot::read(db.conn(), &store.slug).unwrap();
+
+        store.append("r-2", "note", "in between").unwrap();
+        store.start(record("r-4")).unwrap();
+        store
+            .update(|rs| {
+                rs.retain(|r| r.record_id != "r-1");
+                Ok(())
+            })
+            .unwrap();
+
+        let fresh = db
+            .immediate(|tx| snapshot.refresh(tx, &store.slug))
+            .unwrap();
+        let ids: Vec<&str> = fresh.stored.iter().map(StoredRow::record_id).collect();
+        assert_eq!(ids, ["r-2", "r-3", "r-4"]);
+        assert_eq!(fresh.records[0].history[0].text, "in between");
+    }
+
+    #[test]
+    fn writers_of_different_records_at_the_same_time_lose_no_change() {
+        const NOTES: usize = 25;
+        let (_tmp, store) = store_with(&["r-1", "r-2", "r-3"]);
+        let start = std::sync::Barrier::new(3);
+        std::thread::scope(|s| {
+            for id in ["r-1", "r-2"] {
+                let (store, start) = (&store, &start);
+                s.spawn(move || {
+                    start.wait();
+                    for i in 0..NOTES {
+                        store.append(id, "note", &format!("{id} {i}")).unwrap();
+                    }
+                });
+            }
+            start.wait();
+            for i in 0..NOTES {
+                store
+                    .update(|rs| {
+                        let r = rs.iter_mut().find(|r| r.record_id == "r-3").unwrap();
+                        push_event(r, "", "note", &format!("r-3 {i}"));
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+        });
+        for r in store.read().unwrap() {
+            let texts: Vec<String> = r.history.into_iter().map(|h| h.text).collect();
+            let expected: Vec<String> =
+                (0..NOTES).map(|i| format!("{} {i}", r.record_id)).collect();
+            assert_eq!(texts, expected);
+        }
     }
 
     #[test]
