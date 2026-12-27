@@ -104,6 +104,7 @@ other_suites() {
     -- python3 -m unittest discover -s scripts/godot/tests
   step python3 -m unittest discover -s tests/skills/design-system -p 'test_*.py'
   step python3 -m unittest discover -s tests/skills/research_pages -p 'test_*.py'
+  step python3 -m unittest discover -s tests/skills/research_reading -p 'test_*.py'
   step python3 -m unittest discover -s tests/skills/humanize-code -p 'test_*.py'
   step python3 -m unittest discover -s tests/skills/humanize-code-lanes/complexity -p 'test_*.py'
   step python3 -m unittest discover -s tests/skills/humanize-code-lanes/depth -p 'test_*.py'
