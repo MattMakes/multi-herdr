@@ -637,6 +637,32 @@ fn v18_an_edit_without_a_review_and_a_fan_out_without_its_parts() {
 }
 
 #[test]
+fn v18_an_edit_with_all_its_outputs_in_ai_docs() {
+    let output = "artifact: docs/feature/07-change.md\n    edits: scope";
+    let outside = output.replace("docs/feature/", "ai_docs/");
+    let problems = planted(&[(output, &outside)]);
+    assert_found(&problems, "V18", "phase 07 artifact", "outside git");
+    let both = output.replace(
+        "docs/feature/07-change.md",
+        "[docs/feature/07-change.md, ai_docs/log.md]",
+    );
+    let has_v18 = |from: &str, to: &str| planted(&[(from, to)]).iter().any(|p| p.rule == "V18");
+    assert!(!has_v18(output, &both));
+    let report = "artifact: docs/feature/01-research.md\n    edits: artifact";
+    assert!(!has_v18(report, &report.replace("docs/", "ai_docs/")));
+}
+
+#[test]
+fn v18_a_final_step_that_edits_with_all_its_outputs_in_ai_docs() {
+    let changes = [(
+        "artifact: docs/docs-changes.md",
+        "artifact: ai_docs/docs.md",
+    )];
+    let problems = planted_in(FINAL_FILE, &changes);
+    assert_found(&problems, "V18", "step docs artifact", "outside git");
+}
+
+#[test]
 fn v19_a_guide_or_a_fire_that_is_not_complete() {
     for section in [
         "When to use it",

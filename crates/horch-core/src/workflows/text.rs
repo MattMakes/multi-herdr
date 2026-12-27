@@ -29,6 +29,10 @@ pub(crate) fn normalize(path: &str) -> String {
     p.to_string()
 }
 
+pub(crate) fn is_in_ai_docs(path: &str) -> bool {
+    path.split('/').next() == Some("ai_docs")
+}
+
 pub(crate) fn dedup(items: Vec<String>) -> Vec<String> {
     let mut seen = BTreeSet::new();
     items

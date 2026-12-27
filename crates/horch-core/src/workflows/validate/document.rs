@@ -1,9 +1,10 @@
-use super::{Problem, Spot, Subject};
+use super::{final_path, Problem, Spot, Subject};
 use crate::skill_graph::Category;
 use crate::workflows::answers::accepts;
 use crate::workflows::checks::BUILT_IN;
 use crate::workflows::schema::{Phase, Web, Workflow, DEMO_STEP, FORMAT_VERSION, REPO_CHECK};
 use crate::workflows::shell;
+use crate::workflows::text::is_in_ai_docs;
 use crate::workflows::toolchain;
 use crate::workflows::when::Condition;
 
@@ -34,7 +35,16 @@ pub(super) fn problems(subject: &Subject) -> Vec<Problem> {
     let spot = subject.spot();
     let mut found = head(&spot, workflow);
     for phase in &workflow.phases {
-        found.extend(phase_text(&subject.phase_spot(&phase.id), phase));
+        let spot = subject.phase_spot(&phase.id);
+        found.extend(phase_text(&spot, phase));
+        found.extend(edit_outside_git(&spot, phase));
+    }
+    for (name, ticket) in subject.tickets() {
+        let spot = Spot {
+            file: final_path(),
+            at: format!("step {name}"),
+        };
+        found.extend(edit_outside_git(&spot, &ticket.phase));
     }
     found.extend(steps(subject, &spot));
     found.extend(commands(&spot, workflow));
@@ -133,6 +143,15 @@ fn phase_text(spot: &Spot, phase: &Phase) -> Vec<Problem> {
         }
     }
     found
+}
+
+fn edit_outside_git(spot: &Spot, phase: &Phase) -> Option<Problem> {
+    let is_outside_git =
+        !phase.artifact.is_empty() && phase.artifact.iter().all(|path| is_in_ai_docs(path));
+    (phase.edits.changes_the_product() && is_outside_git).then(|| {
+        let text = "the phase changes code, but all its outputs are in ai_docs/, which is outside git: use edits: artifact, or name an output in git";
+        spot.problem("V18", "artifact", text)
+    })
 }
 
 fn is_repository_path(path: &str) -> bool {

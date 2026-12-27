@@ -4,8 +4,9 @@ use std::path::Path;
 use super::{Plan, PlannedPhase};
 use crate::workflows::answers;
 use crate::workflows::catalog::spec_path;
+use crate::workflows::checks;
 use crate::workflows::schema::{Edits, Gate};
-use crate::workflows::text::ticked;
+use crate::workflows::text::{is_in_ai_docs, ticked};
 
 const TICKET_MARK: &str = "<!-- horch-ticket: 1 -->";
 
@@ -104,8 +105,9 @@ pub fn render_ticket(workflow: &str, ticket: &PlannedPhase, request: &Path) -> S
 }
 
 fn fields(workflow: &str, ticket: &PlannedPhase) -> Vec<String> {
-    let check = ticket.check.as_deref();
-    let check = check.map_or("none".to_string(), |c| format!("`{c}`"));
+    let check = check(ticket).map_or("none".to_string(), |c| format!("`{c}`"));
+    let own = owned_paths(ticket);
+    let kind = if own.is_empty() { "report" } else { "feature" };
     let mut fields = vec![
         format!(
             "**Persona:** primary `{}`, fallback `{}` · **Parallel:** {}",
@@ -113,14 +115,16 @@ fn fields(workflow: &str, ticket: &PlannedPhase) -> Vec<String> {
             ticket.fallback,
             if ticket.parallel { "yes" } else { "no" }
         ),
-        "**Kind:** feature".to_string(),
+        format!("**Kind:** {kind}"),
         format!("**Category:** {}", ticket.category),
         format!("**Review:** {}", ticket.review.as_str()),
         format!("**Check:** {check}"),
         format!("**Skills:** {}", ticked(&ticket.skills)),
-        format!("**Own:** {}", owned_paths(ticket)),
-        format!("**Phase:** `{workflow}/{}`", ticket.id),
     ];
+    if !own.is_empty() {
+        fields.push(format!("**Own:** {own}"));
+    }
+    fields.push(format!("**Phase:** `{workflow}/{}`", ticket.id));
     if !ticket.reviewers.is_empty() {
         fields.push(format!("**Reviewers:** {}", ticked(&ticket.reviewers)));
     }
@@ -138,10 +142,30 @@ fn fields(workflow: &str, ticket: &PlannedPhase) -> Vec<String> {
     fields
 }
 
+fn check(ticket: &PlannedPhase) -> Option<String> {
+    let planned = ticket.check.clone();
+    if !ticket.artifacts.iter().any(|path| is_in_ai_docs(path)) {
+        return planned;
+    }
+    let is_planned = |test: &String| {
+        let mut parts = planned.iter().flat_map(|check| check.split(" && "));
+        parts.any(|part| part == test)
+    };
+    let mut commands: Vec<String> = ticket
+        .artifacts
+        .iter()
+        .map(|path| checks::output_test(path))
+        .filter(|test| !is_planned(test))
+        .collect();
+    commands.extend(planned.clone());
+    checks::join(&commands)
+}
+
 fn owned_paths(ticket: &PlannedPhase) -> String {
     ticket
         .own
         .iter()
+        .filter(|path| !is_in_ai_docs(path))
         .map(|path| {
             let reason = match (path.ends_with('/'), ticket.artifacts.contains(path)) {
                 (false, _) => "",

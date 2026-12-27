@@ -81,18 +81,18 @@ fn command(id: &str, phase: &Phase, own: &BTreeMap<String, String>) -> Result<St
 }
 
 fn artifacts(phase: &Phase) -> Result<String, CheckError> {
-    let tests: Vec<String> = phase
-        .artifact
-        .iter()
-        .map(|path| match path.ends_with('/') {
-            true => format!("test -n \"$(ls -A {path})\""),
-            false => format!("test -s {path}"),
-        })
-        .collect();
+    let tests: Vec<String> = phase.artifact.iter().map(|p| output_test(p)).collect();
     join(&tests).ok_or(CheckError::NoOutput {
         id: "artifacts",
         needs: "a path",
     })
+}
+
+pub(super) fn output_test(path: &str) -> String {
+    match path.ends_with('/') {
+        true => format!("test -n \"$(ls -A {path})\""),
+        false => format!("test -s {path}"),
+    }
 }
 
 fn tickets(phase: &Phase) -> Result<String, CheckError> {

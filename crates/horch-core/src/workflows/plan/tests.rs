@@ -305,6 +305,70 @@ fn a_scope_path_makes_the_edit_phases_parallel_and_gives_a_reason_for_a_folder()
     assert!(own(&[], "08").0);
 }
 
+fn fields_of_phase_02(checks: &[&str], artifact: &[&str]) -> Vec<String> {
+    let mut workflow = example();
+    let phase = workflow.phases.iter_mut().find(|p| p.id == "02").unwrap();
+    phase.checks = strings(checks);
+    phase.artifact = strings(artifact);
+    let plan = plan(&workflow, &final_steps(), &options(&[])).unwrap();
+    fields_that_depend_on_git(&rendered(ticket(&plan, "02")))
+}
+
+fn fields_that_depend_on_git(ticket: &str) -> Vec<String> {
+    let names = ["**Kind:**", "**Check:**", "**Own:**"];
+    ticket
+        .lines()
+        .filter(|line| names.iter().any(|name| line.starts_with(name)))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn a_phase_with_all_outputs_in_ai_docs_is_a_report_that_owns_nothing() {
+    let outputs = ["ai_docs/spec.md", "ai_docs/notes/"];
+    let tests = "test -s ai_docs/spec.md && test -n \"$(ls -A ai_docs/notes/)\"";
+    let expected = |check: &str| {
+        [
+            "**Kind:** report".to_string(),
+            format!("**Check:** `{check}`"),
+        ]
+    };
+    assert_eq!(
+        fields_of_phase_02(&["artifacts"], &outputs),
+        expected(tests)
+    );
+    assert_eq!(fields_of_phase_02(&[], &outputs), expected(tests));
+    assert_eq!(
+        fields_of_phase_02(&["repo"], &outputs),
+        expected(&format!("{tests} && cargo test"))
+    );
+}
+
+#[test]
+fn a_phase_with_an_output_in_ai_docs_and_in_git_owns_only_the_path_in_git() {
+    let outputs = ["ai_docs/log.md", "ai_docs_old/spec.md"];
+    assert_eq!(
+        fields_of_phase_02(&["repo"], &outputs),
+        [
+            "**Kind:** feature",
+            "**Check:** `test -s ai_docs/log.md && test -s ai_docs_old/spec.md && cargo test`",
+            "**Own:** `ai_docs_old/spec.md`",
+        ]
+    );
+}
+
+#[test]
+fn a_fan_out_with_its_map_in_ai_docs_owns_nothing() {
+    let mut workflow = example();
+    let phase = workflow.phases.iter_mut().find(|p| p.id == "06").unwrap();
+    phase.fan_out.as_mut().unwrap().map = "ai_docs/tickets/MAP.md".into();
+    let plan = plan(&workflow, &final_steps(), &options(&[])).unwrap();
+    assert_eq!(
+        fields_that_depend_on_git(&rendered(ticket(&plan, "06"))),
+        ["**Kind:** report", "**Check:** `cargo test`"]
+    );
+}
+
 #[test]
 fn a_fan_out_ticket_has_its_map_its_team_and_the_strongest_review() {
     let plan = planned(&options(&[]));
