@@ -849,9 +849,6 @@ fn plan_request(
     attempt: &mut Option<Attempt>,
 ) -> Result<ExecutionPlan> {
     let mut gated = gate_inputs(ctx, req, &sc.roster)?;
-    if let Some((view, _)) = &mut gated {
-        mark_refused_harnesses(ctx, req, sc, view);
-    }
     if let Some(a) = attempt {
         a.describe(&sc.roster, gated.as_ref().map(|(view, _)| view));
     }
@@ -863,16 +860,17 @@ fn plan_request(
     let inputs = PlanInputs {
         roster: &sc.roster,
         skills: &skills,
-        gate: gated.as_ref().map(|(view, balance)| GateInputs {
-            view,
-            balance: *balance,
-        }),
+        gate: None,
         existing,
         now: horch_core::clock::now(),
         ids: &ids,
         project: &sc.project,
     };
-    let plan = plan(req, &inputs)?;
+    let planned = plan_on_a_harness_that_starts(ctx, req, inputs, &mut gated);
+    if let Some(a) = attempt {
+        a.describe(&sc.roster, gated.as_ref().map(|(view, _)| view));
+    }
+    let plan = planned?;
     if ctx.herdr.backend == horch_core::runtime::Backend::Hc {
         if let Some(why) = horch_core::harness::launch::refusal_on_hc(plan.launch.teammate.agent) {
             bail!(SpawnRefused::new(why));
@@ -1017,30 +1015,33 @@ fn gate_inputs(
     Ok(Some((view, policy.balance_mode)))
 }
 
-fn mark_refused_harnesses(
+fn plan_on_a_harness_that_starts(
     ctx: &RuntimeContext,
     req: &SpawnRequest,
-    sc: &SpawnContext,
-    view: &mut QuotaView,
-) {
-    let requested = req
-        .teammate
-        .as_ref()
-        .and_then(|name| sc.roster.get(name.as_str()));
-    let fallbacks = requested
-        .iter()
-        .flat_map(|t| &t.fallbacks)
-        .filter_map(|name| sc.roster.get(name));
-    let mut checked = Vec::new();
-    for harness in requested.into_iter().chain(fallbacks).map(|t| t.agent) {
-        if checked.contains(&harness) {
-            continue;
+    inputs: PlanInputs<'_>,
+    gated: &mut Option<(QuotaView, BalanceMode)>,
+) -> Result<ExecutionPlan> {
+    loop {
+        let gate = gated.as_ref().map(|(view, balance)| GateInputs {
+            view,
+            balance: *balance,
+        });
+        let plan = plan(req, &PlanInputs { gate, ..inputs })?;
+        let Some((view, _)) = gated else {
+            return Ok(plan);
+        };
+        let harness = plan.launch.teammate.agent;
+        let harnesses = &mut view.file.harnesses;
+        let known_broken = harnesses
+            .get(harness.as_str())
+            .is_some_and(|health| health.error.is_some());
+        if known_broken {
+            return Ok(plan);
         }
-        checked.push(harness);
-        if let Some(why) = harness.adapter().launch_refusal(ctx, &sc.project) {
-            let health = view.file.harnesses.entry(harness.to_string()).or_default();
-            health.error = Some(why);
-        }
+        let Some(why) = harness.adapter().launch_refusal(ctx, inputs.project) else {
+            return Ok(plan);
+        };
+        harnesses.entry(harness.to_string()).or_default().error = Some(why);
     }
 }
 
