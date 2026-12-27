@@ -1,6 +1,6 @@
 schema_version: 1
 skill: scholarly-search
-source_digest: "sha256:6b460721e2db0f849d86c5ae0c4f85ca3d849023e12c2b27230112a2c2ef403b"
+source_digest: "sha256:553d958c5bb6eafb945eb5fab03a8a4157afe7c17bb84bce75bf4388e8d3b5d0"
 kind: procedure
 category: general
 intent: >-
@@ -8,7 +8,7 @@ intent: >-
   identifier lookups and conversion, citations and references, authors and
   venues, retraction and licence state, recent preprints, and extracts of open
   biomedical articles. A query goes to the named index, and a second index gets
-  it only with a flag that the caller sets.
+  it only when the caller names it with --fallback.
 triggers:
   - phrase: "search PubMed, arXiv or OpenAlex for papers"
     when: "papers on a topic must be found in a scholarly index"
@@ -79,7 +79,7 @@ scenes:
         source: {file: SKILL.md, section: 3. Run it}
       - id: use-second-index
         when: "the named index fails and the task permits another service"
-        do: "Run again with the flag for a second index. Ask the orchestrator first when the query is confidential."
+        do: "Run again with --fallback and the name of the index from the error. Ask the orchestrator first when the query is confidential."
         check: "the report names the index that answered"
         needs: [run-query]
         optional: true

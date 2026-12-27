@@ -14,7 +14,7 @@ class Web:
 
     def __init__(self, *routes):
         self.routes = [(part, list(replies)) for part, *replies in routes]
-        self.urls, self.starts, self.now = [], [], 0.0
+        self.urls, self.headers, self.starts, self.now = [], [], [], 0.0
 
     def clock(self):
         return self.now
@@ -22,8 +22,9 @@ class Web:
     def sleep(self, seconds):
         self.now += max(seconds, 0.001)
 
-    def __call__(self, url, timeout):
+    def __call__(self, url, timeout, headers):
         self.urls.append(url)
+        self.headers.append(headers)
         self.starts.append(self.now)
         for part, replies in self.routes:
             if part in url:
@@ -108,9 +109,11 @@ class Reply(io.BytesIO):
 class Network(unittest.TestCase):
     def test_honest_client_name(self):
         with mock.patch.object(lit.OPENER, "open", return_value=Reply(b"ok")) as opened:
-            answer = lit.https_get("https://api.crossref.org/works", 5)
+            answer = lit.https_get("https://api.crossref.org/works", 5, {"X-api-key": "toy"})
         self.assertEqual(answer.body, b"ok")
-        self.assertEqual(opened.call_args[0][0].get_header("User-agent"), "scholarly-search/1.0")
+        request = opened.call_args[0][0]
+        self.assertEqual(request.get_header("User-agent"), "scholarly-search/1.0")
+        self.assertEqual(request.get_header("X-api-key"), "toy")
 
     def test_time_limit_covers_the_body(self):
         class Slow(Reply):
@@ -121,14 +124,14 @@ class Network(unittest.TestCase):
         with mock.patch.object(lit.OPENER, "open", return_value=Slow(b"")):
             began = time.monotonic()
             with self.assertRaises(TimeoutError):
-                lit.https_get("https://api.crossref.org/works", 0.2)
+                lit.https_get("https://api.crossref.org/works", 0.2, {})
         self.assertLess(time.monotonic() - began, 2)
 
     def test_short_body_is_a_broken_connection(self):
         reply = Reply(b"ab", **{"Content-Length": "9"})
         with mock.patch.object(lit.OPENER, "open", return_value=reply), \
             self.assertRaises(ConnectionError):
-            lit.https_get("https://api.crossref.org/", 5)
+            lit.https_get("https://api.crossref.org/", 5, {})
 
     def test_redirect_to_another_host_is_refused(self):
         request = lit.urllib.request.Request("https://api.crossref.org/works")
@@ -172,7 +175,7 @@ class Pacing(unittest.TestCase):
         seen = {"starts": [], "open": 0, "most": 0}
         lock = threading.Lock()
 
-        def transport(url, timeout):
+        def transport(url, timeout, headers):
             with lock:
                 first = not seen["starts"]
                 seen["starts"].append(time.monotonic())
@@ -216,7 +219,7 @@ class Pacing(unittest.TestCase):
 
     def test_gaps_on_a_simulated_clock(self):
         for key, env, gap in (("crossref", {}, 1.2), ("eutils", {}, 0.5),
-            ("idconv", {"NCBI_MIN_INTERVAL_MS": "900"}, 0.9)):
+            ("idconv", {"NCBI_MIN_INTERVAL_MS": "900"}, 0.9), ("s2", {}, 1)):
             web = Web(("/x", {}))
             call = lit.Call(web.client(**env), "pubmed", "x")
             call.get(key, "/x")
@@ -224,6 +227,92 @@ class Pacing(unittest.TestCase):
             for _ in range(3):
                 call.get(key, "/x")
             self.assert_gaps(web.starts, gap)
+
+KEYS = {
+    "OPENALEX_API_KEY": "toy-openalex+1", "SEMANTIC_SCHOLAR_API_KEY": "toy-scholar+2",
+    "CROSSREF_API_KEY": "toy-crossref+3", "NCBI_API_KEY": "toy-ncbi/+4",
+}
+
+class Keys(unittest.TestCase):
+    def ask(self, web, key, **env):
+        call = lit.Call(web.client(**env), "pubmed", "x")
+        call.get(key, "/x", [("q", "a")])
+        return call
+
+    def test_each_key_reaches_only_its_own_host(self):
+        expected = {
+            "openalex": {"Authorization": "Bearer toy-openalex+1"},
+            "s2": {"x-api-key": "toy-scholar+2"},
+            "crossref": {"crossref-api-key": "Bearer toy-crossref+3"},
+        }
+        for service in lit.SERVICES:
+            web = Web(("/x", {}))
+            self.ask(web, service, **KEYS)
+            self.assertEqual(web.headers, [expected.get(service, {})])
+            in_address = {"api_key": "toy-ncbi/+4"} if service == "eutils" else {}
+            self.assertEqual(sent(web.urls[0]), {"q": "a", **in_address})
+
+    def test_no_key_sends_nothing_extra(self):
+        for service in lit.SERVICES:
+            web = Web(("/x", {}))
+            self.ask(web, service, OPENALEX_API_KEY="  ")
+            self.assertEqual((web.headers, sent(web.urls[0])), ([{}], {"q": "a"}))
+
+    def test_reported_address_has_no_key(self):
+        call = self.ask(Web(("/x", {})), "eutils", **KEYS)
+        self.assertEqual(call.requests[0]["url"], "https://eutils.ncbi.nlm.nih.gov/x?q=a")
+
+    def test_unusable_key_is_named_and_not_shown(self):
+        for value in ("short", "two words here", "line\nbreak-in-key", "caf\u00e9-caf\u00e9"):
+            web = Web(("/x", {}))
+            with self.assertRaisesRegex(lit.InputError, "OPENALEX_API_KEY") as caught:
+                self.ask(web, "openalex", OPENALEX_API_KEY=value)
+            self.assertNotIn(value, str(caught.exception))
+            self.assertEqual(web.urls, [])
+            self.ask(web, "crossref", OPENALEX_API_KEY=value)
+
+    def test_echoed_keys_are_removed(self):
+        shown = Web().client(**KEYS).scrub({"a": [
+            "k=toy-ncbi/+4", "k=toy-ncbi%2F%2B4", "k=toy-ncbi%2f%2b4", "Bearer toy-openalex+1"]})
+        self.assertEqual(shown, {"a": ["k=[key hidden]"] * 3 + ["Bearer [key hidden]"]})
+
+    def test_refused_key_names_its_variable(self):
+        for status in (401, 403):
+            with self.assertRaisesRegex(lit.ServiceError, "SEMANTIC_SCHOLAR_API_KEY") as caught:
+                self.ask(Web(("/x", status)), "s2", **KEYS)
+            self.assertNotIn("toy-scholar", str(caught.exception))
+            with self.assertRaises(lit.ServiceError) as caught:
+                self.ask(Web(("/x", status)), "s2")
+            self.assertNotIn("API_KEY", str(caught.exception))
+
+class Identity(unittest.TestCase):
+    def test_strongest_identifier_wins(self):
+        for record, ident, link in (
+                ({"arxiv_id": "2301.00099", "versioned_id": "2301.00099v2", "doi": "10.5555/a",
+                    "abstract_link": "https://arxiv.org/abs/2301.00099v2",
+                    "doi_link": "https://doi.org/10.5555/a"},
+                    "arXiv:2301.00099v2", "https://arxiv.org/abs/2301.00099v2"),
+                ({"doi": "10.5555/a", "openalex_id": "W1", "link": "https://openalex.org/W1"},
+                    "doi:10.5555/a", "https://openalex.org/W1"),
+                ({"pmid": "5", "pmcid": "PMC6", "doi": None, "links": {"pubmed": "p", "pmc": "c"}},
+                    "pmid:5", "p"),
+                ({"pmcid": "PMC6", "links": {"pmc": "c"}}, "pmcid:PMC6", "c"),
+                ({"openalex_id": "W1", "link": "l"}, "openalex:W1", "l"),
+                ({"author_id": "A1", "link": "l"}, "openalex:A1", "l"),
+                ({"venue_id": "S1", "link": "l"}, "openalex:S1", "l"),
+                ({"paper_id": "a", "arxiv_id": "2301.00099", "link": "l"},
+                    "arXiv:2301.00099", "l"),
+                ({"paper_id": "a", "link": "l"}, "semanticscholar:a", "l"),
+                ({"id": "PPR1", "collection": "PPR", "link": "l"}, "europepmc:PPR/PPR1", "l"),
+                ({"preprint_doi": "10.5555/p", "preprint_link": "l"}, "doi:10.5555/p", "l")):
+            shown = lit.identified(record)
+            self.assertEqual((shown["stable_id"], shown["link"]), (ident, link))
+            self.assertEqual({**shown, **record}, shown)
+
+    def test_rows_without_an_identifier_stay_as_they_are(self):
+        for row in ({"category": "zoology"}, {"month": "2024-01", "new_papers": 4},
+                {"label": "a", "status": "not-found"}):
+            self.assertEqual(lit.identified(row), row)
 
 if __name__ == "__main__":
     unittest.main()

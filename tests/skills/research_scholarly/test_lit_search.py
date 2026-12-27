@@ -78,7 +78,7 @@ class SecondIndex(unittest.TestCase):
     def test_dispatch_t11_allowed_change(self):
         web = Web((SCHOLAR, 503), (OPENALEX, listed(work("W11"))))
         result = run(web, "semanticscholar", "tidal energy year_from=2020",
-            allow_second_index=True)
+            fallback="openalex")
         self.assertEqual((result["source"], result["requested_source"]),
             ("openalex", "semanticscholar"))
         self.assertIn("503", result["notes"][0])
@@ -86,31 +86,31 @@ class SecondIndex(unittest.TestCase):
 
     def test_openalex_topic_moves_to_scholar(self):
         web = Web((OPENALEX, 500), (SCHOLAR, {"data": [{"paperId": "a"}]}))
-        result = run(web, "openalex", "tidal energy", allow_second_index=True)
+        result = run(web, "openalex", "tidal energy", fallback="semanticscholar")
         self.assertEqual((result["source"], result["returned"]), ("semanticscholar", 1))
         self.assertIn("HTTP 500", result["notes"][0])
 
     def test_refused_request_does_not_switch(self):
         web = Web((SCHOLAR, 400), (ARXIV, 400))
-        fail(self, web, "semanticscholar", "x", allow_second_index=True)
-        fail(self, web, "arxiv", "2301.00099", allow_second_index=True)
+        fail(self, web, "semanticscholar", "x", fallback="openalex")
+        fail(self, web, "arxiv", "2301.00099", fallback="semanticscholar,openalex")
         self.assertEqual(len(web.urls), 2)
 
     def test_dispatch_t12_exact_lookup_stays(self):
         for query in ("W1234567890", "10.5555/x", "openalex_search_works: tides"):
             web = Web((OPENALEX, 503))
-            fail(self, web, "openalex", query, allow_second_index=True)
+            fail(self, web, "openalex", query, fallback="arxiv,semanticscholar")
             self.assertEqual(len(web.urls), 1)
 
     def test_first_failure_is_the_one_reported(self):
         web = Web((SCHOLAR, 503), (OPENALEX, 500))
-        said = fail(self, web, "semanticscholar", "x", allow_second_index=True)
+        said = fail(self, web, "semanticscholar", "x", fallback="openalex")
         self.assertIn("HTTP 503", said)
         self.assertNotIn("HTTP 500", said)
 
     def test_id_t5_t6_topic_at_arxiv(self):
         web = Web((OPENALEX, listed(work("W11"))))
-        result = run(web, "arxiv", "coral reef acoustics", allow_second_index=True)
+        result = run(web, "arxiv", "coral reef acoustics", fallback="semanticscholar,openalex")
         self.assertEqual((result["source"], len(web.urls)), ("openalex", 1))
         self.assertIn("search.semantic=coral+reef+acoustics", web.urls[0])
         self.assertIn("identifier", result["notes"][0])
@@ -122,7 +122,7 @@ class SecondIndex(unittest.TestCase):
     def test_id_t9_scholar_stands_in(self):
         web = Web((ARXIV, 503), ("paper/ARXIV:2105.04321?", {
             "paperId": "a", "title": "Tidal Patterns in Kelp Forests"}))
-        result = run(web, "arxiv", "2105.04321v2", allow_second_index=True)
+        result = run(web, "arxiv", "2105.04321v2", fallback="semanticscholar,openalex")
         record = result["records"][0]
         self.assertEqual((record["title"], record["arxiv_id"]),
             ("Tidal Patterns in Kelp Forests", "2105.04321"))
@@ -132,7 +132,7 @@ class SecondIndex(unittest.TestCase):
 
     def test_id_t10_openalex_stands_in(self):
         web = Web((ARXIV, 429), (SCHOLAR, 429), (OPENALEX, work("W11")))
-        result = run(web, "arxiv", "2105.04321", allow_second_index=True)
+        result = run(web, "arxiv", "2105.04321", fallback="semanticscholar,openalex")
         self.assertEqual((result["source"], result["returned"]), ("openalex", 1))
         self.assertIn("arXiv was unavailable", result["notes"][0])
         self.assertIn("Semantic Scholar was unavailable too", result["notes"][0])
@@ -148,22 +148,107 @@ class SecondIndex(unittest.TestCase):
     def test_id_t12_arxiv_doi_unknown_to_openalex(self):
         doi = "10.48550/arXiv.2611.00987"
         web = Web((OPENALEX, listed()), (ARXIV, feed(paper("2611.00987v1"))))
-        result = run(web, "openalex", doi, allow_second_index=True)
+        result = run(web, "openalex", doi, fallback="arxiv,semanticscholar")
         self.assertEqual((result["source"], result["records"][0]["arxiv_id"]),
             ("arxiv", "2611.00987"))
         self.assertIn("This DOI is not in OpenAlex yet", result["notes"][0])
         web = Web((OPENALEX, 404))
         self.assertEqual(run(web, "openalex", doi)["source"], "openalex")
         web = Web((OPENALEX, 404), (ARXIV, 503), (SCHOLAR, 503))
-        result = run(web, "openalex", doi, allow_second_index=True)
+        result = run(web, "openalex", doi, fallback="arxiv,semanticscholar")
         self.assertEqual((result["source"], result["returned"], len(web.urls)), ("openalex", 0, 3))
 
     def test_only_ten_papers_move(self):
         ids = [f"2301.{n:05d}" for n in range(1, 13)]
         web = Web((ARXIV, 503), (ids[0], 404), (SCHOLAR, {"paperId": "a"}))
-        result = run(web, "arxiv", " ".join(ids) + " banana", allow_second_index=True)
+        result = run(web, "arxiv", " ".join(ids) + " banana", fallback="semanticscholar,openalex")
         self.assertEqual((result["returned"], result["not_tried"]), (9, ids[10:]))
         self.assertEqual(result["not_found"], ["banana", ids[0]])
+
+    def test_fallback_is_a_field_too(self):
+        web = Web((ARXIV, 503), (SCHOLAR, 429), (OPENALEX, work("W11")))
+        result = run(web, "arxiv", "2105.04321", fallback="semanticscholar, OpenAlex")
+        self.assertEqual(result["fallback"], {"answered_by": "openalex", "failed": [
+            {"source": "arxiv", "reason": "HTTP 503"},
+            {"source": "semanticscholar", "reason": "HTTP 429"}]})
+        result = run(Web((SCHOLAR, {"data": []})), "semanticscholar", "x", fallback="openalex")
+        self.assertNotIn("fallback", result)
+        web = Web((OPENALEX, 404), (ARXIV, 503))
+        result = run(web, "openalex", "10.48550/arXiv.2611.00987", fallback="arxiv")
+        self.assertEqual(result["fallback"], {"answered_by": None, "failed": [
+            {"source": "openalex", "reason": "it has no record of this DOI"},
+            {"source": "arxiv", "reason": "HTTP 503"}]})
+
+    def test_only_named_indexes_are_asked(self):
+        web = Web((ARXIV, 503), (OPENALEX, work("W11")))
+        result = run(web, "arxiv", "2105.04321", fallback="openalex")
+        self.assertEqual((result["source"], len(web.urls)), ("openalex", 2))
+        web = Web((ARXIV, 503), (SCHOLAR, 503))
+        said = fail(self, web, "arxiv", "2105.04321", fallback="semanticscholar")
+        self.assertIn("--fallback openalex", said)
+        self.assertEqual(len(web.urls), 2)
+        web = Web()
+        with self.assertRaisesRegex(lit.InputError, "--fallback openalex"):
+            run(web, "arxiv", "coral reef acoustics", fallback="semanticscholar")
+        web = Web((OPENALEX, 503))
+        fail(self, web, "openalex", "tidal energy", fallback="arxiv")
+        self.assertEqual(len(web.urls), 1)
+
+    def test_failure_names_the_flag_that_helps(self):
+        for source, query, host, flag in (
+                ("semanticscholar", "x", SCHOLAR, "--fallback openalex"),
+                ("openalex", "tidal energy", OPENALEX, "--fallback semanticscholar"),
+                ("arxiv", "2105.04321", ARXIV, "--fallback semanticscholar,openalex")):
+            said = fail(self, Web((host, 503)), source, query)
+            self.assertIn(flag, said)
+            self.assertIn("HTTP 503", said)
+            self.assertNotIn("--fallback", fail(self, Web((host, 400)), source, query))
+        for source, query, host in (("openalex", "W1234567890", OPENALEX),
+                ("crossref", "x", "api.crossref.org"), ("pubmed", "x", "eutils"),
+                ("europepmc", "x", "www.ebi.ac.uk"), ("biorxiv", "x", "api.biorxiv.org")):
+            self.assertNotIn("--fallback", fail(self, Web((host, 503)), source, query))
+        result = run(Web((OPENALEX, 404)), "openalex", "10.48550/arXiv.2611.00987")
+        self.assertIn("--fallback arxiv", result["notes"][-1])
+
+    def test_unusable_fallback_is_refused(self):
+        web = Web()
+        for source, value in (("arxiv", "pubmed"), ("arxiv", "arxiv"), ("arxiv", "scopus"),
+                ("pubmed", "europepmc"), ("semanticscholar", "openalex,arxiv")):
+            with self.assertRaisesRegex(lit.InputError, "fallback"):
+                run(web, source, "2105.04321", fallback=value)
+        self.assertEqual(web.urls, [])
+
+class CommonShape(unittest.TestCase):
+    def test_records_have_identifier_and_link(self):
+        web = Web((OPENALEX, listed(work("W11"), work("W12", doi="https://doi.org/10.5555/a"))))
+        records = run(web, "openalex", "lake")["records"]
+        self.assertEqual([r["stable_id"] for r in records], ["openalex:W11", "doi:10.5555/a"])
+        self.assertEqual(records[0]["link"], "https://openalex.org/W11")
+
+    def test_top_works_have_them_too(self):
+        author = {"id": "https://openalex.org/A7000010"}
+        web = Web(("/authors/", author), ("author.id", listed(work("W11"))))
+        result = run(web, "openalex", "A7000010")
+        self.assertEqual(result["records"][0]["stable_id"], "openalex:A7000010")
+        self.assertEqual(result["top_works"][0]["stable_id"], "openalex:W11")
+
+class Limits(unittest.TestCase):
+    def test_rate_messages_name_the_optional_key(self):
+        for source, host, variable in (("semanticscholar", SCHOLAR, "SEMANTIC_SCHOLAR_API_KEY"),
+                ("openalex", OPENALEX, "OPENALEX_API_KEY"), ("pubmed", "eutils", "NCBI_API_KEY")):
+            web = Web((host, 429))
+            self.assertIn(variable, fail(self, web, source, "x"))
+            with self.assertRaises(lit.ServiceError) as caught:
+                lit_search.search(source, "x", client=web.client(**{variable: "toy-key-value"}))
+            said = str(caught.exception)
+            self.assertNotIn(variable, said)
+            self.assertNotIn("anonymous", said)
+            self.assertNotIn("toy-key-value", said + str(caught.exception.requests))
+
+    def test_rate_message_follows_the_host_that_failed(self):
+        web = Web(("www.ebi.ac.uk", 429))
+        said = fail(self, web, "pubmed", "fulltext: PMC7000001")
+        self.assertNotIn("NCBI_API_KEY", said)
 
 class CommandLine(unittest.TestCase):
     def call(self, web, *arguments):
@@ -194,6 +279,30 @@ class CommandLine(unittest.TestCase):
         code, text = self.call(Web(("api.crossref.org", 500)), "--source", "crossref",
             "--query", "x")
         self.assertEqual((code, json.loads(text)["error"]["status"]), (1, 500))
+
+    def test_fallback_flag(self):
+        web = Web((SCHOLAR, 503), (OPENALEX, 500))
+        code, text = self.call(web, "--source", "semanticscholar", "--query", "x",
+            "--fallback", "openalex")
+        error = json.loads(text)["error"]
+        self.assertEqual((code, error["status"], error["fallback_failed"]), (1, 503, [
+            {"source": "openalex", "reason": "HTTP 500"}]))
+
+    def test_key_in_the_environment_never_shows(self):
+        client = Web((SCHOLAR, {"data": [{"paperId": "a", "title": "toy-key-value"}]})).client(
+            SEMANTIC_SCHOLAR_API_KEY="toy-key-value")
+        for extra in (("--format", "text"), ()):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = lit_search.main(["--source", "semanticscholar", "--query", "x", *extra],
+                    client)
+            self.assertEqual(code, 0)
+            self.assertNotIn("toy-key-value", out.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = lit_search.main(["--source", "arxiv", "--query", "lake toy-key-value"], client)
+        self.assertEqual(code, 2)
+        self.assertIn("lake [key hidden]", out.getvalue())
 
 if __name__ == "__main__":
     unittest.main()

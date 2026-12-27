@@ -17,10 +17,13 @@ NEEDS = {
 	"openalex_get_author": "an author identifier (A...)",
 	"openalex_venue_info": "a source identifier (S...), an ISSN or a venue name",
 }
+USAGE = "openalex_usage"
+LONGEST_SEARCH = 1500
 SETTINGS = ("year_from", "year_to", "open_access_only", "max_records", "works_sample")
 WORK_FIELDS = ",".join([
 	"id", "doi", "display_name", "publication_year", "publication_date", "type", "authorships",
-	"primary_location", "cited_by_count", "open_access", "abstract_inverted_index",
+	"primary_location", "cited_by_count", "open_access", "is_retracted",
+	"abstract_inverted_index",
 ])
 
 def short(ident):
@@ -39,8 +42,13 @@ def read_request(text):
 	match = re.match(r"(openalex_\w+)\s*:?\s*(.*)\Z", rest, re.I | re.S)
 	if match:
 		command, argument = match[1].lower(), match[2].strip()
+		if command == USAGE:
+			if argument:
+				raise lit.InputError(f"{USAGE} takes nothing after its colon.")
+			return command, "", settings
 		if command not in NEEDS:
-			raise lit.InputError("Unknown OpenAlex command. Available: " + ", ".join(NEEDS) + ".")
+			raise lit.InputError(
+				"Unknown OpenAlex command. Available: " + ", ".join([*NEEDS, USAGE]) + ".")
 		if not argument:
 			raise lit.InputError(f"{command} needs {NEEDS[command]}.")
 		return command, argument, settings
@@ -83,6 +91,7 @@ def work_record(work):
 		"venue": lit.dig(work, "primary_location", "source", "display_name"),
 		"cited_by_count": work.get("cited_by_count"),
 		"open_access": lit.dig(work, "open_access", "is_oa"),
+		"retracted": work.get("is_retracted"),
 		"open_access_link": lit.dig(work, "open_access", "oa_url"),
 		"abstract": read_abstract(work.get("abstract_inverted_index")),
 		"link": work.get("id"),
@@ -217,6 +226,24 @@ def venue(call, argument, cap):
 	profile = venue_record(data)
 	return call.result("openalex", "venue", [profile], remote=list(profile), **profile)
 
+def usage(call):
+	"""Show what is left of the daily budget of the caller's key."""
+	host = lit.SERVICES["openalex"].host
+	if not call.client.keys[host]:
+		return call.result("openalex", "usage", [], notes=[
+			f"The setting {lit.KEYS[host].variable} is empty. OpenAlex reports an allowance "
+			"only for a key, so no request was sent."])
+	limits = lit.dig(call.get_json("openalex", "/rate-limit"), "rate_limit")
+	if not isinstance(limits, dict):
+		raise call.unreadable("OpenAlex", "it holds no allowance")
+	names = ("daily_budget_usd", "daily_used_usd", "daily_remaining_usd", "prepaid_balance_usd",
+		"resets_at", "resets_in_seconds")
+	return call.result("openalex", "usage", [{
+		**{name: limits.get(name) for name in names},
+		"requests_per_second": lit.dig(limits, "per_second_limits", "all_requests"),
+		"semantic_searches_per_second": lit.dig(limits, "per_second_limits", "semantic_search"),
+	}])
+
 def topic(call, words, settings, limit, notes=()):
 	"""Search by meaning. Years and open access can narrow it."""
 	params = [("search.semantic", words), ("filter", work_filters(settings)),
@@ -232,6 +259,10 @@ def work_by_arxiv(call, base):
 def run(call, text, limit):
 	command, argument, settings = read_request(text)
 	cap = read_cap(settings, limit)
+	if command == USAGE:
+		return usage(call)
+	if command in (None, "openalex_search_works") and len(argument) > LONGEST_SEARCH:
+		raise lit.InputError(f"OpenAlex takes at most {LONGEST_SEARCH} characters of search text.")
 	if command is None:
 		return topic(call, argument, settings, limit)
 	if command == "openalex_search_works":

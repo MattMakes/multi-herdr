@@ -38,14 +38,14 @@ DISPLAY = {
 }
 
 DOCS = {
-	"arxiv": "https://%s/help/api/index.html" % "info.arxiv.org",
+	"arxiv": "https://info.arxiv.org/help/api/index.html",
 	"biorxiv": "https://api.biorxiv.org/",
 	"medrxiv": "https://api.biorxiv.org/",
-	"crossref": "https://%s/documentation/retrieve-metadata/rest-api/" % "www.crossref.org",
+	"crossref": "https://www.crossref.org/documentation/retrieve-metadata/rest-api/",
 	"europepmc": "https://europepmc.org/RestfulWebService",
-	"openalex": "https://docs.openalex.org/",
-	"pubmed": "https://%s/books/NBK25501/" % "www.ncbi.nlm.nih.gov",
-	"semanticscholar": "https://%s/api-docs/" % "api.semanticscholar.org",
+	"openalex": "https://help.openalex.org/",
+	"pubmed": "https://www.ncbi.nlm.nih.gov/books/NBK25501/",
+	"semanticscholar": "https://api.semanticscholar.org/api-docs/",
 }
 
 UNTRUSTED_NOTICE = (
@@ -62,14 +62,16 @@ class BodyTooLarge(Exception):
 class ServiceError(Exception):
 	"""A remote service failed. `reason` is short and holds no remote text."""
 
-	def __init__(self, message, kind, reason, status=None):
+	def __init__(self, message, kind, reason, status=None, host=None):
 		super().__init__(message)
 		self.message = message
 		self.kind = kind
 		self.reason = reason
 		self.status = status
+		self.host = host
 		self.identifiers = []
 		self.requests = []
+		self.fallback_failed = []
 
 	@property
 	def unavailable(self):
@@ -231,6 +233,25 @@ def dig(value, *steps):
 			return None
 	return value
 
+STABLE_IDS = (
+	("versioned_id", "arXiv:"), ("doi", "doi:"), ("preprint_doi", "doi:"), ("pmid", "pmid:"),
+	("pmcid", "pmcid:"), ("openalex_id", "openalex:"), ("author_id", "openalex:"),
+	("venue_id", "openalex:"), ("arxiv_id", "arXiv:"), ("paper_id", "semanticscholar:"),
+)
+LINKS = ("link", "abstract_link", "doi_link", "preprint_link")
+
+def identified(record):
+	"""Put 1 stable identifier and 1 link in front of a record that has them."""
+	ident = next((mark + str(record[k]) for k, mark in STABLE_IDS if record.get(k)), None)
+	if ident is None and record.get("collection") and record.get("id"):
+		ident = f"europepmc:{record['collection']}/{record['id']}"
+	if ident is None:
+		return record
+	pages = [record.get(name) for name in LINKS]
+	pages += [dig(record, "links", name) for name in ("pubmed", "doi", "pmc")]
+	return {"stable_id": ident, "link": next(filter(None, pages), None),
+		**{k: v for k, v in record.items() if k != "link"}}
+
 def rows(value, *steps):
 	"""Return the dictionaries of a JSON list, or an empty list."""
 	found = dig(value, *steps)
@@ -318,27 +339,26 @@ def read_bounded(stream, limit=None, stopped=lambda: False):
 		parts.append(part)
 	return b"".join(parts)
 
-def https_get(url, timeout):
+def https_get(url, timeout, headers):
 	"""GET a URL. The time limit covers the connection and the whole body."""
 	outcome, stop = {}, threading.Event()
 
 	def work():
 		try:
-			request = urllib.request.Request(
-				url, headers={"User-Agent": TOOL + "/1.0", "Accept-Encoding": "identity"}
-			)
+			request = urllib.request.Request(url, headers={
+				**headers, "User-Agent": TOOL + "/1.0", "Accept-Encoding": "identity"})
 			try:
 				reply = OPENER.open(request, timeout=timeout)
 			except urllib.error.HTTPError as error:
 				reply = error
 			with reply:
-				headers = {k.lower(): v for k, v in reply.headers.items()}
+				received = {k.lower(): v for k, v in reply.headers.items()}
 				good = reply.code < 300
 				body = read_bounded(reply, stopped=stop.is_set) if good else b""
-				expected = headers.get("content-length", "")
+				expected = received.get("content-length", "")
 				if good and expected.isdigit() and len(body) < int(expected):
 					raise ConnectionError("short body")
-				outcome["answer"] = Answer(reply.code, str(reply.reason or ""), headers, body)
+				outcome["answer"] = Answer(reply.code, str(reply.reason or ""), received, body)
 		except Exception as error:
 			outcome["error"] = error
 
@@ -375,10 +395,26 @@ SERVICES = {
 	"epmc": Service("Europe PMC", EBI),
 	"epmc-text": Service("Europe PMC", EBI, "", 30, 1, 2, 10, retry_faults=True),
 	"crossref": Service("Crossref", "api.crossref.org", "crossref", 25, 1, 1.5, 5),
-	"s2": Service("Semantic Scholar", "api.semanticscholar.org", "", 25, 1, 1, 15),
+	"s2": Service("Semantic Scholar", "api.semanticscholar.org", "s2", 25, 1, 1, 15),
 	"openalex": Service("OpenAlex", "api.openalex.org", "", 25, 1, 1, 5),
 	"preprints": Service("bioRxiv and medRxiv", "api.biorxiv.org"),
 }
+
+@dataclass(frozen=True)
+class Key:
+	"""How a service takes its optional access key: in a header, or in the address."""
+	variable: str
+	header: str = ""
+	scheme: str = ""
+	parameter: str = ""
+
+KEYS = {
+	"api.openalex.org": Key("OPENALEX_API_KEY", "Authorization", "Bearer "),
+	"api.semanticscholar.org": Key("SEMANTIC_SCHOLAR_API_KEY", "x-api-key"),
+	"api.crossref.org": Key("CROSSREF_API_KEY", "crossref-api-key", "Bearer "),
+	"eutils.ncbi.nlm.nih.gov": Key("NCBI_API_KEY", parameter="api_key"),
+}
+USABLE_KEY = re.compile(r"[!-~]{8,}")
 
 class Pacer:
 	"""Let callers through in arrival order, with a minimum gap between starts.
@@ -430,6 +466,7 @@ class Client:
 		self.transport, self.clock, self.sleep, self.today = transport, clock, sleep, today
 		self.ncbi_email = contact(env.get("NCBI_EMAIL"))
 		self.crossref_mailto = contact(env.get("CROSSREF_MAILTO"))
+		self.keys = {host: (env.get(key.variable) or "").strip() for host, key in KEYS.items()}
 		spacing = (env.get("NCBI_MIN_INTERVAL_MS") or "").strip()
 		spacing = int(spacing) if re.fullmatch(r"[0-9]{1,9}", spacing) else 0
 		ncbi_gap = max(500, min(60000, spacing)) / 1000
@@ -438,6 +475,7 @@ class Client:
 			"ncbi": Pacer(ncbi_gap, False, clock, sleep, True),
 			"arxiv": Pacer(3, True, clock, sleep, True),
 			"crossref": Pacer(crossref_gap, True, clock, sleep, False),
+			"s2": Pacer(1, False, clock, sleep, False),
 		}
 
 	@contextmanager
@@ -448,16 +486,33 @@ class Client:
 		else:
 			yield
 
+	def credentials(self, host):
+		"""Return (headers, address parameters) with the key of this host, if it has one."""
+		value = self.keys.get(host)
+		if not value:
+			return {}, []
+		key = KEYS[host]
+		if not USABLE_KEY.fullmatch(value):
+			raise InputError(f"The setting {key.variable} holds no usable key. A key has at "
+				"least 8 characters, no spaces and only plain ASCII. Correct it or unset it.")
+		if key.header:
+			return {key.header: key.scheme + value}, []
+		return {}, [(key.parameter, value)]
+
 	def scrub(self, value):
-		"""Take both contact addresses out of anything that is shown."""
+		"""Take keys and contact addresses out of anything that is shown."""
 		if isinstance(value, dict):
 			return {key: self.scrub(item) for key, item in value.items()}
 		if isinstance(value, list):
 			return [self.scrub(item) for item in value]
 		if isinstance(value, str):
-			for address in filter(None, (self.ncbi_email, self.crossref_mailto)):
-				for form in (address, segment(address)):
-					value = re.sub(re.escape(form), "[contact hidden]", value, flags=re.I)
+			hidden = [(key, "[key hidden]") for key in self.keys.values()
+				if USABLE_KEY.fullmatch(key)]
+			hidden += [(contact, "[contact hidden]")
+				for contact in (self.ncbi_email, self.crossref_mailto) if contact]
+			for secret, label in hidden:
+				for form in (secret, segment(secret)):
+					value = re.sub(re.escape(form), label, value, flags=re.I)
 		return value
 
 def advised_wait(answer):
@@ -470,13 +525,14 @@ class Call:
 	def __init__(self, client, source, query):
 		self.client, self.source, self.query = client, source, query
 		self.requests = []
+		self.failed = []
 
-	def attempt(self, service, name, url, missing):
+	def attempt(self, service, name, url, headers, missing):
 		"""Return (answer, None), or (answer or None, error)."""
 		where = f"{name} ({service.host})"
 		try:
 			with self.client.turn(service.pace):
-				answer = self.client.transport(url, service.timeout)
+				answer = self.client.transport(url, service.timeout, headers)
 			if len(answer.body) > MAX_BODY:
 				raise BodyTooLarge()
 		except BodyTooLarge:
@@ -486,9 +542,11 @@ class Call:
 			cause = getattr(error, "reason", None)
 			if isinstance(error, TimeoutError) or isinstance(cause, TimeoutError):
 				reason = f"no complete answer in {service.timeout} seconds"
-				return None, ServiceError(f"{where} gave {reason}.", "timeout", reason)
+				return None, ServiceError(
+					f"{where} gave {reason}.", "timeout", reason, host=service.host)
 			reason = "the connection failed"
-			return None, ServiceError(f"{where}: {reason}.", "network", reason)
+			return None, ServiceError(
+				f"{where}: {reason}.", "network", reason, host=service.host)
 		status = answer.status
 		if 200 <= status < 300 or status in missing:
 			return answer, None
@@ -496,7 +554,9 @@ class Call:
 		phrase = phrase or http.client.responses.get(status, "")
 		kind = "rate" if status == 429 else "fault" if status >= 500 else "refused"
 		message = f"{where} answered HTTP {status} {phrase}".rstrip() + "."
-		return answer, ServiceError(message, kind, f"HTTP {status}", status)
+		if status in (401, 403) and self.client.keys.get(service.host):
+			message += f" Check the key in the setting {KEYS[service.host].variable}."
+		return answer, ServiceError(message, kind, f"HTTP {status}", status, service.host)
 
 	def get(self, key, path, params=(), private=(), missing=(), name=None):
 		"""Send a GET. `private` parameters never reach the reported address."""
@@ -508,11 +568,12 @@ class Call:
 			"attempts": 0,
 		}
 		self.requests.append(entry)
-		everything = params + [(k, v) for k, v in private if v]
+		headers, key_parameters = self.client.credentials(service.host)
+		everything = params + [(k, v) for k, v in private if v] + key_parameters
 		url = address + ("?" + urllib.parse.urlencode(everything, safe=",") if everything else "")
 		while True:
 			entry["attempts"] += 1
-			answer, error = self.attempt(service, name or service.name, url, missing)
+			answer, error = self.attempt(service, name or service.name, url, headers, missing)
 			if error is None:
 				return answer
 			again = error.kind == "rate" or (

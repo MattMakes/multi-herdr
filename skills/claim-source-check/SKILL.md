@@ -82,6 +82,8 @@ For a `broken` link:
 
 Do this for papers with a DOI or an arXiv ID. The request addresses, record
 fields and request pace are in [index-lookups.md](references/index-lookups.md).
+The same page names the commands of the skill `scholarly-search` that do these
+lookups when you have a shell.
 
 **Identity.** Compare title, first author and year with two indexes: one of
 arXiv or Crossref, and one of OpenAlex or Semantic Scholar.
@@ -177,7 +179,7 @@ check summary next to it, outside the document. Use the layout in
 | Hosts | Those of the cited references and of replacements found by search | To read the evidence |
 | Read | The draft, notes and result files the caller named | To match claims to evidence |
 | Write | One document, at the destination the caller named | To deliver the result |
-| Program | None | |
+| Program | None of its own. The optional commands of `scholarly-search` use `sh`, `awk` and `python3`, and that skill lists what they touch. | Index lookups with a fixed pace |
 
 All network use is read-only and subject to the caller's limits. Never upload
 the draft or notes. Keep search queries to the few words needed to find a source.

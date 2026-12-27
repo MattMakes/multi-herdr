@@ -80,13 +80,50 @@ class OpenAlex(unittest.TestCase):
         for text, why in (("openalex_get_work:", "DOI"), ("openalex_venue_info", "ISSN"),
                 ("openalex_get_author: Mira", "author identifier"),
                 ("openalex_citations: A7000010", "work identifier"),
-                ("openalex_usage: now", "Unknown"),
+                ("openalex_get_topic: now", "Unknown"),
+                ("openalex_usage: now", "nothing after"),
+                ("x" * 1501, "1500 characters"),
+                ("openalex_search_works: " + "x" * 1501, "1500 characters"),
                 ("heat open_access_only=yes", "true or false"),
                 ("heat year_from=2021,type:x", "4 digits")):
             web = Web()
             with self.assertRaisesRegex(lit.InputError, why):
                 run(web, text)
             self.assertEqual(web.urls, [])
+
+    def test_retraction_flag(self):
+        for flag in (True, False, None):
+            web = Web(("/works/W11", work("W11", is_retracted=flag)))
+            self.assertIs(run(web, "W11")["records"][0]["retracted"], flag)
+            self.assertIn("is_retracted", sent(web.urls[0])["select"])
+
+    def usage(self, web, **env):
+        text = "openalex_usage:"
+        return openalex.run(lit.Call(web.client(**env), "openalex", text), text, None)
+
+    def test_usage_without_a_key_sends_nothing(self):
+        web = Web()
+        result = self.usage(web)
+        self.assertEqual((result["mode"], result["returned"], web.urls), ("usage", 0, []))
+        self.assertIn("OPENALEX_API_KEY", result["notes"][0])
+
+    def test_usage_shows_the_allowance_and_not_the_key(self):
+        web = Web(("/rate-limit", {"api_key": "toy...lex", "rate_limit": {
+            "daily_budget_usd": 1, "daily_used_usd": 0.25, "daily_remaining_usd": 0.75,
+            "prepaid_balance_usd": 0, "resets_at": "2024-07-01T14:37:00.000Z",
+            "resets_in_seconds": 10612, "api_key": "toy...lex",
+            "per_second_limits": {"all_requests": 30, "semantic_search": 1, "docs": "x"}}}))
+        result = self.usage(web, OPENALEX_API_KEY="toy-openalex")
+        self.assertEqual(result["records"], [{
+            "daily_budget_usd": 1, "daily_used_usd": 0.25, "daily_remaining_usd": 0.75,
+            "prepaid_balance_usd": 0, "resets_at": "2024-07-01T14:37:00.000Z",
+            "resets_in_seconds": 10612, "requests_per_second": 30,
+            "semantic_searches_per_second": 1}])
+        self.assertEqual(web.headers, [{"Authorization": "Bearer toy-openalex"}])
+
+    def test_usage_with_an_unknown_layout(self):
+        with self.assertRaisesRegex(lit.ServiceError, "no allowance"):
+            self.usage(Web(("/rate-limit", {"x": 1})), OPENALEX_API_KEY="toy-openalex")
 
 if __name__ == "__main__":
     unittest.main()

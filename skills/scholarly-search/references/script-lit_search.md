@@ -33,8 +33,39 @@ NEXT_CHOICE = {
 	"semanticscholar": "openalex",
 }
 
-def arxiv_elsewhere(call, wanted, failure, with_openalex=True):
-	"""Look arXiv papers up at a second index after arXiv failed."""
+FALLBACKS = {
+	"arxiv": ("semanticscholar", "openalex"),
+	"openalex": ("arxiv", "semanticscholar"),
+	"semanticscholar": ("openalex",),
+}
+PAPER_BY_ARXIV = {
+	"semanticscholar": catalogs.paper_by_arxiv,
+	"openalex": openalex.work_by_arxiv,
+}
+KEY_HINTS = {
+	"api.semanticscholar.org": "The quota that all anonymous users share is used up.",
+	"api.openalex.org": "Without a key, each network has a small daily budget.",
+	"eutils.ncbi.nlm.nih.gov": "Without a key, all users of a network share 1 limit.",
+}
+
+def clean_fallback(source, value):
+	"""Return the indexes that may get the query after `source` fails, in the caller's order."""
+	if lit.is_unset(value):
+		return ()
+	names = list(dict.fromkeys(filter(None, re.split(r"[\s,]+", str(value).lower()))))
+	permitted = FALLBACKS.get(source, ())
+	if not permitted:
+		raise lit.InputError(f"The source {source} has no fallback. If it fails, choose "
+			f"{NEXT_CHOICE[source]} as the source of a new run.")
+	if set(names) - set(permitted):
+		raise lit.InputError(f"The fallback of {source} can only be: " + ", ".join(permitted) + ".")
+	return tuple(names)
+
+def note_failure(call, source, reason):
+	call.failed.append({"source": source, "reason": reason})
+
+def arxiv_elsewhere(call, wanted, failure, providers):
+	"""Look arXiv papers up at the permitted indexes after arXiv failed."""
 	first, duplicates = {}, []
 	for item in wanted:
 		if item.base and item.base in first:
@@ -44,15 +75,13 @@ def arxiv_elsewhere(call, wanted, failure, with_openalex=True):
 			first[item.base] = item
 	papers = list(first.values())
 	tried, late = papers[:ELSEWHERE], papers[ELSEWHERE:]
-	providers = [("semanticscholar", catalogs.paper_by_arxiv)]
-	if with_openalex:
-		providers.append(("openalex", openalex.work_by_arxiv))
 	failed = [f"arXiv was unavailable ({failure.reason})."]
-	for source, find in providers:
+	for source in providers:
 		name = lit.DISPLAY[source]
 		try:
-			found = {item.base: find(call, item.base) for item in tried}
+			found = {item.base: PAPER_BY_ARXIV[source](call, item.base) for item in tried}
 		except lit.ServiceError as error:
+			note_failure(call, source, error.reason)
 			failed.append(f"{name} was unavailable too ({error.reason}).")
 			continue
 		notes = [" ".join([*failed, f"{name} supplied these records."])]
@@ -69,12 +98,23 @@ def arxiv_elsewhere(call, wanted, failure, with_openalex=True):
 			not_tried=[item.spelling for item in late], **extra)
 	raise failure
 
-def ask_arxiv(call, text, second):
+def may_switch(call, error, able):
+	"""Say if a permitted index can stand in, and remember the ones that lack permission."""
+	if not error.unavailable:
+		return []
+	call.offers = [name for name in able if name not in call.fallback]
+	chosen = [name for name in call.fallback if name in able]
+	if chosen:
+		note_failure(call, call.source, error.reason)
+	return chosen
+
+def ask_arxiv(call, text, sort):
 	try:
 		wanted = arxiv.read_request(text)
 	except arxiv.TopicOnly as refusal:
-		if not (second and refusal.words):
+		if not ("openalex" in call.fallback and refusal.words):
 			raise
+		note_failure(call, "arxiv", "it answers identifier lookups only")
 		note = ("arXiv answers identifier lookups only, so OpenAlex searched this topic "
 			"by meaning.")
 		try:
@@ -84,19 +124,20 @@ def ask_arxiv(call, text, second):
 	try:
 		return arxiv.lookup(call, wanted)
 	except lit.ServiceError as error:
-		if not (second and error.unavailable):
+		providers = may_switch(call, error, FALLBACKS["arxiv"])
+		if not providers:
 			raise
-		return arxiv_elsewhere(call, wanted, error)
+		return arxiv_elsewhere(call, wanted, error, providers)
 
 def switched(call, error, source):
 	failed, name = lit.DISPLAY[call.source], lit.DISPLAY[source]
 	return f"{failed} was unavailable ({error.reason}). {name} supplied these records."
 
-def ask_scholar(call, text, second, sort):
+def ask_scholar(call, text, sort):
 	try:
 		return catalogs.semantic_scholar(call, text, call.limit, sort)
 	except lit.ServiceError as error:
-		if not (second and error.unavailable):
+		if not may_switch(call, error, FALLBACKS["semanticscholar"]):
 			raise
 		words, first, last = catalogs.read_topic(text)
 		years = {"year_from": first, "year_to": last}
@@ -105,105 +146,135 @@ def ask_scholar(call, text, second, sort):
 			notes.append("OpenAlex puts the closest meaning first, not the newest.")
 		try:
 			return openalex.topic(call, words, years, call.limit, notes)
-		except lit.ServiceError:
+		except lit.ServiceError as second:
+			note_failure(call, "openalex", second.reason)
 			raise error from None
 
-def ask_openalex(call, text, second, sort):
+def topic_at_scholar(call, error, argument, settings, sort):
+	years = [f"{k}={settings[k]}" for k in ("year_from", "year_to") if k in settings]
+	try:
+		found = catalogs.semantic_scholar(call, " ".join([argument, *years]),
+			openalex.read_cap(settings, call.limit), sort)
+	except lit.ServiceError as second:
+		note_failure(call, "semanticscholar", second.reason)
+		raise error from None
+	found["notes"].insert(0, switched(call, error, "semanticscholar"))
+	return found
+
+def preprint_elsewhere(call, wanted, result):
+	"""Look up an arXiv paper whose DOI is not in OpenAlex."""
+	gap = "This DOI is not in OpenAlex yet."
+	if "arxiv" not in call.fallback:
+		result["notes"].append("This is an arXiv DOI. The source arxiv can look up "
+			f"{wanted[0].versioned}, or add --fallback arxiv.")
+		return result
+	note_failure(call, "openalex", "it has no record of this DOI")
+	try:
+		return arxiv.lookup(call, wanted, [f"{gap} arXiv supplied this result."])
+	except lit.ServiceError as error:
+		note_failure(call, "arxiv", error.reason)
+		providers = [name for name in call.fallback if name == "semanticscholar"]
+		if error.unavailable and providers:
+			try:
+				found = arxiv_elsewhere(call, wanted, error, providers)
+				found["notes"].insert(0, gap)
+				return found
+			except lit.ServiceError:
+				pass
+		result["notes"].append(f"arXiv could not be asked either ({error.reason}).")
+		return result
+
+def ask_openalex(call, text, sort):
 	command, argument, settings = openalex.read_request(text)
 	try:
 		result = openalex.run(call, text, call.limit)
 	except lit.ServiceError as error:
 		only_topic = command is None and "open_access_only" not in settings
-		if not (second and error.unavailable and only_topic):
+		if not may_switch(call, error, ("semanticscholar",) if only_topic else ()):
 			raise
-		years = [f"{k}={settings[k]}" for k in ("year_from", "year_to") if k in settings]
-		try:
-			found = catalogs.semantic_scholar(call, " ".join([argument, *years]),
-				openalex.read_cap(settings, call.limit), sort)
-		except lit.ServiceError:
-			raise error from None
-		found["notes"].insert(0, switched(call, error, "semanticscholar"))
-		return found
+		return topic_at_scholar(call, error, argument, settings, sort)
 	doi = lit.read_doi(argument) if command == "openalex_get_work" else None
 	preprint = re.fullmatch(r"10\.48550/arxiv\.(.+)", doi or "", re.I)
-	if result["returned"] or not preprint:
-		return result
-	wanted = arxiv.read_ids(preprint[1])
-	if not all(item.base for item in wanted):
-		return result
-	gap = "This DOI is not in OpenAlex yet."
-	if not second:
-		result["notes"].append("This is an arXiv DOI. The source arxiv can look up "
-			f"{wanted[0].versioned}.")
-		return result
-	try:
-		return arxiv.lookup(call, wanted, [f"{gap} arXiv supplied this result."])
-	except lit.ServiceError as error:
-		try:
-			if not error.unavailable:
-				raise
-			found = arxiv_elsewhere(call, wanted, error, with_openalex=False)
-			found["notes"].insert(0, gap)
-			return found
-		except lit.ServiceError:
-			result["notes"].append(f"arXiv could not be asked either ({error.reason}).")
-			return result
+	wanted = arxiv.read_ids(preprint[1]) if preprint and not result["returned"] else []
+	if wanted and all(item.base for item in wanted):
+		return preprint_elsewhere(call, wanted, result)
+	return result
 
-def explain(call, error, second):
+def rate_advice(client, error):
+	"""Name the setting that raises the limit of the host that refused."""
+	if error.host == "api.crossref.org":
+		faster = "" if client.crossref_mailto else (
+			" The setting CROSSREF_MAILTO opens a faster pool.")
+		return ["Wait a while before the next try." + faster]
+	if error.host not in KEY_HINTS or client.keys[error.host]:
+		return []
+	return [f"{KEY_HINTS[error.host]} The setting {lit.KEYS[error.host].variable} can hold "
+		"your own key."]
+
+def explain(call, error):
 	"""Finish the message of a failure with advice for the caller."""
 	source, client = call.source, call.client
 	lines = [f"The {lit.DISPLAY[source]} lookup failed. {error.message}"]
 	if error.identifiers and error.unavailable:
 		lines.append("arXiv is unavailable now for: " + ", ".join(error.identifiers) + ".")
-	if source == "crossref" and error.kind == "rate":
-		lines.append("Wait a while before the next try.")
-		if not client.crossref_mailto:
-			lines.append("The setting CROSSREF_MAILTO opens a faster pool.")
-	if source == "semanticscholar" and error.kind == "rate":
-		lines.append("The quota that all anonymous users share is used up.")
+	if error.kind == "rate":
+		lines += rate_advice(client, error)
 	if error.kind in ("timeout", "network"):
 		lines.append("Try again later.")
-	asked = len({r["url"].split("/")[2] for r in call.requests}) > 1
-	if second and asked and source in ("arxiv", "openalex", "semanticscholar"):
-		lines.append("The second index gave no answer either.")
+	error.fallback_failed = [entry for entry in call.failed if entry["source"] != source]
+	if error.fallback_failed:
+		names = ", ".join(lit.DISPLAY[entry["source"]] for entry in error.fallback_failed)
+		lines.append(f"The fallback gave no answer either: {names}.")
 	else:
 		lines.append(f"You can choose {NEXT_CHOICE[source]} next.")
+	if call.offers:
+		lines.append("To permit another index in the same run, add --fallback "
+			+ ",".join(call.offers) + ".")
 	error.message = client.scrub(" ".join(lines))
 	error.args = (error.message,)
 	error.requests = client.scrub(call.requests)
 	return error
 
-def search(source, query, limit=None, sort=None, allow_second_index=False, client=None):
+def finish(call, result, sort):
+	"""Add the parts that every index has in common."""
+	if sort and "sort" not in result:
+		result["notes"].append(f"This {lit.DISPLAY[result['source']]} lookup ignores sort.")
+	if call.failed:
+		answered = result["source"] if result["source"] != call.source else None
+		result["fallback"] = {"failed": call.failed, "answered_by": answered}
+	for name in ("top_works", "records"):
+		if name in result:
+			result[name] = [lit.identified(record) for record in result.pop(name)]
+	return call.client.scrub(result)
+
+ROUTES = {
+	"arxiv": ask_arxiv,
+	"biorxiv": lambda call, text, sort: preprints.run(call, text, call.limit),
+	"medrxiv": lambda call, text, sort: preprints.run(call, text, call.limit),
+	"crossref": lambda call, text, sort: catalogs.crossref(call, text, call.limit),
+	"europepmc": lambda call, text, sort: europepmc.run(call, text, call.limit),
+	"openalex": ask_openalex,
+	"pubmed": lambda call, text, sort: pubmed.run(call, text, call.limit, sort),
+	"semanticscholar": ask_scholar,
+}
+
+def search(source, query, limit=None, sort=None, fallback=None, client=None):
 	"""Ask 1 index and return the common result. Raises InputError or ServiceError."""
 	source = lit.clean_source(source)
 	if not isinstance(query, str) or not query.strip():
 		raise lit.InputError("query is empty. Give search words or an identifier.")
 	limit, sort = lit.clean_limit(limit), lit.clean_sort(sort)
-	second = allow_second_index is True or str(allow_second_index).strip().lower() == "true"
-	text = query.strip()
 	client = client or lit.Client()
+	text = query.strip()
 	call = lit.Call(client, source, text)
-	call.limit = limit
+	call.limit, call.fallback, call.offers = limit, clean_fallback(source, fallback), []
 	try:
-		if source == "arxiv":
-			result = ask_arxiv(call, text, second)
-		elif source == "crossref":
-			result = catalogs.crossref(call, text, limit)
-		elif source == "europepmc":
-			result = europepmc.run(call, text, limit)
-		elif source == "openalex":
-			result = ask_openalex(call, text, second, sort)
-		elif source == "pubmed":
-			result = pubmed.run(call, text, limit, sort)
-		elif source == "semanticscholar":
-			result = ask_scholar(call, text, second, sort)
-		else:
-			result = preprints.run(call, text, limit)
+		return finish(call, ROUTES[source](call, text, sort), sort)
+	except lit.InputError as error:
+		error.args = (client.scrub(str(error)),)
+		raise
 	except lit.ServiceError as error:
-		raise explain(call, error, second)
-	if sort and "sort" not in result:
-		result["notes"].append(f"This {lit.DISPLAY[result['source']]} lookup ignores sort.")
-	return client.scrub(result)
+		raise explain(call, error)
 
 def as_text(result):
 	"""Write a result as readable lines. JSON quoting keeps each value on its line."""
@@ -227,13 +298,12 @@ def main(arguments=None, client=None):
 	parser.add_argument("--query", required=True, help="search text or identifier")
 	parser.add_argument("--limit", help="most records wanted, 1 to 20")
 	parser.add_argument("--sort", help="relevance or pub_date")
-	parser.add_argument("--allow-second-index", action="store_true",
-		help="may send the query to another index")
+	parser.add_argument("--fallback", help="indexes that may get the query after a failure")
 	parser.add_argument("--format", choices=("json", "text"), default="json")
 	options = parser.parse_args(arguments)
 	try:
 		result = search(options.source, options.query, options.limit, options.sort,
-			options.allow_second_index, client)
+			options.fallback, client)
 	except lit.InputError as error:
 		print(json.dumps({"error": {"type": "input", "message": str(error)}},
 			ensure_ascii=False, indent=2))
@@ -241,7 +311,7 @@ def main(arguments=None, client=None):
 	except lit.ServiceError as error:
 		print(json.dumps({
 			"error": {"type": "service", "kind": error.kind, "status": error.status,
-				"message": error.message},
+				"message": error.message, "fallback_failed": error.fallback_failed},
 			"provenance": {"requests": error.requests},
 			"untrusted": {"notice": lit.UNTRUSTED_NOTICE, "fields": ["error.message"]},
 		}, ensure_ascii=False, indent=2))

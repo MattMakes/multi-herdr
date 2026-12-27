@@ -1,6 +1,6 @@
 schema_version: 1
 skill: claim-source-check
-source_digest: "sha256:e3382be31e94bcbb313cf1c0b488f08f281d66426bbb2697624e7eeabe64f097"
+source_digest: "sha256:957ac93f525e23e3f87c94dbe47f3c94fb0b901158e809b866a144c23899d121"
 kind: procedure
 category: general
 intent: >-
@@ -44,6 +44,9 @@ skill_links:
   - type: composes_with
     target: research-ground-rules
     reason: "research-ground-rules holds the shared rules on evidence and labels."
+  - type: composes_with
+    target: scholarly-search
+    reason: "scholarly-search has commands for the paper identity and notice lookups."
 scenes:
   - id: inputs
     type: PREPARE

@@ -94,7 +94,7 @@ PAPER_FIELDS = ",".join([
 	"abstract", "authors", "citationCount", "externalIds", "openAccessPdf", "paperId",
 	"title", "url", "venue", "year",
 ])
-LICENSE_PAGE = "https://%s/product/api/license" % "www.semanticscholar.org"
+LICENSE_PAGE = "https://www.semanticscholar.org/product/api/license"
 
 def paper_record(paper):
 	ids = paper.get("externalIds") or {}
@@ -135,8 +135,9 @@ def semantic_scholar(call, text, limit, sort):
 
 	if sort == "relevance":
 		order = "relevance"
+		spaced = [("query", re.sub(r"(?<=\w)-(?=\w)", " ", words)), *params[1:]]
 		try:
-			data = call.get_json("s2", GRAPH + "paper/search", [*params, ("limit", size)])
+			data = call.get_json("s2", GRAPH + "paper/search", [*spaced, ("limit", size)])
 		except lit.ServiceError as error:
 			if error.kind != "rate":
 				raise

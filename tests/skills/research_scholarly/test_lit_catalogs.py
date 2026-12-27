@@ -106,5 +106,12 @@ class SemanticScholar(unittest.TestCase):
             ("10.5555/a", "5", None))
         self.assertIsNone(catalogs.paper_by_arxiv(call, "2105.04321"))
 
+    def test_hyphens_leave_only_the_ranked_search(self):
+        web = Web(("paper/search", {"total": 0, "data": []}))
+        scholar(web, "low-power radio -optical", sort="relevance")
+        scholar(web, "low-power radio -optical")
+        self.assertEqual([sent(url)["query"] for url in web.urls],
+            ["low power radio -optical", "low-power radio -optical"])
+
 if __name__ == "__main__":
     unittest.main()

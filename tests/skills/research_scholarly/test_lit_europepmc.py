@@ -151,9 +151,9 @@ class FullText(unittest.TestCase):
             ("fullTextXML", article("<sec><p>x</p></sec>")))
         client = web.client()
 
-        def slow(url, timeout):
+        def slow(url, timeout, headers):
             web.now += 21
-            return web(url, timeout)
+            return web(url, timeout, headers)
 
         client.transport = slow
         result = epmc.run(lit.Call(client, "europepmc", "x"), "fulltext: PMC1 PMC2 PMC3", 3)

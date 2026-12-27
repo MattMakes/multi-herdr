@@ -9,7 +9,7 @@ Each table shows what `--query` can hold for 1 source. A command ends with a col
 | `coral bleaching` | Papers in order of citations. `--sort pub_date` gives the newest first, `--sort relevance` the best match first. |
 | `year_from=2018 coral bleaching year_to=2022` | The same inside a range of years. 1 of the 2 settings is enough. |
 
-When the relevance search stays limited, the tool uses the citation order of the same index and says so in `notes`.
+The relevance search finds nothing for words with a hyphen, so the tool sends `low-power` as `low power` there. When the relevance search stays limited, the tool uses the citation order of the same index and says so in `notes`.
 
 ## openalex
 
@@ -25,10 +25,11 @@ When the relevance search stays limited, the tool uses the citation order of the
 | `openalex_search_authors: Mira Solberg` | Authors with this name |
 | `openalex_get_author: A7000010 works_sample=3` | Profile and most-cited works (10 without the setting) |
 | `openalex_venue_info: 1234-5678` | 1 venue by ISSN or `S` identifier. A name starts a venue search. |
+| `openalex_usage:` | Daily budget, use and rest in US dollars, and the time of the reset. It needs `OPENALEX_API_KEY`. |
 
 `max_records` and `works_sample` go up to 50. Without `max_records`, `--limit` applies.
 
-OpenAlex can restrict its search by meaning for anonymous users. If a plain topic fails there, use `openalex_search_works:`.
+OpenAlex takes 1 search by meaning per second. Without a key, all requests of a network share a small daily budget.
 
 ## arxiv
 

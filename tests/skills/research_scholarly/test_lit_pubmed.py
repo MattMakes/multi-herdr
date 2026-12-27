@@ -22,7 +22,7 @@ def summary(*ids, **changes):
 
 def record(pmid="1", title="T", authors="", dates="<PubDate><Year>2020</Year></PubDate>",
         abstract="", extra="", ids=""):
-    return (f"<PubmedArticle><MedlineCitation Owner='T'><PMID>{pmid}</PMID><Article><Journal>"
+    return (f"<PubmedArticle><MedlineCitation><PMID>{pmid}</PMID><Article><Journal>"
         f"<JournalIssue>{dates}</JournalIssue><Title>Toy Journal</Title></Journal>"
         f"<ArticleTitle>{title}</ArticleTitle><Abstract>{abstract}</Abstract>"
         f"<AuthorList>{authors}</AuthorList>{extra}</Article></MedlineCitation><PubmedData>"

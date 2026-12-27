@@ -66,7 +66,8 @@ class TopicOnly(lit.InputError):
 
 	def __init__(self, text):
 		self.words = subject_words(text)
-		hint = f" Topic to use there: {self.words}" if self.words else ""
+		hint = (f" With --fallback openalex the topic goes there. Topic to use: {self.words}"
+			if self.words else "")
 		super().__init__(
 			"arXiv answers identifier lookups only here. For a topic, choose "
 			"semanticscholar, openalex, pubmed or europepmc." + hint

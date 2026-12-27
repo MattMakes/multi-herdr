@@ -11,7 +11,8 @@ def paper(ident, title="Toy", extra=""):
         f"<summary>  A\n  toy  </summary>{extra}</entry>")
 
 def feed(*entries):
-    return ('<feed xmlns="urn:atom" xmlns:arxiv="urn:arxiv">'
+    return ('<feed xmlns="http://www.w3.org/2005/Atom" '
+        'xmlns:arxiv="http://arxiv.org/schemas/atom">'
         + "".join(entries) + "</feed>")
 
 def run(web, text):
@@ -91,13 +92,16 @@ class Lookup(unittest.TestCase):
         self.assertNotIn("MARKER", str(caught.exception))
 
     def test_accept_t5_fixed_version(self):
-        extra = ('<link title="pdf" href="https://arxiv.org/pdf/2502.04321v3"/>'
+        extra = ('<link href="https://arxiv.org/abs/2502.04321v3" rel="alternate" type="text/html"/>'
+            '<link href="https://arxiv.org/pdf/2502.04321v3" rel="related" '
+            'type="application/pdf" title="pdf"/>'
             '<arxiv:primary_category term="cs.DL"/><category term="cs.DL"/>')
         web = Web(("api/query", feed(paper("2502.04321v3", extra=extra))))
         record = run(web, "2502.04321v3")["records"][0]
         self.assertEqual(sent(web.urls[0])["id_list"], "2502.04321v3")
         self.assertEqual((record["version"], record["primary_category"], record["pdf_link"]),
             (3, "cs.DL", "https://arxiv.org/pdf/2502.04321v3"))
+        self.assertEqual(record["abstract_link"], "https://arxiv.org/abs/2502.04321v3")
 
     def test_accept_t11_recovery(self):
         web = Web(("api/query", 429, feed()))

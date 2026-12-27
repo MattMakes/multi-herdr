@@ -4,6 +4,23 @@ Read this before step 4 of the workflow. All requests are plain GET requests
 that a page reader can open. Send only the identifier. Do not add an email
 address, a name or a key unless the caller supplied it for this use.
 
+If you have a shell and the skill `scholarly-search`, use its commands. They do
+the same lookups and keep the request pace inside a run. Unpack the tool as that
+skill says, then run `lit_search.py` with these arguments:
+
+| Lookup | `--source` | `--query` |
+|---|---|---|
+| Identity and notices of a DOI at Crossref | `crossref` | `<doi>` |
+| Identity and retraction flag at OpenAlex | `openalex` | `openalex_get_work: <doi>` |
+| Identity of a preprint | `arxiv` | `<id>` |
+
+Start the runs for 1 index one after another. Do not add `--fallback`: here each
+index must answer for itself. The commands do not send the Crossref filter
+`updates:<doi>` and have no exact DOI lookup at Semantic Scholar. For these 2,
+open the addresses below with a page reader. Do the same when a title or a year
+differs, because the commands leave out `subtitle`, `relation` and the other
+dates. Without a shell, open all of the addresses that way.
+
 Index services change their limits and fields. If a response or its headers
 disagree with this page, follow the service. If a field named here is absent
 from a record, report that you could not read it. Do not read absence as a
@@ -55,7 +72,8 @@ Use both `updated-by` and the `updates` filter, since either can be empty when
 the other is not. Crossref leaves `updated-by` out when it holds no notice. If
 the work's record loads, that field is missing and the filter list is empty,
 write `no notice returned`. This counts as an answer from Crossref, with the
-gaps that any index has. Read the `type` of each item:
+gaps that any index has. Read the `type` of each item. Ignore letter case, and
+read a hyphen as an underscore:
 
 - `retraction`, `withdrawal`, `removal`: treat as retracted.
 - `partial_retraction`: open the notice. If it covers the cited result, treat
@@ -67,8 +85,10 @@ gaps that any index has. Read the `type` of each item:
 A title that starts with `RETRACTED:` or `WITHDRAWN:` is also a sign. Open the
 publisher's page to confirm it.
 
-Pace: one request at a time, at most one per second. Responses can carry
-`x-rate-limit-limit` and `x-rate-limit-interval`. Go slower if they say so.
+Pace: one request at a time. Without a contact address, Crossref allows 5
+requests per second for one work and 1 per second for a list, such as the
+`updates` filter. Responses can carry `x-rate-limit-limit` and
+`x-rate-limit-interval`. Go slower if they say so.
 
 ## OpenAlex
 
@@ -91,9 +111,10 @@ If Crossref and OpenAlex disagree, report both answers and open the publisher's
 page if the limits permit. Until that settles it, do not let the paper be the
 only support for a claim.
 
-Pace: at most one request per second. The service may ask for an API key or
-apply a daily allowance. If it refuses a request without a key, record OpenAlex
-as unchecked. Do not look for a key.
+Pace: at most one request per second. No key is needed. Without one, all
+requests of your network share a daily budget of 0.10 US dollars. A lookup by
+DOI costs nothing, but the service can still answer 429 when it is busy. If it
+refuses a request, record OpenAlex as unchecked. Do not look for a key.
 
 ## arXiv
 
