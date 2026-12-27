@@ -268,11 +268,11 @@ fn exit_code(code: i32) -> ExitCode {
 
 fn run_exclusive(ctx: &RuntimeContext, command: &[OsString]) -> Result<ExitCode> {
     catch_term_and_int();
-    let _lock = match exclusive::acquire(ctx, &|| Ok(stopped_by_signal()))? {
+    let lock = match exclusive::acquire(ctx, &|| Ok(stopped_by_signal()))? {
         Turn::Held(lock) => lock,
         Turn::Stopped { code } => return Ok(exit_code(code)),
     };
-    Ok(exit_code(exclusive::run(command, &next_signal)?))
+    Ok(exit_code(exclusive::run(&lock, command, &next_signal)?))
 }
 
 fn hold(ctx: &RuntimeContext) -> Result<ExitCode> {

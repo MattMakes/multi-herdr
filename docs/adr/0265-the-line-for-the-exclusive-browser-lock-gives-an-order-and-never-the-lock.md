@@ -20,3 +20,8 @@ wrong order can cost time, and it can never let 2 commands run together.
   for 5 s for each process ahead. The line then goes on, 5 s later.
 - An older `horch` takes the lock without a place in line. The order holds only
   between processes that run this version or a later one.
+- The lock folder names the running command. When its `horch` is killed, the
+  command still runs, and the next one waits until it ends. An older `horch`
+  does not read that name and does not wait. `horch` writes the name some
+  milliseconds after the command starts. A kill in that time still lets the next
+  command start too early.

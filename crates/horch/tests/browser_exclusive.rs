@@ -447,6 +447,29 @@ fn a_killed_holder_does_not_keep_the_lock() {
 }
 
 #[test]
+fn a_command_whose_killed_holder_left_it_running_keeps_others_out() {
+    let w = World::new();
+    let mut first = w.start_shell(
+        "echo start >> order; echo ready; \
+         for i in $(seq 600); do [ -e go ] && break; sleep 0.05; done; echo end >> order",
+    );
+    assert_eq!(first.line(), "ready\n");
+    until(
+        || w.lock().join("command").exists(),
+        "the lock names the command",
+    );
+    first.signal(libc::SIGKILL);
+    first.wait();
+
+    let mut second = w.start_shell("echo second >> order");
+    second.assert_waits();
+    std::fs::write(w.file("go"), "").unwrap();
+
+    second.assert_exits(0);
+    assert_eq!(w.read("order"), "start\nend\nsecond\n");
+}
+
+#[test]
 fn a_lock_whose_pid_now_names_another_process_is_broken() {
     let w = World::new();
     let first = w.hold();

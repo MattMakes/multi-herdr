@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 
 use super::queue::{Place, Standing};
-use super::{browser_dir, endpoint, supervisor};
-use crate::fsx::{self, DirLockGuard};
+use super::{browser_dir, endpoint, supervisor, Process};
+use crate::fsx::{self, DirLockGuard, PRIVATE_FILE};
 use crate::procid;
 use crate::runtime::RuntimeContext;
 
@@ -16,6 +16,7 @@ pub const POLL: Duration = Duration::from_millis(20);
 
 pub const HELD_ENV: &str = "HORCH_EXCLUSIVE_HELD";
 
+const COMMAND: &str = "command";
 const NEVER_STALE_BY_AGE: Duration = Duration::MAX;
 const REPORT_EVERY: Duration = Duration::from_secs(60);
 const GRACE_PER_PLACE: Duration = Duration::from_secs(5);
@@ -57,7 +58,26 @@ pub fn acquire(ctx: &RuntimeContext, stop: &dyn Fn() -> Result<Option<i32>>) -> 
 
 fn live_holder(lock: &Path) -> Option<u32> {
     let holder = supervisor::lock_holder(lock)?;
-    procid::alive(holder.pid, holder.started).then_some(holder.pid)
+    if procid::alive(holder.pid, holder.started) {
+        return Some(holder.pid);
+    }
+    let command = recorded_command(lock)?;
+    procid::is_same(command.pid, command.started).then_some(command.pid)
+}
+
+fn recorded_command(lock: &Path) -> Option<Process> {
+    let raw = fsx::read_regular_bounded(&lock.join(COMMAND)).ok()??;
+    serde_json::from_str(&raw).ok()
+}
+
+fn record_command(lock: &DirLockGuard, child: &Child) -> Result<()> {
+    let pid = child.id();
+    let Some(started) = procid::start_time(pid) else {
+        return Ok(());
+    };
+    let record = serde_json::to_vec(&Process { pid, started })?;
+    fsx::write_atomic(&lock.path().join(COMMAND), &record, PRIVATE_FILE)?;
+    Ok(())
 }
 
 struct Wait {
@@ -80,7 +100,7 @@ impl Wait {
         };
         let places = u32::try_from(standing.ahead).unwrap_or(u32::MAX);
         let grace = GRACE_PER_PLACE.saturating_mul(places);
-        places == 0 || self.free_since.is_some_and(|since| now - since >= grace)
+        self.free_since.is_some_and(|since| now - since >= grace)
     }
 
     fn report(&mut self, standing: Standing, holder: Option<u32>, now: Instant) -> Option<String> {
@@ -97,7 +117,11 @@ impl Wait {
     }
 }
 
-pub fn run(argv: &[OsString], next_signal: &dyn Fn() -> Option<i32>) -> Result<i32> {
+pub fn run(
+    lock: &DirLockGuard,
+    argv: &[OsString],
+    next_signal: &dyn Fn() -> Option<i32>,
+) -> Result<i32> {
     let (bin, args) = argv.split_first().context("no command to run")?;
     let mut command = Command::new(bin);
     command.args(args).env(HELD_ENV, "1");
@@ -108,6 +132,11 @@ pub fn run(argv: &[OsString], next_signal: &dyn Fn() -> Option<i32>) -> Result<i
     let mut child = command
         .spawn()
         .with_context(|| format!("starting {}", bin.to_string_lossy()))?;
+    if let Err(e) = record_command(lock, &child) {
+        eprintln!(
+            "horch: warning: could not record the command that holds the browser lock: {e:#}"
+        );
+    }
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(exit_code(status));
