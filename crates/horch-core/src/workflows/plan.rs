@@ -17,7 +17,6 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use progress::task_state;
 pub use progress::{progress, PhaseProgress};
 pub use render::{render_map, render_ticket, written_by_plan};
 

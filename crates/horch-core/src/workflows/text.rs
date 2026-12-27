@@ -58,3 +58,17 @@ pub(crate) fn named_phases(question: &str) -> Vec<String> {
         .map(|w| w[1].to_string())
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slug_keeps_letters_and_digits_and_joins_words_with_dashes() {
+        assert_eq!(
+            slug("Build safety net & debt ledger!"),
+            "build-safety-net-debt-ledger"
+        );
+        assert_eq!(slug("  Phase 2: DDD  "), "phase-2-ddd");
+    }
+}

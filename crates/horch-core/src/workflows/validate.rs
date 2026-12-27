@@ -15,8 +15,6 @@ mod task;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use task::tool_refusal;
-
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Problem {
     pub rule: String,

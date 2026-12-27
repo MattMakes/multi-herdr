@@ -17,9 +17,8 @@ use super::search::findability::{Findability, Finder, Verdict};
 use super::search::Searcher;
 use super::SkillGraphValidationError;
 use crate::roster::Roster;
-use crate::skills::{reading, workflow};
-
-const WORKFLOW_FILE: &str = "references/workflow.md";
+use crate::workflows::catalog::{final_path, guide_path, spec_path};
+use crate::workflows::validate::{self as workflow_rules, Problem, Surroundings};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct ValidationProblem {
@@ -159,7 +158,7 @@ pub fn check(inputs: &Inputs, targets: &Targets) -> CheckReport {
     let mut logic_warnings = Vec::new();
     let roster = parsed_roster(inputs);
     for source in &inputs.skills {
-        problems.extend(workflow_problems(inputs, &roster, source));
+        problems.extend(workflow_problems(inputs, &roster, &source.id));
         if let Some(logic) = graph.skills.get(&source.id).and_then(|n| n.logic.as_ref()) {
             let phases = workflow_phase_skills(inputs, &source.id);
             let c = logic_problems(logic, source, &known, &phases);
@@ -189,12 +188,18 @@ pub fn check(inputs: &Inputs, targets: &Targets) -> CheckReport {
             logic_warnings,
             findability: findability(inputs, targets),
         },
+        inputs,
         &graph,
         targets,
     )
 }
 
-fn narrow(mut report: CheckReport, graph: &SkillGraph, targets: &Targets) -> CheckReport {
+fn narrow(
+    mut report: CheckReport,
+    inputs: &Inputs,
+    graph: &SkillGraph,
+    targets: &Targets,
+) -> CheckReport {
     report.problems.sort();
     report.problems.dedup();
     report.logic_warnings.sort();
@@ -206,8 +211,9 @@ fn narrow(mut report: CheckReport, graph: &SkillGraph, targets: &Targets) -> Che
         .skills
         .iter()
         .flat_map(|s| {
-            let logic = skill_path(graph, s);
-            [workflow_path(&logic), logic]
+            let mut files = workflow_files(inputs, s);
+            files.push(skill_path(graph, s));
+            files
         })
         .chain(targets.teammates.iter().map(|t| teammate_path(graph, t)))
         .collect();
@@ -224,12 +230,17 @@ fn skill_path(graph: &SkillGraph, id: &str) -> PathBuf {
     )
 }
 
-fn workflow_path(logic_path: &Path) -> PathBuf {
-    logic_path
-        .ancestors()
-        .nth(Path::new(LOGIC_FILE).components().count())
-        .unwrap_or(Path::new(""))
-        .join(WORKFLOW_FILE)
+fn has_workflow(inputs: &Inputs, id: &str) -> bool {
+    inputs.workflows.yaml(id).is_ok()
+}
+
+fn workflow_files(inputs: &Inputs, id: &str) -> Vec<PathBuf> {
+    if !has_workflow(inputs, id) {
+        return Vec::new();
+    }
+    [spec_path(id), guide_path(id), final_path()]
+        .map(PathBuf::from)
+        .to_vec()
 }
 
 fn parsed_roster(inputs: &Inputs) -> Roster {
@@ -242,26 +253,28 @@ fn parsed_roster(inputs: &Inputs) -> Roster {
     roster
 }
 
-fn workflow_problems(
-    inputs: &Inputs,
-    roster: &Roster,
-    source: &SkillSource,
-) -> Vec<ValidationProblem> {
-    if !source.files.iter().any(|f| f == WORKFLOW_FILE) {
+fn workflow_problems(inputs: &Inputs, roster: &Roster, id: &str) -> Vec<ValidationProblem> {
+    if !has_workflow(inputs, id) {
         return Vec::new();
     }
-    let path = workflow_path(&source.logic_path);
-    let text = match reading::read(&inputs.catalog, &source.id, WORKFLOW_FILE) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(e) => return vec![ValidationProblem::new(&path, 1, format!("{e:#}"))],
+    let around = Surroundings {
+        roster,
+        skills: &inputs.catalog,
     };
-    match workflow::parse(&text) {
-        Err(e) => vec![ValidationProblem::new(&path, e.line, e.problem)],
-        Ok(wf) => workflow::validate_workflow(&wf, roster, &inputs.catalog, &[])
-            .into_iter()
-            .map(|message| ValidationProblem::new(&path, 1, message))
-            .collect(),
-    }
+    workflow_rules::check(&inputs.workflows, id, &around)
+        .iter()
+        .map(workflow_problem)
+        .collect()
+}
+
+fn workflow_problem(problem: &Problem) -> ValidationProblem {
+    let place: Vec<&str> = [&problem.rule, &problem.at, &problem.key]
+        .into_iter()
+        .map(String::as_str)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let message = format!("{}: {}", place.join(" "), problem.text);
+    ValidationProblem::new(Path::new(&problem.file), 1, message)
 }
 
 fn teammate_path(graph: &SkillGraph, name: &str) -> PathBuf {
@@ -501,35 +514,10 @@ fn logic_problems<'a>(
 }
 
 fn workflow_phase_skills(inputs: &Inputs, id: &str) -> BTreeSet<String> {
-    reading::read(&inputs.catalog, id, WORKFLOW_FILE)
-        .map(|bytes| phase_skills(&String::from_utf8_lossy(&bytes)))
-        .unwrap_or_default()
-}
-
-fn phase_rows(text: &str) -> impl Iterator<Item = Vec<&str>> {
-    let mut in_phases = false;
-    text.lines().filter_map(move |line| {
-        if let Some(heading) = line.strip_prefix("## ") {
-            in_phases = heading.trim() == "Phases";
-        }
-        let row = line.trim();
-        (in_phases && row.starts_with('|'))
-            .then(|| row.trim_matches('|').split('|').map(str::trim).collect())
-    })
-}
-
-fn phase_skills(text: &str) -> BTreeSet<String> {
-    let mut rows = phase_rows(text);
-    let Some(column) = rows
-        .next()
-        .and_then(|header| header.iter().position(|c| *c == "Skills"))
-    else {
-        return BTreeSet::new();
-    };
-    rows.filter_map(|row| row.get(column).copied())
-        .flat_map(|cell| cell.split('`').skip(1).step_by(2))
-        .map(str::to_owned)
-        .collect()
+    match inputs.workflows.load(id) {
+        Ok(workflow) => workflow.phases.into_iter().flat_map(|p| p.skills).collect(),
+        Err(_) => BTreeSet::new(),
+    }
 }
 
 fn phase_gating_problems(c: &mut LogicCheck, logic: &LogicGraph, phases: &BTreeSet<String>) {
@@ -542,8 +530,10 @@ fn phase_gating_problems(c: &mut LogicCheck, logic: &LogicGraph, phases: &BTreeS
         c.push(
             line,
             format!(
-                "skill_links edge to '{}' is class: gating, but '{}' is a phase skill of {WORKFLOW_FILE}; a workflow stages its phase skills per phase, so use class: informational",
-                edge.target, edge.target
+                "skill_links edge to '{}' is class: gating, but '{}' is a phase skill of {}; a workflow stages its phase skills per phase, so use class: informational",
+                edge.target,
+                edge.target,
+                spec_path(&logic.skill)
             ),
         );
     }

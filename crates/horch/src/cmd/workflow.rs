@@ -6,7 +6,6 @@ use anyhow::{anyhow, bail, Context, Result};
 use horch_core::fsx;
 use horch_core::roster::Roster;
 use horch_core::runtime::RuntimeContext;
-use horch_core::skills::workflow as legacy;
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::model::RunStatus;
 use horch_core::taskledger::tasks::{self, Task};
@@ -84,7 +83,7 @@ pub struct PlanArgs {
     scope: Vec<String>,
     /// The request of the operator, word for word, or @<file> to read it
     /// from a file. --out writes it to request.md, and each ticket names that
-    /// file. Required with --out, except for a workflow in a skill.
+    /// file. Required with --out.
     #[arg(long, value_name = "TEXT|@FILE", allow_hyphen_values = true)]
     request: Option<String>,
     /// Write MAP.md, request.md and the tickets into this directory.
@@ -165,43 +164,19 @@ struct Library {
     workflows: WorkflowCatalog,
     skills: SkillCatalog,
     roster: Roster,
-    legacy: Vec<String>,
 }
 
 impl Library {
     fn load(ctx: &RuntimeContext, from: &Source) -> Result<Library> {
-        let skills = SkillCatalog::installed(&ctx.paths.data_root)?;
-        let (workflows, legacy) = match &from.dir {
-            Some(dir) => (WorkflowCatalog::from_dir(&absolute(ctx, dir)?)?, Vec::new()),
-            None => {
-                let bundled = WorkflowCatalog::bundled();
-                let ids = bundled.ids();
-                let mut legacy = legacy::workflow_ids(&skills);
-                legacy.retain(|id| !ids.contains(id));
-                (bundled, legacy)
-            }
+        let workflows = match &from.dir {
+            Some(dir) => WorkflowCatalog::from_dir(&absolute(ctx, dir)?)?,
+            None => WorkflowCatalog::bundled(),
         };
         Ok(Library {
             workflows,
-            skills,
+            skills: SkillCatalog::installed(&ctx.paths.data_root)?,
             roster: super::load_roster_unwarned(ctx, None)?,
-            legacy,
         })
-    }
-
-    fn is_legacy(&self, id: &str) -> bool {
-        self.legacy.iter().any(|l| l == id)
-    }
-
-    fn refuse_legacy(&self, id: &str) -> Result<()> {
-        if self.is_legacy(id) {
-            bail!(
-                "'{id}' has no {}. {} holds it, and only list and plan without --answer or --request read that file",
-                spec_path(id),
-                legacy::spec_path(id)
-            );
-        }
-        Ok(())
     }
 
     fn problems(&self, id: &str) -> Vec<String> {
@@ -262,8 +237,8 @@ struct Listing {
     category: String,
     phases: usize,
     gates: usize,
-    web: Option<String>,
-    toolchain: Option<Vec<String>>,
+    web: String,
+    toolchain: Vec<String>,
     summary: String,
 }
 
@@ -272,36 +247,22 @@ impl Listing {
         Listing {
             phases: workflow.phases.len(),
             gates: workflow.phases.iter().filter(|p| p.gate.is_some()).count(),
-            web: Some(web_text(&workflow.web)),
+            web: web_text(&workflow.web),
             id: workflow.id,
             category: workflow.category,
-            toolchain: Some(workflow.toolchain),
+            toolchain: workflow.toolchain,
             summary: workflow.intent,
         }
     }
 
-    fn of_legacy(skills: &SkillCatalog, id: &str) -> Result<Listing> {
-        let listing = legacy::listing(skills, id, &legacy::load(skills, id)?);
-        Ok(Listing {
-            id: listing.id,
-            category: listing.category,
-            phases: listing.phases,
-            gates: listing.gates,
-            web: None,
-            toolchain: None,
-            summary: listing.summary,
-        })
-    }
-
     fn cells(&self) -> Vec<String> {
-        let absent = || "-".to_string();
         vec![
             self.id.clone(),
             self.category.clone(),
             self.phases.to_string(),
             self.gates.to_string(),
-            self.web.clone().unwrap_or_else(absent),
-            self.toolchain.as_deref().map_or_else(absent, tools_text),
+            self.web.clone(),
+            tools_text(&self.toolchain),
             self.summary.clone(),
         ]
     }
@@ -334,10 +295,6 @@ fn list(library: &Library, json: bool) -> Result<()> {
             rows.push(Listing::of(workflow));
         }
     }
-    for id in &library.legacy {
-        rows.push(Listing::of_legacy(&library.skills, id)?);
-    }
-    rows.sort_by(|a, b| a.id.cmp(&b.id));
     if json {
         return print_json(&rows);
     }
@@ -362,7 +319,6 @@ fn list(library: &Library, json: bool) -> Result<()> {
 }
 
 fn show(library: &Library, id: &str, yaml: bool) -> Result<()> {
-    library.refuse_legacy(id)?;
     if yaml {
         output::print(library.workflows.yaml(id)?);
         return Ok(());
@@ -487,7 +443,6 @@ fn toolchain_text(workflow: &Workflow, steps: &FinalSteps) -> String {
 fn check(library: &Library, id: Option<String>, tools: bool) -> Result<ExitCode> {
     let ids = match id {
         Some(id) => {
-            library.refuse_legacy(&id)?;
             library.workflows.yaml(&id)?;
             vec![id]
         }
@@ -545,22 +500,12 @@ fn plan(ctx: &RuntimeContext, args: &PlanArgs) -> Result<()> {
         repo,
         repo_check,
     };
-    match planning.library.is_legacy(&args.id) {
-        true => planning.legacy(),
-        false => planning.yaml(),
-    }
-}
-
-fn refuse_invalid(file: &str, problems: &[String]) -> Result<()> {
-    if !problems.is_empty() {
-        bail!("{file} is not a valid workflow:\n{}", problems.join("\n"));
-    }
-    Ok(())
+    planning.run()
 }
 
 struct Files {
     map: String,
-    request: Option<RequestFile>,
+    request: RequestFile,
     tickets: Vec<(String, String)>,
     gates: usize,
 }
@@ -579,10 +524,14 @@ struct Planning<'a> {
 }
 
 impl Planning<'_> {
-    fn yaml(&self) -> Result<()> {
+    fn run(&self) -> Result<()> {
         let id = &self.args.id;
         self.library.workflows.yaml(id)?;
-        refuse_invalid(&spec_path(id), &self.library.problems(id))?;
+        let problems = self.library.problems(id);
+        if !problems.is_empty() {
+            let file = spec_path(id);
+            bail!("{file} is not a valid workflow:\n{}", problems.join("\n"));
+        }
         let workflow = self.library.workflows.load(id)?;
         let steps = self.library.workflows.final_steps()?;
         let answers = answers::parse_pairs(&self.args.answer)?;
@@ -599,7 +548,7 @@ impl Planning<'_> {
         }
         match (self.out(), request) {
             (Some(out), Some(request)) => {
-                let files = yaml_files(&planned, &absolute(self.ctx, out)?, request);
+                let files = plan_files(&planned, &absolute(self.ctx, out)?, request);
                 self.write(out, &files, &notes(&planned))
             }
             (Some(out), None) => Err(self.request_is_absent(out)),
@@ -684,67 +633,6 @@ impl Planning<'_> {
         Ok(())
     }
 
-    fn legacy(&self) -> Result<()> {
-        let id = &self.args.id;
-        if !self.args.answer.is_empty() || self.args.request.is_some() {
-            self.library.refuse_legacy(id)?;
-        }
-        let skills = &self.library.skills;
-        let workflow = legacy::load(skills, id)?;
-        let links = legacy::skill_links(skills, id);
-        let problems = legacy::validate_workflow(&workflow, &self.library.roster, skills, &links);
-        refuse_invalid(&legacy::spec_path(id), &problems)?;
-        let options = legacy::PlanOptions {
-            include: self.args.include.clone(),
-            skip: self.args.skip.clone(),
-            scope: self.args.scope.clone(),
-            repo_check: self.repo_check.clone(),
-        };
-        let planned = legacy::plan(&workflow, &options)?;
-        if self.args.next {
-            let run = RunTasks::active(self.ctx, &self.repo)?;
-            return self.print_progress(&run, &legacy::progress(&planned, &run.tasks));
-        }
-        for warning in legacy::gate_warnings(&workflow, &planned) {
-            eprintln!("warning: {warning}");
-        }
-        match self.out() {
-            Some(out) => self.write(out, &legacy_files(id, &planned), ""),
-            None => self.dry_run_legacy(&workflow, &planned),
-        }
-    }
-
-    fn dry_run_legacy(
-        &self,
-        workflow: &legacy::Workflow,
-        planned: &[legacy::PlannedPhase],
-    ) -> Result<()> {
-        let gates = legacy_gates(planned);
-        if self.args.json {
-            return print_json(&json!({
-                "intake": workflow.intake,
-                "skip_heuristics": workflow.skip_heuristics,
-                "phases": planned,
-                "gates": gates,
-                "written": false,
-            }));
-        }
-        let rows = planned.iter().map(|p| {
-            [
-                p.phase.id.clone(),
-                p.phase.title.clone(),
-                p.phase.primary.clone(),
-                yes_no(p.parallel),
-                p.own.join(", "),
-                p.phase.check.clone().unwrap_or_else(|| "none".into()),
-                p.phase.blocked_by.join(", "),
-                p.phase.gate.clone().unwrap_or_default(),
-            ]
-        });
-        print_dry_run(intake_text(workflow).trim_end(), rows.collect(), gates);
-        Ok(())
-    }
-
     fn write(&self, out: &Path, files: &Files, notes: &str) -> Result<()> {
         let dir = absolute(self.ctx, out)?;
         let map_path = out.join("MAP.md");
@@ -768,10 +656,8 @@ impl Planning<'_> {
     fn write_and_check(&self, staged: &Path, files: &Files) -> Result<()> {
         let map_path = staged.join("MAP.md");
         fsx::write_atomic(&map_path, files.map.as_bytes(), 0o644)?;
-        if let Some(request) = &files.request {
-            let path = staged.join(&request.name);
-            fsx::write_atomic(&path, request.text.as_bytes(), 0o644)?;
-        }
+        let request = &files.request;
+        fsx::write_atomic(&staged.join(&request.name), request.text.as_bytes(), 0o644)?;
         for (name, text) in &files.tickets {
             fsx::write_atomic(&staged.join(name), text.as_bytes(), 0o644)?;
         }
@@ -804,7 +690,7 @@ impl Planning<'_> {
     }
 }
 
-fn yaml_files(planned: &Plan, dir: &Path, request: String) -> Files {
+fn plan_files(planned: &Plan, dir: &Path, request: String) -> Files {
     let name = request_file_name(dir, &request);
     let path = dir.join(&name);
     let ticket = |t: &plan::PlannedPhase| {
@@ -813,10 +699,10 @@ fn yaml_files(planned: &Plan, dir: &Path, request: String) -> Files {
     };
     Files {
         map: plan::render_map(planned),
-        request: Some(RequestFile {
+        request: RequestFile {
             name,
             text: request,
-        }),
+        },
         tickets: planned.tickets.iter().map(ticket).collect(),
         gates: planned.gates(),
     }
@@ -839,20 +725,6 @@ fn holds_another_request(path: &Path, request: &str) -> bool {
 fn is_request_file(path: &Path) -> bool {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     stem == "request" || stem.starts_with("request-")
-}
-
-fn legacy_files(id: &str, planned: &[legacy::PlannedPhase]) -> Files {
-    let ticket = |p: &legacy::PlannedPhase| (p.ticket_name(), legacy::render_ticket(id, p));
-    Files {
-        map: legacy::render_map(id, planned),
-        request: None,
-        tickets: planned.iter().map(ticket).collect(),
-        gates: legacy_gates(planned),
-    }
-}
-
-fn legacy_gates(planned: &[legacy::PlannedPhase]) -> usize {
-    planned.iter().filter(|p| p.phase.gate.is_some()).count()
 }
 
 fn notes(planned: &Plan) -> String {
@@ -894,25 +766,6 @@ fn print_dry_run(head: &str, rows: Vec<[String; 8]>, gates: usize) {
         "{head}\n\n## Phases\n\n{}\nDry run: {phases} phases ({gates} gates). Nothing was written.\n",
         markdown_table(columns, rows)
     ));
-}
-
-fn intake_text(workflow: &legacy::Workflow) -> String {
-    let mut out = String::from("## Intake\n\n");
-    for (i, q) in workflow.intake.iter().enumerate() {
-        out.push_str(&format!(
-            "{}. {} [gates: {}]\n",
-            i + 1,
-            q.text,
-            q.gates.join(", ")
-        ));
-    }
-    if !workflow.skip_heuristics.is_empty() {
-        out.push_str("\nSkip heuristics:\n");
-        for h in &workflow.skip_heuristics {
-            out.push_str(&format!("- {h}\n"));
-        }
-    }
-    out
 }
 
 fn absolute(ctx: &RuntimeContext, path: &Path) -> Result<PathBuf> {
@@ -970,7 +823,7 @@ fn earlier_plan_files(dir: &Path) -> Result<Vec<PathBuf>> {
         }
         let bytes = std::fs::read(&path)?;
         let text = String::from_utf8_lossy(&bytes);
-        if plan::written_by_plan(&text) || legacy::written_by_plan(&text) {
+        if plan::written_by_plan(&text) {
             out.push(path);
         }
     }
@@ -980,7 +833,7 @@ fn earlier_plan_files(dir: &Path) -> Result<Vec<PathBuf>> {
 fn report_written(out: &Path, files: &Files, json: bool) -> Result<()> {
     let gates = files.gates;
     let map_path = out.join("MAP.md");
-    let request = files.request.as_ref().map(|r| out.join(&r.name));
+    let request = out.join(&files.request.name);
     if json {
         let tickets: Vec<&String> = files.tickets.iter().map(|(name, _)| name).collect();
         return print_json(&json!({
@@ -991,9 +844,7 @@ fn report_written(out: &Path, files: &Files, json: bool) -> Result<()> {
             "written": true,
         }));
     }
-    if let Some(request) = request {
-        output::println(&format!("Request: {}", request.display()));
-    }
+    output::println(&format!("Request: {}", request.display()));
     let shown = map_path.display();
     output::println(&format!(
         "Wrote {shown} and {} tickets ({gates} gates). Run next: horch ledger add-map --dry-run {shown}",

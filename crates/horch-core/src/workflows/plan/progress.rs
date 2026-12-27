@@ -47,7 +47,7 @@ fn state(ticket: &PlannedPhase, tasks: &[&Task], newest: &Task) -> String {
     }
 }
 
-pub(crate) fn task_state(t: &Task) -> String {
+fn task_state(t: &Task) -> String {
     let gated = t
         .held_reason
         .as_deref()

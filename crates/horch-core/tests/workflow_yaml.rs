@@ -160,21 +160,48 @@ fn no_gate_and_no_input_names_work_that_the_plan_does_not_make() {
 fn no_plan_with_a_skipped_phase_loses_a_gate_question() {
     let workflow = example();
     for answers in each_answer(&workflow) {
-        let full = plan_with(&workflow, answers.clone(), &[]);
-        let asked: Vec<&str> = full
-            .tickets
+        assert_no_skip_loses_a_question(&workflow, &answers);
+    }
+}
+
+#[test]
+fn no_bundled_plan_with_a_skipped_phase_loses_a_gate_question() {
+    let catalog = WorkflowCatalog::bundled();
+    for id in catalog.ids() {
+        let workflow = catalog.load(&id).unwrap();
+        let given: Answers = workflow
+            .fire
+            .answers
             .iter()
-            .filter_map(|t| Some(t.gate.as_ref()?.ask.as_str()))
+            .map(|(key, answer)| (key.clone(), answer.0.clone()))
             .collect();
-        for phase in &workflow.phases {
-            let skipped = plan_with(&workflow, answers.clone(), &[&phase.id]);
-            for ask in &asked {
-                let is_kept = skipped
-                    .tickets
-                    .iter()
-                    .any(|t| t.gate.as_ref().is_some_and(|g| g.ask.contains(ask)));
-                assert!(is_kept, "--skip {} loses '{ask}': {answers:?}", phase.id);
-            }
+        for answers in each_answer(&workflow) {
+            let answers = given.clone().into_iter().chain(answers).collect();
+            assert_no_skip_loses_a_question(&workflow, &answers);
+        }
+    }
+}
+
+fn assert_no_skip_loses_a_question(workflow: &Workflow, answers: &Answers) {
+    let full = plan_with(workflow, answers.clone(), &[]);
+    let asked: Vec<&str> = full
+        .tickets
+        .iter()
+        .filter_map(|t| Some(t.gate.as_ref()?.ask.as_str()))
+        .collect();
+    for phase in &workflow.phases {
+        let skipped = plan_with(workflow, answers.clone(), &[&phase.id]);
+        for ask in &asked {
+            let is_kept = skipped
+                .tickets
+                .iter()
+                .any(|t| t.gate.as_ref().is_some_and(|g| g.ask.contains(ask)));
+            let id = &workflow.id;
+            assert!(
+                is_kept,
+                "{id} --skip {} loses '{ask}': {answers:?}",
+                phase.id
+            );
         }
     }
 }

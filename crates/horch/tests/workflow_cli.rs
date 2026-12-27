@@ -4,29 +4,6 @@ use std::process::{Command, Output};
 use serde_json::{json, Value};
 
 const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
-const LEGACY: &str = "wf-old-journey";
-
-const LEGACY_WORKFLOW: &str = "<!-- horch-workflow: 1 -->
-
-# Workflow: wf-old-journey
-
-## Intake
-
-1. Which files are in scope? [gates: all]
-
-## Phases
-
-| Id | Title | Category | Persona | Skills | Artifact | Edits | Check | Blocked by | Gate | Add when |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 01 | Map the files | general | `opus`, `sonnet` | `code-review` | `docs/MAP.md` | artifact | `{repo_check}` | | | always |
-
-## Phase briefs
-
-### 01: Map the files
-- Purpose: Map the files.
-- Rule: Change no code.
-- Done when: `docs/MAP.md` lists each file.
-";
 
 const WORKFLOW: &str = r#"version: 1
 id: wf-fixture
@@ -193,17 +170,6 @@ impl World {
     fn with_workflow(text: &str) -> World {
         let w = World::empty();
         w.add_workflow("wf-fixture", text);
-        w
-    }
-
-    fn with_legacy_workflow() -> World {
-        let w = World::empty();
-        let skill = w.tmp.path().join(LEGACY);
-        std::fs::create_dir_all(skill.join("references")).unwrap();
-        let about = format!("---\nname: {LEGACY}\ndescription: An old journey.\n---\nBody\n");
-        std::fs::write(skill.join("SKILL.md"), about).unwrap();
-        std::fs::write(skill.join("references/workflow.md"), LEGACY_WORKFLOW).unwrap();
-        succeeded(&w.horch(&["skills", "install", skill.to_str().unwrap()]));
         w
     }
 
@@ -406,38 +372,6 @@ fn a_workflow_that_never_ran_is_hidden_from_list_only() {
     has(&w.ok(&["show", "wf-fixture"]), "# Fix the hotspots");
     assert_eq!(w.ok(&["check"]), "1 workflows, 0 problems.\n");
     w.ok(&plan_args(&[]));
-}
-
-#[test]
-fn an_installed_legacy_workflow_still_lists_and_plans() {
-    let w = World::with_legacy_workflow();
-    let list = succeeded(&w.horch(&["workflow", "list"]));
-    let row = list.lines().find(|l| l.starts_with(LEGACY)).unwrap();
-    let cells: Vec<&str> = row.split_whitespace().collect();
-    assert_eq!(cells[4..6], ["-", "-"], "{row}");
-    let plan = ["workflow", "plan", LEGACY, "--check", "cargo test"];
-    let dry_run = succeeded(&w.horch(&plan));
-    has(&dry_run, "## Intake\n\n1. ");
-    has(&dry_run, "Nothing was written.");
-    let written = succeeded(&w.horch(&[&plan[..], &["--out", "plan"]].concat()));
-    has(&written, "Wrote plan/MAP.md and ");
-    let spec = format!("Spec: `skills/{LEGACY}/references/workflow.md`");
-    has(&w.read("plan/MAP.md"), &spec);
-}
-
-#[test]
-fn a_legacy_workflow_has_no_answers_and_no_page() {
-    let w = World::with_legacy_workflow();
-    for args in [
-        vec!["workflow", "show", LEGACY],
-        vec!["workflow", "check", LEGACY],
-        vec!["workflow", "plan", LEGACY, "--answer", "size=small"],
-    ] {
-        let out = w.horch(&args);
-        assert_eq!(out.status.code(), Some(1), "{args:?}: {}", text(&out));
-        let absent = format!("has no workflows/{LEGACY}/workflow.yaml");
-        has(&stderr(&out), &absent);
-    }
 }
 
 #[test]
@@ -1018,14 +952,6 @@ fn a_second_plan_keeps_the_request_that_the_first_tickets_name() {
             assert_eq!(request_of(ticket), request);
         }
     }
-}
-
-#[test]
-fn a_legacy_workflow_refuses_a_request() {
-    let w = World::with_legacy_workflow();
-    let out = w.horch(&["workflow", "plan", LEGACY, "--request", REQUEST]);
-    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
-    has(&stderr(&out), "without --answer or --request");
 }
 
 #[test]

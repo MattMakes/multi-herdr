@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use horch_core::skills::catalog::is_graph_path;
 use horch_core::skills::BUNDLED_SKILL_FILES;
+use horch_core::workflows::catalog::WorkflowCatalog;
 
 use super::repo_roster;
 
@@ -45,17 +46,19 @@ fn fu_c02_book_and_workflow_skills_carry_their_prefix() {
     }
     assert!(ids.contains("book-tiny-habits"));
     assert!(!ids.contains("improve-retention"));
-    let workflows: BTreeSet<&str> = BUNDLED_SKILL_FILES
+    let workflows = WorkflowCatalog::bundled().ids();
+    let guided: Vec<&str> = ids
         .iter()
-        .filter_map(|(path, _)| path.strip_suffix("/references/workflow.md"))
+        .copied()
+        .filter(|id| workflows.iter().any(|workflow| workflow == id))
         .collect();
-    let prefixed: BTreeSet<&str> = ids
+    let prefixed: Vec<&str> = ids
         .iter()
         .copied()
         .filter(|id| id.starts_with("wf-"))
         .collect();
-    assert_eq!(workflows.len(), 10, "{workflows:?}");
-    assert_eq!(workflows, prefixed);
+    assert_eq!(guided.len(), 10, "{guided:?}");
+    assert_eq!(guided, prefixed);
 }
 
 #[test]
