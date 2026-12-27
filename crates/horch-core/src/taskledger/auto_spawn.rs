@@ -9,7 +9,7 @@ use super::model::{
     Actor, EventKind, SpawnRefusalReason, TaskWaitReason, WorkerKind, WorkerStatus,
 };
 use super::runs::{self, Run};
-use super::sql_words::{list, word};
+use super::sql_words::{list, word, WORKERS_LIVE};
 use super::status::EventLine;
 use super::store::{optional, Store};
 use super::tasks::{self, Task};
@@ -18,7 +18,7 @@ use super::workers::{self, NewWorker};
 use crate::clock;
 use crate::roster::Roster;
 use crate::routing::eligible::eligible_fallbacks;
-use crate::routing::policy::Policy;
+use crate::routing::policy::{default_max_workers, Policy};
 use crate::routing::quota::{model_family, pool_for, QuotaView, State};
 use crate::runtime::machine::{Known, MachineSnapshot};
 
@@ -195,12 +195,15 @@ struct Engine<'a> {
 impl Engine<'_> {
     fn spawned_one(&mut self) -> Result<bool> {
         let run = runs::get(self.store.conn(), self.run_id)?;
-        let live = live_workers(self.store.conn(), self.run_id)?;
+        let running = RunningWorkers {
+            live_in_run: live_workers(self.store.conn(), self.run_id)?,
+            new_on_machine: new_workers(self.store.conn(), self.capacity.quota.now)?,
+        };
         for (task, persona) in tasks_without_worker(self.store.conn(), self.run_id)? {
             if !self.settled.insert(task.task_id.clone()) {
                 continue;
             }
-            let hold = match self.hold_before_spawn(&run, live, &task, &persona)? {
+            let hold = match self.hold_before_spawn(&run, running, &task, &persona)? {
                 Some(hold) => hold,
                 None => match self.spawn(&run, &task, &persona)? {
                     Some(hold) => hold,
@@ -215,7 +218,7 @@ impl Engine<'_> {
     fn hold_before_spawn(
         &self,
         run: &Run,
-        live: usize,
+        running: RunningWorkers,
         task: &Task,
         persona: &str,
     ) -> Result<Option<Hold>> {
@@ -223,7 +226,7 @@ impl Engine<'_> {
         Ok(foreign_ledger_hold(self.capacity.foreign_ledger)
             .or_else(|| pause_hold(run))
             .or_else(|| failed.stop_hold())
-            .or_else(|| capacity_hold(live, persona, self.capacity))
+            .or_else(|| capacity_hold(running, persona, self.capacity))
             .or_else(|| self.stopped_personas.get(persona).cloned())
             .or_else(|| failed.retry_hold(self.capacity.quota.now)))
     }
@@ -355,6 +358,30 @@ fn live_workers(conn: &Connection, run_id: &str) -> Result<usize> {
         .filter(|w| w.kind == WorkerKind::Worker.as_str())
         .filter(|w| w.status().is_ok_and(WorkerStatus::is_live))
         .count())
+}
+
+const LOAD_PER_NEW_WORKER: f64 = 4.0;
+
+const LOAD_SHOWS_A_WORKER_AFTER_S: i64 = 120;
+
+#[derive(Debug, Clone, Copy)]
+struct RunningWorkers {
+    live_in_run: usize,
+    new_on_machine: u32,
+}
+
+fn new_workers(conn: &Connection, load_read_at: DateTime<Utc>) -> Result<u32> {
+    let shown_by_the_load = load_read_at - TimeDelta::seconds(LOAD_SHOWS_A_WORKER_AFTER_S);
+    Ok(conn.query_row(
+        &format!(
+            "SELECT count(*) FROM workers
+             WHERE kind = {worker} AND status IN ({live}) AND spawned_at > ?1",
+            worker = word(WorkerKind::Worker),
+            live = list(WORKERS_LIVE)
+        ),
+        [clock::stamp(shown_by_the_load)],
+        |r| r.get(0),
+    )?)
 }
 
 #[derive(Debug, Clone)]
@@ -587,9 +614,9 @@ fn mark_workspace_gone(tx: &Transaction, worker_id: &str) -> Result<()> {
     Ok(())
 }
 
-fn capacity_hold(live: usize, persona: &str, capacity: &Capacity<'_>) -> Option<Hold> {
-    worker_hold(live, capacity.policy)
-        .or_else(|| load_hold(capacity.machine, capacity.policy))
+fn capacity_hold(running: RunningWorkers, persona: &str, capacity: &Capacity<'_>) -> Option<Hold> {
+    worker_hold(running.live_in_run, capacity.machine, capacity.policy)
+        .or_else(|| load_hold(running.new_on_machine, capacity.machine, capacity.policy))
         .or_else(|| pace_hold(persona, capacity))
 }
 
@@ -612,24 +639,40 @@ fn pause_hold(run: &Run) -> Option<Hold> {
     })
 }
 
-fn worker_hold(live: usize, policy: &Policy) -> Option<Hold> {
-    let cap = policy.auto_spawn_max_workers.filter(|cap| live >= *cap)?;
-    Some(Hold {
+fn worker_hold(live: usize, machine: &MachineSnapshot, policy: &Policy) -> Option<Hold> {
+    let (cap, subject) = match (policy.auto_spawn_max_workers, machine.cpus) {
+        (Some(cap), _) => (cap, format!("cap {cap}: ")),
+        (None, Known::Known(cpus)) => {
+            let cap = default_max_workers(cpus);
+            let origin = format!(
+                "default for {cpus} CPUs, auto_spawn_max_workers in policy.json changes it"
+            );
+            (cap, format!("cap {cap} ({origin}): "))
+        }
+        (None, Known::Unknown) => return None,
+    };
+    (live >= cap).then(|| Hold {
         reason: SpawnRefusalReason::WorkerLimit,
-        subject: format!("cap {cap}: "),
+        subject,
         measured: format!("{live} live"),
     })
 }
 
-fn load_hold(machine: &MachineSnapshot, policy: &Policy) -> Option<Hold> {
+fn load_hold(new_workers: u32, machine: &MachineSnapshot, policy: &Policy) -> Option<Hold> {
     let (Known::Known(cpus), Some(load)) = (machine.cpus, machine.load_average_1m) else {
         return None;
     };
     let limit = f64::from(cpus) * policy.auto_spawn_max_load_factor;
-    (machine.os != "windows" && cpus > 0 && load >= limit).then(|| Hold {
+    let coming = f64::from(new_workers) * LOAD_PER_NEW_WORKER;
+    let measured = match new_workers {
+        0 => format!("load {load:.2}"),
+        1 => format!("load {load:.2} + {coming:.2} for 1 new worker"),
+        n => format!("load {load:.2} + {coming:.2} for {n} new workers"),
+    };
+    (machine.os != "windows" && cpus > 0 && load + coming >= limit).then(|| Hold {
         reason: SpawnRefusalReason::LoadLimit,
         subject: format!("{cpus} CPUs at limit {limit:.2}: "),
-        measured: format!("load {load:.2}"),
+        measured,
     })
 }
 
@@ -827,7 +870,9 @@ mod tests {
                 target_task_id: Some(request.task_id.into()),
                 ..Default::default()
             };
-            store.immediate(|tx| workers::insert(tx, &new)).unwrap()
+            let worker = store.immediate(|tx| workers::insert(tx, &new)).unwrap();
+            date_spawn(store.conn(), &worker, self.now);
+            worker
         }
 
         fn insert_failed_worker(&self, request: &SpawnRequest<'_>, end_reason: &str) {
@@ -1074,15 +1119,51 @@ mod tests {
         }
 
         fn add_live_worker(&mut self) {
+            let run_id = self.run_id.clone();
+            self.add_live_worker_of(&run_id, 3600);
+        }
+
+        fn add_live_worker_of(&mut self, run_id: &str, age_s: i64) {
             let new = NewWorker {
-                run_id: self.run_id.clone(),
+                run_id: run_id.into(),
                 persona: "other".into(),
                 ..Default::default()
             };
-            self.store
+            let worker = self
+                .store
                 .immediate(|tx| workers::insert(tx, &new))
                 .unwrap();
+            let spawned_at = self.now - TimeDelta::seconds(age_s);
+            date_spawn(self.store.conn(), &worker, spawned_at);
         }
+
+        fn add_tasks(&mut self, count: usize) {
+            for n in 0..count {
+                self.add_task(&format!("t{n}"));
+            }
+        }
+
+        fn spawns_while_the_load_lags(&mut self, minutes: i64, load_per_worker: f64) -> usize {
+            const PASS_EVERY_S: i64 = 30;
+            let mut spawned = 0;
+            for _ in 0..minutes * 60 / PASS_EVERY_S {
+                spawned += self.pass(Reply::Start).spawned.len();
+                self.wait(PASS_EVERY_S);
+                let shown = 1.0 - (-(PASS_EVERY_S as f64) / 60.0).exp();
+                let true_load = 1.0 + spawned as f64 * load_per_worker;
+                let load = self.machine.load_average_1m.unwrap();
+                self.machine.load_average_1m = Some(load + (true_load - load) * shown);
+            }
+            spawned
+        }
+    }
+
+    fn date_spawn(conn: &Connection, worker: &str, at: DateTime<Utc>) {
+        conn.execute(
+            "UPDATE workers SET spawned_at = ?2 WHERE worker_id = ?1",
+            params![worker, clock::stamp(at)],
+        )
+        .unwrap();
     }
 
     fn teammate(name: &str, agent: HarnessKind, model: &str, fallbacks: &[&str]) -> Teammate {
@@ -1258,6 +1339,77 @@ mod tests {
         assert_eq!(pass.refusals.len(), 1);
         assert_eq!(pass.refusals[0].task, "T-3");
         assert_eq!(pass.refusals[0].reason, SpawnRefusalReason::WorkerLimit);
+    }
+
+    #[test]
+    fn fifty_startable_tasks_never_load_the_machine_far_above_its_limit() {
+        let mut fleet = Fleet::new();
+        fleet.machine = machine(32, 1.0);
+        fleet.policy.auto_spawn_max_workers = Some(50);
+        fleet.add_tasks(50);
+        let spawned = fleet.spawns_while_the_load_lags(20, 4.0);
+        let load = 1.0 + spawned as f64 * 4.0;
+        assert!(spawned >= 8, "{spawned} workers use the idle machine");
+        assert!(load <= 40.0, "{spawned} workers carry load {load}");
+    }
+
+    #[test]
+    fn a_small_run_on_an_idle_machine_starts_in_1_pass() {
+        let mut fleet = Fleet::new();
+        fleet.machine = machine(32, 0.5);
+        fleet.add_tasks(8);
+        assert_eq!(fleet.pass(Reply::Start).spawned.len(), 8);
+    }
+
+    #[test]
+    fn a_new_worker_of_another_run_counts_until_the_load_shows_it() {
+        for (age_s, spawns) in [(0, 0), (119, 0), (120, 1)] {
+            let mut fleet = Fleet::new();
+            fleet.machine = machine(8, 4.0);
+            fleet.add_task("a");
+            let root = fleet.dir.path().to_path_buf();
+            let new = NewRun {
+                slug: "r2".into(),
+                ..Default::default()
+            };
+            let other = fleet
+                .store
+                .immediate(|tx| runs::create(tx, &root, &new))
+                .unwrap();
+            fleet.add_live_worker_of(&other.run_id, age_s);
+            let pass = fleet.pass(Reply::Start);
+            assert_eq!(pass.spawned.len(), spawns, "{age_s} s");
+            let causes: Vec<&str> = pass.refusals.iter().map(|r| r.cause_ref.as_str()).collect();
+            let held = ["8 CPUs at limit 8.00: load 4.00 + 4.00 for 1 new worker"];
+            assert_eq!(causes, held[spawns..], "{age_s} s");
+        }
+    }
+
+    #[test]
+    fn a_launch_that_failed_adds_no_load() {
+        let mut fleet = Fleet::new();
+        fleet.machine = machine(8, 4.0);
+        fleet.add_task("a");
+        fleet.pass(Reply::Fail("no pane"));
+        fleet.add_task("b");
+        assert_eq!(fleet.pass(Reply::Start).spawned.len(), 1);
+    }
+
+    #[test]
+    fn without_an_operator_value_the_cap_is_half_the_cpus() {
+        let mut fleet = Fleet::new();
+        fleet.add_task("a");
+        for _ in 0..4 {
+            fleet.add_live_worker();
+        }
+        let refusal = fleet.refused_before_spawning();
+        assert_eq!(refusal.reason, SpawnRefusalReason::WorkerLimit);
+        assert_eq!(
+            refusal.cause_ref,
+            "cap 4 (default for 8 CPUs, auto_spawn_max_workers in policy.json changes it): 4 live"
+        );
+        fleet.policy.auto_spawn_max_workers = Some(5);
+        assert_eq!(fleet.pass(Reply::Start).spawned.len(), 1);
     }
 
     #[test]
