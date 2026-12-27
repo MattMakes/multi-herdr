@@ -5,6 +5,7 @@
 Exits 0 when the done file appeared in time, and 1 when it did not.
 """
 
+import contextlib
 import fcntl
 import os
 import pty
@@ -17,6 +18,8 @@ import termios
 import time
 
 HOOK_GRACE_SECS = 3
+STOP_GRACE_SECS = 1
+WINDOW = struct.pack("HHHH", 50, 160, 0, 0)
 ANSWERS = {
     b"\x1b[6n": b"\x1b[1;1R",
     b"\x1b[c": b"\x1b[?1;2c",
@@ -24,34 +27,45 @@ ANSWERS = {
 }
 
 
+def answers_to(chunk):
+    return b"".join(answer for query, answer in ANSWERS.items() if query in chunk)
+
+
+def read_chunk(fd):
+    ready, _, _ = select.select([fd], [], [], 0.2)
+    chunk = None
+    with contextlib.suppress(OSError):
+        chunk = os.read(fd, 65536) if ready else b""
+    answers = answers_to(chunk or b"")
+    if answers:
+        os.write(fd, answers)
+    return chunk
+
+
+def end_time(done_file, deadline):
+    done = os.path.exists(done_file)
+    done_at = os.path.getmtime(done_file) if done else deadline
+    return min(deadline, done_at + HOOK_GRACE_SECS)
+
+
 def read_screen(fd, done_file, deadline):
     screen = b""
-    end = deadline
-    while time.time() < end:
-        if end == deadline and os.path.exists(done_file):
-            end = min(deadline, time.time() + HOOK_GRACE_SECS)
-        if not select.select([fd], [], [], 0.2)[0]:
-            continue
-        try:
-            chunk = os.read(fd, 65536)
-        except OSError:
-            break
-        if not chunk:
-            break
+    chunk = b""
+    while chunk is not None and time.time() < end_time(done_file, deadline):
         screen += chunk
-        for query, answer in ANSWERS.items():
-            if query in chunk:
-                os.write(fd, answer)
+        chunk = read_chunk(fd)
+    screen += chunk or b""
     return screen
 
 
-def stop(pid):
-    for sign in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(pid, sign)
-        except OSError:
-            return
-        time.sleep(1)
+def stop(pid, fd):
+    with contextlib.suppress(OSError):
+        os.killpg(pid, signal.SIGTERM)
+    time.sleep(STOP_GRACE_SECS)
+    with contextlib.suppress(OSError):
+        os.killpg(pid, signal.SIGKILL)
+    os.close(fd)
+    os.waitpid(pid, 0)
 
 
 def plain(screen):
@@ -61,16 +75,19 @@ def plain(screen):
     return text.decode("utf8", "replace").replace("\r", "\n")
 
 
-def main():
-    seconds, done_file, screen_file, *command = sys.argv[1:]
+def start(command):
     pid, fd = pty.fork()
     if pid == 0:
         os.execvp(command[0], command)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 160, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, WINDOW)
+    return pid, fd
+
+
+def main():
+    seconds, done_file, screen_file, *command = sys.argv[1:]
+    pid, fd = start(command)
     screen = read_screen(fd, done_file, time.time() + float(seconds))
-    stop(pid)
-    os.close(fd)
-    os.waitpid(pid, 0)
+    stop(pid, fd)
     with open(screen_file, "w") as out:
         out.write(plain(screen))
     sys.exit(0 if os.path.exists(done_file) else 1)

@@ -12,38 +12,38 @@ import pathlib
 import sys
 
 PORT_FILE, DONE_FILE = (pathlib.Path(p) for p in sys.argv[1:3])
-COMMAND = sys.argv[3]
+ARGUMENTS = {
+    "CommandLine": sys.argv[3],
+    "WaitMsBeforeAsync": 3000,
+    "toolSummary": "live check",
+}
+TOOL_CALL = {"functionCall": {"name": "run_command", "args": ARGUMENTS}}
+TEXT = {"text": "done"}
+USAGE = {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2}
 
 
-def reply(request):
-    names = [
-        declared["name"]
-        for tool in request.get("tools", [])
-        for declared in tool.get("functionDeclarations", [])
-    ]
-    answered = "functionResponse" in json.dumps(request.get("contents", []))
-    part = {"text": "done"}
-    if "run_command" in names and not answered:
-        arguments = {
-            "CommandLine": COMMAND,
-            "WaitMsBeforeAsync": 3000,
-            "toolSummary": "live check",
-        }
-        part = {"functionCall": {"name": "run_command", "args": arguments}}
-    return answered, {
-        "candidates": [
-            {
-                "content": {"role": "model", "parts": [part]},
-                "finishReason": "STOP",
-                "index": 0,
-            }
-        ],
-        "usageMetadata": {
-            "promptTokenCount": 1,
-            "candidatesTokenCount": 1,
-            "totalTokenCount": 2,
-        },
-    }
+def has_call_result(request):
+    return "functionResponse" in json.dumps(request.get("contents", []))
+
+
+def offers_run_command(request):
+    return '"name": "run_command"' in json.dumps(request.get("tools", []))
+
+
+def choose_part(request):
+    wanted = offers_run_command(request) and not has_call_result(request)
+    return TOOL_CALL if wanted else TEXT
+
+
+def reply(part):
+    content = {"role": "model", "parts": [part]}
+    candidate = {"content": content, "finishReason": "STOP", "index": 0}
+    return json.dumps({"candidates": [candidate], "usageMetadata": USAGE})
+
+
+def framed(path, body):
+    stream = "text/event-stream", f"data: {body}\n\n"
+    return stream if "stream" in path else ("application/json", body)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -55,19 +55,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         size = int(self.headers.get("content-length", 0))
-        last, answer = reply(json.loads(self.rfile.read(size) or b"{}"))
-        body = json.dumps(answer).encode()
-        kind = "application/json"
-        if "stream" in self.path:
-            body = b"data: " + body + b"\n\n"
-            kind = "text/event-stream"
+        request = json.loads(self.rfile.read(size) or b"{}")
+        body = reply(choose_part(request))
+        self.send_body(*framed(self.path, body))
+        if has_call_result(request):
+            DONE_FILE.touch()
+
+    def send_body(self, kind, text):
+        body = text.encode()
         self.send_response(200)
         self.send_header("content-type", kind)
         self.send_header("content-length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-        if last:
-            DONE_FILE.touch()
 
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
