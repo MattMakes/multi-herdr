@@ -452,7 +452,17 @@ Both writers talk only in file paths: read the file, not the message.
   1 ticket per phase. Queue them with add-map.
 - A phase with a Gate waits at an operator gate. horch ledger status prints
   its question. Release it only after the operator approves:
-  horch ledger requeue T-<n> "<approval>".
+  horch ledger requeue T-<n> "<approval>". For a ticket with Fan-out, run
+  horch ledger add-map <map> --into T-<n> instead.
+- A Gate with a default answer and a time: do not use your question tool. It
+  blocks your turn, and the default can apply while it waits.
+  1. Run horch ledger gate ask T-<n>. It restarts the time 1 time.
+  2. Print the question, the default and the time. End your turn.
+  3. When the operator answers in chat, run
+     horch ledger gate answer T-<n> yes|no.
+  With no answer in time, horch applies the default: yes queues the task, no
+  cancels it. A later answer still replaces the default. A late no cannot
+  cancel work that is landing or done.
 - horch ledger hold T-<n> "<reason>" parks a queued or running task and
   stops its worker. Release it with horch ledger requeue T-<n> "<reason>".
 - horch ledger auto-spawn pause --reason "<why>" stops automatic spawning for

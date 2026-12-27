@@ -122,3 +122,7 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
     the role file.
   - A blocked read must not stall an intake pane: the pane blocks a read that
     it cannot check, and then waits for a person who is not there.
+- Gate with a default answer (orchestrator briefing): the question tool blocks
+  the turn, so the orchestrator reads no mail, and the tool still waits after
+  the default applied
+  ([ADR 0260](0260-operator-gate-with-default-answer-and-timeout.md)).
