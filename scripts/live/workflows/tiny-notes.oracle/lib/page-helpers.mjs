@@ -1,6 +1,7 @@
 const HELPERS = [
   noteField, isAfter, buttonOfForm, sendForm, nameOf, holdsNote, saysDelete, buttonOfNote, clickDelete, saysUndo,
-  clickUndo, refusesEmptyField, isShown, shownText, visibleText, ruleCount, widthOfContent, centerOf, centersOfButtons,
+  clickUndo, refusesEmptyField, isShown, shownText, visibleText, rulesOf, ruleCount, widthOfContent, centerOf,
+  centersOfButtons,
 ];
 
 export function helperScript(confirmed) {
@@ -96,10 +97,12 @@ function visibleText() {
   return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
+function rulesOf(sheet) {
+  return [...sheet.cssRules];
+}
+
 function ruleCount() {
-  let count = 0;
-  for (const sheet of document.styleSheets) count += sheet.cssRules.length;
-  return count;
+  return [...document.styleSheets].flatMap(rulesOf).length;
 }
 
 function widthOfContent() {
