@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -7,36 +8,52 @@ use sha2::{Digest as _, Sha256};
 use super::capabilities::Capabilities;
 use super::launch::model_for;
 use super::{CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared, Session};
+use crate::hooks::adapter::native_commands;
 use crate::roster::Teammate;
 use crate::runtime::RuntimeContext;
 use crate::skills::Bundle;
 
-pub(crate) const COMPACT_EXTENSION: &str = include_str!("../../assets/pi/horch-compact.ts");
+const COMPACT_EXTENSION: Extension = Extension {
+    name: "horch-compact",
+    text: include_str!("../../assets/pi/horch-compact.ts"),
+};
+const HOOKS_EXTENSION: Extension = Extension {
+    name: "horch-hooks",
+    text: include_str!("../../assets/pi/horch-hooks.ts"),
+};
+const HOOKS_ENV: &str = "HORCH_PI_HOOKS";
 
-pub(crate) fn compact_extension_path(state_root: &Path) -> PathBuf {
-    let digest = Sha256::digest(COMPACT_EXTENSION.as_bytes());
-    let hex: String = digest[..6].iter().map(|b| format!("{b:02x}")).collect();
-    state_root
-        .join("pi")
-        .join("extensions")
-        .join(format!("horch-compact-{hex}.ts"))
+struct Extension {
+    name: &'static str,
+    text: &'static str,
 }
 
-pub(crate) fn install_compact_extension(state_root: &Path) -> Result<PathBuf> {
-    let path = compact_extension_path(state_root);
-    let dir = path.parent().expect("the path has a parent");
-    crate::fsx::ensure_private_dir(&state_root.join("pi"))?;
-    crate::fsx::ensure_private_dir(dir)?;
-    if !is_intact(&path) {
-        crate::fsx::write_atomic(&path, COMPACT_EXTENSION.as_bytes(), 0o600)
-            .with_context(|| format!("write {}", path.display()))?;
+impl Extension {
+    fn install(&self, state_root: &Path) -> Result<PathBuf> {
+        let path = self.path(state_root);
+        let dir = path.parent().expect("the path has a parent");
+        crate::fsx::ensure_private_dir(&state_root.join("pi"))?;
+        crate::fsx::ensure_private_dir(dir)?;
+        if !self.is_intact(&path) {
+            crate::fsx::write_atomic(&path, self.text.as_bytes(), 0o600)
+                .with_context(|| format!("write {}", path.display()))?;
+        }
+        Ok(path)
     }
-    Ok(path)
-}
 
-fn is_intact(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && private_mode(&m))
-        && std::fs::read(path).is_ok_and(|bytes| bytes == COMPACT_EXTENSION.as_bytes())
+    fn path(&self, state_root: &Path) -> PathBuf {
+        let digest = Sha256::digest(self.text.as_bytes());
+        let hex: String = digest[..6].iter().map(|b| format!("{b:02x}")).collect();
+        state_root
+            .join("pi")
+            .join("extensions")
+            .join(format!("{}-{hex}.ts", self.name))
+    }
+
+    fn is_intact(&self, path: &Path) -> bool {
+        std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && private_mode(&m))
+            && std::fs::read(path).is_ok_and(|bytes| bytes == self.text.as_bytes())
+    }
 }
 
 #[cfg(unix)]
@@ -59,15 +76,20 @@ impl Harness for Pi {
 
     fn prepare(&self, ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<Prepared> {
         let mut prepared = Prepared::default();
-        match install_compact_extension(&ctx.paths.state_root) {
-            Ok(path) => prepared.extra_args.extend([
-                "--extension".to_owned(),
-                path.to_string_lossy().into_owned(),
-            ]),
+        match COMPACT_EXTENSION.install(&ctx.paths.state_root) {
+            Ok(path) => load_extension(&mut prepared, &path),
             Err(e) => eprintln!(
                 "horch[{}]: pi compaction extension not installed, pi summarizes with its model: {e:#}",
                 req.role
             ),
+        }
+        if let Some(spec) = req.hook_spec.filter(|_| cfg!(unix)) {
+            install_hooks(&mut prepared, ctx, spec).unwrap_or_else(|e| {
+                eprintln!(
+                    "horch[{}]: NOTE: the native hooks of horch are off in this pane: {e:#}",
+                    req.role
+                )
+            });
         }
         Ok(prepared)
     }
@@ -90,6 +112,27 @@ impl Harness for Pi {
             spec.model_override,
         )
     }
+}
+
+fn install_hooks(prepared: &mut Prepared, ctx: &RuntimeContext, spec: &Path) -> Result<()> {
+    let commands: BTreeMap<&str, String> = native_commands(&ctx.bins.horch_exe, spec)?
+        .into_iter()
+        .map(|(event, command)| (event.as_str(), command))
+        .collect();
+    if commands.is_empty() {
+        return Ok(());
+    }
+    let commands = serde_json::to_string(&commands)?;
+    load_extension(prepared, &HOOKS_EXTENSION.install(&ctx.paths.state_root)?);
+    prepared.env.push((HOOKS_ENV.to_owned(), commands.into()));
+    Ok(())
+}
+
+fn load_extension(prepared: &mut Prepared, path: &Path) {
+    prepared.extra_args.extend([
+        "--extension".to_owned(),
+        path.to_string_lossy().into_owned(),
+    ]);
 }
 
 pub(super) fn with_skill_flag(teammate: &Teammate, skills: &Bundle) -> Teammate {
@@ -168,10 +211,16 @@ fn push_session_args(cmd: &mut Command, session: Session<'_>, caps: &Capabilitie
 mod tests {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
+    use serde_json::{json, Value};
+
     use super::*;
     use crate::runtime::MapEnv;
 
     fn prepare_in(tmp: &Path) -> (RuntimeContext, Prepared) {
+        prepare_with_hooks(tmp, None)
+    }
+
+    fn prepare_with_hooks(tmp: &Path, hook_spec: Option<&Path>) -> (RuntimeContext, Prepared) {
         let home = tmp.join("home");
         std::fs::create_dir_all(&home).unwrap();
         let env = MapEnv::new(tmp)
@@ -191,7 +240,7 @@ mod tests {
                     model: "ollama/qwen3.8",
                     workdir: tmp,
                     shell_env: &[],
-                    hook_spec: None,
+                    hook_spec,
                 },
             )
             .unwrap();
@@ -206,7 +255,7 @@ mod tests {
     fn x3_each_launch_loads_the_compaction_extension_from_the_state_root() {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, prepared) = prepare_in(tmp.path());
-        let path = compact_extension_path(&ctx.paths.state_root);
+        let path = COMPACT_EXTENSION.path(&ctx.paths.state_root);
         assert!(path.starts_with(tmp.path().join("state/pi/extensions")));
         assert_eq!(
             prepared.extra_args,
@@ -215,7 +264,10 @@ mod tests {
                 path.to_string_lossy().into_owned()
             ]
         );
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), COMPACT_EXTENSION);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            COMPACT_EXTENSION.text
+        );
         assert_eq!(mode(&path), 0o600);
         assert_eq!(mode(path.parent().unwrap()), 0o700);
         assert_eq!(mode(&tmp.path().join("state/pi")), 0o700);
@@ -452,32 +504,32 @@ mod tests {
     fn is_intact_rejects_missing_dir_link_and_wrong_mode() {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("ext.ts");
-        assert!(!is_intact(&file), "missing file");
+        assert!(!COMPACT_EXTENSION.is_intact(&file), "missing file");
         std::fs::create_dir(&file).unwrap();
-        assert!(!is_intact(&file), "directory");
+        assert!(!COMPACT_EXTENSION.is_intact(&file), "directory");
         std::fs::remove_dir(&file).unwrap();
 
-        std::fs::write(&file, COMPACT_EXTENSION).unwrap();
+        std::fs::write(&file, COMPACT_EXTENSION.text).unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(!is_intact(&file), "wrong mode");
+        assert!(!COMPACT_EXTENSION.is_intact(&file), "wrong mode");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(is_intact(&file));
+        assert!(COMPACT_EXTENSION.is_intact(&file));
 
         std::fs::write(&file, "other").unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(!is_intact(&file), "other bytes");
+        assert!(!COMPACT_EXTENSION.is_intact(&file), "other bytes");
 
         let link = tmp.path().join("link.ts");
-        std::fs::write(&file, COMPACT_EXTENSION).unwrap();
+        std::fs::write(&file, COMPACT_EXTENSION.text).unwrap();
         std::os::unix::fs::symlink(&file, &link).unwrap();
-        assert!(!is_intact(&link), "symlink");
+        assert!(!COMPACT_EXTENSION.is_intact(&link), "symlink");
     }
 
     #[test]
     fn x3_an_intact_file_is_left_as_it_is() {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, _) = prepare_in(tmp.path());
-        let path = compact_extension_path(&ctx.paths.state_root);
+        let path = COMPACT_EXTENSION.path(&ctx.paths.state_root);
         let before = std::fs::metadata(&path).unwrap().ino();
         prepare_in(tmp.path());
         assert_eq!(std::fs::metadata(&path).unwrap().ino(), before);
@@ -487,11 +539,14 @@ mod tests {
     fn x3_a_changed_extension_file_is_written_again() {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, _) = prepare_in(tmp.path());
-        let path = compact_extension_path(&ctx.paths.state_root);
+        let path = COMPACT_EXTENSION.path(&ctx.paths.state_root);
 
         std::fs::write(&path, "export default (pi) => { /* changed */ };").unwrap();
         prepare_in(tmp.path());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), COMPACT_EXTENSION);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            COMPACT_EXTENSION.text
+        );
         assert_eq!(mode(&path), 0o600);
 
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
@@ -499,7 +554,7 @@ mod tests {
         assert_eq!(mode(&path), 0o600);
 
         let elsewhere = tmp.path().join("elsewhere.ts");
-        std::fs::write(&elsewhere, COMPACT_EXTENSION).unwrap();
+        std::fs::write(&elsewhere, COMPACT_EXTENSION.text).unwrap();
         std::fs::remove_file(&path).unwrap();
         std::os::unix::fs::symlink(&elsewhere, &path).unwrap();
         prepare_in(tmp.path());
@@ -507,10 +562,13 @@ mod tests {
             .unwrap()
             .file_type()
             .is_symlink());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), COMPACT_EXTENSION);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            COMPACT_EXTENSION.text
+        );
         assert_eq!(
             std::fs::read_to_string(&elsewhere).unwrap(),
-            COMPACT_EXTENSION
+            COMPACT_EXTENSION.text
         );
     }
 
@@ -553,5 +611,142 @@ mod tests {
     fn project_hooks_of_a_pi_extension_stay_off_without_inherit_plugins() {
         let off = full_args(&pi_with(|t| t.inherit_plugins = false), Session::Unmanaged);
         assert!(off.iter().any(|a| a == "--no-extensions"), "{off:?}");
+    }
+
+    fn hook_spec(dir: &Path, teammate_hooks: Value) -> PathBuf {
+        let spec = json!({
+            "version": 1, "harness": "pi", "persona": "p", "role": "pi-1",
+            "record_id": "r", "worker_id": null, "ledger": "/l", "workdir": dir,
+            "run_limit": "unlimited",
+            "levels": {"base": {}, "teammate": teammate_hooks},
+        });
+        let path = dir.join("spec.json");
+        std::fs::write(&path, spec.to_string()).unwrap();
+        path
+    }
+
+    fn hook_commands(prepared: &Prepared) -> Value {
+        let [(name, commands)] = prepared.env.as_slice() else {
+            panic!("{:?}", prepared.env);
+        };
+        assert_eq!(name, "HORCH_PI_HOOKS");
+        serde_json::from_str(commands.to_str().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_pane_with_native_hooks_loads_the_hook_extension_with_1_command_per_event() {
+        let tmp = tempfile::tempdir().unwrap();
+        let guard = json!([{"id": "guard", "run": ["/bin/true"]}]);
+        let hooks = json!({"pre_tool": guard, "turn_end": [{"use": "turn-gate"}]});
+        let spec = hook_spec(tmp.path(), hooks);
+        let (ctx, prepared) = prepare_with_hooks(tmp.path(), Some(&spec));
+        let path = HOOKS_EXTENSION.path(&ctx.paths.state_root);
+        assert_eq!(
+            prepared.extra_args[2..],
+            ["--extension".to_string(), path.to_string_lossy().into()]
+        );
+        let installed = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(installed, HOOKS_EXTENSION.text);
+        assert_eq!(mode(&path), 0o600);
+        let commands = hook_commands(&prepared);
+        let events: Vec<&String> = commands.as_object().unwrap().keys().collect();
+        assert_eq!(events, ["pre_tool", "turn_end"]);
+        for event in events {
+            let command = commands[event].as_str().unwrap();
+            let run = format!("hook run --spec '{}' --event {event} ", spec.display());
+            assert!(command.contains(&run), "{command}");
+        }
+    }
+
+    #[test]
+    fn a_pane_without_a_usable_native_hook_starts_without_the_hook_extension() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ledger_only = json!({"pre_finish": [{"use": "rust-format"}]});
+        let ledger_only = hook_spec(tmp.path(), ledger_only);
+        for spec in [ledger_only.as_path(), Path::new("/no/such/spec.json")] {
+            let (_, prepared) = prepare_with_hooks(tmp.path(), Some(spec));
+            assert_eq!(prepared.extra_args.len(), 2, "{:?}", prepared.extra_args);
+            assert!(prepared.env.is_empty(), "{:?}", prepared.env);
+        }
+    }
+
+    const HOOK_DRIVER: &str = r#"
+const handlers = {}, told = [];
+const pi = { on: (name, fn) => { handlers[name] = fn; }, sendMessage: (m) => told.push(m.content) };
+(await import(process.argv[2])).default(pi);
+const out = [];
+for (const [name, event] of JSON.parse(process.argv[3])) {
+  out.push((await handlers[name](event, { cwd: "/work" })) ?? null);
+}
+console.log(JSON.stringify({ out, told }));
+"#;
+
+    fn drive_extension(commands: Value, events: Value) -> Option<Value> {
+        let tmp = tempfile::tempdir().unwrap();
+        let extension = tmp.path().join("horch-hooks.mts");
+        std::fs::write(&extension, HOOKS_EXTENSION.text).unwrap();
+        let driver = tmp.path().join("driver.mjs");
+        std::fs::write(&driver, HOOK_DRIVER).unwrap();
+        let ran = Command::new("node")
+            .arg("--no-warnings")
+            .args([&driver, &extension])
+            .arg(events.to_string())
+            .env(HOOKS_ENV, commands.to_string())
+            .output();
+        let Ok(ran) = ran else {
+            eprintln!("SKIP: node is not on PATH");
+            return None;
+        };
+        let errors = String::from_utf8_lossy(&ran.stderr);
+        assert!(ran.status.success(), "{errors}");
+        Some(serde_json::from_slice(&ran.stdout).unwrap())
+    }
+
+    #[test]
+    fn the_extension_refuses_1_stop_for_each_prompt() {
+        let refuse = r#"grep -q 'Active":false' && echo '{"continue":true,"entries":["no"]}'"#;
+        let stop = json!(["agent_before_settle", {"entries": ["old"]}]);
+        let events = json!([stop, stop, ["input", {}], stop]);
+        let Some(ran) = drive_extension(json!({"turn_end": refuse}), events) else {
+            return;
+        };
+        let refused = json!({"continue": true, "entries": ["old", "no"]});
+        assert_eq!(ran["out"], json!([refused, null, null, refused]));
+    }
+
+    #[test]
+    fn the_extension_sends_no_file_content_and_an_absolute_path() {
+        let echo = r#"printf '{"block":true,"reason":%s}' "$(sed 's/"/\\"/g; s/.*/"&"/')""#;
+        let input = json!({"path": "src/a.rs", "content": "SECRET"});
+        let events = json!([["tool_call", {"toolName": "write", "input": input}]]);
+        let Some(ran) = drive_extension(json!({"pre_tool": echo}), events) else {
+            return;
+        };
+        let sent = r#"{"toolName":"write","input":{"path":"/work/src/a.rs"}}"#;
+        assert_eq!(ran["out"], json!([{"block": true, "reason": sent}]));
+    }
+
+    #[test]
+    fn a_runner_that_fails_or_answers_no_json_lets_the_tool_run() {
+        let events = json!([["tool_call", {"toolName": "bash", "input": {"command": "ls"}}]]);
+        for broken in ["exit 3", "echo no json", "kill -9 $$"] {
+            let Some(ran) = drive_extension(json!({"pre_tool": broken}), events.clone()) else {
+                return;
+            };
+            assert_eq!(ran, json!({"out": [null], "told": []}), "{broken}");
+        }
+    }
+
+    #[test]
+    fn a_hook_that_only_tells_sends_its_text_to_the_model() {
+        let tell = r#"echo '{"entries":[{"content":"a note"}]}'"#;
+        let event = json!({"toolName": "bash", "input": {"command": "ls"}});
+        let events = json!([["tool_call", event], ["tool_result", event]]);
+        let commands = json!({"pre_tool": tell, "post_tool": tell});
+        let Some(ran) = drive_extension(commands, events) else {
+            return;
+        };
+        let expected = json!({"out": [null, null], "told": ["a note", "a note"]});
+        assert_eq!(ran, expected);
     }
 }

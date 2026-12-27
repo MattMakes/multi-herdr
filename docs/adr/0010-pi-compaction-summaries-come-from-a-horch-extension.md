@@ -20,11 +20,11 @@ the handoff path) word for word.
 - pi loads an explicit `--extension` path also under `--no-extensions`
   (`crates/horch-core/src/harness/pi.rs`). When the file cannot be
   written, the pane starts without it and pi writes its own summary.
-- `compact_extension_path` keeps the extension under the state root, named
+- `Extension::path` keeps the extension under the state root, named
   by the first 12 hex digits of its SHA-256. A new horch version writes a
   new file, so a live pane's file never changes under it.
 - A Codex pane can write the state root (W21). So
-  `install_compact_extension` makes the file hold exactly the embedded
+  `Extension::install` makes the file hold exactly the embedded
   bytes, mode 0600, in dirs of mode 0700. An existing file is compared byte
   for byte, and anything else (other bytes, a link, another mode) is
   replaced with a temp name, then a rename.

@@ -35,6 +35,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - `agy` does not start when horch cannot prove that a hook is off: `agy` has no login, the listing fails or times out, a hook file sets `enabled`, has the Agent Plugins format or is not JSON, or a project hook has the name of an operator hook
 - `Harness::launch_refusal` gives the reason of such a refusal before the pane exists, so that `horch spawn` starts the fallback. The default is `None`
 - An adapter installs the horch hooks of a pane from `LaunchEnv::hook_spec`: `hooks::adapter::native_commands` gives each native event of the spec and its command, and the adapter puts them in the config of its CLI. In a Claude pane they are the last entries of the lists in the settings overlay. A `settings` file of a teammate gets them only when the pane also has a skills bundle, and the pane prints 1 line when they are off
+- A pi pane gets the hooks through a 2nd extension, `assets/pi/horch-hooks.ts`, only when its spec has a native event. `prepare` puts the command of each event in `HORCH_PI_HOOKS` as JSON. The extension must catch each error, because an error in `tool_call` blocks the tool in pi, and it stops the runner after 15 s, because pi has no limit. It sends the runner only the tool name, the command and the path, and never file content
 - The claude command line is built in a fixed flag order, and a Claude pane gets 1 settings overlay ([ADR 0015](../../../../docs/adr/0015-claude-command-line-is-built-in-a-fixed-flag-order.md), [ADR 0016](../../../../docs/adr/0016-claude-panes-get-one-settings-overlay-that-sheds-ambient-state.md))
 - A Codex launch overrides config with `-c` pairs, and a Codex pane gets a private `CODEX_HOME` ([ADR 0023](../../../../docs/adr/0023-codex-fleet-launches-override-config-with-c-pairs.md), [ADR 0024](../../../../docs/adr/0024-codex-panes-get-a-private-codex-home.md))
 - A fleet pane cannot start subagents of its own ([ADR 0055](../../../../docs/adr/0055-fleet-panes-cannot-start-subagents.md))
@@ -55,7 +56,7 @@ The "Harness" sections of `docs/adr/README.md` list the other decisions (0015 to
 - `cargo test -p horch-core --test baseline_oracles` and `cargo test -p horch-core --test all -- harness:: harness_defaults::`
 - `cargo test -p horch-core --test arch_scan`
 - Live, outside the gate: `scripts/live/harnesses.sh`. It uses the operator's logins and sends only dummy prompts
-- Live, outside the gate, after a change to the hook checks or a new `claude` or `agy` version: `scripts/live/hooks-claude.sh --strict` and `scripts/live/hooks-agy.sh --strict`. After a new `agy`, `codex` or `pi` version: `scripts/live/project-files.sh --strict`. They use a fake model on localhost
+- Live, outside the gate, after a change to the hook checks or a new `claude` or `agy` version: `scripts/live/hooks-claude.sh --strict` and `scripts/live/hooks-agy.sh --strict`. After a change to `horch-hooks.ts` or a new `pi` version: `scripts/live/hooks-pi.sh --strict`. After a new `agy`, `codex` or `pi` version: `scripts/live/project-files.sh --strict`. They use a fake model on localhost
 
 ## Child KEYS Index
 
