@@ -1,0 +1,198 @@
+use std::collections::BTreeMap;
+
+use super::{Plan, PlannedPhase};
+use crate::workflows::answers;
+use crate::workflows::catalog::spec_path;
+use crate::workflows::schema::{Edits, Gate};
+use crate::workflows::text::ticked;
+
+const TICKET_MARK: &str = "<!-- horch-ticket: 1 -->";
+
+pub fn render_map(plan: &Plan) -> String {
+    let answers = answers::line(&plan.answers).map_or(String::new(), |line| format!("{line}\n"));
+    let mut out = format!(
+        "# Map: {}\n\nSpec: `{}`\n{answers}\n| # | Title | Blocked by | Wave | Gate |\n|---|---|---|---|---|\n",
+        plan.id,
+        spec_path(&plan.id)
+    );
+    for ticket in &plan.tickets {
+        out.push_str(&format!(
+            "| {} | [{}]({}) | {} | {} | {} |\n",
+            ticket.id,
+            ticket.title,
+            ticket.ticket_name(),
+            ticket.blocked_by.join(", "),
+            ticket.wave,
+            ticket.gate.as_ref().map(gate_cell).unwrap_or_default()
+        ));
+    }
+    out.push_str(&format!(
+        "\n## Waves\n\n{}\n## Critical path\n\n{}\n{}\n## Open questions\n\nNone.\n",
+        waves(&plan.tickets),
+        critical_path(&plan.tickets).join(" -> "),
+        closing(plan)
+    ));
+    out
+}
+
+fn gate_cell(gate: &Gate) -> String {
+    match (&gate.default, gate.timeout_s) {
+        (Some(default), Some(limit)) => {
+            format!("operator (default {default} after {limit}s): {}", gate.ask)
+        }
+        _ => format!("operator: {}", gate.ask),
+    }
+}
+
+fn waves(tickets: &[PlannedPhase]) -> String {
+    let mut by_wave: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+    for ticket in tickets {
+        by_wave.entry(ticket.wave).or_default().push(&ticket.id);
+    }
+    by_wave
+        .iter()
+        .map(|(wave, ids)| format!("- Wave {wave}: {}\n", ids.join(", ")))
+        .collect()
+}
+
+fn critical_path(tickets: &[PlannedPhase]) -> Vec<String> {
+    let mut path = Vec::new();
+    let mut next = tickets.iter().max_by_key(|t| t.wave);
+    while let Some(ticket) = next {
+        path.push(ticket.id.clone());
+        next = ticket
+            .blocked_by
+            .iter()
+            .filter_map(|id| tickets.iter().find(|t| t.id == *id))
+            .find(|blocker| blocker.wave + 1 == ticket.wave);
+    }
+    path.reverse();
+    path
+}
+
+fn closing(plan: &Plan) -> String {
+    if plan.closing.is_empty() {
+        return String::new();
+    }
+    let steps: String = plan
+        .closing
+        .iter()
+        .enumerate()
+        .map(|(at, step)| format!("{}. {}: {}\n", at + 1, step.title, step.goal))
+        .collect();
+    format!("\n## Steps of the orchestrator after the last ticket\n\n{steps}")
+}
+
+pub fn render_ticket(workflow: &str, ticket: &PlannedPhase) -> String {
+    let place = match &ticket.step {
+        Some(step) => format!("final step {step}"),
+        None => format!("phase {}", ticket.id),
+    };
+    let answers = answers::line(&ticket.answers).map_or(String::new(), |l| format!("{l}\n"));
+    format!(
+        "# {}: {}\n\n{TICKET_MARK}\n{}\n\nSpec: `{}` ({place}).\n{answers}\n\
+         ## Goal\n\n{}\n\n## Steps\n\n{}\n## Done when\n\n{}\n",
+        ticket.id,
+        ticket.title,
+        fields(workflow, ticket).join("\n"),
+        spec_path(workflow),
+        ticket.goal,
+        steps(ticket),
+        ticket.done_when,
+    )
+}
+
+fn fields(workflow: &str, ticket: &PlannedPhase) -> Vec<String> {
+    let check = ticket.check.as_deref();
+    let check = check.map_or("none".to_string(), |c| format!("`{c}`"));
+    let mut fields = vec![
+        format!(
+            "**Persona:** primary `{}`, fallback `{}` · **Parallel:** {}",
+            ticket.primary,
+            ticket.fallback,
+            if ticket.parallel { "yes" } else { "no" }
+        ),
+        "**Kind:** feature".to_string(),
+        format!("**Category:** {}", ticket.category),
+        format!("**Review:** {}", ticket.review.as_str()),
+        format!("**Check:** {check}"),
+        format!("**Skills:** {}", ticked(&ticket.skills)),
+        format!("**Own:** {}", owned_paths(ticket)),
+        format!("**Phase:** `{workflow}/{}`", ticket.id),
+    ];
+    if !ticket.reviewers.is_empty() {
+        fields.push(format!("**Reviewers:** {}", ticked(&ticket.reviewers)));
+    }
+    if let Some(fan_out) = &ticket.fan_out {
+        fields.push(format!("**Fan-out:** `{}`", fan_out.map));
+        fields.push(format!("**Team:** {}", ticked(&fan_out.team)));
+    }
+    if let Some(review_loop) = &ticket.review_loop {
+        fields.push(format!(
+            "**Loop:** fix {} · max {}",
+            ticked(&review_loop.fix),
+            review_loop.max_rounds.unwrap_or(1)
+        ));
+    }
+    fields
+}
+
+fn owned_paths(ticket: &PlannedPhase) -> String {
+    ticket
+        .own
+        .iter()
+        .map(|path| {
+            let reason = match (path.ends_with('/'), ticket.artifacts.contains(path)) {
+                (false, _) => "",
+                (true, true) => " (output of the phase)",
+                (true, false) => " (workflow --scope)",
+            };
+            format!("`{path}`{reason}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn steps(ticket: &PlannedPhase) -> String {
+    let read = (!ticket.inputs.is_empty()).then(|| format!("Read {}.", inputs(&ticket.inputs)));
+    let work = match (ticket.edits, &ticket.fan_out) {
+        (Edits::Map, Some(fan_out)) => format!(
+            "The orchestrator puts the tickets of `{}` into the run in place of this ticket.",
+            fan_out.map
+        ),
+        _ => format!("Write {}.", ticked(&ticket.artifacts)),
+    };
+    read.into_iter()
+        .chain([
+            format!("Follow this rule: {}", ticket.rule),
+            work,
+            "Run the Check.".to_string(),
+        ])
+        .enumerate()
+        .map(|(at, step)| format!("{}. {step}\n", at + 1))
+        .collect()
+}
+
+fn inputs(inputs: &[String]) -> String {
+    inputs
+        .iter()
+        .map(|input| match input.strip_prefix("landed/") {
+            Some(phase) => format!("the landed work of phase {phase}"),
+            None => format!("`{input}`"),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn written_by_plan(text: &str) -> bool {
+    text.lines()
+        .filter_map(|line| line.strip_prefix("Spec: `workflows/"))
+        .filter_map(|rest| rest.split_once("/workflow.yaml`"))
+        .any(|(_, after)| {
+            let is_map = after.is_empty() && text.starts_with("# Map: ");
+            let is_ticket = [" (phase ", " (final step "]
+                .iter()
+                .any(|start| after.starts_with(start));
+            is_map || (is_ticket && text.contains(TICKET_MARK))
+        })
+}

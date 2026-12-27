@@ -1,0 +1,213 @@
+use std::collections::BTreeMap;
+use std::fmt;
+
+use super::schema::{Phase, REPO_CHECK};
+use super::shell;
+
+pub const REPO: &str = "repo";
+pub const VERDICT: &str = "verdict";
+pub const BUILT_IN: [&str; 4] = ["artifacts", REPO, "tickets", VERDICT];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckError {
+    Unknown {
+        id: String,
+    },
+    NoOutput {
+        id: &'static str,
+        needs: &'static str,
+    },
+}
+
+impl fmt::Display for CheckError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CheckError::Unknown { id } => write!(
+                f,
+                "'{id}' is not a check: use {} or an id of the key checks",
+                BUILT_IN.join(", ")
+            ),
+            CheckError::NoOutput { id, needs } => {
+                write!(f, "the check '{id}' needs {needs} in artifact")
+            }
+        }
+    }
+}
+
+impl std::error::Error for CheckError {}
+
+pub fn commands(phase: &Phase, own: &BTreeMap<String, String>) -> Vec<Result<String, CheckError>> {
+    phase
+        .checks
+        .iter()
+        .map(|id| command(id, phase, own))
+        .collect()
+}
+
+pub fn join(commands: &[String]) -> Option<String> {
+    match commands {
+        [] => None,
+        [only] => Some(only.clone()),
+        several => Some(
+            several
+                .iter()
+                .map(|c| grouped(c))
+                .collect::<Vec<_>>()
+                .join(" && "),
+        ),
+    }
+}
+
+fn grouped(command: &str) -> String {
+    let needs_group = shell::read(command).map_or(true, |script| script.needs_group);
+    if needs_group {
+        format!("{{ {}; }}", command.trim().trim_end_matches(';'))
+    } else {
+        command.to_string()
+    }
+}
+
+fn command(id: &str, phase: &Phase, own: &BTreeMap<String, String>) -> Result<String, CheckError> {
+    match id {
+        "artifacts" => artifacts(phase),
+        REPO => Ok(REPO_CHECK.to_string()),
+        "tickets" => tickets(phase),
+        VERDICT => verdict(phase),
+        _ => own
+            .get(id)
+            .cloned()
+            .ok_or_else(|| CheckError::Unknown { id: id.to_string() }),
+    }
+}
+
+fn artifacts(phase: &Phase) -> Result<String, CheckError> {
+    let tests: Vec<String> = phase
+        .artifact
+        .iter()
+        .map(|path| match path.ends_with('/') {
+            true => format!("test -n \"$(ls -A {path})\""),
+            false => format!("test -s {path}"),
+        })
+        .collect();
+    join(&tests).ok_or(CheckError::NoOutput {
+        id: "artifacts",
+        needs: "a path",
+    })
+}
+
+fn tickets(phase: &Phase) -> Result<String, CheckError> {
+    let folder = phase.artifact.iter().find(|path| path.ends_with('/'));
+    let folder = folder.ok_or(CheckError::NoOutput {
+        id: "tickets",
+        needs: "the folder of the tickets",
+    })?;
+    Ok(format!("horch ledger add-map --dry-run {folder}MAP.md"))
+}
+
+fn verdict(phase: &Phase) -> Result<String, CheckError> {
+    let report = phase.artifact.iter().find(|path| path.ends_with(".md"));
+    let report = report.ok_or(CheckError::NoOutput {
+        id: VERDICT,
+        needs: "a .md report",
+    })?;
+    Ok(format!(
+        "if grep -q '^- \\[ \\]' {report}; then w='changes|HOLD|no-go'; else w='accept|PASS|go'; fi && tail -n 1 {report} | grep -Eqx \"Verdict: ($w)\""
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::*;
+    use crate::workflows::schema::Workflow;
+    use crate::workflows::testkit::example;
+
+    fn phase(checks: &[&str], artifact: &[&str]) -> Phase {
+        let Workflow { mut phases, .. } = example();
+        let mut phase = phases.remove(0);
+        phase.checks = checks.iter().map(|c| c.to_string()).collect();
+        phase.artifact = artifact.iter().map(|a| a.to_string()).collect();
+        phase
+    }
+
+    fn check_of(checks: &[&str], artifact: &[&str]) -> String {
+        let own = [("either".to_string(), "test -s x || test -s y".to_string())].into();
+        let commands: Result<Vec<String>, CheckError> = commands(&phase(checks, artifact), &own)
+            .into_iter()
+            .collect();
+        join(&commands.unwrap()).unwrap()
+    }
+
+    fn passes(check: &str, report: &str) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("r.md"), report).unwrap();
+        Command::new("sh")
+            .args(["-c", check])
+            .current_dir(dir.path())
+            .status()
+            .unwrap()
+            .success()
+    }
+
+    #[test]
+    fn the_verdict_check_accepts_only_a_verdict_that_agrees_with_the_findings() {
+        let check = check_of(&["verdict"], &["out/", "r.md"]);
+        for report in [
+            "Verdict: accept\n",
+            "- [x] closed\nVerdict: PASS\n",
+            "Verdict: go",
+            "- [ ] open\n\nVerdict: changes\n",
+            "- [ ] open\nVerdict: HOLD\n",
+            "- [ ] open\nVerdict: no-go\n",
+        ] {
+            assert!(passes(&check, report), "{report}");
+        }
+        for report in [
+            "",
+            "Verdict: not-run\n",
+            "Verdict: changes\n",
+            "- [ ] open\nVerdict: accept\n",
+            "Verdict: accept\nMore text\n",
+            "The Verdict: accept\n",
+        ] {
+            assert!(!passes(&check, report), "{report}");
+        }
+    }
+
+    #[test]
+    fn a_failed_check_is_not_hidden_by_the_next_check() {
+        let check = check_of(&["artifacts", "either", "verdict"], &["missing.md"]);
+        assert!(!passes(&check, "x"), "{check}");
+        let check = check_of(&["artifacts", "verdict"], &["r.md"]);
+        assert!(passes(&check, "Verdict: accept\n"), "{check}");
+        assert!(!passes(&check, "Verdict: changes\n"), "{check}");
+    }
+
+    #[test]
+    fn a_folder_output_passes_only_with_a_file_in_it() {
+        let check = check_of(&["artifacts"], &["out/", "r.md"]);
+        assert!(!passes(&check, "x"));
+        let filled = format!("mkdir out && : >out/a && {check}");
+        assert!(passes(&filled, "x"));
+    }
+
+    #[test]
+    fn a_check_without_its_output_and_an_unknown_check_are_errors() {
+        let error_of = |id: &str, artifact: &[&str]| {
+            commands(&phase(&[id], artifact), &BTreeMap::new())
+                .remove(0)
+                .unwrap_err()
+        };
+        for (id, artifact) in [
+            ("artifacts", &[][..]),
+            ("tickets", &["a.md"][..]),
+            ("verdict", &["out/"][..]),
+        ] {
+            let error = error_of(id, artifact);
+            assert!(matches!(error, CheckError::NoOutput { id: found, .. } if found == id));
+        }
+        let error = error_of("lint", &["a.md"]);
+        assert_eq!(error, CheckError::Unknown { id: "lint".into() });
+    }
+}

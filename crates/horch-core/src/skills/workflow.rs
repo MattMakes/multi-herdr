@@ -3,13 +3,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 
-use crate::roster::{PermissionMode, Roster, Teammate};
+use crate::roster::Roster;
 use crate::skill_graph::schema::{LogicGraph, SkillEdge, LOGIC_FILE};
 use crate::skill_graph::{Category, LinkClass};
 use crate::skills::{reading, SkillCatalog};
 use crate::taskledger::map::{cells, derive_category, is_rule, plain, skill_category};
-use crate::taskledger::model::HeldReason;
 use crate::taskledger::tasks::Task;
+use crate::workflows::plan::task_state;
+use crate::workflows::text::{dedup, named_phases, names_path, normalize, slug, ticked};
+use crate::workflows::validate::tool_refusal;
 
 pub const WORKFLOW_FILE: &str = "references/workflow.md";
 pub const REPO_CHECK: &str = "{repo_check}";
@@ -557,19 +559,6 @@ fn persona_problems(p: &Phase, roster: &Roster) -> Vec<String> {
         .collect()
 }
 
-fn tool_refusal(t: &Teammate, tool: &str) -> Option<&'static str> {
-    if t.permission_mode == Some(PermissionMode::Plan) {
-        return Some("its permission_mode is plan");
-    }
-    if t.disallowed_tools.iter().any(|d| d == tool) {
-        return Some("disallowed_tools names it");
-    }
-    match &t.tools {
-        Some(list) if !list.iter().any(|x| x == tool) => Some("its tools list leaves it out"),
-        _ => None,
-    }
-}
-
 fn skill_problems(p: &Phase, catalog: &SkillCatalog) -> Vec<String> {
     p.skills
         .iter()
@@ -689,22 +678,6 @@ impl Scope {
     }
 }
 
-fn normalize(path: &str) -> String {
-    let mut p = path.trim();
-    while let Some(rest) = p.strip_prefix("./") {
-        p = rest;
-    }
-    p.to_string()
-}
-
-fn dedup(items: Vec<String>) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    items
-        .into_iter()
-        .filter(|i| seen.insert(i.clone()))
-        .collect()
-}
-
 pub fn plan(wf: &Workflow, opts: &PlanOptions) -> Result<Vec<PlannedPhase>, PlanError> {
     known_ids(wf, "--include", &opts.include)?;
     known_ids(wf, "--skip", &opts.skip)?;
@@ -775,24 +748,6 @@ impl<'a> Walk<'a> {
         self.waves.insert(&p.id, wave);
         (wave, gate)
     }
-}
-
-fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split_whitespace()
-        .map(|w| w.trim_matches(|c: char| "`'\"?,.;:()".contains(c)))
-}
-
-fn names_path(question: &str, path: &str) -> bool {
-    words(question).any(|w| w == path)
-}
-
-fn named_phases(question: &str) -> Vec<String> {
-    let lower = question.to_lowercase();
-    let all: Vec<&str> = words(&lower).collect();
-    all.windows(2)
-        .filter(|w| w[0] == "phase" && w[1].len() == 2 && w[1].chars().all(|c| c.is_ascii_digit()))
-        .map(|w| w[1].to_string())
-        .collect()
 }
 
 fn gate_problems(p: &Phase, waits_for: &BTreeSet<String>, phases: &[Phase]) -> Vec<String> {
@@ -917,27 +872,6 @@ fn expand(text: &str, p: &Phase, opts: &PlanOptions) -> Result<String, PlanError
             phase: p.id.clone(),
         }),
     }
-}
-
-pub fn slug(title: &str) -> String {
-    let lower: String = title
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
-    lower
-        .split('-')
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("-")
-}
-
-fn ticked(items: &[String]) -> String {
-    items
-        .iter()
-        .map(|i| format!("`{i}`"))
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 pub fn spec_path(id: &str) -> String {
@@ -1092,19 +1026,6 @@ fn is_phase_task(p: &PlannedPhase, t: &Task) -> bool {
             .is_some_and(|f| f == name || f.ends_with(&format!("/{name}")))
 }
 
-fn task_state(t: &Task) -> String {
-    let gated = t
-        .held_reason
-        .as_deref()
-        .is_some_and(|r| r.starts_with(HeldReason::GATE_PREFIX));
-    match t.status.as_str() {
-        "done" => "completed".into(),
-        "running" | "landing" => "active".into(),
-        "queued" if gated => "gate-waiting".into(),
-        other => other.into(),
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Listing {
     pub id: String,
@@ -1176,6 +1097,7 @@ fn first_sentence(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::roster::{PermissionMode, Teammate};
     use crate::skill_graph::schema::SkillEdgeType;
     use crate::taskledger::model::Actor;
     use crate::taskledger::runs::{self, NewRun};

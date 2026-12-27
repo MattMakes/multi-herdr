@@ -47,6 +47,12 @@ impl Condition {
         self.comparisons.iter().map(|c| c.key.as_str()).collect()
     }
 
+    pub fn comparisons(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.comparisons
+            .iter()
+            .map(|c| (c.key.as_str(), c.value.as_str()))
+    }
+
     pub fn eval(&self, answers: &BTreeMap<String, String>) -> Result<bool, WhenError> {
         self.comparisons.iter().try_fold(true, |holds, comparison| {
             Ok(comparison.eval(answers)? && holds)

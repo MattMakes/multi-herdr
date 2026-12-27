@@ -172,6 +172,8 @@ mod w5_status_words_scan;
 mod warm;
 #[path = "workflow_gates.rs"]
 mod workflow_gates;
+#[path = "workflow_yaml.rs"]
+mod workflow_yaml;
 
 #[test]
 fn every_test_file_is_built() {

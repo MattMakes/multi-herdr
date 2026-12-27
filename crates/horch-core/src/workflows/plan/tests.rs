@@ -1,0 +1,447 @@
+use super::*;
+use crate::taskledger::model::Actor;
+use crate::taskledger::runs::{self, NewRun};
+use crate::taskledger::tasks::{self, NewTask, Task};
+use crate::taskledger::Store;
+use crate::workflows::answers::parse_pairs;
+use crate::workflows::schema::{Question, QuestionType};
+use crate::workflows::testkit::{example, final_steps};
+
+fn strings(items: &[&str]) -> Vec<String> {
+    items.iter().map(|i| i.to_string()).collect()
+}
+
+fn options(answers: &[&str]) -> PlanOptions {
+    PlanOptions {
+        repo_check: Some("cargo test".into()),
+        answers: parse_pairs(&strings(answers)).unwrap(),
+        ..PlanOptions::default()
+    }
+}
+
+fn planned(options: &PlanOptions) -> Plan {
+    plan(&example(), &final_steps(), options).unwrap()
+}
+
+fn ids(plan: &Plan) -> Vec<&str> {
+    plan.tickets.iter().map(|t| t.id.as_str()).collect()
+}
+
+fn ticket<'a>(plan: &'a Plan, id: &str) -> &'a PlannedPhase {
+    plan.tickets.iter().find(|t| t.id == id).unwrap()
+}
+
+fn asks(plan: &Plan) -> Vec<(&str, &str)> {
+    plan.tickets
+        .iter()
+        .filter_map(|t| Some((t.id.as_str(), t.gate.as_ref()?.ask.as_str())))
+        .collect()
+}
+
+const GATE_06: &str =
+    "Approve the spec docs/feature/02-spec.md and the tickets in docs/feature/tickets/?";
+const DEMO: &str = "Create a demo video of the changes?";
+
+#[test]
+fn the_defaults_plan_the_standard_change_and_are_named() {
+    let plan = planned(&options(&["web_ui=yes"]));
+    assert_eq!(
+        ids(&plan),
+        ["01", "02", "05", "06", "08", "09", "10", "11", "13"]
+    );
+    assert_eq!(plan.defaulted, ["size", "data_change", "trust_boundary"]);
+    assert_eq!(ticket(&plan, "05").blocked_by, ["02"]);
+    assert_eq!(ticket(&plan, "10").blocked_by, ["06", "02", "08", "09"]);
+    assert_eq!(ticket(&plan, "10").wave, 6);
+    assert_eq!(plan.toolchain, ["node", "chrome", "ffmpeg"]);
+}
+
+#[test]
+fn a_small_change_drops_the_gate_of_the_phase_that_is_off_and_names_it() {
+    let plan = planned(&options(&["size=small"]));
+    assert_eq!(ids(&plan), ["07", "08", "10", "11"]);
+    assert_eq!(asks(&plan), []);
+    let dropped = |phase: &str, ask: &str| DroppedGate {
+        phase: phase.into(),
+        ask: ask.into(),
+    };
+    assert_eq!(
+        plan.dropped_gates,
+        [dropped("06", GATE_06), dropped("13", DEMO)]
+    );
+    assert_eq!(plan.toolchain, ["node"]);
+}
+
+#[test]
+fn skip_moves_the_gate_and_wins_over_include_which_wins_over_when() {
+    let skipped = planned(&PlanOptions {
+        skip: strings(&["06"]),
+        ..options(&[])
+    });
+    assert_eq!(asks(&skipped), [("08", GATE_06)]);
+    assert_eq!(ticket(&skipped, "08").blocked_by, ["05", "02"]);
+    let included = planned(&PlanOptions {
+        include: strings(&["03", "04"]),
+        skip: strings(&["04"]),
+        ..options(&[])
+    });
+    assert_eq!(
+        ids(&included),
+        ["01", "02", "03", "05", "06", "08", "10", "11"]
+    );
+}
+
+#[test]
+fn a_gate_that_moves_to_a_gated_phase_joins_it_and_loses_the_default() {
+    let mut workflow = example();
+    let last = workflow.phases.last_mut().unwrap();
+    last.gate = Some(Gate {
+        ask: "Start the proof?".into(),
+        default: Some("yes".into()),
+        timeout_s: Some(30),
+    });
+    let options = PlanOptions {
+        skip: strings(&["06", "08"]),
+        ..options(&[])
+    };
+    let plan = plan(&workflow, &final_steps(), &options).unwrap();
+    let joined = Gate {
+        ask: format!("{GATE_06} Start the proof?"),
+        default: None,
+        timeout_s: None,
+    };
+    assert_eq!(ticket(&plan, "10").gate, Some(joined));
+}
+
+#[test]
+fn the_gate_of_a_skipped_last_phase_moves_to_the_first_final_ticket() {
+    let mut workflow = example();
+    let last = workflow.phases.last_mut().unwrap();
+    last.gate = Some(Gate {
+        ask: "Start the proof?".into(),
+        default: None,
+        timeout_s: None,
+    });
+    let options = PlanOptions {
+        skip: strings(&["10"]),
+        ..options(&["web_ui=yes"])
+    };
+    let plan = plan(&workflow, &final_steps(), &options).unwrap();
+    assert_eq!(
+        asks(&plan),
+        [("06", GATE_06), ("11", "Start the proof?"), ("13", DEMO)]
+    );
+    assert_eq!(ticket(&plan, "11").blocked_by, ["08", "09"]);
+}
+
+#[test]
+fn an_input_of_an_absent_phase_becomes_the_input_of_that_phase() {
+    let plan = planned(&options(&[]));
+    assert_eq!(ticket(&plan, "05").inputs, ["docs/feature/02-spec.md"]);
+    let small = planned(&options(&["size=small", "data_change=yes"]));
+    assert_eq!(ticket(&small, "04").inputs, Vec::<String>::new());
+    assert_eq!(ticket(&small, "07").inputs, ["docs/feature/04-data.md"]);
+    assert_eq!(
+        ticket(&small, "08").inputs,
+        ["docs/feature/04-data.md", "docs/feature/07-change.md"]
+    );
+}
+
+#[test]
+fn the_phases_are_sorted_by_after_and_then_by_the_file() {
+    let mut workflow = example();
+    workflow.phases.reverse();
+    let options = options(&["size=large", "web_ui=yes", "data_change=yes"]);
+    let plan = plan(&workflow, &final_steps(), &options).unwrap();
+    assert_eq!(
+        ids(&plan),
+        ["01", "02", "03", "04", "05", "06", "09", "08", "10", "11", "12", "13"]
+    );
+}
+
+#[test]
+fn the_demo_is_the_last_ticket_and_the_final_ids_are_the_same_for_all_answers() {
+    let plan = planned(&options(&["size=large", "web_ui=yes"]));
+    let tail: Vec<(&str, &str, &[String])> = plan
+        .tickets
+        .iter()
+        .filter_map(|t| Some((t.id.as_str(), t.step.as_deref()?, &t.blocked_by[..])))
+        .collect();
+    assert_eq!(
+        tail,
+        [
+            ("11", "docs", &strings(&["10"])[..]),
+            ("12", "release-check", &strings(&["11"])[..]),
+            ("13", "demo", &strings(&["12"])[..]),
+        ]
+    );
+    let demo = ticket(&plan, "13").gate.as_ref().unwrap();
+    assert_eq!(
+        (demo.default.as_deref(), demo.timeout_s),
+        (Some("yes"), Some(30))
+    );
+    let closing: Vec<&str> = plan.closing.iter().map(|c| c.step.as_str()).collect();
+    assert_eq!(closing, ["run-gate", "run-pr"]);
+}
+
+#[test]
+fn a_loop_fixes_only_the_phases_of_the_plan() {
+    let fix = |answers: &[&str], skip: &[&str]| {
+        let plan = planned(&PlanOptions {
+            skip: strings(skip),
+            ..options(answers)
+        });
+        let review_loop = ticket(&plan, "08").review_loop.clone();
+        review_loop.map(|l| l.fix)
+    };
+    assert_eq!(fix(&[], &[]), Some(strings(&["06"])));
+    assert_eq!(fix(&["size=small"], &[]), Some(strings(&["07"])));
+    assert_eq!(fix(&[], &["06"]), None);
+}
+
+#[test]
+fn a_plan_that_cannot_be_made_is_a_typed_error() {
+    let error = |workflow: &Workflow, options: &PlanOptions| {
+        plan(workflow, &final_steps(), options).unwrap_err()
+    };
+    let unknown = PlanOptions {
+        include: strings(&["99"]),
+        ..options(&[])
+    };
+    let id = "99".to_string();
+    assert_eq!(
+        error(&example(), &unknown),
+        PlanError::UnknownPhase {
+            flag: "--include",
+            id
+        }
+    );
+    let no_check = PlanOptions::default();
+    let phase = "06".to_string();
+    assert_eq!(
+        error(&example(), &no_check),
+        PlanError::NoRepoCheck { phase }
+    );
+    let mut cycle = example();
+    cycle.phases[0].after = strings(&["02"]);
+    let ids = strings(&["01", "02", "01"]);
+    assert_eq!(error(&cycle, &options(&[])), PlanError::Cycle(Cycle(ids)));
+    let mut unknown_step = example();
+    unknown_step.final_steps[0].step = "dosc".into();
+    let step = "dosc".to_string();
+    assert_eq!(
+        error(&unknown_step, &options(&[])),
+        PlanError::UnknownStep { step }
+    );
+}
+
+fn asking() -> Workflow {
+    let mut workflow = example();
+    workflow.questions.push(Question {
+        id: "source".into(),
+        ask: "Which source?".into(),
+        kind: QuestionType::Text,
+        options: Vec::new(),
+        default: None,
+        required: true,
+        informs: strings(&["01"]),
+    });
+    workflow
+}
+
+#[test]
+fn a_required_question_needs_an_answer_only_when_the_plan_is_written() {
+    let source = ("source".to_string(), "Which source?".to_string());
+    let missing = AnswerError::Missing {
+        questions: vec![source],
+    };
+    let refused = plan(&asking(), &final_steps(), &options(&[]));
+    assert_eq!(refused, Err(PlanError::Answer(missing)));
+    let progress = PlanOptions {
+        allow_missing_answers: true,
+        ..options(&[])
+    };
+    assert!(plan(&asking(), &final_steps(), &progress).is_ok());
+}
+
+#[test]
+fn a_ticket_that_a_question_informs_has_the_answer() {
+    let options = options(&["source=a, b"]);
+    let plan = plan(&asking(), &final_steps(), &options).unwrap();
+    let text = render_ticket("wf-new-feature", ticket(&plan, "01"));
+    let lines = "Spec: `workflows/wf-new-feature/workflow.yaml` (phase 01).\nAnswers: source=\"a, b\"\n\n## Goal\n";
+    assert!(text.contains(lines), "{text}");
+    let other = render_ticket("wf-new-feature", ticket(&plan, "02"));
+    assert!(!other.contains("Answers:"), "{other}");
+}
+
+#[test]
+fn a_scope_path_makes_the_edit_phases_parallel_and_gives_a_reason_for_a_folder() {
+    let own = |scope: &[&str], id: &str| {
+        let plan = planned(&PlanOptions {
+            scope: strings(scope),
+            ..options(&["size=small"])
+        });
+        let text = render_ticket("wf-new-feature", ticket(&plan, id));
+        let line = text.lines().find(|l| l.starts_with("**Own:**")).unwrap();
+        (ticket(&plan, id).parallel, line.to_string())
+    };
+    let whole = (false, "**Own:** `docs/feature/07-change.md`".to_string());
+    for scope in [&[][..], &["."], &["./"]] {
+        assert_eq!(own(scope, "07"), whole);
+    }
+    let paths = "**Own:** `docs/feature/07-change.md`, `src`, `lib/` (workflow --scope)";
+    assert_eq!(own(&["./src", "src", "lib/"], "07"), (true, paths.into()));
+    assert!(own(&[], "08").0);
+}
+
+#[test]
+fn a_fan_out_ticket_has_its_map_its_team_and_the_strongest_review() {
+    let plan = planned(&options(&[]));
+    let text = render_ticket("wf-new-feature", ticket(&plan, "06"));
+    for line in [
+        "**Persona:** primary `opus`, fallback `sonnet-feature` · **Parallel:** yes",
+        "**Review:** full",
+        "**Check:** `cargo test`",
+        "**Own:** `docs/feature/tickets/MAP.md`",
+        "**Phase:** `wf-new-feature/06`",
+        "**Fan-out:** `docs/feature/tickets/MAP.md`",
+        "1. Read `docs/feature/tickets/`.",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line}: {text}");
+    }
+    assert!(text.contains("**Team:** `backend-developer`, "), "{text}");
+    let tickets = render_ticket("wf-new-feature", ticket(&plan, "05"));
+    let own = "**Own:** `docs/feature/tickets/` (output of the phase)";
+    assert!(tickets.contains(own), "{tickets}");
+}
+
+#[test]
+fn a_review_ticket_has_its_loop_its_reviewers_and_the_landed_work() {
+    let mut workflow = example();
+    let reviewed = workflow.phases.iter_mut().find(|p| p.id == "08").unwrap();
+    reviewed.reviewers = strings(&["rust-reviewer"]);
+    let plan = plan(&workflow, &final_steps(), &options(&[])).unwrap();
+    let text = render_ticket("wf-new-feature", ticket(&plan, "08"));
+    for line in [
+        "**Review:** none",
+        "**Reviewers:** `rust-reviewer`",
+        "**Loop:** fix `06` · max 3",
+        "1. Read the landed work of phase 06, `docs/feature/02-spec.md`.",
+        "3. Write `docs/feature/08-security.md`.",
+        "4. Run the Check.",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line}: {text}");
+    }
+}
+
+#[test]
+fn the_map_has_the_answers_the_gate_forms_and_the_closing_steps() {
+    let map = render_map(&planned(&options(&["web_ui=yes"])));
+    let head = "# Map: wf-new-feature\n\nSpec: `workflows/wf-new-feature/workflow.yaml`\nAnswers: data_change=no, size=standard, trust_boundary=yes, web_ui=yes\n\n| # |";
+    assert!(map.starts_with(head), "{map}");
+    for text in [
+        &format!(
+            "| 06 | [Build the slices](06-build-the-slices.md) | 05 | 4 | operator: {GATE_06} |"
+        ),
+        &format!("| 11 | 8 | operator (default yes after 30s): {DEMO} |"),
+        "## Critical path\n\n01 -> 02 -> 05 -> 06 -> 08 -> 10 -> 11 -> 13\n",
+        "## Steps of the orchestrator after the last ticket\n\n1. Run the gate of the run: ",
+        "\n2. Open the run pull request: ",
+    ] {
+        assert!(map.contains(text), "{text}: {map}");
+    }
+}
+
+#[test]
+fn a_skipped_phase_that_a_gate_names_gives_a_warning() {
+    let options = PlanOptions {
+        skip: strings(&["02"]),
+        ..options(&[])
+    };
+    let warnings = gate_warnings(&example(), &planned(&options));
+    assert_eq!(warnings, [format!("the gate '{GATE_06}' names docs/feature/02-spec.md, which phase 02 writes, and phase 02 is not in the plan")]);
+    assert_eq!(
+        gate_warnings(&example(), &planned(&super::tests::options(&[]))),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn only_the_files_of_a_plan_are_known_as_written_by_it() {
+    let plan = planned(&options(&["web_ui=yes"]));
+    assert!(written_by_plan(&render_map(&plan)));
+    for ticket in &plan.tickets {
+        assert!(written_by_plan(&render_ticket("wf-new-feature", ticket)));
+    }
+    let spec = "Spec: `workflows/wf-new-feature/workflow.yaml`";
+    for text in [
+        format!("# Notes\n\n{spec}\n"),
+        format!("# Notes\n\n{spec} (phase 01).\n"),
+        "# 01: Mine\n\n<!-- horch-ticket: 1 -->\n\nSpec: `docs/spec.md`.\n".to_string(),
+    ] {
+        assert!(!written_by_plan(&text), "{text}");
+    }
+}
+
+fn tasks_with(rows: &[(&str, &str, Option<&str>)]) -> Vec<Task> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+    let new_run = NewRun {
+        slug: "wf".into(),
+        ..Default::default()
+    };
+    let run = store
+        .immediate(|tx| runs::create(tx, dir.path(), &new_run))
+        .unwrap();
+    for (phase, status, held) in rows {
+        let new = NewTask {
+            phase: Some(format!("wf-new-feature/{phase}")),
+            ..NewTask::work("The same title", "x.md", "opus")
+        };
+        let task = store
+            .immediate(|tx| tasks::add(tx, &run, &new, Actor::Orchestrator))
+            .unwrap();
+        store
+            .conn()
+            .execute(
+                "UPDATE tasks SET status = ?2, held_reason = ?3 WHERE task_id = ?1",
+                rusqlite::params![task.task_id, status, held],
+            )
+            .unwrap();
+    }
+    tasks::of_run(store.conn(), &run.run_id).unwrap()
+}
+
+fn progress_of(id: &str, rows: &[(&str, &str, Option<&str>)]) -> (String, Option<String>) {
+    let rows = progress(&planned(&options(&[])), &tasks_with(rows));
+    let row = rows.into_iter().find(|r| r.id == id).unwrap();
+    (row.state, row.task)
+}
+
+#[test]
+fn progress_shows_the_newest_task_of_a_phase() {
+    let second = |state: &str| (state.to_string(), Some("T-2".to_string()));
+    let rounds = [("08", "done", None), ("08", "running", None)];
+    assert_eq!(progress_of("08", &rounds), second("active"));
+    let gated = [("05", "done", None), ("06", "queued", Some("gate: Go?"))];
+    assert_eq!(progress_of("06", &gated), second("gate-waiting"));
+    assert_eq!(progress_of("10", &gated), ("unqueued".to_string(), None));
+}
+
+#[test]
+fn a_fan_out_is_active_until_each_of_its_tickets_is_done() {
+    let third = |state: &str| (state.to_string(), Some("T-3".to_string()));
+    let open = [
+        ("06", "done", None),
+        ("06", "queued", None),
+        ("06", "done", None),
+    ];
+    assert_eq!(progress_of("06", &open), third("active"));
+    let closed = [
+        ("06", "done", None),
+        ("06", "cancelled", None),
+        ("06", "done", None),
+    ];
+    assert_eq!(progress_of("06", &closed), third("completed"));
+}
