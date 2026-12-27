@@ -1,2 +1,2 @@
 #!/bin/sh
-exec node --test tests/*.test.mjs
+exec node --test tests/*.mjs

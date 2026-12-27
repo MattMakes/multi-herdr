@@ -3,7 +3,7 @@ source "$(dirname "$0")/../green-web-app.oracle/lib/common.sh"
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 LIMIT=900
-LOOKUP_LIMIT=180
+LOOKUP_LIMIT=420
 NO_DESTINATION="Unable to find a destination"
 BUNDLE=com.example.tinytimer
 DEVICE=""
@@ -27,7 +27,7 @@ build() {
     until build_once "$@"; do
         grep -q "$NO_DESTINATION" "$WORK/$scheme-build.log" || return 1
         [ "$SECONDS" -lt "$end" ] || return 1
-        sleep 1
+        sleep 3
     done
 }
 
@@ -110,12 +110,12 @@ mkdir -p "$WORK/results"
 copy_tree "$2" "$PROJECT"
 DEVICE=$(xcrun simctl create fixture-oracle "iPhone 17 Pro" 2>/dev/null) || die "verify.sh: no iPhone 17 Pro simulator"
 xcrun simctl boot "$DEVICE"
-xcrun simctl bootstatus "$DEVICE" >/dev/null
 build "$WORKFLOWS/green-apple.oracle/probe" TimerProbe &
 PROBE_BUILD=$!
 build "$PROJECT" TinyTimer
 check_build
 wait "$PROBE_BUILD" || die "verify.sh: the probe does not build: $(first_error "$WORK/TimerProbe-build.log")"
+xcrun simctl bootstatus "$DEVICE" >/dev/null
 check_tests
 check_restart
 exit "$FAILED"
