@@ -331,11 +331,15 @@ impl Roster {
     }
 
     pub(crate) fn merged_hooks(&self, t: &Teammate) -> HookMap {
-        let base = t.base.as_deref().and_then(|name| self.base(name));
-        match base {
-            Some(base) => merge(&[&base.hooks, &t.hooks]),
+        match self.base_hooks(t) {
+            Some(base) => merge(&[base, &t.hooks]),
             None => merge(&[&t.hooks]),
         }
+    }
+
+    pub fn base_hooks(&self, t: &Teammate) -> Option<&HookMap> {
+        let base = t.base.as_deref().and_then(|name| self.base(name));
+        base.map(|base| &base.hooks)
     }
 
     pub(crate) fn require_base(&self, name: &str) -> Result<&Base> {

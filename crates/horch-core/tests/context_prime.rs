@@ -123,6 +123,7 @@ fn prepare(w: &World, ctx: &RuntimeContext, t: &Teammate, decision: &WindowDecis
                 model: MODEL,
                 workdir: &w.workdir,
                 shell_env: &[],
+                hook_spec: None,
             },
         )
         .unwrap()
@@ -476,6 +477,7 @@ fn ctx_05_prime_launch_records_the_applied_window() {
             fleet_window: roster.fleet_window(&t, MODEL),
             briefing_skill: None,
             group_worktrees: None,
+            base_hooks: None,
         },
     )
     .unwrap();
@@ -1003,6 +1005,7 @@ fn live_prime_tui_start_and_finish() {
                 model: MODEL,
                 workdir: &workdir,
                 shell_env: &[],
+                hook_spec: None,
             },
         )
         .unwrap();

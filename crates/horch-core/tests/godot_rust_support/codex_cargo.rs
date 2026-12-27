@@ -23,6 +23,7 @@ fn cargo_home_values(
                 model: "gpt-6.2-sol",
                 workdir,
                 shell_env,
+                hook_spec: None,
             },
         )
         .unwrap();

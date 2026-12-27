@@ -365,6 +365,7 @@ mod tests {
                 model: "claude-opus-5-6",
                 workdir,
                 shell_env: &[],
+                hook_spec: None,
             };
             Claude.prepare(&ctx, &request).unwrap().extra_args
         }

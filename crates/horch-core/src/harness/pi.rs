@@ -188,6 +188,7 @@ mod tests {
                     model: "ollama/qwen3.8",
                     workdir: tmp,
                     shell_env: &[],
+                    hook_spec: None,
                 },
             )
             .unwrap();

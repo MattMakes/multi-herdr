@@ -42,6 +42,7 @@ pub struct PrepareRequest<'a> {
     pub model: &'a str,
     pub workdir: &'a Path,
     pub shell_env: &'a [(String, String)],
+    pub hook_spec: Option<&'a Path>,
 }
 
 pub struct WindowInputs<'a> {

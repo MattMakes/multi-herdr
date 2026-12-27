@@ -2336,6 +2336,7 @@ mod tests {
                     model: "gpt-6.2-sol",
                     workdir: tmp,
                     shell_env: &[],
+                    hook_spec: None,
                 },
             )
             .unwrap();
@@ -2375,6 +2376,7 @@ mod tests {
                     model: "gpt-6.2-sol",
                     workdir: tmp.path(),
                     shell_env: &shell_env,
+                    hook_spec: None,
                 },
             )
             .unwrap();

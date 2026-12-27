@@ -42,6 +42,8 @@ mod harness;
 mod harness_defaults;
 #[path = "heartbeat_transcript.rs"]
 mod heartbeat_transcript;
+#[path = "hooks.rs"]
+mod hooks;
 #[path = "i308_support/mod.rs"]
 mod i308_support;
 #[path = "i308_triage_apply.rs"]

@@ -656,6 +656,7 @@ mod tests {
                         model: "gemini-4-neon-high",
                         workdir: &self.at("proj"),
                         shell_env: &[],
+                        hook_spec: None,
                     },
                 )
             }

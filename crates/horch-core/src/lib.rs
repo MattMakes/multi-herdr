@@ -9,6 +9,7 @@ pub mod exeid;
 pub mod fsx;
 pub mod harness;
 pub mod heartbeat;
+pub mod hooks;
 pub mod hosttools;
 pub mod ids;
 pub mod langrules;

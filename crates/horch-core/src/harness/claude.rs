@@ -3099,6 +3099,7 @@ mod tests {
                     model: "opus",
                     workdir: tmp.path(),
                     shell_env: &[],
+                    hook_spec: None,
                 },
             )
         };

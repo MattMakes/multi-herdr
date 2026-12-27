@@ -175,7 +175,7 @@ pub enum BuiltinHook {
 }
 
 impl BuiltinHook {
-    const ALL: [BuiltinHook; 4] = [
+    pub const ALL: [BuiltinHook; 4] = [
         BuiltinHook::TurnGate,
         BuiltinHook::KeepLandedWork,
         BuiltinHook::CheckRanTests,
@@ -191,7 +191,7 @@ impl BuiltinHook {
         }
     }
 
-    fn default_on_fail(self) -> OnFail {
+    pub fn default_on_fail(self) -> OnFail {
         match self {
             BuiltinHook::CheckRanTests => OnFail::Warn,
             BuiltinHook::TurnGate | BuiltinHook::KeepLandedWork | BuiltinHook::RustFormat => {
@@ -206,6 +206,15 @@ impl BuiltinHook {
 pub enum OnFail {
     Block,
     Warn,
+}
+
+impl OnFail {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OnFail::Block => "block",
+            OnFail::Warn => "warn",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

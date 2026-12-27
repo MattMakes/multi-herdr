@@ -156,6 +156,7 @@ fn run_agent(
                 .fleet_window(teammate, teammate.model.as_deref().unwrap_or_default()),
             briefing_skill: None,
             group_worktrees: plan.group_worktrees,
+            base_hooks: roster.base_hooks(teammate),
         },
         Some(&observe),
     );

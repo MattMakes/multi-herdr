@@ -489,10 +489,14 @@ fn worker_run(ctx: &RuntimeContext, store: &Store) -> Result<Option<Run>> {
 }
 
 fn orchestrator_only(ctx: &RuntimeContext, store: &Store, what: &str) -> Result<()> {
+    refuse_a_worker(ctx, store, &format!("horch ledger {what}"))
+}
+
+pub(crate) fn refuse_a_worker(ctx: &RuntimeContext, store: &Store, command: &str) -> Result<()> {
     if let Some(wid) = worker_id_opt(ctx) {
         if let Some(w) = workers::find(store.conn(), &wid)? {
             if w.kind == WorkerKind::Worker.as_str() {
-                bail!("horch ledger {what} is for the orchestrator, not a worker");
+                bail!("{command} is for the orchestrator, not a worker");
             }
         }
     }

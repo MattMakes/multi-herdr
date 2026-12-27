@@ -10,9 +10,11 @@ use anyhow::{bail, Context, Result};
 use crate::compaction::window::{self, WindowDecision, WindowSource};
 use crate::execution::legacy::LedgerWindow;
 use crate::execution::SessionMode;
+use crate::hooks::spec::{Pane, Spec};
 use crate::langrules::deliver;
 use crate::langrules::mirror::SyncReport;
 use crate::messaging::mailbox::Mailbox;
+use crate::roster::hooks::HookMap;
 use crate::roster::{ExecRule, HarnessDefault, Teammate};
 use crate::runtime::bins::{host_tool_bin, BLENDER_APP};
 use crate::runtime::context::DEFAULT_ENV_YIELD;
@@ -378,6 +380,7 @@ pub struct LaunchRequest<'a> {
     pub fleet_window: Option<(u64, String)>,
     pub briefing_skill: Option<&'a str>,
     pub group_worktrees: Option<&'a Path>,
+    pub base_hooks: Option<&'a HookMap>,
 }
 
 pub const BRIEFING_SKILL: &str = "orchestrator";
@@ -469,6 +472,7 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
     let v1_catalog_ready = codex_v1_catalog_ready(ctx, req.teammate);
     let decision = window_decision(ctx, req.teammate, model, &workdir, req.fleet_window.clone());
     let shell_env = agent_shell_env(ctx, req);
+    let hook_spec = write_hook_spec(ctx, req, &workdir);
     let prepared = req.teammate.agent.adapter().prepare(
         ctx,
         &PrepareRequest {
@@ -480,6 +484,7 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
             model,
             workdir: &workdir,
             shell_env: &shell_env,
+            hook_spec: hook_spec.as_deref(),
         },
     )?;
     Ok(PreparedLaunch {
@@ -488,6 +493,36 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
         decision,
         v1_catalog_ready,
     })
+}
+
+fn write_hook_spec(
+    ctx: &RuntimeContext,
+    req: &LaunchRequest<'_>,
+    workdir: &Path,
+) -> Option<PathBuf> {
+    let pane = Pane {
+        role: req.role,
+        record_id: req.record.as_ref()?.record_id,
+        worker_id: worker_id(req),
+        ledger: &ctx.paths.ledger_db,
+        workdir,
+    };
+    Spec::of_launch(&pane, req.teammate, req.base_hooks)
+        .write(&ctx.paths.data_root)
+        .inspect_err(|e| {
+            eprintln!(
+                "horch[{}]: NOTE: the hooks of this pane are off: {e:#}",
+                req.role
+            )
+        })
+        .ok()
+}
+
+fn worker_id<'a>(req: &'a LaunchRequest<'_>) -> Option<&'a str> {
+    req.child_env
+        .iter()
+        .rfind(|(key, _)| key == "HORCH_WORKER_ID")
+        .map(|(_, value)| value.as_str())
 }
 
 fn sync_rules_mirror(ctx: &RuntimeContext, req: &LaunchRequest<'_>, workdir: &Path) {
@@ -656,15 +691,10 @@ pub(crate) fn sandbox_opens_a_socket(teammate: &Teammate) -> bool {
 
 fn broker_socket(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Option<PathBuf> {
     let target = req.record.as_ref()?;
-    let worker_id = req
-        .child_env
-        .iter()
-        .rfind(|(key, _)| key == "HORCH_WORKER_ID")
-        .map(|(_, value)| value.as_str());
     crate::messaging::broker::socket_for(
         &ctx.paths.state_root,
         req.teammate,
-        worker_id,
+        worker_id(req),
         target.record_id,
     )
 }
@@ -953,6 +983,7 @@ mod tests {
             fleet_window: None,
             briefing_skill: None,
             group_worktrees: None,
+            base_hooks: None,
         };
         let launch = PreparedLaunch {
             skills: None,
@@ -2457,6 +2488,7 @@ mod tests {
                     fleet_window: None,
                     briefing_skill: None,
                     group_worktrees: None,
+                    base_hooks: None,
                 },
                 None,
             )
