@@ -35,6 +35,12 @@ is kept.
 - A mirror can be older than the store until the next launch, the next
   worktree or `horch rules sync`. Every `horch rules` command that changes a
   store syncs the mirror of the current project.
+- A launch writes the mirror in the checkout where the worker starts, because
+  Claude Code in a worktree below the main checkout loads no rules of the main
+  checkout. `horch rules` commands write the main checkout, so
+  `sync --remove` there leaves the copies of a worktree until the worktree goes.
+  A worker that starts in the main checkout and reads a file in a worktree with
+  its own copies gets each rule 2 times.
 - A native file channel for Codex (`$CODEX_HOME/AGENTS.md`) and for agy
   (`.agents/rules/`) is later work. Neither is verified live. The capability
   makes each of them a change in 1 place.

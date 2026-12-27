@@ -1440,8 +1440,9 @@ task step.
 - A **Claude** teammate reads a mirror. horch copies the active rules that match
   a tracked file of the project to `.claude/rules/horch/` and adds the line `.claude/rules/horch/`
   to `<git common dir>/info/exclude`, so no copy is committed. Claude Code loads
-  each rule when the worker opens a matching file. A worktree below the project
-  root needs no copy of its own. `horch ledger claim` prints 1 line:
+  each rule when the worker opens a matching file. A worker that starts in a
+  worktree gets its copy in that worktree, because Claude Code loads no rules of
+  the project root there. `horch ledger claim` prints 1 line:
   `LANGUAGE RULES: <n> rules apply to this task: <ids>. ...`. horch writes no
   mirror when the project tracks `.claude/rules/horch/`, and it keeps a file in
   that folder that has no `horch-rule` key. A teammate whose `setting_sources`
