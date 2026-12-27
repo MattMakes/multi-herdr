@@ -667,6 +667,11 @@
       "verbatim": false
     },
     {
+      "name": "claim-source-check",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "code-analysis",
       "copied_files": [
         "SKILL.md"
@@ -2013,6 +2018,11 @@
     },
     {
       "name": "orchestrate",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "paper-code-check",
       "copied_files": [],
       "verbatim": false
     },

@@ -2,3 +2,6 @@
   the web. It carries the new skills `evidence-investigation`,
   `literature-survey`, `long-text-digest`, `plain-explanation`,
   `research-ground-rules` and `source-matrix`.
+- New teammate `citation-verifier` checks the claims and citations of a research
+  draft, and a paper against its code. It carries the new skills
+  `claim-source-check` and `paper-code-check`.

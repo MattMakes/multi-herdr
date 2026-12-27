@@ -503,6 +503,10 @@ fallbacks are in "The DDD team" of
 
 `evidence-researcher` carries the clean-room skills `evidence-investigation`, `literature-survey`, `long-text-digest`, `plain-explanation`, `research-ground-rules` and `source-matrix`. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
 
+### Clean-room intake: claim-source-check
+
+`citation-verifier` carries the clean-room skills `claim-source-check` and `paper-code-check`. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
 ## `horch agent-list`: which harnesses can this machine run
 
 ```bash

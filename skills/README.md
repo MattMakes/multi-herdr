@@ -610,3 +610,14 @@ The specs the writer worked from and the sweep result are in [docs/cleanroom/evi
 | [research-ground-rules](research-ground-rules/SKILL.md) | own text (clean-room) |
 | [source-matrix](source-matrix/SKILL.md) | own text (clean-room) |
 
+## Clean-room intake: claim-source-check
+
+`claim-source-check` and `paper-code-check` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/claim-source-check/](../docs/cleanroom/claim-source-check/).
+
+| Skill | Kind |
+| --- | --- |
+| [claim-source-check](claim-source-check/SKILL.md) | own text (clean-room) |
+| [paper-code-check](paper-code-check/SKILL.md) | own text (clean-room) |
+

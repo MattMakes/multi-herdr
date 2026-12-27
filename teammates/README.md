@@ -665,6 +665,14 @@ Its persona holds the operator's brief word for word, so `horch spawn comment-pu
 
 It carries `evidence-investigation`, `literature-survey`, `long-text-digest`, `plain-explanation`, `research-ground-rules` and `source-matrix`, written clean-room with `skill-intake` (see [docs/cleanroom/evidence-investigation/](../docs/cleanroom/evidence-investigation/)). It is offered in every project.
 
+## The citation-verifier teammate
+
+| teammate | phase | agent, model, effort | fallback | use for |
+|---|---|---|---|---|
+| `citation-verifier` | research | claude, sonnet, medium | `codex-sol` | Checks each claim and citation of a research draft against its source, and a paper against its code. |
+
+It carries `claim-source-check` and `paper-code-check`, written clean-room with `skill-intake` (see [docs/cleanroom/claim-source-check/](../docs/cleanroom/claim-source-check/)). It is offered in every project.
+
 ## The effort-matrix personas
 
 Eight more Claude specialists split the work by model tier and effort level

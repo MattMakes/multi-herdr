@@ -1,0 +1,113 @@
+schema_version: 1
+skill: claim-source-check
+source_digest: "sha256:e3382be31e94bcbb313cf1c0b488f08f281d66426bbb2697624e7eeabe64f097"
+kind: procedure
+category: general
+intent: >-
+  Add numbered citations to a research draft and test them: open every link,
+  compare each cited paper with 2 public indexes, look for retractions and
+  corrections, and cut or soften claims without evidence. The output is the full
+  document plus a check summary. It obeys the caller's limits on requests and
+  reports each check that did not run.
+triggers:
+  - phrase: "add citations to this research draft"
+    when: "a draft and its notes need numbered references"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "are the cited papers and links real"
+    when: "someone doubts that the references exist or say what the text claims"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "retraction check of a bibliography"
+    when: "a reference list must be checked for retracted or corrected papers"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Crossref, OpenAlex, arXiv or Semantic Scholar record fields"
+    when: "a paper identity or a notice is looked up in an index"
+    depth: 1
+    source: {file: references/index-lookups.md}
+  - phrase: "a cited link is dead or needs a login"
+    when: "a reference cannot be opened"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Open every link}
+  - phrase: "summary of the checks that ran and did not run"
+    when: "the checked document is handed over"
+    depth: 1
+    source: {file: references/check-summary.md}
+skill_links:
+  - type: composes_with
+    target: evidence-investigation
+    reason: "evidence-investigation writes the draft and the notes; claim-source-check cites and tests a draft in a separate pass."
+  - type: composes_with
+    target: literature-survey
+    reason: "a survey draft can go through this check before it is published."
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the shared rules on evidence and labels."
+scenes:
+  - id: inputs
+    type: PREPARE
+    goal: "Read the draft, the notes and the limits of the caller."
+    entry_conditions: ["a draft that can be read"]
+    exit_conditions: ["the limits and the destination are written down"]
+    steps:
+      - id: read-inputs
+        when: "the task arrives"
+        do: "Read the whole draft, all named notes and result files, and write down the request limits and the save destination. Stop when the draft cannot be read."
+        check: "the limits are known, and missing notes are noted for the summary"
+        source: {file: SKILL.md, section: 1. Read the inputs}
+  - id: evidence
+    type: ACQUIRE
+    goal: "Match each claim to evidence and test the evidence."
+    entry_conditions: ["the inputs are read"]
+    exit_conditions: ["each claim has tested support or was cut or softened"]
+    steps:
+      - id: match-claims
+        when: "the inputs are read"
+        do: "List each factual claim, also in tables and captions, and put a citation after it. Search for a source within the limits, else delete or soften the claim."
+        check: "no factual claim is left without a citation"
+        needs: [read-inputs]
+        source: {file: SKILL.md, section: 2. Match claims to evidence}
+      - id: open-links
+        when: "the claims have citations"
+        do: "Open each link, look for the specific number, quote or finding, and record 1 of the 4 results. Replace or delete a broken link."
+        check: "each link has 1 result, and broken and unchecked stay apart"
+        needs: [match-claims]
+        source: {file: SKILL.md, section: 3. Open every link}
+      - id: check-papers
+        when: "a cited paper has a DOI or an arXiv ID"
+        do: "Compare title, first author and year with 2 indexes, and ask Crossref and OpenAlex for notices on each DOI. Act on each finding by the table."
+        check: "each paper names the indexes asked and what each one returned"
+        needs: [match-claims]
+        source: {file: SKILL.md, section: 4. Check every cited paper}
+  - id: verify
+    type: VERIFY
+    goal: "Read the edited draft again for numbers and visuals without evidence."
+    entry_conditions: ["links and papers are checked"]
+    exit_conditions: ["each number, table and figure has evidence or a TODO marker"]
+    steps:
+      - id: final-pass
+        when: "links and papers are checked"
+        do: "Tie each score, table, chart and comparison to its evidence. Delete, soften or mark the rest, and weaken each summary sentence that says more than the data."
+        check: "no visual with invented data is left without a request for it"
+        needs: [open-links, check-papers]
+        source: {file: SKILL.md, section: 5. Final evidence pass}
+  - id: deliver
+    type: FINALIZE
+    goal: "Number the sources and hand over the full document."
+    entry_conditions: ["the evidence pass is done"]
+    exit_conditions: ["the full document and the check summary are delivered"]
+    steps:
+      - id: number-sources
+        when: "all deletions are done"
+        do: "Merge references to the same work, number them by first use, list removed statements, and end with the Sources section."
+        check: "each bracketed number leads to 1 entry, and each entry is cited"
+        needs: [final-pass]
+        source: {file: SKILL.md, section: 6. Number and assemble}
+      - id: hand-over
+        when: "the document is numbered"
+        do: "Save the full document at the destination, or put it in the reply. Send the check summary beside it."
+        check: "the summary has a Checks not done section, and the document is complete"
+        needs: [number-sources]
+        source: {file: SKILL.md, section: 7. Deliver}
+findings: []
