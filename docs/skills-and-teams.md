@@ -507,6 +507,10 @@ fallbacks are in "The DDD team" of
 
 `citation-verifier` carries the clean-room skills `claim-source-check` and `paper-code-check`. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
 
+### Clean-room intake: document-preview
+
+`research-writer` carries the clean-room skills `document-preview`, `research-manuscript`, `research-records` and `session-lookup`. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
 ## `horch agent-list`: which harnesses can this machine run
 
 ```bash

@@ -1,0 +1,64 @@
+schema_version: 1
+skill: research-records
+source_digest: "sha256:52c7d13854f876eea9e0bc2b640b11e5322772b5ca70e1022f3dea13f37faa07"
+kind: procedure
+category: general
+intent: >-
+  Write 1 dated Markdown note about the current session: the work done, the
+  results and decisions with reasons, open points, next steps and files. A later
+  reader continues the work from the note alone. It holds no secrets and never
+  replaces an earlier note.
+triggers:
+  - phrase: "write up what was done in this research session"
+    when: "the work of the current session must be recorded"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "add a research diary entry"
+    when: "a dated note of progress is requested"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "headings of a session note"
+    when: "the note is about to be written"
+    depth: 1
+    source: {file: references/note-layout.md}
+skill_links:
+  - type: similar_to
+    target: handoff
+    reason: "handoff briefs the next worker on an unfinished task and is read once; research-records keeps a dated note in the project for any later reader."
+scenes:
+  - id: collect
+    type: ACQUIRE
+    goal: "Collect the facts of the session."
+    entry_conditions: ["a session with work to record"]
+    exit_conditions: ["the facts are known or marked unknown"]
+    steps:
+      - id: collect-facts
+        when: "the note is requested"
+        do: "Take the facts from the conversation and the files it made or used. Call an outcome that was not seen unknown."
+        check: "each listed file exists"
+        source: {file: SKILL.md, section: Write a session note}
+  - id: write
+    type: ACT
+    goal: "Write the note."
+    entry_conditions: ["the facts are collected"]
+    exit_conditions: ["the note is saved under a free name"]
+    steps:
+      - id: write-note
+        when: "the facts are collected"
+        do: "Fill in the 5 sections of the layout, put the full URL beside each outside claim, leave out secrets, and save under notes/sessions/ with a dated free name."
+        check: "each unfinished task has a next step, and no earlier note was replaced"
+        needs: [collect-facts]
+        source: {file: references/note-layout.md}
+  - id: confirm
+    type: VERIFY
+    goal: "Check the saved note."
+    entry_conditions: ["the note is saved"]
+    exit_conditions: ["the path is reported"]
+    steps:
+      - id: read-back
+        when: "the note is saved"
+        do: "Read the file back against the 4 questions of the layout and report its path. After a failed write, report the error and put the text in the reply."
+        check: "the file holds the note, or the reply does"
+        needs: [write-note]
+        source: {file: references/note-layout.md, section: Check before you save}
+findings: []

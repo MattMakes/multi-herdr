@@ -673,6 +673,14 @@ It carries `evidence-investigation`, `literature-survey`, `long-text-digest`, `p
 
 It carries `claim-source-check` and `paper-code-check`, written clean-room with `skill-intake` (see [docs/cleanroom/claim-source-check/](../docs/cleanroom/claim-source-check/)). It is offered in every project.
 
+## The research-writer teammate
+
+| teammate | phase | agent, model, effort | fallback | use for |
+|---|---|---|---|---|
+| `research-writer` | research | claude, sonnet, medium | `codex-sol` | Writes research reports and paper drafts from verified evidence files. Adds no claim without a source. |
+
+It carries `document-preview`, `research-manuscript`, `research-records` and `session-lookup`, written clean-room with `skill-intake` (see [docs/cleanroom/document-preview/](../docs/cleanroom/document-preview/)). It is offered in every project.
+
 ## The effort-matrix personas
 
 Eight more Claude specialists split the work by model tier and effort level

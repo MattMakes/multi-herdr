@@ -1,0 +1,81 @@
+schema_version: 1
+skill: document-preview
+source_digest: "sha256:22c59d6810ef58fd03e3875c02e2391fda339bb692942895626fc2dc52ce0eb3"
+kind: procedure
+category: general
+intent: >-
+  Make a reading copy of 1 Markdown or LaTeX file as HTML or PDF with the pandoc
+  that is on the machine. A bundled Python script renders, refuses to overwrite,
+  and treats a document that the user did not write as untrusted. It covers no
+  pandoc, no TeX engine, an old pandoc and the risk of a PDF from an untrusted
+  file. It installs nothing and never edits the source.
+triggers:
+  - phrase: "preview this Markdown draft in formatted form"
+    when: "a draft must be viewed or proofread as a page"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "make a PDF of a .md or .tex file"
+    when: "a document needs a PDF copy"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "export a report to HTML with pandoc"
+    when: "a finished report needs an HTML copy"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "render a document from an untrusted source"
+    when: "the user did not write the document or it holds text from the web"
+    depth: 1
+    source: {file: SKILL.md, section: Untrusted documents}
+  - phrase: "exit codes of the render script"
+    when: "the script stops without a new file"
+    depth: 1
+    source: {file: references/script-render.md, section: Exit codes}
+skill_links:
+  - type: composes_with
+    target: research-manuscript
+    reason: "research-manuscript writes the Markdown draft; document-preview makes the formatted copy of it."
+scenes:
+  - id: settle
+    type: PREPARE
+    goal: "Fix the format and the origin of the document."
+    entry_conditions: ["1 Markdown or LaTeX file"]
+    exit_conditions: ["format and origin are chosen"]
+    steps:
+      - id: settle-format-and-origin
+        when: "the request arrives"
+        do: "Use HTML unless the request says PDF. Treat the file as untrusted unless the user wrote it or vouches for it."
+        check: "a file of unknown origin is untrusted"
+        source: {file: SKILL.md, section: Steps}
+  - id: render
+    type: ACT
+    goal: "Render the copy."
+    entry_conditions: ["format and origin are chosen"]
+    exit_conditions: ["the script printed CREATED or an error"]
+    steps:
+      - id: ask-for-tex-risk
+        when: "an untrusted document must become a PDF"
+        do: "Explain that the TeX engine can read private files, recommend HTML and wait for a clear yes."
+        check: "the risk flag is not passed before the yes"
+        needs: [settle-format-and-origin]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Untrusted documents}
+      - id: run-render
+        when: "format and origin are chosen"
+        do: "Save the script in a temporary folder and run it with the document path in single quotes. Pass the replace flag for a copy that you made earlier, and ask in any other case."
+        check: "the script prints a CREATED line, or the cause of the stop is known from its exit code"
+        needs: [settle-format-and-origin]
+        source: {file: SKILL.md, section: [Steps, Existing files]}
+  - id: report
+    type: FINALIZE
+    goal: "Report the copy and its warnings."
+    entry_conditions: ["the script ended"]
+    exit_conditions: ["the file and each warning, or the reason for no file, are reported"]
+    steps:
+      - id: report-copy
+        when: "the script ended"
+        do: "Name the file from the CREATED line and repeat each warning. Without that line, say what stopped the run, install nothing and offer HTML when no TeX engine exists."
+        check: "the source file is unchanged, and no file is claimed without a CREATED line"
+        needs: [run-render]
+        source: {file: SKILL.md, section: [Steps, When the script stops]}
+findings: []

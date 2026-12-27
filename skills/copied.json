@@ -966,6 +966,11 @@
       "verbatim": false
     },
     {
+      "name": "document-preview",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "drift-audit",
       "copied_files": [],
       "verbatim": false
@@ -2081,6 +2086,16 @@
       "verbatim": false
     },
     {
+      "name": "research-manuscript",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "research-records",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "retro",
       "copied_files": [],
       "verbatim": false
@@ -2154,6 +2169,11 @@
     },
     {
       "name": "service-observability",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "session-lookup",
       "copied_files": [],
       "verbatim": false
     },

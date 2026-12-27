@@ -1,0 +1,140 @@
+# Drafting reference
+
+Formats and worked examples for the workflow in `SKILL.md`. The sensor data here is illustrative. Never carry it into a real draft.
+
+## Outline file
+
+Save it as `paper-plans/<slug>.md`:
+
+```markdown
+# Outline: <working title>
+
+Draft: papers/<slug>.md
+
+## Sections
+1. <heading>: <what it will establish>
+
+## Claims
+| ID | Claim | Support | Status |
+| --- | --- | --- | --- |
+| C1 | Sensor B drifted 4.1 % over the season | notes/field-log.md, "Week 20" | supported |
+| C2 | Shade affects drift | notes/a.md says yes, notes/b.md says no | conflicting |
+| C3 | Battery life under load | none | gap |
+
+## Verification checklist
+| Item | Type | How it was checked | Result |
+| --- | --- | --- | --- |
+| C1 | claim | | open |
+| Table 1 | figure | | open |
+| Mean drift | calculation | | open |
+```
+
+- Use these statuses: `supported`, `preliminary`, `inferred`, `unverified`, `conflicting`, `gap`.
+- Point to a place in a file, not only to the file.
+- Fill in the checklist during the citation pass and the audit. Write what you did, such as "compared with row 12 of drift.csv". Leave an item `open` if you did not check it, and mention it in the final report.
+- For a calculation, record the inputs and the arithmetic so that a reader can repeat it.
+
+## Checkpoint message
+
+Include the title, the section list, the 3 to 5 principal claims, the conflicts and gaps, and the outline path. End with 1 question: go ahead, or change something? Create the draft file only after the reply, unless the request waived the stop.
+
+If the reply asks for changes, update the outline first. Ask again only if the changes alter the main claims.
+
+## Structure of the evidence
+
+Group results under the questions they answer. A section per source ("Study 1 found, Study 2 found") hides agreement and conflict, so avoid it.
+
+## Wording and strength
+
+| Status | Example wording |
+| --- | --- |
+| supported | "Sensor B drifted 4.1 % by week 20 [1]." |
+| preliminary | "In preliminary data from 1 site, drift slowed after week 12 [2]." |
+| inferred | "We infer from the two logs that humidity contributes; neither tested it directly [1, 2]." |
+| unverified | "The notes attribute this to the supplier. We have not verified it [3]." |
+| conflicting | "One log reports that shade halved the drift [1]. Another found no effect [2]. The question is unsettled." |
+
+Watch for these overstatements: "proves" for a correlation, "always" for a few cases, and a general statement drawn from 1 site.
+
+## Gap marker
+
+Use a block that nobody can mistake for a result:
+
+```markdown
+> **[GAP: battery life, in days, under hourly sampling. The notes plan this test but report no measurement.]**
+```
+
+You can put a proposed experiment in its place or beside it. State the variable, the setup and the measurement it would yield. Do not predict the result.
+
+## Tables
+
+Use a table when readers must compare numbers. Put the caption directly above it and name the origin:
+
+```markdown
+**Table 1.** Drift after 20 weeks, in percent. Data: field log, week 20 [1].
+
+| Sensor | Drift |
+| --- | --- |
+| A | 2.3 |
+| B | 4.1 |
+```
+
+Keep the units and precision of the source. Mark a value you calculated as calculated.
+
+## Diagrams
+
+Mermaid suits a system layout or a process with stages. Each node and arrow needs support in the research. Omit an arrow you only suspect.
+
+````markdown
+```mermaid
+flowchart LR
+  Probe --> Logger --> Archive
+```
+
+**Figure 1.** Path of a reading. Drawn from the setup notes [3].
+````
+
+## Plots
+
+Make a plot only from real data in the research.
+
+1. Write `papers/<slug>-plot.py`, or use the language the project already plots with. Read values from the project's data file, or list them in the script with their origin.
+2. State at the top of the script what it reads, what it writes and which libraries it needs.
+3. Leave the script unrun. The image therefore does not exist yet, so put a gap marker in the draft that names the script and the image, with a caption that gives the data origin.
+4. In the final report, say that the script is unrun and ready for the user to review and execute.
+
+## Formulas
+
+Write `$...$` inline and `$$...$$` for a displayed formula. Define every symbol. Use one only where the prose alone would be harder to follow.
+
+## Citation pass
+
+Start this only when the body text is complete.
+
+1. Take the claims in reading order, including those in the abstract, tables and captions.
+2. Open the supporting passage again. Do not rely on memory or on the outline.
+3. If it supports the sentence, add a numbered citation such as `[1]`.
+4. If it supports something weaker, rewrite the sentence to match. If it gives no support, cut the sentence.
+5. Number the sources in order of first use, and build the list. Drop any entry that is never cited.
+
+```markdown
+## Sources
+
+1. Rivera, Field study of soil probes. https://example.org/field-study
+2. Okoye, Shade trial notes. Link missing.
+3. Project notes: notes/setup.md
+```
+
+Copy each link from the research. Where a primary reference has none, write `Link missing.` and never guess an address. Cite the original study when the notes link to it, and the notes themselves when they are the origin. Links are not opened in this pass, so do not say that they were tested.
+
+## Audit
+
+Answer each question by reading the draft, not from memory:
+
+- Are all 9 parts present, with `Sources` at the end?
+- Is any sentence stronger than the passage it cites?
+- Does every number lead back to a source or to a recorded calculation? Delete those that do not.
+- Is every preliminary, inferred or unverified statement labelled as such?
+- Does each visual state its origin and earn its place?
+- Do the conflicts and caveats in the outline all appear in the draft?
+- Is there exactly 1 draft file for this run?

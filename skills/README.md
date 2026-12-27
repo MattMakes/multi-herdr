@@ -621,3 +621,16 @@ The specs the writer worked from and the sweep result are in [docs/cleanroom/cla
 | [claim-source-check](claim-source-check/SKILL.md) | own text (clean-room) |
 | [paper-code-check](paper-code-check/SKILL.md) | own text (clean-room) |
 
+## Clean-room intake: document-preview
+
+`document-preview`, `research-manuscript`, `research-records` and `session-lookup` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/document-preview/](../docs/cleanroom/document-preview/).
+
+| Skill | Kind |
+| --- | --- |
+| [document-preview](document-preview/SKILL.md) | own text (clean-room) |
+| [research-manuscript](research-manuscript/SKILL.md) | own text (clean-room) |
+| [research-records](research-records/SKILL.md) | own text (clean-room) |
+| [session-lookup](session-lookup/SKILL.md) | own text (clean-room) |
+

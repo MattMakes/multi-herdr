@@ -1,0 +1,84 @@
+schema_version: 1
+skill: session-lookup
+source_digest: "sha256:ee45b3cd00b477c759bfa84f628a83934e8259e6e424b840c778875e311434e4"
+kind: procedure
+category: general
+intent: >-
+  Search the saved session transcripts of the current project for a phrase, list
+  the hits newest first with a masked extract, and explain how the user resumes
+  one. A bundled Python program does the search. A search of other projects, or
+  of transcripts that record no project, needs the consent of the user.
+triggers:
+  - phrase: "what did a past session find on this topic"
+    when: "the user refers to earlier work that a transcript holds"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "search saved session transcripts for a phrase"
+    when: "a phrase from an earlier session is known"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "continue a session I left"
+    when: "the user wants to go back into an earlier session"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "search the transcripts of other projects too"
+    when: "the current project holds no hit or the user names another project"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Search wider only with consent}
+skill_links:
+  - type: composes_with
+    target: research-records
+    reason: "research-records writes session notes that are quicker to read than a transcript."
+scenes:
+  - id: inputs
+    type: PREPARE
+    goal: "Fix the phrase, the transcript folder and the project."
+    entry_conditions: ["a question about an earlier session"]
+    exit_conditions: ["the 3 inputs are known"]
+    steps:
+      - id: settle-inputs
+        when: "the request arrives"
+        do: "Take the phrase in the words of the user, the transcript folder from the brief or the host default, and the full path of the project. Ask for the folder on an unknown host."
+        check: "no folder is guessed"
+        source: {file: SKILL.md, section: 1. Settle the inputs}
+  - id: search
+    type: ACQUIRE
+    goal: "Run the search."
+    entry_conditions: ["the 3 inputs are known"]
+    exit_conditions: ["the program printed JSON or an error"]
+    steps:
+      - id: run-search
+        when: "the 3 inputs are known"
+        do: "Run the program from its page with each value in single quotes, 1 time for each candidate phrase."
+        check: "exit code 2 is reported as a search that did not run, never as no match"
+        needs: [settle-inputs]
+        source: {file: SKILL.md, section: 2. Search}
+      - id: widen-search
+        when: "the user agreed to a wider search for this request"
+        do: "Run the search again with the smallest extension that is enough and name the project of each hit."
+        check: "the reply with the consent exists before the run"
+        needs: [run-search]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 4. Search wider only with consent}
+  - id: report
+    type: FINALIZE
+    goal: "Report the hits without secrets."
+    entry_conditions: ["the search ran"]
+    exit_conditions: ["the hits or the reason for none are reported"]
+    steps:
+      - id: report-hits
+        when: "the search ran"
+        do: "Mask any secret that is still visible, drop the current session and the one that sent the request, and give location, date and extract of each hit, newest first."
+        check: "no secret is in the list, and hidden hits and unreadable places are counted"
+        needs: [run-search]
+        source: {file: SKILL.md, section: 3. Report}
+      - id: explain-resume
+        when: "the user wants to continue a session"
+        do: "Explain the resume steps for the host. The user carries them out."
+        check: "the steps come from the skill, the host documentation or the brief"
+        needs: [report-hits]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: 6. Resume a session}
+findings: []
