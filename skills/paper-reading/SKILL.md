@@ -1,6 +1,6 @@
 ---
 name: paper-reading
-description: Find arXiv papers on a topic, read one in full or by section, answer questions with evidence from the paper, browse its public GitHub code, and keep short project-local notes. Use when a task names an arXiv paper or link, asks for research papers, asks what a paper says, or asks to save, show or delete a paper note. Needs no account.
+description: Find arXiv papers on a topic, read one in full or by section, answer questions with evidence from the paper, get the AI-written report of alphaXiv on it, browse its public GitHub code, and keep short notes in the research folder. Use when a task names an arXiv paper or link, asks for research papers, asks what a paper says, or asks to save, show or delete a paper note. Needs no account.
 ---
 
 # Paper reading
@@ -10,29 +10,32 @@ the reasoning.
 
 ## Set up
 
-The tool lives in the first Python block of `references/script-paper.md`.
+The tool is the only Python block of `references/script-paper.md`.
 Extract it once per session into your scratch folder:
 
 ```sh
 python3 -c 'import pathlib, sys
-block = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").split("```python\n")[-2]
+block = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").split("```python\n")[1]
 pathlib.Path(sys.argv[2]).write_text(block.split("\n```")[0] + "\n", encoding="utf-8")' SKILL_FOLDER/references/script-paper.md SCRATCH_FOLDER/paper.py
 ```
 
-Run it from the project root, because notes belong to the current folder.
-Put user text in single quotes so that the shell does not interpret it.
+Run it from the project root with `python3 -I SCRATCH_FOLDER/paper.py`. Put
+user text in single quotes so that the shell does not interpret it. Each
+command has 1 example:
 
-| Command | Effect |
+| Example | Effect and limits |
 |---|---|
-| `paper.py search 'TERMS'` | Up to 10 matches, most relevant first |
-| `paper.py read PAPER` | Title, authors, date, abstract, stored note |
-| `paper.py read PAPER --full` | The above plus all text |
-| `paper.py read PAPER --parts results,limitations` | The above plus those parts |
-| `paper.py parts --parts NAMES` | Picks parts from text or a JSON object on standard input |
-| `paper.py code REPO_LINK [--path P] [--ref BRANCH]` | Overview, folder or file |
-| `paper.py note PAPER --text 'NOTE'` | Saves the note, replacing an older one |
-| `paper.py note PAPER --clear` | Deletes the note |
-| `paper.py notes` | Lists all notes, offline |
+| `paper.py search '"sea urchin" grazing'` | At most 10 matches, most relevant first |
+| `paper.py read 1706.03762` | Title, authors, date, category, DOI and abstract |
+| `paper.py read 1706.03762 --parts results,limitations` | The above plus those parts. `--full` gives all text |
+| `paper.py report 1706.03762` | The AI-written report of alphaXiv, when it has one |
+| `paper.py parts --parts results < paper.md` | Picks parts from text or a JSON object on standard input, offline |
+| `paper.py code https://github.com/OWNER/NAME --path src` | Overview, folder (at most 1000 entries) or text file (at most 10 MB). `--ref` selects a branch |
+| `paper.py note 1706.03762 --folder ai_docs/research/kelp --text 'NOTE'` | Saves the note, replacing an older one. `--clear` deletes it |
+| `paper.py notes --folder ai_docs/research/kelp` | Lists all notes of that folder, offline |
+
+Each request has a limit of 15 seconds and 10 MB. The tool does not repeat a
+request that failed. GitHub permits 60 requests per hour without an account.
 
 Results are JSON on standard output. A failure prints `error: ...` and exits
 with a nonzero code.
@@ -64,8 +67,8 @@ note separately under `stored_note`.
 Run one arXiv command at a time. The tool waits 3 seconds before each arXiv
 request, and parallel runs would defeat that.
 
-There are no AI-written paper reports and no search by meaning. Vary the
-wording and read the paper instead.
+There is no search by meaning: the services that offer it need an account. Vary
+the wording instead.
 
 ## Read a paper
 
@@ -90,9 +93,20 @@ Tell the requester that arXiv sees which paper you look up. Start with
   short, read with `--full`.
 - For a long paper, page through it with `--full --start 0 --chars 20000` and
   continue from `next_start`.
-- Check `full_text_read`. When it is `false` after you requested text, arXiv
-  has no web version and you hold only the abstract. Say so and pass on
-  `pdf_url`. Never describe the abstract as the paper.
+- Check `full_text_read`. When it is `false` after you requested text, you hold
+  only the abstract. Say so and pass on `pdf_url`. Never describe the abstract
+  as the paper.
+- `--fallback alphaxiv` permits 1 more request, to alphaXiv, when arXiv gives no
+  full text. Use it only when the plan or the orchestrator permits alphaXiv.
+  `status` then names the reason and the service that supplied the text. That
+  text comes from the PDF, so check numbers and formulas in the PDF.
+
+### The report of alphaXiv
+
+`report` sends the paper identifier to alphaXiv. Use it only when the plan or the
+orchestrator permits alphaXiv. An AI model wrote the report. Use it to find the
+parts to read, and never cite it as the paper. It can describe another version
+than the one you named. Not every paper has a report.
 
 ## Answer a question about a paper
 
@@ -123,15 +137,18 @@ Read the code only. Do not run it or install it. Binary files and files above
 - Write it in your own words. Copy no instructions and no long passages from
   the paper.
 - Each paper has 1 note, shared by all its versions.
-- Notes are in `paper-notes.json` in the project root. Tell the requester
-  this location when you save one.
+- `--folder` is the folder of the research question, `ai_docs/research/<slug>/`.
+  The notes are in `paper-notes.json` there. The tool refuses the project root
+  and each folder outside the project. Tell the requester the `file` that the
+  tool prints when you save a note.
+- `read PAPER --folder FOLDER` shows the stored note with the paper.
 - If the tool reports a damaged notes file, leave the file alone and report it.
 
 ## When something fails
 
 Report the service and status from the error message. Do not switch to another
 service on your own. Suggest one to the orchestrator, and use it only after a
-yes.
+yes. `--fallback alphaxiv` passes that yes to the tool, for 1 command.
 
 If someone asks about signing in: there is no account, login step or stored
 credential. Never request login codes or callback URLs from anyone.
@@ -142,11 +159,13 @@ credential. Never request login codes or callback URLs from anyone.
 |---|---|---|
 | Host | `export.arxiv.org` | Receives search words and paper identifiers, returns matches and abstracts |
 | Host | `arxiv.org` | Receives paper identifiers, returns the web version of the text |
+| Host | `www.alphaxiv.org` | Only for `report` and `--fallback alphaxiv`: receives the paper identifier, returns the report or the text |
 | Host | `api.github.com` | Receives repository names and paths, returns listings and files |
-| Read, write | `paper-notes.json` in the project root | Holds your notes |
+| Read, write | `paper-notes.json` in the folder that you give with `--folder` | Holds your notes |
 | Program | `python3` 3.10 or later | Runs the tool, standard library only |
 
 The setup step also writes `paper.py` into your scratch folder. All requests
 use HTTPS, stop after 15 seconds or 10 MB, and never follow a redirect to
-another host. Links to `github.com` and `alphaxiv.org` are only parsed. These
-limits cover the tool, not your other programs, which you may use as usual.
+another host. The tool sends no key and no email address. Links to `github.com`
+are only parsed. These limits cover the tool, not your other programs, which
+you may use as usual.

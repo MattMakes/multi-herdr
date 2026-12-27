@@ -2,10 +2,12 @@ import contextlib
 import email.message
 import io
 import json
+import os
 import time
 import unittest
 import urllib.request
 import urllib.response
+from unittest import mock
 
 from script_page import load_script
 
@@ -43,7 +45,12 @@ class Stub(urllib.request.HTTPSHandler):
 
 
 class HubLookup(unittest.TestCase):
+    TOKEN = "hf_StubToken123"
+
     def setUp(self):
+        environment = mock.patch.dict(os.environ, {"HF_TOKEN": self.TOKEN})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.pauses = []
         self.addCleanup(setattr, hub.time, "sleep", hub.time.sleep)
         self.real_sleep = hub.time.sleep
@@ -231,11 +238,21 @@ class HubLookup(unittest.TestCase):
             self.answer(["read", "a/b", "c"], reply(status=429, Retry_After=asked), reply(b"t"))
             self.assertEqual(self.pauses, [waited])
 
+    def test_pause_from_the_rate_limit_header_of_the_hub(self):
+        for header, waited in [('"api";r=0;t=3', 3), ('"resolvers";r=0;t=240', 5), ('"api";r=0', 1.5)]:
+            self.pauses.clear()
+            limited = reply(status=429, RateLimit=header)
+            self.answer(["read", "a/b", "c"], limited, reply(b"t"))
+            self.assertEqual(self.pauses, [waited])
+        self.refused(
+            ["read", "a/b", "c"], reply(status=429, RateLimit='"api";r=0;t=240'),
+            requests=2, says="240 seconds",
+        )
+
     def test_t11_repeated_rate_limit(self):
         self.refused(["read", "a/b", "c"], reply(status=429), requests=2, says="Wait")
 
-    def test_t12_no_credential(self):
-        secret = "hf_" + "stubvalue"
+    def test_t12_no_credential_without_the_option(self):
         lookups = [
             (["dataset", "a/b"], record({})),
             (["list", "a/b"], record([])),
@@ -247,7 +264,61 @@ class HubLookup(unittest.TestCase):
             names = {name.lower() for name, _ in request.header_items()}
             self.assertEqual(names, {"host", "user-agent", "accept"})
             self.assertEqual(request.get_method(), "GET")
-            self.assertNotIn(secret, out + err + str(request.header_items()))
+            self.assertNotIn(self.TOKEN, out + err + str(request.header_items()))
+
+    def test_token_goes_only_in_the_header(self):
+        lookups = [
+            (["dataset", "a/b"], record({"id": "a/b", "private": True})),
+            (["list", "a/b"], record([])),
+            (["read", "a/b", "c"], reply(b"t")),
+        ]
+        for arguments, prepared in lookups:
+            code, out, err = self.run_hub([*arguments, "--use-token"], prepared)
+            self.assertEqual((code, err), (0, ""))
+            request = self.stub.requests[0]
+            self.assertEqual(request.get_header("Authorization"), f"Bearer {self.TOKEN}")
+            self.assertNotIn(self.TOKEN, request.full_url + out)
+            self.assertTrue(json.loads(out.split("\n===== BEGIN ")[0])["signed_in"])
+        self.assertFalse(self.answer(["list", "a/b"], record([]))[0]["signed_in"])
+
+    def test_token_follows_a_redirect_on_the_hub_only(self):
+        home = reply(status=307, Location="/api/datasets/new/b")
+        self.run_hub(["dataset", "b", "--use-token"], home, record({}))
+        self.assertEqual(
+            [request.get_header("Authorization") for request in self.stub.requests],
+            [f"Bearer {self.TOKEN}"] * 2,
+        )
+        foreign = reply(status=302, Location="https://files.example.net/x")
+        err = self.refused(
+            ["read", "a/b", "c", "--use-token"], foreign, requests=1, says="files.example.net"
+        )
+        self.assertNotIn(self.TOKEN, err)
+
+    def test_token_echoed_by_the_hub_is_removed(self):
+        _, out, _ = self.run_hub(
+            ["read", "a/b", "c", "--use-token"], reply(f"key={self.TOKEN};".encode())
+        )
+        self.assertIn("key=[token removed];", out)
+        self.assertNotIn(self.TOKEN, out)
+        foreign = reply(status=302, Location=f"https://{self.TOKEN}.example.net/x")
+        err = self.refused(["read", "a/b", "c", "--use-token"], foreign, requests=1)
+        self.assertNotIn(self.TOKEN.lower(), err.lower())
+
+    def test_absent_or_malformed_token_sends_nothing(self):
+        for value in ("", "  ", "hf_a\nX-Other: 1", "hf a"):
+            with mock.patch.dict(os.environ, {"HF_TOKEN": value}):
+                err = self.refused(["dataset", "a/b", "--use-token"], says="HF_TOKEN")
+            self.assertNotIn("X-Other", err)
+        with mock.patch.dict(os.environ):
+            del os.environ["HF_TOKEN"]
+            self.refused(["dataset", "a/b", "--use-token"], says="HF_TOKEN is not set")
+
+    def test_refused_token(self):
+        for status in (401, 403, 404):
+            err = self.refused(
+                ["dataset", "a/b", "--use-token"], reply(status=status), requests=1, says="HF_TOKEN"
+            )
+            self.assertNotIn(self.TOKEN, err)
 
     def test_t13_foreign_redirect(self):
         for target in ("https://files.example.net/x", "//files.example.net/x"):
@@ -284,7 +355,7 @@ class HubLookup(unittest.TestCase):
             err = self.refused(
                 ["dataset", "a/b"], reply(b"remote words", status), requests=1, says="gated"
             )
-            self.assertIn("no sign-in", err)
+            self.assertIn("--use-token", err)
         err = self.refused(["dataset", "a/b"], reply(b"remote words", 503), requests=1, says="503")
         self.assertNotIn("remote words", err)
 

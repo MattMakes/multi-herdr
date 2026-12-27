@@ -1,12 +1,13 @@
 schema_version: 1
 skill: paper-reading
-source_digest: "sha256:0f05fd66ba4dc499b9b6295880144476e5b438871021bdc0a4f99e7e013676fc"
+source_digest: "sha256:c3e93af746878a964c2bd1d568cdd64fc71ec388803c80724f89d10fb38ef12f"
 kind: procedure
 category: general
 intent: >-
   Find arXiv papers with a small Python tool, read 1 in full or by section,
-  answer a question with evidence from its text, browse its public GitHub code
-  and keep 1 local note per paper. It needs no account. It covers papers with no
+  answer a question with evidence from its text, get the AI-written report of
+  alphaXiv, browse its public GitHub code and keep 1 note per paper in the
+  research folder. It needs no account. It covers papers with no
   web version, absent sections, long texts and a damaged notes file.
 triggers:
   - phrase: "read this arXiv paper"
@@ -25,6 +26,10 @@ triggers:
     when: "the repository of the paper must be browsed"
     depth: 1
     source: {file: SKILL.md, section: Look at the code}
+  - phrase: "alphaXiv report of a paper"
+    when: "an AI-written overview helps to find the parts to read"
+    depth: 1
+    source: {file: SKILL.md, section: The report of alphaXiv}
   - phrase: "only the abstract is available on arXiv"
     when: "arXiv has no web version of the full text"
     depth: 1
@@ -71,6 +76,14 @@ scenes:
         check: "full_text_read is true, or the answer says that only the abstract was read"
         needs: [extract-tool]
         source: {file: SKILL.md, section: Read a paper}
+      - id: get-report
+        when: "the plan or the orchestrator permits alphaXiv"
+        do: "Get the AI-written report to find the parts to read."
+        check: "the report is not cited as the paper"
+        needs: [extract-tool]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: The report of alphaXiv}
       - id: browse-code
         when: "the question concerns the code of the paper"
         do: "Open the repository overview, then single folders and files. Read only."
@@ -93,8 +106,8 @@ scenes:
         source: {file: SKILL.md, section: Answer a question about a paper}
       - id: save-note
         when: "the requester asked for a note"
-        do: "Save 1 note in your own words and tell the requester where the notes file is."
-        check: "the notes command lists the note"
+        do: "Save 1 note in your own words in the folder of the research question and tell the requester where the notes file is."
+        check: "the notes command lists the note, and the project root has no new file"
         needs: [read-paper]
         optional: true
         report_skip_reason: false

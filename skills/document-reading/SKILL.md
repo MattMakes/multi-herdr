@@ -119,6 +119,17 @@ Prefer a full office converter when one is installed. When there is none, you
 can choose to run the text helper in `references/script-docx-text.md`. It is a
 separate step that you start yourself, never an automatic fallback.
 
+`SKILL` stands for the folder that holds this file. Run the command in the
+working folder that holds the manuscript:
+
+```sh
+python3 -c 'import sys; print(open(sys.argv[1], encoding="utf-8").read().split("```python\n")[1].split("\n```")[0])' SKILL/references/script-docx-text.md | python3 -I - manuscript.docx
+```
+
+It takes `.docx` and `.docm` files inside the working folder, unpacks at most
+50 MiB of body text and prints 200000 characters unless `--max-chars` says
+otherwise.
+
 - The helper prints JSON. `status` is `partial` or `failed`. No status means
   "complete", because the helper cannot see the whole document. Pass on its
   `notice` to the requester.

@@ -120,6 +120,32 @@ class DocxTextTest(unittest.TestCase):
             self.package(words("x"), method=method)
             self.assert_refused("unsupported-compression")
 
+    def test_body_under_another_name(self):
+        kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
+        relations = "http://schemas.openxmlformats.org/package/2006/relationships"
+        for target in ("word/document2.xml", "/word/document2.xml"):
+            self.package(words("x"), part="word/document2.xml")
+            with zipfile.ZipFile(self.folder / "paper.docx", "a") as archive:
+                archive.writestr(
+                    "_rels/.rels",
+                    f'<Relationships xmlns="{relations}"><Relationship Id="r2" Type="urn:x" Target="y"/>'
+                    f'<Relationship Id="r1" Type="{kind}" Target="{target}"/></Relationships>',
+                )
+            self.assertEqual(self.read("paper.docx")["text"], "x")
+
+    def test_damaged_package_index(self):
+        for index in ("<broken", '<!DOCTYPE r [<!ENTITY e "x">]><r/>'):
+            self.package(words("x"))
+            with zipfile.ZipFile(self.folder / "paper.docx", "a") as archive:
+                archive.writestr("_rels/.rels", index)
+            self.assert_refused("damaged")
+
+    def test_strict_namespace(self):
+        with zipfile.ZipFile(self.folder / "paper.docx", "w") as archive:
+            strict = HEAD.replace(SPACE, "http://purl.oclc.org/ooxml/wordprocessingml/main")
+            archive.writestr("word/document.xml", strict + words("strict") + TAIL)
+        self.assertEqual(self.read("paper.docx")["text"], "strict")
+
     def test_stored_body(self):
         self.package(words("x"), method=zipfile.ZIP_STORED)
         self.assertEqual(self.read("paper.docx")["text"], "x")

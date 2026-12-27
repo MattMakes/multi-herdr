@@ -6,16 +6,8 @@ file.
 
 ## Run
 
-Stay in the working folder and pass the script on standard input. Replace the
-middle line with the full first code block below, unchanged.
-
-```sh
-python3 -I - "manuscript.docx" <<'DOCX_TEXT'
-<first code block of this file>
-DOCX_TEXT
-```
-
-Keep `-I`. It stops Python from importing modules that lie in the working
+Use the command in `SKILL.md`. It passes the only Python block of this file to
+`python3 -I -` on standard input. Keep `-I`. It stops Python from importing modules that lie in the working
 folder. `--max-chars N` changes how much text comes back (default 200000).
 
 ## Result
@@ -69,6 +61,8 @@ from pathlib import Path
 from xml.parsers import expat
 
 BODY_PART = "word/document.xml"
+PACKAGE_INDEX = "_rels/.rels"
+BODY_RELATION = "/relationships/officeDocument"
 MAX_BODY_BYTES = 50 * 1024 * 1024
 DEFAULT_MAX_CHARS = 200_000
 CHUNK_BYTES = 64 * 1024
@@ -171,7 +165,7 @@ class BodyReader:
 
 
 def refuse_doctype(*_details):
-    raise Refusal("damaged", "The body declares a document type, which Word files never do.")
+    raise Refusal("damaged", "The package declares a document type, which Word files never do.")
 
 
 def locate(name):
@@ -201,9 +195,25 @@ def open_package(path):
         raise Refusal("not-word-package", "The file is no valid Word package.") from error
 
 
+def body_name(package):
+    if PACKAGE_INDEX not in package.namelist():
+        return BODY_PART
+    targets = []
+
+    def note_target(_name, attributes):
+        if attributes.get("Type", "").endswith(BODY_RELATION):
+            targets.append(attributes.get("Target", ""))
+
+    parser = expat.ParserCreate()
+    parser.StartElementHandler = note_target
+    with package.open(PACKAGE_INDEX) as stream:
+        feed_parser(parser, stream)
+    return targets[0].lstrip("/") if targets else BODY_PART
+
+
 def find_body(package):
     try:
-        part = package.getinfo(BODY_PART)
+        part = package.getinfo(body_name(package))
     except KeyError as error:
         raise Refusal("no-text", "No text found: the package has no main body.") from error
     if part.compress_type not in SUPPORTED_COMPRESSION:
@@ -211,12 +221,16 @@ def find_body(package):
     return part
 
 
-def parse_stream(stream, reader):
+def parse_body(stream, reader):
     parser = expat.ParserCreate(namespace_separator=" ")
     parser.buffer_text = True
     parser.StartElementHandler = reader.start
     parser.EndElementHandler = reader.end
     parser.CharacterDataHandler = reader.characters
+    feed_parser(parser, stream)
+
+
+def feed_parser(parser, stream):
     parser.StartDoctypeDeclHandler = refuse_doctype
     size = 0
     while chunk := stream.read(CHUNK_BYTES):
@@ -231,10 +245,9 @@ def parse_stream(stream, reader):
 def read_text(path):
     reader = BodyReader()
     with open_package(path) as package:
-        part = find_body(package)
         try:
-            with package.open(part) as stream:
-                parse_stream(stream, reader)
+            with package.open(find_body(package)) as stream:
+                parse_body(stream, reader)
         except PACKAGE_ERRORS as error:
             raise Refusal("damaged", "The package is damaged. No text is returned.") from error
     text = reader.text()

@@ -1,14 +1,14 @@
 # Script: hub lookup
 
-The first block is the program. The second block is its test. `SKILL.md` shows
-how to run the program straight from this file. Keep exactly these 2 fenced
-blocks here, because the run command finds each block by its position.
+The only code block here is the program. `SKILL.md` shows how to run it
+straight from this file.
 
 ```python
 import argparse
 import http.client
 import json
 import math
+import os
 import queue
 import re
 import secrets
@@ -49,6 +49,8 @@ TEXT_APPLICATION = re.compile(
 )
 MEDIA_TYPE = re.compile(r"[\w.+-]+/[\w.+-]+", re.ASCII)
 NAME_PART = re.compile(r"[A-Za-z0-9._-]+")
+TOKEN = re.compile(r"[A-Za-z0-9._-]+")
+WINDOW_END = re.compile(r";\s*t=(\d+)")
 HIDDEN_CONTROLS = {
     code: 0xFFFD
     for code in [*range(32), *range(127, 160)]
@@ -81,6 +83,21 @@ class Answer:
         self.headers = headers
         self.body = body
         self.redirected = redirected
+
+
+def hub_token():
+    token = os.environ.get("HF_TOKEN", "").strip()
+    if not token:
+        raise Refusal("HF_TOKEN is not set, so --use-token cannot work. Nothing was sent.")
+    if not TOKEN.fullmatch(token):
+        raise Refusal("HF_TOKEN holds characters that no hub token has. Nothing was sent.")
+    return token
+
+
+def without_token(text, token):
+    if not token:
+        return text
+    return re.sub(re.escape(token), "[token removed]", text, flags=re.IGNORECASE)
 
 
 def reject_controls(label, value):
@@ -173,10 +190,11 @@ def check_address(url, route):
         raise Refusal("Address refused. It holds characters that are not valid in a URL.")
 
 
-def send(url):
-    request = urllib.request.Request(
-        url, headers={"User-Agent": CLIENT_NAME, "Accept": "*/*"}, method="GET"
-    )
+def send(url, token):
+    headers = {"User-Agent": CLIENT_NAME, "Accept": "*/*"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, headers=headers, method="GET")
     try:
         return OPENER.open(request, timeout=ATTEMPT_SECONDS)
     except urllib.error.HTTPError as answer:
@@ -196,9 +214,9 @@ def read_capped(response, cap):
     return bytes(received)
 
 
-def run_attempt(url, route, accept, cap):
+def run_attempt(url, route, accept, cap, token):
     for hop in range(MOST_REDIRECTS + 1):
-        response = send(url)
+        response = send(url, token)
         try:
             target = response.headers.get("Location")
             if response.status in (301, 302, 303, 307, 308) and target:
@@ -254,44 +272,68 @@ def attempt(*work):
     return answer
 
 
-def pause_length(headers):
+def seconds_until_allowed(headers):
+    window_end = WINDOW_END.search(headers.get("RateLimit", ""))
     try:
-        seconds = float(headers.get("Retry-After", ""))
+        seconds = float(headers.get("Retry-After") or (window_end[1] if window_end else ""))
     except ValueError:
-        return DEFAULT_PAUSE
-    return min(seconds, LONGEST_PAUSE) if seconds >= 0 else DEFAULT_PAUSE
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
 
 
-def check_status(status):
+def pause_length(headers):
+    seconds = seconds_until_allowed(headers)
+    return DEFAULT_PAUSE if seconds is None else min(seconds, LONGEST_PAUSE)
+
+
+def no_access(status, token):
+    if token:
+        return Refusal(
+            f"The hub gave no access (status {status}). The item does not exist, or the "
+            "token in HF_TOKEN is not valid or has no permission to read it."
+        )
+    return Refusal(
+        f"The hub gave no access (status {status}). The item does not exist, or it is "
+        "private or gated. No token was sent. --use-token sends the one in HF_TOKEN."
+    )
+
+
+def rate_limited(headers):
+    seconds = seconds_until_allowed(headers)
+    wait = "a few minutes" if seconds is None else f"{math.ceil(seconds)} seconds"
+    return Refusal(
+        f"Rate limited twice in a row (status 429). Wait {wait} first, "
+        "then run the lookup again."
+    )
+
+
+def check_status(answer, token):
+    status = answer.status
     if status == 200:
         return
     if status in (401, 403, 404):
-        raise Refusal(
-            f"The hub gave no access (status {status}). The item does not exist, or it "
-            "is private or gated. This tool has no sign-in, so it cannot tell which."
-        )
+        raise no_access(status, token)
     if status == 429:
-        raise Refusal(
-            "Rate limited twice in a row (status 429). Wait a few minutes first, "
-            "then run the lookup again."
-        )
+        raise rate_limited(answer.headers)
     reason = "a fault on the hub's side" if status >= 500 else "an unexpected answer"
     raise Refusal(f"The hub returned status {status}: {reason}.")
 
 
-def fetch(url, own_route, redirect_route, accept, cap):
+def fetch(url, own_route, redirect_route, accept, cap, token):
     check_address(url, re.compile(re.escape(own_route) + r"(/|$)"))
-    work = (url, re.compile(redirect_route), accept, cap)
+    work = (url, re.compile(redirect_route), accept, cap, token)
     answer = attempt(*work)
     if answer.status == 429:
         time.sleep(pause_length(answer.headers))
         answer = attempt(*work)
-    check_status(answer.status)
+    check_status(answer, token)
     return answer
 
 
-def fetch_record(url, own_route, plural, shape):
-    answer = fetch(url, own_route, f"/api/{plural}/", lambda headers: None, RECORD_CAP)
+def fetch_record(url, own_route, plural, shape, token):
+    answer = fetch(
+        url, own_route, f"/api/{plural}/", lambda headers: None, RECORD_CAP, token
+    )
     try:
         record = json.loads(answer.body)
     except (ValueError, RecursionError):
@@ -312,10 +354,10 @@ def declared_schema(card):
     return card.get("dataset_infos") if current is None else current
 
 
-def dataset_report(repo):
+def dataset_report(repo, token=None):
     check_repo(repo)
     own_route = f"/api/datasets/{encode_path(repo)}"
-    record, answer = fetch_record(BASE + own_route, own_route, "datasets", dict)
+    record, answer = fetch_record(BASE + own_route, own_route, "datasets", dict, token)
     card = record.get("cardData")
     schema = declared_schema(card)
     files = [
@@ -350,7 +392,9 @@ def dataset_report(repo):
     return facts, as_json(remote), None
 
 
-def folder_report(repo, kind="dataset", revision="main", folder="", nested=False, limit=None):
+def folder_report(
+    repo, kind="dataset", revision="main", folder="", nested=False, limit=None, token=None
+):
     check_repo(repo)
     plural, prefix = KINDS[check_kind(kind)]
     check_revision(revision)
@@ -359,7 +403,7 @@ def folder_report(repo, kind="dataset", revision="main", folder="", nested=False
     tail = encode(revision) + ("/" + encode_path(folder) if folder else "")
     own_route = f"/api/{plural}/{encode_path(repo)}/tree"
     url = f"{BASE}{own_route}/{tail}?recursive={'true' if nested else 'false'}"
-    entries, answer = fetch_record(url, own_route, plural, list)
+    entries, answer = fetch_record(url, own_route, plural, list, token)
     shown = [
         {key: entry.get(key) for key in ("type", "path", "size")}
         for entry in entries[:active]
@@ -406,7 +450,7 @@ def decode(answer):
         return answer.body.decode("utf-8", "replace")
 
 
-def file_report(repo, location, kind="dataset", revision="main", limit=None):
+def file_report(repo, location, kind="dataset", revision="main", limit=None, token=None):
     check_repo(repo)
     plural, prefix = KINDS[check_kind(kind)]
     check_revision(revision)
@@ -422,7 +466,7 @@ def file_report(repo, location, kind="dataset", revision="main", limit=None):
     )
     answer = fetch(
         f"{BASE}{home}/resolve/{tail}", f"{home}/resolve", redirect_route,
-        accept_text, FILE_CAP,
+        accept_text, FILE_CAP, token,
     )
     text = decode(answer)
     left_out = max(len(text) - active, 0)
@@ -456,7 +500,8 @@ def render(facts, remote, notice):
 def parse(arguments):
     parser = argparse.ArgumentParser(prog="hub-lookup", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("dataset", allow_abbrev=False).add_argument("repo")
+    dataset = commands.add_parser("dataset", allow_abbrev=False)
+    dataset.add_argument("repo")
     listing = commands.add_parser("list", allow_abbrev=False)
     reading = commands.add_parser("read", allow_abbrev=False)
     for command in (listing, reading):
@@ -464,6 +509,11 @@ def parse(arguments):
         command.add_argument("--kind", default="dataset")
         command.add_argument("--revision", default="main")
         command.add_argument("--limit")
+    for command in (dataset, listing, reading):
+        command.add_argument(
+            "--use-token", action="store_true",
+            help="send the token of HF_TOKEN to read a private or gated repository",
+        )
     listing.add_argument("folder", nargs="?", default="")
     listing.add_argument("--nested", action="store_true")
     reading.add_argument("location", nargs="?")
@@ -477,10 +527,14 @@ def main(arguments=None):
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     options = parse(arguments)
     report = REPORTS[options.pop("command")]
+    use_token = options.pop("use_token")
+    token = None
     try:
-        print(render(*report(**options)))
+        token = hub_token() if use_token else None
+        facts, remote, notice = report(**options, token=token)
+        print(without_token(render({**facts, "signed_in": use_token}, remote, notice), token))
     except Refusal as refusal:
-        print(f"hub-lookup: {refusal}", file=sys.stderr)
+        print(f"hub-lookup: {without_token(str(refusal), token)}", file=sys.stderr)
         return 1
     return 0
 
