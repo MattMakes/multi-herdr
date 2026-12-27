@@ -51,8 +51,8 @@ def change_of(path, as_of, base, rates, entry):
 
 
 def statement_fee(path, as_of, base, rates, entry):
-    fee = (Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100).to_integral_value(ROUND_HALF_UP)
-    return min(int(fee), 1875) if days_late(path, as_of, base, rates, entry) > 14 else 0
+    late_amount = Decimal(amount_of(path, as_of, base, rates, entry)) * (days_late(path, as_of, base, rates, entry) > 14)
+    return min(int((late_amount * 2 / 100).to_integral_value(ROUND_HALF_UP)), 1875)
 
 
 def amount_of(path, as_of, base, rates, entry):
@@ -85,8 +85,8 @@ def reminder_line(path, as_of, base, rates, entry):
 
 
 def reminder_fee(path, as_of, base, rates, entry):
-    fee = (Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100).to_integral_value(ROUND_HALF_UP)
-    return min(int(fee), 1875) if days_late(path, as_of, base, rates, entry) > 14 else 0
+    late_amount = Decimal(amount_of(path, as_of, base, rates, entry)) * (days_late(path, as_of, base, rates, entry) > 14)
+    return min(int((late_amount * 2 / 100).to_integral_value(ROUND_HALF_UP)), 1875)
 
 
 def export(path):
@@ -101,5 +101,5 @@ def export_row(path, as_of, base, rates, entry):
 
 
 def export_fee(path, as_of, base, rates, entry):
-    fee = (Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100).to_integral_value(ROUND_HALF_EVEN)
-    return min(int(fee), 1875) if days_late(path, as_of, base, rates, entry) > 14 else 0
+    late_amount = Decimal(amount_of(path, as_of, base, rates, entry)) * (days_late(path, as_of, base, rates, entry) > 14)
+    return min(int((late_amount * 2 / 100).to_integral_value(ROUND_HALF_EVEN)), 1875)

@@ -139,7 +139,7 @@ index 4429f86..d259853 100644
 +    return f"{sign}{abs(amount) // 100}.{abs(amount) % 100:02d}"
 diff --git a/ledger/reports.py b/ledger/reports.py
 deleted file mode 100644
-index b0c24a3..0000000
+index 5edd8ad..0000000
 --- a/ledger/reports.py
 +++ /dev/null
 @@ -1,105 +0,0 @@
@@ -196,8 +196,8 @@ index b0c24a3..0000000
 -
 -
 -def statement_fee(path, as_of, base, rates, entry):
--    fee = (Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100).to_integral_value(ROUND_HALF_UP)
--    return min(int(fee), 1875) if days_late(path, as_of, base, rates, entry) > 14 else 0
+-    late_amount = Decimal(amount_of(path, as_of, base, rates, entry)) * (days_late(path, as_of, base, rates, entry) > 14)
+-    return min(int((late_amount * 2 / 100).to_integral_value(ROUND_HALF_UP)), 1875)
 -
 -
 -def amount_of(path, as_of, base, rates, entry):
@@ -230,8 +230,8 @@ index b0c24a3..0000000
 -
 -
 -def reminder_fee(path, as_of, base, rates, entry):
--    fee = (Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100).to_integral_value(ROUND_HALF_UP)
--    return min(int(fee), 1875) if days_late(path, as_of, base, rates, entry) > 14 else 0
+-    late_amount = Decimal(amount_of(path, as_of, base, rates, entry)) * (days_late(path, as_of, base, rates, entry) > 14)
+-    return min(int((late_amount * 2 / 100).to_integral_value(ROUND_HALF_UP)), 1875)
 -
 -
 -def export(path):
@@ -246,8 +246,8 @@ index b0c24a3..0000000
 -
 -
 -def export_fee(path, as_of, base, rates, entry):
--    fee = (Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100).to_integral_value(ROUND_HALF_EVEN)
--    return min(int(fee), 1875) if days_late(path, as_of, base, rates, entry) > 14 else 0
+-    late_amount = Decimal(amount_of(path, as_of, base, rates, entry)) * (days_late(path, as_of, base, rates, entry) > 14)
+-    return min(int((late_amount * 2 / 100).to_integral_value(ROUND_HALF_EVEN)), 1875)
 diff --git a/ledger/texts.py b/ledger/texts.py
 new file mode 100644
 index 0000000..e21a16c
