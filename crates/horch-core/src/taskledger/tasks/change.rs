@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
@@ -8,8 +10,8 @@ use crate::taskledger::finish;
 use crate::taskledger::gates;
 use crate::taskledger::map;
 use crate::taskledger::model::{
-    Actor, EndReason, EventKind, FileMode, FindingStatus, HeldReason, ReviewMode, TaskStatus,
-    WorkKind, WorkerStatus, WorktreeStatus,
+    Actor, EndReason, EventKind, FileMode, FindingStatus, HeldReason, ReviewMode, RunFileKind,
+    TaskStatus, WorkKind, WorkerStatus, WorktreeStatus,
 };
 use crate::taskledger::runs;
 use crate::taskledger::sql_words::{self, word};
@@ -214,13 +216,14 @@ fn require_refreshable(task: &Task) -> Result<()> {
     }
 }
 
-fn read_ticket(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result<String> {
-    let path = ticket_path(conn, task)?;
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+fn require_ticket_format(
+    task: &Task,
+    text: &str,
+    catalog: &SkillCatalog,
+    root: &Path,
+) -> Result<()> {
     let file = task.task_file.as_deref().unwrap_or_default();
-    let root = std::path::PathBuf::from(runs::get(conn, &task.run_id)?.project_root);
-    let problems: Vec<String> = map::ticket_problems_in(&text, catalog, Some(&root))
+    let problems: Vec<String> = map::ticket_problems_in(text, catalog, Some(root))
         .into_iter()
         .map(|(line, p)| format!("{file}:{line}: {p}"))
         .collect();
@@ -231,7 +234,7 @@ fn read_ticket(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result
             problems.join("\n")
         );
     }
-    Ok(text)
+    Ok(())
 }
 
 fn claimable_after(task: &Task, primary: &str, fallback: Option<&str>) -> String {
@@ -286,20 +289,51 @@ fn store_ticket(conn: &Connection, task: &Task, text: &str) -> Result<()> {
 
 pub fn refresh(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result<Task> {
     require_refreshable(task)?;
-    let text = read_ticket(conn, task, catalog)?;
-    store_ticket(conn, task, &text)?;
-    let new = get(conn, &task.task_id)?;
-    orchestrator_note(
-        conn,
-        task,
-        &format!(
-            "{} {REFRESHED_FROM}{} -> {}",
-            task.short(),
-            short_ticket_sha(task),
-            short_ticket_sha(&new)
-        ),
-    )?;
-    Ok(new)
+    let path = ticket_path(conn, task)?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let root = runs::get(conn, &task.run_id)?.project_root;
+    task.refresh_with(conn, catalog, &text, Path::new(&root))
+}
+
+impl Task {
+    pub fn refresh_with(
+        &self,
+        conn: &Connection,
+        catalog: &SkillCatalog,
+        text: &str,
+        root: &Path,
+    ) -> Result<Task> {
+        require_refreshable(self)?;
+        require_ticket_format(self, text, catalog, root)?;
+        store_ticket(conn, self, text)?;
+        let new = get(conn, &self.task_id)?;
+        orchestrator_note(
+            conn,
+            self,
+            &format!(
+                "{} {REFRESHED_FROM}{} -> {}",
+                self.short(),
+                short_ticket_sha(self),
+                short_ticket_sha(&new)
+            ),
+        )?;
+        Ok(new)
+    }
+
+    pub fn reads_run_branch(&self, conn: &Connection) -> Result<bool> {
+        let kept_copies: i64 = conn.query_row(
+            "SELECT count(*) FROM run_files
+             WHERE task_id = ?1 AND kind IN (?2, ?3) AND evidence_path IS NOT NULL",
+            [
+                self.task_id.as_str(),
+                RunFileKind::Ticket.as_str(),
+                RunFileKind::Brief.as_str(),
+            ],
+            |r| r.get(0),
+        )?;
+        Ok(kept_copies > 0)
+    }
 }
 
 fn short_ticket_sha(task: &Task) -> &str {
@@ -492,7 +526,7 @@ fn ends_of<'a>(attempts: impl IntoIterator<Item = &'a Worker>) -> Vec<String> {
 pub fn requeue_by_operator(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
     refuse_requeue(task)?;
     if task.is_held_for_failed_attempts() && !changed_since_last_attempt(conn, task)? {
-        bail!(needs_a_change(task));
+        bail!(needs_a_change(task, task.reads_run_branch(conn)?));
     }
     release_by_operator(conn, task, &format!("by the operator: {reason}"), reason)
 }
@@ -554,7 +588,7 @@ fn ticket_sha_before_refreshes(
     }))
 }
 
-fn needs_a_change(task: &Task) -> String {
+fn needs_a_change(task: &Task, reads_run_branch: bool) -> String {
     let t = task.short();
     let requeue = format!("then horch ledger requeue {t} \"<reason>\"");
     let ticket = task.task_file.as_deref().filter(|f| *f != ONE_OFF_TICKET);
@@ -565,7 +599,11 @@ fn needs_a_change(task: &Task) -> String {
     let choices = [
         Some("find the cause: horch ledger add --file <ticket> --primary researcher".to_string()),
         ticket.map(|file| {
-            format!("change the ticket: edit {file}, then horch ledger refresh {t}, {requeue}")
+            let edit = match reads_run_branch {
+                true => format!("land the new {file} on the run branch"),
+                false => format!("edit {file}"),
+            };
+            format!("change the ticket: {edit}, then horch ledger refresh {t}, {requeue}")
         }),
         fallback.map(|f| {
             format!(

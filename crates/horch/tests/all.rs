@@ -1,3 +1,5 @@
+#[path = "add_map_run_branch_cli.rs"]
+mod add_map_run_branch_cli;
 #[path = "agent_list.rs"]
 mod agent_list;
 #[path = "baseline_cli.rs"]

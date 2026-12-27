@@ -22,7 +22,7 @@ use horch_core::taskledger::{self, Store};
 use rusqlite::Connection;
 
 use super::finish_cmd::{print_stopped, stop_holders, tools, Stopper};
-use super::map_cmd::selector;
+use super::map_cmd::{selector, LandedTicket, RunBranchCopy};
 use super::run_cmd::{insert_run, report_created, run_branches};
 use super::{
     json, orchestrator_only, project_root, resolve_run, worker_id_opt, HerdrPanes, RunArg,
@@ -314,12 +314,23 @@ pub(super) fn refresh_cmd(
     orchestrator_only(ctx, store, "refresh")?;
     let r = run_to_change(ctx, store, run)?;
     let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let queued = tasks::resolve(store.conn(), &r.run_id, task)?;
+    let landed = match queued.reads_run_branch(store.conn())? {
+        true => Some(LandedTicket::read(ctx, &r, &queued)?),
+        false => None,
+    };
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
-        let t = tasks::refresh(tx, &t, &catalog)?;
-        record_ticket(tx, &r, &t)?;
+        let t = match &landed {
+            Some(landed) => t.refresh_with(tx, &catalog, &landed.text, landed.copy.root())?,
+            None => tasks::refresh(tx, &t, &catalog)?,
+        };
+        record_ticket(tx, &r, &t, landed.as_ref().map(|landed| &landed.copy))?;
         Ok(t)
     })?;
+    if let Some(landed) = &landed {
+        output::println(&landed.source);
+    }
     let sha = t.ticket_sha.as_deref().unwrap_or_default();
     output::println(&format!(
         "{} reads its ticket again (sha256 {}): {}.",
@@ -422,12 +433,17 @@ fn read_ticket(root: &Path, file: &str) -> Result<String> {
 fn add_with_ticket(store: &mut Store, run: &Run, new: &NewTask) -> Result<tasks::Task> {
     store.immediate(|tx| {
         let task = tasks::add(tx, run, new, Actor::Orchestrator)?;
-        record_ticket(tx, run, &task)?;
+        record_ticket(tx, run, &task, None)?;
         Ok(task)
     })
 }
 
-pub(super) fn record_ticket(conn: &Connection, run: &Run, task: &tasks::Task) -> Result<()> {
+pub(super) fn record_ticket(
+    conn: &Connection,
+    run: &Run,
+    task: &tasks::Task,
+    copy: Option<&RunBranchCopy>,
+) -> Result<()> {
     let (Some(file), Some(text), Some(sha256)) =
         (&task.task_file, &task.ticket_snapshot, &task.ticket_sha)
     else {
@@ -436,6 +452,10 @@ pub(super) fn record_ticket(conn: &Connection, run: &Run, task: &tasks::Task) ->
     if file == ONE_OFF_TICKET {
         return Ok(());
     }
+    let kept = copy
+        .filter(|copy| copy.has(file))
+        .map(|copy| copy.keep_ticket(conn, task, file, text))
+        .transpose()?;
     let has_ticket_format = map::ticket_facts(text).version.is_some();
     evidence::record_run_file(
         conn,
@@ -449,7 +469,7 @@ pub(super) fn record_ticket(conn: &Connection, run: &Run, task: &tasks::Task) ->
                 RunFileKind::Brief
             },
             original_path: &Path::new(&run.project_root).join(file),
-            evidence_path: None,
+            evidence_path: kept.as_deref(),
             sha256,
         },
     )?;

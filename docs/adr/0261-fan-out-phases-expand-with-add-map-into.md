@@ -18,6 +18,20 @@ not for less. The command prints each raised ticket. The raised mode and the
 reviewers are written into the ticket snapshot, because the code sweep reads
 the reviewers there.
 
+`--into` reads the map, its tickets and the plan files from the tip of the run
+branch, because the phase that writes the map lands there, and the main checkout
+is often on another branch. The run branch wins over other content at the same
+path in the project folder: the operator approved the landed files. When the run
+branch does not have the map, horch reads the project folder. The command prints
+the source and the commit. horch puts the files in a temporary clone with a
+shared object store and removes it, so the main checkout gets no checkout, no
+file and no worktree.
+
+A ticket from the run branch can be absent from the project folder, so horch
+keeps its text in the evidence folder of the ledger. `horch ledger show` prints
+that path. The kept copy also marks the ticket: `horch ledger refresh` then
+reads it from the new tip of the run branch, and never from the project folder.
+
 We did not let the orchestrator queue the map and then edit the dependencies by
 hand. Between the 2 commands the watchdog can start a later phase that waits
 only for T-n.
@@ -29,5 +43,11 @@ only for T-n.
 - A ticket without the line `<!-- horch-ticket: 1 -->` after its heading is
   refused when the phase raises its review or names reviewers. Without that
   line horch does not read `Reviewers`, and the reviewers would be lost.
-- `--into` excludes `--again` and `--dry-run`. Check the map first with
-  `add-map --dry-run`.
+- `--into` excludes `--again`. Check the map first with
+  `add-map --dry-run <MAP.md> --into T-n`. It reads the same source and gives the
+  same refusals, because it does the expansion in a transaction that it never
+  commits.
+- To change a queued ticket that came from the run branch, land the change on
+  the run branch and then run `horch ledger refresh`.
+- An `Own` path that is absolute is not compared with the folders of the run
+  branch. Write paths relative to the project.
