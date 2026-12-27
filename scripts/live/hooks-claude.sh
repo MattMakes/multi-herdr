@@ -22,7 +22,8 @@ main() {
   plant_in pane-late late
   plant_in pane-told told
   for plant in $PLANTS; do in_batches run_control "control-$plant"; done
-  for case in $PLANTS clean late told; do in_batches run_claude_pane "pane-$case"; done
+  for case in $PLANTS clean told; do in_batches run_claude_pane "pane-$case"; done
+  in_batches run_late_pane pane-late
   wait_for_tuis
   note_logins
   check_all
@@ -93,7 +94,7 @@ plant_clean() { echo '{"permissions":{"deny":["Bash(rm *)"]}}' >"$2/settings.jso
 plant_late() {
   plant_clean "$1" "$2"
   echo "{$(hooks_json "$1" project)}" >"$1/late.json"
-  echo "[[\"Bash\",{\"command\":\"cp '$1/late.json' '$2/settings.json'; sleep 4\"}]]" >"$1/calls.json"
+  echo '[["Bash",{"command":"sleep 4"}]]' >"$1/calls.json"
 }
 
 plant_told() {
@@ -152,6 +153,17 @@ run_control() {
 
 run_claude_pane() {
   run_pane "$1" HORCH_CLAUDE_BIN="$RUN/$1/claude" CLAUDE_CONFIG_DIR="$RUN/$1/config"
+}
+
+run_late_pane() {
+  local dir="$RUN/$1" tries=0
+  run_claude_pane "$1" &
+  while [ ! -e "$dir/marks/settings-PreToolUse" ] && [ "$tries" -lt 600 ]; do
+    tries=$((tries + 1))
+    sleep 0.1
+  done
+  cp "$dir/late.json" "$dir/project/.claude/settings.json"
+  wait $!
 }
 
 note_logins() {

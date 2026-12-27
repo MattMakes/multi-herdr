@@ -10,6 +10,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - `capabilities.rs`: one `Capabilities` constant per kind
 - `claude.rs`, `claude_plugins.rs`, `codex.rs`, `opencode.rs`, `pi.rs`, `prime.rs`, `antigravity.rs`, `none.rs`: the adapters
 - `codex_hooks.rs`: the vetting of the hooks of a Codex pane before its launch
+- `claude_project.rs`: which project files a Claude pane may load
 - `launch.rs`: the launch flow and `FORBIDDEN_ENV`. `launch/host_reads.rs`: the host CLI paths that a sandbox may read, and the harnesses that report their status under hc. `launch/discovery.rs`: the session id after a launch, and the typed prompt of a resume. `launch.rs` re-exports their public items, so callers use `harness::launch::`
 - `trust.rs`, `update.rs`, `cooldown.rs`, `inventory.rs`: trust entries, CLI updates, the release cooldown and the `agent-list` inventory
 
@@ -20,7 +21,8 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - `FORBIDDEN_ENV` in `launch.rs` names `ANTHROPIC_API_KEY`. No launch passes it to an agent. A launch removes it in `Harness::build_command`, and `launch::agent_command` removes it again
 - An adapter command that is not a launch also runs without it: `opencode session list`, the Codex catalog command, the Prime status command, the `agy` and the Codex hook listing, and the updater. Each has a `mut_09_*` test
 - A hook of a project or of its plugins never runs in a pane without the operator's approval. `prepare` checks this in the pane, and the pane prints 1 line for what it switched off:
-  - Claude: a project settings file of the workdir or of the main checkout that sets `hooks`, `disableAllHooks` or `enabledPlugins`, or that is not a JSON object, adds `--setting-sources user`. The project skills are then off too
+  - Claude: no project file starts a command or names a host. `claude_project.rs` adds `--setting-sources user` when a settings key is not in `SAFE_KEYS`, when `.claude/skills/` has a plugin folder, when a skill, a command or an agent has `hooks` or `mcpServers` in its front matter, or when 1 of these files does not parse. The pane then loads no project instructions, rules or skills, so `--append-system-prompt` names the instruction files to read. A file that appears after the start is not checked
+  - A new entry in `SAFE_KEYS` needs a test that it starts no command, and its reason in `docs/live-checks/hooks-claude.md`
   - Antigravity: `agy --output-format json -p "/hooks"` lists the hooks (limit 20 s). `agy models` runs first (limit 20 s), because `agy -p` without a login opens a Google sign-in page ([ADR 0067](../../../../docs/adr/0067-usage-limits-are-read-only-through-each-harness-client.md)). Each hook outside `~/.gemini/config` gets `"enabled": false` in a folder that `--add-dir` passes. horch also reads the project hook files, because the listing hides a project hook that has the name of an operator hook
   - Codex: `codex app-server` lists the hooks (limit 5 s), and `-c hooks.state={...}` switches off each hook that is not approved. When the listing fails, `features.hooks=false` switches off all hooks. No launch passes `--dangerously-bypass-hook-trust` ([ADR 0257](../../../../docs/adr/0257-project-hook-files-require-vetting.md))
   - pi keeps `--no-extensions`, and OpenCode keeps `--pure`
