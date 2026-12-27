@@ -109,7 +109,7 @@ fn refuse_task_text(teammate: Option<&str>, task: &str) -> String {
     )
 }
 
-fn shell_quote(text: &str) -> String {
+pub(super) fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 

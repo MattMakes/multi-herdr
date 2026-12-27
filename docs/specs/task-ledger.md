@@ -936,7 +936,11 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
    `horch workflow list` lists every skill that ships
    `references/workflow.md`. `horch workflow plan <id>` prints its intake
    questions and phases; with `--out <dir>` it writes `MAP.md` and 1 ticket
-   per phase, which `add-map` queues as usual. `--scope`, `--check`,
+   per phase, which `add-map` queues as usual. A workflow in `workflows/`
+   needs `--request <text>` or `--request @<file>` with `--out`: the plan
+   folder gets the text as `request.md`, and each ticket names that file with
+   its absolute path. Another request in the same folder gets
+   `request-<n>.md`, and no request file is replaced. `--scope`, `--check`,
    `--include`, `--skip`, `--dry-run` and `--force` shape the plan.
    `--next` prints which phases of the active run are completed, active,
    gate-waiting, queued or unqueued.

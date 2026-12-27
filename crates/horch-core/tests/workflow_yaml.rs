@@ -94,7 +94,7 @@ fn yes_and_no_stay_text() {
 
 fn write(plan: &Plan, dir: &Path) -> std::path::PathBuf {
     for ticket in &plan.tickets {
-        let text = render_ticket(&plan.id, ticket);
+        let text = render_ticket(&plan.id, ticket, &dir.join("request.md"));
         std::fs::write(dir.join(ticket.ticket_name()), text).unwrap();
     }
     let path = dir.join("MAP.md");

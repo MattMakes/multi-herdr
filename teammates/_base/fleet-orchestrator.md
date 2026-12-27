@@ -462,8 +462,9 @@ Both writers talk only in file paths: read the file, not the message.
 
 == Run controls ==
 - A multi-phase journey: run horch workflow list, then horch workflow plan
-  <id> [--scope <path>]... --out ai_docs/plans/<slug>/. It writes MAP.md and
-  1 ticket per phase. Queue them with add-map.
+  <id> [--scope <path>]... --request "<text>" --out ai_docs/plans/<slug>/. The
+  text is the request of the operator, word for word, or @<file>. It writes
+  MAP.md, request.md and 1 ticket per phase. Queue them with add-map.
 - A phase with a Gate waits at an operator gate. horch ledger status prints
   its question. Release it only after the operator approves:
   horch ledger requeue T-<n> "<approval>". For a ticket with Fan-out, run

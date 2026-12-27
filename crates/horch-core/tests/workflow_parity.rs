@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use horch_core::skills::workflow as legacy;
 use horch_core::skills::SkillCatalog;
@@ -270,7 +271,7 @@ fn yaml_files(
     plan.tickets
         .iter()
         .map(|ticket| {
-            let text = render_ticket(&plan.id, ticket);
+            let text = render_ticket(&plan.id, ticket, Path::new("/plan/request.md"));
             let own_lines = [
                 "**Review:** none".to_string(),
                 format!("**Phase:** `{}/{}`", plan.id, ticket.id),
@@ -281,10 +282,7 @@ fn yaml_files(
                 lines.retain(|line| line != own);
                 assert_eq!(lines.len() + 1, before, "{own}: {text}");
             }
-            if !ticket.inputs.is_empty() {
-                lines = without_read_step(lines);
-            }
-            (ticket.ticket_name(), lines)
+            (ticket.ticket_name(), without_read_step(lines))
         })
         .chain([("MAP.md".to_string(), map)])
         .collect()
@@ -298,8 +296,10 @@ fn without_answers(text: &str) -> Vec<String> {
 }
 
 fn without_read_step(lines: Vec<String>) -> Vec<String> {
-    let read = lines.iter().position(|l| l.starts_with("1. Read `"));
-    let read = read.expect("a ticket with inputs starts with the step Read");
+    let read = lines
+        .iter()
+        .position(|l| l.starts_with("1. Read `/plan/request.md`"));
+    let read = read.expect("a ticket starts with the step Read");
     lines
         .into_iter()
         .enumerate()

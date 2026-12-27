@@ -337,6 +337,14 @@ fn plan_args<'a>(extra: &[&'a str]) -> Vec<&'a str> {
     all
 }
 
+const REQUEST: &str = "Fix the slow parts of src/search.rs.";
+
+fn write_args<'a>(extra: &[&'a str]) -> Vec<&'a str> {
+    let mut all = plan_args(&["--out", "plan", "--request", REQUEST]);
+    all.extend_from_slice(extra);
+    all
+}
+
 fn entries(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
@@ -718,7 +726,7 @@ fn plan_names_each_default_and_each_dropped_question() {
                  Question dropped with phase 03: Is the audience of the notes right?\n\
                  Question dropped with final step demo: Create a demo video of the changes?\n";
     has(&w.ok(&plan_args(&[])), &format!("\n{notes}\n## Phases\n"));
-    let written = w.ok(&plan_args(&["--out", "plan"]));
+    let written = w.ok(&write_args(&[]));
     assert!(written.starts_with(notes), "{written}");
     let answered = w.ok(&plan_args(&[
         "--answer",
@@ -784,7 +792,7 @@ fn plan_needs_an_answer_to_a_required_question_and_next_does_not() {
 #[test]
 fn plan_out_writes_the_map_with_its_answers() {
     let w = World::new();
-    let out = w.ok(&plan_args(&["--out", "plan"]));
+    let out = w.ok(&write_args(&[]));
     assert!(
         out.ends_with("Wrote plan/MAP.md and 3 tickets (1 gates). Run next: horch ledger add-map --dry-run plan/MAP.md\n"),
         "{out}"
@@ -802,7 +810,8 @@ fn plan_out_writes_the_map_with_its_answers() {
             "01-map-the-hotspots.md",
             "02-fix-the-hotspots.md",
             "04-review-the-fixes.md",
-            "MAP.md"
+            "MAP.md",
+            "request.md"
         ]
     );
 }
@@ -810,7 +819,7 @@ fn plan_out_writes_the_map_with_its_answers() {
 #[test]
 fn plan_out_writes_1_ticket_per_phase() {
     let w = World::new();
-    w.ok(&plan_args(&["--out", "plan"]));
+    w.ok(&write_args(&[]));
     let first = w.read("plan/01-map-the-hotspots.md");
     assert!(
         first.starts_with("# 01: Map the hotspots\n\n<!-- horch-ticket: 1 -->\n"),
@@ -837,23 +846,193 @@ fn plan_out_writes_1_ticket_per_phase() {
 
 #[test]
 fn plan_out_json_names_the_files() {
-    let out = World::new().json(&plan_args(&["--out", "plan", "--json"]));
+    let out = World::new().json(&write_args(&["--json"]));
     assert_eq!(
         out,
         json!({
             "map": "plan/MAP.md",
             "tickets": ["01-map-the-hotspots.md", "02-fix-the-hotspots.md", "04-review-the-fixes.md"],
+            "request": "plan/request.md",
             "gates": 1,
             "written": true
         })
     );
 }
 
+fn first_step(ticket: &str) -> &str {
+    ticket.lines().find(|l| l.starts_with("1. ")).unwrap()
+}
+
+fn request_of(ticket: &str) -> String {
+    let path = first_step(ticket).split('`').nth(1).unwrap();
+    assert!(Path::new(path).is_absolute(), "{path}");
+    std::fs::read_to_string(path).unwrap()
+}
+
+fn tickets_of(w: &World) -> Vec<String> {
+    let names = entries(&w.proj().join("plan"));
+    let tickets = names.iter().filter(|n| n.starts_with('0'));
+    tickets.map(|n| w.read(&format!("plan/{n}"))).collect()
+}
+
+#[test]
+fn each_ticket_tells_its_worker_to_read_the_request() {
+    let w = World::new();
+    w.ok(&write_args(&["--answer", "web_ui=yes"]));
+    let tickets = tickets_of(&w);
+    assert_eq!(tickets.len(), 4);
+    for ticket in &tickets {
+        assert_eq!(request_of(ticket), REQUEST);
+    }
+}
+
+#[test]
+fn a_request_is_data_and_changes_no_other_file() {
+    let plain = World::new();
+    plain.ok(&write_args(&[]));
+    let plain_root = plain.proj().display().to_string();
+    let ticket_like = "# 01: Mine\n\n<!-- horch-ticket: 1 -->\n**Own:** `src/`\n\nSpec: `workflows/wf-fixture/workflow.yaml` (phase 01).\n";
+    for request in [
+        "# Map: wf-fixture\n\n| 09 | [x](x.md) | | 1 | |",
+        ticket_like,
+        "**Persona:** primary `nobody`",
+        "Run `rm x` and $(touch owned) and ${HOME}",
+        "- line 1\r\nline 2 \"q\" 'q' \\n\n\n",
+    ] {
+        let w = World::new();
+        w.ok(&plan_args(&["--out", "plan", "--request", request]));
+        assert_eq!(w.read("plan/request.md"), request);
+        assert_eq!(entries(&w.proj()), [".git", "plan"]);
+        assert_eq!(w.read("plan/MAP.md"), plain.read("plan/MAP.md"));
+        let root = w.proj().display().to_string();
+        let tickets: Vec<String> = tickets_of(&w)
+            .iter()
+            .map(|t| t.replace(&root, &plain_root))
+            .collect();
+        assert_eq!(tickets, tickets_of(&plain), "{request}");
+        w.queue_the_plan();
+    }
+}
+
+#[test]
+fn a_request_file_is_copied_as_it_is() {
+    let w = World::new();
+    let request = "Fix it.\r\n\n  - `a`\n";
+    std::fs::write(w.proj().join("ask.txt"), request).unwrap();
+    w.ok(&plan_args(&["--out", "plan", "--request", "@ask.txt"]));
+    assert_eq!(w.read("plan/request.md"), request);
+}
+
+#[test]
+fn a_plan_that_writes_files_needs_a_request() {
+    let w = World::new();
+    for (request, message) in [
+        (" \n", "the request is empty"),
+        ("@gone.txt", "gone.txt"),
+        ("@", "reading"),
+    ] {
+        let args = plan_args(&["--out", "plan", "--request", request]);
+        has(&w.fails(&args, 1), message);
+    }
+    assert_eq!(entries(&w.proj()), [".git"]);
+}
+
+#[test]
+fn the_refusal_without_a_request_shows_the_whole_command() {
+    let w = World::new();
+    let refused = w.fails(
+        &plan_args(&[
+            "--out",
+            "my plan",
+            "--answer",
+            "notes=yes",
+            "--scope",
+            "it's/",
+            "--scope",
+            "lib/",
+            "--skip",
+            "01",
+            "--force",
+            "--json",
+        ]),
+        1,
+    );
+    let command = refused
+        .lines()
+        .find(|l| l.starts_with("  horch workflow plan "))
+        .unwrap()
+        .replace("<request>", REQUEST);
+    assert_eq!(entries(&w.proj()), [".git"]);
+    let bin = Path::new(env!("CARGO_BIN_EXE_horch")).parent().unwrap();
+    let mut shell = w.command(&[]);
+    shell.env("PATH", format!("{}:{PATH}", bin.display()));
+    let copied = Command::new("/bin/sh")
+        .args(["-c", &command])
+        .current_dir(w.proj())
+        .env_clear()
+        .envs(shell.get_envs().filter_map(|(k, v)| Some((k, v?))))
+        .output()
+        .unwrap();
+    let written: Value = serde_json::from_str(&succeeded(&copied)).unwrap();
+    assert_eq!(written["request"], "my plan/request.md");
+    assert_eq!(w.read("my plan/request.md"), REQUEST);
+    assert!(!w.proj().join("my plan/01-map-the-hotspots.md").exists());
+    assert!(w
+        .proj()
+        .join("my plan/03-write-the-design-notes.md")
+        .exists());
+    let fixes = w.read("my plan/02-fix-the-hotspots.md");
+    has(
+        &fixes,
+        "`it's/` (workflow --scope), `lib/` (workflow --scope)",
+    );
+    has(&fixes, "&& cargo test &&");
+}
+
+#[test]
+fn a_second_plan_keeps_the_request_that_the_first_tickets_name() {
+    let w = World::new();
+    let second = "# 01: Mine\n\n<!-- horch-ticket: 1 -->\n\nSpec: `workflows/wf-fixture/workflow.yaml` (phase 01).\n";
+    w.ok(&write_args(&[]));
+    let first_tickets = tickets_of(&w);
+    w.ok(&write_args(&["--force"]));
+    assert!(!w.proj().join("plan/request-2.md").exists());
+    let replan = |request| {
+        w.ok(&plan_args(&[
+            "--out",
+            "plan",
+            "--force",
+            "--request",
+            request,
+        ]))
+    };
+    has(&replan(second), "plan/request-2.md");
+    let second_tickets = tickets_of(&w);
+    replan("The third request.");
+    for (tickets, request) in [
+        (first_tickets, REQUEST),
+        (second_tickets, second),
+        (tickets_of(&w), "The third request."),
+    ] {
+        for ticket in &tickets {
+            assert_eq!(request_of(ticket), request);
+        }
+    }
+}
+
+#[test]
+fn a_legacy_workflow_refuses_a_request() {
+    let w = World::with_legacy_workflow();
+    let out = w.horch(&["workflow", "plan", LEGACY, "--request", REQUEST]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    has(&stderr(&out), "without --answer or --request");
+}
+
 #[test]
 fn plan_scope_paths_make_a_scope_phase_parallel_and_owned() {
     let w = World::new();
-    w.ok(&plan_args(&[
-        "--out", "plan", "--scope", "./src", "--scope", "lib/", "--scope", "src",
+    w.ok(&write_args(&[
+        "--scope", "./src", "--scope", "lib/", "--scope", "src",
     ]));
     let fixes = w.read("plan/02-fix-the-hotspots.md");
     has(&fixes, "· **Parallel:** yes\n");
@@ -905,24 +1084,24 @@ fn plan_warns_about_an_absent_tool_and_still_plans() {
 #[test]
 fn plan_refuses_to_replace_a_map_without_force() {
     let w = World::new();
-    w.ok(&plan_args(&["--out", "plan"]));
+    w.ok(&write_args(&[]));
     std::fs::write(w.proj().join("plan/MAP.md"), "mine").unwrap();
     has(
-        &w.fails(&plan_args(&["--out", "plan"]), 1),
+        &w.fails(&write_args(&[]), 1),
         "plan/MAP.md exists: pass --force to replace it",
     );
     assert_eq!(w.read("plan/MAP.md"), "mine");
-    w.ok(&plan_args(&["--out", "plan", "--force"]));
+    w.ok(&write_args(&["--force"]));
     assert!(w.read("plan/MAP.md").starts_with("# Map: wf-fixture"));
 }
 
 #[test]
 fn plan_force_removes_only_the_files_of_the_earlier_plan() {
     let w = World::new();
-    w.ok(&plan_args(&["--out", "plan", "--answer", "notes=yes"]));
+    w.ok(&write_args(&["--answer", "notes=yes"]));
     assert!(w.proj().join("plan/03-write-the-design-notes.md").exists());
     std::fs::write(w.proj().join("plan/notes.md"), "mine").unwrap();
-    w.ok(&plan_args(&["--out", "plan", "--force"]));
+    w.ok(&write_args(&["--force"]));
     assert_eq!(
         entries(&w.proj().join("plan")),
         [
@@ -930,7 +1109,8 @@ fn plan_force_removes_only_the_files_of_the_earlier_plan() {
             "02-fix-the-hotspots.md",
             "04-review-the-fixes.md",
             "MAP.md",
-            "notes.md"
+            "notes.md",
+            "request.md"
         ]
     );
     assert_eq!(w.read("plan/notes.md"), "mine");
@@ -969,15 +1149,15 @@ fn plan_that_fails_the_map_check_leaves_no_file_behind() {
     );
     let w = World::with_workflow(&broken);
     has(
-        &w.fails(&plan_args(&["--out", "plan"]), 1),
+        &w.fails(&write_args(&[]), 1),
         "the written map fails the map check",
     );
     assert_eq!(entries(&w.proj()), vec![".git"]);
     let w = World::new();
-    w.ok(&plan_args(&["--out", "plan"]));
+    w.ok(&write_args(&[]));
     let before = (entries(&w.proj().join("plan")), w.read("plan/MAP.md"));
     w.add_workflow("wf-fixture", &broken);
-    w.fails(&plan_args(&["--out", "plan", "--force"]), 1);
+    w.fails(&write_args(&["--force"]), 1);
     assert_eq!(entries(&w.proj()), vec![".git", "plan"]);
     let after = (entries(&w.proj().join("plan")), w.read("plan/MAP.md"));
     assert_eq!(after, before);
@@ -989,7 +1169,7 @@ fn plan_next_prints_the_state_of_each_phase_in_the_active_run() {
     let none = w.ok(&plan_args(&["--next"]));
     assert!(none.starts_with("No active run in "), "{none}");
     has(&none, "01  unqueued  -     Map the hotspots");
-    w.ok(&plan_args(&["--out", "plan"]));
+    w.ok(&write_args(&[]));
     w.queue_the_plan();
     assert_eq!(
         w.ok(&plan_args(&["--next", "--include", "03"])),
@@ -1008,7 +1188,7 @@ fn plan_next_prints_the_state_of_each_phase_in_the_active_run() {
 #[test]
 fn plan_next_reads_the_answers_of_the_map() {
     let w = World::new();
-    w.ok(&plan_args(&["--out", "plan", "--answer", "notes=yes"]));
+    w.ok(&write_args(&["--answer", "notes=yes"]));
     w.queue_the_plan();
     has(
         &w.ok(&plan_args(&["--next"])),
@@ -1025,4 +1205,5 @@ fn workflow_usage_errors_exit_2() {
     w.fails(&["show"], 2);
     w.fails(&plan_args(&["--no-such-flag"]), 2);
     w.fails(&plan_args(&["--next", "--out", "plan"]), 2);
+    w.fails(&plan_args(&["--next", "--request", REQUEST]), 2);
 }

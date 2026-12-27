@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use super::{Plan, PlannedPhase};
 use crate::workflows::answers;
@@ -83,7 +84,7 @@ fn closing(plan: &Plan) -> String {
     format!("\n## Steps of the orchestrator after the last ticket\n\n{steps}")
 }
 
-pub fn render_ticket(workflow: &str, ticket: &PlannedPhase) -> String {
+pub fn render_ticket(workflow: &str, ticket: &PlannedPhase, request: &Path) -> String {
     let place = match &ticket.step {
         Some(step) => format!("final step {step}"),
         None => format!("phase {}", ticket.id),
@@ -97,7 +98,7 @@ pub fn render_ticket(workflow: &str, ticket: &PlannedPhase) -> String {
         fields(workflow, ticket).join("\n"),
         spec_path(workflow),
         ticket.goal,
-        steps(ticket),
+        steps(ticket, request),
         ticket.done_when,
     )
 }
@@ -153,8 +154,8 @@ fn owned_paths(ticket: &PlannedPhase) -> String {
         .join(", ")
 }
 
-fn steps(ticket: &PlannedPhase) -> String {
-    let read = (!ticket.inputs.is_empty()).then(|| format!("Read {}.", inputs(&ticket.inputs)));
+fn steps(ticket: &PlannedPhase, request: &Path) -> String {
+    let read = format!("Read {}.", reads(request, &ticket.inputs));
     let work = match (ticket.edits, &ticket.fan_out) {
         (Edits::Map, Some(fan_out)) => format!(
             "The orchestrator puts the tickets of `{}` into the run in place of this ticket.",
@@ -162,24 +163,32 @@ fn steps(ticket: &PlannedPhase) -> String {
         ),
         _ => format!("Write {}.", ticked(&ticket.artifacts)),
     };
-    read.into_iter()
-        .chain([
-            format!("Follow this rule: {}", ticket.rule),
-            work,
-            "Run the Check.".to_string(),
-        ])
-        .enumerate()
-        .map(|(at, step)| format!("{}. {step}\n", at + 1))
-        .collect()
+    [
+        read,
+        format!("Follow this rule: {}", ticket.rule),
+        work,
+        "Run the Check.".to_string(),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(at, step)| format!("{}. {step}\n", at + 1))
+    .collect()
 }
 
-fn inputs(inputs: &[String]) -> String {
-    inputs
+fn reads(request: &Path, inputs: &[String]) -> String {
+    let request = format!(
+        "`{}` (the request of the operator, word for word)",
+        request.display()
+    );
+    let inputs = inputs
         .iter()
         .map(|input| match input.strip_prefix("landed/") {
             Some(phase) => format!("the landed work of phase {phase}"),
             None => format!("`{input}`"),
-        })
+        });
+    [request]
+        .into_iter()
+        .chain(inputs)
         .collect::<Vec<_>>()
         .join(", ")
 }

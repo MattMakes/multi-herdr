@@ -63,7 +63,7 @@ fn ticket_files(dir: &Path) -> Vec<String> {
     let mut files: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|f| f.ends_with(".md") && f != "MAP.md")
+        .filter(|f| f.ends_with(".md") && f != "MAP.md" && f != "request.md")
         .collect();
     files.sort();
     files
@@ -103,6 +103,8 @@ fn fu_c13_the_remove_technical_debt_plan_passes_add_map_dry_run() {
             "modules=known",
             "--check",
             "true",
+            "--request",
+            "Remove the debt of the parser.",
             "--out",
             &dir_arg,
         ],

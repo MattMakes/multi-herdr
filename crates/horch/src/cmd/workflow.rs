@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use horch_core::fsx;
 use horch_core::roster::Roster;
 use horch_core::runtime::RuntimeContext;
@@ -22,6 +22,7 @@ use horch_core::workflows::validate::{self, Surroundings};
 use serde::Serialize;
 use serde_json::json;
 
+use super::spawn::shell_quote;
 use crate::output;
 
 #[derive(clap::Subcommand)]
@@ -55,7 +56,7 @@ pub enum WorkflowCommand {
         from: Source,
     },
     /// Print the questions and phases of a workflow, or write its MAP.md and
-    /// 1 ticket per phase with --out.
+    /// 1 ticket per phase with --out and --request.
     Plan(PlanArgs),
 }
 
@@ -81,7 +82,12 @@ pub struct PlanArgs {
     /// Default: the whole repository.
     #[arg(long, value_name = "PATH")]
     scope: Vec<String>,
-    /// Write MAP.md and the tickets into this directory.
+    /// The request of the operator, word for word, or @<file> to read it
+    /// from a file. --out writes it to request.md, and each ticket names that
+    /// file. Required with --out, except for a workflow in a skill.
+    #[arg(long, value_name = "TEXT|@FILE", allow_hyphen_values = true)]
+    request: Option<String>,
+    /// Write MAP.md, request.md and the tickets into this directory.
     #[arg(long, value_name = "DIR")]
     out: Option<PathBuf>,
     /// The command for {repo_check}. Default: the stack check of the repository.
@@ -98,7 +104,7 @@ pub struct PlanArgs {
     dry_run: bool,
     /// Print which phases of the active run are completed, active,
     /// gate-waiting, queued or unqueued.
-    #[arg(long, conflicts_with_all = ["out", "dry_run", "force"])]
+    #[arg(long, conflicts_with_all = ["out", "dry_run", "force", "request"])]
     next: bool,
     /// Replace an existing MAP.md in --out.
     #[arg(long, requires = "out")]
@@ -107,6 +113,40 @@ pub struct PlanArgs {
     json: bool,
     #[command(flatten)]
     from: Source,
+}
+
+impl PlanArgs {
+    fn command_with_a_request(&self, out: &Path) -> String {
+        let path = |path: &Path| path.display().to_string();
+        let mut words = ["horch", "workflow", "plan", &self.id]
+            .map(String::from)
+            .to_vec();
+        let mut add = |flag: &str, values: Vec<String>| {
+            words.extend(values.into_iter().flat_map(|v| [flag.to_string(), v]));
+        };
+        add("--answer", self.answer.clone());
+        add("--repo", self.repo.iter().map(|p| path(p)).collect());
+        add("--scope", self.scope.clone());
+        add("--check", self.check.iter().cloned().collect());
+        add("--include", self.include.clone());
+        add("--skip", self.skip.clone());
+        add("--dir", self.from.dir.iter().map(|p| path(p)).collect());
+        add("--out", vec![path(out)]);
+        add("--request", vec!["<request>".into()]);
+        let switches = [("--force", self.force), ("--json", self.json)];
+        let given = switches.iter().filter(|(_, is_given)| *is_given);
+        words.extend(given.map(|(flag, _)| flag.to_string()));
+        let words: Vec<String> = words.iter().map(|w| shell_word(w)).collect();
+        words.join(" ")
+    }
+}
+
+fn shell_word(text: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_./=,:".contains(c);
+    match !text.is_empty() && text.chars().all(is_plain) {
+        true => text.to_string(),
+        false => shell_quote(text),
+    }
 }
 
 pub fn run(ctx: &RuntimeContext, command: WorkflowCommand) -> Result<ExitCode> {
@@ -156,7 +196,7 @@ impl Library {
     fn refuse_legacy(&self, id: &str) -> Result<()> {
         if self.is_legacy(id) {
             bail!(
-                "'{id}' has no {}. {} holds it, and only list and plan without --answer read that file",
+                "'{id}' has no {}. {} holds it, and only list and plan without --answer or --request read that file",
                 spec_path(id),
                 legacy::spec_path(id)
             );
@@ -520,8 +560,14 @@ fn refuse_invalid(file: &str, problems: &[String]) -> Result<()> {
 
 struct Files {
     map: String,
+    request: Option<RequestFile>,
     tickets: Vec<(String, String)>,
     gates: usize,
+}
+
+struct RequestFile {
+    name: String,
+    text: String,
 }
 
 struct Planning<'a> {
@@ -543,6 +589,7 @@ impl Planning<'_> {
         if self.args.next {
             return self.next(&workflow, &steps, answers);
         }
+        let request = self.request()?;
         let planned = plan::plan(&workflow, &steps, &self.options(answers))?;
         for warning in plan::gate_warnings(&workflow, &planned) {
             eprintln!("warning: {warning}");
@@ -550,10 +597,41 @@ impl Planning<'_> {
         for tool in toolchain::absent(&planned.toolchain) {
             eprintln!("warning: '{tool}' of the toolchain is not on this host");
         }
-        match self.out() {
-            Some(out) => self.write(out, &yaml_files(&planned), &notes(&planned)),
-            None => self.dry_run(&workflow, &planned),
+        match (self.out(), request) {
+            (Some(out), Some(request)) => {
+                let files = yaml_files(&planned, &absolute(self.ctx, out)?, request);
+                self.write(out, &files, &notes(&planned))
+            }
+            (Some(out), None) => Err(self.request_is_absent(out)),
+            (None, _) => self.dry_run(&workflow, &planned),
         }
+    }
+
+    fn request(&self) -> Result<Option<String>> {
+        let Some(given) = &self.args.request else {
+            return Ok(None);
+        };
+        let text = match given.strip_prefix('@') {
+            Some(file) => {
+                let path = absolute(self.ctx, Path::new(file))?;
+                std::fs::read_to_string(&path)
+                    .with_context(|| format!("--request {given}: reading {}", path.display()))?
+            }
+            None => given.clone(),
+        };
+        if text.trim().is_empty() {
+            bail!("--request: the request is empty");
+        }
+        Ok(Some(text))
+    }
+
+    fn request_is_absent(&self, out: &Path) -> anyhow::Error {
+        anyhow!(
+            "--out needs --request, because each ticket names the request of the operator. \
+             Put the request, word for word, in the place of <request>:\n  {}\n\
+             To read it from a file, use --request @path/to/file",
+            self.args.command_with_a_request(out)
+        )
     }
 
     fn options(&self, answers: Answers) -> PlanOptions {
@@ -608,7 +686,7 @@ impl Planning<'_> {
 
     fn legacy(&self) -> Result<()> {
         let id = &self.args.id;
-        if !self.args.answer.is_empty() {
+        if !self.args.answer.is_empty() || self.args.request.is_some() {
             self.library.refuse_legacy(id)?;
         }
         let skills = &self.library.skills;
@@ -684,12 +762,16 @@ impl Planning<'_> {
         if !self.args.json {
             output::print(notes);
         }
-        report_written(&map_path, files, self.args.json)
+        report_written(out, files, self.args.json)
     }
 
     fn write_and_check(&self, staged: &Path, files: &Files) -> Result<()> {
         let map_path = staged.join("MAP.md");
         fsx::write_atomic(&map_path, files.map.as_bytes(), 0o644)?;
+        if let Some(request) = &files.request {
+            let path = staged.join(&request.name);
+            fsx::write_atomic(&path, request.text.as_bytes(), 0o644)?;
+        }
         for (name, text) in &files.tickets {
             fsx::write_atomic(&staged.join(name), text.as_bytes(), 0o644)?;
         }
@@ -722,19 +804,48 @@ impl Planning<'_> {
     }
 }
 
-fn yaml_files(planned: &Plan) -> Files {
-    let ticket = |t: &plan::PlannedPhase| (t.ticket_name(), plan::render_ticket(&planned.id, t));
+fn yaml_files(planned: &Plan, dir: &Path, request: String) -> Files {
+    let name = request_file_name(dir, &request);
+    let path = dir.join(&name);
+    let ticket = |t: &plan::PlannedPhase| {
+        let text = plan::render_ticket(&planned.id, t, &path);
+        (t.ticket_name(), text)
+    };
     Files {
         map: plan::render_map(planned),
+        request: Some(RequestFile {
+            name,
+            text: request,
+        }),
         tickets: planned.tickets.iter().map(ticket).collect(),
         gates: planned.gates(),
     }
+}
+
+fn request_file_name(dir: &Path, request: &str) -> String {
+    let mut name = "request.md".to_string();
+    let mut number = 1;
+    while holds_another_request(&dir.join(&name), request) {
+        number += 1;
+        name = format!("request-{number}.md");
+    }
+    name
+}
+
+fn holds_another_request(path: &Path, request: &str) -> bool {
+    path.exists() && !std::fs::read(path).is_ok_and(|held| held == request.as_bytes())
+}
+
+fn is_request_file(path: &Path) -> bool {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    stem == "request" || stem.starts_with("request-")
 }
 
 fn legacy_files(id: &str, planned: &[legacy::PlannedPhase]) -> Files {
     let ticket = |p: &legacy::PlannedPhase| (p.ticket_name(), legacy::render_ticket(id, p));
     Files {
         map: legacy::render_map(id, planned),
+        request: None,
         tickets: planned.iter().map(ticket).collect(),
         gates: legacy_gates(planned),
     }
@@ -853,7 +964,8 @@ fn earlier_plan_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
-        if !path.extension().is_some_and(|e| e == "md") || !path.is_file() {
+        let is_markdown = path.extension().is_some_and(|e| e == "md");
+        if !is_markdown || !path.is_file() || is_request_file(&path) {
             continue;
         }
         let bytes = std::fs::read(&path)?;
@@ -865,16 +977,22 @@ fn earlier_plan_files(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-fn report_written(map_path: &Path, files: &Files, json: bool) -> Result<()> {
+fn report_written(out: &Path, files: &Files, json: bool) -> Result<()> {
     let gates = files.gates;
+    let map_path = out.join("MAP.md");
+    let request = files.request.as_ref().map(|r| out.join(&r.name));
     if json {
         let tickets: Vec<&String> = files.tickets.iter().map(|(name, _)| name).collect();
         return print_json(&json!({
             "map": map_path,
+            "request": request,
             "tickets": tickets,
             "gates": gates,
             "written": true,
         }));
+    }
+    if let Some(request) = request {
+        output::println(&format!("Request: {}", request.display()));
     }
     let shown = map_path.display();
     output::println(&format!(

@@ -53,7 +53,7 @@ orchestrator only queues work, and workers claim it:
 | write the spec and the tickets | spec-writer, ticket-writer | `docs/specs/<slug>.md`, `docs/tickets/<slug>/` (format: `docs/specs/ticket-format.md`) |
 | check the tickets | orchestrator | `horch ledger add-map --dry-run <MAP.md>` |
 | create the run and its run branch | orchestrator | `horch ledger run new <slug> [--check "<cmd>"] [--no-push]` |
-| plan a workflow's tickets | orchestrator | `horch workflow list`, `horch workflow plan <id> --scope <s> --out <dir>` |
+| plan a workflow's tickets | orchestrator | `horch workflow list`, `horch workflow plan <id> --scope <s> --request "<text>" --out <dir>` |
 | queue the tickets | orchestrator | `horch ledger add-map <MAP.md>` or `horch ledger add --file <ticket> --primary <persona>` |
 | queue a one-off | orchestrator | `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"\|none]` |
 | spawn exactly the workers needed | the watchdog; the orchestrator when automatic spawning is paused or refuses | `horch ledger auto-spawn status`, `horch ledger plan-workers`, then `horch spawn <persona>` |

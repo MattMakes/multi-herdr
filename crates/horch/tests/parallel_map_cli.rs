@@ -623,6 +623,8 @@ fn a_bundled_workflow_plan_with_a_folder_scope_passes_the_dry_run() {
         "cargo test",
         "--scope",
         "lib/",
+        "--request",
+        "Trust the tests of lib/.",
         "--out",
         "plan",
     ]);

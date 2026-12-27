@@ -1330,13 +1330,15 @@ questions, a table of phases and a brief for each phase:
 ```sh
 horch workflow list
 horch workflow plan wf-create-app                 # print the intake and the phases
-horch workflow plan wf-create-app --out ai_docs/plans/my-app --include 09
+horch workflow plan wf-create-app --request @request.txt --out ai_docs/plans/my-app --include 09
 horch workflow plan wf-create-app --next          # the state of each phase of the active run
 ```
 
-`--out` writes `MAP.md` and 1 ticket for each phase. Then queue it with
-`horch ledger add-map`. A phase with a `Gate` question waits for you until
-the orchestrator runs `horch ledger requeue` with your answer.
+`--out` writes `MAP.md`, `request.md` and 1 ticket for each phase. `--request`
+is what you ask for, word for word, as text or as `@<file>`, and each ticket
+names it. Then queue the map with `horch ledger add-map`. A phase with a
+`Gate` question waits for you until the orchestrator runs
+`horch ledger requeue` with your answer.
 
 **Categories.** Each skill (`category:` in `graph/logic.yaml`), teammate
 (`categories:`) and ticket (`**Category:**`) carries 1 of 16 categories,

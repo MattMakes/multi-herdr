@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 use crate::taskledger::model::Actor;
 use crate::taskledger::runs::{self, NewRun};
@@ -29,6 +31,10 @@ fn ids(plan: &Plan) -> Vec<&str> {
 
 fn ticket<'a>(plan: &'a Plan, id: &str) -> &'a PlannedPhase {
     plan.tickets.iter().find(|t| t.id == id).unwrap()
+}
+
+fn rendered(ticket: &PlannedPhase) -> String {
+    render_ticket("wf-new-feature", ticket, Path::new("/plans/x/request.md"))
 }
 
 fn asks(plan: &Plan) -> Vec<(&str, &str)> {
@@ -272,10 +278,10 @@ fn a_required_question_needs_an_answer_only_when_the_plan_is_written() {
 fn a_ticket_that_a_question_informs_has_the_answer() {
     let options = options(&["source=a, b"]);
     let plan = plan(&asking(), &final_steps(), &options).unwrap();
-    let text = render_ticket("wf-new-feature", ticket(&plan, "01"));
+    let text = rendered(ticket(&plan, "01"));
     let lines = "Spec: `workflows/wf-new-feature/workflow.yaml` (phase 01).\nAnswers: source=\"a, b\"\n\n## Goal\n";
     assert!(text.contains(lines), "{text}");
-    let other = render_ticket("wf-new-feature", ticket(&plan, "02"));
+    let other = rendered(ticket(&plan, "02"));
     assert!(!other.contains("Answers:"), "{other}");
 }
 
@@ -286,7 +292,7 @@ fn a_scope_path_makes_the_edit_phases_parallel_and_gives_a_reason_for_a_folder()
             scope: strings(scope),
             ..options(&["size=small"])
         });
-        let text = render_ticket("wf-new-feature", ticket(&plan, id));
+        let text = rendered(ticket(&plan, id));
         let line = text.lines().find(|l| l.starts_with("**Own:**")).unwrap();
         (ticket(&plan, id).parallel, line.to_string())
     };
@@ -302,7 +308,7 @@ fn a_scope_path_makes_the_edit_phases_parallel_and_gives_a_reason_for_a_folder()
 #[test]
 fn a_fan_out_ticket_has_its_map_its_team_and_the_strongest_review() {
     let plan = planned(&options(&[]));
-    let text = render_ticket("wf-new-feature", ticket(&plan, "06"));
+    let text = rendered(ticket(&plan, "06"));
     for line in [
         "**Persona:** primary `opus`, fallback `sonnet-feature` · **Parallel:** yes",
         "**Review:** full",
@@ -310,12 +316,12 @@ fn a_fan_out_ticket_has_its_map_its_team_and_the_strongest_review() {
         "**Own:** `docs/feature/tickets/MAP.md`",
         "**Phase:** `wf-new-feature/06`",
         "**Fan-out:** `docs/feature/tickets/MAP.md`",
-        "1. Read `docs/feature/tickets/`.",
+        "1. Read `/plans/x/request.md` (the request of the operator, word for word), `docs/feature/tickets/`.",
     ] {
         assert!(text.lines().any(|l| l == line), "{line}: {text}");
     }
     assert!(text.contains("**Team:** `backend-developer`, "), "{text}");
-    let tickets = render_ticket("wf-new-feature", ticket(&plan, "05"));
+    let tickets = rendered(ticket(&plan, "05"));
     let own = "**Own:** `docs/feature/tickets/` (output of the phase)";
     assert!(tickets.contains(own), "{tickets}");
 }
@@ -326,12 +332,12 @@ fn a_review_ticket_has_its_loop_its_reviewers_and_the_landed_work() {
     let reviewed = workflow.phases.iter_mut().find(|p| p.id == "08").unwrap();
     reviewed.reviewers = strings(&["rust-reviewer"]);
     let plan = plan(&workflow, &final_steps(), &options(&[])).unwrap();
-    let text = render_ticket("wf-new-feature", ticket(&plan, "08"));
+    let text = rendered(ticket(&plan, "08"));
     for line in [
         "**Review:** none",
         "**Reviewers:** `rust-reviewer`",
         "**Loop:** fix `06` · max 3",
-        "1. Read the landed work of phase 06, `docs/feature/02-spec.md`.",
+        "1. Read `/plans/x/request.md` (the request of the operator, word for word), the landed work of phase 06, `docs/feature/02-spec.md`.",
         "3. Write `docs/feature/08-security.md`.",
         "4. Run the Check.",
     ] {
@@ -376,7 +382,7 @@ fn only_the_files_of_a_plan_are_known_as_written_by_it() {
     let plan = planned(&options(&["web_ui=yes"]));
     assert!(written_by_plan(&render_map(&plan)));
     for ticket in &plan.tickets {
-        assert!(written_by_plan(&render_ticket("wf-new-feature", ticket)));
+        assert!(written_by_plan(&rendered(ticket)));
     }
     let spec = "Spec: `workflows/wf-new-feature/workflow.yaml`";
     for text in [
