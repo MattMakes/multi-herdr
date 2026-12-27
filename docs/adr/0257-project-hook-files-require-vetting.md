@@ -37,6 +37,10 @@ than 5 s, the pane starts with `features.hooks=false` and prints the cause.
   waits, but it does not run an unapproved command.
 - `codex app-server` refuses `--profile`. A teammate with a profile in its
   `args` gets a pane with all hooks off. No built-in teammate has one.
+- When the folder or a folder above it has a `.codex/config.toml` that is not
+  the operator's own, horch first asks `codex app-server` for its keys. Codex
+  does not start when there is no answer: the file can hold an MCP server or a
+  shell setting that runs a command.
 - A Codex launch takes longer by 1 start of `codex app-server`. On a machine
   with a very high load the 5 s limit can pass, and that pane then has no hooks.
 - The roster check refuses the bypass flag, `hooks.state`, `features.hooks`, and

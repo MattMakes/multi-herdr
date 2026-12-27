@@ -36,3 +36,9 @@ Command: `bash scripts/live/hooks-codex.sh --strict`. It exited 0 in 30 s. macOS
 | quoted-folder | a project folder with `"` in its name starts, and its hooks do not run | codex-cli 0.177.3 | PASS | the model answered, only the marker of the user hook |
 | failed-listing | when the hook listing fails, all hooks are off | codex-cli 0.177.3 | PASS | no marker, the screen shows `all hooks are off in this pane` |
 | no-process-left | the check leaves no process | - | PASS | 0 `codex` processes name the run folder |
+
+## 2026-12-27, after the check of the project config
+
+horch now asks `codex app-server` for the keys of the project config first, and then for the hooks. The world of `failed-listing` answers the first question and fails the second. When the first one fails, Codex does not start: see `codex-pane-broken` in [project-files.md](project-files.md).
+
+Command: `bash scripts/live/hooks-codex.sh --strict`. It exited 0. macOS 26.5.1 (aarch64). codex-cli 0.177.3. Load average: about 60. All 11 steps of the table above: PASS.

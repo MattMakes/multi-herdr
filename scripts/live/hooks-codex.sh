@@ -116,7 +116,10 @@ write_codex_wrapper() {
   cat >"$SCR/$1/bin/codex" <<WRAPPER
 #!/bin/sh
 printf '%s\n' "\$@" >>"$SCR/$1/codex.args"
-case "$1 \$*" in failed*app-server*) [ -e "$SCR/$1/codex.approved" ] && exit 3 ;; esac
+case "$1 \$*" in failed*app-server*)
+  [ -e "$SCR/$1/codex.config-asked" ] && exit 3
+  [ -e "$SCR/$1/codex.approved" ] && touch "$SCR/$1/codex.config-asked" ;;
+esac
 exec "$(command -v codex)" "\$@"
 WRAPPER
   chmod +x "$SCR/$1/bin/codex"

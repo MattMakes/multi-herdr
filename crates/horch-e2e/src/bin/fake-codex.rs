@@ -160,7 +160,8 @@ fn toml_tables(text: &str) -> Result<Value, String> {
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         if let Some(header) = line.strip_prefix('[') {
             let header = header.strip_suffix(']').ok_or(line)?;
-            table = header.split('.').map(str::to_owned).collect();
+            let name = header.trim_start_matches('[').trim_end_matches(']');
+            table = name.split('.').map(str::to_owned).collect();
             continue;
         }
         let (key, value) = line.split_once(" = ").ok_or(line)?;
