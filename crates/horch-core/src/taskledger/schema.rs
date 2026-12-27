@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use super::model::*;
 
-pub const VERSION: i64 = 15;
+pub const VERSION: i64 = 16;
 
 fn native(expr: &str) -> String {
     format!("CHECK (origin = 'import' OR ({expr}))")
@@ -772,6 +772,24 @@ const V15_TASK_COMMITS: &str = "CREATE TABLE task_commits (
     PRIMARY KEY (task_id, commit_sha)
 );";
 
+const V16: &str = "CREATE TABLE task_gates (
+    task_id TEXT PRIMARY KEY REFERENCES tasks(task_id),
+    default_ans TEXT NOT NULL CHECK (default_ans IN ('yes','no')),
+    timeout_s INTEGER NOT NULL CHECK (timeout_s BETWEEN 5 AND 3600),
+    ready_at TEXT,
+    asked_at TEXT,
+    deadline_at TEXT,
+    answer TEXT CHECK (answer IN ('yes','no')),
+    answered_by TEXT CHECK (answered_by IN ('operator','default')),
+    answered_at TEXT
+);
+CREATE TABLE task_loops (
+    review_task_id TEXT PRIMARY KEY REFERENCES tasks(task_id),
+    fix_phases TEXT NOT NULL,
+    max_rounds INTEGER NOT NULL CHECK (max_rounds BETWEEN 1 AND 5),
+    round INTEGER NOT NULL CHECK (round >= 1)
+);";
+
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     migrate_guarded(conn, &|_| Ok(()))
 }
@@ -1070,6 +1088,10 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
             .context("adding the shared worktree groups")?;
         require_whole_references(&tx, 15)?;
     }
+    if current < 16 {
+        tx.execute_batch(V16)
+            .context("adding the gate defaults and the review loops")?;
+    }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()?;
     Ok(())
@@ -1116,7 +1138,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 30);
+        assert_eq!(tables, 32);
     }
 
     fn version_3_ledger() -> Connection {
@@ -1558,6 +1580,7 @@ mod v7_tests {
             v13(),
             v14(),
             v15(),
+            V16.into(),
         ];
         assert_eq!(steps.len() as i64, VERSION, "add the new step here");
         for sql in &steps[..version as usize] {
@@ -2045,6 +2068,60 @@ mod v15_tests {
         )
         .unwrap();
         conn.execute(insert, ["g2"]).unwrap();
+    }
+
+    #[test]
+    fn schema_16_upgrades_a_version_15_ledger() {
+        let (dir, path) = version_14_file();
+        let old = Connection::open(&path).unwrap();
+        old.pragma_update(None, "foreign_keys", false).unwrap();
+        old.execute_batch(&v15()).unwrap();
+        old.pragma_update(None, "user_version", 15).unwrap();
+        let before = dump(&old, None);
+        drop(old);
+
+        let store = crate::taskledger::Store::open(&path).unwrap();
+
+        assert_eq!(dump(store.conn(), Some(&before)), before);
+        let backups: Vec<i64> = backups_in(dir.path()).iter().map(|b| b.version).collect();
+        assert_eq!(backups, [15]);
+        for table in ["task_gates", "task_loops"] {
+            let rows: i64 = store
+                .conn()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(rows, 0, "{table}");
+        }
+    }
+
+    #[test]
+    fn schema_16_has_both_tables() {
+        let (_dir, path) = version_14_file();
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        let accepts = |sql: &str| store.conn().execute(sql, []).is_ok();
+        for refused in [
+            "INSERT INTO task_gates (task_id, default_ans, timeout_s) VALUES ('t1', 'maybe', 30)",
+            "INSERT INTO task_gates (task_id, default_ans, timeout_s) VALUES ('t1', 'yes', 4)",
+            "INSERT INTO task_gates (task_id, default_ans, timeout_s) VALUES ('t1', 'yes', 3601)",
+            "INSERT INTO task_gates (task_id, default_ans, timeout_s) VALUES ('gone', 'yes', 30)",
+            "INSERT INTO task_loops VALUES ('t1', '[\"04\"]', 0, 1)",
+            "INSERT INTO task_loops VALUES ('t1', '[\"04\"]', 6, 1)",
+            "INSERT INTO task_loops VALUES ('t1', '[\"04\"]', 3, 0)",
+            "INSERT INTO task_loops VALUES ('gone', '[\"04\"]', 3, 1)",
+        ] {
+            assert!(!accepts(refused), "{refused}");
+        }
+        assert!(accepts(
+            "INSERT INTO task_gates (task_id, default_ans, timeout_s) VALUES ('t1', 'yes', 30)"
+        ));
+        assert!(!accepts("UPDATE task_gates SET answer = 'maybe'"));
+        assert!(!accepts("UPDATE task_gates SET answered_by = 'watchdog'"));
+        assert!(accepts(
+            "UPDATE task_gates SET answer = 'no', answered_by = 'default'"
+        ));
+        assert!(accepts(
+            "INSERT INTO task_loops VALUES ('t1', '[\"04\"]', 3, 1)"
+        ));
     }
 
     #[test]

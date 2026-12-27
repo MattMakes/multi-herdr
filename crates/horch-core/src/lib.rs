@@ -27,6 +27,7 @@ pub mod taskledger;
 pub mod telemetry;
 pub mod usage;
 pub mod vcs;
+pub mod workflows;
 pub mod workspace;
 
 pub fn mint_uuid() -> String {

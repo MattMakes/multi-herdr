@@ -889,7 +889,7 @@ mod trf_21_tests {
         let (_dir, ctx, mut store, run) = world();
         let run = give_workspace(&store, &run);
         let mut gated = NewTask::work("a", "tickets/a.md", "dev");
-        gated.gate = Some(format!("Ship it? {}", "Weigh the cost. ".repeat(50)));
+        gated.gate = Some(format!("Ship it? {}", "Weigh the cost. ".repeat(50)).into());
         store
             .immediate(|tx| tasks::add(tx, &run, &gated, Actor::Orchestrator))
             .unwrap();

@@ -1,5 +1,6 @@
 pub mod own;
 pub mod report;
+pub mod workflow_fields;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -7,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 
 use self::report::ParallelismReport;
+use self::workflow_fields::LoopSpec;
 use super::contention::git_history::GodFileHistory;
 use super::contention::god_files::GodFileJudgement;
 use super::contention::grouping::{WorktreeGroupJudgement, WorktreeOverride};
@@ -436,6 +438,11 @@ pub struct TicketFacts {
     pub review: Option<ReviewMode>,
     pub check_none: bool,
     pub skills: Vec<String>,
+    pub workflow_phase: Option<String>,
+    pub reviewers: Vec<String>,
+    pub fan_out: Option<String>,
+    pub team: Vec<String>,
+    pub review_loop: Option<LoopSpec>,
 }
 
 impl TicketFacts {
@@ -530,6 +537,7 @@ pub fn ticket_facts(text: &str) -> TicketFacts {
         }
         read_own_fields(&mut f, l, &lower);
     }
+    workflow_fields::read(&mut f, text);
     f
 }
 
@@ -549,7 +557,7 @@ fn read_own_fields(f: &mut TicketFacts, line: &str, lower: &str) {
     }
 }
 
-const FIELDS: [&str; 10] = [
+const FIELDS: [&str; 15] = [
     "Persona",
     "Kind",
     "Category",
@@ -560,6 +568,11 @@ const FIELDS: [&str; 10] = [
     "Breaks down",
     "Worktree",
     "Do not touch",
+    "Phase",
+    "Reviewers",
+    "Fan-out",
+    "Team",
+    "Loop",
 ];
 const PERSONA: usize = 0;
 const KIND: usize = 1;
@@ -686,6 +699,7 @@ fn field_problem(idx: usize, line: &str, catalog: &SkillCatalog) -> Option<Strin
         "Own" => own::parse_own_line(line).err(),
         "Breaks down" => own::parse_breaks_down_line(line).err(),
         "Worktree" => own::parse_worktree_line(line).err(),
+        name if workflow_fields::NAMES.contains(&name) => workflow_fields::value_problem(line),
         _ => ticked_list(line).is_empty().then(|| {
             format!(
                 "{} names no backticked path",
@@ -774,13 +788,7 @@ fn format_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
             continue;
         };
         if seen.last().is_some_and(|&last| idx <= last) {
-            out.push((
-                i + 1,
-                format!(
-                    "field '{name}' is out of order or repeated; the order is {}",
-                    FIELDS.join(", ")
-                ),
-            ));
+            out.push((i + 1, order_problem(name, l, seen.contains(&idx))));
             continue;
         }
         seen.push(idx);
@@ -797,7 +805,19 @@ fn format_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
             out.push((start + 1, missing_field(idx)));
         }
     }
+    out.extend(workflow_fields::pair_problem(text));
     out
+}
+
+fn order_problem(name: &str, line: &str, is_repeated: bool) -> String {
+    workflow_fields::second_line_problem(line)
+        .filter(|_| is_repeated)
+        .unwrap_or_else(|| {
+            format!(
+                "field '{name}' is out of order or repeated; the order is {}",
+                FIELDS.join(", ")
+            )
+        })
 }
 
 fn missing_field(idx: usize) -> String {
@@ -899,16 +919,6 @@ fn columns(header: &[String]) -> Option<Columns> {
         parallel: col("parallel"),
         gate: col("gate"),
     })
-}
-
-fn gate_question(cell: &str) -> Option<String> {
-    let text = plain(cell);
-    let question = match text.get(..9) {
-        Some(head) if head.eq_ignore_ascii_case("operator:") => &text[9..],
-        _ => text.as_str(),
-    };
-    let question = question.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!question.is_empty() && !question.eq_ignore_ascii_case("none")).then_some(question)
 }
 
 struct RowContext<'a> {
@@ -1052,6 +1062,10 @@ fn map_item(
     };
     let (category, category_defaulted) =
         resolve_category(facts.category, &facts.skills, ctx.catalog);
+    let gate = workflow_fields::gate_question(&cell(row.cells, cols.gate)).unwrap_or_else(|p| {
+        problems.extend(map_problem(&ctx.map_file, row.line, p));
+        None
+    });
     let task = NewTask {
         title,
         task_file: file,
@@ -1059,7 +1073,7 @@ fn map_item(
         spec_ref: None,
         primary,
         fallback,
-        phase: None,
+        phase: facts.workflow_phase.clone(),
         parallel,
         priority: 100,
         wave: plain(&cell(row.cells, cols.wave)).parse::<i64>().ok(),
@@ -1076,7 +1090,7 @@ fn map_item(
         check_none: facts.check_none,
         skills: facts.skills.clone(),
         category: Some(category),
-        gate: gate_question(&cell(row.cells, cols.gate)),
+        gate,
         supersedes_task_id: None,
         breaks_down: facts.breaks_down.clone(),
         worktree_group: None,
@@ -1139,12 +1153,19 @@ fn chosen_personas(
             ),
         )]);
     };
-    let unknown = ctx
+    let line = persona_line(text);
+    let unknown: Vec<(usize, String)> = ctx
         .selector
-        .persona_problems(key, Some(&primary), fallback.as_deref());
+        .persona_problems(key, Some(&primary), fallback.as_deref())
+        .into_iter()
+        .map(|p| (line, p))
+        .chain(workflow_fields::teammate_problems(
+            text,
+            &ctx.selector.roster,
+        ))
+        .collect();
     if !unknown.is_empty() {
-        let line = persona_line(text);
-        return Err(unknown.into_iter().map(|p| (line, p)).collect());
+        return Err(unknown);
     }
     list.persona = Some(primary.clone());
     Ok((primary, fallback, list))
@@ -1320,6 +1341,9 @@ fn parse(
         &mut problems,
     );
     order_problems(&rows, &ctx, &mut problems);
+    for (at, problem) in workflow_fields::waited_default_problems(&rows.items) {
+        problems.extend(map_problem(&ctx.map_file, rows.lines[at], problem));
+    }
     if rows.items.is_empty() && problems.is_empty() {
         problems = map_problem(
             &ctx.map_file,

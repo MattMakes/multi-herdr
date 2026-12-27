@@ -30,7 +30,7 @@ use claim_cmd::{claim, progress, step_cmd, worker_cmd, StepReport, WorkerCommand
 use debug_cmd::{debug_cmd, DebugArgs};
 use finish_cmd::{done_exit, reap_cmd, steps_cmd, stop_cmd, stop_targets, worktree_cmd};
 use group_cmd::{run_group, run_task_own, GroupCommand, TaskOwnCommand};
-use map_cmd::{add_map, add_map_dry_run};
+use map_cmd::{add_map, answer_dry_run, AddMapArgs};
 use queue_cmd::{
     add, cancel_cmd, fallback_cmd, hold_cmd, plan_workers_cmd, refresh_cmd, requeue_cmd,
     set_check_cmd, task_cmd, unblock_cmd, waive_cmd, AddArgs, CheckChange, RequeueWhy,
@@ -83,20 +83,7 @@ pub enum LedgerCommand {
     /// Queue every ticket of a ticket map (MAP.md) in 1 transaction.
     /// `--dry-run` checks the map and every ticket against the ticket
     /// format (C1) and writes nothing.
-    AddMap {
-        map: PathBuf,
-        #[command(flatten)]
-        run: RunArg,
-        /// Check the map and its tickets; queue nothing. Exit 1 on a problem.
-        #[arg(long)]
-        dry_run: bool,
-        /// Queue a ticket again that is already a task in the run.
-        #[arg(long)]
-        again: bool,
-        /// With --dry-run: print the problems and the shortlists as JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    AddMap(AddMapArgs),
     /// The files that a task may change.
     TaskOwn {
         #[command(subcommand)]
@@ -424,7 +411,7 @@ impl LedgerCommand {
                 | C::Steps { .. }
                 | C::Complexity { .. }
                 | C::Unfinished { .. }
-                | C::AddMap { dry_run: true, .. }
+                | C::AddMap(AddMapArgs { dry_run: true, .. })
                 | C::Import { dry_run: true, .. }
                 | C::AutoSpawn {
                     command: AutoSpawnCommand::Status { .. }
@@ -542,7 +529,7 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Run { .. }
             | C::Add(_)
             | C::Task(_)
-            | C::AddMap { .. }
+            | C::AddMap(_)
             | C::PlanWorkers { .. }
             | C::Events { .. }
     ) {
@@ -599,18 +586,9 @@ pub fn run(ctx: &RuntimeContext, command: LedgerCommand) -> Result<ExitCode> {
     if let LedgerCommand::Facts(args) = &command {
         return super::taskledger_facts::facts_cmd(ctx, args);
     }
-    if let LedgerCommand::AddMap {
-        map: path,
-        dry_run,
-        json: as_json,
-        ..
-    } = &command
-    {
-        if *dry_run {
-            return add_map_dry_run(ctx, path, *as_json);
-        }
-        if *as_json {
-            bail!("horch ledger add-map --json needs --dry-run");
+    if let LedgerCommand::AddMap(args) = &command {
+        if let Some(checked) = answer_dry_run(ctx, args)? {
+            return Ok(checked);
         }
     }
     if let Some(done) = super::taskledger_broker::run(ctx, &command)? {
@@ -640,7 +618,7 @@ fn changes_waits(command: &LedgerCommand) -> bool {
     matches!(
         command,
         C::Add(_)
-            | C::AddMap { .. }
+            | C::AddMap(_)
             | C::Task(_)
             | C::Run { .. }
             | C::AutoSpawn { .. }
@@ -702,19 +680,8 @@ fn board_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> 
     if let LedgerCommand::Task(args) = command {
         return task_cmd(ctx, &mut store, args);
     }
-    if let LedgerCommand::AddMap {
-        map: path,
-        run,
-        dry_run,
-        again,
-        ..
-    } = command
-    {
-        debug_assert!(
-            !dry_run,
-            "run() answers a dry run before it opens the ledger"
-        );
-        return add_map(ctx, &mut store, &path, &run, again);
+    if let LedgerCommand::AddMap(args) = command {
+        return add_map(ctx, &mut store, &args);
     }
     if let LedgerCommand::PlanWorkers { run, json: as_json } = command {
         return plan_workers_cmd(ctx, &store, &run, as_json);

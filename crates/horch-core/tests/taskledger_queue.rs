@@ -761,13 +761,15 @@ fn a_schema_2_ledger_migrates_forward_and_keeps_its_rows() {
     drop(store);
     assert_eq!(
         horch_core::taskledger::schema::VERSION,
-        15,
+        16,
         "undo the new version here (version 8 needs no undo: it builds task_steps again from its rows)"
     );
     let path = dir.path().join("ledger.sqlite3");
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
-        "DROP TABLE task_commits;
+        "DROP TABLE task_loops;
+        DROP TABLE task_gates;
+        DROP TABLE task_commits;
          DROP TABLE worktree_group_tasks;
          DROP INDEX worktrees_one_open_group;
          ALTER TABLE worktrees DROP COLUMN group_name;

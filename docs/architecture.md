@@ -73,6 +73,7 @@ open first.
 | `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/query.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |
+| `workflows` | the rules of a workflow file: the `when` condition of a phase on the answers of the operator | `crates/horch-core/src/workflows/when.rs` |
 | `digest` | sha256 digests | `crates/horch-core/src/digest.rs` |
 
 The harness kinds are in `harness/mod.rs` (`HarnessKind`): `claude`, `codex`,

@@ -1,6 +1,8 @@
 mod board;
 mod change;
 mod claim;
+mod expand;
+mod gate;
 mod plan;
 
 use std::collections::BTreeMap;
@@ -30,6 +32,7 @@ pub use claim::{
     claim, handoff, reserve_for_group, reserve_for_worktree, skills_to_claim, ClaimOutcome,
     Claimed, PriorAttempt,
 };
+pub use gate::{GateAnswer, GateSpec};
 pub use plan::{plan_workers, spawn_refusal, PersonaPlan};
 
 pub const ONE_OFF_TICKET: &str = "(one-off: no ticket file)";
@@ -238,7 +241,7 @@ pub struct NewTask {
     pub check_none: bool,
     pub skills: Vec<String>,
     pub category: Option<Category>,
-    pub gate: Option<String>,
+    pub gate: Option<GateSpec>,
     pub supersedes_task_id: Option<String>,
     pub breaks_down: Vec<String>,
     pub worktree_group: Option<String>,
@@ -439,10 +442,7 @@ pub fn add(conn: &Connection, run: &Run, new: &NewTask, actor: Actor) -> Result<
         .collect::<Result<_>>()?;
     let id = insert(conn, run, new)?;
     for b in &blockers {
-        conn.execute(
-            "INSERT INTO task_deps (task_id, blocked_by) VALUES (?1, ?2)",
-            params![id, b.task_id],
-        )?;
+        gate::wait_for(conn, &id, &b.task_id)?;
     }
     let task = get(conn, &id)?;
     util::event(
@@ -528,10 +528,7 @@ fn insert_in_order(
                 Some(&j) => ids[j].clone().expect("blockers insert first"),
                 None => resolve(conn, &run.run_id, b)?.task_id,
             };
-            conn.execute(
-                "INSERT INTO task_deps (task_id, blocked_by) VALUES (?1, ?2)",
-                params![id, blocker],
-            )?;
+            gate::wait_for(conn, &id, &blocker)?;
         }
         ids[i] = Some(id);
     }
@@ -620,9 +617,9 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
             primary_persona, fallback_persona, claimable_by, phase, parallel, priority, wave,
             worktree_mode, land_check, kind, parent_task_id, status, origin, created_at, updated_at,
             work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills, category,
-            held_reason, supersedes_task_id, worktree_group)
+            supersedes_task_id, worktree_group)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
+            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
         params![
             id,
             run.run_id,
@@ -651,13 +648,13 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
             new.check_none as i64,
             util::json_list(&new.skills),
             new.category.map(Category::as_str),
-            new.gate
-                .as_deref()
-                .map(|q| format!("{}{q}", HeldReason::GATE_PREFIX)),
             superseded.map(|t| t.task_id),
             new.worktree_group,
         ],
     )?;
+    if let Some(gate) = &new.gate {
+        gate::record(conn, &id, gate)?;
+    }
     for (paths, mode) in [
         (&new.own, FileMode::Own),
         (&new.no_touch, FileMode::DoNotTouch),

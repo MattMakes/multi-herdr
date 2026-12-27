@@ -1,6 +1,7 @@
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
+use super::expand::refuse_requeue;
 use super::{get, ticket_sha, Task, ONE_OFF_TICKET};
 use crate::skills::SkillCatalog;
 use crate::taskledger::finish;
@@ -222,7 +223,7 @@ fn store_ticket(conn: &Connection, task: &Task, text: &str) -> Result<()> {
         "UPDATE tasks SET title = ?2, primary_persona = ?3, fallback_persona = ?4,
             claimable_by = ?5, parallel = ?6, land_check = ?7, check_none = ?8, work_kind = ?9,
             review_mode = ?10, skills = ?11, ticket_snapshot = ?12, ticket_sha = ?13,
-            updated_at = ?14
+            updated_at = ?14, phase = COALESCE(?15, phase)
          WHERE task_id = ?1",
         params![
             task.task_id,
@@ -238,7 +239,8 @@ fn store_ticket(conn: &Connection, task: &Task, text: &str) -> Result<()> {
             util::json_list(&f.skills),
             text,
             ticket_sha(text),
-            util::now()
+            util::now(),
+            f.workflow_phase
         ],
     )?;
     conn.execute("DELETE FROM task_files WHERE task_id = ?1", [&task.task_id])?;
@@ -459,6 +461,7 @@ fn ends_of<'a>(attempts: impl IntoIterator<Item = &'a Worker>) -> Vec<String> {
 }
 
 pub fn requeue_by_operator(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
+    refuse_requeue(task)?;
     if task.is_held_for_failed_attempts() && !changed_since_last_attempt(conn, task)? {
         bail!(needs_a_change(task));
     }
@@ -466,6 +469,7 @@ pub fn requeue_by_operator(conn: &Connection, task: &Task, reason: &str) -> Resu
 }
 
 pub fn repeat_by_operator(conn: &Connection, task: &Task, why: &str) -> Result<Task> {
+    refuse_requeue(task)?;
     if why.trim().is_empty() {
         bail!("horch ledger requeue --same needs a reason");
     }

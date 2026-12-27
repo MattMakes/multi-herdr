@@ -29,6 +29,11 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 **Breaks down:** `<path>`          (optional)
 **Worktree:** <group-name>|isolated|shared   (optional)
 **Do not touch:** `<path>`         (optional)
+**Phase:** `<workflow id>/<phase id>`        (optional, for example `wf-new-feature/06`)
+**Reviewers:** `<teammate>`, `<teammate>`    (optional)
+**Fan-out:** `<path of the MAP.md>`          (optional, only with Team)
+**Team:** `<teammate>`, `<teammate>`         (optional, only with Fan-out)
+**Loop:** fix `<phase id>`, `<phase id>` · max <1 to 5>   (optional)
 ```
 
 - `horch-ticket` is the format version. The parser refuses a version it does not know, instead of
@@ -82,6 +87,16 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
   - `shared` uses the main checkout, 1 task at a time, for large assets.
   - Without the line, `add-map` groups the tickets that can share a worktree (section 3.2).
 - `Do not touch`: optional paths the worker must not edit.
+- `Phase`, `Reviewers`, `Fan-out`, `Team` and `Loop` belong to a workflow. A ticket has at most 1
+  line of each. horch reads them only in the field block of a ticket with a `horch-ticket` line.
+  `add-map` stores `Phase` in `tasks.phase`. The other 4 values stay in the stored ticket text.
+  - `Phase`: the workflow id (`wf-`, then `a-z`, `0-9` and `-`), a `/` and the 2 digits of the
+    phase.
+  - `Reviewers`: the teammates that review the code first. Each one is in the roster.
+  - `Fan-out`: the map whose tickets replace this ticket. `horch ledger requeue` refuses such a
+    ticket and names `horch ledger add-map <map> --into T-<n>`.
+  - `Team`: the teammates that the tickets of the `Fan-out` map can name. Each one is in the roster.
+  - `Loop`: the phases that fix the findings of this review, and the highest number of review rounds.
 
 ### 1.2 Body
 
@@ -159,6 +174,10 @@ The first lines of a ticket that splits a god file:
   `horch ledger requeue T-<n> "<reason>"` opens the gate after the operator approves. An empty
   cell or `none` is no gate. `horch workflow plan --out` writes this column
   (`docs/specs/task-ledger.md` section 5.7).
+- A `Gate` cell can give a default answer and a time:
+  `operator (default yes after 30s): Create a demo video of the changes?`. The default is `yes` or
+  `no`, and the time is `5s` to `3600s`. A cell needs both or neither. `add-map` refuses each other
+  text in parentheses after `operator`, and a default on a ticket that another ticket waits for.
 - Wave 1 is every ticket with no blockers. Wave N is every ticket whose blockers are all in
   earlier waves.
 - Below the table: `## Waves`, `## Critical path` and `## Open questions`, then the optional

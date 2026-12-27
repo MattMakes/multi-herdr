@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
+use clap::Args;
 use horch::project::project_facts;
 use horch_core::digest;
 use horch_core::runtime::RuntimeContext;
@@ -28,11 +29,33 @@ use crate::cmd::taskledger_claim::run_to_change;
 use crate::cmd::{load_roster_unwarned, taskledger_wake};
 use crate::output;
 
-pub(super) fn add_map_dry_run(
-    ctx: &RuntimeContext,
-    path: &Path,
-    as_json: bool,
-) -> Result<ExitCode> {
+#[derive(Args)]
+pub struct AddMapArgs {
+    map: PathBuf,
+    #[command(flatten)]
+    run: RunArg,
+    /// Check the map and its tickets; queue nothing. Exit 1 on a problem.
+    #[arg(long)]
+    pub(super) dry_run: bool,
+    /// Queue a ticket again that is already a task in the run.
+    #[arg(long)]
+    again: bool,
+    /// With --dry-run: print the problems and the shortlists as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+pub(super) fn answer_dry_run(ctx: &RuntimeContext, args: &AddMapArgs) -> Result<Option<ExitCode>> {
+    if args.dry_run {
+        return add_map_dry_run(ctx, &args.map, args.json).map(Some);
+    }
+    if args.json {
+        bail!("horch ledger add-map --json needs --dry-run");
+    }
+    Ok(None)
+}
+
+fn add_map_dry_run(ctx: &RuntimeContext, path: &Path, as_json: bool) -> Result<ExitCode> {
     let root = project_root(ctx)?;
     let path = cwd_or_root(ctx, &root).join(path);
     let selector = selector(ctx, &root)?;
@@ -178,17 +201,19 @@ impl<'a> From<&'a map::Pick> for PickRow<'a> {
 pub(super) fn add_map(
     ctx: &RuntimeContext,
     store: &mut Store,
-    path: &Path,
-    arg: &RunArg,
-    again: bool,
+    args: &AddMapArgs,
 ) -> Result<ExitCode> {
+    debug_assert!(
+        !args.dry_run,
+        "run() answers a dry run before it opens the ledger"
+    );
     let root = project_root(ctx)?;
-    let path = cwd_or_root(ctx, &root).join(path);
+    let path = cwd_or_root(ctx, &root).join(&args.map);
     let selector = selector(ctx, &root)?;
     let history = project_history(ctx, store, &root)?;
     let parsed = map::read_with_history(&path, &root, &selector, &history)?;
     let report = report::analyze_map(&parsed, &history);
-    let run = run_to_change(ctx, store, arg)?;
+    let run = run_to_change(ctx, store, &args.run)?;
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
     warn_outside_category(&parsed.items);
     let plan = plan_files(&root, &path, parsed.spec_ref.as_deref(), &run)?;
@@ -199,7 +224,7 @@ pub(super) fn add_map(
         .collect();
     let items: Vec<(String, NewTask)> = parsed.items.into_iter().map(|i| (i.key, i.task)).collect();
     let added = store.immediate(|tx| {
-        if !again {
+        if !args.again {
             tasks::refuse_queued(tx, &run.run_id, &items)?;
         }
         let added = tasks::add_many(tx, &run, &items, Actor::Orchestrator)?;

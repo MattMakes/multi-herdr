@@ -5,6 +5,8 @@ use horch_core::taskledger::store::{self, migrate_refusal, Store};
 use rusqlite::Connection;
 
 const DOWNGRADE_V7_TO_V6: &str = "
+DROP TABLE task_loops;
+DROP TABLE task_gates;
 DROP TABLE task_commits;
 DROP TABLE worktree_group_tasks;
 DROP INDEX worktrees_one_open_group;
