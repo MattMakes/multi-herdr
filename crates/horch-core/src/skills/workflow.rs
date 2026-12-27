@@ -9,7 +9,7 @@ use crate::skill_graph::{Category, LinkClass};
 use crate::skills::{reading, SkillCatalog};
 use crate::taskledger::map::{cells, derive_category, is_rule, plain, skill_category};
 use crate::taskledger::tasks::Task;
-use crate::workflows::plan::task_state;
+use crate::workflows::plan::{task_state, PhaseProgress};
 use crate::workflows::text::{dedup, named_phases, names_path, normalize, slug, ticked};
 use crate::workflows::validate::tool_refusal;
 
@@ -993,14 +993,6 @@ pub fn written_by_plan(text: &str) -> bool {
             let ticket = after.starts_with(" (phase ") && text.contains("<!-- horch-ticket: 1 -->");
             map || ticket
         })
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct PhaseProgress {
-    pub id: String,
-    pub title: String,
-    pub state: String,
-    pub task: Option<String>,
 }
 
 pub fn progress(phases: &[PlannedPhase], tasks: &[Task]) -> Vec<PhaseProgress> {

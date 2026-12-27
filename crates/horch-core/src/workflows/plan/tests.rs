@@ -61,13 +61,17 @@ fn a_small_change_drops_the_gate_of_the_phase_that_is_off_and_names_it() {
     let plan = planned(&options(&["size=small"]));
     assert_eq!(ids(&plan), ["07", "08", "10", "11"]);
     assert_eq!(asks(&plan), []);
-    let dropped = |phase: &str, ask: &str| DroppedGate {
+    let dropped = |phase: &str, step: Option<&str>, ask: &str| DroppedGate {
         phase: phase.into(),
+        step: step.map(str::to_string),
         ask: ask.into(),
     };
     assert_eq!(
         plan.dropped_gates,
-        [dropped("06", GATE_06), dropped("13", DEMO)]
+        [
+            dropped("06", None, GATE_06),
+            dropped("13", Some("demo"), DEMO)
+        ]
     );
     assert_eq!(plan.toolchain, ["node"]);
 }

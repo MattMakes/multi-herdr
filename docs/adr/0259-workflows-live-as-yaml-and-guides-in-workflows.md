@@ -1,0 +1,46 @@
+# Workflows live as YAML and guides in workflows/
+
+A workflow was a Markdown table in `references/workflow.md` of a skill
+([ADR 0227](0227-workflows-are-marked-by-references-workflow-md.md)). The table
+had no place for an answer, a condition, a second output, a review loop or a
+time limit. A person decided by hand which phases to add, and the planner could
+not check that an output has a reader.
+
+Now a workflow is the folder `workflows/wf-<name>/` with 2 files.
+`workflow.yaml` holds the questions, the phases and the final steps, and only
+horch reads it as a contract. `guide.md` explains the workflow to people and
+repeats no table. `workflows/_final.yaml` holds the final steps that workflows
+share. `crates/horch-core/build.rs` compiles the folder into the binary.
+
+YAML and not Markdown, because a phase has nested values and an unknown key
+must be an error. The structs in `crates/horch-core/src/workflows/schema.rs`
+are the only schema, with `deny_unknown_fields`. `serde_yaml` reads YAML 1.2,
+so `yes` and `no` stay text.
+
+## Consequences
+
+- `horch workflow check` runs the rules V1 to V19 for each combination of the
+  answers to `choice` and `yes_no` questions. A workflow with more than 1024
+  combinations is an error, not a sample.
+- A phase that its `when` switches off takes its gate with it, and `plan`
+  prints the dropped question: the gate asks about an output that nobody
+  writes. `--skip` moves the gate to the next phases, because the operator
+  skips work and not the approval.
+- A gate that `--skip` moves loses its default answer, so that no approval of
+  skipped work passes by a time limit.
+- An input of a phase that is off is replaced by the inputs of that phase. The
+  readers after it then get the newest output that exists.
+- `MAP.md` has a line `Answers: <key>=<value>, ...`. `plan --next` reads it, so
+  the operator does not repeat the answers.
+- `plan --next` finds the tasks of a phase by the ticket field `Phase` and not
+  by the title, so it shows the newest round of a review loop.
+- The probe of each tool is in code (`workflows/toolchain.rs`), not in the
+  YAML. A workflow names tools from a closed list and runs no command of its
+  own at check time.
+- `not_fired: true` hides a workflow that never ran for real from
+  `horch workflow list`. `show`, `check` and `plan` read it.
+- `--dir <path>` reads another folder in the place of `workflows/`, so an
+  author can check a workflow before it is compiled in.
+- A skill with `references/workflow.md` still lists and plans until its
+  workflow is in `workflows/`. It has no answers, and `show` and `check`
+  refuse it.

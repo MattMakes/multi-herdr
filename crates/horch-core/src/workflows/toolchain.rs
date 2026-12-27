@@ -75,7 +75,7 @@ pub fn find(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|tool| tool.name == name)
 }
 
-pub fn absent<'a>(names: &'a [String]) -> Vec<&'a str> {
+pub fn absent(names: &[String]) -> Vec<&str> {
     std::thread::scope(|scope| {
         let probes: Vec<_> = names
             .iter()

@@ -105,6 +105,7 @@ pub struct ClosingStep {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DroppedGate {
     pub phase: String,
+    pub step: Option<String>,
     pub ask: String,
 }
 
@@ -384,6 +385,7 @@ impl Planner<'_> {
                     walk.pass(phase, blockers, None);
                     dropped.extend(phase.gate.iter().map(|gate| DroppedGate {
                         phase: phase.id.clone(),
+                        step: step.clone(),
                         ask: gate.ask.clone(),
                     }));
                 }
