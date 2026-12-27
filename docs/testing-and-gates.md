@@ -145,15 +145,19 @@ the thread count to hide it.
 ## The app-recreate suite
 
 `scripts/script-tests.sh` runs `tests/skills/app-recreate` with
-`python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate`.
+`python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate --jobs <n>`.
 `--start` defaults to that folder. The runner finds the
 same `test_*.py` files as `python3 -m unittest discover`, and runs each file
-in its own `python3 -B -m unittest` process with its own `TMPDIR`. The pool
-has 1 process per core. `--jobs <n>` sets the pool size and `--timeout <s>`
+in its own `python3 -B -m unittest` process with its own `TMPDIR`. `--jobs`
+sets the pool size (default 1 process per core) and `--timeout <s>`
 sets the limit for 1 file (default 900 s, at most 86400 s; a value that is
 not finite is refused). On SIGTERM the runner ends the process group of each
-test file and removes its temporary folders. On 18 cores the suite takes about
-4 minutes. The serial command takes about 20 minutes.
+test file and removes its temporary folders.
+
+`scripts/script-tests.sh` sets `--jobs` to a fifth of the CPUs, and to 4 at
+least. `SCRIPT_TESTS_JOBS` sets another number. More processes do not make the
+suite faster on macOS: on 32 cores the 29 `test_gap_*` files took 84 s with 6
+processes and 113 s with 32, and the system time went from 145 s to 844 s.
 
 The runner fails when a file fails, has an import error, runs 0 tests, ends by
 a signal, or passes its time limit. It prints the full output of each failed
