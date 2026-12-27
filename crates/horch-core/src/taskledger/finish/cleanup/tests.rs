@@ -406,3 +406,55 @@ fn a_finish_refuses_a_task_that_never_landed_and_whose_worktree_is_gone() {
     assert_eq!(r.stopped_at.as_deref(), Some("land"), "{r:?}");
     assert!(w.tools.git.branch_exists(&w.root, &branch));
 }
+
+fn world_without_git_file() -> (World, WorktreeRow) {
+    let (w, row) = landed_world();
+    std::fs::remove_file(Path::new(&row.path).join(".git")).unwrap();
+    (w, row)
+}
+
+#[test]
+fn a_folder_without_its_git_file_is_recorded_1_time_as_a_failed_cleanup() {
+    let (w, row) = world_without_git_file();
+    let start = clock::now();
+
+    let first = remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+    for hour in 0..5 {
+        let retried = retry_at(&w, start + TimeDelta::hours(hour));
+        assert_eq!(retried, [StepStatus::Failed]);
+    }
+
+    assert!(first.note.contains("has no .git file"), "{}", first.note);
+    assert_eq!(w.row().status, "cleanup_failed");
+    let events = failure_events(&w);
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(events[0].contains(&row.path), "{events:?}");
+    assert!(Path::new(&row.path).join("feature.txt").is_file());
+}
+
+#[test]
+fn a_folder_without_its_git_file_does_not_stop_the_cleanup_of_the_others() {
+    let (w, row) = world_without_git_file();
+    let other = w.root.join(".worktrees/T2-other");
+    let path = other.to_string_lossy();
+    git(
+        &w.root,
+        &["worktree", "add", "-q", "-b", "T2-other", &path, RUN_BRANCH],
+    );
+    remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+    w.store
+        .conn()
+        .execute(
+            "INSERT INTO worktrees (worktree_id, task_id, repo_root, path, branch, base, status, origin, created_at)
+             SELECT 'zz-other', task_id, repo_root, ?1, 'T2-other', base, status, origin, '9999-01-01T00:00:00Z'
+             FROM worktrees WHERE worktree_id = ?2",
+            [&path, row.worktree_id.as_str()],
+        )
+        .unwrap();
+
+    let mut verdicts = retry_at(&w, clock::now());
+
+    verdicts.sort_by_key(|status| *status == StepStatus::Failed);
+    assert_eq!(verdicts, [StepStatus::Passed, StepStatus::Failed]);
+    assert!(!other.exists());
+}

@@ -552,6 +552,40 @@ fn trf_05_a_red_check_after_a_rebase_resets_the_branch_to_its_tip() {
 }
 
 #[test]
+fn a_land_whose_check_removes_the_git_file_does_not_reset_the_main_checkout() {
+    let mut w = World::new("rm .git; false");
+    w.move_run_branch();
+    commit(&w.root, "operator.txt");
+    std::fs::write(w.root.join("README.md"), "open work\n").unwrap();
+    std::fs::write(w.root.join("untracked.txt"), "untracked\n").unwrap();
+    let head = git(&w.root, &["rev-parse", "HEAD"]);
+
+    let r = w.finish();
+
+    let read = |file: &str| std::fs::read_to_string(w.root.join(file)).unwrap();
+    assert_eq!(read("README.md"), "open work\n");
+    assert_eq!(read("untracked.txt"), "untracked\n");
+    assert_eq!(git(&w.root, &["rev-parse", "HEAD"]), head);
+    let (verdict, note) = land_note(&r);
+    assert_eq!(verdict, "not landed");
+    assert!(note.contains("has no .git file"), "{note}");
+}
+
+#[test]
+fn a_rebase_in_a_folder_without_its_git_file_leaves_the_main_checkout_alone() {
+    let w = World::new("true");
+    let moved = w.move_run_branch();
+    commit(&w.root, "operator.txt");
+    let head = git(&w.root, &["rev-parse", "HEAD"]);
+    std::fs::remove_file(w.wt.join(".git")).unwrap();
+
+    let rebased = rebase_onto(&w.tools.git, &w.wt, &moved);
+
+    assert_eq!(git(&w.root, &["rev-parse", "HEAD"]), head);
+    assert!(format!("{:#}", rebased.err().unwrap()).contains("has no .git file"));
+}
+
+#[test]
 fn trf_05_a_green_land_keeps_the_rebased_branch() {
     let mut w = World::new("true");
     let tip = w.head();

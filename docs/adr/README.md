@@ -198,6 +198,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0255](0255-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md) A worker hands an error to a debugger through the ledger
 - [0260](0260-operator-gate-with-default-answer-and-timeout.md) Operator gate with default answer and timeout
 - [0264](0264-git-runs-outside-the-write-transaction-of-the-ledger.md) Git runs outside the write transaction of the ledger
+- [0266](0266-git-never-answers-for-the-parent-of-a-worktree.md) Git never answers for the parent of a worktree
 
 ## Telemetry and version control
 

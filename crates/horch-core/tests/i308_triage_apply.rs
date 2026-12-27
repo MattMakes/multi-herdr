@@ -1,6 +1,7 @@
 use crate::i308_support;
 use crate::warm;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use chrono::{Duration, Utc};
@@ -724,4 +725,42 @@ fn land_of_a_worktree_on_another_branch_still_refuses_and_removes_nothing() {
     assert!(path.exists());
     assert_eq!(w.rev("feat"), feat_tip);
     assert!(!w.has_ref("refs/heads/land/feat"));
+}
+
+fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files(&path));
+        } else {
+            found.insert(path.clone(), std::fs::read(&path).unwrap());
+        }
+    }
+    found
+}
+
+#[test]
+fn no_decision_on_a_worktree_without_its_git_file_touches_the_main_checkout() {
+    for decision in ["ARCHIVE", "DELETE", "LAND"] {
+        let mut w = World::new();
+        let path = feat(&w);
+        write(&w.root, ".git/info/exclude", ".worktrees/\n");
+        write(&w.root, "a.txt", "open work\n");
+        write(&w.root, "untracked.txt", "untracked\n");
+        let g = w.git.clone();
+        rows(&w, &g);
+        std::fs::remove_file(path.join(".git")).unwrap();
+        let before = files(&w.root);
+
+        let a = decide(&mut w, &g, "feat", decision, "");
+
+        assert!(
+            files(&w.root) == before,
+            "{} changed the main checkout",
+            a.line()
+        );
+        assert!(!a.ok, "{}", a.line());
+        assert!(a.text.contains("has no .git file"), "{}", a.text);
+    }
 }

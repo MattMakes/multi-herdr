@@ -68,6 +68,24 @@ pub fn harden(cmd: &mut Command) {
     scrub_repo_env(cmd);
 }
 
+const WORKTREES_FOLDER: &str = ".worktrees";
+
+fn search_limit(dir: &Path) -> Result<Option<PathBuf>, GitError> {
+    let real = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let is_worktrees = |d: &&Path| d.file_name().is_some_and(|name| name == WORKTREES_FOLDER);
+    let Some(limit) = real.ancestors().skip(1).find(is_worktrees) else {
+        return Ok(None);
+    };
+    let has_git_file = real
+        .ancestors()
+        .take_while(|folder| *folder != limit)
+        .any(|folder| folder.join(".git").symlink_metadata().is_ok());
+    if real.is_dir() && !has_git_file {
+        return Err(GitError::NoGitFile { dir: real });
+    }
+    Ok(Some(limit.to_path_buf()))
+}
+
 pub fn repo_state(git_dir: &Path) -> String {
     let mut out = String::new();
     for name in ["config", "HEAD", "packed-refs"] {
@@ -117,6 +135,9 @@ impl GitOutput {
 #[derive(Debug)]
 pub enum GitError {
     NoDir,
+    NoGitFile {
+        dir: PathBuf,
+    },
     Spawn {
         bin: PathBuf,
         source: io::Error,
@@ -132,6 +153,13 @@ impl fmt::Display for GitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoDir => write!(f, "git needs an explicit working directory"),
+            Self::NoGitFile { dir } => write!(
+                f,
+                "{} has no .git file, so git would act on the repository above it; git did not run. \
+                 Run git worktree repair in the main checkout. If the file does not come back, \
+                 save what you need from the folder and delete it",
+                dir.display()
+            ),
             Self::Spawn { bin, source } => write!(f, "cannot run {}: {source}", bin.display()),
             Self::Failed {
                 args,
@@ -186,6 +214,9 @@ impl GitRunner {
             bin: self.bin.clone(),
             source,
         })?;
+        if let Some(limit) = search_limit(&at)? {
+            cmd.env("GIT_CEILING_DIRECTORIES", limit);
+        }
         cmd.arg("-C").arg(at);
         for c in FIXED_CONFIG {
             cmd.arg("-c").arg(c);
@@ -212,5 +243,132 @@ impl GitRunner {
             });
         }
         Ok(out)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    struct World {
+        _tmp: tempfile::TempDir,
+        root: PathBuf,
+        worktree: PathBuf,
+        git: GitRunner,
+    }
+
+    fn world() -> World {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap().join("repo");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        let git = GitRunner::new("git");
+        let run = |args: &[&str]| git.run(&root, args).unwrap();
+        run(&["init", "--quiet", "-b", "main"]);
+        run(&["config", "user.name", "t"]);
+        run(&["config", "user.email", "t@example.com"]);
+        run(&["config", "commit.gpgsign", "false"]);
+        std::fs::write(root.join("sub/a.txt"), "1\n").unwrap();
+        std::fs::write(root.join(".gitignore"), ".worktrees/\n").unwrap();
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "-m", "first"]);
+        run(&["branch", "old"]);
+        run(&["commit", "--quiet", "--allow-empty", "-m", "second"]);
+        run(&["branch", "ahead"]);
+        run(&["reset", "--quiet", "--hard", "old"]);
+        let worktree = root.join(".worktrees/w");
+        run(&["worktree", "add", "-q", "-b", "feat", ".worktrees/w"]);
+        std::fs::write(root.join("sub/a.txt"), "open work\n").unwrap();
+        std::fs::write(root.join("untracked.txt"), "untracked\n").unwrap();
+        World {
+            _tmp: tmp,
+            root,
+            worktree,
+            git,
+        }
+    }
+
+    fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut found = BTreeMap::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                found.extend(files(&path));
+            } else {
+                found.insert(path.clone(), std::fs::read(&path).unwrap());
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn a_worktree_without_its_git_file_never_reaches_the_main_checkout() {
+        let w = world();
+        std::fs::remove_file(w.worktree.join(".git")).unwrap();
+        let before = files(&w.root);
+        let commands: [&[&str]; 9] = [
+            &["status", "--porcelain"],
+            &["symbolic-ref", "--short", "HEAD"],
+            &["add", "-A"],
+            &["commit", "--quiet", "-a", "-m", "wrong"],
+            &["reset", "--hard", "--quiet", "ahead"],
+            &["clean", "-f", "-d", ":/"],
+            &["rebase", "--autostash", "ahead"],
+            &["merge", "--ff-only", "ahead"],
+            &["checkout-index", "--all", "--force"],
+        ];
+        for args in commands {
+            let refused = w.git.output(&w.worktree, args).unwrap_err().to_string();
+
+            let folder = w.worktree.display().to_string();
+            assert!(refused.starts_with(&folder), "{args:?}: {refused}");
+            assert!(refused.contains("git worktree repair"), "{refused}");
+            assert!(files(&w.root) == before, "{args:?} changed the repository");
+        }
+    }
+
+    #[test]
+    fn a_git_file_that_goes_away_after_the_check_does_not_reach_the_main_checkout() {
+        let w = world();
+        let late = w.root.parent().unwrap().join("late-git");
+        std::fs::write(&late, "#!/bin/sh\nrm -f .git\nexec git \"$@\"\n").unwrap();
+        let executable = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(&late, executable).unwrap();
+
+        let out = GitRunner::new(&late)
+            .output(&w.worktree, &["symbolic-ref", "--short", "HEAD"])
+            .unwrap();
+
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("not a git repository"), "{stderr}");
+        assert_eq!(out.stdout_text(), "");
+    }
+
+    #[test]
+    fn a_whole_worktree_and_its_subfolders_work() {
+        let w = world();
+        let branch = ["symbolic-ref", "--short", "HEAD"];
+        for (dir, expected) in [
+            (w.worktree.clone(), "feat"),
+            (w.worktree.join("sub"), "feat"),
+            (w.root.clone(), "main"),
+            (w.root.join("sub"), "main"),
+            (w.root.join(".worktrees"), "main"),
+        ] {
+            let on = w.git.run(&dir, &branch).unwrap().stdout_text();
+            assert_eq!(on, expected, "{}", dir.display());
+        }
+    }
+
+    #[test]
+    fn a_symlink_to_a_worktree_without_its_git_file_is_refused_too() {
+        let w = world();
+        std::fs::remove_file(w.worktree.join(".git")).unwrap();
+        let link = w.root.join("link");
+        std::os::unix::fs::symlink(&w.worktree, &link).unwrap();
+
+        let refused = w.git.output(&link, &["status"]).unwrap_err();
+
+        assert!(refused.to_string().contains("has no .git file"));
     }
 }

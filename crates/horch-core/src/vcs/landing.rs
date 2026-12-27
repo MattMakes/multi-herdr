@@ -315,7 +315,7 @@ impl Landing {
     }
 
     pub fn status(&self, claim: &Claim) -> Result<ClaimStatus> {
-        if claim.path.is_dir() {
+        if is_worktree(&claim.path) {
             self.status_of_live(claim)
         } else {
             self.status_of_removed(claim)
@@ -354,7 +354,7 @@ impl Landing {
             ahead,
             dirty: 0,
             contained,
-            exists: false,
+            exists: claim.path.is_dir(),
         })
     }
 
@@ -418,8 +418,7 @@ impl Landing {
 
     fn reopen_reason(&self, claim: &Claim) -> Result<Option<String>> {
         let dir = &claim.path;
-        let top = PathBuf::from(self.text(dir, &["rev-parse", "--show-toplevel"])?);
-        if top.canonicalize()? != dir.canonicalize()? {
+        if !is_worktree(dir) {
             return Ok(None);
         }
         let dirty = self.dirty_entries(dir)?;
@@ -1012,6 +1011,10 @@ fn validate_component(label: &str, value: &str) -> Result<()> {
 fn path_text(path: &Path) -> Result<&str> {
     path.to_str()
         .with_context(|| format!("path {} is not valid UTF-8", path.display()))
+}
+
+fn is_worktree(folder: &Path) -> bool {
+    folder.join(".git").symlink_metadata().is_ok()
 }
 
 fn has_leftover(claim: &Claim) -> bool {
@@ -2163,6 +2166,30 @@ mod tests {
         let landed = reconciled(&fixture, &claim);
         assert_eq!(landed.state, ClaimState::Landed);
         assert!(landed.events.is_empty());
+    }
+
+    #[test]
+    fn a_claim_whose_folder_lost_its_git_file_leaves_the_main_checkout_alone() {
+        let fixture = Fixture::new();
+        let claim = fixture.create("worker", None, "one");
+        fixture.commit_file(&claim.path, "worker.txt", "work\n", "worker");
+        fixture.git(&fixture.repo, &["switch", "--quiet", "-c", "operator"]);
+        fixture.commit_file(&fixture.repo, "operator.txt", "1\n", "operator");
+        let base = ["update-ref", "refs/heads/main", &claim.branch];
+        fixture.git(&fixture.repo, &base);
+        let tip = fixture.git(&fixture.repo, &["rev-parse", "operator"]);
+        fs::write(fixture.repo.join(".git/info/exclude"), ".worktrees/\n").unwrap();
+        fs::remove_file(claim.path.join(".git")).unwrap();
+
+        let landed = fixture
+            .landing
+            .land(&fixture.repo, "worker", Some("one"), None);
+
+        assert_eq!(fixture.git(&fixture.repo, &["rev-parse", "operator"]), tip);
+        let refused = landed.unwrap_err().to_string();
+        assert!(refused.contains("has no .git file"), "{refused}");
+        let status = fixture.landing.status(&claim).unwrap();
+        assert_eq!((status.dirty, status.ahead), (0, 0));
     }
 
     #[test]

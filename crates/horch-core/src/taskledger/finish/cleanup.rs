@@ -108,12 +108,16 @@ pub fn remove(
     remote: Option<&str>,
 ) -> Result<Outcome> {
     let root = PathBuf::from(&wt.repo_root);
-    if let Some(why) = unsafe_to_remove(git, &root, wt, run_branch, remote)? {
-        return Ok(Outcome::fail(
-            "kept",
-            None,
-            &format!("the worktree stays: {why}"),
-        ));
+    match unsafe_to_remove(git, &root, wt, run_branch, remote) {
+        Ok(None) => {}
+        Ok(Some(why)) => {
+            return Ok(Outcome::fail(
+                "kept",
+                None,
+                &format!("the worktree stays: {why}"),
+            ));
+        }
+        Err(e) => return cleanup_failed(store, wt, &format!("{e:#}")),
     }
     let dir = PathBuf::from(&wt.path);
     let bytes = dir_bytes(&dir) as i64;
