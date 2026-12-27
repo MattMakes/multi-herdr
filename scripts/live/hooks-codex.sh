@@ -5,7 +5,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 HORCH_BIN="${HORCH_BIN:-$ROOT/target/debug/horch}"
 FAKE_HERDR="${FAKE_HERDR:-$ROOT/target/debug/fake-herdr}"
 HELPERS="$ROOT/scripts/live/hooks-codex"
-SCR="$ROOT/.worktrees/_scratch/live-hooks-codex"
+SCRATCH="$ROOT/.worktrees/_scratch/live-hooks-codex"
+SCR=""
 BYPASS="--dangerously-bypass-hook-trust"
 TRUST_PROMPT="Trust all and continue"
 MODEL_ANSWER="FAKE MODEL ANSWER"
@@ -18,9 +19,9 @@ MODEL_PID=""
 main() {
   if [ "${1:-}" = --strict ]; then STRICT=1; fi
   require_tools
+  mkdir -p "$SCRATCH"
+  SCR="$(mktemp -d "$SCRATCH/run.XXXXXX")"
   trap stop_everything EXIT
-  rm -rf "$SCR"
-  mkdir -p "$SCR"
   start_fake_model
   run_worlds
   check_hostile_hooks_can_run
@@ -296,25 +297,28 @@ names_each_skipped_file() {
     shows "$1" "hostile/1.0.0/hooks/hooks.json: not approved"
 }
 
+codex_processes() { ps -axo pid=,command= | grep -F "$SCR/" | grep -F bin/codex | grep -vF grep || true; }
+
 stop_daemons() {
-  local daemon
+  local daemon tries=0 quiet=0 left
   find "$SCR" -type d -name app-server-daemon -not -path '*/packages/*' | while read -r daemon; do
     CODEX_HOME="$(dirname "$daemon")" codex app-server daemon stop >/dev/null 2>&1 </dev/null || true
-    stop_updater "$daemon/daemon-updater.pid"
   done
-}
-
-stop_updater() {
-  local pid
-  pid="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["pid"])' "$1" 2>/dev/null)" || return 0
-  if [[ "$(ps -o command= -p "$pid")" == *"$SCR/"* ]]; then kill "$pid"; fi
+  while [ "$quiet" -lt 3 ] && [ "$tries" -lt 20 ]; do
+    tries=$((tries + 1))
+    left="$(codex_processes | awk '{print $1}')"
+    if [ -z "$left" ]; then quiet=$((quiet + 1)); else
+      quiet=0
+      xargs kill <<<"$left" 2>/dev/null || true
+    fi
+    sleep 1
+  done
 }
 
 check_no_process_left() {
   local left
   stop_daemons
-  sleep 1
-  left="$(ps -axo pid=,command= | grep -F "$SCR/" | grep -F bin/codex | grep -vF grep || true)"
+  left="$(codex_processes)"
   if [ -z "$left" ]; then
     pass no-process-left "every codex process and daemon ended"
   else
@@ -324,7 +328,8 @@ check_no_process_left() {
 
 stop_everything() {
   if [ -n "$MODEL_PID" ]; then kill "$MODEL_PID" 2>/dev/null || true; fi
-  stop_daemons
+  if [ -n "$(codex_processes)" ]; then stop_daemons; fi
+  if [ "$FAILS" = 0 ]; then rm -rf "$SCR"; else echo "kept for reading: $SCR"; fi
 }
 
 main "$@"

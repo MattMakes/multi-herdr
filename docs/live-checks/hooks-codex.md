@@ -11,12 +11,12 @@ bash scripts/live/hooks-codex.sh --strict
 
 It needs `codex`, `git`, `python3` and the debug binaries. A missing one is `SKIP`, and `--strict` makes a `SKIP` a failure. It needs no login and makes no paid call: `scripts/live/hooks-codex/fake_model.py` is a fake Responses API on localhost that asks for the shell commands of `calls.json` when a case has that file. `pane.py` in the same folder is the pty driver, and `approve.py` writes the approved hash of the user hook. A run takes about 1 minute.
 
-Each case has its own project, `HOME`, `CODEX_HOME`, state root and ledger under `.worktrees/_scratch/live-hooks-codex/`. The project has 1 hostile hook in `.codex/hooks.json` and 1 in `.codex/config.toml`, and a plugin has 1 more. The user hook is in `~/.codex/hooks.json` of the case. Each hook writes 1 marker file at `SessionStart`. The 2 control cases run `codex` with no horch: they prove that the hostile hooks can run and that Codex asks for trust. The cases `deny` and `gate` run `horch worker live-codex-1`, a teammate of the check that declares 1 hook. The other cases run `horch worker codex-sol-1`.
+Each case has its own project, `HOME`, `CODEX_HOME`, state root and ledger in a new run folder under `.worktrees/_scratch/live-hooks-codex/`. A run with a failed step keeps its folder. The project has 1 hostile hook in `.codex/hooks.json` and 1 in `.codex/config.toml`, and a plugin has 1 more. The user hook is in `~/.codex/hooks.json` of the case. Each hook writes 1 marker file at `SessionStart`. The 2 control cases run `codex` with no horch: they prove that the hostile hooks can run and that Codex asks for trust. The cases `deny` and `gate` run `horch worker live-codex-1`, a teammate of the check that declares 1 hook. The other cases run `horch worker codex-sol-1`.
 
 What differs from a real pane:
 
 - The pane host is the fake herdr of `horch-e2e`, and the model is a fake one.
-- The TUI starts a daemon and an updater process for each `CODEX_HOME`. The check stops both at the end. horch does not stop them.
+- The TUI starts a daemon and an updater process for each `CODEX_HOME`. The check stops both at the end: it stops each `codex` process that names the run folder, until none appears for 3 s, because an updater can start late. horch does not stop them.
 - horch prints the skip lines in the pane before the TUI opens its alternate screen, so the TUI covers them until it exits. The step `skip-line` reads the output of the pty from its start. It does not prove that the lines stay in view.
 
 ## 2026-12-27

@@ -47,8 +47,8 @@ def start(command):
 def stop(pid, terminal):
     with contextlib.suppress(OSError):
         os.killpg(pid, signal.SIGKILL)
-    os.waitpid(pid, 0)
     os.close(terminal)
+    os.waitpid(pid, 0)
 
 
 def read_until_ending(terminal, world):
