@@ -141,9 +141,11 @@ def f_clean() -> dict[str, str]:
     }
 
 
+import functools  # noqa: E402
 import os  # noqa: E402
 import stat  # noqa: E402
 import subprocess  # noqa: E402
+import sys  # noqa: E402
 import zipfile  # noqa: E402
 
 SKILL_TEXT = "---\nname: {name}\ndescription: {desc}\n---\n\n# {name}\n\nDo the {name} task.\n"
@@ -203,13 +205,17 @@ def f_licence(root: Path, kind: str) -> Path:
     return build(root, files)
 
 
-def git(repo: Path, *args: str) -> str:
+def git_bytes(repo: Path, *args: str) -> bytes:
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="f", GIT_AUTHOR_EMAIL="f@fixture.invalid",
                GIT_COMMITTER_NAME="f", GIT_COMMITTER_EMAIL="f@fixture.invalid")
     r = subprocess.run(["git", "-c", "init.defaultBranch=main", *args], cwd=repo, env=env,
-                       capture_output=True, text=True, check=True)
-    return r.stdout.strip()
+                       capture_output=True, check=True)
+    return r.stdout
+
+
+def git(repo: Path, *args: str) -> str:
+    return git_bytes(repo, *args).decode().strip()
 
 
 def git_repo(root: Path, files: dict[str, str | bytes], sentinel: Path | None = None) -> Path:
@@ -286,13 +292,25 @@ def teammate_md(name: str, brief: str, extra: str = "") -> str:
             f"model: opus\n{extra}---\nYou are a fixture teammate.\n")
 
 
+@functools.cache
+def note_uncommitted(source: Path) -> None:
+    """Name each bookkeeping file that differs from HEAD, 1 time for each source."""
+    status = git_bytes(source, "--no-optional-locks", "status", "--porcelain", "--", *BOOKKEEPING).decode()
+    if status:
+        names = ", ".join(line[3:] for line in status.splitlines())
+        print(f"NOTE: the tests copy HEAD, so they do not test the uncommitted change in: {names}", file=sys.stderr)
+
+
 def f_repo(root: Path, source: Path, catalog: bool = True, roster: dict[str, str] | None = None) -> Path:
-    """A git-initialised copy of the multi-herdr bookkeeping files of `source`, with 1 commit.
+    """A git-initialised copy of the multi-herdr bookkeeping files of the HEAD commit of `source`, with 1 commit.
+    A git checkout, rebase or merge removes a live file for a short time, so no byte comes from the work tree.
     `catalog=False` leaves out skills_catalog.rs (standalone mode). `roster` adds teammate files."""
+    note_uncommitted(source)
+    head = git(source, "rev-parse", "HEAD")
     files: dict[str, str | bytes] = {}
     for rel in BOOKKEEPING:
         if catalog or not rel.endswith("skills_catalog.rs"):
-            files[rel] = (source / rel).read_bytes()
+            files[rel] = git_bytes(source, "cat-file", "blob", f"{head}:{rel}")
     for name, text in (roster or {}).items():
         files[f"teammates/{name}.md"] = text
     for rel, content in files.items():

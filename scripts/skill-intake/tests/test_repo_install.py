@@ -7,10 +7,12 @@ bookkeeping files (fixtures.f_repo). No test writes this repo.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 from pathlib import Path
 
-from base import REPO
+from base import REPO, IntakeTestCase
 from test_install import OWNER
 from test_verify import CLEAN_SCRIPT, CLEAN_SKILL, VerifyCase, spec
 
@@ -94,6 +96,34 @@ class RepoCase(VerifyCase):
 
     def read(self, rel: str) -> str:
         return (self.repo / rel).read_text()
+
+
+class CommittedSourceTest(IntakeTestCase):
+    def setUp(self):
+        super().setUp()
+        self.source = fixtures.f_repo(self.tmp / "source", REPO)
+
+    def copy(self) -> tuple[Path, str]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            dest = fixtures.f_repo(self.tmp / "copy", self.source)
+        return dest, err.getvalue()
+
+    def test_a_copy_succeeds_while_git_has_a_live_file_removed(self):
+        committed = (self.source / "skills" / "copied.json").read_bytes()
+        (self.source / "skills" / "copied.json").unlink()
+        dest, _ = self.copy()
+        self.assertEqual((dest / "skills" / "copied.json").read_bytes(), committed)
+
+    def test_an_uncommitted_change_is_not_copied_and_1_line_names_it(self):
+        (self.source / "CHANGELOG.md").write_text("uncommitted\n")
+        dest, err = self.copy()
+        self.assertNotEqual((dest / "CHANGELOG.md").read_text(), "uncommitted\n")
+        self.assertEqual(err.count("\n"), 1)
+        self.assertRegex(err, r"^NOTE: .*CHANGELOG\.md")
+
+    def test_a_clean_source_prints_no_line(self):
+        self.assertEqual(self.copy()[1], "")
 
 
 class ModeTest(RepoCase):
