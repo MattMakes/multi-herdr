@@ -6,11 +6,15 @@ use crate::execution::legacy::LedgerRecordV1;
 use crate::execution::model::{ExecutionPlan, ExecutionStatus, LaunchStage, TilingMode};
 use crate::execution::plan::{finish_plan, PlanError};
 use crate::execution::store::{from_execution, ExecutionStore};
+use crate::harness::HarnessKind;
+use crate::hooks::{self, LeveledHook};
 use crate::ids::{ExecutionId, RoleName, WorkspaceId};
 use crate::messaging::brief::{Brief, SCHEMA};
 use crate::messaging::mailbox::Mailbox;
+use crate::roster::{Roster, Teammate};
 use crate::routing::decision::RoutingDecision;
 use crate::runtime::RuntimeContext;
+use crate::telemetry::hook_runs::{self, HookOutcome, HookRun};
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::paneshell::PaneShell;
 
@@ -111,6 +115,7 @@ impl ExecutionService<'_> {
         if let Err(e) = self.store.mark_starting(id.as_str(), &pane) {
             eprintln!("horch spawn: recording pane {pane} for {id} failed: {e:#}");
         }
+        self.report_hooks_that_are_off(&plan);
         (self.tile)(&pane, plan.workspace.tiling);
         Ok(SpawnOutcome { plan, pane })
     }
@@ -133,6 +138,53 @@ impl ExecutionService<'_> {
         self.run(&pane, role)
             .map_err(|e| (LaunchStage::Run, e, Some(pane.clone())))?;
         Ok(pane)
+    }
+
+    fn report_hooks_that_are_off(&self, plan: &ExecutionPlan) {
+        let teammate = &plan.launch.teammate;
+        if teammate.agent.capabilities().native_hooks {
+            return;
+        }
+        let ctx = self.ctx;
+        let loaded = Roster::load_layered(
+            ctx.inherited.home_var.as_deref().map(Path::new),
+            ctx.bins.roster_override.as_deref(),
+            None,
+        );
+        let roster = match loaded {
+            Ok(roster) => roster,
+            Err(e) => {
+                eprintln!("horch spawn: NOTE: the hooks that are off are not known: {e:#}");
+                return;
+            }
+        };
+        let off = native_hooks(&roster, teammate);
+        if off.is_empty() {
+            return;
+        }
+        let role = plan.execution.role.as_str();
+        eprintln!("{}", hooks_off_note(role, teammate.agent, &off));
+        for hook in off {
+            self.record_unsupported(teammate, hook);
+        }
+    }
+
+    fn record_unsupported(&self, teammate: &Teammate, hook: LeveledHook) {
+        let run = HookRun {
+            time: crate::clock::now_stamp(),
+            event: hook.event,
+            hook: hook.entry.id,
+            level: Some(hook.level),
+            persona: Some(teammate.name.clone()),
+            harness: Some(teammate.agent),
+            worker_id: self.ledger_worker.map(str::to_string),
+            task: None,
+            outcome: HookOutcome::Unsupported,
+            ms: 0,
+        };
+        if let Err(e) = hook_runs::append(&self.ctx.paths.state_root, &run) {
+            eprintln!("horch spawn: the hook run was not recorded: {e:#}");
+        }
     }
 
     fn recover_abandoned(&self) {
@@ -301,6 +353,24 @@ impl ExecutionService<'_> {
     }
 }
 
+fn native_hooks(roster: &Roster, teammate: &Teammate) -> Vec<LeveledHook> {
+    let mut hooks = hooks::of_teammate(roster, teammate);
+    hooks.retain(|hook| hook.event.is_native());
+    hooks
+}
+
+fn hooks_off_note(role: &str, harness: HarnessKind, off: &[LeveledHook]) -> String {
+    let names: Vec<String> = off
+        .iter()
+        .map(|hook| format!("{} ({})", hook.entry.id, hook.event.as_str()))
+        .collect();
+    format!(
+        "horch spawn: NOTE: {harness} has no native hooks, so these hooks of {role} are off: {}. \
+         The ledger hooks still run.",
+        names.join(", ")
+    )
+}
+
 fn planned_role(records: &[LedgerRecordV1], workspace: &WorkspaceId, role: &str) -> bool {
     records.iter().any(|r| {
         r.role == role
@@ -368,5 +438,243 @@ mod tests {
             "launch of 1a00fce6-6ca6-42ab-9d41-9cff5404221b failed splitting a pane: \
              herdr pane split: the socket is closed"
         );
+    }
+
+    mod hooks_unsupported {
+        use std::path::PathBuf;
+
+        use super::*;
+        use crate::execution::plan::{plan_launch, GateInputs, MintedIds, PlanInputs};
+        use crate::execution::SpawnRequest;
+        use crate::hooks::Level;
+        use crate::ids::SessionId;
+        use crate::roster::hooks::HookEvent;
+        use crate::routing::decision::merge;
+        use crate::routing::policy::{BalanceMode, Policy};
+        use crate::routing::quota::{QuotaFile, QuotaView};
+        use crate::runtime::MapEnv;
+        use crate::skills::{harness_support, SkillCatalog, SkillResolution};
+        use crate::telemetry::hook_runs::read_all;
+        use crate::workspace::testing::FakeWorkspace;
+
+        const BASE: &str = "---\nname: gated\ndescription: d\nhooks:\n  \
+             turn_end: [{use: turn-gate}]\n  pre_finish: [{use: rust-format}]\n---\n{persona}\n";
+        const OWN_HOOKS: &str = "hooks:\n  pre_tool: [{id: no-push, run: [/bin/true]}]\n  \
+             post_check: [{use: check-ran-tests}]\n";
+
+        struct World {
+            tmp: tempfile::TempDir,
+            ctx: RuntimeContext,
+            roster: Roster,
+        }
+
+        impl World {
+            fn new() -> World {
+                let tmp = tempfile::tempdir().unwrap();
+                let project = folder(tmp.path(), "project");
+                let home = folder(tmp.path(), "home");
+                let mates = folder(&home, ".config/horch/teammates");
+                write(&folder(&mates, "_base").join("gated.md"), BASE);
+                for (agent, model) in [
+                    ("claude", "opus"),
+                    ("opencode", "opencode/big-pickle"),
+                    ("prime", "anthropic/claude-opus-5-5"),
+                ] {
+                    let file = mates.join(format!("{agent}-mate.md"));
+                    write(&file, &teammate_file(agent, model, OWN_HOOKS));
+                }
+                write(
+                    &mates.join("quiet-mate.md"),
+                    &teammate_file("opencode", "opencode/big-pickle", "")
+                        .replace("opencode-mate", "quiet-mate")
+                        .replace("base: gated", "base: fleet-worker")
+                        .replace(
+                            "---\nYou",
+                            "hooks: {pre_done: [{id: l, run: [/bin/true]}]}\n---\nYou",
+                        ),
+                );
+                let env = MapEnv::new(&project)
+                    .with(
+                        "HORCH_STATE_DIR",
+                        &folder(tmp.path(), "state").to_string_lossy(),
+                    )
+                    .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
+                    .with("HOME", &home.to_string_lossy())
+                    .with("TMPDIR", &folder(tmp.path(), "tmp").to_string_lossy())
+                    .with_exe("/opt/horch/bin/horch");
+                let ctx = RuntimeContext::from_env(&env).unwrap();
+                let roster = Roster::load_layered(Some(&home), None, None).unwrap();
+                World { tmp, ctx, roster }
+            }
+
+            fn plan(&self, teammate: &str) -> ExecutionPlan {
+                let mut request = SpawnRequest::worker(Some(teammate.parse().unwrap()), "build");
+                request.from_pane = Some("p1".into());
+                let catalog = SkillCatalog::bundled().unwrap();
+                let skills = SkillResolution::read(catalog, None, None, harness_support).unwrap();
+                let ids = MintedIds {
+                    execution: ExecutionId::new("exec-1").unwrap(),
+                    session: SessionId::new("sess-1").unwrap(),
+                };
+                let quota = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/telemetry/quota/all-ok.json");
+                let now = crate::clock::parse("2026-09-28T18:00:00Z").unwrap();
+                let quota = QuotaFile::read(&quota).unwrap();
+                let view = QuotaView::new(quota, now, Policy::default(), true);
+                let inputs = PlanInputs {
+                    roster: &self.roster,
+                    skills: &skills,
+                    gate: Some(GateInputs {
+                        view: &view,
+                        balance: BalanceMode::Auto,
+                    }),
+                    existing: None,
+                    now,
+                    ids: &ids,
+                    project: self.tmp.path(),
+                };
+                plan_launch(&request, &inputs).unwrap()
+            }
+
+            fn spawn(&self, plan: ExecutionPlan) {
+                let workspace = FakeWorkspace::new();
+                workspace.workspace_create("w1", None, false).unwrap();
+                ExecutionService {
+                    ctx: &self.ctx,
+                    store: &ExecutionStore::open(&self.ctx.paths, &self.tmp.path().join("project")),
+                    workspace: &workspace,
+                    mailbox: &Mailbox::in_context(&self.ctx, "w1"),
+                    tile: &|_, _| {},
+                    open_pane: None,
+                    ledger_worker: Some("w-7"),
+                }
+                .spawn(plan, None)
+                .unwrap();
+            }
+
+            fn runs(&self) -> Vec<HookRun> {
+                let mut runs = read_all(&self.ctx.paths.state_root).unwrap();
+                for run in &mut runs {
+                    run.time.clear();
+                }
+                runs
+            }
+        }
+
+        fn folder(parent: &Path, name: &str) -> PathBuf {
+            let path = parent.join(name);
+            std::fs::create_dir_all(&path).unwrap();
+            path
+        }
+
+        fn write(path: &Path, text: &str) {
+            std::fs::write(path, text).unwrap();
+        }
+
+        fn teammate_file(agent: &str, model: &str, hooks: &str) -> String {
+            format!(
+                "---\nname: {agent}-mate\nbrief_description: d\nbase: gated\nagent: {agent}\n\
+                 phase: implementation\nmodel: {model}\n{hooks}---\nYou build.\n"
+            )
+        }
+
+        fn unsupported_run(
+            event: HookEvent,
+            hook: &str,
+            level: Level,
+            persona: &str,
+            harness: HarnessKind,
+        ) -> HookRun {
+            HookRun {
+                time: String::new(),
+                event,
+                hook: hook.into(),
+                level: Some(level),
+                persona: Some(persona.into()),
+                harness: Some(harness),
+                worker_id: Some("w-7".into()),
+                task: None,
+                outcome: HookOutcome::Unsupported,
+                ms: 0,
+            }
+        }
+
+        #[test]
+        fn a_spawn_on_opencode_records_each_native_hook_and_no_ledger_hook() {
+            let world = World::new();
+            world.spawn(world.plan("opencode-mate"));
+            let (persona, harness) = (
+                "opencode-mate",
+                world.roster.get("opencode-mate").unwrap().agent,
+            );
+            assert_eq!(
+                world.runs(),
+                [
+                    unsupported_run(
+                        HookEvent::PreTool,
+                        "no-push",
+                        Level::Teammate,
+                        persona,
+                        harness
+                    ),
+                    unsupported_run(
+                        HookEvent::TurnEnd,
+                        "turn-gate",
+                        Level::Base,
+                        persona,
+                        harness
+                    ),
+                ]
+            );
+        }
+
+        #[test]
+        fn a_fallback_to_prime_records_the_hooks_of_the_original_teammate() {
+            let world = World::new();
+            let prime = world.roster.get("prime-mate").unwrap();
+            let mut plan = world.plan("claude-mate");
+            plan.launch.teammate = merge(&plan.launch.teammate, prime);
+            world.spawn(plan);
+            assert_eq!(
+                world.runs(),
+                [
+                    unsupported_run(
+                        HookEvent::PreTool,
+                        "no-push",
+                        Level::Teammate,
+                        "claude-mate",
+                        prime.agent
+                    ),
+                    unsupported_run(
+                        HookEvent::TurnEnd,
+                        "turn-gate",
+                        Level::Base,
+                        "claude-mate",
+                        prime.agent
+                    ),
+                ]
+            );
+        }
+
+        #[test]
+        fn a_harness_with_native_hooks_and_a_teammate_with_only_ledger_hooks_record_nothing() {
+            for teammate in ["claude-mate", "quiet-mate"] {
+                let world = World::new();
+                world.spawn(world.plan(teammate));
+                assert_eq!(world.runs(), [], "{teammate}");
+            }
+        }
+
+        #[test]
+        fn the_note_names_the_worker_the_harness_and_each_hook_that_is_off() {
+            let world = World::new();
+            let mate = world.roster.get("prime-mate").unwrap();
+            let off = native_hooks(&world.roster, mate);
+            assert_eq!(
+                hooks_off_note("prime-mate-1", mate.agent, &off),
+                "horch spawn: NOTE: prime has no native hooks, so these hooks of prime-mate-1 \
+                 are off: no-push (pre_tool), turn-gate (turn_end). The ledger hooks still run."
+            );
+        }
     }
 }

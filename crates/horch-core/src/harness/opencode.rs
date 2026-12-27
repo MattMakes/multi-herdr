@@ -607,4 +607,20 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn hooks_unsupported_a_native_hook_adds_no_plugin_and_keeps_pure() {
+        let env = LaunchEnv::for_test();
+        let launch = |t: &crate::roster::Teammate| {
+            let cmd = opencode_command(&env, t, Session::Unmanaged, "TASK", None).unwrap();
+            (argv(&cmd), config_env(&cmd))
+        };
+        let mut teammate = pickle();
+        teammate.inherit_plugins = false;
+        let without_hooks = launch(&teammate);
+        teammate.hooks = serde_yaml::from_str("turn_end: [{use: turn-gate}]").unwrap();
+        let with_hooks = launch(&teammate);
+        assert_eq!(with_hooks, without_hooks);
+        assert!(with_hooks.0.iter().any(|a| a == "--pure"), "{with_hooks:?}");
+    }
 }

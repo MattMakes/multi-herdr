@@ -1516,4 +1516,21 @@ mod tests {
         finish_pane(state.path(), Path::new("prime-agent"), "p1");
         assert!(launch.join(scan_dir_name()).join(SOCKET).exists());
     }
+
+    #[test]
+    fn hooks_unsupported_a_native_hook_adds_no_option_that_prime_refuses() {
+        use super::super::launch::{command_in, Session};
+        let env = LaunchEnv::for_test();
+        let launch = |t: &Teammate| -> Vec<String> {
+            let cmd = command_in(&env, t, Session::Unmanaged, "TASK", None).unwrap();
+            cmd.get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
+        };
+        let roster = crate::roster::Roster::builtin().unwrap();
+        let mut teammate = roster.require("prime").unwrap().clone();
+        let without_hooks = launch(&teammate);
+        teammate.hooks = serde_yaml::from_str("turn_end: [{use: turn-gate}]").unwrap();
+        assert_eq!(launch(&teammate), without_hooks);
+    }
 }
