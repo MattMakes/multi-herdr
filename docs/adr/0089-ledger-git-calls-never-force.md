@@ -11,14 +11,16 @@ variables, because a `GIT_DIR` set by a git hook wins over `-C`.
 
 ## Consequences
 
-- `cleanup::delete_worktree` sets the worktree branch's upstream to the run
-  branch and deletes it with `git branch -d`. `branch -d` checks that the
-  branch is merged into its upstream (else into the checked-out branch), so
-  git itself verifies the work is on the run branch.
-- `worktree_ops::drop_worktree` deletes a branch only with `git branch -d`
-  and ignores a refusal: `-d` has its own upstream check and may refuse
-  conservatively. The folder is gone by then, and the redundant branch
-  stays.
+- `worktree_ops::delete_branch` deletes a branch with
+  `git update-ref -d <ref> <tip>`. The caller first proves that the work of
+  that exact tip is elsewhere: `cleanup` that the run branch holds it,
+  `drop_worktree` that another ref holds it. Git refuses when the branch moved
+  after the proof. A branch that a worktree has checked out stays.
+- `git branch -d` is not used here. It needs an upstream in `.git/config` to
+  compare with the run branch, and parallel cleanups fail to write that file
+  while 1 of them holds its lock.
+- A branch that could not be deleted is an error, and the command can run
+  again. A `branch.<name>` config section that stays is only reported.
 - `drop_worktree` decides whether a branch holds unique work by excluding the
   branch itself from every durable ref. A reflog or a linked HEAD is not
   another published copy. A local branch, a tag or a remote ref is a copy.

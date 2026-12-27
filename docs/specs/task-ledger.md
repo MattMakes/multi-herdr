@@ -878,8 +878,8 @@ without a flag, 1 line on stderr says why.
    - no stash entry names the branch;
    - the branch has no commit that `run_branch` does not contain.
    Then it measures `bytes_on_disk`, runs `git worktree remove <path>`
-   (never `--force`) and `git branch -d <branch>` (never `-D`), checks
-   that `path` is gone, and writes `cleaned`. A removal error after the
+   (never `--force`) and `git update-ref -d <branch ref> <checked tip>`,
+   checks that `path` is gone, and writes `cleaned`. A removal error after the
    checks writes `cleanup_failed`; each watchdog retries it at most once an
    hour, and the event is written again only when the reason changes.
    Cleanup only ever deletes a `path` that is in the `worktrees` table. It
