@@ -301,16 +301,19 @@ def note_uncommitted(source: Path) -> None:
         print(f"NOTE: the tests copy HEAD, so they do not test the uncommitted change in: {names}", file=sys.stderr)
 
 
-def f_repo(root: Path, source: Path, catalog: bool = True, roster: dict[str, str] | None = None) -> Path:
-    """A git-initialised copy of the multi-herdr bookkeeping files of the HEAD commit of `source`, with 1 commit.
-    A git checkout, rebase or merge removes a live file for a short time, so no byte comes from the work tree.
-    `catalog=False` leaves out skills_catalog.rs (standalone mode). `roster` adds teammate files."""
+def committed_bookkeeping(source: Path, catalog: bool) -> dict[str, str | bytes]:
+    """The bookkeeping files as the HEAD commit of `source` holds them. A git checkout, rebase or merge
+    removes a live file for a short time, so no byte comes from the work tree."""
     note_uncommitted(source)
     head = git(source, "rev-parse", "HEAD")
-    files: dict[str, str | bytes] = {}
-    for rel in BOOKKEEPING:
-        if catalog or not rel.endswith("skills_catalog.rs"):
-            files[rel] = git_bytes(source, "cat-file", "blob", f"{head}:{rel}")
+    wanted = [rel for rel in BOOKKEEPING if catalog or not rel.endswith("skills_catalog.rs")]
+    return {rel: git_bytes(source, "cat-file", "blob", f"{head}:{rel}") for rel in wanted}
+
+
+def f_repo(root: Path, source: Path, catalog: bool = True, roster: dict[str, str] | None = None) -> Path:
+    """A git-initialised copy of the committed bookkeeping files of `source`, with 1 commit.
+    `catalog=False` leaves out skills_catalog.rs (standalone mode). `roster` adds teammate files."""
+    files = committed_bookkeeping(source, catalog)
     for name, text in (roster or {}).items():
         files[f"teammates/{name}.md"] = text
     for rel, content in files.items():
