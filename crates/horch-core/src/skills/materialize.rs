@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
+use horch_marketplace::integrity::is_python_cache;
 
 use super::activation::{ResolvedSkillRef, SkillActivationPlan};
 use super::catalog::{CatalogEntry, CatalogSource, SkillCatalog};
@@ -154,7 +155,9 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
 fn copy_item(item: std::fs::DirEntry, to: &Path) -> Result<()> {
     let kind = item.file_type()?;
     let target = to.join(item.file_name());
-    if kind.is_dir() {
+    if is_python_cache(&item.path(), kind.is_dir())? {
+        Ok(())
+    } else if kind.is_dir() {
         copy_tree(&item.path(), &target)
     } else if kind.is_file() {
         std::fs::copy(item.path(), &target)

@@ -18,6 +18,7 @@ Skill sources, installs and the lockfile behind `horch skills install` and `horc
 - `scripts/check-deps.sh` (`allowed_marketplace`) lists the only direct dependencies it may have
 - The store changes only under the guard directory lock `marketplace.lock.guard` ([ADR 0167](../../docs/adr/0167-marketplace-store-changes-only-under-a-guard-directory-lock.md))
 - A skill source, a revision, a URL and a lock entry are untrusted input. Validate each before it reaches git or the file system. A git skill is fetched with hooks off and checked out without a worktree ([ADR 0168](../../docs/adr/0168-marketplace-treats-skill-sources-and-lock-entries-as-untrusted-input.md))
+- No digest covers a Python cache and no copy takes one. `integrity::is_python_cache` is the rule: a `__pycache__` folder, or a `.pyc` file beside its `.py` source. A `.pyc` file with no source is an error. `crates/horch-core/build.rs` repeats the rule, because it cannot use this crate
 - A git child selects its repository only by the `-C` directory ([ADR 0162](../../docs/adr/0162-git-children-select-their-repository-only-by-the-c-directory.md))
 - `scripts/phase-gate.sh` unsets the same variables that `REPO_ENV` names. Change both together ([ADR 0183](../../docs/adr/0183-repository-scripts-pin-the-environment-that-git-and-horch-read.md))
 

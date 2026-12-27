@@ -189,7 +189,7 @@ fn tree_digest(name: &str, files: &[(String, String)], executable: &[&str]) -> [
     tree.finalize().into()
 }
 
-fn collect_skill_files(root: &Path, dir: &Path, files: &mut Vec<(String, String)>) {
+pub(crate) fn collect_skill_files(root: &Path, dir: &Path, files: &mut Vec<(String, String)>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
         if entry.file_name().to_string_lossy().starts_with('.') {
@@ -201,6 +201,9 @@ fn collect_skill_files(root: &Path, dir: &Path, files: &mut Vec<(String, String)
             "bundled skills must not depend on symlinks"
         );
         let path = entry.path();
+        if is_python_cache(&path, kind.is_dir()) {
+            continue;
+        }
         if kind.is_dir() {
             collect_skill_files(root, &path, files);
         } else if kind.is_file() {
@@ -212,6 +215,19 @@ fn collect_skill_files(root: &Path, dir: &Path, files: &mut Vec<(String, String)
             files.push((relative, path.to_string_lossy().into_owned()));
         }
     }
+}
+
+fn is_python_cache(path: &Path, is_dir: bool) -> bool {
+    if is_dir {
+        return path.file_name().is_some_and(|name| name == "__pycache__");
+    }
+    let bytecode = path.extension().is_some_and(|ext| ext == "pyc");
+    assert!(
+        !bytecode || path.with_extension("py").is_file(),
+        "'{}' is Python bytecode with no .py source; add the source or delete the file",
+        path.display()
+    );
+    bytecode
 }
 
 fn emit(out: &mut String, ident: &str, dir: &Path, keep: fn(&str) -> bool) {

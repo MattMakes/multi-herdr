@@ -106,6 +106,8 @@ mod routing;
 mod run_board;
 #[path = "skill_graph/mod.rs"]
 mod skill_graph;
+#[path = "skills_bundle_files.rs"]
+mod skills_bundle_files;
 #[path = "skill_search_rank.rs"]
 mod skill_search_rank;
 #[path = "skills_catalog.rs"]

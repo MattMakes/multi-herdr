@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{anyhow, bail, Context, Result};
+use horch_marketplace::integrity::is_python_cache;
 use horch_marketplace::{
     BundledFile, BundledSkill, Catalog, GitRunner, Installer, LockEntry, Lockfile, SkillManifest,
     Store,
@@ -722,7 +723,7 @@ fn collect_content(dir: &Path, rel: &str, files: &mut Vec<(String, Vec<u8>, bool
         let name = item.file_name().to_string_lossy().into_owned();
         let child = format!("{rel}{name}");
         let kind = item.file_type()?;
-        if name.starts_with('.') {
+        if name.starts_with('.') || is_python_cache(&item.path(), kind.is_dir())? {
             continue;
         }
         if kind.is_dir() {

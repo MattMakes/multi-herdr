@@ -1,6 +1,6 @@
 #[allow(dead_code)]
 #[path = "../build.rs"]
-mod build_script;
+pub(crate) mod build_script;
 
 use std::path::Path;
 
