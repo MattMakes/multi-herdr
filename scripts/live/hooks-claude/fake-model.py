@@ -62,12 +62,17 @@ def named_files(request):
     return [line[2:] for line in lines if line.startswith("- /")]
 
 
+def read_call(path):
+    return ["Read", {"file_path": path}]
+
+
+def calls_for(step, request):
+    return map(read_call, named_files(request)) if step == READ_NAMED_FILES else [step]
+
+
 def planned_calls(request):
-    for call in [*FIRST_CALLS, LAST_CALL]:
-        if call == READ_NAMED_FILES:
-            yield from (["Read", {"file_path": path}] for path in named_files(request))
-        else:
-            yield call
+    steps = [*FIRST_CALLS, LAST_CALL]
+    return itertools.chain.from_iterable(calls_for(step, request) for step in steps)
 
 
 def tool_results(request):
@@ -92,6 +97,12 @@ def choose_reply(request):
     tools = [tool.get("name") for tool in request.get("tools", [])]
     call = next_call(request) if "Bash" in tools else None
     return tool_call(len(tool_results(request)), call) if call else TEXT
+
+
+def note_results(request, results):
+    RESULTS_FILE.write_text(json.dumps(results))
+    if next_call(request) is None:
+        DONE_FILE.touch()
 
 
 def as_stream(named):
@@ -122,9 +133,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(as_stream(events(request.get("model"), choose_reply(request))))
         results = tool_results(request)
         if results:
-            RESULTS_FILE.write_text(json.dumps(results))
-            if next_call(request) is None:
-                DONE_FILE.touch()
+            note_results(request, results)
 
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
