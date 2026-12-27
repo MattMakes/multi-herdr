@@ -100,6 +100,39 @@ fn main() {
         bundled,
     )
     .unwrap();
+    bundle_workflows(&root.join("workflows"));
+}
+
+fn bundle_workflows(workflows: &Path) {
+    println!("cargo:rerun-if-changed={}", workflows.display());
+    let mut files = Vec::new();
+    collect_workflow_files(workflows, &mut files);
+    files.sort();
+    let mut bundled = String::from("pub static BUNDLED_WORKFLOW_FILES: &[(&str, &str)] = &[\n");
+    for (relative, absolute) in &files {
+        writeln!(bundled, "    ({relative:?}, include_str!({absolute:?})),").unwrap();
+    }
+    bundled.push_str("];\n");
+    let dest = Path::new(&std::env::var("OUT_DIR").unwrap()).join("bundled_workflows.rs");
+    std::fs::write(dest, bundled).unwrap();
+}
+
+fn collect_workflow_files(workflows: &Path, files: &mut Vec<(String, String)>) {
+    let final_steps = workflows.join("_final.yaml");
+    files.push((
+        "_final.yaml".to_owned(),
+        final_steps.to_string_lossy().into_owned(),
+    ));
+    for entry in std::fs::read_dir(workflows).unwrap() {
+        let folder = entry.unwrap();
+        for name in ["workflow.yaml", "guide.md"] {
+            let path = folder.path().join(name);
+            if path.is_file() {
+                let id = folder.file_name().to_string_lossy().into_owned();
+                files.push((format!("{id}/{name}"), path.to_string_lossy().into_owned()));
+            }
+        }
+    }
 }
 
 fn is_executable(path: &Path) -> bool {

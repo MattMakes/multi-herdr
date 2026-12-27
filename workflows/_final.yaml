@@ -1,0 +1,47 @@
+docs:
+  title: Update the user docs and the changelog
+  teammate: { primary: technical-writer, fallback: sonnet }
+  skills: [document, dev-docs-style]
+  artifact: docs/docs-changes.md
+  edits: scope
+  review: none
+  checks: [artifacts, repo]
+  goal: Update the user docs and the changelog entry for the changes of this run, in the way of the repository.
+  rule: Run each command that you document. Change no product code.
+  done_when: docs/docs-changes.md names each document that you changed and why, and each documented command ran.
+
+release-check:
+  title: Check the release and its rollback
+  teammate: { primary: staff-engineer, fallback: opus }
+  skills: [pre-flight, book-release-it]
+  artifact: docs/release-check.md
+  edits: artifact
+  checks: [artifacts]
+  goal: Give the version, the migration order, the rollback steps and the open risks of this change.
+  rule: Change no code. Deploy, upload and publish nothing.
+  done_when: The file has the version, the migration order, the rollback steps and each open risk.
+
+demo:
+  title: Record a demo video of the changes
+  teammate: { primary: frontend-developer, fallback: landing-page-builder }
+  skills: [ui-demo]
+  toolchain: [node, chrome, ffmpeg]
+  artifact: docs/demo/README.md
+  edits: artifact
+  checks: [artifacts]
+  gate: { ask: "Create a demo video of the changes?", default: yes, timeout_s: 30 }
+  goal: Record the changed flows as a person uses them, and check the finished video.
+  rule: Use seeded data only. Show no secret and no personal data. Upload nothing.
+  done_when: The rehearsal passed, the video plays and shows each changed flow, and the README gives its path and length.
+
+run-gate:
+  title: Run the gate of the run
+  runs_as: orchestrator
+  skills: [ship-run]
+  goal: Run horch ledger run gate on the tip of the run branch.
+
+run-pr:
+  title: Open the run pull request
+  runs_as: orchestrator
+  skills: [ship-run]
+  goal: Open the run pull request, with the path of the demo video when 1 exists.
