@@ -519,4 +519,10 @@ mod tests {
             .join("home/.pi/agent/pi-vcc-config.json")
             .exists());
     }
+
+    #[test]
+    fn project_hooks_of_a_pi_extension_stay_off_without_inherit_plugins() {
+        let off = full_args(&pi_with(|t| t.inherit_plugins = false), Session::Unmanaged);
+        assert!(off.iter().any(|a| a == "--no-extensions"), "{off:?}");
+    }
 }

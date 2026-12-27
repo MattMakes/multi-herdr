@@ -97,6 +97,10 @@ pub trait Harness: Sync {
         !self.capabilities().effort.is_empty()
     }
 
+    fn launch_refusal(&self, _ctx: &RuntimeContext, _workdir: &Path) -> Option<String> {
+        None
+    }
+
     fn prepare(&self, _ctx: &RuntimeContext, _req: &PrepareRequest<'_>) -> Result<Prepared> {
         Ok(Prepared::default())
     }

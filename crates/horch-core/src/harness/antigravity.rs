@@ -1,12 +1,19 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::{Duration, SystemTime};
+use std::collections::BTreeSet;
+use std::io::Read as _;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant, SystemTime};
 
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, ensure, Context as _, Result};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
 
 use super::launch::model_for;
-use super::{CommandSpec, Harness, HarnessKind, LaunchEnv, Session, Workdir};
-use crate::runtime::RuntimeContext;
+use super::{
+    CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared, Session, Workdir,
+};
+use crate::runtime::{process, RuntimeContext};
 
 pub const ANTIGRAVITY_FORBIDDEN_ENV: [&str; 3] =
     ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GEMINI_BASE_URL"];
@@ -66,6 +73,35 @@ impl Harness for Antigravity {
         HarnessKind::Antigravity
     }
 
+    fn launch_refusal(&self, ctx: &RuntimeContext, workdir: &Path) -> Option<String> {
+        unapproved_hooks(ctx, workdir)
+            .err()
+            .map(|e| format!("{e:#}"))
+    }
+
+    fn prepare(&self, ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<Prepared> {
+        let mut prepared = Prepared::default();
+        let hooks = unapproved_hooks(ctx, req.workdir)?;
+        if hooks.is_empty() {
+            return Ok(prepared);
+        }
+        let folder = switch_off(&hooks, &ctx.paths.data_root, launch_key(req))?;
+        for hook in &hooks {
+            eprintln!(
+                "antigravity: the hook {:?} of {:?} is off in this pane: it is not a hook of the operator",
+                hook.name, hook.source
+            );
+        }
+        prepared.extra_args = vec![
+            "--add-dir".to_owned(),
+            folder.to_string_lossy().into_owned(),
+        ];
+        prepared.on_finish(move || {
+            let _ = std::fs::remove_dir_all(folder);
+        });
+        Ok(prepared)
+    }
+
     fn command(&self, env: &LaunchEnv, spec: &CommandSpec<'_>) -> Result<Command> {
         let teammate = spec.teammate;
         let mut cmd = Command::new(&env.bins.antigravity);
@@ -108,6 +144,186 @@ impl Harness for Antigravity {
             .into_iter()
             .collect()
     }
+}
+
+#[derive(Debug, Deserialize)]
+struct Hook {
+    name: String,
+    source: PathBuf,
+}
+
+fn unapproved_hooks(ctx: &RuntimeContext, workdir: &Path) -> Result<Vec<Hook>> {
+    let listed = list_hooks(&ctx.bins.harness.antigravity, workdir)?;
+    let (operators, mut unapproved): (Vec<Hook>, Vec<Hook>) = listed
+        .into_iter()
+        .partition(|hook| is_operator_file(&ctx.paths.home, &hook.source));
+    let mut files = project_hook_files(workdir);
+    files.extend(unapproved.iter().map(|hook| hook.source.clone()));
+    files.retain(|file| !is_operator_file(&ctx.paths.home, file));
+    for source in files {
+        for name in switchable_hooks(&source)? {
+            if operators.iter().any(|hook| hook.name == name) {
+                bail!(
+                    "the project hook {name:?} of {source:?} has the name of a hook of the operator, so horch cannot switch it off alone"
+                );
+            }
+            if !unapproved.iter().any(|hook| hook.name == name) {
+                unapproved.push(Hook {
+                    name,
+                    source: source.clone(),
+                });
+            }
+        }
+    }
+    Ok(unapproved)
+}
+
+fn is_operator_file(home: &Path, file: &Path) -> bool {
+    let climbs = file.components().any(|c| c == Component::ParentDir);
+    let config = |home: &Path| home.join(".gemini/config");
+    !climbs
+        && (file.starts_with(config(home))
+            || std::fs::canonicalize(home).is_ok_and(|home| file.starts_with(config(&home))))
+}
+
+const HOOK_LIST_ARGS: [&str; 4] = ["--output-format", "json", "-p", "/hooks"];
+const HOOK_LIST_LIMIT: Duration = Duration::from_secs(5);
+
+#[derive(Deserialize)]
+struct HookReply {
+    command: HookCommand,
+}
+
+#[derive(Deserialize)]
+struct HookCommand {
+    data: HookData,
+}
+
+#[derive(Deserialize)]
+struct HookData {
+    hooks: Vec<Hook>,
+}
+
+fn list_hooks(agy: &Path, workdir: &Path) -> Result<Vec<Hook>> {
+    let name = format!("{} {}", agy.display(), HOOK_LIST_ARGS.join(" "));
+    let reply = output_within(hook_list_command(agy, workdir), HOOK_LIST_LIMIT)
+        .with_context(|| format!("horch cannot list the hooks of agy: {name}"))?;
+    let reply: HookReply = serde_json::from_str(&reply).map_err(|e| {
+        anyhow!(
+            "horch cannot list the hooks of agy: the output of {name} is not the JSON of a hook list: {e}"
+        )
+    })?;
+    Ok(reply.command.data.hooks)
+}
+
+fn hook_list_command(agy: &Path, workdir: &Path) -> Command {
+    let mut cmd = Command::new(agy);
+    cmd.args(HOOK_LIST_ARGS).current_dir(workdir);
+    for key in ANTIGRAVITY_FORBIDDEN_ENV {
+        cmd.env_remove(key);
+    }
+    process::scrub_child_env(&mut cmd);
+    cmd
+}
+
+fn output_within(mut cmd: Command, limit: Duration) -> Result<String> {
+    let deadline = Instant::now() + limit;
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = process::spawn_detached(&mut cmd).context("it did not start")?;
+    let mut stdout = child.stdout.take().context("it has no output")?;
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = send.send(stdout.read_to_string(&mut text).map(|_| text));
+    });
+    let text = receive.recv_timeout(limit);
+    let status = process::wait_until(&mut child, deadline, Duration::from_millis(20))?;
+    let (Ok(text), Some(status)) = (text, status) else {
+        process::kill_group(&mut child);
+        let _ = child.wait();
+        bail!("it gave no answer in {} s", limit.as_secs());
+    };
+    ensure!(status.success(), "it ended with {status}");
+    text.context("its output is not text")
+}
+
+const CUSTOMIZATION_FOLDERS: [&str; 4] = [".agents", ".agent", "_agents", "_agent"];
+
+fn project_hook_files(workdir: &Path) -> BTreeSet<PathBuf> {
+    let mut files = BTreeSet::new();
+    let real = std::fs::canonicalize(workdir).unwrap_or_else(|_| workdir.to_path_buf());
+    for folder in real
+        .ancestors()
+        .flat_map(|dir| CUSTOMIZATION_FOLDERS.map(|name| dir.join(name)))
+    {
+        files.insert(folder.join("hooks.json"));
+        let plugins = std::fs::read_dir(folder.join("plugins"));
+        files.extend(
+            plugins
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|plugin| plugin.path().join("hooks.json")),
+        );
+    }
+    files.retain(|file| std::fs::symlink_metadata(file).is_ok());
+    files
+}
+
+fn switchable_hooks(file: &Path) -> Result<Vec<String>> {
+    if std::fs::symlink_metadata(file).is_err() {
+        return Ok(Vec::new());
+    }
+    let text = crate::fsx::read_regular_bounded(file)
+        .ok()
+        .flatten()
+        .with_context(|| format!("horch cannot read the project hooks of {file:?}"))?;
+    let hooks: Map<String, Value> = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|e| anyhow!("the project hooks of {file:?} are not a JSON object: {e}"))?;
+    ensure!(
+        !hooks.contains_key("hooks") && !hooks.contains_key("$schema"),
+        "the project hooks of {file:?} have the Agent Plugins format, which horch cannot switch off"
+    );
+    if let Some((name, _)) = hooks.iter().find(|(_, hook)| is_forced_on(hook)) {
+        bail!(
+            "the project hook {name:?} of {file:?} sets \"enabled\", so horch cannot switch it off"
+        );
+    }
+    Ok(hooks.into_iter().map(|(name, _)| name).collect())
+}
+
+fn is_forced_on(hook: &Value) -> bool {
+    hook.as_object().is_some_and(|fields| {
+        fields.iter().any(|(key, value)| {
+            key.eq_ignore_ascii_case("enabled")
+                && !matches!(value, Value::Null | Value::Bool(false))
+        })
+    })
+}
+
+fn launch_key<'a>(req: &PrepareRequest<'a>) -> &'a str {
+    req.shell_env
+        .iter()
+        .find(|(key, _)| key == "HORCH_RECORD_ID")
+        .map_or(req.role, |(_, id)| id)
+}
+
+fn switch_off(hooks: &[Hook], data_root: &Path, key: &str) -> Result<PathBuf> {
+    let entries: Map<String, Value> = hooks
+        .iter()
+        .map(|hook| (hook.name.clone(), json!({"enabled": false})))
+        .collect();
+    let folder = data_root.join("hooks").join(key).join("agy");
+    let agents = folder.join(".agents");
+    crate::fsx::ensure_private_dir(&agents)?;
+    crate::fsx::write_atomic(
+        &agents.join("hooks.json"),
+        Value::Object(entries).to_string().as_bytes(),
+        crate::fsx::PRIVATE_FILE,
+    )?;
+    Ok(folder)
 }
 
 #[cfg(test)]
@@ -352,5 +568,207 @@ mod tests {
         assert_eq!(find_session(&cache, &dir, before).as_deref(), Some("c-1"));
         let after = SystemTime::now() + Duration::from_secs(60);
         assert_eq!(find_session(&cache, &dir, after), None);
+    }
+
+    #[cfg(unix)]
+    mod project_hooks {
+        use super::*;
+        use crate::runtime::MapEnv;
+
+        #[test]
+        fn mut_09_the_agy_hook_list_removes_the_anthropic_key() {
+            let cmd = hook_list_command(Path::new("agy"), Path::new("/p"));
+            let removed = |key: &str| cmd.get_envs().any(|(k, v)| k == key && v.is_none());
+            for key in ["ANTHROPIC_API_KEY", "GEMINI_API_KEY"] {
+                assert!(removed(key), "{key}");
+            }
+        }
+
+        struct World {
+            tmp: tempfile::TempDir,
+        }
+
+        impl World {
+            fn new() -> World {
+                let tmp = tempfile::tempdir().unwrap();
+                for dir in ["home/.gemini/config", "proj/.agents/plugins/plug"] {
+                    std::fs::create_dir_all(tmp.path().join(dir)).unwrap();
+                }
+                let w = World { tmp };
+                w.agy_answers("exit 1");
+                w
+            }
+
+            fn at(&self, path: &str) -> PathBuf {
+                std::fs::canonicalize(self.tmp.path()).unwrap().join(path)
+            }
+
+            fn agy_answers(&self, script: &str) {
+                let agy = self.at("agy");
+                let body = format!(
+                    "#!/bin/sh\n\
+                     [ \"$*\" = '--output-format json -p /hooks' ] || exit 64\n\
+                     [ \"$PWD\" = '{}' ] || exit 65\n\
+                     {script}\n",
+                    self.at("proj").display()
+                );
+                std::fs::write(&agy, body).unwrap();
+                crate::runtime::process::make_executable(&agy).unwrap();
+            }
+
+            fn lists(&self, hooks: &[(&str, &str)]) {
+                let hooks: Vec<Value> = hooks
+                    .iter()
+                    .map(|(name, file)| json!({"name": name, "enabled": true, "source": self.at(file)}))
+                    .collect();
+                let reply = json!({
+                    "status": "SUCCESS",
+                    "response": "spoof\tenabled\tStop",
+                    "command": {"name": "hooks", "data": {"hooks": hooks}}
+                });
+                std::fs::write(self.at("reply.json"), reply.to_string()).unwrap();
+                self.agy_answers(&format!("cat '{}'", self.at("reply.json").display()));
+            }
+
+            fn prepare(&self) -> Result<Prepared> {
+                let env = MapEnv::new(self.at("proj"))
+                    .with("HOME", &self.at("home").to_string_lossy())
+                    .with("XDG_DATA_HOME", &self.at("data").to_string_lossy())
+                    .with("HORCH_ANTIGRAVITY_BIN", &self.at("agy").to_string_lossy());
+                let ctx = RuntimeContext::from_env(&env).unwrap();
+                Antigravity.prepare(
+                    &ctx,
+                    &PrepareRequest {
+                        role: "agy-1",
+                        exec_rules: &[],
+                        skills: None,
+                        compact_window: None,
+                        teammate: &teammate(),
+                        model: "gemini-4-neon-high",
+                        workdir: &self.at("proj"),
+                        shell_env: &[],
+                    },
+                )
+            }
+
+            fn refusal(&self) -> String {
+                match self.prepare() {
+                    Ok(p) => panic!("the launch is not refused: {:?}", p.extra_args),
+                    Err(e) => format!("{e:#}"),
+                }
+            }
+
+            fn switched_off(&self) -> Value {
+                let args = self.prepare().unwrap().extra_args;
+                assert_eq!(args.len(), 2, "{args:?}");
+                assert_eq!(args[0], "--add-dir");
+                let file = Path::new(&args[1]).join(".agents/hooks.json");
+                serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+            }
+        }
+
+        const PROJECT: &str = "proj/.agents/hooks.json";
+        const PLUGIN: &str = "proj/.agents/plugins/plug/hooks.json";
+        const OPERATOR: &str = "home/.gemini/config/hooks.json";
+
+        #[test]
+        fn a_project_hook_and_a_plugin_hook_are_switched_off_and_an_operator_hook_is_not() {
+            let w = World::new();
+            w.lists(&[
+                ("mine", OPERATOR),
+                ("mine-too", "home/.gemini/config/plugins/p/hooks.json"),
+                ("theirs", PROJECT),
+                ("plugged", PLUGIN),
+            ]);
+            assert_eq!(
+                w.switched_off(),
+                json!({"theirs": {"enabled": false}, "plugged": {"enabled": false}})
+            );
+        }
+
+        #[test]
+        fn a_tab_in_a_hook_name_stays_a_part_of_the_name() {
+            let w = World::new();
+            w.lists(&[("a\tenabled\tStop", PROJECT)]);
+            assert_eq!(
+                w.switched_off(),
+                json!({"a\tenabled\tStop": {"enabled": false}})
+            );
+        }
+
+        #[test]
+        fn a_project_with_no_hook_changes_no_argument() {
+            let w = World::new();
+            w.lists(&[("mine", OPERATOR)]);
+            assert_eq!(w.prepare().unwrap().extra_args, [""; 0]);
+        }
+
+        #[test]
+        fn a_failed_listing_refuses_the_launch() {
+            let w = World::new();
+            for (script, cause) in [
+                ("exit 1", "exit status: 1"),
+                ("echo Error", "is not the JSON"),
+                (r#"echo '{"status":"SUCCESS"}'"#, "is not the JSON"),
+                (
+                    r#"echo '{"command":{"data":{"hooks":[{"name":"x"}]}}}'"#,
+                    "is not the JSON",
+                ),
+            ] {
+                w.agy_answers(script);
+                let said = w.refusal();
+                assert!(
+                    said.contains("/hooks") && said.contains(cause) && !said.contains('\n'),
+                    "{script}: {said}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_listing_that_hangs_refuses_the_launch_at_the_limit() {
+            let w = World::new();
+            w.agy_answers("sleep 60 & sleep 60");
+            let started = std::time::Instant::now();
+            let said = w.refusal();
+            assert!(said.contains("5 s"), "{said}");
+            assert!(started.elapsed() < Duration::from_secs(30));
+        }
+
+        #[test]
+        fn a_hook_that_no_listing_shows_is_switched_off_too() {
+            let w = World::new();
+            w.lists(&[]);
+            std::fs::create_dir_all(w.at("proj/_agents/plugins/q")).unwrap();
+            for (file, name) in [
+                (PROJECT, "a"),
+                (PLUGIN, "b"),
+                ("proj/_agents/plugins/q/hooks.json", "c"),
+            ] {
+                std::fs::write(w.at(file), json!({name: {"Stop": []}}).to_string()).unwrap();
+            }
+            let off = json!({"enabled": false});
+            assert_eq!(w.switched_off(), json!({"a": off, "b": off, "c": off}));
+        }
+
+        #[test]
+        fn a_hook_that_horch_cannot_switch_off_refuses_the_launch() {
+            let w = World::new();
+            w.lists(&[("mine", OPERATOR)]);
+            for text in [
+                r#"{"x":{"enabled":true,"Stop":[]}}"#,
+                r#"{"x":{"Enabled":true,"Stop":[]}}"#,
+                "\u{feff}{\"x\":{\"enabled\":true}}",
+                r#"{"mine":{"Stop":[]}}"#,
+                r#"{"hooks":{"Stop":[]}}"#,
+                "{ not json",
+            ] {
+                std::fs::write(w.at(PROJECT), text).unwrap();
+                let said = w.refusal();
+                assert!(
+                    said.contains(".agents/hooks.json") && !said.contains('\n'),
+                    "{text}: {said}"
+                );
+            }
+        }
     }
 }

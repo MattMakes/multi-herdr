@@ -848,7 +848,10 @@ fn plan_request(
     existing: Option<&Record>,
     attempt: &mut Option<Attempt>,
 ) -> Result<ExecutionPlan> {
-    let gated = gate_inputs(ctx, req, &sc.roster)?;
+    let mut gated = gate_inputs(ctx, req, &sc.roster)?;
+    if let Some((view, _)) = &mut gated {
+        mark_refused_harnesses(ctx, req, sc, view);
+    }
     if let Some(a) = attempt {
         a.describe(&sc.roster, gated.as_ref().map(|(view, _)| view));
     }
@@ -1012,6 +1015,33 @@ fn gate_inputs(
     let now = horch_core::clock::now();
     let view = horch_core::routing::snapshot::obtain(root, now, &policy, true, &env)?;
     Ok(Some((view, policy.balance_mode)))
+}
+
+fn mark_refused_harnesses(
+    ctx: &RuntimeContext,
+    req: &SpawnRequest,
+    sc: &SpawnContext,
+    view: &mut QuotaView,
+) {
+    let requested = req
+        .teammate
+        .as_ref()
+        .and_then(|name| sc.roster.get(name.as_str()));
+    let fallbacks = requested
+        .iter()
+        .flat_map(|t| &t.fallbacks)
+        .filter_map(|name| sc.roster.get(name));
+    let mut checked = Vec::new();
+    for harness in requested.into_iter().chain(fallbacks).map(|t| t.agent) {
+        if checked.contains(&harness) {
+            continue;
+        }
+        checked.push(harness);
+        if let Some(why) = harness.adapter().launch_refusal(ctx, &sc.project) {
+            let health = view.file.harnesses.entry(harness.to_string()).or_default();
+            health.error = Some(why);
+        }
+    }
 }
 
 fn read_skills(

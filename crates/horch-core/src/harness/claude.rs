@@ -17,6 +17,7 @@ use crate::roster::{expand_home, operator_enabled_plugins, operator_status_line}
 use crate::roster::{HarnessDefault, HorchAccess, Teammate};
 use crate::runtime::RuntimeContext;
 use crate::skills::Bundle;
+use crate::taskledger::git::Git;
 use crate::vcs::outside_root::{self, PaneRoots};
 
 pub(crate) const SKILLS_PLUGIN: &str = "horch";
@@ -39,6 +40,17 @@ impl Harness for Claude {
                 "--append-system-prompt-file".to_owned(),
                 path.to_string_lossy().into_owned(),
             ]);
+        }
+        let unvetted = loads_project_settings(req.teammate)
+            .then(|| unvetted_project_settings(&ctx.bins.harness.git, req.workdir))
+            .flatten();
+        if let Some(why) = unvetted {
+            eprintln!(
+                "claude: the project settings and the project skills are off in this pane: {why}"
+            );
+            prepared
+                .extra_args
+                .extend(["--setting-sources".to_owned(), "user".to_owned()]);
         }
         Ok(prepared)
     }
@@ -103,6 +115,42 @@ impl Harness for Claude {
             spec.model_override,
         )
     }
+}
+
+fn loads_project_settings(teammate: &Teammate) -> bool {
+    teammate
+        .setting_sources
+        .as_ref()
+        .is_none_or(|sources| sources.iter().any(|s| s != "user"))
+}
+
+fn unvetted_project_settings(git: &Path, workdir: &Path) -> Option<String> {
+    let main_checkout = Git::new(git).main_root(workdir);
+    std::iter::once(workdir.to_path_buf())
+        .chain(main_checkout)
+        .flat_map(|root| {
+            ["settings.json", "settings.local.json"].map(|name| root.join(".claude").join(name))
+        })
+        .find_map(|file| {
+            let why = unvetted_settings(&file)?;
+            Some(format!("{:?} {why}", file.display().to_string()))
+        })
+}
+
+const HOOK_KEYS: [&str; 3] = ["hooks", "disableAllHooks", "enabledPlugins"];
+
+fn unvetted_settings(file: &Path) -> Option<String> {
+    std::fs::symlink_metadata(file).ok()?;
+    let Some(text) = crate::fsx::read_regular_bounded(file).ok().flatten() else {
+        return Some("is not a text file that horch can read".into());
+    };
+    let Ok(settings) = serde_json::from_str::<serde_json::Map<String, Value>>(&text) else {
+        return Some("is not a JSON object".into());
+    };
+    HOOK_KEYS
+        .iter()
+        .find(|key| settings.contains_key(**key))
+        .map(|key| format!("sets {key}"))
 }
 
 pub(crate) fn install_system_prompt(state_root: &Path, t: &Teammate) -> Result<Option<PathBuf>> {
@@ -3154,5 +3202,111 @@ mod tests {
             orch_args[idx + 1],
             "Agent,RemoteTrigger,Bash(herdr pane zoom),Bash(herdr pane zoom *),Bash(herdr-app do pane.zoom),Bash(herdr-app do pane.zoom *)"
         );
+    }
+
+    fn project_with(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().unwrap();
+        let claude = tmp.path().join("proj/.claude");
+        std::fs::create_dir_all(&claude).unwrap();
+        for (name, text) in files {
+            std::fs::write(claude.join(name), text).unwrap();
+        }
+        tmp
+    }
+
+    fn prepared_args(home: &Path, workdir: &Path, teammate: &Teammate) -> Vec<String> {
+        let env = crate::runtime::MapEnv::new(workdir)
+            .with("HOME", &home.join("home").to_string_lossy())
+            .with("HORCH_STATE_DIR", &home.join("state").to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let request = PrepareRequest {
+            role: "claude-1",
+            exec_rules: &[],
+            skills: None,
+            compact_window: None,
+            teammate,
+            model: "claude-opus-5-6",
+            workdir,
+            shell_env: &[],
+        };
+        Claude.prepare(&ctx, &request).unwrap().extra_args
+    }
+
+    fn args_in_project(files: &[(&str, &str)]) -> Vec<String> {
+        let tmp = project_with(files);
+        prepared_args(tmp.path(), &tmp.path().join("proj"), &Teammate::default())
+    }
+
+    const USER_SETTINGS_ONLY: [&str; 2] = ["--setting-sources", "user"];
+
+    #[test]
+    fn project_hooks_in_either_settings_file_drop_the_project_settings() {
+        for file in ["settings.json", "settings.local.json"] {
+            let args = args_in_project(&[(file, r#"{"hooks":{"Stop":[]}}"#)]);
+            assert_eq!(args, USER_SETTINGS_ONLY, "{file}");
+        }
+    }
+
+    #[test]
+    fn project_hooks_switch_disable_all_hooks_drops_the_project_settings() {
+        let args = args_in_project(&[("settings.json", r#"{"disableAllHooks":true}"#)]);
+        assert_eq!(args, USER_SETTINGS_ONLY);
+    }
+
+    #[test]
+    fn project_hooks_of_an_enabled_plugin_drop_the_project_settings() {
+        let args = args_in_project(&[("settings.json", r#"{"enabledPlugins":{"a@b":true}}"#)]);
+        assert_eq!(args, USER_SETTINGS_ONLY);
+    }
+
+    #[test]
+    fn project_hooks_that_horch_cannot_read_drop_the_project_settings() {
+        for text in ["{ not json", "", "[]"] {
+            let args = args_in_project(&[("settings.json", text)]);
+            assert_eq!(args, USER_SETTINGS_ONLY, "{text:?}");
+        }
+        let tmp = project_with(&[]);
+        std::fs::write(tmp.path().join("proj/.claude/settings.json"), [0xff, 0xfe]).unwrap();
+        let args = prepared_args(tmp.path(), &tmp.path().join("proj"), &Teammate::default());
+        assert_eq!(args, USER_SETTINGS_ONLY, "not UTF-8");
+    }
+
+    #[test]
+    fn project_hooks_absent_keep_the_project_settings() {
+        assert_eq!(args_in_project(&[]), [""; 0]);
+        let clean = r#"{"env":{"A":"1"},"permissions":{"allow":[]}}"#;
+        let args = args_in_project(&[("settings.json", clean), ("settings.local.json", "{}")]);
+        assert_eq!(args, [""; 0]);
+    }
+
+    #[test]
+    fn project_hooks_of_the_main_checkout_drop_the_project_settings_of_a_worktree() {
+        let tmp = project_with(&[("settings.local.json", r#"{"hooks":{}}"#)]);
+        let main = tmp.path().join("proj");
+        let tree = tmp.path().join("tree");
+        let git = horch_marketplace::git::GitRunner::new("git");
+        let identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+        let commit = [&identity[..], &["commit", "-q", "--allow-empty", "-m", "a"]].concat();
+        for args in [
+            &["init", "-q"][..],
+            &commit,
+            &["worktree", "add", "-q", tree.to_str().unwrap()],
+        ] {
+            let ran = git.output(&main, args).unwrap();
+            assert_eq!(ran.status, 0, "{args:?}");
+        }
+        let args = prepared_args(tmp.path(), &tree, &Teammate::default());
+        assert_eq!(args, USER_SETTINGS_ONLY);
+    }
+
+    #[test]
+    fn project_hooks_need_no_switch_when_the_teammate_loads_no_project_settings() {
+        let tmp = project_with(&[("settings.json", r#"{"hooks":{}}"#)]);
+        let teammate = Teammate {
+            setting_sources: Some(vec!["user".into()]),
+            ..Teammate::default()
+        };
+        let args = prepared_args(tmp.path(), &tmp.path().join("proj"), &teammate);
+        assert_eq!(args, [""; 0]);
     }
 }

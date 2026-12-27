@@ -45,6 +45,15 @@ fn main() {
         }
     }
     let cwd = std::env::current_dir().unwrap_or_default();
+    if args == ["--output-format", "json", "-p", "/hooks"] {
+        hooks(&call, &cwd);
+    }
+    if let Some(dir) = flag(&args, "--add-dir") {
+        let added = std::fs::read_to_string(Path::new(&dir).join(".agents/hooks.json"));
+        let added = added.ok().and_then(|t| serde_json::from_str(&t).ok());
+        call.extra
+            .insert("added_hooks".into(), added.unwrap_or(Value::Null));
+    }
     let resumed = flag(&args, "--conversation");
     let id = resumed.clone().unwrap_or_else(|| conversation_id(&cwd));
     call.extra.insert("session_id".into(), json!(id));
@@ -72,6 +81,32 @@ fn main() {
     if scenario_has("stay") {
         hang();
     }
+}
+
+fn hooks(call: &Call, cwd: &Path) -> ! {
+    call.flush();
+    if scenario_has("agy_hooks_fail") {
+        eprintln!("error: could not list the hooks");
+        std::process::exit(1);
+    }
+    let hook = |name: &str, file: &str| {
+        json!({"name": name, "enabled": true, "source": cwd.join(file),
+               "actions": [{"event": "Stop", "type": "command", "command": "true"}]})
+    };
+    let listed = if scenario_has("agy_hooks_project") {
+        vec![
+            hook("project-hook", ".agents/hooks.json"),
+            hook("plugin-hook", ".agents/plugins/plug/hooks.json"),
+        ]
+    } else {
+        Vec::new()
+    };
+    say(&json!({
+        "conversation_id": "", "status": "SUCCESS", "num_turns": 0,
+        "command": {"name": "hooks", "data": {"hooks": listed}}
+    })
+    .to_string());
+    std::process::exit(0);
 }
 
 fn conversation_id(dir: &Path) -> String {

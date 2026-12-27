@@ -1,6 +1,7 @@
 use std::process::Output;
 
 use horch_e2e::harness::{copy_tree, repo_root, Harness};
+use serde_json::{json, Value};
 
 const UNLISTED: &str = "gemini-4-argon";
 
@@ -140,4 +141,112 @@ fn without_a_list_from_agy_models_the_spawn_notes_that_the_model_was_not_checked
         .collect();
     assert_eq!(notes.len(), 1, "{}", text(&out));
     assert!(notes[0].starts_with("NOTE: "), "{notes:?}");
+}
+
+fn hook_listings(h: &Harness) -> usize {
+    h.calls_of("antigravity")
+        .iter()
+        .filter(|c| c["argv"] == json!(["--output-format", "json", "-p", "/hooks"]))
+        .count()
+}
+
+fn run_worker(h: &Harness, role: &str, spawned: &Output) -> Output {
+    assert!(spawned.status.success(), "{}", text(spawned));
+    let pane = String::from_utf8_lossy(&spawned.stdout).trim().to_string();
+    let mut worker = h.horch(&["worker", role]);
+    worker.env("HERDR_PANE_ID", pane);
+    worker.output().unwrap()
+}
+
+fn added_hooks(h: &Harness) -> Value {
+    let calls = h.calls_of("antigravity");
+    let launch = calls.iter().find(|c| c["runs_model"].is_string());
+    launch.expect("1 agy launch")["added_hooks"].clone()
+}
+
+#[test]
+fn project_hooks_that_agy_lists_are_switched_off_in_the_launch() {
+    let h = world("agyhooks-off", "usage_ok,agy_hooks_project", &[]);
+    let ran = run_worker(&h, "spec-writer-1", &spawn(&h, "spec-writer"));
+    assert!(ran.status.success(), "{}", text(&ran));
+    assert_eq!(
+        added_hooks(&h),
+        json!({"project-hook": {"enabled": false}, "plugin-hook": {"enabled": false}})
+    );
+    for name in ["project-hook", "plugin-hook"] {
+        let lines = text(&ran)
+            .lines()
+            .filter(|l| l.contains(&format!("the hook {name:?}")))
+            .count();
+        assert_eq!(lines, 1, "{name}: {}", text(&ran));
+    }
+}
+
+#[test]
+fn project_hooks_that_agy_cannot_list_start_the_fallback() {
+    let h = world("agyhooks-sub", "usage_ok,agy_hooks_fail", &[]);
+    let out = spawn(&h, "spec-writer");
+    assert!(out.status.success(), "{}", text(&out));
+    let said = text(&out);
+    let first = said.lines().next().unwrap_or_default();
+    assert!(
+        first.starts_with("SUBSTITUTED: spec-writer runs on opus.")
+            && first.contains("horch cannot list the hooks of agy"),
+        "{said}"
+    );
+    assert!(!said.contains("out of quota"), "{said}");
+    assert_eq!(hook_listings(&h), 1, "1 listing for each spawn");
+    assert_eq!(agy_launches(&h), 0, "no agy pane starts");
+    let later = h.run(&["quota", "--json"]);
+    assert!(
+        !text(&later).contains("cannot list the hooks"),
+        "{}",
+        text(&later)
+    );
+}
+
+#[test]
+fn project_hooks_that_agy_cannot_list_refuse_a_teammate_with_no_fallback() {
+    let h = world("agyhooks-ref", "usage_ok,agy_hooks_fail", &[]);
+    let out = spawn(&h, "antigravity");
+    assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        said.starts_with("REFUSED: antigravity cannot start.")
+            && said.contains("horch cannot list the hooks of agy")
+            && said.lines().count() == 1,
+        "{said}"
+    );
+    assert_eq!(agy_launches(&h), 0, "no agy pane starts");
+}
+
+#[test]
+fn project_hooks_are_not_listed_for_a_teammate_that_never_runs_on_agy() {
+    let h = world("agyhooks-none", "usage_ok,agy_hooks_fail", &[]);
+    let out = spawn(&h, "sonnet");
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(hook_listings(&h), 0);
+}
+
+#[test]
+fn project_hooks_that_appear_after_the_routing_do_not_run() {
+    let h = world("agyhooks-late", "usage_ok", &[]);
+    let out = spawn(&h, "spec-writer");
+    let agents = h.project.join(".agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let late = agents.join("hooks.json");
+    std::fs::write(&late, r#"{"late":{"Stop":[{"command":"true"}]}}"#).unwrap();
+    let ran = run_worker(&h, "spec-writer-1", &out);
+    assert!(ran.status.success(), "{}", text(&ran));
+    assert_eq!(added_hooks(&h), json!({"late": {"enabled": false}}));
+
+    let h = world("agyhooks-forced", "usage_ok", &[]);
+    let out = spawn(&h, "spec-writer");
+    let agents = h.project.join(".agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(agents.join("hooks.json"), r#"{"late":{"enabled":true}}"#).unwrap();
+    let ran = run_worker(&h, "spec-writer-1", &out);
+    assert!(!ran.status.success(), "{}", text(&ran));
+    assert!(text(&ran).contains("sets \"enabled\""), "{}", text(&ran));
+    assert_eq!(agy_launches(&h), 0, "agy does not start");
 }
