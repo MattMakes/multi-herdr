@@ -29,11 +29,12 @@ questions:
     type: choice
     options: [relational, nosql, graph]
     default: relational
+    informs: ["01"]
   - id: live_data
     ask: Is there stored data that must stay correct through the change?
     type: yes_no
     default: yes
-    informs: ["01", "05", "06", "07"]
+    informs: ["01", "02", "03", "04", "05", "06", "07"]
 
 phases:
   - id: "01"
@@ -45,9 +46,9 @@ phases:
     artifact: docs/data/01-access.md
     edits: artifact
     checks: [artifacts]
-    goal: List each read and write that the model must serve, with its rate, its size now and its growth, and the rules that the data must keep. When a schema exists, also list it, its row counts, its bad rows, and each file that reads or writes it.
-    rule: Give the source of each number (a file, a query or the operator), or mark it as an assumption. Only read stored data. Put no personal data in the report. Propose no model.
-    done_when: Each access pattern has a rate and a size, each rule of the data has a source, and with live_data = yes each table that changes has its row count and its readers and writers with paths.
+    goal: Give the change that the request asks for and the database engine with its version. Then list each read and write that the model must serve, with its rate, its size now and its growth, and the rules that the data must keep. When a schema exists, also list it, its row counts, the number of its bad rows of each kind, and each file that reads or writes it.
+    rule: Ask the operator when the request does not name the change, and do not guess. Compare the repository and its stored data with the 2 answers in this ticket. Send a QUESTION to the orchestrator before you write the file when the data is in another kind of database, or when live_data is no and stored data exists that the request does not permit to delete. Give the source of each number (a file, a query or the operator), or mark it as an assumption. Only read stored data. Put no personal data in the report, and describe a kind of bad row with a made value. Propose no model.
+    done_when: The file starts with the change and the engine. Each access pattern has a rate and a size, and each rule of the data has a source. With live_data = yes, each table or collection that changes has its row count and its readers and writers with paths, and the file gives the place of a copy of the data or the words "no copy".
 
   - id: "02"
     title: Relational model
@@ -60,8 +61,8 @@ phases:
     artifact: docs/data/02-relational.md
     edits: artifact
     checks: [artifacts]
-    goal: Write the data model record with the tables, keys, constraints and indexes, the options that you rejected, and the 3 most likely later changes.
-    rule: Name the access pattern that each index serves. Change no product file. When the fit check finds that another kind of database fits better, write no model and send a QUESTION to the orchestrator.
+    goal: Write the data model record with the tables, keys, constraints and indexes, the options that you rejected, and the 3 most likely later changes. With live_data = yes, also give the rule that makes each new value from the stored values, and the rule for the way back.
+    rule: Name the access pattern that each index serves. Write 1 model, for this kind of database only. Change no product file. When the fit check finds that another kind of database fits better, write no model and send a QUESTION to the orchestrator.
     done_when: Each access pattern of 01 has its query path, each rule of the data has a constraint or a stated reason for none, and the DDL ran on an empty database or the record says why it did not.
 
   - id: "03"
@@ -75,8 +76,8 @@ phases:
     artifact: docs/data/03-nosql.md
     edits: artifact
     checks: [artifacts]
-    goal: Write the data model record with the aggregates, keys, indexes and copied fields, the version field, the options that you rejected, and the 3 most likely later changes.
-    rule: Name the key or index that serves each access pattern, and how each copied field stays correct. Change no product file. When the fit check finds that another kind of database fits better, write no model and send a QUESTION to the orchestrator.
+    goal: Write the data model record with the aggregates, keys, indexes and copied fields, the version field, the options that you rejected, and the 3 most likely later changes. With live_data = yes, also give the rule that makes each new value from the stored values, and the rule for the way back.
+    rule: Name the key or index that serves each access pattern, and how each copied field stays correct. Write 1 model, for this kind of database only. Change no product file. When the fit check finds that another kind of database fits better, write no model and send a QUESTION to the orchestrator.
     done_when: Each access pattern of 01 has its key or index, no partition takes most of the traffic without a stated answer, and each rule that the store cannot enforce names the code that enforces it.
 
   - id: "04"
@@ -90,8 +91,8 @@ phases:
     artifact: docs/data/04-graph.md
     edits: artifact
     checks: [artifacts]
-    goal: Write the data model record with the node types, edge types, properties, identifiers and constraints, the options that you rejected, and the 3 most likely later changes.
-    rule: Name the traversal that serves each access pattern, with its start node and its depth. Change no product file. When the fit check finds that another kind of database fits better, write no model and send a QUESTION to the orchestrator.
+    goal: Write the data model record with the node types, edge types, properties, identifiers and constraints, the options that you rejected, and the 3 most likely later changes. With live_data = yes, also give the rule that makes each new value from the stored values, and the rule for the way back.
+    rule: Name the traversal that serves each access pattern, with its start node and its depth. Write 1 model, for this kind of database only. Change no product file. When the fit check finds that another kind of database fits better, write no model and send a QUESTION to the orchestrator.
     done_when: Each access pattern of 01 has its traversal, each node with very many edges has a stated answer, and each rule of the data has a constraint or names the code that enforces it.
 
   - id: "05"
@@ -104,9 +105,9 @@ phases:
     artifact: docs/data/05-critique.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["02", "03", "04"], max_rounds: 2 }
-    goal: Try to break the model. Trace each access pattern through it, write a bad row for each rule of the data, and add and remove each of the 3 later changes. With live_data = yes, also look for stored rows that the new shape cannot hold.
-    rule: "Do not change the model. Try to refute each finding before you list it. Write each open finding as a line that starts with `- [ ]`, with the part of the model, the failure and the severity."
+    loop: { fix: ["02", "03", "04", "01"], max_rounds: 2 }
+    goal: Try to break the model. When code reads or writes the data now, look in it for an access pattern that 01 does not have. Trace each access pattern through the model, write a bad row for each rule of the data, and add and remove each of the 3 later changes. With live_data = yes, also look for stored rows that the new shape cannot hold, and for a value that the way back does not give again.
+    rule: "Do not change the model. Only read stored data. Make each example row yourself, and put no personal data in the report. Try to refute each finding before you list it. Write each open finding as 1 line that starts with `- [ ]`, with the file, the part of the model, the failure and the severity."
     done_when: "Each access pattern, each rule and each later change has a result. The last line is `Verdict: accept` with no open finding, or `Verdict: changes` with 1 or more."
 
   - id: "06"
@@ -121,9 +122,9 @@ phases:
     review: full
     checks: [artifacts, repo]
     gate: { ask: "Approve the model after the critique in docs/data/05-critique.md?" }
-    goal: Write the migration from the present schema to the approved model, change the code that reads and writes the data, and write the runbook. With live_data = no, the migration is the first schema and its removal.
-    rule: Start with a failing test. Run nothing on live data. Old and new code must both work at each step before the contract step. The contract step is a separate migration. Each step, also the contract step, has a way back that keeps every row.
-    done_when: The tests cover the migration, the rows that do not fit, and the rollback. The runbook gives for each step its command, its lock, its check and its way back. A second run of the backfill changes 0 rows.
+    goal: Write the migration from the present schema to the approved model, change the code that reads and writes the data, and write the runbook. With live_data = no, the migration makes the new schema in an empty store, replaces an old schema when 1 exists, and has its removal. It needs no backfill and no contract step.
+    rule: "Start with a failing test. Run nothing on live data. Do not change the approved model. When it does not work, send a QUESTION to the orchestrator. When the critique has an open finding, the operator accepted it, so write it in the runbook as a risk. Make each test row yourself, and copy no stored row into a test or a report. Keep the tests small, because later phases run them again. Phase 07 uses the full size. When the Check names a script that does not exist, write it. With live_data = yes, these rules apply too: Old and new code must both work at each step before the contract step. The contract step is a separate migration that no deploy and no start of the application runs by itself. Each step, also the contract step, has a way back that keeps every row, also a row that a user wrote or changed after that step. Send a QUESTION before a step changes or drops a value of a user in a way that the approved model does not give."
+    done_when: The tests cover the migration and its way back. The runbook starts with the words "Only the operator runs this on live data", and gives for each step its command, its lock, its check and its way back. With live_data = yes, the tests also cover the rows that do not fit and a write of the old code and of the new code between the steps, a second run of the backfill changes 0 rows, and the runbook names the deploy that each code change belongs to.
 
   - id: "07"
     title: Rehearse the migration and the rollback on a copy
@@ -136,9 +137,9 @@ phases:
     edits: artifact
     checks: [artifacts, verdict]
     loop: { fix: ["06"], max_rounds: 3 }
-    goal: Run each command of the runbook on a copy, up and then back. Compare the row counts, the old and new values of every row, and the schema with the approved model. Stop the backfill in the middle 1 time and start it again.
-    rule: "Change no code. Work on a copy in a temporary folder outside the repository, and never on live data. With no copy of live data, make rows with the sizes of 01 and with bad rows. Delete the copy at the end, and put no personal data in the report. Write each open finding as a line that starts with `- [ ]`."
-    done_when: "The report has the command, the output and the time of each step. The rollback gives the old schema and the old rows. The last line is `Verdict: accept` with no open finding, or `Verdict: changes` with 1 or more."
+    goal: Run each command of the runbook on a copy, up and then back, and compare the schema with the approved model. With live_data = yes, also compare the row counts and the old and new values of every row, stop the backfill in the middle 1 time and start it again, and insert, change and delete rows with the old code and with the new code between the steps. With live_data = no, start with an empty store, write rows that each rule of the data permits and refuses, then run the removal and the migration again.
+    rule: "Change no code. Never work on live data. Make your own copy in a temporary folder outside the repository, from the copy that 01 names. At the end, delete only the copy that you made. With no copy to start from, make the rows with a script, with the sizes and the kinds of bad rows of 01. Take the old code from the commit before the migration, also outside the repository. Put each script and its seed in the report, so that another session can do the rehearsal again, and put no personal data in the report. When the approved model itself is wrong, send a QUESTION to the orchestrator, because a fix of 06 cannot change it. Write each open finding as 1 line that starts with `- [ ]`, with the step, the command and the wrong result."
+    done_when: "The report has the command, the output and the time of each step. The way back gives the old schema, and with live_data = yes also the old rows and each row that the old or the new code wrote during the rehearsal. The last line is `Verdict: accept` with no open finding, or `Verdict: changes` with 1 or more."
 
 final_review: "07"
 deliverables: [docs/data/06-migration.md, docs/data/07-rehearsal.md]
