@@ -37,7 +37,7 @@ KEEP = Path(__file__).resolve().parent / "keep.json"
 RUNNER = "scripts/script-tests.sh"
 RUNNER_FIND = re.compile(r"\bfind ([\w./\-]+) -name '([^']+)'")
 RUNNER_PATH = re.compile(r"[\w.\-]+(?:/[\w.\-]+)+(?![\w.\-]|/\$)")
-UNREAD = ("scripts/deadcode/tests/", "scripts/deadcode/keep.json")
+UNREAD = ("scripts/deadcode/tests/", "scripts/deadcode/keep.json", "scripts/live/workflows/")
 
 TEST_CRATES = ("crates/horch-e2e/",)
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")

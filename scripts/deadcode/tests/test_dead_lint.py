@@ -3,7 +3,9 @@
 import contextlib
 import io
 import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -196,6 +198,19 @@ class FileRules(unittest.TestCase):
             "tests/skills/new/page.test.mjs": "",
         }
         self.assertEqual([path for _, path, _ in found(files)], ["tests/skills/new/new_test.py", "tests/skills/new/page.test.mjs"])
+
+
+class TrackedFiles(unittest.TestCase):
+    def test_the_seed_projects_of_the_workflow_fires_are_not_read(self):
+        dead_test = "export function lonely() {}\n"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            subprocess.run(["git", "init", "-q", folder], check=True)
+            for rel in ("scripts/live/workflows/tiny/test/a.test.mjs", "scripts/live/a.test.mjs"):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text(dead_test)
+            read = dead_lint.read_tracked(root)
+        self.assertEqual({path for _, path, _ in found(read)}, {"scripts/live/a.test.mjs"})
 
 
 class Keep(unittest.TestCase):
