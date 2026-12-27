@@ -33,7 +33,25 @@ questions:
     ask: Did a secret leak, or did a person possibly use a hole already?
     type: yes_no
     default: no
-    informs: ["04", "05"]
+    informs: ["01", "04", "05"]
+
+checks:
+  local-run: >-
+    horch ledger run list --json |
+    awk -v b="$(git branch --show-current)" -F '"'
+    '$2 == "run_branch" { mine = index(b, $4) == 1 && substr(b, length($4) + 1) ~ /^-(T[0-9]|G-)/ }
+    $2 == "remote" { remote = $4 }
+    $2 == "status" && mine && $4 == "active" { runs++; if (remote != "") pushes++ }
+    END { exit !(runs == 1 && !pushes) }'
+    || { echo "This run can push its branch, and the branch lists open holes. Make a new run with horch ledger run new NAME --no-push."; false; }
+  mapped-local-run: >-
+    test -s docs/security/01-threats.md && horch ledger run list --json |
+    awk -v b="$(git branch --show-current)" -F '"'
+    '$2 == "run_branch" { mine = index(b, $4) == 1 && substr(b, length($4) + 1) ~ /^-(T[0-9]|G-)/ }
+    $2 == "remote" { remote = $4 }
+    $2 == "status" && mine && $4 == "active" && remote != "" { pushes++ }
+    END { exit pushes > 0 }'
+    || { echo "Phase 01 did not land in this run, or this run can push its branch. Run phase 01 in a run that has --no-push."; false; }
 
 phases:
   - id: "01"
@@ -44,15 +62,15 @@ phases:
     inputs: []
     artifact: docs/security/01-threats.md
     edits: artifact
-    checks: [artifacts]
+    checks: [artifacts, local-run]
     goal: Name the assets, the attackers, each trust boundary with its entry points, and the threats of each boundary.
     rule: >-
-      Before your first commit, read the remote of the run with horch ledger status --json.
-      When the run has a remote, read its visibility, for example with gh repo view --json visibility.
-      When the remote is public or you cannot read its visibility, commit nothing and send a QUESTION: to the orchestrator,
-      because horch pushes each report when its task lands. The operator then approves the push or asks for a new run with --no-push.
+      First run horch ledger status. When it does not say "Remote: none (local only).", write nothing and send a QUESTION: to the orchestrator
+      that asks for a new run with --no-push, because horch pushes each report when its task lands. The Check refuses a run that can push.
+      Ask the operator, and do not finish before the reply, when the request and the repository do not say who can reach the system and what data it holds,
+      or when the request tells of a leak or an attack and this ticket says incident = no.
       Change no code. Cite a path and a line for each entry point and each control.
-      Never write a secret value into the report: give the path, the line and the kind.
+      Never write a secret value into a file, a commit or a message: give the path, the line and the kind.
     done_when: >-
       The file names the commit of the audit, gives each boundary an id, its entry points, the asset behind it,
       its present controls and its threats, and lists what the audit does not cover.
@@ -65,12 +83,12 @@ phases:
     inputs: [docs/security/01-threats.md]
     artifact: docs/security/02-code.md
     edits: artifact
-    checks: [artifacts]
+    checks: [artifacts, local-run]
     goal: Follow each input of each trust boundary to the operation that it reaches, and list the inputs that no control stops.
     rule: >-
       Change no code. Number the findings C1, C2 and so on.
       Rate each finding Critical, Important (high or medium) or Minor (low), and look for the same cause in the other places of the code.
-      Never write a secret value into the report: give the path, the line and the kind.
+      Never write a secret value into a file, a commit or a message: give the path, the line and the kind.
     done_when: >-
       Each finding has a path, a line, the input that triggers it, the effect, a severity and a fix,
       and each boundary without a finding has a line that says what you checked.
@@ -83,12 +101,12 @@ phases:
     inputs: [docs/security/01-threats.md]
     artifact: docs/security/03-second.md
     edits: artifact
-    checks: [artifacts]
+    checks: [artifacts, mapped-local-run]
     goal: Review the code of each trust boundary again, with no knowledge of the first review.
     rule: >-
       Change no code, and do not open docs/security/02-code.md. Number the findings S1, S2 and so on.
       Rate each finding Critical, Important (high or medium) or Minor (low). Name the model that did this review.
-      Never write a secret value into the report: give the path, the line and the kind.
+      Never write a secret value into a file, a commit or a message: give the path, the line and the kind.
     done_when: >-
       Each finding has a path, a line, the input that triggers it, the effect, a severity and a fix,
       and each boundary without a finding has a line that says what you checked.
@@ -101,12 +119,13 @@ phases:
     inputs: [docs/security/01-threats.md]
     artifact: docs/security/04-supply.md
     edits: artifact
-    checks: [artifacts]
+    checks: [artifacts, local-run]
     goal: Check the lock files, the present files and the full git history for secrets, and the CI and deploy files for unsafe permissions and actions.
     rule: >-
       Change no code. Number the findings D1, D2 and so on, and rate each one Critical, Important (high or medium) or Minor (low).
       Search each branch and tag with commands that print the commit and the path, not the matched text.
-      Never write a secret value, a part of it or its hash into the report: give the path, the line, the commit and the kind.
+      Never write a secret value, a part of it or its hash into a file, a commit or a message: give the path, the line, the commit and the kind.
+      With incident = yes, start with the secret or the hole that the request names, and give the commit and the date that brought it in and the ones that took it out.
       Use a scanner that sends data to an outside host only when the request permits it. Otherwise read the lock files here and list what stays unchecked.
     done_when: >-
       The file lists each command with its result, each finding with its severity and its fix,
@@ -120,17 +139,18 @@ phases:
     inputs: [docs/security/01-threats.md, docs/security/02-code.md, docs/security/03-second.md, docs/security/04-supply.md]
     artifact: docs/security/05-verified.md
     edits: artifact
-    checks: [artifacts]
+    checks: [artifacts, local-run]
     goal: >-
       Join the 3 reviews into 1 list, and decide for each Critical and Important finding of the present commit
       if an input of an attacker reaches the dangerous operation. For a secret, decide if it is a real credential that a reader of the repository can get.
     rule: >-
       Change no code. Look first for the control that makes the finding false.
       The only target is the code in your worktree: read it and run harmless tests of single functions. Attack no running system, and never try a secret at its provider.
+      With incident = yes, give for each confirmed finding the first commit and the first release that have it.
       Give each finding an id F1, F2 and so on, its source ids, and the status CONFIRMED, DISMISSED or UNVERIFIED with the evidence.
-      Never write a secret value into the report: give the path, the line and the kind. Tell the orchestrator at once when an earlier report has one.
-      End your done summary with the number of open findings and this line: before run-pr, read the visibility of the remote,
-      and push no open finding to a public repository without the approval of the operator.
+      Never write a secret value into a file, a commit or a message: give the path, the line and the kind. Tell the orchestrator at once when an earlier report has one.
+      End your done summary with the number of open findings and this line: the run branch and its history list each hole, so read the visibility
+      of the remote and get the approval of the operator before you push it, and let the docs name no open finding.
     done_when: >-
       Each Critical and Important finding of the 3 reviews has a status with evidence, Minor findings are listed as not checked,
       the list of fixes gives each confirmed finding all its places, its fix and its test,
@@ -145,19 +165,21 @@ phases:
     inputs: [docs/security/01-threats.md, docs/security/05-verified.md]
     artifact: docs/security/06-pentest.md
     edits: artifact
-    checks: [artifacts]
+    checks: [artifacts, local-run]
     gate: { ask: "Do you own this system, and do you authorize a test against the sandbox copy only?" }
     goal: Show for each CONFIRMED and UNVERIFIED finding of docs/security/05-verified.md if its attack works against a running copy of the system.
     rule: >-
       The only target is a copy of this repository in a new temporary folder, started on this host at 127.0.0.1 with made-up data and made-up secrets.
+      Make the copy with git archive, so that it has no .env file of the operator. Start it with env -i, a free port and its own new database,
+      because another service of the operator can answer at 127.0.0.1 too. Before each attack, check that the process on that port is yours.
       Send no traffic to another host, and never to a live or shared system. When the copy cannot start without one, stop and write why.
       Use the smallest input that proves the effect and destroys nothing outside the copy. Change no code of the repository.
-      Never write a secret value into the report: give the path, the line and the kind.
+      Never write a secret value into a file, a commit or a message: give the path, the line and the kind.
       Stop each process that you started by its process id, and delete the copy.
       An attack that fails does not dismiss a finding: write what stopped it.
       End your done summary with the number of open findings.
     done_when: >-
-      Each finding has the result proved, not proved or not run, with the input and the redacted output,
+      Each finding has the result proved, not proved or not run, with the full script of the attack and the redacted output,
       and the file says how the sandbox was made and that it is gone.
   - id: "07"
     title: Fix each confirmed finding, failing test first
@@ -170,16 +192,17 @@ phases:
     artifact: docs/security/07-fixes.md
     edits: scope
     review: full
-    checks: [artifacts, repo]
+    checks: [artifacts, local-run, repo]
     gate: { ask: "Approve the list of fixes in docs/security/05-verified.md?" }
     goal: Close each finding that the operator approved, in each place that has the same cause.
     rule: >-
       For each finding, first write a test that sends the attack and fails, then fix the cause.
-      Use made-up values in tests. The approval covers the complete list of fixes, unless the orchestrator names the ids.
+      Use made-up values in tests. Read the answer of the operator in the line "requeued" of horch ledger show for your task, because this ticket does not hold it.
+      When it names ids, only these are approved. Otherwise the complete list of fixes is approved.
       Fix only approved findings, and list the others with the reason.
       Move a secret out of the code to the configuration of the environment, and make the program stop with a clear message when it is absent.
       Do not rotate a secret, rewrite the git history or touch a live system: these are acts of the operator.
-      Never write a secret value into the report, a test or a commit message: give the path, the line and the kind.
+      Never write a secret value into a file, a commit or a message: give the path, the line and the kind.
     done_when: >-
       Each approved finding has its test, the output of the test before and after the fix, and the changed files,
       and the check of the repository passes.
@@ -193,18 +216,21 @@ phases:
     inputs: [docs/security/05-verified.md, docs/security/06-pentest.md, docs/security/07-fixes.md]
     artifact: docs/security/08-retest.md
     edits: artifact
-    checks: [artifacts, verdict]
+    checks: [artifacts, mapped-local-run, verdict]
     loop: { fix: ["07"], max_rounds: 3 }
     goal: Prove that each fix closes its finding, that no other way reaches the same operation, and that no file in docs/security/ has a secret value.
     rule: >-
-      Change no code. Run the test of each fix, then try 1 or more bypasses on this host: another encoding, another entry point, or another place with the same cause.
-      Write each finding that a new fix must close as a line that starts with "- [ ]".
+      Change no code. Run the test of each fix and each script of docs/security/06-pentest.md, if it ran, against a new copy that you make as that file says.
+      Then try 1 or more bypasses on this host: another encoding, another entry point, or another place with the same cause.
+      Write each finding that a new fix must close as 1 line that starts with "- [ ]". The fix task sees only these lines, so each one gives the path,
+      the input that still works, the result that closes it, and the words "failing test first, made-up values, no secret value".
+      When a file in docs/security/ has a secret value, tell the orchestrator at once and wait for the reply: a later commit does not remove it from the branch.
       Put the findings that the operator did not approve and the secrets that the operator must rotate in 2 lists without a checkbox, because a fix task cannot close them.
-      Never write a secret value into the report: give the path, the line and the kind.
-      End your done summary with the number of open findings, those 2 lists included, and this line: before run-pr, read the visibility of the remote,
-      and push no open finding to a public repository without the approval of the operator.
+      Never write a secret value into a file, a commit or a message: give the path, the line and the kind.
+      End your done summary with the number of open findings, those 2 lists included, and this line: the run branch and its history list each hole, so read the visibility
+      of the remote and get the approval of the operator before you push it, and let the docs name no open finding.
     done_when: >-
-      Each approved finding has the command of its test, the output and the bypasses that you tried.
+      Each approved finding has the command of its test, the output, and the full script and result of each bypass, so that the next round can run them again.
       The last line is "Verdict: accept" with no open line, or "Verdict: changes" with 1 or more.
   - id: "09"
     title: Incident record and rotation list
@@ -216,13 +242,13 @@ phases:
     inputs: [docs/security/01-threats.md, docs/security/05-verified.md]
     artifact: docs/security/09-incident.md
     edits: artifact
-    checks: [artifacts]
+    checks: [artifacts, local-run]
     goal: Record what happened and what it can affect, and give the steps that contain it, with each secret to rotate in order.
     rule: >-
       Draft only: rotate nothing, contact nobody and change no system. Keep facts apart from assumptions.
       Write each time in UTC with its date, and write unknown where a fact is absent.
       Tell the operator to save the logs before a step that can delete them.
-      Never write a secret value into the report: give the path, the line and the kind.
+      Never write a secret value into a file, a commit or a message: give the path, the line and the kind.
     done_when: >-
       The file has the timeline, the affected assets and data, the containment steps and the open questions for the operator,
       and each secret has its provider, its owner, its place in the order and the check that the old value no longer works.
@@ -234,7 +260,7 @@ deliverables:
   - docs/security/08-retest.md
   - docs/security/09-incident.md
 final:
-  - docs
+  - { step: docs, when: fix = yes }
   - run-gate
   - run-pr
 
