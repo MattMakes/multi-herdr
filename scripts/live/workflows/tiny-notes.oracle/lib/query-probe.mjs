@@ -1,13 +1,12 @@
 import { appendFileSync } from "node:fs";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 
-for (const [type, names] of [[StatementSync, ["all", "get", "iterate", "run"]], [DatabaseSync, ["exec"]]]) {
-  for (const name of names) countCalls(type.prototype, name);
-}
+["all", "get", "iterate", "run"].forEach(countCalls, StatementSync.prototype);
+["exec"].forEach(countCalls, DatabaseSync.prototype);
 
-function countCalls(prototype, name) {
-  const original = prototype[name];
-  prototype[name] = function counted(...values) {
+function countCalls(name) {
+  const original = this[name];
+  this[name] = function counted(...values) {
     appendFileSync(process.env.QUERY_LOG, ".");
     return original.apply(this, values);
   };

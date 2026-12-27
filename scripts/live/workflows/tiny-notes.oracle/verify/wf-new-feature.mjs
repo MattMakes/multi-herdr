@@ -1,49 +1,53 @@
-import { oracle } from "../lib/oracle.mjs";
-import { withProgram } from "../lib/program.mjs";
+import { checkAll, oldTests, onProgram } from "../lib/oracle.mjs";
 
 const TAGS = ["home", "work", "garden", "urgent", "shop", "school"];
-const MOST_TAGS = 5;
-const { check, product, work } = oracle;
-const onProgram = (find) => () => withProgram(find, product, work);
+const SIZES = [0, 1, 2, 3, 4, 5];
+const NOTES = [
+  { text: "Paint the door", tags: ["home"] },
+  { text: "Essay", tags: ["homework", "school"] },
+  { text: "Fix the sink", tags: ["shop", "home"] },
+  { text: "home without a tag", tags: [] },
+];
 
-function addTagged(program, text, tags) {
-  return program.call("POST", "/api/notes", { text, tags });
+function addTagged(program, note) {
+  return program.call("POST", "/api/notes", note);
 }
 
-function sameTags(found, wanted) {
-  return Array.isArray(found) && found.toSorted().join() === wanted.toSorted().join();
+function noteWithTags(size) {
+  return { text: `Note with ${size} tags`, tags: TAGS.slice(0, size) };
 }
 
-async function keptTags(program) {
-  await program.add("Note with no field for tags");
-  const wanted = [[]];
-  for (let size = 0; size <= MOST_TAGS; size += 1) {
-    wanted.push(TAGS.slice(0, size));
-    await addTagged(program, `Note with ${size} tags`, wanted.at(-1));
-  }
-  const notes = await program.notes();
-  const wrong = wanted.findIndex((tags, index) => !sameTags(notes[index]?.tags, tags));
-  if (wrong === -1) return "";
-  return `the note with the tags ${JSON.stringify(wanted[wrong])} is ${JSON.stringify(notes[wrong])}`;
+function tagsOf(note) {
+  return Array.isArray(note.tags) ? note.tags.toSorted() : "no array";
 }
 
-async function sixthTag(program) {
-  const { status } = await addTagged(program, "Note with 6 tags", TAGS);
+function textOf(note) {
+  return note.text;
+}
+
+async function lostTags(program) {
+  const notes = [{ text: "Note with no field for tags" }, ...SIZES.map(noteWithTags)];
+  await Array.fromAsync(notes, addTagged.bind(undefined, program));
+  const wanted = JSON.stringify([[], ...SIZES.map(noteWithTags).map(tagsOf)]);
+  const found = JSON.stringify((await program.notes()).map(tagsOf));
+  return found === wanted ? "" : `the tags of the notes are ${found}`;
+}
+
+async function keptSixthTag(program) {
+  const { status } = await addTagged(program, noteWithTags(TAGS.length));
   const { length } = await program.notes();
   return status === 400 && length === 0 ? "" : `6 tags give the status ${status} and ${length} notes`;
 }
 
-async function filterByTag(program) {
-  await addTagged(program, "Paint the door", ["home"]);
-  await addTagged(program, "Essay", ["homework", "school"]);
-  await addTagged(program, "Fix the sink", ["shop", "home"]);
-  await addTagged(program, "home without a tag", []);
-  const texts = (await program.notes("?tag=home")).map(({ text }) => text).join(", ");
+async function wrongFilter(program) {
+  await Array.fromAsync(NOTES, addTagged.bind(undefined, program));
+  const texts = (await program.notes("?tag=home")).map(textOf).join(", ");
   return texts === "Paint the door, Fix the sink" ? "" : `?tag=home gives: ${texts}`;
 }
 
-await check("tags-kept", onProgram(keptTags));
-await check("sixth-tag", onProgram(sixthTag));
-await check("tag-filter", onProgram(filterByTag));
-await oracle.checkOldTests();
-oracle.finish();
+await checkAll({
+  "tags-kept": onProgram(lostTags),
+  "sixth-tag": onProgram(keptSixthTag),
+  "tag-filter": onProgram(wrongFilter),
+  "old-tests": oldTests,
+});

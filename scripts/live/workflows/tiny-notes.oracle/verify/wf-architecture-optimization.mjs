@@ -1,31 +1,50 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { oracle } from "../lib/oracle.mjs";
+import { checkAll, folders, oldTests } from "../lib/oracle.mjs";
 import { tooManyQueries, tooSlow } from "../lib/speed.mjs";
 
-const PRODUCT_FILE = /^(?!(?:docs|public|tests?|scripts|bench[^/]*)\/)(?!.*\.(?:test|bench)\.).*\.m?js$/;
+const NOT_PRODUCT = /^(?:docs|public|tests?|scripts|bench[^/]*)\/|\.(?:test|bench)\./;
 const JOBS = {
   "SQL": /\b(?:SELECT\s.+\sFROM|INSERT\s+INTO|DELETE\s+FROM)\b/s,
   "HTTP answers": /\b(?:writeHead|setHeader|statusCode)\b/,
   "page files": /\b(?:readFile|readFileSync|createReadStream)\b/,
 };
 
-function jobsOf(path) {
-  const source = readFileSync(join(oracle.product, path), "utf8");
-  return Object.keys(JOBS).filter((job) => JOBS[job].test(source));
+function isProductModule(path) {
+  return /\.m?js$/.test(path) && !NOT_PRODUCT.test(path);
+}
+
+function isJobOf(source, job) {
+  return JOBS[job].test(source);
+}
+
+function moduleWithJobs(path) {
+  const source = readFileSync(join(folders.product, path), "utf8");
+  return { path, jobs: Object.keys(JOBS).filter(isJobOf.bind(undefined, source)) };
+}
+
+function mixesSqlWithOthers({ jobs }) {
+  return jobs.length > 1 && jobs.includes("SQL");
+}
+
+function describeModule({ path, jobs }) {
+  return `${path} has ${jobs.join(", ")}`;
+}
+
+function jobsOf(module) {
+  return module.jobs;
 }
 
 async function unsplitModules() {
-  const modules = readdirSync(oracle.product, { recursive: true }).filter((path) => PRODUCT_FILE.test(path));
-  const jobs = modules.map((path) => ({ path, found: jobsOf(path) }));
-  const missing = Object.keys(JOBS).filter((job) => !jobs.some(({ found }) => found.includes(job)));
-  if (missing.length) return `no module has the job ${missing.join(" and ")}`;
-  const mixed = jobs.filter(({ found }) => found.length > 1 && found.includes("SQL"));
-  return mixed.map(({ path, found }) => `${path} has ${found.join(", ")}`).join("; ");
+  const modules = readdirSync(folders.product, { recursive: true }).filter(isProductModule).map(moduleWithJobs);
+  const missing = new Set(Object.keys(JOBS)).difference(new Set(modules.flatMap(jobsOf)));
+  const absent = [...missing].join(" and ");
+  return absent ? `no module has the job ${absent}` : modules.filter(mixesSqlWithOthers).map(describeModule).join("; ");
 }
 
-await oracle.check("query-count", () => tooManyQueries(oracle));
-await oracle.check("list-time", () => tooSlow(oracle));
-await oracle.check("module-split", unsplitModules);
-await oracle.checkOldTests();
-oracle.finish();
+await checkAll({
+  "query-count": tooManyQueries.bind(undefined, folders),
+  "list-time": tooSlow.bind(undefined, folders),
+  "module-split": unsplitModules,
+  "old-tests": oldTests,
+});

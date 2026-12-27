@@ -7,39 +7,46 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
 const SERVER = new URL("../server.mjs", import.meta.url).pathname;
-let address;
-let folder;
-let program;
+let app;
 
 beforeEach(async () => {
-  folder = await mkdtemp(join(tmpdir(), "tiny-notes-"));
-  program = spawn(process.execPath, [SERVER], {
+  app = await startApp();
+});
+
+afterEach(async () => {
+  const gone = once(app.program, "exit");
+  app.program.kill();
+  await gone;
+  await rm(app.folder, { recursive: true });
+});
+
+async function startApp() {
+  const folder = await mkdtemp(join(tmpdir(), "tiny-notes-"));
+  const program = spawn(process.execPath, [SERVER], {
     env: { ...process.env, PORT: "0", DATA_FILE: join(folder, "notes.db") },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const [line] = await once(program.stdout, "data");
-  [address] = /http:\S+/.exec(line);
-});
+  const [address] = /http:\S+/.exec(line);
+  return { folder, program, address };
+}
 
-afterEach(async () => {
-  const gone = once(program, "exit");
-  program.kill();
-  await gone;
-  await rm(folder, { recursive: true });
-});
+function textOf(note) {
+  return note.text;
+}
 
 async function texts() {
   const { body } = await call("GET", "/api/notes");
-  return body.notes.map(({ text }) => text);
+  return body.notes.map(textOf);
 }
 
 async function call(method, path, body) {
-  const response = await fetch(address + path, { method, body: body && JSON.stringify(body) });
+  const response = await fetch(app.address + path, { method, body: body && JSON.stringify(body) });
   return { status: response.status, body: await response.json() };
 }
 
 test("the page is at the root address", async () => {
-  const response = await fetch(address);
+  const response = await fetch(app.address);
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type"), /^text\/html/);
   assert.match(await response.text(), /tiny-notes/);

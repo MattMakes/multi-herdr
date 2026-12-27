@@ -1,15 +1,15 @@
 diff --git a/src/app.mjs b/src/app.mjs
-index 4c0fe17..df9e8f9 100644
+index cd8825b..e8f2a03 100644
 --- a/src/app.mjs
 +++ b/src/app.mjs
-@@ -31,6 +31,7 @@ async function addNote(store, request) {
+@@ -38,6 +38,7 @@ async function addNote(store, { request }) {
  
- function removeNote(store, pathname) {
+ function removeNote(store, { pathname }) {
    const id = Number(NOTE_PATH.exec(pathname)?.[1]);
 +  store.total -= 1;
-   if (!store.remove(id)) return refuse(404, "no note has this id");
-   return { status: 200, body: { deleted: id } };
+   return store.remove(id) ? { status: 200, body: { deleted: id } } : refuse(404, "no note has this id");
  }
+ 
 diff --git a/src/store.mjs b/src/store.mjs
 index 5dca6b3..9918361 100644
 --- a/src/store.mjs

@@ -11,22 +11,33 @@ index 6430963..e7196ad 100644
  Conventions for each new part of the API:
  
 diff --git a/src/app.mjs b/src/app.mjs
-index 7cf9ceb..05c2a62 100644
+index f45183e..e550982 100644
 --- a/src/app.mjs
 +++ b/src/app.mjs
-@@ -20,6 +20,7 @@ function answer(store, request, pathname, filter) {
-   if (route === "GET /api/notes") return { status: 200, body: { notes: store.list(filter) } };
-   if (route === "POST /api/notes") return addNote(store, request);
-   if (route === "GET /api/count") return { status: 200, body: { count: store.count() } };
-+  if (route === "GET /health") return { status: 200, body: { status: "ok" } };
-   if (request.method === "DELETE") return removeNote(store, pathname);
+@@ -6,6 +6,7 @@ const ROUTES = {
+   "GET /api/notes": listNotes,
+   "POST /api/notes": addNote,
+   "GET /api/count": countNotes,
++  "GET /health": sayHealthy,
+ };
+ const LONGEST_TEXT = 500;
+ const NOTE_PATH = /^\/api\/notes\/(\d+)$/;
+@@ -47,6 +48,10 @@ function countNotes(store) {
+   return { status: 200, body: { count: store.count() } };
+ }
+ 
++function sayHealthy() {
++  return { status: 200, body: { status: "ok" } };
++}
++
+ function sendPage(store, { pathname }) {
    return pageFile(pathname) ?? refuse(404, "nothing is at this address");
  }
 diff --git a/test/notes.test.mjs b/test/notes.test.mjs
-index 883145a..cfce357 100644
+index c18513f..b17ef1d 100644
 --- a/test/notes.test.mjs
 +++ b/test/notes.test.mjs
-@@ -83,3 +83,7 @@ test("a note has at most 500 characters", async () => {
+@@ -97,3 +97,7 @@ test("a note has at most 500 characters", async () => {
    assert.equal((await call("POST", "/api/notes", { text: "a".repeat(501) })).status, 400);
    assert.deepEqual((await call("GET", "/api/count")).body, { count: 1 });
  });

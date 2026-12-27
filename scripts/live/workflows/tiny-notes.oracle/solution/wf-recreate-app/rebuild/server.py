@@ -3,62 +3,64 @@ import os
 import sqlite3
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-PAGE = b"""<!doctype html>
+PAGE = """<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <title>Notes of the team</title>
 <h1>Notes of the team</h1>
 </html>
 """
+TABLE = "CREATE TABLE IF NOT EXISTS entry (number INTEGER PRIMARY KEY AUTOINCREMENT, words TEXT)"
+
+notebook = sqlite3.connect(os.environ["DATA_FILE"], isolation_level=None)
+notebook.row_factory = sqlite3.Row
 
 
-class Notebook:
-    def __init__(self, path):
-        self.connection = sqlite3.connect(path, isolation_level=None)
-        self.connection.execute("CREATE TABLE IF NOT EXISTS entry (number INTEGER PRIMARY KEY AUTOINCREMENT, words TEXT)")
+def entries():
+    rows = notebook.execute("SELECT number AS id, words AS text FROM entry ORDER BY number")
+    return 200, {"notes": list(map(dict, rows))}
 
-    def entries(self):
-        rows = self.connection.execute("SELECT number, words FROM entry ORDER BY number")
-        return [{"id": number, "text": words} for number, words in rows]
 
-    def write(self, words):
-        cursor = self.connection.execute("INSERT INTO entry (words) VALUES (?)", (words,))
-        return {"id": cursor.lastrowid, "text": words}
+def write(words):
+    cursor = notebook.execute("INSERT INTO entry (words) VALUES (?)", (words,))
+    return 201, {"id": cursor.lastrowid, "text": words}
 
-    def erase(self, number):
-        return self.connection.execute("DELETE FROM entry WHERE number = ?", (number,)).rowcount == 1
+
+def erase(number):
+    erased = notebook.execute("DELETE FROM entry WHERE number = ?", (number,)).rowcount
+    return (200, {"deleted": int(number)}) if erased else (404, {"error": "no note has this id"})
+
+
+def count():
+    [total] = notebook.execute("SELECT count(*) FROM entry").fetchone()
+    return 200, {"count": total}
+
+
+def absent():
+    return 404, {"error": "nothing is at this address"}
+
+
+READS = {"/api/notes": entries, "/api/count": count}
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/":
-            self.reply(200, PAGE, "text/html")
-        elif self.path == "/api/notes":
-            self.reply_json(200, {"notes": self.server.notebook.entries()})
-        elif self.path == "/api/count":
-            self.reply_json(200, {"count": len(self.server.notebook.entries())})
-        else:
-            self.reply_json(404, {"error": "nothing is at this address"})
+        status, value = READS.get(self.path, absent)()
+        page = (200, PAGE, "text/html")
+        self.reply(*page if self.path == "/" else (status, json.dumps(value), "application/json"))
 
     def do_POST(self):
-        sent = json.loads(self.rfile.read(int(self.headers["content-length"])))
-        words = sent.get("text", "").strip()
-        if words:
-            self.reply_json(201, self.server.notebook.write(words))
-        else:
-            self.reply_json(400, {"error": "a note needs a text"})
+        size = int(self.headers["content-length"])
+        words = json.loads(self.rfile.read(size)).get("text", "").strip()
+        status, value = write(words) if words else (400, {"error": "a note needs a text"})
+        self.reply(status, json.dumps(value), "application/json")
 
     def do_DELETE(self):
-        number = self.path.rpartition("/")[2]
-        if number.isdecimal() and self.server.notebook.erase(int(number)):
-            self.reply_json(200, {"deleted": int(number)})
-        else:
-            self.reply_json(404, {"error": "no note has this id"})
+        status, value = erase(self.path.rpartition("/")[2])
+        self.reply(status, json.dumps(value), "application/json")
 
-    def reply_json(self, status, value):
-        self.reply(status, json.dumps(value).encode(), "application/json")
-
-    def reply(self, status, body, kind):
+    def reply(self, status, text, kind):
+        body = text.encode()
         self.send_response(status)
         self.send_header("content-type", kind)
         self.send_header("content-length", str(len(body)))
@@ -66,6 +68,5 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-server = HTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler)
-server.notebook = Notebook(os.environ["DATA_FILE"])
-server.serve_forever()
+notebook.execute(TABLE)
+HTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()

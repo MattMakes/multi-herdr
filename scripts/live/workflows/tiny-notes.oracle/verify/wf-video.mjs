@@ -7,61 +7,71 @@ const [project] = process.argv.slice(2);
 const RENDER_NOTE = join(project, "docs/video/06-render.md");
 const SCENE_SCORE = 0.15;
 const FEWEST_CHANGES = 3;
+const NULL_OUTPUT = ["-an", "-f", "null", "-"];
 
-function run(program, ...args) {
-  const { status, stdout, stderr } = spawnSync(program, args, { encoding: "utf8", maxBuffer: 2 ** 26 });
-  if (status !== 0) throw new Error(`${program} cannot read the master: ${stderr.trim().split("\n").at(-1)}`);
-  return { stdout, stderr };
+function isMaster(path) {
+  return basename(path) === "master.mp4";
 }
 
 function masterFile() {
   const note = existsSync(RENDER_NOTE) ? readFileSync(RENDER_NOTE, "utf8") : "";
-  const [, named] = /^[\s*-]*Master:[\s*`]*([^\s*`]+)/m.exec(note) ?? [];
-  if (named && existsSync(resolve(project, named))) return resolve(project, named);
-  const found = readdirSync(project, { recursive: true }).find((path) => basename(path) === "master.mp4");
-  if (!found) throw new Error("the project has no master video");
-  return join(project, found);
+  const [, named = ""] = /^[\s*-]*Master:[\s*`]*([^\s*`]+)/m.exec(note) ?? [];
+  const others = readdirSync(project, { recursive: true }).filter(isMaster);
+  return [named, ...others].filter(Boolean).map((path) => resolve(project, path)).find(existsSync);
+}
+
+function run(program, ...args) {
+  const { status, stdout, stderr } = spawnSync(program, args, { encoding: "utf8", maxBuffer: 2 ** 26 });
+  const reason = stderr.trim().split("\n").at(-1);
+  if (status !== 0) throw new Error(`${program} cannot read the master: ${reason}`);
+  return stdout + stderr;
 }
 
 function probe(file) {
-  return JSON.parse(run("ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", file).stdout);
+  return JSON.parse(run("ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", file));
 }
 
-function lengthOf(file) {
-  return Number(probe(file).format.duration);
+async function unreadable(file) {
+  const { streams } = probe(file);
+  return streams.length > 0 ? "" : "the master has no stream";
 }
 
-async function unreadable() {
-  return probe(masterFile()).streams.length ? "" : "the master has no stream";
-}
-
-async function wrongLength() {
-  const seconds = lengthOf(masterFile());
+async function wrongLength(file) {
+  const seconds = Number(probe(file).format.duration);
   return seconds >= 14 && seconds <= 16 ? "" : `the master is ${seconds} s long`;
 }
 
-async function wrongStreams() {
-  const kinds = probe(masterFile()).streams.map(({ codec_type }) => codec_type).toSorted().join(", ");
+function kindOf(stream) {
+  return stream.codec_type;
+}
+
+async function wrongStreams(file) {
+  const kinds = probe(file).streams.map(kindOf).toSorted().join(", ");
   return kinds === "audio, video" ? "" : `the streams are: ${kinds}`;
 }
 
-async function mostlyBlack() {
-  const file = masterFile();
-  const { stderr } = run("ffmpeg", "-hide_banner", "-i", file, "-vf", "blackdetect=d=0.1", "-an", "-f", "null", "-");
-  const black = [...stderr.matchAll(/black_duration:([\d.]+)/g)].reduce((sum, [, part]) => sum + Number(part), 0);
-  return black < lengthOf(file) / 2 ? "" : `${black} s of the master are black`;
+async function mostlyBlack(file) {
+  const report = run("ffmpeg", "-hide_banner", "-i", file, "-vf", "blackdetect=d=0.1", ...NULL_OUTPUT);
+  const parts = report.match(/(?<=black_duration:\s*)[\d.]+/g) ?? [];
+  const black = parts.map(Number).reduce((sum, part) => sum + part, 0);
+  return black < probe(file).format.duration / 2 ? "" : `${black} s of the master are black`;
 }
 
-async function fewSceneChanges() {
+async function fewSceneChanges(file) {
   const filter = `select='gt(scene,${SCENE_SCORE})',metadata=print:file=-`;
-  const { stdout } = run("ffmpeg", "-v", "error", "-i", masterFile(), "-vf", filter, "-an", "-f", "null", "-");
-  const changes = stdout.match(/lavfi\.scene_score/g)?.length ?? 0;
+  const report = run("ffmpeg", "-v", "error", "-i", file, "-vf", filter, ...NULL_OUTPUT);
+  const changes = report.match(/lavfi\.scene_score/g)?.length ?? 0;
   return changes >= FEWEST_CHANGES ? "" : `the master has ${changes} scene changes`;
 }
 
-await check("ffprobe", unreadable);
-await check("length", wrongLength);
-await check("streams", wrongStreams);
-await check("not-black", mostlyBlack);
-await check("scene-changes", fewSceneChanges);
+async function onMaster(find) {
+  const file = masterFile();
+  return file ? find(file) : "the project has no master video";
+}
+
+await check("ffprobe", onMaster.bind(undefined, unreadable));
+await check("length", onMaster.bind(undefined, wrongLength));
+await check("streams", onMaster.bind(undefined, wrongStreams));
+await check("not-black", onMaster.bind(undefined, mostlyBlack));
+await check("scene-changes", onMaster.bind(undefined, fewSceneChanges));
 finish();

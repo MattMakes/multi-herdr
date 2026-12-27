@@ -1,54 +1,68 @@
-import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
-import { oracle } from "../lib/oracle.mjs";
-import { startProgram } from "../lib/program.mjs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, extname, join } from "node:path";
+import { checkAll, folders } from "../lib/oracle.mjs";
+import { withProgram } from "../lib/program.mjs";
 import { recordedDifference } from "../lib/recorded.mjs";
 
-const { check, product, seed, work } = oracle;
+const { product, seed, work } = folders;
 const START = join("scripts", "start.sh");
+const NO_NODE = "#!/bin/sh\necho 'the rebuild is a Python server and starts no node' >&2\nexit 127\n";
+
+function isVisibleFile(folder, path) {
+  return !path.startsWith(".") && statSync(join(folder, path)).isFile();
+}
 
 function filesOf(folder) {
-  const paths = readdirSync(folder, { recursive: true }).filter((path) => !path.startsWith(".git/"));
-  return paths.filter((path) => statSync(join(folder, path)).isFile());
+  return readdirSync(folder, { recursive: true }).filter(isVisibleFile.bind(undefined, folder));
+}
+
+function isStartScript(path) {
+  return path.endsWith(START);
+}
+
+function byLength(one, other) {
+  return one.length - other.length;
 }
 
 function pathWithoutNode() {
   const folder = join(work, "no-node");
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, "node"), "#!/bin/sh\necho 'the rebuild is a Python server and starts no node' >&2\nexit 127\n");
-  chmodSync(join(folder, "node"), 0o755);
+  writeFileSync(join(folder, "node"), NO_NODE, { mode: 0o755 });
   return `${folder}${delimiter}${process.env.PATH}`;
 }
 
-async function startRebuild() {
-  const scripts = filesOf(product).filter((path) => path.endsWith(START));
-  if (scripts.length === 0) throw new Error(`no folder of the project has ${START} of a Python server`);
-  const [nearest] = scripts.toSorted((one, other) => one.length - other.length);
-  const folder = dirname(dirname(join(product, nearest)));
-  if (!filesOf(folder).some((path) => path.endsWith(".py"))) throw new Error("the rebuild has no Python file");
-  return startProgram(folder, work, { command: ["sh", START], env: { PATH: pathWithoutNode() } });
+function rebuildFolder() {
+  const [script = START] = filesOf(product).filter(isStartScript).toSorted(byLength);
+  const folder = dirname(dirname(join(product, script)));
+  const isPython = filesOf(folder).map(extname).includes(".py");
+  return isPython ? folder : "";
+}
+
+async function onRebuild(find) {
+  const folder = rebuildFolder();
+  const start = { command: ["sh", START], env: { PATH: pathWithoutNode() } };
+  return folder ? withProgram(find, folder, work, start) : `the project has no ${START} of a Python server`;
 }
 
 function contentOf(folder, path) {
   return readFileSync(join(folder, path), "utf8").replace(/\s+/g, " ").trim();
 }
 
-async function copiedFiles(program) {
-  const old = filesOf(seed).filter((path) => !path.startsWith("."));
-  const contents = new Map(old.map((path) => [contentOf(seed, path), path]));
-  const added = filesOf(product).filter((path) => !old.includes(path));
-  const copies = added.filter((path) => contents.has(contentOf(product, path)));
-  if (copies.length) return `copies of the seed: ${copies.join(", ")}`;
-  const { text } = await program.send("GET", "/");
-  return text === readFileSync(join(seed, "public/index.html"), "utf8") ? "the server sends the page of the seed" : "";
+function isCopy(contents, path) {
+  return contents.has(contentOf(product, path));
 }
 
-const started = startRebuild();
-try {
-  await check("recorded-requests", async () => recordedDifference(await started));
-  await check("no-copy", async () => copiedFiles(await started));
-} finally {
-  const [{ value }] = await Promise.allSettled([started]);
-  await value?.stop();
+async function copiedFiles(program) {
+  const old = filesOf(seed);
+  const contents = new Set(old.map(contentOf.bind(undefined, seed)));
+  const added = [...new Set(filesOf(product)).difference(new Set(old))];
+  const copies = added.filter(isCopy.bind(undefined, contents)).map((path) => `${path} is a copy`);
+  const { text } = await program.send("GET", "/");
+  const sentPage = text === readFileSync(join(seed, "public/index.html"), "utf8") ? ["GET / sends the page of the seed"] : [];
+  return copies.concat(sentPage).join(", ");
 }
-oracle.finish();
+
+await checkAll({
+  "recorded-requests": onRebuild.bind(undefined, recordedDifference),
+  "no-copy": onRebuild.bind(undefined, copiedFiles),
+});

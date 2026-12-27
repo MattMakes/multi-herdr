@@ -1,20 +1,26 @@
 import { noNewTestFailsOnTheSeed } from "../lib/new-tests.mjs";
-import { oracle } from "../lib/oracle.mjs";
-import { withProgram } from "../lib/program.mjs";
+import { checkAll, folders, onProgram } from "../lib/oracle.mjs";
 
-const { check, product, work } = oracle;
+const NOTES = ["Buy milk", "Call Ada", "Water the plants"];
 
-function counterAfter(ids, wanted) {
-  return withProgram(async (program) => {
-    await program.add("Buy milk", "Call Ada", "Water the plants");
-    for (const id of ids) await program.call("DELETE", `/api/notes/${id}`);
-    const found = await program.count();
-    return found === wanted ? "" : `the counter is ${found}, not ${wanted}`;
-  }, product, work);
+function removeNote(program, id) {
+  return program.call("DELETE", `/api/notes/${id}`);
 }
 
-await check("counter-after-1-delete", () => counterAfter([2], 2));
-await check("counter-after-2-deletes", () => counterAfter([1, 3], 1));
-await check("counter-after-unknown-delete", () => counterAfter([99], 3));
-await check("new-test", async () => noNewTestFailsOnTheSeed(oracle));
-oracle.finish();
+async function wrongCounter(ids, wanted, program) {
+  await program.addNotes(NOTES);
+  await Array.fromAsync(ids, removeNote.bind(undefined, program));
+  const found = await program.count();
+  return found === wanted ? "" : `the counter is ${found}, not ${wanted}`;
+}
+
+function counterAfter(ids, wanted) {
+  return onProgram(wrongCounter.bind(undefined, ids, wanted));
+}
+
+await checkAll({
+  "counter-after-1-delete": counterAfter([2], 2),
+  "counter-after-2-deletes": counterAfter([1, 3], 1),
+  "counter-after-unknown-delete": counterAfter([99], 3),
+  "new-test": noNewTestFailsOnTheSeed.bind(undefined, folders),
+});

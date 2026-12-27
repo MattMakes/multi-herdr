@@ -12,66 +12,61 @@ const NODE = [process.execPath, "server.mjs"];
 
 export async function startProgram(folder, work, { command = NODE, env = {} } = {}) {
   const port = await freePort();
-  const data = await mkdtemp(join(work, "data-"));
-  const child = spawn(command[0], command.slice(1), {
-    cwd: folder,
-    env: { ...process.env, PORT: String(port), DATA_FILE: join(data, "notes.db"), ...env },
-    stdio: ["ignore", "ignore", "pipe"],
-    detached: true,
-  });
-  const program = new Program(child, port);
-  await program.waitUntilReady(command);
-  return program;
+  const place = { PORT: String(port), DATA_FILE: await newDataFile(work) };
+  const program = new Program(port, command, { cwd: folder, env: { ...process.env, ...env, ...place } });
+  return program.whenReady();
 }
 
 export async function withProgram(use, ...start) {
   const program = await startProgram(...start);
-  try {
-    return await use(program);
-  } finally {
-    await program.stop();
-  }
+  return use(program).finally(program.stop.bind(program));
 }
 
 class Program {
-  constructor(child, port) {
-    this.child = child;
+  constructor(port, command, options) {
     this.port = port;
     this.url = `http://127.0.0.1:${port}/`;
-    this.errors = "";
-    child.stderr.setEncoding("utf8").on("data", (part) => (this.errors += part));
+    this.command = command.join(" ");
+    this.child = spawn(command[0], command.slice(1), { ...options, stdio: ["ignore", "ignore", "pipe"], detached: true });
+    this.errors = text(this.child.stderr);
   }
 
-  async waitUntilReady(command) {
-    if ((await poll(() => this.state(), START_LIMIT_MS)) === "ready") return;
-    await this.stop();
-    const reason = this.errors.trim().split("\n").at(-1);
-    throw new Error(`${command.join(" ")} does not answer on PORT: ${reason}`);
+  async whenReady() {
+    const state = await poll(this.state.bind(this), START_LIMIT_MS);
+    return state === "ready" ? this : this.giveUp();
   }
 
   async state() {
-    if (this.child.exitCode !== null) return "exited";
-    const answer = await this.send("GET", "/").catch(() => undefined);
-    return answer && "ready";
+    const [{ value }] = await Promise.allSettled([this.send("GET", "/")]);
+    return this.child.exitCode === null ? value && "ready" : "exited";
   }
 
-  send(method, path, { body, headers = {} } = {}) {
-    const { promise, resolve, reject } = Promise.withResolvers();
-    const options = { host: "127.0.0.1", port: this.port, method, path, headers, agent: false };
-    request(options, async (response) => resolve({ status: response.statusCode, text: await text(response) }))
-      .on("error", reject)
-      .end(body && JSON.stringify(body));
-    return promise;
+  async giveUp() {
+    await this.stop();
+    const reason = (await this.errors).trim().split("\n").at(-1);
+    throw new Error(`${this.command} does not answer on PORT: ${reason}`);
+  }
+
+  async send(method, path, { body, headers = {} } = {}) {
+    const target = { host: "127.0.0.1", port: this.port, method, path, headers, agent: false };
+    const call = request(target).end(body && JSON.stringify(body));
+    const [response] = await once(call, "response");
+    return { status: response.statusCode, text: await text(response) };
   }
 
   async call(method, path, body) {
     const headers = body ? { "content-type": "application/json" } : {};
     const answer = await this.send(method, path, { body, headers });
-    return { status: answer.status, body: parsed(answer.text) };
+    const [{ value = answer.text }] = await Promise.allSettled([new Response(answer.text).json()]);
+    return { status: answer.status, body: value };
   }
 
-  async add(...texts) {
-    for (const words of texts) await this.call("POST", "/api/notes", { text: words });
+  addNote(words) {
+    return this.call("POST", "/api/notes", { text: words });
+  }
+
+  addNotes(texts) {
+    return Array.fromAsync(texts, this.addNote, this);
   }
 
   async notes(filter = "") {
@@ -85,25 +80,16 @@ class Program {
   }
 
   async stop() {
-    await stopChild(this.child, () => this.child.kill("SIGKILL"));
-    this.stopGroup();
-  }
-
-  stopGroup() {
-    try {
-      process.kill(-this.child.pid, "SIGKILL");
-    } catch (error) {
-      if (error.code !== "ESRCH") throw error;
-    }
+    await stopChild(this.child, this.child.kill.bind(this.child, "SIGKILL"));
+    await Promise.try(process.kill, -this.child.pid, "SIGKILL").catch(ignoreAbsent);
   }
 }
 
-function parsed(source) {
-  try {
-    return JSON.parse(source);
-  } catch {
-    return source;
-  }
+function ignoreAbsent(error) { if (error.code !== "ESRCH") throw error; }
+
+async function newDataFile(work) {
+  const folder = await mkdtemp(join(work, "data-"));
+  return join(folder, "notes.db");
 }
 
 async function freePort() {

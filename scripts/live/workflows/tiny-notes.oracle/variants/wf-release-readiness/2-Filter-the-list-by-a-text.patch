@@ -11,31 +11,28 @@ index 0ef21ec..2ea3ed1 100644
  | `DELETE /api/notes/1` | `200 {"deleted":1}`, or `404` when no note has this id |
  | `GET /api/count` | `200 {"count":1}` |
 diff --git a/src/app.mjs b/src/app.mjs
-index 4c0fe17..9e913b1 100644
+index cd8825b..f42bbc0 100644
 --- a/src/app.mjs
 +++ b/src/app.mjs
-@@ -6,16 +6,17 @@ const NOTE_PATH = /^\/api\/notes\/(\d+)$/;
- 
- export function createApp(store) {
-   return createServer(async (request, response) => {
--    const [pathname] = request.url.split("?");
--    const { status, type = "application/json", body } = await answer(store, request, pathname);
-+    const [pathname, search] = request.url.split("?");
-+    const filter = new URLSearchParams(search).get("text") ?? "";
-+    const { status, type = "application/json", body } = await answer(store, request, pathname, filter);
-     response.writeHead(status, { "content-type": type });
-     response.end(type === "application/json" ? JSON.stringify(body) : body);
-   });
+@@ -20,14 +20,14 @@ async function handle(store, request, response) {
  }
  
--function answer(store, request, pathname) {
-+function answer(store, request, pathname, filter) {
-   const route = `${request.method} ${pathname}`;
--  if (route === "GET /api/notes") return { status: 200, body: { notes: store.list() } };
-+  if (route === "GET /api/notes") return { status: 200, body: { notes: store.list(filter) } };
-   if (route === "POST /api/notes") return addNote(store, request);
-   if (route === "GET /api/count") return { status: 200, body: { count: store.count() } };
-   if (request.method === "DELETE") return removeNote(store, pathname);
+ function answer(store, request) {
+-  const [pathname] = request.url.split("?");
++  const [pathname, search] = request.url.split("?");
+   const other = request.method === "DELETE" ? removeNote : sendPage;
+   const route = ROUTES[`${request.method} ${pathname}`] ?? other;
+-  return route(store, { request, pathname });
++  return route(store, { request, pathname, query: new URLSearchParams(search) });
+ }
+ 
+-function listNotes(store) {
+-  return { status: 200, body: { notes: store.list() } };
++function listNotes(store, { query }) {
++  return { status: 200, body: { notes: store.list(query.get("text") ?? "") } };
+ }
+ 
+ async function addNote(store, { request }) {
 diff --git a/src/store.mjs b/src/store.mjs
 index 5dca6b3..d74fb35 100644
 --- a/src/store.mjs
@@ -52,10 +49,10 @@ index 5dca6b3..d74fb35 100644
  
    add(text) {
 diff --git a/test/notes.test.mjs b/test/notes.test.mjs
-index 1854b2a..d094f62 100644
+index 3c4ad6e..7b71e6d 100644
 --- a/test/notes.test.mjs
 +++ b/test/notes.test.mjs
-@@ -71,3 +71,9 @@ test("the counter has the number of notes", async () => {
+@@ -84,3 +84,10 @@ test("the counter has the number of notes", async () => {
    await call("POST", "/api/notes", { text: "Call Ada" });
    assert.deepEqual((await call("GET", "/api/count")).body, { count: 2 });
  });
@@ -63,5 +60,6 @@ index 1854b2a..d094f62 100644
 +test("the list has only the notes that contain the text", async () => {
 +  await call("POST", "/api/notes", { text: "Buy Milk" });
 +  await call("POST", "/api/notes", { text: "Call Ada" });
-+  assert.deepEqual((await call("GET", "/api/notes?text=milk")).body.notes, [{ id: 1, text: "Buy Milk" }]);
++  const { body } = await call("GET", "/api/notes?text=milk");
++  assert.deepEqual(body.notes.map(textOf), ["Buy Milk"]);
 +});

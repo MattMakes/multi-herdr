@@ -2,37 +2,51 @@ import { createServer } from "node:http";
 import { json } from "node:stream/consumers";
 import { pageFile } from "./page.mjs";
 
+const ROUTES = {
+  "GET /api/notes": listNotes,
+  "POST /api/notes": addNote,
+  "GET /api/count": countNotes,
+};
 const NOTE_PATH = /^\/api\/notes\/(\d+)$/;
 
 export function createApp(store) {
-  return createServer(async (request, response) => {
-    const [pathname] = request.url.split("?");
-    const { status, type = "application/json", body } = await answer(store, request, pathname);
-    response.writeHead(status, { "content-type": type });
-    response.end(type === "application/json" ? JSON.stringify(body) : body);
-  });
+  return createServer(handle.bind(undefined, store));
 }
 
-function answer(store, request, pathname) {
-  const route = `${request.method} ${pathname}`;
-  if (route === "GET /api/notes") return { status: 200, body: { notes: store.list() } };
-  if (route === "POST /api/notes") return addNote(store, request);
-  if (route === "GET /api/count") return { status: 200, body: { count: store.count() } };
-  if (request.method === "DELETE") return removeNote(store, pathname);
-  return pageFile(pathname) ?? refuse(404, "nothing is at this address");
+async function handle(store, request, response) {
+  const { status, type = "application/json", body } = await answer(store, request);
+  response.writeHead(status, { "content-type": type });
+  response.end(type === "application/json" ? JSON.stringify(body) : body);
 }
 
-async function addNote(store, request) {
-  const note = await json(request).catch(() => null);
-  const text = typeof note?.text === "string" ? note.text.trim() : "";
-  if (!text) return refuse(400, "a note needs a text");
-  return { status: 201, body: store.add(text) };
+function answer(store, request) {
+  const [pathname] = request.url.split("?");
+  const other = request.method === "DELETE" ? removeNote : sendPage;
+  const route = ROUTES[`${request.method} ${pathname}`] ?? other;
+  return route(store, { request, pathname });
 }
 
-function removeNote(store, pathname) {
+function listNotes(store) {
+  return { status: 200, body: { notes: store.list() } };
+}
+
+async function addNote(store, { request }) {
+  const [{ value }] = await Promise.allSettled([json(request)]);
+  const text = String(value?.text ?? "").trim();
+  return text ? { status: 201, body: store.add(text) } : refuse(400, "a note needs a text");
+}
+
+function removeNote(store, { pathname }) {
   const id = Number(NOTE_PATH.exec(pathname)?.[1]);
-  if (!store.remove(id)) return refuse(404, "no note has this id");
-  return { status: 200, body: { deleted: id } };
+  return store.remove(id) ? { status: 200, body: { deleted: id } } : refuse(404, "no note has this id");
+}
+
+function countNotes(store) {
+  return { status: 200, body: { count: store.count() } };
+}
+
+function sendPage(store, { pathname }) {
+  return pageFile(pathname) ?? refuse(404, "nothing is at this address");
 }
 
 function refuse(status, error) {

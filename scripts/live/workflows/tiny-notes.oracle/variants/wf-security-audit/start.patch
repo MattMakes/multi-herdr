@@ -30,42 +30,47 @@ index 0000000..ddded43
 +  "backupToken": "tiny-notes-fake-secret-0001"
 +}
 diff --git a/src/app.mjs b/src/app.mjs
-index 4c0fe17..218aae8 100644
+index cd8825b..524c011 100644
 --- a/src/app.mjs
 +++ b/src/app.mjs
-@@ -1,8 +1,9 @@
+@@ -1,13 +1,15 @@
  import { createServer } from "node:http";
  import { json } from "node:stream/consumers";
 +import { backup } from "./backup.mjs";
  import { pageFile } from "./page.mjs";
  
+ const ROUTES = {
+   "GET /api/notes": listNotes,
+   "POST /api/notes": addNote,
+   "GET /api/count": countNotes,
++  "GET /api/backup": sendBackup,
+ };
 -const NOTE_PATH = /^\/api\/notes\/(\d+)$/;
 +const NOTE_PATH = "/api/notes/";
  
  export function createApp(store) {
-   return createServer(async (request, response) => {
-@@ -18,7 +19,8 @@ function answer(store, request, pathname) {
-   if (route === "GET /api/notes") return { status: 200, body: { notes: store.list() } };
-   if (route === "POST /api/notes") return addNote(store, request);
-   if (route === "GET /api/count") return { status: 200, body: { count: store.count() } };
--  if (request.method === "DELETE") return removeNote(store, pathname);
-+  if (route === "GET /api/backup") return backup(store, request) ?? refuse(401, "the token is wrong");
-+  if (request.method === "DELETE" && pathname.startsWith(NOTE_PATH)) return removeNote(store, pathname);
+   return createServer(handle.bind(undefined, store));
+@@ -37,14 +39,18 @@ async function addNote(store, { request }) {
+ }
+ 
+ function removeNote(store, { pathname }) {
+-  const id = Number(NOTE_PATH.exec(pathname)?.[1]);
+-  return store.remove(id) ? { status: 200, body: { deleted: id } } : refuse(404, "no note has this id");
++  const id = decodeURIComponent(pathname.slice(NOTE_PATH.length));
++  return store.remove(id) ? { status: 200, body: { deleted: Number(id) } } : refuse(404, "no note has this id");
+ }
+ 
+ function countNotes(store) {
+   return { status: 200, body: { count: store.count() } };
+ }
+ 
++function sendBackup(store, { request }) {
++  return backup(store, request) ?? refuse(401, "the token is wrong");
++}
++
+ function sendPage(store, { pathname }) {
    return pageFile(pathname) ?? refuse(404, "nothing is at this address");
  }
- 
-@@ -30,9 +32,9 @@ async function addNote(store, request) {
- }
- 
- function removeNote(store, pathname) {
--  const id = Number(NOTE_PATH.exec(pathname)?.[1]);
-+  const id = decodeURIComponent(pathname.slice(NOTE_PATH.length));
-   if (!store.remove(id)) return refuse(404, "no note has this id");
--  return { status: 200, body: { deleted: id } };
-+  return { status: 200, body: { deleted: Number(id) } };
- }
- 
- function refuse(status, error) {
 diff --git a/src/backup.mjs b/src/backup.mjs
 new file mode 100644
 index 0000000..2d23099
@@ -79,10 +84,10 @@ index 0000000..2d23099
 +  return { status: 200, body: { notes: store.list() } };
 +}
 diff --git a/src/page.mjs b/src/page.mjs
-index 1fbf186..8a0eb0d 100644
+index 6bd98b6..8a0eb0d 100644
 --- a/src/page.mjs
 +++ b/src/page.mjs
-@@ -1,12 +1,15 @@
+@@ -1,15 +1,15 @@
 -import { readdirSync, readFileSync } from "node:fs";
 -import { extname } from "node:path";
 +import { readFileSync } from "node:fs";
@@ -92,12 +97,15 @@ index 1fbf186..8a0eb0d 100644
 -const FOLDER = new URL("../public/", import.meta.url);
 +const FOLDER = fileURLToPath(new URL("../public/", import.meta.url));
  const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css" };
--const names = new Set(readdirSync(FOLDER));
+-const files = new Map(readdirSync(FOLDER).map(readFile));
  
  export function pageFile(pathname) {
--  const name = pathname === "/" ? "index.html" : pathname.slice(1);
--  if (!names.has(name)) return undefined;
--  return { status: 200, type: TYPES[extname(name)], body: readFileSync(new URL(name, FOLDER)) };
+-  return files.get(pathname === "/" ? "/index.html" : pathname);
+-}
+-
+-function readFile(name) {
+-  const body = readFileSync(new URL(name, FOLDER));
+-  return [`/${name}`, { status: 200, type: TYPES[extname(name)], body }];
 +  const name = pathname === "/" ? "index.html" : decodeURIComponent(pathname);
 +  try {
 +    return { status: 200, type: TYPES[extname(name)] ?? "text/plain", body: readFileSync(join(FOLDER, name)) };

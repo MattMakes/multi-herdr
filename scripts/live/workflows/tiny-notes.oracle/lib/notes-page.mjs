@@ -1,96 +1,93 @@
 import { launchChrome, poll } from "../../green-web-app.oracle/lib/chrome.mjs";
+import { callHelper, helperScript } from "./page-helpers.mjs";
 import { startProgram } from "./program.mjs";
+
+const LIMIT_MS = 10_000;
 
 export class NotesPages {
   constructor(work) {
     this.work = work;
     this.programs = [];
+    this.browser = launchChrome(work);
   }
 
-  async start() {
-    this.browser = await launchChrome(this.work);
-    return this;
-  }
-
-  async open(folder, { notes = [], script = "", confirmed = true, prepare = async () => {} } = {}) {
+  async open(folder, { notes = [], script = "", confirmed = true, media = [] } = {}) {
     const program = await startProgram(folder, this.work);
     this.programs.push(program);
-    await program.add(...notes);
-    const page = await this.browser.newPage();
-    const source = `(${answerDialogs})(${confirmed});${script}`;
-    await page.send("Page.addScriptToEvaluateOnNewDocument", { source });
-    await prepare(page);
-    await page.goto(program.url);
-    return { program, page };
+    await program.addNotes(notes);
+    const tab = await (await this.browser).newPage();
+    await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: helperScript(confirmed) + script });
+    await tab.send("Emulation.setEmulatedMedia", { features: media });
+    await tab.goto(program.url);
+    return new NotesPage(tab, program);
   }
 
   async close() {
-    await this.browser.close();
-    for (const program of this.programs) await program.stop();
+    await (await this.browser).close();
+    await Promise.all(this.programs.map(stopProgram));
   }
 }
 
-function answerDialogs(confirmed) {
-  window.dialogsAsked = 0;
-  window.alert = () => {
-    window.dialogsAsked += 1;
-  };
-  window.confirm = () => {
-    window.dialogsAsked += 1;
-    return confirmed;
-  };
-}
-
-export async function submitNote(page, text) {
-  if (!(await page.evaluate(sendForm, text))) throw new Error("the page has no text field with a button");
-}
-
-function sendForm(text) {
-  const field = document.querySelector("textarea, input:not([type]), input[type=text]");
-  const buttons = [...document.querySelectorAll("button, input[type=submit]")];
-  const isAfterField = (button) => field.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING;
-  const button = field && (buttons.find((one) => one.form && one.form === field.form) ?? buttons.find(isAfterField));
-  if (!button) return false;
-  field.focus();
-  field.value = text;
-  field.dispatchEvent(new InputEvent("input", { bubbles: true }));
-  button.click();
-  return true;
-}
-
-export async function pressDelete(page, text) {
-  const pressed = await poll(() => page.evaluate(clickDelete, text), 10_000);
-  if (!pressed) throw new Error(`the page has no button at the note "${text}"`);
-}
-
-function clickDelete(text) {
-  const holdsNote = (element) => element.textContent.includes(text) && element.querySelector("button");
-  const item = [...document.body.querySelectorAll("*")].findLast(holdsNote);
-  const buttons = [...(item?.querySelectorAll("button") ?? [])];
-  const nameOf = (button) => `${button.ariaLabel ?? ""} ${button.title} ${button.textContent}`;
-  const button = buttons.find((one) => /delete|remove/i.test(nameOf(one))) ?? buttons.at(-1);
-  button?.click();
-  return Boolean(button);
-}
-
-export function visibleText(page) {
-  return page.evaluate(readVisibleText);
-}
-
-function readVisibleText() {
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  const parts = [];
-  while (walker.nextNode()) {
-    const range = document.createRange();
-    range.selectNodeContents(walker.currentNode);
-    const { width, height, right, bottom } = range.getBoundingClientRect();
-    const inPage = width > 1 && height > 1 && right + scrollX > 0 && bottom + scrollY > 0;
-    const shown = walker.currentNode.parentElement.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-    if (inPage && shown) parts.push(walker.currentNode.data);
+class NotesPage {
+  constructor(tab, program) {
+    this.tab = tab;
+    this.program = program;
   }
-  return parts.join(" ").replace(/\s+/g, " ").trim();
+
+  help(name, ...values) {
+    return this.tab.evaluate(callHelper, name, ...values);
+  }
+
+  submit(text) {
+    return this.help("sendForm", text);
+  }
+
+  async pressDelete(text) {
+    const pressed = await poll(this.help.bind(this, "clickDelete", text), LIMIT_MS);
+    if (!pressed) throw new Error(`the page has no button at the note "${text}"`);
+    await this.twoFrames();
+    return pressed;
+  }
+
+  twoFrames() {
+    return this.tab.evaluate(nextFrame).then(this.tab.evaluate.bind(this.tab, nextFrame));
+  }
+
+  text() {
+    return this.help("visibleText");
+  }
+
+  dialogsAsked() {
+    return this.tab.evaluate(countDialogs);
+  }
+
+  async shows(text) {
+    const shown = await this.text();
+    return shown.includes(text);
+  }
+
+  async hides(text) {
+    const shown = await this.text();
+    return !shown.includes(text);
+  }
+
+  waitToShow(text) {
+    return poll(this.shows.bind(this, text), LIMIT_MS);
+  }
+
+  waitToHide(text) {
+    return poll(this.hides.bind(this, text), LIMIT_MS);
+  }
 }
 
-export function waitForText(page, isRight) {
-  return poll(async () => isRight(await visibleText(page)), 10_000);
+function stopProgram(program) {
+  return program.stop();
+}
+
+function nextFrame() {
+  return new Promise(requestAnimationFrame);
+}
+
+function countDialogs() {
+  return window.dialogsAsked;
 }

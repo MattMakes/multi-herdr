@@ -1,49 +1,47 @@
 diff --git a/src/app.mjs b/src/app.mjs
-index 4c0fe17..4d0627c 100644
+index cd8825b..cd4c0b1 100644
 --- a/src/app.mjs
 +++ b/src/app.mjs
-@@ -2,20 +2,22 @@ import { createServer } from "node:http";
- import { json } from "node:stream/consumers";
- import { pageFile } from "./page.mjs";
- 
+@@ -7,6 +7,7 @@ const ROUTES = {
+   "POST /api/notes": addNote,
+   "GET /api/count": countNotes,
+ };
 +const MOST_TAGS = 5;
  const NOTE_PATH = /^\/api\/notes\/(\d+)$/;
  
  export function createApp(store) {
-   return createServer(async (request, response) => {
--    const [pathname] = request.url.split("?");
--    const { status, type = "application/json", body } = await answer(store, request, pathname);
-+    const [pathname, search] = request.url.split("?");
-+    const tag = new URLSearchParams(search).get("tag");
-+    const { status, type = "application/json", body } = await answer(store, request, pathname, tag);
-     response.writeHead(status, { "content-type": type });
-     response.end(type === "application/json" ? JSON.stringify(body) : body);
-   });
+@@ -20,20 +21,26 @@ async function handle(store, request, response) {
  }
  
--function answer(store, request, pathname) {
-+function answer(store, request, pathname, tag) {
-   const route = `${request.method} ${pathname}`;
--  if (route === "GET /api/notes") return { status: 200, body: { notes: store.list() } };
-+  if (route === "GET /api/notes") return { status: 200, body: { notes: store.list(tag) } };
-   if (route === "POST /api/notes") return addNote(store, request);
-   if (route === "GET /api/count") return { status: 200, body: { count: store.count() } };
-   if (request.method === "DELETE") return removeNote(store, pathname);
-@@ -26,7 +28,13 @@ async function addNote(store, request) {
-   const note = await json(request).catch(() => null);
-   const text = typeof note?.text === "string" ? note.text.trim() : "";
-   if (!text) return refuse(400, "a note needs a text");
--  return { status: 201, body: store.add(text) };
-+  const tags = note.tags ?? [];
+ function answer(store, request) {
+-  const [pathname] = request.url.split("?");
++  const [pathname, search] = request.url.split("?");
+   const other = request.method === "DELETE" ? removeNote : sendPage;
+   const route = ROUTES[`${request.method} ${pathname}`] ?? other;
+-  return route(store, { request, pathname });
++  return route(store, { request, pathname, query: new URLSearchParams(search) });
+ }
+ 
+-function listNotes(store) {
+-  return { status: 200, body: { notes: store.list() } };
++function listNotes(store, { query }) {
++  return { status: 200, body: { notes: store.list(query.get("tag")) } };
+ }
+ 
+ async function addNote(store, { request }) {
+   const [{ value }] = await Promise.allSettled([json(request)]);
+   const text = String(value?.text ?? "").trim();
+-  return text ? { status: 201, body: store.add(text) } : refuse(400, "a note needs a text");
++  const tags = value?.tags ?? [];
 +  if (!areTags(tags)) return refuse(400, `a note has at most ${MOST_TAGS} tags, and each tag is a text`);
-+  return { status: 201, body: store.add(text, tags) };
++  return text ? { status: 201, body: store.add(text, tags) } : refuse(400, "a note needs a text");
 +}
 +
 +function areTags(tags) {
 +  return Array.isArray(tags) && tags.length <= MOST_TAGS && tags.every((tag) => typeof tag === "string");
  }
  
- function removeNote(store, pathname) {
+ function removeNote(store, { pathname }) {
 diff --git a/src/store.mjs b/src/store.mjs
 index 5dca6b3..80d40e0 100644
 --- a/src/store.mjs
