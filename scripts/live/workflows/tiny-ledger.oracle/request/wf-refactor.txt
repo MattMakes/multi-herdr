@@ -1,0 +1,1 @@
+Refactor the ledger module. 1 function has about 180 lines, and the tests cover only 40 % of the module. Split the function, and move its parts to more than 1 file. Each input must give the same output as now. At the end no function has more than 60 lines, and the tests cover 80 % or more of the lines.
