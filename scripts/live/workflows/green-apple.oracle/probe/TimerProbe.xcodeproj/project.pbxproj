@@ -1,0 +1,22 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		B00000000000000000000001 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2600; }; buildConfigurationList = B00000000000000000000010; developmentRegion = en; knownRegions = (en, Base, ); mainGroup = B00000000000000000000002; productRefGroup = B00000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (B00000000000000000000021, ); };
+		B00000000000000000000002 = {isa = PBXGroup; children = (B00000000000000000000031, B00000000000000000000003, ); sourceTree = "<group>"; };
+		B00000000000000000000003 = {isa = PBXGroup; children = (B00000000000000000000041, ); name = Products; sourceTree = "<group>"; };
+		B00000000000000000000031 = {isa = PBXFileSystemSynchronizedRootGroup; path = Probe; sourceTree = "<group>"; };
+		B00000000000000000000041 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TimerProbe.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000021 = {isa = PBXNativeTarget; buildConfigurationList = B00000000000000000000011; buildPhases = (B00000000000000000000051, B00000000000000000000052, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (B00000000000000000000031, ); name = TimerProbe; productName = TimerProbe; productReference = B00000000000000000000041; productType = "com.apple.product-type.bundle.ui-testing"; };
+		B00000000000000000000051 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B00000000000000000000052 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B00000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000090, ); defaultConfigurationName = Debug; };
+		B00000000000000000000011 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000091, ); defaultConfigurationName = Debug; };
+		B00000000000000000000090 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_IDENTITY = "-"; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 26.0; ONLY_ACTIVE_ARCH = YES; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = 1; }; name = Debug; };
+		B00000000000000000000091 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = com.example.timerprobe; }; name = Debug; };
+	};
+	rootObject = B00000000000000000000001;
+}

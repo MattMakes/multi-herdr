@@ -6,11 +6,13 @@ ROOT=$(cd "$WORKFLOWS/../../.." && pwd)
 WORK=""
 FAILED=0
 
+remove_work() { rm -rf "${WORK:?}"; }
+
 make_work() {
     local base="$ROOT/.worktrees/_scratch/live-workflow-oracles"
     mkdir -p "$base"
     WORK=$(mktemp -d "$base/run.XXXXXX")
-    trap 'rm -rf "$WORK"' EXIT
+    trap remove_work EXIT
 }
 
 die() {
