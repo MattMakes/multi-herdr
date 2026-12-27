@@ -124,3 +124,39 @@ fn codex_flag_value_keeps_the_pair_rule() {
         ["args: 'x' is neither a -c <key>=<value> pair nor a flag"]
     );
 }
+
+#[test]
+fn a_codex_teammate_cannot_change_the_trust_of_hooks() {
+    let check = |args: &[&str]| {
+        let mut r = Roster::builtin().unwrap();
+        let t = r.teammates.get_mut("codex-sol").unwrap();
+        t.args.extend(args.iter().map(|a| a.to_string()));
+        r.harness_default_problems()
+    };
+    for args in [
+        &["--dangerously-bypass-hook-trust"][..],
+        &["-c", "hooks.state={}"],
+        &["-c", "hooks.state.\"/p:stop:0:0\".trusted_hash=\"x\""],
+        &["--config", "hooks={state={}}"],
+        &["-c", "features.hooks=true"],
+        &["-c", "features={hooks=true}"],
+        &["--config=\"features\".hooks = false"],
+        &["--enable", "hooks"],
+        &["--disable=hooks"],
+    ] {
+        let problems = check(args);
+        assert_eq!(problems.len(), 1, "{args:?}: {problems:?}");
+        assert!(
+            problems[0].starts_with("codex-sol: args ")
+                && problems[0].contains("changes the trust of Codex hooks"),
+            "{problems:?}"
+        );
+    }
+    for args in [
+        &["-c", "features.apps=false"][..],
+        &["--enable", "apps"],
+        &["-c", "hooks.Stop=[]"],
+    ] {
+        assert!(check(args).is_empty(), "{args:?}: {:?}", check(args));
+    }
+}

@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::harness::codex_hooks::{config_options, BYPASS_HOOK_TRUST};
 use crate::harness::launch::FORBIDDEN_ENV;
 use crate::harness::HarnessKind;
 use crate::roster::teammate::HARNESS_DEFAULTS_BASE;
@@ -26,6 +27,10 @@ impl Roster {
             .collect();
         for t in self.teammates.values() {
             problems.extend(repeated_defaults(t));
+            if t.agent == HarnessKind::Codex {
+                let refused = hook_trust_problems(&t.args);
+                problems.extend(refused.into_iter().map(|p| format!("{}: {p}", t.name)));
+            }
         }
         let Some(base) = self.bases.get(HARNESS_DEFAULTS_BASE) else {
             return problems;
@@ -241,8 +246,36 @@ fn args_problems(kind: HarnessKind, args: &[String]) -> Vec<String> {
     }
 }
 
+fn hook_trust_problems(args: &[String]) -> Vec<String> {
+    let flag = args
+        .iter()
+        .filter(|arg| *arg == BYPASS_HOOK_TRUST)
+        .map(String::as_str);
+    let options = config_options(args)
+        .into_iter()
+        .filter_map(|(name, value)| {
+            let key = value.split_once('=').map_or(value, |(key, _)| key);
+            let key = key.replace([' ', '"', '\''], "");
+            let sets_trust = match name {
+                "-c" => {
+                    matches!(key.as_str(), "hooks" | "features" | "features.hooks")
+                        || key == "hooks.state"
+                        || key.starts_with("hooks.state.")
+                }
+                "--enable" | "--disable" => key == "hooks",
+                _ => false,
+            };
+            sets_trust.then_some(value)
+        });
+    flag.chain(options)
+        .map(|what| {
+            format!("args {what} changes the trust of Codex hooks, which horch decides at each launch; delete it")
+        })
+        .collect()
+}
+
 fn codex_args_problems(args: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
+    let mut out = hook_trust_problems(args);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         if arg == "-c" {

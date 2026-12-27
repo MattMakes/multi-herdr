@@ -1409,13 +1409,6 @@ mod tests {
                         .any(|w| w == ["-c", "tui.resume_cwd=\"current\""]),
                     "{name}: {a:?}"
                 );
-                assert_eq!(
-                    a.iter()
-                        .filter(|arg| *arg == "--dangerously-bypass-hook-trust")
-                        .count(),
-                    1,
-                    "{name}: {a:?}"
-                );
                 assert!(
                     a.windows(2)
                         .any(|w| w == ["-c", "default_permissions=\"fleet_write\""]),
@@ -1428,6 +1421,34 @@ mod tests {
                         || arg == "danger-full-access"
                 }));
                 assert_eq!(a.last().unwrap(), "BRIEFING");
+            }
+        }
+    }
+
+    #[test]
+    fn no_codex_launch_bypasses_hook_trust_even_when_the_teammate_file_asks_for_it() {
+        let flag = crate::harness::codex_hooks::BYPASS_HOOK_TRUST;
+        let r = Roster::builtin().unwrap();
+        let codex: Vec<&Teammate> = r
+            .teammates
+            .values()
+            .filter(|t| t.agent == HarnessKind::Codex)
+            .collect();
+        assert_eq!(codex.len(), 10, "every built-in Codex teammate");
+        for t in codex {
+            assert!(
+                !t.args.iter().any(|a| a == flag),
+                "{}: {:?}",
+                t.name,
+                t.args
+            );
+            let mut asks = t.clone();
+            asks.args.push(flag.into());
+            for teammate in [t, &asks] {
+                let env = LaunchEnv::for_test();
+                let cmd = command_in(&env, teammate, Session::Unmanaged, "BRIEFING", None);
+                let a = argv(&cmd.unwrap());
+                assert!(!a.iter().any(|a| a == flag), "{}: {a:?}", t.name);
             }
         }
     }

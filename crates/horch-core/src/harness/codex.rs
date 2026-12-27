@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{bail, Context, Result};
 
+use super::codex_hooks::{vet_hooks, HookLaunch, BYPASS_HOOK_TRUST};
 use super::launch::model_for;
 use super::{
     generic_validate, CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared,
@@ -194,6 +195,13 @@ impl Rules {
     #[cfg(windows)]
     pub(crate) fn attach_skills(&self, _skills_dir: &Path) -> Result<()> {
         anyhow::bail!("Codex phase skills require a private CODEX_HOME; use WSL on Windows")
+    }
+
+    fn pane_home<'a>(&'a self, codex_home: &'a Path) -> &'a Path {
+        match self {
+            Rules::Private { dir } => dir,
+            Rules::Shared => codex_home,
+        }
     }
 
     pub fn finish(self) {}
@@ -592,7 +600,7 @@ fn cargo_home_args(
     Ok(())
 }
 
-fn read_config(path: &Path) -> Option<String> {
+pub(super) fn read_config(path: &Path) -> Option<String> {
     crate::fsx::read_regular_bounded(path).ok().flatten()
 }
 
@@ -638,6 +646,15 @@ impl Harness for Codex {
         launch_sandbox_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         cargo_home_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         shell_env_args(req.shell_env, &mut prepared)?;
+        let hook_args = vet_hooks(&HookLaunch {
+            codex_bin: &ctx.bins.harness.codex,
+            pane_home: rules.pane_home(&home),
+            operator_home: &home,
+            workdir: req.workdir,
+            launch_args: &launch_args(req.teammate, &home, &prepared.extra_args),
+            horch_commands: &[],
+        });
+        prepared.extra_args.extend(hook_args);
         if let Rules::Private { dir } = &rules {
             prepared
                 .env
@@ -842,7 +859,7 @@ const DANGER_FULL_ACCESS: &str = "danger-full-access";
 
 const WRITABLE_ROOTS_KEY: &str = "sandbox_workspace_write.writable_roots";
 
-fn toml_string(s: &str) -> String {
+pub(super) fn toml_string(s: &str) -> String {
     let mut quoted = String::with_capacity(s.len() + 2);
     quoted.push('"');
     for ch in s.chars() {
@@ -1167,6 +1184,14 @@ pub(crate) fn default_args(
     out
 }
 
+fn launch_args(teammate: &Teammate, codex_home: &Path, prepared: &[String]) -> Vec<String> {
+    let mut args = default_args(teammate, || {
+        ConfigLayers::read(codex_home, args_profile(&teammate.args))
+    });
+    args.extend(teammate.args.iter().chain(prepared).cloned());
+    args
+}
+
 fn config_pair_value<'a>(args: &'a [String], key: &str) -> Option<&'a str> {
     args.windows(2)
         .filter(|w| w[0] == "-c" || w[0] == "--config")
@@ -1218,7 +1243,6 @@ pub(super) fn codex_command(
     cmd.arg("-c").arg(&model);
     cmd.args(["-c", "check_for_update_on_startup=false"]);
     cmd.args(["-c", "tui.resume_cwd=\"current\""]);
-    push_hook_trust(&mut cmd, teammate);
 
     push_permission_args(&mut cmd, teammate)?;
     if let Some(effort) = &teammate.effort {
@@ -1227,7 +1251,7 @@ pub(super) fn codex_command(
     }
     let multi_agent_off = push_defaults(&mut cmd, env, teammate);
     push_window_limit(&mut cmd, env, teammate);
-    cmd.args(&teammate.args);
+    cmd.args(teammate.args.iter().filter(|a| *a != BYPASS_HOOK_TRUST));
     if multi_agent_off {
         push_v1_catalog(&mut cmd, env);
     }
@@ -1238,16 +1262,6 @@ pub(super) fn codex_command(
         cmd.arg(prompt);
     }
     Ok(cmd)
-}
-
-fn push_hook_trust(cmd: &mut Command, teammate: &Teammate) {
-    if !teammate
-        .args
-        .iter()
-        .any(|arg| arg == "--dangerously-bypass-hook-trust")
-    {
-        cmd.arg("--dangerously-bypass-hook-trust");
-    }
 }
 
 fn push_defaults(cmd: &mut Command, env: &LaunchEnv, teammate: &Teammate) -> bool {
@@ -2285,6 +2299,12 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn codex_without_hooks(dir: &Path) -> PathBuf {
+        let answer = r#"echo '{"id":2,"result":{"data":[{"hooks":[]}]}}'; cat"#;
+        fake_codex(dir, "codex", answer)
+    }
+
+    #[cfg(unix)]
     fn prepare_in(tmp: &Path, teammate: &Teammate) -> (RuntimeContext, Prepared) {
         prepare_with_rules(tmp, teammate, &[])
     }
@@ -2297,9 +2317,11 @@ mod tests {
     ) -> (RuntimeContext, Prepared) {
         let home = tmp.join("home");
         std::fs::create_dir_all(home.join(".codex")).unwrap();
+        let codex = codex_without_hooks(tmp);
         let env = crate::runtime::MapEnv::new(tmp)
             .with("HOME", &home.to_string_lossy())
-            .with("HORCH_STATE_DIR", &tmp.join("state").to_string_lossy());
+            .with("HORCH_STATE_DIR", &tmp.join("state").to_string_lossy())
+            .with("HORCH_CODEX_BIN", &codex.to_string_lossy());
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let prepared = Codex
             .prepare(
@@ -2325,12 +2347,14 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path().join("home");
         std::fs::create_dir_all(home.join(".codex")).unwrap();
+        let codex = codex_without_hooks(tmp.path());
         let env = crate::runtime::MapEnv::new(tmp.path())
             .with("HOME", &home.to_string_lossy())
             .with(
                 "HORCH_STATE_DIR",
                 &tmp.path().join("state").to_string_lossy(),
-            );
+            )
+            .with("HORCH_CODEX_BIN", &codex.to_string_lossy());
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let shell_env = [
             ("HORCH_RECORD_ID".to_string(), "r-1".to_string()),

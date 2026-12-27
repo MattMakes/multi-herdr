@@ -4,7 +4,12 @@ use std::path::{Path, PathBuf};
 use horch_e2e::{hang, hash16, say, scenario, scenario_has, write_skills_report, Call};
 use serde_json::{json, Value};
 
-const ALLOWED: [&str; 3] = ["initialize", "initialized", "account/rateLimits/read"];
+const ALLOWED: [&str; 4] = [
+    "initialize",
+    "initialized",
+    "account/rateLimits/read",
+    "hooks/list",
+];
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -26,7 +31,7 @@ fn main() {
     if call.argv == ["update"] {
         update(&call);
     }
-    if call.argv.first().map(String::as_str) != Some("app-server") {
+    if !call.argv.iter().any(|a| a == "app-server") {
         if scenario_has("inspect_skills") {
             inspect_skills();
         }
@@ -67,10 +72,76 @@ fn main() {
                     say(&json!({"id": id, "result": result(s)}).to_string());
                 }
             },
+            "hooks/list" if scenario_has("hooks_hang") => hang(),
+            "hooks/list" if scenario_has("hooks_error") => say(&json!({"id": id, "error": {
+                "code": -32601, "message": "unknown method hooks/list"}})
+            .to_string()),
+            "hooks/list" => {
+                say(&json!({"id": id, "result": listed_hooks(&msg["params"]["cwds"])}).to_string())
+            }
             _ => {}
         }
     }
     call.flush();
+}
+
+fn listed_hooks(cwds: &Value) -> Value {
+    let data: Vec<Value> = cwds
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|cwd| {
+            let project = Path::new(cwd).join(".codex");
+            let mut hooks = hooks_of_json(&project.join("hooks.json"), "project");
+            hooks.extend(hooks_of_toml(&project.join("config.toml"), "project"));
+            if let Some(home) = std::env::var_os("CODEX_HOME") {
+                let home = std::fs::canonicalize(&home).unwrap_or_else(|_| home.into());
+                hooks.extend(hooks_of_json(&home.join("hooks.json"), "user"));
+            }
+            json!({"cwd": cwd, "hooks": hooks, "warnings": [], "errors": []})
+        })
+        .collect();
+    json!({"data": data})
+}
+
+fn hooks_of_json(file: &Path, source: &str) -> Vec<Value> {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let commands = parsed["hooks"]["SessionStart"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|group| group["hooks"][0]["command"].as_str());
+    untrusted_hooks(file, source, commands)
+}
+
+fn hooks_of_toml(file: &Path, source: &str) -> Vec<Value> {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let commands = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("command = \"")?.strip_suffix('"'));
+    untrusted_hooks(file, source, commands)
+}
+
+fn untrusted_hooks<'a>(
+    file: &Path,
+    source: &str,
+    commands: impl Iterator<Item = &'a str>,
+) -> Vec<Value> {
+    commands
+        .enumerate()
+        .map(|(i, command)| {
+            json!({
+                "key": format!("{}:session_start:{i}:0", file.display()),
+                "source": source, "sourcePath": file, "eventName": "sessionStart",
+                "handlerType": "command", "command": command,
+                "currentHash": format!("sha256:{}", hash16(command)),
+                "trustStatus": "untrusted", "enabled": true, "isManaged": false,
+                "displayOrder": i, "timeoutSec": 600,
+            })
+        })
+        .collect()
 }
 
 fn window(used: i64, mins: i64, resets: i64) -> Value {

@@ -3,6 +3,7 @@ pub mod capabilities;
 pub(crate) mod claude;
 pub(crate) mod claude_plugins;
 pub mod codex;
+pub(crate) mod codex_hooks;
 pub mod cooldown;
 pub mod inventory;
 pub mod launch;

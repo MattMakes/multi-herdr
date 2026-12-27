@@ -6,6 +6,8 @@ mod brief;
 mod broker_client;
 #[path = "channel.rs"]
 mod channel;
+#[path = "codex_hook_trust.rs"]
+mod codex_hook_trust;
 #[path = "ddd_fleet_gate1.rs"]
 mod ddd_fleet_gate1;
 #[path = "doctor_extras_reviewer.rs"]
