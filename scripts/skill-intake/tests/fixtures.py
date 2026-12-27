@@ -314,8 +314,7 @@ def f_repo(root: Path, source: Path, catalog: bool = True, roster: dict[str, str
     """A git-initialised copy of the committed bookkeeping files of `source`, with 1 commit.
     `catalog=False` leaves out skills_catalog.rs (standalone mode). `roster` adds teammate files."""
     files = committed_bookkeeping(source, catalog)
-    for name, text in (roster or {}).items():
-        files[f"teammates/{name}.md"] = text
+    files.update({f"teammates/{name}.md": text for name, text in (roster or {}).items()})
     for rel, content in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_bytes(_as_bytes(content))
