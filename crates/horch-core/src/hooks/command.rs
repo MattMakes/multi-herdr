@@ -183,3 +183,73 @@ fn keep_the_start(mut stdout: impl Read, kept: &Mutex<Vec<u8>>) {
         kept.extend_from_slice(&chunk[..read.min(room)]);
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::harness::HarnessKind;
+    use crate::hooks::spec::{LaunchLevels, Session, Spec};
+    use crate::hooks::{HookInput, Host};
+    use crate::roster::hooks::{HookAction, OnFail};
+
+    fn sleeper(left: Duration) -> Ended {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let host = Host {
+            data_root: root.clone(),
+            state_root: root.clone(),
+            config_root: root.clone(),
+            ledger: root.join("ledger.sqlite3"),
+            workdir: root.clone(),
+            codex: "codex".into(),
+            git: "git".into(),
+        };
+        let session = Session {
+            spec: Spec {
+                version: 1,
+                harness: HarnessKind::Claude,
+                persona: "opus".into(),
+                role: "opus-1".into(),
+                record_id: "rec-1".into(),
+                worker_id: None,
+                ledger: host.ledger.clone(),
+                workdir: root,
+                run_limit: RunLimit::Unlimited,
+                levels: LaunchLevels::default(),
+            },
+            task: None,
+        };
+        let words = ["/bin/sleep".to_string(), "20".to_string()];
+        let entry = HookEntry {
+            id: "sleeper".into(),
+            action: HookAction::Run(words.to_vec()),
+            matcher: None,
+            on_fail: OnFail::Block,
+            timeout_s: 10,
+        };
+        let call = Call {
+            host: &host,
+            event: HookEvent::PreTool,
+            session: &session,
+            input: &HookInput::default(),
+            ends_at: Some(Instant::now() + left),
+        };
+        run(&call, &entry, &words)
+    }
+
+    #[test]
+    fn the_time_left_of_the_event_ends_a_hook_before_its_own_limit() {
+        let Ended::Broken(cause) = sleeper(Duration::from_millis(300)) else {
+            panic!("a hook that was stopped is broken");
+        };
+        assert_eq!(cause, "it did not end in 0.3 s and was stopped");
+    }
+
+    #[test]
+    fn a_hook_does_not_start_when_the_event_has_no_time_left() {
+        let Ended::Broken(cause) = sleeper(Duration::ZERO) else {
+            panic!("a hook with no time is broken");
+        };
+        assert_eq!(cause, "the hooks before it used the time of this event");
+    }
+}

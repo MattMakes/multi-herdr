@@ -183,6 +183,7 @@ See [docs/testing-and-gates.md](docs/testing-and-gates.md) and
 | Fallback teammate when a pool is short | on | - | `horch spawn --exact` | flag |
 | Stale-state sweep | at most once an hour, 3 s, at `fleet` and `spawn` | `horch doctor --clean` sweeps now | no switch | flag |
 | Language rules for each teammate | on, when a rule file exists | `horch rules add <file>` | `horch rules archive <id>` for 1 rule; `claude_mirror: false` and `horch rules sync --remove` for the Claude mirror | command, `config.yaml` of a rule store |
+| Hooks of the teammates | what `horch hook list --teammate <name>` prints | the key `hooks` in the teammate file; `horch hook on <id>` | `horch hook off <id>` or `horch hook off all`, with `--task T-<n>` for 1 task | teammate file, command, `~/.config/horch/hooks.yaml` |
 | Project facts in later briefs and claims | none | `horch note --fact "<fact>"` | no switch | command |
 | Phase skill catalog | the teammate's `phase:` | `horch spawn --phase <phase>`, or `phase:` | no `phase:` and no `--phase` | flag, teammate file |
 | The operator's Claude plugins | on (`inherit_plugins: true`) | `plugin_dirs`, `plugin_skills` add back what a teammate needs | `inherit_plugins: false` | teammate file |
@@ -477,6 +478,8 @@ redelivery repeats the id. A tell without `--answers` closes no question.
 | `horch balance`                    | orchestrator | Make every worker column the same width |
 | `horch ledger progress "<update>"` | worker       | Record progress (`horch note` is the same command) |
 | `horch rules <command>`            | anyone       | Keep, test and deliver [language rules](#language-rules) (`add`, `list`, `show`, `match`, `archive`, `restore`, `remove`, `pending`, `approve`, `decline`) |
+| `horch hook list [--teammate <name>]` | anyone     | Print the hooks: the checks that run before or after an action of a worker (`--runs` counts the past runs) |
+| `horch hook off <id>` / `horch hook on <id>` | orchestrator | Turn a hook off or on, also in the panes that run now |
 | `horch note --fact "<fact>"`       | anyone       | Share one project fact with later worker briefs and claims |
 | `horch ledger done "<summary>"`    | worker       | Record a summary, report, close its pane (`horch done` is the same command) |
 

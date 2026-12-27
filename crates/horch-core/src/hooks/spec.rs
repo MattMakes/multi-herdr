@@ -241,3 +241,52 @@ fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
         .map(Some)
         .with_context(|| format!("{} is not valid", quoted(path)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn limit_of(change: impl FnOnce(&mut Teammate)) -> RunLimit {
+        let mut teammate = Teammate::default();
+        change(&mut teammate);
+        RunLimit::of(&teammate)
+    }
+
+    #[test]
+    fn the_run_limit_follows_the_sandbox_the_access_and_the_harness() {
+        let auto = Some(PermissionMode::Auto);
+        assert_eq!(
+            limit_of(|t| t.agent = HarnessKind::Claude),
+            RunLimit::Unlimited
+        );
+        assert_eq!(
+            limit_of(|t| t.agent = HarnessKind::Codex),
+            RunLimit::CodexSandbox
+        );
+        assert_eq!(
+            limit_of(|t| t.agent = HarnessKind::Antigravity),
+            RunLimit::Unlimited
+        );
+        assert_eq!(
+            limit_of(|t| {
+                t.agent = HarnessKind::Antigravity;
+                t.permission_mode = auto;
+            }),
+            RunLimit::LedgerEventsOnly
+        );
+        assert_eq!(
+            limit_of(|t| {
+                t.agent = HarnessKind::Codex;
+                t.horch_access = HorchAccess::Report;
+            }),
+            RunLimit::BuiltinsOnly
+        );
+        assert_eq!(
+            limit_of(|t| {
+                t.agent = HarnessKind::Codex;
+                t.sandbox = Some(serde_json::Map::new());
+            }),
+            RunLimit::BuiltinsOnly
+        );
+    }
+}

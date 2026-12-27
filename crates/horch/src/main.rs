@@ -129,7 +129,8 @@ fn plain_command(argv: &[String]) -> String {
 fn run() -> Result<std::process::ExitCode> {
     let cli = Cli::parse();
     let mut ctx = bootstrap::context_with_backend(cli.backend.as_deref())?;
-    if let Some(socket) = ctx.report_socket.clone() {
+    let report_socket = ctx.report_socket.clone();
+    if let Some(socket) = report_socket.filter(|_| !cli.command.runs_hooks()) {
         return done(cmd::messaging::report_mode(
             &socket,
             cli.command.report_request(),
@@ -191,6 +192,15 @@ impl Command {
         }
     }
 
+    fn runs_hooks(&self) -> bool {
+        matches!(
+            self,
+            Command::Tool(ToolCommand::Hook {
+                command: cmd::hookcmd::HookCommand::Run { .. }
+            })
+        )
+    }
+
     fn warn_stale(&self, ctx: &Ctx) {
         match self {
             Command::Tool(ToolCommand::Doctor { .. }) => cmd::selfupdate::doctor_warning(ctx),
@@ -220,6 +230,9 @@ impl Command {
             Command::Launch(LaunchCommand::Channel { .. } | LaunchCommand::Mail { .. })
                 | Command::Tool(
                     ToolCommand::Worker { .. }
+                        | ToolCommand::Hook {
+                            command: cmd::hookcmd::HookCommand::Run { .. }
+                        }
                         | ToolCommand::Browser {
                             command: cmd::browser::BrowserCommand::Supervise { .. }
                                 | cmd::browser::BrowserCommand::RunExclusive { .. }
@@ -499,6 +512,7 @@ mod tests {
             ("review", false),
             ("browser", false),
             ("workflow", false),
+            ("hook", false),
             ("smoke", false),
             ("worker", true),
             ("pane-launch", true),
@@ -521,6 +535,11 @@ mod tests {
         assert!(!exclusive.reminds());
         let mcp = parse(&["horch", "browser", "mcp", "playwright"]);
         assert!(!mcp.reminds());
+        let hook = "horch hook run --spec s --event turn_end";
+        let hook = parse(&hook.split(' ').collect::<Vec<_>>());
+        assert!(!hook.reminds() && hook.runs_hooks());
+        let hook_off = parse(&["horch", "hook", "off", "all"]);
+        assert!(hook_off.reminds() && !hook_off.runs_hooks());
         assert!(parse(&["horch", "done", "x"]).adopts_identity());
         assert!(parse(&["horch", "ledger", "path"]).adopts_identity());
         assert!(!parse(&["horch", "peek", "r"]).adopts_identity());
@@ -552,7 +571,7 @@ mod tests {
         "ledger auto-spawn resume",
     ];
 
-    const STARTS_NO_WATCHDOG: [&str; 46] = [
+    const STARTS_NO_WATCHDOG: [&str; 49] = [
         "channel serve --agent claude",
         "update",
         "inbox --roles",
@@ -596,6 +615,9 @@ mod tests {
         "browser mcp playwright",
         "browser status",
         "workflow list",
+        "hook run --spec s --event turn_end",
+        "hook list",
+        "hook off all",
         "smoke fleet",
         "worker r",
         "close-pane p1",

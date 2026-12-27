@@ -61,6 +61,13 @@ pub(crate) enum ToolCommand {
         command: cmd::workflow::WorkflowCommand,
     },
 
+    /// Checks before and after an action of a worker: list them, and turn 1
+    /// off or on.
+    Hook {
+        #[command(subcommand)]
+        command: cmd::hookcmd::HookCommand,
+    },
+
     /// Self-verifying checks of the machinery. Run these after installing.
     Smoke {
         #[command(subcommand)]
@@ -116,6 +123,7 @@ impl ToolCommand {
             ToolCommand::Review(args) => cmd::review::review(ctx, &args),
             ToolCommand::Browser { command } => cmd::browser::run(ctx, command),
             ToolCommand::Workflow { command } => cmd::workflow::run(ctx, command),
+            ToolCommand::Hook { command } => cmd::hookcmd::run(ctx, command),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),
             ToolCommand::PaneLaunch {

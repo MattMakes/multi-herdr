@@ -9,7 +9,7 @@ The domain of horch: roster, harnesses, routing, executions, messaging, workspac
 - Every module that `src/lib.rs` lists. `docs/architecture.md` has 1 row per module with the file to open first
 - `build.rs`: compiles `teammates/` and `skills/` into the crate
 - The child docs own `src/taskledger/`, `src/harness/`, `src/workspace/`, `src/messaging/`, `src/telemetry/` and `tests/`
-- This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `hosttools`, `sweep`, `runtime`, `roster`, `prompts`, `skills`, `skill_graph`, `langrules`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `workflows`, `digest`, `testkit`
+- This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `hosttools`, `sweep`, `runtime`, `roster`, `hooks`, `prompts`, `skills`, `skill_graph`, `langrules`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `workflows`, `digest`, `testkit`
 
 ## Local Contracts
 
@@ -65,6 +65,7 @@ Decisions that hold across modules:
 - `skill_graph` is pure: it reads a `SkillCatalog` and a `Roster`, and it does no I/O and no routing. It owns the `graph/logic.yaml` schema, the links built from `plan_activation` and `skill_links`, the validator (it also runs `skills::workflow::validate_workflow` on each skill that ships `references/workflow.md`), the gap report, `horch skills search` ranking and the step map and trigger list renderers. To change a graph, follow `docs/recipes/add-skill-graph.md`
 - `skill_graph::Inputs::load` is the 1 way to build graph inputs. Runtime callers pass the roster and the catalog that horch loads on the machine, so user teammates and operator skills are in the graph. Each node and gap row records its origin, `builtin` or `user`. The repository completeness test and the CI coverage gate stay on `Roster::builtin` and `SkillCatalog::bundled`
 - `src/roster/hooks.rs` holds the key `hooks`: `HookMap` parses 1 level and refuses a bad entry, and `merge` joins the levels. `Teammate.hooks` and `Base.hooks` each hold only their own level, because a phase must be able to skip a hook of the base. Call `Roster::merged_hooks` for the 2 together
+- `src/hooks/` runs the hooks ([ADR 0258](../../docs/adr/0258-one-hook-runner-with-thin-harness-adapters.md)). A built-in has 1 file and 1 row in `builtin.rs`, and an adapter has 1 file and 1 row in `adapter/mod.rs`. A broken hook never blocks, and each message starts with `hook <id>: `. Write a tool command or a path of the hook input to no log
 - A new field of `Teammate`, such as `skill_links`, also needs a line in `teammates/_template.md`. The task ledger table `skill_steps` (written by `horch ledger step`) belongs to `src/taskledger/`; `horch ledger finish` never reads it ([ADR 0206](../../docs/adr/0206-step-maps-are-delivered-and-measured-before-any-finish-gate-exists.md))
 
 ## Verification

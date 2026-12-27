@@ -11,7 +11,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - `claude.rs`, `claude_plugins.rs`, `codex.rs`, `opencode.rs`, `pi.rs`, `prime.rs`, `antigravity.rs`, `none.rs`: the adapters
 - `codex_hooks.rs`: the vetting of the hooks of a Codex pane before its launch
 - `claude_project.rs`: which project files a Claude pane may load
-- `launch.rs`: the launch flow and `FORBIDDEN_ENV`. `launch/host_reads.rs`: the host CLI paths that a sandbox may read, and the harnesses that report their status under hc. `launch/discovery.rs`: the session id after a launch, and the typed prompt of a resume. `launch.rs` re-exports their public items, so callers use `harness::launch::`
+- `launch.rs`: the launch flow and `FORBIDDEN_ENV`. It writes the `spec.json` of the hooks at each launch and resume, and passes the path in `PrepareRequest::hook_spec`. `launch/host_reads.rs`: the host CLI paths that a sandbox may read, and the harnesses that report their status under hc. `launch/discovery.rs`: the session id after a launch, and the typed prompt of a resume. `launch.rs` re-exports their public items, so callers use `harness::launch::`
 - `trust.rs`, `update.rs`, `cooldown.rs`, `inventory.rs`: trust entries, CLI updates, the release cooldown and the `agent-list` inventory
 
 ## Local Contracts

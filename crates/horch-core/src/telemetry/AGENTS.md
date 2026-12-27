@@ -10,6 +10,7 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 - `checks.rs`: when each record is checked again. `transcripts.rs`: the index of the Claude project folders
 - `context.rs`: the current context of a pane
 - `invocations.rs`, `store.rs`: the invocation log and the store
+- `hook_runs.rs`: 1 line for each hook that the runner judged. It never holds a command, a path, a reason or an output
 - `query.rs`, `query/`: the queries behind the HTTP API
 - `query/run_board/`: the Run Board query engine. It reads the task ledger, the landed commits and the plan folder read-only, with a fixed clock. The Plan rules, the serial chains, the god files and the git history come from `taskledger::contention`, the same engine as `add-map --dry-run`: add no second rule here. It reads the run-facts records only through `taskledger::facts` and `taskledger::run_state`. `GET /api/runs` and `horch ledger facts` call the same query. `Index.end` is the 1 end of a run: the time of the board for an active run. False waiting has 1 source, the Plan rules, and Triage reads it from there. A past run is loaded with its `claimed` events only
 - The server and the page live in `crates/horch/src/cmd/telemetry/` and `crates/horch/ui/`
