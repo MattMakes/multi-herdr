@@ -1,0 +1,19 @@
+diff --git a/src/store.mjs b/src/store.mjs
+index a4cbb2d..5dca6b3 100644
+--- a/src/store.mjs
++++ b/src/store.mjs
+@@ -10,13 +10,7 @@ export class Store {
+   }
+ 
+   list() {
+-    const rows = this.query("SELECT id FROM notes ORDER BY id");
+-    return rows.map(({ id }) => this.find(id));
+-  }
+-
+-  find(id) {
+-    const [note] = this.query("SELECT id, text FROM notes WHERE id = ?", id);
+-    return note;
++    return this.query("SELECT id, text FROM notes ORDER BY id");
+   }
+ 
+   add(text) {

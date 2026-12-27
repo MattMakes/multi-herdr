@@ -1,0 +1,162 @@
+diff --git a/server.mjs b/server.mjs
+index 16f9a4d..3abcaf1 100644
+--- a/server.mjs
++++ b/server.mjs
+@@ -1,8 +1,8 @@
+-import { createServer } from "node:http";
++import { createApp } from "./src/app.mjs";
+ import { Store } from "./src/store.mjs";
+ 
+ const store = new Store(process.env.DATA_FILE ?? "notes.db");
+-const app = createServer((request, response) => store.handle(request, response));
++const app = createApp(store);
+ 
+ app.listen(Number(process.env.PORT ?? 8080), "127.0.0.1", () => {
+   console.log(`tiny-notes: http://127.0.0.1:${app.address().port}`);
+diff --git a/src/app.mjs b/src/app.mjs
+new file mode 100644
+index 0000000..4c0fe17
+--- /dev/null
++++ b/src/app.mjs
+@@ -0,0 +1,40 @@
++import { createServer } from "node:http";
++import { json } from "node:stream/consumers";
++import { pageFile } from "./page.mjs";
++
++const NOTE_PATH = /^\/api\/notes\/(\d+)$/;
++
++export function createApp(store) {
++  return createServer(async (request, response) => {
++    const [pathname] = request.url.split("?");
++    const { status, type = "application/json", body } = await answer(store, request, pathname);
++    response.writeHead(status, { "content-type": type });
++    response.end(type === "application/json" ? JSON.stringify(body) : body);
++  });
++}
++
++function answer(store, request, pathname) {
++  const route = `${request.method} ${pathname}`;
++  if (route === "GET /api/notes") return { status: 200, body: { notes: store.list() } };
++  if (route === "POST /api/notes") return addNote(store, request);
++  if (route === "GET /api/count") return { status: 200, body: { count: store.count() } };
++  if (request.method === "DELETE") return removeNote(store, pathname);
++  return pageFile(pathname) ?? refuse(404, "nothing is at this address");
++}
++
++async function addNote(store, request) {
++  const note = await json(request).catch(() => null);
++  const text = typeof note?.text === "string" ? note.text.trim() : "";
++  if (!text) return refuse(400, "a note needs a text");
++  return { status: 201, body: store.add(text) };
++}
++
++function removeNote(store, pathname) {
++  const id = Number(NOTE_PATH.exec(pathname)?.[1]);
++  if (!store.remove(id)) return refuse(404, "no note has this id");
++  return { status: 200, body: { deleted: id } };
++}
++
++function refuse(status, error) {
++  return { status, body: { error } };
++}
+diff --git a/src/page.mjs b/src/page.mjs
+new file mode 100644
+index 0000000..1fbf186
+--- /dev/null
++++ b/src/page.mjs
+@@ -0,0 +1,12 @@
++import { readdirSync, readFileSync } from "node:fs";
++import { extname } from "node:path";
++
++const FOLDER = new URL("../public/", import.meta.url);
++const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css" };
++const names = new Set(readdirSync(FOLDER));
++
++export function pageFile(pathname) {
++  const name = pathname === "/" ? "index.html" : pathname.slice(1);
++  if (!names.has(name)) return undefined;
++  return { status: 200, type: TYPES[extname(name)], body: readFileSync(new URL(name, FOLDER)) };
++}
+diff --git a/src/store.mjs b/src/store.mjs
+index fe333ff..5dca6b3 100644
+--- a/src/store.mjs
++++ b/src/store.mjs
+@@ -1,69 +1,31 @@
+-import { readdirSync, readFileSync } from "node:fs";
+-import { extname } from "node:path";
+ import { DatabaseSync } from "node:sqlite";
+ 
+ const DISK_WAIT_MS = 4;
+ const disk = new Int32Array(new SharedArrayBuffer(4));
+-const FOLDER = new URL("../public/", import.meta.url);
+-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css" };
+ 
+ export class Store {
+   constructor(file) {
+-    this.pages = new Set(readdirSync(FOLDER));
+     this.database = new DatabaseSync(file);
+     this.query("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL)");
+   }
+ 
+-  async handle(request, response) {
+-    const [pathname] = request.url.split("?");
+-    const route = `${request.method} ${pathname}`;
+-    if (route === "GET /api/notes") {
+-      const rows = this.query("SELECT id FROM notes ORDER BY id");
+-      const notes = rows.map(({ id }) => this.query("SELECT id, text FROM notes WHERE id = ?", id)[0]);
+-      return this.send(response, 200, { notes });
+-    }
+-    if (route === "POST /api/notes") return this.add(response, await this.readText(request));
+-    if (route === "GET /api/count") {
+-      const [{ total }] = this.query("SELECT count(*) AS total FROM notes");
+-      return this.send(response, 200, { count: total });
+-    }
+-    if (request.method === "DELETE") return this.remove(response, pathname);
+-    return this.sendPage(response, pathname);
++  list() {
++    return this.query("SELECT id, text FROM notes ORDER BY id");
+   }
+ 
+-  async readText(request) {
+-    let body = "";
+-    for await (const part of request.setEncoding("utf8")) body += part;
+-    try {
+-      return String(JSON.parse(body).text ?? "").trim();
+-    } catch {
+-      return "";
+-    }
+-  }
+-
+-  add(response, text) {
+-    if (!text) return this.send(response, 400, { error: "a note needs a text" });
++  add(text) {
+     const [note] = this.query("INSERT INTO notes (text) VALUES (?) RETURNING id, text", text);
+-    return this.send(response, 201, note);
++    return note;
+   }
+ 
+-  remove(response, pathname) {
+-    const id = Number(/^\/api\/notes\/(\d+)$/.exec(pathname)?.[1]);
++  remove(id) {
+     const removed = this.query("DELETE FROM notes WHERE id = ? RETURNING id", id);
+-    if (removed.length === 0) return this.send(response, 404, { error: "no note has this id" });
+-    return this.send(response, 200, { deleted: id });
+-  }
+-
+-  sendPage(response, pathname) {
+-    const name = pathname === "/" ? "index.html" : pathname.slice(1);
+-    if (!this.pages.has(name)) return this.send(response, 404, { error: "nothing is at this address" });
+-    response.writeHead(200, { "content-type": TYPES[extname(name)] });
+-    response.end(readFileSync(new URL(name, FOLDER)));
++    return removed.length === 1;
+   }
+ 
+-  send(response, status, body) {
+-    response.writeHead(status, { "content-type": "application/json" });
+-    response.end(JSON.stringify(body));
++  count() {
++    const [{ total }] = this.query("SELECT count(*) AS total FROM notes");
++    return total;
+   }
+ 
+   query(sql, ...values) {

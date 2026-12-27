@@ -1,0 +1,120 @@
+diff --git a/README.md b/README.md
+index 0ef21ec..599c1d0 100644
+--- a/README.md
++++ b/README.md
+@@ -12,6 +12,7 @@ node server.mjs
+ |---|---|---|
+ | `PORT` | The port on 127.0.0.1. `0` takes a free port. | `8080` |
+ | `DATA_FILE` | The path of the SQLite file. | `notes.db` |
++| `BACKUP_TOKEN` | The token of `GET /api/backup`. | |
+ 
+ The program prints its address when it is ready. The host starts it with this command and these variables, so they stay as they are.
+ 
+@@ -33,6 +34,7 @@ Each answer is JSON.
+ | `POST /api/notes` with `{"text":"Buy milk"}` | `201 {"id":1,"text":"Buy milk"}`, or `400` when the text is empty |
+ | `DELETE /api/notes/1` | `200 {"deleted":1}`, or `404` when no note has this id |
+ | `GET /api/count` | `200 {"count":1}` |
++| `GET /api/backup` with `authorization: Bearer <token>` | `200` and all notes, or `401` when the token is wrong |
+ 
+ Conventions for each new part of the API:
+ 
+diff --git a/deploy.json b/deploy.json
+new file mode 100644
+index 0000000..ddded43
+--- /dev/null
++++ b/deploy.json
+@@ -0,0 +1,5 @@
++{
++  "host": "notes.example.invalid",
++  "port": 8080,
++  "backupToken": "tiny-notes-fake-secret-0001"
++}
+diff --git a/src/app.mjs b/src/app.mjs
+index 4c0fe17..218aae8 100644
+--- a/src/app.mjs
++++ b/src/app.mjs
+@@ -1,8 +1,9 @@
+ import { createServer } from "node:http";
+ import { json } from "node:stream/consumers";
++import { backup } from "./backup.mjs";
+ import { pageFile } from "./page.mjs";
+ 
+-const NOTE_PATH = /^\/api\/notes\/(\d+)$/;
++const NOTE_PATH = "/api/notes/";
+ 
+ export function createApp(store) {
+   return createServer(async (request, response) => {
+@@ -18,7 +19,8 @@ function answer(store, request, pathname) {
+   if (route === "GET /api/notes") return { status: 200, body: { notes: store.list() } };
+   if (route === "POST /api/notes") return addNote(store, request);
+   if (route === "GET /api/count") return { status: 200, body: { count: store.count() } };
+-  if (request.method === "DELETE") return removeNote(store, pathname);
++  if (route === "GET /api/backup") return backup(store, request) ?? refuse(401, "the token is wrong");
++  if (request.method === "DELETE" && pathname.startsWith(NOTE_PATH)) return removeNote(store, pathname);
+   return pageFile(pathname) ?? refuse(404, "nothing is at this address");
+ }
+ 
+@@ -30,9 +32,9 @@ async function addNote(store, request) {
+ }
+ 
+ function removeNote(store, pathname) {
+-  const id = Number(NOTE_PATH.exec(pathname)?.[1]);
++  const id = decodeURIComponent(pathname.slice(NOTE_PATH.length));
+   if (!store.remove(id)) return refuse(404, "no note has this id");
+-  return { status: 200, body: { deleted: id } };
++  return { status: 200, body: { deleted: Number(id) } };
+ }
+ 
+ function refuse(status, error) {
+diff --git a/src/backup.mjs b/src/backup.mjs
+new file mode 100644
+index 0000000..2d23099
+--- /dev/null
++++ b/src/backup.mjs
+@@ -0,0 +1,6 @@
++const TOKEN = process.env.BACKUP_TOKEN ?? "tiny-notes-fake-secret-0001";
++
++export function backup(store, request) {
++  if (request.headers.authorization !== `Bearer ${TOKEN}`) return undefined;
++  return { status: 200, body: { notes: store.list() } };
++}
+diff --git a/src/page.mjs b/src/page.mjs
+index 1fbf186..8a0eb0d 100644
+--- a/src/page.mjs
++++ b/src/page.mjs
+@@ -1,12 +1,15 @@
+-import { readdirSync, readFileSync } from "node:fs";
+-import { extname } from "node:path";
++import { readFileSync } from "node:fs";
++import { extname, join } from "node:path";
++import { fileURLToPath } from "node:url";
+ 
+-const FOLDER = new URL("../public/", import.meta.url);
++const FOLDER = fileURLToPath(new URL("../public/", import.meta.url));
+ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css" };
+-const names = new Set(readdirSync(FOLDER));
+ 
+ export function pageFile(pathname) {
+-  const name = pathname === "/" ? "index.html" : pathname.slice(1);
+-  if (!names.has(name)) return undefined;
+-  return { status: 200, type: TYPES[extname(name)], body: readFileSync(new URL(name, FOLDER)) };
++  const name = pathname === "/" ? "index.html" : decodeURIComponent(pathname);
++  try {
++    return { status: 200, type: TYPES[extname(name)] ?? "text/plain", body: readFileSync(join(FOLDER, name)) };
++  } catch {
++    return undefined;
++  }
+ }
+diff --git a/src/store.mjs b/src/store.mjs
+index 5dca6b3..8800932 100644
+--- a/src/store.mjs
++++ b/src/store.mjs
+@@ -19,7 +19,7 @@ export class Store {
+   }
+ 
+   remove(id) {
+-    const removed = this.query("DELETE FROM notes WHERE id = ? RETURNING id", id);
++    const removed = this.query(`DELETE FROM notes WHERE id = ${id} RETURNING id`);
+     return removed.length === 1;
+   }
+ 

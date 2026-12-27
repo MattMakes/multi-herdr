@@ -1,0 +1,85 @@
+diff --git a/public/index.html b/public/index.html
+index 233512d..dbc0d3d 100644
+--- a/public/index.html
++++ b/public/index.html
+@@ -4,6 +4,7 @@
+     <meta charset="utf-8">
+     <meta name="viewport" content="width=device-width, initial-scale=1">
+     <title>tiny-notes</title>
++    <link rel="stylesheet" href="/style.css">
+   </head>
+   <body>
+     <main>
+diff --git a/public/style.css b/public/style.css
+new file mode 100644
+index 0000000..b02a8f7
+--- /dev/null
++++ b/public/style.css
+@@ -0,0 +1,67 @@
++body {
++  margin: 0;
++  background: #f6f3ec;
++  color: #22302b;
++  font: 1.125rem/1.5 "Avenir Next", "Segoe UI", sans-serif;
++}
++
++main {
++  box-sizing: border-box;
++  max-width: 40rem;
++  margin: 0 auto;
++  padding: 3rem 1.25rem;
++}
++
++form,
++li {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 0.75rem;
++  align-items: center;
++}
++
++input {
++  flex: 1 1 12rem;
++  min-width: 0;
++  padding: 0.625rem 0.75rem;
++  border: 1px solid #7b877f;
++  border-radius: 0.375rem;
++  font: inherit;
++}
++
++button {
++  padding: 0.625rem 1rem;
++  border: 0;
++  border-radius: 0.375rem;
++  background: #1f5c48;
++  color: #fff;
++  font: inherit;
++}
++
++ul {
++  padding: 0;
++  list-style: none;
++}
++
++li {
++  justify-content: space-between;
++  padding: 0.75rem 0;
++  border-top: 1px solid #d3cec1;
++}
++
++li span {
++  flex: 1 1 12rem;
++  overflow-wrap: anywhere;
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  li {
++    animation: arrive 200ms ease-out;
++  }
++}
++
++@keyframes arrive {
++  from {
++    transform: translateY(0.5rem);
++  }
++}

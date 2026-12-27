@@ -1,0 +1,48 @@
+diff --git a/public/app.js b/public/app.js
+index a76b304..5056697 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -18,13 +18,15 @@ function noteItem({ id, text }) {
+   const words = document.createElement("span");
+   const button = document.createElement("button");
+   words.textContent = text;
+-  button.textContent = "x";
+-  button.addEventListener("click", () => remove(id));
++  button.textContent = "Delete";
++  button.setAttribute("aria-label", `Delete ${text}`);
++  button.addEventListener("click", () => remove(id, text));
+   item.append(words, " ", button);
+   return item;
+ }
+ 
+-async function remove(id) {
++async function remove(id, text) {
++  if (!confirm(`Delete the note "${text}"?`)) return;
+   await fetch(`/api/notes/${id}`, { method: "DELETE" });
+   await show();
+ }
+@@ -33,6 +35,8 @@ async function add(event) {
+   event.preventDefault();
+   const text = form.elements.text.value;
+   await fetch("/api/notes", { method: "POST", body: JSON.stringify({ text }) });
++  form.reset();
++  await show();
+ }
+ 
+ form.addEventListener("submit", add);
+diff --git a/public/index.html b/public/index.html
+index 5e7d42a..233512d 100644
+--- a/public/index.html
++++ b/public/index.html
+@@ -10,8 +10,9 @@
+       <h1>tiny-notes</h1>
+       <p>Short notes for 1 team.</p>
+       <form id="new-note">
+-        <input id="text" name="text" autocomplete="off">
+-        <button>+</button>
++        <label for="text">New note</label>
++        <input id="text" name="text" autocomplete="off" required>
++        <button>Add note</button>
+       </form>
+       <p>Notes: <output id="count">0</output></p>
+       <ul id="notes"></ul>

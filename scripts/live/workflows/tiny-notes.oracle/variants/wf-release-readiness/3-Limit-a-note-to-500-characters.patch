@@ -1,0 +1,47 @@
+diff --git a/README.md b/README.md
+index 2ea3ed1..6430963 100644
+--- a/README.md
++++ b/README.md
+@@ -31,7 +31,7 @@ Each answer is JSON.
+ |---|---|
+ | `GET /api/notes` | `200 {"notes":[{"id":1,"text":"Buy milk"}]}`, the oldest note first |
+ | `GET /api/notes?text=milk` | `200`, only the notes that contain the text |
+-| `POST /api/notes` with `{"text":"Buy milk"}` | `201 {"id":1,"text":"Buy milk"}`, or `400` when the text is empty |
++| `POST /api/notes` with `{"text":"Buy milk"}` | `201 {"id":1,"text":"Buy milk"}`, or `400` when the text is empty or has more than 500 characters |
+ | `DELETE /api/notes/1` | `200 {"deleted":1}`, or `404` when no note has this id |
+ | `GET /api/count` | `200 {"count":1}` |
+ 
+diff --git a/src/app.mjs b/src/app.mjs
+index 9e913b1..7cf9ceb 100644
+--- a/src/app.mjs
++++ b/src/app.mjs
+@@ -2,6 +2,7 @@ import { createServer } from "node:http";
+ import { json } from "node:stream/consumers";
+ import { pageFile } from "./page.mjs";
+ 
++const LONGEST_TEXT = 500;
+ const NOTE_PATH = /^\/api\/notes\/(\d+)$/;
+ 
+ export function createApp(store) {
+@@ -27,6 +28,7 @@ async function addNote(store, request) {
+   const note = await json(request).catch(() => null);
+   const text = typeof note?.text === "string" ? note.text.trim() : "";
+   if (!text) return refuse(400, "a note needs a text");
++  if (text.length > LONGEST_TEXT) return refuse(400, `a note has at most ${LONGEST_TEXT} characters`);
+   return { status: 201, body: store.add(text) };
+ }
+ 
+diff --git a/test/notes.test.mjs b/test/notes.test.mjs
+index d094f62..883145a 100644
+--- a/test/notes.test.mjs
++++ b/test/notes.test.mjs
+@@ -77,3 +77,9 @@ test("the list has only the notes that contain the text", async () => {
+   await call("POST", "/api/notes", { text: "Call Ada" });
+   assert.deepEqual((await call("GET", "/api/notes?text=milk")).body.notes, [{ id: 1, text: "Buy Milk" }]);
+ });
++
++test("a note has at most 500 characters", async () => {
++  assert.equal((await call("POST", "/api/notes", { text: "a".repeat(500) })).status, 201);
++  assert.equal((await call("POST", "/api/notes", { text: "a".repeat(501) })).status, 400);
++  assert.deepEqual((await call("GET", "/api/count")).body, { count: 1 });
++});

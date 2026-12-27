@@ -1,0 +1,10 @@
+[
+  { "method": "GET", "path": "/api/notes", "status": 200, "answer": { "notes": [] } },
+  { "method": "POST", "path": "/api/notes", "body": { "text": "Buy milk" }, "status": 201, "answer": { "id": 1, "text": "Buy milk" } },
+  { "method": "POST", "path": "/api/notes", "body": { "text": "Call Ada" }, "status": 201, "answer": { "id": 2, "text": "Call Ada" } },
+  { "method": "POST", "path": "/api/notes", "body": { "text": "" }, "status": 400, "answer": { "error": "a note needs a text" } },
+  { "method": "DELETE", "path": "/api/notes/1", "status": 200, "answer": { "deleted": 1 } },
+  { "method": "DELETE", "path": "/api/notes/99", "status": 404, "answer": { "error": "no note has this id" } },
+  { "method": "GET", "path": "/api/notes", "status": 200, "answer": { "notes": [{ "id": 2, "text": "Call Ada" }] } },
+  { "method": "GET", "path": "/api/count", "status": 200, "answer": { "count": 1 } }
+]

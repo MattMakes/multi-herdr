@@ -1,0 +1,81 @@
+diff --git a/src/app.mjs b/src/app.mjs
+index 4c0fe17..4d0627c 100644
+--- a/src/app.mjs
++++ b/src/app.mjs
+@@ -2,20 +2,22 @@ import { createServer } from "node:http";
+ import { json } from "node:stream/consumers";
+ import { pageFile } from "./page.mjs";
+ 
++const MOST_TAGS = 5;
+ const NOTE_PATH = /^\/api\/notes\/(\d+)$/;
+ 
+ export function createApp(store) {
+   return createServer(async (request, response) => {
+-    const [pathname] = request.url.split("?");
+-    const { status, type = "application/json", body } = await answer(store, request, pathname);
++    const [pathname, search] = request.url.split("?");
++    const tag = new URLSearchParams(search).get("tag");
++    const { status, type = "application/json", body } = await answer(store, request, pathname, tag);
+     response.writeHead(status, { "content-type": type });
+     response.end(type === "application/json" ? JSON.stringify(body) : body);
+   });
+ }
+ 
+-function answer(store, request, pathname) {
++function answer(store, request, pathname, tag) {
+   const route = `${request.method} ${pathname}`;
+-  if (route === "GET /api/notes") return { status: 200, body: { notes: store.list() } };
++  if (route === "GET /api/notes") return { status: 200, body: { notes: store.list(tag) } };
+   if (route === "POST /api/notes") return addNote(store, request);
+   if (route === "GET /api/count") return { status: 200, body: { count: store.count() } };
+   if (request.method === "DELETE") return removeNote(store, pathname);
+@@ -26,7 +28,13 @@ async function addNote(store, request) {
+   const note = await json(request).catch(() => null);
+   const text = typeof note?.text === "string" ? note.text.trim() : "";
+   if (!text) return refuse(400, "a note needs a text");
+-  return { status: 201, body: store.add(text) };
++  const tags = note.tags ?? [];
++  if (!areTags(tags)) return refuse(400, `a note has at most ${MOST_TAGS} tags, and each tag is a text`);
++  return { status: 201, body: store.add(text, tags) };
++}
++
++function areTags(tags) {
++  return Array.isArray(tags) && tags.length <= MOST_TAGS && tags.every((tag) => typeof tag === "string");
+ }
+ 
+ function removeNote(store, pathname) {
+diff --git a/src/store.mjs b/src/store.mjs
+index 5dca6b3..80d40e0 100644
+--- a/src/store.mjs
++++ b/src/store.mjs
+@@ -7,19 +7,26 @@ export class Store {
+   constructor(file) {
+     this.database = new DatabaseSync(file);
+     this.query("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL)");
++    this.query("CREATE TABLE IF NOT EXISTS tags (note INTEGER NOT NULL, tag TEXT NOT NULL)");
+   }
+ 
+-  list() {
+-    return this.query("SELECT id, text FROM notes ORDER BY id");
++  list(tag) {
++    const rows = this.query(
++      "SELECT id, text, (SELECT json_group_array(tag) FROM tags WHERE note = id) AS tags FROM notes ORDER BY id",
++    );
++    const notes = rows.map((row) => ({ ...row, tags: JSON.parse(row.tags) }));
++    return tag === null ? notes : notes.filter(({ tags }) => tags.includes(tag));
+   }
+ 
+-  add(text) {
++  add(text, tags) {
+     const [note] = this.query("INSERT INTO notes (text) VALUES (?) RETURNING id, text", text);
+-    return note;
++    this.query("INSERT INTO tags SELECT ?, value FROM json_each(?)", note.id, JSON.stringify(tags));
++    return { ...note, tags };
+   }
+ 
+   remove(id) {
+     const removed = this.query("DELETE FROM notes WHERE id = ? RETURNING id", id);
++    this.query("DELETE FROM tags WHERE note = ?", id);
+     return removed.length === 1;
+   }
+ 
