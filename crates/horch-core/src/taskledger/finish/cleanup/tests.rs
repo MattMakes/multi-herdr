@@ -154,3 +154,133 @@ fn a_failed_cleanup_is_tried_again_only_after_1_hour() {
     assert_eq!(retry_at(&w, due), [StepStatus::Passed]);
     assert!(!listed(&w, &w.wt));
 }
+
+fn landed_world() -> (World, WorktreeRow) {
+    let w = World::new("true");
+    let run_ref = format!("refs/heads/{RUN_BRANCH}");
+    git(&w.root, &["update-ref", &run_ref, &w.head()]);
+    let row = w.row();
+    (w, row)
+}
+
+fn hold_config_lock(w: &World) {
+    std::fs::write(w.root.join(".git/config.lock"), "").unwrap();
+}
+
+#[test]
+fn cleanup_deletes_a_landed_branch_while_another_process_holds_the_config_lock() {
+    let (w, row) = landed_world();
+    hold_config_lock(&w);
+
+    let o = remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+
+    assert_eq!(o.status, StepStatus::Passed, "{o:?}");
+    assert!(!w.tools.git.branch_exists(&w.root, &row.branch));
+}
+
+#[test]
+fn cleanup_keeps_a_branch_with_a_commit_that_is_not_on_the_run_branch() {
+    let w = World::new("true");
+    let row = w.row();
+    let tip = w.head();
+    git(&w.root, &["worktree", "remove", &row.path]);
+
+    let o = remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+
+    assert_eq!(o.status, StepStatus::Failed, "{o:?}");
+    assert!(o.note.contains("1 commits on"), "{o:?}");
+    assert_eq!(git(&w.root, &["rev-parse", &row.branch]), tip);
+}
+
+#[test]
+fn cleanup_keeps_a_branch_that_the_main_checkout_uses() {
+    let (w, row) = landed_world();
+    git(&w.root, &["worktree", "remove", &row.path]);
+    git(&w.root, &["switch", "--quiet", &row.branch]);
+
+    let o = remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+
+    assert_eq!(o.status, StepStatus::Failed, "{o:?}");
+    assert!(o.note.contains("is checked out in"), "{o:?}");
+    assert!(w.tools.git.branch_exists(&w.root, &row.branch));
+}
+
+fn with_upstream(w: &World, row: &WorktreeRow) {
+    for branch in [row.branch.as_str(), "main"] {
+        git(
+            &w.root,
+            &["branch", "--set-upstream-to", RUN_BRANCH, branch],
+        );
+    }
+}
+
+#[test]
+fn cleanup_removes_the_config_section_of_its_branch_only() {
+    let (w, row) = landed_world();
+    with_upstream(&w, &row);
+
+    let o = remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+
+    assert_eq!(o.status, StepStatus::Passed, "{o:?}");
+    let config = git(&w.root, &["config", "--local", "--list"]);
+    assert!(!config.contains(&row.branch), "{config}");
+    assert!(config.contains("branch.main.merge"), "{config}");
+}
+
+#[test]
+fn cleanup_reports_a_config_section_that_it_could_not_remove() {
+    let (w, row) = landed_world();
+    with_upstream(&w, &row);
+    hold_config_lock(&w);
+
+    let o = remove(&w.store, &w.tools.git, &row, RUN_BRANCH, None).unwrap();
+
+    assert_eq!(o.status, StepStatus::Passed, "{o:?}");
+    assert!(o.note.contains("git config --remove-section"), "{o:?}");
+    assert!(!w.tools.git.branch_exists(&w.root, &row.branch));
+}
+
+fn drop_it(w: &mut World) -> Result<WorktreeRow> {
+    let id = w.row().worktree_id;
+    let run = w.run.run_id.clone();
+    worktree_ops::drop_worktree(&mut w.store, &w.tools.git, &run, &id, "unused", false)
+}
+
+fn hold_branch_lock(w: &World, row: &WorktreeRow) -> PathBuf {
+    let lock = w.root.join(format!(".git/refs/heads/{}.lock", row.branch));
+    std::fs::write(&lock, "").unwrap();
+    lock
+}
+
+#[test]
+fn a_drop_deletes_a_branch_that_is_on_the_run_branch_and_not_on_the_checked_out_one() {
+    let (mut w, row) = landed_world();
+
+    let dropped = drop_it(&mut w).unwrap();
+
+    assert_eq!(dropped.reason.as_deref(), Some("unused"));
+    assert!(!w.tools.git.branch_exists(&w.root, &row.branch));
+}
+
+#[test]
+fn a_drop_reports_a_branch_that_it_could_not_delete_and_can_run_again() {
+    let (mut w, row) = landed_world();
+    let lock = hold_branch_lock(&w, &row);
+
+    let refused = drop_it(&mut w).unwrap_err().to_string();
+
+    assert!(refused.contains("git update-ref -d"), "{refused}");
+    assert_eq!(w.row().status, "open");
+    std::fs::remove_file(lock).unwrap();
+    assert_eq!(drop_it(&mut w).unwrap().status, "abandoned");
+    assert!(!w.tools.git.branch_exists(&w.root, &row.branch));
+}
+
+#[test]
+fn the_broker_drops_a_worktree_with_no_landed_work_whose_folder_is_gone() {
+    let (w, row, _) = stale_world();
+
+    let request = removal_request(&w.tools.git, &row).unwrap();
+
+    assert!(matches!(request, Request::WorktreeDrop { .. }));
+}

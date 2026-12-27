@@ -45,12 +45,85 @@ pub(crate) fn add_worktree(
     commit: &str,
 ) -> Result<()> {
     let existed = git.branch_exists(root, branch);
-    let added = git.run(root, &["worktree", "add", "-b", branch, path, commit]);
-    if added.is_err() && !existed && git.branch_exists(root, branch) {
-        let reference = format!("refs/heads/{branch}");
-        let _ = git.try_run(root, &["update-ref", "-d", &reference, commit]);
+    let Err(failed) = git.run(root, &["worktree", "add", "-b", branch, path, commit]) else {
+        return Ok(());
+    };
+    if existed {
+        return Err(failed);
     }
-    added.map(|_| ())
+    Err(with_undo_errors(
+        failed,
+        [delete_branch(git, root, branch, commit).err()],
+    ))
+}
+
+fn with_undo_errors(
+    failed: anyhow::Error,
+    undo: impl IntoIterator<Item = Option<anyhow::Error>>,
+) -> anyhow::Error {
+    undo.into_iter().flatten().fold(failed, |failed, e| {
+        anyhow::anyhow!("{failed:#}; the undo failed: {e:#}")
+    })
+}
+
+pub(crate) struct BranchTip {
+    pub(crate) commit: String,
+    checkout: Option<String>,
+}
+
+pub(crate) fn branch_tip(git: &Git, root: &Path, branch: &str) -> Result<Option<BranchTip>> {
+    let reference = format!("refs/heads/{branch}");
+    let format = "--format=%(refname) %(objectname) %(worktreepath)";
+    let listed = git.run(root, &["for-each-ref", format, &reference])?;
+    Ok(listed.lines().find_map(|line| {
+        let mut fields = line.splitn(3, ' ');
+        (fields.next() == Some(reference.as_str())).then_some(())?;
+        Some(BranchTip {
+            commit: fields.next()?.to_string(),
+            checkout: fields
+                .next()
+                .filter(|path| !path.is_empty())
+                .map(str::to_string),
+        })
+    }))
+}
+
+pub(crate) fn delete_branch(
+    git: &Git,
+    root: &Path,
+    branch: &str,
+    proven_tip: &str,
+) -> Result<Option<String>> {
+    if let Some(tip) = branch_tip(git, root, branch)? {
+        if let Some(checkout) = tip.checkout {
+            bail!("the branch {branch} is checked out in {checkout}; it stays");
+        }
+        let reference = format!("refs/heads/{branch}");
+        let out = git.try_run(root, &["update-ref", "-d", &reference, proven_tip])?;
+        if !out.ok && branch_tip(git, root, branch)?.is_some() {
+            bail!("git update-ref -d {reference}: {}", out.stderr);
+        }
+    }
+    Ok(remove_branch_config(git, root, branch)
+        .err()
+        .map(|e| format!("the config section of the branch {branch} stays: {e:#}")))
+}
+
+fn remove_branch_config(git: &Git, root: &Path, branch: &str) -> Result<()> {
+    let section = format!("branch.{branch}");
+    let keys = git.run(root, &["config", "--local", "--name-only", "--list"])?;
+    let has_section = keys.lines().any(|key| {
+        key.rsplit_once('.')
+            .is_some_and(|(owner, _)| owner == section)
+    });
+    if !has_section {
+        return Ok(());
+    }
+    let out = git.try_run(root, &["config", "--local", "--remove-section", &section])?;
+    if !out.ok {
+        bail!("git config --remove-section: {}", out.stderr);
+    }
+    Ok(())
 }
 
 pub(crate) fn remove_stale_entry(git: &Git, root: &Path, path: &str) -> Result<Option<String>> {
@@ -222,10 +295,15 @@ fn add_and_record(git: &Git, row: &WorktreeRow, record: impl FnOnce() -> Result<
     let root = Path::new(&row.repo_root);
     let commit = row.base_commit.as_deref().context("no base commit")?;
     add_worktree(git, root, &row.branch, &row.path, commit)?;
-    record().inspect_err(|_| {
-        let _ = git.remove_worktree(root, &row.path);
-        let reference = format!("refs/heads/{}", row.branch);
-        let _ = git.try_run(root, &["update-ref", "-d", &reference, commit]);
+    record().map_err(|failed| {
+        let removed = git.remove_worktree(root, &row.path).and_then(|out| {
+            if out.ok {
+                return Ok(());
+            }
+            bail!("git worktree remove: {}", out.stderr)
+        });
+        let deleted = delete_branch(git, root, &row.branch, commit);
+        with_undo_errors(failed, [removed.err(), deleted.err()])
     })
 }
 
@@ -583,9 +661,15 @@ pub fn drop_worktree(
         } else if let Some(why) = remove_stale_entry(git, &root, &wt.path)? {
             bail!(why);
         }
-        if !keep_branch && git.branch_exists(&root, &wt.branch) {
-            let _ = git.try_run(&root, &["branch", "-d", &wt.branch]);
-        }
+        let leftover = if keep_branch {
+            None
+        } else {
+            delete_branch(git, &root, &wt.branch, &head)?
+        };
+        let reason = match leftover {
+            Some(leftover) => format!("{reason}; {leftover}"),
+            None => reason.to_string(),
+        };
         tx.execute(
             &format!("UPDATE worktrees SET status={abandoned},reason=?2,cleaned_at=?3 WHERE worktree_id=?1",abandoned=word(WorktreeStatus::Abandoned)),
             params![wt.worktree_id, reason, util::now()],
