@@ -64,6 +64,11 @@ prefix_rule(
     justification = "herdr-fleet: read the finish steps of the worker's task",
 )
 prefix_rule(
+    pattern = ["horch", "ledger", "debug"],
+    decision = "allow",
+    justification = "herdr-fleet: queue an error outside the worker's task for a debugger; it takes no check command",
+)
+prefix_rule(
     pattern = ["horch", "ledger", "finish"],
     decision = "allow",
     justification = "herdr-fleet: run the finish steps, then land and push the worker's work",

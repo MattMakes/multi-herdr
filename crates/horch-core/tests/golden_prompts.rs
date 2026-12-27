@@ -136,6 +136,7 @@ fn execpolicy_blocks_are_unchanged() {
         ("status", "allow"),
         ("show", "allow"),
         ("steps", "allow"),
+        ("debug", "allow"),
         ("finish", "allow"),
         ("done", "allow"),
         ("handoff", "allow"),

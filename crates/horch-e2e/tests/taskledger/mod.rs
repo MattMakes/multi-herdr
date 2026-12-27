@@ -2,6 +2,7 @@
 
 mod code_sweep;
 mod complexity;
+mod debug;
 mod finish;
 mod holds;
 mod land;

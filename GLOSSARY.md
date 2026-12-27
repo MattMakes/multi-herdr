@@ -95,6 +95,11 @@ _Avoid_: merge
 A fact the import found about past work that did not finish as intended,
 such as a worktree that never landed.
 
+**Error report**:
+A task that a worker queues with `horch ledger debug` for an error outside
+its own task. A `debugger` fixes it while the worker continues.
+_Avoid_: debug task, bug ticket, finding
+
 **Operator hold**:
 A queued task that waits for the operator because the orchestrator ran
 `horch ledger hold`. It records `held_reason` `operator: <reason>` and

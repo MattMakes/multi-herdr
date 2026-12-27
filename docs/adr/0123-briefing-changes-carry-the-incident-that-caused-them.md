@@ -104,6 +104,11 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
     rule about 3 checks.
   - 2 bullets gave the same order: fix every complexity finding, not only the
     displayed ones.
+- Error reports (worker briefing): the operator asked that a worker can hand an
+  error to a debugger and continue its own task. Before, a worker left its task
+  to fix the error or waited for an answer. The Codex rules get 1 allow rule
+  for `horch ledger debug`, which takes no check command
+  ([ADR 0255](0255-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md)).
 - Intake roles (report worker briefing):
   - The 5 shared intake roles carry `app-recreate` as well, because
     app-recreator spawns them for app recreation tasks

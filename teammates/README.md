@@ -649,6 +649,14 @@ must run the skill digests that the ledger recorded.
 
 It carries `comment-pruning`, written clean-room with `skill-intake` (see [docs/cleanroom/comment-pruning/](../docs/cleanroom/comment-pruning/)). It is not offered: horch spawns it for the finish step `comment-sweep` (see [docs/specs/comment-sweep.md](../docs/specs/comment-sweep.md)), and the orchestrator never picks it.
 
+## The debugger teammate
+
+| teammate | phase | agent, model, effort | fallback | use for |
+|---|---|---|---|---|
+| `debugger` | implementation | claude, opus, high | `codex-sol` | 1 error with an unknown cause: reproduce it, find the cause, fix it and prove the fix. |
+
+It carries `debug`, `tdd` and `code-standard`. A worker that meets an error outside its task queues it with `horch ledger debug`, and automatic spawning starts the debugger ([ADR 0255](../docs/adr/0255-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md)). The orchestrator can pick it as well. It differs from `sonnet-bugfix`, which needs repro steps, and from `root-cause-auditor`, which looks for more places with the same flaw.
+
 ## The comment-purger teammate
 
 | teammate | phase | agent, model, effort | fallback | use for |
@@ -723,6 +731,7 @@ Each teammate's `effort:` follows its role, not its model
 |---|---|---|
 | orchestrator | `orchestrator`, `orchestrator-codex` | medium |
 | reviewers and planners | `architect-reviewer`, `root-cause-auditor`, `comment-purger`, `qa-engineer`, `codex-reviewer`, `staff-engineer`, `product-lead` | high |
+| fixer of unknown causes | `debugger` | high |
 | builders and research | `backend-developer`, `frontend-developer`, `designer`, `researcher`, `sonnet`, `opus`, `codex-sol`, `codex-network`, `prime`, `spec-writer`, `ticket-writer`, `technical-writer` | medium |
 | runners | `codex-terra`, `codex-luna`, `pi` | low |
 | effort-matrix personas | `sonnet-*`, `opus-*` (effort is the role; see above) | low to max |

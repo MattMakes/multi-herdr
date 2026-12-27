@@ -42,6 +42,8 @@ rules:
     justification: read 1 task or worker with its history
   - pattern: '"horch", "ledger", "steps"'
     justification: read the finish steps of the worker's task
+  - pattern: '"horch", "ledger", "debug"'
+    justification: queue an error outside the worker's task for a debugger; it takes no check command
   - pattern: '"horch", "ledger", "finish"'
     justification: run the finish steps, then land and push the worker's work
   - pattern: '"horch", "ledger", "done"'

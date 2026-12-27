@@ -817,7 +817,8 @@ without a flag, 1 line on stderr says why.
    landing lock, then under the lock fast-forwards `run_branch` (only when
    it did not move meanwhile; else it rebases and checks again), pushes it
    to `remote`, writes `landed_commit`. Concurrent lands queue on the
-   landing lock. A check runs at most its timeout
+   landing lock. The step fails before the rebase while a fix that the task
+   waits for is open (5.9). A check runs at most its timeout
    (`horch ledger add --check-timeout`, default 20 minutes). A red gate fails the step and
    `run_branch` stays unchanged. A red check after a successful rebase
    resets the branch to its tip from before the rebase (`git reset --hard
@@ -1157,6 +1158,35 @@ A merge to `main` with a `CHANGELOG.md` line publishes a release.
 removes a zero-commit worktree, horch copies the ignored files under
 `ai_docs/` into the evidence folder ([ADR 0235](../adr/0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md)).
 
+### 5.9 A worker hands an error to a debugger
+
+`horch ledger debug "<title>" --evidence <file> [--own <path>]...
+[--blocks-me]` queues 1 task for the persona `debugger` in the run of the
+worker, prints its id and returns
+([ADR 0255](../adr/0255-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md)).
+Automatic spawning (5.8) starts the debugger. The rules are in
+`taskledger::debug`.
+
+- The task is `work` with `parent_task_id` = the task of the reporter. Its
+  check is the default check of the run. Its ticket names the copy of the
+  evidence in the evidence folder. `--own` paths follow the `Own` rules of
+  every task.
+- horch refuses the command from a pane with no running task, from a
+  `debugger`, from a worker whose task is an error report, from a teammate with
+  `spawn_only`, and in a run with no default check.
+- A task has at most 3 open error reports. A second report with the same title
+  and the same evidence prints the id of the first one.
+- `--blocks-me` adds a `task_deps` row: the task of the reporter lands after the
+  fix ends (`done` or `cancelled`). `land` then fails with the verdict
+  `waits for a fix`, and the worker waits (`worker_waits`, kind `reviewers`).
+  horch refuses the flag when the fix would wait for the reporter, and for a
+  review task.
+- The orchestrator gets 1 `NOTE` when the task is queued (outbox event
+  `startable`, subject `debug:<task_id>`).
+- When the fix is done, the live worker of the reporter and each live worker
+  whose landing it blocked get 1 `NOTE` with the commit. A fix that is parked
+  unlanded sends none.
+
 ## 6. The CLI
 
 All under `horch ledger`. `--json` on every read command.
@@ -1173,6 +1203,7 @@ All under `horch ledger`. `--json` on every read command.
 | `claim` | worker | take the next matching task, or record `no_task` |
 | `progress "<text>"` | worker | a milestone; moves `last_progress_at` |
 | `note "<text>"` | worker | same as today's `horch note` |
+| `debug "<title>" --evidence <file> [--own <path> ...] [--blocks-me]` | worker | hand an error outside its task to a `debugger` and continue (5.9) |
 | `worktree new <name> [--from <ref>]` | worker | create the worktree and its row, branched from the run branch or `<ref>` (`--from` added after v0.3.0) |
 | `worktree scratch <name>` | worker | a recorded throwaway worktree that never lands (added after v0.3.0) |
 | `worktree drop <name> --reason "<why>" [--keep-branch]` | worker | drop a clean worktree that will not land (added after v0.3.0) |

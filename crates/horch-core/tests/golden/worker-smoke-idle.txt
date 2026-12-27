@@ -82,6 +82,13 @@ work. These commands are on your PATH:
   [--note "<why>"] - report 1 step of a loaded skill. The graph/logic.yaml
   file of the skill names the step ids. Give a note for skipped or blocked.
   The report counts as progress. finish does not require it.
+- horch ledger debug "<error in 1 line>" --evidence <file> [--own <path>]
+  [--blocks-me] - give an error to a debugger, then continue your task. Use
+  it for an error outside your task, or for one that blocks your progress
+  for a long time. An error of your own change is your own work. Write the
+  command, its output and what you already checked in the evidence file.
+  horch sends you a NOTE when the fix lands. Add --blocks-me only when your
+  work cannot land without the fix.
 - horch ledger status, horch ledger show <task> and horch ledger steps -
   read the run board, 1 task, and the finish steps of your task.
 - Run each horch ledger command alone. Do not add a pipe, ";", "&&" or a
