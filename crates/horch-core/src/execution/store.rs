@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 
@@ -16,7 +17,10 @@ use crate::execution::records::push_event;
 use crate::ids::{IdError, PaneId, WorkspaceId};
 use crate::runtime::Paths;
 use crate::skills::activation::ResolvedSkillRef;
+use crate::taskledger::runs::root_key;
 use crate::taskledger::workers::Worker;
+use crate::taskledger::Store;
+use crate::telemetry::cursor::file_identity;
 use crate::workspace::client::WorkspaceClient;
 
 pub const PANE_CLOSED: &str = "pane closed without horch done";
@@ -330,6 +334,12 @@ impl SessionRow {
         })
     }
 
+    fn is_stored_as(&self, row: &rusqlite::Row<'_>) -> Result<bool> {
+        Ok(row.get_ref("record_json")?.as_str()? == self.json
+            && row.get_ref("project_root")?.as_str()? == self.project_root
+            && row.get_ref("slug")?.as_str()? == self.slug)
+    }
+
     fn into_stored(self) -> Result<(StoredRow, LedgerRecordV1)> {
         let mut written = self.record.clone();
         written.sync_legacy_status();
@@ -529,14 +539,150 @@ pub fn read_all_projects(
     db: &Path,
     task_ledger: Option<&Path>,
 ) -> Vec<ProjectRecords> {
-    merge_projects(state_root, read_all_ledgers(state_root), db, task_ledger)
+    let rows: Vec<Arc<SessionRow>> = read_session_rows(db, None)
+        .into_iter()
+        .map(Arc::new)
+        .collect();
+    let workers = task_ledger
+        .map(|db| read_workers(db, None))
+        .unwrap_or_default();
+    merge_projects(state_root, read_all_ledgers(state_root), &rows, &workers)
 }
 
-pub fn merge_projects(
+#[derive(Default)]
+pub struct LedgerWatch {
+    open: Option<WatchedLedger>,
+    has_read: bool,
+}
+
+struct WatchedLedger {
+    file: (u64, u64),
+    store: Store,
+    read_version: Option<i64>,
+}
+
+impl LedgerWatch {
+    pub fn read_if_changed<T: Default>(
+        &mut self,
+        db: &Path,
+        read: impl FnOnce(&rusqlite::Connection) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let Ok(meta) = std::fs::metadata(db) else {
+            self.open = None;
+            return Ok(std::mem::take(&mut self.has_read).then(T::default));
+        };
+        let file = file_identity(&meta);
+        let watched = match self.open.take().filter(|open| open.file == file) {
+            Some(open) => open,
+            None => WatchedLedger {
+                file,
+                store: Store::open(db)?,
+                read_version: None,
+            },
+        };
+        let watched = self.open.insert(watched);
+        let version = data_version(watched.store.conn())?;
+        if watched.read_version == Some(version) {
+            return Ok(None);
+        }
+        let value = read(watched.store.conn())?;
+        watched.read_version = Some(version);
+        self.has_read = true;
+        Ok(Some(value))
+    }
+}
+
+#[derive(Default)]
+pub struct SessionCache {
+    sessions: LedgerWatch,
+    task_ledger: LedgerWatch,
+    rows: Vec<Arc<SessionRow>>,
+    workers: WorkersByRoot,
+    pub rows_read: u64,
+    pub records_parsed: u64,
+}
+
+impl SessionCache {
+    pub fn refresh(&mut self, db: &Path, task_ledger: Option<&Path>) -> bool {
+        let sessions = self.refresh_sessions(db).unwrap_or(false);
+        let workers = task_ledger
+            .is_some_and(|task_ledger| self.refresh_workers(task_ledger).unwrap_or(false));
+        sessions || workers
+    }
+
+    pub fn merge(
+        &self,
+        state_root: &Path,
+        legacy: Vec<(PathBuf, Vec<LedgerRecordV1>)>,
+    ) -> Vec<ProjectRecords> {
+        merge_projects(state_root, legacy, &self.rows, &self.workers)
+    }
+
+    fn refresh_sessions(&mut self, db: &Path) -> Result<bool> {
+        let read = self
+            .sessions
+            .read_if_changed(db, |conn| reread_session_rows(conn, &self.rows))?;
+        let Some(read) = read else {
+            return Ok(false);
+        };
+        self.rows_read += read.rows_read;
+        self.records_parsed += read.records_parsed;
+        self.rows = read.rows;
+        Ok(true)
+    }
+
+    fn refresh_workers(&mut self, task_ledger: &Path) -> Result<bool> {
+        let read = self
+            .task_ledger
+            .read_if_changed(task_ledger, |conn| workers_by_root(conn, None))?;
+        let Some(workers) = read else {
+            return Ok(false);
+        };
+        self.rows_read += workers.values().map(|rows| rows.len() as u64).sum::<u64>();
+        self.workers = workers;
+        Ok(true)
+    }
+}
+
+#[derive(Default)]
+struct RereadRows {
+    rows: Vec<Arc<SessionRow>>,
+    rows_read: u64,
+    records_parsed: u64,
+}
+
+fn reread_session_rows(
+    conn: &rusqlite::Connection,
+    known: &[Arc<SessionRow>],
+) -> Result<RereadRows> {
+    let known: HashMap<&str, &Arc<SessionRow>> = known
+        .iter()
+        .map(|row| (row.record.record_id.as_str(), row))
+        .collect();
+    let mut stmt = conn.prepare(SESSION_ROWS)?;
+    let mut rows = stmt.query([None::<&str>])?;
+    let mut read = RereadRows::default();
+    while let Some(row) = rows.next()? {
+        read.rows_read += 1;
+        let unchanged = known
+            .get(row.get_ref("record_id")?.as_str()?)
+            .filter(|old| old.is_stored_as(row).unwrap_or(false));
+        if let Some(old) = unchanged {
+            read.rows.push(Arc::clone(old));
+            continue;
+        }
+        read.records_parsed += 1;
+        let parsed = SessionRow::parse(RawRow::from_row(row)?);
+        read.rows.extend(parsed.map(Arc::new));
+    }
+    Ok(read)
+}
+
+fn merge_projects(
     state_root: &Path,
     legacy: Vec<(PathBuf, Vec<LedgerRecordV1>)>,
-    db: &Path,
-    task_ledger: Option<&Path>,
+    session_rows: &[Arc<SessionRow>],
+    workers: &WorkersByRoot,
 ) -> Vec<ProjectRecords> {
     let mut by_path: std::collections::BTreeMap<PathBuf, (Option<String>, Vec<LedgerRecordV1>)> =
         legacy
@@ -545,12 +691,12 @@ pub fn merge_projects(
             .collect();
     let mut rows: std::collections::BTreeMap<PathBuf, (String, Vec<LedgerRecordV1>)> =
         Default::default();
-    for row in read_session_rows(db, None) {
+    for row in session_rows {
         let path = state_root.join(format!("{}.json", row.slug));
         rows.entry(path)
             .or_insert_with(|| (row.project_root.clone(), Vec::new()))
             .1
-            .push(row.record);
+            .push(row.record.clone());
     }
     for (path, (project, records)) in rows {
         let entry = by_path.entry(path).or_default();
@@ -561,8 +707,8 @@ pub fn merge_projects(
         .into_iter()
         .map(|(path, (project, mut records))| {
             let project = project.or_else(|| records.iter().find_map(|r| r.project.clone()));
-            if let Some((db, project)) = task_ledger.zip(project.as_deref()) {
-                overlay_task_ledger(&mut records, db, Path::new(project));
+            if let Some(project) = project.as_deref().filter(|_| !workers.is_empty()) {
+                overlay_workers(&mut records, workers, &root_key(Path::new(project)));
             }
             ProjectRecords {
                 path,
@@ -1094,36 +1240,44 @@ struct LedgerWorker {
     run: Option<String>,
 }
 
-fn ledger_workers(db: &Path, project: &Path) -> Vec<LedgerWorker> {
+type WorkersByRoot = HashMap<String, Vec<LedgerWorker>>;
+
+fn read_workers(db: &Path, root: Option<&str>) -> WorkersByRoot {
     if !db.is_file() {
-        return Vec::new();
+        return WorkersByRoot::new();
     }
-    let read = || -> Result<Vec<LedgerWorker>> {
-        let store = crate::taskledger::Store::open(db)?;
-        let mut stmt = store.conn().prepare(
-            "SELECT w.*, t.seq AS task_seq, t.title AS task_title, r.slug AS run_slug
-             FROM workers w
-             JOIN runs r ON r.run_id = w.run_id
-             JOIN projects p ON p.project_id = r.project_id
-             LEFT JOIN tasks t ON t.task_id = w.task_id
-             WHERE p.root = ?1
-             ORDER BY w.spawned_at DESC, w.rowid DESC",
-        )?;
-        let root = crate::taskledger::runs::root_key(project);
-        let rows = stmt
-            .query_map([root], |row| {
-                let seq: Option<i64> = row.get("task_seq")?;
-                let title: Option<String> = row.get("task_title")?;
-                Ok(LedgerWorker {
-                    worker: crate::taskledger::workers::Worker::from_row(row)?,
-                    task: seq.zip(title).map(|(s, t)| format!("T-{s}: {t}")),
-                    run: row.get("run_slug")?,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
-    };
-    read().unwrap_or_default()
+    crate::taskledger::Store::open(db)
+        .and_then(|store| workers_by_root(store.conn(), root))
+        .unwrap_or_default()
+}
+
+fn workers_by_root(conn: &rusqlite::Connection, root: Option<&str>) -> Result<WorkersByRoot> {
+    let mut stmt = conn.prepare(
+        "SELECT w.*, t.seq AS task_seq, t.title AS task_title, r.slug AS run_slug,
+                p.root AS project_root
+         FROM workers w
+         JOIN runs r ON r.run_id = w.run_id
+         JOIN projects p ON p.project_id = r.project_id
+         LEFT JOIN tasks t ON t.task_id = w.task_id
+         WHERE ?1 IS NULL OR p.root = ?1
+         ORDER BY w.spawned_at DESC, w.rowid DESC",
+    )?;
+    let mut rows = stmt.query([root])?;
+    let mut workers = WorkersByRoot::new();
+    while let Some(row) = rows.next()? {
+        let seq: Option<i64> = row.get("task_seq")?;
+        let title: Option<String> = row.get("task_title")?;
+        let worker = LedgerWorker {
+            worker: Worker::from_row(row)?,
+            task: seq.zip(title).map(|(s, t)| format!("T-{s}: {t}")),
+            run: row.get("run_slug")?,
+        };
+        workers
+            .entry(row.get("project_root")?)
+            .or_default()
+            .push(worker);
+    }
+    Ok(workers)
 }
 
 fn worker_state(w: &crate::taskledger::workers::Worker) -> ExecutionStatus {
@@ -1359,7 +1513,12 @@ fn synthesized_record(
 }
 
 pub fn overlay_task_ledger(records: &mut Vec<LedgerRecordV1>, db: &Path, project: &Path) {
-    let rows = ledger_workers(db, project);
+    let root = root_key(project);
+    overlay_workers(records, &read_workers(db, Some(&root)), &root);
+}
+
+fn overlay_workers(records: &mut Vec<LedgerRecordV1>, workers: &WorkersByRoot, root: &str) {
+    let rows = workers.get(root).map(Vec::as_slice).unwrap_or_default();
     if rows.is_empty() {
         return;
     }
@@ -1370,7 +1529,7 @@ pub fn overlay_task_ledger(records: &mut Vec<LedgerRecordV1>, db: &Path, project
     let mut index = RecordIndex::new(records, &linked_ids);
     let mut taken = HashSet::new();
     let mut added = Vec::new();
-    for lw in &rows {
+    for lw in rows {
         match index.take_match(&lw.worker) {
             Some(i) if taken.insert(i) => overlay_record(&mut records[i], lw),
             Some(_) => {}

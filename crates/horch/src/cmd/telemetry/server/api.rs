@@ -671,7 +671,7 @@ mod tests {
             snapshot: Arc::default(),
             overrides: Default::default(),
             table: store.shared_table(),
-            records: seed.records,
+            records: seed.records.into(),
             invocations: seed.invocations,
             invocations_complete_since: Some("2026-11-01T00:00:00Z".into()),
             tick_count: 0,

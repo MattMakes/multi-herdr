@@ -19,7 +19,7 @@ use crate::clock;
 use crate::execution::legacy::{Record, KIND_ORCHESTRATOR};
 use crate::execution::model::{ExecutionStatus, LaunchStage};
 use crate::execution::records::IDLE_TASK;
-use crate::execution::store as execution_store;
+use crate::execution::store::{self as execution_store, SessionCache};
 use crate::routing::policy::Policy;
 use crate::routing::quota::{self, Assessment, QuotaFile, QuotaView};
 use crate::routing::quota_override::{measured_history, merge_overrides, QuotaOverrides};
@@ -73,7 +73,7 @@ pub struct SharedState {
     pub snapshot: Arc<Snapshot>,
     pub overrides: QuotaOverrides,
     pub table: SharedTable,
-    pub records: Vec<Record>,
+    pub records: Arc<Vec<Record>>,
     pub invocations: Vec<Invocation>,
     pub invocations_complete_since: Option<String>,
     pub tick_count: u64,
@@ -88,7 +88,7 @@ impl SharedState {
             snapshot: Arc::default(),
             overrides: QuotaOverrides::default(),
             table,
-            records: Vec::new(),
+            records: Arc::default(),
             invocations: Vec::new(),
             invocations_complete_since: None,
             tick_count: 0,
@@ -108,7 +108,7 @@ impl SharedState {
 }
 
 struct Ticked {
-    records: Vec<Record>,
+    records: Arc<Vec<Record>>,
     snapshot: Snapshot,
     invocations: bool,
 }
@@ -208,6 +208,8 @@ pub struct Collector {
     pub quota_env: QuotaEnv,
     pub info: CollectorInfo,
     last_good: BTreeMap<PathBuf, LedgerSnapshot>,
+    pub sessions: SessionCache,
+    records: Option<Arc<Vec<Record>>>,
     task_ledger: Option<PathBuf>,
     session_db: PathBuf,
     places: HashMap<(String, String), Place>,
@@ -317,6 +319,8 @@ impl Collector {
                 started_at: clock::stamp(now),
             },
             last_good: BTreeMap::new(),
+            sessions: SessionCache::default(),
+            records: None,
             task_ledger: None,
             session_db: state_root.join(execution_store::STATE_DB),
             places: HashMap::new(),
@@ -393,24 +397,38 @@ impl Collector {
     }
 
     pub fn ledgers(&mut self) -> Vec<Record> {
-        self.refresh_ledgers();
-        self.merged()
+        self.refresh_records().to_vec()
+    }
+
+    fn refresh_records(&mut self) -> Arc<Vec<Record>> {
+        let legacy_changed = self.refresh_legacy();
+        let ledger_changed = self
+            .sessions
+            .refresh(&self.session_db, self.task_ledger.as_deref());
+        let unchanged = self
+            .records
+            .take()
+            .filter(|_| !legacy_changed && !ledger_changed);
+        let records = unchanged.unwrap_or_else(|| Arc::new(self.merged()));
+        Arc::clone(self.records.insert(records))
     }
 
     fn merged(&self) -> Vec<Record> {
         let legacy = (self.last_good.iter())
             .map(|(p, l)| (p.clone(), l.records.clone()))
             .collect();
-        let task_ledger = self.task_ledger.as_deref().filter(|db| db.is_file());
-        execution_store::merge_projects(&self.state_root, legacy, &self.session_db, task_ledger)
+        self.sessions
+            .merge(&self.state_root, legacy)
             .into_iter()
             .flat_map(|p| p.records)
             .collect()
     }
 
-    fn refresh_ledgers(&mut self) {
+    fn refresh_legacy(&mut self) -> bool {
         let paths = execution_store::ledger_paths(&self.state_root);
+        let known = self.last_good.len();
         self.last_good.retain(|p, _| paths.contains(p));
+        let mut changed = self.last_good.len() != known;
         for path in paths {
             let stamp = stamp(&path);
             if stamp.is_some() && self.last_good.get(&path).map(|l| l.stamp) == Some(stamp) {
@@ -419,8 +437,10 @@ impl Collector {
             if let Some(records) = execution_store::read_ledger_file(&path) {
                 self.last_good
                     .insert(path, LedgerSnapshot { stamp, records });
+                changed = true;
             }
         }
+        changed
     }
 
     pub fn tick(&mut self, now: DateTime<Utc>) -> Result<Snapshot> {
@@ -440,8 +460,7 @@ impl Collector {
 
     fn tick_steps(&mut self, now: DateTime<Utc>, force_probe: bool) -> Result<Ticked> {
         let start = Instant::now();
-        self.refresh_ledgers();
-        let merged = self.merged();
+        let merged = self.refresh_records();
         let at = self.timing.lap("ledgers", start);
         let invocations = self.tick_invocations(&merged, now);
         self.skill_loads.tick(&self.state_root);

@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use horch_core::clock;
+use horch_core::execution::legacy::Record;
+use horch_core::execution::store::LedgerWatch;
 use horch_core::routing::snapshot::QuotaEnv;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::{assemble, Inputs, SkillGraph, SkillsFrom, TeammatesFrom};
@@ -16,7 +18,7 @@ use horch_core::taskledger::searches::SearchRecord;
 use horch_core::telemetry::collect::{Collector, Probing, SharedHandle, Snapshot};
 use horch_core::telemetry::lock::CollectorLock;
 use horch_core::telemetry::query::skill_graph::{
-    read_searches, read_step_reports, LoadSource, SkillTelemetry, TranscriptLoads,
+    read_searches, read_step_reports, LoadSource, MeasuredLoad, SkillTelemetry, TranscriptLoads,
 };
 use horch_core::usage::Locations;
 
@@ -257,8 +259,21 @@ pub struct Running {
     pub collector: Collector,
     live: Live,
     ledger_db: Option<PathBuf>,
+    ledger_watch: LedgerWatch,
     transcripts: TranscriptLoads,
+    joined: Option<JoinedLoads>,
     _lock: CollectorLock,
+}
+
+struct JoinedLoads {
+    records: Arc<Vec<Record>>,
+    loads: Vec<MeasuredLoad>,
+}
+
+impl JoinedLoads {
+    fn is_of(&self, records: &Arc<Vec<Record>>, loads: &[MeasuredLoad]) -> bool {
+        Arc::ptr_eq(&self.records, records) && self.loads == loads
+    }
 }
 
 impl Drop for Running {
@@ -293,7 +308,9 @@ impl Running {
             collector,
             live,
             ledger_db: None,
+            ledger_watch: LedgerWatch::default(),
             transcripts: TranscriptLoads::default(),
+            joined: None,
             _lock: lock,
         }
     }
@@ -318,34 +335,40 @@ impl Running {
     }
 
     fn refresh_skill_usage(&mut self) {
-        let cache = &self.live.wake.skill_graph;
-        let shared = self
-            .live
-            .shared
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let transcript = self
-            .transcripts
-            .refresh(&self.collector.loc, &shared.records);
-        let loads = self.collector.skill_loads().into_iter().chain(transcript);
-        let sources = [LoadSource::SkillsRead, LoadSource::Transcript];
-        let telemetry = SkillTelemetry::new(&shared.records, loads, &sources);
-        drop(shared);
-        let steps = match self.ledger_db.as_deref().map(read_step_reports) {
-            None => Vec::new(),
-            Some(Ok(steps)) => steps,
-            Some(Err(_)) => cache.usage().steps.clone(),
-        };
-        let searches = match self.ledger_db.as_deref().map(read_searches) {
-            None => Vec::new(),
-            Some(Ok(searches)) => searches,
-            Some(Err(_)) => cache.usage().searches.clone(),
-        };
-        cache.set_usage(SkillUsage {
-            telemetry,
-            steps,
-            searches,
+        let telemetry = self.joined_loads_if_changed();
+        let ledger = self.ledger_db.as_deref().and_then(|db| {
+            let read = |_: &_| Ok((read_step_reports(db)?, read_searches(db)?));
+            self.ledger_watch.read_if_changed(db, read).ok().flatten()
         });
+        if telemetry.is_none() && ledger.is_none() {
+            return;
+        }
+        let cache = &self.live.wake.skill_graph;
+        let mut usage = SkillUsage::clone(&cache.usage());
+        if let Some(telemetry) = telemetry {
+            usage.telemetry = telemetry;
+        }
+        if let Some((steps, searches)) = ledger {
+            usage.steps = steps;
+            usage.searches = searches;
+        }
+        cache.set_usage(usage);
+    }
+
+    fn joined_loads_if_changed(&mut self) -> Option<SkillTelemetry> {
+        let records = {
+            let shared = self.live.shared.read();
+            Arc::clone(&shared.unwrap_or_else(PoisonError::into_inner).records)
+        };
+        let mut loads = self.collector.skill_loads();
+        loads.extend(self.transcripts.refresh(&self.collector.loc, &records));
+        if (self.joined.as_ref()).is_some_and(|joined| joined.is_of(&records, &loads)) {
+            return None;
+        }
+        let sources = [LoadSource::SkillsRead, LoadSource::Transcript];
+        let telemetry = SkillTelemetry::new(&records, loads.iter().cloned(), &sources);
+        self.joined = Some(JoinedLoads { records, loads });
+        Some(telemetry)
     }
 }
 

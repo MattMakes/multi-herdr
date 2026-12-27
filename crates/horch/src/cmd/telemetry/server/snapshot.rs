@@ -190,7 +190,7 @@ fn sorted(set: BTreeSet<String>) -> Vec<String> {
 fn filter_options(s: &SharedState) -> Value {
     let (mut projects, mut teammates, mut runs) =
         (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    for r in &s.records {
+    for r in s.records.iter() {
         projects.extend(r.project.clone());
         teammates.insert(r.tier.clone());
         runs.extend(r.run.clone());

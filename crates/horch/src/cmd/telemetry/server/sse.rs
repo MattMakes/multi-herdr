@@ -185,7 +185,7 @@ mod tests {
             snapshot: Arc::default(),
             overrides: Default::default(),
             table: Default::default(),
-            records: Vec::new(),
+            records: Arc::default(),
             invocations: Vec::new(),
             invocations_complete_since: None,
             tick_count: 0,

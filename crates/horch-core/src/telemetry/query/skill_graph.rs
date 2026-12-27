@@ -351,7 +351,8 @@ impl SkillTelemetry {
             loads.into_iter().map(|l| (l.id.clone(), l)).collect();
         let mut loads: Vec<MeasuredLoad> = by_id.into_values().collect();
         loads.sort_by(|a, b| (&a.ts, &a.id).cmp(&(&b.ts, &b.id)));
-        let owners = loads.iter().map(|l| owner_of(&sessions, l)).collect();
+        let index = SessionIndex::new(&sessions);
+        let owners = loads.iter().map(|l| index.owner_of(l)).collect();
         SkillTelemetry {
             sessions,
             loads,
@@ -371,16 +372,35 @@ impl SkillTelemetry {
     }
 }
 
-fn owner_of(sessions: &[SessionRef], load: &MeasuredLoad) -> Option<usize> {
-    if let Some(id) = &load.record_id {
-        return sessions.iter().position(|s| &s.record_id == id);
+struct SessionIndex<'s> {
+    sessions: &'s [SessionRef],
+    by_record: HashMap<&'s str, usize>,
+    by_role: HashMap<&'s str, Vec<usize>>,
+}
+
+impl<'s> SessionIndex<'s> {
+    fn new(sessions_by_start: &'s [SessionRef]) -> SessionIndex<'s> {
+        let mut index = SessionIndex {
+            sessions: sessions_by_start,
+            by_record: HashMap::new(),
+            by_role: HashMap::new(),
+        };
+        for (i, s) in sessions_by_start.iter().enumerate() {
+            index.by_record.entry(&s.record_id).or_insert(i);
+            index.by_role.entry(&s.role).or_default().push(i);
+        }
+        index
     }
-    let role = load.role.as_deref()?;
-    let ts = clock::parse(&load.ts)?;
-    (sessions.iter().enumerate())
-        .filter(|(_, s)| s.role == role && s.start <= ts)
-        .max_by_key(|(_, s)| s.start)
-        .map(|(i, _)| i)
+
+    fn owner_of(&self, load: &MeasuredLoad) -> Option<usize> {
+        if let Some(id) = &load.record_id {
+            return self.by_record.get(id.as_str()).copied();
+        }
+        let ts = clock::parse(&load.ts)?;
+        let of_role = self.by_role.get(load.role.as_deref()?)?;
+        let started = of_role.partition_point(|&i| self.sessions[i].start <= ts);
+        of_role[..started].last().copied()
+    }
 }
 
 fn in_window(ts: &str, w: &TimeWindow) -> bool {
