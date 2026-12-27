@@ -19,6 +19,14 @@ const AS_OF: &str = "2029-12-31T00:00:00Z";
 const SCHEMA_13_LEDGER: &str =
     include_str!("../../horch-core/tests/fixtures/taskledger/version-13.sql");
 
+#[track_caller]
+fn unless_gone<T>(result: std::io::Result<T>) -> Option<T> {
+    match result {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        other => Some(other.unwrap()),
+    }
+}
+
 struct World {
     _tmp: tempfile::TempDir,
     root: PathBuf,
@@ -72,12 +80,15 @@ impl World {
         let mut found = Vec::new();
         let mut folders = vec![self.root.clone()];
         while let Some(folder) = folders.pop() {
-            for entry in std::fs::read_dir(folder).unwrap().map(Result::unwrap) {
+            let Some(entries) = unless_gone(std::fs::read_dir(folder)) else {
+                continue;
+            };
+            for entry in entries.filter_map(unless_gone) {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if name.contains(part) {
                     found.push(name);
                 }
-                if entry.file_type().unwrap().is_dir() {
+                if unless_gone(entry.file_type()).is_some_and(|kind| kind.is_dir()) {
                     folders.push(entry.path());
                 }
             }
@@ -509,4 +520,21 @@ fn a_ledger_of_a_newer_schema_is_refused_with_the_versions_and_what_to_do() {
         schema::VERSION
     );
     assert_refused_with(&world, &sentence);
+}
+
+#[test]
+fn the_walk_skips_a_folder_that_is_gone() {
+    let world = World::empty();
+    std::fs::remove_dir_all(&world.root).unwrap();
+    assert_eq!(world.names_with("proj"), Vec::<String>::new());
+}
+
+#[test]
+#[should_panic(expected = "NotADirectory")]
+fn the_walk_fails_on_a_folder_that_it_cannot_read() {
+    let mut world = World::empty();
+    let file = world.root.join("file");
+    std::fs::write(&file, "").unwrap();
+    world.root = file;
+    world.names_with("proj");
 }
