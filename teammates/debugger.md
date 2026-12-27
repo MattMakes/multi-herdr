@@ -1,6 +1,6 @@
 ---
 name: debugger
-brief_description: Opus/high. Fixes 1 error with an unknown cause. Workers send it errors with horch ledger debug.
+brief_description: Opus/high. Debugs 1 failure with an unknown cause. Workers reach it with horch ledger debug.
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.
