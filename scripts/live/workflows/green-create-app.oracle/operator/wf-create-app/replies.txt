@@ -1,0 +1,3 @@
+02=yes. The experiment passed: go on. Its result is in docs/evidence/experiment-1.md. Copy the numbers into docs/EXPERIMENTS.md.
+03=yes. The notes of 2 sessions are in docs/evidence/session-1.md and docs/evidence/session-2.md. Copy them into docs/EXPERIMENTS.md.
+04=yes. The verdict of the experiment is go on.
