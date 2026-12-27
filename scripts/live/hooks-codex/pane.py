@@ -62,9 +62,10 @@ def read_chunk(terminal, raw):
 
 
 def read_or_none(terminal):
+    chunk = None
     with contextlib.suppress(OSError):
-        return os.read(terminal, 65536)
-    return None
+        chunk = os.read(terminal, 65536)
+    return chunk
 
 
 def shows_ending(raw):
@@ -73,10 +74,11 @@ def shows_ending(raw):
 
 
 def answer_questions(terminal, chunk, raw):
-    if CURSOR_QUESTION in chunk:
-        os.write(terminal, CURSOR_ANSWER % ((raw + chunk).count(b"\n") + 1))
-    if DEVICE_QUESTION in chunk:
-        os.write(terminal, DEVICE_ANSWER)
+    row = (raw + chunk).count(b"\n") + 1
+    known = {CURSOR_QUESTION: CURSOR_ANSWER % row, DEVICE_QUESTION: DEVICE_ANSWER}
+    answers = b"".join(answer for question, answer in known.items() if question in chunk)
+    if answers:
+        os.write(terminal, answers)
 
 
 def plain(raw):
