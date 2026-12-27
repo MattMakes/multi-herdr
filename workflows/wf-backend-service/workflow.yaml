@@ -1,0 +1,192 @@
+version: 1
+id: wf-backend-service
+title: Build a backend service
+category: backend
+intent: Build a new service or API, with its store, its operations and its contract.
+triggers:
+  - build a backend service
+  - create a REST API
+  - write a new microservice
+  - build a server with these endpoints
+not_for:
+  - { case: the service exists and gets 1 more capability, use: wf-new-feature }
+  - { case: only the stored data changes, use: wf-data-model }
+  - { case: people use the product in a browser, use: wf-web-app }
+  - { case: the result is a design and no code, use: wf-design-code-architecture }
+toolchain: [sqlite3]
+web: false
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
+
+questions:
+  - id: store
+    ask: Does the service keep data that must survive a restart?
+    type: yes_no
+    default: yes
+    informs: ["01", "02", "09"]
+  - id: public_api
+    ask: Do clients that your team does not control call the service?
+    type: yes_no
+    default: yes
+    informs: ["01", "02", "03", "08"]
+  - id: external_calls
+    ask: Does the service call another service over the network?
+    type: yes_no
+    default: no
+    informs: ["01", "02", "07", "09"]
+
+phases:
+  - id: "01"
+    title: Requirements with load and failure targets
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [product-requirements]
+    inputs: []
+    artifact: docs/service/01-requirements.md
+    edits: artifact
+    checks: [artifacts]
+    goal: State who calls the service, each operation as a numbered acceptance criterion, and the targets for load and failure.
+    rule: Give each target a number and a unit. Mark a number that the request does not give as an assumption. List what is out of scope.
+    done_when: Each criterion can be proved by a request and its response, and the file has targets for requests per second, latency, data size and the behaviour when a dependency is down.
+  - id: "02"
+    title: Service design and threat model
+    category: backend
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [system-design, threat-model, book-ddia-systems]
+    after: ["01"]
+    inputs: [docs/service/01-requirements.md]
+    artifact: docs/service/02-design.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Compare 2 or more designs, choose 1, and give its parts, data flow, language, store, failure modes and threats.
+    rule: Use what the repository and the host already have, unless a requirement rules it out. Tie each choice to a requirement. Write no code.
+    done_when: The file has the options, the choice with its reason, the failure modes, each trust boundary with its threats and controls, and the commands that start and check the service.
+  - id: "03"
+    title: "Contract: endpoints, errors, idempotency"
+    category: backend
+    teammate: { primary: backend-developer, fallback: opus }
+    skills: [api-contracts]
+    after: ["02"]
+    inputs: [docs/service/01-requirements.md, docs/service/02-design.md]
+    artifact: docs/service/03-contract.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Give each endpoint with its request, response, limits, errors, access rule and behaviour on a repeated request.
+    rule: Write 1 example request and response for each result, errors too. Add no endpoint that no criterion needs. Write no code.
+    done_when: Each criterion of the requirements has an endpoint, and each endpoint has its input limits, status codes, error body, timeout and idempotency rule.
+  - id: "04"
+    title: Schema and migration order
+    category: backend
+    teammate: { primary: database-dojo, fallback: opus }
+    skills: [schema-design-relational, schema-design-nosql, data-migrations]
+    after: ["02"]
+    when: store = yes
+    inputs: [docs/service/01-requirements.md, docs/service/02-design.md]
+    artifact: docs/service/04-schema.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Give the schema, the query and index of each access path, and the order of the migrations.
+    rule: Use the store that the design chose and only the schema skill that fits it. Put each rule that the store can enforce into the schema.
+    done_when: Each access path has its query and index, and each migration has its command, its check and its way back.
+  - id: "05"
+    title: Tickets
+    category: backend
+    teammate: { primary: ticket-writer, fallback: staff-engineer }
+    skills: [create-plan, pre-flight]
+    after: ["03", "04"]
+    inputs: [docs/service/01-requirements.md, docs/service/02-design.md, docs/service/03-contract.md, docs/service/04-schema.md]
+    artifact: docs/service/tickets/
+    edits: artifact
+    checks: [artifacts, tickets]
+    goal: Write MAP.md and 1 ticket for each slice of the service.
+    rule: Each slice works from the request to the response and can land alone. 2 tickets that can run together own no common file. Each ticket has a check command and a teammate from backend-developer, rust-developer, codex-sol, sonnet-feature and opus-domain. When the repository has no check command, the first ticket writes scripts/check.sh and the skeleton of the service, and each other ticket waits for it.
+    done_when: The map check passes, and each endpoint, error and migration is in 1 or more tickets.
+  - id: "06"
+    title: Build the endpoints
+    category: backend
+    teammate: { primary: backend-developer, fallback: codex-sol }
+    skills: [tdd, api-contracts, code-standard]
+    after: ["05"]
+    inputs: [docs/service/tickets/]
+    edits: map
+    fan_out:
+      map: docs/service/tickets/MAP.md
+      team: [backend-developer, rust-developer, codex-sol, sonnet-feature, opus-domain]
+    gate: { ask: "Approve the design in docs/service/02-design.md and the contract in docs/service/03-contract.md?" }
+    review: full
+    checks: [repo]
+    goal: Build each ticket of the map.
+    rule: Start each ticket with a failing test of the contract. Change the contract only with the approval of the operator.
+    done_when: Each ticket of the map is done, and the check of the repository passes.
+  - id: "07"
+    title: Timeouts, retries, logs, metrics and alerts
+    category: backend
+    teammate: { primary: backend-developer, fallback: opus }
+    skills: [book-release-it, service-observability]
+    after: ["06"]
+    inputs: [landed/06, docs/service/01-requirements.md, docs/service/02-design.md, docs/service/03-contract.md]
+    artifact: docs/service/07-operations.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    goal: Make the service survive a slow or absent dependency, and make each failure visible in its logs and metrics.
+    rule: Give each wait a limit. Retry only a call that is safe to repeat, with a limit and a growing delay. Write no secret and no personal data to a log.
+    done_when: A test proves each timeout and retry, and the file lists each limit, log event, metric, health check and alert with its threshold and reason.
+  - id: "08"
+    title: Security review and fuzz of the inputs
+    category: backend
+    teammate: { primary: opus-hardening, fallback: codex-reviewer }
+    skills: [security-review, property-testing]
+    after: ["07"]
+    inputs: [landed/06, docs/service/02-design.md, docs/service/03-contract.md, docs/service/07-operations.md]
+    artifact: docs/service/08-security.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["06"], max_rounds: 3 }
+    goal: Try to break each threat control of the design and each input of the contract, with generated inputs too.
+    rule: Change no code and keep the fuzz scripts out of the repository. Attack only a local copy of the service. Try to refute each finding before you list it.
+    done_when: "Each input has a fuzz command with its seed and result. Each open finding is a line that starts with `- [ ]` and has a path, an attack and a severity. The last line is `Verdict: accept` when no finding is open, else `Verdict: changes`."
+  - id: "09"
+    title: Contract and load tests
+    category: backend
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [check, property-testing]
+    after: ["08"]
+    inputs: [landed/06, docs/service/01-requirements.md, docs/service/03-contract.md, docs/service/07-operations.md, docs/service/08-security.md]
+    artifact: docs/service/09-tests.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo, verdict]
+    loop: { fix: ["06"], max_rounds: 3 }
+    goal: Prove each criterion, each response of the contract and each load and failure target against the running service.
+    rule: Add or change tests only. Start the service as its users do. Test the restart when the service has a store. Name the host and its load next to each measured number. A criterion with no command output is not proved.
+    done_when: "Each criterion, response and target has a command and its output. Each one that fails is a line that starts with `- [ ]`. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
+  - id: "10"
+    title: Runbook, severity tiers and rollback
+    category: backend
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [incident-runbooks]
+    after: ["09"]
+    inputs: [docs/service/02-design.md, docs/service/04-schema.md, docs/service/07-operations.md, docs/service/08-security.md, docs/service/09-tests.md]
+    artifact: docs/service/10-runbook.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Tell a person on call how to start, stop, check, repair and roll back the service.
+    rule: Run each command on a local copy first. Mark a command that you could not run. Change no code and deploy nothing.
+    done_when: Each alert has its severity tier, its first check and its repair, and the rollback has steps for the code and for the data when the service has a store.
+
+final_review: "09"
+deliverables: [docs/service/10-runbook.md]
+final:
+  - docs
+  - release-check
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: green-backend
+  request: Build a URL shortener service with 2 endpoints and SQLite. 1 endpoint makes a short code for a URL, and 1 endpoint sends the caller of a short code to its URL. README.md has the names to use.
+  answers: { store: yes, public_api: yes, external_calls: no }
