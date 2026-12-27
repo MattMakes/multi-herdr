@@ -28,7 +28,7 @@ questions:
     type: choice
     options: [idea, live]
     default: idea
-    informs: ["01", "02", "03", "07", "08"]
+    informs: ["01", "02", "03", "05", "06", "07", "08", "10"]
   - id: users_reachable
     ask: Can you talk to 2 or more people who have the problem? You hold the interviews yourself. No worker contacts a person.
     type: yes_no
@@ -38,10 +38,11 @@ questions:
     ask: Does the product become useful to 1 person only when other people use it too, as a marketplace or a chat app does?
     type: yes_no
     default: no
-    informs: ["01", "07", "08", "09"]
+    informs: ["01", "03", "05", "07", "08", "09"]
 
 checks:
   decision_written: 'test "$(grep -Ecx "Decision: (go|change|stop)" docs/discovery/10-decision.md)" -eq 1'
+  deck_written: 'grep -qx "Decision: stop" docs/discovery/10-decision.md || test -s docs/discovery/10-deck.html'
 
 phases:
   - id: "01"
@@ -56,10 +57,15 @@ phases:
     goal: State the job that a person wants done, what this person does today, and the assumptions that must be true for the product to work.
     rule: >-
       Take facts only from the request, the files that it names, and the project when stage is live. Mark every other statement as an assumption.
-      Look for a PRD: a file that the request names, or prd.md and brief.md in the folder of this ticket.
+      Look for a PRD: a requirements document that the request names, or prd.md in the folder of this ticket. A brief.md there is no PRD, but it can name one.
       When one exists, do not write it again and do not change it. Treat its claims without a source as assumptions to test.
+      When a PRD that the request or the brief names does not open, send a QUESTION: with its path. Do not write "PRD: none".
+      The reports of an earlier run of this workflow are facts of that run. Its 08-requirements.md is not a PRD.
       When the request does not say who has the problem, ask the orchestrator 1 time, with your best guess as the recommended answer.
       Tell the orchestrator with a NOTE when a fact contradicts an answer to a question of this workflow.
+      Copy no name, address or contact data of a person from a mail or a list into the file.
+      When the run has a remote, horch pushes each report as soon as it lands. When that remote is public, or you cannot find out,
+      ask the orchestrator before horch ledger finish if the strategy and the price can be public.
       Write only the file of this ticket. Choose no feature and no technology.
     done_when: >-
       The first line is "PRD: <absolute path>" or "PRD: none".
@@ -79,12 +85,13 @@ phases:
     rule: >-
       This ticket permits web searches and the reading of public pages. Put no private fact of the request and no name of an unannounced product into a search.
       Sign up for nothing, contact nobody and pay for nothing.
-      Phase 01 runs at the same time, so take the problem and the people from the request.
+      Phase 01 runs at the same time, so take the problem and the people from the request. When the request does not name them, choose the most likely ones and mark them as your assumption.
       When stage is live, compare the present product with the others too.
       Look at other kinds of solution as well, such as a spreadsheet, a notebook or a paid person.
       Write unknown when you find no source. Never estimate the size of a market without a source and the calculation.
     done_when: >-
-      The file has a table of the alternatives with their price, their buyers and their gaps, the prior attempts that failed with the reason when it is public,
+      The file starts with the problem and the people that you searched for.
+      It has a table of the alternatives with their price, their buyers and their gaps, the prior attempts that failed with the reason when it is public,
       and a list of sources. Each number, price and quote has a source with its address and the date on which you read it.
   - id: "03"
     title: Interview script
@@ -102,9 +109,10 @@ phases:
       The operator holds the interviews. Contact nobody and play no customer.
       Ask about the last time that the problem happened, what the person did and what it cost. Never pitch the idea, and never ask "would you use" or "would you pay".
       When stage is live, also ask people who started to use the product or left it a short time ago what happened before that.
+      When network_product is yes, write questions for each side of the network, and ask for 1 or more interviews from each side.
       The notes go into docs/discovery/notes/ of the main checkout, with 1 text or Markdown file for each interview and names such as interview-1.md.
-      The notes stay out of git, and hold no name, address or contact data of the person.
-      End your done summary with the absolute path of that notes folder, the number of interviews that you recommend, and the command that shows the script on the run branch.
+      The notes stay out of git with the line docs/discovery*/notes/ in the file that git rev-parse --git-path info/exclude prints, and hold no name, address or contact data of the person.
+      End your done summary with the absolute path of that notes folder, the line for the exclude file, the number of interviews that you recommend, and the command that shows the script on the run branch.
     done_when: >-
       The file says whom to interview and whom not, and how to ask them for the interview.
       It has the questions in order, each with the assumption id that it tests, an end that asks for a real commitment, and an empty form for the notes.
@@ -128,7 +136,7 @@ phases:
       Never invent an interview, a quote or a person.
       Count what a person did or paid as evidence. Count a compliment, a promise or an opinion about the future as no evidence.
       When a note says that its person is invented or simulated, analyse it, and say at the top of the file that it proves nothing about real buyers.
-      Name each person by role and interview number only, because horch pushes this file.
+      Name each person by role and interview number only, and cut names, employers and places from a quote, because horch pushes this file.
       2 to 4 interviews show single stories and not a pattern. Say so.
     done_when: >-
       The file has the sections "## Interviews", "## Assumptions" and "## Not proved".
@@ -148,6 +156,9 @@ phases:
     goal: Choose the 1 group of buyers to win first, how the product differs for them, and the few acts that follow from it.
     rule: >-
       Choose 1 segment and name the ones that you reject, with the reason.
+      Phases 01 and 02 ran at the same time. When they differ about the problem, the people or the alternatives, say which one is right and why.
+      When stage is live, start from the people who use and pay for the product now, and say if the segment keeps them.
+      When network_product is yes, name the buyers and the other side that they need.
       Give each claim its source: an assumption id, an interview note or a row of docs/discovery/02-market.md. Mark a claim with no source as an assumption.
       When users_reachable is no, no person confirmed the job, so call the segment a hypothesis.
       A goal or a wish is not a strategy.
@@ -168,6 +179,7 @@ phases:
     goal: Describe the smallest group in which the product works, and how the first group of this kind forms.
     rule: >-
       Name the side of the network that is harder to win, and start with it.
+      When stage is live, start from the groups that use the product now: which of them stay alive without help, and which group comes next.
       Plan no fake user, no fake activity and no message to a person who did not agree to it.
     done_when: >-
       The file has the smallest group that works with its number of people, the harder side and what brings it before the other side is there,
@@ -185,7 +197,7 @@ phases:
     goal: Give the price to test, the 1 metric that matters now, and the results that must make the operator stop.
     rule: >-
       Base the price on what people pay or lose today, never on the cost of the build. Call it a hypothesis until a person paid.
-      When stage is live, take the present numbers from the project or ask for them. When there are none, write "no baseline".
+      When stage is live, take the present numbers from the project or ask for them. When there are none, write "no baseline". Give totals only, and no data of 1 customer.
       When network_product is yes, give the metric for 1 group of the network and not for all users together.
       Write the kill criteria now, before anyone defends the plan. Do not soften one because the evidence is thin.
     done_when: >-
@@ -205,8 +217,10 @@ phases:
     goal: Write the requirements of the smallest version that tests the most dangerous assumption with real users. When stage is live, this is the next version of the product.
     rule: >-
       Read the first line of docs/discovery/01-job.md. When it names a PRD, that PRD is your input: copy its statements unchanged, add only what is absent, and mark each addition "(added)".
-      Never edit the PRD. When the evidence contradicts a statement of it, keep the statement, and put the conflict with your recommendation into "Conflicts and decisions".
-      Give each must-have its reason: an assumption id, an interview note or a decision of the operator.
+      Never edit the PRD. When it does not open, send a QUESTION: with its path. Do not write the requirements without it.
+      A statement of the PRD wins over the other rules of this ticket, also when it is too large or names a technology. When the evidence or one of these rules contradicts it, keep the statement,
+      and put the conflict with your recommendation, for example a smaller scope, into "Conflicts and decisions".
+      Give each must-have its reason: an assumption id, an interview note, a decision of the operator or the PRD.
       When A1 has no evidence, the first slice is the cheapest test of A1.
       Set a limit on the time that the first version is worth, and cut the scope to fit it.
       Name no architecture, library, table or file path of the build.
@@ -240,12 +254,13 @@ phases:
       The first section is "## Findings". Write 1 line that starts with "- [ ]" for each fault that a change of docs/discovery/08-requirements.md closes:
       a claim without evidence that is not marked as an assumption, a must-have without a reason, a criterion that nobody can check, or a changed statement of the PRD.
       The fix worker gets only these lines, so each line names the place, the fault and the correction.
+      When the correction touches a statement of the PRD, the line gives the path of the PRD and says: keep the statement unchanged, and write the conflict into "Conflicts and decisions".
       Put a fault of an earlier file into "## Risks for the decision" without a checkbox, because the fix cannot change that file. The operator reads it at the gate of phase 10.
       Weak evidence is a risk and not a finding when the requirements say that it is weak.
       The verdict judges if the requirements are honest and complete. It does not say that the product is worth building.
       Use the skill decision-options for the 3 cases only. Do not wait for a choice.
     done_when: >-
-      The report has the findings, the risks for the decision and "## Go, change or stop" with the strongest case for each one, the evidence for it and your recommendation.
+      The report has the findings, the risks for the decision, "## Checked" with each page or file that you opened, the claim and the result, and "## Go, change or stop" with the strongest case for each one, the evidence for it and your recommendation.
       The last line is "Verdict: accept" with no open line, or "Verdict: changes" with 1 or more.
   - id: "10"
     title: Go, change or stop
@@ -253,10 +268,10 @@ phases:
     teammate: { primary: product-lead, fallback: opus }
     skills: [decision-options, slide-deck]
     after: ["09"]
-    inputs: [docs/discovery/05-strategy.md, docs/discovery/07-numbers.md, docs/discovery/08-requirements.md, docs/discovery/09-review.md]
+    inputs: [docs/discovery/01-job.md, docs/discovery/04-evidence.md, docs/discovery/05-strategy.md, docs/discovery/07-numbers.md, docs/discovery/08-requirements.md, docs/discovery/09-review.md]
     artifact: docs/discovery/10-decision.md
     edits: artifact
-    checks: [artifacts, decision_written]
+    checks: [artifacts, decision_written, deck_written]
     gate: { ask: "Go, change or stop? Read docs/discovery/08-requirements.md and docs/discovery/09-review.md." }
     goal: Record the decision of the operator, its reasons and what happens next.
     rule: >-
@@ -264,6 +279,7 @@ phases:
       When the answer does not say go, change or stop, send a QUESTION: with your recommendation, and wait for the answer. Never choose for the operator.
       Record the decision also when the evidence points the other way, and say where the 2 differ.
       Use the option table of decision-options, but do not ask for a new choice.
+      For go, take the next workflow from horch workflow list. When stage is live, the product exists, so name none that builds a new product.
       For go or change, this ticket permits you to write docs/discovery/10-deck.html too: 1 offline deck of 5 to 8 slides for the people who must agree to the decision or pay for it.
       Show no fact in the deck that the reports do not prove, and mark each assumption as one. Upload and send nothing.
     done_when: >-
