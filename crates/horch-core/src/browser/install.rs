@@ -11,6 +11,7 @@ use crate::runtime::{process, RuntimeContext};
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(300);
 const LOCK_WAIT: Duration = Duration::from_secs(330);
 const POLL: Duration = Duration::from_millis(100);
+const INSTALLER: &str = "@puppeteer/browsers@3.3.3";
 const PACKAGE: &str = "chrome-headless-shell";
 const SHELL: &str = if cfg!(windows) {
     "chrome-headless-shell.exe"
@@ -46,7 +47,7 @@ impl std::error::Error for BinaryError {}
 
 fn install_command(dir: &Path) -> String {
     format!(
-        "npx -y @puppeteer/browsers install {PACKAGE}@stable --path {}",
+        "npx -y {INSTALLER} install {PACKAGE}@stable --path {}",
         dir.display()
     )
 }
@@ -141,7 +142,7 @@ impl Installer<'_> {
         let log = std::fs::File::create(self.log())?;
         let mut command = Command::new(npx);
         command
-            .args(["-y", "@puppeteer/browsers", "install"])
+            .args(["-y", INSTALLER, "install"])
             .arg(format!("{PACKAGE}@stable"))
             .arg("--path")
             .arg(&self.dir)

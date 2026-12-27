@@ -454,7 +454,9 @@ fn binary_fails_with_one_line_when_the_install_fails() {
     assert!(last.starts_with("horch: "), "{stderr}");
     assert!(last.contains("HORCH_BROWSER_CHROME"), "{stderr}");
     assert!(
-        last.contains("npx -y @puppeteer/browsers install chrome-headless-shell@stable --path"),
+        last.contains(
+            "npx -y @puppeteer/browsers@3.3.3 install chrome-headless-shell@stable --path"
+        ),
         "{stderr}"
     );
 }

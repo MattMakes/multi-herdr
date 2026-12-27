@@ -28,12 +28,12 @@ impl Server {
     fn args(self, ws_url: &str) -> Vec<String> {
         let args: &[&str] = match self {
             Server::Playwright => &[
-                "@playwright/mcp@latest",
+                "@playwright/mcp@0.0.88",
                 "--cdp-endpoint",
                 ws_url,
                 "--isolated",
             ],
-            Server::ChromeDevtools => &["chrome-devtools-mcp@latest", "--wsEndpoint", ws_url],
+            Server::ChromeDevtools => &["chrome-devtools-mcp@1.17.0", "--wsEndpoint", ws_url],
         };
         std::iter::once("-y")
             .chain(args.iter().copied())
@@ -330,5 +330,125 @@ fn stop(child: &mut Child) -> Result<ExitStatus> {
     match exited {
         Some(status) => Ok(status),
         None => Ok(child.wait()?),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::browser::install::BinaryError;
+    use crate::roster::Roster;
+
+    #[test]
+    fn each_browser_mcp_server_starts_an_exact_package_version() {
+        for server in [Server::Playwright, Server::ChromeDevtools] {
+            let args = server.args("ws://127.0.0.1:1/devtools/browser/x");
+            assert_eq!(unpinned_packages("npx", &args), [""; 0], "{server:?}");
+        }
+    }
+
+    #[test]
+    fn the_browser_install_command_names_an_exact_package_version() {
+        let error = BinaryError::Install {
+            why: "no network".into(),
+            dir: "/state/browser-bin".into(),
+        }
+        .to_string();
+        let command = error.split('`').nth(1).unwrap();
+        let mut words = command.split(' ').map(str::to_string);
+        let program = words.next().unwrap();
+        let args: Vec<String> = words.collect();
+        assert_eq!(unpinned_packages(&program, &args), [""; 0], "{command}");
+    }
+
+    #[test]
+    fn each_teammate_mcp_server_starts_exact_package_versions() {
+        let roster = Roster::builtin().unwrap();
+        let mut unpinned = Vec::new();
+        for name in roster.names() {
+            let teammate = roster.require(name).unwrap();
+            for (server, launch) in teammate.mcp_servers.iter().flatten() {
+                let (program, args) = launch_command(launch);
+                for package in unpinned_packages(&program, &args) {
+                    unpinned.push(format!("{name}: {server}: {package}"));
+                }
+            }
+        }
+        assert_eq!(unpinned, [""; 0]);
+    }
+
+    #[test]
+    fn a_tag_a_range_and_a_bare_name_are_not_exact_versions() {
+        for package in ["mcp", "@scope/mcp", "mcp@latest", "mcp@^1.2.3", "mcp@1.2"] {
+            let args = ["-y".to_string(), package.to_string()];
+            assert_eq!(unpinned_packages("npx", &args), [package]);
+        }
+        for source in ["mcp", "mcp>=1.2.3", "git+https://host/mcp.git@main"] {
+            let args = ["--from".to_string(), source.to_string(), "mcp".to_string()];
+            assert_eq!(unpinned_packages("uvx", &args), [source]);
+        }
+    }
+
+    fn launch_command(launch: &Value) -> (String, Vec<String>) {
+        let program = launch["command"].as_str().unwrap().to_string();
+        let args = launch["args"].as_array().unwrap();
+        let args = args.iter().map(|a| a.as_str().unwrap().to_string());
+        (program, args.collect())
+    }
+
+    fn unpinned_packages(program: &str, args: &[String]) -> Vec<String> {
+        let (packages, is_exact): (Vec<&String>, fn(&str) -> bool) = match program {
+            "horch" => return Vec::new(),
+            "npx" => (
+                args.iter()
+                    .find(|a| !a.starts_with('-'))
+                    .into_iter()
+                    .collect(),
+                is_exact_npm_package,
+            ),
+            "uvx" => (uvx_packages(args), is_exact_python_package),
+            other => panic!("no pin rule for the launcher {other}"),
+        };
+        assert!(!packages.is_empty(), "{program} {args:?} names no package");
+        packages
+            .into_iter()
+            .filter(|package| !is_exact(package))
+            .cloned()
+            .collect()
+    }
+
+    fn uvx_packages(args: &[String]) -> Vec<&String> {
+        assert!(args.iter().any(|a| a == "--from"), "no --from in {args:?}");
+        args.windows(2)
+            .filter(|pair| pair[0] == "--from" || pair[0] == "--with")
+            .map(|pair| &pair[1])
+            .collect()
+    }
+
+    fn is_exact_npm_package(package: &str) -> bool {
+        package
+            .rsplit_once('@')
+            .is_some_and(|(name, version)| !name.is_empty() && has_release_parts(version, 3))
+    }
+
+    fn is_exact_python_package(package: &str) -> bool {
+        if package.starts_with("git+") {
+            let source = package.split('#').next().unwrap_or(package);
+            return source.rsplit_once('@').is_some_and(|(_, commit)| {
+                commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit())
+            });
+        }
+        package
+            .split_once("==")
+            .is_some_and(|(_, version)| has_release_parts(version, 2))
+    }
+
+    fn has_release_parts(version: &str, at_least: usize) -> bool {
+        let release = version.split('-').next().unwrap_or(version);
+        let numbers: Vec<&str> = release.split('.').collect();
+        numbers.len() >= at_least
+            && numbers
+                .iter()
+                .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
     }
 }

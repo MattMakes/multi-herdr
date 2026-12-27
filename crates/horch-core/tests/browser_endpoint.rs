@@ -896,7 +896,9 @@ fn binary_error(error: &anyhow::Error) -> String {
     let text = format!("{error:#}");
     assert!(text.contains("HORCH_BROWSER_CHROME"), "{text}");
     assert!(
-        text.contains("npx -y @puppeteer/browsers install chrome-headless-shell@stable --path"),
+        text.contains(
+            "npx -y @puppeteer/browsers@3.3.3 install chrome-headless-shell@stable --path"
+        ),
         "{text}"
     );
     assert_eq!(text.lines().count(), 1, "{text}");
@@ -953,7 +955,7 @@ fn a_missing_shell_is_installed_with_npx_into_the_state_folder() {
 
     assert_eq!(found, w.shell());
     let expected = format!(
-        "-y @puppeteer/browsers install chrome-headless-shell@stable --path {}",
+        "-y @puppeteer/browsers@3.3.3 install chrome-headless-shell@stable --path {}",
         w.bin_dir().display()
     );
     assert_eq!(w.npx_calls(), [expected]);

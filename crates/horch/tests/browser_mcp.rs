@@ -303,7 +303,7 @@ fn playwright_child_gets_cdp_endpoint_and_isolated() {
         args,
         [
             "-y",
-            "@playwright/mcp@latest",
+            "@playwright/mcp@0.0.88",
             "--cdp-endpoint",
             &chrome.ws_url(),
             "--isolated"
@@ -318,7 +318,7 @@ fn chrome_devtools_child_gets_ws_endpoint() {
         args,
         [
             "-y",
-            "chrome-devtools-mcp@latest",
+            "chrome-devtools-mcp@1.17.0",
             "--wsEndpoint",
             &chrome.ws_url()
         ]
