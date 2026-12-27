@@ -473,6 +473,20 @@ fn chrome_port_change_restarts_the_child_and_replays_the_handshake() {
 }
 
 #[test]
+fn a_tool_call_keeps_the_browser_for_a_client_that_was_quiet() {
+    let mut session = Session::start();
+    let activity = session.world.browser().join("activity");
+    std::fs::write(&activity, "2026-12-01T09:00:00Z\n").unwrap();
+
+    let reply = session.call(3);
+
+    assert_eq!(pid_of(&reply), session.first_pid, "the same MCP server");
+    let stamp = std::fs::read_to_string(&activity).unwrap();
+    assert_eq!(stamp, "2026-12-01T10:00:00Z\n");
+    session.finish();
+}
+
+#[test]
 fn dead_child_restarts_and_replays_the_handshake() {
     let mut session = Session::start();
     // SAFETY: kill takes plain integers; the pid is the fake MCP server of this test.

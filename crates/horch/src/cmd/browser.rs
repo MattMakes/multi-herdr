@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::{bail, Result};
 use clap::{Subcommand, ValueEnum};
-use horch_core::browser::endpoint::{self, BrowserStatus, EndpointOptions};
+use horch_core::browser::endpoint::{self, BrowserStatus, EndpointOptions, LeftBehind};
 use horch_core::browser::exclusive::{self, Turn};
 use horch_core::browser::install;
 use horch_core::browser::mcp;
@@ -187,11 +187,12 @@ fn status(ctx: &RuntimeContext, json: bool, all: bool) -> Result<()> {
     let text = match (json, all) {
         (true, true) => serde_json::to_string_pretty(&found)?,
         (true, false) => serde_json::to_string_pretty(&found[0])?,
-        (false, _) => found
+        (false, true) => found
             .iter()
             .map(status_text)
             .collect::<Vec<_>>()
             .join("\n\n"),
+        (false, false) => status_text(&found[0]) + &left_behind_text(&found[0].left_behind),
     };
     if !text.is_empty() {
         output::println(&text);
@@ -302,6 +303,20 @@ fn watch_stdin() -> Receiver<()> {
         let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
     });
     input
+}
+
+fn left_behind_text(found: &[LeftBehind]) -> String {
+    let line = |old: &LeftBehind| {
+        let pid = old.pid.map_or("unknown".to_string(), |pid| pid.to_string());
+        let fleet = old
+            .fleet
+            .as_deref()
+            .map_or("local".to_string(), |id| format!("fleet {id}"));
+        format!(
+            "\nold Chrome:    pid {pid} of {fleet} has no current supervisor. The next start of a shared Chrome gives it one, which stops it when no client uses it."
+        )
+    };
+    found.iter().map(line).collect()
 }
 
 fn status_text(status: &BrowserStatus) -> String {

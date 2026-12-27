@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
 
-use super::endpoint::{self, Browser, EndpointOptions};
+use super::endpoint::{self, EndpointOptions};
 use super::OsRuntime;
 use crate::runtime::{process, RuntimeContext};
 
@@ -232,10 +232,10 @@ impl Relay<'_> {
     }
 
     fn refresh(&mut self) -> Result<()> {
-        if !self.stale && self.current()? {
+        let found = endpoint::ensure(self.ctx, &OsRuntime, &EndpointOptions::default())?;
+        if !self.stale && self.serves(&found.ws_url)? {
             return Ok(());
         }
-        let found = endpoint::ensure(self.ctx, &OsRuntime, &EndpointOptions::default())?;
         if let Some((link, _)) = self.link.take() {
             link.close()?;
         }
@@ -245,12 +245,11 @@ impl Relay<'_> {
         Ok(())
     }
 
-    fn current(&mut self) -> Result<bool> {
-        let Some((link, ws_url)) = self.link.as_mut() else {
-            return Ok(false);
-        };
-        let live = Browser::new(self.ctx, &OsRuntime).live();
-        Ok(link.alive()? && live.is_some_and(|l| l.ws_url() == *ws_url))
+    fn serves(&mut self, current: &str) -> Result<bool> {
+        match self.link.as_mut() {
+            Some((link, ws_url)) => Ok(ws_url == current && link.alive()?),
+            None => Ok(false),
+        }
     }
 
     fn restart(&mut self, ws_url: String) -> Result<()> {

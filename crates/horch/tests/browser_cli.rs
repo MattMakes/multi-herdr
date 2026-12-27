@@ -118,7 +118,7 @@ fn answer_command(stream: &mut TcpStream, closed: &Path) {
     if command["method"] == "Browser.close" {
         std::fs::write(closed, b"").unwrap();
     }
-    let reply = r#"{"id":1,"result":{"browserContextIds":[]}}"#;
+    let reply = r#"{"id":1,"result":{"browserContextIds":[],"targetInfos":[]}}"#;
     let mut frame = vec![0x81, u8::try_from(reply.len()).unwrap()];
     frame.extend(reply.as_bytes());
     let _ = stream.write_all(&frame);
@@ -668,6 +668,9 @@ fn two_fleets_run_two_chromes_and_stop_of_one_leaves_the_other() {
     let (pid_a, supervisor_a) = w.start_fleet("wa", &chrome_a);
     let (pid_b, supervisor_b) = w.start_fleet("wb", &chrome_b);
 
+    let supervisor_a_now = pid_in(&w.fleet("wa"), "supervisor.lock/owner", "pid");
+    assert_eq!(supervisor_a_now, Some(supervisor_a), "wa keeps its own");
+
     let stopped = w.in_fleet("wa", &["stop"]);
 
     assert_eq!(stopped, "The shared Chrome is stopped.\n");
@@ -679,6 +682,52 @@ fn two_fleets_run_two_chromes_and_stop_of_one_leaves_the_other() {
     assert_eq!(status_b["running"], true);
     assert_eq!(status_b["fleet"], "wb");
     assert_eq!(status_b["ws_url"], chrome_b.ws_url());
+}
+
+fn fleet_whose_supervisor_was_killed(w: &World, chrome: &MockChrome) -> i32 {
+    let (pid, supervisor) = w.start_fleet("wa", chrome);
+    // SAFETY: kill takes plain integers; the pid is the supervisor of this test.
+    unsafe { libc::kill(supervisor, libc::SIGKILL) };
+    until(|| !alive(supervisor), "the supervisor of wa ends");
+    let state_file = w.fleet("wa").join("state.json");
+    let mut state = read_json_in(&w.fleet("wa"), "state.json").unwrap();
+    state["idle_timeout_secs"] = 0.into();
+    std::fs::write(state_file, state.to_string()).unwrap();
+    std::fs::write(w.fleet("wa").join("activity"), "2026-12-01T09:00:00Z\n").unwrap();
+    pid
+}
+
+#[test]
+fn a_chrome_whose_supervisor_was_killed_ends_after_another_fleet_starts_one() {
+    let w = World::new();
+    let (chrome_a, chrome_b) = (MockChrome::start(), MockChrome::start());
+    let pid_a = fleet_whose_supervisor_was_killed(&w, &chrome_a);
+    assert!(alive(pid_a), "no supervisor stops it");
+
+    let (pid_b, _) = w.start_fleet("wb", &chrome_b);
+
+    until(|| !alive(pid_a), "the old Chrome ends");
+    assert!(chrome_a.closed.exists(), "it got Browser.close");
+    assert!(alive(pid_b), "the new Chrome runs on");
+}
+
+#[test]
+fn status_names_an_old_chrome_of_another_fleet() {
+    let w = World::new();
+    let chrome = MockChrome::start();
+    let pid = fleet_whose_supervisor_was_killed(&w, &chrome);
+
+    let json = w.json(&["status", "--json"]);
+    let text = w.stdout(&["status"]);
+
+    assert_eq!(
+        json["left_behind"],
+        serde_json::json!([{"fleet": "wa", "pid": pid}])
+    );
+    let line = format!("old Chrome:    pid {pid} of fleet wa has no current supervisor");
+    assert!(text.contains(&line), "{text}");
+    let own: Value = serde_json::from_str(&w.in_fleet("wa", &["status", "--json"])).unwrap();
+    assert_eq!(own["left_behind"], serde_json::json!([]));
 }
 
 #[test]

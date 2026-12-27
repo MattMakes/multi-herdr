@@ -215,7 +215,8 @@ The `horch browser` commands (`cmd/browser.rs`) act on the fleet of
   answers. `--chrome` overrides the binary.
 - `status` starts nothing. It shows the fleet, health, pages, contexts, idle
   time and the count of fleet Chrome processes with the limit. The JSON output
-  includes the family breakdown. `status --all` shows every instance.
+  includes the family breakdown. `status --all` shows every instance. `status`
+  also names each old Chrome of another fleet that has no current supervisor.
 - `stop` stops Chrome and its supervisor. It succeeds when Chrome is not
   running. `stop --all` stops every instance.
 - `run-exclusive -- <command>` runs a command that starts its own Chrome

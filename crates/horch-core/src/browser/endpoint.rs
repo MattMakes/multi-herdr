@@ -88,6 +88,13 @@ pub struct BrowserStatus {
     pub idle_secs: Option<u64>,
     pub idle_timeout_secs: u64,
     pub guard: GuardStatus,
+    pub left_behind: Vec<LeftBehind>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LeftBehind {
+    pub fleet: Option<String>,
+    pub pid: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,7 +141,32 @@ pub fn ensure(
             return Ok(found);
         }
     }
-    browser.start(options)
+    let found = browser.start(options)?;
+    if found.launched {
+        adopt_left_behind(ctx, runtime);
+    }
+    Ok(found)
+}
+
+fn adopt_left_behind(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) {
+    for fleet in other_fleets(ctx) {
+        if let Err(e) = adopt(&fleet, runtime) {
+            let profile = BrowserPaths::of(&fleet).profile();
+            eprintln!(
+                "horch: warning: could not adopt the shared Chrome of {}: {e:#}",
+                profile.display()
+            );
+        }
+    }
+}
+
+fn other_fleets(ctx: &RuntimeContext) -> Vec<RuntimeContext> {
+    let own = BrowserPaths::of(ctx);
+    super::instances(&ctx.paths.state_root)
+        .into_iter()
+        .map(|fleet| ctx.in_workspace(fleet))
+        .filter(|fleet| BrowserPaths::of(fleet) != own)
+        .collect()
 }
 
 pub fn status(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> BrowserStatus {
@@ -166,7 +198,20 @@ pub fn status(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> BrowserStat
         idle_secs: browser.idle_secs().filter(|_| supervised),
         idle_timeout_secs: recorded_timeout.unwrap_or(settings.idle_timeout.as_secs()),
         guard: browser.guard_status(),
+        left_behind: left_behind(ctx, runtime),
     }
+}
+
+fn left_behind(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> Vec<LeftBehind> {
+    let find = |fleet: &RuntimeContext| {
+        let browser = Browser::new(fleet, runtime);
+        let live = browser.live().filter(|_| !browser.supervised())?;
+        Some(LeftBehind {
+            fleet: fleet.herdr.workspace.as_ref().map(ToString::to_string),
+            pid: browser.existing(&live).pid,
+        })
+    };
+    other_fleets(ctx).iter().filter_map(find).collect()
 }
 
 pub fn fleet_chromes(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> Option<Census> {
@@ -463,6 +508,6 @@ fn remove_file(path: &Path) -> Result<()> {
     }
 }
 
-pub(super) fn is_page(target: &Value) -> bool {
+fn is_page(target: &Value) -> bool {
     target.get("type").and_then(Value::as_str) == Some("page")
 }

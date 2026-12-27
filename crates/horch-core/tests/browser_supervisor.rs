@@ -41,7 +41,8 @@ struct Chrome {
     list: Value,
     ignores_close: bool,
     ignores_term: bool,
-    contexts_fail: bool,
+    targets: Value,
+    targets_fail: bool,
 }
 
 struct Fake {
@@ -146,11 +147,12 @@ impl BrowserRuntime for Fake {
             }
             return Ok(json!({}));
         }
-        assert_eq!(method, "Target.getBrowserContexts");
         let chrome = self.chrome.lock().unwrap();
-        match chrome.contexts_fail {
-            true => Err(ErrorKind::TimedOut.into()),
-            false => Ok(chrome.contexts.clone()),
+        match method {
+            "Target.getBrowserContexts" => Ok(chrome.contexts.clone()),
+            "Target.getTargets" if chrome.targets_fail => Err(ErrorKind::TimedOut.into()),
+            "Target.getTargets" => Ok(chrome.targets.clone()),
+            other => panic!("unexpected CDP command {other}"),
         }
     }
 
@@ -257,7 +259,8 @@ impl World {
                 list: json!([page("about:blank")]),
                 ignores_close: false,
                 ignores_term: false,
-                contexts_fail: false,
+                targets: targets(&[target("about:blank", false)]),
+                targets_fail: false,
             }),
             living: Mutex::default(),
             sent: Mutex::default(),
@@ -362,6 +365,14 @@ fn page(url: &str) -> Value {
     json!({"type": "page", "url": url, "webSocketDebuggerUrl": "ws://127.0.0.1/devtools/page/1"})
 }
 
+fn target(url: &str, attached: bool) -> Value {
+    json!({"targetId": "T", "type": "page", "url": url, "attached": attached})
+}
+
+fn targets(infos: &[Value]) -> Value {
+    json!({ "targetInfos": infos })
+}
+
 fn write_lock(lock: &std::path::Path, holder: Process) {
     let owner = json!({
         "pid": holder.pid,
@@ -401,65 +412,58 @@ fn an_idle_chrome_is_closed_after_the_timeout() {
 }
 
 #[test]
-fn an_open_context_resets_the_idle_timer() {
+fn a_client_without_a_target_that_comes_back_in_time_keeps_its_browser() {
     let w = World::with_chrome();
-    w.fake.at(Duration::from_secs(500), |f| {
-        f.set(|c| c.contexts = json!({"browserContextIds": ["A"]}));
-    });
-    w.fake.at(Duration::from_secs(700), |f| {
-        f.set(|c| c.contexts = json!({"browserContextIds": []}));
-    });
+    for (secs, attached) in [(100, true), (200, false), (780, true), (790, false)] {
+        w.fake.at(Duration::from_secs(secs), move |f| {
+            f.set(|c| c.targets = targets(&[target("http://localhost/", attached)]));
+        });
+    }
 
     assert_eq!(w.supervise_until(HOUR), Outcome::IdleStopped);
     let waited = w.fake.elapsed();
     assert!(
-        waited >= Duration::from_secs(1300) && waited < Duration::from_secs(1331),
+        waited >= Duration::from_secs(1390) && waited < Duration::from_secs(1421),
         "{waited:?}"
     );
 }
 
 #[test]
-fn the_default_context_is_not_a_client() {
+fn what_a_dead_client_left_does_not_keep_chrome_running() {
     let w = World::with_chrome();
     w.fake.set(|c| {
-        c.contexts = json!({"browserContextIds": ["D"], "defaultBrowserContextId": "D"});
+        c.contexts = json!({"browserContextIds": ["A", "B"]});
+        c.list = json!([page("about:blank"), page("http://localhost/")]);
+        c.targets = targets(&[
+            target("about:blank", false),
+            target("http://localhost/", false),
+        ]);
     });
     assert_eq!(w.supervise_until(HOUR), Outcome::IdleStopped);
+    assert!(w.fake.elapsed() < IDLE + Duration::from_secs(16));
 }
 
 #[test]
-fn a_target_in_use_keeps_chrome_running() {
-    let mut attached = page("about:blank");
-    attached["attached"] = json!(true);
-    let unlisted = json!({"type": "page", "url": "about:blank"});
-    for list in [
-        json!([page("about:blank"), page("about:blank")]),
-        json!([page("http://localhost/")]),
-        json!([attached]),
-        json!([unlisted]),
+fn a_target_with_a_client_keeps_chrome_running() {
+    let unknown = json!({"type": "page", "url": "about:blank"});
+    for reply in [
+        targets(&[target("about:blank", true)]),
+        targets(&[target("about:blank", false), target("http://x/", true)]),
+        targets(&[unknown]),
         json!({"not": "a list"}),
     ] {
         let w = World::with_chrome();
-        w.fake.set(|c| c.list = list.clone());
-        assert_eq!(w.supervise_until(HOUR), Outcome::Terminated, "{list}");
-        assert!(w.fake.sent().is_empty(), "{list}");
+        w.fake.set(|c| c.targets = reply.clone());
+        assert_eq!(w.supervise_until(HOUR), Outcome::Terminated, "{reply}");
+        assert!(w.fake.sent().is_empty(), "{reply}");
         w.assert_kept();
     }
 }
 
 #[test]
-fn a_target_that_is_not_a_page_is_no_client() {
+fn a_chrome_whose_targets_are_unknown_is_not_stopped() {
     let w = World::with_chrome();
-    let worker = json!({"type": "service_worker", "url": "chrome-extension://x", "webSocketDebuggerUrl": "ws://x"});
-    w.fake
-        .set(|c| c.list = json!([page("about:blank"), worker]));
-    assert_eq!(w.supervise_until(HOUR), Outcome::IdleStopped);
-}
-
-#[test]
-fn a_chrome_whose_contexts_are_unknown_is_not_stopped() {
-    let w = World::with_chrome();
-    w.fake.set(|c| c.contexts_fail = true);
+    w.fake.set(|c| c.targets_fail = true);
     assert_eq!(w.supervise_until(HOUR), Outcome::Terminated);
     assert!(w.fake.sent().is_empty());
 }
@@ -486,9 +490,8 @@ fn a_client_that_arrives_mid_countdown_restarts_the_countdown() {
 
 #[test]
 fn a_client_that_arrives_before_the_recheck_aborts_the_stop() {
-    let arrivals: [fn(&Fake); 3] = [
-        |f| f.set(|c| c.contexts = json!({"browserContextIds": ["A"]})),
-        |f| f.set(|c| c.list = json!([page("http://localhost/")])),
+    let arrivals: [fn(&Fake); 2] = [
+        |f| f.set(|c| c.targets = targets(&[target("about:blank", true)])),
         Fake::touch_activity,
     ];
     for arrive in arrivals {
@@ -919,6 +922,15 @@ fn status_counts_contexts_and_shows_no_idle_time_while_one_is_open() {
         .set(|c| c.contexts = json!({"browserContextIds": ["A", "B"]}));
     let report = status(&w.ctx, &w.fake);
     assert_eq!((report.contexts, report.idle_secs), (Some(2), None));
+}
+
+#[test]
+fn status_does_not_count_the_default_context() {
+    let w = World::with_chrome();
+    w.fake.set(|c| {
+        c.contexts = json!({"browserContextIds": ["D"], "defaultBrowserContextId": "D"});
+    });
+    assert_eq!(status(&w.ctx, &w.fake).contexts, Some(0));
 }
 
 #[test]

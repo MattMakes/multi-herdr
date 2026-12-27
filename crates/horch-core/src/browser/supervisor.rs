@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use super::endpoint::{is_page, lock, Browser};
+use super::endpoint::{lock, Browser};
 use super::{BrowserRuntime, DevTools, LaunchSpec, Process};
 use crate::exeid::exe_identity;
 use crate::fsx::{self, DirLockGuard, PRIVATE_FILE};
@@ -279,15 +279,15 @@ impl Browser<'_> {
     }
 
     fn is_active(&self, live: &DevTools) -> bool {
-        self.contexts(live) != Some(0) || self.has_used_target(live) || self.has_recent_activity()
+        self.has_client(live) || self.has_recent_activity()
     }
 
-    fn has_used_target(&self, live: &DevTools) -> bool {
-        let list = self.json(live, "/json/list");
-        let Some(targets) = list.as_ref().and_then(Value::as_array) else {
-            return true;
-        };
-        targets.iter().filter(|t| is_page(t)).count() > 1 || targets.iter().any(is_used)
+    fn has_client(&self, live: &DevTools) -> bool {
+        let reply = self.runtime.cdp(live, "Target.getTargets").ok();
+        let targets = reply
+            .as_ref()
+            .and_then(|r| r.get("targetInfos")?.as_array());
+        targets.is_none_or(|targets| targets.iter().any(may_be_attached))
     }
 
     fn has_recent_activity(&self) -> bool {
@@ -350,12 +350,8 @@ impl Browser<'_> {
     }
 }
 
-fn is_used(target: &Value) -> bool {
-    let text = |key| target.get(key).and_then(Value::as_str);
-    let attached = target.get("attached").and_then(Value::as_bool) == Some(true);
-    let used_page = is_page(target)
-        && (text("url") != Some("about:blank") || text("webSocketDebuggerUrl").is_none());
-    attached || used_page
+fn may_be_attached(target: &Value) -> bool {
+    target.get("attached").and_then(Value::as_bool) != Some(false)
 }
 
 fn process_of(holder: &LockHolder) -> Option<Process> {
