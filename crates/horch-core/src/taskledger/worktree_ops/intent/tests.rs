@@ -19,11 +19,14 @@ const OP: &str = "HORCH_TEST_WORKTREE_OP";
 const TOP: &str = "HORCH_TEST_WORKTREE_TOP";
 const WORKER: &str = "HORCH_TEST_WORKTREE_WORKER";
 
-const DIES_BEFORE_GIT: &str = "kill -9 $PPID; exit 1";
-const DIES_AFTER_GIT: &str = "git \"$@\"; kill -9 $PPID; exit 1";
+const HORCH_DIES: &str = "horch_dies() { \
+    kill -9 $PPID; while kill -0 $PPID 2>/dev/null; do sleep 0.01; done; exit 1; }";
+
+const DIES_BEFORE_GIT: &str = "horch_dies";
+const DIES_AFTER_GIT: &str = "git \"$@\"; horch_dies";
 
 const HALF_ADDED: &str = "git \"$@\"; a=\"$(git rev-parse --absolute-git-dir)/worktrees/spike\"; \
-    echo initializing > \"$a/locked\"; rm \"$a/index\"; kill -9 $PPID; exit 1";
+    echo initializing > \"$a/locked\"; rm \"$a/index\"; horch_dies";
 
 const TREE_COMMANDS: &str = "*' worktree add '*|*' worktree remove '*|*' worktree move '*";
 const BRANCH_DELETION: &str = "*' update-ref -d '*";
@@ -147,7 +150,9 @@ fn perform(top: &Path, git: &Git, worker: &str, op: Op) -> Result<WorktreeRow> {
 impl Scene {
     fn git_that(&self, on: &str, does: &str) -> Git {
         let bin = self.top.join("git-wrapper");
-        let script = format!("#!/bin/sh\ncase \" $* \" in {on}) {does} ;; esac\nexec git \"$@\"\n");
+        let script = format!(
+            "#!/bin/sh\n{HORCH_DIES}\ncase \" $* \" in {on}) {does} ;; esac\nexec git \"$@\"\n"
+        );
         std::fs::write(&bin, script).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         Git::new(bin)
@@ -170,6 +175,13 @@ impl Scene {
         let signal = std::os::unix::process::ExitStatusExt::signal(&out.status);
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert_eq!(signal, Some(libc::SIGKILL), "{op:?}: {stdout}");
+    }
+
+    fn drop_fails_after(&self, removes: &str) -> String {
+        let half = format!("for p; do :; done; {removes}; echo half >&2; exit 1");
+        let fails = self.git_that(TREE_COMMANDS, &half);
+        let failed = perform(&self.top, &fails, &self.worker, Op::Drop).unwrap_err();
+        format!("{failed:#}")
     }
 
     fn next(&self, op: Op) -> Result<WorktreeRow> {
@@ -379,7 +391,7 @@ fn a_dead_drop_keeps_a_branch_that_got_a_commit_after_the_folder_went() {
 
 #[test]
 fn a_half_removed_folder_is_made_whole_and_then_dropped() {
-    let half = "for p; do :; done; rm \"$p/README.md\" \"$p/.git\"; kill -9 $PPID; exit 1";
+    let half = "for p; do :; done; rm \"$p/README.md\" \"$p/.git\"; horch_dies";
     let s = scene(Op::Drop);
     s.killed(Op::Drop, TREE_COMMANDS, half);
 
@@ -387,8 +399,41 @@ fn a_half_removed_folder_is_made_whole_and_then_dropped() {
 }
 
 #[test]
+fn a_folder_that_git_removed_halfway_is_made_whole_and_the_next_drop_works() {
+    let removals = [
+        "rm \"$p/README.md\"",
+        "rm \"$p/.git\"",
+        "rm \"$p/README.md\" \"$p/.git\"",
+    ];
+    for_each(removals, |removes| {
+        let s = scene(Op::Drop);
+
+        let why = s.drop_fails_after(removes);
+
+        assert!(why.contains("half"), "{removes}: {why}");
+        s.assert_whole(&s.row(), &s.wt);
+        s.assert_dropped(&s.next(Op::Drop).unwrap());
+    });
+}
+
+#[test]
+fn a_folder_that_git_cannot_restore_stays_until_somebody_removes_it() {
+    let removes = "rm \"$p/.git\"; rm -r \"$(git rev-parse --absolute-git-dir)/worktrees/T1-feat\"";
+    let s = scene(Op::Drop);
+    let first = s.drop_fails_after(removes);
+    assert!(first.contains("has no .git file"), "{first}");
+
+    let second = format!("{:#}", s.next(Op::Drop).unwrap_err());
+
+    assert!(second.contains("has no .git file"), "{second}");
+    assert!(s.wt.join("README.md").is_file());
+    std::fs::remove_dir_all(&s.wt).unwrap();
+    s.assert_dropped(&s.next(Op::Drop).unwrap());
+}
+
+#[test]
 fn a_half_removed_folder_keeps_a_file_that_changed_after_the_command_died() {
-    let half = "for p; do :; done; rm \"$p/.git\"; kill -9 $PPID; exit 1";
+    let half = "for p; do :; done; rm \"$p/.git\"; horch_dies";
     let s = scene(Op::Drop);
     s.killed(Op::Drop, TREE_COMMANDS, half);
     std::fs::write(s.wt.join("README.md"), "changed\n").unwrap();
@@ -432,7 +477,7 @@ fn a_drop_of_a_folder_that_git_did_not_finish_says_that_it_stays() {
 
 #[test]
 fn a_move_that_died_after_the_rename_is_finished() {
-    let half = "for p; do o=$q; q=$p; done; mv \"$o\" \"$q\"; kill -9 $PPID; exit 1";
+    let half = "for p; do o=$q; q=$p; done; mv \"$o\" \"$q\"; horch_dies";
     let s = scene(Op::Move);
     s.killed(Op::Move, TREE_COMMANDS, half);
 

@@ -108,6 +108,16 @@ pub(super) fn forget(conn: &Connection, id: &str, earlier_reason: Option<&str>) 
     Ok(())
 }
 
+pub(super) fn undo_drop(
+    conn: &Connection,
+    git: &Git,
+    row: &WorktreeRow,
+    earlier_reason: Option<&str>,
+) -> Result<()> {
+    make_whole(git, row)?;
+    forget(conn, &row.worktree_id, earlier_reason)
+}
+
 pub(super) fn record_move(
     conn: &Connection,
     id: &str,
@@ -180,8 +190,7 @@ fn repaired(store: &mut Store, git: &Git, id: &str) -> Result<Option<WorktreeRow
             if finishes_drop(git, &row, keep_branch)? {
                 record_drop(store.conn(), id, &why)?;
             } else {
-                make_whole(git, &row)?;
-                forget(store.conn(), id, earlier_reason.as_deref())?;
+                undo_drop(store.conn(), git, &row, earlier_reason.as_deref())?;
             }
         }
     }

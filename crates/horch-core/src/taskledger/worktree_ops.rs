@@ -735,8 +735,8 @@ pub fn drop_worktree(
         Ok(None) => reason.to_string(),
         Ok(Some(leftover)) => format!("{reason}; {leftover}"),
         Err(failed) => {
-            let forgotten = intent::forget(store.conn(), &wt.worktree_id, wt.reason.as_deref());
-            return Err(with_undo_errors(failed, [forgotten.err()]));
+            let undone = intent::undo_drop(store.conn(), git, &wt, wt.reason.as_deref());
+            return Err(with_undo_errors(failed, [undone.err()]));
         }
     };
     intent::record_drop(store.conn(), &wt.worktree_id, &why)?;
