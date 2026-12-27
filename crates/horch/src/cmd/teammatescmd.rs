@@ -393,6 +393,7 @@ mod tests {
             skill_links: [(String::new(), Default::default())].into(),
             requires: vec![horch_core::roster::Requirement::Xcode],
             categories: vec![horch_core::skill_graph::Category::General],
+            hooks: serde_yaml::from_str("turn_end: []").unwrap(),
             ..Teammate::default()
         })
         .unwrap();
