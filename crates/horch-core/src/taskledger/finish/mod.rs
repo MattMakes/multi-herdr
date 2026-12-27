@@ -20,6 +20,7 @@ use serde::Serialize;
 use self::group::{Membership, Part};
 use super::evidence::{self, NewRunFile};
 use super::git::Git;
+use super::loops;
 use super::model::{
     Actor, EventKind, HeldReason, RunFileKind, StepName, StepStatus, TaskStatus, WorkerStatus,
     WorktreeStatus,
@@ -1102,6 +1103,10 @@ pub fn complete_with_outputs(
     }
     let (_, task) = held_task(store.conn(), worker_id)?;
     check_completable(store.conn(), &task, worker_id, summary, unlanded)?;
+    let review = match unlanded {
+        Some(_) => None,
+        None => loops::report_of(store.conn(), &task, outputs)?,
+    };
     store.immediate(|tx| {
         let (status, text, kind) = final_state(tx, &task, summary, unlanded)?;
         mark_done(
@@ -1113,6 +1118,9 @@ pub fn complete_with_outputs(
         )?;
         for output in outputs {
             record_output(tx, &task, worker_id, output)?;
+        }
+        if let Some(report) = &review {
+            loops::advance(tx, &task, report)?;
         }
         Ok(Completed {
             task: task.short(),
