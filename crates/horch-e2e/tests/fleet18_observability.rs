@@ -1,5 +1,7 @@
+use horch_core::compaction::jobfile;
 use horch_core::execution::store::ExecutionStore;
 use horch_e2e::harness::{fixtures, wait_for as wait, Harness};
+use horch_e2e::process::{commands_with_environment, processes};
 use serde_json::json;
 
 fn out(o: &std::process::Output) -> String {
@@ -641,6 +643,7 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
     pane_state(&h, &pane, "working");
     let scheduled = ok(&h, &["ledger", "progress", &handoff_note(&h)]);
     assert!(scheduled.contains("scheduled"), "{scheduled}");
+    let (job, started) = compaction_job(&h);
     let again = ok(&h, &["compact", "sonnet-1"]);
     assert!(again.contains("already running"), "{again}");
     pane_state(&h, &pane, "idle");
@@ -660,6 +663,17 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
     });
     assert_eq!(source, "transcript");
     assert!(text.contains("1201"));
+    wait("the compaction job to exit", || {
+        (!horch_core::procid::alive(job, Some(started))).then_some(())
+    });
+}
+
+fn compaction_job(h: &Harness) -> (u32, u64) {
+    let spawned = jobfile::job_dir(&h.state, "w1", "sonnet-1").join(jobfile::SPAWNED_FILE);
+    let spawned: jobfile::Spawned =
+        serde_json::from_slice(&std::fs::read(spawned).unwrap()).unwrap();
+    let started = horch_core::procid::start_time(spawned.pid).expect("the job runs");
+    (spawned.pid, started)
 }
 
 fn compacting_ledger_worker(h: &mut Harness) -> (String, horch_core::taskledger::Store) {
@@ -931,12 +945,25 @@ fn g52_done_discovery_uses_the_same_launch_token() {
     }
     h.set("HORCH_RECORD_ID", &record.record_id)
         .set("HORCH_ROLE", role)
-        .set("HERDR_PANE_ID", pane);
+        .set("HERDR_PANE_ID", pane.clone());
     ok(&h, &["done", "finished"]);
     assert_eq!(
         ledger.get(&record.record_id).unwrap().session_id.as_deref(),
         Some("aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa")
     );
+    wait("the close-pane job to exit", || {
+        (!close_job_runs(&h, &pane)).then_some(())
+    });
+}
+
+fn close_job_runs(h: &Harness, pane: &str) -> bool {
+    let command = format!("horch close-pane {pane}");
+    let root = h.root.to_string_lossy();
+    let environments = commands_with_environment();
+    processes()
+        .iter()
+        .filter(|p| p.command.ends_with(&command))
+        .any(|p| environments.get(&p.pid).is_none_or(|e| e.contains(&*root)))
 }
 
 #[test]
