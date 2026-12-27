@@ -1,6 +1,6 @@
 ---
 name: citation-verifier
-brief_description: "Checks each claim and citation of a research draft against its source, and a paper against its code."
+brief_description: "Verifies each claim and citation of a research draft against its source, and a paper against its code."
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.

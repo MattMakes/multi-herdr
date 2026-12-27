@@ -669,7 +669,7 @@ It carries `evidence-investigation`, `literature-survey`, `long-text-digest`, `p
 
 | teammate | phase | agent, model, effort | fallback | use for |
 |---|---|---|---|---|
-| `citation-verifier` | research | claude, sonnet, medium | `codex-sol` | Checks each claim and citation of a research draft against its source, and a paper against its code. |
+| `citation-verifier` | research | claude, sonnet, medium | `codex-sol` | Verifies each claim and citation of a research draft against its source, and a paper against its code. |
 
 It carries `claim-source-check` and `paper-code-check`, written clean-room with `skill-intake` (see [docs/cleanroom/claim-source-check/](../docs/cleanroom/claim-source-check/)). It loads `research-ground-rules` at launch, and can load `scholarly-search`, `paper-reading`, `document-reading`, `model-hub-lookup` and `web-evidence-search`. In `wf-research` it checks the draft, and it writes the final report and the provenance record. It is offered in every project.
 
