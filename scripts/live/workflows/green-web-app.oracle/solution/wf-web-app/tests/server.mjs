@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -9,19 +10,18 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 async function freePort() {
   const probe = createServer().listen(0, "127.0.0.1");
-  await new Promise((resolve) => probe.once("listening", resolve));
+  await once(probe, "listening");
   const { port } = probe.address();
-  await new Promise((resolve) => probe.close(resolve));
+  probe.close();
+  await once(probe, "close");
   return port;
 }
 
-async function firstAnswer(url) {
-  for (let turn = 0; turn < 300; turn += 1) {
-    const response = await fetch(url).catch(() => null);
-    if (response) return response;
-    await sleep(100);
-  }
-  throw new Error("the server did not start");
+async function firstAnswer(url, turns = 300) {
+  const [{ value }] = await Promise.allSettled([fetch(url)]);
+  if (value || turns === 0) return value;
+  await sleep(100);
+  return firstAnswer(url, turns - 1);
 }
 
 test("a new item is in the list", async (context) => {

@@ -38,10 +38,14 @@ export class Shopping {
   }
 }
 
+function isCheckedState(property) {
+  return property.name === "checked";
+}
+
 async function itemState(page, name) {
   const box = await page.controlNow("checkbox", name);
   if (!box) return "absent";
-  const checked = box.properties.find((property) => property.name === "checked");
+  const checked = box.properties.find(isCheckedState);
   return checked?.value.value === "true" ? "ticked" : "open";
 }
 
@@ -52,23 +56,21 @@ async function difference(page, wanted) {
   return shown === expected ? "" : `the page shows ${shown}, not ${expected}`;
 }
 
-export async function expectItems(page, wanted) {
-  let found;
-  await poll(async () => {
-    found = await difference(page, wanted);
-    return !found;
-  }, 10_000);
-  return found;
+function isEmpty(text) {
+  return text === "";
 }
 
-export async function expectAfterReload(page, url, wanted) {
-  let found;
-  await poll(async () => {
-    await page.goto(url);
-    found = await poll(async () => !(await difference(page, wanted)), 1_000);
-    return found;
-  }, 10_000);
-  return found ? "" : difference(page, wanted);
+export function expectItems(page, wanted, limitMs = 10_000) {
+  return poll(difference.bind(undefined, page, wanted), limitMs, isEmpty);
+}
+
+async function differenceAfterReload(page, url, wanted) {
+  await page.goto(url);
+  return expectItems(page, wanted, 1_000);
+}
+
+export function expectAfterReload(page, url, wanted) {
+  return poll(differenceAfterReload.bind(undefined, page, url, wanted), 10_000, isEmpty);
 }
 
 export async function addItem(page, name) {
@@ -98,14 +100,21 @@ async function removeBread(shopping) {
   return expectSaved(shopping, { [MILK]: "ticked", [BREAD]: "absent" });
 }
 
+async function findWhenOpen(opened, find, shopping) {
+  await opened;
+  return find(shopping);
+}
+
 export async function checkShopping(shopping, last) {
   const opened = shopping.open();
-  const step = (find) => () => opened.then(() => find(shopping));
+  const steps = [
+    { name: "add", find: addTwo },
+    { name: "tick", find: tickMilk },
+    { name: "remove", find: removeBread },
+    last,
+  ];
   try {
-    await check("add", step(addTwo));
-    await check("tick", step(tickMilk));
-    await check("remove", step(removeBread));
-    await check(last.name, step(last.find));
+    for (const { name, find } of steps) await check(name, findWhenOpen.bind(undefined, opened, find, shopping));
   } finally {
     await shopping.close();
   }

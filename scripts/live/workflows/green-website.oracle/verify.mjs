@@ -29,8 +29,8 @@ async function otherNumbers() {
 
 function wrongFile({ name, shape }) {
   const text = site.file(name);
-  if (!text) return `no site/${name}`;
-  return shape.test(text) ? "" : `site/${name} has no ${shape}`;
+  const fault = text ? `site/${name} has no ${shape}` : `no site/${name}`;
+  return shape.test(text) ? "" : fault;
 }
 
 function scrollRange() {
@@ -40,13 +40,16 @@ function scrollRange() {
   return ["hidden", "clip"].includes(viewport) ? 0 : document.scrollingElement.scrollWidth;
 }
 
+async function overflowAt(width) {
+  await site.show(width);
+  const content = await site.page.evaluate(scrollRange);
+  return content > width ? `${content} px of content at ${width} px` : "";
+}
+
 async function widthsThatScroll() {
-  const wide = [];
-  for (const width of WIDTHS) {
-    await site.show(width);
-    const content = await site.page.evaluate(scrollRange);
-    if (content > width) wide.push(`${content} px of content at ${width} px`);
-  }
+  const found = [];
+  for (const width of WIDTHS) found.push(await overflowAt(width));
+  const wide = found.filter(Boolean);
   return wide.join(", ");
 }
 

@@ -25,6 +25,12 @@ async function handle(request, response) {
   return response.setHeader("content-type", "application/json").end(JSON.stringify(result));
 }
 
-createServer((request, response) => {
-  handle(request, response).catch(() => response.writeHead(400).end());
-}).listen(Number(process.env.PORT ?? 3000), "127.0.0.1");
+function refuse(response) {
+  response.writeHead(400).end();
+}
+
+function answer(request, response) {
+  handle(request, response).catch(refuse.bind(undefined, response));
+}
+
+createServer(answer).listen(Number(process.env.PORT ?? 3000), "127.0.0.1");

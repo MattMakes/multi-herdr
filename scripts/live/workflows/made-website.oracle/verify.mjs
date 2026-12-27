@@ -1,4 +1,5 @@
 import { check, finish } from "../green-web-app.oracle/lib/report.mjs";
+import { poll } from "../green-web-app.oracle/lib/chrome.mjs";
 import { absentClaims, Site } from "../green-website.oracle/lib/site.mjs";
 import { actionContrast } from "./contrast.mjs";
 
@@ -14,30 +15,40 @@ async function contrast() {
   return found >= LOWEST_CONTRAST ? "" : `the main action has ${found.toFixed(2)} to 1`;
 }
 
-function emptyHeadParts() {
+function headParts() {
   const description = document.querySelector('meta[name="description"]')?.content ?? "";
-  const parts = { title: document.title, description };
-  return Object.keys(parts).filter((name) => !parts[name].trim());
+  return { title: document.title.trim(), description: description.trim() };
+}
+
+function isBlank(parts, name) {
+  return parts[name] === "";
 }
 
 async function titleAndDescription() {
-  const empty = await site.page.evaluate(emptyHeadParts);
+  const parts = await site.page.evaluate(headParts);
+  const empty = Object.keys(parts).filter(isBlank.bind(undefined, parts));
   return empty.length ? `the page has no ${empty.join(" and no ")}` : "";
 }
 
-async function scrollToEnd() {
-  for (let y = 0; y < document.body.scrollHeight; y += 450) {
-    scrollTo(0, y);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+function scrollDown() {
+  scrollBy({ top: 450, behavior: "instant" });
+  const atEnd = scrollY + innerHeight >= document.scrollingElement.scrollHeight - 1;
   const loading = [...document.images].filter((image) => !image.complete);
-  await Promise.all(loading.map((image) => image.decode().catch(() => {})));
+  return atEnd && loading.length === 0;
+}
+
+function isHeavyImage({ type, bytes }) {
+  return type.startsWith("image/") && bytes >= LARGEST_IMAGE;
+}
+
+function sizeText({ url, bytes }) {
+  return `${url} has ${bytes} bytes`;
 }
 
 async function imageWeight() {
-  await site.page.evaluate(scrollToEnd);
-  const heavy = site.sent.filter((file) => file.type.startsWith("image/") && file.bytes >= LARGEST_IMAGE);
-  return [...new Set(heavy.map((file) => `${file.url} has ${file.bytes} bytes`))].join(", ");
+  await poll(site.page.evaluate.bind(site.page, scrollDown));
+  const heavy = site.sent.filter(isHeavyImage).map(sizeText);
+  return [...new Set(heavy)].join(", ");
 }
 
 try {

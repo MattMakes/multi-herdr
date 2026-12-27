@@ -5,12 +5,19 @@ import { addItem, removeItem, renderPage, tickItem } from "./list.mjs";
 const actions = { "/add": addItem, "/tick": tickItem, "/remove": removeItem };
 const items = new Map();
 
-async function handle(request, response) {
-  const action = actions[request.url];
-  if (request.method === "GET") return response.setHeader("content-type", "text/html").end(renderPage(items));
-  if (!action) return response.writeHead(404).end();
-  action(items, new URLSearchParams(await text(request)).get("name").trim());
-  return response.writeHead(303, { location: "/" }).end();
+function sendPage(response) {
+  response.setHeader("content-type", "text/html").end(renderPage(items));
 }
 
-createServer(handle).listen(Number(process.env.PORT ?? 3000), "127.0.0.1");
+async function change(request, response) {
+  const form = new URLSearchParams(await text(request));
+  const action = actions[request.url];
+  action?.(items, form.get("name").trim());
+  response.writeHead(action ? 303 : 404, { location: "/" }).end();
+}
+
+function answer(request, response) {
+  return request.method === "POST" ? change(request, response) : sendPage(response);
+}
+
+createServer(answer).listen(Number(process.env.PORT ?? 3000), "127.0.0.1");

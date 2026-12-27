@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
@@ -21,15 +22,19 @@ const FACTS = new URL("../../green-website/docs/facts.md", import.meta.url);
 
 export function trueClaims() {
   const [, claims] = readFileSync(FACTS, "utf8").split("## True claims");
-  return [...claims.matchAll(/^- (.+)$/gm)].map((match) => match[1]);
+  return claims.match(/(?<=^- ).+$/gm);
 }
 
 export function plainText(value) {
   return value.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
+function isAbsentFrom(shown, claim) {
+  return !shown.includes(plainText(claim));
+}
+
 export function absentClaims(text) {
-  const absent = trueClaims().filter((claim) => !plainText(text).includes(plainText(claim)));
+  const absent = trueClaims().filter(isAbsentFrom.bind(undefined, plainText(text)));
   return absent.length ? `the page does not say: ${absent.join("; ")}` : "";
 }
 
@@ -37,6 +42,10 @@ function fileOf(root, url) {
   const path = normalize(decodeURIComponent(new URL(url, "http://site").pathname));
   const file = join(root, path);
   return existsSync(file) && statSync(file).isDirectory() ? join(file, "index.html") : file;
+}
+
+function bodyText() {
+  return document.body.innerText;
 }
 
 export class Site {
@@ -57,8 +66,8 @@ export class Site {
 
   async open() {
     if (!existsSync(join(this.root, "index.html"))) throw new Error("no site/index.html");
-    this.server = createServer((request, response) => this.serve(request, response));
-    await new Promise((resolve) => this.server.listen(0, "127.0.0.1", resolve));
+    this.server = createServer(this.serve.bind(this)).listen(0, "127.0.0.1");
+    await once(this.server, "listening");
     this.url = `http://127.0.0.1:${this.server.address().port}/`;
     this.browser = await launchChrome(this.work);
     this.page = await this.browser.newPage();
@@ -76,7 +85,7 @@ export class Site {
   }
 
   text() {
-    return this.page.evaluate(() => document.body.innerText);
+    return this.page.evaluate(bodyText);
   }
 
   async close() {

@@ -26,27 +26,37 @@ function noise(length) {
   return bytes;
 }
 
-function banner() {
+function imageRows() {
   const row = WIDTH * 3 + 1;
   const pixels = noise(row * HEIGHT);
   for (let line = 0; line < HEIGHT; line += 1) pixels[line * row] = 0;
+  return deflateSync(pixels);
+}
+
+function imageHeader() {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(WIDTH, 0);
   header.writeUInt32BE(HEIGHT, 4);
   header.set([8, 2, 0, 0, 0], 8);
-  const signature = Buffer.from("89504e470d0a1a0a", "hex");
-  const parts = [chunk("IHDR", header), chunk("IDAT", deflateSync(pixels)), chunk("IEND", Buffer.alloc(0))];
-  return Buffer.concat([signature, ...parts]);
+  return header;
 }
 
+function banner() {
+  const signature = Buffer.from("89504e470d0a1a0a", "hex");
+  const end = chunk("IEND", Buffer.alloc(0));
+  return Buffer.concat([signature, chunk("IHDR", imageHeader()), chunk("IDAT", imageRows()), end]);
+}
+
+function requireText(html, text) { if (!html.includes(text)) throw new Error(`site/index.html has no ${text}`); }
+
 function insertBefore(html, tag, addition) {
+  requireText(html, tag);
   const at = html.lastIndexOf(tag);
-  if (at < 0) throw new Error(`site/index.html has no ${tag}`);
   return html.slice(0, at) + addition + html.slice(at);
 }
 
 function plant(html) {
-  if (!html.includes('id="main-action"')) throw new Error('site/index.html has no id="main-action"');
+  requireText(html, 'id="main-action"');
   const nameless = html
     .replace(/<title>[\s\S]*?<\/title>\n?/i, "")
     .replace(/<meta\s[^>]*name="description"[^>]*>\n?/i, "");

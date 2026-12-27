@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -25,13 +26,13 @@ const CONTROL_MS = 10_000;
 const SPACE = { key: " ", code: "Space", windowsVirtualKeyCode: 32 };
 
 export function chromePath() {
-  return CHROMES.find((path) => path && existsSync(path));
+  return CHROMES.filter(Boolean).find(existsSync);
 }
 
-export async function poll(read, limitMs = LIMIT_MS) {
+export async function poll(read, limitMs = LIMIT_MS, done = Boolean) {
   const end = Date.now() + limitMs;
   let value = await read();
-  while (!value && Date.now() < end) {
+  while (!done(value) && Date.now() < end) {
     await sleep(100);
     value = await read();
   }
@@ -45,57 +46,54 @@ function within(work, name) {
   return Promise.race([work, late]);
 }
 
+function rejectClosed(waiter) {
+  waiter.reject(new Error("Chrome closed the connection"));
+}
+
 class Connection {
   constructor(socket) {
     this.socket = socket;
     this.nextId = 1;
     this.pending = new Map();
-    this.waiting = [];
     socket.addEventListener("message", (event) => this.receive(JSON.parse(event.data)));
     socket.addEventListener("close", () => this.abandon());
   }
 
-  static open(url) {
+  static async open(url) {
     const socket = new WebSocket(url);
-    return new Promise((resolve, reject) => {
-      socket.addEventListener("open", () => resolve(new Connection(socket)));
-      socket.addEventListener("error", () => reject(new Error("Chrome refused the connection")));
-    });
+    await Promise.race([once(socket, "open"), once(socket, "error")]);
+    if (socket.readyState !== WebSocket.OPEN) throw new Error("Chrome refused the connection");
+    return new Connection(socket);
   }
 
   receive(message) {
-    if (message.id) this.settle(message);
-    else this.announce(message);
-  }
-
-  settle(message) {
-    const { resolve, reject } = this.pending.get(message.id);
-    this.pending.delete(message.id);
-    if (message.error) reject(new Error(message.error.message));
-    else resolve(message.result);
+    const key = message.id ?? `${message.method} ${message.sessionId}`;
+    this.pending.get(key)?.resolve(message);
+    this.pending.delete(key);
   }
 
   abandon() {
-    this.pending.forEach(({ reject }) => reject(new Error("Chrome closed the connection")));
+    this.pending.forEach(rejectClosed);
     this.pending.clear();
   }
 
-  announce(message) {
-    const matches = (one) => one.method === message.method && one.sessionId === message.sessionId;
-    this.waiting.filter(matches).forEach((one) => one.resolve(message.params));
-    this.waiting = this.waiting.filter((one) => !matches(one));
+  arrival(key, name) {
+    const waiter = Promise.withResolvers();
+    this.pending.set(key, waiter);
+    return within(waiter.promise, name);
   }
 
-  send(method, params = {}, sessionId = undefined) {
+  async send(method, params = {}, sessionId = undefined) {
     const id = this.nextId++;
+    const answer = this.arrival(id, method);
     this.socket.send(JSON.stringify({ id, method, params, sessionId }));
-    const answer = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
-    return within(answer, method);
+    const { error, result } = await answer;
+    if (error) throw new Error(error.message);
+    return result;
   }
 
   event(method, sessionId) {
-    const arrival = new Promise((resolve) => this.waiting.push({ method, sessionId, resolve }));
-    return within(arrival, method);
+    return this.arrival(`${method} ${sessionId}`, method);
   }
 }
 
@@ -148,12 +146,14 @@ class Page {
     return nodes.find((node) => !node.ignored);
   }
 
-  controlNow(role, name) {
-    return this.control(role, name).catch(() => undefined);
+  async controlNow(role, name) {
+    const [{ value }] = await Promise.allSettled([this.control(role, name)]);
+    return value;
   }
 
   async focus(role, name) {
-    const found = await poll(() => this.controlNow(role, name), CONTROL_MS);
+    const read = this.controlNow.bind(this, role, name);
+    const found = await poll(read, CONTROL_MS);
     if (!found) throw new Error(`the page has no ${role} "${name}"`);
     await this.send("DOM.focus", { backendNodeId: found.backendDOMNodeId });
   }
@@ -180,13 +180,21 @@ class Page {
 }
 
 class Browser {
-  constructor(child, profile, connection) {
+  constructor(child, profile) {
     this.child = child;
     this.profile = profile;
-    this.connection = connection;
   }
 
-  async newPage() {
+  async connect() {
+    this.connection = await Connection.open(await endpointOf(this.profile, this.child));
+  }
+
+  abort(error) {
+    this.child.kill("SIGKILL");
+    throw error;
+  }
+
+  async openTab() {
     const { browserContextId } = await this.connection.send("Target.createBrowserContext");
     const { targetId } = await this.connection.send("Target.createTarget", {
       url: "about:blank",
@@ -196,7 +204,11 @@ class Browser {
       targetId,
       flatten: true,
     });
-    const page = new Page(this.connection, sessionId);
+    return sessionId;
+  }
+
+  async newPage() {
+    const page = new Page(this.connection, await this.openTab());
     await page.send("Page.enable");
     await page.send("Accessibility.enable");
     await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -205,27 +217,30 @@ class Browser {
 
   async close() {
     this.connection.socket.close();
-    await stopChild(this.child, () => this.child.kill("SIGKILL"));
+    await stopChild(this.child, this.child.kill.bind(this.child, "SIGKILL"));
     await rm(this.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 }
 
 export async function stopChild(child, kill) {
   if (child.exitCode !== null || child.signalCode !== null) return;
-  const gone = new Promise((resolve) => child.once("exit", resolve));
-  kill();
+  const gone = once(child, "exit");
+  await kill();
   await gone;
+}
+
+async function endpointNow(file, child) {
+  if (child.exitCode !== null) throw new Error("Chrome did not start");
+  const [{ value = "" }] = await Promise.allSettled([readFile(file, "utf8")]);
+  const [port, path] = value.split("\n");
+  return path ? `ws://127.0.0.1:${port}${path}` : "";
 }
 
 async function endpointOf(profile, child) {
   const file = join(profile, "DevToolsActivePort");
-  const ready = await poll(() => child.exitCode !== null || existsSync(file), 60_000);
-  if (!ready || !existsSync(file)) throw new Error("Chrome did not start");
-  const text = await poll(async () => {
-    const [port, path] = (await readFile(file, "utf8")).split("\n");
-    return path && `ws://127.0.0.1:${port}${path}`;
-  });
-  return text;
+  const endpoint = await poll(endpointNow.bind(undefined, file, child), 60_000);
+  if (!endpoint) throw new Error("Chrome gave no port in 60 s");
+  return endpoint;
 }
 
 export async function launchChrome(work) {
@@ -233,10 +248,7 @@ export async function launchChrome(work) {
   const child = spawn(chromePath(), [...FLAGS, `--user-data-dir=${profile}`, "about:blank"], {
     stdio: "ignore",
   });
-  try {
-    return new Browser(child, profile, await Connection.open(await endpointOf(profile, child)));
-  } catch (error) {
-    child.kill("SIGKILL");
-    throw error;
-  }
+  const browser = new Browser(child, profile);
+  await browser.connect().catch(browser.abort.bind(browser));
+  return browser;
 }

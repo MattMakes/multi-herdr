@@ -1,7 +1,5 @@
-const ENTITIES = { "&": "&amp;", "<": "&lt;", '"': "&quot;" };
-
 function escapeHtml(value) {
-  return value.replace(/[&<"]/g, (character) => ENTITIES[character]);
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
 }
 
 function renderItem([name, done]) {
@@ -13,13 +11,9 @@ function renderItem([name, done]) {
 </li>`;
 }
 
-export function addItem(items, name) {
-  if (name && !items.has(name)) items.set(name, false);
-}
+export function addItem(items, name) { if (name && !items.has(name)) items.set(name, false); }
 
-export function tickItem(items, name) {
-  if (items.has(name)) items.set(name, !items.get(name));
-}
+export function tickItem(items, name) { if (items.has(name)) items.set(name, !items.get(name)); }
 
 export function removeItem(items, name) {
   items.delete(name);

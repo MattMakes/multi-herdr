@@ -1,9 +1,13 @@
 let failed = false;
 
+function messageOf(error) {
+  return error.message;
+}
+
 export async function check(name, find) {
-  const found = await find().catch((error) => error.message);
-  if (found) failed = true;
-  console.log(found ? `ORACLE ${name}: fail ${found}` : `ORACLE ${name}: pass`);
+  const found = await find().catch(messageOf);
+  failed ||= Boolean(found);
+  console.log(`ORACLE ${name}: ${found ? `fail ${found}` : "pass"}`);
 }
 
 export function finish() {
