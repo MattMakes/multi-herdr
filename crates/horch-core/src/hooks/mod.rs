@@ -65,7 +65,8 @@ pub fn run_ledger_event(
     input: &HookInput,
 ) -> Verdict {
     match Session::of_worker(host, roster, worker) {
-        Ok(session) => run_event(host, event, &session.on_task(task), input),
+        Ok(Some(session)) => run_event(host, event, &session.on_task(task), input),
+        Ok(None) => Verdict::default(),
         Err(e) => Verdict {
             messages: vec![fault(host, event, None, "spec", &e)],
             block: None,

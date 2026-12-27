@@ -282,15 +282,18 @@ impl Roster {
     }
 
     pub fn require(&self, name: &str) -> Result<&Teammate> {
-        match self.teammates.get(name) {
-            Some(t) => Ok(t),
-            None if self.broken_teammates.contains_key(name) => {
-                bail!("{}", self.broken_teammates[name].warning("teammate", name))
-            }
-            None => bail!(
+        self.find(name)?.with_context(|| {
+            format!(
                 "unknown teammate '{name}'. Available: {}",
                 self.names().join(", ")
-            ),
+            )
+        })
+    }
+
+    pub(crate) fn find(&self, name: &str) -> Result<Option<&Teammate>> {
+        match (self.teammates.get(name), self.broken_teammates.get(name)) {
+            (None, Some(broken)) => bail!("{}", broken.warning("teammate", name)),
+            (found, _) => Ok(found),
         }
     }
 

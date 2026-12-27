@@ -25,17 +25,15 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn of_worker(host: &Host, roster: &Roster, worker: &Worker) -> Result<Session> {
+    pub fn of_worker(host: &Host, roster: &Roster, worker: &Worker) -> Result<Option<Session>> {
         if let Some(record_id) = &worker.legacy_record_id {
             let path = folder(&host.data_root, record_id)?.join(SPEC_FILE);
             if path.exists() {
-                return Session::read(&path);
+                return Session::read(&path).map(Some);
             }
         }
-        Ok(Session {
-            spec: Spec::from_roster(host, roster, worker)?,
-            task: None,
-        })
+        let spec = Spec::from_roster(host, roster, worker)?;
+        Ok(spec.map(|spec| Session { spec, task: None }))
     }
 
     pub(super) fn read(spec_path: &Path) -> Result<Session> {
@@ -120,11 +118,13 @@ impl Spec {
         }
     }
 
-    fn from_roster(host: &Host, roster: &Roster, worker: &Worker) -> Result<Spec> {
+    fn from_roster(host: &Host, roster: &Roster, worker: &Worker) -> Result<Option<Spec>> {
         let persona = worker.persona.as_deref().with_context(|| {
             format!("the ledger has no persona for worker {}", worker.worker_id)
         })?;
-        let mut teammate = roster.require(persona)?.clone();
+        let Some(mut teammate) = roster.find(persona)?.cloned() else {
+            return Ok(None);
+        };
         if let Some(ran_on) = HarnessKind::ALL
             .iter()
             .find(|kind| Some(kind.as_str()) == worker.harness.as_deref())
@@ -138,11 +138,8 @@ impl Spec {
             ledger: &host.ledger,
             workdir: &host.workdir,
         };
-        Ok(Spec::of_launch(
-            &pane,
-            &teammate,
-            roster.base_hooks(&teammate),
-        ))
+        let base = roster.base_hooks(&teammate);
+        Ok(Some(Spec::of_launch(&pane, &teammate, base)))
     }
 
     pub(crate) fn write(&self, data_root: &Path) -> Result<PathBuf> {

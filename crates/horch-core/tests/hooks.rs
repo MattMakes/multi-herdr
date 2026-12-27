@@ -11,7 +11,9 @@ use horch_core::execution::SessionMode;
 use horch_core::harness::launch::{self, DiscoveryTarget, LaunchRequest};
 use horch_core::harness::HarnessKind;
 use horch_core::hooks::spec::{LaunchLevels, RunLimit, Session, Spec, TaskFile, TaskLevels};
-use horch_core::hooks::{answer_native, run_event, HookInput, Host, Level, Verdict};
+use horch_core::hooks::{
+    answer_native, run_event, run_ledger_event, HookInput, Host, Level, Verdict,
+};
 use horch_core::ids::SessionId;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::roster::hooks::{HookEvent, HookMap, HookTool};
@@ -590,6 +592,7 @@ fn a_resume_writes_a_private_spec_and_uses_no_hook_of_the_old_task() {
         &Roster::default(),
         &launched.worker(Some("rec-1")),
     )
+    .unwrap()
     .unwrap();
     assert_eq!(session.spec.worker_id.as_deref(), Some("w-1"));
     assert_eq!(session.spec.ledger, world.host.ledger);
@@ -605,7 +608,11 @@ fn a_task_file_of_another_worker_is_ignored() {
     launched.resume("w-2", HookMap::default(), &HookMap::default());
     let mut task = task_file(TaskLevels::default());
     let worker = launched.worker(Some("rec-1"));
-    let read = || Session::of_worker(&world.host, &Roster::default(), &worker).unwrap();
+    let read = || {
+        Session::of_worker(&world.host, &Roster::default(), &worker)
+            .unwrap()
+            .unwrap()
+    };
     task.write(&world.host.data_root, "rec-1").unwrap();
     assert_eq!(read().task, None);
     task.worker_id = "w-2".into();
@@ -628,7 +635,9 @@ fn a_finish_by_the_orchestrator_uses_the_hooks_of_the_worker() {
         .with("HORCH_DATA_DIR", &world.path("data"));
     let host = Host::from_context(&RuntimeContext::from_env(&orchestrator).unwrap());
     let worker = launched.worker(Some("rec-1"));
-    let session = Session::of_worker(&host, &Roster::builtin().unwrap(), &worker).unwrap();
+    let session = Session::of_worker(&host, &Roster::builtin().unwrap(), &worker)
+        .unwrap()
+        .unwrap();
     let verdict = run_event(&host, HookEvent::PreFinish, &session, &HookInput::default());
     assert_eq!(verdict.block.unwrap().hook, "of-worker");
     assert_eq!(world.records()[0].worker_id.as_deref(), Some("w-1"));
@@ -643,11 +652,49 @@ fn a_worker_with_no_spec_file_gets_the_hooks_of_the_roster_of_today() {
     opus.hooks = hooks("pre_finish", &[sh("today", "exit 0")]);
     roster.insert_for_test(opus);
     let worker = launched.worker(Some("rec-of-an-older-horch"));
-    let session = Session::of_worker(&world.host, &roster, &worker).unwrap();
+    let session = Session::of_worker(&world.host, &roster, &worker)
+        .unwrap()
+        .unwrap();
     assert_eq!(session.spec.harness, HarnessKind::Claude);
     world.run(HookEvent::PreFinish, &session);
     let ran = world.records();
     let today = ran.iter().find(|run| run.hook == "today").unwrap();
     assert_eq!(today.level, Some(Level::Teammate));
     assert_eq!(today.worker_id.as_deref(), Some(worker.worker_id.as_str()));
+}
+
+#[test]
+fn a_worker_whose_persona_is_not_in_the_roster_has_no_hook_and_no_error() {
+    let verdict = event_of_a_worker_with_no_spec("gone");
+    assert_eq!(verdict, (Verdict::default(), Vec::new()));
+}
+
+#[test]
+fn a_worker_whose_teammate_file_does_not_parse_gets_the_error_of_that_file() {
+    let (verdict, outcomes) = event_of_a_worker_with_no_spec("torn");
+    assert_eq!(verdict.block, None);
+    assert_eq!(verdict.messages.len(), 1);
+    assert!(verdict.messages[0].contains("torn"), "{verdict:?}");
+    assert_eq!(outcomes, [HookOutcome::Error]);
+}
+
+fn event_of_a_worker_with_no_spec(persona: &str) -> (Verdict, Vec<HookOutcome>) {
+    let launched = Launched::new();
+    let world = &launched.world;
+    let teammates = world.root.join("teammates");
+    std::fs::create_dir_all(&teammates).unwrap();
+    std::fs::write(teammates.join("torn.md"), "no front matter").unwrap();
+    let roster = Roster::load_layered(None, Some(&teammates), None).unwrap();
+    let mut worker = launched.worker(Some("rec-of-an-older-horch"));
+    worker.persona = Some(persona.into());
+    let verdict = run_ledger_event(
+        &world.host,
+        &roster,
+        HookEvent::PreFinish,
+        &worker,
+        task_file(TaskLevels::default()),
+        &HookInput::default(),
+    );
+    let outcomes = world.records().iter().map(|run| run.outcome).collect();
+    (verdict, outcomes)
 }
