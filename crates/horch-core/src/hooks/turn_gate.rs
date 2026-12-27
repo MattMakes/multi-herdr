@@ -11,7 +11,7 @@ use crate::roster::Roster;
 use crate::taskledger::model::{Actor, EventKind, WorkerKind, WorkerStatus};
 use crate::taskledger::store::optional;
 use crate::taskledger::workers::{self, Worker};
-use crate::taskledger::{util, Store};
+use crate::taskledger::{tasks, util, Store};
 
 const HANDOFF_WINDOW_S: i64 = 900;
 const LEDGER_WAIT: Duration = Duration::from_secs(2);
@@ -37,11 +37,11 @@ fn judge(call: &Call<'_>) -> Result<Ended> {
     let facts = TurnFacts::read(store.conn(), &worker, mail.as_ref())?;
     match decide(&facts, call.input.already_refused_stop) {
         Decision::Allow => Ok(Ended::Passed(None)),
-        Decision::Refuse => Ok(Ended::Found(text("turn-refused", &worker)?)),
+        Decision::Refuse => Ok(Ended::Found(text(store.conn(), "turn-refused", &worker)?)),
         Decision::AllowAndNotify => {
             let mail =
                 mail.context("the worker has no workspace, so horch cannot send a notice")?;
-            mail.enqueue("horch", &text("turn-ended-open", &worker)?)?;
+            mail.enqueue("horch", &text(store.conn(), "turn-ended-open", &worker)?)?;
             Ok(Ended::Passed(None))
         }
     }
@@ -114,9 +114,10 @@ fn handoff_age_s(conn: &Connection, worker_id: &str) -> Result<Option<i64>> {
     Ok(at.and_then(|at| util::seconds_between(&at, &util::now())))
 }
 
-fn text(key: &str, worker: &Worker) -> Result<String> {
-    let task = worker.task_id.as_deref().unwrap_or_default();
-    let vars = BTreeMap::from([("role", worker.label()), ("task", task)]);
+fn text(conn: &Connection, key: &str, worker: &Worker) -> Result<String> {
+    let task_id = worker.task_id.as_deref().unwrap_or_default();
+    let task = tasks::get(conn, task_id)?.short();
+    let vars = BTreeMap::from([("role", worker.label()), ("task", &task)]);
     prompts::context_message(&Roster::builtin()?, key, &vars)
 }
 
@@ -134,7 +135,7 @@ mod tests {
     use crate::roster::hooks::HookEvent;
     use crate::taskledger::model::ProgressSource;
     use crate::taskledger::runs::{self, NewRun};
-    use crate::taskledger::tasks::{self, NewTask};
+    use crate::taskledger::tasks::NewTask;
     use crate::taskledger::workers::NewWorker;
     use crate::telemetry::hook_runs::{read_all, HookOutcome};
 
@@ -154,18 +155,35 @@ mod tests {
 
     #[test]
     fn each_reason_to_stop_allows_the_end_with_no_notice() {
-        let reasons: [(&str, fn(&mut TurnFacts)); 5] = [
-            ("orchestrator", |f| f.is_orchestrator = true),
-            ("no open task", |f| f.has_open_task = false),
-            ("live wait", |f| f.has_live_wait = true),
-            ("open question", |f| f.has_open_question = true),
-            ("handoff", |f| f.handoff_age_s = Some(900)),
+        let reasons = [
+            TurnFacts {
+                is_orchestrator: true,
+                ..OPEN
+            },
+            TurnFacts {
+                has_open_task: false,
+                ..OPEN
+            },
+            TurnFacts {
+                has_live_wait: true,
+                ..OPEN
+            },
+            TurnFacts {
+                has_open_question: true,
+                ..OPEN
+            },
+            TurnFacts {
+                handoff_age_s: Some(900),
+                ..OPEN
+            },
         ];
-        for (name, set) in reasons {
-            let mut facts = OPEN;
-            set(&mut facts);
+        for facts in reasons {
             for already_refused in [false, true] {
-                assert_eq!(decide(&facts, already_refused), Decision::Allow, "{name}");
+                assert_eq!(
+                    decide(&facts, already_refused),
+                    Decision::Allow,
+                    "{facts:?}"
+                );
             }
         }
     }
@@ -183,7 +201,6 @@ mod tests {
         dir: tempfile::TempDir,
         store: Store,
         worker_id: String,
-        task_id: String,
         review_id: String,
     }
 
@@ -191,7 +208,7 @@ mod tests {
         fn new() -> World {
             let dir = tempfile::tempdir().unwrap();
             let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
-            let (worker_id, task_id, review_id) = store
+            let (worker_id, review_id) = store
                 .immediate(|tx| {
                     let new = NewRun {
                         slug: "gate".into(),
@@ -216,14 +233,13 @@ mod tests {
                         "UPDATE workers SET status = ?2, task_id = ?3 WHERE worker_id = ?1",
                         params![worker, WorkerStatus::Working.as_str(), task],
                     )?;
-                    Ok((worker, task, review))
+                    Ok((worker, review))
                 })
                 .unwrap();
             World {
                 dir,
                 store,
                 worker_id,
-                task_id,
                 review_id,
             }
         }
@@ -306,7 +322,7 @@ mod tests {
         let reason = world.stop().block.unwrap().reason;
         for part in [
             "hook turn-gate: ",
-            &world.task_id,
+            "Task T-1 ",
             "horch ledger finish",
             "horch ledger done",
             "horch ledger progress \"waiting: <what>\"",
@@ -325,7 +341,7 @@ mod tests {
         let notices = world.notices();
         assert_eq!(notices.len(), 1);
         assert!(notices[0].text.starts_with("[horch] NOTE: opus-1 "));
-        assert!(notices[0].text.contains(&world.task_id));
+        assert!(notices[0].text.contains("task T-1 "));
     }
 
     #[test]

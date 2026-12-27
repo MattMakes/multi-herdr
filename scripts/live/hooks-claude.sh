@@ -7,6 +7,7 @@ MODEL="$ROOT/scripts/live/hooks-claude/fake-model.py"
 CLAUDE_MODEL=claude-haiku-5-5
 PLANTS="hooks disable statusline env login plugin skill"
 BATCH=6
+DENY_WORDS=live-hook-says-no
 source "$ROOT/scripts/live/hooks-claude/pane.sh"
 
 main() {
@@ -21,8 +22,12 @@ main() {
   plant_in pane-clean clean
   plant_in pane-late late
   plant_in pane-told told
+  plant_in pane-deny deny
+  plant_in pane-gate gate
+  plant_in pane-killed killed
+  add_task pane-gate
   for plant in $PLANTS; do in_batches run_control "control-$plant"; done
-  for case in $PLANTS clean told; do in_batches run_claude_pane "pane-$case"; done
+  for case in $PLANTS clean told deny gate killed; do in_batches run_claude_pane "pane-$case"; done
   in_batches run_late_pane pane-late
   wait_for_tuis
   note_logins
@@ -105,6 +110,36 @@ plant_told() {
   echo '["read the named files"]' >"$1/calls.json"
 }
 
+plant_deny() {
+  echo "{\"pre_tool\":[{\"id\":\"live-deny\",\"run\":[\"/bin/sh\",\"-c\",\"echo $DENY_WORDS; exit 2\"],\"match\":{\"tool\":\"shell\",\"command\":\"echo x*\"},\"on_fail\":\"block\"}]}" >"$1/hooks.json"
+}
+
+plant_gate() {
+  echo '{"turn_end":[{"use":"turn-gate"}]}' >"$1/hooks.json"
+  echo "[[\"Bash\",{\"command\":\"$HORCH_BIN ledger claim\"}]]" >"$1/calls.json"
+}
+
+plant_killed() {
+  echo '{"turn_end":[{"id":"live-kill","run":["/bin/sh","-c","kill -9 $PPID"]}]}' >"$1/hooks.json"
+}
+
+add_task() {
+  local dir="$RUN/$1" worker
+  git -C "$dir/project" -c user.name=live -c user.email=live@localhost commit -q --no-gpg-sign --allow-empty -m start
+  printf '# 01: Live task\n\n**Check:** none\n' >"$dir/01-live.md"
+  {
+    sealed "$dir" "$HORCH_BIN" ledger run new live --steps check
+    sealed "$dir" "$HORCH_BIN" ledger add --file "$dir/01-live.md" --primary live-hooks
+    worker="$(sealed "$dir" "$HORCH_BIN" ledger worker new --persona live-hooks)"
+    python3 -I -c 'import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as ledger:
+    ledger.execute("UPDATE workers SET workspace_id = ? WHERE worker_id = ?", ("w1", sys.argv[2]))' \
+      "$dir/ledger.sqlite3" "$worker"
+  } >"$dir/task.log" 2>&1
+  sed -i.bak "s/\"schema\": 2,/\"schema\": 2, \"worker_id\": \"$worker\",/" \
+    "$dir/state/herdr-orchestration-w1/live-hooks-1.brief.json"
+}
+
 hooks_json() {
   local dir="$1" who="$2" event out=""
   for event in SessionStart UserPromptSubmit PreToolUse PostToolUse Stop; do
@@ -128,7 +163,8 @@ exec env -u ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR='$dir/config' ANTHROPIC_AUTH_TOK
   DISABLE_AUTOUPDATER=1 '$(command -v claude)' "\$@"
 WRAP
   chmod +x "$dir/claude"
-  cat >"$dir/teammates/live-hooks.md" <<TEAMMATE
+  mkdir -p "$dir/home/.config/horch/teammates"
+  cat >"$dir/home/.config/horch/teammates/live-hooks.md" <<TEAMMATE
 ---
 name: live-hooks
 brief_description: Live check of the project hooks.
@@ -138,7 +174,8 @@ model: $CLAUDE_MODEL
 inherit_plugins: false
 skills: []
 mcp_servers: {}
-allowed_tools: [Bash, Skill]
+allowed_tools: [Bash, Skill, "Bash($HORCH_BIN ledger claim)"]
+hooks: $(cat "$dir/hooks.json" 2>/dev/null || echo '{}')
 settings: '{$(hooks_json "$dir" settings | sed "s/'/''/g")}'
 ---
 Run 1 command.
@@ -189,7 +226,88 @@ check_all() {
   expect_marks pane-late-known-limit pane-late project
   expect_read pane-told-agents-file pane-told agents-file-words
   expect_read pane-told-rule-file pane-told rule-file-words
+  check_horch_hooks
   expect_no_process_left
+}
+
+check_horch_hooks() {
+  expect_denied pane-deny-tool pane-deny "$DENY_WORDS"
+  expect_runs pane-deny-runner pane-deny "live-deny:block "
+  expect_runs pane-gate-2-stops pane-gate "turn-gate:block turn-gate:pass "
+  expect_shown pane-gate-reason pane-gate "hook turn-gate: Task T-1 is still open."
+  expect_replies pane-gate-1-more-turn pane-gate toolu_live_1 2
+  expect_notice pane-gate-notice pane-gate "ended its turn. Its task T-1 is still open"
+  expect_runner_mark pane-gate-no-mark pane-gate 0
+  expect_runner_mark pane-killed-mark pane-killed 1
+  expect_replies pane-killed-turn-ends pane-killed toolu_live_0 1
+}
+
+hook_runs() {
+  cat "$RUN/$1"/state/telemetry/hook-runs-*.jsonl 2>/dev/null |
+    python3 -I -c 'import json, sys
+for line in sys.stdin:
+    run = json.loads(line)
+    print(run["hook"] + ":" + run["outcome"], end=" ")'
+}
+
+expect_runs() {
+  local step="$1" case="$2" expected="$3" found
+  found="$(hook_runs "$case")"
+  if [ "$found" = "$expected" ]; then
+    pass "$step" "the hook runs: $found"
+  else
+    fail "$step" "the hook runs: ${found:-none}, expected: $expected; screen: $(last_lines "$case")"
+  fi
+}
+
+expect_shown() {
+  local step="$1" case="$2" text="$3"
+  if grep -qF "$text" "$RUN/$case/screen"; then
+    pass "$step" "the screen has: $text"
+  else
+    fail "$step" "the screen does not have: $text; screen: $(last_lines "$case")"
+  fi
+}
+
+expect_denied() {
+  local step="$1" case="$2" reason="$3"
+  if [ ! -e "$RUN/$case/done" ]; then
+    fail "$step" "the TUI sent no tool result: $(last_lines "$case")"
+  elif [ -e "$RUN/$case/project/ran.txt" ]; then
+    fail "$step" "the denied command ran"
+  else
+    expect_shown "$step" "$case" "$reason"
+  fi
+}
+
+expect_notice() {
+  local step="$1" case="$2" text="$3" count
+  count="$(grep -rlF "$text" "$RUN/$case/state/mail/w1/pending" | wc -l | tr -d ' ')"
+  if [ "$count" = 1 ]; then
+    pass "$step" "1 mail file has: $text"
+  else
+    fail "$step" "$count mail files have: $text"
+  fi
+}
+
+expect_replies() {
+  local step="$1" case="$2" last_call="$3" expected="$4" count
+  count="$(grep -c "$last_call" "$RUN/$case/results.log")"
+  if [ "$count" = "$expected" ]; then
+    pass "$step" "$count model replies after the last tool result"
+  else
+    fail "$step" "$count model replies after the last tool result, expected $expected; screen: $(last_lines "$case")"
+  fi
+}
+
+expect_runner_mark() {
+  local step="$1" case="$2" expected="$3" count
+  count="$(find "$RUN/$case/home" -name runner-failed | wc -l | tr -d ' ')"
+  if tool_ran "$case" && [ "$count" = "$expected" ]; then
+    pass "$step" "$count runner-failed marks"
+  else
+    fail "$step" "$count runner-failed marks, expected $expected; screen: $(last_lines "$case")"
+  fi
 }
 
 main

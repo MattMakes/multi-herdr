@@ -1,6 +1,8 @@
 # 07: Refuse an end of turn while the worker has an open task
 
-Status: proposed. Target: `main` at `06930d95`. Source of the idea: fleetd at `9bc3bf70`.
+Status: replaced by [ADR 0258](../../adr/0258-one-hook-runner-with-thin-harness-adapters.md). The
+hook `turn-gate` in `crates/horch-core/src/hooks/turn_gate.rs` holds the rules of this spec.
+Target: `main` at `06930d95`. Source of the idea: fleetd at `9bc3bf70`.
 Report id: FM-6. Size: M.
 
 Path short forms: `TL` is `crates/horch-core/src/taskledger`, `H` is

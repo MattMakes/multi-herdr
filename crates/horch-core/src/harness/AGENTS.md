@@ -11,7 +11,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - `claude.rs`, `claude_plugins.rs`, `codex.rs`, `opencode.rs`, `pi.rs`, `prime.rs`, `antigravity.rs`, `none.rs`: the adapters
 - `codex_hooks.rs`: the vetting of the hooks of a Codex pane before its launch
 - `claude_project.rs`: which project files a Claude pane may load
-- `launch.rs`: the launch flow and `FORBIDDEN_ENV`. It writes the `spec.json` of the hooks at each launch and resume, and passes the path in `PrepareRequest::hook_spec`. `launch/host_reads.rs`: the host CLI paths that a sandbox may read, and the harnesses that report their status under hc. `launch/discovery.rs`: the session id after a launch, and the typed prompt of a resume. `launch.rs` re-exports their public items, so callers use `harness::launch::`
+- `launch.rs`: the launch flow and `FORBIDDEN_ENV`. It writes the `spec.json` of the hooks at each launch and resume, and passes the path in `PrepareRequest::hook_spec` and in `LaunchEnv::hook_spec` (`None` when the pane has no record). `launch/host_reads.rs`: the host CLI paths that a sandbox may read, and the harnesses that report their status under hc. `launch/discovery.rs`: the session id after a launch, and the typed prompt of a resume. `launch.rs` re-exports their public items, so callers use `harness::launch::`
 - `trust.rs`, `update.rs`, `cooldown.rs`, `inventory.rs`: trust entries, CLI updates, the release cooldown and the `agent-list` inventory
 
 ## Local Contracts
@@ -28,6 +28,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
   - pi keeps `--no-extensions`, and OpenCode keeps `--pure`
 - `agy` does not start when horch cannot prove that a hook is off: `agy` has no login, the listing fails or times out, a hook file sets `enabled`, has the Agent Plugins format or is not JSON, or a project hook has the name of an operator hook
 - `Harness::launch_refusal` gives the reason of such a refusal before the pane exists, so that `horch spawn` starts the fallback. The default is `None`
+- An adapter installs the horch hooks of a pane from `LaunchEnv::hook_spec`: `hooks::adapter::native_commands` gives each native event of the spec and its command, and the adapter puts them in the config of its CLI. In a Claude pane they are the last entries of the lists in the settings overlay. A `settings` file of a teammate gets them only when the pane also has a skills bundle, and the pane prints 1 line when they are off
 - The claude command line is built in a fixed flag order, and a Claude pane gets 1 settings overlay ([ADR 0015](../../../../docs/adr/0015-claude-command-line-is-built-in-a-fixed-flag-order.md), [ADR 0016](../../../../docs/adr/0016-claude-panes-get-one-settings-overlay-that-sheds-ambient-state.md))
 - A Codex launch overrides config with `-c` pairs, and a Codex pane gets a private `CODEX_HOME` ([ADR 0023](../../../../docs/adr/0023-codex-fleet-launches-override-config-with-c-pairs.md), [ADR 0024](../../../../docs/adr/0024-codex-panes-get-a-private-codex-home.md))
 - A fleet pane cannot start subagents of its own ([ADR 0055](../../../../docs/adr/0055-fleet-panes-cannot-start-subagents.md))

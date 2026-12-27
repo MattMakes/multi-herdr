@@ -84,6 +84,8 @@ fn of(harness: HarnessKind) -> Option<&'static Adapter> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -95,5 +97,32 @@ mod tests {
                 "{harness}"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_runner_that_does_not_start_exits_0_and_leaves_a_mark_beside_the_spec() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("it's a $HOME `x`");
+        std::fs::create_dir(&folder).unwrap();
+        let spec = folder.join("spec.json");
+        let hooks = json!({"turn_end": [{"use": "turn-gate"}]});
+        let text = json!({
+            "version": 1, "harness": "claude", "persona": "opus", "role": "opus-1",
+            "record_id": "r", "worker_id": null, "ledger": "/l", "workdir": "/w",
+            "run_limit": "unlimited", "levels": {"base": hooks, "teammate": hooks},
+        });
+        std::fs::write(&spec, text.to_string()).unwrap();
+        let commands = native_commands(&folder.join("no horch"), &spec).unwrap();
+        let [(HookEvent::TurnEnd, command)] = commands.as_slice() else {
+            panic!("{commands:?}");
+        };
+        let ran = std::process::Command::new("/bin/sh")
+            .args(["-c", command])
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{ran:?}");
+        assert!(ran.stdout.is_empty() && ran.stderr.is_empty(), "{ran:?}");
+        assert!(folder.join("runner-failed").exists());
     }
 }

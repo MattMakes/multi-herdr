@@ -1,6 +1,6 @@
 # Live check: project files in a Claude pane
 
-This family proves that a file of a project cannot start a command in a Claude Code pane of horch, cannot send the login to another host, and cannot switch off the hooks that horch gives with `--settings`. It starts the real interactive TUI in a pty, because `claude -p` is not proof for a pane.
+This family proves that a file of a project cannot start a command in a Claude Code pane of horch, cannot send the login to another host, and cannot switch off the hooks that horch gives with `--settings`. It also proves that the hooks of horch (`horch hook run`) can deny a tool and refuse an end of turn there. It starts the real interactive TUI in a pty, because `claude -p` is not proof for a pane.
 
 Run it:
 
@@ -58,6 +58,24 @@ Each key was alone in a project file beside a control that ran. No other planted
 - **A file that appears after the start is loaded.** The check runs 1 time, before the launch. When a `git merge`, a checkout or another program brings an unsafe settings file into the project while the worker runs, Claude loads it and its commands run. The case `pane-late` shows this. A new launch finds the file.
 - The check finds skills in subfolders with git. It does not see such a folder when git ignores it, or when the project has no git repository.
 - `permissions.allow` of a project still applies, so a project can let the model run a command with no question.
+
+## 2026-12-27, the hooks of horch
+
+Command: `bash scripts/live/hooks-claude.sh --strict`. It exited 0 with 42 of 42 steps, 2 times in a row, in 73 s and 101 s on a loaded machine. macOS (aarch64), Claude Code 2.1.355. The 33 steps of the table below also passed. These steps are new:
+
+| step | claim it proves | result | evidence |
+|---|---|---|---|
+| pane-deny-tool, pane-deny-runner | a `pre_tool` hook of the type `run` that exits 2 with `on_fail: block` stops the tool, and its reason is on the screen | PASS | the file of the command does not exist, the screen has `live-hook-says-no`, telemetry has `live-deny:block` |
+| pane-gate-2-stops, pane-gate-1-more-turn | the first stop with a `working` task is refused, and the second stop passes. The fake model runs `horch ledger claim` in the pane first | PASS | telemetry has `turn-gate:block turn-gate:pass`, and the model got 2 requests after its last tool result |
+| pane-gate-reason | the reason is on the screen | PASS | `hook turn-gate: Task T-1 is still open.` |
+| pane-gate-notice | the second stop queues 1 notice for the orchestrator | PASS | 1 file in `mail/w1/pending` |
+| pane-gate-no-mark | a runner that works leaves no `runner-failed` | PASS | 0 marks |
+| pane-killed-mark, pane-killed-turn-ends | a runner that dies from SIGKILL lets the turn end and leaves `runner-failed` beside `spec.json` | PASS | 1 mark, and the model got 1 request after its last tool result |
+
+This run found 2 things:
+
+- `turn-gate` named the task by its ledger id and not as `T-1`. The fix is in the same change.
+- In auto mode, Claude ignores the allow rule `Bash` for a command that it wants to check on the server, and it asks the person. A fake API has no such check. The case has the narrow rule `Bash(<horch> ledger claim)` for this reason.
 
 ## 2026-12-27, all project files
 
