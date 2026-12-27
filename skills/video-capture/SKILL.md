@@ -117,7 +117,8 @@ first frame:
   existing `asciinema` `.cast` file replays the same way. A live `ttyd` page is not deterministic. Use it only
   when the operator accepts takes that differ between runs.
 - All on-screen text is HTML in the page. Never burn text into a plate with
-  ffmpeg: the local ffmpeg has no `drawtext`, `subtitles` or `ass` filter.
+  ffmpeg: its `drawtext`, `subtitles` and `ass` filters depend on how ffmpeg
+  was built, and HTML text keeps the fonts and the style of the scenes.
 
 ## Rule 4: zoom and pan keyframes
 

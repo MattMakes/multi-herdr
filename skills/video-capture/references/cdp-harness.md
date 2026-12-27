@@ -144,8 +144,9 @@ ffmpeg -y -i in.mov -vsync cfr -r 60 -c:v libx264 -preset slow -crf 14 -pix_fmt 
 - A `<video>` element and a live `ttyd` page play in real time. Replace
   them with a still or a cast replay.
 - ffmpeg 8.1 warns that `-vsync` is deprecated. `-fps_mode cfr` is equal.
-- Do not burn text into a plate with `drawtext`: the local ffmpeg has no
-  `drawtext`, `subtitles` or `ass` filter. Render text in Chrome as HTML.
+- Do not burn text into a plate with `drawtext`, `subtitles` or `ass`. Render
+  text in Chrome as HTML: those filters depend on how ffmpeg was built, and
+  HTML text keeps the fonts and the style of the scenes.
 - To prove a take is deterministic, run it 2 times and compare
   `ffmpeg -v error -i <plate> -f framemd5 - | grep -v '^#'`. A difference
   means a real-time source that the take does not lock.

@@ -14,8 +14,9 @@ graph. Every command runs from the video project directory. The example film is 
 `meta.duration_sec` is `13.00`, so the master has `780` frames.
 
 The local `ffmpeg` has `overlay`, `xfade`, `concat`, `loudnorm` and `ebur128`.
-It has no `drawtext`, `subtitles` or `ass`. All text arrives as Chrome-rendered
-PNG frames.
+All text arrives as Chrome-rendered PNG frames, not through `drawtext`,
+`subtitles` or `ass`: those filters depend on how `ffmpeg` was built, and HTML
+text keeps the fonts and the style of the scenes.
 
 ## 1. Frame arithmetic
 

@@ -89,8 +89,9 @@ not, the scene keeps state between seeks. Fix the scene, not the renderer.
 
 ## Step 2 - render all on-screen text in Chrome
 
-The local `ffmpeg` has no `drawtext`, `subtitles` or `ass` filter. Every
-caption, label, lower third and title card is HTML:
+Every caption, label, lower third and title card is HTML, not an `ffmpeg`
+`drawtext`, `subtitles` or `ass` filter. Those filters depend on how `ffmpeg`
+was built, and HTML text keeps the fonts and the style of the scenes:
 
 1. Make `scenes/overlay-captions/index.html` with a transparent `body` and a
    `__seekToFrame` that shows the kinetic caption for time `k / fps`.

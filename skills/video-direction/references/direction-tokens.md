@@ -29,8 +29,8 @@
 - Fonts must be local files or system fonts. Give the file path or the
   system name. No runtime font download.
 - All on-screen text (captions, labels, titles, cards) renders in Chrome
-  as HTML and is composited as frames. The local ffmpeg has no text
-  filter, so name fonts Chrome can load.
+  as HTML and is composited as frames. The ffmpeg text filters depend on
+  how ffmpeg was built, so name fonts Chrome can load.
 
 ## Motion grammar
 

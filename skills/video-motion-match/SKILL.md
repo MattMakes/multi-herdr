@@ -36,7 +36,7 @@ Before you measure, choose the fidelity level and write it in `motion-match/<sce
    Always add the first frame, the last frame, and the start and end of each visible move. Use 6-16 keyframes.
 4. Copy each keyframe to `ref/keyframes/k<NN>.png` in time order.
 5. Make `contact-sheet.png`: every keyframe in a grid, each labelled with its frame number, timestamp in seconds and `tau`.
-   - Warning: the local `ffmpeg` has no `drawtext` filter. Do not label tiles with `ffmpeg`.
+   - Warning: do not label tiles with `ffmpeg`. Its `drawtext` filter depends on how `ffmpeg` was built. HTML text keeps the fonts and the style of the scenes.
    - Write `contact-sheet.html`: a CSS grid of `<img>` tiles with an HTML caption under each tile.
    - Capture it with headless Chrome: `horch browser run-exclusive -- "<chrome>" --headless=new --disable-features=MacAppCodeSignClone --screenshot=contact-sheet.png --window-size=1920,1080 file://$PWD/contact-sheet.html`.
    - `"<chrome>"` is `CHROME_PATH` when it is set. Else it is the path that `horch browser binary` prints. `horch browser binary` works on macOS and Linux: with no Chrome set in its config, it installs `chrome-headless-shell` with `npx` and prints its path. Without `horch`, set `CHROME_PATH`. On macOS the default is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. On Linux there is no default path: with no `CHROME_PATH` and no `horch`, stop and report the contact sheet as blocked.
