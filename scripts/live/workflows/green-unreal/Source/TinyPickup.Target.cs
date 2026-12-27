@@ -1,10 +1,10 @@
 using UnrealBuildTool;
 
-public class TinyPickupEditor EditorTarget : TargetRules
+public class TinyPickupTarget : TargetRules
 {
-	public TinyPickupEditor EditorTarget(TargetInfo Target) : base(Target)
+	public TinyPickupTarget(TargetInfo Target) : base(Target)
 	{
-		Type = TargetType.;
+		Type = TargetType.Game;
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		ExtraModuleNames.Add("TinyPickup");
