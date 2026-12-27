@@ -4,6 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 use rusqlite::{Connection, Transaction};
 
+use super::gates::{self, Gate};
 use super::model::{OutboxEvent, TaskStatus};
 use super::orchestrator::ROLE;
 use super::outbox::{self, Row, Wake};
@@ -235,6 +236,7 @@ struct Now {
     tasks: Vec<Task>,
     workers: Vec<Worker>,
     ready: ReadySet,
+    gates: Vec<Gate>,
     settled: bool,
 }
 
@@ -247,6 +249,7 @@ impl Now {
                 .filter(|w| w.kind == super::model::WorkerKind::Worker.as_str())
                 .collect(),
             ready: ReadySet::now(conn, run)?,
+            gates: gates::held(conn, run)?,
             settled: status::unsettled(conn, &run.run_id)?.is_empty(),
         })
     }
@@ -273,6 +276,11 @@ impl Now {
             .peekable();
         (tasks.peek().is_none() || tasks.any(is_open))
             && (workers.peek().is_none() || workers.any(is_live))
+    }
+
+    fn asks_at_gate(&self, task: &Task) -> bool {
+        let gate = self.gates.iter().find(|g| g.task.task_id == task.task_id);
+        task.is_gate_hold() && gate.is_none_or(|g| g.waits_for().is_none())
     }
 
     fn is_stuck(&self) -> bool {
@@ -361,7 +369,7 @@ fn held(now: &Now, head: &str, rest: &str, text: &str) -> bool {
     match (head, now.task(head)) {
         ("heartbeat", _) => false,
         ("stuck", _) => now.is_stuck(),
-        ("gate", _) => now.task(id).is_some_and(Task::is_gate_hold),
+        ("gate", _) => now.task(id).is_some_and(|t| now.asks_at_gate(t)),
         (_, Some(t)) => t.held_reason.is_some() && is_open(t),
         _ => now.names_something_open(text),
     }

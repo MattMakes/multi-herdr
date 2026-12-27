@@ -20,6 +20,7 @@ use horch_core::taskledger::auto_spawn::{
     self, AutoSpawnPass, Capacity, SpawnOutcome, SpawnRequest, Spawner, TaskRefusal,
 };
 use horch_core::taskledger::finish::cleanup;
+use horch_core::taskledger::gates;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::orchestrator;
@@ -141,6 +142,7 @@ fn pass(
     seen: &mut Option<Sighting>,
     guard: &mut Guard,
 ) -> Result<Vec<watchdog::Checked>> {
+    taskledger_wake::settle_gates(ctx, store, run);
     taskledger_wake::drain_run(ctx, store, run, None);
     let me = std::process::id();
     watchdog::checkin(
@@ -650,10 +652,16 @@ fn sleep_until_new_demand(store: &Store, run: &Run, served: &SpawnDemand, tick: 
         }
         sleep_unless_term(left.min(DEMAND_POLL));
         let demand = watchdog::spawn_demand(store.conn(), &run.run_id);
-        if demand.is_ok_and(|demand| demand != *served) {
+        if demand.is_ok_and(|demand| demand != *served) || is_gate_due(store, run) {
             return;
         }
     }
+}
+
+fn is_gate_due(store: &Store, run: &Run) -> bool {
+    let now = horch_core::taskledger::util::now();
+    let next = gates::next_deadline(store.conn(), run);
+    next.is_ok_and(|deadline| deadline.is_some_and(|deadline| deadline <= now))
 }
 
 pub fn ensure(ctx: &RuntimeContext) {
@@ -1394,7 +1402,7 @@ mod trf_51_tests {
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::{Actor, TaskKind};
     use horch_core::taskledger::runs::NewRun;
-    use horch_core::taskledger::tasks::{self, NewTask, Task};
+    use horch_core::taskledger::tasks::{self, GateAnswer, GateSpec, NewTask, Task};
     use horch_core::taskledger::workers::{self, NewWorker};
 
     use super::*;
@@ -1501,6 +1509,34 @@ mod trf_51_tests {
                 )
             })
             .unwrap();
+    }
+
+    #[test]
+    fn a_due_gate_ends_the_sleep_of_the_watchdog() {
+        let (_dir, _ctx, mut store, run) = world();
+        let mut gated = NewTask::work("g", "g.md", "dev");
+        gated.gate = Some(GateSpec {
+            question: "Go?".into(),
+            default: Some(GateAnswer::Yes),
+            timeout_s: Some(5),
+        });
+        store
+            .immediate(|tx| tasks::add(tx, &run, &gated, Actor::Orchestrator))
+            .unwrap();
+        assert!(!is_gate_due(&store, &run), "no pass opened the gate");
+        gates::open_ready(&store, &run, "2031-01-01T10:00:00Z").unwrap();
+        assert!(!is_gate_due(&store, &run), "the time did not end");
+        store
+            .conn()
+            .execute(
+                "UPDATE task_gates SET deadline_at = '2020-01-01T00:00:00Z'",
+                [],
+            )
+            .unwrap();
+        let served = watchdog::spawn_demand(store.conn(), &run.run_id).unwrap();
+        let start = std::time::Instant::now();
+        sleep_until_new_demand(&store, &run, &served, Duration::from_secs(60));
+        assert!(start.elapsed() < Duration::from_secs(30));
     }
 
     #[test]

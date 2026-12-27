@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
 use horch_core::execution::lifecycle::ReportStatus;
 use horch_core::ids::WorkspaceId;
@@ -7,6 +8,7 @@ use horch_core::messaging::post::{self, CourierFailure, EventBy, Line};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::catch_up;
 use horch_core::taskledger::debug;
+use horch_core::taskledger::gates::{self, Gate};
 use horch_core::taskledger::model::{Actor, EventKind};
 use horch_core::taskledger::orchestrator;
 use horch_core::taskledger::outbox::{self, Row, Scope, Sent, Wake, Written};
@@ -263,7 +265,52 @@ fn from_horch<'a>(to: &'a str, text: &'a str) -> Line<'a> {
     }
 }
 
+pub fn settle_gates(ctx: &RuntimeContext, store: &Store, run: &Run) {
+    match gates::settle_due(store, run, &util::now()) {
+        Ok(settled) if !settled.is_empty() => return after_done(ctx, store, run),
+        Ok(_) => {}
+        Err(e) => eprintln!("horch ledger: the due gates were not settled: {e:#}"),
+    }
+    gate_ready_wake(ctx, store, run);
+}
+
 pub fn gate_ready_wake(ctx: &RuntimeContext, store: &Store, run: &Run) {
+    let opened = gates::open_ready(store, run, &util::now()).unwrap_or_else(|e| {
+        eprintln!("horch ledger: the ready gates were not opened: {e:#}");
+        Vec::new()
+    });
+    ask_gate_questions(ctx, store, run);
+    show_toasts(ctx, run, &opened);
+}
+
+fn show_toasts(ctx: &RuntimeContext, run: &Run, opened: &[Gate]) {
+    let workspace = run.workspace_id.as_deref();
+    let Some(workspace) = workspace.filter(|_| !ctx.settings.wakes_off) else {
+        return;
+    };
+    for gate in opened {
+        let (title, body) = toast(gate);
+        let host = PaneHost::for_workspace(ctx, workspace).with_timeout(Duration::from_secs(5));
+        if let Err(e) = host.notification_show(&title, &body) {
+            eprintln!("horch ledger: the toast of the gate was not shown: {e:#}");
+        }
+    }
+}
+
+fn toast(gate: &Gate) -> (String, String) {
+    let t = gate.task.short();
+    (
+        format!("{t} asks the operator"),
+        format!(
+            "{} The default {} applies in {} s. Answer: horch ledger gate answer {t} yes|no",
+            gate.task.gate_question().unwrap_or_default(),
+            gate.default.as_str(),
+            gate.timeout_s
+        ),
+    )
+}
+
+fn ask_gate_questions(ctx: &RuntimeContext, store: &Store, run: &Run) {
     let wakes = match watchdog::gate_wakes(store.conn(), run) {
         Ok(w) => w,
         Err(e) => {
@@ -479,7 +526,7 @@ mod trf_21_tests {
     use horch_core::taskledger::model::OutboxEvent;
     use horch_core::taskledger::orchestrator;
     use horch_core::taskledger::runs::NewRun;
-    use horch_core::taskledger::tasks::NewTask;
+    use horch_core::taskledger::tasks::{GateAnswer, GateSpec, NewTask};
 
     use super::*;
 
@@ -841,6 +888,87 @@ mod trf_21_tests {
         after_done(&ctx, &store, &run);
         after_done(&ctx, &store, &run);
         assert_eq!(settled(&store), 2);
+    }
+
+    fn default_gate(store: &mut Store, run: &Run, default: GateAnswer) {
+        let mut gated = NewTask::work("a", "tickets/a.md", "dev");
+        gated.gate = Some(GateSpec {
+            question: "Create a video?".into(),
+            default: Some(default),
+            timeout_s: Some(30),
+        });
+        store
+            .immediate(|tx| tasks::add(tx, run, &gated, Actor::Orchestrator))
+            .unwrap();
+    }
+
+    fn set_deadline(store: &Store, deadline: &str) {
+        store
+            .conn()
+            .execute("UPDATE task_gates SET deadline_at = ?1", [deadline])
+            .unwrap();
+    }
+
+    fn count(store: &Store, run: &Run, part: &str) -> usize {
+        rows(store, run)
+            .iter()
+            .filter(|(t, _)| t.contains(part))
+            .count()
+    }
+
+    #[test]
+    fn after_done_opens_a_ready_default_gate_and_asks_once() {
+        let (_dir, ctx, mut store, run) = world();
+        default_gate(&mut store, &run, GateAnswer::Yes);
+        after_done(&ctx, &store, &run);
+        after_done(&ctx, &store, &run);
+        assert_eq!(count(&store, &run, "QUESTION: T-1 waits"), 1);
+        assert_eq!(count(&store, &run, "is stuck"), 0);
+        assert!(gates::next_deadline(store.conn(), &run).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_due_default_no_tells_the_orchestrator_that_the_run_is_settled() {
+        let (_dir, ctx, mut store, run) = world();
+        default_gate(&mut store, &run, GateAnswer::No);
+        settle_gates(&ctx, &store, &run);
+        assert_eq!(count(&store, &run, "NOTE: The gate of T-1"), 0);
+        set_deadline(&store, "2020-01-01T00:00:00Z");
+        settle_gates(&ctx, &store, &run);
+        settle_gates(&ctx, &store, &run);
+        assert_eq!(count(&store, &run, "NOTE: The gate of T-1"), 1);
+        assert_eq!(count(&store, &run, "All 1 tasks were cancelled"), 1);
+    }
+
+    #[test]
+    fn an_applied_default_closes_the_question_in_the_mail() {
+        let (_dir, ctx, mut store, run) = world();
+        let run = give_workspace(&store, &run);
+        let _live = running_in(&ctx, "w1");
+        default_gate(&mut store, &run, GateAnswer::Yes);
+        let open = || {
+            workers::sync_questions(store.conn(), &ctx.paths.state_root, "w1").unwrap();
+            let mail = Mail::for_role(&ctx.paths.state_root, "w1", "orchestrator");
+            mail.open_questions().unwrap().len()
+        };
+        gate_ready_wake(&ctx, &store, &run);
+        assert_eq!(open(), 1);
+        set_deadline(&store, "2020-01-01T00:00:00Z");
+        settle_gates(&ctx, &store, &run);
+        assert_eq!(open(), 0);
+    }
+
+    #[test]
+    fn the_toast_names_the_question_the_time_and_the_answer_command() {
+        let (_dir, _ctx, mut store, run) = world();
+        default_gate(&mut store, &run, GateAnswer::Yes);
+        let opened = gates::open_ready(&store, &run, &util::now()).unwrap();
+        let (title, body) = toast(&opened[0]);
+        assert_eq!(title, "T-1 asks the operator");
+        assert_eq!(
+            body,
+            "Create a video? The default yes applies in 30 s. Answer: horch ledger gate answer T-1 yes|no"
+        );
     }
 
     #[test]

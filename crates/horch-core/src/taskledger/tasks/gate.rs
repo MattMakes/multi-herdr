@@ -1,4 +1,5 @@
 use anyhow::{bail, Result};
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{params, Connection};
 
 use crate::taskledger::model::{HeldReason, TaskStatus};
@@ -15,6 +16,16 @@ impl GateAnswer {
             GateAnswer::Yes => "yes",
             GateAnswer::No => "no",
         }
+    }
+}
+
+impl FromSql for GateAnswer {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let word = value.as_str()?;
+        [GateAnswer::Yes, GateAnswer::No]
+            .into_iter()
+            .find(|answer| answer.as_str() == word)
+            .ok_or(FromSqlError::InvalidType)
     }
 }
 

@@ -5,6 +5,7 @@ use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde::Serialize;
 
 use super::auto_spawn::{DecisionNeeded, TaskRefusal};
+use super::gates;
 use super::idle_nudge;
 use super::model::{
     EventKind, OutboxEvent, ProgressSource, RunStatus, SpawnRefusalReason, Verdict,
@@ -19,6 +20,7 @@ use super::tasks;
 use super::timer;
 use super::util;
 use super::wait_reason::{self, SpawnRefusal};
+use super::wakes;
 use super::workers::{self, Worker};
 use crate::browser::endpoint;
 use crate::browser::guard::Guard;
@@ -761,7 +763,7 @@ pub fn needs_restart(conn: &Connection, run: &Run) -> Result<bool> {
     let alive = run
         .watchdog_pid
         .is_some_and(|p| crate::procid::alive(p as u32, run.watchdog_started.map(|s| s as u64)));
-    if waits_for_a_spawn(conn, run)? {
+    if waits_for_a_spawn(conn, run)? || !gates::pending(conn, run)?.is_empty() {
         return Ok(!alive);
     }
     if running == 0 {
@@ -1173,6 +1175,7 @@ pub fn attempt_held(conn: &Connection, run: &Run) -> Result<Vec<tasks::Task>> {
 pub const GATE_READY: &str = "gate-ready";
 
 pub fn gate_wakes(conn: &Connection, run: &Run) -> Result<Vec<Wake>> {
+    let with_default = gates::held(conn, run)?;
     let mut out = Vec::new();
     for t in tasks::of_run(conn, &run.run_id)? {
         let Some(question) = t.gate_question() else {
@@ -1185,14 +1188,10 @@ pub fn gate_wakes(conn: &Connection, run: &Run) -> Result<Vec<Wake>> {
         {
             continue;
         }
-        let text = format!(
-            "[horch] QUESTION: {n} waits at an operator gate: {question}. Its blockers are done. Ask the operator, then open the gate with horch ledger requeue {n} \"<reason>\".",
-            n = t.short()
-        );
-        out.push(
-            Wake::new(OutboxEvent::Held, format!("gate:{}", t.task_id), text)
-                .on_board(GATE_READY.into()),
-        );
+        let gate = with_default.iter().find(|g| g.task.task_id == t.task_id);
+        if gate.is_none_or(|g| g.ready_at.is_some()) {
+            out.push(wakes::gate_question(&t, question, gate));
+        }
     }
     Ok(out)
 }

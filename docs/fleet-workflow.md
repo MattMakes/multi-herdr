@@ -65,6 +65,7 @@ orchestrator only queues work, and workers claim it:
 | hand the task to a fresh worker | worker | `horch ledger handoff <path>` |
 | read the board | anyone | `horch ledger status` (exit 0 = the run is settled) |
 | hold a task, or release a hold or a workflow gate | orchestrator | `horch ledger hold <T-n> "<reason>"`, `horch ledger requeue <T-n> "<reason>"` |
+| ask and answer a workflow gate with a default answer | orchestrator | `horch ledger gate ask <T-n>`, `horch ledger gate answer <T-n> yes\|no` |
 | repair a queued task | orchestrator | `horch ledger set-check <T-n> "<cmd>"\|none --reason "<why>"`, `horch ledger refresh <T-n>` |
 | let a task change 1 more path | orchestrator | `horch ledger task-own add <T-n> <path> --reason "<why>"` |
 | land a group whose last open task was cancelled | orchestrator | `horch ledger group land <group>` |

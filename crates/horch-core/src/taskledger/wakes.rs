@@ -2,12 +2,13 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, Transaction};
 
 use super::debug;
+use super::gates::{self, Gate};
 use super::model::{OutboxEvent, TaskStatus};
 use super::outbox::{self, Wake};
 use super::runs::Run;
 use super::status;
 use super::stop::ReapReport;
-use super::tasks::{self, Task};
+use super::tasks::{self, GateAnswer, Task};
 use super::util;
 use super::watchdog::{self, Checked};
 use super::workers::{self, Preclaim};
@@ -120,6 +121,9 @@ fn stuck_line(conn: &Connection, run: &Run) -> Option<String> {
     if open.is_empty() || !tasks::startable(conn, &run.run_id).ok()?.is_empty() {
         return None;
     }
+    if !gates::pending(conn, run).ok()?.is_empty() {
+        return None;
+    }
     let now = util::now();
     let live = workers::of_run(conn, &run.run_id).ok()?.iter().any(|w| {
         w.kind == "worker"
@@ -185,6 +189,68 @@ fn reviews_in(conn: &Connection, run: &Run, parent: &str, author: &str) -> Resul
     );
     Ok(Wake::new(OutboxEvent::ReviewsIn, p, tagged(&text))
         .on_board(watchdog::review_round(conn, &parent.task_id)?))
+}
+
+pub(super) fn gate_question(task: &Task, question: &str, with_default: Option<&Gate>) -> Wake {
+    let asks = format!(
+        "QUESTION: {t} waits at an operator gate: {question}. Its blockers are done.",
+        t = task.short()
+    );
+    let (next, board) = match with_default {
+        None => (gate_release(task), watchdog::GATE_READY.to_string()),
+        Some(gate) => (
+            question_with_default(gate),
+            format!(
+                "{}:{}",
+                watchdog::GATE_READY,
+                gate.ready_at.as_deref().unwrap_or_default()
+            ),
+        ),
+    };
+    let subject = format!("gate:{}", task.task_id);
+    Wake::new(
+        OutboxEvent::Held,
+        subject,
+        tagged(&format!("{asks} {next}")),
+    )
+    .on_board(board)
+}
+
+pub(super) fn gate_release(task: &Task) -> String {
+    let t = task.short();
+    match gates::fan_out_map(task) {
+        Some(map) => format!(
+            "Ask the operator, then queue the tickets of its map with horch ledger add-map {map} --into {t}."
+        ),
+        None => format!(
+            "Ask the operator, then open the gate with horch ledger requeue {t} \"<reason>\"."
+        ),
+    }
+}
+
+fn question_with_default(gate: &Gate) -> String {
+    format!(
+        "With no answer in {s} s, the default {default} applies. Run horch ledger gate ask {t}, print the question, the default and the time, and end your turn. Do not use a question tool. On an answer, run horch ledger gate answer {t} yes|no. horch ledger requeue {t} \"<reason>\" also says yes, and horch ledger cancel {t} \"<reason>\" also says no.",
+        s = gate.timeout_s,
+        default = gate.default.as_str(),
+        t = gate.task.short()
+    )
+}
+
+pub(super) fn gate_default_applied(gate: &Gate) -> Wake {
+    let t = gate.task.short();
+    let (result, other) = match gate.default {
+        GateAnswer::Yes => ("is queued", GateAnswer::No),
+        GateAnswer::No => ("is cancelled", GateAnswer::Yes),
+    };
+    let text = format!(
+        "NOTE: The gate of {t} got no answer in {} s, so its default {} applies: {}. {t} {result}. To change that, run horch ledger gate answer {t} {}.",
+        gate.timeout_s,
+        gate.default.as_str(),
+        gate.task.gate_question().unwrap_or_default(),
+        other.as_str()
+    );
+    never_repeated(OutboxEvent::Held, &text)
 }
 
 fn held_after_attempts(conn: &Connection, task: &Task) -> Option<Wake> {

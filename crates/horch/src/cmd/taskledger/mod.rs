@@ -2,6 +2,7 @@ mod autospawn_cmd;
 mod claim_cmd;
 mod debug_cmd;
 mod finish_cmd;
+mod gate_cmd;
 mod group_cmd;
 mod map_cmd;
 mod queue_cmd;
@@ -29,6 +30,7 @@ use autospawn_cmd::{auto_spawn_cmd, AutoSpawnCommand};
 use claim_cmd::{claim, progress, step_cmd, worker_cmd, StepReport, WorkerCommand};
 use debug_cmd::{debug_cmd, DebugArgs};
 use finish_cmd::{done_exit, reap_cmd, steps_cmd, stop_cmd, stop_targets, worktree_cmd};
+use gate_cmd::{run_gate, GateCommand};
 use group_cmd::{run_group, run_task_own, GroupCommand, TaskOwnCommand};
 use map_cmd::{add_map, answer_dry_run, AddMapArgs};
 use queue_cmd::{
@@ -93,6 +95,11 @@ pub enum LedgerCommand {
     Group {
         #[command(subcommand)]
         command: GroupCommand,
+    },
+    /// The operator gates that have a default answer.
+    Gate {
+        #[command(subcommand)]
+        command: GateCommand,
     },
     /// Per persona: how many workers to spawn now.
     PlanWorkers {
@@ -553,6 +560,7 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Reap { .. }
             | C::TaskOwn { .. }
             | C::Group { .. }
+            | C::Gate { .. }
     ) {
         Group::Control
     } else if matches!(
@@ -641,6 +649,7 @@ fn changes_waits(command: &LedgerCommand) -> bool {
             | C::Reopen { .. }
             | C::TaskOwn { .. }
             | C::Group { .. }
+            | C::Gate { .. }
     )
 }
 
@@ -699,6 +708,9 @@ fn board_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> 
 fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> Result<ExitCode> {
     if let LedgerCommand::AutoSpawn { command } = command {
         return auto_spawn_cmd(ctx, &mut store, command);
+    }
+    if let LedgerCommand::Gate { command } = command {
+        return run_gate(ctx, &mut store, command);
     }
     if let LedgerCommand::Fallback { task, reason, run } = command {
         return fallback_cmd(ctx, &mut store, &task, &reason, &run);
@@ -971,8 +983,8 @@ impl stop::Panes for HerdrPanes {
 mod tests {
     use super::finish_cmd::Stopper;
     use super::{
-        autospawn_cmd, claim_cmd, debug_cmd, finish_cmd, group_cmd, map_cmd, queue_cmd, read_cmd,
-        run_cmd, Git, LedgerCommand, Run,
+        autospawn_cmd, claim_cmd, debug_cmd, finish_cmd, gate_cmd, group_cmd, map_cmd, queue_cmd,
+        read_cmd, run_cmd, Git, LedgerCommand, Run,
     };
     use clap::{FromArgMatches, Subcommand};
     use horch_core::roster::{ExecDecision, Roster};
@@ -1063,6 +1075,9 @@ mod tests {
             group_cmd::CLAIMS,
             group_cmd::WRITES_WITHOUT_A_CLAIM,
             group_cmd::READS,
+            gate_cmd::CLAIMS,
+            gate_cmd::WRITES_WITHOUT_A_CLAIM,
+            gate_cmd::READS,
             claim_cmd::CLAIMS,
             claim_cmd::WRITES_WITHOUT_A_CLAIM,
             claim_cmd::READS,
@@ -1097,7 +1112,8 @@ mod tests {
         argv.extend(options.flat_map(|arg| [format!("--{}", arg.get_long().unwrap()), "1".into()]));
         for arg in leaf.get_positionals() {
             argv.extend(arg.is_last_set().then(|| "--".to_string()));
-            argv.push("1".into());
+            let words = arg.get_possible_values();
+            argv.push(words.first().map_or("1", |w| w.get_name()).into());
         }
         argv
     }

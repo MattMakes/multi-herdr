@@ -5,7 +5,8 @@ description: >
   orchestrator: it never runs `horch note` or `horch done`, and it needs the
   fleet-building commands instead. Every command _base/fleet-orchestrator.md
   tells an orchestrator to run must appear here, or a codex orchestrator comes
-  up able to think and unable to act.
+  up able to think and unable to act. The `horch ledger` rule also covers
+  `horch ledger gate ask` and `horch ledger gate answer`.
 rules:
   - pattern: '"horch", "spawn"'
     justification: create a worker pane, fresh or resumed
