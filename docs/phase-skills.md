@@ -1,6 +1,6 @@
 # Phase-scoped skills
 
-The skills in `skills/` are repo-owned. [skills/README.md](../skills/README.md) lists every skill with its kind. [copied.json](../skills/copied.json) lists the copied files of each skill. The phase catalogs below use only process skills. Every other skill (design skills, `orchestrate`, `skill-creator`) belongs to no phase: they attach to a teammate by name, in its `skills:` list. They are compiled into `horch`; an installed binary works without a source checkout. No skill download or global installation happens when a worker starts.
+The skills in `skills/` are repo-owned. `horch skills` lists every skill. [skills/README.md](../skills/README.md) lists the skills that hold copied files, each with its kind, and [copied.json](../skills/copied.json) lists those files. A skill in neither is own text. The phase catalogs below use only process skills. Every other skill (design skills, `orchestrate`, `skill-creator`) belongs to no phase: they attach to a teammate by name, in its `skills:` list. They are compiled into `horch`; an installed binary works without a source checkout. No skill download or global installation happens when a worker starts.
 
 | Phase | Fleet catalog |
 |---|---|

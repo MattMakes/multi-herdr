@@ -62,6 +62,13 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
   In a project with a `changelog.d/` folder, a ticket with an operator-visible change owns its own
   `changelog.d/<slug>.md` and never `CHANGELOG.md`
   ([ADR 0239](../adr/0239-release-notes-use-changelog-fragments-joined-at-release.md)).
+
+  2 tickets with the same path in `Own` never run at the same time. In this repository, a ticket
+  that adds a test file therefore does not list `crates/<crate>/tests/all.rs` for its 1 `#[path]`
+  and `mod` pair. It names the pair in its steps and has `**Worktree:** isolated`. In an isolated
+  worktree, horch lands a file outside `Own` and reports it as `outside Own`. In a shared worktree
+  it refuses the commit. `.gitattributes` sets `merge=union` for `tests/all.rs`, so git keeps the
+  pairs of both tickets. A ticket that changes `all.rs` in another way lists it.
 - `Breaks down`: the god files that the ticket splits, separated by commas. Each one is a file, not a
   folder, is not in `ai_docs/`, and is covered by `Own`. The ticket runs alone in its own worktree
   and lands before the tickets it blocks.
