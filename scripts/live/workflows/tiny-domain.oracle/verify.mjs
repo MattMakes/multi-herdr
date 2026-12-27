@@ -16,9 +16,13 @@ function faultOfCommand(...args) {
   return status === 0 ? "" : `ddd ${args.join(" ")} exits ${status}: ${fault?.trim()}`;
 }
 
+function idOf({ id }) {
+  return id;
+}
+
 async function findContexts() {
   const { bounded_contexts: contexts } = JSON.parse(await textOf("03-decompose/decompose.json"));
-  const names = contexts.map(({ id }) => id);
+  const names = contexts.map(idOf);
   return names.length === 2 ? "" : `${names.length} contexts: ${names.join(", ")}`;
 }
 

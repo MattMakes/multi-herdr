@@ -1,4 +1,3 @@
 BASE_CURRENCY = "EUR"
 USE_LEGACY_ROUNDING = False
-TAX_RATES = {"standard": 21, "reduced": 9, "zero": 0}
-CARD_FEE_PERCENT = 1
+SIGNS = {"invoice": 1, "fee": 1, "payment": -1, "refund": -1}

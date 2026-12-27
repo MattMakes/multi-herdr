@@ -31,8 +31,9 @@ const SECTIONS = {
 
 async function findUncitedNotes() {
   const text = await readDocument(project, EVIDENCE);
-  const uncited = NOTES.filter((path) => !text.includes(path));
-  return uncited.length ? `${EVIDENCE} does not cite ${uncited.join(", ")}` : "";
+  const uncited = NOTES.filter((path) => !text.includes(path)).join(", ");
+  const fault = `${EVIDENCE} does not cite ${uncited}`;
+  return uncited && fault;
 }
 
 async function findVerdict() {

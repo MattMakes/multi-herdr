@@ -3,6 +3,7 @@ from collections import Counter
 from pathlib import Path
 
 SCHEMA = Path(__file__).with_name("schema.sql")
+INSERT = "INSERT INTO orders (customer, placed_on, total_cents, status, address) VALUES (?, ?, ?, ?, ?)"
 
 
 def create(path):
@@ -11,11 +12,8 @@ def create(path):
     return connection
 
 
-def add_order(connection, customer, placed_on, total_cents, address, status="open"):
-    row = (customer, placed_on, total_cents, status, address)
-    return connection.execute(
-        "INSERT INTO orders (customer, placed_on, total_cents, status, address) VALUES (?, ?, ?, ?, ?)", row
-    ).lastrowid
+def add_order(connection, order):
+    return connection.execute(INSERT, order).lastrowid
 
 
 def label(connection, order_id):

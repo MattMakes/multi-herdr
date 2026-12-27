@@ -1,8 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+function noText() {
+  return "";
+}
+
 export function readDocument(project, path) {
-  return readFile(join(project, path), "utf8").catch(() => "");
+  return readFile(join(project, path), "utf8").catch(noText);
 }
 
 export function lastLine(text) {
@@ -13,18 +17,20 @@ function plain(text) {
   return text.replaceAll("’", "'").toLowerCase();
 }
 
+function isHeading(line) {
+  return /^#{2,6} /.test(line);
+}
+
 function headingsOf(text) {
-  return plain(text)
-    .split("\n")
-    .filter((line) => /^#{2,6} /.test(line));
+  return plain(text).split("\n").filter(isHeading).join("\n");
 }
 
 async function faultOfDocument(project, [path, wanted]) {
   const text = await readDocument(project, path);
-  if (!text.trim()) return `${path} is absent or empty`;
   const headings = headingsOf(text);
-  const absent = wanted.filter((name) => !headings.some((line) => line.includes(plain(name))));
-  return absent.length ? `${path} has no heading for: ${absent.join(", ")}` : "";
+  const absent = wanted.filter((name) => !headings.includes(plain(name))).join(", ");
+  const fault = absent && `${path} has no heading for: ${absent}`;
+  return text.trim() ? fault : `${path} is absent or empty`;
 }
 
 export async function findAbsentSections(project, sections) {

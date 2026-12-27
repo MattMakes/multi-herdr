@@ -4,7 +4,7 @@ source "$(dirname "$0")/../green-web-app.oracle/lib/common.sh"
 FAILED_WORKFLOWS=0
 prove() { (selftest tiny-ledger "$@") || FAILED_WORKFLOWS=1; }
 
-prove wf-refactor function-length coverage
-prove wf-improve-code-quality function-length coverage error-reported
-prove wf-remove-technical-debt one-rule no-cycle dead-flag error-reported function-length
+prove wf-refactor no-file one-rule coverage
+prove wf-improve-code-quality no-file one-rule coverage error-reported
+prove wf-remove-technical-debt no-file one-rule no-cycle dead-flag error-reported
 exit "$FAILED_WORKFLOWS"

@@ -20,13 +20,13 @@ def product_files(project):
 
 
 def lines_with_code(path):
-    waiting = [compile(path.read_text(encoding="utf-8"), str(path), "exec")]
-    lines = set()
-    while waiting:
-        code = waiting.pop()
-        lines.update(line for _, _, line in code.co_lines() if line)
-        waiting.extend(part for part in code.co_consts if hasattr(part, "co_lines"))
-    return lines
+    return lines_of(compile(path.read_text(encoding="utf-8"), str(path), "exec"))
+
+
+def lines_of(code):
+    parts = [part for part in code.co_consts if hasattr(part, "co_lines")]
+    own = {line for _, _, line in code.co_lines() if line}
+    return own.union(*map(lines_of, parts))
 
 
 def trace_the_tests(project):

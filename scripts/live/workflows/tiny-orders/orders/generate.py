@@ -26,23 +26,26 @@ def generate(path):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).unlink(missing_ok=True)
     connection = store.create(path)
+    orders = [invented_order(source) for _ in range(ORDER_COUNT)]
     with connection:
-        for _ in range(ORDER_COUNT):
-            add_invented_order(connection, source)
+        connection.executemany(store.INSERT, orders)
     connection.close()
 
 
-def add_invented_order(connection, source):
+def invented_order(source):
     customer = f"{source.choice(FIRST_NAMES)} {source.choice(LAST_NAMES)}"
     placed_on = date(2025, 1, 1) + timedelta(days=source.randrange(365))
     status = source.choice(["open", "paid", "sent"])
-    store.add_order(connection, customer, str(placed_on), source.randint(100, 90_000), address(source), status)
+    return customer, str(placed_on), source.randint(100, 90_000), status, address(source)
 
 
 def address(source):
-    city, country, code, lowest, highest = source.choice(PLACES)
-    street = f"{source.choice(UNITS)}{source.choice(STREETS)} {source.randint(1, 250)}"
-    return ", ".join([street, city, code.format(source.randint(lowest, highest)), country])
+    city, country, code, *numbers = source.choice(PLACES)
+    return ", ".join([street(source), city, code.format(source.randint(*numbers)), country])
+
+
+def street(source):
+    return f"{source.choice(UNITS)}{source.choice(STREETS)} {source.randint(1, 250)}"
 
 
 if __name__ == "__main__":

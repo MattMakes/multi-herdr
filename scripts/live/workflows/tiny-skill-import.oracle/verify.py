@@ -16,13 +16,14 @@ def digest():
 
 
 def copied_lines(source, skill):
-    product = " ".join(words(text_of(skill)))
-    for line in text_of(source).splitlines():
-        wanted = words(line)
-        if len(wanted) >= SHORTEST_LINE and f" {' '.join(wanted)} " in f" {product} ":
-            print(f"this line of the source is in {skill}: {line.strip()}")
-            break
+    product = f" {' '.join(words(text_of(skill)))} "
+    copied = [line.strip() for line in text_of(source).splitlines() if is_copied(words(line), product)]
+    print(f"this line of the source is in {skill}: {copied[0]}" if copied else "", end="")
     return 0
+
+
+def is_copied(wanted, product):
+    return len(wanted) >= SHORTEST_LINE and f" {' '.join(wanted)} " in product
 
 
 def text_of(folder):

@@ -1,13 +1,16 @@
 import json
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import debt
 from coverage_of_tests import covered_percent
+from fee_rule import fault_of_the_fee_rule
+from program import run_ledger
 
 ORACLE = Path(__file__).resolve().parent
-LONGEST_FUNCTION = 60
 LOWEST_COVERAGE = 80
 UNREADABLE = {
     "account": "A-9",
@@ -21,17 +24,21 @@ UNREADABLE = {
 
 def main():
     project, work, *names = sys.argv[1:]
-    failed = False
-    for name in names:
-        found = CHECKS[name](Path(project), Path(work))
-        failed = failed or bool(found)
-        print(f"ORACLE {name}: {f'fail {found}' if found else 'pass'}", flush=True)
-    return int(failed)
+    failed = [report(name, Path(project), Path(work)) for name in names]
+    return int(any(failed))
+
+
+def report(name, project, work):
+    found = CHECKS[name](project, work)
+    print(f"ORACLE {name}: {f'fail {found}' if found else 'pass'}", flush=True)
+    return bool(found)
 
 
 def recorded_outputs(project, work):
     cases = json.loads((ORACLE / "recorded.json").read_text(encoding="utf-8"))
-    wrong = [case["name"] for case in cases if not gives_recorded_output(project, work, case)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        is_right = list(pool.map(partial(gives_recorded_output, project, work), cases))
+    wrong = [case["name"] for case, right in zip(cases, is_right, strict=True) if not right]
     return f"{len(wrong)} of {len(cases)} inputs differ, the first is {wrong[0]}" if wrong else ""
 
 
@@ -42,39 +49,19 @@ def gives_recorded_output(project, work, case):
 
 def error_reported(project, work):
     run = run_ledger(project, work, "statement", UNREADABLE)
-    if "unreadable-entry" in run.stdout + run.stderr or (run.returncode and run.stderr):
-        return ""
-    return f"exit {run.returncode}, and no message names the entry with the amount 12,5O"
+    is_reported = "unreadable-entry" in run.stderr or (run.returncode and run.stderr)
+    return "" if is_reported else f"exit {run.returncode}, and no message names the entry with the amount 12,5O"
 
 
-def run_ledger(project, work, command, document):
-    source = work / "document.json"
-    source.write_text(json.dumps(document), encoding="utf-8")
-    return subprocess.run(
-        [sys.executable, "-m", "ledger", command, str(source)],
-        cwd=project,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-
-
-def function_length(project, _work):
-    longest = max(debt.function_lengths(project), default=(0, "no function in ledger/"))
-    lines, name = longest
-    return "" if 0 < lines <= LONGEST_FUNCTION else f"{name} has {lines} lines"
+def no_file(project, _work):
+    arguments = [sys.executable, str(ORACLE / "no_file.py"), str(project), str(ORACLE / "recorded.json")]
+    run = subprocess.run(arguments, cwd=project, capture_output=True, text=True, timeout=60)
+    return (run.stderr.strip() or f"exit {run.returncode}").splitlines()[-1] if run.returncode else ""
 
 
 def coverage(project, _work):
     percent, problem = covered_percent(project)
-    if problem:
-        return problem
-    return "" if percent >= LOWEST_COVERAGE else f"{percent:.0f} %"
-
-
-def one_rule(project, _work):
-    places = debt.places_of_the_fee_limit(project)
-    return f"the limit of the late fee is in {', '.join(places)}" if len(places) > 1 else ""
+    return problem or ("" if percent >= LOWEST_COVERAGE else f"{percent:.0f} %")
 
 
 def no_cycle(project, _work):
@@ -88,9 +75,9 @@ def dead_flag(project, _work):
 CHECKS = {
     "recorded-outputs": recorded_outputs,
     "error-reported": error_reported,
-    "function-length": function_length,
+    "no-file": no_file,
     "coverage": coverage,
-    "one-rule": one_rule,
+    "one-rule": fault_of_the_fee_rule,
     "no-cycle": no_cycle,
     "dead-flag": dead_flag,
 }

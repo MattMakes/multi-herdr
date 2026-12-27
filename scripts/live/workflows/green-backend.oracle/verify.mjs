@@ -36,17 +36,22 @@ class Service {
 
   async codeOf(url) {
     const response = await this.shorten(url);
-    if (response.status !== 201) throw new Error(`POST /links gives ${response.status}, not 201`);
-    const { code } = await response.json();
-    if (typeof code !== "string" || code === "") throw new Error("POST /links gives no field code");
+    const { code } = response.status === 201 ? await response.json() : {};
+    if (typeof code !== "string" || code === "")
+      throw new Error(`POST /links gives ${response.status}, and not 201 with a field code`);
     return code;
   }
 
-  async wrongRedirect(code, url) {
+  async wrongRedirect([url, code]) {
     const { status, headers } = await this.send(encodeURIComponent(code));
     const location = headers.get("location");
     const isRight = REDIRECTS.includes(status) && location === url;
     return isRight ? "" : `GET /${code} gives ${status} to ${location}, not to ${url}`;
+  }
+
+  async wrongAnswerToBadUrl(url) {
+    const { status } = await this.shorten(url);
+    return status === 400 ? "" : `the URL ${JSON.stringify(url)} gives ${status}`;
   }
 }
 
@@ -57,12 +62,9 @@ async function createAndResolve(service, codes) {
 }
 
 async function wrongRedirects(service, codes) {
-  if (codes.size === 0) return "no short code was made";
-  for (const [url, code] of codes) {
-    const wrong = await service.wrongRedirect(code, url);
-    if (wrong) return wrong;
-  }
-  return "";
+  const wrong = await Promise.all(Array.from(codes, service.wrongRedirect, service));
+  const none = codes.size === 0 ? "no short code was made" : "";
+  return none || wrong.find(Boolean);
 }
 
 async function unknownCode(service) {
@@ -71,11 +73,8 @@ async function unknownCode(service) {
 }
 
 async function badUrl(service) {
-  for (const url of BAD_URLS) {
-    const { status } = await service.shorten(url);
-    if (status !== 400) return `the URL ${JSON.stringify(url)} gives ${status}`;
-  }
-  return "";
+  const wrong = await Promise.all(BAD_URLS.map(service.wrongAnswerToBadUrl, service));
+  return wrong.find(Boolean);
 }
 
 async function staysAfterRestart(service, codes) {

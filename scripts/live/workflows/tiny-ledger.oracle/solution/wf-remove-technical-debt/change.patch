@@ -1,563 +1,386 @@
-diff --git a/ledger/accounts.py b/ledger/accounts.py
-index 0308aee..4f5b89a 100644
---- a/ledger/accounts.py
-+++ b/ledger/accounts.py
-@@ -1,10 +1,10 @@
--from ledger import statement
-+from ledger import money
+diff --git a/ledger/__main__.py b/ledger/__main__.py
+index d42000d..a507609 100644
+--- a/ledger/__main__.py
++++ b/ledger/__main__.py
+@@ -1,15 +1,17 @@
++import json
+ import sys
++from pathlib import Path
+ 
+-from ledger import reports
++from ledger import texts
+ 
+-COMMANDS = {"statement": reports.statement, "reminders": reports.reminders, "export": reports.export}
++COMMANDS = {"statement": texts.statement, "reminders": texts.reminders, "export": texts.export}
  
  
- def title(document):
-     holder = document.get("holder", "").strip()
-     name = f"{document['account']} ({holder})" if holder else document["account"]
--    return f"{name}, opening {statement.show(document.get('opening', '0.00'))}"
-+    return f"{name}, opening {money.show_signed(money.parse(document.get('opening', '0.00')))}"
+ def main(command="", path="", *others):
+     if command not in COMMANDS or not path or others:
+         sys.exit("usage: python3 -m ledger statement|reminders|export <file>")
+-    text = COMMANDS[command](path)
+-    encoded = f"{text}\n".encode()
++    document = json.loads(Path(path).read_text(encoding="utf-8"))
++    encoded = f"{COMMANDS[command](document)}\n".encode()
+     sys.stdout.buffer.write(encoded)
  
  
- def is_own(document, account):
-diff --git a/ledger/config.py b/ledger/config.py
-index af36adf..5647f95 100644
---- a/ledger/config.py
-+++ b/ledger/config.py
-@@ -1,4 +1,3 @@
- BASE_CURRENCY = "EUR"
--USE_LEGACY_ROUNDING = False
- TAX_RATES = {"standard": 21, "reduced": 9, "zero": 0}
- CARD_FEE_PERCENT = 1
-diff --git a/ledger/entries.py b/ledger/entries.py
+diff --git a/ledger/account.py b/ledger/account.py
 new file mode 100644
-index 0000000..63e6507
+index 0000000..2d42623
 --- /dev/null
-+++ b/ledger/entries.py
-@@ -0,0 +1,110 @@
++++ b/ledger/account.py
+@@ -0,0 +1,37 @@
++from dataclasses import dataclass
 +from datetime import date
 +from decimal import Decimal
 +
-+from ledger import accounts, config, fees, money
++from ledger import config, money
 +
 +
-+class Ignored(Exception):
-+    pass
++@dataclass(frozen=True)
++class Entry:
++    id: str
++    date: str
++    kind: str
++    amount: int
++    days_late: int
 +
 +
 +class Account:
 +    def __init__(self, document):
 +        self.document = document
-+        self.as_of = date.fromisoformat(document["as_of"])
-+        self.balance = money.parse(document.get("opening", "0.00"))
-+        self.entries = sorted(document["entries"], key=lambda entry: (entry["date"], entry["id"]))
-+        self.paid = {entry["of"] for entry in self.entries if entry["kind"] == "payment" and "of" in entry}
-+        self.invoices = {entry["id"] for entry in self.entries if entry["kind"] == "invoice"}
++        self.number = document["account"]
++        self.as_of = document["as_of"]
++        self.opening = money.cents(document.get("opening", "0.00"), f"{self.number}, opening")
++        self.paid = {entry.get("of") for entry in document["entries"] if entry["kind"] == "payment"}
++        self.entries = [self.entry(row) for row in document["entries"]]
 +
++    def entry(self, row):
++        return Entry(row["id"], row["date"], row["kind"], self.amount_of(row), self.days_late(row))
 +
-+def describe_invoice(account, totals, entry, amount):
-+    tax_name = entry.get("tax", "standard")
-+    if tax_name not in config.TAX_RATES:
-+        raise Ignored(f"unknown tax {tax_name}")
-+    tax = money.percent_of(amount, config.TAX_RATES[tax_name])
-+    if tax:
-+        totals.taxes[tax_name] += tax
-+    totals.invoiced += amount + tax
-+    fee, due_text = describe_due_date(account, entry, amount)
-+    totals.fees += fee
-+    return amount + tax + fee, f"invoice, tax {money.show(tax)}{due_text}"
++    def amount_of(self, row):
++        base = self.document.get("currency", config.BASE_CURRENCY)
++        rate = Decimal(self.document.get("rates", {}).get(row.get("currency", base), "1"))
++        return money.rounded(money.cents(row["amount"], f"{self.number}, entry {row['id']}") * rate)
 +
-+
-+def describe_due_date(account, entry, amount):
-+    if "due" not in entry:
-+        return 0, ""
-+    if entry["id"] in account.paid:
-+        return 0, ", paid"
-+    due = date.fromisoformat(entry["due"])
-+    days = (account.as_of - due).days
-+    if days <= 0:
-+        return 0, f", due {due}"
-+    fee = fees.late_fee(amount, days)
-+    return fee, f", {days} days late" + (f", fee {money.show(fee)}" if fee else "")
-+
-+
-+def describe_payment(_account, totals, entry, amount):
-+    method = entry.get("method", "bank")
-+    totals.received += amount
-+    totals.methods[method] += amount
-+    text = f"payment by {method}"
-+    card_fee = 0
-+    if method == "card":
-+        card_fee = money.percent_of(amount, config.CARD_FEE_PERCENT)
-+        totals.fees += card_fee
-+        text += f", card fee {money.show(card_fee)}"
-+    if "of" in entry:
-+        text += f" for {entry['of']}"
-+    return card_fee - amount, text
-+
-+
-+def describe_refund(account, totals, entry, amount):
-+    totals.refunded += amount
-+    if "of" not in entry:
-+        return -amount, "refund"
-+    known = "" if entry["of"] in account.invoices else "unknown "
-+    return -amount, f"refund of {known}{entry['of']}"
-+
-+
-+def describe_transfer(account, _totals, entry, amount):
-+    if accounts.is_own(account.document, entry.get("to", "")):
-+        return 0, f"transfer inside to {entry['to']}"
-+    if entry.get("direction") == "out":
-+        return amount, f"transfer to {entry.get('to', 'unknown')}"
-+    return -amount, f"transfer from {entry.get('from', 'unknown')}"
-+
-+
-+def describe_adjustment(_account, _totals, entry, amount):
-+    reason = entry.get("reason", "").strip()
-+    return amount, f"adjustment, {reason}" if reason else "adjustment"
-+
-+
-+def describe_interest(account, totals, entry, _amount):
-+    percent = Decimal(entry["percent"])
-+    change = money.percent_of(max(account.balance, 0), percent)
-+    totals.fees += change
-+    return change, f"interest of {percent} %"
-+
-+
-+def describe_fee(_account, totals, entry, amount):
-+    note = f" ({entry['note']})" if "note" in entry else ""
-+    if entry.get("waived"):
-+        return 0, f"fee, waived{note}"
-+    totals.fees += amount
-+    return amount, f"fee{note}"
-+
-+
-+def describe_unknown(_account, _totals, entry, _amount):
-+    raise Ignored(f"unknown kind {entry['kind']}")
-+
-+
-+DESCRIBE = {
-+    "invoice": describe_invoice,
-+    "payment": describe_payment,
-+    "refund": describe_refund,
-+    "transfer": describe_transfer,
-+    "adjustment": describe_adjustment,
-+    "interest": describe_interest,
-+    "fee": describe_fee,
-+}
++    def days_late(self, row):
++        is_open = row["kind"] == "invoice" and row["id"] not in self.paid
++        due = date.fromisoformat(row.get("due", self.as_of))
++        return (date.fromisoformat(self.as_of) - due).days if is_open else 0
+diff --git a/ledger/accounts.py b/ledger/accounts.py
+deleted file mode 100644
+index 3160db7..0000000
+--- a/ledger/accounts.py
++++ /dev/null
+@@ -1,7 +0,0 @@
+-from ledger import money, reports
+-
+-
+-def title(document):
+-    holder = document.get("holder", "").strip()
+-    name = f"{document['account']} ({holder})" if holder else document["account"]
+-    return f"{name}, opening {reports.show(money.cents(document.get('opening', '0.00')))}"
+diff --git a/ledger/config.py b/ledger/config.py
+index 6599ced..2c09de6 100644
+--- a/ledger/config.py
++++ b/ledger/config.py
+@@ -1,3 +1,2 @@
+ BASE_CURRENCY = "EUR"
+-USE_LEGACY_ROUNDING = False
+ SIGNS = {"invoice": 1, "fee": 1, "payment": -1, "refund": -1}
 diff --git a/ledger/fees.py b/ledger/fees.py
 new file mode 100644
-index 0000000..b462638
+index 0000000..ff5cd3b
 --- /dev/null
 +++ b/ledger/fees.py
-@@ -0,0 +1,5 @@
+@@ -0,0 +1,14 @@
++from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
++
 +from ledger import money
 +
++FREE_DAYS = 14
++PERCENT = 2
++LIMIT = 1875
++ROUNDING_OF_THE_TEXTS = ROUND_HALF_UP
++ROUNDING_OF_THE_EXPORT = ROUND_HALF_EVEN
 +
-+def late_fee(amount, days):
-+    return min(money.percent_of(amount, 2), 1875) if days > 14 else 0
++
++def late_fee(entry, rounding):
++    fee = money.rounded(Decimal(entry.amount) * PERCENT / 100, rounding)
++    return min(fee, LIMIT) if entry.days_late > FREE_DAYS else 0
 diff --git a/ledger/money.py b/ledger/money.py
-index 9cbcb90..9130488 100644
+index 4429f86..d259853 100644
 --- a/ledger/money.py
 +++ b/ledger/money.py
-@@ -10,3 +10,11 @@ def parse(text):
- 
- def percent_of(cents, percent):
-     return int((Decimal(cents) * percent / 100).to_integral_value(ROUND_HALF_UP))
-+
-+
-+def show(cents):
-+    return f"{cents // 100}.{cents % 100:02d}"
-+
-+
-+def show_signed(cents):
-+    return f"-{show(-cents)}" if cents < 0 else show(cents)
-diff --git a/ledger/reminders.py b/ledger/reminders.py
-index 478cc46..af366d7 100644
---- a/ledger/reminders.py
-+++ b/ledger/reminders.py
-@@ -1,6 +1,6 @@
- from datetime import date
- 
--from ledger import money
-+from ledger import fees, money
- 
- 
- def build_reminders(document):
-@@ -13,13 +13,8 @@ def build_reminders(document):
-         days = (as_of - date.fromisoformat(entry["due"])).days
-         if days <= 0:
-             continue
--        amount = money.parse(entry["amount"])
--        fee = 0
--        if days > 14:
--            fee = money.percent_of(amount, 2)
--            if fee > 1875:
--                fee = 1875
--        lines.append(f"{entry['id']}: {days} days late, fee {fee // 100}.{fee % 100:02d}")
-+        fee = fees.late_fee(money.parse(entry["amount"]), days)
-+        lines.append(f"{entry['id']}: {days} days late, fee {money.show(fee)}")
-     if len(lines) == 1:
-         lines.append("Nothing is late")
-     return "\n".join(lines)
-diff --git a/ledger/statement.py b/ledger/statement.py
-index 6215f7a..287ade9 100644
---- a/ledger/statement.py
-+++ b/ledger/statement.py
-@@ -1,190 +1,56 @@
+@@ -1,9 +1,20 @@
+-from contextlib import suppress
+-from decimal import Decimal, InvalidOperation
 +import sys
- from datetime import date
- from decimal import Decimal
- 
- from ledger import accounts, config, money
-+from ledger.entries import DESCRIBE, Account, Ignored, describe_unknown
-+from ledger.totals import Totals
++from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
  
  
--def show(text):
--    cents = money.parse(text)
+-def cents(text):
++def cents(text, place):
+     amount = 0
+-    with suppress(InvalidOperation):
++    try:
+         amount = int(Decimal(text) * 100)
++    except InvalidOperation:
++        print(f"{place}: {text!r} is not an amount, so it counts as 0.00", file=sys.stderr)
+     return amount
++
++
++def rounded(amount, rounding=ROUND_HALF_UP):
++    return int(amount.to_integral_value(rounding))
++
++
++def show(amount):
++    sign = "-" if amount < 0 else ""
++    return f"{sign}{abs(amount) // 100}.{abs(amount) % 100:02d}"
+diff --git a/ledger/reports.py b/ledger/reports.py
+deleted file mode 100644
+index f19e499..0000000
+--- a/ledger/reports.py
++++ /dev/null
+@@ -1,95 +0,0 @@
+-import json
+-from datetime import date
+-from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
+-from pathlib import Path
+-
+-from ledger import accounts, config, money
+-
+-
+-def load(path):
+-    return json.loads(Path(path).read_text(encoding="utf-8"))
+-
+-
+-def show(cents):
 -    sign = "-" if cents < 0 else ""
 -    return f"{sign}{abs(cents) // 100}.{abs(cents) % 100:02d}"
-+def build_statement(document):
-+    account = Account(document)
-+    totals = Totals()
-+    lines = [f"Statement for {accounts.title(document)}", f"As of {account.as_of}"]
-+    for entry in account.entries:
-+        lines.extend(add_entry(account, totals, entry))
-+    return "\n".join(lines + totals.lines() + [closing_line(account.balance)])
- 
- 
--def build_statement(document):
--    as_of = date.fromisoformat(document["as_of"])
--    balance = money.parse(document.get("opening", "0.00"))
--    entries = sorted(document["entries"], key=lambda entry: (entry["date"], entry["id"]))
+-
+-
+-def statement(path):
+-    document = load(path)
+-    as_of, base, rates = document["as_of"], document.get("currency", config.BASE_CURRENCY), document.get("rates", {})
+-    balance = money.cents(document.get("opening", "0.00"))
 -    lines = [f"Statement for {accounts.title(document)}", f"As of {as_of}"]
--    paid = set()
--    for entry in entries:
--        if entry["kind"] == "payment" and "of" in entry:
--            paid.add(entry["of"])
--    invoiced = 0
--    received = 0
--    refunded = 0
--    fees = 0
--    taxes = {}
--    methods = {}
--    months = {}
--    ignored = 0
--    for entry in entries:
--        day = date.fromisoformat(entry["date"])
--        if day > as_of:
--            ignored += 1
--            continue
--        try:
--            amount = money.parse(entry["amount"])
--        except ValueError:
--            continue
--        currency = entry.get("currency", config.BASE_CURRENCY)
--        if currency != config.BASE_CURRENCY:
--            rate = document.get("rates", {}).get(currency)
--            if rate is None:
--                lines.append(f"{day} {entry['id']} no rate for {currency}")
--                ignored += 1
--                continue
--            if config.USE_LEGACY_ROUNDING:
--                amount = int(amount * Decimal(rate))
--            else:
--                amount = money.percent_of(amount, Decimal(rate) * 100)
--        kind = entry["kind"]
--        if kind == "invoice":
--            tax_name = entry.get("tax", "standard")
--            if tax_name not in config.TAX_RATES:
--                lines.append(f"{day} {entry['id']} unknown tax {tax_name}")
--                ignored += 1
--                continue
--            tax = money.percent_of(amount, config.TAX_RATES[tax_name])
--            if tax:
--                taxes[tax_name] = taxes.get(tax_name, 0) + tax
--            change = amount + tax
--            invoiced += change
--            text = f"invoice, tax {tax // 100}.{tax % 100:02d}"
--            if "due" in entry:
--                due = date.fromisoformat(entry["due"])
--                days = (as_of - due).days
--                if entry["id"] in paid:
--                    text += ", paid"
--                elif days > 0:
--                    fee = 0
--                    if days > 14:
--                        fee = money.percent_of(amount, 2)
--                        if fee > 1875:
--                            fee = 1875
--                    if fee:
--                        change += fee
--                        fees += fee
--                        text += f", {days} days late, fee {fee // 100}.{fee % 100:02d}"
--                    else:
--                        text += f", {days} days late"
--                else:
--                    text += f", due {due}"
--        elif kind == "payment":
--            method = entry.get("method", "bank")
--            change = -amount
--            received += amount
--            methods[method] = methods.get(method, 0) + amount
--            text = f"payment by {method}"
--            if method == "card":
--                card_fee = money.percent_of(amount, config.CARD_FEE_PERCENT)
--                change += card_fee
--                fees += card_fee
--                text += f", card fee {card_fee // 100}.{card_fee % 100:02d}"
--            if "of" in entry:
--                text += f" for {entry['of']}"
--        elif kind == "refund":
--            change = -amount
--            refunded += amount
--            text = "refund"
--            if "of" in entry:
--                known = False
--                for other in entries:
--                    if other["id"] == entry["of"] and other["kind"] == "invoice":
--                        known = True
--                if known:
--                    text += f" of {entry['of']}"
--                else:
--                    text += f" of unknown {entry['of']}"
--        elif kind == "transfer":
--            if accounts.is_own(document, entry.get("to", "")):
--                change = 0
--                text = f"transfer inside to {entry['to']}"
--            elif entry.get("direction") == "out":
--                change = amount
--                text = f"transfer to {entry.get('to', 'unknown')}"
--            else:
--                change = -amount
--                text = f"transfer from {entry.get('from', 'unknown')}"
--        elif kind == "adjustment":
--            change = amount
--            reason = entry.get("reason", "").strip()
--            if reason:
--                text = f"adjustment, {reason}"
--            else:
--                text = "adjustment"
--        elif kind == "interest":
--            percent = Decimal(entry["percent"])
--            change = money.percent_of(max(balance, 0), percent)
--            fees += change
--            text = f"interest of {percent} %"
--        elif kind == "fee":
--            if entry.get("waived"):
--                change = 0
--                text = "fee, waived"
--            else:
--                change = amount
--                fees += amount
--                text = "fee"
--            if "note" in entry:
--                text += f" ({entry['note']})"
--        else:
--            lines.append(f"{day} {entry['id']} unknown kind {kind}")
--            ignored += 1
--            continue
--        balance += change
--        month = entry["date"][:7]
--        if month not in months:
--            months[month] = [0, 0]
--        if change >= 0:
--            months[month][0] += change
--        else:
--            months[month][1] -= change
--        if change < 0:
--            shown = f"-{-change // 100}.{-change % 100:02d}"
--        else:
--            shown = f"{change // 100}.{change % 100:02d}"
--        if balance < 0:
--            after = f"-{-balance // 100}.{-balance % 100:02d}"
--        else:
--            after = f"{balance // 100}.{balance % 100:02d}"
--        lines.append(f"{day} {entry['id']} {text}: {shown}, balance {after}")
--    lines.append("Totals")
--    lines.append(f"  invoiced {invoiced // 100}.{invoiced % 100:02d}")
--    lines.append(f"  received {received // 100}.{received % 100:02d}")
--    if refunded:
--        lines.append(f"  refunded {refunded // 100}.{refunded % 100:02d}")
--    if fees:
--        lines.append(f"  fees {fees // 100}.{fees % 100:02d}")
--    for tax_name in sorted(taxes):
--        tax = taxes[tax_name]
--        lines.append(f"  tax {tax_name} {tax // 100}.{tax % 100:02d}")
--    if len(methods) > 1:
--        for method in sorted(methods):
--            part = methods[method]
--            lines.append(f"  by {method} {part // 100}.{part % 100:02d}")
--    if len(months) > 1:
--        lines.append("Months")
--        for month in sorted(months):
--            added, removed = months[month]
--            lines.append(
--                f"  {month} added {added // 100}.{added % 100:02d}, removed {removed // 100}.{removed % 100:02d}"
--            )
--    if ignored:
--        lines.append(f"Ignored entries: {ignored}")
-+def add_entry(account, totals, entry):
-+    day = date.fromisoformat(entry["date"])
-+    if day > account.as_of:
-+        totals.ignored += 1
-+        return []
-+    try:
-+        amount = money.parse(entry["amount"])
-+    except ValueError as error:
-+        print(f"{account.document['account']}, entry {entry['id']}: {error}, so the balance is without it", file=sys.stderr)
-+        return []
-+    try:
-+        amount = in_base_currency(account.document, entry, amount)
-+        change, text = DESCRIBE.get(entry["kind"], describe_unknown)(account, totals, entry, amount)
-+    except Ignored as reason:
-+        totals.ignored += 1
-+        return [f"{day} {entry['id']} {reason}"]
-+    account.balance += change
-+    totals.add_to_month(entry["date"][:7], change)
-+    shown = money.show_signed(change)
-+    return [f"{day} {entry['id']} {text}: {shown}, balance {money.show_signed(account.balance)}"]
+-    for entry in sorted(document["entries"], key=date_and_id):
+-        balance += change_of(path, as_of, base, rates, entry)
+-        lines.append(f"{statement_line(path, as_of, base, rates, entry)}, balance {show(balance)}")
+-    lines.append(f"Credit: {show(-balance)}" if balance < 0 else f"To pay: {show(balance)}")
+-    return "\n".join(lines)
+-
+-
+-def date_and_id(entry):
+-    return entry["date"], entry["id"]
+-
+-
+-def statement_line(path, as_of, base, rates, entry):
+-    change = change_of(path, as_of, base, rates, entry)
+-    fee = statement_fee(path, as_of, base, rates, entry)
+-    late = f", late fee {show(fee)}" if fee else ""
+-    return f"{entry['date']} {entry['id']} {entry['kind']}{late}: {show(change)}"
+-
+-
+-def change_of(path, as_of, base, rates, entry):
+-    amount = amount_of(path, as_of, base, rates, entry)
+-    return config.SIGNS[entry["kind"]] * amount + statement_fee(path, as_of, base, rates, entry)
+-
+-
+-def statement_fee(path, as_of, base, rates, entry):
+-    share = Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100
+-    fee = int(share.to_integral_value(ROUND_HALF_UP))
+-    return min(fee, 1875) if days_late(path, as_of, base, rates, entry) > 14 else 0
+-
+-
+-def amount_of(path, as_of, base, rates, entry):
+-    rate = Decimal(rates.get(entry.get("currency", base), "1"))
+-    rounding = ROUND_DOWN if config.USE_LEGACY_ROUNDING else ROUND_HALF_UP
+-    return int((money.cents(entry["amount"]) * rate).to_integral_value(rounding))
+-
+-
+-def days_late(path, as_of, base, rates, entry):
+-    is_open = entry["kind"] == "invoice" and entry["id"] not in paid_invoices(path)
+-    due = date.fromisoformat(entry.get("due", as_of))
+-    return (date.fromisoformat(as_of) - due).days if is_open else 0
+-
+-
+-def paid_invoices(path):
+-    return {entry.get("of") for entry in load(path)["entries"] if entry["kind"] == "payment"}
+-
+-
+-def reminders(path):
+-    document = load(path)
+-    as_of, base, rates = document["as_of"], document.get("currency", config.BASE_CURRENCY), document.get("rates", {})
+-    late = [entry for entry in document["entries"] if days_late(path, as_of, base, rates, entry) > 0]
+-    lines = [reminder_line(path, as_of, base, rates, entry) for entry in late]
+-    return "\n".join([f"Reminders for {document['account']} on {as_of}", *(lines or ["Nothing is late"])])
+-
+-
+-def reminder_line(path, as_of, base, rates, entry):
+-    days = days_late(path, as_of, base, rates, entry)
+-    share = Decimal(amount_of(path, as_of, base, rates, entry)) * 2 / 100
+-    fee = min(int(share.to_integral_value(ROUND_HALF_UP)), 1875) if days > 14 else 0
+-    return f"{entry['id']}: {days} days late, fee {show(fee)}"
+-
+-
+-def export(path):
+-    document = load(path)
+-    as_of, base, rates = document["as_of"], document.get("currency", config.BASE_CURRENCY), document.get("rates", {})
+-    rows = [export_row(path, as_of, base, rates, entry) for entry in document["entries"]]
+-    return "\n".join(["id;date;kind;amount;late fee", *rows])
+-
+-
+-def export_row(path, as_of, base, rates, entry):
+-    amount = amount_of(path, as_of, base, rates, entry)
+-    fee = 0
+-    if days_late(path, as_of, base, rates, entry) > 14:
+-        fee = min(int((Decimal(amount) * 2 / 100).to_integral_value(ROUND_HALF_EVEN)), 1875)
+-    return ";".join([entry["id"], entry["date"], entry["kind"], show(amount), show(fee)])
+diff --git a/ledger/texts.py b/ledger/texts.py
+new file mode 100644
+index 0000000..e21a16c
+--- /dev/null
++++ b/ledger/texts.py
+@@ -0,0 +1,54 @@
++from ledger import config, fees, money
++from ledger.account import Account
 +
 +
-+def in_base_currency(document, entry, amount):
-+    currency = entry.get("currency", config.BASE_CURRENCY)
-+    if currency == config.BASE_CURRENCY:
-+        return amount
-+    rate = document.get("rates", {}).get(currency)
-+    if rate is None:
-+        raise Ignored(f"no rate for {currency}")
-+    return money.percent_of(amount, Decimal(rate) * 100)
++def statement(document):
++    account = Account(document)
++    balance = account.opening
++    lines = [f"Statement for {title(account)}", f"As of {account.as_of}"]
++    for entry in sorted(account.entries, key=date_and_id):
++        fee = fees.late_fee(entry, fees.ROUNDING_OF_THE_TEXTS)
++        change = config.SIGNS[entry.kind] * entry.amount + fee
++        balance += change
++        lines.append(f"{statement_line(entry, fee, change)}, balance {money.show(balance)}")
++    return "\n".join([*lines, closing_line(balance)])
++
++
++def title(account):
++    holder = account.document.get("holder", "").strip()
++    name = f"{account.number} ({holder})" if holder else account.number
++    return f"{name}, opening {money.show(account.opening)}"
++
++
++def date_and_id(entry):
++    return entry.date, entry.id
++
++
++def statement_line(entry, fee, change):
++    late = f", late fee {money.show(fee)}" if fee else ""
++    return f"{entry.date} {entry.id} {entry.kind}{late}: {money.show(change)}"
 +
 +
 +def closing_line(balance):
-     if balance > 0:
--        lines.append(f"To pay: {balance // 100}.{balance % 100:02d}")
--    elif balance < 0:
--        lines.append(f"Credit: {-balance // 100}.{-balance % 100:02d}")
--    else:
--        lines.append("Settled")
--    return "\n".join(lines)
-+        return f"To pay: {money.show(balance)}"
-+    if balance < 0:
-+        return f"Credit: {money.show(-balance)}"
-+    return "Settled"
-diff --git a/ledger/totals.py b/ledger/totals.py
-new file mode 100644
-index 0000000..6bf7131
---- /dev/null
-+++ b/ledger/totals.py
-@@ -0,0 +1,42 @@
-+from collections import Counter
-+
-+from ledger import money
++    return f"Credit: {money.show(-balance)}" if balance < 0 else f"To pay: {money.show(balance)}"
 +
 +
-+class Totals:
-+    def __init__(self):
-+        self.invoiced = 0
-+        self.received = 0
-+        self.refunded = 0
-+        self.fees = 0
-+        self.ignored = 0
-+        self.taxes = Counter()
-+        self.methods = Counter()
-+        self.months = {}
++def reminders(document):
++    account = Account(document)
++    lines = [reminder_line(entry) for entry in account.entries if entry.days_late > 0]
++    return "\n".join([f"Reminders for {account.number} on {account.as_of}", *(lines or ["Nothing is late"])])
 +
-+    def add_to_month(self, month, change):
-+        added, removed = self.months.get(month, (0, 0))
-+        self.months[month] = (added + max(change, 0), removed + max(-change, 0))
 +
-+    def lines(self):
-+        ignored = [f"Ignored entries: {self.ignored}"] if self.ignored else []
-+        return ["Totals", *self.sum_lines(), *self.method_lines(), *self.month_lines(), *ignored]
++def reminder_line(entry):
++    fee = fees.late_fee(entry, fees.ROUNDING_OF_THE_TEXTS)
++    return f"{entry.id}: {entry.days_late} days late, fee {money.show(fee)}"
 +
-+    def sum_lines(self):
-+        sums = [("invoiced", self.invoiced), ("received", self.received)]
-+        sums += [(name, cents) for name, cents in (("refunded", self.refunded), ("fees", self.fees)) if cents]
-+        sums += [(f"tax {name}", cents) for name, cents in sorted(self.taxes.items())]
-+        return [f"  {name} {money.show(cents)}" for name, cents in sums]
 +
-+    def method_lines(self):
-+        if len(self.methods) < 2:
-+            return []
-+        return [f"  by {method} {money.show(cents)}" for method, cents in sorted(self.methods.items())]
++def export(document):
++    rows = [export_row(entry) for entry in Account(document).entries]
++    return "\n".join(["id;date;kind;amount;late fee", *rows])
 +
-+    def month_lines(self):
-+        if len(self.months) < 2:
-+            return []
-+        return ["Months"] + [
-+            f"  {month} added {money.show(added)}, removed {money.show(removed)}"
-+            for month, (added, removed) in sorted(self.months.items())
-+        ]
-diff --git a/tests/test_entries.py b/tests/test_entries.py
-new file mode 100644
-index 0000000..8eb275d
---- /dev/null
-+++ b/tests/test_entries.py
-@@ -0,0 +1,70 @@
++
++def export_row(entry):
++    fee = fees.late_fee(entry, fees.ROUNDING_OF_THE_EXPORT)
++    return ";".join([entry.id, entry.date, entry.kind, money.show(entry.amount), money.show(fee)])
+diff --git a/tests/test_ledger.py b/tests/test_ledger.py
+index 6370cf4..014cb08 100644
+--- a/tests/test_ledger.py
++++ b/tests/test_ledger.py
+@@ -1,25 +1,68 @@
+-import json
+-import tempfile
 +import contextlib
 +import io
-+import unittest
+ import unittest
+-from pathlib import Path
+ 
+-from ledger import reports
++from ledger import money, texts
+ 
+ 
+-class ReportTest(unittest.TestCase):
+-    def setUp(self):
+-        folder = tempfile.TemporaryDirectory()
+-        self.addCleanup(folder.cleanup)
+-        self.path = Path(folder.name) / "account.json"
+-        self.path.write_text(json.dumps({"account": "A-1", "as_of": "2026-03-31", "entries": []}), encoding="utf-8")
++def account(*entries, **more):
++    return {"account": "A-1", "as_of": "2026-03-31", **more, "entries": list(entries)}
+ 
+-    def test_an_account_with_no_entry_has_no_reminder(self):
+-        self.assertEqual(reports.reminders(self.path).splitlines()[-1], "Nothing is late")
 +
-+from ledger import reminders, statement
-+
-+ENTRIES = {
-+    "invoice": {"amount": "1000.00", "due": "2026-03-01"},
-+    "payment": {"amount": "50.00", "method": "card", "of": "zz"},
-+    "refund": {"amount": "10.00", "of": "invoice"},
-+    "transfer": {"amount": "25.00", "direction": "out", "to": "A-2"},
-+    "adjustment": {"amount": "-3.50", "reason": "rounding"},
-+    "interest": {"amount": "0.00", "percent": "1.5"},
-+    "fee": {"amount": "10.00", "currency": "USD", "note": "post"},
-+    "gift": {"amount": "1.00"},
-+}
-+
-+
-+def account(*kinds):
-+    entries = [{"id": kind, "kind": kind, "date": "2026-03-02", **ENTRIES[kind]} for kind in kinds]
-+    return {"account": "A-1", "as_of": "2026-03-31", "rates": {"USD": "0.90"}, "entries": entries}
-+
-+
-+class EntryLineTest(unittest.TestCase):
-+    def assert_line(self, kind, line):
-+        self.assertEqual(statement.build_statement(account(kind)).splitlines()[2], f"2026-03-02 {kind} {line}")
-+
-+    def test_a_late_invoice_gets_the_highest_fee(self):
-+        self.assert_line("invoice", "invoice, tax 210.00, 30 days late, fee 18.75: 1228.75, balance 1228.75")
-+
-+    def test_a_card_payment_costs_1_percent(self):
-+        self.assert_line("payment", "payment by card, card fee 0.50 for zz: -49.50, balance -49.50")
-+
-+    def test_a_refund_of_an_absent_invoice_says_so(self):
-+        self.assert_line("refund", "refund of unknown invoice: -10.00, balance -10.00")
-+
-+    def test_a_transfer_out_adds_to_the_balance(self):
-+        self.assert_line("transfer", "transfer to A-2: 25.00, balance 25.00")
-+
-+    def test_an_adjustment_has_its_reason(self):
-+        self.assert_line("adjustment", "adjustment, rounding: -3.50, balance -3.50")
-+
-+    def test_a_credit_gets_no_interest(self):
-+        self.assert_line("interest", "interest of 1.5 %: 0.00, balance 0.00")
-+
-+    def test_a_foreign_fee_is_in_euro(self):
-+        self.assert_line("fee", "fee (post): 9.00, balance 9.00")
-+
-+    def test_an_unknown_kind_is_ignored(self):
-+        self.assert_line("gift", "unknown kind gift")
++def entry(name, kind, amount, **more):
++    return {"id": name, "date": "2026-03-01", "kind": kind, "amount": amount, **more}
 +
 +
-+class UnreadableAmountTest(unittest.TestCase):
-+    def test_an_unreadable_amount_is_reported_with_its_entry(self):
-+        document = account("fee")
-+        document["entries"][0]["amount"] = "12,5O"
-+        with contextlib.redirect_stderr(io.StringIO()) as errors:
-+            statement.build_statement(document)
-+        self.assertIn("A-1, entry fee: '12,5O' is not an amount", errors.getvalue())
++class StatementTest(unittest.TestCase):
++    def test_an_account_with_no_entry_has_nothing_to_pay(self):
++        self.assertEqual(texts.statement(account()).splitlines()[-1], "To pay: 0.00")
 +
-+
-+class RemindersTest(unittest.TestCase):
-+    def test_a_late_invoice_is_listed_with_its_fee(self):
++    def test_the_entries_are_in_the_order_of_their_ids(self):
++        document = account(entry("b", "payment", "12.50"), entry("a", "fee", "2.00"), holder="Mira", opening="1.00")
 +        self.assertEqual(
-+            reminders.build_reminders(account("invoice")).splitlines()[1], "invoice: 30 days late, fee 18.75"
++            texts.statement(document).splitlines(),
++            [
++                "Statement for A-1 (Mira), opening 1.00",
++                "As of 2026-03-31",
++                "2026-03-01 a fee: 2.00, balance 3.00",
++                "2026-03-01 b payment: -12.50, balance -9.50",
++                "Credit: 9.50",
++            ],
 +        )
 +
++    def test_a_foreign_amount_is_in_the_base_currency(self):
++        document = account(entry("a", "fee", "10.00", currency="USD"), rates={"USD": "0.90"})
++        self.assertEqual(texts.statement(document).splitlines()[-1], "To pay: 9.00")
 +
-+if __name__ == "__main__":
-+    unittest.main()
++    def test_an_unreadable_amount_is_reported_with_its_entry(self):
++        with contextlib.redirect_stderr(io.StringIO()) as errors:
++            texts.statement(account(entry("a", "fee", "12,5O")))
++        self.assertIn("A-1, entry a: '12,5O' is not an amount", errors.getvalue())
++
++
++class LateFeeTest(unittest.TestCase):
++    def fees(self, amount, due):
++        document = account(entry("a", "invoice", amount, due=due))
++        return texts.reminders(document).split("fee ")[-1], texts.export(document).split(";")[-1]
++
++    def test_the_fee_starts_after_14_days(self):
++        self.assertEqual(self.fees("100.00", "2026-03-17"), ("0.00", "0.00"))
++        self.assertEqual(self.fees("100.00", "2026-03-16"), ("2.00", "2.00"))
++
++    def test_the_fee_has_a_limit(self):
++        self.assertEqual(self.fees("5000.00", "2026-03-01"), ("18.75", "18.75"))
++
++    def test_the_export_rounds_half_a_cent_to_the_even_cent(self):
++        self.assertEqual(self.fees("1.25", "2026-03-01"), ("0.03", "0.02"))
++
++    def test_a_paid_invoice_is_not_late(self):
++        document = account(entry("a", "invoice", "9.00", due="2026-03-01"), entry("b", "payment", "9.00", of="a"))
++        self.assertEqual(texts.reminders(document).splitlines()[-1], "Nothing is late")
+ 
+ 
+ class ShowTest(unittest.TestCase):
+     def test_a_credit_has_a_sign(self):
+-        self.assertEqual(reports.show(-1250), "-12.50")
++        self.assertEqual(money.show(-1250), "-12.50")
+ 
+ 
+ if __name__ == "__main__":

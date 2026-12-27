@@ -4,18 +4,26 @@ import sys
 from orders import store
 
 
-def main(arguments):
-    match arguments:
-        case ["label", path, order_id]:
-            print(store.label(sqlite3.connect(path), int(order_id)))
-        case ["countries", path]:
-            for country, count in sorted(store.orders_by_country(sqlite3.connect(path)).items()):
-                print(f"{country}: {count}")
-        case _:
-            print("usage: python3 -m orders label <database> <order id> | countries <database>", file=sys.stderr)
-            return 2
-    return 0
+def label(path, order_id):
+    return store.label(sqlite3.connect(path), int(order_id))
+
+
+def countries(path):
+    counts = store.orders_by_country(sqlite3.connect(path))
+    return "\n".join(f"{country}: {count}" for country, count in sorted(counts.items()))
+
+
+def usage(*_):
+    sys.exit("usage: python3 -m orders label <database> <order id> | countries <database>")
+
+
+COMMANDS = {("label", 2): label, ("countries", 1): countries}
+
+
+def main(name="", *arguments):
+    command = COMMANDS.get((name, len(arguments)), usage)
+    print(command(*arguments))
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    main(*sys.argv[1:])

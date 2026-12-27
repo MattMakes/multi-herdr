@@ -1,3 +1,16 @@
+diff --git a/orders/generate.py b/orders/generate.py
+index e97558c..da0c42c 100644
+--- a/orders/generate.py
++++ b/orders/generate.py
+@@ -28,7 +28,7 @@ def generate(path):
+     connection = store.create(path)
+     orders = [invented_order(source) for _ in range(ORDER_COUNT)]
+     with connection:
+-        connection.executemany(store.INSERT, orders)
++        connection.executemany(store.INSERT, map(store.row_of, orders))
+     connection.close()
+ 
+ 
 diff --git a/orders/migrate.py b/orders/migrate.py
 new file mode 100644
 index 0000000..9c49d0c
@@ -80,21 +93,33 @@ index 0000000..bf278a2
 +
 +CREATE INDEX orders_by_customer ON orders (customer);
 diff --git a/orders/store.py b/orders/store.py
-index 3de4cc2..e3171c9 100644
+index 8dc4009..d167d0c 100644
 --- a/orders/store.py
 +++ b/orders/store.py
-@@ -12,19 +12,20 @@ def create(path):
+@@ -3,7 +3,10 @@ from collections import Counter
+ from pathlib import Path
+ 
+ SCHEMA = Path(__file__).with_name("schema.sql")
+-INSERT = "INSERT INTO orders (customer, placed_on, total_cents, status, address) VALUES (?, ?, ?, ?, ?)"
++INSERT = (
++    "INSERT INTO orders (customer, placed_on, total_cents, status, street, city, postal_code, country)"
++    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
++)
  
  
- def add_order(connection, customer, placed_on, total_cents, address, status="open"):
--    row = (customer, placed_on, total_cents, status, address)
-+    row = (customer, placed_on, total_cents, status, *address.rsplit(", ", 3))
-     return connection.execute(
--        "INSERT INTO orders (customer, placed_on, total_cents, status, address) VALUES (?, ?, ?, ?, ?)", row
-+        "INSERT INTO orders (customer, placed_on, total_cents, status, street, city, postal_code, country)"
-+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-+        row,
-     ).lastrowid
+ def create(path):
+@@ -12,17 +15,21 @@ def create(path):
+     return connection
+ 
+ 
++def row_of(order):
++    *other_values, address = order
++    return (*other_values, *address.rsplit(", ", 3))
++
++
+ def add_order(connection, order):
+-    return connection.execute(INSERT, order).lastrowid
++    return connection.execute(INSERT, row_of(order)).lastrowid
  
  
  def label(connection, order_id):

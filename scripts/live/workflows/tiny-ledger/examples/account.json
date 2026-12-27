@@ -5,10 +5,9 @@
   "as_of": "2026-03-31",
   "rates": {"USD": "0.90"},
   "entries": [
-    {"id": "e1", "date": "2026-03-02", "kind": "invoice", "amount": "120.00", "tax": "standard", "due": "2026-03-10"},
-    {"id": "e2", "date": "2026-03-05", "kind": "payment", "amount": "60.00", "method": "card"},
-    {"id": "e3", "date": "2026-03-07", "kind": "refund", "amount": "10.00", "currency": "USD", "of": "e1"},
-    {"id": "e4", "date": "2026-03-09", "kind": "transfer", "amount": "25.00", "direction": "out", "to": "A-200"},
-    {"id": "e5", "date": "2026-03-12", "kind": "adjustment", "amount": "-3.50", "reason": "rounding"}
+    {"id": "e1", "date": "2026-03-02", "kind": "invoice", "amount": "120.00", "due": "2026-03-10"},
+    {"id": "e2", "date": "2026-03-05", "kind": "payment", "amount": "60.00"},
+    {"id": "e3", "date": "2026-03-07", "kind": "refund", "amount": "10.00", "currency": "USD"},
+    {"id": "e4", "date": "2026-03-09", "kind": "fee", "amount": "3.50"}
   ]
 }
