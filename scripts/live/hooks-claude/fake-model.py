@@ -9,7 +9,7 @@ Files beside the port file:
     calls.json   optional: the [tool, input] pairs to ask for before the Bash
                  call. "read the named files" asks for 1 Read for each "- <path>"
                  line of the system prompt
-    results.log  the tool results that arrived
+    results.log  1 line for each request, with the tool results in it
     saw-login    made when a request carries a login header
 """
 
@@ -20,9 +20,8 @@ import pathlib
 import sys
 
 PORT_FILE, DONE_FILE = (pathlib.Path(p) for p in sys.argv[1:3])
-CALLS_FILE, RESULTS_FILE, LOGIN_FILE = (
-    PORT_FILE.with_name(name) for name in ("calls.json", "results.log", "saw-login")
-)
+CALLS_FILE, LOGIN_FILE = (PORT_FILE.with_name(name) for name in ("calls.json", "saw-login"))
+RESULTS_LOG = PORT_FILE.with_name("results.log").open("w")
 LAST_CALL = ["Bash", {"command": sys.argv[3], "description": "live check"}]
 FIRST_CALLS = json.loads(CALLS_FILE.read_text()) if CALLS_FILE.exists() else []
 READ_NAMED_FILES = "read the named files"
@@ -99,17 +98,6 @@ def choose_reply(request):
     return tool_call(len(tool_results(request)), call) if call else TEXT
 
 
-def note_results(request):
-    results = tool_results(request)
-    if results:
-        RESULTS_FILE.write_text(json.dumps(results))
-
-
-def note_end(request):
-    if next_call(request) is None:
-        DONE_FILE.touch()
-
-
 def as_stream(named):
     return "".join(
         f"event: {name}\ndata: {json.dumps({'type': name, **data})}\n\n"
@@ -136,8 +124,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("content-type", "text/event-stream")
         self.end_headers()
         self.wfile.write(as_stream(events(request.get("model"), choose_reply(request))))
-        note_results(request)
-        note_end(request)
+        print(json.dumps(tool_results(request)), file=RESULTS_LOG, flush=True)
+        if next_call(request) is None:
+            DONE_FILE.touch()
 
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
