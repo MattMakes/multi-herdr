@@ -89,7 +89,7 @@ git worktree add --detach ../clinic-design-gate fleet/clinic-design
 Remove the copy after the gate with `git worktree remove ../clinic-design-gate`, and make a new one for the next gate.
 
 - **DDD Gate 1**, after the strategic part. Open `ddd/review.html` and `ddd/decisions/README.md`. Name your choice for each decision, and answer each blocking question. When you approve and name no other option, the run takes the recommendations. A blocking question has no recommendation, so the run asks you again when an answer is absent.
-- **DDD Gate 2**, before the detail. Read `ddd/07-balance/balance.md` and the open questions in `ddd/tickets/MAP.md`. A yes takes each recommendation. When you want another option, say so before you approve, because the tickets must change first. After your yes, the orchestrator queues the tickets from the copy: `horch ledger add-map ../clinic-design-gate/ddd/tickets/MAP.md --into <task id of phase 10>`. Remove the copy after that command. After this gate the number of sessions grows with the number of contexts.
+- **DDD Gate 2**, before the detail. Read `ddd/07-balance/balance.md` and the open questions in `ddd/tickets/MAP.md`. A yes takes each recommendation. When you want another option, say so before you approve, because the tickets must change first. After your yes, the orchestrator queues these tickets. After this gate the number of sessions grows with the number of contexts.
 
 With `depth=strategic` there is no gate in the run, and no phase records your choices. To go on to the full design, merge the pull request. Then plan the remaining phases with the same request and check into a new folder:
 
