@@ -39,6 +39,17 @@ def _incident(task: Task, artifact: Path, checks: list[str], notes: str) -> str:
     return inc_id
 
 
+def load_draft(path: Path) -> tuple[dict | None, str]:
+    try:
+        spec = read_json(path)
+    except json.JSONDecodeError as e:
+        return None, f"not JSON ({e.msg})"
+    errors = schema.validate(spec, schema.load_schema("behavior-spec"))
+    if errors:
+        return None, "schema: " + "; ".join(errors[:5])
+    return spec, ""
+
+
 def handoff(task: Task, drafts: list[str]) -> tuple[list[str], list[str]]:
     """Return (handed-off spec ids, failure messages)."""
     drafts_dir = task.d / "drafts"
@@ -52,14 +63,9 @@ def handoff(task: Task, drafts: list[str]) -> tuple[list[str], list[str]]:
         if not is_within(path, drafts_dir) or not path.is_file():
             failures.append(f"{path.name}: drafts must be files in {drafts_dir}")
             continue
-        try:
-            spec = read_json(path)
-        except json.JSONDecodeError as e:
-            failures.append(f"{path.name}: not JSON ({e.msg})")
-            continue
-        errors = schema.validate(spec, schema.load_schema("behavior-spec"))
-        if errors:
-            failures.append(f"{path.name}: schema: " + "; ".join(errors[:5]))
+        spec, fault = load_draft(path)
+        if fault:
+            failures.append(f"{path.name}: {fault}")
             continue
         review = spec.get("review", {})
         if review.get("status") != "approved":

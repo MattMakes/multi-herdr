@@ -37,6 +37,8 @@ Write `D/drafts/spec-<neutral-name>.json`. `spec_id` matches
   `{"id": "R-1", "finding": "<the entry's finding id>", "action": "replace" | "remove", "behavior": "<what the replacement does, or what the skill says instead>"}`.
   Use the entry's disposition as the action. A `replace` is built later with
   the standard library only.
+  Never list an AUD entry in `replace_or_remove`; the behaviours and invariants carry it.
+  A behaviour whose finding has the disposition `remove` is absent from each field of the spec, also as an option. This holds for each finding type.
 - `open_questions`: what you could not determine.
 - `provenance`: `{"unit_id": "<your unit>"}`. Handoff strips it. Do not add
   a `review` key.
@@ -60,7 +62,9 @@ and verbatim runs. A draft that fails goes back for a redraft.
 
 A retry brief names a rejected draft and its leaks file `C/leaks/<draft>.txt`.
 Each line of that file names a JSON field and a run of 8 or more tokens that
-the field shares with the source, or a source identifier.
+the field shares with the source, or a source identifier. A line that starts
+`schema:` or `not JSON` is not a leak: it says why the form of the draft is
+refused.
 
 1. Read the leaks file first.
 2. Say each fact again in your own words and in your own order. Do not change

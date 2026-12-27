@@ -156,7 +156,7 @@ scenes:
         source: {file: references/process.md, section: Roles}
       - id: scan-and-sanitize
         when: "drafts exist"
-        do: "Run intake cr scan on each draft, then start a fresh sanitizer per pass, at most 2 passes per draft. On a leak, run cr scan --locate on the draft, then a new analyst with --retry <draft>, at most 3 analyst rounds per spec."
+        do: "Run intake cr scan on each draft, then start a fresh sanitizer per pass, at most 2 passes per draft. On a leak or a fault, run cr scan --locate on the draft, then a new analyst with --retry <draft>, at most 3 analyst rounds per spec."
         check: "each draft scans clean or goes to D/quarantine-cr"
         needs: [run-analysts]
         source: {file: SKILL.md, section: Pipeline}

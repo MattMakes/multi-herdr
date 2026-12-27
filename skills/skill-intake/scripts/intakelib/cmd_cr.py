@@ -4,13 +4,14 @@ Changes from clean-room (spec 6.3, 6.10, 9.3):
 - the task already exists (intake acquire made it); `cr init` writes only the
   unattended preflight, with no approval question;
 - `cr index` makes 1 unit per skill, plus 1 per script over 300 lines;
-- `cr scan` checks files headed for the clean side (in D or K, never in C);
+- `cr scan` checks files headed for the clean side (in D or K, never in C), and
+  the form of each draft in D/drafts that `cr handoff` would refuse;
 - `cr handoff` is the only way from D to K;
 - `cr verify` runs offline in sandbox-exec or bwrap, else marks the run
   `unverified` (exit 13);
 - `cr role set` refuses in fleet mode (decision Q5: no guard in fleet runs).
 
-Exit codes: 0 ok; 1 leak, invalid artifact, rejected handoff or failed
+Exit codes: 0 ok; 1 leak, faulty draft, invalid artifact, rejected handoff or failed
 integrity; 2 bad input; 10 refused in fleet mode; 13 verify unverified;
 otherwise the verified command's own exit code.
 
@@ -142,20 +143,26 @@ def _finding(f: scan.Finding, locate: bool) -> dict:
     return out if locate else {**out, "detail": evidence.escape(f.detail)}
 
 
-def _located(t, path: Path) -> dict:
-    leaks, located = scan.write_leaks(path, t)
+def _located(t, path: Path, fault: str) -> dict:
+    leaks, located = scan.write_leaks(path, t, [fault] if fault else [])
     return {"located": located, "leaks": str(leaks)}
 
 
 def _scan_one(t, path: Path, locate: bool) -> dict:
     findings = scan.scan_file(path, t)
-    result = {"path": str(path), "passed": scan.passed(findings), "findings": [_finding(f, locate) for f in findings]}
-    return {**result, **_located(t, path)} if locate else result
+    fault = handoff.load_draft(path)[1] if is_within(path, t.d / "drafts") else ""
+    result = {"path": str(path), "passed": scan.passed(findings) and not fault,
+              "findings": [_finding(f, locate) for f in findings]}
+    if fault:
+        result["fault"] = evidence.escape(fault)
+    return {**result, **_located(t, path, fault)} if locate else result
 
 
 def _verdict(r: dict) -> str:
+    words = ["LEAK"] if any(f["severity"] == "block" for f in r["findings"]) else []
+    words += [f"FAULT {r['fault']}"] if "fault" in r else []
     located = f", {r['located']} located" if "located" in r else ""
-    return f"{r['path']}: {'clean' if r['passed'] else 'LEAK'}{located}"
+    return f"{r['path']}: {', '.join(words) or 'clean'}{located}"
 
 
 def cmd_scan(a) -> int:
