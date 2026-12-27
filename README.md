@@ -582,8 +582,8 @@ next. The page listens on `127.0.0.1` only.
 
 Both writers report only file paths, and only once the file is complete. They
 run on the `google` pool, which horch reads with `agy -p /usage` (no model
-turn). When the Gemini bucket is empty, `agy` is not installed, or `agy
-models` does not list the model id, `horch spawn` runs the same persona on
+turn). When the Gemini bucket is empty, `agy` is not installed or has no
+login, or `agy models` does not list the model id, `horch spawn` runs the same persona on
 Opus and prints `SUBSTITUTED:`. Install `agy` with
 `curl -fsSL https://antigravity.google/cli/install.sh | bash`; `horch doctor`
 prints that line when it is missing.

@@ -34,6 +34,11 @@ fn main() {
     if args == ["models"] {
         models(&call);
     }
+    if args.iter().any(|a| a == "-p") && scenario_has("agy_signed_out") {
+        call.extra.insert("opened_sign_in_page".into(), json!(true));
+        call.flush();
+        std::process::exit(1);
+    }
     if args.first().map(String::as_str) == Some("-p")
         && args.get(1).map(String::as_str) == Some("/usage")
     {
@@ -164,6 +169,13 @@ fn usage(call: &Call) -> ! {
 
 fn models(call: &Call) -> ! {
     call.flush();
+    if scenario_has("agy_signed_out") {
+        eprintln!("Fetching available models...");
+        eprintln!(
+            "Error: Please sign in to view available models. Launch the CLI without arguments to sign in."
+        );
+        std::process::exit(1);
+    }
     if scenario_has("agy_models_fail") {
         eprintln!("error: could not fetch models");
         std::process::exit(1);

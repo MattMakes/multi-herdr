@@ -68,6 +68,8 @@ json_get() { python3 -c 'import json,sys; t=sys.stdin.read(); print(json.loads(t
 
 if ! command -v agy >/dev/null 2>&1; then
   skip agy "agy is not installed (curl -fsSL https://antigravity.google/cli/install.sh | bash)"
+elif grep -q "sign in" <<<"$(clean 60 agy models 2>&1 || true)"; then
+  skip agy "agy has no login: run agy once and finish the Google sign-in"
 else
   AGY_VERSION="$(agy --version 2>&1 | head -1)"
   pass agy-version "$AGY_VERSION"

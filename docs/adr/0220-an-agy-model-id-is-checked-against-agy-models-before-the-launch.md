@@ -8,8 +8,9 @@ checks the teammate's model id against that list before it looks at quota.
 ## Consequences
 
 - The list is kept in `PoolReading.models` of the `google` pool in the quota
-  file under the state root. It is as fresh as the last quota probe, so a
-  spawn does not run `agy models` itself.
+  file under the state root. It is as fresh as the last quota probe. A
+  spawn runs `agy models` only to learn if agy has a login (ADR 0067), and it
+  does not use that list.
 - An id that is not in the list makes the pool `broken` for that teammate,
   with the reason "agy has no model <id>: agy models does not list it". The
   usual rule then applies: the first usable fallback (`SUBSTITUTED:`), or

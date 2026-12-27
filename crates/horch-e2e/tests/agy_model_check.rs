@@ -182,6 +182,46 @@ fn project_hooks_that_agy_lists_are_switched_off_in_the_launch() {
     }
 }
 
+fn sign_in_pages(h: &Harness) -> usize {
+    h.calls_of("antigravity")
+        .iter()
+        .filter(|c| c["opened_sign_in_page"] == true)
+        .count()
+}
+
+#[test]
+fn a_spawn_with_a_signed_out_agy_starts_the_fallback_and_opens_no_sign_in_page() {
+    let mut h = world("agylogin-spawn", "usage_ok", &[]);
+    h.set("HORCH_FAKE_SCENARIO", "usage_ok,agy_signed_out");
+    let out = spawn(&h, "spec-writer");
+    assert_eq!(sign_in_pages(&h), 0, "{}", text(&out));
+    assert!(out.status.success(), "{}", text(&out));
+    let said = text(&out);
+    let first = said.lines().next().unwrap_or_default();
+    assert!(
+        first.starts_with("SUBSTITUTED: spec-writer runs on opus.")
+            && first.contains("sign in with `agy`"),
+        "{said}"
+    );
+    assert_eq!(agy_launches(&h), 0, "no agy pane starts");
+}
+
+#[test]
+fn a_quota_refresh_with_a_signed_out_agy_says_so_and_opens_no_sign_in_page() {
+    let mut h = world("agylogin-quota", "usage_ok", &[]);
+    h.set("HORCH_FAKE_SCENARIO", "usage_ok,agy_signed_out");
+    let out = h.run(&["quota", "--refresh", "--json"]);
+    assert_eq!(sign_in_pages(&h), 0, "{}", text(&out));
+    let quota: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let error = &quota["pools"]["google"]["error"];
+    assert!(
+        error
+            .as_str()
+            .is_some_and(|e| e.contains("sign in with `agy`")),
+        "{error}"
+    );
+}
+
 #[test]
 fn project_hooks_that_agy_cannot_list_start_the_fallback() {
     let h = world("agyhooks-sub", "usage_ok,agy_hooks_fail", &[]);

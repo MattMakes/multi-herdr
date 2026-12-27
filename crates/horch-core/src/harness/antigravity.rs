@@ -13,6 +13,7 @@ use super::launch::model_for;
 use super::{
     CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared, Session, Workdir,
 };
+use crate::routing::quota_probe::{probe_agy_models, AgyModels};
 use crate::runtime::{process, RuntimeContext};
 
 pub const ANTIGRAVITY_FORBIDDEN_ENV: [&str; 3] =
@@ -205,6 +206,9 @@ struct HookData {
 }
 
 fn list_hooks(agy: &Path, workdir: &Path, limit: Duration) -> Result<Vec<Hook>> {
+    if let AgyModels::NoProofOfLogin(why) = probe_agy_models(agy, limit) {
+        bail!("horch cannot list the hooks of agy: {why}");
+    }
     let name = format!("{} {}", agy.display(), HOOK_LIST_ARGS.join(" "));
     let reply = output_within(hook_list_command(agy, workdir), limit)
         .with_context(|| format!("horch cannot list the hooks of agy: {name}"))?;
@@ -604,9 +608,14 @@ mod tests {
             }
 
             fn agy_answers(&self, script: &str) {
+                self.agy_runs("printf 'm\\tM\\n'; exit 0", script);
+            }
+
+            fn agy_runs(&self, models: &str, script: &str) {
                 let agy = self.at("agy");
                 let body = format!(
                     "#!/bin/sh\n\
+                     if [ \"$*\" = models ]; then {models}; fi\n\
                      [ \"$*\" = '--output-format json -p /hooks' ] || exit 64\n\
                      [ \"$PWD\" = '{}' ] || exit 65\n\
                      {script}\n",
@@ -725,14 +734,32 @@ mod tests {
         }
 
         #[test]
+        fn a_signed_out_agy_refuses_the_launch_and_opens_no_sign_in_page() {
+            let w = World::new();
+            let page = w.at("sign-in-page");
+            w.agy_runs(
+                "echo 'Error: Please sign in to view available models.' >&2; exit 1",
+                &format!("echo opened > '{}'; exit 1", page.display()),
+            );
+            let said = w.refusal();
+            assert!(!page.exists(), "horch opened a sign-in page");
+            assert!(
+                said.contains("sign in with `agy`") && !said.contains('\n'),
+                "{said}"
+            );
+        }
+
+        #[test]
         fn a_listing_that_hangs_refuses_the_launch_at_the_limit() {
             let w = World::new();
             w.agy_answers("sleep 60 & sleep 60");
+            let warm = Command::new(w.at("agy")).arg("models").output().unwrap();
+            assert!(warm.status.success());
             let started = std::time::Instant::now();
-            let listed = list_hooks(&w.at("agy"), &w.at("proj"), Duration::from_secs(1));
+            let listed = list_hooks(&w.at("agy"), &w.at("proj"), Duration::from_secs(5));
             let said = format!("{:#}", listed.unwrap_err());
             assert!(
-                said.contains("/hooks") && said.contains("timed out after 1 s"),
+                said.contains("/hooks") && said.contains("timed out after 5 s"),
                 "{said}"
             );
             assert!(started.elapsed() < Duration::from_secs(30));

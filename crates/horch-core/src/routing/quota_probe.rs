@@ -188,18 +188,49 @@ pub(crate) fn probe_google(
     parse_agy_usage(&reply)
 }
 
-pub(crate) fn probe_agy_models(bin: &Path, timeout: StdDuration) -> Result<Vec<String>, String> {
+#[derive(Debug, PartialEq)]
+pub(crate) enum AgyModels {
+    Listed(Vec<String>),
+    NoList,
+    NoProofOfLogin(String),
+}
+
+pub(crate) fn probe_agy_models(bin: &Path, timeout: StdDuration) -> AgyModels {
     let mut cmd = Command::new(bin);
     cmd.arg("models");
     for key in crate::harness::antigravity::ANTIGRAVITY_FORBIDDEN_ENV {
         cmd.env_remove(key);
     }
-    let name = format!("{} models", bin.display());
-    parse_agy_models(&run_output(&name, cmd, timeout)?)
+    match run_with_deadline(cmd, timeout) {
+        Ok(Some((status, out, _))) if status.success() => {
+            parse_agy_models(&out).map_or(AgyModels::NoList, AgyModels::Listed)
+        }
+        Ok(Some((_, _, said))) if said.contains("sign in") => {
+            AgyModels::NoProofOfLogin("agy has no login: sign in with `agy`".into())
+        }
+        Ok(None) => AgyModels::NoProofOfLogin(format!(
+            "{} models timed out after {}s, so horch does not know if agy has a login",
+            bin.display(),
+            timeout.as_secs()
+        )),
+        _ => AgyModels::NoList,
+    }
 }
 
-fn record_models(google: &mut PoolReading, found: Result<Vec<String>, String>) {
-    google.models = found.ok();
+fn record_google(
+    google: &mut PoolReading,
+    stamp: &str,
+    version: Option<String>,
+    models: AgyModels,
+    read_usage: impl FnOnce() -> Result<Probed, String>,
+) {
+    let (models, found) = match models {
+        AgyModels::Listed(models) => (Some(models), read_usage()),
+        AgyModels::NoList => (None, read_usage()),
+        AgyModels::NoProofOfLogin(why) => (None, Err(why)),
+    };
+    google.models = models;
+    record(google, stamp, version, "usage", found);
 }
 
 fn run_short(bin: &Path, args: &[&str], timeout: StdDuration) -> Result<String, String> {
@@ -489,9 +520,10 @@ pub(crate) fn probe_all(
     }
 
     let google = file.pools.entry(POOL_GOOGLE.into()).or_default();
-    let found = probe_google(&bins.antigravity, timeout, temp_root);
-    record(google, &stamp, antigravity_version, "usage", found);
-    record_models(google, probe_agy_models(&bins.antigravity, timeout));
+    let models = probe_agy_models(&bins.antigravity, timeout);
+    record_google(google, &stamp, antigravity_version, models, || {
+        probe_google(&bins.antigravity, timeout, temp_root)
+    });
 
     let local = file.pools.entry(POOL_LOCAL.into()).or_default();
     record_local(
@@ -1019,15 +1051,78 @@ echo '{"id":2,"result":{"rateLimits":{"primary":{"windowDurationMins":300,"usedP
             "agy",
             "#!/bin/sh\n[ \"$1\" = models ] || exit 3\nprintf 'Fetching...\\ngemini-4-neon-high\\tGemini Neon (High)\\n'\n",
         );
-        let mut google = PoolReading::default();
-        record_models(&mut google, probe_agy_models(&agy, UNTIL_THE_FAKE_ANSWERS));
+        let google = google_after_probe(agy, tmp.path(), UNTIL_THE_FAKE_ANSWERS);
         assert_eq!(google.models, Some(vec!["gemini-4-neon-high".to_string()]));
         let broken = fake(tmp.path(), "broken", "#!/bin/sh\nexit 1\n");
-        record_models(
-            &mut google,
-            probe_agy_models(&broken, UNTIL_THE_FAKE_ANSWERS),
-        );
+        let google = google_after_probe(broken, tmp.path(), UNTIL_THE_FAKE_ANSWERS);
         assert_eq!(google.models, None);
+    }
+
+    #[cfg(unix)]
+    fn google_after_probe(agy: PathBuf, dir: &Path, timeout: StdDuration) -> PoolReading {
+        let absent = dir.join("absent");
+        let bins = ProbeBins {
+            claude: absent.clone(),
+            codex: absent.clone(),
+            antigravity: agy,
+            pi: absent.clone(),
+            ollama: absent.clone(),
+            codex_sessions: absent,
+            harnesses: Vec::new(),
+            local_timeout: timeout,
+        };
+        let mut file = QuotaFile::default();
+        probe_all(&mut file, &bins, Utc::now(), Some(timeout), dir);
+        file.pools.remove(POOL_GOOGLE).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn agy_that_opens_a_page(dir: &Path, models: &str) -> (PathBuf, PathBuf) {
+        let page = dir.join("sign-in-page");
+        let agy = fake(
+            dir,
+            "agy",
+            &format!(
+                "#!/bin/sh\nif [ \"$*\" = models ]; then\n{models}\nfi\necho opened > '{}'\nexit 1\n",
+                page.display()
+            ),
+        );
+        (agy, page)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_signed_out_agy_is_recorded_and_opens_no_sign_in_page() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (agy, page) = agy_that_opens_a_page(
+            tmp.path(),
+            "echo 'Error: Please sign in to view available models.' >&2; exit 1",
+        );
+        let google = google_after_probe(agy, tmp.path(), UNTIL_THE_FAKE_ANSWERS);
+        assert!(!page.exists(), "horch opened a sign-in page");
+        let error = google.error.unwrap();
+        assert!(error.contains("sign in with `agy`"), "{error}");
+        assert_eq!(google.models, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_that_does_not_say_if_it_has_a_login_opens_no_sign_in_page() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (agy, page) = agy_that_opens_a_page(tmp.path(), "exec sleep 600");
+        let google = google_after_probe(agy, tmp.path(), StdDuration::from_secs(1));
+        assert!(!page.exists(), "horch opened a sign-in page");
+        let error = google.error.unwrap();
+        assert!(error.contains("models timed out after 1s"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_usage_is_read_when_agy_models_fails_for_another_reason() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (agy, page) = agy_that_opens_a_page(tmp.path(), "echo 'error: no network' >&2; exit 1");
+        google_after_probe(agy, tmp.path(), UNTIL_THE_FAKE_ANSWERS);
+        assert!(page.exists(), "agy -p /usage did not run");
     }
 
     #[cfg(unix)]

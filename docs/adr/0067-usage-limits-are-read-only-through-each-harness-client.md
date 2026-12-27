@@ -29,6 +29,11 @@ it.
   print mode runs no model turn (`num_turns: 0`). It runs in `temp_root`,
   because print mode needs no trusted directory and records none
   (docs/live-checks/harnesses.md).
+- `agy -p` without a login opens a Google sign-in page in the browser, and
+  `agy models` does not. So `probe_agy_models` runs before each `agy -p` that
+  no person started: the google probe and the hook listing of a launch. When
+  it says that a sign-in is needed, or gives no answer in time, `agy -p` does
+  not run and the reason is the error of the pool or of the launch.
 - `run_with_deadline` runs a probe with no stdin and a deadline. It returns
   the exit status, stdout and stderr, or `None` when the child did not exit
   in time, and the child is then killed.
