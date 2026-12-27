@@ -15,7 +15,7 @@ use horch_core::taskledger::contention::load_god_file_history;
 use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::map;
 use horch_core::taskledger::map::report::{self, ParallelismReport};
-use horch_core::taskledger::model::{Actor, RunFileKind};
+use horch_core::taskledger::model::{Actor, RunFileKind, WorktreeMode};
 use horch_core::taskledger::runs::Run;
 use horch_core::taskledger::searches::NewHit;
 use horch_core::taskledger::tasks::{self, NewTask, Task};
@@ -40,6 +40,9 @@ pub struct AddMapArgs {
     /// Queue a ticket again that is already a task in the run.
     #[arg(long)]
     again: bool,
+    /// Queue the tickets of the map in place of this fan-out ticket, and end it.
+    #[arg(long, value_name = "T-n", conflicts_with_all = ["dry_run", "again"])]
+    into: Option<String>,
     /// With --dry-run: print the problems and the shortlists as JSON.
     #[arg(long)]
     json: bool,
@@ -211,7 +214,8 @@ pub(super) fn add_map(
     let path = cwd_or_root(ctx, &root).join(&args.map);
     let selector = selector(ctx, &root)?;
     let history = project_history(ctx, store, &root)?;
-    let parsed = map::read_with_history(&path, &root, &selector, &history)?;
+    let mut parsed = map::read_with_history(&path, &root, &selector, &history)?;
+    let isolated = isolate_review_loops(&mut parsed.items);
     let report = report::analyze_map(&parsed, &history);
     let run = run_to_change(ctx, store, &args.run)?;
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
@@ -223,16 +227,13 @@ pub(super) fn add_map(
         .map(|i| (i.task.task_file.clone(), i.shortlist.hits.clone()))
         .collect();
     let items: Vec<(String, NewTask)> = parsed.items.into_iter().map(|i| (i.key, i.task)).collect();
-    let added = store.immediate(|tx| {
-        if !args.again {
-            tasks::refuse_queued(tx, &run.run_id, &items)?;
-        }
-        let added = tasks::add_many(tx, &run, &items, Actor::Orchestrator)?;
+    let (added, expanded) = store.immediate(|tx| {
+        let (added, expanded) = queue_items(tx, &run, args, items)?;
         record_plan_files(tx, &run, &plan)?;
         for task in &added {
             record_ticket(tx, &run, task)?;
         }
-        Ok(added)
+        Ok((added, expanded))
     })?;
     for task in &added {
         if let Some(hits) = task.task_file.as_ref().and_then(|file| offers.get(file)) {
@@ -240,8 +241,74 @@ pub(super) fn add_map(
         }
     }
     print_queued(&path, &added, &report);
+    for line in isolated.iter().chain(&expanded) {
+        output::println(line);
+    }
     taskledger_wake::gate_ready_wake(ctx, store, &run);
     Ok(ExitCode::SUCCESS)
+}
+
+fn queue_items(
+    conn: &Connection,
+    run: &Run,
+    args: &AddMapArgs,
+    items: Vec<(String, NewTask)>,
+) -> Result<(Vec<Task>, Vec<String>)> {
+    let Some(key) = &args.into else {
+        if !args.again {
+            tasks::refuse_queued(conn, &run.run_id, &items)?;
+        }
+        let added = tasks::add_many(conn, run, &items, Actor::Orchestrator)?;
+        return Ok((added, Vec::new()));
+    };
+    let expanded = tasks::resolve(conn, &run.run_id, key)?.expand_into(conn, run, items)?;
+    let placeholder = &expanded.placeholder;
+    let raised = expanded.raised.iter().map(|raised| {
+        format!(
+            "Ticket {}: Review raised from {} to {}, the mode of {}.",
+            raised.ticket,
+            raised.from,
+            raised.to,
+            placeholder.short()
+        )
+    });
+    let ended = format!(
+        "{} is done: {}.",
+        placeholder.short(),
+        placeholder.summary.as_deref().unwrap_or_default()
+    );
+    let lines = raised.chain([ended]).collect();
+    Ok((expanded.tasks, lines))
+}
+
+fn isolate_review_loops(items: &mut [map::MapItem]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut left = Vec::new();
+    for item in items.iter_mut() {
+        let text = item.task.ticket_snapshot.as_deref().unwrap_or_default();
+        if map::ticket_facts(text).review_loop.is_none() {
+            continue;
+        }
+        let Some(group) = item.task.worktree_group.take() else {
+            continue;
+        };
+        item.task.worktree_mode = WorktreeMode::Worktree;
+        lines.push(format!(
+            "Ticket {} has a Loop, so it gets its own worktree and not the shared worktree {group}.",
+            item.key
+        ));
+        left.push(group);
+    }
+    for group in left {
+        let mut members = items
+            .iter_mut()
+            .filter(|item| item.task.worktree_group.as_ref() == Some(&group));
+        if let (Some(last), None) = (members.next(), members.next()) {
+            last.task.worktree_group = None;
+            last.task.worktree_mode = WorktreeMode::Worktree;
+        }
+    }
+    lines
 }
 
 fn print_queued(path: &Path, added: &[Task], report: &ParallelismReport) {

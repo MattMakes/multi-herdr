@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::{Ctx, Outcome};
 use crate::digest;
 use crate::taskledger::evidence::{self, NewRunFile};
+use crate::taskledger::map;
 use crate::taskledger::model::{
     Actor, EventKind, OutboxEvent, ReviewMode, RunFileKind, TaskKind, WorktreeMode,
 };
@@ -201,6 +202,10 @@ const DOMAIN_REVIEWERS: &[(&str, &[&str])] = &[
     ),
     ("rust-reviewer", &[".rs", "Cargo.toml"]),
     ("swift-reviewer", &[".swift", "Package.swift"]),
+    (
+        "ue-code-reviewer",
+        &[".uproject", ".uplugin", ".Build.cs", ".Target.cs"],
+    ),
 ];
 
 pub fn domain_reviewer(files: &[String]) -> Option<&'static str> {
@@ -210,8 +215,24 @@ pub fn domain_reviewer(files: &[String]) -> Option<&'static str> {
         .map(|(persona, _)| *persona)
 }
 
-pub fn slot_reviewers<'a>(
+fn is_down(persona: &str, down: &[(String, String)]) -> bool {
+    down.iter().any(|(p, _)| p == persona)
+}
+
+fn first_reviewers<'a>(
+    named: &'a [String],
     domain: Option<&'a str>,
+    down: &[(String, String)],
+) -> Vec<&'a str> {
+    let named: Vec<&str> = named.iter().map(String::as_str).collect();
+    if named.iter().all(|name| is_down(name, down)) {
+        return domain.into_iter().collect();
+    }
+    named
+}
+
+pub fn slot_reviewers<'a>(
+    first: impl IntoIterator<Item = &'a str>,
     round: u32,
     persona: &'a str,
     fallback: &'a str,
@@ -219,9 +240,14 @@ pub fn slot_reviewers<'a>(
     slots: usize,
 ) -> Vec<(&'a str, &'a str)> {
     let mut out = vec![(persona, fallback); slots];
-    let usable = domain.filter(|d| round == 1 && !down.iter().any(|(p, _)| p == d));
-    if let (Some(d), Some(first)) = (usable, out.first_mut()) {
-        *first = (d, persona);
+    if round > 1 {
+        return out;
+    }
+    let usable = first.into_iter().filter(|name| !is_down(name, down));
+    for (slot, name) in out.iter_mut().zip(usable) {
+        if name != persona {
+            *slot = (name, persona);
+        }
     }
     out
 }
@@ -636,8 +662,13 @@ fn plan_round(cx: &Ctx<'_>, plan: &RoundPlan<'_>) -> Result<Vec<Planned>> {
         .into_iter()
         .take(plan.limit)
         .collect();
+    let ticket = map::ticket_facts(cx.task.ticket_snapshot.as_deref().unwrap_or_default());
     let slots = slot_reviewers(
-        domain_reviewer(&changed.files),
+        first_reviewers(
+            &ticket.reviewers,
+            domain_reviewer(&changed.files),
+            &cx.tools.reviewers_down,
+        ),
         plan.round,
         plan.personas.primary,
         plan.personas.fallback,
@@ -1991,6 +2022,106 @@ mod tests {
         w.tools.reviewers_down = vec![down("codex-reviewer"), down("architect-reviewer")];
         assert!(note(&w.finish()).starts_with("round 1: 2 reviewer tasks queued"));
         assert!(reviews(&w).iter().all(|r| r.primary == "codex-reviewer"));
+    }
+
+    fn named(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    fn slots_of(names: &[&str], round: u32, down: &[&str]) -> Vec<(String, String)> {
+        let down: Vec<(String, String)> = down
+            .iter()
+            .map(|p| (p.to_string(), "no seat".to_string()))
+            .collect();
+        let names = named(names);
+        let first = first_reviewers(&names, Some("rust-reviewer"), &down);
+        slot_reviewers(
+            first,
+            round,
+            "codex-reviewer",
+            "architect-reviewer",
+            &down,
+            3,
+        )
+        .into_iter()
+        .map(|(primary, fallback)| (primary.to_string(), fallback.to_string()))
+        .collect()
+    }
+
+    fn slot(primary: &str, fallback: &str) -> (String, String) {
+        (primary.to_string(), fallback.to_string())
+    }
+
+    #[test]
+    fn named_reviewers_take_the_first_slots_and_the_usual_one_the_rest() {
+        let usual = slot("codex-reviewer", "architect-reviewer");
+        assert_eq!(
+            slots_of(&["swift-reviewer", "opus"], 1, &[]),
+            [
+                slot("swift-reviewer", "codex-reviewer"),
+                slot("opus", "codex-reviewer"),
+                usual.clone(),
+            ]
+        );
+        let four = slots_of(&["a", "b", "c", "d"], 1, &[]);
+        assert_eq!(four.last(), Some(&slot("c", "codex-reviewer")));
+        assert_eq!(slots_of(&["codex-reviewer"], 1, &[])[0], usual);
+    }
+
+    #[test]
+    fn named_reviewers_that_are_down_leave_their_slot_to_the_next_one() {
+        assert_eq!(
+            slots_of(&["swift-reviewer", "opus"], 1, &["swift-reviewer"]),
+            [
+                slot("opus", "codex-reviewer"),
+                slot("codex-reviewer", "architect-reviewer"),
+                slot("codex-reviewer", "architect-reviewer"),
+            ]
+        );
+    }
+
+    #[test]
+    fn named_reviewers_that_are_all_down_or_missing_give_way_to_the_domain_reviewer() {
+        for slots in [slots_of(&["opus"], 1, &["opus"]), slots_of(&[], 1, &[])] {
+            assert_eq!(slots[0], slot("rust-reviewer", "codex-reviewer"));
+            assert_eq!(slots[1], slot("codex-reviewer", "architect-reviewer"));
+        }
+    }
+
+    #[test]
+    fn named_reviewers_review_only_round_1() {
+        assert!(slots_of(&["opus"], 2, &[])
+            .iter()
+            .all(|s| *s == slot("codex-reviewer", "architect-reviewer")));
+    }
+
+    #[test]
+    fn named_reviewers_of_the_ticket_get_the_first_reviews_of_its_diff() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.store
+            .conn()
+            .execute(
+                "UPDATE tasks SET ticket_snapshot = ?1",
+                ["# 01: A\n\n<!-- horch-ticket: 1 -->\n**Reviewers:** `swift-reviewer`\n"],
+            )
+            .unwrap();
+        w.finish();
+        let primaries: Vec<String> = reviews(&w).into_iter().map(|r| r.primary).collect();
+        assert_eq!(primaries, ["swift-reviewer", "codex-reviewer"]);
+    }
+
+    #[test]
+    fn an_unreal_project_file_selects_the_unreal_reviewer_and_cpp_alone_does_not() {
+        for file in [
+            "Game.uproject",
+            "Plugins/A/A.uplugin",
+            "Source/Game/Game.Build.cs",
+            "Source/Game.Target.cs",
+        ] {
+            let files = named(&["Source/Game/Hero.cpp", file]);
+            assert_eq!(domain_reviewer(&files), Some("ue-code-reviewer"), "{file}");
+        }
+        assert_eq!(domain_reviewer(&named(&["src/main.cpp", "src/A.cs"])), None);
     }
 
     #[test]

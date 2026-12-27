@@ -1,7 +1,229 @@
 use anyhow::{bail, Result};
+use rusqlite::{params, Connection};
 
-use super::Task;
-use crate::taskledger::map;
+use super::{add_many, blockers, gate, get, refuse_queued, NewTask, Task};
+use crate::taskledger::map::{self, TicketFacts, TICKET_VERSION};
+use crate::taskledger::model::{Actor, EventKind, ReviewMode, TaskStatus};
+use crate::taskledger::runs::Run;
+use crate::taskledger::sql_words::{self, word};
+use crate::taskledger::util::{self, About};
+
+#[derive(Debug)]
+pub struct Expanded {
+    pub placeholder: Task,
+    pub tasks: Vec<Task>,
+    pub raised: Vec<Raised>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Raised {
+    pub ticket: String,
+    pub from: ReviewMode,
+    pub to: ReviewMode,
+}
+
+impl Task {
+    pub fn expand_into(
+        &self,
+        conn: &Connection,
+        run: &Run,
+        mut items: Vec<(String, NewTask)>,
+    ) -> Result<Expanded> {
+        let placeholder = get(conn, &self.task_id)?;
+        let facts = map::ticket_facts(placeholder.ticket_snapshot.as_deref().unwrap_or_default());
+        refuse_placeholder(conn, &placeholder, &facts)?;
+        refuse_items(&placeholder, &facts.team, &items)?;
+        refuse_queued(conn, &run.run_id, &items)?;
+        let floor = stored_review(placeholder.review_mode.as_deref())?;
+        let mut raised = Vec::new();
+        for (key, new) in &mut items {
+            let from = raise_review(new, floor);
+            raised.extend(from.map(|from| Raised {
+                ticket: key.clone(),
+                from,
+                to: floor,
+            }));
+            new.phase.clone_from(&placeholder.phase);
+            copy_fields(key, new, from.map(|_| floor), &facts.reviewers)?;
+        }
+        let dependents = placeholder.direct_dependents(conn)?;
+        let tasks = add_many(conn, run, &items, Actor::Orchestrator)?;
+        for dependent in &dependents {
+            dependent.also_wait_for(conn, &tasks)?;
+        }
+        Ok(Expanded {
+            placeholder: end_placeholder(conn, &placeholder, &tasks)?,
+            tasks,
+            raised,
+        })
+    }
+
+    pub(in crate::taskledger) fn direct_dependents(&self, conn: &Connection) -> Result<Vec<Task>> {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT t.task_id FROM task_deps d JOIN tasks t ON t.task_id = d.task_id
+             WHERE d.blocked_by = ?1 AND t.status NOT IN ({ended}) ORDER BY t.seq",
+            ended = sql_words::list(sql_words::TASKS_ENDED)
+        ))?;
+        let ids = stmt
+            .query_map([&self.task_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        ids.iter().map(|id| get(conn, id)).collect()
+    }
+
+    pub(in crate::taskledger) fn also_wait_for(
+        &self,
+        conn: &Connection,
+        blockers: &[Task],
+    ) -> Result<()> {
+        for blocker in blockers {
+            gate::wait_for(conn, &self.task_id, &blocker.task_id)?;
+        }
+        Ok(())
+    }
+}
+
+fn refuse_placeholder(conn: &Connection, task: &Task, facts: &TicketFacts) -> Result<()> {
+    let short = task.short();
+    if facts.fan_out.is_none() {
+        bail!("{short} has no Fan-out field, so no map expands it. Nothing was queued.");
+    }
+    match task.status()? {
+        TaskStatus::Queued => {}
+        TaskStatus::Done => bail!(
+            "{short} is already done ({}). Nothing was queued.",
+            task.summary.as_deref().unwrap_or("no summary")
+        ),
+        other => bail!("{short} is {other}; only a queued task expands. Nothing was queued."),
+    }
+    let open: Vec<String> = blockers(conn, &task.task_id)?
+        .iter()
+        .filter(|b| b.status != TaskStatus::Done.as_str())
+        .map(|b| format!("{} ({})", b.short(), b.status))
+        .collect();
+    if !open.is_empty() {
+        bail!(
+            "{short} still waits for {}. Nothing was queued.",
+            open.join(", ")
+        );
+    }
+    Ok(())
+}
+
+fn refuse_items(placeholder: &Task, team: &[String], items: &[(String, NewTask)]) -> Result<()> {
+    if items.is_empty() {
+        bail!("the map has no tickets. Nothing was queued.");
+    }
+    let mut problems = Vec::new();
+    for (key, new) in items {
+        let personas = std::iter::once(&new.primary).chain(&new.fallback);
+        problems.extend(personas.filter(|name| !team.contains(name)).map(|name| {
+            format!(
+                "ticket {key} names {name}, which is not in the Team of {}: {}",
+                placeholder.short(),
+                team.join(", ")
+            )
+        }));
+        if new.check_none {
+            problems.push(format!(
+                "ticket {key} has Check: none; a ticket of a fan-out needs a check"
+            ));
+        }
+    }
+    if !problems.is_empty() {
+        bail!("{}\nNothing was queued.", problems.join("\n"));
+    }
+    Ok(())
+}
+
+fn stored_review(mode: Option<&str>) -> Result<ReviewMode> {
+    mode.map_or(Ok(ReviewMode::NoReview), ReviewMode::parse)
+}
+
+fn raise_review(new: &mut NewTask, floor: ReviewMode) -> Option<ReviewMode> {
+    let from = new.review_mode.unwrap_or(ReviewMode::NoReview);
+    if from >= floor {
+        return None;
+    }
+    new.review_mode = Some(floor);
+    Some(from)
+}
+
+fn copy_fields(
+    key: &str,
+    new: &mut NewTask,
+    raised_to: Option<ReviewMode>,
+    phase_reviewers: &[String],
+) -> Result<()> {
+    if raised_to.is_none() && phase_reviewers.is_empty() {
+        return Ok(());
+    }
+    let mut text = new.ticket_snapshot.take().unwrap_or_default();
+    if let Some(mode) = raised_to {
+        text = with_field(&text, "Review", mode.as_str());
+    }
+    let mut reviewers = phase_reviewers.to_vec();
+    if !reviewers.is_empty() {
+        let own = map::ticket_facts(&text).reviewers;
+        reviewers.extend(own.into_iter().filter(|r| !phase_reviewers.contains(r)));
+        text = with_field(&text, "Reviewers", &format!("`{}`", reviewers.join("`, `")));
+    }
+    let stored = map::ticket_facts(&text);
+    let review_is_stored = raised_to.is_none_or(|mode| stored.review == Some(mode));
+    let reviewers_are_stored = phase_reviewers.is_empty() || stored.reviewers == reviewers;
+    if !review_is_stored || !reviewers_are_stored {
+        bail!(
+            "ticket {key} cannot take the Review and the Reviewers of its phase: the first line after its heading must be <!-- horch-ticket: {TICKET_VERSION} -->. Nothing was queued."
+        );
+    }
+    new.ticket_snapshot = Some(text);
+    Ok(())
+}
+
+fn with_field(text: &str, name: &str, value: &str) -> String {
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    let Some(marker) = lines.iter().position(|l| l.contains("horch-ticket:")) else {
+        return text.to_string();
+    };
+    let end = (marker + 1..lines.len())
+        .find(|&i| lines[i].trim().is_empty())
+        .unwrap_or(lines.len());
+    let prefix = format!("**{}:**", name.to_lowercase());
+    let line = format!("**{name}:** {value}");
+    match (marker + 1..end).find(|&i| lines[i].trim().to_lowercase().starts_with(&prefix)) {
+        Some(at) => lines[at] = &line,
+        None => lines.insert(end, &line),
+    }
+    lines.join("\n")
+}
+
+fn end_placeholder(conn: &Connection, placeholder: &Task, tasks: &[Task]) -> Result<Task> {
+    let summary = match tasks {
+        [first, .., last] => format!("expanded into {} to {}", first.short(), last.short()),
+        [only] => format!("expanded into {}", only.short()),
+        [] => bail!("{} expands into no task", placeholder.short()),
+    };
+    conn.execute(
+        &format!(
+            "UPDATE tasks SET status = {done}, summary = ?2, held_reason = NULL, updated_at = ?3,
+                finished_at = ?3
+             WHERE task_id = ?1",
+            done = word(TaskStatus::Done)
+        ),
+        params![placeholder.task_id, summary, util::now()],
+    )?;
+    util::event(
+        conn,
+        &About {
+            run: Some(&placeholder.run_id),
+            task: Some(&placeholder.task_id),
+            worker: None,
+        },
+        Actor::Orchestrator,
+        EventKind::Done,
+        &format!("{} is done: {summary}.", placeholder.short()),
+    )?;
+    get(conn, &placeholder.task_id)
+}
 
 pub(super) fn refuse_requeue(task: &Task) -> Result<()> {
     let ticket = task.ticket_snapshot.as_deref().unwrap_or_default();
@@ -16,14 +238,297 @@ pub(super) fn refuse_requeue(task: &Task) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::taskledger::model::Actor;
-    use crate::taskledger::tasks::tests::store_with_run;
+    use crate::taskledger::runs::Run;
+    use crate::taskledger::tasks::tests::{queue, store_with_run};
     use crate::taskledger::tasks::{
-        add, get, repeat_by_operator, requeue_by_operator, GateSpec, NewTask,
+        add, blockers, get, of_run, repeat_by_operator, requeue_by_operator, startable, GateSpec,
+        NewTask,
     };
+    use crate::taskledger::Store;
 
     fn ticket(fields: &str) -> String {
         format!("# 01: A\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `dev`\n{fields}\n")
+    }
+
+    const FAN_OUT: &str = "**Fan-out:** `x/MAP.md`\n**Team:** `dev`, `sonnet`";
+
+    struct World {
+        _dir: tempfile::TempDir,
+        store: Store,
+        run: Run,
+        placeholder: Task,
+    }
+
+    impl World {
+        fn new(fields: &str, edit: impl Fn(&mut NewTask)) -> World {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut store, run) = store_with_run(dir.path());
+            let placeholder = queue(&mut store, &run, "build", "dev", |new| {
+                new.ticket_snapshot = Some(ticket(fields));
+                new.phase = Some("wf-a/04".into());
+                edit(new);
+            });
+            World {
+                _dir: dir,
+                store,
+                run,
+                placeholder,
+            }
+        }
+
+        fn expand(&mut self, items: Vec<(String, NewTask)>) -> Result<Expanded> {
+            let (run, placeholder) = (&self.run, &self.placeholder);
+            self.store
+                .immediate(|tx| placeholder.expand_into(tx, run, items))
+        }
+
+        fn refusal(&mut self, items: Vec<(String, NewTask)>) -> String {
+            let before = self.shape();
+            let refused = self.expand(items).unwrap_err().to_string();
+            assert_eq!(self.shape(), before, "{refused}");
+            refused
+        }
+
+        fn shape(&self) -> Vec<(String, String, usize)> {
+            of_run(self.store.conn(), &self.run.run_id)
+                .unwrap()
+                .into_iter()
+                .map(|t| {
+                    let waits_for = blockers(self.store.conn(), &t.task_id).unwrap().len();
+                    (t.short(), t.status, waits_for)
+                })
+                .collect()
+        }
+
+        fn end(&self, task: &Task, status: TaskStatus) {
+            self.store
+                .conn()
+                .execute(
+                    "UPDATE tasks SET status = ?2 WHERE task_id = ?1",
+                    [task.task_id.as_str(), status.as_str()],
+                )
+                .unwrap();
+        }
+    }
+
+    fn item(key: &str, edit: impl Fn(&mut NewTask)) -> (String, NewTask) {
+        let mut new = NewTask::work(key, &format!("x/{key}.md"), "dev");
+        new.ticket_snapshot = Some(ticket("**Kind:** feature"));
+        edit(&mut new);
+        (key.to_string(), new)
+    }
+
+    fn two_items() -> Vec<(String, NewTask)> {
+        let second = item("2", |new| new.blocked_by = vec!["1".into()]);
+        vec![item("1", |_| {}), second]
+    }
+
+    #[test]
+    fn expand_into_queues_the_tickets_and_ends_the_placeholder() {
+        let mut w = World::new(FAN_OUT, |new| new.gate = Some(GateSpec::from("Go?")));
+        let expanded = w.expand(two_items()).unwrap();
+        let queued: Vec<String> = expanded.tasks.iter().map(Task::short).collect();
+        assert_eq!(queued, ["T-2", "T-3"]);
+        let ended = expanded.placeholder;
+        assert_eq!(ended.status, "done");
+        assert_eq!(ended.held_reason, None);
+        assert_eq!(ended.summary.as_deref(), Some("expanded into T-2 to T-3"));
+        assert!(ended.finished_at.is_some());
+        let events: i64 = w
+            .store
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM events WHERE task_id = ?1 AND kind = ?2",
+                [ended.task_id.as_str(), EventKind::Done.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(events, 1);
+    }
+
+    #[test]
+    fn expand_into_refuses_a_task_without_a_fan_out() {
+        let mut w = World::new("**Kind:** feature", |_| {});
+        let refused = w.refusal(two_items());
+        assert!(refused.contains("T-1 has no Fan-out field"), "{refused}");
+    }
+
+    #[test]
+    fn expand_into_refuses_a_placeholder_whose_blocker_is_not_done() {
+        let mut w = World::new(FAN_OUT, |_| {});
+        let plan = queue(&mut w.store, &w.run, "plan", "dev", |_| {});
+        w.placeholder
+            .also_wait_for(w.store.conn(), &[plan.clone()])
+            .unwrap();
+        for status in [
+            TaskStatus::Queued,
+            TaskStatus::Running,
+            TaskStatus::Cancelled,
+        ] {
+            w.end(&plan, status);
+            let refused = w.refusal(two_items());
+            assert!(refused.contains(&format!("T-2 ({status})")), "{refused}");
+        }
+        w.end(&plan, TaskStatus::Done);
+        assert!(w.expand(two_items()).is_ok());
+    }
+
+    #[test]
+    fn expand_into_a_second_time_is_refused_and_queues_nothing() {
+        let mut w = World::new(FAN_OUT, |_| {});
+        w.expand(two_items()).unwrap();
+        let refused = w.refusal(two_items());
+        assert_eq!(
+            refused,
+            "T-1 is already done (expanded into T-2 to T-3). Nothing was queued."
+        );
+    }
+
+    #[test]
+    fn expand_into_refuses_a_cancelled_placeholder() {
+        let mut w = World::new(FAN_OUT, |_| {});
+        w.end(&w.placeholder, TaskStatus::Cancelled);
+        let refused = w.refusal(two_items());
+        assert!(refused.contains("T-1 is cancelled"), "{refused}");
+    }
+
+    #[test]
+    fn expand_into_refuses_a_primary_or_a_fallback_outside_the_team() {
+        let mut w = World::new(FAN_OUT, |_| {});
+        let primary = item("7", |new| new.primary = "opus".into());
+        let fallback = item("8", |new| new.fallback = Some("haiku".into()));
+        let refused = w.refusal(vec![primary, fallback]);
+        assert!(refused.contains("ticket 7 names opus"), "{refused}");
+        assert!(refused.contains("ticket 8 names haiku"), "{refused}");
+        assert!(refused.contains("dev, sonnet"), "{refused}");
+    }
+
+    #[test]
+    fn expand_into_refuses_a_ticket_with_check_none() {
+        let mut w = World::new(FAN_OUT, |_| {});
+        let refused = w.refusal(vec![item("7", |new| new.check_none = true)]);
+        assert!(refused.contains("ticket 7 has Check: none"), "{refused}");
+    }
+
+    #[test]
+    fn expand_into_refuses_a_map_without_tickets() {
+        let mut w = World::new(FAN_OUT, |_| {});
+        let refused = w.refusal(Vec::new());
+        assert!(refused.contains("no tickets"), "{refused}");
+    }
+
+    #[test]
+    fn expand_into_refuses_a_ticket_that_is_already_queued() {
+        let mut w = World::new(FAN_OUT, |_| {});
+        queue(&mut w.store, &w.run, "1", "dev", |new| {
+            new.task_file = "x/1.md".into();
+        });
+        let refused = w.refusal(two_items());
+        assert!(refused.contains("x/1.md is already T-2"), "{refused}");
+    }
+
+    #[test]
+    fn expand_into_raises_a_weaker_review_and_keeps_a_stronger_one() {
+        let modes = [None, Some(ReviewMode::Light), Some(ReviewMode::Full)];
+        let mut w = World::new(FAN_OUT, |new| new.review_mode = Some(ReviewMode::Light));
+        let items = ["1", "2", "3"]
+            .into_iter()
+            .zip(modes)
+            .map(|(key, mode)| item(key, |new| new.review_mode = mode))
+            .collect();
+        let expanded = w.expand(items).unwrap();
+        let stored: Vec<&str> = expanded
+            .tasks
+            .iter()
+            .filter_map(|t| t.review_mode.as_deref())
+            .collect();
+        assert_eq!(stored, ["light", "light", "full"]);
+        assert_eq!(
+            expanded.raised,
+            [Raised {
+                ticket: "1".into(),
+                from: ReviewMode::NoReview,
+                to: ReviewMode::Light,
+            }]
+        );
+        let text = expanded.tasks[0].ticket_snapshot.as_deref().unwrap();
+        assert_eq!(map::ticket_facts(text).review, Some(ReviewMode::Light));
+    }
+
+    #[test]
+    fn expand_into_replaces_the_review_line_of_a_raised_ticket() {
+        let mut w = World::new(FAN_OUT, |new| new.review_mode = Some(ReviewMode::Full));
+        let weak = item("1", |new| {
+            new.review_mode = Some(ReviewMode::NoReview);
+            new.ticket_snapshot = Some(ticket("**Review:** none\n**Kind:** docs\n\n## Goal"));
+        });
+        let expanded = w.expand(vec![weak]).unwrap();
+        assert_eq!(
+            expanded.tasks[0].ticket_snapshot,
+            Some(ticket("**Review:** full\n**Kind:** docs\n\n## Goal"))
+        );
+    }
+
+    #[test]
+    fn expand_into_copies_the_reviewers_and_the_phase() {
+        let fields = format!("{FAN_OUT}\n**Reviewers:** `rust-reviewer`, `opus`");
+        let mut w = World::new(&fields, |_| {});
+        let own = item("2", |new| {
+            new.ticket_snapshot = Some(ticket("**Reviewers:** `opus`, `sonnet`\n\n## Goal"));
+        });
+        let expanded = w.expand(vec![item("1", |_| {}), own]).unwrap();
+        let reviewers: Vec<Vec<String>> = expanded
+            .tasks
+            .iter()
+            .map(|t| map::ticket_facts(t.ticket_snapshot.as_deref().unwrap()).reviewers)
+            .collect();
+        assert_eq!(reviewers[0], ["rust-reviewer", "opus"]);
+        assert_eq!(reviewers[1], ["rust-reviewer", "opus", "sonnet"]);
+        for task in &expanded.tasks {
+            assert_eq!(task.phase.as_deref(), Some("wf-a/04"));
+        }
+    }
+
+    #[test]
+    fn expand_into_refuses_reviewers_for_a_ticket_without_the_marker() {
+        let fields = format!("{FAN_OUT}\n**Reviewers:** `opus`");
+        let mut w = World::new(&fields, |_| {});
+        let old = item("7", |new| {
+            new.ticket_snapshot = Some("# 07: Old\n\n**Kind:** feature\n".into());
+        });
+        let refused = w.refusal(vec![old]);
+        assert!(refused.contains("ticket 7"), "{refused}");
+        assert!(refused.contains("<!-- horch-ticket: 1 -->"), "{refused}");
+    }
+
+    #[test]
+    fn expand_into_makes_each_dependent_wait_for_every_ticket() {
+        let mut w = World::new(FAN_OUT, |_| {});
+        let after = queue(&mut w.store, &w.run, "after", "dev", |new| {
+            new.blocked_by = vec!["T-1".into()];
+        });
+        let expanded = w.expand(two_items()).unwrap();
+        let waits_for: Vec<String> = blockers(w.store.conn(), &after.task_id)
+            .unwrap()
+            .iter()
+            .map(Task::short)
+            .collect();
+        assert_eq!(waits_for, ["T-1", "T-3", "T-4"]);
+        let free = startable(w.store.conn(), &w.run.run_id).unwrap();
+        let free: Vec<String> = free.iter().map(Task::short).collect();
+        assert_eq!(free, [expanded.tasks[0].short()]);
+    }
+
+    #[test]
+    fn expand_into_that_fails_in_the_insert_leaves_no_row() {
+        let mut w = World::new(FAN_OUT, |_| {});
+        let ring = vec![
+            item("1", |new| new.blocked_by = vec!["2".into()]),
+            item("2", |new| new.blocked_by = vec!["1".into()]),
+        ];
+        assert!(w.refusal(ring).contains("cycle"));
     }
 
     #[test]

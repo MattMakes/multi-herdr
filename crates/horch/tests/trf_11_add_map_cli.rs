@@ -908,3 +908,112 @@ fn rf_s4_a_refused_task_creates_no_solo_run() {
     assert!(o.err.contains("T-1"), "{}", o.err);
     assert!(rows(&w, "SELECT run_id FROM runs").is_empty());
 }
+
+const FAN_OUT_MAP: &str = "# Map\n\n| # | Title | Blocked by | Gate |\n|---|---|---|---|\n| 01 | [Build](build.md) | | operator: Split it? |\n| 02 | [After](after.md) | 01 | |\n";
+
+fn fan_out_world(review: &str) -> World {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let reviewed =
+        |mode: &str| FIELDS.replace("**Check:**", &format!("**Review:** {mode}\n**Check:**"));
+    let fan_out = "**Phase:** `wf-new-feature/04`\n**Reviewers:** `rust-reviewer`\n**Fan-out:** `tickets/parts/MAP.md`\n**Team:** `rust-developer`";
+    let fields = reviewed("full").replace("src/a.rs", "src/build.rs");
+    w.write("build.md", &c1("Build", &format!("{fields}\n{fan_out}")));
+    w.write(
+        "after.md",
+        &c1("After", &FIELDS.replace("src/a.rs", "src/after.rs")),
+    );
+    w.write("MAP.md", FAN_OUT_MAP);
+    w.ok(&["ledger", "add-map", "tickets/MAP.md"]);
+    std::fs::create_dir_all(w.proj().join("tickets/parts")).unwrap();
+    w.write("parts/a.md", &c1("A", &reviewed(review)));
+    w.write("parts/MAP.md", MAP);
+    w
+}
+
+fn status_and_phase(w: &World) -> Vec<Vec<Option<String>>> {
+    rows(
+        w,
+        "SELECT 'T-' || seq, status, review_mode, phase FROM tasks ORDER BY seq",
+    )
+}
+
+#[test]
+fn add_map_into_runs_the_command_that_the_requeue_refusal_prints() {
+    let w = fan_out_world("light");
+    let refused = w.run(&["ledger", "requeue", "T-1", "approved"]);
+    assert_ne!(refused.code, 0, "{}", refused.out);
+    let command = refused.err.split_once("horch ledger ").unwrap().1.trim();
+    assert_eq!(command, "add-map tickets/parts/MAP.md --into T-1");
+    let args: Vec<&str> = std::iter::once("ledger")
+        .chain(command.split(' '))
+        .collect();
+    let out = w.ok(&args);
+    for line in [
+        "T-3 queued for rust-developer: A.",
+        "Review raised from light to full, the mode of T-1.",
+        "T-1 is done: expanded into T-3.",
+    ] {
+        assert!(out.contains(line), "{line}: {out}");
+    }
+    let row = |cells: [Option<&str>; 4]| cells.map(|c| c.map(str::to_string)).to_vec();
+    let phase = Some("wf-new-feature/04");
+    assert_eq!(
+        status_and_phase(&w),
+        [
+            row([Some("T-1"), Some("done"), Some("full"), phase]),
+            row([Some("T-2"), Some("queued"), Some("none"), None]),
+            row([Some("T-3"), Some("queued"), Some("full"), phase]),
+        ]
+    );
+    let waits = "SELECT b.seq || '' FROM task_deps d JOIN tasks t ON t.task_id = d.task_id
+        JOIN tasks b ON b.task_id = d.blocked_by WHERE t.seq = 2 ORDER BY b.seq";
+    let blockers: Vec<String> = rows(&w, waits).into_iter().flatten().flatten().collect();
+    assert_eq!(blockers, ["1", "3"]);
+}
+
+#[test]
+fn add_map_into_refuses_again_dry_run_and_a_second_time() {
+    let w = fan_out_world("full");
+    let into = ["ledger", "add-map", "tickets/parts/MAP.md", "--into", "T-1"];
+    for flag in ["--again", "--dry-run"] {
+        let o = w.run(&[&into[..], &[flag]].concat());
+        assert_ne!(o.code, 0, "{flag}: {}", o.out);
+        assert!(o.err.contains("cannot be used with"), "{}", o.err);
+    }
+    let out = w.ok(&into);
+    assert!(!out.contains("raised"), "{out}");
+    let second = w.run(&into);
+    assert_ne!(second.code, 0, "{}", second.out);
+    assert!(second.err.contains("T-1 is already done"), "{}", second.err);
+    assert_eq!(w.task_count(), 3);
+}
+
+#[test]
+fn add_map_gives_a_ticket_with_a_loop_its_own_worktree() {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let mut map = String::from("# Map\n\n| # | Title |\n|---|---|\n");
+    for (n, name, extra) in [
+        (1, "a", "\n**Loop:** fix `04` · max 2"),
+        (2, "b", ""),
+        (3, "c", ""),
+    ] {
+        let own = format!("src/{name}.rs");
+        let fields = format!("{FIELDS}\n**Worktree:** g1{extra}").replace("src/a.rs", &own);
+        w.write(&format!("{name}.md"), &c1(name, &fields));
+        map.push_str(&format!("| 0{n} | [{name}]({name}.md) |\n"));
+    }
+    w.write("MAP.md", &map);
+    let out = w.ok(&["ledger", "add-map", "tickets/MAP.md"]);
+    assert!(out.contains("Ticket 1 has a Loop"), "{out}");
+    let groups: Vec<Option<String>> = rows(
+        &w,
+        "SELECT worktree_mode || coalesce(' ' || worktree_group, '') FROM tasks ORDER BY seq",
+    )
+    .into_iter()
+    .flatten()
+    .collect();
+    let shared = Some("group g1".to_string());
+    assert_eq!(groups, [Some("worktree".into()), shared.clone(), shared]);
+}
