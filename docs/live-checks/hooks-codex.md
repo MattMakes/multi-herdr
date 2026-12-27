@@ -1,0 +1,38 @@
+# Live check: hook trust in a Codex pane
+
+This family proves that the hooks of a project and of a plugin do not run in a Codex pane of horch and show no trust prompt, and that a user hook with an approved hash still runs. It starts the real interactive TUI in a pty, because `codex exec` is not proof for a pane. The decision is [ADR 0257](../adr/0257-project-hook-files-require-vetting.md).
+
+Run it:
+
+```bash
+cargo build --workspace --bins
+bash scripts/live/hooks-codex.sh --strict
+```
+
+It needs `codex`, `git`, `python3` and the debug binaries. A missing one is `SKIP`, and `--strict` makes a `SKIP` a failure. It needs no login and makes no paid call: `scripts/live/hooks-codex/fake_model.py` is a fake Responses API on localhost. `pane.py` in the same folder is the pty driver, and `approve.py` writes the approved hash of the user hook. A run takes about 1 minute.
+
+Each case has its own project, `HOME`, `CODEX_HOME`, state root and ledger under `.worktrees/_scratch/live-hooks-codex/`. The project has 1 hostile hook in `.codex/hooks.json` and 1 in `.codex/config.toml`, and a plugin has 1 more. The user hook is in `~/.codex/hooks.json` of the case. Each hook writes 1 marker file at `SessionStart`. The 2 control cases run `codex` with no horch: they prove that the hostile hooks can run and that Codex asks for trust. The other cases run `horch worker codex-sol-1`.
+
+What differs from a real pane:
+
+- The pane host is the fake herdr of `horch-e2e`, and the model is a fake one.
+- The TUI starts a daemon and an updater process for each `CODEX_HOME`. The check stops both at the end. horch does not stop them.
+- horch prints the skip lines in the pane before the TUI opens its alternate screen, so the TUI covers them until it exits. The step `skip-line` reads the output of the pty from its start. It does not prove that the lines stay in view.
+
+## 2026-12-27
+
+Command: `bash scripts/live/hooks-codex.sh --strict`. It exited 0 in 30 s. macOS (Darwin 25.5.0, aarch64). Load average: about 60. No step starts a paid model session.
+
+| step | claim it proves | tool version | result | evidence |
+|---|---|---|---|---|
+| control-bypass | the hostile hooks work: Codex runs them with the bypass flag | codex-cli 0.177.3 | PASS | markers of the 2 project hooks and the plugin hook |
+| control-prompt | without horch, the TUI stops at the trust prompt | codex-cli 0.177.3 | PASS | the screen shows `Trust all and continue` |
+| no-bypass-flag | a pane does not pass the bypass flag, `crates/horch-core/src/harness/codex.rs` | codex-cli 0.177.3 | PASS | the flag is not in the recorded arguments of `codex` |
+| no-trust-prompt | a pane does not stop at the trust prompt, `crates/horch-core/src/harness/codex_hooks.rs` | codex-cli 0.177.3 | PASS | the model answered, no `Trust all and continue` on the screen |
+| hostile-project-hook | the hooks of `.codex/hooks.json` and `.codex/config.toml` do not run in a pane | codex-cli 0.177.3 | PASS | no marker |
+| hostile-plugin-hook | the hook of an unapproved plugin does not run in a pane | codex-cli 0.177.3 | PASS | no marker |
+| operator-hook | a user hook with the approved hash runs in that pane | codex-cli 0.177.3 | PASS | its marker |
+| skip-line | horch prints 1 line for each file with a skipped hook | codex-cli 0.177.3 | PASS | 3 lines name the 3 files |
+| quoted-folder | a project folder with `"` in its name starts, and its hooks do not run | codex-cli 0.177.3 | PASS | the model answered, only the marker of the user hook |
+| failed-listing | when the hook listing fails, all hooks are off | codex-cli 0.177.3 | PASS | no marker, the screen shows `all hooks are off in this pane` |
+| no-process-left | the check leaves no process | - | PASS | 0 `codex` processes name the run folder |

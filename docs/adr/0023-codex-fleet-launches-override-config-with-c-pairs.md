@@ -4,8 +4,9 @@ The codex launch command in `crates/horch-core/src/harness/codex.rs` sets
 the settings a fleet pane needs as `-c key=value` pairs on the command
 line. Fleet panes must reach their briefing without startup dialogs, so
 every launch sets `check_for_update_on_startup=false` and
-`tui.resume_cwd="current"`. Trust for enabled hooks is set separately
-(`push_hook_trust`) from the sandbox and command approval policy.
+`tui.resume_cwd="current"`. Trust for hooks is set separately (`vet_hooks`,
+[ADR 0257](0257-project-hook-files-require-vetting.md)) from the sandbox and
+command approval policy.
 
 ## Consequences
 

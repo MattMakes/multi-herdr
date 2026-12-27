@@ -1132,11 +1132,13 @@ self-hosted models, because a warning that appears everywhere stops being read.
 
 Every Codex launch disables startup update checks with
 `-c check_for_update_on_startup=false`, selects the current fleet directory on
-resume with `-c 'tui.resume_cwd="current"'`, and passes
-`--dangerously-bypass-hook-trust`. That last flag runs enabled hooks without a
-trust dialog, so use hooks whose sources you have vetted; it does not grant
-shell commands extra permissions. These are per-launch settings, not edits to
-your global Codex configuration. Verified with Codex CLI 0.154.0; see the
+resume with `-c 'tui.resume_cwd="current"'`, and answers the hook trust
+question with `-c hooks.state={...}`. A user hook that you approved in Codex
+runs. A project or plugin hook that you did not approve is skipped with no
+dialog, and the pane prints 1 line for each file. To approve a hook, start
+`codex` in the folder and review it. When horch cannot list the hooks, the pane
+starts with all hooks off. These are per-launch settings, not edits to
+your global Codex configuration. Verified with Codex CLI 0.177.3; see the
 [official CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 and [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference).
 

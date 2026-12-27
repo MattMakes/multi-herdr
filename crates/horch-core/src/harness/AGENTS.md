@@ -9,6 +9,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - `mod.rs`: `HarnessKind` (`claude`, `codex`, `opencode`, `pi`, `prime`, `antigravity`, and `none` for the smoke fake)
 - `capabilities.rs`: one `Capabilities` constant per kind
 - `claude.rs`, `claude_plugins.rs`, `codex.rs`, `opencode.rs`, `pi.rs`, `prime.rs`, `antigravity.rs`, `none.rs`: the adapters
+- `codex_hooks.rs`: the vetting of the hooks of a Codex pane before its launch
 - `launch.rs`: the launch flow and `FORBIDDEN_ENV`. `launch/host_reads.rs`: the host CLI paths that a sandbox may read, and the harnesses that report their status under hc. `launch/discovery.rs`: the session id after a launch, and the typed prompt of a resume. `launch.rs` re-exports their public items, so callers use `harness::launch::`
 - `trust.rs`, `update.rs`, `cooldown.rs`, `inventory.rs`: trust entries, CLI updates, the release cooldown and the `agent-list` inventory
 
@@ -17,10 +18,11 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - Each real kind has 1 adapter file and 1 `Capabilities` constant. Code outside `harness/`, `roster/validation.rs` and `roster/validation/` reads a capability and never matches a `HarnessKind` variant (`arc_10_harness_match_only_in_harness`, [ADR 0018](../../../../docs/adr/0018-harness-capabilities-record-what-each-cli-accepts.md))
 - One builder per agent derives every launch from the teammate file ([ADR 0036](../../../../docs/adr/0036-one-builder-per-agent-derives-every-launch-from-the-teammate-file.md))
 - `FORBIDDEN_ENV` in `launch.rs` names `ANTHROPIC_API_KEY`. No launch passes it to an agent. A launch removes it in `Harness::build_command`, and `launch::agent_command` removes it again
-- An adapter command that is not a launch also runs without it: `opencode session list`, the Codex catalog command, the Prime status command, the `agy` hook listing and the updater. Each has a `mut_09_*` test
+- An adapter command that is not a launch also runs without it: `opencode session list`, the Codex catalog command, the Prime status command, the `agy` and the Codex hook listing, and the updater. Each has a `mut_09_*` test
 - A hook of a project or of its plugins never runs in a pane without the operator's approval. `prepare` checks this in the pane, and the pane prints 1 line for what it switched off:
   - Claude: a project settings file of the workdir or of the main checkout that sets `hooks`, `disableAllHooks` or `enabledPlugins`, or that is not a JSON object, adds `--setting-sources user`. The project skills are then off too
   - Antigravity: `agy --output-format json -p "/hooks"` lists the hooks (limit 20 s). Each hook outside `~/.gemini/config` gets `"enabled": false` in a folder that `--add-dir` passes. horch also reads the project hook files, because the listing hides a project hook that has the name of an operator hook
+  - Codex: `codex app-server` lists the hooks (limit 5 s), and `-c hooks.state={...}` switches off each hook that is not approved. When the listing fails, `features.hooks=false` switches off all hooks. No launch passes `--dangerously-bypass-hook-trust` ([ADR 0257](../../../../docs/adr/0257-project-hook-files-require-vetting.md))
   - pi keeps `--no-extensions`, and OpenCode keeps `--pure`
 - `agy` does not start when horch cannot prove that a hook is off: the listing fails or times out, a hook file sets `enabled`, has the Agent Plugins format or is not JSON, or a project hook has the name of an operator hook
 - `Harness::launch_refusal` gives the reason of such a refusal before the pane exists, so that `horch spawn` starts the fallback. The default is `None`

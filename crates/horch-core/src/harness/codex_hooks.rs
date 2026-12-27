@@ -100,7 +100,7 @@ struct HookListEntry {
     hooks: Vec<Hook>,
 }
 
-fn list_hooks(launch: &HookLaunch<'_>, workdir: &Path, limit: Duration) -> Result<Vec<Hook>> {
+fn list_command(launch: &HookLaunch<'_>, workdir: &Path) -> Command {
     let mut cmd = Command::new(launch.codex_bin);
     for (name, value) in config_options(launch.launch_args) {
         cmd.args([name, value]);
@@ -114,7 +114,13 @@ fn list_hooks(launch: &HookLaunch<'_>, workdir: &Path, limit: Duration) -> Resul
     process::scrub_child_env(&mut cmd);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-    let mut child = cmd.spawn().context("starting codex app-server")?;
+    cmd
+}
+
+fn list_hooks(launch: &HookLaunch<'_>, workdir: &Path, limit: Duration) -> Result<Vec<Hook>> {
+    let mut child = list_command(launch, workdir)
+        .spawn()
+        .context("starting codex app-server")?;
     let answer = ask_for_hooks(&mut child, workdir, limit);
     process::kill_group(&mut child);
     let _ = child.wait();
@@ -524,6 +530,25 @@ mod tests {
         };
         let listed = list_hooks(&launch, tmp.path(), Duration::from_secs(2));
         format!("{:#}", listed.unwrap_err())
+    }
+
+    #[test]
+    fn mut_09_the_codex_hook_list_removes_the_anthropic_key() {
+        let dir = Path::new(PANE);
+        let launch = HookLaunch {
+            codex_bin: Path::new("codex"),
+            pane_home: dir,
+            operator_home: dir,
+            workdir: dir,
+            launch_args: &[],
+            horch_commands: &[],
+        };
+        let cmd = list_command(&launch, dir);
+        for key in crate::harness::launch::FORBIDDEN_ENV {
+            assert!(cmd
+                .get_envs()
+                .any(|(k, v)| k == std::ffi::OsStr::new(key) && v.is_none()));
+        }
     }
 
     #[cfg(unix)]
