@@ -369,7 +369,7 @@ pub fn shared_claim(tools: &Tools, run: &Run, task: &Task) -> Result<()> {
     Ok(())
 }
 
-fn held_task(conn: &Connection, worker_id: &str) -> Result<(Worker, Task)> {
+pub(crate) fn held_task(conn: &Connection, worker_id: &str) -> Result<(Worker, Task)> {
     let w = workers::get(conn, worker_id)?;
     let Some(t) = &w.task_id else {
         bail!("this worker holds no task: run horch ledger claim first");

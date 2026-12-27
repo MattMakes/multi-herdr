@@ -2,6 +2,7 @@ pub mod auto_spawn;
 pub mod catch_up;
 pub mod compactions;
 pub mod contention;
+pub mod debug;
 pub mod evidence;
 pub mod facts;
 pub mod finish;

@@ -607,7 +607,7 @@ pub fn handoff_cmd(ctx: &RuntimeContext, mut store: Store, path: &Path) -> Resul
     done
 }
 
-fn existing_file(ctx: &RuntimeContext, path: &Path, what: &str) -> Result<PathBuf> {
+pub(super) fn existing_file(ctx: &RuntimeContext, path: &Path, what: &str) -> Result<PathBuf> {
     let full = if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -637,6 +637,7 @@ fn wake_after_done(ctx: &RuntimeContext, store: &Store, run: &Run, c: &finish::C
     if c.unlanded {
         wake_unlanded(ctx, store, run, c);
     }
+    taskledger_wake::fix_done(ctx, store, &c.task_id);
     taskledger_wake::after_done(ctx, store, run);
 }
 

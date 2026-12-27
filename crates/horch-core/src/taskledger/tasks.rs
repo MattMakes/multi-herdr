@@ -20,6 +20,7 @@ use super::util::{self, About};
 use super::workers;
 use crate::skill_graph::Category;
 
+pub(crate) use board::waits_on;
 pub use board::{startable, waits, Wait};
 pub use change::{
     attempt_ends, cancel, fallback, hold, refresh, repeat_by_operator, requeue,
@@ -89,6 +90,15 @@ impl Task {
 
     pub fn is_review(&self) -> bool {
         self.kind == TaskKind::Review.as_str()
+    }
+
+    pub fn is_error_report(&self) -> bool {
+        self.kind == TaskKind::Work.as_str() && self.parent_task_id.is_some()
+    }
+
+    pub(crate) fn lands_with(&self, other: &Task) -> bool {
+        self.task_id == other.task_id
+            || (self.worktree_group.is_some() && self.worktree_group == other.worktree_group)
     }
 
     pub fn uses_worktree(&self) -> bool {

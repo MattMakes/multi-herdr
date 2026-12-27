@@ -6,6 +6,7 @@ use horch_core::messaging::mail::{self, Kept, Mail};
 use horch_core::messaging::post::{self, CourierFailure, EventBy, Line};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::catch_up;
+use horch_core::taskledger::debug;
 use horch_core::taskledger::model::{Actor, EventKind};
 use horch_core::taskledger::orchestrator;
 use horch_core::taskledger::outbox::{self, Row, Scope, Sent, Wake, Written};
@@ -341,6 +342,25 @@ pub fn nudge_idle(ctx: &RuntimeContext, run: &Run, role: &str) {
     let text = horch_core::taskledger::idle_nudge::IDLE_NUDGE_TEXT;
     if let Err(e) = tell_author(&ctx.in_workspace(fleet), role, text) {
         eprintln!("horch ledger watch: the idle nudge to {role} is not delivered yet: {e:#}");
+    }
+}
+
+pub fn fix_done(ctx: &RuntimeContext, store: &Store, task_id: &str) {
+    let notes = match debug::fix_notes(store.conn(), task_id) {
+        Ok(notes) => notes,
+        Err(e) => {
+            eprintln!("horch ledger: could not read who waits for the fix: {e:#}");
+            return;
+        }
+    };
+    for note in notes {
+        let line = format!("[horch] {}", note.text);
+        if let Err(e) = tell_author(ctx, &note.role, &line) {
+            eprintln!(
+                "horch ledger: the fix note to {} is not delivered yet: {e:#}",
+                note.role
+            );
+        }
     }
 }
 

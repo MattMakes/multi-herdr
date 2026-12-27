@@ -10,11 +10,14 @@ use super::locks::{
 };
 use super::{set_worktree, Ctx, Outcome, WorktreeRow};
 use crate::messaging::broker::{self, Reply, Request};
+use crate::taskledger::debug;
 use crate::taskledger::git::{Git, Out};
 use crate::taskledger::model::{Actor, EventKind, WorktreeStatus};
 use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
 use crate::taskledger::store::Store;
+use crate::taskledger::tasks::Task;
 use crate::taskledger::util::{self, About};
+use crate::taskledger::workers;
 use crate::vcs::network::PUSH_BOUND;
 
 const MAX_LAND_TRIES: u32 = 5;
@@ -44,10 +47,16 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         if let Some(o) = cx.without_worktree() {
             return Ok(o);
         }
+        if let Some(o) = waits_for_fix(store, cx)? {
+            return Ok(o);
+        }
         return land_shared(store, cx, &run_branch, &log);
     };
     if is_landed(&wt) && !reopen_if_new_commits(store, &cx.tools.git, &cx.root, &wt, &run_branch)? {
         return land_again(store, cx, &wt, &run_branch, &log);
+    }
+    if let Some(o) = waits_for_fix(store, cx)? {
+        return Ok(o);
     }
     let dir = PathBuf::from(&wt.path);
     if let Some(socket) = &cx.tools.broker {
@@ -66,6 +75,34 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
             Err(e)
         }
     }
+}
+
+fn waits_for_fix(store: &Store, cx: &Ctx<'_>) -> Result<Option<Outcome>> {
+    let open = match &cx.part {
+        Part::Close(members) => {
+            debug::open_blockers(store.conn(), members.iter().map(|m| &m.task))?
+        }
+        Part::Alone | Part::Member(_) => debug::open_blockers(store.conn(), [cx.task])?,
+    };
+    if open.is_empty() {
+        return Ok(None);
+    }
+    let names: Vec<String> = open.iter().map(Task::short).collect();
+    let names = names.join(", ");
+    let ids: Vec<String> = open.into_iter().map(|t| t.task_id).collect();
+    workers::set_wait(
+        store.conn(),
+        &cx.worker.worker_id,
+        workers::REVIEWS_WAIT,
+        &format!("the landing waits for {names}"),
+        &ids,
+        workers::REVIEWS_WAIT_SECS,
+    )?;
+    let note = format!(
+        "the landing waits for the fix of {names} (--blocks-me). End your turn. horch tells you \
+         when the fix is done. Then run horch ledger finish again"
+    );
+    Ok(Some(Outcome::fail("waits for a fix", None, &note)))
 }
 
 pub(crate) fn no_commits_since_claim(git: &Git, wt: &WorktreeRow) -> Result<bool> {

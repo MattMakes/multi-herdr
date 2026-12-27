@@ -150,7 +150,7 @@ pub fn task_own_add(
     })
 }
 
-fn ownable_path(root: &Path, path: &str) -> Result<String> {
+pub(crate) fn ownable_path(root: &Path, path: &str) -> Result<String> {
     if path.contains(char::is_control) {
         bail!("the path {path:?} has a control character");
     }

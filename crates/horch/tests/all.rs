@@ -16,6 +16,8 @@ mod builds;
 mod context_cli;
 #[path = "context_policy_check.rs"]
 mod context_policy_check;
+#[path = "debug_cli.rs"]
+mod debug_cli;
 #[path = "done_exit.rs"]
 mod done_exit;
 #[path = "fleet_compete_briefing.rs"]

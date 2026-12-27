@@ -106,6 +106,8 @@ mod skills_catalog;
 mod start_together_rank;
 #[path = "status_parked_disk.rs"]
 mod status_parked_disk;
+#[path = "taskledger_debug.rs"]
+mod taskledger_debug;
 #[path = "taskledger_queue.rs"]
 mod taskledger_queue;
 #[path = "telemetry_collect.rs"]

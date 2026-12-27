@@ -1,6 +1,7 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use rusqlite::{Connection, Transaction};
 
+use super::debug;
 use super::model::{OutboxEvent, TaskStatus};
 use super::outbox::{self, Wake};
 use super::runs::Run;
@@ -30,6 +31,9 @@ pub enum Cause<'a> {
     TriageQueued {
         task: &'a str,
     },
+    ErrorReported {
+        task_id: &'a str,
+    },
     SlowClaim {
         preclaim: &'a Preclaim,
         pane_status: &'a str,
@@ -50,6 +54,7 @@ pub fn decide(tx: &Transaction, run: &Run, cause: &Cause) -> Result<Option<Wake>
         Cause::NoProgress(checked) => Ok(Some(no_progress(checked))),
         Cause::Suspect(checked) => Ok(Some(suspect(checked))),
         Cause::TriageQueued { task } => Ok(Some(triage_queued(task))),
+        Cause::ErrorReported { task_id } => error_reported(tx, run, task_id).map(Some),
         Cause::SlowClaim {
             preclaim,
             pane_status,
@@ -258,6 +263,28 @@ fn triage_queued(task: &str) -> Wake {
         "NOTE: worktree triage queued {task} (FINISH). It inherits its worktree. Spawn a worker for it."
     );
     never_repeated(OutboxEvent::Startable, &text)
+}
+
+fn error_reported(conn: &Connection, run: &Run, task_id: &str) -> Result<Wake> {
+    let task = tasks::get(conn, task_id)?;
+    let reporter = task
+        .parent_task_id
+        .as_deref()
+        .context("the task names no reporter")?;
+    let next = if run.auto_spawn_paused {
+        format!("Spawn: horch spawn {}", debug::PERSONA)
+    } else {
+        "horch spawns its worker.".to_string()
+    };
+    let text = format!(
+        "NOTE: {} reported an error outside its task. {} is queued for {}: {}. {next}",
+        tasks::get(conn, reporter)?.short(),
+        task.short(),
+        debug::PERSONA,
+        task.title
+    );
+    let subject = format!("debug:{task_id}");
+    Ok(Wake::new(OutboxEvent::Startable, subject, tagged(&text)))
 }
 
 fn never_repeated(event: OutboxEvent, text: &str) -> Wake {

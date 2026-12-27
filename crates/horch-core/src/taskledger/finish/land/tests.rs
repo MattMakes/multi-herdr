@@ -217,6 +217,105 @@ pub(crate) fn land_note(r: &FinishReport) -> (String, String) {
     )
 }
 
+fn reported_fix(w: &mut World) -> Task {
+    let mut fix = NewTask::work("parser panics", "t.md", "debugger");
+    fix.parent_task_id = Some(w.task_id());
+    let run = &w.run;
+    w.store
+        .immediate(|tx| tasks::add(tx, run, &fix, Actor::Worker))
+        .unwrap()
+}
+
+fn block(w: &World, task_id: &str, fix: &Task) {
+    w.store
+        .conn()
+        .execute(
+            "INSERT INTO task_deps (task_id, blocked_by) VALUES (?1, ?2)",
+            [task_id, &fix.task_id],
+        )
+        .unwrap();
+}
+
+fn end(w: &World, task: &Task, status: &str) {
+    w.store
+        .conn()
+        .execute(
+            "UPDATE tasks SET status = ?2 WHERE task_id = ?1",
+            [task.task_id.as_str(), status],
+        )
+        .unwrap();
+}
+
+fn open_waits(w: &World) -> usize {
+    workers::waiting(w.store.conn(), &w.worker).unwrap().len()
+}
+
+#[test]
+fn a_landing_waits_for_the_fix_that_blocks_it_and_for_no_other() {
+    for ended in ["done", "cancelled"] {
+        let mut w = World::new("true");
+        let fix = reported_fix(&mut w);
+        block(&w, &w.task_id(), &fix);
+        let before = git(&w.root, &["rev-parse", RUN_BRANCH]);
+
+        let r = w.finish();
+
+        assert!(!r.complete, "{r:?}");
+        assert!(r.message.contains(&fix.short()), "{}", r.message);
+        assert_eq!(git(&w.root, &["rev-parse", RUN_BRANCH]), before);
+        assert_eq!(open_waits(&w), 1, "the watchdog sees why the worker waits");
+
+        end(&w, &fix, ended);
+        assert_eq!(open_waits(&w), 0, "{ended}");
+        let r = w.finish();
+        assert!(r.complete, "{ended}: {r:?}");
+    }
+}
+
+#[test]
+fn a_reported_error_does_not_block_the_landing_by_default() {
+    let mut w = World::new("true");
+    reported_fix(&mut w);
+    let r = w.finish();
+    assert!(r.complete, "{r:?}");
+}
+
+#[test]
+fn a_group_close_waits_for_the_fix_that_blocks_1_member() {
+    let mut w = World::new("true");
+    let fix = reported_fix(&mut w);
+    let run = &w.run;
+    let member = NewTask::work("sibling", "s.md", "opus");
+    let member = w
+        .store
+        .immediate(|tx| tasks::add(tx, run, &member, Actor::Orchestrator))
+        .unwrap();
+    block(&w, &member.task_id, &fix);
+    let (worker, task) = finish::held_task(w.store.conn(), &w.worker).unwrap();
+    let closing = |task: &Task| super::super::group::ClosingMember {
+        task: task.clone(),
+        worker_id: w.worker.clone(),
+        files: Vec::new(),
+    };
+    let cx = Ctx {
+        tools: &w.tools,
+        run: &w.run,
+        task: &task,
+        worker: &worker,
+        worktree: Some(w.row()),
+        dir: w.wt.clone(),
+        root: w.root.clone(),
+        evidence_dir: w.tools.evidence_root.clone(),
+        seq: 1,
+        default_check: None,
+        part: Part::Close(vec![closing(&task), closing(&member)]),
+    };
+    let stopped = waits_for_fix(&w.store, &cx).unwrap().unwrap();
+    assert!(stopped.note.contains(&fix.short()), "{}", stopped.note);
+    end(&w, &fix, "done");
+    assert!(waits_for_fix(&w.store, &cx).unwrap().is_none());
+}
+
 #[test]
 fn a_clean_zero_commit_task_skips_push_and_pr_then_cleans_up_and_finishes() {
     let mut w = World::shaped(|_| {});

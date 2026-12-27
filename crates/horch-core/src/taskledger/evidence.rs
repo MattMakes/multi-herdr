@@ -89,7 +89,7 @@ fn path_under(root: &Path, relative: &Path) -> Result<PathBuf> {
     Ok(root.join(relative))
 }
 
-fn read_source(source: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read_source(source: &Path) -> Result<Vec<u8>> {
     let path = source.to_path_buf();
     let unreadable = |source| EvidenceError::Unreadable {
         path: path.clone(),

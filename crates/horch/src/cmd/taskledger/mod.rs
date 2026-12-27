@@ -1,5 +1,6 @@
 mod autospawn_cmd;
 mod claim_cmd;
+mod debug_cmd;
 mod finish_cmd;
 mod group_cmd;
 mod map_cmd;
@@ -26,6 +27,7 @@ use crate::output;
 
 use autospawn_cmd::{auto_spawn_cmd, AutoSpawnCommand};
 use claim_cmd::{claim, progress, step_cmd, worker_cmd, StepReport, WorkerCommand};
+use debug_cmd::{debug_cmd, DebugArgs};
 use finish_cmd::{done_exit, reap_cmd, steps_cmd, stop_cmd, stop_targets, worktree_cmd};
 use group_cmd::{run_group, run_task_own, GroupCommand, TaskOwnCommand};
 use map_cmd::{add_map, add_map_dry_run};
@@ -239,6 +241,9 @@ pub enum LedgerCommand {
         #[arg(long, hide = true)]
         run_steps: bool,
     },
+    /// (worker) Queue an error outside your task for a debugger, then
+    /// continue your task. horch sends you a NOTE when the fix is done.
+    Debug(DebugArgs),
     /// (worker) Give the text of your task's section in the run's pull
     /// request, before the pr step. FILE holds 3 parts: `## What changes`
     /// (the final state), `## Why` and `## Gotchas` (or none).
@@ -563,6 +568,7 @@ fn group_of(command: &LedgerCommand) -> Group {
         command,
         C::Claim { .. }
             | C::Worktree { .. }
+            | C::Debug(_)
             | C::Finish { .. }
             | C::PrNote { .. }
             | C::Complexity { .. }
@@ -647,6 +653,7 @@ fn changes_waits(command: &LedgerCommand) -> bool {
             | C::Stop { .. }
             | C::Unblock { .. }
             | C::Claim { .. }
+            | C::Debug(_)
             | C::Finish { .. }
             | C::Handoff { .. }
             | C::Reopen { .. }
@@ -815,6 +822,9 @@ fn worker_side_cmd(
     }
     if let LedgerCommand::Worktree { command } = command {
         return worktree_cmd(ctx, &mut store, command);
+    }
+    if let LedgerCommand::Debug(args) = command {
+        return debug_cmd(ctx, &mut store, &args);
     }
     if let LedgerCommand::Finish {
         json: as_json,
@@ -990,8 +1000,8 @@ impl stop::Panes for HerdrPanes {
 mod tests {
     use super::finish_cmd::Stopper;
     use super::{
-        autospawn_cmd, claim_cmd, finish_cmd, group_cmd, map_cmd, queue_cmd, read_cmd, run_cmd,
-        Git, LedgerCommand, Run,
+        autospawn_cmd, claim_cmd, debug_cmd, finish_cmd, group_cmd, map_cmd, queue_cmd, read_cmd,
+        run_cmd, Git, LedgerCommand, Run,
     };
     use clap::{FromArgMatches, Subcommand};
     use horch_core::roster::{ExecDecision, Roster};
@@ -1085,6 +1095,9 @@ mod tests {
             claim_cmd::CLAIMS,
             claim_cmd::WRITES_WITHOUT_A_CLAIM,
             claim_cmd::READS,
+            debug_cmd::CLAIMS,
+            debug_cmd::WRITES_WITHOUT_A_CLAIM,
+            debug_cmd::READS,
             finish_cmd::CLAIMS,
             finish_cmd::WRITES_WITHOUT_A_CLAIM,
             finish_cmd::READS,
