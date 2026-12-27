@@ -1,0 +1,247 @@
+version: 1
+id: wf-security-audit
+title: Audit the security of a repository
+category: general
+intent: Audit the security of a repository that you own, and fix what the audit proves.
+triggers:
+  - audit the security of this repository
+  - find the security holes and fix them
+  - check this code for leaked secrets and unsafe input
+  - is this service safe to put on the internet
+not_for:
+  - { case: a new feature adds 1 trust boundary, use: wf-new-feature }
+  - { case: a release candidate needs a go or no-go verdict, use: wf-release-readiness }
+  - { case: the code to check is an outside skill that you want to add, use: wf-import-skill }
+toolchain: []
+web: false
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
+
+questions:
+  - id: fix
+    ask: Do you want this run to fix the findings that the audit proves?
+    type: yes_no
+    default: yes
+  - id: pentest
+    ask: Do you want a proof of exploit against a copy of the system in a local sandbox?
+    type: yes_no
+    default: no
+  - id: incident
+    ask: Did a secret leak, or did a person possibly use a hole already?
+    type: yes_no
+    default: no
+    informs: ["04", "05"]
+
+phases:
+  - id: "01"
+    title: Assets, trust boundaries and threat model
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [threat-model, research-codebase]
+    inputs: []
+    artifact: docs/security/01-threats.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Name the assets, the attackers, each trust boundary with its entry points, and the threats of each boundary.
+    rule: >-
+      Before your first commit, read the remote of the run with horch ledger status --json.
+      When the run has a remote, read its visibility, for example with gh repo view --json visibility.
+      When the remote is public or you cannot read its visibility, commit nothing and send a QUESTION: to the orchestrator,
+      because horch pushes each report when its task lands. The operator then approves the push or asks for a new run with --no-push.
+      Change no code. Cite a path and a line for each entry point and each control.
+      Never write a secret value into the report: give the path, the line and the kind.
+    done_when: >-
+      The file names the commit of the audit, gives each boundary an id, its entry points, the asset behind it,
+      its present controls and its threats, and lists what the audit does not cover.
+  - id: "02"
+    title: Code review by trust boundary
+    category: general
+    teammate: { primary: opus-hardening, fallback: codex-reviewer }
+    skills: [security-review, trace]
+    after: ["01"]
+    inputs: [docs/security/01-threats.md]
+    artifact: docs/security/02-code.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Follow each input of each trust boundary to the operation that it reaches, and list the inputs that no control stops.
+    rule: >-
+      Change no code. Number the findings C1, C2 and so on.
+      Rate each finding Critical, Important (high or medium) or Minor (low), and look for the same cause in the other places of the code.
+      Never write a secret value into the report: give the path, the line and the kind.
+    done_when: >-
+      Each finding has a path, a line, the input that triggers it, the effect, a severity and a fix,
+      and each boundary without a finding has a line that says what you checked.
+  - id: "03"
+    title: Second review by another vendor's model
+    category: general
+    teammate: { primary: codex-reviewer, fallback: opus-hardening }
+    skills: [security-review, code-review]
+    after: ["01"]
+    inputs: [docs/security/01-threats.md]
+    artifact: docs/security/03-second.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Review the code of each trust boundary again, with no knowledge of the first review.
+    rule: >-
+      Change no code, and do not open docs/security/02-code.md. Number the findings S1, S2 and so on.
+      Rate each finding Critical, Important (high or medium) or Minor (low). Name the model that did this review.
+      Never write a secret value into the report: give the path, the line and the kind.
+    done_when: >-
+      Each finding has a path, a line, the input that triggers it, the effect, a severity and a fix,
+      and each boundary without a finding has a line that says what you checked.
+  - id: "04"
+    title: Dependencies, secrets and CI
+    category: general
+    teammate: { primary: opus-hardening, fallback: sonnet }
+    skills: [security-review, ci-triage]
+    after: ["01"]
+    inputs: [docs/security/01-threats.md]
+    artifact: docs/security/04-supply.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Check the lock files, the present files and the full git history for secrets, and the CI and deploy files for unsafe permissions and actions.
+    rule: >-
+      Change no code. Number the findings D1, D2 and so on, and rate each one Critical, Important (high or medium) or Minor (low).
+      Search each branch and tag with commands that print the commit and the path, not the matched text.
+      Never write a secret value, a part of it or its hash into the report: give the path, the line, the commit and the kind.
+      Use a scanner that sends data to an outside host only when the request permits it. Otherwise read the lock files here and list what stays unchecked.
+    done_when: >-
+      The file lists each command with its result, each finding with its severity and its fix,
+      and each part that you could not check with the reason.
+  - id: "05"
+    title: Try to refute each Critical and Important finding
+    category: general
+    teammate: { primary: opus-verify, fallback: opus-hardening }
+    skills: [check, security-review]
+    after: ["02", "03", "04"]
+    inputs: [docs/security/01-threats.md, docs/security/02-code.md, docs/security/03-second.md, docs/security/04-supply.md]
+    artifact: docs/security/05-verified.md
+    edits: artifact
+    checks: [artifacts]
+    goal: >-
+      Join the 3 reviews into 1 list, and decide for each Critical and Important finding of the present commit
+      if an input of an attacker reaches the dangerous operation. For a secret, decide if it is a real credential that a reader of the repository can get.
+    rule: >-
+      Change no code. Look first for the control that makes the finding false.
+      The only target is the code in your worktree: read it and run harmless tests of single functions. Attack no running system, and never try a secret at its provider.
+      Give each finding an id F1, F2 and so on, its source ids, and the status CONFIRMED, DISMISSED or UNVERIFIED with the evidence.
+      Never write a secret value into the report: give the path, the line and the kind. Tell the orchestrator at once when an earlier report has one.
+      End your done summary with the number of open findings and this line: before run-pr, read the visibility of the remote,
+      and push no open finding to a public repository without the approval of the operator.
+    done_when: >-
+      Each Critical and Important finding of the 3 reviews has a status with evidence, Minor findings are listed as not checked,
+      the list of fixes gives each confirmed finding all its places, its fix and its test,
+      and a separate list names each secret that the operator must rotate at its provider.
+  - id: "06"
+    title: Sandboxed proof of exploit
+    category: general
+    teammate: { primary: opus-verify, fallback: opus-hardening }
+    skills: [security-review]
+    after: ["05"]
+    when: pentest = yes
+    inputs: [docs/security/01-threats.md, docs/security/05-verified.md]
+    artifact: docs/security/06-pentest.md
+    edits: artifact
+    checks: [artifacts]
+    gate: { ask: "Do you own this system, and do you authorize a test against the sandbox copy only?" }
+    goal: Show for each CONFIRMED and UNVERIFIED finding of docs/security/05-verified.md if its attack works against a running copy of the system.
+    rule: >-
+      The only target is a copy of this repository in a new temporary folder, started on this host at 127.0.0.1 with made-up data and made-up secrets.
+      Send no traffic to another host, and never to a live or shared system. When the copy cannot start without one, stop and write why.
+      Use the smallest input that proves the effect and destroys nothing outside the copy. Change no code of the repository.
+      Never write a secret value into the report: give the path, the line and the kind.
+      Stop each process that you started by its process id, and delete the copy.
+      An attack that fails does not dismiss a finding: write what stopped it.
+      End your done summary with the number of open findings.
+    done_when: >-
+      Each finding has the result proved, not proved or not run, with the input and the redacted output,
+      and the file says how the sandbox was made and that it is gone.
+  - id: "07"
+    title: Fix each confirmed finding, failing test first
+    category: general
+    teammate: { primary: opus-hardening, fallback: backend-developer }
+    skills: [tdd, security-review, code-standard]
+    after: ["05", "06"]
+    when: fix = yes
+    inputs: [docs/security/05-verified.md, docs/security/06-pentest.md]
+    artifact: docs/security/07-fixes.md
+    edits: scope
+    review: full
+    checks: [artifacts, repo]
+    gate: { ask: "Approve the list of fixes in docs/security/05-verified.md?" }
+    goal: Close each finding that the operator approved, in each place that has the same cause.
+    rule: >-
+      For each finding, first write a test that sends the attack and fails, then fix the cause.
+      Use made-up values in tests. The approval covers the complete list of fixes, unless the orchestrator names the ids.
+      Fix only approved findings, and list the others with the reason.
+      Move a secret out of the code to the configuration of the environment, and make the program stop with a clear message when it is absent.
+      Do not rotate a secret, rewrite the git history or touch a live system: these are acts of the operator.
+      Never write a secret value into the report, a test or a commit message: give the path, the line and the kind.
+    done_when: >-
+      Each approved finding has its test, the output of the test before and after the fix, and the changed files,
+      and the check of the repository passes.
+  - id: "08"
+    title: Confirm each fix and look for a bypass
+    category: general
+    teammate: { primary: codex-reviewer, fallback: opus-hardening }
+    skills: [security-review, check]
+    after: ["07"]
+    when: fix = yes
+    inputs: [docs/security/05-verified.md, docs/security/06-pentest.md, docs/security/07-fixes.md]
+    artifact: docs/security/08-retest.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["07"], max_rounds: 3 }
+    goal: Prove that each fix closes its finding, that no other way reaches the same operation, and that no file in docs/security/ has a secret value.
+    rule: >-
+      Change no code. Run the test of each fix, then try 1 or more bypasses on this host: another encoding, another entry point, or another place with the same cause.
+      Write each finding that a new fix must close as a line that starts with "- [ ]".
+      Put the findings that the operator did not approve and the secrets that the operator must rotate in 2 lists without a checkbox, because a fix task cannot close them.
+      Never write a secret value into the report: give the path, the line and the kind.
+      End your done summary with the number of open findings, those 2 lists included, and this line: before run-pr, read the visibility of the remote,
+      and push no open finding to a public repository without the approval of the operator.
+    done_when: >-
+      Each approved finding has the command of its test, the output and the bypasses that you tried.
+      The last line is "Verdict: accept" with no open line, or "Verdict: changes" with 1 or more.
+  - id: "09"
+    title: Incident record and rotation list
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [incident-runbooks]
+    after: ["05"]
+    when: incident = yes
+    inputs: [docs/security/01-threats.md, docs/security/05-verified.md]
+    artifact: docs/security/09-incident.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Record what happened and what it can affect, and give the steps that contain it, with each secret to rotate in order.
+    rule: >-
+      Draft only: rotate nothing, contact nobody and change no system. Keep facts apart from assumptions.
+      Write each time in UTC with its date, and write unknown where a fact is absent.
+      Tell the operator to save the logs before a step that can delete them.
+      Never write a secret value into the report: give the path, the line and the kind.
+    done_when: >-
+      The file has the timeline, the affected assets and data, the containment steps and the open questions for the operator,
+      and each secret has its provider, its owner, its place in the order and the check that the old value no longer works.
+
+final_review: "08"
+deliverables:
+  - docs/security/05-verified.md
+  - docs/security/06-pentest.md
+  - docs/security/08-retest.md
+  - docs/security/09-incident.md
+final:
+  - docs
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: tiny-notes
+  request: >-
+    I own tiny-notes and want to put it on the internet. Audit its security, the git history included,
+    and fix each hole that you can prove. Each fix needs a test that fails before it.
+    README.md names the check command.
+  answers: { fix: yes, pentest: no, incident: no }
