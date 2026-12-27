@@ -312,25 +312,17 @@ def fixture_findings(files: dict[str, str]) -> list[Finding]:
     return out
 
 
-def found_by_name(here: PurePosixPath, finds: list[tuple[str, str]]) -> bool:
-    return any(here.is_relative_to(root) and here.match(name) for root, name in finds)
-
-
 def suite_findings(files: dict[str, str]) -> list[Finding]:
-    runner = files.get(RUNNER, "")
-    finds = RUNNER_FIND.findall(runner)
-    listed = set(RUNNER_PATH.findall(RUNNER_FIND.sub("", runner)))
     skip = copied(files)
-    out = []
-    for path in files:
-        if not TEST_FILE.search(path) or path in skip:
-            continue
-        here = PurePosixPath(path)
-        if "fixtures" in here.parts:
-            continue
-        if not found_by_name(here, finds) and not any(str(p) in listed for p in [here, *here.parents]):
-            out.append(Finding("suite-unlisted", path, here.name))
-    return out
+    tests = {PurePosixPath(p) for p in files if TEST_FILE.search(p) and p not in skip and "/fixtures/" not in p}
+    left = tests - run_by_a_suite(files.get(RUNNER, ""), tests)
+    return [Finding("suite-unlisted", str(here), here.name) for here in left]
+
+
+def run_by_a_suite(runner: str, tests: set[PurePosixPath]) -> set[PurePosixPath]:
+    whole_folders = [(path, "*") for path in RUNNER_PATH.findall(RUNNER_FIND.sub("", runner))]
+    suites = RUNNER_FIND.findall(runner) + whole_folders
+    return {here for here in tests for root, name in suites if here.is_relative_to(root) and here.match(name)}
 
 
 def all_findings(files: dict[str, str]) -> list[Finding]:
