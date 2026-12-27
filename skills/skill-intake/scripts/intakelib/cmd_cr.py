@@ -152,13 +152,15 @@ def _draft_fault(t, path: Path) -> str:
     return handoff.load_draft(path)[1] if is_within(path, t.d / "drafts") else ""
 
 
-def _scan_one(t, path: Path, locate: bool) -> dict:
-    findings = scan.scan_file(path, t)
-    fault = _draft_fault(t, path)
+def _result(path: Path, findings: list[scan.Finding], fault: str, locate: bool) -> dict:
     result = {"path": str(path), "passed": scan.passed(findings) and not fault,
               "findings": [_finding(f, locate) for f in findings]}
-    if fault:
-        result["fault"] = evidence.escape(fault)
+    return {**result, "fault": evidence.escape(fault)} if fault else result
+
+
+def _scan_one(t, path: Path, locate: bool) -> dict:
+    fault = _draft_fault(t, path)
+    result = _result(path, scan.scan_file(path, t), fault, locate)
     return {**result, **_located(t, path, fault)} if locate else result
 
 

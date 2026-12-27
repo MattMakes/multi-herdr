@@ -50,15 +50,18 @@ def load_draft(path: Path) -> tuple[dict | None, str]:
     return spec, ""
 
 
+def _unapproved(spec: dict) -> str:
+    status = spec.get("review", {}).get("status")
+    return "" if status == "approved" else f"not approved by the sanitizer (review.status={status!r})"
+
+
 def _approved_spec(path: Path, drafts_dir: Path) -> tuple[dict | None, str]:
     if not is_within(path, drafts_dir) or not path.is_file():
         return None, f"drafts must be files in {drafts_dir}"
     spec, fault = load_draft(path)
-    if fault:
-        return None, fault
-    review = spec.get("review", {})
-    if review.get("status") != "approved":
-        return None, f"not approved by the sanitizer (review.status={review.get('status')!r})"
+    refusal = fault or _unapproved(spec)
+    if refusal:
+        return None, refusal
     return {k: v for k, v in spec.items() if k not in STRIPPED}, ""
 
 
@@ -87,24 +90,22 @@ def _cross(task: Task, path: Path) -> tuple[dict | None, str]:
     return _write_item(task.k / "handoff", clean), ""
 
 
-def handoff(task: Task, drafts: list[str]) -> tuple[list[str], list[str]]:
-    """Return (handed-off spec ids, failure messages)."""
+def _record(task: Task, items: list[dict]) -> None:
     pkg_path = task.k / "handoff" / "package.json"
     package = read_json(pkg_path) if pkg_path.is_file() else {"task_id": task.id, "created": now(), "items": []}
-    done, failures = [], []
-
-    for raw in drafts:
-        item, failure = _cross(task, resolve(raw))
-        if failure:
-            failures.append(failure)
-            continue
+    for item in items:
         package["items"] = [i for i in package["items"] if i["spec_id"] != item["spec_id"]]
         package["items"].append(item)
-        done.append(item["spec_id"])
-
     package["created"] = now()
     write_json(pkg_path, package)
-    return done, failures
+
+
+def handoff(task: Task, drafts: list[str]) -> tuple[list[str], list[str]]:
+    """Return (handed-off spec ids, failure messages)."""
+    crossed = [_cross(task, resolve(raw)) for raw in drafts]
+    items = [item for item, failure in crossed if not failure]
+    _record(task, items)
+    return [i["spec_id"] for i in items], [failure for _, failure in crossed if failure]
 
 
 def verify_package(task: Task) -> list[str]:
