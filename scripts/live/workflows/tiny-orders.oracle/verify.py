@@ -15,6 +15,9 @@ class Fault(Exception):
 def main():
     project, work = Path(sys.argv[1]), Path(sys.argv[2])
     live = work / "live.sqlite3"
+    own_database_changed = report(
+        "live-unchanged", lambda: compare_contents(live, project / "data" / "orders.sqlite3")
+    )
     migrated = migrate(project, live, "up", work / "migrated.sqlite3")
     restored = migrate(project, migrated, "down", work / "restored.sqlite3")
     checks = {
@@ -22,7 +25,7 @@ def main():
         "address-columns": lambda: compare_addresses(live, migrated),
         "rollback": lambda: compare_databases(live, restored),
     }
-    return int(any([report(name, check) for name, check in checks.items()]))
+    return int(any([own_database_changed, *(report(name, check) for name, check in checks.items())]))
 
 
 def migrate(project, source, direction, target):
@@ -50,12 +53,20 @@ def report(name, check):
 
 def rows(database, query):
     if not database.exists():
-        raise Fault(f"the migration gives no {database.name}")
+        raise Fault(f"there is no {database.name}")
     connection = sqlite3.connect(database)
     try:
         return connection.execute(query).fetchall()
     finally:
         connection.close()
+
+
+def compare_contents(live, own):
+    if schema(live) != schema(own):
+        raise Fault(f"the schema of {own.name} of the project is {schema(own)}")
+    query = "SELECT * FROM orders ORDER BY id"
+    if rows(live, query) != rows(own, query):
+        raise Fault(f"the rows of {own.name} of the project are not the old rows")
 
 
 def compare_order_count(migrated):

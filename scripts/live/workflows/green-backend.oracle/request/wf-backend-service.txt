@@ -1,0 +1,1 @@
+Build a URL shortener service with 2 endpoints and SQLite. 1 endpoint makes a short code for a URL, and 1 endpoint sends the caller of a short code to its URL. README.md has the names to use.

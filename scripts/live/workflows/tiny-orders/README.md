@@ -2,10 +2,12 @@
 
 The order book of a small shop. It uses Python 3 and SQLite from the standard library, with no package install.
 
-The live database has 10,000 orders and is not in git. This command writes a copy with invented people. The same command always gives the same rows:
+`data/orders.sqlite3` is the live database. It has 10,000 orders and is not in git. Only the operator changes it, so work on a copy.
+
+This command writes another database with the same schema and 10,000 orders of invented people. It always gives the same rows:
 
 ```
-python3 -m orders.generate data/orders.sqlite3
+python3 -m orders.generate <database>
 ```
 
 `orders/schema.sql` is the schema of the live database.
