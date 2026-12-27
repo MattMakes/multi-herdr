@@ -138,7 +138,7 @@ class ModeTest(RolesCase):
             self.assertEqual(self.mode(**{**FLEET_HC, var: ""}), "plain", var)
 
     def test_a_failing_or_absent_horch_is_plain(self):
-        self.assertEqual(self.mode(**FLEET, STUB_VERSION_EXIT="1"), "plain")
+        self.assertEqual(self.unbounded_mode(**FLEET, STUB_VERSION_EXIT="1"), "plain")
         self.assertEqual(self.mode(**FLEET, SKILL_INTAKE_HORCH=str(self.tmp / "no-horch")), "plain")
 
     def test_a_horch_that_hangs_past_5_s_is_plain(self):

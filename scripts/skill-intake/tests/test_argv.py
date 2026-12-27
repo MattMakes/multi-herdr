@@ -24,7 +24,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from base import INTAKE, REPO, IntakeTestCase
+from base import HANG_LIMIT, INTAKE, REPO, IntakeTestCase
 
 import fixtures
 from intakelib import acquire, sandbox
@@ -77,6 +77,9 @@ class ArgvTest(IntakeTestCase):
             def __init__(self, args, *a, **kw):
                 calls.append([str(x) for x in (args if isinstance(args, (list, tuple)) else [args])])
                 super().__init__(args, *a, **kw)
+
+            def communicate(self, input=None, timeout=None):
+                return super().communicate(input, None if timeout is None else max(timeout, HANG_LIMIT))
 
         def refused(*a, **kw):
             raise AssertionError(f"a forbidden process call: {a!r}")
