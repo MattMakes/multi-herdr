@@ -89,6 +89,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0026](0026-horch-reads-codex-config-with-a-line-scanner-and-profile-files.md) horch reads the codex config with a line scanner and profile files
 - [0027](0027-the-state-root-is-a-codex-panes-one-extra-writable-root.md) The state root is a codex pane's 1 extra writable root
 - [0028](0028-windows-codex-fleet-rules-go-in-the-shared-rules-file.md) On Windows the codex fleet rules go in the shared rules file
+- [0257](0257-project-hook-files-require-vetting.md) Project hook files require vetting
 - [0196](0196-codex-teammates-name-a-model-family.md) Codex teammates name a model family; horch resolves the newest listed version
 - [0258](0258-one-hook-runner-with-thin-harness-adapters.md) One hook runner with thin harness adapters
 
