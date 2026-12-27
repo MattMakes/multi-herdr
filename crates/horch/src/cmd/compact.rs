@@ -27,7 +27,7 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger;
 use horch_core::taskledger::compactions::{self, Finished};
 use horch_core::taskledger::workers::{self, Worker};
-use horch_core::telemetry::context::{read_current, Reading};
+use horch_core::telemetry::context::{read_current, CompactionMark, Reading};
 use horch_core::telemetry::readers::Unreadable;
 use horch_core::usage::Locations;
 use horch_core::workspace::client::WorkspaceClient;
@@ -169,6 +169,66 @@ pub fn compact(ctx: &RuntimeContext, args: &CompactArgs) -> Result<ExitCode> {
 }
 
 pub fn worker_note_context(ctx: &RuntimeContext, text: &str) -> Result<()> {
+    on_worker_row(ctx, |src, row| {
+        if let Some(line) = super::messaging::note_check(src, &row.record.record_id)? {
+            println!("{line}");
+            return Ok(());
+        }
+        let names_handoff = text.contains(&policy::handoff_file_name(&row.record.role));
+        if !names_handoff || !waits_for_horch(row) {
+            return Ok(());
+        }
+        with_env(src, |env| {
+            warn_unrecorded(handoff_file(src, &row.record).and_then(|(path, _)| {
+                in_task_ledger(env, &row.record, |tx, worker| {
+                    compactions::ready(tx, worker, &path)
+                })
+            }));
+            start_for_ready_worker(env, row);
+        })
+    })
+}
+
+fn waits_for_horch(row: &Row) -> bool {
+    let over = row.tokens().is_some_and(|tokens| tokens >= row.threshold);
+    row.record.execution_status().is_live()
+        && row.job != JobLiveness::Live
+        && policy::open_ask(&row.record.history).is_some()
+        && (over || compacted_by_harness(row))
+}
+
+fn compacted_by_harness(row: &Row) -> bool {
+    row.reading.as_ref().is_ok_and(|reading| {
+        policy::native_compaction_answers_ask(&row.record.history, reading, row.threshold)
+    })
+}
+
+fn start_for_ready_worker(env: &Env, row: &Row) {
+    let role = &row.record.role;
+    let outcome = schedule(
+        env,
+        &CompactArgs {
+            role: role.clone(),
+            request: false,
+            force: false,
+            foreground: false,
+            timeout: None,
+        },
+    );
+    let scheduled = outcome.code == 0 && outcome.out.iter().any(|s| s.contains(" scheduled;"));
+    if scheduled && !compacted_by_harness(row) {
+        let line = format!("[horch] compaction started for {role}");
+        if let Err(error) = report(env, &line) {
+            eprintln!("horch: {line}; orchestrator notification failed: {error:#}");
+        }
+    }
+    let _ = print(outcome);
+}
+
+fn on_worker_row(
+    ctx: &RuntimeContext,
+    act: impl FnOnce(&Sources, &Row) -> Result<()>,
+) -> Result<()> {
     let Some(record_id) = ctx.worker.as_ref().and_then(|w| w.record_id.as_deref()) else {
         return Ok(());
     };
@@ -190,51 +250,21 @@ pub fn worker_note_context(ctx: &RuntimeContext, text: &str) -> Result<()> {
         record,
         ctx.herdr.workspace.as_ref().map(|w| w.as_str()),
     );
-    let asked = policy::already_asked(&row.record.history, row.last_compaction());
-    if let Some(line) = super::messaging::note_check(&src, record_id)? {
-        println!("{line}");
-    }
-    let handoff = policy::handoff_file_name(&row.record.role);
-    if !asked
-        || !row.record.execution_status().is_live()
-        || !text.contains(&handoff)
-        || row.tokens().is_none_or(|tokens| tokens < row.threshold)
-        || row.job == JobLiveness::Live
-    {
-        return Ok(());
-    }
+    act(&src, &row)
+}
+
+fn with_env(src: &Sources, act: impl FnOnce(&Env)) -> Result<()> {
+    let ctx = src.ctx;
     let herdr = PaneHost::of(ctx);
     let mailbox = Mailbox::resolve_in(&herdr, ctx)?;
-    let env = Env {
-        src,
+    act(&Env {
+        src: Sources { ..*src },
         ws: &herdr,
         mailbox: &mailbox,
         exe: ctx.bins.exe()?,
         start_timeout: START_TIMEOUT,
         mode_timing: mode::Timing::DEFAULT,
-    };
-    warn_unrecorded(handoff_file(&env.src, &row.record).and_then(|(path, _)| {
-        in_task_ledger(&env, &row.record, |tx, worker| {
-            compactions::ready(tx, worker, &path)
-        })
-    }));
-    let outcome = schedule(
-        &env,
-        &CompactArgs {
-            role: row.record.role.clone(),
-            request: false,
-            force: false,
-            foreground: false,
-            timeout: None,
-        },
-    );
-    if outcome.code == 0 && outcome.out.iter().any(|s| s.contains(" scheduled;")) {
-        let line = format!("[horch] compaction started for {}", row.record.role);
-        if let Err(error) = report(&env, &line) {
-            eprintln!("horch: {line}; orchestrator notification failed: {error:#}");
-        }
-    }
-    let _ = print(outcome);
+    });
     Ok(())
 }
 
@@ -244,7 +274,19 @@ pub fn record_ready_line(ctx: &RuntimeContext, to_role: &str, line: &str) {
     }
     if let Some((_, rest)) = line.split_once(COMPACT_READY) {
         warn_unrecorded(record_ready(ctx, rest));
+        if let Err(error) = continue_ready_worker(ctx) {
+            eprintln!("horch tell: context follow-up: {error:#}");
+        }
     }
+}
+
+fn continue_ready_worker(ctx: &RuntimeContext) -> Result<()> {
+    on_worker_row(ctx, |src, row| {
+        if !waits_for_horch(row) {
+            return Ok(());
+        }
+        with_env(src, |env| start_for_ready_worker(env, row))
+    })
 }
 
 fn record_ready(ctx: &RuntimeContext, after_keyword: &str) -> Result<()> {
@@ -361,7 +403,7 @@ fn route_and_handoff(env: &Env, t: &Target, force: bool) -> Result<(), String> {
         Ok(())
     } else if let Some(reason) = handoff_route(env, t) {
         Err(reason)
-    } else if !env.src.roster.compacts_in_place(t.row.kind) {
+    } else if !env.src.roster.compacts_in_place(t.row.kind) && !compacted_by_harness(&t.row) {
         Err(format!(
             "refused: {} uses the fresh route; tell {} to run horch done",
             t.row.kind.as_str(),
@@ -540,11 +582,21 @@ fn schedule(env: &Env, args: &CompactArgs) -> Outcome {
         Ok(t) if t.row.job == JobLiveness::Live => {
             Outcome::ok(already_running(role, &dir.join(LOG_FILE)))
         }
+        Ok(t) if !args.force && already_continued(env, &t.row) => Outcome::ok(format!(
+            "{role} already continued from its handoff after its harness compacted it"
+        )),
         Ok(t) => match route_and_handoff(env, &t, args.force) {
             Ok(()) => start(env, args, &t.row.record, &dir),
             Err(reason) => refuse(env, &t, reason),
         },
     }
+}
+
+fn already_continued(env: &Env, row: &Row) -> bool {
+    let under = row.tokens().is_none_or(|tokens| tokens < row.threshold);
+    under
+        && handoff_file(&env.src, &row.record)
+            .is_ok_and(|(_, written)| policy::resumed_with_handoff(&row.record.history, written))
 }
 
 fn refuse(env: &Env, t: &Target, reason: String) -> Outcome {
@@ -802,7 +854,7 @@ fn foreground(env: &Env, args: &CompactArgs) -> Outcome {
         .flatten();
     let mut job = new_job(role, record.as_ref());
     match prepare(env, args, &dir, record.as_ref(), &mut job) {
-        Ok((t, plan)) => run_job(env, &t, &plan, &dir, &log, job),
+        Ok((t, plan)) => run_job(env, &t, &plan, &dir, args.force, job),
         Err(Stop::Duplicate) => Outcome::code(0),
         Err(Stop::Refused { record, why, clear }) => {
             if clear {
@@ -861,7 +913,7 @@ fn run_job(
     t: &Target,
     plan: &JobPlan,
     dir: &Path,
-    log: &Path,
+    forced: bool,
     job: JobRecord,
 ) -> Outcome {
     let beat = horch_core::heartbeat::start(dir);
@@ -869,8 +921,9 @@ fn run_job(
         env,
         record: &t.row.record,
         threshold: t.row.threshold,
+        forced,
         pane: &t.pane,
-        log,
+        log: &dir.join(LOG_FILE),
         dir,
         job: RefCell::new(job),
         begin: Instant::now(),
@@ -1015,6 +1068,7 @@ struct Ports<'a> {
     env: &'a Env<'a>,
     record: &'a Record,
     threshold: u64,
+    forced: bool,
     pane: &'a str,
     log: &'a Path,
     dir: &'a Path,
@@ -1050,6 +1104,17 @@ impl JobPorts for Ports<'_> {
             &self.record.agent,
             sid.as_deref(),
         )
+    }
+
+    fn native_compaction(&self) -> Option<CompactionMark> {
+        if self.forced {
+            return None;
+        }
+        let record = self.env.src.ledger.get(&self.record.record_id).ok()?;
+        let reading = self.reading().ok()?;
+        policy::native_compaction_answers_ask(&record.history, &reading, self.threshold)
+            .then_some(reading.last_compaction)
+            .flatten()
     }
 
     fn record_event(&self, event: &str, text: &str) -> Result<()> {
@@ -1373,6 +1438,7 @@ mod tests {
             env,
             record,
             threshold: 300_000,
+            forced: false,
             pane: "p1",
             log: dir,
             dir,
@@ -1547,6 +1613,7 @@ mod tests {
                 pre_tokens: None,
                 post_tokens: None,
             },
+            native: false,
         };
         ports_on(&env, &record, &dir)
             .record_result(done.pre, &Ok(done.clone()))

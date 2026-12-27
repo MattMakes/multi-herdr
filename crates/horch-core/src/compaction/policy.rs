@@ -12,6 +12,7 @@ use crate::telemetry::readers::Unreadable;
 pub const EVENT_REQUESTED: &str = "compact-requested";
 pub const EVENT_WARNED: &str = "context-warned";
 pub const EVENT_COMPACTED: &str = "compacted";
+pub const EVENT_RESUMED: &str = "compact-resumed";
 pub const EVENT_FAILED: &str = "compact-failed";
 
 pub const HORCH_MATCH_WINDOW: Duration = Duration::from_secs(15 * 60);
@@ -256,6 +257,34 @@ pub fn cycle_ask(history: &[HistoryEntry], last: Option<&CompactionMark>) -> Opt
     newest(history, &[EVENT_REQUESTED, EVENT_WARNED]).filter(|ask| start.is_none_or(|s| *ask >= s))
 }
 
+pub fn open_ask(history: &[HistoryEntry]) -> Option<DateTime<Utc>> {
+    let answered = newest(history, &[EVENT_COMPACTED, EVENT_RESUMED]);
+    newest(history, &[EVENT_REQUESTED, EVENT_WARNED])
+        .filter(|ask| answered.is_none_or(|at| *ask >= at))
+}
+
+pub fn native_compaction_answers_ask(
+    history: &[HistoryEntry],
+    reading: &Reading,
+    threshold: u64,
+) -> bool {
+    let marked = reading
+        .last_compaction
+        .as_ref()
+        .and_then(|m| crate::clock::parse(&m.at));
+    let compacted = open_ask(history)
+        .zip(marked)
+        .is_some_and(|(ask, mark)| mark >= ask);
+    compacted && reading.tokens.is_none_or(|tokens| tokens < threshold)
+}
+
+pub fn resumed_with_handoff(history: &[HistoryEntry], handoff: Option<SystemTime>) -> bool {
+    newest(history, &[EVENT_RESUMED])
+        .map(SystemTime::from)
+        .zip(handoff)
+        .is_some_and(|(resumed, written)| written <= resumed && open_ask(history).is_none())
+}
+
 pub fn failed_after_ask<'a>(
     history: &'a [HistoryEntry],
     last: Option<&CompactionMark>,
@@ -483,6 +512,70 @@ mod tests {
             job: &JobLiveness::None,
             now: at(now),
         })
+    }
+
+    fn reading_after_a_mark(mark_at: &str, tokens: Option<u64>) -> Reading {
+        Reading {
+            tokens,
+            last_compaction: Some(CompactionMark {
+                at: mark_at.into(),
+                offset: 10,
+                trigger: Some("auto".into()),
+                pre_tokens: Some(466_800),
+                post_tokens: Some(12_000),
+            }),
+            ..over_reading()
+        }
+    }
+
+    #[test]
+    fn a_native_compaction_answers_only_an_earlier_ask_that_horch_did_not_answer() {
+        let ask = ev("2026-09-20T10:00:00Z", EVENT_REQUESTED, "");
+        let after = "2026-09-20T10:05:00.500Z";
+        let answers = |history: &[HistoryEntry], mark_at: &str| {
+            let reading = reading_after_a_mark(mark_at, Some(190_341));
+            native_compaction_answers_ask(history, &reading, 300_000)
+        };
+        assert!(answers(std::slice::from_ref(&ask), after));
+        assert!(!answers(
+            std::slice::from_ref(&ask),
+            "2026-09-20T09:59:59.500Z"
+        ));
+        assert!(!answers(&[], after));
+        for answer in [EVENT_COMPACTED, EVENT_RESUMED] {
+            let answered = [ask.clone(), ev("2026-09-20T10:06:00Z", answer, "")];
+            assert!(!answers(&answered, after), "{answer}");
+        }
+    }
+
+    #[test]
+    fn a_native_compaction_answers_no_ask_when_the_context_is_at_the_threshold_again() {
+        let history = [ev("2026-09-20T10:00:00Z", EVENT_WARNED, "")];
+        let answers = |tokens| {
+            let reading = reading_after_a_mark("2026-09-20T10:05:00Z", tokens);
+            native_compaction_answers_ask(&history, &reading, 300_000)
+        };
+        assert!(answers(Some(299_999)));
+        assert!(!answers(Some(300_000)));
+        assert!(answers(None), "no response yet after the marker");
+    }
+
+    #[test]
+    fn a_resumed_handoff_counts_until_a_new_ask_or_a_new_handoff() {
+        let time = |raw| Some(SystemTime::from(at(raw)));
+        let written = time("2026-09-20T10:04:00Z");
+        let mut history = vec![
+            ev("2026-09-20T10:00:00Z", EVENT_REQUESTED, ""),
+            ev("2026-09-20T10:06:00Z", EVENT_RESUMED, ""),
+        ];
+        assert!(resumed_with_handoff(&history, written));
+        assert!(!resumed_with_handoff(&history, None));
+        assert!(!resumed_with_handoff(
+            &history,
+            time("2026-09-20T10:07:00Z")
+        ));
+        history.push(ev("2026-09-20T11:00:00Z", EVENT_REQUESTED, ""));
+        assert!(!resumed_with_handoff(&history, written));
     }
 
     #[test]

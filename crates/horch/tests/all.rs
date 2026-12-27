@@ -12,6 +12,8 @@ mod browser_exclusive;
 mod browser_mcp;
 #[path = "builds.rs"]
 mod builds;
+#[path = "compact_native_race.rs"]
+mod compact_native_race;
 #[path = "context_cli.rs"]
 mod context_cli;
 #[path = "context_policy_check.rs"]

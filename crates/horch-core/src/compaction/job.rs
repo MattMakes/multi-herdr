@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 
-use super::policy::{EVENT_COMPACTED, EVENT_FAILED};
+use super::policy::{EVENT_COMPACTED, EVENT_FAILED, EVENT_RESUMED};
 use crate::telemetry::context::{CompactionMark, Reading};
 use crate::telemetry::readers::Unreadable;
 use crate::workspace::model::at_prompt;
@@ -12,6 +12,9 @@ pub trait JobPorts {
     fn send(&self, line: &str) -> Result<()>;
     fn pane_text(&self) -> Result<String>;
     fn reading(&self) -> Result<Reading, Unreadable>;
+    fn native_compaction(&self) -> Option<CompactionMark> {
+        None
+    }
     fn record_event(&self, event: &str, text: &str) -> Result<()>;
     fn report(&self, line: &str) -> Result<()>;
     fn record_result(
@@ -98,6 +101,7 @@ pub struct JobOutcome {
     pub pre: Option<u64>,
     pub post: Option<u64>,
     pub mark: CompactionMark,
+    pub native: bool,
 }
 
 pub fn run(ports: &dyn JobPorts, plan: &JobPlan) -> Result<JobOutcome, JobFailure> {
@@ -108,11 +112,12 @@ pub fn run(ports: &dyn JobPorts, plan: &JobPlan) -> Result<JobOutcome, JobFailur
         Ok(done) => {
             ports.log(Step::Report, "compacted");
             let text = super::policy::compacted_text(done.pre, done.post, &plan.handoff);
-            best_effort(
-                ports,
-                Step::Report,
-                ports.record_event(EVENT_COMPACTED, &text),
-            );
+            let event = if done.native {
+                EVENT_RESUMED
+            } else {
+                EVENT_COMPACTED
+            };
+            best_effort(ports, Step::Report, ports.record_event(event, &text));
             let line = fill(&plan.reported_tmpl, done.pre, done.post, Step::Report, "");
             best_effort(ports, Step::Report, ports.report(&line));
         }
@@ -139,14 +144,18 @@ fn steps(
     *pre_out = pre;
     let start = first.last_compaction.as_ref().map_or(0, |m| m.offset + 1);
 
-    let mark = send_until_marker(ports, plan, start)?;
+    wait_idle(ports, plan, Step::WaitIdle, plan.idle_timeout)?;
+    let by_harness = ports.native_compaction();
+    let native = by_harness.is_some();
+    let mark = by_harness.map_or_else(|| send_until_marker(ports, plan, start), Ok)?;
     ports.log(Step::WaitMarker, &format!("marker at byte {}", mark.offset));
     resume(ports, plan)?;
     let post = wait_post_tokens(ports, plan);
     Ok(JobOutcome {
-        pre,
+        pre: mark.pre_tokens.filter(|_| native).or(pre),
         post: post.or(mark.post_tokens),
         mark,
+        native,
     })
 }
 
@@ -180,7 +189,6 @@ fn send_until_marker(
     let mut n = 0u8;
     loop {
         n += 1;
-        wait_idle(ports, plan, Step::WaitIdle, plan.idle_timeout)?;
         let before = pane_before(ports, plan);
         ports.log(Step::Send, &plan.compact_line);
         ports
@@ -200,7 +208,9 @@ fn send_until_marker(
         match await_marker(ports, plan, &sent) {
             Poll::Marked(mark) => break Ok(mark),
             Poll::Failed(fail) => break Err(fail),
-            Poll::Resend | Poll::Wait => {}
+            Poll::Resend | Poll::Wait => {
+                wait_idle(ports, plan, Step::WaitIdle, plan.idle_timeout)?;
+            }
         }
     }
 }
@@ -361,6 +371,7 @@ mod tests {
         pending: bool,
         tokens_after: u64,
         texts: RefCell<Vec<String>>,
+        native: Option<CompactionMark>,
     }
 
     impl Fake {
@@ -375,6 +386,7 @@ mod tests {
                 pending: false,
                 tokens_after: 5,
                 texts: RefCell::new(vec![String::new()]),
+                native: None,
             }
         }
 
@@ -426,6 +438,9 @@ mod tests {
                 transcript: PathBuf::new(),
             })
         }
+        fn native_compaction(&self) -> Option<CompactionMark> {
+            self.native.clone()
+        }
         fn record_event(&self, event: &str, text: &str) -> Result<()> {
             self.trail
                 .borrow_mut()
@@ -470,6 +485,29 @@ mod tests {
             settle_timeout: Duration::from_secs(10),
             reading_timeout: Duration::from_secs(10),
         }
+    }
+
+    #[test]
+    fn a_native_compaction_skips_the_compact_line_and_restores_the_mode_first() {
+        let mut fake = Fake::new(Some(Ok(())));
+        fake.marker_on_send = 0;
+        fake.native = Some(CompactionMark {
+            at: "2026-10-07T00:00:00Z".into(),
+            offset: 10,
+            trigger: Some("auto".into()),
+            pre_tokens: Some(467),
+            post_tokens: Some(5),
+        });
+        run(&fake, &plan()).unwrap();
+        assert_eq!(
+            fake.trail(),
+            [
+                "restore-mode",
+                "send resume",
+                "event compact-resumed 467 -> 100 tokens; handoff h.md",
+                "report ok 467 -> 100",
+            ]
+        );
     }
 
     #[test]
