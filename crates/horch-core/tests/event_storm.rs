@@ -173,12 +173,19 @@ impl Spawner for FailingSpawner<'_> {
                 let reason = format!(
                     "launch of {id} failed splitting a pane: space {WORKSPACE} not found in herdr-app ls"
                 );
-                workers::launch_failed(tx, &id, &reason)?;
+                let outcome = (self.outcome)(reason.clone());
+                let row_reason = match &outcome {
+                    SpawnOutcome::Refused { reason, .. } => {
+                        format!("REFUSED: dev cannot start. {reason}")
+                    }
+                    _ => reason,
+                };
+                workers::launch_failed(tx, &id, &row_reason)?;
                 tx.execute(
                     "UPDATE workers SET ended_at = ?2 WHERE worker_id = ?1",
                     [&id, &clock::stamp(self.now)],
                 )?;
-                Ok((self.outcome)(reason))
+                Ok(outcome)
             })
             .unwrap()
     }
@@ -258,4 +265,18 @@ fn a_launch_that_always_fails_writes_3_failed_launches_and_1_wake_in_1000_ticks(
     let wakes = ledger.wakes();
     assert_eq!(wakes.len(), 1, "{wakes:?}");
     assert!(wakes[0].contains("horch stopped its launch tries"));
+}
+
+#[test]
+fn an_exhausted_pool_writes_15_failed_launches_in_1000_ticks() {
+    let (ledger, tries) = ledger_after_1000_failing_ticks(|_| SpawnOutcome::Refused {
+        pool: "unknown".into(),
+        reason: "unknown exhausted (7d 100%).".into(),
+    });
+
+    let failed = ledger.failed_launches();
+    assert_eq!((tries, failed.len()), (15, 15), "{failed:?}");
+    let refused = ledger.events("auto_spawn_refused");
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("usage_limit"), "{refused:?}");
 }

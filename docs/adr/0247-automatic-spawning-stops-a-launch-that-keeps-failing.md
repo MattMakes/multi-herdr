@@ -22,8 +22,22 @@ moves to another workspace, or when a worker of the run starts.
 
 The state is in the `launch_failed` worker rows, so it survives a restart of
 the watchdog and needs no schema change. A launch that failed before
-`horch spawn` wrote its row gets a row from the watchdog. A worker that a usage
-limit refused (`REFUSED:`) does not count, because no launch was tried.
+`horch spawn` wrote its row gets a row from the watchdog.
+
+A launch that a usage limit refused (`REFUSED:`) has its own rule:
+
+1. It does not count for the 3 tries. No launch was tried, and a pool resets by
+   itself, so the tries never stop.
+2. It waits as in point 3 above, with its own count. All tasks of the run that
+   wait for the same teammate share the wait, because they need the same pools.
+3. The wait ends early when `horch spawn` would no longer refuse the teammate
+   and a pool of the teammate changed after the refusal: a window reset, a
+   cooldown ended, or a new reading came.
+
+Before, a refusal had no wait, for the reason in point 1. But each refused try
+writes a `launch_failed` row, so 1000 watchdog passes with an exhausted pool
+wrote 1000 rows. They now write 15. Point 1 keeps the old reason: a refusal
+still never stops a task.
 
 ## Considered options
 
@@ -34,6 +48,11 @@ limit refused (`REFUSED:`) does not count, because no launch was tried.
   only when the reason changes.
 - A `held_reason` on the task: rejected. The orchestrator could then not start
   a worker for it by hand.
+- An end of the usage wait only at the `resets_at` of the quota view: rejected.
+  A probe after the reset replaces that time with the next one, and the wait
+  then goes on for up to 1 h.
+- An end of the usage wait as soon as the quota view shows room: rejected. If
+  `horch spawn` still refuses, each pass writes a row again.
 
 ## Consequences
 
@@ -47,3 +66,5 @@ limit refused (`REFUSED:`) does not count, because no launch was tried.
   command for a stopped task is `horch ledger auto-spawn resume`.
 - Failures with different reasons are tried without a limit, at most 1 time in
   1 h after the 8th failure.
+- After an operator clears a manual quota state, the usage wait ends with the
+  next reading of the pool. `horch ledger auto-spawn resume` ends it at once.
