@@ -1,0 +1,92 @@
+schema_version: 1
+skill: plain-explanation
+source_digest: "sha256:72b08f1bfaa41b7a8da63a3a7343abcc60158982c8e300c05f5f8624712f6014"
+kind: procedure
+category: general
+intent: >-
+  Explain a paper, a result or a hard idea in everyday words, in 6 fixed parts
+  that include reasons for doubt and 3 things to remember. It works from pasted
+  text, a named paper or only a topic, and says so when only the abstract or no
+  source can be read. The answer is a reply; a file is written on request.
+triggers:
+  - phrase: "explain this paper in simple everyday words"
+    when: "a reader with no background needs a study or an idea explained"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "ELI5 this result"
+    when: "the request asks for a very simple explanation"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "remove the jargon from this technical passage"
+    when: "a pasted passage must be readable for a layperson"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "only the abstract is readable"
+    when: "the full paper is behind a wall or the link leads nowhere"
+    depth: 1
+    source: {file: SKILL.md, section: When the material is a problem}
+  - phrase: "example of a plain explanation"
+    when: "the shape or the tone of the 6 parts is unclear"
+    depth: 1
+    source: {file: references/example.md}
+skill_links:
+  - type: similar_to
+    target: long-text-digest
+    reason: "long-text-digest saves a structured digest of 1 document for a reader of the field; this skill explains it to a reader who knows nothing about the field."
+scenes:
+  - id: material
+    type: ACQUIRE
+    goal: "Get the text to explain."
+    entry_conditions: ["a request for a simple explanation"]
+    exit_conditions: ["the material was read, or the reply names what could not be read"]
+    steps:
+      - id: get-material
+        when: "the request arrives"
+        do: "Read pasted text or a local document, fetch a named paper, or look up at most 3 papers for a bare topic and choose 1 anchor."
+        check: "the explanation rests on text that was opened, or carries the label Abstract only or General knowledge"
+        source: {file: SKILL.md, section: 1. Get the material}
+  - id: write
+    type: ACT
+    goal: "Write the 6 parts."
+    entry_conditions: ["the material is read"]
+    exit_conditions: ["all 6 headings have text"]
+    steps:
+      - id: write-six-parts
+        when: "the material is read"
+        do: "Write the 6 parts in order with short sentences, at most 1 comparison and every number taken from the source. Name the source above part 1."
+        check: "6 headings in order, 1 sentence in part 1 and 3 points in part 6"
+        needs: [get-material]
+        source: {file: SKILL.md, section: 2. Write the six parts}
+  - id: check
+    type: VERIFY
+    goal: "Check the answer before it is sent."
+    entry_conditions: ["the 6 parts are written"]
+    exit_conditions: ["each item of the checklist holds"]
+    steps:
+      - id: check-answer
+        when: "the 6 parts are written"
+        do: "Check the headings, the technical terms, the comparison, each claim and number, and that part 5 names a real limit. Fix what fails."
+        check: "every checklist item holds"
+        needs: [write-six-parts]
+        source: {file: SKILL.md, section: 4. Check before you send}
+  - id: deliver
+    type: FINALIZE
+    goal: "Hand over the explanation."
+    entry_conditions: ["the checklist holds"]
+    exit_conditions: ["the reply holds the full explanation"]
+    steps:
+      - id: save-copy
+        when: "the request plainly asks for a saved copy"
+        do: "Ask for a location when none was given, check that nothing is there, and write the file. Replace a file after a clear yes."
+        check: "the file exists and no other file was replaced without a yes"
+        needs: [check-answer]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: 3. Deliver}
+      - id: send-reply
+        when: "the checklist holds"
+        do: "Give the full explanation in the reply, with the anchor paper or the statement that there is no source."
+        check: "the reply names its source or says that there is none"
+        needs: [check-answer]
+        source: {file: SKILL.md, section: 3. Deliver}
+findings: []

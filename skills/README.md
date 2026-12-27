@@ -595,3 +595,18 @@ Each skill has a logic graph in `skills/<skill-name>/graph/logic.yaml`: its trig
 - It is outside `content_digest`, so editing it never makes the graph stale. It is inside `digest`, and the build still compiles it into the binary and every materialized bundle.
 - `horch teammates --check` fails on a bundled skill that no built-in teammate links.
 
+## Clean-room intake: evidence-investigation
+
+`evidence-investigation`, `literature-survey`, `long-text-digest`, `plain-explanation`, `research-ground-rules` and `source-matrix` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/evidence-investigation/](../docs/cleanroom/evidence-investigation/).
+
+| Skill | Kind |
+| --- | --- |
+| [evidence-investigation](evidence-investigation/SKILL.md) | own text (clean-room) |
+| [literature-survey](literature-survey/SKILL.md) | own text (clean-room) |
+| [long-text-digest](long-text-digest/SKILL.md) | own text (clean-room) |
+| [plain-explanation](plain-explanation/SKILL.md) | own text (clean-room) |
+| [research-ground-rules](research-ground-rules/SKILL.md) | own text (clean-room) |
+| [source-matrix](source-matrix/SKILL.md) | own text (clean-room) |
+

@@ -499,6 +499,10 @@ fallbacks are in "The DDD team" of
 
 `visual-prototyper` names the clean-room skill `slide-deck` under `skills`, so it loads at launch. The skill was imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
 
+### Clean-room intake: evidence-investigation
+
+`evidence-researcher` carries the clean-room skills `evidence-investigation`, `literature-survey`, `long-text-digest`, `plain-explanation`, `research-ground-rules` and `source-matrix`. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
 ## `horch agent-list`: which harnesses can this machine run
 
 ```bash

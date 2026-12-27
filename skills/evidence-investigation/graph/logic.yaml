@@ -1,0 +1,136 @@
+schema_version: 1
+skill: evidence-investigation
+source_digest: "sha256:ea61792c0651c3781ebff9831c2f3990f1a6509d3795cac05720a9cb53ed6fd6"
+kind: procedure
+category: general
+intent: >-
+  Investigate a broad or hard question across many opened sources and deliver a
+  cited report with a provenance record. It sizes the work as solo or as a team
+  that the orchestrator approves, searches in rounds, drafts, cites, reviews and
+  records rejected sources. It also covers training recipe notes for a model, a
+  service that fails, and a report marked partial or blocked.
+triggers:
+  - phrase: "deep research report with a provenance record"
+    when: "a question needs evidence from many independent sources and a cited report"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "investigate a hard question across many opened sources"
+    when: "the question is broad and 1 lookup cannot answer it"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "how many evidence helpers does this question need"
+    when: "the question divides into parts that can be researched separately"
+    depth: 1
+    source: {file: references/planning-and-staffing.md, section: Choose the size}
+  - phrase: "which scholarly index fits this query"
+    when: "a query needs a paper index and not general web search"
+    depth: 1
+    source: {file: references/searching.md, section: Choose where to look}
+  - phrase: "notes on how to train, tune or benchmark a model"
+    when: "the evidence is a set of machine learning recipes"
+    depth: 1
+    source: {file: references/evidence-notes.md, section: Machine learning recipes}
+  - phrase: "a search service failed or a link does not open"
+    when: "a tool, a helper or a source fails during the run"
+    depth: 1
+    source: {file: SKILL.md, section: When something fails}
+skill_links:
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the shared conduct rules for sourced research; this skill holds the steps of 1 investigation."
+  - type: similar_to
+    target: literature-survey
+    reason: "both search papers; literature-survey maps what scholars published on a subject or by a group, this skill answers 1 question from any kind of source."
+  - type: similar_to
+    target: source-matrix
+    reason: "source-matrix weighs a known set of sources against each other; this skill finds the sources."
+  - type: similar_to
+    target: research-codebase
+    reason: "research-codebase answers how the code of this project works; this skill answers questions about the world outside it."
+scenes:
+  - id: frame
+    type: PREPARE
+    goal: "Fix the question, the limits, the size and the file label."
+    entry_conditions: ["a broad question needs a cited report"]
+    exit_conditions: ["the plan is saved, and any helpers are approved or refused"]
+    steps:
+      - id: choose-label
+        when: "the run starts"
+        do: "Build a label of 1 to 5 words from the subject and search both output folders for it. Append a suffix when it is taken."
+        check: "no file of another run starts with the label"
+        source: {file: SKILL.md, section: Files}
+      - id: save-plan
+        when: "the label is free and the limits of the request are noted"
+        do: "Choose solo work or a team by the size list and save the plan with questions, services, tasks and checks before the first search."
+        check: "the plan file exists before any query is sent"
+        needs: [choose-label]
+        source: {file: references/planning-and-staffing.md, section: [Choose the size, Plan file]}
+      - id: ask-for-helpers
+        when: "the plan proposes a team or the requester wants to see it"
+        do: "Send 1 staffing message with the number, the tasks, the cost and a recommendation, and end the turn."
+        check: "no helper starts before a yes; a no turns the plan into solo work"
+        needs: [save-plan]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/planning-and-staffing.md, section: [Staffing message, Assignments]}
+  - id: gather
+    type: ACQUIRE
+    goal: "Collect opened, numbered evidence."
+    entry_conditions: ["the plan is saved"]
+    exit_conditions: ["each question has a state and each kept source was opened"]
+    steps:
+      - id: search-in-rounds
+        when: "the plan is saved"
+        do: "Search broad, take stock, then narrow, with at least 3 distinct angles. Log each exact query. Move to another service after consent of the requester."
+        check: "the notes list every query with its service and round"
+        needs: [save-plan]
+        source: {file: references/searching.md, section: [Search in rounds, Choose where to look]}
+      - id: write-notes
+        when: "a source is open and it passes the tier rules"
+        do: "Record the source under a fixed number with its link, main statement, origin and confidence. Mark deductions and unresolved points."
+        check: "each row has a link that was opened, and the numbers never change"
+        needs: [search-in-rounds]
+        source: {file: references/evidence-notes.md, section: [Format, Rules]}
+  - id: draft
+    type: ACT
+    goal: "Write the report from the notes."
+    entry_conditions: ["the notes cover each question or name the gap"]
+    exit_conditions: ["an uncited draft exists and each number has an origin"]
+    steps:
+      - id: write-draft
+        when: "the notes are complete"
+        do: "Write the draft in the report layout. Trace each important statement and number to a note, a link, tool output or a file, and delete or soften the rest."
+        check: "no statement in the draft lacks an origin or a Deduction or Unresolved mark"
+        needs: [write-notes]
+        source: {file: SKILL.md, section: 3. Draft}
+  - id: review
+    type: VERIFY
+    goal: "Cite the draft, test the links and attack the conclusions."
+    entry_conditions: ["the uncited draft is saved"]
+    exit_conditions: ["no blocking finding is open"]
+    steps:
+      - id: cite-and-test-links
+        when: "the draft is saved"
+        do: "Add numbered citations, open each cited link and record if the page supports the statement."
+        check: "the links file has 1 result for each citation"
+        needs: [write-draft]
+        source: {file: references/helper-roles.md, section: Citation helper}
+      - id: critic-pass
+        when: "the cited draft exists"
+        do: "Review the cited draft with the critic checklist, grade each finding, and act on each grade."
+        check: "every blocking finding is fixed or its claim is removed"
+        needs: [cite-and-test-links]
+        source: {file: SKILL.md, section: 4. Cite and review}
+  - id: deliver
+    type: FINALIZE
+    goal: "Save the report with its provenance record and report the open checks."
+    entry_conditions: ["the review is closed"]
+    exit_conditions: ["both final files are on disk"]
+    steps:
+      - id: save-report-and-record
+        when: "the review is closed"
+        do: "Save the report and the provenance record, list the folders, and reply with both paths, the result, unfinished checks and the helper count."
+        check: "both files exist, and consulted equals kept plus rejected"
+        needs: [critic-pass]
+        source: {file: references/report-and-record.md, section: [Report, Provenance record]}
+findings: []

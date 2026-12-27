@@ -966,6 +966,11 @@
       "verbatim": false
     },
     {
+      "name": "evidence-investigation",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "execute",
       "copied_files": [
         "SKILL.md"
@@ -1954,6 +1959,16 @@
       "verbatim": false
     },
     {
+      "name": "literature-survey",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "long-text-digest",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "make-videos",
       "copied_files": [],
       "verbatim": false
@@ -2022,6 +2037,11 @@
       "verbatim": false
     },
     {
+      "name": "plain-explanation",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "pre-flight",
       "copied_files": [
         "SKILL.md"
@@ -2043,6 +2063,11 @@
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "research-ground-rules",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -2180,6 +2205,11 @@
       "copied_files": [],
       "verbatim": false,
       "budget_exempt": "workflow scripts: the mixer, master, QA, rights audit, music edit and variant tools with self-tests"
+    },
+    {
+      "name": "source-matrix",
+      "copied_files": [],
+      "verbatim": false
     },
     {
       "name": "swift-code-audit",
