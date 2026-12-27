@@ -1,9 +1,16 @@
-"""A fake Gemini API on localhost that asks for 1 run_command call.
+"""A fake Gemini API on localhost that asks for tool calls.
 
     fake-model.py <port file> <done file> <command>
 
 It writes its port to the port file, and makes the done file when it has
-answered the result of the run_command call.
+answered the result of its last call. The last call is run_command with the
+command. Files beside the port file:
+
+    calls.json     optional: the [tool, arguments] pairs to ask for before the
+                   last call. A resumed session sends its old results again, so
+                   its list starts with the calls of the earlier session
+    contents.json  the messages of the last request that offers run_command
+    offered.json   the names of the tools that this request offers
 """
 
 import http.server
@@ -12,27 +19,36 @@ import pathlib
 import sys
 
 PORT_FILE, DONE_FILE = (pathlib.Path(p) for p in sys.argv[1:3])
+CALLS_FILE = PORT_FILE.with_name("calls.json")
+OFFERED_FILE = PORT_FILE.with_name("offered.json")
+CONTENTS_FILE = PORT_FILE.with_name("contents.json")
 ARGUMENTS = {
     "CommandLine": sys.argv[3],
     "WaitMsBeforeAsync": 3000,
     "toolSummary": "live check",
 }
-TOOL_CALL = {"functionCall": {"name": "run_command", "args": ARGUMENTS}}
+FIRST_CALLS = json.loads(CALLS_FILE.read_text()) if CALLS_FILE.exists() else []
+CALLS = [*FIRST_CALLS, ["run_command", ARGUMENTS]]
 TEXT = {"text": "done"}
 USAGE = {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2}
 
 
-def has_call_result(request):
-    return "functionResponse" in json.dumps(request.get("contents", []))
+def tool_results(request):
+    parts = [part for content in request.get("contents", []) for part in content.get("parts", [])]
+    return [part["functionResponse"] for part in parts if "functionResponse" in part]
 
 
-def offers_run_command(request):
-    return '"name": "run_command"' in json.dumps(request.get("tools", []))
+def offered_tools(request):
+    groups = [tool.get("functionDeclarations", []) for tool in request.get("tools", [])]
+    return [declaration["name"] for group in groups for declaration in group]
 
 
 def choose_part(request):
-    wanted = offers_run_command(request) and not has_call_result(request)
-    return TOOL_CALL if wanted else TEXT
+    done = len(tool_results(request))
+    if "run_command" not in offered_tools(request) or done >= len(CALLS):
+        return TEXT
+    name, arguments = CALLS[done]
+    return {"functionCall": {"name": name, "args": arguments}}
 
 
 def reply(part):
@@ -56,9 +72,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         size = int(self.headers.get("content-length", 0))
         request = json.loads(self.rfile.read(size) or b"{}")
-        body = reply(choose_part(request))
-        self.send_body(*framed(self.path, body))
-        if has_call_result(request):
+        self.send_body(*framed(self.path, reply(choose_part(request))))
+        if "run_command" in offered_tools(request):
+            self.note(request)
+
+    def note(self, request):
+        OFFERED_FILE.write_text(json.dumps(offered_tools(request)))
+        CONTENTS_FILE.write_text(json.dumps(request["contents"]))
+        if len(tool_results(request)) >= len(CALLS):
             DONE_FILE.touch()
 
     def send_body(self, kind, text):

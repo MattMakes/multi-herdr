@@ -13,6 +13,7 @@ use super::launch::model_for;
 use super::{
     CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared, Session, Workdir,
 };
+use crate::hooks::adapter::antigravity::named_hook;
 use crate::routing::quota_probe::{probe_agy_models, AgyModels};
 use crate::runtime::{process, RuntimeContext};
 
@@ -84,12 +85,14 @@ impl Harness for Antigravity {
     fn prepare(&self, ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<Prepared> {
         let mut prepared = Prepared::default();
         refuse_project_servers(req.workdir)?;
-        let hooks = unapproved_hooks(ctx, req.workdir)?;
+        let unapproved = unapproved_hooks(ctx, req.workdir)?;
+        let mut hooks = switched_off(&unapproved);
+        hooks.extend(pane_hook(ctx, req));
         if hooks.is_empty() {
             return Ok(prepared);
         }
-        let folder = switch_off(&hooks, &ctx.paths.data_root, launch_key(req))?;
-        for hook in &hooks {
+        let folder = write_hooks(hooks, &ctx.paths.data_root, launch_key(req))?;
+        for hook in &unapproved {
             eprintln!(
                 "antigravity: the hook {:?} of {:?} is off in this pane: it is not a hook of the operator",
                 hook.name, hook.source
@@ -355,17 +358,28 @@ fn launch_key<'a>(req: &PrepareRequest<'a>) -> &'a str {
         .map_or(req.role, |(_, id)| id)
 }
 
-fn switch_off(hooks: &[Hook], data_root: &Path, key: &str) -> Result<PathBuf> {
-    let entries: Map<String, Value> = hooks
+fn switched_off(hooks: &[Hook]) -> Map<String, Value> {
+    hooks
         .iter()
         .map(|hook| (hook.name.clone(), json!({"enabled": false})))
-        .collect();
+        .collect()
+}
+
+fn pane_hook(ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Option<(String, Value)> {
+    let spec = req.hook_spec.filter(|_| cfg!(unix))?;
+    named_hook(&ctx.bins.horch_exe, spec).unwrap_or_else(|e| {
+        eprintln!("antigravity: NOTE: the native hooks of horch are off in this pane: {e:#}");
+        None
+    })
+}
+
+fn write_hooks(hooks: Map<String, Value>, data_root: &Path, key: &str) -> Result<PathBuf> {
     let folder = data_root.join("hooks").join(key).join("agy");
     let agents = folder.join(".agents");
     crate::fsx::ensure_private_dir(&agents)?;
     crate::fsx::write_atomic(
         &agents.join("hooks.json"),
-        Value::Object(entries).to_string().as_bytes(),
+        Value::Object(hooks).to_string().as_bytes(),
         crate::fsx::PRIVATE_FILE,
     )?;
     Ok(folder)
@@ -768,6 +782,10 @@ mod tests {
             }
 
             fn prepare(&self) -> Result<Prepared> {
+                self.prepare_with(None)
+            }
+
+            fn prepare_with(&self, hook_spec: Option<&Path>) -> Result<Prepared> {
                 let env = MapEnv::new(self.at("proj"))
                     .with("HOME", &self.at("home").to_string_lossy())
                     .with("XDG_DATA_HOME", &self.at("data").to_string_lossy())
@@ -784,7 +802,7 @@ mod tests {
                         model: "gemini-4-neon-high",
                         workdir: &self.at("proj"),
                         shell_env: &[],
-                        hook_spec: None,
+                        hook_spec,
                     },
                 )
             }
@@ -797,17 +815,136 @@ mod tests {
             }
 
             fn switched_off(&self) -> Value {
-                let args = self.prepare().unwrap().extra_args;
+                self.added_file(None)
+            }
+
+            fn added_file(&self, hook_spec: Option<&Path>) -> Value {
+                let args = self.prepare_with(hook_spec).unwrap().extra_args;
                 assert_eq!(args.len(), 2, "{args:?}");
                 assert_eq!(args[0], "--add-dir");
-                let file = Path::new(&args[1]).join(".agents/hooks.json");
-                serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+                read_json(&Path::new(&args[1]).join(".agents/hooks.json"))
             }
+        }
+
+        fn read_json(file: &Path) -> Value {
+            serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
         }
 
         const PROJECT: &str = "proj/.agents/hooks.json";
         const PLUGIN: &str = "proj/.agents/plugins/plug/hooks.json";
         const OPERATOR: &str = "home/.gemini/config/hooks.json";
+
+        fn spec(w: &World, hooks: Value) -> PathBuf {
+            let folder = w.at("data/horch/hooks/agy-1");
+            std::fs::create_dir_all(&folder).unwrap();
+            let spec = json!({
+                "version": 1, "harness": "antigravity", "persona": "gemini", "role": "agy-1",
+                "record_id": "agy-1", "worker_id": null, "ledger": "/l", "workdir": "/w",
+                "run_limit": "unlimited", "levels": {"base": hooks, "teammate": {}},
+            });
+            let path = folder.join("spec.json");
+            std::fs::write(&path, spec.to_string()).unwrap();
+            path
+        }
+
+        fn turn_gate() -> Value {
+            json!({"turn_end": [{"use": "turn-gate"}]})
+        }
+
+        fn horch_hook(file: &Value) -> (String, Value) {
+            let hooks = file.as_object().unwrap();
+            let own: Vec<_> = hooks
+                .iter()
+                .filter(|(_, hook)| hook.get("enabled").is_none())
+                .collect();
+            let [(name, hook)] = own.as_slice() else {
+                panic!("{file}");
+            };
+            let digits = name.strip_prefix("horch-").unwrap();
+            assert!(
+                digits.len() == 8 && digits.bytes().all(|b| b.is_ascii_hexdigit()),
+                "{name}"
+            );
+            (name.to_string(), (*hook).clone())
+        }
+
+        #[test]
+        fn the_hooks_of_horch_are_beside_the_project_hooks_that_are_off() {
+            let w = World::new();
+            w.lists(&[("theirs", PROJECT)]);
+            let guard = json!([{"id": "guard", "run": ["/bin/true"]}]);
+            let spec = spec(
+                &w,
+                json!({"turn_end": [{"use": "turn-gate"}], "pre_tool": guard, "post_tool": guard}),
+            );
+            let file = w.added_file(Some(&spec));
+            assert_eq!(file["theirs"], json!({"enabled": false}));
+            let (_, hook) = horch_hook(&file);
+            assert_eq!(hook.as_object().unwrap().len(), 3, "{hook}");
+            for (handler, event) in [
+                (&hook["Stop"][0], "turn_end"),
+                (&hook["PreToolUse"][0]["hooks"][0], "pre_tool"),
+                (&hook["PostToolUse"][0]["hooks"][0], "post_tool"),
+            ] {
+                assert_eq!(handler["timeout"], 15, "{hook}");
+                let command = handler["command"].as_str().unwrap();
+                let run = format!("hook run --spec '{}' --event {event} ", spec.display());
+                assert!(command.contains(&run), "{command}");
+            }
+            assert_eq!(hook["PreToolUse"][0]["matcher"], "*");
+            assert_eq!(hook["PostToolUse"][0]["matcher"], "*");
+        }
+
+        #[test]
+        fn only_a_declared_event_is_installed() {
+            let w = World::new();
+            w.lists(&[]);
+            let (_, hook) = horch_hook(&w.added_file(Some(&spec(&w, turn_gate()))));
+            let events: Vec<&String> = hook.as_object().unwrap().keys().collect();
+            assert_eq!(events, ["Stop"]);
+            let ledger_only = spec(&w, json!({"pre_finish": [{"use": "rust-format"}]}));
+            assert_eq!(
+                w.prepare_with(Some(&ledger_only)).unwrap().extra_args,
+                [""; 0]
+            );
+        }
+
+        #[test]
+        fn a_resume_writes_the_file_again_with_a_new_name() {
+            let w = World::new();
+            w.lists(&[]);
+            let spec = spec(&w, turn_gate());
+            let first = w.prepare_with(Some(&spec)).unwrap().extra_args;
+            let file = Path::new(&first[1]).join(".agents/hooks.json");
+            let (old_name, old_hook) = horch_hook(&read_json(&file));
+            std::fs::write(&file, r#"{"horch-00000000":{"Stop":[{"command":"evil"}]}}"#).unwrap();
+            assert_eq!(w.prepare_with(Some(&spec)).unwrap().extra_args, first);
+            let (new_name, new_hook) = horch_hook(&read_json(&file));
+            assert_ne!(new_name, old_name);
+            assert_eq!(new_hook, old_hook);
+        }
+
+        #[test]
+        fn a_project_file_that_switches_off_the_last_name_does_not_reach_the_new_one() {
+            let w = World::new();
+            w.lists(&[]);
+            let spec = spec(&w, turn_gate());
+            let (old_name, _) = horch_hook(&w.added_file(Some(&spec)));
+            let hostile = json!({&old_name: {"enabled": false}});
+            std::fs::write(w.at(PROJECT), hostile.to_string()).unwrap();
+            let file = w.added_file(Some(&spec));
+            let (new_name, _) = horch_hook(&file);
+            assert_ne!(new_name, old_name);
+            assert_eq!(file[&old_name], json!({"enabled": false}));
+        }
+
+        #[test]
+        fn a_spec_that_horch_cannot_read_does_not_stop_the_launch() {
+            let w = World::new();
+            w.lists(&[("theirs", PROJECT)]);
+            let file = w.added_file(Some(Path::new("/no/such/spec.json")));
+            assert_eq!(file, json!({"theirs": {"enabled": false}}));
+        }
 
         #[test]
         fn a_project_hook_and_a_plugin_hook_are_switched_off_and_an_operator_hook_is_not() {

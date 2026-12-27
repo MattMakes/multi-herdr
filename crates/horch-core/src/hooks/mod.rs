@@ -54,6 +54,15 @@ pub fn answer_native(
             return None;
         }
     };
+    if let Some(name) = &input.unknown_tool {
+        let run = HookRun::new(
+            event,
+            &format!("unknown-tool:{name}"),
+            Some(&session),
+            HookOutcome::Error,
+        );
+        record(host, &run);
+    }
     adapter::answer(harness, event, &run_event(host, event, &session, &input))
 }
 
@@ -152,6 +161,7 @@ impl Host {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HookInput {
     pub tool: Option<HookTool>,
+    pub unknown_tool: Option<String>,
     pub command: Option<String>,
     pub paths: Vec<String>,
     pub already_refused_stop: bool,

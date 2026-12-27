@@ -474,6 +474,24 @@ fn a_bad_spec_or_input_allows_the_action_and_is_recorded() {
     );
 }
 
+#[test]
+fn a_tool_with_an_unknown_name_is_recorded_and_its_hooks_still_run() {
+    let world = World::new();
+    let mut session = world.session(hooks("pre_tool", &[sh("guard", "echo no; exit 2")]));
+    session.spec.harness = HarnessKind::Antigravity;
+    let spec = world.write_session(&session);
+    let call = br#"{"toolCall": {"name": "patch_file", "args": {}}}"#;
+    let answer = answer_native(&world.host, &spec, HookEvent::PreTool, &call[..]).unwrap();
+    assert!(answer.contains(r#""decision":"deny""#), "{answer}");
+    assert_eq!(
+        world.outcomes(),
+        [
+            ("unknown-tool:patch_file".into(), HookOutcome::Error),
+            ("guard".into(), HookOutcome::Block),
+        ]
+    );
+}
+
 struct Launched {
     world: World,
     ctx: RuntimeContext,

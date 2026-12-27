@@ -1,4 +1,4 @@
-mod antigravity;
+pub(crate) mod antigravity;
 pub(crate) mod claude;
 mod codex;
 mod pi;

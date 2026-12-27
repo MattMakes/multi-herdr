@@ -1,0 +1,27 @@
+{
+  "agy": "1.6.4",
+  "models": [
+    "gemini-4-hydrogen-medium",
+    "gemini-4-neon-high"
+  ],
+  "tools": {
+    "read_file": "read",
+    "run_command": "shell",
+    "manage_task": "other",
+    "update_steps": "other",
+    "send_message": "other",
+    "schedule": "other",
+    "invoke_subagent": "other",
+    "define_subagent": "other",
+    "manage_subagents": "other",
+    "write_file": "edit",
+    "edit_file": "edit",
+    "search_web": "other",
+    "run_workflow": "other",
+    "swarm": "other",
+    "ask_question": "other",
+    "call_mcp_tool": "mcp",
+    "list_resources": "other",
+    "read_resource": "other"
+  }
+}
