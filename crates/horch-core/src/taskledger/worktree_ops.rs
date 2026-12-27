@@ -16,14 +16,17 @@ use crate::langrules::deliver;
 use crate::langrules::mirror::SyncReport;
 use crate::vcs::outside_root::PaneRoots;
 use anyhow::{bail, Context, Result};
+use intent::Intent;
 use rusqlite::{params, Connection, Transaction};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const GROUP_LOCK_STALE_AFTER: Duration = Duration::from_secs(10 * 60);
+mod intent;
 
-const GROUP_LOCK_WAIT: Duration = Duration::from_secs(5 * 60);
+const LOCK_STALE_AFTER: Duration = Duration::from_secs(10 * 60);
+
+const LOCK_WAIT: Duration = Duration::from_secs(5 * 60);
 
 pub(crate) fn valid_name(name: &str) -> Result<()> {
     if name.is_empty()
@@ -221,19 +224,30 @@ pub(crate) fn take_over(
     worker_id: &str,
     outside: Option<&Path>,
 ) -> Result<WorktreeRow> {
-    let to = moved_to(existing, outside)?;
-    store.immediate(|tx| {
-        tx.execute(
-            "UPDATE worktrees SET worker_id = ?2, path = COALESCE(?3, path) WHERE worktree_id = ?1",
-            params![existing.worktree_id, worker_id, to],
-        )?;
-        if let Some(to) = &to {
-            let root = Path::new(&existing.repo_root);
-            git.run(root, &["worktree", "move", &existing.path, to])?;
-        }
-        Ok(())
-    })?;
+    let (_lock, existing) = intent::hold(store, git, &existing.worktree_id)?;
+    let to = moved_to(&existing, outside)?;
+    store.conn().execute(
+        "UPDATE worktrees SET worker_id = ?2 WHERE worktree_id = ?1",
+        params![existing.worktree_id, worker_id],
+    )?;
+    if let Some(to) = to {
+        move_worktree(store.conn(), git, &existing, to)?;
+    }
     finish::worktree(store.conn(), &existing.worktree_id)
+}
+
+fn move_worktree(conn: &Connection, git: &Git, wt: &WorktreeRow, to: String) -> Result<()> {
+    let intent = Intent::Move {
+        to: to.clone(),
+        earlier_reason: wt.reason.clone(),
+    };
+    intent::record(conn, wt, &intent)?;
+    let root = Path::new(&wt.repo_root);
+    if let Err(failed) = git.run(root, &["worktree", "move", &wt.path, &to]) {
+        let forgotten = intent::forget(conn, &wt.worktree_id, wt.reason.as_deref());
+        return Err(with_undo_errors(failed, [forgotten.err()]));
+    }
+    intent::record_move(conn, &wt.worktree_id, &to, wt.reason.as_deref())
 }
 
 pub fn create(
@@ -246,6 +260,9 @@ pub fn create(
     roots: Option<&PaneRoots>,
 ) -> Result<WorktreeRow> {
     let outside = roots.map(|r| r.own.as_path());
+    if let Some(run_id) = workers::get(store.conn(), worker_id)?.run_id {
+        intent::repair_run(store, git, &run_id)?;
+    }
     if !scratch {
         if let Some(task) = grouped_task(store.conn(), worker_id)? {
             let shared = create_or_join_group(store, git, worker_id, &task, from, roots)?;
@@ -322,14 +339,22 @@ pub fn create(
     let row = WorktreeRow {
         task_id: task.filter(|_| !scratch).map(|t| t.task_id),
         worker_id: Some(worker_id.to_string()),
-        ..open_row(&run, &path, branch, base.to_string(), commit)
+        reason: Some(Intent::Create.text()?),
+        ..open_row(&run, &path, branch, base.to_string(), commit.clone())
     };
     let name = format!("{name}{suffix}");
+    let _lock = intent::lock(store.conn(), &row.worktree_id, LOCK_WAIT)?;
     store.immediate(|tx| {
-        add_and_record(git, &row, || {
-            insert_open_row(tx, &row, &run.run_id, &name, scratch)
-        })
+        if !row_statuses(tx, root, &path, &row.branch)?.is_empty() {
+            bail!("worktree path or branch already exists; pick another name");
+        }
+        insert_open_row(tx, &row, &run.run_id, &name, scratch)
     })?;
+    if let Err(failed) = add_worktree(git, root, &row.branch, &row.path, &commit) {
+        let deleted = intent::delete_row(store, &row.worktree_id);
+        return Err(with_undo_errors(failed, [deleted.err()]));
+    }
+    intent::forget(store.conn(), &row.worktree_id, None)?;
     finish::worktree(store.conn(), &row.worktree_id)
 }
 
@@ -381,8 +406,8 @@ fn insert_open_row(
     tx.execute(
         &format!(
             "INSERT INTO worktrees (worktree_id, task_id, worker_id, repo_root, path, branch, base,
-                base_commit, status, group_name, origin, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, {open}, ?9, 'native', ?10)",
+                base_commit, status, group_name, reason, origin, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, {open}, ?9, ?10, 'native', ?11)",
             open = word(WorktreeStatus::Open)
         ),
         params![
@@ -395,6 +420,7 @@ fn insert_open_row(
             row.base,
             row.base_commit,
             row.group_name,
+            row.reason,
             util::now()
         ],
     )?;
@@ -521,10 +547,13 @@ fn work_alone(
 }
 
 fn group_lock(conn: &Connection, run_id: &str, group: &str) -> Result<DirLockGuard> {
-    let dir = evidence::root_of(conn)?.join("locks");
-    let name = format!("wt-group-{run_id}-{group}");
-    DirLock::acquire(&dir, &name, GROUP_LOCK_STALE_AFTER, GROUP_LOCK_WAIT)
+    dir_lock(conn, &format!("wt-group-{run_id}-{group}"), LOCK_WAIT)
         .with_context(|| format!("waiting for the worktree of group {group}"))
+}
+
+fn dir_lock(conn: &Connection, name: &str, wait: Duration) -> Result<DirLockGuard> {
+    let dir = evidence::root_of(conn)?.join("locks");
+    Ok(DirLock::acquire(&dir, name, LOCK_STALE_AFTER, wait)?)
 }
 
 fn require_owner(conn: &Connection, task_id: &str, worker_id: &str) -> Result<()> {
@@ -687,17 +716,44 @@ pub fn drop_worktree(
     if reason.trim().is_empty() {
         bail!("give a nonempty --reason");
     }
-    let wt = find(store, run_id, name)?;
-    let root = PathBuf::from(&wt.repo_root);
+    let found = find(store, run_id, name)?;
+    let (_lock, wt) = intent::hold(store, git, &found.worktree_id)?;
+    if wt.status == WorktreeStatus::Abandoned.as_str() {
+        if taken(Path::new(&wt.path)) {
+            bail!("{} stays: {}", wt.path, wt.reason.unwrap_or_default());
+        }
+        return Ok(wt);
+    }
+    let head = droppable_head(git, &wt, keep_branch)?;
+    let intent = Intent::Drop {
+        why: reason.to_string(),
+        keep_branch,
+        earlier_reason: wt.reason.clone(),
+    };
+    intent::record(store.conn(), &wt, &intent)?;
+    let why = match remove_from_git(git, &wt, &head, keep_branch) {
+        Ok(None) => reason.to_string(),
+        Ok(Some(leftover)) => format!("{reason}; {leftover}"),
+        Err(failed) => {
+            let forgotten = intent::forget(store.conn(), &wt.worktree_id, wt.reason.as_deref());
+            return Err(with_undo_errors(failed, [forgotten.err()]));
+        }
+    };
+    intent::record_drop(store.conn(), &wt.worktree_id, &why)?;
+    finish::worktree(store.conn(), &wt.worktree_id)
+}
+
+fn droppable_head(git: &Git, wt: &WorktreeRow, keep_branch: bool) -> Result<String> {
+    let root = Path::new(&wt.repo_root);
     let path = Path::new(&wt.path);
     if path.exists() && !git.dirty(path)?.is_empty() {
         bail!("worktree has uncommitted or untracked changes; nothing removed");
     }
-    if !git.stashes_on(&root, &wt.branch)?.is_empty() {
+    if !git.stashes_on(root, &wt.branch)?.is_empty() {
         bail!("worktree branch has a stash; nothing removed");
     }
     let refs = git.run(
-        &root,
+        root,
         &[
             "for-each-ref",
             "--format=%(refname)",
@@ -707,41 +763,38 @@ pub fn drop_worktree(
         ],
     )?;
     let own = format!("refs/heads/{}", wt.branch);
-    let head = verified_head(git, &root, &wt)?;
+    let head = verified_head(git, root, wt)?;
     let mut args = vec!["rev-list", head.as_str(), "--not"];
     args.extend(refs.lines().filter(|r| *r != own));
-    let unique = git.run(&root, &args)?;
+    let unique = git.run(root, &args)?;
     if !keep_branch && !unique.is_empty() {
         bail!("worktree has unpublished commits that exist nowhere else; use --keep-branch; nothing removed");
     }
-    store.immediate(|tx| {
-        if verified_head(git, &root, &wt)? != head {
-            bail!("worktree HEAD changed during the drop checks; nothing removed");
+    Ok(head)
+}
+
+fn remove_from_git(
+    git: &Git,
+    wt: &WorktreeRow,
+    head: &str,
+    keep_branch: bool,
+) -> Result<Option<String>> {
+    let root = Path::new(&wt.repo_root);
+    if verified_head(git, root, wt)? != head {
+        bail!("worktree HEAD changed during the drop checks; nothing removed");
+    }
+    if Path::new(&wt.path).exists() {
+        let out = git.remove_worktree(root, &wt.path)?;
+        if !out.ok {
+            bail!("git worktree remove: {}", out.stderr);
         }
-        if path.exists() {
-            let out = git.remove_worktree(&root, &wt.path)?;
-            if !out.ok {
-                bail!("git worktree remove: {}", out.stderr);
-            }
-        } else if let Some(why) = remove_stale_entry(git, &root, &wt.path)? {
-            bail!(why);
-        }
-        let leftover = if keep_branch {
-            None
-        } else {
-            delete_branch(git, &root, &wt.branch, &head)?
-        };
-        let reason = match leftover {
-            Some(leftover) => format!("{reason}; {leftover}"),
-            None => reason.to_string(),
-        };
-        tx.execute(
-            &format!("UPDATE worktrees SET status={abandoned},reason=?2,cleaned_at=?3 WHERE worktree_id=?1",abandoned=word(WorktreeStatus::Abandoned)),
-            params![wt.worktree_id, reason, util::now()],
-        )?;
-        Ok(())
-    })?;
-    finish::worktree(store.conn(), &wt.worktree_id)
+    } else if let Some(why) = remove_stale_entry(git, root, &wt.path)? {
+        bail!(why);
+    }
+    if keep_branch {
+        return Ok(None);
+    }
+    delete_branch(git, root, &wt.branch, head)
 }
 
 #[cfg(test)]

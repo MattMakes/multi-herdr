@@ -28,7 +28,7 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
   - `git_history.rs`: 1 `git log --numstat` pass for each run, cached under the state root
   - `ledger_history.rs`: the window of 20 past runs (the newest runs that landed work, then the newest others), read from `task_files`, `task_waits` and `task_conflicts`
   - `grouping.rs`: `propose_worktree_groups`
-- `group.rs`: the members of a shared-worktree group, the `Own` gate of a commit and `task_own_add`. `worktree_ops.rs` creates or joins the worktree of a group
+- `group.rs`: the members of a shared-worktree group, the `Own` gate of a commit and `task_own_add`. `worktree_ops.rs` creates or joins the worktree of a group. `worktree_ops/intent.rs`: the intent of a worktree command that runs git, its lock and its repair
 - The CLI side lives in `crates/horch/src/cmd/taskledger/` and `crates/horch/src/cmd/taskledger*.rs`. The spec is `docs/specs/task-ledger.md`
 
 ## Local Contracts
@@ -37,6 +37,7 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 - A ledger moved by `HORCH_LEDGER_DB` with the default state folder is foreign (`Paths::foreign_ledger`), and so is a moved ledger for a run whose workspace has no pane registry in the state folder: no command starts its watchdog, and automatic spawning refuses. A ledger read starts no watchdog. A new read goes in `LedgerCommand::starts_a_quiet_watchdog` ([ADR 0236](../../../../docs/adr/0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md))
 - Every read-then-write runs in a `BEGIN IMMEDIATE` transaction ([ADR 0091](../../../../docs/adr/0091-ledger-read-then-writes-run-in-immediate-transactions.md))
 - Slow work stays out of a write transaction: every other `horch` process waits for the lock. `ExecutionStore::update` parses the session records before it takes the lock, and a change to 1 record by its id reads only that row
+- `horch ledger worktree` runs git with no transaction: it writes an `Intent` to `worktrees.reason`, runs git, then writes the result, all under the lock of that worktree. `intent::hold` and `intent::repair_run` repair the intent of a command that died, and never force git ([ADR 0264](../../../../docs/adr/0264-git-runs-outside-the-write-transaction-of-the-ledger.md))
 - `Store::trim_log` empties a write log larger than 16 MiB. Only the watchdog calls it, 1 time for each pass. An open reader defers it to a later pass
 - The schema migrates forward in place from a frozen version 1. Do not edit an old migration ([ADR 0092](../../../../docs/adr/0092-ledger-schema-migrates-forward-from-a-frozen-version-1.md))
 - `Store::open_read_only` upgrades a ledger of an older schema first, through `Store::open` and its backup, and starts no watchdog and no courier. A failed upgrade is tried 1 time for each process. A reader of a ledger that it cannot upgrade, or that is newer, fails with 1 sentence that names both schema versions and what to do

@@ -368,6 +368,16 @@ Replaces the JSON claim registry (`<state>/worktrees/<repo-hash>.json`).
 A row lives from `git worktree add` to the moment the folder is gone from
 disk.
 
+`worktree scratch`, `worktree new --from`, `worktree drop` and the move of a
+worktree run git with no transaction. The command writes an intent to `reason`
+first: a JSON object with the key `horch_intent` (`create`, `move` or `drop`).
+Then it runs git, and then it writes the result and removes the intent. It
+holds a lock file for that worktree the whole time. When the command dies, the
+lock is free and the intent stays. The next `worktree new`, `worktree scratch`
+or `worktree drop` in the run finishes or undoes it, and no commit and no
+changed file is lost
+([ADR 0264](../adr/0264-git-runs-outside-the-write-transaction-of-the-ledger.md)).
+
 | field | type | used for |
 |---|---|---|
 | `worktree_id` | TEXT PK | key |
@@ -383,7 +393,7 @@ disk.
 | `check_output_path` | TEXT NULL | the gate's log, for a red gate |
 | `bytes_on_disk` | INTEGER NULL | measured just before removal |
 | `created_at`, `landed_at`, `cleaned_at` | TEXT | audit |
-| `reason` | TEXT NULL | why `unlanded`, `cleanup_failed` or `abandoned` |
+| `reason` | TEXT NULL | why `unlanded`, `cleanup_failed` or `abandoned`, or the intent of a command that runs git now |
 | `group_name` | TEXT NULL | the group that shares this worktree, at `<repo>/.worktrees/G-<group>`. `task_id` and `worker_id` are then NULL: the members are in `worktree_group_tasks`. Added by schema v15. |
 
 Schema v15 adds 2 tables for a shared worktree:
@@ -1129,9 +1139,12 @@ JSON. `horch ledger facts --json` without `--records` stays byte-equal to
 **Automatic spawning.** The watchdog runs `plan-workers` on every pass and
 spawns a worker for each startable task, under 5 guards
 ([ADR 0233](../adr/0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md)):
-the foreign ledger, the pause flag, `auto_spawn_max_workers`,
-`auto_spawn_max_load_factor` (default `1.0`) and `auto_spawn_max_pace`
-(default `1.5`), the last 3 from `policy.json`. A ledger is foreign when
+the foreign ledger, the pause flag, `auto_spawn_max_workers` (default: half
+the CPUs, and at least 2), `auto_spawn_max_load_factor` (default `1.0`) and
+`auto_spawn_max_pace` (default `1.5`), the last 3 from `policy.json`. The load
+guard adds 4 to the 1-minute load average for each live worker of any run
+that horch spawned less than 120 s before the pass started, or during the
+pass. A ledger is foreign when
 `HORCH_LEDGER_DB` moves it and the state folder is still the default one. A
 refused spawn is a `spawn_refused` wait with the `sub_reason`
 `foreign_ledger`, `auto_spawn_paused`, `worker_limit`, `load_limit`, `pool_pace`, `usage_limit`

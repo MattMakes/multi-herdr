@@ -193,6 +193,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0249](0249-a-requeue-after-failed-attempts-needs-a-change.md) A requeue after failed attempts needs a change
 - [0250](0250-a-watchdog-retries-a-failed-worktree-cleanup-once-an-hour.md) A watchdog retries a failed worktree cleanup once an hour and records only a new reason
 - [0255](0255-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md) A worker hands an error to a debugger through the ledger
+- [0264](0264-git-runs-outside-the-write-transaction-of-the-ledger.md) Git runs outside the write transaction of the ledger
 
 ## Telemetry and version control
 
