@@ -4,6 +4,15 @@ cd "$(dirname "$0")/.."
 
 export PYTHONDONTWRITEBYTECODE=1
 
+fifth_of_the_cpus_but_4_at_least() {
+  local cpus jobs
+  cpus=$(getconf _NPROCESSORS_ONLN)
+  jobs=$((cpus / 5))
+  echo $((jobs > 4 ? jobs : 4))
+}
+
+JOBS="${SCRIPT_TESTS_JOBS:-$(fifth_of_the_cpus_but_4_at_least)}"
+
 step() {
   echo "==> script-tests: $*"
   "$@"
@@ -79,7 +88,7 @@ if [ "${1:-}" = hark-deps ]; then
 fi
 
 ddd_tests() {
-  find tests/skills/ddd -name '*.test.mjs' -not -path '*/fixtures/*' -print0 | sort -z | xargs -0 node --test
+  find tests/skills/ddd -name '*.test.mjs' -not -path '*/fixtures/*' -print0 | sort -z | xargs -0 node "--test-concurrency=$JOBS" --test
 }
 
 skill_intake_suite() {
@@ -87,13 +96,13 @@ skill_intake_suite() {
     skills/skill-intake scripts/skill-intake tests/skills/app-recreate/.static-analysisrc.json \
     teammates docs/skills-and-teams.md skills/README.md skills/copied.json CHANGELOG.md \
     crates/horch-core/tests/skills_catalog.rs crates/horch-core/tests/baseline_oracles.rs \
-    -- python3 -B scripts/skill-intake/run_recreate_tests.py --start scripts/skill-intake/tests
+    -- python3 -B scripts/skill-intake/run_recreate_tests.py --start scripts/skill-intake/tests --jobs "$JOBS"
 }
 
 app_recreate_suite() {
   step_if_changed app-recreate \
     skills/app-recreate skills/skill-intake tests/skills/app-recreate scripts/skill-intake \
-    -- python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate
+    -- python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate --jobs "$JOBS"
 }
 
 other_suites() {
