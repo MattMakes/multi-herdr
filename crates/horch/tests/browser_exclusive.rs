@@ -100,6 +100,18 @@ impl World {
         holder
     }
 
+    fn queued(&self) -> usize {
+        let queue = std::fs::read_dir(self.root.join("state/browser/exclusive.queue"));
+        queue.into_iter().flatten().count()
+    }
+
+    fn start_in_line(&self, script: &str) -> Running {
+        let place = self.queued() + 1;
+        let run = self.start_shell(script);
+        until(|| self.queued() == place, "the command waits in line");
+        run
+    }
+
     fn owner_pid(&self) -> Option<u64> {
         let raw = std::fs::read(self.lock().join("owner")).ok()?;
         let owner: serde_json::Value = serde_json::from_slice(&raw).ok()?;
@@ -205,6 +217,56 @@ fn concurrent_commands_run_one_at_a_time() {
 
     assert_eq!(w.read("order"), "start\nend\n".repeat(3));
     assert!(!w.lock().exists());
+}
+
+#[test]
+fn waiting_commands_run_in_the_order_they_came() {
+    let w = World::new();
+    let mut holder = w.hold();
+    let mut waiting: Vec<Running> = (0..6)
+        .map(|n| w.start_in_line(&format!("echo {n} >> order")))
+        .collect();
+
+    holder.close_stdin();
+    for run in &mut waiting {
+        run.assert_exits(0);
+    }
+
+    assert_eq!(w.read("order"), "0\n1\n2\n3\n4\n5\n");
+}
+
+#[test]
+fn a_waiting_command_that_ends_does_not_block_the_next_one() {
+    for signal in [libc::SIGKILL, libc::SIGTERM] {
+        let w = World::new();
+        let mut holder = w.hold();
+        let mut first = w.start_in_line("echo first >> order");
+        let mut second = w.start_in_line("echo second >> order");
+
+        first.signal(signal);
+        first.wait();
+        holder.close_stdin();
+
+        second.assert_exits(0);
+        assert_eq!(w.read("order"), "second\n");
+        assert_eq!(w.queued(), 0);
+    }
+}
+
+#[test]
+fn a_suspended_waiting_command_does_not_block_the_next_one() {
+    let w = World::new();
+    let mut holder = w.hold();
+    let mut first = w.start_in_line("echo first >> order");
+    let mut second = w.start_in_line("echo second >> order");
+
+    first.signal(libc::SIGSTOP);
+    holder.close_stdin();
+    second.assert_exits(0);
+    first.signal(libc::SIGCONT);
+
+    first.assert_exits(0);
+    assert_eq!(w.read("order"), "second\nfirst\n");
 }
 
 #[test]

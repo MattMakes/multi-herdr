@@ -5,6 +5,7 @@ pub mod guard;
 pub mod http;
 pub mod install;
 pub mod mcp;
+mod queue;
 pub mod supervisor;
 
 use std::ffi::OsString;

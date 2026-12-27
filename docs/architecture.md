@@ -187,6 +187,7 @@ operator's Google Chrome. The state lives under `<state root>/browser/`
 | `browser/fleets/<workspace id>/` | the instance of 1 fleet, with the files below |
 | `browser/local/` | the instance of a caller with no workspace id, with the files below |
 | `browser/exclusive.lock` | machine-wide, held by `horch browser run-exclusive` |
+| `browser/exclusive.queue/` | 1 file for each process that waits for `exclusive.lock`, in the order they came ([ADR 0265](adr/0265-the-line-for-the-exclusive-browser-lock-gives-an-order-and-never-the-lock.md)) |
 | `browser-bin/` | the `chrome-headless-shell` binary, installed by `horch browser binary` |
 
 A workspace id becomes a folder name: each character other than a letter,

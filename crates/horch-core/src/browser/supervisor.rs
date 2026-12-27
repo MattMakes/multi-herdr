@@ -363,7 +363,7 @@ fn process_of(holder: &LockHolder) -> Option<Process> {
     Some(Process { pid, started })
 }
 
-fn lock_holder(lock: &Path) -> Option<LockHolder> {
+pub(super) fn lock_holder(lock: &Path) -> Option<LockHolder> {
     let read = |name| fsx::read_regular_bounded(&lock.join(name)).ok().flatten();
     let owner: Value = serde_json::from_str(&read("owner")?).ok()?;
     let acquired = owner.get("acquired_at").and_then(Value::as_str);

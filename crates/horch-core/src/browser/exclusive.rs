@@ -1,12 +1,15 @@
 use std::ffi::OsString;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
-use super::{browser_dir, endpoint};
+use super::queue::{Place, Standing};
+use super::{browser_dir, endpoint, supervisor};
 use crate::fsx::{self, DirLockGuard};
+use crate::procid;
 use crate::runtime::RuntimeContext;
 
 pub const POLL: Duration = Duration::from_millis(20);
@@ -14,6 +17,8 @@ pub const POLL: Duration = Duration::from_millis(20);
 pub const HELD_ENV: &str = "HORCH_EXCLUSIVE_HELD";
 
 const NEVER_STALE_BY_AGE: Duration = Duration::MAX;
+const REPORT_EVERY: Duration = Duration::from_secs(60);
+const GRACE_PER_PLACE: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
 pub enum Turn {
@@ -28,15 +33,67 @@ pub fn exit_code_of_signal(signal: i32) -> i32 {
 pub fn acquire(ctx: &RuntimeContext, stop: &dyn Fn() -> Result<Option<i32>>) -> Result<Turn> {
     let root = browser_dir(&ctx.paths.state_root);
     fsx::ensure_private_dir(&root)?;
+    let place = Place::take(&root.join("exclusive.queue"))
+        .context("taking a place in line for the exclusive browser lock")?;
+    let mut wait = Wait::from(Instant::now());
     loop {
-        let lock = endpoint::lock(&root, "exclusive", NEVER_STALE_BY_AGE, Duration::ZERO);
-        if let Some(guard) = lock.context("taking the exclusive browser lock")? {
-            return Ok(Turn::Held(guard));
+        let standing = place.standing();
+        let holder = live_holder(&root.join("exclusive.lock"));
+        if wait.may_try(standing, holder, Instant::now()) {
+            let lock = endpoint::lock(&root, "exclusive", NEVER_STALE_BY_AGE, Duration::ZERO);
+            if let Some(guard) = lock.context("taking the exclusive browser lock")? {
+                return Ok(Turn::Held(guard));
+            }
         }
         if let Some(code) = stop()? {
             return Ok(Turn::Stopped { code });
         }
+        if let Some(line) = wait.report(standing, holder, Instant::now()) {
+            let _ = writeln!(std::io::stderr(), "{line}");
+        }
         std::thread::sleep(POLL);
+    }
+}
+
+fn live_holder(lock: &Path) -> Option<u32> {
+    let holder = supervisor::lock_holder(lock)?;
+    procid::alive(holder.pid, holder.started).then_some(holder.pid)
+}
+
+struct Wait {
+    reported: Instant,
+    free_since: Option<Instant>,
+}
+
+impl Wait {
+    fn from(start: Instant) -> Wait {
+        Wait {
+            reported: start,
+            free_since: None,
+        }
+    }
+
+    fn may_try(&mut self, standing: Standing, holder: Option<u32>, now: Instant) -> bool {
+        self.free_since = match holder {
+            Some(_) => None,
+            None => self.free_since.or(Some(now)),
+        };
+        let places = u32::try_from(standing.ahead).unwrap_or(u32::MAX);
+        let grace = GRACE_PER_PLACE.saturating_mul(places);
+        places == 0 || self.free_since.is_some_and(|since| now - since >= grace)
+    }
+
+    fn report(&mut self, standing: Standing, holder: Option<u32>, now: Instant) -> Option<String> {
+        if now - self.reported < REPORT_EVERY {
+            return None;
+        }
+        self.reported = now;
+        let Standing { ahead, waiting } = standing;
+        let holder = holder.map_or("no live process".to_string(), |pid| format!("pid {pid}"));
+        Some(format!(
+            "horch: waiting for the exclusive browser lock: place {} of {waiting}, held by {holder}",
+            ahead + 1
+        ))
     }
 }
 
@@ -94,4 +151,49 @@ fn exit_code(status: ExitStatus) -> i32 {
 #[cfg(not(unix))]
 fn exit_code(status: ExitStatus) -> i32 {
     status.code().unwrap_or(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOLDER: Option<u32> = Some(41);
+    const SECOND: Standing = Standing {
+        ahead: 1,
+        waiting: 3,
+    };
+
+    #[test]
+    fn a_waiting_command_reports_its_place_and_the_holder_once_a_minute() {
+        let start = Instant::now();
+        let mut wait = Wait::from(start);
+        let minutes_with_a_line: Vec<u64> = (0..=180)
+            .filter(|secs| {
+                let now = start + Duration::from_secs(*secs);
+                wait.report(SECOND, HOLDER, now).is_some()
+            })
+            .collect();
+        assert_eq!(minutes_with_a_line, [60, 120, 180]);
+
+        let line = wait.report(SECOND, HOLDER, start + Duration::from_secs(240));
+        assert_eq!(
+            line.unwrap(),
+            "horch: waiting for the exclusive browser lock: place 2 of 3, held by pid 41"
+        );
+    }
+
+    #[test]
+    fn a_command_behind_another_tries_only_a_lock_that_stays_free() {
+        let start = Instant::now();
+        let mut wait = Wait::from(start);
+        let mut may_try = |holder, secs| {
+            let now = start + Duration::from_secs(secs);
+            wait.may_try(SECOND, holder, now)
+        };
+        assert!(!may_try(None, 0));
+        assert!(!may_try(HOLDER, 4));
+        assert!(!may_try(None, 5));
+        assert!(!may_try(None, 9));
+        assert!(may_try(None, 10));
+    }
 }
