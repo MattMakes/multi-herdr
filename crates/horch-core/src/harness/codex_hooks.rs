@@ -214,7 +214,9 @@ impl OperatorTrust {
     }
 
     fn approves(&self, hook: &Hook) -> bool {
-        self.state(hook, "trusted_hash").as_ref() == Some(&hook.current_hash)
+        trust_fields(&hook.current_hash)
+            .iter()
+            .all(|(field, hash)| self.state(hook, field).as_deref() == Some(hash))
     }
 
     fn turned_off(&self, hook: &Hook) -> bool {
@@ -294,6 +296,16 @@ fn skip_lines(decisions: &[Decision], workdir: &Path) -> Vec<String> {
         .collect()
 }
 
+fn trust_fields(current_hash: &str) -> Vec<(&'static str, &str)> {
+    match current_hash.split_once('/') {
+        Some((definition, content)) => vec![
+            ("trusted_hash", definition),
+            ("trusted_content_hash", content),
+        ],
+        None => vec![("trusted_hash", current_hash)],
+    }
+}
+
 fn state_args(decisions: &[Decision]) -> Vec<String> {
     if decisions.is_empty() {
         return Vec::new();
@@ -301,12 +313,11 @@ fn state_args(decisions: &[Decision]) -> Vec<String> {
     let states: Vec<String> = decisions
         .iter()
         .map(|d| {
-            format!(
-                "{}={{trusted_hash={},enabled={}}}",
-                toml_string(&d.key),
-                toml_string(&d.hash),
-                d.runs
-            )
+            let trust: String = trust_fields(&d.hash)
+                .iter()
+                .map(|(field, hash)| format!("{field}={},", toml_string(hash)))
+                .collect();
+            format!("{}={{{trust}enabled={}}}", toml_string(&d.key), d.runs)
         })
         .collect();
     vec!["-c".into(), format!("hooks.state={{{}}}", states.join(","))]
@@ -476,6 +487,22 @@ mod tests {
                 ("-p", "y"),
                 ("--enable", "hooks"),
                 ("--disable", "apps"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_plugin_hash_of_2_parts_becomes_the_2_keys_that_codex_reads() {
+        let plugin = Hook {
+            current_hash: "sha256:definition/sha256:content".into(),
+            ..hook("plugin", "p@m:hooks/hooks.json:stop:0:0")
+        };
+        let decision = decide(&plugin, &operator(""), &[]).unwrap();
+        assert_eq!(
+            state_args(&[decision]),
+            [
+                "-c",
+                "hooks.state={\"p@m:hooks/hooks.json:stop:0:0\"={trusted_hash=\"sha256:definition\",trusted_content_hash=\"sha256:content\",enabled=false}}"
             ]
         );
     }

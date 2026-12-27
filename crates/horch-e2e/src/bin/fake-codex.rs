@@ -42,6 +42,7 @@ fn main() {
         return;
     }
     call.flush();
+    refuse_a_profile_that_nothing_selects(&call.argv);
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
@@ -83,6 +84,19 @@ fn main() {
         }
     }
     call.flush();
+}
+
+fn refuse_a_profile_that_nothing_selects(argv: &[String]) {
+    let sets = |key: &str| {
+        argv.windows(2)
+            .any(|w| w[0] == "-c" && w[1].starts_with(key))
+    };
+    if sets("permissions.") && !sets("default_permissions=") {
+        eprintln!(
+            "Error: config defines `[permissions]` profiles but does not set `default_permissions`"
+        );
+        std::process::exit(1);
+    }
 }
 
 fn listed_hooks(cwds: &Value) -> Value {

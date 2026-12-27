@@ -1185,9 +1185,10 @@ pub(crate) fn default_args(
 }
 
 fn launch_args(teammate: &Teammate, codex_home: &Path, prepared: &[String]) -> Vec<String> {
-    let mut args = default_args(teammate, || {
+    let mut args = permission_args(teammate).unwrap_or_default();
+    args.extend(default_args(teammate, || {
         ConfigLayers::read(codex_home, args_profile(&teammate.args))
-    });
+    }));
     args.extend(teammate.args.iter().chain(prepared).cloned());
     args
 }
