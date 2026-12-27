@@ -300,6 +300,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 
 ## Scripts and bundled skills
 
+- [0256](0256-every-skill-change-has-an-evaluation-record.md) Every skill change has an evaluation record
 - [0169](0169-bundled-skill-scripts-write-no-bytecode-and-import-only-their-own-code.md) Bundled skill scripts write no bytecode and import only their own code
 - [0170](0170-code-sent-to-the-page-uses-only-function-declarations.md) Code sent to the page uses only function declarations
 - [0171](0171-context-and-telemetry-checks-correct-for-each-clis-own-reporting.md) Context and telemetry checks correct for each CLI's own reporting

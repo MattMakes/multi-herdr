@@ -1,6 +1,6 @@
 schema_version: 1
 skill: orchestrate
-source_digest: "sha256:c083ded21350f126401638bb52ddd453d56c0eef5b2fcb09cb0c53181d6f71e0"
+source_digest: "sha256:4dc98ad282f66d531873766232a86d1c40d0a90b46e9efbf18dbbb3a8f8f8fda"
 kind: workflow
 category: fleet
 intent: >-
@@ -225,7 +225,7 @@ scenes:
     type: REASON
     goal: "Match each unit to the right teammate, model and effort."
     entry_conditions: ["tasks are queued"]
-    exit_conditions: ["each task has a persona and a spawn line"]
+    exit_conditions: ["each task has a persona"]
     steps:
       - id: read-roster
         when: "a persona must be chosen"
@@ -261,9 +261,9 @@ scenes:
     exit_conditions: ["every startable task has a worker or waits on a named edge"]
     steps:
       - id: spawn-workers
-        when: "horch ledger plan-workers lists workers"
-        do: "Spawn what plan-workers says with horch spawn <persona> and no task text; never type a task into a worker."
-        check: "each spawn line matches the plan-workers output"
+        when: "a task can start"
+        do: "Let horch spawn the worker of each startable task. While automatic spawning is paused, spawn what horch ledger plan-workers says with horch spawn <persona> and no task text. Never type a task into a worker."
+        check: "each startable task has a worker, and each spawn by hand matches the plan-workers output"
         needs: [queue-map, read-roster]
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
       - id: answer-workers
@@ -373,7 +373,7 @@ scenes:
         source: {file: references/creative-council.md}
       - id: spawn-seats
         when: "the seat tickets exist"
-        do: "Give letters A, B and C to fable-creative, astra-creative and opus-creative in random order; queue each with --check none; run 3 spawn lines at once; keep the map in notes only; run with at least 2 seats if a pool blocks one."
+        do: "Give letters A, B and C to fable-creative, astra-creative and opus-creative in random order; queue each with --check none; horch then starts the 3 seats; keep the map in notes only; run with at least 2 seats if a pool blocks one."
         check: "3 seats run, or at least 2 when a pool blocks, and no other model sits in a seat"
         needs: [write-seat-tickets]
         optional: true

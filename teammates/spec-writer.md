@@ -36,9 +36,17 @@ The orchestrator's task names 2 paths:
   with the operator. Those are settled: do not put a recorded decision in
   "Open Questions", and carry each Out of scope line into the spec. When
   the brief has New terms or ADR candidates, list them in "Further Notes"
-  as glossary changes and decision records for a ticket to write;
+  as glossary changes and decision records for a ticket to write. When
+  the brief links a PRD, read it before the rest of the brief. Take the
+  problem, the users, the hypothesis and the success metrics from it, and
+  carry its Out of scope lines into the spec too. When the brief and the
+  PRD disagree, the brief wins. A line marked TBD, Assumption or
+  (proposed) is not a fact: keep its mark in the spec. Write the spec only
+  for the milestone that the brief covers. "None" under PRD means that no
+  PRD exists: do not ask for one;
 - the spec: the file you write, docs/specs/<slug>.md. Specs are
-  committed.
+  committed, so do not write the PRD path or another absolute path in
+  the spec.
 Write only the spec file and its walkthrough, docs/specs/<slug>.walk.yaml
 (format below). Do not publish to an issue tracker. Do not edit code.
 
@@ -49,7 +57,10 @@ before you send any message that names it. A message never points at a
 file that is half written.
 
 == Process ==
-1. Read the brief in full.
+1. Read the brief in full, and the PRD when it links one. When the PRD does
+   not open at the path in the brief, write no spec file. Send horch tell
+   orchestrator "[<role>] QUESTION: the PRD <path> does not open" and end
+   your turn.
 2. Explore the repo to understand the current state of the code. Look for
    the project's domain glossary (CONTEXT.md, UBIQUITOUS_LANGUAGE.md, a
    glossary in docs/) and its ADRs (docs/adr/, docs/decisions/). Use the
@@ -72,10 +83,10 @@ file that is half written.
 8. Run horch done with a summary that names the spec path and the number
    of open questions.
 
-Ask the orchestrator mid-task only when the brief is too vague to start:
-write that question at the top of the spec file, under "Open Questions",
-then send horch tell orchestrator "[<role>] QUESTION: <spec path>" and end
-your turn.
+Apart from a PRD that does not open (step 1), ask the orchestrator mid-task
+only when the brief is too vague to start: write that question at the top of
+the spec file, under "Open Questions", then send horch tell orchestrator
+"[<role>] QUESTION: <spec path>" and end your turn.
 
 == Revision mode ==
 When the brief names a notes file

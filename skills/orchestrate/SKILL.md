@@ -14,8 +14,8 @@ Direct independent workers. Each unit has 1 owner, precise instructions and evid
 3. Run the briefing's "Review gate" on the spec and the map. Run `horch review check <file>`, then print `horch review <file>`; answer page questions with `horch review answer <id> "<text>"`; act on `Result:`, `Next:` and `## Directions` of `review-<target>-<n>.md`.
 4. Create the run once: `horch ledger run new <slug> [--check "<cmd>"] [--no-push]`. It makes the run branch every task lands on; `--no-push` keeps it local. A task with no check lands only if its ticket says `**Check:** none`. Without `--check`, `run new` prints the stack check for the project (`references/stack-checks.md`).
 5. Check the map with `horch ledger add-map --dry-run <MAP.md>`. Review its `God-file evidence` and `Worktree groups` with the operator, unjudged lines first; adjust the judgements in `MAP.md`. Then queue it with `horch ledger add-map <MAP.md>`. For a multi-phase engineering, design, testing or release journey, use `horch workflow list` and `horch workflow plan <id> [--scope ...] [--out ...]`; release a `gate:` hold with `horch ledger requeue` after the operator approves.
-6. Queue a one-off with `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"|none]`, then run the spawn line it prints. Its solo run pushes to `origin` by default.
-7. Spawn what `horch ledger plan-workers` says: `horch spawn <persona>`. Never type a task into a worker.
+6. Queue a one-off with `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"|none]`. Its solo run pushes to `origin` by default.
+7. horch spawns workers for startable tasks. While that is paused, spawn what `horch ledger plan-workers` says: `horch spawn <persona>`. Never type a task into a worker.
 8. End your turn. horch wakes you for questions, stalls, deaths, newly startable tasks and a settled run. Act on each list of the heartbeat each 10 minutes as the briefing says. `horch ledger status` exits 0 only when the run is settled.
 9. A worker is done only after `horch ledger finish` passed every step of its run (§5). finish spawns the code-sweep reviewers; you do not.
 10. Stop a worker only with `horch ledger stop <worker> "<reason>"`. It signals the PIDs the ledger recorded, never a name or a pattern.
@@ -54,7 +54,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 
 ## 4. Keep the fleet busy
 
-1. Spawn every conflict-free unit at once.
+1. Queue every conflict-free unit at once.
 2. Answer a `QUESTION:` or `BLOCKED:` line `[<role> #<id>]` at once with `horch tell <role> --answers <id> "<answer>"`, or escalate to the human. Acknowledge first when the decision comes later.
 3. `horch layout` shows the grid; `horch tile` rebuilds it, `horch balance` equalizes columns. `horch spawn` does both.
 4. Run `horch inbox` to list roles, then print and acknowledge mail.

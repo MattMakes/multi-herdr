@@ -63,6 +63,10 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   assumption showed up late, as an open question in the spec or a review
   note. The idea-to-tickets steps start with a grill step, and closing a
   run says that a retro is available.
+- PRD before the interview (orchestrator and spec-writer briefings): the
+  operator asked for 1 skill that frames the product before it asks about
+  the design. Before this, no file held the problem, the users and the
+  evidence, so the spec writer had only the decisions.
 - Language rules in the retro (orchestrator briefing): the retro tests each
   language rule (design `ai_docs/plans/humanize-code/rules`, addendum 1).
 - Long content goes in a file (orchestrator and worker briefings): long

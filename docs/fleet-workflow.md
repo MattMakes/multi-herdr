@@ -253,7 +253,8 @@ fresh clone has no `ai_docs/`. A run keeps its notes there, in `ai_docs/plans/<r
 |---|---|
 | `00-conventions.md` (or `00-common.md`) | the rules every unit follows: sources, the branch mode, shared files, the gate, hard rules |
 | `decisions.md` | the operator's decisions, their reasons and the rejected options |
-| `brief.md` | the operator's idea in their words, the decisions settled in the `grill` interview and what is out of scope; the input of the spec-writer task |
+| `prd.md` | optional: the product requirements that the `grill` skill writes before the interview when the need is not clear yet: problem, evidence, users, hypothesis, metrics, scope, milestones and risks |
+| `brief.md` | the operator's idea in their words, a link to the PRD, the decisions settled in the `grill` interview and what is out of scope; the input of the spec-writer task |
 | `<unit>-impl.md` | optional: a detailed implementation plan a planner wrote for an executor |
 
 ## Session start, friction notes and retros
@@ -266,7 +267,7 @@ first message already names the work.
 
 | option | what runs | result |
 |---|---|---|
-| grill | the orchestrator, with the `grill` skill | `ai_docs/plans/<slug>/brief.md`, then spec and tickets |
+| grill | the orchestrator, with the `grill` skill | `ai_docs/plans/<slug>/brief.md`, with a `prd.md` when the need is not clear yet, then spec and tickets |
 | retro | a `staff-engineer` task, with the `retro` skill | `ai_docs/reflections/<run>/retro.md` |
 | ideas | a `staff-engineer` task, with the `decision-options` skill | `ai_docs/plans/next/options.md` |
 

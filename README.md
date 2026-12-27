@@ -522,6 +522,7 @@ registry to update.
 | `codex-reviewer`       | Codex  | Sol    | high   | Cross-vendor review of Claude-built changes  |
 | `architect-reviewer-light` | Claude | Opus | medium | Code-sweep rounds 2 and 3 only. Read-only    |
 | `root-cause-auditor`   | Claude | Opus   | high   | Finds code patched around a stale comment or core flaw; fixes the root cause when told |
+| `debugger`             | Claude | Opus   | high   | Debugs 1 failure with an unknown cause; workers reach it with `horch ledger debug` |
 | `refactor-guru`        | Claude | Opus   | high   | Safe refactoring: maps every use case, pins behavior with tests, breaks dependencies, swaps the code |
 | `codex-reviewer-light` | Codex  | Terra  | medium | Code-sweep rounds 2 and 3 only               |
 | `sonnet-sketch`        | Claude | Sonnet | low    | Drafts, brainstorms, boilerplate, one-file edits |
@@ -552,10 +553,12 @@ below.
 
 ### From a rough idea to tickets
 
-Give the orchestrator a rough idea and it runs 2 Neon workers before any
-build work:
+Give the orchestrator a rough idea. It writes a short PRD, asks you 1
+decision at a time, and saves the PRD and a brief in `ai_docs/plans/<slug>/`.
+Work with a clear need, such as a defect, gets a brief and no PRD. Then the
+orchestrator runs 2 Neon workers before any build work:
 
-1. `spec-writer` reads the brief (a `horch ledger task`) and writes
+1. `spec-writer` reads the brief and its PRD (a `horch ledger task`) and writes
    `docs/specs/<slug>.md`: user stories, test seams, implementation and
    testing decisions, and open questions with a recommendation each.
 2. The orchestrator answers the open questions it can, and asks you only the

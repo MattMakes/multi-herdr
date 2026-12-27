@@ -40,8 +40,8 @@ the last critic round passes, the orchestrator does these steps:
 
 ### Queue each unit with horch 0.4.6
 
-Horch 0.4.6 refuses `horch spawn <persona> "task"`. Queue each one-off unit,
-then run the spawn line that the command prints:
+Horch 0.4.6 refuses `horch spawn <persona> "task"`. Queue each one-off unit
+with this command. horch then starts its worker.
 
 ```sh
 horch ledger task "<title>" --persona <seat> --file <plan> --check none

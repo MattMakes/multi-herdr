@@ -1,16 +1,19 @@
 schema_version: 1
 skill: grill
-source_digest: "sha256:e2377a18121efce2341530e253bf412271d3c58eb9cfcddb201a9c34ee8f9b50"
+source_digest: "sha256:c8c0948f995b77f9678439ec3da948e44469a6d283c031df428be54c2a99a834"
 kind: procedure
 category: general
 intent: >-
-  Reach a shared design with the operator before any spec is written: ask only
-  decisions, 1 at a time with a recommended answer, look up facts instead of
-  asking, sharpen the glossary terms, and keep ai_docs/plans/<slug>/brief.md
-  current after each answer. It also covers starting from an existing file,
-  queuing a prototype or research task for a question that words cannot
-  settle, the stop rule, and the fallback of writing the brief with (assumed)
-  decisions when the operator is absent.
+  Reach a shared design with the operator before any spec is written: draft a
+  short PRD (ai_docs/plans/<slug>/prd.md) from the idea and the project, then
+  ask only the decisions it leaves open, 1 at a time with a recommended
+  answer, and keep ai_docs/plans/<slug>/brief.md current after each answer. It
+  also covers an input that is already a PRD, a request for a PRD only, work
+  with a clear need that gets no PRD, a brief of an earlier session, the next
+  milestone of a PRD, the marks for unknown values and claims without proof, a
+  skipped question, a prototype for a question that words cannot settle, the
+  stop rule, 1 confirmation for both files, and (assumed) decisions when the
+  operator is absent.
 triggers:
   - phrase: "operator brings an idea, a document, a PRD or a spec to build from"
     when: "the operator gives an idea in chat or a file and no spec exists yet"
@@ -20,24 +23,72 @@ triggers:
     when: "the operator wants decisions settled one at a time before a spec"
     depth: 0
     source: {file: SKILL.md}
+  - phrase: "write a PRD for this idea"
+    when: "the operator asks for a PRD or a product requirements document and none exists"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "grill me on this idea before the spec"
+    when: "the operator asks to be grilled on an idea, a plan or a document"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "the work fits 1 ticket"
     when: "the work is small enough for 1 ledger task, so the skill does not apply"
     depth: 1
     source: {file: SKILL.md, section: Grill}
+  - phrase: "large defect, refactor or migration with fixed limits"
+    when: "the need is already clear, so the interview runs with no PRD"
+    depth: 1
+    source: {file: SKILL.md, section: Grill}
+  - phrase: "PRD only, no interview about the design"
+    when: "the operator asks for a PRD and nothing more"
+    depth: 1
+    source: {file: SKILL.md, section: [Grill, 6. When to stop]}
+  - phrase: "grill or PRD requested with no idea given"
+    when: "the input is empty, so the first question asks for the idea"
+    depth: 1
+    source: {file: SKILL.md, section: Grill}
+  - phrase: "continue a brief or a PRD from an earlier session"
+    when: "ai_docs/plans already holds a prd.md or a brief.md for this idea"
+    depth: 1
+    source: {file: SKILL.md, section: Grill}
+  - phrase: "next milestone of a PRD"
+    when: "a brief for an earlier milestone of the same PRD exists"
+    depth: 1
+    source: {file: references/milestones.md, section: Milestones of a PRD}
+  - phrase: "form of prd.md and brief.md"
+    when: "a file is created or its sections are checked"
+    depth: 2
+    source: {file: references/templates.md, section: [PRD, Brief]}
+  - phrase: "path of a PRD or a brief for another session"
+    when: "a brief, a ledger task, a message or a report names a file that a reader opens from another worktree"
+    depth: 2
+    source: {file: references/templates.md, section: Path rule}
+  - phrase: "operator skips a question"
+    when: "the operator does not answer a question, or answers it vaguely 2 times"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Ask 1 question at a time}
   - phrase: "input is a file, a PRD or a spec"
     when: "the operator supplies a document that already answers some questions"
     depth: 1
-    source: {file: SKILL.md, section: 2. Start from what exists}
+    source: {file: SKILL.md, section: "2. Read what exists, then write the PRD"}
+  - phrase: "check an existing PRD for gaps"
+    when: "the operator calls a file a PRD, or it states the problem, the users and the scope, so no second PRD is written"
+    depth: 1
+    source: {file: SKILL.md, section: "2. Read what exists, then write the PRD"}
+  - phrase: "no evidence that the problem is real"
+    when: "a claim has no proof or a value is unknown, so it gets a mark with a validation method"
+    depth: 1
+    source: {file: SKILL.md, section: "2. Read what exists, then write the PRD"}
   - phrase: "decisions.md, glossary or ADRs already exist for the area"
     when: "recorded decisions exist that count as settled"
     depth: 1
-    source: {file: SKILL.md, section: 2. Start from what exists}
+    source: {file: SKILL.md, section: "2. Read what exists, then write the PRD"}
   - phrase: "question needs a run to be seen"
     when: "a state model, a screen or business logic cannot be settled in words"
     depth: 1
     source: {file: SKILL.md, section: 3. Ask 1 question at a time}
   - phrase: "an answer shows an earlier decision was wrong"
-    when: "a new answer contradicts a decision already in the brief"
+    when: "a new answer contradicts a decision already in the files"
     depth: 1
     source: {file: SKILL.md, section: 3. Ask 1 question at a time}
   - phrase: "operator uses a term the glossary does not"
@@ -55,71 +106,146 @@ triggers:
 skill_links:
   - type: composes_with
     target: orchestrate
-    when: ["the brief is confirmed"]
+    when: ["the files are confirmed"]
     reason: "SKILL.md step 6.4 goes on to the Spec step of 'From a rough idea to tickets', which orchestrate holds."
   - type: composes_with
     target: research-codebase
     when: ["a fact lookup is wide"]
     reason: "SKILL.md sends a wide lookup to a research worker so that the grill context stays free."
+  - type: composes_with
+    target: product-requirements
+    class: informational
+    when: ["the operator wants acceptance criteria before the spec"]
+    reason: "The PRD holds no acceptance criteria. product-lead writes them with product-requirements from the PRD."
   - type: similar_to
     target: godot-grill
     reason: "godot-grill applies the same decision-only interview to Godot systems and sends 1 numbered QUESTION to the orchestrator."
   - type: similar_to
-    target: product-requirements
-    reason: "both turn an idea into scoped requirements before design; grill settles operator decisions in brief.md."
-    class: informational
-  - type: similar_to
     target: brainstorm
-    reason: "both explore an idea before building; grill asks decisions with recommended answers and writes brief.md."
+    reason: "both explore an idea before building; grill asks decisions with recommended answers and writes prd.md and brief.md."
     class: informational
 scenes:
   - id: prepare
     type: PREPARE
-    goal: "Read the input and every recorded decision before the first question."
-    entry_conditions: ["the operator brought an idea, a document, a PRD or a spec"]
-    exit_conditions: ["the input is read in full and recorded decisions are known"]
+    goal: "Pick the path and read every recorded decision before the first question."
+    entry_conditions: ["the operator brought an idea, a document, a PRD or a spec, or asked for a PRD or a grilling"]
+    exit_conditions: ["the path is known, the input is read in full and recorded decisions are known"]
     steps:
+      - id: pick-path
+        when: "the skill starts"
+        do: "Take the first row of the path table that fits: a PRD-only request ends after the PRD; 1-ticket work goes to the ledger with no PRD and no interview, and its task links an existing PRD by the path rule; a finished PRD is checked; a clear need gets the interview only; an idea or another document gets both. A request for a PRD wins over small work, a clear need and an older brief, but never over a PRD that exists: check that one and report its path. An earlier brief sets its own path."
+        check: "1 row is taken and no row above it fits"
+        source: {file: SKILL.md, section: Grill}
+      - id: find-earlier-files
+        when: "the path has a PRD or a brief"
+        do: "Look in ai_docs/plans/*/ for files of this idea. Continue your own prd.md and a brief.md of the same milestone, and never write over them. Leave the files of another idea and use a new folder. Add None - older brief to a brief with no PRD section. Ask first when the spec of the brief exists."
+        check: "each earlier file still holds its decisions, and the folder holds 1 idea"
+        needs: [pick-path]
+        optional: true
+        source: {file: SKILL.md, section: Grill}
+      - id: pick-milestone
+        when: "the PRD exists before this session"
+        do: "Search the briefs for the project-relative path of the PRD. Take the milestone the operator names, else the first one that no spec, spec task or other ledger task covers. Copy the decisions of the earlier briefs that apply. Read the decisions.md in the folder of each brief too. Use the slug <slug>-m<n> for each brief after the first one."
+        check: "the first message names the milestone, and no earlier brief or spec has the same path"
+        needs: [find-earlier-files]
+        optional: true
+        source: {file: references/milestones.md, section: Milestones of a PRD}
+      - id: ask-idea
+        when: "the input is empty"
+        do: "Ask for the idea in 1 or 2 sentences, or for a file path; then pick the path again."
+        check: "the operator gave an idea or a file"
+        optional: true
+        source: {file: SKILL.md, section: Grill}
       - id: read-input
         when: "the input is a file"
-        do: "Read the file in full; list its gaps, contradictions and unstated decisions."
+        do: "Read the file in full on every path; list its gaps, contradictions and unstated decisions; record its design decisions in the brief as settled, with the source (file)."
         check: "the question list holds no question that the file already answers"
         optional: true
-        source: {file: SKILL.md, section: 2. Start from what exists}
-      - id: record-idea
-        when: "the input is an idea in chat"
-        do: "Write the operator's words to the Idea section before the first question."
-        check: "the Idea section of brief.md holds the operator's words"
-        optional: true
-        source: {file: SKILL.md, section: 2. Start from what exists}
+        source: {file: SKILL.md, section: "2. Read what exists, then write the PRD"}
       - id: read-records
         when: "decisions.md, the project glossary or ADRs of the area exist"
         do: "Read decisions.md, the project glossary and the ADRs of the area; treat each recorded decision as settled."
         check: "no question repeats a recorded decision"
         optional: true
-        source: {file: SKILL.md, section: 2. Start from what exists}
+        source: {file: SKILL.md, section: "2. Read what exists, then write the PRD"}
+  - id: frame-product
+    type: ACT
+    goal: "State the problem, the users, the proof and the scope in 1 PRD."
+    entry_conditions: ["the path has a PRD"]
+    exit_conditions: ["1 PRD exists, and each gap that only the operator can close is an open question"]
+    steps:
+      - id: draft-prd
+        when: "the path writes a PRD"
+        do: "Draft all 9 sections of ai_docs/plans/<slug>/prd.md in the form of references/templates.md, from the operator's words and the project, before the first question."
+        check: "prd.md has the 9 headings in order, a primary metric with a number or a TBD mark as target, the MVP as milestone 1, and the DRAFT status line at the end"
+        needs: [find-earlier-files]
+        optional: true
+        source: {file: SKILL.md, section: "2. Read what exists, then write the PRD"}
+      - id: mark-unknowns
+        when: "a statement has no source"
+        do: "Write TBD for an unknown value, Assumption for a claim with no proof, each with a validation method, and (proposed) for an item of your own; put a missing MVP, exclusion, success measure, reason why today's options fail or reason why now under Open Questions."
+        check: "each statement comes from the operator, from a named source, or has 1 mark"
+        optional: true
+        source: {file: SKILL.md, section: "2. Read what exists, then write the PRD"}
+      - id: cut-build-detail
+        when: "the text names an architecture, a file path, a library or a task"
+        do: "Remove it from the PRD; keep an operator limit under Constraints and move an operator design to Decisions in the brief."
+        check: "prd.md holds no file path, library or task list"
+        optional: true
+        source: {file: SKILL.md, section: "2. Read what exists, then write the PRD"}
+      - id: check-prd
+        when: "a PRD exists, your own or the operator's"
+        do: "Check problem, users, hypothesis, scope and build detail; repair your own PRD from known facts; add what only the operator can repair to the question list; do not edit the operator's own PRD."
+        check: "each of the 5 lines passes or has an open question or a mark"
+        optional: true
+        source: {file: SKILL.md, section: "2. Read what exists, then write the PRD"}
   - id: interview
     type: REASON
     goal: "Separate decisions from facts and settle each decision with the operator."
-    entry_conditions: ["the input and recorded decisions are read"]
-    exit_conditions: ["each open question is a decision the operator settled or marked open"]
+    entry_conditions: ["the input and recorded decisions are read, and the PRD exists when the path has one"]
+    exit_conditions: ["each open question is a decision the operator settled or one closed with a mark, and an (open: prototype) decision has its result and the operator's decision"]
     steps:
+      - id: open-brief
+        when: "the path has a brief, or a PRD-only run gets an entry that the PRD has no place for"
+        do: "Create ai_docs/plans/<slug>/brief.md with the operator's words or the input path under Idea, and the PRD path with the milestone and the stop rule for a path that does not open, or None with the reason, under PRD. Write each path by the path rule of references/templates.md. Do it before the first question; in a PRD-only run, do it at the first design, term, open prototype or answer about the operator's own PRD."
+        check: "brief.md holds the Idea and the PRD line, and each path in it is absolute, is not in a linked worktree and opens from outside your worktree"
+        optional: true
+        source: {file: SKILL.md, section: [3. Ask 1 question at a time, 5. Write as you go]}
       - id: sort-decision-or-fact
         when: "a question comes up"
         do: "Ask only what the operator alone knows; look up a fact yourself and record it; send a wide lookup to a research worker."
         check: "no question asks a fact about how the code works today"
-        needs: []
+        needs: [pick-path]
         source: {file: SKILL.md, section: "1. Decisions, not facts"}
       - id: ask-scope-first
         when: "the first question"
-        do: "Start with scope; then walk each branch in the order of dependency."
-        check: "no question comes before a question whose answer it needs"
+        do: "Start the message with the idea in 1 sentence and the PRD path; start with scope on every path; ask the open questions of the PRD before the design; then walk each design branch in the order of dependency."
+        check: "no question comes before a question whose answer it needs, and none repeats what the PRD answers"
         needs: [sort-decision-or-fact]
         source: {file: SKILL.md, section: 3. Ask 1 question at a time}
       - id: ask-one-question
         when: "a decision is open"
-        do: "Ask 1 question with your recommended answer and 1 sentence of reason; word it so that yes accepts it; list at most 3 alternatives, each marked hard or easy to reverse; use the harness question tool or end your turn; a worker with no operator channel sends it as a horch tell orchestrator QUESTION and treats the decision as absent-operator until the answer arrives."
+        do: "Ask 1 question with your recommended answer and 1 sentence of reason; word it so that yes accepts it; list at most 3 alternatives, each marked hard or easy to reverse; use the harness question tool or end your turn; a worker with no operator channel sends it as a horch tell orchestrator QUESTION and treats the decision as absent-operator until the answer arrives. A worker queues no task: it asks the orchestrator to queue it."
         check: "the message holds 1 question, a recommendation and a reason"
         needs: [ask-scope-first]
+        source: {file: SKILL.md, section: 3. Ask 1 question at a time}
+      - id: ask-evidence
+        when: "the path has a PRD, and the project and the input give no evidence for the problem"
+        do: "Ask 1 time for proof and recommend to record the problem as an assumption with a named validation method."
+        check: "Evidence holds an item with a source, or the assumption mark with 1 method"
+        optional: true
+        source: {file: SKILL.md, section: 3. Ask 1 question at a time}
+      - id: follow-up-once
+        when: "an answer names a vague user or has no measure"
+        do: "Ask 1 follow-up question."
+        check: "no topic got more than 1 follow-up question"
+        optional: true
+        source: {file: SKILL.md, section: 3. Ask 1 question at a time}
+      - id: close-skipped
+        when: "the operator skips any question or gives a second vague answer"
+        do: "Close the question and do not ask it again. For a decision, take your recommendation: (assumed) in the brief, (proposed) in the PRD. For an unknown value or a claim, write its mark."
+        check: "the files hold an answer or a mark for the question"
+        optional: true
         source: {file: SKILL.md, section: 3. Ask 1 question at a time}
       - id: sharpen-terms
         when: "the operator uses a term the glossary does not, or a word is vague"
@@ -135,84 +261,100 @@ scenes:
         needs: [ask-one-question]
         optional: true
         source: {file: SKILL.md, section: 4. Sharpen the language}
-  - id: write-brief
+  - id: write-files
     type: ACT
-    goal: "Keep brief.md current after each answer."
+    goal: "Keep the files current after each answer."
     entry_conditions: ["the first answer exists"]
-    exit_conditions: ["brief.md holds every settled decision in the fixed section order"]
+    exit_conditions: ["the files hold every settled decision in the fixed section order"]
     steps:
-      - id: update-brief
+      - id: update-files
         when: "an answer arrives"
-        do: "Create ai_docs/plans/<slug>/brief.md after the first answer and update it after each answer, using module names and glossary words."
-        check: "brief.md holds all answers so far in the sections Idea, Decisions, Out of scope, Modules expected to change, Test expectations, New terms, ADR candidates"
+        do: "Add 1 line with its source under Decisions in brief.md when the path has a brief, using module names and glossary words; when the answer changes the PRD you wrote, correct that section and remove the question from its Open Questions."
+        check: "the files hold all answers so far, and brief.md has the 8 sections of references/templates.md in order"
         needs: [ask-one-question]
         source: {file: SKILL.md, section: 5. Write as you go}
       - id: record-adr-candidate
         when: "a decision is hard to reverse, needs its reason, and rejected real alternatives"
         do: "Add it under ADR candidates."
         check: "all 3 conditions hold for the entry"
-        needs: [update-brief]
+        needs: [update-files]
         optional: true
         source: {file: SKILL.md, section: 4. Sharpen the language}
   - id: recover
     type: RECOVER
     goal: "Handle a wrong earlier decision, a question that needs a run, and an absent operator."
     entry_conditions: ["an answer contradicts a decision, a question cannot be settled in words, or the operator is absent"]
-    exit_conditions: ["the brief is corrected, the open decision is marked, or the assumed decisions are listed"]
+    exit_conditions: ["the files are corrected, the open decision is marked, or the assumed decisions are listed"]
     steps:
       - id: fix-earlier-decision
         when: "an answer shows that an earlier decision was wrong"
-        do: "Change that decision in the file and say so."
-        check: "brief.md holds the new decision and the message names the change"
+        do: "Change that decision in the files and say so."
+        check: "the files hold the new decision and the message names the change"
         optional: true
         source: {file: SKILL.md, section: 3. Ask 1 question at a time}
       - id: defer-to-prototype
         when: "the operator has to see it run"
-        do: "Queue a prototype task or a research task, mark the decision (open: prototype) in the file, and go on with branches that do not depend on it."
-        check: "the decision carries the (open: prototype) mark and a task is queued"
+        do: "Queue a prototype task or a research task, mark the decision (open: prototype) in the brief, and go on with branches that do not depend on it."
+        check: "the decision carries the (open: prototype) mark and a task is queued, or a worker asked the orchestrator to queue it"
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: 3. Ask 1 question at a time}
       - id: write-assumed
         when: "the operator is absent"
-        do: "Write the brief with your recommendation for each decision you could not ask, marked (assumed); list them first in your next message."
-        check: "each unasked decision is marked (assumed) in brief.md"
+        do: "Write the files with your recommendation for each decision you could not ask, marked (assumed) in the brief and (proposed) in the PRD; keep an unknown value TBD and the PRD DRAFT; list the assumed decisions first in your next message."
+        check: "each unasked decision is marked"
         optional: true
         source: {file: SKILL.md, section: 7. When the operator is absent}
   - id: verify
     type: VERIFY
-    goal: "Read the brief back for contradictions."
-    entry_conditions: ["each open question is one the spec writer can settle from the code and brief.md"]
+    goal: "Read the files back for contradictions."
+    entry_conditions: ["each open question is one the spec writer can settle from the code and the files"]
     exit_conditions: ["no decision contradicts another"]
     steps:
       - id: read-back
         when: "the stop rule is met"
-        do: "Test each open question (it passes when the code or a recorded decision answers it), then read the file back once and fix a decision that contradicts another one."
-        check: "0 open questions need intent, scope, a priority, taste or a trade-off, and no 2 decisions in brief.md contradict"
-        needs: [update-brief]
+        do: "Test each open question (it passes when the code or a recorded decision answers it, when a skip closed it, or when it is an unknown with a validation method that no decision waits for), then read the files back once, fix a decision that contradicts another one and run the PRD check again."
+        check: "0 open questions need intent, scope, a priority, taste or a trade-off, and no 2 decisions in the files contradict"
+        needs: [update-files]
         source: {file: SKILL.md, section: 6. When to stop}
   - id: finalize
     type: FINALIZE
-    goal: "Close the brief and hand it to the spec step."
-    entry_conditions: ["the brief is read back"]
-    exit_conditions: ["the operator confirmed the brief, or the operator is absent"]
+    goal: "Close the files with 1 confirmation and hand the brief to the spec step."
+    entry_conditions: ["the files are read back"]
+    exit_conditions: ["the operator confirmed the files, or the operator is absent"]
     steps:
       - id: end-line
-        when: "the brief is read back"
-        do: "End the file with the line: Write the spec to docs/specs/<slug>.md."
+        when: "a spec follows, so the request is not for only a PRD and the work does not fit 1 ticket"
+        do: "End the brief with the line: Write the spec to docs/specs/<slug>.md."
         check: "the last line of brief.md is that line with the real slug"
         needs: [read-back]
+        optional: true
         source: {file: SKILL.md, section: 6. When to stop}
-      - id: confirm-brief
-        when: "the end line is written"
-        do: "Tell the operator the path and the count of decisions, and ask the operator to confirm the brief; do not act on it before the answer, except when the operator is absent."
-        check: "the message holds the path, the decision count and the confirm question"
-        needs: [end-line]
+      - id: confirm-files
+        when: "the files are read back"
+        do: "Report the PRD path, the problem, the hypothesis, the MVP, the 3 validation states, the count of open questions, a narrower role when the user is generic, each (proposed) and (assumed) item, the brief path, the count of decisions and the next step with 1 line on what it does, in 1 message, and ask for 1 confirmation; do not act on the brief before the answer, except when the operator is absent. For only a PRD, name the next step and do not start it: 1 ledger task that links the PRD for work that fits 1 ticket, else a grill on milestone 1 of the PRD path. Write each path by the path rule, and give the ledger task the line about a file that does not open."
+        check: "the message holds the items of each file that exists, a next step and 1 confirm question"
+        needs: [read-back]
         report_skip_reason: true
         source: {file: SKILL.md, section: 6. When to stop}
+      - id: mark-confirmed
+        when: "the operator said yes and you wrote the PRD"
+        do: "Remove the (proposed) marks and set the PRD status to CONFIRMED."
+        check: "prd.md has no (proposed) mark and the status CONFIRMED"
+        needs: [confirm-files]
+        optional: true
+        source: {file: SKILL.md, section: 6. When to stop}
       - id: go-to-spec
-        when: "the operator confirmed the brief"
-        do: "Run horch ledger task \"Write the spec <slug>\" --persona spec-writer --file ai_docs/plans/<slug>/brief.md --check none and the horch spawn line it prints; a worker reports the brief path and the decision count to the orchestrator instead."
-        check: "a spec-writer task exists for brief.md, or a horch tell message names the brief path"
-        needs: [confirm-brief]
+        when: "you are not a worker, the operator confirmed the files or is absent, the request is not for only a PRD and the work does not fit 1 ticket"
+        do: "Run horch ledger task \"Write the spec <slug>\" --persona spec-writer --file ai_docs/plans/<slug>/brief.md --check none. horch then starts its worker."
+        check: "a spec-writer task exists for brief.md"
+        needs: [confirm-files]
+        optional: true
+        source: {file: SKILL.md, section: 6. When to stop}
+      - id: report-as-worker
+        when: "a worker ran the skill, on each path that ends with a file, also for only a PRD"
+        do: "Report the paths of the files, by the path rule, and the count of decisions to the orchestrator with horch tell, and queue no task."
+        check: "a horch tell message names each file"
+        needs: [confirm-files]
+        optional: true
         source: {file: SKILL.md, section: 6. When to stop}

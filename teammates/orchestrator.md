@@ -59,7 +59,7 @@ disabled_skills: [herdr-orchestrator, herdr-worker]
 skill_links:
   orchestrate: {class: gating, when: [always, {event: plan the fleet's work}], body_source: fleet-orchestrator}
   ship-run: {class: gating, when: [{event: ship a run}, {ticket_keyword: ship}]}
-  grill: {class: gating, when: [{event: operator idea needs a spec}, {ticket_keyword: grill}], body_source: fleet-orchestrator}
+  grill: {class: gating, when: [{event: operator idea needs a spec}, {ticket_keyword: grill}, {ticket_keyword: PRD}], body_source: fleet-orchestrator}
   create-plan: {class: gating, when: [{phase: plan}]}
   pre-flight: {class: gating, when: [{phase: plan}, {event: before spawning workers}]}
   handoff: {class: gating, when: [{event: context handoff}], body_source: fleet-orchestrator}

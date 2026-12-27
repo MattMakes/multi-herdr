@@ -377,6 +377,25 @@ The part of a run's time to land on the base branch that follows the task
 work: run gate, CI and the wait for the PR merge (or run gate and close wait
 for a local-only run).
 
+**PRD**:
+A product requirements document: why the work is worth doing, for whom, and what
+is out of scope. It holds no design. The `grill` skill writes it to
+`ai_docs/plans/<slug>/prd.md` before its interview, or checks the one that the
+operator brings. Work with a clear need, such as a defect, has none.
+_Avoid_: requirements spec, product spec
+
+**Brief**:
+The file `ai_docs/plans/<slug>/brief.md` with the operator's idea, a link to the
+PRD (or the reason that there is none) and the settled decisions. The spec writer
+builds from it.
+_Avoid_: PRD, spec
+
+**Delivery milestone**:
+A numbered outcome in a PRD that a user can see. Number 1 is the smallest product
+that tests the idea. It has no status. A brief names the delivery milestone that
+it covers, and a later one has its own slug, `<slug>-m<n>`. It is not a run board
+**Milestone**.
+
 **Stage line**:
 The 6-stage indicator `brief · spec · tickets · build · PR · merged` (`closed`
 for a local-only run) that shows where an idea is, from brief file to landed

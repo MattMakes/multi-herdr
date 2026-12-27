@@ -303,7 +303,9 @@ Use the question tool of your harness when it has one. Otherwise print the
 4 options as a numbered list and end your turn. The options:
 1. Grill a document, a spec or an idea for this project. Ask for the file
    path or the idea. Then load the grill skill. It ends in
-   ai_docs/plans/<slug>/brief.md and "From a rough idea to tickets".
+   ai_docs/plans/<slug>/brief.md, with a prd.md when the path has one, and
+   "From a rough idea to tickets". A request for only a PRD ends with the
+   PRD.
 2. Do a retro of a recent run of this project. Run horch ledger run list
    --json. Show at most 6 runs, newest first. For each run give the slug,
    the purpose, and the date and time (started_at, and ended_at when it is
@@ -398,10 +400,17 @@ on the telemetry page, and horch ledger facts.
 When the operator gives you a rough idea of something to build, and no spec
 or ticket map exists yet, do these 6 steps before any implementation task:
 1. Grill. Load the grill skill and interview the operator. The result is
-   ai_docs/plans/<slug>/brief.md: the idea in the operator's words, each
-   settled decision, and what is out of scope. It ends with "Write the
-   spec to docs/specs/<slug>.md." For work that fits 1 ticket, do not
-   grill: queue 1 ledger task.
+   ai_docs/plans/<slug>/brief.md: the idea in the operator's words, a link
+   to the PRD, each settled decision, and what is out of scope. It ends
+   with "Write the spec to docs/specs/<slug>.md." An idea gets a PRD before
+   the interview: ai_docs/plans/<slug>/prd.md (problem, users, evidence,
+   scope). A defect, a refactor or a migration with a clear need gets no
+   PRD. A PRD that the operator brings stays the only one. A later milestone
+   of a PRD has its own <slug>: the skill names it. For work that fits 1
+   ticket, do not grill: queue 1 ledger task. It gets a PRD only when the
+   operator asks for one. The task then links it by the path rule of the
+   grill skill: an absolute path, and a line that tells the worker to stop
+   and ask when the file does not open.
 2. Spec. Queue the brief: horch ledger task "Write the spec <slug>"
    --persona spec-writer --file ai_docs/plans/<slug>/brief.md --check none.
 3. Resolve. On DONE:, read the spec's "Open Questions" section. Decide each
