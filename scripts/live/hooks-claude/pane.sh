@@ -1,7 +1,7 @@
 DRIVER="$ROOT/scripts/live/hooks-claude/tui.py"
 HORCH_BIN="${HORCH_BIN:-$ROOT/target/debug/horch}"
 FAKE_HERDR="${FAKE_HERDR:-$ROOT/target/debug/fake-herdr}"
-TUI_SECS=45
+TUI_SECS=60
 MODEL_PIDS=""
 FAILS=0
 STRICT=0

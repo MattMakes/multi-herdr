@@ -17,7 +17,13 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - Each real kind has 1 adapter file and 1 `Capabilities` constant. Code outside `harness/`, `roster/validation.rs` and `roster/validation/` reads a capability and never matches a `HarnessKind` variant (`arc_10_harness_match_only_in_harness`, [ADR 0018](../../../../docs/adr/0018-harness-capabilities-record-what-each-cli-accepts.md))
 - One builder per agent derives every launch from the teammate file ([ADR 0036](../../../../docs/adr/0036-one-builder-per-agent-derives-every-launch-from-the-teammate-file.md))
 - `FORBIDDEN_ENV` in `launch.rs` names `ANTHROPIC_API_KEY`. No launch passes it to an agent. A launch removes it in `Harness::build_command`, and `launch::agent_command` removes it again
-- An adapter command that is not a launch also runs without it: `opencode session list`, the Codex catalog command, the Prime status command and the updater. Each has a `mut_09_*` test
+- An adapter command that is not a launch also runs without it: `opencode session list`, the Codex catalog command, the Prime status command, the `agy` hook listing and the updater. Each has a `mut_09_*` test
+- A hook of a project or of its plugins never runs in a pane without the operator's approval. `prepare` checks this in the pane, and the pane prints 1 line for what it switched off:
+  - Claude: a project settings file of the workdir or of the main checkout that sets `hooks`, `disableAllHooks` or `enabledPlugins`, or that is not a JSON object, adds `--setting-sources user`. The project skills are then off too
+  - Antigravity: `agy --output-format json -p "/hooks"` lists the hooks (limit 20 s). Each hook outside `~/.gemini/config` gets `"enabled": false` in a folder that `--add-dir` passes. horch also reads the project hook files, because the listing hides a project hook that has the name of an operator hook
+  - pi keeps `--no-extensions`, and OpenCode keeps `--pure`
+- `agy` does not start when horch cannot prove that a hook is off: the listing fails or times out, a hook file sets `enabled`, has the Agent Plugins format or is not JSON, or a project hook has the name of an operator hook
+- `Harness::launch_refusal` gives the reason of such a refusal before the pane exists, so that `horch spawn` starts the fallback. The default is `None`
 - The claude command line is built in a fixed flag order, and a Claude pane gets 1 settings overlay ([ADR 0015](../../../../docs/adr/0015-claude-command-line-is-built-in-a-fixed-flag-order.md), [ADR 0016](../../../../docs/adr/0016-claude-panes-get-one-settings-overlay-that-sheds-ambient-state.md))
 - A Codex launch overrides config with `-c` pairs, and a Codex pane gets a private `CODEX_HOME` ([ADR 0023](../../../../docs/adr/0023-codex-fleet-launches-override-config-with-c-pairs.md), [ADR 0024](../../../../docs/adr/0024-codex-panes-get-a-private-codex-home.md))
 - A fleet pane cannot start subagents of its own ([ADR 0055](../../../../docs/adr/0055-fleet-panes-cannot-start-subagents.md))
@@ -38,6 +44,7 @@ The "Harness" sections of `docs/adr/README.md` list the other decisions (0015 to
 - `cargo test -p horch-core --test baseline_oracles` and `cargo test -p horch-core --test all -- harness:: harness_defaults::`
 - `cargo test -p horch-core --test arch_scan`
 - Live, outside the gate: `scripts/live/harnesses.sh`. It uses the operator's logins and sends only dummy prompts
+- Live, outside the gate, after a change to the hook checks or a new `claude` or `agy` version: `scripts/live/hooks-claude.sh --strict` and `scripts/live/hooks-agy.sh --strict`. They use a fake model on localhost
 
 ## Child KEYS Index
 

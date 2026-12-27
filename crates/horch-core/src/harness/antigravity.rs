@@ -153,7 +153,7 @@ struct Hook {
 }
 
 fn unapproved_hooks(ctx: &RuntimeContext, workdir: &Path) -> Result<Vec<Hook>> {
-    let listed = list_hooks(&ctx.bins.harness.antigravity, workdir)?;
+    let listed = list_hooks(&ctx.bins.harness.antigravity, workdir, HOOK_LIST_LIMIT)?;
     let (operators, mut unapproved): (Vec<Hook>, Vec<Hook>) = listed
         .into_iter()
         .partition(|hook| is_operator_file(&ctx.paths.home, &hook.source));
@@ -187,7 +187,7 @@ fn is_operator_file(home: &Path, file: &Path) -> bool {
 }
 
 const HOOK_LIST_ARGS: [&str; 4] = ["--output-format", "json", "-p", "/hooks"];
-const HOOK_LIST_LIMIT: Duration = Duration::from_secs(5);
+const HOOK_LIST_LIMIT: Duration = Duration::from_secs(20);
 
 #[derive(Deserialize)]
 struct HookReply {
@@ -204,9 +204,9 @@ struct HookData {
     hooks: Vec<Hook>,
 }
 
-fn list_hooks(agy: &Path, workdir: &Path) -> Result<Vec<Hook>> {
+fn list_hooks(agy: &Path, workdir: &Path, limit: Duration) -> Result<Vec<Hook>> {
     let name = format!("{} {}", agy.display(), HOOK_LIST_ARGS.join(" "));
-    let reply = output_within(hook_list_command(agy, workdir), HOOK_LIST_LIMIT)
+    let reply = output_within(hook_list_command(agy, workdir), limit)
         .with_context(|| format!("horch cannot list the hooks of agy: {name}"))?;
     let reply: HookReply = serde_json::from_str(&reply).map_err(|e| {
         anyhow!(
@@ -243,7 +243,7 @@ fn output_within(mut cmd: Command, limit: Duration) -> Result<String> {
     let (Ok(text), Some(status)) = (text, status) else {
         process::kill_group(&mut child);
         let _ = child.wait();
-        bail!("it gave no answer in {} s", limit.as_secs());
+        bail!("it timed out after {} s", limit.as_secs());
     };
     ensure!(status.success(), "it ended with {status}");
     text.context("its output is not text")
@@ -729,8 +729,12 @@ mod tests {
             let w = World::new();
             w.agy_answers("sleep 60 & sleep 60");
             let started = std::time::Instant::now();
-            let said = w.refusal();
-            assert!(said.contains("5 s"), "{said}");
+            let listed = list_hooks(&w.at("agy"), &w.at("proj"), Duration::from_secs(1));
+            let said = format!("{:#}", listed.unwrap_err());
+            assert!(
+                said.contains("/hooks") && said.contains("timed out after 1 s"),
+                "{said}"
+            );
             assert!(started.elapsed() < Duration::from_secs(30));
         }
 
