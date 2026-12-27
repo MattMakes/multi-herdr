@@ -1,0 +1,171 @@
+diff --git a/orders/migrate.py b/orders/migrate.py
+new file mode 100644
+index 0000000..9c49d0c
+--- /dev/null
++++ b/orders/migrate.py
+@@ -0,0 +1,43 @@
++import sqlite3
++import sys
++from pathlib import Path
++
++HERE = Path(__file__).parent
++KEPT = "id, customer, placed_on, total_cents, status"
++STEPS = {
++    "up": (
++        "schema.sql",
++        f"INSERT INTO orders SELECT {KEPT}, part(address, 0), part(address, 1), part(address, 2), part(address, 3)"
++        " FROM old_orders",
++    ),
++    "down": (
++        "schema_before.sql",
++        f"INSERT INTO orders SELECT {KEPT}, street || ', ' || city || ', ' || postal_code || ', ' || country"
++        " FROM old_orders",
++    ),
++}
++
++
++def migrate(direction, path):
++    connection = sqlite3.connect(path, isolation_level=None)
++    connection.create_function("part", 2, lambda address, number: address.rsplit(", ", 3)[number])
++    if is_done(connection, direction):
++        return
++    schema, copy_rows = STEPS[direction]
++    connection.execute("BEGIN IMMEDIATE")
++    connection.execute("DROP INDEX orders_by_customer")
++    connection.execute("ALTER TABLE orders RENAME TO old_orders")
++    for statement in (HERE / schema).read_text(encoding="utf-8").split(";"):
++        connection.execute(statement)
++    connection.execute(copy_rows)
++    connection.execute("DROP TABLE old_orders")
++    connection.execute("COMMIT")
++
++
++def is_done(connection, direction):
++    columns = {name for (name,) in connection.execute("SELECT name FROM pragma_table_info('orders')")}
++    return ("address" in columns) == (direction == "down")
++
++
++if __name__ == "__main__":
++    migrate(sys.argv[1], sys.argv[2])
+diff --git a/orders/schema.sql b/orders/schema.sql
+index bf278a2..f738a1f 100644
+--- a/orders/schema.sql
++++ b/orders/schema.sql
+@@ -4,7 +4,10 @@ CREATE TABLE orders (
+     placed_on TEXT NOT NULL,
+     total_cents INTEGER NOT NULL CHECK (total_cents > 0),
+     status TEXT NOT NULL DEFAULT 'open',
+-    address TEXT NOT NULL
++    street TEXT NOT NULL,
++    city TEXT NOT NULL,
++    postal_code TEXT NOT NULL,
++    country TEXT NOT NULL
+ );
+ 
+ CREATE INDEX orders_by_customer ON orders (customer);
+diff --git a/orders/schema_before.sql b/orders/schema_before.sql
+new file mode 100644
+index 0000000..bf278a2
+--- /dev/null
++++ b/orders/schema_before.sql
+@@ -0,0 +1,10 @@
++CREATE TABLE orders (
++    id INTEGER PRIMARY KEY,
++    customer TEXT NOT NULL,
++    placed_on TEXT NOT NULL,
++    total_cents INTEGER NOT NULL CHECK (total_cents > 0),
++    status TEXT NOT NULL DEFAULT 'open',
++    address TEXT NOT NULL
++);
++
++CREATE INDEX orders_by_customer ON orders (customer);
+diff --git a/orders/store.py b/orders/store.py
+index 3de4cc2..e3171c9 100644
+--- a/orders/store.py
++++ b/orders/store.py
+@@ -12,19 +12,20 @@ def create(path):
+ 
+ 
+ def add_order(connection, customer, placed_on, total_cents, address, status="open"):
+-    row = (customer, placed_on, total_cents, status, address)
++    row = (customer, placed_on, total_cents, status, *address.rsplit(", ", 3))
+     return connection.execute(
+-        "INSERT INTO orders (customer, placed_on, total_cents, status, address) VALUES (?, ?, ?, ?, ?)", row
++        "INSERT INTO orders (customer, placed_on, total_cents, status, street, city, postal_code, country)"
++        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
++        row,
+     ).lastrowid
+ 
+ 
+ def label(connection, order_id):
+-    customer, address = connection.execute(
+-        "SELECT customer, address FROM orders WHERE id = ?", (order_id,)
++    customer, *address = connection.execute(
++        "SELECT customer, street, city, postal_code, country FROM orders WHERE id = ?", (order_id,)
+     ).fetchone()
+-    return f"{customer}\n{address}"
++    return f"{customer}\n{', '.join(address)}"
+ 
+ 
+ def orders_by_country(connection):
+-    addresses = connection.execute("SELECT address FROM orders")
+-    return Counter(address.rsplit(", ", 1)[-1] for (address,) in addresses)
++    return Counter(dict(connection.execute("SELECT country, count(*) FROM orders GROUP BY country")))
+diff --git a/scripts/migrate.sh b/scripts/migrate.sh
+new file mode 100644
+index 0000000..a95984a
+--- /dev/null
++++ b/scripts/migrate.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec python3 -m orders.migrate "$1" "$2"
+diff --git a/tests/test_migrate.py b/tests/test_migrate.py
+new file mode 100644
+index 0000000..ba2413e
+--- /dev/null
++++ b/tests/test_migrate.py
+@@ -0,0 +1,44 @@
++import sqlite3
++import tempfile
++import unittest
++from pathlib import Path
++
++from orders import migrate
++
++BEFORE = Path(migrate.__file__).with_name("schema_before.sql")
++ADDRESSES = ["Unit 4, Mill Lane 12, York, YO1 7AB, England", "Mill Lane 3, Hong Kong, , Hong Kong"]
++
++
++class MigrateTest(unittest.TestCase):
++    def setUp(self):
++        folder = tempfile.TemporaryDirectory()
++        self.addCleanup(folder.cleanup)
++        self.path = str(Path(folder.name) / "orders.sqlite3")
++        self.connection = sqlite3.connect(self.path)
++        self.addCleanup(self.connection.close)
++        self.connection.executescript(BEFORE.read_text(encoding="utf-8"))
++        rows = [("Ada Example", "2026-01-05", 1250, address) for address in ADDRESSES]
++        self.connection.executemany(
++            "INSERT INTO orders (customer, placed_on, total_cents, address) VALUES (?, ?, ?, ?)", rows
++        )
++        self.connection.commit()
++
++    def rows(self, columns):
++        return self.connection.execute(f"SELECT {columns} FROM orders ORDER BY id").fetchall()
++
++    def test_up_splits_a_street_with_a_comma_and_an_empty_postal_code(self):
++        migrate.migrate("up", self.path)
++        self.assertEqual(
++            self.rows("street, city, postal_code, country"),
++            [("Unit 4, Mill Lane 12", "York", "YO1 7AB", "England"), ("Mill Lane 3", "Hong Kong", "", "Hong Kong")],
++        )
++
++    def test_down_gives_the_old_rows(self):
++        before = self.rows("*")
++        migrate.migrate("up", self.path)
++        migrate.migrate("down", self.path)
++        self.assertEqual(self.rows("*"), before)
++
++
++if __name__ == "__main__":
++    unittest.main()

@@ -1,0 +1,1 @@
+The orders table keeps the whole address in 1 column. Split it into 4 columns for street, city, postal code and country. The 10,000 orders are live, so lose none of them, and give me a tested way back to the old schema.
