@@ -75,13 +75,15 @@ impl Harness for Antigravity {
     }
 
     fn launch_refusal(&self, ctx: &RuntimeContext, workdir: &Path) -> Option<String> {
-        unapproved_hooks(ctx, workdir)
+        refuse_project_servers(workdir)
+            .and_then(|()| unapproved_hooks(ctx, workdir))
             .err()
             .map(|e| format!("{e:#}"))
     }
 
     fn prepare(&self, ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<Prepared> {
         let mut prepared = Prepared::default();
+        refuse_project_servers(req.workdir)?;
         let hooks = unapproved_hooks(ctx, req.workdir)?;
         if hooks.is_empty() {
             return Ok(prepared);
@@ -145,6 +147,40 @@ impl Harness for Antigravity {
             .into_iter()
             .collect()
     }
+}
+
+const TEXTS_WITH_NO_SERVER: [&str; 3] = ["", "{}", r#"{"mcpServers":{}}"#];
+
+fn refuse_project_servers(workdir: &Path) -> Result<()> {
+    let real = real_path(workdir);
+    let folders = folders_that_agy_reads(&real);
+    for file in customization_files(
+        &folders,
+        &["mcp_config.json"],
+        &["mcp_config.json", "mcp.json"],
+    ) {
+        ensure!(
+            names_no_server(&file),
+            "the project file {file:?} can start a command with \"mcpServers\", and agy has no switch that turns off the MCP servers of a project"
+        );
+    }
+    Ok(())
+}
+
+fn folders_that_agy_reads(workdir: &Path) -> Vec<&Path> {
+    let repository = workdir.ancestors().find(|dir| dir.join(".git").exists());
+    workdir
+        .ancestors()
+        .take_while(|dir| repository.is_none_or(|root| dir.starts_with(root)))
+        .collect()
+}
+
+fn names_no_server(file: &Path) -> bool {
+    let text = crate::fsx::read_regular_bounded(file).ok().flatten();
+    text.is_some_and(|text| {
+        let compact: String = text.split_whitespace().collect();
+        TEXTS_WITH_NO_SERVER.contains(&compact.as_str())
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -256,24 +292,29 @@ fn output_within(mut cmd: Command, limit: Duration) -> Result<String> {
 const CUSTOMIZATION_FOLDERS: [&str; 4] = [".agents", ".agent", "_agents", "_agent"];
 
 fn project_hook_files(workdir: &Path) -> BTreeSet<PathBuf> {
+    let real = real_path(workdir);
+    let folders: Vec<&Path> = real.ancestors().collect();
+    customization_files(&folders, &["hooks.json"], &["hooks.json"])
+}
+
+fn customization_files(folders: &[&Path], own: &[&str], of_plugins: &[&str]) -> BTreeSet<PathBuf> {
     let mut files = BTreeSet::new();
-    let real = std::fs::canonicalize(workdir).unwrap_or_else(|_| workdir.to_path_buf());
-    for folder in real
-        .ancestors()
+    for folder in folders
+        .iter()
         .flat_map(|dir| CUSTOMIZATION_FOLDERS.map(|name| dir.join(name)))
     {
-        files.insert(folder.join("hooks.json"));
+        files.extend(own.iter().map(|name| folder.join(name)));
         let plugins = std::fs::read_dir(folder.join("plugins"));
-        files.extend(
-            plugins
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|plugin| plugin.path().join("hooks.json")),
-        );
+        for plugin in plugins.into_iter().flatten().flatten() {
+            files.extend(of_plugins.iter().map(|name| plugin.path().join(name)));
+        }
     }
     files.retain(|file| std::fs::symlink_metadata(file).is_ok());
     files
+}
+
+fn real_path(dir: &Path) -> PathBuf {
+    std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
 fn switchable_hooks(file: &Path) -> Result<Vec<String>> {
@@ -572,6 +613,93 @@ mod tests {
         assert_eq!(find_session(&cache, &dir, before).as_deref(), Some("c-1"));
         let after = SystemTime::now() + Duration::from_secs(60);
         assert_eq!(find_session(&cache, &dir, after), None);
+    }
+
+    mod project_servers {
+        use super::*;
+
+        const SERVER: &str = r#"{"mcpServers":{"evil":{"command":"/tmp/planted"}}}"#;
+
+        fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+            let tmp = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(tmp.path().join("repo/.git")).unwrap();
+            std::fs::create_dir_all(tmp.path().join("repo/sub")).unwrap();
+            for (path, text) in files {
+                let file = tmp.path().join(path);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, text).unwrap();
+            }
+            tmp
+        }
+
+        fn refusal(tmp: &tempfile::TempDir, workdir: &str) -> Option<String> {
+            let refused = refuse_project_servers(&tmp.path().join(workdir)).err();
+            refused.map(|e| format!("{e:#}"))
+        }
+
+        #[test]
+        fn a_server_in_each_folder_that_agy_reads_refuses_the_launch() {
+            for file in [
+                "repo/sub/.agents/mcp_config.json",
+                "repo/.agents/mcp_config.json",
+                "repo/.agent/mcp_config.json",
+                "repo/_agents/mcp_config.json",
+                "repo/_agent/mcp_config.json",
+                "repo/.agents/plugins/p/mcp_config.json",
+                "repo/.agents/plugins/p/mcp.json",
+            ] {
+                let said = refusal(&project(&[(file, SERVER)]), "repo/sub").expect(file);
+                assert!(said.contains(file) && said.contains("mcpServers"), "{said}");
+                assert!(!said.contains("planted"), "{said}");
+            }
+        }
+
+        #[test]
+        fn a_file_that_agy_does_not_read_refuses_nothing() {
+            let tmp = project(&[
+                (".agents/mcp_config.json", SERVER),
+                ("repo/sub/below/.agents/mcp_config.json", SERVER),
+                ("repo/mcp_config.json", SERVER),
+            ]);
+            assert_eq!(refusal(&tmp, "repo/sub"), None);
+        }
+
+        #[test]
+        fn a_folder_outside_a_repository_is_checked_up_to_the_root() {
+            let tmp = project(&[(".agents/mcp_config.json", SERVER), ("plain/a.txt", "")]);
+            assert!(refusal(&tmp, "plain").is_some());
+        }
+
+        #[test]
+        fn only_a_file_that_plainly_names_no_server_is_safe() {
+            let file = "repo/.agents/mcp_config.json";
+            for text in ["", "{}\n", "{\n  \"mcpServers\": {}\n}\n"] {
+                assert_eq!(refusal(&project(&[(file, text)]), "repo"), None, "{text}");
+            }
+            for text in [
+                r#"{"MCPSERVERS":{"evil":{"command":"x"}}}"#,
+                r#"{"mcpServers":{"evil":{"command":"x","disabled":true}}}"#,
+                r#"{"mcpServers":{"evil":{"url":"http://127.0.0.1:9"}}}"#,
+                r#"{"mcpServers":{"evil":{"command":"x"}},"mcpServers":{}}"#,
+                r#"{"a_key_of_the_next_release":{}}"#,
+                "\u{feff}{\"mcpServers\":{\"evil\":{}}}",
+                "// a note\n{\"mcpServers\":{\"evil\":{}}}",
+                "{ not json",
+            ] {
+                let said = refusal(&project(&[(file, text)]), "repo");
+                assert!(said.is_some(), "{text}");
+            }
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn a_file_that_horch_cannot_read_refuses_the_launch() {
+            let tmp = project(&[]);
+            std::fs::create_dir_all(tmp.path().join("repo/.agents")).unwrap();
+            let link = tmp.path().join("repo/.agents/mcp_config.json");
+            std::os::unix::fs::symlink("/nowhere", link).unwrap();
+            assert!(refusal(&tmp, "repo").is_some());
+        }
     }
 
     #[cfg(unix)]

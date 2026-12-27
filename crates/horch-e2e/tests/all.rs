@@ -6,10 +6,10 @@ mod brief;
 mod broker_client;
 #[path = "channel.rs"]
 mod channel;
-#[path = "codex_hook_trust.rs"]
-mod codex_hook_trust;
 #[path = "claude_project_settings.rs"]
 mod claude_project_settings;
+#[path = "codex_hook_trust.rs"]
+mod codex_hook_trust;
 #[path = "ddd_fleet_gate1.rs"]
 mod ddd_fleet_gate1;
 #[path = "doctor_extras_reviewer.rs"]
@@ -60,6 +60,8 @@ mod model_family;
 mod orchestrator_restart;
 #[path = "pane_host_contract.rs"]
 mod pane_host_contract;
+#[path = "project_files_other_harnesses.rs"]
+mod project_files_other_harnesses;
 #[path = "quota.rs"]
 mod quota;
 #[path = "relay_first_delivery.rs"]

@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 use horch_e2e::{hang, hash16, say, scenario, scenario_has, write_skills_report, Call};
 use serde_json::{json, Value};
 
-const ALLOWED: [&str; 4] = [
+const ALLOWED: [&str; 5] = [
     "initialize",
     "initialized",
     "account/rateLimits/read",
     "hooks/list",
+    "config/read",
 ];
 
 fn main() {
@@ -80,6 +81,12 @@ fn main() {
             "hooks/list" => {
                 say(&json!({"id": id, "result": listed_hooks(&msg["params"]["cwds"])}).to_string())
             }
+            "config/read" => {
+                let cwd = msg["params"]["cwd"].as_str().unwrap_or_default();
+                let mut answer = config_layers(Path::new(cwd), &call.argv);
+                answer["id"] = id;
+                say(&answer.to_string());
+            }
             _ => {}
         }
     }
@@ -117,6 +124,52 @@ fn listed_hooks(cwds: &Value) -> Value {
         })
         .collect();
     json!({"data": data})
+}
+
+fn is_trusted(project: &Path, argv: &[String]) -> bool {
+    let project = project.to_string_lossy();
+    let config = std::env::var_os("CODEX_HOME").map(|home| Path::new(&home).join("config.toml"));
+    let saved = config.and_then(|file| std::fs::read_to_string(file).ok());
+    argv.iter()
+        .filter(|arg| arg.starts_with("projects="))
+        .chain(&saved)
+        .any(|text| text.contains(&*project) && text.contains("\"trusted\""))
+}
+
+fn config_layers(project: &Path, argv: &[String]) -> Value {
+    let folder = project.join(".codex");
+    let disabled = (!is_trusted(project, argv)).then_some("not a trusted project");
+    let user = json!({"name": {"type": "user", "file": "/fake/config.toml"}, "config": {}});
+    let Ok(text) = std::fs::read_to_string(folder.join("config.toml")) else {
+        return json!({"result": {"layers": [user]}});
+    };
+    match toml_tables(&text) {
+        Ok(config) => json!({"result": {"layers": [
+            {"name": {"type": "project", "dotCodexFolder": folder}, "config": config,
+             "disabledReason": disabled},
+            user,
+        ]}}),
+        Err(line) => json!({"error": {
+            "code": -32603, "message": format!("TOML parse error at {line}")}}),
+    }
+}
+
+fn toml_tables(text: &str) -> Result<Value, String> {
+    let mut config = json!({});
+    let mut table: Vec<String> = Vec::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        if let Some(header) = line.strip_prefix('[') {
+            let header = header.strip_suffix(']').ok_or(line)?;
+            table = header.split('.').map(str::to_owned).collect();
+            continue;
+        }
+        let (key, value) = line.split_once(" = ").ok_or(line)?;
+        let place = table
+            .iter()
+            .fold(&mut config, |at, name| &mut at[name.as_str()]);
+        place[key] = serde_json::from_str(value).unwrap_or_else(|_| json!(value));
+    }
+    Ok(config)
 }
 
 fn hooks_of_json(file: &Path, source: &str) -> Vec<Value> {

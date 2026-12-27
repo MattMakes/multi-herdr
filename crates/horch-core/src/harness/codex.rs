@@ -8,7 +8,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{bail, Context, Result};
 
-use super::codex_hooks::{vet_hooks, HookLaunch, BYPASS_HOOK_TRUST};
+use super::codex_hooks::{
+    project_servers, trust_that_a_launch_gives, vet_hooks, HookLaunch, BYPASS_HOOK_TRUST,
+};
 use super::launch::model_for;
 use super::{
     generic_validate, CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared,
@@ -627,6 +629,20 @@ impl Harness for Codex {
         Ok(())
     }
 
+    fn launch_refusal(&self, ctx: &RuntimeContext, workdir: &Path) -> Option<String> {
+        let home = codex_home(&ctx.paths.home, ctx.inherited.codex_home.as_deref());
+        project_servers(&HookLaunch {
+            codex_bin: &ctx.bins.harness.codex,
+            pane_home: &home,
+            operator_home: &home,
+            workdir,
+            launch_args: &trust_that_a_launch_gives(workdir, &home),
+            horch_commands: &[],
+        })
+        .err()
+        .map(|e| format!("{e:#}"))
+    }
+
     fn prepare(&self, ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<Prepared> {
         let home = codex_home(&ctx.paths.home, ctx.inherited.codex_home.as_deref());
         let rules = Rules::install(
@@ -646,15 +662,19 @@ impl Harness for Codex {
         launch_sandbox_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         cargo_home_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         shell_env_args(req.shell_env, &mut prepared)?;
-        let hook_args = vet_hooks(&HookLaunch {
+        let launch = HookLaunch {
             codex_bin: &ctx.bins.harness.codex,
             pane_home: rules.pane_home(&home),
             operator_home: &home,
             workdir: req.workdir,
             launch_args: &launch_args(req.teammate, &home, &prepared.extra_args),
             horch_commands: &[],
-        });
-        prepared.extra_args.extend(hook_args);
+        };
+        for server in project_servers(&launch)? {
+            eprintln!("{}", server.skip_line());
+            prepared.extra_args.extend(server.off_args());
+        }
+        prepared.extra_args.extend(vet_hooks(&launch));
         if let Rules::Private { dir } = &rules {
             prepared
                 .env

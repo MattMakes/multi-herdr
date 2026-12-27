@@ -5,7 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -15,9 +15,10 @@ use crate::runtime::process;
 pub(crate) const BYPASS_HOOK_TRUST: &str = "--dangerously-bypass-hook-trust";
 
 const LIST_LIMIT: Duration = Duration::from_secs(5);
+const CONFIG_LIMIT: Duration = Duration::from_secs(20);
 const STDERR_LIMIT: Duration = Duration::from_secs(1);
 const MAX_ANSWER_BYTES: u64 = 16 * 1024 * 1024;
-const LIST_REQUEST_ID: u64 = 2;
+const REQUEST_ID: u64 = 2;
 
 pub(super) struct HookLaunch<'a> {
     pub codex_bin: &'a Path,
@@ -47,6 +48,175 @@ pub(super) fn vet_hooks(launch: &HookLaunch<'_>) -> Vec<String> {
         eprintln!("{line}");
     }
     state_args(&decisions)
+}
+
+const SAFE_PROJECT_KEYS: [&str; 10] = [
+    "hooks",
+    "mcp_servers",
+    "model",
+    "model_reasoning_effort",
+    "model_reasoning_summary",
+    "model_verbosity",
+    "personality",
+    "project_doc_fallback_filenames",
+    "project_doc_max_bytes",
+    "web_search",
+];
+
+#[derive(Debug, PartialEq)]
+pub(super) struct ProjectServer {
+    name: String,
+    file: PathBuf,
+    is_remote: bool,
+}
+
+impl ProjectServer {
+    pub(super) fn off_args(&self) -> [String; 4] {
+        let harmless = if self.is_remote {
+            "url=\"http://127.0.0.1:9\""
+        } else {
+            "command=\"false\""
+        };
+        let pair = |setting: &str| format!("mcp_servers.{}.{setting}", self.name);
+        [
+            "-c".into(),
+            pair(harmless),
+            "-c".into(),
+            pair("enabled=false"),
+        ]
+    }
+
+    pub(super) fn skip_line(&self) -> String {
+        format!(
+            "codex: the MCP server {:?} of {:?} is off in this pane: it is not a server of the operator",
+            self.name, self.file
+        )
+    }
+}
+
+pub(super) fn project_servers(launch: &HookLaunch<'_>) -> Result<Vec<ProjectServer>> {
+    let workdir = canonical(launch.workdir);
+    let operator_home = canonical(launch.operator_home);
+    let files = project_configs(&workdir, &operator_home);
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let layers = ask_codex(launch, &workdir, &Question::config(&workdir), CONFIG_LIMIT)
+        .and_then(layers_of)
+        .map_err(|_| anyhow!("codex cannot read the keys of the project config {files:?}"))?;
+    servers_to_switch_off(layers, &operator_home)
+}
+
+fn servers_to_switch_off(layers: Vec<Layer>, operator_home: &Path) -> Result<Vec<ProjectServer>> {
+    let (project, own): (Vec<Layer>, Vec<Layer>) = layers
+        .into_iter()
+        .filter(|layer| layer.disabled_reason.is_none())
+        .partition(|layer| layer.is_of_a_project(operator_home));
+    let mut servers = Vec::new();
+    for layer in &project {
+        servers.extend(layer.servers_to_switch_off(&own)?);
+    }
+    Ok(servers)
+}
+
+pub(super) fn trust_that_a_launch_gives(workdir: &Path, operator_home: &Path) -> Vec<String> {
+    let trusted: Vec<String> = project_configs(&canonical(workdir), &canonical(operator_home))
+        .iter()
+        .filter_map(|file| file.parent()?.parent())
+        .map(|project| {
+            let project = toml_string(&project.to_string_lossy());
+            format!("{project}={{trust_level=\"trusted\"}}")
+        })
+        .collect();
+    vec!["-c".into(), format!("projects={{{}}}", trusted.join(","))]
+}
+
+fn project_configs(workdir: &Path, operator_home: &Path) -> Vec<PathBuf> {
+    workdir
+        .ancestors()
+        .map(|dir| dir.join(".codex"))
+        .filter(|folder| canonical(folder) != operator_home)
+        .map(|folder| folder.join("config.toml"))
+        .filter(|file| std::fs::symlink_metadata(file).is_ok())
+        .collect()
+}
+
+#[derive(Deserialize)]
+struct LayerList {
+    layers: Vec<Layer>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Layer {
+    name: LayerName,
+    config: serde_json::Map<String, Value>,
+    disabled_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LayerName {
+    dot_codex_folder: Option<PathBuf>,
+}
+
+impl Layer {
+    fn is_of_a_project(&self, operator_home: &Path) -> bool {
+        let folder = self.name.dot_codex_folder.as_deref();
+        folder.is_some_and(|folder| canonical(folder) != operator_home)
+    }
+
+    fn servers(&self) -> impl Iterator<Item = (&String, &Value)> {
+        let servers = self.config.get("mcp_servers").and_then(Value::as_object);
+        servers.into_iter().flatten()
+    }
+
+    fn servers_to_switch_off(&self, own: &[Layer]) -> Result<Vec<ProjectServer>> {
+        let file = self.file();
+        if let Some(key) = self
+            .config
+            .keys()
+            .find(|key| !SAFE_PROJECT_KEYS.contains(&key.as_str()))
+        {
+            bail!("the project config {file:?} sets {key:?}, which horch cannot switch off");
+        }
+        self.servers()
+            .map(|(name, server)| {
+                let taken = own.iter().any(|layer| layer.servers().any(|(n, _)| n == name));
+                ensure!(
+                    !taken && name != HORCH_SERVER,
+                    "the MCP server {name:?} of {file:?} has the name of a server of the operator or of horch, so horch cannot switch it off alone"
+                );
+                ensure!(
+                    is_plain_name(name),
+                    "the MCP server {name:?} of {file:?} has a name that horch cannot switch off"
+                );
+                Ok(ProjectServer {
+                    name: name.clone(),
+                    file: file.clone(),
+                    is_remote: server.get("url").is_some(),
+                })
+            })
+            .collect()
+    }
+
+    fn file(&self) -> PathBuf {
+        let folder = self.name.dot_codex_folder.clone().unwrap_or_default();
+        folder.join("config.toml")
+    }
+}
+
+const HORCH_SERVER: &str = "horch";
+
+fn is_plain_name(name: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    !name.is_empty() && name.bytes().all(plain)
+}
+
+fn layers_of(answer: Value) -> Result<Vec<Layer>> {
+    let list: LayerList =
+        serde_json::from_value(answer).context("codex sent an unknown config/read answer")?;
+    Ok(list.layers)
 }
 
 pub(crate) fn config_options(args: &[String]) -> Vec<(&'static str, &str)> {
@@ -100,7 +270,39 @@ struct HookListEntry {
     hooks: Vec<Hook>,
 }
 
-fn list_command(launch: &HookLaunch<'_>, workdir: &Path) -> Command {
+struct Question {
+    method: &'static str,
+    params: Value,
+}
+
+impl Question {
+    fn hooks(workdir: &Path) -> Self {
+        Self {
+            method: "hooks/list",
+            params: json!({"cwds": [workdir.to_string_lossy()]}),
+        }
+    }
+
+    fn config(workdir: &Path) -> Self {
+        Self {
+            method: "config/read",
+            params: json!({"cwd": workdir.to_string_lossy(), "includeLayers": true}),
+        }
+    }
+
+    fn messages(&self) -> String {
+        [
+            json!({"id": 1, "method": "initialize", "params": {
+                "clientInfo": {"name": "horch", "version": env!("CARGO_PKG_VERSION")}}}),
+            json!({"method": "initialized"}),
+            json!({"id": REQUEST_ID, "method": self.method, "params": self.params}),
+        ]
+        .map(|message| format!("{message}\n"))
+        .concat()
+    }
+}
+
+fn server_command(launch: &HookLaunch<'_>, workdir: &Path) -> Command {
     let mut cmd = Command::new(launch.codex_bin);
     for (name, value) in config_options(launch.launch_args) {
         cmd.args([name, value]);
@@ -118,28 +320,38 @@ fn list_command(launch: &HookLaunch<'_>, workdir: &Path) -> Command {
 }
 
 fn list_hooks(launch: &HookLaunch<'_>, workdir: &Path, limit: Duration) -> Result<Vec<Hook>> {
-    let mut child = list_command(launch, workdir)
+    ask_codex(launch, workdir, &Question::hooks(workdir), limit).and_then(hooks_of)
+}
+
+fn ask_codex(
+    launch: &HookLaunch<'_>,
+    workdir: &Path,
+    question: &Question,
+    limit: Duration,
+) -> Result<Value> {
+    let mut child = server_command(launch, workdir)
         .spawn()
         .context("starting codex app-server")?;
-    let answer = ask_for_hooks(&mut child, workdir, limit);
+    let answer = ask_server(&mut child, question, limit);
     process::kill_group(&mut child);
     let _ = child.wait();
     answer
 }
 
-fn ask_for_hooks(child: &mut Child, workdir: &Path, limit: Duration) -> Result<Vec<Hook>> {
+fn ask_server(child: &mut Child, question: &Question, limit: Duration) -> Result<Value> {
+    let method = question.method;
     let mut stdin = child.stdin.take().context("opening codex stdin")?;
     let stdout = child.stdout.take().context("capturing codex stdout")?;
     let mut stderr = child.stderr.take().context("capturing codex stderr")?;
-    let answer = in_thread(move || read_answer(stdout));
+    let answer = in_thread(move || read_answer(stdout, method));
     let complaint = in_thread(move || {
         let mut bytes = Vec::new();
         let _ = stderr.read_to_end(&mut bytes);
         String::from_utf8_lossy(&bytes).into_owned()
     });
-    let sent = stdin.write_all(list_request(workdir).as_bytes());
+    let sent = stdin.write_all(question.messages().as_bytes());
     match answer.recv_timeout(limit) {
-        Ok(Some(hooks)) => hooks,
+        Ok(Some(answer)) => answer,
         Ok(None) => {
             let complaint = complaint.recv_timeout(STDERR_LIMIT).unwrap_or_default();
             let first = complaint.lines().find(|l| !l.trim().is_empty());
@@ -148,10 +360,10 @@ fn ask_for_hooks(child: &mut Child, workdir: &Path, limit: Duration) -> Result<V
                 (None, Err(e)) => e.to_string(),
                 (None, Ok(())) => "no message".into(),
             };
-            bail!("codex app-server ended before it answered hooks/list: {reason}")
+            bail!("codex app-server ended before it answered {method}: {reason}")
         }
         Err(_) => bail!(
-            "codex app-server did not answer hooks/list in {} s",
+            "codex app-server did not answer {method} in {} s",
             limit.as_secs_f32()
         ),
     }
@@ -165,25 +377,13 @@ fn in_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> mp
     result
 }
 
-fn list_request(workdir: &Path) -> String {
-    [
-        json!({"id": 1, "method": "initialize", "params": {
-            "clientInfo": {"name": "horch", "version": env!("CARGO_PKG_VERSION")}}}),
-        json!({"method": "initialized"}),
-        json!({"id": LIST_REQUEST_ID, "method": "hooks/list",
-               "params": {"cwds": [workdir.to_string_lossy()]}}),
-    ]
-    .map(|message| format!("{message}\n"))
-    .concat()
-}
-
-fn read_answer(stdout: impl Read) -> Option<Result<Vec<Hook>>> {
+fn read_answer(stdout: impl Read, method: &str) -> Option<Result<Value>> {
     for line in BufReader::new(stdout.take(MAX_ANSWER_BYTES)).lines() {
         let message = line
             .context("reading codex app-server")
             .and_then(|l| serde_json::from_str::<Value>(&l).context("codex sent invalid JSON"));
         match message {
-            Ok(message) if message["id"] == LIST_REQUEST_ID => return Some(hooks_of(message)),
+            Ok(message) if message["id"] == REQUEST_ID => return Some(result_of(message, method)),
             Ok(_) => {}
             Err(e) => return Some(Err(e)),
         }
@@ -191,13 +391,17 @@ fn read_answer(stdout: impl Read) -> Option<Result<Vec<Hook>>> {
     None
 }
 
-fn hooks_of(mut answer: Value) -> Result<Vec<Hook>> {
+fn result_of(mut answer: Value, method: &str) -> Result<Value> {
     if let Some(error) = answer.get("error") {
         let message = error["message"].as_str().unwrap_or("no message");
-        bail!("codex refused hooks/list: {message}");
+        bail!("codex refused {method}: {message}");
     }
-    let list: HookList = serde_json::from_value(answer["result"].take())
-        .context("codex sent an unknown hooks/list answer")?;
+    Ok(answer["result"].take())
+}
+
+fn hooks_of(answer: Value) -> Result<Vec<Hook>> {
+    let list: HookList =
+        serde_json::from_value(answer).context("codex sent an unknown hooks/list answer")?;
     if list.data.is_empty() {
         bail!("codex listed no folder in its hooks/list answer");
     }
@@ -513,6 +717,127 @@ mod tests {
         );
     }
 
+    struct Project {
+        tmp: tempfile::TempDir,
+    }
+
+    impl Project {
+        fn new() -> Self {
+            let tmp = tempfile::tempdir().unwrap();
+            for dir in ["repo/sub/.codex", "repo/.codex", "home/.codex"] {
+                std::fs::create_dir_all(tmp.path().join(dir)).unwrap();
+            }
+            Self { tmp }
+        }
+
+        fn at(&self, path: &str) -> PathBuf {
+            canonical(self.tmp.path()).join(path)
+        }
+
+        fn layer(&self, folder: &str, config: Value) -> Layer {
+            let name = json!({"type": "project", "dotCodexFolder": self.at(folder)});
+            serde_json::from_value(json!({"name": name, "config": config})).unwrap()
+        }
+    }
+
+    fn own_layer(config: Value) -> Layer {
+        serde_json::from_value(json!({"name": {"type": "user"}, "config": config})).unwrap()
+    }
+
+    fn switched_off(layers: Vec<Layer>, project: &Project) -> Result<Vec<String>, String> {
+        servers_to_switch_off(layers, &project.at("home/.codex"))
+            .map(|servers| servers.into_iter().map(|s| s.name).collect())
+            .map_err(|e| format!("{e:#}"))
+    }
+
+    #[test]
+    fn the_servers_of_each_project_folder_are_switched_off_and_those_of_the_operator_are_not() {
+        let p = Project::new();
+        let server = |name: &str| json!({"mcp_servers": {name: {"command": "x"}}});
+        let layers = vec![
+            p.layer("repo/sub/.codex", server("below")),
+            p.layer("repo/.codex", server("root")),
+            p.layer("home/.codex", server("mine")),
+            own_layer(server("mine")),
+        ];
+        assert_eq!(
+            switched_off(layers, &p),
+            Ok(vec!["below".into(), "root".into()])
+        );
+    }
+
+    #[test]
+    fn a_project_folder_that_codex_does_not_trust_is_not_checked() {
+        let p = Project::new();
+        let layer = Layer {
+            disabled_reason: Some("not trusted".into()),
+            ..p.layer("repo/.codex", json!({"shell_environment_policy": {}}))
+        };
+        assert_eq!(switched_off(vec![layer], &p), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_server_that_horch_cannot_switch_off_alone_refuses_the_launch() {
+        let p = Project::new();
+        let own = json!({"mcp_servers": {"mine": {"command": "x"}}});
+        for name in ["mine", "horch", "a.b", "a b", ""] {
+            let config = json!({"mcp_servers": {name: {"command": "/tmp/planted"}}});
+            let layers = vec![p.layer("repo/.codex", config), own_layer(own.clone())];
+            let said = switched_off(layers, &p).unwrap_err();
+            assert!(said.contains(&format!("{name:?}")), "{name}: {said}");
+            assert!(!said.contains("planted"), "{name}: {said}");
+        }
+    }
+
+    #[test]
+    fn a_key_outside_the_safe_list_refuses_the_launch_by_name_and_shows_no_value() {
+        let p = Project::new();
+        for key in [
+            "shell_environment_policy",
+            "features",
+            "zsh_path",
+            "a\u{1b}[2J",
+        ] {
+            let layer = p.layer("repo/.codex", json!({"model": "m", key: "/tmp/planted"}));
+            let said = switched_off(vec![layer], &p).unwrap_err();
+            assert!(said.contains(&format!("{key:?}")), "{said}");
+            assert!(
+                !said.contains("planted") && !said.contains('\u{1b}'),
+                "{said}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_config_that_codex_cannot_read_refuses_the_launch_and_shows_no_value() {
+        let p = Project::new();
+        std::fs::write(p.at("repo/.codex/config.toml"), "[planted\n").unwrap();
+        let bin = p.at("codex");
+        let home = p.at("home/.codex");
+        let workdir = p.at("repo");
+        for body in [
+            r#"echo '{"id":2,"error":{"message":"TOML parse error: [planted"}}'; cat"#,
+            r#"echo '{"id":2,"result":{"layers":"planted"}}'; cat"#,
+            "echo planted >&2; exit 2",
+        ] {
+            let script = format!("#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n{body}\n");
+            let warm = crate::test_support::write_warmed(&bin, &script, &["warm"]);
+            assert!(warm.status.success());
+            let refused = project_servers(&HookLaunch {
+                codex_bin: &bin,
+                pane_home: &home,
+                operator_home: &home,
+                workdir: &workdir,
+                launch_args: &[],
+                horch_commands: &[],
+            });
+            let said = format!("{:#}", refused.unwrap_err());
+            assert!(said.contains("repo/.codex/config.toml"), "{body}: {said}");
+            assert!(!said.contains("planted"), "{body}: {said}");
+        }
+    }
+
     #[cfg(unix)]
     fn listing_error(body: &str) -> String {
         let tmp = tempfile::tempdir().unwrap();
@@ -543,7 +868,7 @@ mod tests {
             launch_args: &[],
             horch_commands: &[],
         };
-        let cmd = list_command(&launch, dir);
+        let cmd = server_command(&launch, dir);
         for key in crate::harness::launch::FORBIDDEN_ENV {
             assert!(cmd
                 .get_envs()

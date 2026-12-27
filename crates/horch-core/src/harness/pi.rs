@@ -117,6 +117,9 @@ pub(super) fn pi_family_command(
     let caps = teammate.agent.capabilities();
     push_tool_args(&mut cmd, teammate, caps);
     push_isolation_args(&mut cmd, teammate, caps);
+    if teammate.agent == HarnessKind::Pi {
+        cmd.arg("--no-approve");
+    }
     push_session_args(&mut cmd, session, caps);
     cmd.args(&teammate.args);
     cmd.arg("--").arg(prompt);
@@ -314,7 +317,15 @@ mod tests {
         let none = full_args(&pi_with(|_| {}), session);
         assert_eq!(
             none,
-            ["--model", "ollama/qwen3.8", "--skill", "/s", "--", "PROMPT"]
+            [
+                "--model",
+                "ollama/qwen3.8",
+                "--no-approve",
+                "--skill",
+                "/s",
+                "--",
+                "PROMPT"
+            ]
         );
 
         let empty = full_args(&pi_with(|t| t.tools = Some(vec![])), session);
@@ -357,6 +368,7 @@ mod tests {
                 "--no-skills",
                 "--no-prompt-templates",
                 "--no-themes",
+                "--no-approve",
                 "--skill",
                 "/s",
                 "--",
@@ -395,15 +407,31 @@ mod tests {
         let tail = |t: &Teammate, s| full_args(t, s)[2..].to_vec();
         assert_eq!(
             tail(&pi, Session::Fresh("s1")),
-            ["--session-id", "s1", "--skill", "/s", "--", "PROMPT"]
+            [
+                "--no-approve",
+                "--session-id",
+                "s1",
+                "--skill",
+                "/s",
+                "--",
+                "PROMPT"
+            ]
         );
         assert_eq!(
             tail(&pi, Session::Resume("s1")),
-            ["--session-id", "s1", "--skill", "/s", "--", "PROMPT"]
+            [
+                "--no-approve",
+                "--session-id",
+                "s1",
+                "--skill",
+                "/s",
+                "--",
+                "PROMPT"
+            ]
         );
         assert_eq!(
             tail(&pi, Session::Unmanaged),
-            ["--skill", "/s", "--", "PROMPT"]
+            ["--no-approve", "--skill", "/s", "--", "PROMPT"]
         );
 
         let prime = Teammate {
