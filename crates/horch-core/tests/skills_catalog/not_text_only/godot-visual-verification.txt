@@ -1,0 +1,2 @@
+scripts/capture.sh
+scripts/input_driver.gd

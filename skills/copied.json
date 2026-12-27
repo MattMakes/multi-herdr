@@ -2,21 +2,6 @@
   "format": "One entry per bundled skill. copied_files lists the files, relative to the skill directory, that were copied into this repository from elsewhere; a check reports problems in them but does not fail on them. An empty list means the skill is own text. verbatim: true means the directory is an unchanged copy: copied_files lists every file and none was edited. A verbatim skill is exempt from the bundled size budget. budget_exempt: \"<reason>\" exempts a skill that is not verbatim (renamed, adapted or combined) from the size budget; set it only on a skill over the budget.",
   "skills": [
     {
-      "name": "addictive-game-design-review",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "agent-evaluation",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "api-contracts",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "app-intents",
       "copied_files": [
         "SKILL.md",
@@ -60,11 +45,6 @@
       "verbatim": false
     },
     {
-      "name": "apple-hig-guide",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "appstore-review",
       "copied_files": [
         "SKILL.md",
@@ -72,11 +52,6 @@
       ],
       "verbatim": false,
       "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
-    },
-    {
-      "name": "architecture-review",
-      "copied_files": [],
-      "verbatim": false
     },
     {
       "name": "art-direction",
@@ -129,11 +104,6 @@
       "verbatim": false
     },
     {
-      "name": "audio-review",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "background-execution",
       "copied_files": [
         "SKILL.md",
@@ -150,11 +120,6 @@
         "references/testing-and-debugging.md"
       ],
       "verbatim": true
-    },
-    {
-      "name": "blender-3d-print",
-      "copied_files": [],
-      "verbatim": false
     },
     {
       "name": "blender-addon-development",
@@ -186,11 +151,6 @@
         "scripts/qa_check.py",
         "scripts/review_shots.py"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "blender-baking",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -307,11 +267,6 @@
       "verbatim": false
     },
     {
-      "name": "blender-modeling",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "blender-pbr-materials",
       "copied_files": [
         "SKILL.md",
@@ -348,11 +303,6 @@
         "scripts/texel_density.py",
         "scripts/uv_pack.py"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "blender-rigging",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -425,11 +375,6 @@
       "verbatim": false
     },
     {
-      "name": "blender-ue-pipeline",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "blender-video-editing",
       "copied_files": [
         "SKILL.md",
@@ -460,171 +405,6 @@
       "verbatim": false
     },
     {
-      "name": "book-37signals-way",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-blue-ocean-strategy",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-brand-story-messaging",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-clean-architecture",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-clean-code",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-cold-start-problem",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-continuous-discovery",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-cro-methodology",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-crossing-the-chasm",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-ddia-systems",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-design-everyday-things",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-good-strategy-bad-strategy",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-high-perf-browser",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-hooked-ux",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-inspired-product",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-jobs-to-be-done",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-lean-analytics",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-lean-startup",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-lean-ux",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-made-to-stick",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-microinteractions",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-mom-test",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-monetizing-innovation",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-obviously-awesome",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-pragmatic-programmer",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-refactoring-patterns",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-refactoring-ui",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-release-it",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-software-design-philosophy",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-team-topologies",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-tiny-habits",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-ux-heuristics",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "book-web-typography",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "brainstorm",
       "copied_files": [
         "SKILL.md"
@@ -640,30 +420,10 @@
       "verbatim": false
     },
     {
-      "name": "cargo-mutants",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "change-impact-map",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "characterization-tests",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "check",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "ci-triage",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -681,11 +441,6 @@
       "verbatim": false
     },
     {
-      "name": "code-standard",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "codebase-design",
       "copied_files": [
         "DEEPENING.md",
@@ -695,35 +450,10 @@
       "verbatim": false
     },
     {
-      "name": "comment-pruning",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "complexity-sweep",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "create-plan",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "creative-council",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "data-migrations",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "ddd-balance",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -930,11 +660,6 @@
       "verbatim": false
     },
     {
-      "name": "decision-options",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "design-imagery",
       "copied_files": [
         "SKILL.md"
@@ -949,11 +674,6 @@
       "verbatim": false
     },
     {
-      "name": "dev-docs-style",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "document",
       "copied_files": [
         "SKILL.md"
@@ -961,35 +681,10 @@
       "verbatim": false
     },
     {
-      "name": "drift-audit",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "execute",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "finish-gate-review",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "game-highlight-reel",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "game-juice",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "game-overhaul-brief",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -1144,11 +839,6 @@
       "verbatim": false
     },
     {
-      "name": "godot-build-verify",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "godot-camera-system",
       "copied_files": [
         "SKILL.md",
@@ -1166,11 +856,6 @@
       ],
       "verbatim": false,
       "budget_exempt": "copied base SKILL.md (renamed) plus own references; the copied base keeps its upstream length so a refresh stays a re-copy"
-    },
-    {
-      "name": "godot-combat-system",
-      "copied_files": [],
-      "verbatim": false
     },
     {
       "name": "godot-component-system",
@@ -1197,16 +882,6 @@
         "references/custom-signal-patterns.md",
         "references/disconnecting.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "godot-cutscenes",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "godot-debug-levers",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -1263,16 +938,6 @@
         "references/ui-presentation.md",
         "references/variable-interpolation.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "godot-dimension-port",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "godot-economy-system",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -1338,11 +1003,6 @@
       "verbatim": false
     },
     {
-      "name": "godot-gameplay-loops",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "godot-gdextension",
       "copied_files": [
         "SKILL.md",
@@ -1376,11 +1036,6 @@
       "budget_exempt": "renamed copy (godot- prefix on the name and cross-references); the copied SKILL.md keeps its upstream length so a refresh stays a re-copy"
     },
     {
-      "name": "godot-genre-blueprints",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "godot-grill",
       "copied_files": [
         "SKILL.md"
@@ -1401,11 +1056,6 @@
         "references/task-runner.md",
         "references/tool-save-isolation.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "godot-hfr-hunt",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -1442,11 +1092,6 @@
         "references/serialization.md",
         "references/ui-binding.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "godot-language-choice",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -1649,22 +1294,12 @@
       "verbatim": false
     },
     {
-      "name": "godot-project-context",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "godot-project-setup",
       "copied_files": [
         "SKILL.md"
       ],
       "verbatim": false,
       "budget_exempt": "copied base SKILL.md (renamed) plus own references; the copied base keeps its upstream length so a refresh stays a re-copy"
-    },
-    {
-      "name": "godot-quest-system",
-      "copied_files": [],
-      "verbatim": false
     },
     {
       "name": "godot-release-and-store",
@@ -1731,16 +1366,6 @@
       "verbatim": false
     },
     {
-      "name": "godot-save-security",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "godot-scene-files",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "godot-scene-organization",
       "copied_files": [
         "SKILL.md"
@@ -1760,11 +1385,6 @@
       ],
       "verbatim": false,
       "budget_exempt": "copied base SKILL.md (renamed) plus own references; the copied base keeps its upstream length so a refresh stays a re-copy"
-    },
-    {
-      "name": "godot-sound-design",
-      "copied_files": [],
-      "verbatim": false
     },
     {
       "name": "godot-state-machine",
@@ -1856,11 +1476,6 @@
       "verbatim": false
     },
     {
-      "name": "godot-version-migration",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "godot-visual-verification",
       "copied_files": [
         "SKILL.md",
@@ -1891,11 +1506,6 @@
       ],
       "verbatim": false,
       "budget_exempt": "copied base SKILL.md (renamed) plus own references; the copied base keeps its upstream length so a refresh stays a re-copy"
-    },
-    {
-      "name": "grill",
-      "copied_files": [],
-      "verbatim": false
     },
     {
       "name": "handoff",
@@ -1929,11 +1539,6 @@
       "verbatim": false
     },
     {
-      "name": "incident-runbooks",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "incremental-game-design",
       "copied_files": [],
       "verbatim": false,
@@ -1954,20 +1559,10 @@
       "verbatim": false
     },
     {
-      "name": "make-videos",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "motion-gsap",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "mutation-testing",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -1992,50 +1587,10 @@
       "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
-      "name": "one-page-design",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "orchestrate",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "patch-around-audit",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "perf-triage",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "pixel-vfx",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "pixel-vfx-library",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "pre-flight",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "product-requirements",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "property-testing",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -2046,85 +1601,10 @@
       "verbatim": false
     },
     {
-      "name": "retro",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "rust-async",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "rust-cargo-workspace",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "rust-error-handling",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "rust-fuzz",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "rust-perf",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "rust-testing",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "rust-unsafe-review",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "safe-swap",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "schema-design-graph",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "schema-design-nosql",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "schema-design-relational",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "seams-and-dependency-breaking",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "security-review",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "service-observability",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "ship-run",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -2169,11 +1649,6 @@
       ],
       "verbatim": false,
       "budget_exempt": "bundles the ported clean-room tooling, its schemas and the whole intake pipeline (spec 9.1, decision Q2)"
-    },
-    {
-      "name": "slide-deck",
-      "copied_files": [],
-      "verbatim": false
     },
     {
       "name": "sound-sourcing",
@@ -2352,25 +1827,10 @@
       "verbatim": false
     },
     {
-      "name": "system-design",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "tdd",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "test-oracle-audit",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "threat-model",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -2441,11 +1901,6 @@
       "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
-      "name": "ue-build-verify",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "ue-character-movement",
       "copied_files": [
         "SKILL.md",
@@ -2475,11 +1930,6 @@
       ],
       "verbatim": false,
       "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
-    },
-    {
-      "name": "ue-editor-scripting",
-      "copied_files": [],
-      "verbatim": false
     },
     {
       "name": "ue-editor-tools",
@@ -2698,20 +2148,10 @@
       "budget_exempt": "adapted copy; the copied SKILL.md keeps its upstream length so a refresh re-applies only the fleet edits"
     },
     {
-      "name": "ui-prop-tester",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "ui-redesign",
       "copied_files": [
         "SKILL.md"
       ],
-      "verbatim": false
-    },
-    {
-      "name": "ui-refine",
-      "copied_files": [],
       "verbatim": false
     },
     {
@@ -2735,150 +2175,10 @@
       "verbatim": false
     },
     {
-      "name": "video-art-motion",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-audio",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-capture",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-character",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-direction",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-manim",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-motion",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-motion-craft",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-motion-match",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-motion-styles",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-plates",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-produce",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-qa",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-render",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-storyboard",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "video-webgl",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "web-accessibility-audit",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "web-discoverability",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
       "name": "web-platform-guides",
       "copied_files": [],
       "verbatim": false,
       "budget_exempt": "211 platform guides, read 1 at a time"
-    },
-    {
-      "name": "wf-architecture-optimization",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "wf-create-app",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "wf-create-website",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "wf-design-code-architecture",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "wf-improve-app",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "wf-improve-code-quality",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "wf-improve-website",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "wf-release-readiness",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "wf-remove-technical-debt",
-      "copied_files": [],
-      "verbatim": false
-    },
-    {
-      "name": "wf-trust-the-tests",
-      "copied_files": [],
-      "verbatim": false
     },
     {
       "name": "widgets",

@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use horch_core::roster::{ProjectFacts, Roster};
+use horch_core::skills::SkillCatalog;
 
 use super::csharp_seats::domain_skill_count;
 
@@ -78,18 +79,10 @@ fn grs_43_performance_engineer_expects_hfr_hunt_within_the_skill_cap() {
 
 #[test]
 fn grs_44_hfr_hunt_is_registered_exempt_and_executable() {
-    let copied: serde_json::Value = serde_json::from_str(&read("skills/copied.json")).unwrap();
-    let entry = copied["skills"]
-        .as_array()
-        .expect("copied.json lists skills")
-        .iter()
-        .find(|e| e["name"] == "godot-hfr-hunt")
-        .expect("godot-hfr-hunt is in skills/copied.json");
-    assert_eq!(entry["copied_files"], serde_json::json!([]));
-    assert_eq!(entry["verbatim"], serde_json::json!(false));
-
-    assert!(read("skills/README.md")
-        .contains("| [godot-hfr-hunt](godot-hfr-hunt/SKILL.md) | own text |"));
+    let catalog = SkillCatalog::bundled().unwrap();
+    let skill = catalog.lookup("godot-hfr-hunt").expect("it is bundled");
+    let copied = skill.copied.as_ref().expect("a bundled skill has a record");
+    assert!(copied.copied_files.is_empty(), "{:?}", copied.copied_files);
 
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::metadata(repo().join(BENCH))

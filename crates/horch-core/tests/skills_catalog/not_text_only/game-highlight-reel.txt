@@ -1,0 +1,2 @@
+scripts/assemble_reel.py
+scripts/capture.sh
