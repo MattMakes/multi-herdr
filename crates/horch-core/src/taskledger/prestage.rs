@@ -11,6 +11,7 @@ use super::{
     store::{optional, Store},
     tasks::{self, Task},
     util::{self, About},
+    worktree_ops::{past_old_rows, Place},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +75,7 @@ fn create(
     let root = PathBuf::from(&run.project_root);
     let base = finish::worktree_base(&run)?;
     let (path, branch) = finish::worktree_place(&run, task, name);
+    let Place { path, branch, .. } = past_old_rows(store.conn(), git, &root, path, branch)?;
     if path.exists() {
         bail!(
             "{} exists but the ledger has no row for it; remove it or rename the task",

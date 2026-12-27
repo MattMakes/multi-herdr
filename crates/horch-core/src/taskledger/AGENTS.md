@@ -61,6 +61,7 @@ The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the 
 - An operator-visible change adds a fragment in `changelog.d/`, so no ticket owns `CHANGELOG.md` ([ADR 0239](../../../../docs/adr/0239-release-notes-use-changelog-fragments-joined-at-release.md))
 - Schema v15 holds a shared worktree: `tasks.worktree_group` is set exactly when `worktree_mode` is `WorktreeMode::Group`, `worktrees.group_name` names the group, `worktree_group_tasks` has 1 row for each member and `task_commits` 1 row for each commit of a member ([ADR 0240](../../../../docs/adr/0240-disjoint-tasks-share-a-worktree-with-isolated-index-commits-and-group-close.md))
 - A commit in a shared worktree goes through `Git::commit_paths_isolated`: the commit lock, a `GIT_INDEX_FILE` of the worker, and a refusal of each path outside the `Own` list
+- Each new worktree gets its path and branch from `worktree_ops::past_old_rows`, so a name that an old row holds gets a suffix. A new row is written through `worktree_ops::add_and_record`, which removes what it made when the write fails. `prestage.rs` has its own undo, because it also reuses a leftover branch
 - A task in a group finishes without `recheck`, `land`, `pr` and `cleanup`. They run once, at the group close: with the last open task, or by `horch ledger group land`
 - An old JSON ledger is imported without a change to the file ([ADR 0094](../../../../docs/adr/0094-old-json-ledgers-are-imported-without-changing-them.md))
 

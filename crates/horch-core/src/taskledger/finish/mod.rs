@@ -30,6 +30,7 @@ use super::store::{optional, Store};
 use super::tasks::{self, Task};
 use super::util::{self, About};
 use super::workers::{self, Worker};
+use super::worktree_ops::{add_and_record, past_old_rows, taken, Place};
 use crate::workspace::paneshell::PaneShell;
 
 #[derive(Debug, Clone)]
@@ -448,21 +449,20 @@ fn create_worktree(
     let root = PathBuf::from(&run.project_root);
     let base = worktree_base(&run)?;
     let (path, branch) = worktree_place_in(&run, task, name, outside);
-    if super::worktree_ops::taken(&path) {
+    let Place { path, branch, .. } = past_old_rows(store.conn(), git, &root, path, branch)?;
+    if taken(&path) {
         bail!(
             "{} exists but the ledger has no row for it; pick another name",
             path.display()
         );
     }
     let base_commit = git.rev(&root, &base)?;
-    let path_text = path.to_string_lossy().into_owned();
-    super::worktree_ops::add_worktree(git, &root, &branch, &path_text, &base_commit)?;
     let row = WorktreeRow {
         worktree_id: util::new_id(),
         task_id: Some(task.task_id.clone()),
         worker_id: Some(w.worker_id.clone()),
         repo_root: root.to_string_lossy().into_owned(),
-        path: path_text,
+        path: path.to_string_lossy().into_owned(),
         branch,
         base,
         base_commit: Some(base_commit),
@@ -472,7 +472,10 @@ fn create_worktree(
         reason: None,
         group_name: None,
     };
-    insert_worktree(store, &row, &task.run_id, Actor::Worker)
+    add_and_record(git, &row, || {
+        insert_worktree(store, &row, &task.run_id, Actor::Worker).map(drop)
+    })?;
+    worktree(store.conn(), &row.worktree_id)
 }
 
 pub(crate) fn worktree_base(run: &Run) -> Result<String> {

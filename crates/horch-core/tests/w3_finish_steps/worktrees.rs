@@ -2,7 +2,8 @@ use std::path::Path;
 
 use horch_core::taskledger::finish::{self, WorktreeRow};
 use horch_core::taskledger::model::{StepName, WorktreeMode};
-use horch_core::taskledger::worktree_ops;
+use horch_core::taskledger::workers::{self, NewWorker};
+use horch_core::taskledger::{prestage, worktree_ops};
 
 use super::{git, worker, World, BRANCH, RUN_BRANCH};
 
@@ -49,6 +50,185 @@ fn worktree_new_refuses_a_shared_task_and_returns_an_existing_worktree() {
     let again = finish::worktree_new(&mut w.store, &w.tools.git, &next, "other").unwrap();
     assert_eq!(again.worktree_id, first.worktree_id);
     assert_eq!(again.worker_id.as_deref(), Some(next.as_str()));
+}
+
+#[test]
+fn a_requeued_task_gets_its_worktree_name_again_with_a_suffix() {
+    for (name, keep_branch) in [("feat", false), ("feat", true), (&"x".repeat(45), false)] {
+        let mut w = World::new(&[StepName::Land], false);
+        let mut id = w.claimed("opus", |_| {});
+        let first = finish::worktree_new(&mut w.store, &w.tools.git, &id, name).unwrap();
+
+        for n in [2, 3] {
+            let open = finish::worktree_of(w.store.conn(), first.task_id.as_deref().unwrap())
+                .unwrap()
+                .unwrap();
+            dropped(&mut w, &open.worktree_id, "attempt failed", keep_branch).unwrap();
+            id = next_attempt(&mut w, &id);
+            let again = finish::worktree_new(&mut w.store, &w.tools.git, &id, name).unwrap();
+
+            assert_eq!(again.path, format!("{}-{n}", first.path));
+            assert_eq!(again.branch, format!("{}-{n}", first.branch));
+            assert!(Path::new(&again.path).is_dir());
+        }
+        let kept = finish::worktree(w.store.conn(), &first.worktree_id).unwrap();
+        assert_eq!((kept.status.as_str(), kept.path), ("abandoned", first.path));
+    }
+}
+
+#[test]
+fn a_requeued_task_gets_its_name_again_from_a_chosen_base() {
+    let mut w = World::new(&[StepName::Land], false);
+    let id = w.claimed("opus", |_| {});
+    let first = create(&mut w, &id, "feat", Some("main"), false).unwrap();
+    dropped(&mut w, "T1-feat", "attempt failed", false).unwrap();
+    let next = next_attempt(&mut w, &id);
+
+    let again = create(&mut w, &next, "feat", Some("main"), false).unwrap();
+
+    assert_eq!(again.path, format!("{}-2", first.path));
+    assert_eq!(again.branch, format!("{}-2", first.branch));
+    dropped(&mut w, "feat-2", "done with it", false).unwrap();
+}
+
+#[test]
+fn a_scratch_name_is_free_again_with_a_suffix_after_its_drop_only() {
+    let mut w = World::new(&[StepName::Land], false);
+    let id = w.claimed("opus", |_| {});
+    let first = create(&mut w, &id, "spike", None, true).unwrap();
+    let e = create(&mut w, &id, "spike", None, true).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "worktree path or branch already exists; pick another name"
+    );
+    dropped(&mut w, "spike", "attempt failed", false).unwrap();
+
+    let again = create(&mut w, &id, "spike", None, true).unwrap();
+
+    assert_eq!(again.path, format!("{}-2", first.path));
+    assert_eq!(again.branch, format!("{}-2", first.branch));
+    dropped(&mut w, "spike-2", "done with it", false).unwrap();
+}
+
+#[test]
+fn a_group_gets_a_new_shared_worktree_after_the_old_one_is_gone() {
+    let mut w = World::new(&[StepName::Land], false);
+    let id = w.claimed("opus", |t| {
+        t.worktree_group = Some("pair".into());
+        t.own = vec!["a.rs".into()];
+    });
+    let first = create(&mut w, &id, "pair", None, false).unwrap();
+    dropped(&mut w, "pair", "attempt failed", false).unwrap();
+    let next = next_attempt(&mut w, &id);
+
+    let again = create(&mut w, &next, "pair", None, false).unwrap();
+
+    assert_eq!(again.path, format!("{}-2", first.path));
+    assert_eq!(again.branch, format!("{}-2", first.branch));
+    assert_eq!(again.group_name.as_deref(), Some("pair"));
+}
+
+#[test]
+fn a_spawn_for_a_requeued_task_makes_its_worktree_with_a_suffix() {
+    let mut w = World::new(&[StepName::Land], false);
+    let id = w.claimed("opus", |_| {});
+    let first = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    dropped(&mut w, "T1-feat", "attempt failed", false).unwrap();
+    let spawned = unclaimed_next_attempt(&mut w, &id);
+
+    let staged = prestage::prestage(&mut w.store, &w.tools.git, &spawned, &|_| "feat".into())
+        .unwrap()
+        .expect("a worktree");
+
+    assert_eq!(
+        staged.path.to_string_lossy(),
+        format!("{}-2", first.path).as_str()
+    );
+    assert_eq!(w.worktree().branch, format!("{}-2", first.branch));
+}
+
+#[test]
+fn a_worktree_row_that_cannot_be_written_leaves_no_worktree_and_no_branch() {
+    let mut w = World::new(&[StepName::Land], false);
+    let id = w.claimed("opus", |_| {});
+    refuse_worktree_rows(&mut w);
+
+    let e = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap_err();
+
+    assert!(format!("{e:#}").contains("no row today"), "{e:#}");
+    assert!(!w.root.join(".worktrees/T1-feat").exists());
+    assert_eq!(git(&w.root, &["branch", "--list", BRANCH]), "");
+    assert_eq!(
+        git(&w.root, &["worktree", "list"]).lines().count(),
+        1,
+        "git still records the worktree"
+    );
+}
+
+fn create(
+    w: &mut World,
+    worker_id: &str,
+    name: &str,
+    from: Option<&str>,
+    scratch: bool,
+) -> anyhow::Result<WorktreeRow> {
+    worktree_ops::create(
+        &mut w.store,
+        &w.tools.git,
+        worker_id,
+        name,
+        from,
+        scratch,
+        None,
+    )
+}
+
+fn requeue(tx: &rusqlite::Transaction<'_>, worker_id: &str) -> anyhow::Result<()> {
+    tx.execute(
+        "UPDATE tasks SET status = 'queued', current_worker_id = NULL
+         WHERE current_worker_id = ?1",
+        [worker_id],
+    )?;
+    tx.execute(
+        "UPDATE workers SET status = 'stopped' WHERE worker_id = ?1",
+        [worker_id],
+    )?;
+    Ok(())
+}
+
+fn next_attempt(w: &mut World, worker_id: &str) -> String {
+    let run = w.run.clone();
+    w.store
+        .immediate(|tx| {
+            requeue(tx, worker_id)?;
+            worker(tx, &run, "opus")
+        })
+        .unwrap()
+}
+
+fn unclaimed_next_attempt(w: &mut World, worker_id: &str) -> String {
+    let next = NewWorker {
+        run_id: w.run.run_id.clone(),
+        persona: "opus".into(),
+        ..Default::default()
+    };
+    w.store
+        .immediate(|tx| {
+            requeue(tx, worker_id)?;
+            workers::insert(tx, &next)
+        })
+        .unwrap()
+}
+
+fn refuse_worktree_rows(w: &mut World) {
+    w.store
+        .immediate(|tx| {
+            Ok(tx.execute_batch(
+                "CREATE TRIGGER no_worktree_rows BEFORE INSERT ON worktrees
+                 BEGIN SELECT RAISE(ABORT, 'no row today'); END;",
+            )?)
+        })
+        .unwrap();
 }
 
 #[test]

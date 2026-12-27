@@ -733,8 +733,11 @@ primary and 1 of its fallback. A task with no fallback gets 2 attempts.
 ### 5.5 The finish pipeline (worker)
 
 A worker in worktree mode works in its own worktree, made with
-`horch ledger worktree new`, on a branch from `runs.run_branch`. When the
-work is complete it runs `horch ledger finish`. `finish` runs the steps of
+`horch ledger worktree new`, on a branch from `runs.run_branch`. A ledger row
+keeps its path after its worktree is gone. When such a row holds the path or
+the branch of a new worktree, the new one takes the suffix `-2`, `-3` and so
+on. A failed row write removes the worktree and a branch with no commits. When
+the work is complete it runs `horch ledger finish`. `finish` runs the steps of
 `runs.finish_steps` in order and stops at the first that does not pass.
 The worker fixes the cause and runs `finish` again; passed steps are not
 repeated unless a later fix changed the files they judged.

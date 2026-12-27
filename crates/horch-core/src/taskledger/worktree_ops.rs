@@ -37,13 +37,7 @@ pub(crate) fn valid_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn add_worktree(
-    git: &Git,
-    root: &Path,
-    branch: &str,
-    path: &str,
-    commit: &str,
-) -> Result<()> {
+fn add_worktree(git: &Git, root: &Path, branch: &str, path: &str, commit: &str) -> Result<()> {
     let existed = git.branch_exists(root, branch);
     let Err(failed) = git.run(root, &["worktree", "add", "-b", branch, path, commit]) else {
         return Ok(());
@@ -142,6 +136,66 @@ pub(crate) fn folder(project: &Path, outside: Option<&Path>) -> PathBuf {
 
 pub(crate) fn taken(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
+}
+
+pub(crate) struct Place {
+    pub(crate) path: PathBuf,
+    pub(crate) branch: String,
+    pub(crate) suffix: String,
+}
+
+pub(crate) fn past_old_rows(
+    conn: &Connection,
+    git: &Git,
+    root: &Path,
+    path: PathBuf,
+    branch: String,
+) -> Result<Place> {
+    let in_use = sql_words::WORKTREES_HELD;
+    let is_in_use = |status: &String| in_use.iter().any(|s| s.as_str() == status);
+    if row_statuses(conn, root, &path, &branch)?
+        .iter()
+        .all(is_in_use)
+    {
+        let suffix = String::new();
+        return Ok(Place {
+            path,
+            branch,
+            suffix,
+        });
+    }
+    let mut number = 1;
+    loop {
+        number += 1;
+        let suffix = format!("-{number}");
+        let mut next_path = path.clone().into_os_string();
+        next_path.push(&suffix);
+        let next = Place {
+            path: next_path.into(),
+            branch: format!("{branch}{suffix}"),
+            suffix,
+        };
+        if !taken(&next.path)
+            && !git.branch_exists(root, &next.branch)
+            && row_statuses(conn, root, &next.path, &next.branch)?.is_empty()
+        {
+            eprintln!(
+                "NOTE: an earlier worktree holds {}; this one is {}",
+                path.display(),
+                next.path.display()
+            );
+            return Ok(next);
+        }
+    }
+}
+
+fn row_statuses(conn: &Connection, root: &Path, path: &Path, branch: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT status FROM worktrees WHERE path = ?1 OR (repo_root = ?2 AND branch = ?3)",
+    )?;
+    let of = params![path.to_string_lossy(), root.to_string_lossy(), branch];
+    let statuses = stmt.query_map(of, |r| r.get(0))?;
+    Ok(statuses.collect::<rusqlite::Result<_>>()?)
 }
 
 fn moved_to(existing: &WorktreeRow, outside: Option<&Path>) -> Result<Option<String>> {
@@ -257,6 +311,11 @@ pub fn create(
             task.as_ref().unwrap().seq
         )
     };
+    let Place {
+        path,
+        branch,
+        suffix,
+    } = past_old_rows(store.conn(), git, root, path, branch)?;
     if taken(&path) || git.branch_exists(root, &branch) {
         bail!("worktree path or branch already exists; pick another name");
     }
@@ -265,9 +324,10 @@ pub fn create(
         worker_id: Some(worker_id.to_string()),
         ..open_row(&run, &path, branch, base.to_string(), commit)
     };
+    let name = format!("{name}{suffix}");
     store.immediate(|tx| {
         add_and_record(git, &row, || {
-            insert_open_row(tx, &row, &run.run_id, name, scratch)
+            insert_open_row(tx, &row, &run.run_id, &name, scratch)
         })
     })?;
     finish::worktree(store.conn(), &row.worktree_id)
@@ -291,7 +351,11 @@ fn open_row(run: &Run, path: &Path, branch: String, base: String, commit: String
     }
 }
 
-fn add_and_record(git: &Git, row: &WorktreeRow, record: impl FnOnce() -> Result<()>) -> Result<()> {
+pub(crate) fn add_and_record(
+    git: &Git,
+    row: &WorktreeRow,
+    record: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     let root = Path::new(&row.repo_root);
     let commit = row.base_commit.as_deref().context("no base commit")?;
     add_worktree(git, root, &row.branch, &row.path, commit)?;
@@ -497,6 +561,7 @@ fn create_group(
     let root = Path::new(&run.project_root);
     let path = place.join(format!("G-{group}"));
     let branch = format!("{}-G-{group}", run.run_branch.as_deref().unwrap_or("fleet"));
+    let Place { path, branch, .. } = past_old_rows(store.conn(), git, root, path, branch)?;
     if taken(&path) || git.branch_exists(root, &branch) {
         bail!(
             "{} or branch {branch} exists but group {group} has no open worktree; nothing changed",
@@ -726,6 +791,40 @@ mod tests {
         assert!(added.is_err());
         assert!(!git.branch_exists(&root, "fleet-T1-x"));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_failed_record_keeps_a_branch_that_has_a_commit() {
+        let (_tmp, root, git, commit) = repo();
+        let path = root.join(".worktrees").join("T1-x");
+        let made = WorktreeRow {
+            branch: "fleet-T1-x".into(),
+            base_commit: Some(commit.clone()),
+            ..row(&root, &path)
+        };
+
+        let added = add_and_record(&git, &made, || {
+            git.run(
+                &path,
+                &[
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.com",
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "-m",
+                    "work",
+                ],
+            )?;
+            bail!("no row today")
+        });
+
+        let why = format!("{:#}", added.unwrap_err());
+        assert!(why.contains("no row today"), "{why}");
+        assert!(git.branch_exists(&root, "fleet-T1-x"));
+        assert_ne!(git.rev(&root, "fleet-T1-x").unwrap(), commit);
     }
 
     #[test]
