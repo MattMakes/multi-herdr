@@ -4,8 +4,12 @@ The pr step (`taskledger::finish::pr`, #37) keeps the run's 1 pull request,
 from the run branch into the main branch, with a section for every landed
 task. Each task owns the text between `<!-- horch:task T-<n> -->` and
 `<!-- /horch:task T-<n> -->`. Text outside every marker is never changed.
-Body updates run under the repository's landing lock, so 2 workers never
-overwrite each other's section.
+The creation of the PR and the body updates run under a PR lock of the
+repository (`locks::pr_lock`), so 2 workers never create 2 PRs or overwrite
+each other's section. It is not the land lock, because a landing can hold
+that lock for its full check. The compare of the heads needs no lock: the
+run branch only moves forward, so a head that holds the landed commit keeps
+it.
 
 The text tells the final state, the reasons and the gotchas, because GitHub
 already shows the commits and the files, and a task id or a worker name

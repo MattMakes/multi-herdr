@@ -4,9 +4,11 @@ use super::*;
 use crate::taskledger::finish::check::set_check_timeout;
 use crate::taskledger::finish::group::Part;
 use crate::taskledger::finish::land::tests::{git, land_note, World, RUN_BRANCH};
-use crate::taskledger::finish::FinishReport;
-use crate::taskledger::tasks;
-use crate::taskledger::workers;
+use crate::taskledger::finish::{self, prnote, FinishReport};
+use crate::taskledger::model::StepName;
+use crate::taskledger::runs;
+use crate::taskledger::tasks::{self, NewTask};
+use crate::taskledger::workers::{self, NewWorker};
 
 thread_local! {
     pub(super) static LOCK_WAIT: std::cell::Cell<Option<Duration>> =
@@ -143,7 +145,7 @@ fn trf_06_the_land_lock_is_stale_after_the_check_timeout_plus_10_min() {
             serde_json::from_slice(&std::fs::read(g.path().join("owner")).unwrap()).unwrap();
         owner["stale_after_s"].as_u64()
     };
-    let g = land_lock(&cx).unwrap();
+    let g = land_lock_noted(&w.store, &cx, &w.tools.evidence_root.join("land.log")).unwrap();
     assert_eq!(stale_after(&g), Some(130 * 60), "the task's own timeout");
     drop(g);
     let g = repo_land_lock(&w.tools.evidence_root, &w.root, "triage").unwrap();
@@ -185,4 +187,169 @@ fn a_land_that_waits_names_the_holder() {
         std::fs::read_to_string(g.path().join("holder")).unwrap(),
         "T-4 of w2 (PID 8)\n"
     );
+}
+
+const FAKE_GH: &str = r#"#!/bin/sh
+[ "$1" = warm ] && exit 0
+d="$(dirname "$0")/ghstate"
+meet() {
+    echo x >> "$d/$1"
+    i=0
+    while [ "$(wc -l < "$d/$1")" -lt 2 ] && [ $i -lt 20 ]; do
+        sleep 0.05
+        i=$((i + 1))
+    done
+}
+case "$1 $2" in
+"pr create")
+    meet creates
+    shift 9
+    printf '%s\n' "$1" > "$d/body"
+    echo https://github.com/o/r/pull/7;;
+"pr view")
+    body=$(awk '{printf "%s\\n", $0}' "$d/body")
+    meet views
+    printf '{"body":"%s","headRefOid":"%s"}' "$body" "$(git rev-parse fleet/r1)";;
+"pr edit") cat "$5" > "$d/body";;
+esac
+"#;
+
+struct PrWorld {
+    w: World,
+    gh_state: PathBuf,
+}
+
+impl PrWorld {
+    fn new() -> PrWorld {
+        let w = World::new("true");
+        let remote = w.root.with_file_name("remote.git");
+        let remote = remote.to_str().unwrap();
+        git(&w.root, &["init", "--quiet", "--bare", remote]);
+        git(&w.root, &["remote", "add", "origin", remote]);
+        w.store
+            .conn()
+            .execute("UPDATE runs SET remote = 'origin'", [])
+            .unwrap();
+        w.set_steps(&[StepName::Land, StepName::Pr, StepName::Cleanup]);
+        let gh_state = w.root.with_file_name("ghstate");
+        std::fs::create_dir_all(&gh_state).unwrap();
+        std::fs::write(gh_state.join("body"), "").unwrap();
+        let warm = crate::test_support::write_warmed(&w.tools.gh, FAKE_GH, &["warm"]);
+        assert!(warm.status.success());
+        PrWorld { w, gh_state }
+    }
+
+    fn land_then_write_the_note(&mut self, worker: &str) {
+        let r = finish::finish(&mut self.w.store, &self.w.tools, worker).unwrap();
+        assert_eq!(step_status(&r, "land"), "passed", "{r:?}");
+        assert_eq!(step_status(&r, "pr"), "failed", "{r:?}");
+        let text =
+            "## What changes\n\nIt works.\n\n## Why\n\nUsers need it.\n\n## Gotchas\n\nnone\n";
+        prnote::set_note(&self.w.store, &self.w.tools.evidence_root, worker, text).unwrap();
+    }
+
+    fn second_worker(&mut self) -> String {
+        let run = &self.w.run;
+        let mut task = NewTask::work("second feature", "t2.md", "opus");
+        task.land_check = Some("true".into());
+        let worker = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "opus".into(),
+            role: Some("opus-2".into()),
+            ..Default::default()
+        };
+        let id = self
+            .w
+            .store
+            .immediate(|tx| {
+                tasks::add(tx, run, &task, Actor::Orchestrator)?;
+                let id = workers::insert(tx, &worker)?;
+                workers::supervisor_started(tx, &id, 4244, Some(1))?;
+                workers::agent_started(tx, &id, 4245, Some(2))?;
+                tasks::claim(tx, &id)?;
+                Ok(id)
+            })
+            .unwrap();
+        let row =
+            finish::worktree_new(&mut self.w.store, &self.w.tools.git, &id, "second").unwrap();
+        let dir = Path::new(&row.path);
+        std::fs::write(dir.join("second.txt"), "second\n").unwrap();
+        git(dir, &["add", "second.txt"]);
+        git(dir, &["commit", "--quiet", "-m", "second"]);
+        id
+    }
+
+    fn two_landed_workers(&mut self) -> [String; 2] {
+        let workers = [self.w.worker.clone(), self.second_worker()];
+        for worker in &workers {
+            self.land_then_write_the_note(worker);
+        }
+        workers
+    }
+
+    fn finish_at_once(&self, workers: &[String; 2]) {
+        let ledger = self.w.root.with_file_name("ledger.sqlite3");
+        let tools = &self.w.tools;
+        std::thread::scope(|scope| {
+            for worker in workers {
+                let mut store = Store::open(&ledger).unwrap();
+                scope.spawn(move || {
+                    let r = finish::finish(&mut store, tools, worker).unwrap();
+                    assert!(r.complete, "{r:?}");
+                });
+            }
+        });
+    }
+
+    fn assert_the_body_has_both_sections(&self) {
+        let body = std::fs::read_to_string(self.gh_state.join("body")).unwrap();
+        for section in [
+            "<!-- horch:task T-1 -->\n### feature\n",
+            "<!-- horch:task T-2 -->\n### second feature\n",
+        ] {
+            assert!(body.contains(section), "{section} is lost: {body}");
+        }
+    }
+}
+
+fn step_status<'a>(r: &'a FinishReport, name: &str) -> &'a str {
+    &r.steps.iter().find(|s| s.name == name).unwrap().status
+}
+
+#[test]
+fn a_landed_task_finishes_while_another_task_holds_the_land_lock() {
+    let mut p = PrWorld::new();
+    let worker = p.w.worker.clone();
+    p.land_then_write_the_note(&worker);
+    let _held =
+        repo_land_lock(&p.w.tools.evidence_root, &p.w.root, "T-9 of other (PID 1)").unwrap();
+    LOCK_WAIT.with(|c| c.set(Some(Duration::from_millis(200))));
+    let r = p.w.finish();
+    LOCK_WAIT.with(|c| c.set(None));
+    assert!(r.complete, "{r:?}");
+    assert_eq!(step_status(&r, "pr"), "passed", "{r:?}");
+    assert_eq!(step_status(&r, "cleanup"), "passed", "{r:?}");
+}
+
+#[test]
+fn two_pr_steps_at_the_same_time_create_1_pull_request() {
+    let mut p = PrWorld::new();
+    let workers = p.two_landed_workers();
+    p.finish_at_once(&workers);
+    let creates = std::fs::read_to_string(p.gh_state.join("creates")).unwrap();
+    assert_eq!(
+        creates.lines().count(),
+        1,
+        "gh pr create ran more than once"
+    );
+}
+
+#[test]
+fn two_pr_steps_at_the_same_time_keep_both_sections() {
+    let mut p = PrWorld::new();
+    let workers = p.two_landed_workers();
+    let url = "https://github.com/o/r/pull/7";
+    runs::set_pr(p.w.store.conn(), &p.w.run.run_id, 7, url).unwrap();
+    p.finish_at_once(&workers);
+    p.assert_the_body_has_both_sections();
 }

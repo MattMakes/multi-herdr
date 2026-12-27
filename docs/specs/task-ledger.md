@@ -879,9 +879,11 @@ without a flag, 1 line on stderr says why.
    PR, and for a task with a code-sweep waiver. The task's own commits are
    those of `landed_commit` that neither `base_branch` nor an earlier land
    of the run holds. A task with no commit of its own (a gate task) needs
-   no note, and the step is not applicable. Updates run under the landing
-   lock, so 2 workers never overwrite each other's section. Passes when
-   the PR's head contains `landed_commit`.
+   no note, and the step is not applicable. The creation of the PR and the
+   updates run under the PR lock of the repository, so 2 workers never
+   create 2 PRs or overwrite each other's section. The PR lock has the stale
+   age and the stderr notice of the land lock, and the step never waits for a
+   landing. Passes when the PR's head contains `landed_commit`.
 7. **cleanup** - removes the worktree only when no work can be lost. All of
    these must hold first; if one does not, the step fails and nothing is
    deleted:
