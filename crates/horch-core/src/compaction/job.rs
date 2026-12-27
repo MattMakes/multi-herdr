@@ -144,10 +144,13 @@ fn steps(
     *pre_out = pre;
     let start = first.last_compaction.as_ref().map_or(0, |m| m.offset + 1);
 
-    wait_idle(ports, plan, Step::WaitIdle, plan.idle_timeout)?;
+    let idle = wait_idle(ports, plan, Step::WaitIdle, plan.idle_timeout);
     let by_harness = ports.native_compaction();
     let native = by_harness.is_some();
-    let mark = by_harness.map_or_else(|| send_until_marker(ports, plan, start), Ok)?;
+    let mark = by_harness.map_or_else(
+        || idle.and_then(|()| send_until_marker(ports, plan, start)),
+        Ok,
+    )?;
     ports.log(Step::WaitMarker, &format!("marker at byte {}", mark.offset));
     resume(ports, plan)?;
     let post = wait_post_tokens(ports, plan);
@@ -209,7 +212,11 @@ fn send_until_marker(
             Poll::Marked(mark) => break Ok(mark),
             Poll::Failed(fail) => break Err(fail),
             Poll::Resend | Poll::Wait => {
-                wait_idle(ports, plan, Step::WaitIdle, plan.idle_timeout)?;
+                let idle = wait_idle(ports, plan, Step::WaitIdle, plan.idle_timeout);
+                if let Some(mark) = marker_since(ports, start) {
+                    break Ok(mark);
+                }
+                idle?;
             }
         }
     }
@@ -225,13 +232,16 @@ fn await_marker(ports: &dyn JobPorts, plan: &JobPlan, sent: &Sent) -> Poll {
     }
 }
 
-fn poll_marker(ports: &dyn JobPorts, plan: &JobPlan, sent: &Sent) -> Poll {
-    let marked = ports
+fn marker_since(ports: &dyn JobPorts, start: u64) -> Option<CompactionMark> {
+    ports
         .reading()
         .ok()
         .and_then(|r| r.last_compaction)
-        .filter(|m| m.offset >= sent.start);
-    if let Some(mark) = marked {
+        .filter(|m| m.offset >= start)
+}
+
+fn poll_marker(ports: &dyn JobPorts, plan: &JobPlan, sent: &Sent) -> Poll {
+    if let Some(mark) = marker_since(ports, sent.start) {
         Poll::Marked(mark)
     } else if let Some(line) = sent
         .before
@@ -258,7 +268,10 @@ fn poll_clock(ports: &dyn JobPorts, plan: &JobPlan, sent: &Sent) -> Poll {
 }
 
 fn resume(ports: &dyn JobPorts, plan: &JobPlan) -> Result<(), JobFailure> {
-    wait_idle(ports, plan, Step::WaitIdleAfter, plan.settle_timeout)?;
+    if !wait_next_stop(ports, plan)? {
+        ports.log(Step::Resume, "the pane closed; no resume line");
+        return Ok(());
+    }
     if let Some(restored) = ports.restore_mode() {
         ports.log(Step::RestoreMode, "back to the launch mode");
         restored.map_err(|e| failed(Step::RestoreMode, format!("{e:#}")))?;
@@ -299,13 +312,49 @@ fn wait_idle(
             break Ok(());
         }
         if ports.elapsed().saturating_sub(begin) >= timeout {
-            break Err(failed(
-                step,
-                format!("no idle status in {} s", timeout.as_secs()),
-            ));
+            break Err(no_idle(step, timeout));
         }
         ports.sleep(plan.poll);
     }
+}
+
+fn no_idle(step: Step, timeout: Duration) -> JobFailure {
+    failed(step, format!("no idle status in {} s", timeout.as_secs()))
+}
+
+fn wait_next_stop(ports: &dyn JobPorts, plan: &JobPlan) -> Result<bool, JobFailure> {
+    let step = Step::WaitIdleAfter;
+    ports.log(step, "waiting for idle");
+    let mut quiet_since = ports.elapsed();
+    let mut idle = 0u8;
+    let mut worked = false;
+    loop {
+        let status = ports.pane_status();
+        let shown = status.as_ref().ok().and_then(Option::as_deref);
+        idle = if at_prompt(shown) { idle + 1 } else { 0 };
+        if idle >= plan.idle_polls.max(1) {
+            break Ok(true);
+        }
+        if in_turn(shown) {
+            if !worked {
+                ports.log(step, "the worker works again; waiting for its next stop");
+            }
+            worked = true;
+            quiet_since = ports.elapsed();
+        }
+        if ports.elapsed().saturating_sub(quiet_since) >= plan.settle_timeout {
+            break if worked && status.is_err() {
+                Ok(false)
+            } else {
+                Err(no_idle(step, plan.settle_timeout))
+            };
+        }
+        ports.sleep(plan.poll);
+    }
+}
+
+fn in_turn(agent_status: Option<&str>) -> bool {
+    matches!(agent_status, Some("working" | "blocked"))
 }
 
 fn pane_before(ports: &dyn JobPorts, plan: &JobPlan) -> Option<String> {

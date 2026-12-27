@@ -531,7 +531,12 @@ struct Fake {
     scrollback: String,
     pane_line: Option<(usize, &'static str)>,
     pane_reads: Cell<usize>,
+    marker_at: Option<Duration>,
+    native: bool,
+    plan_pane: bool,
 }
+
+const GONE: &str = "gone";
 
 impl Fake {
     fn new(statuses: &[&'static str], marker_after: Option<usize>) -> Fake {
@@ -548,12 +553,16 @@ impl Fake {
             scrollback: String::new(),
             pane_line: None,
             pane_reads: Cell::new(0),
+            marker_at: None,
+            native: false,
+            plan_pane: false,
         }
     }
 
     fn marker_seen(&self) -> bool {
         self.marker_after
             .is_some_and(|n| self.sends.borrow().len() >= n)
+            || self.marker_at.is_some_and(|at| self.clock.get() >= at)
     }
 }
 
@@ -566,7 +575,19 @@ impl JobPorts for Fake {
             q.front().copied().unwrap_or("idle")
         };
         self.trace.borrow_mut().push(format!("status {s}"));
+        anyhow::ensure!(s != GONE, "no such pane");
         Ok(Some(s.into()))
+    }
+
+    fn native_compaction(&self) -> Option<CompactionMark> {
+        (self.native && self.marker_seen()).then(|| mark("2026-09-20T10:05:00Z", NEW_MARK, None))
+    }
+
+    fn restore_mode(&self) -> Option<anyhow::Result<()>> {
+        self.plan_pane.then(|| {
+            self.trace.borrow_mut().push("restore-mode".into());
+            Ok(())
+        })
     }
 
     fn send(&self, line: &str) -> anyhow::Result<()> {
@@ -787,6 +808,115 @@ fn ctx_23_job_reports_success_once() {
         *f.reports.borrow(),
         ["[horch] NOTE: sonnet-1 compacted. 311225 -> 18207 tokens.".to_string()]
     );
+}
+
+fn statuses(runs: &[(&'static str, usize)]) -> Vec<&'static str> {
+    runs.iter()
+        .flat_map(|&(status, polls)| std::iter::repeat_n(status, polls))
+        .collect()
+}
+
+const PAST_SETTLE: usize = 400;
+const PAST_IDLE: usize = 1_000;
+
+fn assert_counted_complete(f: &Fake, event: &str) {
+    assert_eq!(
+        *f.events.borrow(),
+        [(
+            event.to_string(),
+            "311225 -> 18207 tokens; handoff ai_docs/handoffs/sonnet-1-whats-next.md".to_string()
+        )]
+    );
+    assert_eq!(
+        *f.reports.borrow(),
+        ["[horch] NOTE: sonnet-1 compacted. 311225 -> 18207 tokens.".to_string()]
+    );
+}
+
+fn assert_resumed_at_a_stop(f: &Fake) {
+    let trace = f.trace.borrow();
+    let resume = trace
+        .iter()
+        .position(|t| t.starts_with("send Resume"))
+        .unwrap();
+    let before: Vec<&str> = trace[..resume]
+        .iter()
+        .map(String::as_str)
+        .filter(|t| t.starts_with("status") || *t == "restore-mode")
+        .collect();
+    assert_eq!(
+        before[before.len() - 3..],
+        ["status idle", "status idle", "restore-mode"],
+        "the mode and the resume line wait for the next stop"
+    );
+}
+
+#[test]
+fn ctx_13_worker_busy_past_the_settle_limit_is_not_a_failure() {
+    for busy in ["working", "blocked"] {
+        let runs = [("idle", 2), (busy, PAST_SETTLE), ("idle", 2)];
+        let mut f = Fake::new(&statuses(&runs), Some(1));
+        f.plan_pane = true;
+        run(&f, &plan(1)).unwrap();
+        assert_counted_complete(&f, "compacted");
+        assert_resumed_at_a_stop(&f);
+        assert_eq!(f.sends.borrow().len(), 2, "no text into the busy turn");
+    }
+}
+
+#[test]
+fn ctx_13_pane_closed_after_the_busy_turn_counts_as_complete() {
+    let mut f = Fake::new(
+        &statuses(&[("idle", 2), ("working", 3), (GONE, 1)]),
+        Some(1),
+    );
+    f.plan_pane = true;
+    run(&f, &plan(1)).unwrap();
+    assert_counted_complete(&f, "compacted");
+    assert_eq!(*f.sends.borrow(), ["/compact keep X"]);
+    assert!(!f.trace.borrow().iter().any(|t| t == "restore-mode"));
+}
+
+#[test]
+fn ctx_13_pane_with_no_work_after_the_marker_still_fails() {
+    for after in [
+        &[("unknown", 1)][..],
+        &[(GONE, 1)],
+        &[("working", 3), ("unknown", 1)],
+    ] {
+        let runs = [&[("idle", 2)][..], after].concat();
+        let f = Fake::new(&statuses(&runs), Some(1));
+        let err = run(&f, &plan(1)).unwrap_err();
+        assert_eq!(err.step, Step::WaitIdleAfter, "{after:?}");
+        assert_eq!(err.reason, "no idle status in 600 s", "{after:?}");
+        assert_eq!(*f.sends.borrow(), ["/compact keep X"], "{after:?}");
+    }
+}
+
+#[test]
+fn ctx_13_native_compaction_of_a_worker_busy_past_the_idle_limit_completes() {
+    let runs = [("working", PAST_IDLE), ("idle", 2)];
+    let mut f = Fake::new(&statuses(&runs), None);
+    f.native = true;
+    f.marker_at = Some(Duration::ZERO);
+    run(&f, &plan(1)).unwrap();
+    assert_counted_complete(&f, "compact-resumed");
+    assert_eq!(
+        *f.sends.borrow(),
+        ["Resume from ai_docs/handoffs/sonnet-1-whats-next.md"]
+    );
+}
+
+#[test]
+fn ctx_13_marker_seen_while_waiting_to_resend_stops_the_resend() {
+    for busy_polls in [20, PAST_IDLE] {
+        let runs = [("idle", 17), ("working", busy_polls), ("idle", 2)];
+        let mut f = Fake::new(&statuses(&runs), None);
+        f.marker_at = Some(Duration::from_secs(34));
+        run(&f, &plan(3)).unwrap();
+        assert_counted_complete(&f, "compacted");
+        assert_eq!(compact_sends(&f), 1, "{busy_polls}: no second /compact");
+    }
 }
 
 const PI_FAILURE: &str = "  Error: Compaction failed: Nothing to compact (session too small)";
