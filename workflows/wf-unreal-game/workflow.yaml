@@ -50,25 +50,25 @@ phases:
     teammate: { primary: ue-tech-lead, fallback: ue-gameplay-engineer }
     skills: [ue-project-context, ue-module-build-system]
     inputs: []
-    artifact: docs/ue/01-plan.md
+    artifact: [docs/ue/01-plan.md, .agents/ue-project-context.md]
     edits: artifact
     checks: [artifacts]
     goal: Write .agents/ue-project-context.md from the files of the project, and plan the feature with its numbered rules, its classes, the module of each class and the proof of each rule.
-    rule: Change no code and no config. Commit .agents/ue-project-context.md with the plan, because each later Unreal teammate stops without it. When the repository has no .uproject file with a C++ module, ask for one. Use the names that the request and README.md give. Number each rule of play, so that a ticket and a test can name it. Add no module, plugin or Ability System that no rule needs. For each asset and map, say who makes it and how, because no teammate can edit a .uasset or .umap file by hand. Prefer C++ that needs no new asset. When blender_assets is yes, list each model with its name, size in centimetres, triangle budget for each level of detail, collision and material slots. Mark each choice that the request does not give as an assumption.
-    done_when: Each rule has its class, its module, its test name and a way for a player to see it in the running game. The file names the engine version and path, the targets, the changes to each Build.cs file, the frame budget in milliseconds with the scene that it applies to, and the check command. It has the text of that check, which builds the editor target, runs the automation tests of the project with no window, reads the counts in the JSON report, waits for an Unreal build of another worktree and says so, and fails on a failed test and on 0 tests in a project that has tests.
+    rule: "Change no code and no config. Ask in each of these cases, and do not finish before the reply: the request does not say what the player does and what then happens, an answer does not fit the request, the repository has no .uproject file with a C++ module, git does not ignore Binaries/, Intermediate/, Saved/ and DerivedDataCache/, or a type of binary file that the feature adds has no Git LFS pattern. Commit .agents/ue-project-context.md with the plan, because each later Unreal teammate stops without it. Use the names that the request and README.md give. Number each rule of play, so that a ticket and a test can name it. Add no module, plugin or Ability System that no rule needs. For each asset and map, say who makes it and how, because no teammate can edit a .uasset or .umap file by hand. Prefer C++ that needs no new asset. When blender_assets is yes, list each model with its name, size in centimetres, triangle budget for each level of detail, collision and material slots. Plan the packaging settings, the version and a package script too, because phase 04 makes them and phase 07 only runs the script. The script uses BuildCookRun of RunUAT in the engine folder and takes the output folder as its argument. Mark each choice that the request does not give as an assumption."
+    done_when: Each rule has its class, its module, its test name and a way for a player to see it in the running game. The plan names the engine version and path, the targets, the changes to each Build.cs file, the frame budget in milliseconds with the scene that it applies to, the path of the package script and the check command. It has the text of that check, which builds the editor target, runs the automation tests of the project with no window, reads the counts in the JSON report, waits for an Unreal build of another worktree and says so, and fails on a failed test and on 0 tests in a project that has tests.
   - id: "02"
     title: Tickets
     category: unreal
     teammate: { primary: ticket-writer, fallback: ue-tech-lead }
     skills: [create-plan, pre-flight]
     after: ["01"]
-    inputs: [docs/ue/01-plan.md]
+    inputs: [docs/ue/01-plan.md, .agents/ue-project-context.md]
     artifact: docs/ue/tickets/
     edits: artifact
     checks: [artifacts, tickets]
     goal: Write MAP.md and 1 ticket for each part of the feature.
-    rule: Each ticket gives 1 or more rules of the plan, with their automation tests, and can land alone. 2 tickets that can run together own no common file, and the .uproject, Build.cs, Target.cs and Config files are common files. Put the changes to these files in the first ticket, and let each other ticket wait for it. When scripts/check.sh is the check command and does not exist, the first ticket also writes it with the text of the plan. Read ticket 04, which is in the folder of this ticket. Copy its rule into each ticket that you write, and take each teammate from its Team line. When gas is yes, 1 early ticket sets up the ability component and the attributes. When multiplayer is yes, ue-network-engineer gets the replication and 1 ticket tests what a dishonest client can send. When ai is yes, ue-ai-engineer gets the computer players. When blender_assets is yes, 1 ticket for ue-technical-artist reads docs/ue/03-assets.md and imports the models with an editor script. Do not write a ticket that makes a model, because phase 03 makes them.
-    done_when: The map check passes, each numbered rule and each asset of the plan is in 1 or more tickets, and each ticket names its classes, its module and its automation filter.
+    rule: "Each ticket gives 1 or more rules of the plan, with their automation tests, and can land alone. 2 tickets that can run together own no common file. The .uproject, Build.cs, Target.cs and Config files are common files, and so is each map and each asset. Put the changes to the project files, the packaging settings and the package script in the first ticket, and let each other ticket wait for it. When scripts/check.sh is the check command and does not exist, the first ticket also writes it with the text of the plan, and proves that it fails on a broken test. The first ticket also runs the package script 1 time into a folder outside the worktree, because a wrong script is expensive to find after the last review. Give that ticket the package run, and tell its teammate to read the options from the help of BuildCookRun first. Read ticket 04, which is in the folder of this ticket. Copy its rule and its check command into each ticket that you write, take the primary and the fallback from its Team line, and name 1 to 3 skills that fit the ticket. Put the line **Worktree:** isolated after the Own line of each ticket, because 2 tickets in 1 worktree break the build of each other. When gas is yes and the project has no ability component, 1 early ticket sets up the component and the attributes. When multiplayer is yes, ue-network-engineer gets the replication and 1 ticket tests what a dishonest client can send. When ai is yes, ue-ai-engineer gets the computer players. When blender_assets is yes, 1 ticket for ue-technical-artist reads docs/ue/03-assets.md and imports the models with an editor script. Do not write a ticket that makes a model, because phase 03 makes them. A ticket for sound-engineer commits its WAV files, because horch deletes the worktree, and a later ticket for ue-technical-artist imports them."
+    done_when: The map check passes, each numbered rule and each asset of the plan is in 1 or more tickets, and each ticket names its classes, its module and its automation filter. 1 ticket holds the packaging settings and the package script.
   - id: "03"
     title: Meshes, LODs and collision from Blender
     category: blender
@@ -76,18 +76,18 @@ phases:
     skills: [blender-ue-pipeline, blender-modeling]
     after: ["01"]
     when: blender_assets = yes
-    inputs: [docs/ue/01-plan.md]
+    inputs: [docs/ue/01-plan.md, .agents/ue-project-context.md]
     artifact: docs/ue/03-assets.md
     edits: scope
     review: none
     checks: [artifacts, repo]
     goal: Make each model of the plan in Blender, with its levels of detail and its collision, and export it for Unreal.
-    rule: Work from a script and with Blender in the background, so that a second run makes the same model. Write only source files, exports and hand-off files in the source art folder of .agents/ue-project-context.md. Write nothing in Content/, because a ticket of phase 04 imports the models. This ticket gives you the locks of the files that you make. When scripts/check.sh is the check command and does not exist, write it with the text of the plan and change no other code. Download no asset.
+    rule: Work from a script and with Blender in the background, so that a second run makes the same model. Write only source files, exports and hand-off files in the source art folder of .agents/ue-project-context.md. Write nothing in Content/, because a ticket of phase 04 imports the models. This ticket gives you the locks of the files that you make, and the Unreal build that its Check runs. When scripts/check.sh is the check command and does not exist, write it with the text of the plan and change no other code. Download no asset.
     done_when: Each model has its script, its .blend file, its exports and its hand-off file in git. The file lists for each model the paths, the bounds in centimetres, the triangles of each level of detail and the collision objects, all read from the exported file in a new Blender process, beside the numbers of the plan.
   - id: "04"
     title: Build the gameplay C++
     category: unreal
-    teammate: { primary: ue-gameplay-engineer, fallback: codex-sol }
+    teammate: { primary: ue-gameplay-engineer, fallback: ue-character-engineer }
     skills: [ue-cpp-foundations, ue-gameplay-framework, ue-build-verify]
     after: ["02", "03"]
     inputs: [docs/ue/tickets/, docs/ue/03-assets.md]
@@ -109,7 +109,7 @@ phases:
     reviewers: [ue-code-reviewer]
     checks: [repo]
     goal: Build each ticket of the map.
-    rule: This ticket gives you the build of your own worktree. Start with a failing automation test. When Unreal says that another build runs, wait and build again, because 1 engine runs 1 build at a time. Read the counts in the test report and not only the exit code. Make an asset or a map only with an editor script that is in git. When a script cannot make it, list it as a step for a person. Download no asset and no plugin.
+    rule: This ticket gives you the build of your own worktree. Start with a failing automation test. When Unreal says that another build runs, wait and build again, because 1 engine runs 1 build at a time. Read the counts in the test report and not only the exit code. Make an asset or a map only with an editor script that is in git. This ticket permits a Git LFS lock only for an asset that exists and that the ticket owns. When a script cannot make an asset, list it as a step for a person. Download no asset and no plugin.
     done_when: Each ticket of the map is done, and the check of the repository passes.
   - id: "05"
     title: Insights profile against the frame budget
@@ -117,43 +117,42 @@ phases:
     teammate: { primary: ue-qa-engineer, fallback: ue-technical-artist }
     skills: [ue-testing-debugging, ue-async-threading]
     after: ["04"]
-    inputs: [docs/ue/01-plan.md, landed/04]
+    inputs: [docs/ue/01-plan.md, .agents/ue-project-context.md, landed/04]
     artifact: docs/ue/05-perf.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["04"], max_rounds: 2 }
+    loop: { fix: ["04", "03"], max_rounds: 2 }
     goal: Measure the busiest moment of the feature against the frame budget of 01-plan.md, and find the cause of each number that is over it.
-    rule: Change no code. This ticket gives you the build of your worktree and permits 1 game window at a time, because a run with -nullrhi does not measure drawing. Ask when this computer cannot open a window. Take the frame times from a CSV capture, and use an Insights trace of the same scene to find the cause. Measure 3 runs without the first seconds, in which shaders and assets load. Keep the captures in the folder of this ticket and out of git. A build with the editor is slower than a packaged game, so name the configuration and do not call an editor-only cost a finding. When multiplayer is yes, measure the server too.
-    done_when: "The file has the computer, the build configuration, the scene, the command, the absolute path of each capture, and the median and the 99th percentile in milliseconds of the frame, the game thread, the render thread and the GPU. Each number over the budget is a line that starts with - [ ] and names the function or the pass, its cost and the file. The last line is Verdict: accept when no line is open, else Verdict: changes."
+    rule: Change no code. This ticket gives you the build of your worktree and permits 1 game window at a time, because a run with -nullrhi does not measure drawing. Ask when this computer cannot open a window. Look at the load of the computer first, and wait while another build runs, because it changes the frame times. Take the frame times from a CSV capture, and use an Insights trace of the same scene to find the cause. Measure 3 runs without the first seconds, in which shaders and assets load. Keep the captures in the folder of this ticket and out of git. A build with the editor is slower than a packaged game, so name the configuration and do not call an editor-only cost a finding. When multiplayer is yes, measure the server too.
+    done_when: "The file has the computer, the build configuration, the scene, the command, the absolute path of each capture, and the median and the 99th percentile in milliseconds of the frame, the game thread, the render thread and the GPU. Each number over the budget is a line that starts with - [ ] and names the function or the pass, its cost and the file. For a model, the line names its Blender script and the number to reach. The last line is Verdict: accept when no line is open, else Verdict: changes."
   - id: "06"
     title: Automation tests and a headless run
     category: unreal
     teammate: { primary: ue-qa-engineer, fallback: ue-gameplay-engineer }
     skills: [ue-testing-debugging, ue-build-verify]
     after: ["05"]
-    inputs: [docs/ue/01-plan.md, docs/ue/03-assets.md, landed/04, docs/ue/05-perf.md]
+    inputs: [docs/ue/01-plan.md, .agents/ue-project-context.md, docs/ue/03-assets.md, landed/04, docs/ue/05-perf.md]
     artifact: docs/ue/06-tests.md
     edits: scope
     review: none
     checks: [artifacts, repo, verdict]
-    loop: { fix: ["04"], max_rounds: 3 }
+    loop: { fix: ["04", "03"], max_rounds: 3 }
     goal: Prove each numbered rule of 01-plan.md in the running game, with automation tests and 1 run of the game with no window.
-    rule: Change tests only. This ticket gives you the build of your worktree. Run each automation test of the project, and add the tests that the build tickets left out. Test a second spawn, an actor that is destroyed in the middle of its work, and a level that loads again. Build the game target too, because editor code in a runtime module stops the package of phase 07. Then run the game itself with -game and -nullrhi for 30 seconds and read its log. An error, an ensure or a crash in that log is a defect. When multiplayer is yes, run a server with 2 clients, and let 1 of them join late. When gas is yes, test an ability that its owner cannot pay and an ability that is stopped halfway. When ai is yes, test a computer player that has no path. Report a defect and do not hide it with a weaker test.
-    done_when: "Each rule has its test or its run, the command and the result, and the file has the target, the configuration and the counts of passed, failed and not-run tests. Each rule that fails or that you could not test, and each defect, is a line that starts with - [ ]. The last line is Verdict: accept when no line is open, else Verdict: changes."
+    rule: "Change tests only. This ticket gives you the build of your worktree. Run each automation test of the project, and add the tests that the build tickets left out. Commit only tests that pass. Put the text of a test that fails in the file, with its open line, because a red check stops the fix. Test a second spawn, an actor that is destroyed in the middle of its work, and a level that loads again. Build the game target too, because editor code in a runtime module stops the package of phase 07. Then run the game itself with -game and -nullrhi for 30 seconds and read its log. An error, an ensure or a crash in that log is a defect. Keep this run, and each test with a time limit, out of the check of the repository. When multiplayer is yes, run a server with 2 clients, and let 1 of them join late. When gas is yes, test an ability that its owner cannot pay and an ability that is stopped halfway. When ai is yes, test a computer player that has no path. When a fix landed after docs/ue/05-perf.md, measure its scene again with its command, and compare the numbers with the budget. This ticket permits 1 game window for that measurement only. Report a defect and do not hide it with a weaker test."
+    done_when: "Each rule has its test or its run, the command and the result, and the file has the target, the configuration and the counts of passed, failed and not-run tests. A new session can repeat each run from the file. Each rule that fails, each rule that you could not test, each number over the budget and each defect is a line that starts with - [ ] and names the file to change. A rule that waits for an asset that only a person can make is not an open line. It stands under the heading Left for a person, with the step. The last line is Verdict: accept when no line is open, else Verdict: changes."
   - id: "07"
     title: Packaged build, no upload
     category: unreal
     teammate: { primary: ue-tools-engineer, fallback: ue-qa-engineer }
     skills: [ue-module-build-system, ue-build-verify]
     after: ["06"]
-    inputs: [docs/ue/01-plan.md, docs/ue/06-tests.md]
+    inputs: [docs/ue/01-plan.md, .agents/ue-project-context.md, docs/ue/06-tests.md]
     artifact: docs/ue/07-package.md
-    edits: scope
+    edits: artifact
     gate: { ask: "Package the build now?" }
-    review: none
-    checks: [artifacts, repo]
-    goal: Package the game for this computer, start the package, and write 1 script that makes it again.
-    rule: This ticket gives you the build and the package run of your worktree. Use BuildCookRun of RunUAT in the engine folder, in the background and with a log file, and read its options from its help first. Put the package in the folder of this ticket and not in the worktree, because horch deletes the worktree. Change only the packaging settings, the version and the script. When the game code stops the package, do not change it, because phase 06 accepted it. Report the first error with its file and ask. Upload and publish nothing, and use no signing identity of the operator. List each step that needs an account as work for a person.
+    checks: [artifacts]
+    goal: Package the game for this computer with the package script of phase 04, and start the package.
+    rule: "Change no file of the project, because phase 06 accepted it. Write only the report. This ticket gives you the build and the package run of your worktree, and permits 1 window for the packaged game. Run the package script that the plan names, in the background and with a log file. Put the package in the folder of this ticket and not in the worktree, because horch deletes the worktree. Give the packaged game a user folder in the folder of this ticket too, so that it does not touch the save files of the operator. When the script, a setting or the game code stops the package, or when the packaged game fails, report the first error with its file and ask. Do not finish before the reply. Upload and publish nothing, and use no signing identity of the operator. List each step that needs an account as work for a person."
     done_when: The file has the command, the configuration, the absolute path, the size and the version of the package, the counts of errors and warnings of the cook, and the result of a run of 30 seconds of the packaged game with its log. It names each step that is left for a person.
 
 final_review: "06"
