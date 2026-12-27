@@ -44,6 +44,7 @@ impl World {
             workdir: root.join("project"),
             codex: root.join("codex"),
             git: "git".into(),
+            rustfmt: "rustfmt".into(),
         };
         World {
             _tmp: tmp,
@@ -413,6 +414,7 @@ fn a_run_hook_of_a_codex_pane_starts_in_the_codex_sandbox() {
 #[test]
 fn a_turn_that_was_refused_1_time_ends_with_no_run_hook() {
     let world = World::new();
+    Store::open(&world.host.ledger).unwrap();
     let turn_gate = json!({"use": "turn-gate"});
     let session = world.session(hooks("turn_end", &[sh("again", "exit 2"), turn_gate]));
     let second = HookInput {
@@ -460,7 +462,10 @@ fn a_bad_spec_or_input_allows_the_action_and_is_recorded() {
     assert_eq!(world.outcomes(), faults);
 
     session.spec.version = 1;
-    answer(&world.write_session(&session), b"{}");
+    answer(
+        &world.write_session(&session),
+        br#"{"stop_hook_active": false}"#,
+    );
     assert!(
         Path::new(&marker).exists(),
         "a good spec and input run the hook"

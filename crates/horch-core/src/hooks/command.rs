@@ -1,8 +1,8 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -29,14 +29,17 @@ pub(super) fn run(call: &Call<'_>, entry: &HookEntry, words: &[String]) -> Ended
     }
     let limit = Duration::from_secs(u64::from(entry.timeout_s));
     let left = call.ends_at.map_or(limit, |end| limit.min(end - now));
-    match started(call, entry, words).and_then(|(child, output)| finish(child, output, now + left))
-    {
+    match started(call, entry, words, now + left) {
         Err(e) => Ended::Broken(format!("{e:#}")),
-        Ok((None, _)) => Ended::Broken(format!(
+        Ok(Ran { status: None, .. }) => Ended::Broken(format!(
             "it did not end in {:.1} s and was stopped",
             left.as_secs_f32()
         )),
-        Ok((Some(status), output)) => judge(status, output),
+        Ok(Ran {
+            status: Some(status),
+            output,
+            ..
+        }) => judge(status, String::from_utf8_lossy(&output).into_owned()),
     }
 }
 
@@ -49,11 +52,26 @@ fn judge(status: ExitStatus, output: String) -> Ended {
     }
 }
 
-fn started(call: &Call<'_>, entry: &HookEntry, words: &[String]) -> Result<(Child, Output)> {
+fn started(call: &Call<'_>, entry: &HookEntry, words: &[String], deadline: Instant) -> Result<Ran> {
     let input = stdin_of(call, entry)?;
     let mut command = command_of(call, words)?;
+    command.current_dir(call.session.workdir());
+    feed(command, input, deadline, KEPT_OUTPUT)
+}
+
+pub(super) struct Ran {
+    pub(super) status: Option<ExitStatus>,
+    pub(super) output: Vec<u8>,
+    pub(super) is_whole: bool,
+}
+
+pub(super) fn feed(
+    mut command: Command,
+    input: Vec<u8>,
+    deadline: Instant,
+    kept_output: usize,
+) -> Result<Ran> {
     command
-        .current_dir(call.session.workdir())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -61,14 +79,17 @@ fn started(call: &Call<'_>, entry: &HookEntry, words: &[String]) -> Result<(Chil
     command.env_remove(broker::ENV);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let mut child = command
-        .spawn()
-        .with_context(|| format!("horch cannot start {}", quoted(Path::new(&words[0]))))?;
+    let mut child = command.spawn().with_context(|| {
+        format!(
+            "horch cannot start {}",
+            quoted(command.get_program().as_ref())
+        )
+    })?;
     if let Some(mut stdin) = child.stdin.take() {
         std::thread::spawn(move || stdin.write_all(&input));
     }
-    let output = Output::collect(child.stdout.take());
-    Ok((child, output))
+    let output = Output::collect(child.stdout.take(), kept_output);
+    finish(child, output, deadline)
 }
 
 fn command_of(call: &Call<'_>, words: &[String]) -> Result<Command> {
@@ -78,16 +99,26 @@ fn command_of(call: &Call<'_>, words: &[String]) -> Result<Command> {
         command.args(&words[1..]);
         return Ok(command);
     }
+    in_codex_sandbox(call, call.session.workdir(), &[], words)
+}
+
+pub(super) fn in_codex_sandbox(
+    call: &Call<'_>,
+    dir: &Path,
+    env: &[(&str, &str)],
+    words: &[impl AsRef<OsStr>],
+) -> Result<Command> {
     let state_root = &call.host.state_root;
-    let tmpdir = codex::pane_tmpdir(state_root, &spec.role);
+    let tmpdir = codex::pane_tmpdir(state_root, &call.session.spec.role);
     std::fs::create_dir_all(&tmpdir).with_context(|| format!("creating {}", quoted(&tmpdir)))?;
     let mut tmp_pair = OsString::from("TMPDIR=");
     tmp_pair.push(&tmpdir);
     let mut command = Command::new(&call.host.codex);
     command
-        .args(codex::sandbox_args(state_root, call.session.workdir()))
+        .args(codex::sandbox_args(state_root, dir))
         .arg("/usr/bin/env")
         .arg(tmp_pair)
+        .args(env.iter().map(|(name, value)| format!("{name}={value}")))
         .args(words)
         .env_remove("TMPDIR");
     Ok(command)
@@ -135,18 +166,19 @@ fn stdin_of(call: &Call<'_>, entry: &HookEntry) -> Result<Vec<u8>> {
     serde_json::to_vec(&stdin).context("writing the input of the hook")
 }
 
-fn finish(
-    mut child: Child,
-    output: Output,
-    deadline: Instant,
-) -> Result<(Option<ExitStatus>, String)> {
+fn finish(mut child: Child, output: Output, deadline: Instant) -> Result<Ran> {
     let ended = process::wait_until(&mut child, deadline, POLL);
     process::kill_group(&mut child);
     if !matches!(ended, Ok(Some(_))) {
         child.wait().context("waiting for the stopped hook")?;
     }
     let status = ended.context("waiting for the hook")?;
-    Ok((status, output.text()))
+    let (output, is_whole) = output.bytes();
+    Ok(Ran {
+        status,
+        output,
+        is_whole,
+    })
 }
 
 struct Output {
@@ -155,31 +187,32 @@ struct Output {
 }
 
 impl Output {
-    fn collect(stdout: Option<impl Read + Send + 'static>) -> Output {
+    fn collect(stdout: Option<impl Read + Send + 'static>, room: usize) -> Output {
         let kept = Arc::new(Mutex::new(Vec::new()));
         let (close, closed) = mpsc::channel();
         let into = kept.clone();
         std::thread::spawn(move || {
             if let Some(stdout) = stdout {
-                keep_the_start(stdout, &into);
+                keep_the_start(stdout, &into, room);
             }
             drop(close);
         });
         Output { kept, closed }
     }
 
-    fn text(&self) -> String {
-        let _ = self.closed.recv_timeout(OUTPUT_WAIT);
+    fn bytes(&self) -> (Vec<u8>, bool) {
+        let waited = self.closed.recv_timeout(OUTPUT_WAIT);
+        let is_whole = waited != Err(RecvTimeoutError::Timeout);
         let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        String::from_utf8_lossy(&kept).into_owned()
+        (kept.clone(), is_whole)
     }
 }
 
-fn keep_the_start(mut stdout: impl Read, kept: &Mutex<Vec<u8>>) {
+fn keep_the_start(mut stdout: impl Read, kept: &Mutex<Vec<u8>>, limit: usize) {
     let mut chunk = [0u8; 8192];
     while let Ok(read @ 1..) = stdout.read(&mut chunk) {
         let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
-        let room = KEPT_OUTPUT.saturating_sub(kept.len());
+        let room = limit.saturating_sub(kept.len());
         kept.extend_from_slice(&chunk[..read.min(room)]);
     }
 }
@@ -203,6 +236,7 @@ mod tests {
             workdir: root.clone(),
             codex: "codex".into(),
             git: "git".into(),
+            rustfmt: "rustfmt".into(),
         };
         let session = Session {
             spec: Spec {

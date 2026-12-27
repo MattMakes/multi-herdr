@@ -44,6 +44,8 @@ mod harness;
 mod harness_defaults;
 #[path = "heartbeat_transcript.rs"]
 mod heartbeat_transcript;
+#[path = "hook_builtins.rs"]
+mod hook_builtins;
 #[path = "hooks.rs"]
 mod hooks;
 #[path = "i308_support/mod.rs"]

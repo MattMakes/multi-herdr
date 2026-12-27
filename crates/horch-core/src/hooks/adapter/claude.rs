@@ -40,7 +40,7 @@ pub(super) fn read(event: HookEvent, native: &Value) -> Result<HookInput> {
             .into_iter()
             .filter_map(text)
             .collect(),
-        already_refused_stop: false,
+        ..HookInput::default()
     })
 }
 
@@ -105,7 +105,7 @@ mod tests {
             tool: Some(tool),
             command: command.map(str::to_string),
             paths: path.into_iter().map(str::to_string).collect(),
-            already_refused_stop: false,
+            ..HookInput::default()
         }
     }
 

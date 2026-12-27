@@ -275,6 +275,7 @@ mod tests {
                 workdir: root.to_path_buf(),
                 codex: "codex".into(),
                 git: "git".into(),
+                rustfmt: "rustfmt".into(),
             };
             let base = json!({"turn_end": [{"use": "turn-gate"}]});
             let session = Session {

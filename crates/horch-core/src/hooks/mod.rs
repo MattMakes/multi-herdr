@@ -1,4 +1,5 @@
 pub mod adapter;
+mod branch;
 pub mod builtin;
 mod check_ran_tests;
 mod command;
@@ -109,6 +110,7 @@ pub struct Host {
     pub workdir: PathBuf,
     pub codex: PathBuf,
     pub git: PathBuf,
+    pub rustfmt: PathBuf,
 }
 
 impl Host {
@@ -121,6 +123,7 @@ impl Host {
             workdir: ctx.paths.cwd.clone().unwrap_or_default(),
             codex: ctx.bins.harness.codex.clone(),
             git: ctx.bins.harness.git.clone(),
+            rustfmt: "rustfmt".into(),
         }
     }
 }
@@ -131,6 +134,8 @@ pub struct HookInput {
     pub command: Option<String>,
     pub paths: Vec<String>,
     pub already_refused_stop: bool,
+    pub check_log: Option<PathBuf>,
+    pub member_files: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -192,7 +197,7 @@ impl Call<'_> {
 
     fn run(&self, entry: &HookEntry) -> Ended {
         match &entry.action {
-            HookAction::Builtin(hook) => builtin::run(*hook, self),
+            HookAction::Builtin(hook) => builtin::run(*hook, self, entry),
             HookAction::Run(words) => command::run(self, entry, words),
             HookAction::Skip(_) => Ended::Passed(None),
         }
