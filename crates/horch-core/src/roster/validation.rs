@@ -14,10 +14,12 @@ use crate::skills::{harness_support, SkillCatalog, SkillResolution};
 mod context;
 mod defaults;
 mod fallback;
+mod hooks;
 mod skills;
 
 pub use context::context_policy_warnings;
 pub use fallback::{fallback_problems, fallback_warnings};
+pub(crate) use hooks::run_origin_problem;
 use skills::{
     category_coverage_problems, category_rules, coverage_problems, skill_links_rules,
     skills_when_pattern_problems, teammate_link_problems,
@@ -172,6 +174,7 @@ impl Roster {
         problems.extend(self.settings_rules(t));
         problems.extend(self.mcp_file_rules(t));
         problems.extend(self.system_prompt_rules(t));
+        problems.extend(self.hook_access_rules(t));
         problems
     }
 
@@ -722,6 +725,7 @@ impl Roster {
         problems.extend(category_coverage_problems(self));
         problems.extend(self.harness_default_problems());
         problems.extend(self.context_policy_problems());
+        problems.extend(self.hook_level_problems());
         if let Some(worker) = self.bases.get("fleet-worker") {
             let told = format!("{}{}", worker.body, worker.task_idle);
             problems.extend(unused_rules(

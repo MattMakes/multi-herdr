@@ -71,6 +71,7 @@ pub struct Capabilities {
     pub headless: bool,
     pub compaction: CompactionCaps,
     pub rules_channel: RulesChannel,
+    pub native_hooks: bool,
 }
 
 impl Capabilities {
@@ -118,6 +119,7 @@ pub(crate) const CLAUDE: Capabilities = Capabilities {
         failure_lines: CLAUDE_FAILURES,
     },
     rules_channel: RulesChannel::NativeFiles,
+    native_hooks: true,
 };
 
 pub(crate) const CODEX: Capabilities = Capabilities {
@@ -137,6 +139,7 @@ pub(crate) const CODEX: Capabilities = Capabilities {
         failure_lines: CODEX_FAILURES,
     },
     rules_channel: RulesChannel::Prompt,
+    native_hooks: true,
 };
 
 pub(crate) const OPENCODE: Capabilities = Capabilities {
@@ -156,6 +159,7 @@ pub(crate) const OPENCODE: Capabilities = Capabilities {
         failure_lines: OPENCODE_FAILURES,
     },
     rules_channel: RulesChannel::Prompt,
+    native_hooks: false,
 };
 
 const PI_FAMILY_EFFORT: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -177,6 +181,7 @@ pub(crate) const PI: Capabilities = Capabilities {
         failure_lines: PI_FAILURES,
     },
     rules_channel: RulesChannel::Prompt,
+    native_hooks: true,
 };
 
 pub(crate) const PRIME: Capabilities = Capabilities {
@@ -196,6 +201,7 @@ pub(crate) const PRIME: Capabilities = Capabilities {
         failure_lines: PRIME_FAILURES,
     },
     rules_channel: RulesChannel::Prompt,
+    native_hooks: false,
 };
 
 pub(crate) const ANTIGRAVITY: Capabilities = Capabilities {
@@ -215,6 +221,7 @@ pub(crate) const ANTIGRAVITY: Capabilities = Capabilities {
         failure_lines: &[],
     },
     rules_channel: RulesChannel::Prompt,
+    native_hooks: true,
 };
 
 pub(crate) const NONE: Capabilities = Capabilities {
@@ -234,11 +241,13 @@ pub(crate) const NONE: Capabilities = Capabilities {
         failure_lines: &[],
     },
     rules_channel: RulesChannel::Prompt,
+    native_hooks: false,
 };
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::HarnessKind;
 
     #[test]
     fn skill_exposure_names_are_kebab_case() {
@@ -283,6 +292,28 @@ mod tests {
         ] {
             let native = caps.rules_channel == RulesChannel::NativeFiles;
             assert_eq!(native, name == "claude", "{name}");
+        }
+    }
+
+    #[test]
+    fn only_harnesses_that_run_our_hooks_in_a_pane_have_native_hooks() {
+        for kind in [
+            HarnessKind::Claude,
+            HarnessKind::Codex,
+            HarnessKind::OpenCode,
+            HarnessKind::Pi,
+            HarnessKind::Prime,
+            HarnessKind::Antigravity,
+            HarnessKind::None,
+        ] {
+            let expected = match kind {
+                HarnessKind::Claude
+                | HarnessKind::Codex
+                | HarnessKind::Pi
+                | HarnessKind::Antigravity => true,
+                HarnessKind::OpenCode | HarnessKind::Prime | HarnessKind::None => false,
+            };
+            assert_eq!(kind.capabilities().native_hooks, expected, "{kind}");
         }
     }
 }

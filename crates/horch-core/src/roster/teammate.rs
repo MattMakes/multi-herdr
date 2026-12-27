@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::hooks::HookMap;
 use super::{PermissionMode, Phase, Requirement};
 use crate::harness::HarnessKind;
 use crate::skill_graph::Category;
@@ -138,6 +139,8 @@ pub struct Teammate {
     pub compact_at: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<Category>,
+    #[serde(default, skip_serializing_if = "HookMap::is_empty")]
+    pub hooks: HookMap,
     #[serde(skip)]
     pub persona: String,
 }
@@ -193,6 +196,7 @@ impl Default for Teammate {
             compact_window: None,
             compact_at: None,
             categories: Vec::new(),
+            hooks: HookMap::default(),
             persona: String::new(),
         }
     }
@@ -359,6 +363,8 @@ pub struct Base {
     pub in_place: Option<Vec<String>>,
     #[serde(default)]
     pub messages: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "HookMap::is_empty")]
+    pub hooks: HookMap,
     #[serde(skip)]
     pub body: String,
 }
@@ -573,6 +579,8 @@ pub(crate) mod testing {
             } else {
                 vec![Category::Godot]
             },
+            hooks: serde_yaml::from_str(&format!("pre_done: [{{id: {tag}-hook, run: [{tag}]}}]"))
+                .unwrap(),
             persona: format!("{tag} persona"),
         }
     }
@@ -604,7 +612,7 @@ mod tests {
             horch_access, spawn_only, mcp_servers, mcp_config_files, args, env,
             trains_on_input, first_instruction, system_prompt, system_prompt_text, fallbacks,
             offer_when, skills_when, skill_links, requires, harness_defaults, compact_window,
-            compact_at, categories,
+            compact_at, categories, hooks,
         );
         let defaulted: Vec<&str> = rows.iter().filter(|r| !r.2).map(|r| r.0).collect();
         assert!(defaulted.is_empty(), "set to the default: {defaulted:?}");

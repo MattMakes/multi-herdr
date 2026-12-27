@@ -969,3 +969,15 @@ orchestrator is choosing from that line alone.
 - `horch teammates --check` fails on a key that is not a catalog skill, an empty `when`, and a skill that front matter does not activate and has no `body_source`.
 - It also fails when a bundled skill has no link from any built-in teammate. `audio-review` is offered by `sound-engineer`, and `complexity-sweep` by `sonnet-sweep`. A skill with only weak links (`available_skills` or `body_source`) passes and is listed in `horch skills graph gaps`.
 - `horch skills graph check --teammate <name>` checks 1 teammate. [docs/recipes/add-skill-graph.md](../docs/recipes/add-skill-graph.md) has the steps.
+
+## Hooks
+
+`hooks` is an optional front matter map from an event to a list of hooks. It is valid in a teammate and in a base. `_template.md` describes each event and field.
+
+- The levels merge in the order base, teammate, workflow, phase. A later entry with the same event and id replaces the whole earlier entry. `skip` removes it.
+- `run` is valid only in a file under `~/.config/horch/teammates`. A file from another folder, such as `HORCH_TEAMMATES_DIR`, can only name `use`. horch does not load a file that breaks this rule, and the warning names its path.
+- `horch teammates --check` fails on:
+  - a `run` hook, also from the base, on a teammate with `sandbox` or `horch_access: report`
+  - a line that repeats the base
+  - a `skip` of a hook that the base does not have in the same event
+  - a `run` hook with `on_fail: block` on `pre_tool` or `turn_end` when the harness has no native hooks (opencode, prime)

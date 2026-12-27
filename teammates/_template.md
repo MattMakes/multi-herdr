@@ -176,6 +176,38 @@ skill_links: {}
 # teammate writes no categories line. horch teammates --check enforces both.
 categories: []
 
+# hooks runs a check before or after an action, on every harness. Each key is
+# an event. Each value is a list, and the list runs in order. An entry has
+# exactly 1 of these:
+# - use: the id of a built-in hook: turn-gate, keep-landed-work,
+#   check-ran-tests or rust-format.
+# - run: a command as a list of words. No shell reads it. It also needs an id.
+#   A relative word with a `/` is a path from the folder of this file.
+# Events: pre_tool, post_tool, turn_end, post_claim, pre_finish, post_check,
+# post_finish, pre_done.
+# Other fields:
+# - match: only for pre_tool and post_tool. tool: shell, edit, read, mcp or
+#   other. command: a glob for the shell command. path: a glob for the file.
+# - on_fail: block or warn. Default: the default of the built-in, and warn
+#   for run. post_tool, post_claim, post_check and post_finish take only warn.
+# - timeout_s: 1 to 10 for pre_tool, post_tool and turn_end (default 5),
+#   1 to 300 for the other events (default 60).
+# - skip: a reason. It turns off the hook with this id from an earlier level.
+#   Name the hook with use or id, and give no other field.
+# Merge order: base, teammate, workflow, phase. A later entry with the same
+# event and id replaces the whole earlier entry. New ids go to the end.
+# An unknown key, event, field or id fails parsing. So does the same id 2
+# times in 1 event, and a run hook with the id of a built-in. run is valid
+# only in ~/.config/horch/teammates, and never with sandbox or
+# horch_access: report. A line that only repeats the base fails --check.
+#   hooks:
+#     pre_finish:
+#       - {use: rust-format, on_fail: warn}
+#       - {id: tickets-parse, run: [./check-tickets.sh], timeout_s: 30}
+#     turn_end:
+#       - {use: turn-gate, skip: "this teammate waits for the operator"}
+hooks: {}
+
 # operator_skills copies skills from a directory on the operator's machine
 # into the launch bundle, on every harness that exposes skills. They are
 # never compiled in and never copied into this repo. Example, for skills that

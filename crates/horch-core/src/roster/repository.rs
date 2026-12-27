@@ -3,8 +3,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use super::hooks::{merge, HookMap};
 use super::parser::{md_files, parse_base, parse_teammate};
 use super::teammate::{CONTEXT_MESSAGES_BASE, CONTEXT_WINDOWS_BASE, HARNESS_DEFAULTS_BASE};
+use super::validation::run_origin_problem;
 use super::{offered_in, with_project_skills, Base, ExecRule, ProjectFacts, Teammate};
 use crate::compaction::window;
 use crate::harness::HarnessKind;
@@ -73,6 +75,36 @@ fn fallback_for(origins: &BTreeMap<String, PathBuf>, name: &str, loaded: bool) -
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FileOrigin {
+    Builtin,
+    User,
+    Project,
+}
+
+impl FileOrigin {
+    fn of(dir: &Path, home: Option<&Path>) -> FileOrigin {
+        match home {
+            Some(home) if dir == user_dir(home) => FileOrigin::User,
+            _ => FileOrigin::Project,
+        }
+    }
+}
+
+fn user_dir(home: &Path) -> PathBuf {
+    home.join(".config/horch/teammates")
+}
+
+fn admit_hooks(hooks: &mut HookMap, origin: FileOrigin, folder: Option<&Path>) -> Result<()> {
+    if let Some(problem) = run_origin_problem(hooks, origin) {
+        bail!("hooks {problem}");
+    }
+    if let Some(folder) = folder {
+        hooks.resolve_run_paths(folder);
+    }
+    Ok(())
+}
+
 fn read_parsed<T>(path: &Path, parse: impl FnOnce(&str) -> Result<T>) -> Result<T, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("reading: {e}"))?;
     parse(&text).map_err(|e| format!("{e:#}"))
@@ -82,13 +114,20 @@ impl Roster {
     pub fn builtin() -> Result<Roster> {
         let mut r = Roster::default();
         for (name, text) in BUILTIN_BASES {
-            r.bases.insert(
-                name.to_string(),
-                parse_base(name, text).with_context(|| format!("compiled-in base '{name}'"))?,
-            );
+            let base = parse_base(name, text)
+                .and_then(|mut b| {
+                    admit_hooks(&mut b.hooks, FileOrigin::Builtin, None)?;
+                    Ok(b)
+                })
+                .with_context(|| format!("compiled-in base '{name}'"))?;
+            r.bases.insert(name.to_string(), base);
         }
         for (name, text) in BUILTIN_TEAMMATES {
             let t = parse_teammate(name, text)
+                .and_then(|mut t| {
+                    admit_hooks(&mut t.hooks, FileOrigin::Builtin, None)?;
+                    Ok(t)
+                })
                 .with_context(|| format!("compiled-in teammate '{name}'"))?;
             r.insert_parsed(name.to_string(), t);
         }
@@ -155,9 +194,10 @@ impl Roster {
     }
 
     pub fn overlay(&mut self, dir: &Path) -> Result<()> {
+        let origin = FileOrigin::of(dir, self.home.as_deref());
         let base_dir = dir.join("_base");
         if base_dir.is_dir() {
-            self.overlay_bases(md_files(&base_dir)?);
+            self.overlay_bases(md_files(&base_dir)?, origin);
         }
         let prompt_dir = dir.join("system_prompt");
         if prompt_dir.is_dir() {
@@ -167,15 +207,20 @@ impl Roster {
                 self.system_prompts.insert(stem, text);
             }
         }
-        self.overlay_teammates(md_files(dir)?);
+        self.overlay_teammates(md_files(dir)?, origin);
         self.attach_harness_defaults();
         self.attach_system_prompts();
         Ok(())
     }
 
-    fn overlay_bases(&mut self, files: Vec<(String, PathBuf)>) {
+    fn overlay_bases(&mut self, files: Vec<(String, PathBuf)>, origin: FileOrigin) {
         for (stem, path) in files {
-            match read_parsed(&path, |text| parse_base(&stem, text)) {
+            let parsed = read_parsed(&path, |text| {
+                let mut base = parse_base(&stem, text)?;
+                admit_hooks(&mut base.hooks, origin, path.parent())?;
+                Ok(base)
+            });
+            match parsed {
                 Ok(base) => {
                     self.bases.insert(stem.clone(), base);
                     self.broken_bases.remove(&stem);
@@ -190,12 +235,17 @@ impl Roster {
         }
     }
 
-    fn overlay_teammates(&mut self, files: Vec<(String, PathBuf)>) {
+    fn overlay_teammates(&mut self, files: Vec<(String, PathBuf)>, origin: FileOrigin) {
         for (stem, path) in files {
             if stem.starts_with('_') {
                 continue;
             }
-            match read_parsed(&path, |text| parse_teammate(&stem, text)) {
+            let parsed = read_parsed(&path, |text| {
+                let mut teammate = parse_teammate(&stem, text)?;
+                admit_hooks(&mut teammate.hooks, origin, path.parent())?;
+                Ok(teammate)
+            });
+            match parsed {
                 Ok(t) => {
                     self.insert_parsed(stem.clone(), t);
                     self.broken_teammates.remove(&stem);
@@ -278,6 +328,14 @@ impl Roster {
 
     pub fn base(&self, name: &str) -> Option<&Base> {
         self.bases.get(name)
+    }
+
+    pub(crate) fn merged_hooks(&self, t: &Teammate) -> HookMap {
+        let base = t.base.as_deref().and_then(|name| self.base(name));
+        match base {
+            Some(base) => merge(&[&base.hooks, &t.hooks]),
+            None => merge(&[&t.hooks]),
+        }
     }
 
     pub(crate) fn require_base(&self, name: &str) -> Result<&Base> {
@@ -419,7 +477,7 @@ impl Roster {
 pub(crate) fn overlay_dirs(home: Option<&Path>, roster_override: Option<&Path>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = home {
-        dirs.push(home.join(".config/horch/teammates"));
+        dirs.push(user_dir(home));
     }
     if let Some(dir) = roster_override {
         if !dir.as_os_str().is_empty() {
