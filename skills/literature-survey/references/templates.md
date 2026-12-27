@@ -1,5 +1,9 @@
 # Document layouts
 
+These layouts replace the general ones of `research-ground-rules` for a survey
+without `wf-research`. In the workflow, use only "Working notes" and the
+catalogue.
+
 Replace each part in angle brackets. Leave out a section marked "only for"
 when it does not apply.
 
@@ -8,15 +12,15 @@ when it does not apply.
 ```markdown
 # Plan: <subject>
 
-Label: <label>   Date: <YYYY-MM-DD>   Years covered: <from> to <to>
+Slug: <slug>   Date: <YYYY-MM-DD>   Years covered: <from> to <to>
 
 ## Questions
 | Id | Question | State | Reason |
 | --- | --- | --- | --- |
 | Q1 | <question> | open | |
 
-## Source types and services
-- <type>: <service>
+## Permitted services
+- <type of source>: <service>, fallback <service, or "none">
 
 ## Study question and selection rules (only for health)
 - Kind of question: <effect, prognosis, test accuracy, frequency, cause>
@@ -28,15 +32,15 @@ Label: <label>   Date: <YYYY-MM-DD>   Years covered: <from> to <to>
 - <section>
 
 ## Helpers
-<None, or: number, the task and notes file of each, and who approved it>
+<None, or: number, the task and evidence file of each, and who approved it>
 
 ## Tasks
 - [ ] <task>
 
 ## Checks
 - [ ] Every citation opened and compared with its statement
-- [ ] Critical pass done, and repeated after a fatal problem
-- [ ] Survey and companion record both on disk
+- [ ] Critical pass done, and repeated after a Critical problem
+- [ ] Survey and provenance record both on disk
 ```
 
 The state of a question is `open`, `answered`, `unanswerable` or
@@ -46,9 +50,11 @@ not at the end of the run.
 ## Working notes
 
 ```markdown
-# Notes: Q<n> <question>
+# Evidence <n>: <subject>
 
-These are working notes, not the survey.
+These are working notes, not the survey. Repeat the rest for each question.
+
+# Q<n>: <question>, <state>
 
 ## Queries
 - <date>, <service>: `<query>`, <number of results looked at>
@@ -88,7 +94,7 @@ the overall conclusion for the end>
 <What was not checked, and what the evidence cannot show>
 
 ## Unanswered questions
-<Open issues, plus the serious problems from the critical pass>
+<Open issues, plus the Important problems that are not fixed>
 
 ## Suggested next steps (only when the evidence points to one)
 
@@ -101,27 +107,33 @@ the overall conclusion for the end>
 Link the number in the text to its source, for example `[[1]](<link>)`,
 so the reader can go straight to it.
 
-## Companion record
+## Provenance record
 
 ```markdown
-# How this survey was made: <subject>
+# Provenance: <subject>
 
 - Date: <YYYY-MM-DD>
 - Survey: <path>
 - Plan: <path>
-- Notes used: <paths>
+- Evidence files: <paths>
 - Helpers: <number and task of each. Or: none, no independent helper took part>
 
-## Sources examined
-| Source | Kept or dropped | Reason |
+## Sources used
+| No. | Source | Evidence file |
 | --- | --- | --- |
 
-## Citation pass
+## Sources rejected
+| Source | Reason |
+| --- | --- |
+
+## Checks
+
+### Citation pass
 | Citation | Link works | Supports the statement | Action |
 | --- | --- | --- | --- |
 
-## Critical pass
-| Problem | Grade | Action |
+### Critical pass
+| Problem | Level | Action |
 | --- | --- | --- |
 
 Second pass: <not needed, or its result>

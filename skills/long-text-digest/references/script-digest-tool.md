@@ -1,6 +1,6 @@
 # Script: digest_tool.py
 
-One Python 3.10+ program, standard library only. It works in the current folder, which must be the workspace root. It writes only under `digest-notes/`.
+One Python 3.10+ program, standard library only. It works in the current folder, which must be the research folder. It writes only under `digest-notes/`.
 
 | Command | Effect |
 | --- | --- |

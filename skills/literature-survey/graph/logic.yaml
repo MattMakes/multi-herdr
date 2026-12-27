@@ -1,12 +1,12 @@
 schema_version: 1
 skill: literature-survey
-source_digest: "sha256:ed5d264c8e7dd5d14cc03a397dfe9dec19a81af1bb944078930d166bcadd3190"
+source_digest: "sha256:d85eb5f9ff9a4b48faf9aaaca97c00cb43866947258fa6b9950194bfd4bb9727"
 kind: procedure
 category: general
 intent: >-
   Survey what scholars have published on a subject, or what 1 scientist or lab
-  has published, as a cited Markdown survey with a companion record of the
-  method. It screens the request first: no subject, details of a real patient,
+  has published, as a cited Markdown survey with a provenance record. In
+  wf-research it only gathers the evidence of 1 researcher. It screens the request first: no subject, details of a real patient,
   a decision on 1 person's care, a health subject (PICO, evidence classes,
   notice) and a person or group (identity, catalogue, research lines).
 triggers:
@@ -36,30 +36,33 @@ triggers:
     source: {file: references/checks.md}
 skill_links:
   - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the plan gate, the permitted services, the severity levels and the folder."
+  - type: composes_with
     target: source-matrix
     reason: "source-matrix goes deeper on the few papers that a survey shows to disagree."
 scenes:
   - id: screen
     type: PREPARE
-    goal: "Screen the request, choose the label and save the plan."
+    goal: "Screen the request, find the folder and save the plan."
     entry_conditions: ["a request for a survey of published work"]
     exit_conditions: ["the plan is saved and its path is chosen"]
     steps:
       - id: screen-request
         when: "the request arrives and nothing is written or searched"
         do: "Go through the 5 screening rows. Ask for a subject, refuse patient details and personal care decisions, and read the health or the people reference when it applies."
-        check: "no patient detail is in a query, a file, a label or a reply"
+        check: "no patient detail is in a query, a file, a slug or a reply"
         source: {file: SKILL.md, section: 1. Screen the request}
       - id: save-plan
         when: "the request passes the screen"
-        do: "Choose a free label and folder. Save the plan with questions, sources, years, sections, tasks and checks. For health, fix the study question and the selection rules."
+        do: "Find the research folder. Save the plan with questions, sources, years, sections, tasks and checks. For health, fix the study question and the selection rules."
         check: "the plan exists before the first search"
         needs: [screen-request]
-        source: {file: SKILL.md, section: [2. Choose a label and a folder, 3. Plan]}
-      - id: wait-for-yes
-        when: "the plan has helpers or the requester asked to see it"
-        do: "Send the summary with the services and the helper tasks, and end the turn."
-        check: "no search starts before a clear yes"
+        source: {file: SKILL.md, section: [2. Find the folder, 3. Plan]}
+      - id: propose-helpers
+        when: "the subject is broad and the run has no workflow"
+        do: "Name the helper tasks in the plan summary, and go on with the first question."
+        check: "no helper starts before a clear yes"
         needs: [save-plan]
         optional: true
         report_skip_reason: true
@@ -67,7 +70,7 @@ scenes:
   - id: collect
     type: ACQUIRE
     goal: "Search, open and note the sources."
-    entry_conditions: ["the plan is saved and any needed yes has arrived"]
+    entry_conditions: ["the plan is saved"]
     exit_conditions: ["each question is answered, unanswerable or replaced"]
     steps:
       - id: save-catalogue
@@ -100,23 +103,23 @@ scenes:
     type: VERIFY
     goal: "Check the draft in 2 passes."
     entry_conditions: ["the draft is complete"]
-    exit_conditions: ["both passes are done and no fatal problem is open"]
+    exit_conditions: ["both passes are done and no Critical problem is open"]
     steps:
       - id: two-passes
         when: "the draft is complete"
-        do: "Do the citation pass, then the critical pass. After a fix of a fatal problem, do the critical pass 1 more time."
-        check: "the result of both passes is ready for the companion record"
+        do: "Do the citation pass, then the critical pass. After a fix of a Critical problem, do the critical pass 1 more time."
+        check: "the result of both passes is ready for the provenance record"
         needs: [write-draft]
         source: {file: references/checks.md, section: [Citation pass, Critical pass]}
   - id: deliver
     type: FINALIZE
     goal: "Save the survey and the record of the method."
     entry_conditions: ["both passes are done"]
-    exit_conditions: ["the survey and the companion record are on disk"]
+    exit_conditions: ["report.md and provenance.md are on disk"]
     steps:
       - id: save-survey-and-record
         when: "both passes are done"
-        do: "Save the survey and the companion record, confirm that both exist, and send the paths, a short answer and every check that was not done."
+        do: "Save the survey and the provenance record, confirm that both exist, and send the paths, a short answer and every check that was not done."
         check: "both files exist, or the run is reported as incomplete"
         needs: [two-passes]
         source: {file: SKILL.md, section: 7. Deliver}

@@ -8,8 +8,11 @@ description: Explain research papers, results and difficult ideas in short every
 Write for a bright reader who knows nothing about the field. Keep the answer
 true to the source, short, and open about where the evidence stops.
 
+The skill `research-ground-rules` holds the shared rules on evidence and on
+fetched text. The six parts below replace its report layout.
+
 "Requester" below means whoever sent the request. In a fleet that is the
-orchestrator: send your question there as a message, then end your turn.
+orchestrator: send your question there as a message.
 
 ## 1. Get the material
 
@@ -88,9 +91,11 @@ Give the full explanation in the chat reply. By default, create no file.
 
 Save a copy only when the request plainly asks for one:
 
-1. If no location was given, ask for it.
+1. If no location was given, use `ai_docs/research/<slug>/explanation.md`, with
+   the slug and the checkout that `research-ground-rules` describes.
 2. Check with your file tools if something is already there.
-3. If so, leave it alone and ask if you may replace it. Wait for a clear yes.
+3. If so, leave it alone. Take the next free name, such as `explanation-2.md`,
+   and replace the old file only after a clear yes.
 4. Write the explanation there, and state the path in the reply.
 
 ## 4. Check before you send

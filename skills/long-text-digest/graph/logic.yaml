@@ -1,6 +1,6 @@
 schema_version: 1
 skill: long-text-digest
-source_digest: "sha256:336d830682dce3b96b4251ba5f988ec9136f7b989d03b61cb037b52a71b72334"
+source_digest: "sha256:ddeb328da1a97ec630a6e7104f86b3962fb2914aa7135a1a0529ee75071aa1aa"
 kind: procedure
 category: general
 intent: >-
@@ -36,6 +36,9 @@ triggers:
     source: {file: references/digest-format.md}
 skill_links:
   - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the research folder that contains digests/ and digest-notes/."
+  - type: composes_with
     target: evidence-investigation
     reason: "an investigation can need the digest of 1 long source."
 scenes:
@@ -47,7 +50,7 @@ scenes:
     steps:
       - id: unpack-program
         when: "the run starts"
-        do: "Create digest-notes/ and copy the first Python block of the script reference to digest_tool.py with the given command."
+        do: "In the research folder, create digest-notes/ and copy the first Python block of the script reference to digest_tool.py with the given command."
         check: "digest-notes/digest_tool.py exists"
         source: {file: SKILL.md, section: 1. Prepare the program}
       - id: write-request
@@ -76,7 +79,7 @@ scenes:
     steps:
       - id: ask-for-helpers
         when: "the mode is 3 and 20 parts or fewer exist"
-        do: "Send the count, the parts and the number of helpers to the orchestrator and end the turn. Read alone after a no."
+        do: "Send the count, the parts and the number of helpers to the orchestrator, and read alone until a yes."
         check: "no helper reads before a yes"
         needs: [obtain-text]
         optional: true

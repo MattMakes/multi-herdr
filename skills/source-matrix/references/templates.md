@@ -22,9 +22,8 @@ Rate the main claim of the source, not the fame of its author.
 ```markdown
 # Plan: <question>
 
-- Label: <label>
-- Report: outputs/<label>.md
-- Web access: <yes, for ... | no>
+- Slug: <slug>
+- Permitted services: <web tools of the host, for ... | none>
 - Helpers proposed: <0 | number and task of each>
 
 ## Sources

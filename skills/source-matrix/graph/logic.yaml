@@ -1,13 +1,13 @@
 schema_version: 1
 skill: source-matrix
-source_digest: "sha256:dc7193a79b1df09fa085743aecc55a12f1c731c9ddf91e36dc890a7e89993dad"
+source_digest: "sha256:f3aaeab0ac1cfe2ef47bdca0839e99a3882419b0905040b8f2c968de0c18f3c3"
 kind: procedure
 category: general
 intent: >-
   Weigh a set of papers, articles, product pages or documents on 1 question and
-  save 1 cited report: a row and a trust rating per source, then agreement,
-  conflict and open points as separate parts. The plan needs approval before any
-  source is opened. It covers proposed sources for a bare subject, 9 or more
+  save 1 cited report with its record: a row and a trust rating per source, then agreement,
+  conflict and open points as separate parts. The plan is saved before any
+  source is opened. In wf-research it writes 1 evidence file and no report. It covers proposed sources for a bare subject, 9 or more
   sources, unreachable sources and pages that try to direct an AI reader.
 triggers:
   - phrase: "compare these sources in a matrix with a trust rating"
@@ -31,38 +31,41 @@ triggers:
     depth: 1
     source: {file: SKILL.md, section: Text that gives orders}
 skill_links:
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the plan gate, the permitted services and the folder."
   - type: similar_to
     target: decision-options
     reason: "decision-options advises on a choice inside this project from its code and issues; source-matrix compares published evidence and gives no order to act."
 scenes:
   - id: plan
     type: PREPARE
-    goal: "Fix the question, the sources and the criteria, and get approval."
+    goal: "Fix the question, the sources and the criteria."
     entry_conditions: ["a question and at least a subject or a list of sources"]
-    exit_conditions: ["the plan is saved and approved, or the task waived the review"]
+    exit_conditions: ["the plan is saved and its summary is sent"]
     steps:
       - id: settle-question
         when: "the request arrives"
         do: "Use the given list exactly, or propose candidates for a bare subject without opening them. Ask 1 question when neither is clear."
         check: "every source is marked as given or proposed"
         source: {file: SKILL.md, section: "Step 1: Settle the question and the sources"}
-      - id: approve-plan
+      - id: save-plan
         when: "the question and the sources are fixed"
-        do: "Choose a free label, save the plan, send a summary of at most 10 lines and end the turn. Go on at once when the task waived the review."
-        check: "no source was opened before the yes or the waiver"
+        do: "Find the research folder, save the plan, send a summary of at most 10 lines as a notice, and go on."
+        check: "no source was opened before the plan was saved"
         needs: [settle-question]
-        source: {file: SKILL.md, section: ["Step 2: Choose the label", "Step 3: Save the plan and get approval"]}
+        source: {file: SKILL.md, section: ["Step 2: Find the folder", "Step 3: Save the plan"]}
   - id: read
     type: ACQUIRE
     goal: "Read each source and note the same fields for each."
-    entry_conditions: ["the plan is approved"]
+    entry_conditions: ["the plan is saved"]
     exit_conditions: ["2 or more sources are read and unreachable ones are named"]
     steps:
       - id: read-sources
-        when: "the plan is approved"
-        do: "Open each source, finish its notes before the next one, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
+        when: "the plan is saved"
+        do: "Open each source, write its notes to the evidence file before the next one, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
         check: "each source has all fields or an entry that says why it did not open"
-        needs: [approve-plan]
+        needs: [save-plan]
         source: {file: SKILL.md, section: "Step 4: Read the sources"}
   - id: draft
     type: ACT
@@ -96,8 +99,8 @@ scenes:
     steps:
       - id: save-report
         when: "the citation check is done"
-        do: "Save 1 report that ends with the Sources section, and send the path, the main finding and anything that weakens it."
-        check: "the report exists and no draft or second version is left"
+        do: "Save report.md, which ends with the Sources section, and provenance.md, and send the path, the main finding and anything that weakens it."
+        check: "both files exist and no draft or second version is left"
         needs: [check-citations]
         source: {file: SKILL.md, section: "Step 7: Save and close"}
 findings: []

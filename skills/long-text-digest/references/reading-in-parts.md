@@ -21,13 +21,13 @@ You do not start helpers yourself. The orchestrator decides on them and starts t
 
 ### 20 parts or fewer
 
-1. Before any helper exists, message the orchestrator with the character count, how many parts there are, and how many helpers that needs (one per part). Ask it for a yes or no, and say that you will read alone on a no. End your turn and wait. An approval from an earlier run does not count.
+1. Before any helper exists, message the orchestrator with the character count, how many parts there are, and how many helpers that needs (one per part). Say that you read alone until a yes arrives, and start with part 1. An approval from an earlier run does not count.
 2. State the conditions in the same message:
    - The orchestrator starts the helpers with its own delegation feature. Nobody writes a launch script.
    - At most four are active together.
    - A helper has one tool, file reading, and one input, its own part file. It has no shell, no web and no write access.
 3. If the answer is no, or the orchestrator cannot restrict helper tools that way, report the reason and read one part at a time as above.
-4. If the answer is yes, run `TOOL split <label>`. Send the orchestrator the list of part files and the helper task below.
+4. If the answer is yes, run `TOOL split <label>`. Send the orchestrator the list of the part files that you have not read, and the helper task below.
 5. Save every returned note yourself to `digest-notes/<label>-notes-<nn>.md`. When a helper fails, save nothing for its part. Do not ask for a replacement helper.
 
 Helper task, one copy per part file:
@@ -36,12 +36,10 @@ Helper task, one copy per part file:
 
 ### More than 20 parts
 
-Start nothing. Message the orchestrator with the number of parts and two choices:
+Start no helper. Read alone, one part at a time, and tell the orchestrator the number of parts. If it wants helpers, a larger part length makes them possible:
 
 - A larger part length. `obtain` prints the smallest one that gives 20 parts or fewer. Add `--window-size=<n>` and `--replace` to the request file, run `obtain` again, then follow the steps for 20 parts or fewer.
-- Reading alone, one part at a time.
-
-End your turn and wait for the choice.
+A new part length discards the notes of the old parts, so ask before you change it after part 1.
 
 ## Combine the notes
 

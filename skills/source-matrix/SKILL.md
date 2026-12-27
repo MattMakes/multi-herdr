@@ -8,16 +8,24 @@ description: Weigh several papers, articles, product pages or local documents on
 Put sources next to each other, judge how well each one backs its main claim, and
 write one report whose statements all carry a link.
 
+The skill `research-ground-rules` holds the rules for who decides, permitted
+services, severity levels, helpers and the research folder. Load it first.
+
 In this skill, "the requester" is whoever gave you the task. In a fleet, that is
-the orchestrator: send your questions and your plan there as a message.
+the orchestrator: send your questions there as a message.
+
+**In a phase of `wf-research`** the plan is approved and names your sources or
+your question. Do steps 1, 4 and 5, and write the notes, the matrix and the 3
+separate parts to your `evidence-<n>.md`. Other teammates write and check the
+report. Without the workflow, do every step.
 
 ## Rules for the whole run
 
-1. Collect nothing before the plan is approved. The only earlier lookup is a
+1. Collect nothing before the plan is saved. The only earlier lookup is a
    search to suggest candidates, where you use titles and result summaries and
    do not open the candidates.
-2. Write 2 files: the plan and the report. Create both as new files. Never
-   overwrite, rename or edit a file from another run.
+2. Write only the files of step 2. Never overwrite, rename or edit a file from
+   another run.
 3. State a fact only if you opened the source it comes from. A search summary or
    your own memory does not count.
 4. Say when you are unsure. Silence from a source is not agreement.
@@ -27,56 +35,48 @@ the orchestrator: send your questions and your plan there as a message.
 
 | What you received | What to do |
 |---|---|
-| A subject only | Search, choose candidates that cover the different positions, and mark them as proposals in the plan. The requester can swap any of them. |
+| A subject only | Search, choose candidates that cover the different positions, and mark them as proposals in the plan. Go on with them. The requester can swap any of them. |
 | A list of links, identifiers or documents | Use exactly that list. If a further source would help, suggest it in the plan and leave it out until the requester says yes. |
 | Neither a clear subject nor sources | Ask 1 question that gets you both. Do not plan yet. |
 
 If you have no working search and need one, say that and request links or local
 files.
 
-## Step 2: Choose the label
+## Step 2: Find the folder
 
-Build a label from the subject: 1 to 5 lower-case words with hyphens between
-them. Drop words that carry no meaning, such as "the", "of", "comparison" and
-"evidence". Example: `heat-pumps-gas-boilers`.
+Every file goes in `ai_docs/research/<slug>/`. The task or the plan gives the
+slug. Without one, make it as `research-ground-rules` says, for example
+`heat-pumps-gas-boilers`. If another run has that folder, take the next free slug
+and tell the requester.
 
-The 2 files of the run are:
+- `plan.md`: the plan
+- `evidence-1.md`: your notes on each source
+- `report.md` and `provenance.md`: the report and its record
 
-- `outputs/plans/<label>.md`
-- `outputs/<label>.md`
+## Step 3: Save the plan
 
-If the project already names another outputs folder, use that one. Look for both
-paths first. If either exists, add a number (`heat-pumps-gas-boilers-2`, then `-3`)
-until both are free. The number counts as 1 of the 5 words, so drop a word if
-you need room. Check the report path again just before you save the report. If
-another file has taken it by then, save under the next free label and say in the
-closing message that the plan has the older label.
+Save `plan.md` with the layout in `references/templates.md`. It lists the
+sources, the criteria for judging them, the permitted services, and the shape of
+the report.
 
-## Step 3: Save the plan and get approval
-
-Save the plan with the layout in `references/templates.md`. It lists the sources,
-the criteria for judging them, and the shape of the report.
-
-Then send the requester a summary of at most 10 lines:
+Then send the requester a summary of at most 10 lines as a notice:
 
 - the question, the sources and the criteria
 - whether you will use the web
 - how many helpers you propose, which is usually 0
 - the path of the plan
 
-End your turn there and wait for the reply. If the reply changes the plan, update
-the plan file of this run and follow the new version. A reply that only asks
-something or raises a doubt is not a yes: answer it and keep waiting.
-
-Do not wait if the original task already told you to proceed without a review.
-Save the plan, send the summary, and carry on.
+Go on at once. The task is the approval of its own scope. If a reply changes the
+plan, update the plan file and follow the new version. An addition to a source
+list that the requester gave needs a yes first.
 
 ## Step 4: Read the sources
 
 Up to 8 sources is a small set. Open and read every one yourself.
 
-With 9 or more, you still read them yourself by default, one at a time. Finish
-the notes for one source before you open the next. You do not start helpers from
+With 9 or more, you still read them yourself by default, one at a time. For any
+number, write the notes for one source to the evidence file before you open the
+next. You do not start helpers from
 this skill. If shared reading would save real time, propose a number in the plan.
 The orchestrator decides, starts them if it can, and never runs more than the
 approved number. Each helper needs its list of sources, the criteria, the note
@@ -142,7 +142,8 @@ statement cannot support the main finding.
 
 ## Step 7: Save and close
 
-Save 1 report. Do not leave drafts or a second version. Its final section is
+Save 1 report, `report.md`, and its record, `provenance.md`, with the layout in
+`research-ground-rules`. Do not leave drafts or a second version. Its final section is
 `## Sources`: 1 entry for each source the report relies on, each with a direct
 link to the document itself, or the file path for a local document. List
 unreachable sources earlier, under "Sources not read", and not here.
@@ -166,7 +167,8 @@ the source less reliable, and note it in the limits column.
 | Network | Public sites that host the named or approved sources | To read them and to recheck citations |
 | Network | The search tool that your host already has | To suggest candidates when none were given |
 | Read | Local documents named as sources | To compare them |
-| Read | The outputs folder of the project | To find labels that are taken |
-| Write | `outputs/` and `outputs/plans/` in the project | To save the report and the plan |
+| Read | `ai_docs/research/` | To find slugs that are taken |
+| Write | `ai_docs/research/<slug>/` | To save the plan, the notes, the report and its record |
+| Programs | The git commands that `research-ground-rules` names | To find the folder |
 
-It runs no program and installs nothing.
+It runs no other program and installs nothing.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: plain-explanation
-source_digest: "sha256:72b08f1bfaa41b7a8da63a3a7343abcc60158982c8e300c05f5f8624712f6014"
+source_digest: "sha256:e63c162a6421bbd1c21ca8ede2998e69c0effb2d16b410938cfc3d17705c231d"
 kind: procedure
 category: general
 intent: >-
@@ -30,6 +30,9 @@ triggers:
     depth: 1
     source: {file: references/example.md}
 skill_links:
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the shared rules on evidence and the folder of a saved copy."
   - type: similar_to
     target: long-text-digest
     reason: "long-text-digest saves a structured digest of 1 document for a reader of the field; this skill explains it to a reader who knows nothing about the field."
@@ -77,7 +80,7 @@ scenes:
     steps:
       - id: save-copy
         when: "the request plainly asks for a saved copy"
-        do: "Ask for a location when none was given, check that nothing is there, and write the file. Replace a file after a clear yes."
+        do: "Write the file to the given location, or to the research folder when none was given. Take a free name, and replace a file only after a clear yes."
         check: "the file exists and no other file was replaced without a yes"
         needs: [check-answer]
         optional: true

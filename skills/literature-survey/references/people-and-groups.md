@@ -11,12 +11,13 @@ identifier, an official page.
 - The facts point to one candidate: write the identity and the evidence for
   it in the plan, and go on.
 - Two or more candidates remain: send the requester a short list with one
-  distinguishing fact for each, and ask which one. End your turn.
+  distinguishing fact for each, and ask which one. End your turn: no other
+  work is possible before the answer.
 - No candidate can be found: say so and ask for an institution, a field or a
   paper title. Do not invent a profile.
 
 Look up identity after the plan summary, because these lookups are searches
-too. They wait for the same approval.
+too. They go only to permitted services.
 
 ## 2. Save the catalogue
 
@@ -59,5 +60,5 @@ from the sources.
 
 ## 4. Record the gaps
 
-In the companion record, give the path of the catalogue. Then name each
+In the provenance record, give the path of the catalogue. Then name each
 publication and each period that you could not reach, with the reason.

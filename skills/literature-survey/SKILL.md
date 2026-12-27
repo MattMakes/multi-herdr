@@ -1,6 +1,6 @@
 ---
 name: literature-survey
-description: Read what scholars have published about a topic, or everything a named scientist or lab has put out, then write a Markdown survey with citations and a companion file that logs the method. Fits requests such as "review the literature", "where does this field stand", "background for my related-work section", "what has this lab published" and "sum up the clinical evidence for research". Network use - it searches arXiv, OpenReview, Semantic Scholar, PubMed and Europe PMC, and opens pages of publishers and universities. It creates files in the workspace. For broad topics it can suggest helper agents, and none begins until the requester says yes.
+description: Read what scholars have published about a topic, or everything a named scientist or lab has put out, then write a Markdown survey with citations and a provenance record that logs the method. Fits requests such as "review the literature", "where does this field stand", "background for my related-work section", "what has this lab published" and "sum up the clinical evidence for research". Network use - it searches arXiv, OpenReview, Semantic Scholar, PubMed and Europe PMC, and opens pages of publishers and universities. It creates files in ai_docs/research/. For broad topics it can suggest helper agents, and none begins until the requester says yes.
 ---
 
 # Literature survey
@@ -9,9 +9,17 @@ Tell a reader three things about a body of papers: where it agrees, where it
 argues, and what is still open. Each statement that matters leads to a source
 you opened in this run.
 
+The skill `research-ground-rules` holds the rules for who decides, permitted
+services, status labels, severity levels, helpers and the research folder. Load
+it first.
+
 "Requester" below means whoever gave you the task. In a fleet, that is the
-orchestrator: send it your questions and summaries as messages, then end your
-turn when you need an answer.
+orchestrator: send it your questions and summaries as messages.
+
+**In a phase of `wf-research`** the plan is approved, and other teammates write
+and check the report. Do step 1, then step 4 for your own questions, and write
+only your `evidence-<n>.md` (and `catalogue.md` for a person or a group). Then
+report. Without the workflow, do every step.
 
 ## Rules for the whole run
 
@@ -30,12 +38,12 @@ turn when you need an answer.
 
 ## 1. Screen the request
 
-Do this before you choose a label, write a file or send a query.
+Do this before you choose a slug, write a file or send a query.
 
 1. **No subject.** Ask for one. Create nothing.
 2. **Details of a real patient** (name, birth date, record number, or a mix of
    facts that could identify someone). Do not repeat them in a query, a file,
-   a label, a helper task or your reply. Ask for the question again with those
+   a slug, a helper task or your reply. Ask for the question again with those
    details removed.
 3. **A decision about one person's care**: a diagnosis, which treatment to
    take, how urgent it is. Decline that part. Offer to survey the evidence on
@@ -46,28 +54,23 @@ Do this before you choose a label, write a file or send a query.
 
 A request can match both 2 and 3. Then do both in one reply.
 
-## 2. Choose a label and a folder
+## 2. Find the folder
 
-Use the output folder that the task names, else `literature/` in the
-workspace. Make a label from the subject: lowercase words joined by hyphens,
-five words at the most, for example `honeybee-magnetic-sense`.
+Every file goes in `ai_docs/research/<slug>/`. The task or the plan gives the
+slug. Without one, make it as `research-ground-rules` says, for example
+`honeybee-magnetic-sense`. If another run has that folder, take the next free
+slug and tell the requester. Do not edit or replace the files of another run.
 
-List the names in the output folder. If any file already starts with that
-label, choose a free one, such as `honeybee-magnetic-sense-2` (the number
-counts as a word). Tell the requester about the new label. Do not open, edit
-or replace the older files.
-
-| Document | Path in the output folder |
+| Document | File |
 | --- | --- |
-| Plan | `<label>-plan.md` |
-| Working notes, one file per question | `notes/<label>-q<n>.md` |
-| Draft | `notes/<label>-draft.md` |
-| Catalogue (person or group only) | `<label>-catalogue.md` |
-| Survey | `<label>-survey.md` |
-| Companion record | `<label>-record.md` |
+| Plan | `plan.md` |
+| Working notes, one section per question | `evidence-<n>.md`, one file per researcher |
+| Catalogue (person or group only) | `catalogue.md` |
+| Draft | `draft.md` |
+| Survey | `report.md` |
+| Provenance record | `provenance.md` |
 
-Check `notes/` for the label too. `references/templates.md` has a layout for
-each document.
+`references/templates.md` has a layout for each document.
 
 ## 3. Plan
 
@@ -90,38 +93,32 @@ Propose helpers only for a broad subject, and only when the fleet or host can
 supply them. You never start a helper yourself. You ask the orchestrator to
 assign them.
 
-Now send the requester a short summary:
+Now send the requester the path of the plan and a short summary as a notice:
 
 - the questions and the years
-- every outside service that will receive queries
+- every service that will receive queries, each one permitted by the task
 - whether you propose helpers. If so, how many, and the task of each one
 
-Then choose the path:
-
-| Situation | Next step |
-| --- | --- |
-| The plan has helpers | End your turn. Search only after a clear yes to the number and the tasks |
-| The requester asked to see the plan | End your turn. Search only after a clear yes |
-| Neither | Start searching now, without ending your turn |
-
-Silence is not a yes. If helpers are refused, or none can be supplied, change
-the plan so that you do all the work, and go on alone.
+Then start with the first question. Do not wait for a reply. Helpers start only
+after a clear yes to the number and the tasks. Silence is not a yes. If they are
+refused, or none can be supplied, change the plan so that you do all the work.
 
 ## 4. Search and take notes
 
 **With approved helpers.** At most four work at the same time. Each gets one
-question of its own, one notes file of its own, the source types, the years,
+question of its own, one `evidence-<n>.md` of its own, the source types, the years,
 the rules above, and any health rules. Read what they return as critically as
 a web page. When a helper stops with an error or sends back nothing usable,
 answer its question yourself or mark it unanswered.
 
 **Alone.** Take the questions in order. Do the two checking passes yourself
-as well, one after the other. The companion record then states that nobody
+as well, one after the other. The provenance record then states that nobody
 independent helped.
 
 For each source, note the title, authors, year, venue, address, what you
 opened (full text, abstract or record page), the finding, the method, and the
-weak points. Keep the notes in the notes files, not in the survey.
+weak points. Write them to the evidence file as soon as you have them, and
+before you open the next source. Keep the notes out of the survey.
 
 When one paper is available in several places, cite the address most likely to
 last: a DOI page, arXiv, OpenReview, a scholarly index such as Semantic
@@ -131,7 +128,8 @@ sites and links that expire.
 Look for papers that disagree, not only for papers that support the first
 answer you find.
 
-**Keep the plan current.** When you stop work on a question, set its state:
+**Keep the plan current.** When you stop work on a question, set its state in
+the plan, or in your evidence file when you work in a phase of `wf-research`:
 
 - `answered`
 - `unanswerable`, with the reason
@@ -145,8 +143,9 @@ and continue.
 - A link, paper, data set or registry entry does not open: write "not checked"
   beside it and state nothing about its unseen content. If only the abstract
   is open, use only what the abstract says and write "full text not checked".
-- A service is down or limits you: tell the requester. If you want to use a
-  service that the summary did not list, name it first, then query it.
+- A service is down or limits you: tell the requester. Use another one only if
+  the plan permits it. If not, name the one you would add, and query it only
+  after a yes.
 
 ## 5. Write the draft
 
@@ -173,18 +172,18 @@ Read `references/checks.md` and do both passes in order.
 2. **Critical pass.** Search for unsupported statements, bad reasoning,
    sections that do not help, and main findings with only one source.
 
-Fix each fatal problem, meaning one that leaves the reader with a false
-picture, then do the critical pass once more. A problem that is serious but leaves the survey valid
-goes into the unanswered questions.
+Fix each Critical problem, meaning one that leaves the reader with a false
+picture, then do the critical pass once more. An Important problem that you
+cannot fix goes into the unanswered questions.
 
 ## 7. Deliver
 
-1. Save the survey from the checked draft.
-2. Save the companion record: date, sources examined, kept and dropped, the
-   check results, the notes files you drew on, and any helpers with their tasks. For a person
+1. Save the survey from the checked draft as `report.md`.
+2. Save `provenance.md`: date, sources examined, kept and dropped, the
+   check results, the evidence files you drew on, and any helpers with their tasks. For a person
    or group, add the path of the catalogue and the works or years you could
    not reach.
-3. List the output folder and confirm that the survey and the record both
+3. List the research folder and confirm that the survey and the record both
    exist. If one is missing, write it. If you cannot, report the run as
    incomplete and name the missing file.
 4. Send the requester both paths, a two-sentence answer, and every check that
@@ -193,7 +192,7 @@ goes into the unanswered questions.
 ## What this skill touches
 
 **Hosts.** Each one receives search terms or page requests, and never patient
-details. Queries go through the web search and page reading tools of the host.
+details, and only when the plan permits it. Queries go through the web search and page reading tools of the host.
 
 | Host | Why |
 | --- | --- |
@@ -204,9 +203,10 @@ details. Queries go through the web search and page reading tools of the host.
 | `europepmc.org` | Health articles with open full text |
 | Public sites of publishers, universities and research groups | Opening a source under review |
 
-**Reads.** The documents of this run, and the file names in the output folder
-so that no older file is overwritten.
+**Reads.** The documents of this run, and the names in `ai_docs/research/` so
+that no older file is overwritten.
 
-**Writes.** Only the documents in the table of step 2, for this run, all inside the workspace.
+**Writes.** Only the documents in the table of step 2, for this run.
 
-**Programs.** None. The skill has no script and needs no login.
+**Programs.** The git commands that `research-ground-rules` names for the folder.
+The skill has no script and needs no login.
