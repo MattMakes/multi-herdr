@@ -13,7 +13,6 @@ SKILLS_WITH_SCRIPT_PAGES = (
     "isolated-experiment-runs",
     "long-text-digest",
     "metric-search-loop",
-    "scholarly-search",
     "session-lookup",
 )
 TESTS_THAT_READ_THEIR_PAGE = {"find_sessions"}
