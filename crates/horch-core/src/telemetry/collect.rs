@@ -637,7 +637,7 @@ impl Collector {
     fn missing_until(&self, r: &Record, sid: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         let key = (r.agent.clone(), sid.to_string());
         match self.places.get(&key) {
-            Some(Place::Missing { again, .. }) => Some(*again).filter(|_| !is_fresh(r, now)),
+            Some(Place::Missing { again, .. }) => (!is_fresh(r, now)).then_some(*again),
             _ => None,
         }
     }
