@@ -1,0 +1,209 @@
+version: 1
+id: wf-improve-code-quality
+title: Improve the code quality
+category: general
+intent: Bring a code base with few tests to a state where an edit is low-risk.
+triggers:
+  - we are scared to edit this code
+  - add tests before we refactor
+  - make this prototype production-ready
+  - improve the code quality
+not_for:
+  - { case: the code base is old and has a known list of debt, use: wf-remove-technical-debt }
+  - { case: speed is the problem, use: wf-architecture-optimization }
+  - { case: tests exist and nobody knows if they catch faults, use: wf-trust-the-tests }
+toolchain: []
+web: false
+
+questions:
+  - id: purpose_and_risk
+    ask: What is the app for, and what can an outage or a bug cost (money, data, locked-out users)?
+    type: text
+    required: true
+    informs: ["01", "07"]
+  - id: important_modules
+    ask: Which modules change next, change most, or hold the core business rules?
+    type: text
+    required: true
+    informs: ["01", "02"]
+  - id: tests
+    ask: Do tests exist, do they pass locally, and what is the test command?
+    type: text
+    required: true
+    informs: ["01"]
+  - id: stack
+    ask: Which web framework, data access layer and database engine does the app use?
+    type: text
+    required: true
+    informs: ["05", "09"]
+  - id: live_volume
+    ask: Is the app live with real users, and what is its daily volume?
+    type: text
+    required: true
+    informs: ["07", "08", "09"]
+  - id: outside_services
+    ask: Which outside services does the app call in production (payments, mail, queues, other APIs)?
+    type: text
+    required: true
+    informs: ["07"]
+  - id: modules
+    ask: Which modules are in scope for this run, and which are frozen?
+    type: text
+    required: true
+    informs: ["01", "02", "03", "04", "05", "06", "07", "08", "09"]
+  - id: data_store
+    ask: Does the application have a data store or a persistence layer?
+    type: yes_no
+    default: no
+
+checks:
+  test_map_written: |-
+    test -s docs/TESTING.md
+
+phases:
+  - id: "01"
+    title: Pin behavior and map quality hotspots
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [characterization-tests, seams-and-dependency-breaking]
+    inputs: []
+    artifact: [docs/TESTING.md, docs/TECH-DEBT.md]
+    edits: scope
+    review: none
+    checks: [repo, test_map_written]
+    goal: Pin what the code does today with characterization tests on the code the next change touches, and rank the quality hotspots.
+    rule: A test asserts today's value, also when it looks wrong; a suspect value becomes a debt row, never a silent fix.
+    done_when: "`docs/TESTING.md` maps each pinned module and its gaps, `docs/TECH-DEBT.md` ranks the hotspots, and `{repo_check}` is green."
+  - id: "02"
+    title: Readability and complexity reduction
+    category: general
+    teammate: { primary: refactor-guru, fallback: sonnet }
+    skills: [complexity-sweep, code-review]
+    after: ["01"]
+    inputs: [docs/TESTING.md, docs/TECH-DEBT.md]
+    artifact: docs/quality/02-complexity.md
+    edits: scope
+    review: none
+    checks: [repo]
+    gate: { ask: "Approve safety net and hotspot priority before code edits?" }
+    goal: "Make the pinned hotspots readable: names that say what a thing is for, 1 job per function, errors handled where the code can act on them."
+    rule: Change only code the safety net pins; the project's analyzer sets the only numeric limits.
+    done_when: "`docs/quality/02-complexity.md` lists each fix as applied or logged, and `{repo_check}` passes."
+  - id: "03"
+    title: Safe named refactorings
+    category: general
+    teammate: { primary: refactor-guru, fallback: opus }
+    skills: [safe-swap, book-refactoring-patterns]
+    after: ["02"]
+    inputs: [docs/quality/02-complexity.md]
+    artifact: docs/quality/03-refactorings.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Remove named smells in the pinned code with behavior-preserving refactorings.
+    rule: "1 named refactoring per commit, tests run before and after each step, and structure commits carry no behavior change."
+    done_when: "`docs/quality/03-refactorings.md` records each smell with its refactoring and state, and `{repo_check}` passes."
+  - id: "04"
+    title: Deepen modules and simplify interfaces
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [codebase-design, book-software-design-philosophy]
+    after: ["03"]
+    inputs: [docs/quality/03-refactorings.md]
+    artifact: docs/quality/04-deep-modules.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Merge shallow modules and leaked decisions into fewer modules whose small interfaces hide the work.
+    rule: Preserve public contracts unless the operator authorizes a change; do not join unrelated concerns.
+    done_when: "`docs/quality/04-deep-modules.md` documents each merge or its debt row, and `{repo_check}` passes."
+  - id: "05"
+    title: Enforce dependency direction
+    category: general
+    teammate: { primary: refactor-guru, fallback: opus }
+    skills: [architecture-review, book-clean-architecture]
+    after: ["04"]
+    inputs: [docs/quality/04-deep-modules.md]
+    artifact: docs/ARCHITECTURE.md
+    edits: scope
+    review: none
+    checks: [repo, artifacts]
+    goal: Move business rules out of framework and vendor code so the rules depend on nothing outward.
+    rule: Each layer rule has an automated check or an import boundary.
+    done_when: "`docs/ARCHITECTURE.md` lists each layer violation with its fix and status, and `{repo_check}` passes."
+  - id: "06"
+    title: Engineering habits and patch-around audit
+    category: general
+    teammate: { primary: refactor-guru, fallback: sonnet }
+    skills: [patch-around-audit, book-pragmatic-programmer]
+    after: ["01"]
+    inputs: [docs/TESTING.md, docs/TECH-DEBT.md]
+    artifact: docs/quality/06-habits.md
+    edits: scope
+    review: none
+    checks: [repo]
+    gate: { ask: "Approve safety net and hotspot priority before code edits?" }
+    goal: Find patch-arounds, duplicated business rules and untracked hacks, and agree a debt budget so new debt does not pile up.
+    rule: "Each habit rule is backed by an existing lint or CI check. Each hack gets a ticket, or a fix after a test pins the behavior that the fix changes: write and run that test before the source edit."
+    done_when: "`docs/quality/06-habits.md` holds the audit and the agreed budget, and `{repo_check}` passes."
+  - id: "07"
+    title: Production resilience patterns
+    category: backend
+    teammate: { primary: backend-developer, fallback: opus }
+    skills: [book-release-it, service-observability]
+    after: ["01"]
+    inputs: [docs/TESTING.md, docs/TECH-DEBT.md]
+    artifact: docs/RELIABILITY.md
+    edits: scope
+    review: none
+    checks: [repo]
+    gate: { ask: "Approve safety net and hotspot priority before code edits?" }
+    goal: Audit every outbound call for timeouts, breakers, isolated pools and safe retries, and add health checks and metrics.
+    rule: Every external call has an explicit timeout, and only idempotent calls retry, with a bounded policy. Each behavior this phase changes (a timeout, a retry, a breaker) gets a test that shows the new behavior. Liveness checks only the process; dependency checks go to readiness or diagnostics, each with a timeout.
+    done_when: "`docs/RELIABILITY.md` has a row for every integration point, and `{repo_check}` passes."
+  - id: "08"
+    title: Size architecture for real load
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [system-design, perf-triage]
+    after: ["05"]
+    inputs: [docs/ARCHITECTURE.md]
+    artifact: docs/quality/08-load-sizing.md
+    edits: scope
+    review: none
+    checks: [repo, verdict]
+    goal: Measure or estimate the real load, name the first bottleneck, and order the scaling steps with their triggers.
+    rule: Base each step on measured numbers where they exist and mark every estimate as such; name the bottleneck resource and its measured capacity before any scaling step, and spend on a step only when it relieves that bottleneck and the load is past its trigger.
+    done_when: "`docs/quality/08-load-sizing.md` records the load numbers, the bottleneck and the triggers, and `{repo_check}` passes."
+  - id: "09"
+    title: Audit data layer and consistency
+    category: backend
+    teammate: { primary: database-dojo, fallback: opus }
+    skills: [book-ddia-systems, data-migrations]
+    after: ["05"]
+    when: data_store = yes
+    inputs: [docs/ARCHITECTURE.md]
+    artifact: docs/quality/09-data-layer.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Find read-then-write paths that concurrent requests can corrupt, and choose the protection for each.
+    rule: Name the isolation level the app's transactions really run at; every protected path has a test or a documented lock; a rule about absence (a unique name) uses a unique constraint or a serializable transaction with retry, not a row lock.
+    done_when: "`docs/quality/09-data-layer.md` records the isolation level, the protected paths and the other stores, and `{repo_check}` passes."
+
+final_review: "08"
+deliverables: [docs/quality/06-habits.md, docs/RELIABILITY.md, docs/quality/08-load-sizing.md, docs/quality/09-data-layer.md]
+final: []
+
+fire:
+  fixture: tiny-ledger
+  request: We are afraid to change the 180-line function of tiny-ledger. Bring it to a state where an edit is low-risk.
+  answers:
+    purpose_and_risk: "It adds up the entries of a ledger. A bug gives a wrong balance."
+    important_modules: "The module with the 180-line function."
+    tests: "Some tests exist and pass. The command is in README.md."
+    stack: "Python standard library only. No web framework and no database."
+    live_volume: "Not live."
+    outside_services: "None."
+    modules: "All modules are in scope. None is frozen."
+    data_store: no

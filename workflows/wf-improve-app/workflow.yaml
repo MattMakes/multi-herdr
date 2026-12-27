@@ -1,0 +1,217 @@
+version: 1
+id: wf-improve-app
+title: Improve an application
+category: design
+intent: Improve the user experience of a shipped application.
+triggers:
+  - the app is awkward to use
+  - users get confused by this screen
+  - improve the user experience
+  - review our paywall and in-app text
+not_for:
+  - { case: the page is a marketing site that must convert, use: wf-improve-website }
+  - { case: the code is the problem and not the experience, use: wf-improve-code-quality }
+toolchain: []
+web: false
+
+questions:
+  - id: app_and_task
+    ask: Which app is in scope, and which task do its users come to it for, in their own words?
+    type: text
+    required: true
+    informs: ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+  - id: user_evidence
+    ask: "Which user evidence exists: interviews, support requests, store reviews, session recordings or analytics?"
+    type: text
+    required: true
+    informs: ["01", "02", "03"]
+  - id: worst_flow
+    ask: Which flow loses the most users or causes the most support requests?
+    type: text
+    required: true
+    informs: ["02", "03", "05"]
+  - id: platforms
+    ask: Which platforms does the app ship on, and does any part run in a browser?
+    type: text
+    required: true
+    informs: ["05", "08"]
+  - id: prompts
+    ask: Does the app have a paywall, an upsell screen or a retention prompt?
+    type: text
+    required: true
+    informs: ["07"]
+  - id: documents
+    ask: Do a customer, design or positioning document already exist under `docs/`?
+    type: text
+    required: true
+    informs: ["01", "04", "06"]
+  - id: check_command
+    ask: What is the check command of the repository?
+    type: text
+    required: true
+    informs: ["05", "08"]
+  - id: paywall
+    ask: Does the app have a paywall, an upsell screen or a retention prompt?
+    type: yes_no
+    default: no
+
+checks:
+  backlog_started: |-
+    grep -q '## Experiment Backlog' docs/EXPERIMENTS.md
+  verdict_line: |-
+    grep -q '^Verdict: ' docs/design/09-finish-gate.md
+
+phases:
+  - id: "01"
+    title: Diagnose core job and underdelivery
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-jobs-to-be-done, product-requirements]
+    inputs: []
+    artifact: docs/CUSTOMER.md
+    edits: artifact
+    checks: [artifacts]
+    gate: { ask: "Supply real user feedback or interview evidence for the target job?" }
+    goal: State the job users hire the app for, its practical, emotional and social sides, the alternatives they use, and where the app falls short.
+    rule: Every finding cites user evidence or is marked as assumed; the job statement does not name the product.
+    done_when: "`docs/CUSTOMER.md` holds the job statement, the 3 job sides with their gaps, and the competing alternatives."
+  - id: "02"
+    title: Usability heuristics audit
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [book-ux-heuristics]
+    after: ["01"]
+    inputs: [docs/CUSTOMER.md]
+    artifact: docs/design/02-heuristics.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Rate each screen of the worst flow against the 10 usability heuristics and rank the issues.
+    rule: Each issue has a severity from 0 to 4 and cites a phase 01 finding; rank by severity, not by ease of fix.
+    done_when: "`docs/design/02-heuristics.md` lists every issue with its heuristic, severity, proposed fix and owner."
+  - id: "03"
+    title: Affordances and mental-model audit
+    category: design
+    teammate: { primary: designer, fallback: opus }
+    skills: [book-design-everyday-things]
+    after: ["01"]
+    inputs: [docs/CUSTOMER.md]
+    artifact: docs/design/03-affordances.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Find the controls whose purpose is unclear, the places where a constraint can prevent an error, and the state users cannot see.
+    rule: Treat each user error as a design fault; separate slips from mistakes, and prefer undo to a confirmation dialog.
+    done_when: "`docs/design/03-affordances.md` lists each finding with its type, the guard or model change, and an owner."
+  - id: "04"
+    title: Visual clarity and hierarchy fixes
+    category: design
+    teammate: { primary: designer, fallback: opus }
+    skills: [book-refactoring-ui, ui-taste]
+    after: ["02", "03"]
+    inputs: [docs/design/02-heuristics.md, docs/design/03-affordances.md]
+    artifact: docs/DESIGN.md
+    edits: scope
+    review: none
+    checks: [repo, artifacts, backlog_started]
+    goal: Fix the visual order of importance with size, weight, contrast and spacing, then add color.
+    rule: Change only screens that phases 02 and 03 flagged; the layout works in grayscale before color returns.
+    done_when: "`docs/DESIGN.md` records the spacing scale, the type and color tokens, and the changed components, and each change has a row in `docs/EXPERIMENTS.md` `## Experiment Backlog` with its success metric."
+  - id: "05"
+    title: Microinteractions and feedback states
+    category: web
+    teammate: { primary: frontend-developer, fallback: sonnet }
+    skills: [book-microinteractions, motion-gsap]
+    after: ["04"]
+    inputs: [docs/DESIGN.md]
+    artifact: docs/design/05-microinteractions.md
+    edits: scope
+    review: none
+    checks: [repo, backlog_started]
+    goal: Give each frequent interaction a clear trigger, rule, feedback and repeat behavior, and design every view state.
+    rule: Each direct action shows a response on the control the user touched; the weight of the feedback matches the weight of the event.
+    done_when: "`docs/design/05-microinteractions.md` lists each interaction with its states and fix, each change has a backlog row with its success metric in `docs/EXPERIMENTS.md`, and `{repo_check}` passes."
+  - id: "06"
+    title: In-app wording and sticky copy
+    category: design
+    teammate: { primary: designer, fallback: sonnet }
+    skills: [book-made-to-stick, writing-for-interfaces]
+    after: ["04"]
+    inputs: [docs/CUSTOMER.md, docs/DESIGN.md]
+    artifact: docs/POSITIONING.md
+    edits: scope
+    review: none
+    checks: [repo, artifacts, backlog_started]
+    goal: Rewrite first-run, empty-state, error and button text so each screen carries one clear message.
+    rule: Replace vague claims with concrete facts; each change cites a phase 01 finding.
+    done_when: "`docs/POSITIONING.md` holds the key message of each screen and the rewritten text, and each text change has a backlog row with its success metric in `docs/EXPERIMENTS.md`."
+  - id: "07"
+    title: Ethical prompts and paywall check
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-cro-methodology, book-hooked-ux]
+    after: ["06"]
+    when: paywall = yes
+    inputs: [docs/POSITIONING.md]
+    artifact: docs/design/07-ethical-prompts.md
+    edits: artifact
+    checks: [artifacts, backlog_started]
+    goal: Check every paywall, upsell and retention prompt for honest claims and an easy way out.
+    rule: A scarcity, urgency or popularity claim that is not true today is removed or made true before release.
+    done_when: "`docs/design/07-ethical-prompts.md` lists each prompt with its claims, their truth and the decision, and each prompt change has a backlog row with its success metric in `docs/EXPERIMENTS.md`."
+  - id: "08"
+    title: Perceived speed and web accessibility
+    category: web
+    teammate: { primary: frontend-developer, fallback: sonnet }
+    skills: [book-high-perf-browser, web-accessibility-audit]
+    after: ["05"]
+    inputs: [docs/design/05-microinteractions.md]
+    artifact: docs/design/08-perf-a11y.md
+    edits: scope
+    review: none
+    checks: [repo, backlog_started]
+    goal: Measure the slow screens and the accessibility faults of the web surfaces, and fix the ones with the most impact.
+    rule: Record a baseline before each fix and the result after it. Browser screens use field data at the 75th percentile per device type; native screens use the platform's own measures (cold start, tap to response, dropped frames).
+    done_when: "`docs/design/08-perf-a11y.md` holds the baselines, the fixes and the results, each fix has a backlog row with its success metric in `docs/EXPERIMENTS.md`, and `{repo_check}` passes."
+  - id: "09"
+    title: Finish-gate design review
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [finish-gate-review]
+    after: ["07", "08"]
+    inputs: [docs/DESIGN.md, docs/design/05-microinteractions.md, docs/POSITIONING.md, docs/design/07-ethical-prompts.md, docs/design/08-perf-a11y.md]
+    artifact: docs/design/09-finish-gate.md
+    edits: artifact
+    checks: [verdict_line, verdict]
+    goal: Walk the whole app as a first-time user and give a PASS or HOLD verdict.
+    rule: Hidden surfaces (empty states, errors, billing, cancel flow, receipts) meet the same bar as the main screen. Each shipped change from phases 04 to 08 has a backlog row with a success metric; a change without one is a blocker.
+    done_when: "`docs/design/09-finish-gate.md` holds a line `Verdict: PASS` or `Verdict: HOLD`, the ranked blockers with their state (open or closed) and the features to remove."
+  - id: "10"
+    title: Release decision
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [finish-gate-review]
+    after: ["09"]
+    inputs: [docs/design/07-ethical-prompts.md, docs/design/09-finish-gate.md]
+    artifact: docs/design/10-release.md
+    edits: artifact
+    checks: [artifacts]
+    gate: { ask: "Release now? Phase 09 must show PASS with no open blocker, and phase 07, if it ran, no false claim or dark pattern." }
+    goal: Record the operator's release decision after the verdict exists.
+    rule: Release only on a PASS with every blocker closed; a HOLD or an open blocker means no release until the blocking phase is fixed and phase 09 runs again.
+    done_when: "`docs/design/10-release.md` holds the decision, the verdict it rests on and the blockers that were closed."
+
+final_review: "09"
+deliverables: [docs/design/10-release.md, docs/design/09-finish-gate.md]
+final: []
+
+fire:
+  fixture: tiny-notes
+  request: Users find tiny-notes awkward. Use the 5 comments in the comments file, find the faults and fix them.
+  answers:
+    app_and_task: "tiny-notes. Users come to write down a short note and find it again."
+    user_evidence: "A file with 5 user comments."
+    worst_flow: "Adding and deleting a note."
+    platforms: "A browser only."
+    prompts: "No."
+    documents: "No."
+    check_command: "The command in README.md."
+    paywall: no

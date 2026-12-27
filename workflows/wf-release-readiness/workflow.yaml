@@ -1,0 +1,137 @@
+version: 1
+id: wf-release-readiness
+title: Judge a release candidate
+category: general
+intent: Give a go or no-go verdict for a release candidate.
+triggers:
+  - is this release ready to ship
+  - go or no-go for the release
+  - check the release candidate
+  - audit the release before we ship
+not_for:
+  - { case: the question is only if the tests can be trusted, use: wf-trust-the-tests }
+  - { case: the code needs repair before a release makes sense, use: wf-improve-code-quality }
+toolchain: []
+web: false
+
+questions:
+  - id: release
+    ask: "Which release is this: the version, the base ref and the candidate ref?"
+    type: text
+    required: true
+    informs: ["01", "02", "03", "04", "05"]
+  - id: promised_changes
+    ask: Where is the spec, the issue list or the list of promised changes for this release?
+    type: text
+    required: true
+    informs: ["01", "04"]
+  - id: test_command
+    ask: What is the test command, and does it pass on the candidate ref?
+    type: text
+    required: true
+    informs: ["01", "05"]
+  - id: trust_boundaries
+    ask: "Which trust boundaries changed: new endpoints, inputs, secrets, permissions or dependencies?"
+    type: text
+    required: true
+    informs: ["02"]
+  - id: data_and_config
+    ask: Which data migrations, config changes or feature flags ship in this release?
+    type: text
+    required: true
+    informs: ["03", "04"]
+  - id: rollout
+    ask: How does the release roll out, and how is it rolled back?
+    type: text
+    required: true
+    informs: ["03", "05"]
+  - id: documents
+    ask: Where do the changelog, the user docs and the migration guide live?
+    type: text
+    required: true
+    informs: ["04"]
+
+checks:
+  verdict_form: |-
+    f=docs/release/05-verdict.md; sha=$(sed -n 's/^Candidate ref: \([0-9a-f]\{7,40\}\)$/\1/p' $f); test -n "$sha" && test "$(grep -c '^Check: ' $f)" -gt 0 && if grep -qx 'Verdict: no-go' $f; then true; else grep -qx 'Verdict: go' $f && test "$(grep -c '^Check: ' $f)" = "$(grep -c '^Check: .*: pass$' $f)" && grep -qx "Operator answer: approve $sha" $f; fi
+
+phases:
+  - id: "01"
+    title: "Spec-compliance audit (default verdict: needs work)"
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [test-oracle-audit, check]
+    inputs: []
+    artifact: docs/release/01-spec-audit.md
+    edits: artifact
+    checks: [artifacts]
+    goal: "Check each promised change of the release against the candidate: is it built, is it tested, and does a test fail when it is broken."
+    rule: Start each item at "needs work". Mark it done only with a test that checks it or a command whose output shows it. Run the repository check that Done when names on the candidate ref; a failure is a `blocker` finding, not a reason to stop the phase. Change no production file.
+    done_when: "`docs/release/01-spec-audit.md` names the audited ref, the result of `{repo_check}` on that ref, and each promised change with its status (done, partial, missing), its evidence and its severity."
+  - id: "02"
+    title: Security and threat review
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [security-review, threat-model]
+    inputs: []
+    artifact: docs/release/02-security.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Map each trust boundary that the release adds or changes, name the threats to it, and review the code at each boundary.
+    rule: Report a finding only with the file, the input that reaches it and the effect. Verify each finding before it is reported. Change no production file.
+    done_when: "`docs/release/02-security.md` lists the changed boundaries, the threats, and each finding with its severity and evidence, or states 0 findings with the scope that was reviewed."
+  - id: "03"
+    title: Architecture, migrations, and rollback review
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [architecture-review, book-release-it, incident-runbooks]
+    inputs: []
+    artifact: docs/release/03-rollout.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Review the structural changes, the data migrations, the config changes and the feature flags of the release, and write the rollout and rollback plan.
+    rule: Each migration states if it can run backward, how long it runs and what it locks. Each rollback step states what data it cannot restore. Each outbound call that the release adds has a timeout.
+    done_when: "`docs/release/03-rollout.md` holds the rollout steps, the signals to watch with their thresholds, and the rollback steps with their limits."
+  - id: "04"
+    title: Docs, changelog, and migration guide
+    category: general
+    teammate: { primary: technical-writer, fallback: sonnet }
+    skills: [document, dev-docs-style]
+    after: ["01", "02", "03"]
+    inputs: [docs/release/01-spec-audit.md, docs/release/02-security.md, docs/release/03-rollout.md]
+    artifact: docs/release/04-docs-check.md
+    edits: scope
+    review: none
+    checks: [repo, artifacts]
+    goal: Bring the user docs, the changelog and the migration guide in line with the candidate and with the findings of phases 01, 02 and 03.
+    rule: Edit only docs, the changelog and the migration guide. Run each documented command that is safe to run. A doc does not describe a change that phase 01 marked missing.
+    done_when: "`docs/release/04-docs-check.md` lists each changed doc, each command that was run with its result, each command that did not run with its reason, and the commit of the doc edits."
+  - id: "05"
+    title: Pre-flight and release go/no-go verdict
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [pre-flight, ship-run]
+    after: ["04"]
+    inputs: [docs/release/01-spec-audit.md, docs/release/02-security.md, docs/release/03-rollout.md, docs/release/04-docs-check.md]
+    artifact: docs/release/05-verdict.md
+    edits: artifact
+    checks: [verdict_form, verdict]
+    goal: Run the pre-flight checks on the candidate and write 1 verdict from the findings of phases 01 to 04.
+    rule: Fix the candidate as 1 commit SHA, the final ref. If it differs from the ref that phases 01 to 03 audited, list the changed files and rerun the evidence that those files affect. Run the repository check that Done when names and each mandatory pre-flight check on the final ref. The verdict is no-go while a `blocker` finding is open, while a mandatory check failed or did not finish, or while a `major` finding lacks a named owner and a date. A go verdict goes to the orchestrator with the SHA for the operator answer; a rejected go becomes no-go. Do not merge, tag or publish.
+    done_when: "`docs/release/05-verdict.md` holds the line `Verdict: go` or `Verdict: no-go`, the line `Candidate ref: <SHA>`, 1 line `Check: <check>: pass`, `fail` or `did not finish` for each check run on that SHA, `{repo_check}` among them, the open findings by severity, and the rollout plan. A go holds only `pass` lines and the line `Operator answer: approve <SHA>`. A no-go records the operator answer when one exists. A new commit voids the approval."
+
+final_review: "05"
+deliverables: [docs/release/05-verdict.md]
+final: []
+
+fire:
+  fixture: tiny-notes
+  request: Give a go or no-go verdict for the newest tag of tiny-notes against the tag before it.
+  answers:
+    release: "The newest tag is the candidate. The tag before it is the base."
+    promised_changes: "The list of 4 promised changes in this repository."
+    test_command: "The command in README.md. It passes on the candidate."
+    trust_boundaries: "None that the operator knows of."
+    data_and_config: "None."
+    rollout: "1 host: stop, replace, start. Rollback is the earlier tag."
+    documents: "README.md."

@@ -1,0 +1,259 @@
+version: 1
+id: wf-create-website
+title: Create a website
+category: web
+intent: Make a new promotional website or 1 landing page.
+triggers:
+  - make a landing page
+  - build a website for my product
+  - we need a promotional site
+  - create a marketing page
+not_for:
+  - { case: the site is live and converts poorly, use: wf-improve-website }
+  - { case: the product is an application and not a site, use: wf-create-app }
+toolchain: []
+web: false
+
+questions:
+  - id: offer
+    ask: What does the site offer, and who pays for it?
+    type: text
+    required: true
+    informs: ["01"]
+  - id: earlier_documents
+    ask: Do positioning or customer documents from earlier work exist?
+    type: text
+    required: true
+    informs: ["01", "02"]
+  - id: conversion_goal
+    ask: What is the single conversion goal of the site, and do you want a lead quiz?
+    type: text
+    required: true
+    informs: ["01", "08", "09"]
+  - id: site_size
+    ask: Is it 1 landing page or a site with several pages?
+    type: text
+    required: true
+    informs: ["02", "06"]
+  - id: stack
+    ask: Which stack does the site use, and which folder holds its code?
+    type: text
+    required: true
+    informs: ["06", "07", "08", "09", "10", "12"]
+  - id: proof
+    ask: "What real proof exists: reviews, results, client logos or guarantees?"
+    type: text
+    required: true
+    informs: ["03", "08"]
+  - id: visual_craft
+    ask: How much does visual craft matter for this site?
+    type: text
+    required: true
+    informs: ["04", "05"]
+  - id: findable_pages
+    ask: Must search engines and AI crawlers find the site, and which pages?
+    type: text
+    required: true
+    informs: ["10"]
+  - id: lead_quiz
+    ask: Is the conversion goal a quiz lead, or do you want a lead quiz?
+    type: yes_no
+    default: no
+  - id: must_be_found
+    ask: Must search engines or AI crawlers find the site?
+    type: yes_no
+    default: no
+
+checks:
+  marketing_written: |-
+    test -s docs/MARKETING.md
+  review_verdict: |-
+    grep -q -e '^Verdict: PASS$' -e '^Verdict: HOLD$' docs/site/11-finish-gate.md
+  release_verdict: |-
+    grep -q '^Verdict: PASS$' docs/site/12-release.md && ! grep -q '^- \[ \]' docs/site/12-release.md
+
+phases:
+  - id: "01"
+    title: Audience, positioning, and site job
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-obviously-awesome, brand-identity]
+    inputs: []
+    artifact: [docs/CUSTOMER.md, docs/MARKETING.md]
+    edits: artifact
+    checks: [marketing_written]
+    goal: Score 2 or 3 customer segments, describe the best-fit customer, write the differentiator and give each page exactly 1 job.
+    rule: Every claim is true and the operator can prove it.
+    done_when: "`docs/MARKETING.md` holds the segment, the customer profile, the differentiator and the conversion goal, and `docs/CUSTOMER.md` holds the scored segments."
+  - id: "02"
+    title: Core site message
+    category: web
+    teammate: { primary: landing-page-builder, fallback: opus }
+    skills: [book-brand-story-messaging, landing-page]
+    after: ["01"]
+    inputs: [docs/CUSTOMER.md, docs/MARKETING.md]
+    artifact: docs/POSITIONING.md
+    edits: artifact
+    checks: [artifacts]
+    gate: { ask: "Confirm the target audience, positioning and true factual claims in docs/MARKETING.md?" }
+    goal: Write 1 narrative with the visitor as the hero and the brand as the guide, and choose a pitch sentence a visitor can repeat.
+    rule: No section opens with the brand talking about itself.
+    done_when: "`docs/POSITIONING.md` holds the narrative, the chosen pitch and the messages per surface."
+  - id: "03"
+    title: Memorable copy and verified proof
+    category: web
+    teammate: { primary: landing-page-builder, fallback: sonnet }
+    skills: [book-made-to-stick, landing-page]
+    after: ["02"]
+    inputs: [docs/POSITIONING.md]
+    artifact: docs/site/03-copy.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Make the copy simple, concrete and credible, with real customer stories and real figures.
+    rule: Publish only figures the operator can vouch for.
+    done_when: "`docs/site/03-copy.md` holds the revised copy and the source of each figure."
+  - id: "04"
+    title: Visual direction contract
+    category: design
+    teammate: { primary: design-director, fallback: opus }
+    skills: [art-direction, ui-taste]
+    after: ["03"]
+    inputs: [docs/site/03-copy.md]
+    artifact: docs/DESIGN.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Set the look of the site, starting from the screen that must make the biggest impression.
+    rule: Animate only transform and opacity, and keep the native pointer by default.
+    done_when: "`docs/DESIGN.md` holds the visual direction, the color system and the rated qualities."
+  - id: "05"
+    title: Web typography system
+    category: design
+    teammate: { primary: designer, fallback: sonnet }
+    skills: [book-web-typography]
+    after: ["04"]
+    inputs: [docs/DESIGN.md]
+    artifact: docs/site/05-typography.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Choose at most 2 font families, a fluid type scale and a font loading plan.
+    rule: Font loading causes no layout shift.
+    done_when: "`docs/site/05-typography.md` holds the families, the scale and the loading plan."
+  - id: "06"
+    title: Systematic UI and component kit
+    category: design
+    teammate: { primary: design-system-engineer, fallback: opus }
+    skills: [book-refactoring-ui, design-system]
+    after: ["05"]
+    inputs: [docs/site/05-typography.md]
+    artifact: docs/site/06-ui-system.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Define the spacing, color, type and shadow tokens and the components built from them.
+    rule: Each section has at most 1 primary action.
+    done_when: "`docs/site/06-ui-system.md` holds the tokens and the components, and `{repo_check}` passes."
+  - id: "07"
+    title: Usability and WCAG 2.2 accessibility
+    category: web
+    teammate: { primary: frontend-developer, fallback: sonnet }
+    skills: [book-ux-heuristics, web-accessibility-audit]
+    after: ["03", "06"]
+    inputs: [docs/site/03-copy.md, docs/site/06-ui-system.md]
+    artifact: docs/site/07-a11y.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Audit each page against usability heuristics and every applicable WCAG 2.2 level AA criterion, 2.5.8 Target Size (Minimum) included, and fix what blocks or confuses visitors.
+    rule: Fix the issues of severity 4 first.
+    done_when: "`docs/site/07-a11y.md` rates each issue from 0 to 4 with its fix, and `{repo_check}` passes."
+  - id: "08"
+    title: Conversion flow and instrumentation
+    category: web
+    teammate: { primary: landing-page-builder, fallback: sonnet }
+    skills: [book-cro-methodology, landing-page]
+    after: ["07"]
+    inputs: [docs/site/07-a11y.md]
+    artifact: docs/WEBSITE.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Answer the common purchase objections with real proof, and track the conversion goal.
+    rule: Never answer an objection with invented proof, fake scarcity or fake reviews.
+    done_when: "`docs/WEBSITE.md` holds the objection table and the tracked events, and `{repo_check}` passes."
+  - id: "09"
+    title: Lead quiz, consent and follow-up
+    category: web
+    teammate: { primary: landing-page-builder, fallback: sonnet }
+    skills: [landing-page, book-cro-methodology]
+    after: ["08"]
+    when: lead_quiz = yes
+    inputs: [docs/WEBSITE.md]
+    artifact: docs/site/09-lead-quiz.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: "Build the scored lead quiz: an entry page, the email field before question 1, the scored questions, 3 result levels with their own copy and call to action, and a follow-up email series per level."
+    rule: The email field has a consent notice and a privacy policy link beside it. The entry page promises only what the quiz gives.
+    done_when: "`docs/site/09-lead-quiz.md` holds the quiz design, the consent text and the follow-up series, and `{repo_check}` passes."
+  - id: "10"
+    title: Discoverability, robots, sitemap, llms.txt
+    category: web
+    teammate: { primary: frontend-developer, fallback: sonnet }
+    skills: [web-discoverability, book-cro-methodology]
+    after: ["09"]
+    when: must_be_found = yes
+    inputs: [docs/site/09-lead-quiz.md]
+    artifact: docs/site/10-discoverability.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Make the site findable by search engines and AI crawlers.
+    rule: Every page that should be found is in the sitemap and is allowed by the robots rules.
+    done_when: "`docs/site/10-discoverability.md` lists the robots rules, the sitemap and the llms.txt file, and `{repo_check}` passes."
+  - id: "11"
+    title: Finish-gate design review
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [finish-gate-review]
+    after: ["10"]
+    inputs: [docs/site/10-discoverability.md]
+    artifact: docs/site/11-finish-gate.md
+    edits: artifact
+    checks: [review_verdict, verdict]
+    goal: Review the site as a first-time visitor and give a PASS or HOLD verdict.
+    rule: "The verdict is 1 line, `Verdict: PASS` or `Verdict: HOLD`. List the cuts before the fixes, and mark each fix that blocks publishing."
+    done_when: "`docs/site/11-finish-gate.md` holds the verdict line, the ranked cuts and the blocking fixes."
+  - id: "12"
+    title: Apply cuts and release check
+    category: web
+    teammate: { primary: frontend-developer, fallback: opus }
+    skills: [finish-gate-review, landing-page]
+    after: ["11"]
+    inputs: [docs/site/11-finish-gate.md]
+    artifact: docs/site/12-release.md
+    edits: scope
+    review: none
+    checks: [repo, release_verdict]
+    gate: { ask: "Approve the cuts and blocking fixes of the phase 11 review for release?" }
+    goal: Apply the approved cuts and blocking fixes of phase 11, then review the site again as a first-time visitor.
+    rule: "List each cut and blocking fix as a checkbox and check it only when it is applied. Write `Verdict: PASS` only when every box is checked and the second review finds no blocker."
+    done_when: "`docs/site/12-release.md` has every box checked and `Verdict: PASS`, and `{repo_check}` passes."
+
+final_review: "11"
+deliverables: [docs/site/12-release.md, docs/site/11-finish-gate.md]
+final: []
+
+fire:
+  fixture: green-website
+  request: Make 1 landing page for tiny-notes. Use only the 3 true claims in the facts file.
+  answers:
+    offer: "tiny-notes, a small notes application. Nobody pays yet."
+    earlier_documents: "No."
+    conversion_goal: "Start using tiny-notes. No lead quiz."
+    site_size: "1 landing page."
+    stack: "Static HTML and CSS in this repository."
+    proof: "The 3 claims in the facts file. No reviews and no logos."
+    visual_craft: "It matters: the page must look made for this product."
+    findable_pages: "Yes, the landing page."
+    lead_quiz: no
+    must_be_found: yes

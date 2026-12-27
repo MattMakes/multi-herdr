@@ -1,0 +1,233 @@
+version: 1
+id: wf-create-app
+title: Create an application
+category: product
+intent: Take an untested idea to a first validated release.
+triggers:
+  - I have an idea for an app
+  - build a new app from scratch
+  - take this idea to a first release
+  - is this app idea worth building
+not_for:
+  - { case: the application exists and has users, use: wf-improve-app }
+  - { case: "only the structure is open, and demand is settled", use: wf-design-code-architecture }
+  - { case: the product is a promotional site, use: wf-create-website }
+toolchain: []
+web: false
+
+questions:
+  - id: idea
+    ask: Describe the idea in 1 sentence. Which belief, if false, kills it?
+    type: text
+    required: true
+    informs: ["01"]
+  - id: observed_behavior
+    ask: Is there observed user behavior behind the idea yet, or is it a hunch?
+    type: text
+    required: true
+    informs: ["01", "02"]
+  - id: project_kind
+    ask: "What kind of project is it: a weekend experiment, a funded build, or a team that is still forming?"
+    type: text
+    required: true
+    informs: ["03", "09"]
+  - id: apple_platforms
+    ask: "Will a native Apple client ship, and on which platforms: iPhone, iPad or Mac?"
+    type: text
+    required: true
+    informs: ["09"]
+  - id: test_users
+    ask: Can the team reach customers or test users now?
+    type: text
+    required: true
+    informs: ["02", "03"]
+  - id: expected_load
+    ask: For the first months, how many daily active users do you expect, how many actions does each one take in a day, and how many server requests does each kind of action make?
+    type: text
+    required: true
+    informs: ["08"]
+  - id: repository
+    ask: Which repository holds the work, and who owns the release rhythm?
+    type: text
+    required: true
+    informs: ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11"]
+  - id: apple_client
+    ask: Will a native Apple client ship for iPhone, iPad or Mac?
+    type: yes_no
+    default: no
+
+checks:
+  threshold_set: |-
+    test -s docs/PRODUCT.md && grep -qi 'threshold' docs/EXPERIMENTS.md
+  session_script_written: |-
+    test -s docs/DESIGN.md && grep -qi 'session script' docs/EXPERIMENTS.md
+  prototype_holds: |-
+    grep -q 'Prototype verdict: holds' docs/EXPERIMENTS.md
+
+phases:
+  - id: "01"
+    title: Riskiest assumption and MVP scope
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-lean-startup, product-requirements]
+    inputs: []
+    artifact: [docs/PRODUCT.md, docs/EXPERIMENTS.md]
+    edits: artifact
+    checks: [threshold_set]
+    goal: Rank the risky beliefs by how badly the product fails if each is wrong, choose the cheapest experiment that can disprove the top one, and set the first-release boundary.
+    rule: Count only observed behavior as evidence, and fix the pass threshold before the experiment starts. The operator runs the experiment and writes its verdict in `docs/EXPERIMENTS.md`.
+    done_when: "`docs/PRODUCT.md` holds the vision and the first-release scope, and `docs/EXPERIMENTS.md` holds 1 experiment card with its threshold and decision rule."
+  - id: "02"
+    title: Core flow prototype and session script
+    category: design
+    teammate: { primary: designer, fallback: opus }
+    skills: [book-lean-ux, book-continuous-discovery]
+    after: ["01"]
+    inputs: [docs/PRODUCT.md, docs/EXPERIMENTS.md]
+    artifact: [docs/DESIGN.md, docs/EXPERIMENTS.md]
+    edits: artifact
+    checks: [session_script_written]
+    gate: { ask: "Confirm the target problem, riskiest assumption and MVP boundary in docs/PRODUCT.md? Does docs/EXPERIMENTS.md hold a go-on verdict for the phase 01 experiment, or did the intake show behavioral evidence?" }
+    goal: Turn the core flow into a prototype that looks real, and write a session script and an empty note grid for real users.
+    rule: No worker acts as a user or contacts anyone. Start only when the phase 01 card has a go-on verdict, or the intake records behavioral evidence.
+    done_when: "`docs/DESIGN.md` holds the flow direction and `docs/EXPERIMENTS.md` holds the session script and the note grid."
+  - id: "03"
+    title: Prototype session verdict
+    category: design
+    teammate: { primary: designer, fallback: opus }
+    skills: [book-lean-ux, book-continuous-discovery]
+    after: ["02"]
+    inputs: [docs/DESIGN.md, docs/EXPERIMENTS.md]
+    artifact: docs/EXPERIMENTS.md
+    edits: artifact
+    checks: [prototype_holds]
+    gate: { ask: "Are the notes of real user sessions on the prototype in docs/EXPERIMENTS.md?" }
+    goal: Score the operator's notes from real user sessions and record the verdict.
+    rule: "Score only notes from real sessions. No worker acts as a user. The verdict is 1 line, `Prototype verdict: holds`, `Prototype verdict: rework` or `Prototype verdict: back to 01`."
+    done_when: "`docs/EXPERIMENTS.md` holds the filled note grid and `Prototype verdict: holds`. On rework or back to 01, report the verdict to the orchestrator and do not finish the phase."
+  - id: "04"
+    title: Clean architecture boundaries
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [book-clean-architecture, architecture-review]
+    after: ["03"]
+    inputs: [docs/PRODUCT.md, docs/EXPERIMENTS.md]
+    artifact: docs/ARCHITECTURE.md
+    edits: artifact
+    checks: [artifacts]
+    gate: { ask: "Does docs/EXPERIMENTS.md hold a go-on verdict for the phase 01 experiment, or did the intake show behavioral evidence?" }
+    goal: Arrange the layers so every source dependency points at the business rules.
+    rule: Start only when the phase 01 card has a go-on verdict, or the intake records behavioral evidence. The business rules import no web framework, database driver or UI library.
+    done_when: "`docs/ARCHITECTURE.md` holds the system context, the layer map and a violation table with owner and priority."
+  - id: "05"
+    title: Domain language and contexts
+    category: ddd
+    teammate: { primary: ddd-decompose, fallback: opus }
+    skills: [ddd-understand, ddd-decompose]
+    after: ["04"]
+    inputs: [docs/ARCHITECTURE.md]
+    artifact: docs/app/05-domain.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Agree the vocabulary, split the model where a word changes meaning, and name the core domain.
+    rule: Names in code follow the agreed vocabulary.
+    done_when: "`docs/app/05-domain.md` holds a context map and a vocabulary table with the columns Term, Meaning and Name in code."
+  - id: "06"
+    title: Tested implementation plan and core slice
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [tdd, complexity-sweep, create-plan]
+    after: ["05"]
+    inputs: [docs/app/05-domain.md]
+    artifact: docs/TESTING.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Plan the build and deliver 1 thin slice through every layer, with unit tests of the core use cases.
+    rule: The core use-case tests run with no database, server or framework present.
+    done_when: "`docs/TESTING.md` holds the test strategy and the protected modules, and `{repo_check}` passes."
+  - id: "07"
+    title: Engineering habits and test oracle audit
+    category: general
+    teammate: { primary: qa-engineer, fallback: sonnet }
+    skills: [book-pragmatic-programmer, test-oracle-audit]
+    after: ["06"]
+    inputs: [docs/TESTING.md]
+    artifact: docs/app/07-habits.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Set the merge checks and the policy for hacks, and audit that each test fails on a fault you can name.
+    rule: Every habit rule is backed by an existing lint or CI check.
+    done_when: "`docs/app/07-habits.md` holds the merge checks, the hack policy and the audit result, and `{repo_check}` passes."
+  - id: "08"
+    title: Scale and data-layer design
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [system-design, book-ddia-systems]
+    after: ["05"]
+    inputs: [docs/app/05-domain.md]
+    artifact: docs/app/08-scale.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Estimate actions per second, then average load, peak load and storage from the intake numbers and the requests each kind of action makes, and choose the storage.
+    rule: Convert actions to requests with a counted or measured requests-per-action figure. Add a cache, a queue or a replica only when a number from this phase calls for it.
+    done_when: "`docs/app/08-scale.md` holds the estimate, the storage choice and each deferred scaling step with its trigger."
+  - id: "09"
+    title: Native Apple HIG pass
+    category: apple
+    teammate: { primary: apple-platform-developer, fallback: opus }
+    skills: [apple-hig-guide]
+    after: ["03"]
+    when: apple_client = yes
+    inputs: [docs/EXPERIMENTS.md]
+    artifact: docs/app/09-apple-hig.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Review the key screens of each native client that ships, iPhone, iPad or Mac, against the conventions of that platform.
+    rule: Use the checks of the platform under review. Each departure from the conventions has an approved reason.
+    done_when: "`docs/app/09-apple-hig.md` rates each finding from 0 to 4 with its fix, and `{repo_check}` passes."
+  - id: "10"
+    title: Appetite cut and ship scope
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-37signals-way]
+    after: ["07", "08", "09"]
+    inputs: [docs/app/07-habits.md, docs/app/08-scale.md, docs/app/09-apple-hig.md]
+    artifact: docs/STRATEGY.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Fix the time budget of the next release and cut the scope to fit it.
+    rule: The time stays fixed. Unfinished work does not roll over by default. A phase 09 finding rated 4 stays in the ship scope.
+    done_when: "`docs/STRATEGY.md` holds the not-doing list and the shaped next feature."
+  - id: "11"
+    title: Hidden-complexity sweep
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [book-software-design-philosophy, codebase-design]
+    after: ["10"]
+    inputs: [docs/STRATEGY.md]
+    artifact: docs/TECH-DEBT.md
+    edits: artifact
+    checks: [repo, verdict]
+    goal: Find shallow modules, pass-through methods and knowledge that leaks across boundaries, and propose merges that make modules deeper.
+    rule: Record each proposal. This phase changes no code.
+    done_when: "`docs/TECH-DEBT.md` lists each design smell with owner and priority, and `{repo_check}` passes."
+
+final_review: "11"
+deliverables: [docs/TECH-DEBT.md]
+final: []
+
+fire:
+  fixture: green-create-app
+  request: Build a shared shopping list that 2 people in 1 home can edit at the same time.
+  answers:
+    idea: "A shopping list that 2 people in 1 home share. It fails if they do not want 1 common list."
+    observed_behavior: "A hunch."
+    project_kind: "A weekend experiment."
+    apple_platforms: "No."
+    test_users: "Yes, 2 test users."
+    expected_load: "10 daily users, 20 actions each, 1 request for each action."
+    repository: "This repository. The operator owns the release rhythm."
+    apple_client: no

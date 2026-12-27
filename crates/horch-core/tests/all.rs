@@ -174,6 +174,8 @@ mod w5_status_words_scan;
 mod warm;
 #[path = "workflow_gates.rs"]
 mod workflow_gates;
+#[path = "workflow_parity.rs"]
+mod workflow_parity;
 #[path = "workflow_yaml.rs"]
 mod workflow_yaml;
 

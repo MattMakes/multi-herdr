@@ -4,7 +4,29 @@ use std::process::{Command, Output};
 use serde_json::{json, Value};
 
 const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
-const LEGACY: &str = "wf-create-app";
+const LEGACY: &str = "wf-old-journey";
+
+const LEGACY_WORKFLOW: &str = "<!-- horch-workflow: 1 -->
+
+# Workflow: wf-old-journey
+
+## Intake
+
+1. Which files are in scope? [gates: all]
+
+## Phases
+
+| Id | Title | Category | Persona | Skills | Artifact | Edits | Check | Blocked by | Gate | Add when |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 01 | Map the files | general | `opus`, `sonnet` | `code-review` | `docs/MAP.md` | artifact | `{repo_check}` | | | always |
+
+## Phase briefs
+
+### 01: Map the files
+- Purpose: Map the files.
+- Rule: Change no code.
+- Done when: `docs/MAP.md` lists each file.
+";
 
 const WORKFLOW: &str = r#"version: 1
 id: wf-fixture
@@ -171,6 +193,17 @@ impl World {
     fn with_workflow(text: &str) -> World {
         let w = World::empty();
         w.add_workflow("wf-fixture", text);
+        w
+    }
+
+    fn with_legacy_workflow() -> World {
+        let w = World::empty();
+        let skill = w.tmp.path().join(LEGACY);
+        std::fs::create_dir_all(skill.join("references")).unwrap();
+        let about = format!("---\nname: {LEGACY}\ndescription: An old journey.\n---\nBody\n");
+        std::fs::write(skill.join("SKILL.md"), about).unwrap();
+        std::fs::write(skill.join("references/workflow.md"), LEGACY_WORKFLOW).unwrap();
+        succeeded(&w.horch(&["skills", "install", skill.to_str().unwrap()]));
         w
     }
 
@@ -368,8 +401,8 @@ fn a_workflow_that_never_ran_is_hidden_from_list_only() {
 }
 
 #[test]
-fn a_bundled_legacy_workflow_still_lists_and_plans() {
-    let w = World::empty();
+fn an_installed_legacy_workflow_still_lists_and_plans() {
+    let w = World::with_legacy_workflow();
     let list = succeeded(&w.horch(&["workflow", "list"]));
     let row = list.lines().find(|l| l.starts_with(LEGACY)).unwrap();
     let cells: Vec<&str> = row.split_whitespace().collect();
@@ -386,7 +419,7 @@ fn a_bundled_legacy_workflow_still_lists_and_plans() {
 
 #[test]
 fn a_legacy_workflow_has_no_answers_and_no_page() {
-    let w = World::empty();
+    let w = World::with_legacy_workflow();
     for args in [
         vec!["workflow", "show", LEGACY],
         vec!["workflow", "check", LEGACY],
@@ -394,10 +427,8 @@ fn a_legacy_workflow_has_no_answers_and_no_page() {
     ] {
         let out = w.horch(&args);
         assert_eq!(out.status.code(), Some(1), "{args:?}: {}", text(&out));
-        has(
-            &stderr(&out),
-            "has no workflows/wf-create-app/workflow.yaml",
-        );
+        let absent = format!("has no workflows/{LEGACY}/workflow.yaml");
+        has(&stderr(&out), &absent);
     }
 }
 

@@ -1,0 +1,196 @@
+version: 1
+id: wf-remove-technical-debt
+title: Remove technical debt
+category: general
+intent: Pay down debt in an old code base without a rewrite.
+triggers:
+  - pay down technical debt
+  - this legacy code is fragile
+  - should we rewrite this system
+  - clean up the old code base
+not_for:
+  - { case: the code is new and has few tests, use: wf-improve-code-quality }
+  - { case: speed is the problem, use: wf-architecture-optimization }
+toolchain: []
+web: false
+
+questions:
+  - id: recent_failure
+    ask: What is the worst recent production failure or defect class in this repository?
+    type: text
+    required: true
+    informs: ["01", "07"]
+  - id: churn
+    ask: Which files or modules have the highest change churn over the last 90 days?
+    type: text
+    required: true
+    informs: ["01", "02"]
+  - id: test_suite
+    ask: Does the test suite currently pass locally, and what is the test command?
+    type: text
+    required: true
+    informs: ["01"]
+  - id: stack
+    ask: What is the primary language and runtime stack?
+    type: text
+    required: true
+    informs: ["01", "03"]
+  - id: external_services
+    ask: Which external APIs, databases, or queues does this service call in production?
+    type: text
+    required: true
+    informs: ["07"]
+  - id: rewrite_or_split
+    ask: Is a rewrite off the table, or are bounded-context splits acceptable later?
+    type: text
+    required: true
+    informs: ["05", "08"]
+  - id: modules
+    ask: Which modules are in scope for this run, and which are frozen?
+    type: text
+    required: true
+    informs: ["01", "02", "03", "04", "05", "06", "07", "08"]
+  - id: contexts_entangled
+    ask: Are domain boundaries entangled across teams or modules?
+    type: yes_no
+    default: no
+
+checks:
+  safety_net_written: |-
+    grep -q '## Safety Net' docs/TESTING.md
+  violations_listed: |-
+    grep -q '## Layer Violations' docs/ARCHITECTURE.md
+  budget_written: |-
+    grep -q '## Debt Budget' docs/debt/06-habits.md
+
+phases:
+  - id: "01"
+    title: Build safety net and debt ledger
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [characterization-tests, seams-and-dependency-breaking, change-impact-map]
+    inputs: []
+    artifact: [docs/TESTING.md, docs/TECH-DEBT.md]
+    edits: scope
+    review: none
+    checks: [repo, safety_net_written]
+    goal: Map change impact, pin existing behavior with characterization tests, and record prioritized debt hotspots.
+    rule: Characterization tests record the observed behavior and stay green, also where that behavior looks wrong. Track each wanted bug fix as its own row in `docs/TECH-DEBT.md`, and do not mix bug fixes into structural commits.
+    done_when: "`docs/TESTING.md` contains `## Safety Net`, `docs/TECH-DEBT.md` ranks hotspots, and `{repo_check}` is green."
+  - id: "02"
+    title: Named structural refactorings
+    category: general
+    teammate: { primary: refactor-guru, fallback: opus }
+    skills: [safe-swap, book-refactoring-patterns]
+    after: ["01"]
+    inputs: [docs/TESTING.md, docs/TECH-DEBT.md]
+    artifact: docs/debt/02-refactorings.md
+    edits: scope
+    review: none
+    checks: [repo]
+    gate: { ask: "Approve the safety-net map and prioritized debt ledger before refactoring?" }
+    goal: Apply behavior-preserving refactorings to top hotspots with structure-only commits.
+    rule: One named refactoring per commit; tests stay green after every commit.
+    done_when: Target hotspots are refactored, `docs/debt/02-refactorings.md` records moves, and `{repo_check}` passes.
+  - id: "03"
+    title: Legibility and complexity pass
+    category: general
+    teammate: { primary: refactor-guru, fallback: sonnet }
+    skills: [complexity-sweep, code-review]
+    after: ["02"]
+    inputs: [docs/debt/02-refactorings.md]
+    artifact: docs/debt/03-legibility.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Reduce cognitive complexity and remove dead paths without changing observable behavior.
+    rule: Follow repository comment and dead-code rules.
+    done_when: Complexity checks pass and `docs/debt/03-legibility.md` records resolved hotspots.
+  - id: "04"
+    title: Deepen shallow modules
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [codebase-design, improve-codebase-architecture, book-software-design-philosophy]
+    after: ["03"]
+    inputs: [docs/debt/03-legibility.md]
+    artifact: docs/debt/04-deep-modules.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Consolidate pass-through layers and pull complexity downward into deep, testable modules.
+    rule: Preserve public contracts unless explicitly authorized.
+    done_when: "`docs/debt/04-deep-modules.md` documents interface changes and `{repo_check}` passes."
+  - id: "05"
+    title: Repair dependency boundaries
+    category: general
+    teammate: { primary: refactor-guru, fallback: opus }
+    skills: [architecture-review, book-clean-architecture]
+    after: ["04"]
+    inputs: [docs/debt/04-deep-modules.md]
+    artifact: docs/ARCHITECTURE.md
+    edits: scope
+    review: none
+    checks: [repo, violations_listed, verdict]
+    goal: Invert or isolate leaky dependencies so domain logic does not depend on delivery or infrastructure details.
+    rule: Every layer rule has an automated check or import boundary.
+    done_when: "`docs/ARCHITECTURE.md` contains `## Layer Violations` with closed violations and `{repo_check}` passes."
+  - id: "06"
+    title: Sustainable debt habits
+    category: general
+    teammate: { primary: refactor-guru, fallback: sonnet }
+    skills: [patch-around-audit, book-pragmatic-programmer]
+    after: ["01"]
+    inputs: [docs/TESTING.md, docs/TECH-DEBT.md]
+    artifact: docs/debt/06-habits.md
+    edits: scope
+    review: none
+    checks: [repo, budget_written]
+    goal: Audit patch-arounds and establish a lightweight debt budget and regression checks so debt does not re-accumulate.
+    rule: Every debt-budget rule is backed by an existing lint or CI check.
+    done_when: "`docs/debt/06-habits.md` contains `## Debt Budget`."
+  - id: "07"
+    title: Harden integration points
+    category: backend
+    teammate: { primary: backend-developer, fallback: opus }
+    skills: [book-release-it, service-observability]
+    after: ["01"]
+    inputs: [docs/TESTING.md, docs/TECH-DEBT.md]
+    artifact: docs/RELIABILITY.md
+    edits: scope
+    review: none
+    checks: [repo]
+    goal: Audit outbound calls, timeouts, retries, circuit breakers, and backpressure on every external dependency.
+    rule: Every external call has an explicit timeout and bounded retry policy.
+    done_when: "`docs/RELIABILITY.md` documents every integration point and `{repo_check}` passes."
+  - id: "08"
+    title: Strategic bounded-context split
+    category: ddd
+    teammate: { primary: ddd-strategize, fallback: opus }
+    skills: [ddd-understand, ddd-decompose, ddd-strategize]
+    after: ["05"]
+    when: contexts_entangled = yes
+    inputs: [docs/ARCHITECTURE.md]
+    artifact: ddd/strategize.json
+    edits: artifact
+    checks: [artifacts]
+    gate: { ask: "Proceed with DDD strategic decomposition?" }
+    goal: Partition entangled subsystems into bounded contexts with a core-domain chart.
+    rule: Produce strategic artifacts only; implementation waits for operator approval.
+    done_when: "`ddd/strategize.json` is written and valid."
+
+final_review: "05"
+deliverables: [docs/ARCHITECTURE.md, docs/debt/06-habits.md, docs/RELIABILITY.md, ddd/strategize.json]
+final: []
+
+fire:
+  fixture: tiny-ledger
+  request: Pay down the debt of tiny-ledger without a rewrite. Keep each result of the program the same.
+  answers:
+    recent_failure: "An error was swallowed, and a balance was wrong with no message."
+    churn: "The ledger module."
+    test_suite: "Yes. The command is in README.md."
+    stack: "Python 3, standard library only."
+    external_services: "None."
+    rewrite_or_split: "A rewrite is off the table. No split."
+    modules: "All modules are in scope. None is frozen."
+    contexts_entangled: no

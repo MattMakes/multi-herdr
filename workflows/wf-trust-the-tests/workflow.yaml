@@ -1,0 +1,120 @@
+version: 1
+id: wf-trust-the-tests
+title: Trust the tests
+category: general
+intent: Prove that the tests can fail, and repair those that cannot.
+triggers:
+  - do our tests catch real bugs
+  - coverage is high and bugs still escape
+  - run mutation tests
+  - can we trust this test suite
+not_for:
+  - { case: there are few or no tests, use: wf-improve-code-quality }
+  - { case: a release needs a verdict, use: wf-release-readiness }
+toolchain: []
+web: false
+
+questions:
+  - id: test_command
+    ask: What is the test command, and does it pass on the current branch?
+    type: text
+    required: true
+    informs: ["01", "02", "03", "04"]
+  - id: modules
+    ask: Which modules or paths are in scope, and which are frozen?
+    type: text
+    required: true
+    informs: ["01", "02", "03", "04"]
+  - id: mutation_tool
+    ask: Which mutation tool runs on this stack, and how long may 1 mutation run take?
+    type: text
+    required: true
+    informs: ["02", "04"]
+  - id: escaped_defects
+    ask: Which recent defects reached users that the tests did not catch?
+    type: text
+    required: true
+    informs: ["01", "03"]
+  - id: flaky_tests
+    ask: Which tests are known to be flaky or slow?
+    type: text
+    required: true
+    informs: ["01", "04"]
+  - id: floor
+    ask: Which mutation score or survivor count is the floor for this run?
+    type: text
+    required: true
+    informs: ["04"]
+
+checks:
+  floor_recorded: |-
+    grep -q '^Agreed floor: ' docs/TESTING.md && grep -q '^Measured result: ' docs/TESTING.md && grep -q '^Floor status: ' docs/TESTING.md && grep -q '^Operator answer: ' docs/TESTING.md
+
+phases:
+  - id: "01"
+    title: Audit test oracles and harness truth
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [test-oracle-audit]
+    inputs: []
+    artifact: docs/testing/01-oracle-audit.md
+    edits: artifact
+    checks: [repo, artifacts]
+    goal: "Find the tests that cannot fail: tests that assert nothing about the result, mirror the code, copy the current output, or pass on a crash. Confirm that the harness runs the tests it claims to run."
+    rule: Change no production file and delete no test. A flaky test gets no verdict and its own finding.
+    done_when: "`docs/testing/01-oracle-audit.md` has 1 row for each finding with the test, the kind, the evidence and the decision, gives the counts of functions checked and not checked, and `{repo_check}` passes."
+  - id: "02"
+    title: Run mutation tests and triage survivors
+    category: general
+    teammate: { primary: mutation-test-engineer, fallback: opus }
+    skills: [mutation-testing]
+    after: ["01"]
+    inputs: [docs/testing/01-oracle-audit.md]
+    artifact: docs/testing/02-mutants.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Run a mutation tool, or mutate by hand where no tool exists, on the scope from the intake, and sort each surviving mutant.
+    rule: Triage each survivor as a missing assertion, an equivalent mutant, dead code or a real bug. Revert every mutation; the diff of the production files stays empty.
+    done_when: "`docs/testing/02-mutants.md` names the tool, its settings, the scope, the time budget, the run time and the score, and has 1 row for each survivor with its triage."
+  - id: "03"
+    title: Pin surviving behavior with characterization and property tests
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [characterization-tests, property-testing]
+    after: ["02"]
+    inputs: [docs/testing/01-oracle-audit.md, docs/testing/02-mutants.md]
+    artifact: docs/testing/03-hardening.md
+    edits: scope
+    review: none
+    checks: [repo, artifacts]
+    goal: Kill the survivors that phase 02 marked as missing assertions, and fix the vacuous tests that phase 01 marked to strengthen or replace.
+    rule: "Take each expected value from a specification or a computation by hand, never from the current output. Prove each new test: apply its mutation, see the test fail through its intended failure mode, then revert and see it pass. Do not assert a real bug's output as correct: list the bug with a fix ticket, or add an expected-failure test that names the ticket. Do not fix it in this phase."
+    done_when: "`docs/testing/03-hardening.md` lists each new or changed test with the survivor or finding it kills and its fail and pass evidence, or states 0 applicable changes with the scope examined; `{repo_check}` passes."
+  - id: "04"
+    title: Verify final suite and mutation floor
+    category: general
+    teammate: { primary: qa-engineer, fallback: sonnet }
+    skills: [check, test-oracle-audit]
+    after: ["03"]
+    inputs: [docs/testing/02-mutants.md, docs/testing/03-hardening.md]
+    artifact: docs/TESTING.md
+    edits: artifact
+    checks: [repo, floor_recorded, verdict]
+    goal: Run the suite and the mutation run again, and record the regression floor that the suite now holds.
+    rule: "Rerun the mutation tool with the scope, tool, settings and time budget of phase 02. Compare the result with the floor agreed at intake. A result below it is `Floor status: unmet`; only the operator changes the agreed floor. Report the survivors that stay unkilled with their reason. Send the measured result, the agreed floor and those survivors to the orchestrator for the operator answer before the phase reports."
+    done_when: "`docs/TESTING.md` holds the test command, the mutation inputs, the score before and after, the lines `Agreed floor: <value>`, `Measured result: <value>` and `Floor status: met` or `unmet`, and the survivors that stay unkilled; `{repo_check}` passes. The line `Operator answer: <answer>` records the operator answer against that measured result."
+
+final_review: "04"
+deliverables: [docs/TESTING.md]
+final: []
+
+fire:
+  fixture: tiny-csv
+  request: The tests of tiny-csv pass, and faults still escape. Find the tests that cannot fail and repair them. Do not change the product code.
+  answers:
+    test_command: "cargo test. It passes."
+    modules: "The whole crate. The product code is frozen."
+    mutation_tool: "cargo-mutants, 10 minutes for 1 run."
+    escaped_defects: "Rows with quoted fields were read wrong."
+    flaky_tests: "None."
+    floor: "0 survivors that are a missing assertion."
