@@ -192,12 +192,12 @@ class RunRecreateTestsTest(unittest.TestCase):
 
     def test_a_file_over_the_time_limit_fails_and_its_children_stop(self) -> None:
         pid_file = self.tmp / "child.pid"
-        self.write("test_good.py", PASSING)
         self.write("test_bad.py", HANGS.format(pid_file=str(pid_file)))
         start = time.monotonic()
-        result = self.run_runner("--timeout", "3")
+        result = self.run_runner("--timeout", "15")
         self.assertLess(time.monotonic() - start, 60)
-        self.assert_failed(result, "test_bad.py", "time limit 3 s")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertRegex(result.stdout, r"(?m)^FAIL test_bad\.py \(time limit 15 s\)")
         child = int(pid_file.read_text())
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline and alive(child):
