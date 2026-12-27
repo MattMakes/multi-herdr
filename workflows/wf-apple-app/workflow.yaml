@@ -43,6 +43,7 @@ questions:
     ask: Do you want an archive, the metadata and a review check for the App Store? The workflow uploads nothing.
     type: yes_no
     default: no
+    informs: ["01", "02", "03"]
 
 phases:
   - id: "01"
@@ -55,7 +56,7 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Give the scope and each flow of the app as numbered steps, with each screen, its states, its text and its system surfaces, checked against the Human Interface Guidelines.
-    rule: Use the names that the request and the repository give. Prefer a system control to a custom one, and give the reason for each custom one. List what is out of scope. Write no code.
+    rule: Ask the operator when the request does not say what a person does with the app. Compare the request and the repository with the answers in this ticket, and ask before you write the file when they do not fit, for example a widget with system_surfaces = no. Use the names that the request and the repository give. Prefer a system control to a custom one, and give the reason for each custom one. When app_store is yes, add each screen that App Review asks for, such as the link to the privacy policy and the deletion of an account. List what is out of scope. Write no code.
     done_when: Each flow has a number, a start, steps and a visible result, and each screen has its empty, loading and error state, its exact text and its accessible names.
   - id: "02"
     title: App structure, data and concurrency design
@@ -68,8 +69,8 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Give the targets, modules, data model, actor isolation and oldest system version of the app, and the command that builds and tests it.
-    rule: In an existing app, follow its structure. Use the frameworks of Apple before a package, and give the reason for each package. When a widget or an intent reads the data of the app, say how the 2 processes share it. Write no code.
-    done_when: Each flow has the modules that serve it, each stored type has its fields and its change rule, each shared state has its actor, and the file names the project, the schemes, the bundle ids and the entitlements.
+    rule: In an existing app, follow its structure. Use the frameworks of Apple before a package, and give the reason for each package. When a widget or an intent reads the data of the app, say how the 2 processes share it from the first ticket on, because a later move of the store loses data. When the app exists and keeps data, say how the data of the present version comes into the new model. When app_store is yes, give the version, the build number, the app icon, the privacy manifest and each purpose text, because phase 09 changes no file of the app. Write no code.
+    done_when: Each flow has the modules that serve it, each stored type has its fields and its change rule, each shared state has its actor, and the file names the project, the schemes, the bundle ids and the entitlements. With app_store = yes, it also has the 5 release items of the rule.
   - id: "03"
     title: Tickets
     category: apple
@@ -81,8 +82,8 @@ phases:
     edits: artifact
     checks: [artifacts, tickets]
     goal: Write MAP.md and 1 ticket for each slice of the app.
-    rule: Each slice works from the screen to the data and can land alone. 2 tickets that can run together own no common file, and the Xcode project file is a common file. Each ticket has a check command and a teammate from swift-developer, apple-platform-developer and swift-qa-engineer. Leave widgets, intents and background work to phase 05. When the repository has no app yet, the first ticket makes the Xcode project, a shared scheme with a test target and scripts/check.sh, with folders that Xcode synchronizes so that a new file does not change the project file. Each other ticket waits for it.
-    done_when: The map check passes, and each flow of 01-flows.md that is not a system surface is in 1 or more tickets.
+    rule: Each slice works from the screen to the data and can land alone. 2 tickets that can run together own no common file, and the Xcode project file is a common file. Each ticket has a check command, and its primary and its fallback are from swift-developer, apple-platform-developer and swift-qa-engineer. The builder sees only the ticket, so each ticket names docs/apple/01-flows.md, docs/apple/02-design.md and the skills swiftui-pro and swift-concurrency-pro, and also swiftdata-pro when the design chose SwiftData. Each ticket says to start with a failing test and to build with no new warning. When system_surfaces is yes, leave widgets, intents and background work to phase 05. When app_store is yes, 1 ticket adds the release items of the design. When the repository has no app yet, the first ticket makes the Xcode project, a shared scheme with a test target and the script of the check in this workflow, with folders that Xcode synchronizes so that a new file does not change the project file. Each other ticket waits for it. The script keeps its build output in the worktree and uses a simulator of its own for each worktree, because 2 tickets can run it at the same time. The first ticket also adds the build output, build/ and ai_docs/ to .gitignore when they are absent.
+    done_when: The map check passes, each flow of 01-flows.md that is not a system surface is in 1 or more tickets, and each ticket has the text that the rule asks for.
   - id: "04"
     title: Build the features
     category: apple
@@ -115,7 +116,7 @@ phases:
     reviewers: [swift-reviewer]
     checks: [artifacts, repo]
     goal: Build each widget, intent, Live Activity and background task that the flows name.
-    rule: Add no surface that no flow names. Read the data of the app through the shared store of the design. Change no signing setting. List each entitlement and App Group that a person must register.
+    rule: Add no surface that no flow names. Read the data of the app through the shared store of the design. Add the entitlements file that an extension needs, but change no team, certificate or profile. List each entitlement and App Group that a person must register.
     done_when: The scheme of the app builds each extension, and the file says for each surface how you saw that the system offers it and that it shows changed data.
   - id: "06"
     title: Swift Testing suites and simulator runs
@@ -129,8 +130,8 @@ phases:
     review: none
     checks: [artifacts, repo]
     goal: Add the tests that the build tickets left out, and run the app on a simulator, or on the Mac for a Mac app.
-    rule: Change tests only. Test empty data, large data, a cancelled task and a second launch over stored data. Report a product defect as an open line and do not hide it with a weaker test.
-    done_when: The file gives the scheme, the destination, the command and the number of passed tests, the result of each run on the device, and each defect that you found.
+    rule: Change tests only. Test empty data, large data and a cancelled task. When store is yes, test a second launch over stored data, and in an app that exists also the data of the version before this run. Commit only tests that pass, because the check of the repository must pass. Report a product defect as an open line with the text of the test that fails, and do not hide it with a weaker test. Keep a test that measures time out of that check, because its result changes with the load of the host. On a Mac, use a test store, and never open or change the data of an installed copy of the app.
+    done_when: The file gives the scheme, the destination, the command and the number of passed tests, the result of each run on the device, and each defect that you found with its failing test.
   - id: "07"
     title: Fix the accessibility audit
     category: apple
@@ -141,11 +142,11 @@ phases:
     artifact: docs/apple/07-a11y.md
     edits: scope
     review: full
-    reviewers: [apple-accessibility-auditor]
+    reviewers: [apple-accessibility-auditor, swift-reviewer]
     checks: [artifacts, repo]
     goal: Audit each screen and each system surface for VoiceOver, Voice Control, large text, contrast and reduced motion, and fix what you find. Fix the defects of 06-tests.md too.
-    rule: Keep the accessible names of 01-flows.md. Fix the cause in the view and do not add a second label over it. Change no behaviour that no finding needs.
-    done_when: Each screen has a result for each of the 5 points, each finding has its file, its fix and its proof, and each defect of 06-tests.md is closed or has a reason.
+    rule: Keep the accessible names of 01-flows.md. Fix the cause in the view and do not add a second label over it. Change no behaviour that no finding needs. For each defect of 06-tests.md, commit its failing test together with the fix.
+    done_when: Each screen has a result for each of the 5 points, each finding has its file, its fix and its proof, and each defect of 06-tests.md has a test that passes now, or the reason why it stays open.
   - id: "08"
     title: Speed, logging and Keychain audit
     category: apple
@@ -156,10 +157,10 @@ phases:
     artifact: docs/apple/08-audit.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["04"], max_rounds: 3 }
+    loop: { fix: ["04", "05", "07"], max_rounds: 3 }
     goal: Find slow launches, slow scrolling and extra view updates, failures that no log shows, and secrets or personal data in the wrong place.
-    rule: Change no code. Give a measurement or a path with a line for each finding, and name the build configuration and the device of each number. Try to refute each finding before you list it. When the app has no secret, say so and check only that.
-    done_when: "The file has a result for speed, for logging and for secrets. Each open finding is a line that starts with - [ ] and has a path, an effect and a severity. The last line is Verdict: accept when no finding is open, else Verdict: changes."
+    rule: Change no code. Give a measurement or a path with a line for each finding, and name the build configuration and the device of each number. Give the command, the data and the steps of each measurement, so that another session can run it again. Try to refute each finding before you list it. Never write the value of a secret, because horch pushes this file. Give its place and its type. When the app has no secret, say so and check only that.
+    done_when: "The file has a result for speed, for logging and for secrets, each with its command. Each open finding is 1 line that starts with - [ ] and has a path, an effect and a severity. The last line is Verdict: accept when no finding is open, else Verdict: changes."
   - id: "10"
     title: Prove each flow of 01 on a simulator or a Mac
     category: apple
@@ -170,10 +171,10 @@ phases:
     artifact: docs/apple/10-acceptance.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["04"], max_rounds: 3 }
+    loop: { fix: ["04", "05", "07"], max_rounds: 3 }
     goal: Prove each flow of 01-flows.md in the running app, as a person meets it, from a clean install.
-    rule: Change no code and no test. Run the full check of the repository first. When the app keeps data, close it, open it again and look for the data. Check each system surface outside the app. A flow with no screenshot, snapshot or command output is not proved.
-    done_when: "Each flow has its steps, its evidence and its result, with the device and the system version. Each flow that fails or that you could not run is a line that starts with - [ ]. The last line is Verdict: accept when no line is open, else Verdict: changes."
+    rule: Change no code and no test. Run the full check of the repository first. When the code changed after docs/apple/07-a11y.md or docs/apple/08-audit.md, do the checks of that report again for each changed file. When the app keeps data, close it, open it again and look for the data. When the app existed before this run and keeps data, also install that version, add data, install the new version over it and look for the data. Use a simulator that you made for this phase. On a Mac, never open, change or delete the data of an installed copy of the app. Build with a bundle id and an App Group of your own, or send a QUESTION. Check each system surface outside the app. A flow with no snapshot or command output is not proved. Put that text in the file, because a screenshot is deleted with the worktree. When this host cannot run a flow, for example a purchase, send a QUESTION before you write the verdict, because no fix of the code closes it.
+    done_when: "Each flow has its steps, its evidence and its result, with the device and the system version. Each flow that fails, that you could not run, or that breaks a check of an earlier report is 1 line that starts with - [ ] and has the step and the wrong result. The last line is Verdict: accept when no line is open, else Verdict: changes."
   - id: "09"
     title: Archive, metadata and review readiness, no upload
     category: apple
@@ -183,13 +184,12 @@ phases:
     when: app_store = yes
     inputs: [landed/04, docs/apple/01-flows.md, docs/apple/02-design.md, docs/apple/05-surfaces.md, docs/apple/10-acceptance.md]
     artifact: docs/apple/09-release.md
-    edits: scope
+    edits: artifact
     gate: { ask: "Does the build pass on a device or simulator, and do you want a release archive?" }
-    review: none
-    checks: [artifacts, repo]
-    goal: Make the release archive, write the metadata and the release notes, and check the app against the App Store review rules.
-    rule: Upload, submit and register nothing. Change only the version, the build number, the privacy manifest and the metadata. Keep the archive in build/ and out of git. When asc, its key or a signing identity is absent or out of reach of your sandbox, do not stop. Make the archive with xcodebuild and no signing, and list the steps that need the account as work for a person.
-    done_when: The file has the archive command with its result and path, the version and build number, the metadata and release notes, a result for each review check, and each step that is left for a person.
+    checks: [artifacts]
+    goal: Make the release archive of the accepted code, write the metadata and the release notes, and check the app against the App Store review rules.
+    rule: Upload, submit and register nothing. Only app-release-preparer runs asc, because only its sandbox stops an upload. Another teammate uses xcodebuild with no signing. Change no file of the app, because phase 10 accepted it. Do not run the check of the repository, because the sandbox cannot reach a simulator. When asc, its key or a signing identity is absent or out of reach of your sandbox, do not stop. Make the archive with xcodebuild and CODE_SIGNING_ALLOWED=NO, and list the steps that need the account as work for a person. When the sandbox stops a Swift macro, with "external macro implementation type" in the error, add OTHER_SWIFT_FLAGS='$(inherited) -disable-sandbox' to that command. It turns off only the sandbox of the compiler, inside yours. When xcodebuild finds no destination, run the same command again, up to 5 times. Make the archive in build/, then zip it, or the signed export, into ai_docs/apple/, because horch deletes the worktree and keeps only a file there of 5 MiB or less.
+    done_when: The file has the archive command with its result, the size of the zip and whether horch keeps it, the version and build number, the metadata and release notes, a result for each review check, and each step that is left for a person. It starts with each review check that fails and the change that the app needs, or with the words "no check fails".
 
 final_review: "10"
 deliverables: [docs/apple/10-acceptance.md, docs/apple/09-release.md]
