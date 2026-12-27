@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "step": "balance",
+  "produced_by": "ddd-balance",
+  "produced_at": "2026-08-29T10:00:00Z",
+  "mode": "auto",
+  "depth": "light",
+  "inputs": [
+    "ddd/03-decompose/decompose.json",
+    "ddd/04-strategize/strategize.json",
+    "ddd/05-connect/connect.json",
+    "ddd/06-organise/organise.json"
+  ],
+  "assumptions": [
+    {
+      "id": "A1",
+      "text": "Fulfilment receives recipe details through a published event, not by reading the subscription model.",
+      "confidence": "medium"
+    }
+  ],
+  "open_questions": [],
+  "plain_words": {
+    "what": "We rated how tightly each pair of parts is tied together, how far apart they live, and how often the upstream part changes.",
+    "decided": "Each of the 3 integrations is balanced: every one crosses its boundary with a contract.",
+    "assumed": "Recipe details reach fulfilment as a published event.",
+    "riskiest": "If fulfilment reads the subscription model directly, the CC1 integration is unbalanced."
+  },
+  "deployable_count": 2,
+  "distance_threshold": "other-deployable",
+  "integrations": [
+    {
+      "id": "R1",
+      "source_ref": "R1",
+      "upstream": "subscriptions",
+      "downstream": "fulfilment",
+      "pattern": "published-language",
+      "mechanism": "async-events",
+      "strength": "contract",
+      "strength_score": 1,
+      "strength_evidence": "connect week-charged is a published-language event",
+      "strength_confirmed": true,
+      "distance": "other-deployable",
+      "distance_score": 3,
+      "distance_high": true,
+      "distance_evidence": "organise: subscriptions runs in app, fulfilment runs in warehouse",
+      "volatility": "high",
+      "volatility_score": 3,
+      "volatility_evidence": "strategize: subscriptions is core",
+      "verdict": "balanced",
+      "score": 9
+    },
+    {
+      "id": "CC1",
+      "source_ref": "CC1",
+      "upstream": "subscriptions",
+      "downstream": "fulfilment",
+      "pattern": "coupling-concern",
+      "mechanism": "undecided",
+      "strength": "contract",
+      "strength_score": 1,
+      "strength_evidence": "assumption A1: recipe details travel as a published event",
+      "strength_confirmed": true,
+      "distance": "other-deployable",
+      "distance_score": 3,
+      "distance_high": true,
+      "distance_evidence": "organise: subscriptions runs in app, fulfilment runs in warehouse",
+      "volatility": "high",
+      "volatility_score": 3,
+      "volatility_evidence": "strategize: subscriptions is core",
+      "verdict": "balanced",
+      "score": 9
+    },
+    {
+      "id": "EXT-subscriptions-stripe",
+      "source_ref": "charge-card",
+      "upstream": "stripe",
+      "downstream": "subscriptions",
+      "pattern": "anticorruption-layer",
+      "mechanism": "http",
+      "strength": "contract",
+      "strength_score": 1,
+      "strength_evidence": "connect charge-card goes through the anticorruption layer",
+      "strength_confirmed": true,
+      "distance": "other-team",
+      "distance_score": 4,
+      "distance_high": true,
+      "distance_evidence": "stripe is an external system",
+      "volatility": "high",
+      "volatility_score": 3,
+      "volatility_evidence": "strategize: subscriptions is core",
+      "verdict": "balanced",
+      "score": 12
+    }
+  ],
+  "notes_for_downstream": [],
+  "decisions": []
+}

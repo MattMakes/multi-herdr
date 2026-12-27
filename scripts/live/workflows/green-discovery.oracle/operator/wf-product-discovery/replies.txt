@@ -1,0 +1,2 @@
+04=yes. The notes of 2 interviews are in docs/discovery/notes/interview-1.md and docs/discovery/notes/interview-2.md.
+10=change. Both gardeners forget sowing dates, but neither of them paid for a tool. Test a printed bed plan with sowing dates before you build an app.

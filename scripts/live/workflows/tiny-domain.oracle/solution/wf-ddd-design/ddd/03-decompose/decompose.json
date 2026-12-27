@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "step": "decompose",
+  "produced_by": "ddd-decompose",
+  "produced_at": "2026-08-29T10:00:00Z",
+  "mode": "auto",
+  "depth": "light",
+  "inputs": [
+    "ddd/02-discover/discover.json"
+  ],
+  "assumptions": [
+    {
+      "id": "A1",
+      "text": "Example fixture; assumptions are illustrative",
+      "confidence": "high"
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q1",
+      "text": "Illustrative open question",
+      "blocking": false,
+      "owner": "domain expert"
+    }
+  ],
+  "plain_words": {
+    "what": "We cut the system into two parts, each one place where a word keeps a single meaning.",
+    "decided": "Two parts: subscriptions (what you want and pay for) and fulfilment (what gets packed).",
+    "assumed": "'Week' means the same thing in both parts.",
+    "riskiest": "A wrong cut is the most expensive mistake here: it is baked into teams, deployables and every contract after it."
+  },
+  "subdomains": [
+    {
+      "id": "subscriptions",
+      "name": "Subscriptions",
+      "description": "Lifecycle and weekly choices",
+      "capabilities": [
+        "cap-subscription-management",
+        "cap-menu-planning"
+      ],
+      "events": [
+        "subscription-started",
+        "meals-chosen"
+      ],
+      "commands": [
+        "start-subscription",
+        "choose-meals"
+      ],
+      "terms": [
+        "Subscription"
+      ],
+      "heuristics_applied": [
+        "language-boundary",
+        "pivotal-event"
+      ],
+      "rationale": "Customer-facing lifecycle"
+    },
+    {
+      "id": "billing",
+      "name": "Billing",
+      "description": "Charging weeks",
+      "capabilities": [],
+      "events": [
+        "week-charged"
+      ],
+      "commands": [
+        "charge-week",
+        "charge-card"
+      ],
+      "terms": [],
+      "heuristics_applied": [
+        "external-system"
+      ],
+      "rationale": "Wraps Stripe"
+    },
+    {
+      "id": "fulfilment",
+      "name": "Fulfilment",
+      "description": "Packing and shipping",
+      "capabilities": [
+        "cap-fulfilment"
+      ],
+      "events": [
+        "box-packed",
+        "box-shipped"
+      ],
+      "commands": [
+        "pack-box",
+        "ship-box"
+      ],
+      "terms": [
+        "Box"
+      ],
+      "heuristics_applied": [
+        "actor",
+        "pivotal-event"
+      ],
+      "rationale": "Warehouse process"
+    }
+  ],
+  "bounded_contexts": [
+    {
+      "id": "subscriptions",
+      "name": "Subscriptions",
+      "subdomains": [
+        "subscriptions",
+        "billing"
+      ],
+      "owns_events": [
+        "subscription-started",
+        "meals-chosen",
+        "week-charged"
+      ],
+      "owns_commands": [
+        "start-subscription",
+        "choose-meals",
+        "charge-week",
+        "charge-card"
+      ],
+      "owns_aggregates": [
+        "subscription"
+      ],
+      "terms": [
+        {
+          "term": "Box",
+          "meaning_here": "the menu choice for a week"
+        }
+      ],
+      "independent_service_check": {
+        "sense_check": "yes",
+        "brand": "yes",
+        "revenue": "yes",
+        "cost_tracking": "yes",
+        "data": "yes",
+        "user_personas": "yes",
+        "cognitive_load": "yes",
+        "verdict": "candidate"
+      },
+      "rationale": "Core. The card charge is a payment module here, because it reacts to a choice and has no language of its own"
+    },
+    {
+      "id": "fulfilment",
+      "name": "Fulfilment",
+      "subdomains": [
+        "fulfilment"
+      ],
+      "owns_events": [
+        "box-packed",
+        "box-shipped"
+      ],
+      "owns_commands": [
+        "pack-box",
+        "ship-box"
+      ],
+      "owns_aggregates": [
+        "box"
+      ],
+      "terms": [
+        {
+          "term": "Box",
+          "meaning_here": "the packed physical parcel"
+        }
+      ],
+      "independent_service_check": {
+        "verdict": "candidate"
+      },
+      "rationale": "Different actor and language"
+    }
+  ],
+  "relationships": [
+    {
+      "id": "R1",
+      "upstream": "subscriptions",
+      "downstream": "fulfilment",
+      "pattern": "published-language",
+      "description": "Fulfilment packs once the week is charged"
+    }
+  ],
+  "context_map_mermaid": "flowchart LR\n  subscriptions[\"Subscriptions\"]\n  fulfilment[\"Fulfilment\"]\n  subscriptions -->|\"R1 published-language\"| fulfilment"
+}

@@ -1,0 +1,1 @@
+Design the system of the README for me with domain-driven design, down to the message contracts and an implementation plan. I expect 2 bounded contexts. Write no product code.
