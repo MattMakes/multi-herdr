@@ -2,7 +2,7 @@ use super::{check, Problem, Surroundings};
 use crate::workflows::catalog::FINAL_FILE;
 use crate::workflows::testkit::{example_catalog, roster, skills, EXAMPLE};
 
-fn problems_of(edit: impl Fn(&str, &str) -> String) -> Vec<Problem> {
+pub(super) fn problems_of(edit: impl Fn(&str, &str) -> String) -> Vec<Problem> {
     let around = Surroundings {
         roster: roster(),
         skills: skills(),
@@ -17,7 +17,7 @@ fn replaced(text: &str, changes: &[(&str, &str)]) -> String {
     })
 }
 
-fn planted_in(file: &str, changes: &[(&str, &str)]) -> Vec<Problem> {
+pub(super) fn planted_in(file: &str, changes: &[(&str, &str)]) -> Vec<Problem> {
     problems_of(|path, text| {
         if path.ends_with(file) {
             replaced(text, changes)
@@ -27,11 +27,11 @@ fn planted_in(file: &str, changes: &[(&str, &str)]) -> Vec<Problem> {
     })
 }
 
-fn planted(changes: &[(&str, &str)]) -> Vec<Problem> {
+pub(super) fn planted(changes: &[(&str, &str)]) -> Vec<Problem> {
     planted_in("workflow.yaml", changes)
 }
 
-fn assert_found(problems: &[Problem], rule: &str, place: &str, says: &str) {
+pub(super) fn assert_found(problems: &[Problem], rule: &str, place: &str, says: &str) {
     let found = problems.iter().any(|p| {
         let shown = format!("{} {}", p.at, p.key);
         p.rule == rule && shown.trim() == place && p.text.contains(says)

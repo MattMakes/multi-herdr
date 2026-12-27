@@ -19,7 +19,7 @@ mod skills;
 
 pub use context::context_policy_warnings;
 pub use fallback::{fallback_problems, fallback_warnings};
-pub(crate) use hooks::run_origin_problem;
+pub(crate) use hooks::{access_problems, entries, run_origin_problem, unenforced_block_problems};
 use skills::{
     category_coverage_problems, category_rules, coverage_problems, skill_links_rules,
     skills_when_pattern_problems, teammate_link_problems,

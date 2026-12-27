@@ -28,6 +28,8 @@ mod fleet_compete_briefing;
 mod hook_cli;
 #[path = "hook_ledger_cli.rs"]
 mod hook_ledger_cli;
+#[path = "hook_workflow_cli.rs"]
+mod hook_workflow_cli;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
 #[path = "ledger_facts.rs"]

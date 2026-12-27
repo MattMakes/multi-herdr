@@ -29,6 +29,7 @@ use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch};
 use horch_core::taskledger::tasks::{self, ClaimOutcome, Claimed, ONE_OFF_TICKET};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{self, Store};
+use horch_core::workflows::catalog::WorkflowCatalog;
 
 use super::finish_cmd::{tools, tools_with_hooks};
 use super::queue_cmd::work_name;
@@ -171,8 +172,11 @@ pub(super) fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> R
         absolute_ticket_if_missing(ctx, store, c);
     }
     let said = match &outcome {
-        ClaimOutcome::Claimed(_) => after_claim(store, &tools_with_hooks(ctx), &wid)
-            .unwrap_or_else(|e| vec![format!("NOTE: the post_claim hooks did not run: {e:#}")]),
+        ClaimOutcome::Claimed(_) => {
+            let workflows = WorkflowCatalog::bundled();
+            after_claim(store, &tools_with_hooks(ctx), &workflows, &wid)
+                .unwrap_or_else(|e| vec![format!("NOTE: the post_claim hooks did not run: {e:#}")])
+        }
         ClaimOutcome::NoTask { .. } => Vec::new(),
     };
     if as_json {

@@ -9,6 +9,7 @@ use crate::skills::SkillCatalog;
 
 mod document;
 mod every_answer;
+mod hooks;
 mod links;
 mod task;
 #[cfg(test)]
@@ -157,6 +158,7 @@ fn problems(subject: &Subject) -> Vec<Problem> {
             found.push(spot.problem("V15", "gate.default", text));
         }
     }
+    found.extend(hooks::problems(subject));
     let (links, is_sound) = links::problems(subject);
     found.extend(links);
     if is_sound {

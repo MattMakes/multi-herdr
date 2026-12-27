@@ -41,4 +41,4 @@ horch workflow check wf-<name> --dir workflows --tools
 horch workflow plan wf-<name> --dir workflows --dry-run
 ```
 
-`check` runs the rules V1 to V19 of `crates/horch-core/src/workflows/validate.rs`. `--tools` also looks for each program of the toolchain on this host.
+`check` runs the rules V1 to V20 of `crates/horch-core/src/workflows/validate.rs`. `--tools` also looks for each program of the toolchain on this host.

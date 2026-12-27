@@ -27,26 +27,49 @@ pub(crate) fn run_origin_problem(hooks: &HookMap, origin: FileOrigin) -> Option<
     }
 }
 
+pub(crate) fn access_problems(t: &Teammate, hooks: &HookMap) -> Vec<String> {
+    let limit = if t.sandbox.is_some() {
+        "a sandbox"
+    } else if t.horch_access == HorchAccess::Report {
+        "horch_access: report"
+    } else {
+        return Vec::new();
+    };
+    run_hooks(hooks)
+        .map(|(event, entry, _)| {
+            format!(
+                "{}: hooks {} '{}' has run, which starts outside the limits of {limit}; \
+                 only use is valid here",
+                t.name,
+                event.as_str(),
+                entry.id
+            )
+        })
+        .collect()
+}
+
+pub(crate) fn unenforced_block_problems(t: &Teammate, hooks: &HookMap) -> Vec<String> {
+    if t.agent.capabilities().native_hooks {
+        return Vec::new();
+    }
+    run_hooks(hooks)
+        .filter(|(event, entry, _)| event.is_native() && entry.on_fail == OnFail::Block)
+        .map(|(event, entry, _)| {
+            format!(
+                "{}: hooks {} '{}' has run with on_fail: block, but {} has no native hooks \
+                 and cannot run it",
+                t.name,
+                event.as_str(),
+                entry.id,
+                t.agent
+            )
+        })
+        .collect()
+}
+
 impl Roster {
     pub(super) fn hook_access_rules(&self, t: &Teammate) -> Vec<String> {
-        let limit = if t.sandbox.is_some() {
-            "a sandbox"
-        } else if t.horch_access == HorchAccess::Report {
-            "horch_access: report"
-        } else {
-            return Vec::new();
-        };
-        run_hooks(&self.merged_hooks(t))
-            .map(|(event, entry, _)| {
-                format!(
-                    "{}: hooks {} '{}' has run, which starts outside the limits of {limit}; \
-                     only use is valid here",
-                    t.name,
-                    event.as_str(),
-                    entry.id
-                )
-            })
-            .collect()
+        access_problems(t, &self.merged_hooks(t))
     }
 
     pub(super) fn hook_level_problems(&self) -> Vec<String> {
@@ -63,28 +86,9 @@ impl Roster {
             let base = t.base.as_deref().and_then(|name| self.base(name));
             let earlier = base.map_or(&nothing, |base| &base.hooks);
             problems.extend(level_problems(&t.name, &t.hooks, earlier));
-            problems.extend(self.unenforced_block_problems(t));
+            problems.extend(unenforced_block_problems(t, &self.merged_hooks(t)));
         }
         problems
-    }
-
-    fn unenforced_block_problems(&self, t: &Teammate) -> Vec<String> {
-        if t.agent.capabilities().native_hooks {
-            return Vec::new();
-        }
-        run_hooks(&self.merged_hooks(t))
-            .filter(|(event, entry, _)| event.is_native() && entry.on_fail == OnFail::Block)
-            .map(|(event, entry, _)| {
-                format!(
-                    "{}: hooks {} '{}' has run with on_fail: block, but {} has no native hooks \
-                     and cannot run it",
-                    t.name,
-                    event.as_str(),
-                    entry.id,
-                    t.agent
-                )
-            })
-            .collect()
     }
 }
 
@@ -115,7 +119,7 @@ fn run_hooks(hooks: &HookMap) -> impl Iterator<Item = (HookEvent, &HookEntry, &[
     })
 }
 
-fn entries(hooks: &HookMap) -> impl Iterator<Item = (HookEvent, &HookEntry)> {
+pub(crate) fn entries(hooks: &HookMap) -> impl Iterator<Item = (HookEvent, &HookEntry)> {
     hooks
         .iter()
         .flat_map(|(event, entries)| entries.iter().map(|entry| (*event, entry)))

@@ -16,23 +16,39 @@ const RUN_BRANCH: &str = "fleet/r1";
 const RECORD: &str = "rec-1";
 const WORKSPACE: &str = "w1";
 
-struct World {
+pub(super) struct World {
     _tmp: tempfile::TempDir,
     root: PathBuf,
-    worker: String,
+    pub(super) worker: String,
 }
 
-struct Ran {
-    code: i32,
-    out: String,
-    err: String,
+pub(super) struct Ran {
+    pub(super) code: i32,
+    pub(super) out: String,
+    pub(super) err: String,
 }
 
 impl World {
     fn new(check: &str) -> World {
+        let mut world = World::with_run();
+        world.ok(&[
+            "ledger",
+            "add",
+            "--file",
+            "t.md",
+            "--primary",
+            "opus",
+            "--check",
+            check,
+        ]);
+        world.add_worker();
+        world
+    }
+
+    pub(super) fn with_run() -> World {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
-        let mut world = World {
+        let world = World {
             _tmp: tmp,
             root,
             worker: String::new(),
@@ -50,16 +66,10 @@ impl World {
             ],
         );
         world.ok(&["ledger", "run", "new", "r1", "--steps", "check,land"]);
-        world.ok(&[
-            "ledger",
-            "add",
-            "--file",
-            "t.md",
-            "--primary",
-            "opus",
-            "--check",
-            check,
-        ]);
+        world
+    }
+
+    pub(super) fn add_worker(&mut self) {
         let new = [
             "ledger",
             "worker",
@@ -69,9 +79,8 @@ impl World {
             "--role",
             "opus-1",
         ];
-        world.worker = world.ok(&new).trim().to_string();
-        workers::set_record(world.store().conn(), &world.worker, RECORD).unwrap();
-        world
+        self.worker = self.ok(&new).trim().to_string();
+        workers::set_record(self.store().conn(), &self.worker, RECORD).unwrap();
     }
 
     fn claimed(check: &str, harness: HarnessKind, hooks: Value) -> World {
@@ -88,7 +97,7 @@ impl World {
         world
     }
 
-    fn launch(&self, harness: HarnessKind, hooks: Value) {
+    pub(super) fn launch(&self, harness: HarnessKind, hooks: Value) {
         let teammate: HookMap = serde_json::from_value(hooks).unwrap();
         let spec = Spec {
             version: 1,
@@ -110,23 +119,23 @@ impl World {
         std::fs::write(self.pane_folder().join("spec.json"), text).unwrap();
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(super) fn path(&self, name: &str) -> PathBuf {
         self.root.join(name)
     }
 
-    fn project(&self) -> PathBuf {
+    pub(super) fn project(&self) -> PathBuf {
         self.path("proj")
     }
 
-    fn worktree(&self) -> PathBuf {
+    pub(super) fn worktree(&self) -> PathBuf {
         self.project().join(".worktrees/T1-feat")
     }
 
-    fn pane_folder(&self) -> PathBuf {
+    pub(super) fn pane_folder(&self) -> PathBuf {
         self.path("data/horch/hooks").join(RECORD)
     }
 
-    fn store(&self) -> Store {
+    pub(super) fn store(&self) -> Store {
         Store::open(&self.path("ledger.sqlite3")).unwrap()
     }
 
@@ -146,7 +155,7 @@ impl World {
         done.out.trim_end().to_string()
     }
 
-    fn commit(&self, dir: &Path, files: &[(&str, &str)]) {
+    pub(super) fn commit(&self, dir: &Path, files: &[(&str, &str)]) {
         for (name, text) in files {
             std::fs::write(dir.join(name), text).unwrap();
         }
@@ -173,13 +182,13 @@ impl World {
         ran(&mut command)
     }
 
-    fn ok(&self, args: &[&str]) -> String {
+    pub(super) fn ok(&self, args: &[&str]) -> String {
         let done = self.horch(args);
         assert_eq!(done.code, 0, "{args:?}: {}{}", done.out, done.err);
         done.out
     }
 
-    fn finish(&self) -> Ran {
+    pub(super) fn finish(&self) -> Ran {
         self.horch(&["ledger", "finish", "--wait"])
     }
 

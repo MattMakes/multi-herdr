@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use super::group::Part;
 use super::{held_task, live_worktree, shared_start, steps_of, Attempt, Outcome, Ran, Tools};
 use crate::hooks::spec::{self, TaskFile, TaskLevels};
-use crate::hooks::{self, Block, HookInput, Host, Verdict};
+use crate::hooks::{self, task_levels, Block, HookInput, Host, Verdict};
 use crate::roster::hooks::HookEvent;
 use crate::roster::Roster;
 use crate::taskledger::model::{StepName, StepStatus, WorkerStatus};
@@ -15,6 +15,7 @@ use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::workers::{self, Worker};
 use crate::telemetry::hook_runs::{read_all, HookOutcome};
+use crate::workflows::catalog::WorkflowCatalog;
 
 const BLOCKS_BEFORE_THE_NOTE: usize = 3;
 
@@ -24,20 +25,38 @@ pub struct LedgerHooks {
     pub roster: Roster,
 }
 
-pub fn after_claim(store: &Store, tools: &Tools, worker_id: &str) -> Result<Vec<String>> {
+pub fn after_claim(
+    store: &Store,
+    tools: &Tools,
+    workflows: &WorkflowCatalog,
+    worker_id: &str,
+) -> Result<Vec<String>> {
     let Some(ledger_hooks) = &tools.hooks else {
         return Ok(Vec::new());
     };
     let (worker, task) = held_task(store.conn(), worker_id)?;
     let event = HookEvent::PostClaim;
-    let site = Site::of(store.conn(), tools, &worker, &task)?;
+    let host = &ledger_hooks.host;
+    let mut site = Site::of(store.conn(), tools, &worker, &task)?;
     let mut said = Vec::new();
+    if let Some(phase) = &task.phase {
+        match task_levels::of_phase(workflows, phase) {
+            Ok(levels) => site.file.levels = levels,
+            Err(e) => said.push(hooks::fault(host, event, None, "workflow", &e)),
+        }
+    }
     if let Some(record_id) = &worker.legacy_record_id {
-        let host = &ledger_hooks.host;
         if let Err(e) = site.file.write(&host.data_root, record_id) {
             said.push(hooks::fault(host, event, None, "task", &e));
         }
     }
+    let roster = &ledger_hooks.roster;
+    said.extend(task_levels::report_uninstalled(
+        host,
+        roster,
+        &worker,
+        site.file.clone(),
+    ));
     let verdict = site.run(ledger_hooks, event, &HookInput::default());
     said.extend(verdict.messages);
     Ok(said)

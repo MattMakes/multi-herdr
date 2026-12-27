@@ -9,6 +9,7 @@ mod matching;
 mod rust_format;
 pub mod spec;
 pub mod switch;
+pub(crate) mod task_levels;
 mod text;
 mod turn_gate;
 
