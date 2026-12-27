@@ -604,3 +604,33 @@ fn gate_answer_to_a_gate_without_a_default_names_requeue() {
     let (ok, out) = w.gate(&["answer", "T-1", "yes"]);
     assert!(!ok && out.contains("horch ledger requeue T-1"), "{out}");
 }
+
+#[test]
+fn gate_answer_no_stops_the_worker_of_the_running_task() {
+    let w = World::with_gate(DEFAULT_YES);
+    let (ok, out) = w.gate(&["answer", "T-1", "yes"]);
+    assert!(ok, "{out}");
+    let new = [
+        "ledger",
+        "worker",
+        "new",
+        "--persona",
+        "rust-developer",
+        "--run",
+        "r1",
+    ];
+    let worker = w.ok(&new);
+    let worker = worker.trim();
+    w.ok_as(worker, &["ledger", "claim"]);
+    assert_eq!(w.tasks()[0]["status"], "running");
+    let (ok, out) = w.gate(&["answer", "T-1", "no"]);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("The earlier answer was yes, from the operator."),
+        "{out}"
+    );
+    assert_eq!(w.tasks()[0]["status"], "cancelled");
+    let shown = w.ok(&["ledger", "show", worker, "--run", "r1", "--json"]);
+    let shown: serde_json::Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(shown["worker"]["status"], "stopped", "{out}\n{shown}");
+}
