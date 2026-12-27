@@ -5,11 +5,11 @@ description: Search arXiv, bioRxiv, medRxiv, Crossref, Europe PMC, OpenAlex, Pub
 
 # Scholarly search
 
-1 command asks 1 index and prints 1 result. You choose the index. Every record has an identifier and a link that you can cite. No account is needed.
+1 command asks 1 index and prints 1 result. You choose the index. Every record has an identifier and a link that you can cite.
 
 ## 1. Unpack the tool
 
-The tool is 8 small Python files (Python 3.10 or later, standard library only). Each one is the first code block of a `references/script-lit_*.md` file. Put your own values in place of `SKILL_DIR` (this folder) and `WORK_DIR` (an empty temporary folder that exists), then run this once per task:
+The tool is 8 Python files (Python 3.10 or later, standard library only). Each is the first code block of its page in `references/`: `script-lit_search.md`, `script-lit_common.md`, `script-lit_arxiv.md`, `script-lit_catalogs.md`, `script-lit_europepmc.md`, `script-lit_openalex.md`, `script-lit_preprints.md` and `script-lit_pubmed.md`. Replace `SKILL_DIR` (this folder) and `WORK_DIR` (an empty temporary folder that exists), then run this once per task:
 
 ```sh
 for f in SKILL_DIR/references/script-*.md; do
@@ -86,7 +86,7 @@ Use the flag only when your task allows the query to reach a second company or i
 | 0 records and a note | Follow the note. An unknown DOI is no failure. |
 | `not_found`, `not_processed` or `not_tried` has entries | List them in your report. |
 
-Do not loop on a failing index. After 2 failed runs, report what you have and what is missing.
+After 2 failed runs of an index, report what you have and what is missing.
 
 ## What this skill touches
 
@@ -119,4 +119,4 @@ Not available: access keys, raw article files, an arXiv topic search and an Open
 
 ## Test the scripts
 
-The tests use invented records and no network. Change `b == 1` to `b == 2` in both places of the unpack command, write to `WORK_DIR/test_${n%.md}.py`, keep the scripts in the same folder, and run for example `python3 -B WORK_DIR/test_lit_search.py`.
+The tests use no network. Put `b == 2` in both places of the unpack command, write to `WORK_DIR/test_${n%.md}.py` beside the scripts, and run each test file.
