@@ -5,7 +5,7 @@ use horch_core::harness::HarnessKind;
 use horch_core::prompts::context_message;
 use horch_core::roster::{Roster, Teammate};
 
-const MESSAGE_KEYS: [&str; 9] = [
+const MESSAGE_KEYS: [&str; 11] = [
     "request",
     "warning",
     "warning-orchestrator",
@@ -15,6 +15,8 @@ const MESSAGE_KEYS: [&str; 9] = [
     "resume-orchestrator",
     "reported",
     "failed",
+    "turn-refused",
+    "turn-ended-open",
 ];
 
 fn teammates_dir() -> PathBuf {
@@ -234,6 +236,7 @@ fn builtin_messages_have_every_key_on_one_line() {
         "step",
         "reason",
         "log",
+        "task",
     ]
     .into_iter()
     .map(|k| (k, "x"))

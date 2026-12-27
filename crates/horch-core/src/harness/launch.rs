@@ -56,6 +56,7 @@ pub struct LaunchEnv {
     pub claude_managed_settings: Option<PathBuf>,
     pub workdir: Option<PathBuf>,
     pub compact_window: Option<WindowDecision>,
+    pub hook_spec: Option<PathBuf>,
 }
 
 impl LaunchEnv {
@@ -117,6 +118,7 @@ impl LaunchEnv {
             claude_managed_settings: Some(ctx.paths.claude_managed_settings.clone()),
             workdir: ctx.paths.cwd.clone(),
             compact_window: None,
+            hook_spec: None,
         }
     }
 
@@ -148,6 +150,7 @@ impl LaunchEnv {
             claude_managed_settings: None,
             workdir: Some(PathBuf::from("/workdir")),
             compact_window: None,
+            hook_spec: None,
         }
     }
 
@@ -453,6 +456,7 @@ struct PreparedLaunch {
     prepared: super::Prepared,
     decision: WindowDecision,
     v1_catalog_ready: bool,
+    hook_spec: Option<PathBuf>,
 }
 
 fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<PreparedLaunch> {
@@ -492,6 +496,7 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
         prepared,
         decision,
         v1_catalog_ready,
+        hook_spec,
     })
 }
 
@@ -631,6 +636,7 @@ fn launch_command(
         env.state_root = None;
     }
     env.compact_window = Some(launch.decision.clone());
+    env.hook_spec = launch.hook_spec.clone();
     env.report_socket = report_socket(ctx, req);
     env.broker_socket = broker_socket(ctx, req);
     env.group_worktrees = req.group_worktrees.map(Path::to_path_buf);
@@ -990,6 +996,7 @@ mod tests {
             prepared: Default::default(),
             decision: window::decide(None, None),
             v1_catalog_ready: true,
+            hook_spec: None,
         };
         let (cmd, _) = launch_command(&ctx, &req, &launch).unwrap();
         cmd.get_envs()

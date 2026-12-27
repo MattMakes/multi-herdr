@@ -13,6 +13,7 @@ use super::{
     CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared, Session, WindowInputs,
 };
 use crate::compaction::window::OperatorWindow;
+use crate::hooks::adapter::claude::settings_hooks;
 use crate::messaging::broker;
 use crate::roster::{expand_home, operator_enabled_plugins, operator_status_line};
 use crate::roster::{HarnessDefault, HorchAccess, Teammate};
@@ -319,11 +320,18 @@ fn inline_settings_arg(env: &LaunchEnv, teammate: &Teammate, settings: &str) -> 
     let has_defaults = HarnessDefault::for_harness(&teammate.harness_defaults, HarnessKind::Claude)
         .any(|d| d.settings.is_some());
     let window = applied_window(env);
-    if inline && (has_defaults || window.is_some() || teammate.sandbox.is_some()) {
-        merged_inline_settings(env, teammate, settings, window)
-    } else {
-        Ok(env.expand_home(settings).into_os_string())
+    let overlays =
+        has_defaults || window.is_some() || teammate.sandbox.is_some() || env.hook_spec.is_some();
+    if inline && overlays {
+        return merged_inline_settings(env, teammate, settings, window);
     }
+    if !pane_hooks(env).is_empty() {
+        eprintln!(
+            "claude: NOTE: the native hooks of horch are off in this pane: horch does not change \
+             the settings file {settings}"
+        );
+    }
+    Ok(env.expand_home(settings).into_os_string())
 }
 
 fn merged_inline_settings(
@@ -341,6 +349,7 @@ fn merged_inline_settings(
     let changed = merge_settings_defaults(teammate, obj, || operator_settings(env))?
         | overlay_window(window, obj)
         | overlay_horch_paths(env, teammate, obj)?
+        | append_hooks(env, obj)?
         | teammate.sandbox.is_some();
     Ok(if changed {
         value.to_string().into()
@@ -358,7 +367,32 @@ fn default_overlay(env: &LaunchEnv, teammate: &Teammate) -> Result<Option<OsStri
     overlay_horch_paths(env, teammate, &mut overlay)?;
     merge_settings_defaults(teammate, &mut overlay, || operator_settings(env))?;
     overlay_window(applied_window(env), &mut overlay);
+    append_hooks(env, &mut overlay)?;
     Ok((!overlay.is_empty()).then(|| Value::Object(overlay).to_string().into()))
+}
+
+fn append_hooks(env: &LaunchEnv, settings: &mut serde_json::Map<String, Value>) -> Result<bool> {
+    let hooks = pane_hooks(env);
+    let changed = !hooks.is_empty();
+    for (event, entry) in hooks {
+        object_entry(settings, "hooks")?
+            .entry(&event)
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .with_context(|| format!("hooks.{event} must be a list"))?
+            .push(entry);
+    }
+    Ok(changed)
+}
+
+fn pane_hooks(env: &LaunchEnv) -> serde_json::Map<String, Value> {
+    let Some(spec) = env.hook_spec.as_deref().filter(|_| cfg!(unix)) else {
+        return serde_json::Map::new();
+    };
+    settings_hooks(&env.horch_exe, spec).unwrap_or_else(|e| {
+        eprintln!("claude: NOTE: the native hooks of horch are off in this pane: {e:#}");
+        serde_json::Map::new()
+    })
 }
 
 fn push_session_args(cmd: &mut Command, session: Session<'_>) {
@@ -3179,5 +3213,90 @@ mod tests {
             orch_args[idx + 1],
             "Agent,RemoteTrigger,Bash(herdr pane zoom),Bash(herdr pane zoom *),Bash(herdr-app do pane.zoom),Bash(herdr-app do pane.zoom *)"
         );
+    }
+
+    fn env_with_hooks(dir: &Path, base: Value, teammate: Value) -> LaunchEnv {
+        let spec = json!({
+            "version": 1, "harness": "claude", "persona": "opus", "role": "opus-1",
+            "record_id": "rec-1", "worker_id": "w-1", "ledger": dir.join("l.sqlite3"),
+            "workdir": dir, "run_limit": "unlimited",
+            "levels": {"base": base, "teammate": teammate},
+        });
+        let path = dir.join("spec.json");
+        std::fs::write(&path, spec.to_string()).unwrap();
+        LaunchEnv {
+            hook_spec: Some(path),
+            ..LaunchEnv::for_test()
+        }
+    }
+
+    fn turn_gate() -> Value {
+        json!({"turn_end": [{"use": "turn-gate"}]})
+    }
+
+    fn settings_on_each_route(env: &LaunchEnv, own: Option<Value>) -> [Value; 3] {
+        let mut plain = quiet("m");
+        plain.settings = own.map(|settings| settings.to_string());
+        let mut inline = plain.clone();
+        inline.settings.get_or_insert_with(|| "{}".into());
+        let mut skills = plain.clone();
+        skills.settings = Some(skills_settings(&plain, None).unwrap().to_string());
+        [plain, inline, skills]
+            .map(|t| settings_overlay_of(&built(env, &t, Session::Unmanaged, "")))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn each_overlay_route_ends_the_stop_list_with_1_horch_hook() {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = env_with_hooks(tmp.path(), turn_gate(), json!({}));
+        let own = json!({"hooks": [{"type": "command", "command": "mine"}]});
+        let settings = json!({"hooks": {"Stop": [own], "SessionStart": [own]}});
+        for overlay in settings_on_each_route(&env, None) {
+            assert_eq!(overlay["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        }
+        for overlay in settings_on_each_route(&env, Some(settings)) {
+            let stop = overlay["hooks"]["Stop"].as_array().unwrap();
+            assert_eq!(stop.len(), 2);
+            assert_eq!(stop[0], own);
+            assert_eq!(stop[1]["hooks"][0]["timeout"], 15);
+            let command = stop[1]["hooks"][0]["command"].as_str().unwrap();
+            assert!(command.starts_with("'horch' hook run --spec "), "{command}");
+            assert_eq!(overlay["hooks"]["SessionStart"], json!([own]));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_gets_only_the_events_that_its_hooks_declare() {
+        let tmp = tempfile::tempdir().unwrap();
+        let events = |base: Value, teammate: Value| -> Vec<String> {
+            let env = env_with_hooks(tmp.path(), base, teammate);
+            let [_, overlay, _] = settings_on_each_route(&env, None);
+            let hooks = overlay["hooks"].as_object().cloned().unwrap_or_default();
+            hooks.keys().cloned().collect()
+        };
+        let tool = json!([{"id": "guard", "run": ["/bin/true"]}]);
+        let ledger_only = json!({"pre_finish": [{"use": "rust-format"}]});
+        let skipped = json!({"turn_end": [{"use": "turn-gate", "skip": "it waits"}]});
+        assert_eq!(events(turn_gate(), json!({})), ["Stop"]);
+        assert_eq!(
+            events(turn_gate(), json!({"pre_tool": tool, "post_tool": tool})),
+            ["PostToolUse", "PreToolUse", "Stop"]
+        );
+        assert!(events(ledger_only, json!({})).is_empty());
+        assert!(events(turn_gate(), skipped).is_empty());
+    }
+
+    #[test]
+    fn a_spec_that_horch_cannot_read_does_not_stop_the_launch() {
+        let env = LaunchEnv {
+            hook_spec: Some("/no/such/spec.json".into()),
+            ..LaunchEnv::for_test()
+        };
+        let mut t = quiet("m");
+        t.settings = Some(r#" { "a" : 1 } "#.into());
+        let args = built(&env, &t, Session::Unmanaged, "");
+        assert!(args.contains(&r#" { "a" : 1 } "#.to_string()));
     }
 }

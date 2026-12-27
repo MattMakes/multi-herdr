@@ -1,8 +1,8 @@
 ---
 name: context-messages
 description: >
-  Every line horch types for the context watch; Rust only fills the
-  placeholders. Each message is 1 line: a newline would submit early. The
+  Every line horch types for the context watch, and the 2 texts of the hook
+  turn-gate; Rust only fills the placeholders. Each message is 1 line: a newline would submit early. The
   briefings in fleet-worker.md and fleet-orchestrator.md name these
   prefixes; change both together. Operators do not need to copy this file.
 messages:
@@ -15,10 +15,13 @@ messages:
   resume: "NOTE: Compaction is complete. Read {handoff} now. Then continue your task from its next step. Do not repeat finished steps."
   reported: "[horch] NOTE: {role} compacted. Context {pre} -> {post} tokens. Handoff: {handoff}."
   failed: "[horch] BLOCKED: Compaction of {role} failed at step {step}: {reason}. Log: {log}. Run horch compact {role} --request, or use horch ledger handoff."
+  turn-refused: "Task {task} is still open. Do 1 of these before you end your turn. When the work is complete, run horch ledger finish, and when each step passes, run horch ledger done. When you wait for something, run: horch ledger progress \"waiting: <what>\". When you need a decision, run: horch tell orchestrator \"[{role}] QUESTION: <text>\"."
+  turn-ended-open: "[horch] NOTE: {role} ended its turn. Its task {task} is still open, and it recorded no wait. Run horch peek {role}. Then send the next step with horch tell {role}."
 ---
 # Context messages
 
-horch types these lines into a pane for the context watch.
+horch types these lines into a pane for the context watch. The hook
+`turn-gate` uses the last 2.
 
 | key | who gets it | when |
 |---|---|---|
@@ -31,9 +34,11 @@ horch types these lines into a pane for the context watch.
 | `resume-orchestrator` | the compacted orchestrator | after compaction, with the command card |
 | `reported` | the orchestrator | after a compaction succeeds |
 | `failed` | the orchestrator | after a compaction fails |
+| `turn-refused` | a worker | it ends its turn with an open task and no recorded wait |
+| `turn-ended-open` | the orchestrator | the worker ends that turn a 2nd time |
 
 Placeholders: `{role}`, `{tokens}`, `{threshold}`, `{handoff}`, `{pre}`,
-`{post}`, `{step}`, `{reason}`, `{log}`. `horch teammates --check` fails any
+`{post}`, `{step}`, `{reason}`, `{log}`, `{task}`. `horch teammates --check` fails any
 other placeholder, a missing key, an empty message, and a message with a
 newline. horch replaces a newline in a placeholder value with a space, so
 each line stays 1 line.

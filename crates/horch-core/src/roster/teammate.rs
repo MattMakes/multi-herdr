@@ -375,7 +375,7 @@ pub(crate) const CONTEXT_WINDOWS_BASE: &str = "context-windows";
 
 pub(crate) const CONTEXT_MESSAGES_BASE: &str = "context-messages";
 
-pub(crate) const CONTEXT_MESSAGE_KEYS: [&str; 9] = [
+pub(crate) const CONTEXT_MESSAGE_KEYS: [&str; 11] = [
     "request",
     "warning",
     "warning-orchestrator",
@@ -385,9 +385,11 @@ pub(crate) const CONTEXT_MESSAGE_KEYS: [&str; 9] = [
     "resume-orchestrator",
     "reported",
     "failed",
+    "turn-refused",
+    "turn-ended-open",
 ];
 
-pub(crate) const CONTEXT_MESSAGE_PLACEHOLDERS: [&str; 9] = [
+pub(crate) const CONTEXT_MESSAGE_PLACEHOLDERS: [&str; 10] = [
     "role",
     "tokens",
     "threshold",
@@ -397,6 +399,7 @@ pub(crate) const CONTEXT_MESSAGE_PLACEHOLDERS: [&str; 9] = [
     "step",
     "reason",
     "log",
+    "task",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

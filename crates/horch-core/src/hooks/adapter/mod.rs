@@ -1,14 +1,39 @@
 mod antigravity;
-mod claude;
+pub(crate) mod claude;
 mod codex;
 mod pi;
+
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
 
+use super::levels::merged;
+use super::spec::Session;
+use super::text::quoted;
 use super::{HookInput, Verdict};
 use crate::harness::HarnessKind;
 use crate::roster::hooks::HookEvent;
+
+pub(crate) fn native_commands(horch: &Path, spec_path: &Path) -> Result<Vec<(HookEvent, String)>> {
+    let session = Session::read(spec_path)?;
+    let mut events: Vec<HookEvent> = merged(&session.levels())
+        .into_iter()
+        .map(|hook| hook.event)
+        .filter(|event| event.is_native())
+        .collect();
+    events.dedup();
+    let failed = spec_path.with_file_name("runner-failed");
+    let (horch, spec, failed) = (quoted(horch), quoted(spec_path), quoted(&failed));
+    let command = |event: HookEvent| {
+        let event = event.as_str();
+        format!(
+            "{horch} hook run --spec {spec} --event {event} 2>/dev/null \
+             || touch {failed} 2>/dev/null || true"
+        )
+    };
+    Ok(events.into_iter().map(|e| (e, command(e))).collect())
+}
 
 struct Adapter {
     harness: HarnessKind,

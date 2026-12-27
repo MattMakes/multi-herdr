@@ -685,6 +685,18 @@ pub fn clear_wait(conn: &Connection, worker: &str, kind: &str) -> Result<()> {
 }
 
 pub fn waiting(conn: &Connection, worker: &str) -> Result<Vec<Wait>> {
+    let (open, over) = waits(conn, worker)?;
+    for wait in over {
+        clear_wait(conn, worker, &wait.kind)?;
+    }
+    Ok(open)
+}
+
+pub(crate) fn live_waits(conn: &Connection, worker: &str) -> Result<Vec<Wait>> {
+    waits(conn, worker).map(|(open, _)| open)
+}
+
+fn waits(conn: &Connection, worker: &str) -> Result<(Vec<Wait>, Vec<Wait>)> {
     let mut stmt=conn.prepare("SELECT kind,reason,started_at,deadline,task_ids FROM worker_waits WHERE worker_id=?1 ORDER BY kind")?;
     let rows = stmt
         .query_map([worker], |r| {
@@ -697,7 +709,7 @@ pub fn waiting(conn: &Connection, worker: &str) -> Result<Vec<Wait>> {
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut open = Vec::new();
+    let (mut open, mut over) = (Vec::new(), Vec::new());
     for (kind, reason, started_at, deadline, ids) in rows {
         let wait = Wait {
             kind,
@@ -707,12 +719,12 @@ pub fn waiting(conn: &Connection, worker: &str) -> Result<Vec<Wait>> {
             task_ids: serde_json::from_str(&ids)?,
         };
         if wait.deadline <= util::now() || reviews_are_closed(conn, &wait) {
-            clear_wait(conn, worker, &wait.kind)?;
+            over.push(wait);
         } else {
             open.push(wait);
         }
     }
-    Ok(open)
+    Ok((open, over))
 }
 
 fn reviews_are_closed(conn: &Connection, wait: &Wait) -> bool {
