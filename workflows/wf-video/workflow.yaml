@@ -57,7 +57,7 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Divide the git history into episodes, and choose the 1 episode that this run makes.
-    rule: Keep the series record in devblog/ as the skill says, and make no film. Choose the episode that the request names, else the first one that has no film. Ask for the approval of the plan table, then write the script of the chosen episode yourself and queue no ticket. The operator approves the script later, at the gate of phase 04. Support each feature and number with a commit or a file. When the project is not a game, write for its users in place of players.
+    rule: Keep the series record in devblog/ as the skill says, commit it, and make no film. When the request does not agree with an answer in this ticket, ask first. Choose the episode that the request names, else the first one that has no film. Ask for the approval of the plan table, then write the script of the chosen episode yourself and queue no ticket. The operator approves the script later, at the gate of phase 04. Support each feature and number with a commit or a file. When the project is not a game, write for its users in place of players.
     done_when: The file has the plan table with the commit range, the purpose and the hero moment of each episode. It names the chosen episode, the path of its script, its length and its 1 call to action.
   - id: "02"
     title: Brief, direction and storyboard
@@ -71,17 +71,25 @@ phases:
     checks: [artifacts]
     goal: Decide the audience, the message, the look and each scene of the film, with a timeline that the other phases can build from.
     rule: >-
-      This ticket permits you to write the film folder video/<slug>/ too. Its text files are in git.
+      This ticket permits you to write and commit the film folder video/<slug>/ too. Its text files are in git.
+      When the request names no product or no length, or does not agree with an answer in this ticket, ask 1 time for all of it before you write.
+      Mark each other choice that you make, such as the audience, the place or the call to action, as an assumption in 02-storyboard.md.
       Take the format from the length in the request. 15 to 90 seconds is short, 180 to 900 seconds is long, and any other length is a question.
+      When form is reel and the request names no aspect, use 9:16. When form is devblog, take the words from the script that 01-series.md names.
       Send the 3 key frames with your recommendation, and wait for the pick.
       Write claims.md with the evidence of each fact that the film shows, and remove each claim that you cannot prove.
       Plan a 3D scene only when three_d is yes, and animated mathematics only when math is yes.
-      When voice is yes, speak each line into a temporary file and give its scene a length that holds it, because the pictures and the sound are built at the same time.
+      When voice is yes, speak each line into a temporary file and give its scene a length that holds it, because the pictures are built before the sound.
       Give the exact time of each click and key of a capture.
-      When a scene is a capture, start the product on this computer with made-up data and take the materials yourself with scripts/materials.mjs of the skill video-capture.
+      When a scene is a capture, start the product on this computer with made-up data and take the materials yourself with
+      node "$(horch skills path video-capture --script scripts/materials.mjs)" . <url>
       Make the media folder with the name media in the folder of this ticket, because horch deletes the worktree with each file that is not in git.
-      Write video/<slug>/.gitignore for video, sound and rendered image files, and copy each ignored file to the same path in the media folder.
-    done_when: check_timeline.py and check_claims.py pass. The file has the absolute path of the media folder, the path of the film folder, the format, the length, the aspects, the chosen direction with its reason, and for each scene its time, picture, text and sound.
+      Write video/<slug>/.gitignore with render/, qa/ and each type of video, sound and image file, because horch refuses to finish a ticket with an untracked file.
+      Write a section Media folder in 02-storyboard.md with these 2 commands and the real absolute path. Both run in the film folder, keep the file times and never replace a newer file.
+      Copy in: rsync -au "<media folder>/" ./
+      Copy out: git ls-files --others --ignored --exclude-standard -z | rsync -au --from0 --files-from=- ./ "<media folder>/"
+      Run the copy out at the end.
+    done_when: check_timeline.py and check_claims.py pass. The file has the section Media folder, the path of the film folder, the assumptions, the format, the length, the aspects, the chosen direction with its reason, and for each scene its time, picture, text and sound.
   - id: "03"
     title: Scene tickets
     category: video
@@ -94,15 +102,21 @@ phases:
     checks: [artifacts, tickets]
     goal: Write MAP.md and 1 ticket for each scene or capture of the storyboard.
     rule: >-
-      Give each ticket a teammate from the Team line of ticket 04, which is in the folder of this ticket.
-      A capture is for video-capture. A formula is for video-math-animator, and only when math is yes. A 3D scene is for video-3d-animator or blender-cinematographer, and only when three_d is yes.
+      Give each ticket a primary and a fallback teammate from the Team line of ticket 04, which is in the folder of this ticket.
+      An HTML scene is for video-animator with the skills video-motion and video-motion-craft, and a painted scene is for video-illustrator with video-art-motion.
+      A capture is for video-capture with the skill video-capture.
+      A formula is for video-math-animator with video-manim and video-plates, and only when math is yes.
+      A 3D scene is for video-3d-animator with video-webgl, or for blender-cinematographer with blender-core and video-plates, and only when three_d is yes.
+      Use motion-engineer only as the fallback of video-animator.
       2 tickets that can run together own no common file. The first scene ticket owns MOTION.md, and each other scene ticket waits for it.
-      Each ticket names the film folder, the absolute path of the media folder, its scene ids and a check command that fails when its output is absent.
-      Each ticket tells its worker to copy the media folder into the film folder first, and at the end to copy each file that git ignores to the same path in the media folder.
-      Take each cut and each click from timeline.json, not from a file of phase 05.
-      A capture ticket says how to start the product with made-up data, and forbids real accounts, secrets and personal data on the screen.
+      A builder sees only its own ticket. So each ticket names the film folder, its scene ids and docs/video/02-storyboard.md, and has these 3 rules:
+      Run the copy in of the section Media folder first and its copy out at the end.
+      Keep each scene id, start and length of timeline.json, and take each cut and each click from it, not from a file in audio/.
+      Show the real product and invent no screen of it.
+      The check command of a ticket fails when its output is absent. For a file that git ignores, it tests the absolute path in the media folder, because a file that stays in the worktree is lost.
+      A capture ticket says how to start the product with made-up data on a free port and to stop it by its process id. It forbids real accounts, secrets and personal data on the screen.
       Give no ticket for sound, captions or the render.
-    done_when: The map check passes, and each scene id of timeline.json is in exactly 1 ticket.
+    done_when: The map check passes, each scene id of timeline.json is in exactly 1 ticket, and each ticket has the skills and the 3 rules.
   - id: "04"
     title: Build the scenes and captures
     category: video
@@ -125,27 +139,26 @@ phases:
     review: none
     checks: [repo]
     goal: Build each ticket of the map.
-    rule: Keep each scene id, start and length of timeline.json. Show the real product and invent no screen of it.
+    rule: Each ticket of the map holds its own rules, because phase 03 wrote them there. Keep each scene id, start and length of timeline.json. Show the real product and invent no screen of it.
     done_when: Each ticket of the map is done, and each scene and capture is in git or in the media folder.
   - id: "05"
     title: Voice, effects and mix
     category: video
     teammate: { primary: video-audio, fallback: sound-engineer }
     skills: [video-audio, sound-sourcing]
-    after: ["03"]
-    inputs: [docs/video/02-storyboard.md, docs/video/tickets/]
+    after: ["04"]
+    inputs: [docs/video/02-storyboard.md, landed/04]
     artifact: docs/video/05-audio.md
     edits: scope
     review: none
     checks: [artifacts, repo]
     goal: Make the finished sound of the film as audio/mix.wav in the film folder.
     rule: >-
-      Copy the media folder of 02-storyboard.md into the film folder first.
-      The scenes can be built at the same time, so keep each start and length of timeline.json. When a spoken line does not fit, speak it at another speed that the skill permits, else ask.
-      Place each effect at the time in timeline.json and in the capture tickets.
+      Run the copy in of 02-storyboard.md, section Media folder, first and its copy out at the end.
+      The scenes are finished, so keep each start and length of timeline.json. When a spoken line does not fit, speak it at another speed that the skill permits, else ask.
+      Take the time of each click and key from captures/<scene id>.json, and the time of each cut from timeline.json.
       When voice is no, make no spoken line. The film still has effects and a music bed or a pulse.
       Make the sounds on this computer. Use a recording or a song only when its licence permits this film, and record its source, licence and author in CREDITS.md.
-      At the end, copy each file that git ignores to the same path in the media folder.
     done_when: check_audio.py passes with a loudness of -15 to -13 LUFS. The file has the path, the length, the loudness and the true peak of the mix, the time and purpose of each sound, and the commands that make the mix again.
   - id: "06"
     title: Render, captions and variants
@@ -161,15 +174,17 @@ phases:
     goal: Render the master with its sound and captions, and make each aspect that the storyboard names.
     rule: >-
       This ticket permits you to render, also when you are the producer.
-      Copy the media folder of 02-storyboard.md into the film folder first. When a capture, a plate or the mix is absent, ask, and never replace it with an empty picture or silence.
+      Run the copy in of 02-storyboard.md, section Media folder, first and its copy out at the end.
+      When a capture, a plate or the mix is absent, ask, and never replace it with an empty picture or silence.
       Render the determinism probe that the critic needs.
       Copy the sound of the finished master into render/master.wav, because the listener of phase 08 reads WAV files only.
-      At the end, copy each file that git ignores to the same path in the media folder.
+      Write render/cues.json for hark from the field time_sec of audio/sfx-cues.json, in the form {"fps": 60, "events": [{"t": 1.5, "kind": "click"}]} with the frame rate of the film, because hark does not read time_sec.
       Write facts only, because the 2 reviews that read this file are blind. Keep your own notes in qa/self-notes.md.
+      The worker of a fix sees only the open lines of a review and this file. So write a section For a fix with the copy in, then the ordered commands for the changed scene or sound, check_audio.py, the master, master.wav, cues.json, the probe, the captions and each aspect, then the order to update this file, and the copy out.
     done_when: >-
       ffprobe reads the master, with 1 video stream, 1 audio stream and the length of the storyboard.
-      The file has the line "Master:" with the absolute path of render/master.mp4 in the media folder, the path of the film folder, the path, length and size of each other output, and the ordered commands that make the master again after a change of a scene or a sound.
-      Its section Sound list has the absolute path of master.wav and of the cue file, and the time and purpose of each sound.
+      The file has the line "Master:" with only the absolute path of render/master.mp4 in the media folder, the sha256 of the master, the path of the film folder, the path, length and size of each other output, and the section For a fix.
+      Its section Sound list has the absolute path of master.wav and of cues.json in the media folder, the sha256 of master.wav and of audio/mix.wav, and the time and purpose of each sound.
   - id: "07"
     title: Blind 8-axis review
     category: video
@@ -180,12 +195,16 @@ phases:
     artifact: docs/video/07-review.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["04", "06"], max_rounds: 3 }
+    loop: { fix: ["04", "05", "06"], max_rounds: 3 }
     goal: Judge the finished master with the numeric checks and with a blind score on 8 axes.
     rule: >-
-      Change no file of the film. Copy the media folder of 06-render.md into the film folder first, and copy your qa/ files back at the end.
+      Change no file of the film. Run the copy in of 06-render.md, section For a fix, first and its copy out at the end.
+      When the sha256 of the master is not the one in 06-render.md, stop with BLOCKED, because you have an old film.
       Your round is 1 more than the number of files qa/critique-round-*.md. Count their names and do not open them.
-      Write your scores before you open 08-audio-review.md. Then list each line that is still open in it, and check that each fix after it kept the sound in time.
+      Run qa_video.py with --expect qa/audio-check.json, and add --expect audio/music-continuity.json only when audio/music.wav exists. No phase writes the 2 other results of its default list.
+      Write your scores before you open 08-audio-review.md or the report of an earlier round that this ticket names. Then look at each open line of both, and list each one that is still open.
+      When the sha256 of audio/mix.wav is not the one in 08-audio-review.md, write the normal list line "The sound changed after the sound review".
+      Start the report with the order for a fix: follow the section For a fix of docs/video/06-render.md.
       Write no fix for a thing that the brief excludes.
       Use the last line of this ticket and not the VERDICT line of the skill.
     done_when: "The file has the result of each numeric check, the 8 scores with their reasons, and the average. Each failed check, each fix that the film needs to pass and each open line of the sound review is a line that starts with - [ ] and names the time, the fault, the fix in numbers and the file. Any other advice is a normal list line. The last line is Verdict: accept when the skill gives PASS and no line is open, else Verdict: changes."
@@ -201,7 +220,14 @@ phases:
     checks: [artifacts, verdict]
     loop: { fix: ["05", "06"], max_rounds: 2 }
     goal: Judge the sound of the finished master by ear and with the measurements of hark.
-    rule: Read only the section Sound list of the input, because the review is blind. Change no file of the film. Listen to master.wav and not to the parts of the mix. When voice is no, a film with no spoken word is correct. Use the last line of this ticket and not the VERDICT line of the skill.
+    rule: >-
+      Read only the section Sound list of the input, because the review is blind. Change no file of the film.
+      Listen to master.wav and not to the parts of the mix. When its sha256 is not the one in the list, stop with BLOCKED, because you have an old sound.
+      Copy the sha256 of audio/mix.wav from the list into your report. When you cannot hear, say in the first line that nobody listened, and use only the measurements.
+      When voice is no, a film with no spoken word is correct.
+      Write your scores before you open the report of an earlier round that this ticket names. Then list each line of it that is still open.
+      Write the order for a fix before the scores: follow the section For a fix of docs/video/06-render.md.
+      Use the last line of this ticket and not the VERDICT line of the skill.
     done_when: "Each axis has a score and the measurement that supports it. Each BLOCKER, and each axis under 3, is a line that starts with - [ ] and names the time, the file and the target value. A POLISH line of another axis is a normal list line. The last line is Verdict: accept when no line is open, else Verdict: changes."
   - id: "09"
     title: Share kit, no upload
@@ -209,15 +235,17 @@ phases:
     teammate: { primary: video-producer, fallback: video-editor }
     skills: [video-produce]
     after: ["07"]
-    inputs: [docs/video/06-render.md, docs/video/07-review.md]
+    inputs: [docs/video/06-render.md, docs/video/07-review.md, docs/video/08-audio-review.md]
     artifact: docs/video/09-share-kit.md
     edits: artifact
     checks: [artifacts]
     goal: Give the operator the finished files and the text to post with them.
     rule: >-
       Upload, post and send nothing.
-      Copy the media folder of 06-render.md into the film folder first. This ticket permits you to write render/share.md and the production notes in the film folder, and to copy them to the media folder.
+      Run the copy in of 06-render.md, section For a fix, first and its copy out at the end. This ticket permits you to write render/share.md and the production notes in the film folder, and to commit the notes.
+      Change no picture and no sound, because the final review is done.
       Claim only what claims.md proves.
+      When 08-audio-review.md says that nobody listened, or 07-review.md says that the sound changed after the sound review, the first step for a person is to listen to the whole film.
       When the last line of 07-review.md is not Verdict: accept, write no post text. Give the path of the master and the lines that are open.
       When form is devblog, record the result of the episode in devblog/ and name the next episode.
     done_when: >-
