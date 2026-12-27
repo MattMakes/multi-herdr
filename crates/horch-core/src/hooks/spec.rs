@@ -5,7 +5,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::levels::Level;
-use super::text::quoted;
+use super::text::{line, quoted};
 use super::Host;
 use crate::fsx;
 use crate::harness::HarnessKind;
@@ -13,7 +13,8 @@ use crate::roster::hooks::HookMap;
 use crate::roster::{HorchAccess, PermissionMode, Roster, Teammate};
 use crate::taskledger::workers::Worker;
 
-const VERSION: u32 = 1;
+pub(crate) const VERSION: u32 = 1;
+pub(super) const RUNNER_FAILED: &str = "runner-failed";
 const SPEC_FILE: &str = "spec.json";
 const TASK_FILE: &str = "task.json";
 
@@ -49,6 +50,15 @@ impl Session {
         let task: Option<TaskFile> = read_json(&spec_path.with_file_name(TASK_FILE))?;
         let task = task.filter(|task| spec.worker_id.as_ref() == Some(&task.worker_id));
         Ok(Session { spec, task })
+    }
+
+    pub(super) fn on_task(self, task: TaskFile) -> Session {
+        let claimed = self.task.filter(|claimed| claimed.task == task.task);
+        let levels = claimed.map_or(task.levels, |claimed| claimed.levels);
+        Session {
+            spec: self.spec,
+            task: Some(TaskFile { levels, ..task }),
+        }
     }
 
     pub(super) fn levels(&self) -> Vec<(Level, &HookMap)> {
@@ -155,6 +165,23 @@ impl TaskFile {
         fsx::ensure_private_dir(&folder)?;
         write_json(&folder.join(TASK_FILE), self).map(|_| ())
     }
+}
+
+pub(crate) fn take_runner_failure(host: &Host, worker: &Worker) -> Option<String> {
+    let record_id = worker.legacy_record_id.as_deref()?;
+    let marker = folder(&host.data_root, record_id).ok()?.join(RUNNER_FAILED);
+    if !marker.exists() {
+        return None;
+    }
+    let kept = std::fs::remove_file(&marker).err();
+    let kept = kept.map(|e| format!(" horch cannot remove {}: {e}", quoted(&marker)));
+    Some(line(
+        "runner",
+        &format!(
+            "horch hook run failed at least 1 time in this pane, so a native hook did not run.{}",
+            kept.unwrap_or_default()
+        ),
+    ))
 }
 
 pub(crate) struct Pane<'a> {

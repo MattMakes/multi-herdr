@@ -3,10 +3,12 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
+use horch_core::hooks::Host;
 use horch_core::messaging::delivery;
 use horch_core::messaging::message::MAX_INLINE;
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::finish;
+use horch_core::taskledger::finish::hooks::{before_done, LedgerHooks};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::runs::{self, Run};
@@ -416,6 +418,22 @@ pub fn tools(ctx: &RuntimeContext) -> finish::Tools {
             personas: Vec::new(),
         },
         broker: ctx.broker_socket.clone(),
+        hooks: None,
+    }
+}
+
+pub fn tools_with_hooks(ctx: &RuntimeContext) -> finish::Tools {
+    let roster = load_roster_unwarned(ctx, None)
+        .inspect_err(|e| {
+            eprintln!("horch ledger: NOTE: no hook runs, because the roster does not load: {e:#}");
+        })
+        .ok();
+    finish::Tools {
+        hooks: roster.map(|roster| LedgerHooks {
+            host: Host::from_context(ctx),
+            roster,
+        }),
+        ..tools(ctx)
     }
 }
 
@@ -548,6 +566,11 @@ fn done_with_outputs(
     outputs: &[PathBuf],
 ) -> Result<()> {
     let wid = worker_id(ctx)?;
+    if unlanded.is_none() {
+        for line in before_done(&store, &tools_with_hooks(ctx), &wid)? {
+            output::println(&line);
+        }
+    }
     let in_pane = in_worker_pane(ctx);
     let budget = delivery::start_push_budget(delivery::done_push_budget(&ctx.settings.faults));
     if budget.is_some() && in_pane {

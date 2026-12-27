@@ -19,11 +19,13 @@ use std::time::{Duration, Instant};
 use anyhow::{ensure, Context, Result};
 
 use crate::roster::hooks::{BuiltinHook, HookAction, HookEntry, HookEvent, HookTool, OnFail};
+use crate::roster::Roster;
 use crate::runtime::RuntimeContext;
+use crate::taskledger::workers::Worker;
 use crate::telemetry::hook_runs::{self, HookOutcome, HookRun};
 
 pub use levels::{of_teammate, unsupported, Level, LeveledHook};
-use spec::Session;
+use spec::{Session, TaskFile};
 use switch::Switch;
 
 const NATIVE_EVENT_LIMIT: Duration = Duration::from_secs(10);
@@ -52,6 +54,23 @@ pub fn answer_native(
         }
     };
     adapter::answer(harness, event, &run_event(host, event, &session, &input))
+}
+
+pub fn run_ledger_event(
+    host: &Host,
+    roster: &Roster,
+    event: HookEvent,
+    worker: &Worker,
+    task: TaskFile,
+    input: &HookInput,
+) -> Verdict {
+    match Session::of_worker(host, roster, worker) {
+        Ok(session) => run_event(host, event, &session.on_task(task), input),
+        Err(e) => Verdict {
+            messages: vec![fault(host, event, None, "spec", &e)],
+            block: None,
+        },
+    }
 }
 
 pub fn run_event(host: &Host, event: HookEvent, session: &Session, input: &HookInput) -> Verdict {
@@ -224,8 +243,18 @@ fn report_fault(
     id: &str,
     e: &anyhow::Error,
 ) {
-    eprintln!("{}", text::line(id, &format!("no hook ran: {e:#}")));
+    eprintln!("{}", fault(host, event, session, id, e));
+}
+
+pub(crate) fn fault(
+    host: &Host,
+    event: HookEvent,
+    session: Option<&Session>,
+    id: &str,
+    e: &anyhow::Error,
+) -> String {
     record(host, &HookRun::new(event, id, session, HookOutcome::Error));
+    text::line(id, &format!("no hook ran: {e:#}"))
 }
 
 fn record(host: &Host, run: &HookRun) {

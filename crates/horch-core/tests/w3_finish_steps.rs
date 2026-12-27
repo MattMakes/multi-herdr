@@ -126,6 +126,7 @@ impl World {
             reviewers_down: Vec::new(),
             codex: CodexSandbox::default(),
             broker: None,
+            hooks: None,
         };
         World {
             tmp,

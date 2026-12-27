@@ -78,7 +78,7 @@ impl World {
         ];
         let mut command = self.command(&args);
         command.envs(extra.iter().copied());
-        ran(command, "{}")
+        ran(command, r#"{"stop_hook_active": false}"#)
     }
 
     fn pane_with_a_turn_end_hook(&self, script: &str) {

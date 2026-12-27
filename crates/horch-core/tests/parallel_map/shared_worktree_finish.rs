@@ -1,6 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use horch_core::hooks::Host;
+use horch_core::roster::Roster;
+use horch_core::taskledger::finish::hooks::LedgerHooks;
 use horch_core::taskledger::finish::{self, group, CodexSandbox, FinishReport, Tools};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{Actor, ReviewMode, StepName};
@@ -8,6 +11,7 @@ use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::tasks::{self, ClaimOutcome, NewTask, Task};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{worktree_ops, Store};
+use serde_json::{json, Value};
 
 pub(super) const RUN_BRANCH: &str = "fleet/r1";
 pub(super) const GROUP: &str = "pair";
@@ -104,6 +108,7 @@ pub(super) fn world_with(steps: &[StepName], remote: Option<&str>, seed: &[(&str
         reviewers_down: Vec::new(),
         codex: CodexSandbox::default(),
         broker: None,
+        hooks: None,
     };
     World {
         top,
@@ -660,4 +665,66 @@ fn a_group_updates_the_pull_request_once_with_a_section_for_each_member() {
     let calls = std::fs::read_to_string(w.top.join("gh.calls")).unwrap();
     assert!(calls.matches("pr edit").count() <= 1, "{calls}");
     assert_eq!(calls.matches("pr create").count(), 1, "{calls}");
+}
+
+fn with_hooks(mut w: World, hooks: Value) -> World {
+    let mut dev = Roster::builtin().unwrap().require("opus").unwrap().clone();
+    dev.name = "dev".into();
+    dev.hooks = serde_json::from_value(hooks).unwrap();
+    let mut roster = Roster::default();
+    roster.insert_for_test(dev);
+    w.tools.hooks = Some(LedgerHooks {
+        host: Host {
+            data_root: w.top.join("data"),
+            state_root: w.top.join("state"),
+            config_root: w.top.join("config"),
+            ledger: w.top.join("ledger.sqlite3"),
+            workdir: w.root.clone(),
+            codex: "codex".into(),
+            git: "git".into(),
+            rustfmt: "rustfmt".into(),
+        },
+        roster,
+    });
+    w
+}
+
+#[test]
+fn the_hooks_run_for_each_member_and_post_finish_only_for_the_one_that_closes_the_group() {
+    let note = |event: &str| json!([{"id": "note", "run": ["/bin/echo", event]}]);
+    let hooks = json!({
+        "pre_finish": note("before"),
+        "post_check": note("checked"),
+        "post_finish": note("landed"),
+    });
+    let mut w = with_hooks(world(&[StepName::Check, StepName::Land]), hooks);
+    let (a, b) = w.pair("true");
+    w.commit(&b, "src/b.rs", "pub fn b() {}\n");
+    assert_eq!(
+        w.finish(&b).hooks,
+        ["hook note: before", "hook note: checked"]
+    );
+    w.commit(&a, "src/a.rs", "pub fn a() {}\n");
+    let closed = w.finish(&a);
+    assert!(closed.complete, "{closed:?}");
+    assert_eq!(
+        closed.hooks,
+        [
+            "hook note: before",
+            "hook note: checked",
+            "hook note: landed"
+        ]
+    );
+}
+
+#[test]
+fn a_member_is_not_blocked_by_an_unformatted_file_of_a_sibling() {
+    let hooks = json!({"pre_finish": [{"use": "rust-format"}]});
+    let mut w = with_hooks(world(&[StepName::Check, StepName::Land]), hooks);
+    let (a, b) = w.pair("true");
+    w.commit(&a, "src/a.rs", "pub fn  a( ){}\n");
+    w.commit(&b, "src/b.rs", "pub fn b() {}\n");
+    assert!(w.finish(&b).complete);
+    let blocked = w.finish(&a);
+    assert_eq!(blocked.stopped_at.as_deref(), Some("hook rust-format"));
 }

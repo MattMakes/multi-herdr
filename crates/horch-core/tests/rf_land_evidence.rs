@@ -295,6 +295,7 @@ fn tools(top: &Path) -> Tools {
         reviewers_down: Vec::new(),
         codex: CodexSandbox::default(),
         broker: None,
+        hooks: None,
     }
 }
 

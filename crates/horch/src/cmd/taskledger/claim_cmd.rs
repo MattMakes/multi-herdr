@@ -17,6 +17,7 @@ use horch_core::skill_graph::search::{SearchRequest, Searcher};
 use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use horch_core::skills::{SkillCatalog, SkillResolution};
 use horch_core::taskledger::finish;
+use horch_core::taskledger::finish::hooks::after_claim;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::map;
 use horch_core::taskledger::model::{
@@ -29,7 +30,7 @@ use horch_core::taskledger::tasks::{self, ClaimOutcome, Claimed, ONE_OFF_TICKET}
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{self, Store};
 
-use super::finish_cmd::tools;
+use super::finish_cmd::{tools, tools_with_hooks};
 use super::queue_cmd::work_name;
 use super::{json, project_root, worker_id, worker_id_opt, RunArg};
 use crate::cmd::taskledger_claim::run_to_change;
@@ -169,8 +170,16 @@ pub(super) fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> R
     if let ClaimOutcome::Claimed(c) = &mut outcome {
         absolute_ticket_if_missing(ctx, store, c);
     }
+    let said = match &outcome {
+        ClaimOutcome::Claimed(_) => after_claim(store, &tools_with_hooks(ctx), &wid)
+            .unwrap_or_else(|e| vec![format!("NOTE: the post_claim hooks did not run: {e:#}")]),
+        ClaimOutcome::NoTask { .. } => Vec::new(),
+    };
     if as_json {
         json(&outcome)?;
+        for line in said {
+            eprintln!("{line}");
+        }
         return Ok(ExitCode::SUCCESS);
     }
     let worker = workers::get(store.conn(), &wid)?;
@@ -179,7 +188,11 @@ pub(super) fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> R
         role: worker.role.unwrap_or(wid),
         run: claimed_run_slug(store, &outcome),
     };
-    print_claim(ctx, store, outcome, &claimant)
+    let printed = print_claim(ctx, store, outcome, &claimant)?;
+    for line in said {
+        output::println(&line);
+    }
+    Ok(printed)
 }
 
 struct Claimant {

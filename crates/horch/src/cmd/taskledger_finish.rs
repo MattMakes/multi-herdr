@@ -14,7 +14,8 @@ use horch_core::taskledger::Store;
 use horch_core::workspace::PaneHost;
 
 use super::taskledger::{
-    codex_personas, exit_of, json, reviewers_down, stop_grace, tools, worker_id, HerdrPanes,
+    codex_personas, exit_of, json, reviewers_down, stop_grace, tools, tools_with_hooks, worker_id,
+    HerdrPanes,
 };
 use crate::output;
 
@@ -210,8 +211,13 @@ fn result_note(report: &finish::FinishReport) -> String {
         .iter()
         .map(|s| format!("{} {}", s.name, s.status))
         .collect();
+    let said: String = report
+        .hooks
+        .iter()
+        .map(|line| format!("\n{line}"))
+        .collect();
     format!(
-        "NOTE: The finish of {} ended. {} Steps: {}.",
+        "NOTE: The finish of {} ended. {} Steps: {}.{said}",
         report.task,
         report.message,
         steps.join(", ")
@@ -226,11 +232,26 @@ fn steps(
 ) -> Result<finish::FinishReport> {
     let report = run_finish(ctx, store, wid, rereview)?;
     stop_superseded(ctx, store, &report.superseded_workers);
+    if let Some(note) = &report.orchestrator_note {
+        tell_the_orchestrator(ctx, note);
+    }
     if !report.queued_reviews.is_empty() {
         spawn_reviewers_of(ctx, store, wid, &report);
         nudge_run_of(ctx, store, wid)?;
     }
     Ok(report)
+}
+
+fn tell_the_orchestrator(ctx: &RuntimeContext, note: &str) {
+    let line = Line {
+        from: Sender::Horch,
+        to: "orchestrator",
+        text: note,
+        event: EventBy::Post,
+    };
+    if let Err(e) = post::send(ctx, &line) {
+        eprintln!("horch ledger: the note did not reach the orchestrator: {e:#}");
+    }
 }
 
 fn spawn_reviewers_of(
@@ -280,7 +301,7 @@ fn run_finish(
     wid: &str,
     rereview: bool,
 ) -> Result<finish::FinishReport> {
-    let mut tools = tools(ctx);
+    let mut tools = tools_with_hooks(ctx);
     tools.reviewers_down = reviewers_down(ctx);
     tools.codex.personas = codex_personas(ctx);
     if rereview {
@@ -344,6 +365,9 @@ fn print_finish(report: &finish::FinishReport, as_json: bool) -> Result<ExitCode
             st.status,
             st.verdict.as_deref().unwrap_or("")
         ));
+    }
+    for line in &report.hooks {
+        output::println(line);
     }
     output::println(&report.message);
     Ok(exit_of(report.complete))

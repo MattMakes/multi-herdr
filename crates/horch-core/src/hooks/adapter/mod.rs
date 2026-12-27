@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 
 use super::levels::merged;
-use super::spec::Session;
+use super::spec::{Session, RUNNER_FAILED};
 use super::text::quoted;
 use super::{HookInput, Verdict};
 use crate::harness::HarnessKind;
@@ -23,7 +23,7 @@ pub(crate) fn native_commands(horch: &Path, spec_path: &Path) -> Result<Vec<(Hoo
         .filter(|event| event.is_native())
         .collect();
     events.dedup();
-    let failed = spec_path.with_file_name("runner-failed");
+    let failed = spec_path.with_file_name(RUNNER_FAILED);
     let (horch, spec, failed) = (quoted(horch), quoted(spec_path), quoted(&failed));
     let command = |event: HookEvent| {
         let event = event.as_str();

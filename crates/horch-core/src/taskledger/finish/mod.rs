@@ -6,6 +6,7 @@ pub mod comments;
 pub mod complexity;
 pub mod detach;
 pub mod group;
+pub mod hooks;
 pub mod land;
 pub mod locks;
 pub mod pr;
@@ -18,6 +19,7 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 
 use self::group::{Membership, Part};
+use self::hooks::LedgerHooks;
 use super::evidence::{self, NewRunFile};
 use super::git::Git;
 use super::loops;
@@ -47,6 +49,7 @@ pub struct Tools {
     pub reviewers_down: Vec<(String, String)>,
     pub codex: CodexSandbox,
     pub broker: Option<PathBuf>,
+    pub hooks: Option<LedgerHooks>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -608,6 +611,10 @@ pub struct FinishReport {
     pub message: String,
     pub queued_reviews: Vec<String>,
     pub superseded_workers: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hooks: Vec<String>,
+    #[serde(skip)]
+    pub orchestrator_note: Option<String>,
 }
 
 struct Attempt<'a> {
@@ -696,6 +703,8 @@ impl<'a> Attempt<'a> {
         for (seq, name) in (1..).zip(self.names.iter().copied()) {
             if ran.stopped_at.is_none() && is_due(name) && !self.still_passes(store, seq, name)? {
                 let outcome = self.run_and_record(store, seq, name)?;
+                ran.hooks
+                    .extend(self.run_post_check(store, name, &outcome)?);
                 ran.add(&self.task, name, outcome);
             }
         }
@@ -865,9 +874,18 @@ struct Ran {
     message: String,
     queued_reviews: Vec<String>,
     superseded_workers: Vec<String>,
+    hooks: Vec<String>,
+    orchestrator_note: Option<String>,
 }
 
 impl Ran {
+    fn then(self, next: Ran) -> Ran {
+        Ran {
+            hooks: [self.hooks, next.hooks].concat(),
+            ..next
+        }
+    }
+
     fn add(&mut self, task: &Task, name: StepName, o: Outcome) {
         if let Some(ids) = o.review_task_ids {
             self.queued_reviews = ids;
@@ -900,6 +918,8 @@ impl Ran {
             message,
             queued_reviews: self.queued_reviews,
             superseded_workers: self.superseded_workers,
+            hooks: self.hooks,
+            orchestrator_note: self.orchestrator_note,
         })
     }
 }
@@ -913,9 +933,16 @@ pub fn finish(store: &mut Store, tools: &Tools, worker_id: &str) -> Result<Finis
     a.seed_steps(store)?;
     a.reopen_after_land(store)?;
     let is_member = a.membership.is_some();
-    let mut ran = a.run_steps(store, |name| !is_member || !group::is_close_step(name))?;
-    if is_member && ran.stopped_at.is_none() {
-        ran = group::leave_or_close(store, &a)?;
+    let mut ran = a.run_pre_finish(store)?;
+    if ran.stopped_at.is_none() {
+        ran = ran.then(a.run_steps(store, |name| !is_member || !group::is_close_step(name))?);
+    }
+    if ran.stopped_at.is_none() {
+        if is_member {
+            ran = ran.then(group::leave_or_close(store, &a)?);
+        } else {
+            ran.hooks.extend(a.run_post_finish(store)?);
+        }
     }
     ran.report(store, &a)
 }

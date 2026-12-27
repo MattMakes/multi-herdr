@@ -45,7 +45,7 @@ use run_cmd::{run_cmd, RunCommand};
 pub(super) use claim_cmd::{add_ticket_skills, note_handoff_warning, progress_from_worker};
 pub(super) use finish_cmd::{
     codex_personas, done_cmd, evidence_root, handoff_cmd, is_ledger_worker, print_created,
-    reviewers_down, tools, WorktreeCommand,
+    reviewers_down, tools, tools_with_hooks, WorktreeCommand,
 };
 pub(super) use queue_cmd::{queue_one_off, slug, TaskArgs};
 

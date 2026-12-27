@@ -89,6 +89,7 @@ impl World {
             reviewers_down: Vec::new(),
             codex: CodexSandbox::default(),
             broker: None,
+            hooks: None,
         };
         let mut t = NewTask::work("feature", "t.md", "opus");
         t.worktree_mode = WorktreeMode::Shared;

@@ -8,7 +8,7 @@ use horch_core::taskledger::group::task_own_add;
 use horch_core::taskledger::tasks::{self, Claimed};
 use horch_core::taskledger::Store;
 
-use super::{orchestrator_only, tools, RunArg};
+use super::{orchestrator_only, tools_with_hooks, RunArg};
 use crate::cmd::taskledger_claim::run_to_change;
 use crate::cmd::taskledger_wake;
 use crate::output;
@@ -67,7 +67,10 @@ pub(super) fn run_group(
     let GroupCommand::Land { group, run } = command;
     orchestrator_only(ctx, store, "group land")?;
     let run = run_to_change(ctx, store, &run)?;
-    let landed = land_group(store, &tools(ctx), &run.run_id, &group)?;
+    let landed = land_group(store, &tools_with_hooks(ctx), &run.run_id, &group)?;
+    for line in &landed.hooks {
+        output::println(line);
+    }
     output::println(&landed_text(&landed));
     taskledger_wake::after_done(ctx, store, &run);
     Ok(ExitCode::SUCCESS)

@@ -26,6 +26,8 @@ mod done_exit;
 mod fleet_compete_briefing;
 #[path = "hook_cli.rs"]
 mod hook_cli;
+#[path = "hook_ledger_cli.rs"]
+mod hook_ledger_cli;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
 #[path = "ledger_facts.rs"]
