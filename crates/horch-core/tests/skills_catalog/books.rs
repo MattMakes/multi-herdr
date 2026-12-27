@@ -54,7 +54,7 @@ fn fu_c02_book_and_workflow_skills_carry_their_prefix() {
         .copied()
         .filter(|id| id.starts_with("wf-"))
         .collect();
-    assert_eq!(workflows.len(), 10, "{workflows:?}");
+    assert_eq!(workflows.len(), 11, "{workflows:?}");
     assert_eq!(workflows, prefixed);
 }
 

@@ -1,3 +1,8 @@
+- New workflow `wf-research`: `horch workflow plan wf-research` turns a research
+  question into tickets for a plan that you approve, parallel evidence, a draft,
+  a claim and citation check, a peer review, the fixes, and a report with a
+  provenance record. The comparison of a paper with its code, the reproduction
+  of a result and the experiment loop are optional phases.
 - New teammate `evidence-researcher` answers research questions from papers and
   the web. It carries the new skills `evidence-investigation`,
   `literature-survey`, `long-text-digest`, `plain-explanation`,

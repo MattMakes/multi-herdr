@@ -499,6 +499,10 @@ fallbacks are in "The DDD team" of
 
 `visual-prototyper` names the clean-room skill `slide-deck` under `skills`, so it loads at launch. The skill was imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
 
+### The research workflow
+
+`wf-research` joins the 5 research teammates in 1 run. `horch workflow plan wf-research` writes its tickets, and the orchestrator holds its only approval stop: the plan, with its services and the place, time and cost of each experiment. `research-ground-rules` holds the rules that all research skills share, so each of the 5 teammates loads it at launch. The next 5 sections name the other skills of each one.
+
 ### Clean-room intake: evidence-investigation
 
 `evidence-researcher` carries the clean-room skills `evidence-investigation`, `literature-survey`, `long-text-digest`, `plain-explanation`, `research-ground-rules` and `source-matrix`. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).

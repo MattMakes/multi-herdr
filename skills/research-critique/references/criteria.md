@@ -73,10 +73,11 @@ kind of work, for example baselines in a pure theory paper.
 Ask what remains if the fault is real:
 
 1. A main claim no longer stands: Critical.
-2. The claim may stand, but the authors must do substantial work to show it: Major.
+2. The claim may stand, but the authors must do substantial work to show it, or a
+   reader could be misled: Important.
 3. The claim stands and the text needs a correction: Minor.
 
 Judge the effect and not the type of fault. An overstated sentence is Critical if
-it is the main claim and a table contradicts it, and Major if it is a secondary
+it is the main claim and a table contradicts it, and Important if it is a secondary
 claim that needs a new argument. A symbol clash is usually Minor, but it is higher
 if a proof fails because of it.

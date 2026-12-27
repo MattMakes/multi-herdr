@@ -617,3 +617,26 @@ fn a_bundled_workflow_plan_with_a_folder_scope_passes_the_dry_run() {
     let out = w.ok(&["ledger", "add-map", "--dry-run", "plan/MAP.md"]);
     assert_has(&out, &["Parallelism report:"]);
 }
+
+#[test]
+fn the_research_workflow_plan_writes_report_tickets_that_pass_the_dry_run() {
+    let w = World::in_git();
+    w.ok(&[
+        "workflow",
+        "plan",
+        "wf-research",
+        "--include",
+        "03,04,05,06",
+        "--out",
+        "plan",
+    ]);
+    let ticket = std::fs::read_to_string(w.project().join("plan/02-gather-evidence-part-1.md"));
+    let ticket = ticket.unwrap();
+    assert_has(
+        &ticket,
+        &["**Kind:** report", "ai_docs/research/{slug}/evidence-1.md"],
+    );
+    assert!(!ticket.contains("**Own:**"), "{ticket}");
+    let out = w.ok(&["ledger", "add-map", "--dry-run", "plan/MAP.md"]);
+    assert_has(&out, &["Parallelism report:"]);
+}

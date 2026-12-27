@@ -262,6 +262,7 @@ const RESEARCHER: &[&str] = &[
     "scholarly-search",
     "trace",
     "web-evidence-search",
+    "wf-research",
 ];
 const IMPLEMENTATION: &[&str] = &[
     "check",

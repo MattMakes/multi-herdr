@@ -663,7 +663,7 @@ Its persona holds the operator's brief word for word, so `horch spawn comment-pu
 |---|---|---|---|---|
 | `evidence-researcher` | research | claude, sonnet, medium | `codex-sol` | Gathers evidence for a research question from papers and the web; every claim has a source and a confidence. |
 
-It carries `evidence-investigation`, `literature-survey`, `long-text-digest`, `plain-explanation`, `research-ground-rules` and `source-matrix`, written clean-room with `skill-intake` (see [docs/cleanroom/evidence-investigation/](../docs/cleanroom/evidence-investigation/)). It is offered in every project.
+It carries `evidence-investigation`, `literature-survey`, `long-text-digest`, `plain-explanation`, `research-ground-rules` and `source-matrix`, written clean-room with `skill-intake` (see [docs/cleanroom/evidence-investigation/](../docs/cleanroom/evidence-investigation/)). It loads `research-ground-rules` at launch, and can load `scholarly-search`, `paper-reading`, `document-reading`, `model-hub-lookup` and `web-evidence-search`. It writes the plan and the evidence files of `wf-research`. It is offered in every project.
 
 ## The citation-verifier teammate
 
@@ -671,7 +671,7 @@ It carries `evidence-investigation`, `literature-survey`, `long-text-digest`, `p
 |---|---|---|---|---|
 | `citation-verifier` | research | claude, sonnet, medium | `codex-sol` | Checks each claim and citation of a research draft against its source, and a paper against its code. |
 
-It carries `claim-source-check` and `paper-code-check`, written clean-room with `skill-intake` (see [docs/cleanroom/claim-source-check/](../docs/cleanroom/claim-source-check/)). It is offered in every project.
+It carries `claim-source-check` and `paper-code-check`, written clean-room with `skill-intake` (see [docs/cleanroom/claim-source-check/](../docs/cleanroom/claim-source-check/)). It loads `research-ground-rules` at launch, and can load `scholarly-search`, `paper-reading`, `document-reading`, `model-hub-lookup` and `web-evidence-search`. In `wf-research` it checks the draft, and it writes the final report and the provenance record. It is offered in every project.
 
 ## The research-writer teammate
 
@@ -679,7 +679,7 @@ It carries `claim-source-check` and `paper-code-check`, written clean-room with 
 |---|---|---|---|---|
 | `research-writer` | research | claude, sonnet, medium | `codex-sol` | Writes research reports and paper drafts from verified evidence files. Adds no claim without a source. |
 
-It carries `document-preview`, `research-manuscript`, `research-records` and `session-lookup`, written clean-room with `skill-intake` (see [docs/cleanroom/document-preview/](../docs/cleanroom/document-preview/)). It is offered in every project.
+It carries `document-preview`, `research-manuscript`, `research-records` and `session-lookup`, written clean-room with `skill-intake` (see [docs/cleanroom/document-preview/](../docs/cleanroom/document-preview/)). It loads `research-ground-rules` at launch. In `wf-research` it writes the draft and the fixes. It is offered in every project.
 
 ## The research-reviewer teammate
 
@@ -687,7 +687,7 @@ It carries `document-preview`, `research-manuscript`, `research-records` and `se
 |---|---|---|---|---|
 | `research-reviewer` | research | claude, sonnet, medium | `codex-sol` | Peer review of a paper or research report: severity-ranked findings on method, evidence and claims. Never edits. |
 
-It carries `research-critique`, written clean-room with `skill-intake` (see [docs/cleanroom/research-critique/](../docs/cleanroom/research-critique/)). It is offered in every project.
+It carries `research-critique`, written clean-room with `skill-intake` (see [docs/cleanroom/research-critique/](../docs/cleanroom/research-critique/)). It loads `research-ground-rules` at launch, and can load `scholarly-search`, `paper-reading`, `document-reading`, `model-hub-lookup` and `web-evidence-search`. In `wf-research` it does the peer review. It is offered in every project.
 
 ## The experiment-runner teammate
 
@@ -695,7 +695,7 @@ It carries `research-critique`, written clean-room with `skill-intake` (see [doc
 |---|---|---|---|---|
 | `experiment-runner` | implementation | claude, sonnet, medium | `codex-sol` | Reproduces paper results and runs measured experiment loops in an isolated environment. |
 
-It carries `experiment-reproduction`, `isolated-experiment-runs`, `metric-search-loop` and `training-recipe-finder`, written clean-room with `skill-intake` (see [docs/cleanroom/experiment-reproduction/](../docs/cleanroom/experiment-reproduction/)). It is offered in every project.
+It carries `experiment-reproduction`, `isolated-experiment-runs`, `metric-search-loop` and `training-recipe-finder`, written clean-room with `skill-intake` (see [docs/cleanroom/experiment-reproduction/](../docs/cleanroom/experiment-reproduction/)). It loads `research-ground-rules` at launch, and can load `scholarly-search`, `paper-reading`, `document-reading`, `model-hub-lookup` and `web-evidence-search`. In `wf-research` it runs the 2 optional experiment phases. It is offered in every project.
 
 ## The effort-matrix personas
 

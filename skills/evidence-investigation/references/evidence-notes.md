@@ -2,10 +2,12 @@
 
 ## Format
 
-Each notes file has this shape, whether you or a helper writes it:
+Each `evidence-<n>.md` has this shape, whether you or a helper writes it. Create
+it with its headings when you open the first source, and add each finding as soon
+as you have its source:
 
 ```markdown
-# Notes: <task>
+# Evidence <n>: <task>
 Date: <YYYY-MM-DD>
 
 ## Searches
@@ -36,6 +38,10 @@ Rejected sources: <link and reason>
 
 ## Rules
 
+- Write the row and its finding before you open the next source. Do not collect
+  findings to write them at the end.
+- Quote the passage or the number that carries a finding, so that the citation
+  check can find it.
 - Record 5 sources or more. If you cannot find 5 sound ones, record those you
   have, explain the shortfall under Coverage and mark the task as needing more
   work. Never pad the table with weak pages.

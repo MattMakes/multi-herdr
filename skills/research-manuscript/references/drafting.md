@@ -2,17 +2,19 @@
 
 Formats and worked examples for the workflow in `SKILL.md`. The sensor data here is illustrative. Never carry it into a real draft.
 
-## Outline file
+## Source ids
 
-Save it as `paper-plans/<slug>.md`:
+In `draft.md`, put the origin after each claim: `[E1-3]` is source 3 of
+`evidence-1.md`. For a result file, use its name, such as `[reproduction]`. For
+your own notes with no number, use the path. The citation pass turns each id
+into a numbered citation.
+
+## Claim table
+
+With no workflow, save it as `claims.md` before you write the body:
 
 ```markdown
-# Outline: <working title>
-
-Draft: papers/<slug>.md
-
-## Sections
-1. <heading>: <what it will establish>
+# Claims: <working title>
 
 ## Claims
 | ID | Claim | Support | Status |
@@ -29,16 +31,12 @@ Draft: papers/<slug>.md
 | Mean drift | calculation | | open |
 ```
 
-- Use these statuses: `supported`, `preliminary`, `inferred`, `unverified`, `conflicting`, `gap`.
+- Use these statuses: `supported`, `preliminary`, `inferred`, `unverified`, `conflicting`, `gap`. They say how strong the support is. The status labels of `research-ground-rules` say what was checked, and they go in the report.
 - Point to a place in a file, not only to the file.
 - Fill in the checklist during the citation pass and the audit. Write what you did, such as "compared with row 12 of drift.csv". Leave an item `open` if you did not check it, and mention it in the final report.
 - For a calculation, record the inputs and the arithmetic so that a reader can repeat it.
 
-## Checkpoint message
-
-Include the title, the section list, the 3 to 5 principal claims, the conflicts and gaps, and the outline path. End with 1 question: go ahead, or change something? Create the draft file only after the reply, unless the request waived the stop.
-
-If the reply asks for changes, update the outline first. Ask again only if the changes alter the main claims.
+In `wf-research`, `claims.md` belongs to phase 08. Do not write it. Name a calculation or a figure that needs a check in your DONE line.
 
 ## Structure of the evidence
 
@@ -98,7 +96,7 @@ flowchart LR
 
 Make a plot only from real data in the research.
 
-1. Write `papers/<slug>-plot.py`, or use the language the project already plots with. Read values from the project's data file, or list them in the script with their origin.
+1. Write `plot.py` in the research folder, or use the language the project already plots with. Read values from the project's data file, or list them in the script with their origin.
 2. State at the top of the script what it reads, what it writes and which libraries it needs.
 3. Leave the script unrun. The image therefore does not exist yet, so put a gap marker in the draft that names the script and the image, with a caption that gives the data origin.
 4. In the final report, say that the script is unrun and ready for the user to review and execute.
@@ -109,7 +107,9 @@ Write `$...$` inline and `$$...$$` for a displayed formula. Define every symbol.
 
 ## Citation pass
 
-Start this only when the body text is complete.
+Only with no workflow. In `wf-research`, `citation-verifier` does this pass with `claim-source-check`.
+
+Start it only when the body text is complete.
 
 1. Take the claims in reading order, including those in the abstract, tables and captions.
 2. Open the supporting passage again. Do not rely on memory or on the outline.
@@ -131,10 +131,10 @@ Copy each link from the research. Where a primary reference has none, write `Lin
 
 Answer each question by reading the draft, not from memory:
 
-- Are all 9 parts present, with `Sources` at the end?
+- Are all parts of the outline present, with `Sources` at the end when you did the citation pass?
 - Is any sentence stronger than the passage it cites?
 - Does every number lead back to a source or to a recorded calculation? Delete those that do not.
 - Is every preliminary, inferred or unverified statement labelled as such?
 - Does each visual state its origin and earn its place?
-- Do the conflicts and caveats in the outline all appear in the draft?
-- Is there exactly 1 draft file for this run?
+- Do the conflicts and caveats of the evidence all appear in the draft?
+- Does each claim have a source id or a citation?

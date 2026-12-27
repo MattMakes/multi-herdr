@@ -10,6 +10,7 @@ SKILLS = Path(__file__).resolve().parents[3] / "skills"
 SKILLS_WITH_SCRIPT_PAGES = (
     "document-preview",
     "long-text-digest",
+    "research-records",
     "session-lookup",
 )
 TESTS_THAT_READ_THEIR_PAGE = {"find_sessions"}

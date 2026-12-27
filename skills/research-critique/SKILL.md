@@ -9,6 +9,10 @@ Read one research work closely, record what it says, then judge it. Be strict
 about evidence and fair to the authors. The product is a review that tells the
 authors what to repair first.
 
+The skill `research-ground-rules` holds the rules for who decides, permitted
+services, severity levels and the research folder. Load it first. In
+`wf-research`, this skill is phase 09, and the work is `cited.md`.
+
 **Requester** in this skill means whoever gave you the task. In a fleet, that is
 the orchestrator: send it every question and notice by message.
 
@@ -40,20 +44,20 @@ Decide which kind of target you have: an arXiv identifier, a web address or a lo
 - Local path that does not exist: say so and ask for the right path.
 
 Once you have 1 target, open it and skim for the title, main claims and links.
-You need them to choose checks and to list every download in 1 request. If it
+You need them to choose checks and to see which downloads they need. If it
 does not open, use "When access fails" in step 3 and continue.
 
-Make a label from the title, or from the file name when no title is known: at
-most 5 lowercase words with hyphens between them, such as
-`sparse-routing-small-models`. Name the files:
+Write these files in `ai_docs/research/<slug>/`:
 
-- `critiques/<label>-plan.md`
-- `critiques/<label>-evidence.md`
-- `critiques/<label>-review.md`
+- `review-plan.md`
+- `review-evidence.md`
+- `review.md`
 
-Look for these names before you write. If any is taken, choose a different label
-that is still within 5 words, and use it for all 3 files. Replace older files
-only when the requester says so.
+In `wf-research`, the ticket gives the slug. For a single work, make the slug
+from the title, or from the file name when no title is known, such as
+`sparse-routing-small-models`. Look for the 3 names before you write. If any is
+taken, choose a different slug. Replace older files only when the requester says
+so.
 
 ## 2. Plan
 
@@ -64,16 +68,15 @@ inspect, which links or citations matter.
 If the requester set a focus, such as the statistics or one section, record it.
 Give it the most depth, and later name the areas that you covered lightly.
 
-Send the requester a summary of the plan in a few lines. Then:
+Go straight on. This plan needs no approval. For downloads beyond the target
+(a repository, a dataset, a cited paper):
 
-- **Normal case:** go straight on.
-- **The requester asked to approve the plan:** stop here. Write neither the
-  evidence file nor the review before the reply arrives.
-- **The plan needs downloads beyond the target** (a repository, a dataset, a
-  cited paper): send 1 message that lists every item and its purpose, and ask
-  whether you may fetch them. Fetch nothing on the list before a yes. Meanwhile,
-  do the checks that need no download. After a no, complete the review without
-  the items and list their checks as `BLOCKED: not permitted`.
+- **Sources that the work cites, and services that `plan.md` permits:** open them
+  as far as a check needs them.
+- **Anything else:** send 1 message that lists every item and its purpose. Fetch
+  nothing on the list before a yes. Meanwhile, do the other checks. After a no,
+  or with no reply, complete the review without the items and list their checks
+  as `BLOCKED: not permitted`.
 
 ## 3. Collect evidence
 
@@ -111,12 +114,13 @@ Hold each claim as unproven until you find what supports it. For each citation
 that matters, open the source and set its content beside the citing sentence. If
 you cannot open the source, that comparison is `BLOCKED`.
 
-Grade each finding:
+Grade each finding with the severity levels of `research-ground-rules`. For a
+research paper they mean:
 
 | Level | Use it when | Example |
 |---|---|---|
 | Critical | A central claim falls because of the fault | Test examples are in the training set |
-| Major | Repair takes significant new experiments, analysis or argument | All results come from 1 random seed |
+| Important | The claim may stand, but it needs new experiments, analysis or argument, or a reader could be misled | All results come from 1 random seed |
 | Minor | The fault is in presentation, or a small detail is missing | 2 symbols stand for the same quantity |
 
 Number findings `F1`, `F2`, ... and questions `Q1`, `Q2`, ... Each finding cites
@@ -158,9 +162,10 @@ comes, do that part yourself.
 |---|---|---|
 | Network | `arxiv.org` | To get a work named by arXiv identifier |
 | Network | The host of a target address from the requester | To get that work |
-| Network | Hosts of linked material, after a yes from the requester | To check code, data or citations |
+| Network | Hosts of cited sources and permitted services. Others only after a yes | To check code, data or citations |
 | Read | The target, and linked material that was permitted | They are the subject of the critique |
-| Write | The 3 files in `critiques/` in the current workspace | They are the output |
+| Write | The 3 review files in `ai_docs/research/<slug>/` | They are the output |
 
-It ships no scripts and needs no particular program. For PDFs it uses
+It ships no scripts and needs no particular program, except the git commands
+that `research-ground-rules` names for the folder. For PDFs it uses
 whatever reader is already present on the host.

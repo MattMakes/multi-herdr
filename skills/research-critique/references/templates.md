@@ -17,11 +17,11 @@ content, write "None" or `BLOCKED: <reason>`.
 <the areas of criteria.md, with the ones that get most depth first>
 
 ## Checks
-| Check | Object in the work | Needs a download? |
+| Check | Object in the work | Needs a download that is not permitted? |
 |---|---|---|
 | <what you will compare or recompute> | <claim, table, figure, code, data, link> | <no, or the item> |
 
-## Downloads to request
+## Downloads that need a yes
 <item, address, purpose>
 ```
 
@@ -71,7 +71,7 @@ number.
 - Problem: <what is wrong, and which claim it affects>
 - Certainty: <high | medium | low, and why>
 
-## Major findings
+## Important findings
 ## Minor findings
 
 ## Questions for the authors
@@ -104,7 +104,7 @@ number.
 Notes:
 
 - Numbers run on across the levels: if the last Critical finding is `F2`, the
-  first Major finding is `F3`.
+  first Important finding is `F3`.
 - Quote the shortest passage that shows the problem. Do not correct spelling or
   join separate sentences. For a problem in a figure or an omission, quote the
   caption or the nearest sentence that the problem concerns.

@@ -149,6 +149,7 @@ out where to write with `git check-ignore -q ai_docs/research/x`:
 |---|---|
 | `plan.md` | Question, outline, permitted services, tasks, checks, decisions |
 | `evidence-<n>.md` | Sources and findings of researcher n |
+| `catalogue.md` | Publications of a person or a group |
 | `paper-code.md` | Comparison of a paper with its code |
 | `reproduction.md`, `experiment.md` | Result of a reproduction, of an experiment loop |
 | `experiments/` | Scripts of approved experiments, with their unedited output |
@@ -157,7 +158,8 @@ out where to write with `git check-ignore -q ai_docs/research/x`:
 | `review-plan.md`, `review-evidence.md`, `review.md` | Peer review and its 2 working files |
 | `revised.md`, `fixes.md` | Draft after the review, and the answer to each finding |
 | `report.md`, `provenance.md` | The report, and the record of its sources and checks |
-| `sessions/`, `digests/` | Dated session notes, digests of single documents |
+| `sessions/`, `digests/`, `digest-notes/` | Dated session notes, digests of single documents, their working files |
+| `explanation.md` | Saved copy of a plain explanation |
 
 **Plan.** `plan.md` is the sole home for progress notes. Its layout is in
 `references/templates.md`. Create it before the first search. If it exists,

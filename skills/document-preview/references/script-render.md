@@ -23,8 +23,9 @@ Keep the single quotes. `SKILL.md` step 3 says how to write a path that contains
 | `--replace` | Overwrite a file that already has the result's name |
 | `--tex-risk-accepted` | The user agreed to a PDF from an untrusted file |
 | `--unrestricted-accepted` | The user agreed to go on without pandoc's `--sandbox` |
+| `--remote-accepted` | The user agreed that the copy loads the remote files in the printed list |
 
-The last 3 options record an answer. Never add one on your own initiative to get past a refusal.
+The last 4 options record an answer. Never add one on your own initiative to get past a refusal.
 
 ## Exit codes
 
@@ -39,8 +40,28 @@ The last 3 options record an answer. Never add one on your own initiative to get
 | 14 | The user must agree to a risk first | Relay the printed risk and wait |
 | 15 | The result's name is taken | See "Existing files" in `SKILL.md` |
 | 16 | The page would run code when opened | Report it. The page was discarded |
+| 17 | The document names remote files. The error text lists them | Relay the list and wait |
 
 A failed run leaves an older copy as it was. The script builds in a temporary folder beside the document, moves the finished file into place, and removes the folder.
+
+## Remote files
+
+pandoc has no option that stops each remote fetch. `--sandbox` limits what
+pandoc reads for HTML, and its manual says that it does not limit the production
+of a PDF. pandoc fetches a remote image while it builds a PDF, and a browser
+fetches it when it shows an HTML page. The script therefore looks before either
+can happen:
+
+- **HTML:** it inspects the finished page in the temporary folder. pandoc
+  downloads nothing for a page without `--embed-resources`, and the script never
+  passes that option.
+- **PDF:** it first converts the document to a trial page with the same reader
+  options, inspects that page, and removes it. The TeX engine starts only after
+  the inspection.
+
+It looks at every attribute and style rule that makes a browser load a file, not
+at links that a reader clicks. A trial page can show an HTML image that the PDF
+would leave out, so the script can stop for a file that the PDF does not need.
 
 ## Program
 
@@ -74,6 +95,15 @@ FAILED = 13
 NEEDS_AGREEMENT = 14
 NAME_TAKEN = 15
 ACTIVE_PAGE = 16
+REMOTE_FILES = 17
+
+LOADING = {"src", "poster", "background", "data"}
+HREF_LOADS = {"base", "feimage", "image", "link", "use"}
+REMOTE = re.compile(r"(?!data:)[a-z][a-z0-9+.-]+:|[\\/]{2}", re.I)
+REMOTE_IN_TEXT = re.compile(r"(?:(?:https?|ftp|file):|[\\/]{2})[^\s'\"),;]+", re.I)
+REFRESH = re.compile(r"[\s\d.]*[;,\s]\s*url\s*=", re.I)
+CSS_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+CSS_ESCAPE = re.compile(r"\\(?:([0-9a-f]{1,6})\s?|([^\n]))", re.I)
 
 
 class Stop(Exception):
@@ -82,18 +112,61 @@ class Stop(Exception):
         self.code = code
 
 
+def css_character(match):
+    if match[1] is None:
+        return match[2]
+    code = int(match[1], 16)
+    return chr(code) if code <= sys.maxunicode else "\ufffd"
+
+
+def remote_in_css(text):
+    plain = CSS_ESCAPE.sub(css_character, CSS_COMMENT.sub(" ", text))
+    return REMOTE_IN_TEXT.findall(plain)
+
+
+def remote_in_attribute(tag, name, value):
+    if name == "style":
+        return remote_in_css(value)
+    if name == "srcset" or (tag == "meta" and name == "content" and REFRESH.match(value)):
+        return REMOTE_IN_TEXT.findall(value)
+    if name in LOADING or (name in ("href", "xlink:href") and tag in HREF_LOADS):
+        address = re.sub(r"[\x00-\x20]", "", value)
+        return [address] if REMOTE.match(address) else []
+    return []
+
+
 class PageScan(HTMLParser):
     def __init__(self):
         super().__init__()
         self.active = set()
         self.warnings = set()
+        self.remote = set()
+        self.in_style = False
+
+    def handle_endtag(self, tag):
+        if tag == "style":
+            self.in_style = False
+
+    def handle_data(self, data):
+        if self.in_style:
+            self.remote.update(remote_in_css(data))
+
+    def scan_inner_page(self, text):
+        inner = scan_page(text)
+        self.active |= inner.active
+        self.warnings |= inner.warnings
+        self.remote |= inner.remote
 
     def handle_starttag(self, tag, attrs):
+        self.in_style = tag == "style"
         if tag == "script":
             self.active.add("a script element")
         if tag in ("iframe", "object", "embed"):
             self.warnings.add(f"The page embeds other content with <{tag}>.")
         for name, value in attrs:
+            self.remote.update(remote_in_attribute(tag, name, value or ""))
+            if name == "srcdoc":
+                self.scan_inner_page(value or "")
             if name.startswith("on"):
                 self.active.add(f"an {name} handler")
             if name in ("href", "xlink:href"):
@@ -103,6 +176,13 @@ class PageScan(HTMLParser):
                         "The page has a link that can run code. Do not click it: "
                         + ascii(target[:60])
                     )
+
+
+def scan_page(text):
+    scan = PageScan()
+    scan.feed(text)
+    scan.close()
+    return scan
 
 
 def converter_version():
@@ -135,7 +215,7 @@ def find_engine(wanted):
     )
 
 
-def build_command(program, version, args, document, source, engine, result):
+def build_command(program, version, args, document, source, engine, result, trial=False):
     command = [program, "--standalone"]
     if args.origin == "untrusted":
         if version >= SANDBOX_SINCE:
@@ -149,7 +229,9 @@ def build_command(program, version, args, document, source, engine, result):
         if source == "markdown":
             raw = "raw_tex" if engine else "raw_html"
             source += f"-{raw}-raw_attribute"
-    if engine:
+    if trial:
+        command += ["--to", "html"]
+    elif engine:
         command.append(f"--pdf-engine={engine}")
     return command + ["--from", source, "--output", str(result), str(document)]
 
@@ -167,21 +249,33 @@ def convert(command, document, result):
         raise Stop(FAILED, f"pandoc failed ({done.returncode}): {done.stderr.strip()}")
     if not result.is_file() or result.stat().st_size == 0:
         raise Stop(FAILED, "pandoc reported success but wrote no content.")
-    if done.stderr.strip():
-        print(f"WARNING: {done.stderr.strip()}")
+    return done.stderr.strip()
 
 
-def check_page(result):
-    scan = PageScan()
-    scan.feed(result.read_text(encoding="utf-8", errors="replace"))
-    scan.close()
-    if scan.active:
+def read_page(result):
+    return scan_page(result.read_text(encoding="utf-8", errors="replace"))
+
+
+def stop_for_remote_files(scan, args):
+    if scan.remote and not args.remote_accepted:
         raise Stop(
-            ACTIVE_PAGE,
-            "The page was discarded. It contains " + ", ".join(sorted(scan.active)) + ".",
+            REMOTE_FILES,
+            "The document names remote files, and the copy would load them: "
+            + ", ".join(ascii(address[:200]) for address in sorted(scan.remote)),
         )
-    for warning in sorted(scan.warnings):
-        print(f"WARNING: {warning}")
+
+
+def check_page(result, args):
+    scan = read_page(result)
+    active = ", ".join(sorted(scan.active))
+    if active and args.origin == "untrusted":
+        raise Stop(ACTIVE_PAGE, f"The page was discarded. It contains {active}.")
+    stop_for_remote_files(scan, args)
+    if active:
+        print(f"WARNING: The page contains {active}, which can load remote files.")
+    if args.origin == "untrusted":
+        for warning in sorted(scan.warnings):
+            print(f"WARNING: {warning}")
 
 
 def show(path):
@@ -221,12 +315,16 @@ def render(args):
         raise Stop(NAME_TAKEN, f"A file with this name exists: {target}")
     with tempfile.TemporaryDirectory(prefix="render-", dir=document.parent) as folder:
         result = Path(folder) / target.name
-        command = build_command(
-            program, version, args, document, source, engine, result
-        )
-        convert(command, document, result)
-        if args.origin == "untrusted" and args.to == "html":
-            check_page(result)
+        parts = (program, version, args, document, source, engine)
+        if engine and not args.remote_accepted:
+            trial = Path(folder) / "trial.html"
+            convert(build_command(*parts, trial, trial=True), document, trial)
+            stop_for_remote_files(read_page(trial), args)
+        warning = convert(build_command(*parts, result), document, result)
+        if warning:
+            print(f"WARNING: {warning}")
+        if not engine:
+            check_page(result, args)
         os.replace(result, target)
     print(f"CREATED: {target}")
     if args.open:
@@ -243,6 +341,7 @@ def main():
     parser.add_argument("--replace", action="store_true")
     parser.add_argument("--tex-risk-accepted", action="store_true")
     parser.add_argument("--unrestricted-accepted", action="store_true")
+    parser.add_argument("--remote-accepted", action="store_true")
     try:
         render(parser.parse_args())
     except Stop as stop:
@@ -279,7 +378,7 @@ from unittest import mock
 SCRIPT = Path(__file__).resolve().parent / "render.py"
 
 STUB = """#!{python}
-import html, json, os, sys
+import html, json, os, re, sys
 from pathlib import Path
 name = Path(sys.argv[0]).name
 args = sys.argv[1:]
@@ -297,6 +396,7 @@ text = Path(args[-1]).read_text()
 source = args[args.index("--from") + 1]
 if "-raw_html" in source and not os.environ.get("PANDOC_LEAKS"):
     text = html.escape(text)
+text = re.sub(r"!\\[[^]]*\\]\\(([^)]+)\\)", r'<img src="\\1">', text)
 Path(args[args.index("--output") + 1]).write_text("<html><body>" + text + "</body></html>")
 """
 
@@ -425,7 +525,8 @@ class RenderTest(unittest.TestCase):
         source = self.document("report.md")
         done = self.run_script("--to", "pdf", "--origin", "trusted", source)
         self.assertEqual(done.returncode, 0, done.stderr)
-        command = self.calls("pandoc")[1]
+        trial, command = self.calls("pandoc")[1:]
+        self.assertNotIn("--pdf-engine=lualatex", trial)
         self.assertIn("--pdf-engine=lualatex", command)
         self.assertEqual(command[command.index("--from") + 1], "markdown")
         self.assertNotIn("--sandbox", command)
@@ -436,7 +537,74 @@ class RenderTest(unittest.TestCase):
         source = self.document("web.md")
         done = self.run_script("--to", "pdf", "--tex-risk-accepted", source)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("markdown-raw_tex-raw_attribute", self.calls("pandoc")[1])
+        for command in self.calls("pandoc")[1:]:
+            self.assertIn("--sandbox", command)
+            self.assertIn("markdown-raw_tex-raw_attribute", command)
+
+    def test_remote_image_stops_html_and_pdf_until_it_is_accepted(self):
+        self.add_program("xelatex")
+        address = "https://images.example/a.png"
+        source = self.document("report.md", f"![a]({address})\n![b](local.png)\n")
+        for format in ("html", "pdf"):
+            with self.subTest(format=format):
+                call = ("--to", format, "--origin", "trusted")
+                done = self.run_script(*call, source)
+                self.assertEqual(done.returncode, 17, done.stderr)
+                self.assertIn(address, done.stderr)
+                self.assertNotIn("local.png", done.stderr)
+                self.assertFalse((self.docs / f"report.{format}").exists())
+                engines = [c for c in self.calls("pandoc") if "--pdf-engine=xelatex" in c]
+                self.assertEqual(engines, [])
+                done = self.run_script(*call, "--remote-accepted", source)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertTrue((self.docs / f"report.{format}").is_file())
+
+    def test_untrusted_remote_image_stops_too(self):
+        source = self.document("web.md", "![a](//images.example/a.png)\n")
+        done = self.run_script(source)
+        self.assertEqual(done.returncode, 17)
+        self.assertIn("//images.example/a.png", done.stderr)
+        self.assertEqual(self.names(), ["web.md"])
+
+    def test_every_way_to_load_a_remote_file_is_found(self):
+        remote = (
+            '<img srcset="a.png 1x, https://h.example/b.png 2x">',
+            '<img src="\\\\h.example\\b.png">',
+            '<img src=" HTTP://h.example/b.png">',
+            '<video poster="https://h.example/b.png"></video>',
+            '<object data="https://h.example/b.svg"></object>',
+            '<link rel="stylesheet" href="https://h.example/b.css">',
+            '<base href="https://h.example/">',
+            '<svg><image xlink:href="https://h.example/b.png"/></svg>',
+            '<p style="background: url(https://h.example/b.png)">x</p>',
+            '<p style="background: u\\72l(\\68ttps://h.example/b.png)">x</p>',
+            '<style>@import "https://h.example/b.css";</style>',
+            '<meta http-equiv="refresh" content="0; url=https://h.example/">',
+            '<iframe srcdoc="&lt;img src=https://h.example/b.png&gt;"></iframe>',
+        )
+        for number, text in enumerate(remote):
+            with self.subTest(text=text):
+                source = self.document(f"r{number}.md", text)
+                done = self.run_script("--origin", "trusted", source)
+                self.assertEqual(done.returncode, 17, done.stdout)
+                self.assertIn("h.example", done.stderr)
+
+    def test_links_and_local_files_are_not_remote(self):
+        source = self.document(
+            "notes.md",
+            '<a href="https://h.example/">x</a> https://h.example/ ![a](b.png)'
+            '<meta name="description" content="url of https://h.example/">'
+            '<img src="data:image/png;base64,AA=="><img src="img/https.png">'
+            "<style>/* https://h.example/ */ p { color: red }</style>",
+        )
+        done = self.run_script("--origin", "trusted", source)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_trusted_page_with_a_script_gives_a_warning(self):
+        source = self.document("notes.md", "<script>x()</script>\n")
+        done = self.run_script("--origin", "trusted", source)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("WARNING: The page contains a script element", done.stdout)
 
     def test_t6_special_names_stay_whole(self):
         for stem in ("river levels 2031", "-o x; $(id) 'q'"):

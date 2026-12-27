@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-ground-rules
-source_digest: "sha256:4d7d3dffa6a822a8e4561e1ad26faffd629316aee6c0eb5b6f7297c418f22285"
+source_digest: "sha256:30afb8992dd98d1b30ff6ecdf1d4e78c303f03b5378c71fd06c326d5cda673e8"
 kind: reference
 category: general
 intent: >-
@@ -35,7 +35,7 @@ triggers:
     when: "the topic depends on the current date"
     depth: 1
     source: {file: SKILL.md, section: "Today's date"}
-  - phrase: "template for a report, a companion record or a resumable plan"
+  - phrase: "template for a report, a provenance record or a resumable plan"
     when: "a research file is about to be written"
     depth: 1
     source: {file: references/templates.md}

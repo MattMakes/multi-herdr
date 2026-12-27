@@ -197,6 +197,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "wf-improve-website",
     "wf-release-readiness",
     "wf-remove-technical-debt",
+    "wf-research",
     "wf-trust-the-tests",
 ];
 

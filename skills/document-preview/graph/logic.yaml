@@ -1,6 +1,6 @@
 schema_version: 1
 skill: document-preview
-source_digest: "sha256:22c59d6810ef58fd03e3875c02e2391fda339bb692942895626fc2dc52ce0eb3"
+source_digest: "sha256:997dbd2c72e8941180e131918c1880da53aebf11f6f01368e1cecc8582b065d6"
 kind: procedure
 category: general
 intent: >-
@@ -8,7 +8,8 @@ intent: >-
   that is on the machine. A bundled Python script renders, refuses to overwrite,
   and treats a document that the user did not write as untrusted. It covers no
   pandoc, no TeX engine, an old pandoc and the risk of a PDF from an untrusted
-  file. It installs nothing and never edits the source.
+  file. It stops with a list when the copy would load a remote file. It installs
+  nothing and never edits the source.
 triggers:
   - phrase: "preview this Markdown draft in formatted form"
     when: "a draft must be viewed or proofread as a page"
@@ -26,6 +27,10 @@ triggers:
     when: "the user did not write the document or it holds text from the web"
     depth: 1
     source: {file: SKILL.md, section: Untrusted documents}
+  - phrase: "the document has remote images"
+    when: "a copy would load an image or a style sheet from another host"
+    depth: 1
+    source: {file: SKILL.md, section: Remote files}
   - phrase: "exit codes of the render script"
     when: "the script stops without a new file"
     depth: 1
@@ -34,6 +39,9 @@ skill_links:
   - type: composes_with
     target: research-manuscript
     reason: "research-manuscript writes the Markdown draft; document-preview makes the formatted copy of it."
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the folder of report.md, where the copy goes too."
 scenes:
   - id: settle
     type: PREPARE
@@ -66,6 +74,14 @@ scenes:
         check: "the script prints a CREATED line, or the cause of the stop is known from its exit code"
         needs: [settle-format-and-origin]
         source: {file: SKILL.md, section: [Steps, Existing files]}
+      - id: ask-for-remote-files
+        when: "the script stops with exit code 17"
+        do: "Give the user the list of remote files, offer a local image instead, and run again with the remote flag only after a yes."
+        check: "the remote flag is not passed before the yes"
+        needs: [run-render]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Remote files}
   - id: report
     type: FINALIZE
     goal: "Report the copy and its warnings."

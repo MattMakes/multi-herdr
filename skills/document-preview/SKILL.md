@@ -1,13 +1,15 @@
 ---
 name: document-preview
-description: Turn a Markdown or LaTeX file into an HTML page or a PDF for reading, using the pandoc already on the machine. Use when asked to preview, view or proofread a draft in formatted form, to export a report to HTML, or to make a PDF of a .md or .tex file. Installs nothing and leaves the source file as it is.
+description: Turn a Markdown or LaTeX file into an HTML page or a PDF for reading, using the pandoc already on the machine. Use when asked to preview, view or proofread a draft in formatted form, to export a report to HTML, or to make a PDF of a .md or .tex file. Installs nothing, loads no remote file by default, and leaves the source file as it is.
 ---
 
 # Document preview
 
 Make a reading copy of 1 Markdown or LaTeX file. The source file stays the only version that anyone edits.
 
-In a fleet, send each question or warning for the user to the orchestrator, then wait for the reply. Without an orchestrator, speak to the user.
+In a fleet, send each question or warning for the user to the orchestrator, and make no copy that needs a yes before the reply. Without an orchestrator, speak to the user.
+
+The skill `research-ground-rules` holds the shared rules of a research run. A copy of `report.md` goes beside it in the research folder.
 
 ## Steps
 
@@ -30,6 +32,7 @@ The script ends with a different exit code for each cause. The full table is in 
 - **No pandoc.** Say that rendering needs pandoc and link to https://pandoc.org/installing.html. Do not install it, even when a package manager is at hand. The user still has the source file to read.
 - **No TeX engine.** Say that a PDF cannot be made here and offer HTML.
 - **No such document.** Report the path you tried. Do not guess at another file.
+- **Remote files.** See "Remote files" below.
 - **Conversion error.** Quote what pandoc printed. Do not repair the document unless asked.
 
 ## Untrusted documents
@@ -59,9 +62,19 @@ When the source has changed, render it again. Never patch the HTML or the PDF. I
 
 An HTML page links to its images and does not contain them. Keep the page in the same folder as the source. In a PDF from an untrusted file, the sandbox can leave local images out. Tell the user if the document has any.
 
+## Remote files
+
+A copy loads no remote image, style sheet or other remote file by default. pandoc has no option that prevents every fetch: `--sandbox` does not cover the production of a PDF, and a browser loads remote images when it shows an HTML page. The script therefore looks for remote files first, for a trusted document too, and stops with exit code 17 and their list.
+
+1. Give the user the list. Say that each host learns when the copy is made or opened, and from which network address.
+2. Offer the alternative: save the image beside the source and link to that file.
+3. Only after a yes, run again with `--remote-accepted`.
+
+The check covers files that load without a click. A link that a reader clicks stays in the copy. The check does not cover a script in a trusted page, which gets a `WARNING:` line, or TeX code that opens a connection by itself.
+
 ## What this skill touches
 
 - **Reads:** the named document, plus local images it points to, because they belong in the copy. A trusted LaTeX file can also include its own part files.
 - **Writes:** the HTML or PDF copy in the document's folder. A short-lived build folder appears there too, and the script removes it. `render.py` itself goes in a temporary folder.
 - **Runs:** `python3` for the script, `pandoc` to convert, `pdflatex`, `xelatex` or `lualatex` through pandoc for a PDF, and `open` or `xdg-open` to show the result.
-- **Hosts:** the script contacts none, and the pandoc link is for the user. Images with a web address are the exception: a browser loads them when it shows the page, and pandoc can fetch them while it builds a PDF without `--sandbox`. Mention this before you make such a PDF.
+- **Hosts:** none by default, and the pandoc link is for the user. With `--remote-accepted`, pandoc or the browser contacts the hosts in the printed list.

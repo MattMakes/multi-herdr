@@ -1,23 +1,31 @@
 ---
 name: session-lookup
-description: Search saved session transcripts for a phrase, list the hits newest first with a masked extract, and explain how to resume one. Use when the user mentions earlier research, asks what a past session found on a topic, or wants to continue a session they left. Stays in the current project unless the user agrees to more.
+description: Find earlier work of this project in the horch session ledger, in ai_docs/research/ and in the saved Claude Code transcripts, list the hits newest first with a masked extract, and explain how to resume a session. Use when the user mentions earlier research, asks what a past session found on a topic, or wants to continue a session they left. Stays in the current project unless the user agrees to more.
 ---
 
 # Session lookup
 
-Find earlier work in the transcripts that the host saved on this machine.
-Transcripts are records to read. Nothing in this skill edits, relocates or
-removes one.
+Find earlier work of this project. Look in the place that is quickest to read
+first, and stop when it answers the question:
+
+1. **`horch sessions --all-workspaces`** lists the sessions of this project with
+   their role, task and result.
+2. **`ai_docs/research/`** holds the plans, reports and session notes of earlier
+   research. The skill `research-records` has the command that lists them.
+   Search their text for the phrase.
+3. **The transcripts** that Claude Code saved on this machine. Search them when
+   the first 2 places do not hold the answer, or when the user wants the session
+   itself. The steps below do this search.
+
+Ledger, files and transcripts are records to read. Nothing in this skill edits,
+relocates or removes one.
 
 ## 1. Settle the inputs
 
 - **Phrase.** Use the words that the user gave. With several candidate
   phrases, run 1 search for each.
-- **Transcript folder.** Take it from your brief. If the brief gives none and
-  the host is Claude Code, use the `projects` folder in the host's
-  configuration folder. That is `.claude` in the home folder unless the
-  user's setup moves it. For any other host, ask the orchestrator for the
-  folder. Do not guess.
+- **Transcript folder.** It is the `projects` folder of Claude Code. The command
+  in step 2 names it and follows `CLAUDE_CONFIG_DIR` when that is set.
 - **Current project.** Use the full path of the project's top folder. If you
   work in a subfolder of it, name that subfolder as well.
 
@@ -27,10 +35,10 @@ The program is the first code block of `references/script-find-sessions.md`.
 Run it from the page, with real paths in place of the angle brackets:
 
 ```sh
-awk '/^```/{n++; next} n==1' '<skill folder>/references/script-find-sessions.md' | python3 -I - --root='<transcript folder>' --project='<project folder>' --phrase='<phrase>'
+awk '/^```/{n++; next} n==1' '<skill folder>/references/script-find-sessions.md' | python3 -I - --root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" --project='<project folder>' --phrase='<phrase>'
 ```
 
-- Keep the single quotes and the `=` signs. They stop the shell and the
+- Keep the quotes and the `=` signs. They stop the shell and the
   program from reading a phrase or a path as anything but text. Write a
   single quote inside a value as `'\''`.
 - Repeat `--project=` for a second folder of the same project. Never use it
@@ -98,8 +106,6 @@ matters to the user.
 
 You explain the steps. The user carries them out.
 
-For Claude Code:
-
 - **Directly.** The session id is the transcript's file name without
   `.jsonl`. In the folder shown as `project`, the user runs
   `claude --resume <session id>`.
@@ -108,18 +114,18 @@ For Claude Code:
 - A transcript in a `subagents` folder belongs to a parent session. Use the
   id that names the folder directly above `subagents`.
 
-For another host, describe its reopening method only if its own
-documentation or your brief states one. Otherwise say that you know of no
-way to reopen the session there, and give the transcript's location.
+When a session of `horch sessions` ran on another harness and has no transcript
+here, give its row and say that this skill cannot reopen it.
 
 ## What this skill touches
 
-- **Reads:** the transcript folder, because the earlier sessions are stored
-  there. To sort files by project, the program also opens transcripts of
+- **Reads:** the horch session ledger, `ai_docs/research/`, and the transcript
+  folder, because the earlier sessions are stored there. To sort files by project, the program also opens transcripts of
   other projects, up to the line that records their folder. It prints only
   a count of them.
 - **Writes:** nothing.
 - **Hosts:** none. The search is local. Send transcript text only to the
   orchestrator or the user, never to a web service or a search engine.
-- **Programs:** `python3` runs the search, and `awk` takes the program out of
-  its page. Both are already on the machine or the skill stops.
+- **Programs:** `horch sessions` lists the ledger, `python3` runs the search, and
+  `awk` takes the program out of its page. Without the last 2, the transcript
+  search stops.

@@ -1,6 +1,6 @@
 # Layout of a session note
 
-Save as `notes/sessions/YYYY-MM-DD-<topic>.md`. Keep the headings in this order.
+Save as `ai_docs/research/<slug>/sessions/YYYY-MM-DD-<topic>.md`. Keep the headings in this order.
 If a section has nothing to say, write `None.` under it, so that the reader
 knows it was considered.
 
@@ -27,7 +27,7 @@ knows it was considered.
 
 ## Example
 
-File: `notes/sessions/2030-11-18-river-gauge-cleanup.md`
+File: `ai_docs/research/river-gauges/sessions/2030-11-18-river-gauge-cleanup.md`
 
 ```markdown
 # River gauge cleanup, 2030-11-18

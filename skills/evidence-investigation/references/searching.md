@@ -19,7 +19,8 @@ authority: regulators, standards bodies, universities or journals.
 
 - **Practical and academic sides together:** use web search as well as a paper
   index.
-- **Papers:** choose the index by need.
+- **Papers:** choose the index by need, from the permitted services of the plan.
+  The skill `scholarly-search` has the commands.
 
 | Need | Service |
 |---|---|
@@ -32,10 +33,10 @@ authority: regulators, standards bodies, universities or journals.
 
 Use public access only. Do not sign in with an account of the requester.
 
-A failed or rate-limited service is not permission to move its queries to
-another one. Report the failure and name the service you would use instead.
-Move only after the requester accepts it. Meanwhile, continue with work that
-does not depend on the failed service.
+A failed or rate-limited service is not permission to move its queries to a
+service that the plan does not permit as its fallback. Report the failure, name
+the service you would use instead, and move only after a yes. Meanwhile,
+continue with work that does not depend on the failed service.
 
 ## Decide what to open
 

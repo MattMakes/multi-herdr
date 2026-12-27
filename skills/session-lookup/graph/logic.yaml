@@ -1,11 +1,12 @@
 schema_version: 1
 skill: session-lookup
-source_digest: "sha256:ee45b3cd00b477c759bfa84f628a83934e8259e6e424b840c778875e311434e4"
+source_digest: "sha256:e36c5ac59cfbea6bfca823f5b9b5554ec1390214a3f9fa25a1d23c50e8b4e223"
 kind: procedure
 category: general
 intent: >-
-  Search the saved session transcripts of the current project for a phrase, list
-  the hits newest first with a masked extract, and explain how the user resumes
+  Find earlier work of the current project: first in horch sessions and in
+  ai_docs/research/, then in the saved Claude Code transcripts. List the hits
+  newest first with a masked extract, and explain how the user resumes
   one. A bundled Python program does the search. A search of other projects, or
   of transcripts that record no project, needs the consent of the user.
 triggers:
@@ -28,27 +29,33 @@ triggers:
 skill_links:
   - type: composes_with
     target: research-records
-    reason: "research-records writes session notes that are quicker to read than a transcript."
+    reason: "research-records writes the session notes and lists the research files, which are quicker to read than a transcript."
 scenes:
   - id: inputs
     type: PREPARE
-    goal: "Fix the phrase, the transcript folder and the project."
+    goal: "Look in the quick places, then fix the phrase and the project."
     entry_conditions: ["a question about an earlier session"]
-    exit_conditions: ["the 3 inputs are known"]
+    exit_conditions: ["the question is answered, or the inputs of a transcript search are known"]
     steps:
-      - id: settle-inputs
+      - id: read-quick-places
         when: "the request arrives"
-        do: "Take the phrase in the words of the user, the transcript folder from the brief or the host default, and the full path of the project. Ask for the folder on an unknown host."
-        check: "no folder is guessed"
+        do: "Read horch sessions --all-workspaces and search ai_docs/research/ for the phrase."
+        check: "each hit is named with its session or file, or both places are reported as searched"
+        source: {file: SKILL.md, section: Session lookup}
+      - id: settle-inputs
+        when: "the quick places do not hold the answer"
+        do: "Take the phrase in the words of the user and the full path of the project."
+        check: "the project path is the top folder of the project"
+        needs: [read-quick-places]
         source: {file: SKILL.md, section: 1. Settle the inputs}
   - id: search
     type: ACQUIRE
     goal: "Run the search."
-    entry_conditions: ["the 3 inputs are known"]
+    entry_conditions: ["the phrase and the project are known"]
     exit_conditions: ["the program printed JSON or an error"]
     steps:
       - id: run-search
-        when: "the 3 inputs are known"
+        when: "the phrase and the project are known"
         do: "Run the program from its page with each value in single quotes, 1 time for each candidate phrase."
         check: "exit code 2 is reported as a search that did not run, never as no match"
         needs: [settle-inputs]
@@ -75,8 +82,8 @@ scenes:
         source: {file: SKILL.md, section: 3. Report}
       - id: explain-resume
         when: "the user wants to continue a session"
-        do: "Explain the resume steps for the host. The user carries them out."
-        check: "the steps come from the skill, the host documentation or the brief"
+        do: "Explain the resume steps for Claude Code. The user carries them out."
+        check: "the steps come from the skill"
         needs: [report-hits]
         optional: true
         report_skip_reason: false
