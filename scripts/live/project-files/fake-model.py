@@ -20,6 +20,20 @@ CODEX_ARGUMENTS = {
     "shell_command": {"command": COMMAND},
     "shell": {"command": ["bash", "-lc", COMMAND]},
 }
+CODEX_ANSWER = {
+    "type": "message",
+    "id": "m1",
+    "role": "assistant",
+    "content": [{"type": "output_text", "text": "done"}],
+}
+PI_ANSWER = {"role": "assistant", "content": "done"}
+PI_FUNCTION = {"name": "bash", "arguments": json.dumps({"command": COMMAND})}
+PI_CALL = {
+    "role": "assistant",
+    "tool_calls": [
+        {"index": 0, "id": CALL_ID, "type": "function", "function": PI_FUNCTION}
+    ],
+}
 
 
 def tool_names(request):
@@ -27,42 +41,43 @@ def tool_names(request):
     return [t.get("name") or t.get("function", {}).get("name") for t in tools]
 
 
-def codex_item(request, answered):
-    tool = next((t for t in CODEX_ARGUMENTS if t in tool_names(request)), None)
-    if answered or tool is None:
-        content = [{"type": "output_text", "text": "done"}]
-        return {"type": "message", "id": "m1", "role": "assistant", "content": content}
+def codex_call(tool):
     arguments = json.dumps(CODEX_ARGUMENTS[tool])
-    return {"type": "function_call", "id": "fc_1", "call_id": CALL_ID, "name": tool, "arguments": arguments}
+    call = {"type": "function_call", "id": "fc_1", "call_id": CALL_ID}
+    return {**call, "name": tool, "arguments": arguments}
+
+
+def codex_event(name, **fields):
+    return f"event: {name}\ndata: {json.dumps({'type': name, **fields})}\n\n"
+
+
+def next_codex_item(request, answered):
+    offered = [tool for tool in CODEX_ARGUMENTS if tool in tool_names(request)]
+    return codex_call(offered[0]) if offered and not answered else CODEX_ANSWER
 
 
 def codex_events(request, answered):
-    item = codex_item(request, answered)
-    events = {
-        "response.created": {"response": {"id": "r1"}},
-        "response.output_item.done": {"output_index": 0, "item": item},
-        "response.completed": {"response": {"id": "r1", "usage": USAGE}},
-    }
-    return "".join(
-        f"event: {name}\ndata: {json.dumps({'type': name, **fields})}\n\n" for name, fields in events.items()
+    item = next_codex_item(request, answered)
+    return (
+        codex_event("response.created", response={"id": "r1"})
+        + codex_event("response.output_item.done", output_index=0, item=item)
+        + codex_event("response.completed", response={"id": "r1", "usage": USAGE})
     )
 
 
+def pi_chunk(delta, reason):
+    choice = {"index": 0, "delta": delta, "finish_reason": reason}
+    chunk = {"id": "c1", "object": "chat.completion.chunk", "model": "m"}
+    return f"data: {json.dumps({**chunk, 'choices': [choice]})}\n\n"
+
+
 def pi_events(request, answered):
-    if answered or "bash" not in tool_names(request):
-        delta, reason = {"content": "done"}, "stop"
-    else:
-        function = {"name": "bash", "arguments": json.dumps({"command": COMMAND})}
-        delta, reason = {"tool_calls": [{"index": 0, "id": CALL_ID, "type": "function", "function": function}]}, "tool_calls"
-    chunks = [({"role": "assistant", **delta}, None), ({}, reason)]
-    lines = [
-        json.dumps({
-            "id": "c1", "object": "chat.completion.chunk", "model": "m",
-            "choices": [{"index": 0, "delta": part, "finish_reason": why}],
-        })
-        for part, why in chunks
-    ]
-    return "".join(f"data: {line}\n\n" for line in [*lines, "[DONE]"])
+    calls = "bash" in tool_names(request) and not answered
+    delta, reason = (PI_CALL, "tool_calls") if calls else (PI_ANSWER, "stop")
+    return pi_chunk(delta, None) + pi_chunk({}, reason) + "data: [DONE]\n\n"
+
+
+EVENTS = {"/v1/responses": codex_events, "/v1/chat/completions": pi_events}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -74,15 +89,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         text = self.rfile.read(int(self.headers.get("content-length", 0)))
-        events = {"/v1/responses": codex_events, "/v1/chat/completions": pi_events}.get(self.path.split("?")[0])
+        events = EVENTS.get(self.path.split("?")[0])
         if events is None:
-            self.send_error(404)
-            return
-        answered = CALL_ID.encode() in text
+            return self.send_error(404)
+        return self.send_events(events, json.loads(text), CALL_ID.encode() in text)
+
+    def send_events(self, events, request, answered):
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()
-        self.wfile.write(events(json.loads(text), answered).encode())
+        self.wfile.write(events(request, answered).encode())
         if answered:
             DONE_FILE.touch()
 

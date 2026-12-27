@@ -9,7 +9,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - `mod.rs`: `HarnessKind` (`claude`, `codex`, `opencode`, `pi`, `prime`, `antigravity`, and `none` for the smoke fake)
 - `capabilities.rs`: one `Capabilities` constant per kind
 - `claude.rs`, `claude_plugins.rs`, `codex.rs`, `opencode.rs`, `pi.rs`, `prime.rs`, `antigravity.rs`, `none.rs`: the adapters
-- `codex_hooks.rs`: the vetting of the hooks of a Codex pane before its launch
+- `codex_hooks.rs`: the vetting of the hooks and of the project config of a Codex pane before its launch
 - `claude_project.rs`: which project files a Claude pane may load
 - `launch.rs`: the launch flow and `FORBIDDEN_ENV`. It writes the `spec.json` of the hooks at each launch and resume, and passes the path in `PrepareRequest::hook_spec` and in `LaunchEnv::hook_spec` (`None` when the pane has no record). `launch/host_reads.rs`: the host CLI paths that a sandbox may read, and the harnesses that report their status under hc. `launch/discovery.rs`: the session id after a launch, and the typed prompt of a resume. `launch.rs` re-exports their public items, so callers use `harness::launch::`
 - `trust.rs`, `update.rs`, `cooldown.rs`, `inventory.rs`: trust entries, CLI updates, the release cooldown and the `agent-list` inventory
@@ -26,6 +26,12 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
   - Antigravity: `agy --output-format json -p "/hooks"` lists the hooks (limit 20 s). `agy models` runs first (limit 20 s), because `agy -p` without a login opens a Google sign-in page ([ADR 0067](../../../../docs/adr/0067-usage-limits-are-read-only-through-each-harness-client.md)). Each hook outside `~/.gemini/config` gets `"enabled": false` in a folder that `--add-dir` passes. horch also reads the project hook files, because the listing hides a project hook that has the name of an operator hook
   - Codex: `codex app-server` lists the hooks (limit 5 s), and `-c hooks.state={...}` switches off each hook that is not approved. When the listing fails, `features.hooks=false` switches off all hooks. No launch passes `--dangerously-bypass-hook-trust` ([ADR 0257](../../../../docs/adr/0257-project-hook-files-require-vetting.md))
   - pi keeps `--no-extensions`, and OpenCode keeps `--pure`
+- No other project file starts a command in an unattended agy, Codex or pi pane. The evidence for each rule is in `docs/live-checks/project-files.md`:
+  - Antigravity: `agy` has no switch for the MCP servers of a project, and it starts a server that has `"disabled": true`. So `agy` does not start when `mcp_config.json` in a customization folder, or `mcp_config.json` or `mcp.json` in a plugin of one, holds more than an empty `mcpServers`. horch compares the text and does not parse it, because `agy` reads comments, any case and duplicate keys. The check goes up to the repository root, or to `/` outside a repository
+  - Codex: when a project has `.codex/config.toml`, `codex app-server` answers `config/read` (limit 20 s) with the keys of each layer. Each MCP server of the project gets a harmless `command` or `url` and `enabled=false`, with dotted `-c` keys: an inline `mcp_servers={...}` removes the pairs of horch. Codex does not start when a key is not in `SAFE_PROJECT_KEYS`, when a server has the name of a server of the operator or of horch, or when Codex cannot read the file. Do not switch a project to `untrusted` with `-c`: the TUI then stops at a prompt
+  - pi: every launch passes `--no-approve`. It drops `.pi/` and keeps `AGENTS.md`
+  - A message names the file and the key, and never a value. The error text of Codex quotes the file, so horch does not print it
+  - A new entry in `SAFE_PROJECT_KEYS` needs a live test that it starts no command, and its reason in `docs/live-checks/project-files.md`
 - `agy` does not start when horch cannot prove that a hook is off: `agy` has no login, the listing fails or times out, a hook file sets `enabled`, has the Agent Plugins format or is not JSON, or a project hook has the name of an operator hook
 - `Harness::launch_refusal` gives the reason of such a refusal before the pane exists, so that `horch spawn` starts the fallback. The default is `None`
 - An adapter installs the horch hooks of a pane from `LaunchEnv::hook_spec`: `hooks::adapter::native_commands` gives each native event of the spec and its command, and the adapter puts them in the config of its CLI. In a Claude pane they are the last entries of the lists in the settings overlay. A `settings` file of a teammate gets them only when the pane also has a skills bundle, and the pane prints 1 line when they are off
@@ -49,7 +55,7 @@ The "Harness" sections of `docs/adr/README.md` list the other decisions (0015 to
 - `cargo test -p horch-core --test baseline_oracles` and `cargo test -p horch-core --test all -- harness:: harness_defaults::`
 - `cargo test -p horch-core --test arch_scan`
 - Live, outside the gate: `scripts/live/harnesses.sh`. It uses the operator's logins and sends only dummy prompts
-- Live, outside the gate, after a change to the hook checks or a new `claude` or `agy` version: `scripts/live/hooks-claude.sh --strict` and `scripts/live/hooks-agy.sh --strict`. They use a fake model on localhost
+- Live, outside the gate, after a change to the hook checks or a new `claude` or `agy` version: `scripts/live/hooks-claude.sh --strict` and `scripts/live/hooks-agy.sh --strict`. After a new `agy`, `codex` or `pi` version: `scripts/live/project-files.sh --strict`. They use a fake model on localhost
 
 ## Child KEYS Index
 
