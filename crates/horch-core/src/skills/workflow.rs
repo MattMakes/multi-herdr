@@ -1012,10 +1012,11 @@ pub fn render_ticket(id: &str, p: &PlannedPhase) -> String {
         .check
         .as_deref()
         .map_or("none".to_string(), |c| format!("`{c}`"));
+    let (kind, own) = kind_and_own(&p.own);
     format!(
         "# {}: {}\n\n<!-- horch-ticket: 1 -->\n\
          **Persona:** primary `{}`{fallback} · **Parallel:** {}\n\
-         **Kind:** feature\n**Category:** {}\n**Check:** {check}\n**Skills:** {}\n**Own:** {}\n\n\
+         **Kind:** {kind}\n**Category:** {}\n**Check:** {check}\n**Skills:** {}\n{own}\n\
          Spec: `{}` (phase {}).\n\n## Goal\n\n{}\n\n## Steps\n\n\
          1. Follow this rule: {}\n2. Write {}.\n3. Run the Check.\n\n## Done when\n\n{}\n",
         ph.id,
@@ -1024,7 +1025,6 @@ pub fn render_ticket(id: &str, p: &PlannedPhase) -> String {
         if p.parallel { "yes" } else { "no" },
         ph.category,
         ticked(&ph.skills),
-        owned_paths(&p.own),
         spec_path(id),
         ph.id,
         ph.brief.purpose,
@@ -1032,6 +1032,14 @@ pub fn render_ticket(id: &str, p: &PlannedPhase) -> String {
         ticked(&ph.artifacts),
         ph.brief.done_when,
     )
+}
+
+fn kind_and_own(own: &[String]) -> (&'static str, String) {
+    if own.iter().all(|path| path.starts_with("ai_docs/")) {
+        ("report", String::new())
+    } else {
+        ("feature", format!("**Own:** {}\n", owned_paths(own)))
+    }
 }
 
 fn owned_paths(paths: &[String]) -> String {
