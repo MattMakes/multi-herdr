@@ -8,7 +8,8 @@ model: gemini-4-neon-medium
 effort: medium
 fallbacks: [opus]
 # auto = --sandbox --dangerously-skip-permissions: no approval prompt in a pane
-# nobody watches, and terminal commands stay in agy's OS sandbox.
+# nobody watches. The sandbox does not keep the worker in its worktree: the
+# second flag opens most of the home folder (docs/live-checks/harnesses.md).
 permission_mode: auto
 skill_links:
   complexity-sweep: {class: informational, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}

@@ -16,7 +16,8 @@ effort: medium
 # (horch route spec-writer).
 fallbacks: [opus]
 # auto = --sandbox --dangerously-skip-permissions: no approval prompt in a pane
-# nobody watches, and terminal commands stay in agy's OS sandbox.
+# nobody watches. The sandbox does not keep the worker in its worktree: the
+# second flag opens most of the home folder (docs/live-checks/harnesses.md).
 permission_mode: auto
 # No phase and no skills: agy has no flag that points it at a skills
 # directory. The whole process is in this file.

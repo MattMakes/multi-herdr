@@ -23,9 +23,12 @@ restraint than its file states.
   anything explicitly denied, the closest it has to "accept edits, ask for
   the rest".
 - `PermissionMode::antigravity_args`: `agy` has `--mode plan|accept-edits`
-  and 1 bypass, `--dangerously-skip-permissions`. `Auto` adds `--sandbox`,
-  which confines terminal commands, to the bypass: approve everything,
-  inside the sandbox. `Manual` and `DontAsk` have no analogue.
+  and 1 bypass, `--dangerously-skip-permissions`. `Auto` adds `--sandbox` to
+  the bypass: approve everything. Terminal commands start in the sandbox, but
+  the bypass opens most of the home folder for them and lets the agent leave
+  the sandbox (`docs/live-checks/harnesses.md`, 2026-12-27). So `Auto` does
+  not keep an `agy` worker in its worktree. `Manual` and `DontAsk` have no
+  analogue.
 - `PermissionMode::codex_args` gives the plain codex sandbox and approval
   flags. The write modes never ask: a command the sandbox refuses fails
   back to the agent, so nothing outside the pane's folder can be granted.
