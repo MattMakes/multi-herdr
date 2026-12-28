@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-manuscript
-source_digest: "sha256:ae53048d2b994df7e5ce5b308a4bf7a40c011df6baeaadabb4e416efbc4480c9"
+source_digest: "sha256:69286051d74ad9fc5322b756fdfc94dc4df1bf54696380faeaf9f2f7e174ead3"
 kind: procedure
 category: general
 intent: >-
@@ -88,7 +88,7 @@ scenes:
         source: {file: SKILL.md, section: [Write a draft, Parts of a finished draft, Health subjects, Evidence rules, Revise a draft]}
       - id: fix-findings
         when: "phase 10 of wf-research gives a review"
-        do: "Copy cited.md to revised.md, answer the findings from Critical to Minor, and write 1 row per finding in fixes.md."
+        do: "In round 1, copy cited.md to revised.md. When revised.md exists, edit it in place and never copy again. Answer the findings from Critical to Minor, and write 1 row per finding in fixes.md."
         check: "fixes.md has 1 row for each finding, and no Critical finding is open"
         optional: true
         report_skip_reason: true

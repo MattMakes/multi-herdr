@@ -73,7 +73,7 @@ The others limit the work: `limits`, `services`, `material`, `place` for the mac
 
 The run stops for you 1 time, before phases 02 to 06: "Do you approve ai_docs/research/<slug>/plan.md, with its permitted services, its number of researchers, and the place, time and cost of each experiment?" Each of these phases holds the same question, and 1 answer of yours releases all of them. The gate has no time limit and no default answer.
 
-Your yes covers what the plan names, and nothing else. When a worker needs another service, a paid resource or another experiment, the orchestrator asks you again and records the answer under `## Decisions` of the plan. No worker changes the plan after your yes.
+Your yes covers what the plan names, and nothing else. When a worker needs another service, a paid resource or another experiment, the orchestrator asks you again and records the answer under `## Decisions` of the plan. No worker changes the plan after your yes: a worker sends the change to the orchestrator.
 
 ## When it goes wrong
 
@@ -86,7 +86,7 @@ Your yes covers what the plan names, and nothing else. When a worker needs anoth
 - **An optional phase fails.** Tell the orchestrator to cancel it and to run `horch ledger unblock` for phase 07. The record lists the phase under `Not done`.
 - **The evidence does not answer the question.** The run goes on to a report with the result `partial` or `blocked`. Nobody fills the hole.
 - **The review ends with `Verdict: changes`.** This is normal. Phase 10 answers each finding, and phase 11 checks the answers.
-- **Phase 11 asks for changes.** The report is not ready. horch adds a fix for `research-writer` and a new check. It stops after 3 checks, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` at the end of `provenance.md` first. A yes starts 1 more fix and 1 more check. After a no, the orchestrator cancels the waiting check and then the fix, and the result in `provenance.md` stays `blocked`.
+- **Phase 11 asks for changes.** The report is not ready. horch adds a fix for `research-writer` and a new check. It stops after 3 checks, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` at the end of `provenance.md` first. Each fix starts from the text of the fix before it. A yes starts 1 more fix and 1 more check. After a no, the orchestrator cancels the waiting check and then the fix, and the result in `provenance.md` stays `blocked`.
 - **You want an HTML or PDF copy.** Ask for 1 more ticket for `research-writer` with the skill `document-preview`.
 
 ## Next workflow

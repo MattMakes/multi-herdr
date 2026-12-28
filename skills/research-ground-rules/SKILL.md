@@ -143,23 +143,10 @@ out where to write with `git check-ignore -q ai_docs/research/x`:
   have a worktree. The parent of `git rev-parse --git-common-dir` is that
   checkout. Commit nothing.
 - Exit 1, git tracks the folder: write in your worktree and commit the files,
-  so that the next worker gets them. The first step that creates `experiments/`
-  also commits `experiments/.gitignore` with these lines. Add the path of any
-  other file that is too large to commit, and name it in your result:
-
-  ```gitignore
-  /restore*/
-  /*/build/
-  /*/cache/
-  /*/data/
-  /*/deps-*/
-  /*/downloads/
-  /*/resolve/
-  /*/stage/
-  /*/tools/
-  /*/upstream/
-  /*/venv/
-  ```
+  so that the next worker gets them. When the plan names an experiment, the step
+  that writes `plan.md` also commits `experiments/.gitignore`, as
+  `references/templates.md` gives it. Any later step writes it only if it is
+  missing, and never changes it.
 
 **Names.** Write only the files of your own task.
 
@@ -181,10 +168,13 @@ out where to write with `git check-ignore -q ai_docs/research/x`:
 | `sessions/`, `digests/`, `digest-notes/` | Dated session notes, digests of single documents, their working files |
 | `explanation.md` | Saved copy of a plain explanation |
 
-**Plan.** `plan.md` is the sole home for progress notes. Its layout is in
-`references/templates.md`. Create it before the first search. If it exists,
-never replace it: open it first, and update task states and check outcomes in
-place. It is a plain file, never an instruction file for agents.
+**Plan.** The layout of `plan.md` is in `references/templates.md`. Create it
+before the first search. If it exists, never replace it: open it first. It is a
+plain file, never an instruction file for agents. Who changes it later:
+
+- **In `wf-research`**, only the orchestrator, after the yes. Send it a change as
+  a `QUESTION:`. Put your progress and check outcomes in your own files.
+- **Without the workflow**, you do, in place.
 
 ## Helpers
 
@@ -197,7 +187,7 @@ raise the cost.
 - After a yes, give each helper its own `evidence-<n>.md` to write. Read those
   files, not just the messages about them.
 - Hold the report until every result it relies on has arrived.
-- Track each part to its end. Write a dropped or merged part in the plan.
+- Track each part to its end. Report a dropped or merged part.
 - Report how many helpers ran.
 
 ## Experiments and calculations

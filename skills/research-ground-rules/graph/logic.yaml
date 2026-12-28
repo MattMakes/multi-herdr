@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-ground-rules
-source_digest: "sha256:61ae91e6d8da7150144f330188338e83a4622f83b2aebb29cedb3e5edd4e4416"
+source_digest: "sha256:c535ee883069e297c613fb7d1decb70d93fe473cbb608f93d28f89b516f78cc7"
 kind: reference
 category: general
 intent: >-
@@ -87,7 +87,7 @@ topics:
   - id: files
     title: "The research folder, its file names and the plan"
     triggers: ["the first file of a run is written", "a long run can be interrupted"]
-    summary: "Every file goes in ai_docs/research/<slug>/ under a fixed name. Write in the main checkout when git ignores the folder, else commit in the worktree, with an experiments/.gitignore for copies, caches and downloads. The orchestrator writes request.md in the main checkout. The plan is the only home of progress notes and is never replaced."
+    summary: "Every file goes in ai_docs/research/<slug>/ under a fixed name. Write in the main checkout when git ignores the folder, else commit in the worktree, with an experiments/.gitignore for copies, caches and downloads that the step of the plan writes and no later step changes. The orchestrator writes request.md in the main checkout. The plan is never replaced. In wf-research only the orchestrator changes it after the approval, and a worker sends the change as a question."
     source: {file: SKILL.md, section: Files}
   - id: helpers
     title: "Helpers"

@@ -67,6 +67,13 @@ Written for: <journal or conference, or "none">
 - <YYYY-MM-DD>: <question sent, and the answer>
 ```
 
+In `wf-research`, only the orchestrator changes this file after the approval. A
+worker sends it the change as a `QUESTION:` with a recommended answer, and the
+state of its task in the result message. The orchestrator asks the user when the
+change needs a yes, and records the answer under `## Decisions`. Phase 11
+collects the check outcomes in `provenance.md`. Without the workflow, you keep
+the tasks, the checks and the decisions up to date here.
+
 For a dropped or merged task, add the reason, or name the task that took it in.
 For a `blocked` task, name what it waits for and who can clear it, and set it
 back to `doing` when that is settled.
@@ -76,6 +83,29 @@ A planned ablation is not permission to run it: it needs an approved row under
 co-author or your own doubt. Say which.
 
 Remove the row of Crossref or OpenAlex only when the caller forbids that service.
+
+## Experiment folder: `experiments/.gitignore`
+
+Only when git tracks `ai_docs/research/`. Write exactly these lines:
+
+```gitignore
+/restore*/
+/*/build/
+/*/cache/
+/*/data/
+/*/deps-*/
+/*/downloads/
+/*/resolve/
+/*/stage/
+/*/tools/
+/*/upstream/
+/*/venv/
+```
+
+Never change the file: 2 experiments can run at the same time, and 2 different
+versions conflict when they land. List any other file that is too large to commit
+in a `.gitignore` in the folder of your own experiment,
+`experiments/<experiment>/`, and name it in your result.
 
 ## Main report: `report.md`
 

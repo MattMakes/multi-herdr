@@ -144,6 +144,7 @@ phases:
       The answers breadth, paper_code, reproduce and improve chose the phases 03 to 06 of this run. When the question needs other phases, say so with a NOTE: to the orchestrator.
       Gather no evidence in this phase.
       Put the line "Private: yes" or "Private: no", as the line Answers gives it, under the line Status of the plan. The Check reads it.
+      When the plan names an experiment and git tracks ai_docs/research/, also commit ai_docs/research/{slug}/experiments/.gitignore with the lines of research-ground-rules. Phases 05 and 06 run at the same time and do not change it.
     done_when: >-
       The plan holds the question of the request with its limits, the subquestions, the permitted services, the outline, the tasks and the delivery checks.
       Your done summary names the number of researchers and the optional phases that the plan needs.
@@ -367,7 +368,7 @@ phases:
     goal: Answer each finding of the review in a new version of the draft.
     rule: >-
       Read ai_docs/research/{slug}/plan.md first, then ai_docs/research/{slug}/review.md, ai_docs/research/{slug}/cited.md, ai_docs/research/{slug}/claims.md, each ai_docs/research/{slug}/evidence-<n>.md, and the other inputs of this ticket.
-      Start from cited.md and keep its numbered citations. Fix each Critical finding or remove the claim.
+      Start from cited.md and keep its numbered citations. When revised.md exists already, edit it in place and do not copy cited.md again. Fix each Critical finding or remove the claim.
       Fix each Important finding or list it under open questions.
       Add no claim that the evidence files and the results of phases 04 to 06 do not hold: name the missing evidence in fixes.md instead. Do not change review.md.
       For a health subject, no fix breaks the health rules of literature-survey: horch skills read literature-survey references/health.md.
