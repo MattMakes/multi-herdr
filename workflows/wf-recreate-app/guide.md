@@ -30,15 +30,20 @@ Use another workflow in these cases:
 - A demo video, when the application has pages and you do not refuse it. `docs/demo/README.md` gives its path and length.
 - The user docs, and a pull request when the repository has a remote.
 
-The workflow gives you no logo, image, font or text of the old application. It is not legal advice, and it does not deploy or publish anything.
+The workflow gives you no logo, image, font or text of the old application. The new application says its errors in new words, unless your request gives the exact text. It is not legal advice, and it does not deploy or publish anything.
 
 ## Before you start
 
-**Request.** Give the source, the language of the new version, the product folder, the command that must start it, and each capability that you do not want. The source is a folder, a `.zip` or `.tar` archive, or a git address. With no source, give the web address of the running application.
+**Request.** Give the source, the language of the new version, the product folder, the command that must start it, and each capability that you do not want. The source is a folder, a `.zip` or `.tar` archive, or a git address. With no source, give the web address of the running application. Without a source and an address, this workflow cannot start.
 
-**Repository.** The project is a git repository with 1 or more commits. In an empty folder, run `git init` and make 1 commit first. Do not put the old application into this repository. When it is there already, the later phases have a rule not to open its files, but no program stops them.
+Add these 2 things when they apply:
 
-**Check command.** The run needs 1 command that runs the tests. For an empty folder, pass `--check "sh scripts/check.sh"`, and phase 01 writes that file. For a repository that has a check, pass its command. It must pass now.
+- The exact text of each answer that other programs compare, for example an error text. The clean-room rules let no message of the old application pass, so without this line the text changes.
+- The files of the old application that each worker can read, for example a public README, and this sentence: "No worker opens another file of the old application." The workers who write the docs, check the release and record the demo get your request, but not the rules of the phases.
+
+**Repository.** The project is a git repository with 1 or more commits. In an empty folder, run `git init` and make 1 commit first. Do not put the old application into this repository. When it is there already, phases 02 to 05 have a rule not to open its files, and the closing steps have only your request. No program stops a worker.
+
+**Check command.** The run needs 1 command that runs the tests. For an empty folder, pass `--check "sh scripts/check.sh"`, and phase 01 writes that file. For a repository that has a check, pass its command. It must pass now. Phase 01 adds 1 test file to it that runs the tests of the new application.
 
 **Toolchain.** The host needs `python3` 3.11 or later for the clean-room tool, and `node` and Chrome for the browser tools. The demo step also needs `ffmpeg`. To see which program is absent, run `horch workflow check wf-recreate-app --tools`. The new application needs the tools of its own language too. Install them in a system folder or in `/opt/homebrew`, because the clean-room tool does not run a toolchain from your home folder without your grant.
 
@@ -48,7 +53,7 @@ The workflow gives you no logo, image, font or text of the old application. It i
 
 **Privacy.** When the repository has a remote, horch pushes the run branch each time a phase lands, and not only at the end. The branch says which application you rebuilt, and it has the security report, also with findings that are still open. When other people must not read that, tell the orchestrator to start the run with `--no-push`.
 
-**Cost.** The estimate for an app with 1 page and 4 API requests is 11 sessions and 43 USD at list price, with no fix round. It counts phase 01 as 1 session. That phase also starts 4 or more workers for each capability that you choose, so expect a higher cost. Each fix round adds about 13 USD, because the fix gets a full code review. The estimate comes from the price of earlier sessions, not from a run of this workflow.
+**Cost.** The estimate for an app with 1 page and 4 API requests is 11 sessions and 43 USD at list price, with no fix round. It counts phase 01 as 1 session. That phase also starts 4 or more workers for each capability that you choose, so expect a higher cost. Each fix round adds about 16 USD, because the fix gets a full code review. The estimate comes from the price of earlier sessions, not from a run of this workflow.
 
 **Start.** Look at the plan first. This command writes nothing:
 
@@ -80,14 +85,15 @@ The user docs, the release check and the demo close the work.
 
 Answer 2 questions before the run starts. Without an answer, the plan uses `has_source=yes` and `web_ui=no`.
 
-- `has_source`: say `yes` when you have the source as a folder, an archive or a git address. With `no`, the workflow records the running application at its web address. It then knows only what the pages and the requests show.
+- `has_source`: say `yes` when you have the source as a folder, an archive or a git address. With `no`, the workflow records the running application at its web address. It then knows only what the pages and the requests show. With `no` for both questions, there is no page to record, so the worker asks you for a HAR file, which is a recording of the requests.
 - `web_ui`: say `yes` when people use the application in a browser. With `no`, the browser tests, the accessibility check and the demo are off.
 
 The run stops at these points:
 
 - **Before phase 01**, horch asks "Do you have the right to recreate this application?". It has no time limit and no default answer. Look at the licence, the contract and the terms of use first. Your answer can also give the scope, the language and the product folder. The orchestrator must put that text into its release command, because the worker reads it there: `horch ledger requeue <task> "<your answer>"`.
 - **During phase 01**, the worker sends you full commands through the orchestrator. Run each one in your own terminal, not in a pane of the fleet:
-  - The decision, 1 time. Read the capability list, the licence report and the security findings. Then say for each capability `build`, `later` or `never`, and give the language, the rule for dependencies and the destination folder. The destination is a new, empty folder outside this repository.
+  - `acquire`, when the source is in another folder of your home folder or not on `github.com`, and each `web` command that needs Chrome. The sandbox of the worker can stop these.
+  - The decision, 1 time. Read the capability list, the licence report and the security findings. Then say for each capability `build`, `later` or `never`, and give the language, the rule for dependencies and the destination folder. The destination is a new, empty folder outside this repository. The tool refuses a folder inside a checkout of multi-herdr.
   - `verify`, for the shared base and for each capability, and again after a correction.
   - `observe-run`, only when the worker needs to see the old application run. It starts the old application in a sandbox.
   - `export`, 1 time.
@@ -110,10 +116,11 @@ git show fleet/my-rebuild:docs/recreate/01-capabilities.md
 - **`verify` refuses a program.** The toolchain is in your home folder. Install it in a system folder, or ask the worker for the exact folder to permit.
 - **A capability ends as `failed` or `blocked`.** The export leaves it out. Phase 04 builds it from its recorded behaviours, so it can cost more than you expect.
 - **Phase 01 cannot finish, because its check fails in the sandbox.** Tests that open a port can fail there. The worker sends the orchestrator the command that finishes the task outside the sandbox.
-- **The worker of phase 01 reports an incident.** Text of the old source reached the clean side, or a worker wrote outside its folder. The tool stops that capability or the complete task. Do not repair files by hand. Start the task again when you cannot explain the incident.
+- **The worker of phase 01 reports an incident.** Text of the old source reached the clean side, or a worker wrote outside its folder. The tool stops that capability or the complete task. Do not repair files by hand. Start the task again when you cannot explain the incident. The later phases do not build a capability with an incident until you answer their question.
+- **The worker of phase 01 stops or is replaced.** The new worker finds the task folder in `horch ledger show` and goes on from there. Do not run `acquire` or the decision again.
 - **A worker asks what the application does.** The record is not exact enough. Look at the old application yourself, and describe the behaviour in your own words. Do not send code, and do not let the worker open the source.
 - **A worker opened the old source after phase 01.** Tell the orchestrator to stop its task, drop its work and start the task again with a new worker.
-- **The last review asks about an unsafe behaviour.** The old application has the same fault. Decide if the new one keeps it. A fix changes the record in `01-capabilities.md`, so your answer must say so.
+- **The last review asks about an unsafe behaviour.** The old application has the same fault. Decide if the new one keeps it. To change it, give the new behaviour in your answer. The fix then changes the record in `01-capabilities.md`, its test and the code.
 - **The last review asks for changes.** horch queues a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` of `docs/recreate/05-security.md` first. A yes starts the closing steps with these findings still open, and queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.
 
 ## Next workflow
