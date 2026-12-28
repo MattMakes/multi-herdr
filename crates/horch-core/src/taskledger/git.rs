@@ -396,7 +396,10 @@ pub fn submodule_git_folder(bin: &Path, root: &Path) -> Result<Option<PathBuf>> 
     };
     let is_certain = outer_folder == outer.join(".git")
         || submodule_git_folder(bin, outer)?.as_ref() == Some(&outer_folder);
-    let Some(name) = submodule_name(bin, outer, root)?.filter(|_| is_certain) else {
+    if !is_certain {
+        return Ok(None);
+    }
+    let Some(name) = submodule_name(bin, outer, root)? else {
         return Ok(None);
     };
     let modules = outer_folder.join("modules");
@@ -1978,5 +1981,112 @@ mod tests {
         add_worktree(&w.plain, &bare, &linked);
         assert_eq!(w.plain.main_root(&bare), Some(bare.clone()));
         assert_eq!(w.plain.main_root(&linked), Some(bare));
+    }
+
+    const POINTER_LAYOUTS: [fn(&World) -> PathBuf; 2] = [submodule, separate_git_dir];
+
+    fn hardened_in(w: &World, root: &Path, recorded: &Path) -> Result<Git> {
+        let hooks = w.top.join("hooks");
+        Git::hardened_in("git", root, recorded, &hooks, &env(), Stop::default())
+    }
+
+    fn point_at(work_tree: &Path, folder: &Path) {
+        let pointer = format!("gitdir: {}\n", folder.display());
+        std::fs::write(work_tree.join(".git"), pointer).unwrap();
+    }
+
+    fn nested_submodule(w: &World, app: &Path) -> PathBuf {
+        let from = w.root.to_str().unwrap();
+        let allow = "protocol.file.allow=always";
+        let args = ["-c", allow, "submodule", "add", "-q", from, "lib"];
+        w.plain.run(app, &args).unwrap();
+        app.join("lib")
+    }
+
+    #[test]
+    fn a_pointer_without_a_recorded_git_folder_is_refused() {
+        let w = world();
+        for layout in POINTER_LAYOUTS {
+            let made = hardened(&layout(&w), &w.top, &env());
+
+            let why = made.err().unwrap().to_string();
+            assert!(why.contains("is not a main checkout"), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_checkout_with_its_recorded_git_folder_and_its_linked_worktree_are_open() {
+        let w = world();
+        for layout in POINTER_LAYOUTS {
+            let checkout = layout(&w);
+            let linked = checkout.join(".worktrees").join("T1-y");
+            add_worktree(&w.plain, &checkout, &linked);
+            let git = hardened_in(&w, &checkout, &git_folder(&checkout).unwrap()).unwrap();
+
+            for dir in [&checkout, &linked] {
+                let top = git.run(dir, &["rev-parse", "--show-toplevel"]).unwrap();
+                assert_eq!(Path::new(&top), dir);
+            }
+        }
+    }
+
+    #[test]
+    fn a_forged_pointer_in_a_checkout_or_in_its_linked_worktree_is_refused() {
+        let w = world();
+        for layout in POINTER_LAYOUTS {
+            let checkout = layout(&w);
+            let linked = checkout.join(".worktrees").join("T1-y");
+            add_worktree(&w.plain, &checkout, &linked);
+            let recorded = git_folder(&checkout).unwrap();
+            let git = hardened_in(&w, &checkout, &recorded).unwrap();
+
+            point_at(&linked, &w.root.join(".git"));
+            let why = refusal(&git, &linked);
+            assert!(why.contains("does not point at"), "{why}");
+
+            point_at(&checkout, &w.root.join(".git"));
+            let made = hardened_in(&w, &checkout, &recorded);
+            let why = made.err().unwrap().to_string();
+            assert!(why.contains("the recorded git folder"), "{why}");
+        }
+    }
+
+    #[test]
+    fn the_super_project_names_the_git_folder_of_a_submodule_and_of_a_nested_one() {
+        let w = world();
+        let app = submodule(&w);
+        let lib = nested_submodule(&w, &app);
+        let named = |root: &Path| submodule_git_folder(Path::new("git"), root).unwrap();
+
+        let modules = w.top.join("outer").join(".git").join("modules");
+        assert_eq!(named(&app), Some(modules.join("app")));
+        assert_eq!(named(&lib), Some(modules.join("app/modules/lib")));
+        assert_eq!(named(&separate_git_dir(&w)), None);
+    }
+
+    #[test]
+    fn a_submodule_name_that_leaves_the_folder_of_the_submodules_names_no_git_folder() {
+        let w = world();
+        let app = submodule(&w);
+        let listed = "[submodule \"../../../repo/.git\"]\n\tpath = app\n";
+        std::fs::write(w.top.join("outer").join(".gitmodules"), listed).unwrap();
+
+        let named = submodule_git_folder(Path::new("git"), &app).unwrap();
+
+        assert_eq!(named, None);
+    }
+
+    #[test]
+    fn a_super_project_whose_own_pointer_changed_names_no_git_folder() {
+        let w = world();
+        let app = submodule(&w);
+        let lib = nested_submodule(&w, &app);
+        let forged = w.top.join("forged.git");
+        std::fs::create_dir_all(forged.join("modules").join("lib")).unwrap();
+        point_at(&app, &forged);
+
+        let named = submodule_git_folder(Path::new("git"), &lib).unwrap();
+
+        assert_eq!(named, None);
     }
 }
