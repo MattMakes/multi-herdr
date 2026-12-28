@@ -590,13 +590,27 @@ impl Hardened {
         Ok(cmd)
     }
 
+    fn require_own_common_folder(&self) -> Result<()> {
+        let named = self.common.join("commondir");
+        if std::fs::symlink_metadata(&named).is_ok() {
+            bail!(
+                "{} names another git folder. Only a linked worktree has this file, so horch runs \
+                 no git here until the operator removes it",
+                named.display()
+            );
+        }
+        Ok(())
+    }
+
     fn user_command(&self, bin: &Path, place: &Place) -> Result<Command> {
         self.require_empty_hooks()?;
+        self.require_own_common_folder()?;
         let mut cmd = Command::new(bin);
         cmd.current_dir(&place.work_tree)
             .env_clear()
             .envs(self.env.iter().map(|(k, v)| (k, v)))
-            .envs(HARDENED_FIXED_ENV);
+            .envs(HARDENED_FIXED_ENV)
+            .env("GIT_COMMON_DIR", &self.common);
         cmd.arg(joined("--git-dir=", &place.git_dir))
             .arg(joined("--work-tree=", &place.work_tree))
             .arg("-c")
@@ -2115,6 +2129,33 @@ mod tests {
             for dir in [&checkout, &linked] {
                 let top = git.run(dir, &["rev-parse", "--show-toplevel"]).unwrap();
                 assert_eq!(Path::new(&top), dir);
+            }
+        }
+    }
+
+    #[test]
+    fn a_checkout_and_its_linked_worktree_use_only_the_recorded_git_folder() {
+        let w = world();
+        for checkout in [submodule(&w), separate_git_dir(&w), w.root.clone()] {
+            let linked = checkout.join(".worktrees").join("T1-y");
+            add_worktree(&w.plain, &checkout, &linked);
+            let folder = git_folder(&checkout).unwrap();
+            let git = hardened_in(&w, &checkout, &folder).unwrap();
+            std::fs::write(checkout.join("new.txt"), "new\n").unwrap();
+            git.commit_paths(&checkout, "m", &["new.txt".to_string()])
+                .unwrap();
+            let hard = git.hardened.as_ref().unwrap();
+            for dir in [&checkout, &linked] {
+                let place = hard.place(dir).unwrap();
+                let command = hard.command(Path::new("git"), &place).unwrap();
+                let named = command.get_envs().find(|(key, _)| *key == "GIT_COMMON_DIR");
+                assert_eq!(named.unwrap().1, Some(folder.as_os_str()));
+            }
+
+            std::fs::write(folder.join("commondir"), ".\n").unwrap();
+            for dir in [&checkout, &linked] {
+                let why = refusal(&git, dir);
+                assert!(why.contains("names another git folder"), "{why}");
             }
         }
     }

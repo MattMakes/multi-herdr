@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{bail, Context, Result};
+use horch_marketplace::git::GitRunner;
 
 use super::codex_hooks::{
     all_hooks_off, check_project, horch_hooks, trust_that_a_launch_gives, vet_hooks, HookLaunch,
@@ -26,6 +27,7 @@ use crate::prompts;
 use crate::roster::{ExecDecision, ExecRule, HarnessDefault, PermissionMode, Teammate};
 use crate::runtime::{process, Paths, RuntimeContext};
 use crate::taskledger::evidence::evidence_root;
+use crate::taskledger::git::read_pointer;
 
 pub(crate) fn rules_path(home: &Path) -> PathBuf {
     home.join(".codex").join("rules").join("default.rules")
@@ -1044,11 +1046,8 @@ fn ledger_files(ledger: &Path) -> Vec<PathBuf> {
 }
 
 fn read_only_session_records(state_root: &Path) -> Vec<PathBuf> {
-    let records = state_root.join(STATE_DB);
     let mut closed = crate::execution::store::ledger_paths(state_root);
-    if records.exists() {
-        closed.extend(ledger_files(&records));
-    }
+    closed.extend(ledger_files(&state_root.join(STATE_DB)));
     closed
 }
 
@@ -1116,17 +1115,90 @@ pub(super) fn make_read_only_state_dirs(state_root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn read_only_git_config(checkout: &Path) -> impl Iterator<Item = PathBuf> {
-    let git = checkout.join(".git");
-    let is_checkout = git.join("config").is_file();
-    ["config", "config.worktree"]
-        .into_iter()
-        .filter(move |_| is_checkout)
-        .map(move |name| git.join(name))
+fn read_only_git_config(checkout: &Path) -> Vec<PathBuf> {
+    let Some(common) = common_git_folder(checkout).filter(|folder| is_git_folder(folder)) else {
+        return Vec::new();
+    };
+    let mut folders = vec![common.clone()];
+    add_module_folders(&common.join("modules"), &mut folders);
+    let mut closed: Vec<PathBuf> = folders
+        .iter()
+        .flat_map(|folder| ["config", "config.worktree"].map(|name| folder.join(name)))
+        .collect();
+    for folder in folders {
+        let worktrees = real_folders_in(&folder.join("worktrees"));
+        if !worktrees.is_empty() && uses_worktree_config(&folder) {
+            closed.extend(worktrees.iter().map(|own| own.join("config.worktree")));
+        }
+    }
+    closed
+}
+
+fn common_git_folder(checkout: &Path) -> Option<PathBuf> {
+    let dot = checkout.join(".git");
+    let kind = std::fs::symlink_metadata(&dot).ok()?.file_type();
+    if kind.is_dir() {
+        return Some(dot);
+    }
+    if kind.is_symlink() {
+        return dot.canonicalize().ok();
+    }
+    let pointer = read_pointer(&dot).ok()?;
+    let own = checkout.join(pointer.strip_prefix("gitdir: ")?);
+    let own = own.canonicalize().ok()?;
+    match read_pointer(&own.join("commondir")) {
+        Ok(common) => own.join(common).canonicalize().ok(),
+        Err(_) => Some(own),
+    }
+}
+
+fn is_git_folder(folder: &Path) -> bool {
+    ["HEAD", "config"].iter().any(|n| folder.join(n).is_file())
+}
+
+fn real_folders_in(folder: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut folders: Vec<PathBuf> = entries
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .collect();
+    folders.sort();
+    folders
+}
+
+fn add_module_folders(below: &Path, folders: &mut Vec<PathBuf>) {
+    for folder in real_folders_in(below) {
+        if is_git_folder(&folder) {
+            add_module_folders(&folder.join("modules"), folders);
+            folders.push(folder);
+        } else {
+            add_module_folders(&folder, folders);
+        }
+    }
+}
+
+fn uses_worktree_config(git_folder: &Path) -> bool {
+    let key = "extensions.worktreeConfig";
+    let config = git_folder.join("config");
+    let config = config.to_string_lossy();
+    let args = ["config", "--file", &config, "--type=bool", "--get", key];
+    match GitRunner::new("git").output(git_folder, &args) {
+        Ok(found) if found.status == 0 => found.stdout_text() != "false",
+        Ok(found) => found.status != 1,
+        Err(_) => true,
+    }
+}
+
+fn git_access(workdir: &Path) -> &'static str {
+    match workdir.join(".git").is_file() {
+        true => "read",
+        false => "write",
+    }
 }
 
 fn fleet_write_profile_args(state_root: &Path, workdir: &Path, ledger: &[PathBuf]) -> Vec<String> {
     let p = FLEET_WRITE_PROFILE;
+    let git = git_access(workdir);
     let records: BTreeSet<PathBuf> = read_only_session_records(state_root)
         .into_iter()
         .chain(ledger.iter().cloned())
@@ -1144,7 +1216,7 @@ fn fleet_write_profile_args(state_root: &Path, workdir: &Path, ledger: &[PathBuf
     let profile = [
         format!("permissions.{p}.extends=\":workspace\""),
         format!(
-            "permissions.{p}.filesystem={{\":project_roots\"={{\".\"=\"write\",\".git\"=\"write\",\
+            "permissions.{p}.filesystem={{\":project_roots\"={{\".\"=\"write\",\".git\"=\"{git}\",\
              \".agents\"=\"write\",\".aws\"=\"write\"}},\
              \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"{read_only}}}"
         ),
@@ -2996,9 +3068,12 @@ cat"#
                 .unwrap()
                 .join("home")
                 .join(".horch");
-            let mut ledger = [resolve_from(None, &ledger).unwrap(), ledger];
-            ledger.sort();
-            let ledger = ledger.map(|dir| format!("\"{}\"=\"read\"", dir.display()));
+            let mut closed = BTreeSet::from([resolve_from(None, &ledger).unwrap(), ledger]);
+            closed.extend(ledger_files(&Path::new(&state).join(STATE_DB)));
+            let closed: Vec<String> = closed
+                .iter()
+                .map(|dir| format!("\"{}\"=\"read\"", dir.display()))
+                .collect();
             assert_eq!(
                 got,
                 vec![
@@ -3008,7 +3083,7 @@ cat"#
                          \".git\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"}},\
                          \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\",{},{}}}",
                         read_only_entries(&state),
-                        ledger.join(",")
+                        closed.join(",")
                     ),
                     format!(
                         "permissions.fleet_write.workspace_roots={{\"{state}\"=true,\"{state}/tmp\"=true}}"
@@ -3109,7 +3184,23 @@ cat"#
         std::fs::create_dir(&worktree).unwrap();
         std::fs::write(worktree.join(".git"), "gitdir: /elsewhere\n").unwrap();
 
+        let module = checkout.join(".git/modules/group/name");
+        let nested = module.join("modules/inner");
+        for folder in [&module, &nested] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("HEAD"), "").unwrap();
+        }
         let protected = profile(&checkout);
+        for folder in [&module, &nested] {
+            for name in ["config", "config.worktree"] {
+                let file = toml_string(&folder.join(name).to_string_lossy());
+                assert!(
+                    protected.contains(&format!("{file}=\"read\"")),
+                    "{file}: {protected}"
+                );
+            }
+        }
+        assert!(protected.contains("\".git\"=\"write\""), "{protected}");
         for name in ["config", "config.worktree"] {
             let file = toml_string(&checkout.join(".git").join(name).to_string_lossy());
             assert!(
@@ -3121,6 +3212,61 @@ cat"#
             let open = profile(folder);
             assert!(!open.contains(".git/config"), "{open}");
         }
+    }
+
+    fn filesystem_for(folder: &Path) -> String {
+        let mut args = sandbox_args(Path::new("/s/horch"), folder).into_iter();
+        args.find(|a| a.starts_with("permissions.fleet_write.filesystem="))
+            .unwrap()
+    }
+
+    fn git_in(folder: &Path, args: &[&str]) {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            done.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+    }
+
+    #[test]
+    fn a_write_pane_only_reads_the_config_of_a_git_folder_beside_its_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let (project, folder) = (top.join("project"), top.join("project/data"));
+        std::fs::create_dir(&project).unwrap();
+        let place = format!("--separate-git-dir={}", folder.display());
+        git_in(&top, &["init", "--quiet", &place, "project"]);
+        let made = filesystem_for(&project);
+        assert!(made.contains("\".git\"=\"read\""), "{made}");
+        for name in ["config", "config.worktree"] {
+            let file = toml_string(&folder.join(name).to_string_lossy());
+            assert!(made.contains(&format!("{file}=\"read\"")), "{made}");
+        }
+    }
+
+    #[test]
+    fn a_write_pane_only_reads_the_config_of_each_worktree_when_git_uses_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().canonicalize().unwrap();
+        git_in(&project, &["init", "--quiet"]);
+        git_in(
+            &project,
+            &["commit", "--quiet", "--allow-empty", "-m", "base"],
+        );
+        git_in(&project, &["worktree", "add", "--quiet", "other"]);
+        let file = project.join(".git/worktrees/other/config.worktree");
+        let entry = format!("{}=\"read\"", toml_string(&file.to_string_lossy()));
+        assert!(!filesystem_for(&project).contains(&entry));
+        git_in(&project, &["config", "extensions.worktreeConfig", "true"]);
+        let made = filesystem_for(&project);
+        assert!(made.contains(&entry), "{made}");
     }
 
     #[cfg(unix)]
@@ -3213,8 +3359,6 @@ cat"#
         let state = tempfile::tempdir().unwrap();
         let profile = || sandbox_args(state.path(), Path::new("/w")).join(" ");
         let records = state.path().join("ledger.sqlite3");
-        assert!(!profile().contains("ledger.sqlite3"));
-        std::fs::write(&records, "").unwrap();
         for suffix in ["", "-wal", "-shm", "-journal"] {
             let entry = format!("\"{}{suffix}\"=\"read\"", records.display());
             assert!(profile().contains(&entry), "{entry}");
