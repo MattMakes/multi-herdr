@@ -1,0 +1,376 @@
+version: 1
+id: wf-web-app
+title: Build a web application
+category: web
+intent: Build a new web application from settled requirements to a release candidate.
+triggers:
+  - build a web app
+  - create a web application with these features
+  - build this product for the browser
+  - turn this PRD into a web app
+not_for:
+  - { case: nobody has checked that people want the product, use: wf-create-app }
+  - { case: the application exists and gets 1 more capability, use: wf-new-feature }
+  - { case: the application exists and only its look changes, use: wf-redesign }
+  - { case: the result is a promotional site or a landing page, use: wf-create-website }
+  - { case: "other programs call the product, and it has no pages", use: wf-backend-service }
+  - { case: the product is a native app for an Apple platform, use: wf-apple-app }
+toolchain: [node, chrome]
+web: true
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
+
+questions:
+  - id: product_known
+    ask: Are the users, their job and the scope of the first version settled, in the request or in a PRD?
+    type: yes_no
+    default: yes
+    informs: ["02"]
+  - id: login
+    ask: Does a person need an account or a password to use the app?
+    type: yes_no
+    default: no
+    informs: ["01", "02", "04", "06", "09", "13"]
+  - id: store
+    ask: Does the app keep data on a server that must survive a restart?
+    type: yes_no
+    default: yes
+    informs: ["01", "02", "04", "06", "09", "11", "13"]
+  - id: realtime
+    ask: Must a change of 1 person show on the open page of another person with no reload?
+    type: yes_no
+    default: no
+    informs: ["01", "02", "04", "06", "09", "13"]
+
+phases:
+  - id: "01"
+    title: Users, job and scope of the first version
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [product-requirements, book-lean-startup]
+    when: product_known = no
+    inputs: []
+    artifact: docs/app/01-product.md
+    edits: artifact
+    checks: [artifacts]
+    goal: State who uses the app, the job that they do with it, the numbered acceptance criteria of the first version, and what is out of scope.
+    rule: >-
+      Look first for a PRD or a brief that exists: a file that the request names, or prd.md and brief.md in the folder of the request file.
+      The skill grill writes these 2 files before a workflow starts.
+      When 1 exists, it is your input. Keep its statements and its decisions, add only what is absent, and mark each addition "(added)".
+      Never edit that file and never write a second PRD. When the brief and the PRD disagree, the brief wins.
+      When a file that the request or the brief names does not open, send a QUESTION to the orchestrator with its path.
+      Keep only the actions that the first version needs, and give the reason for each one that you leave for later.
+      Give each criterion 1 observable result.
+      Ask the operator, with your recommended answer, for each fact about the users that no source gives. Do not invent a user, a number or a quote.
+      When the scope does not agree with login, store or realtime in this ticket, send the right answer as a QUESTION, because an answer switches phases on or off.
+      Do not finish before the replies.
+    done_when: The file has the user, the job, the numbered criteria and the scope, no open question can change a criterion, and each statement of a PRD or a brief is in the file or is out of scope with a reason.
+  - id: "02"
+    title: Flows, states and screens
+    category: design
+    teammate: { primary: designer, fallback: opus }
+    skills: [ui-taste, book-ux-heuristics]
+    after: ["01"]
+    inputs: [docs/app/01-product.md]
+    artifact: docs/app/02-flows.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Give the numbered acceptance criteria, each flow as numbered steps, and each screen with its states and its text.
+    rule: >-
+      Start the file with the criteria, because each later phase reads them here. With product_known = no, copy them from docs/app/01-product.md with their numbers.
+      With product_known = yes, take them from the request, from each file that it names, and from prd.md and brief.md in the folder of the request file when they exist. Keep each statement, add only what is absent, and mark each addition "(added)". Never edit these files. When the brief and the PRD disagree, the brief wins.
+      With product_known = yes, a file docs/app/01-product.md is from other work. Do not use it.
+      When a file that the request names does not open, or when no source says who uses the app or what this person does with it, send a QUESTION to the orchestrator.
+      Compare the criteria with login, store and realtime in this ticket. When 1 answer is wrong, send the right answer as a QUESTION and do not finish before the reply, because an answer switches phases on or off.
+      Use each name that the request and the repository give, for example a label, a path or a variable.
+      Give each control its exact accessible name, and each screen its empty, loading, error and full state, its longest text and what happens after a refused input.
+      Mark the 1 flow that people use most as the main flow. Prefer an undo to a question that asks for a confirmation, unless the request says something else.
+      When login is yes, add sign in, sign out, a wrong password and an ended session. When realtime is yes, add what a person sees when the connection is lost and when 2 people change the same thing.
+      List what is out of scope. Choose no colour, font or framework, and write no code.
+    done_when: Each criterion has 1 observable result and is in 1 or more flows, each flow has a start, steps and a visible result, each screen has its 4 states with their text, and the file names the main flow.
+  - id: "03"
+    title: Visual direction
+    category: design
+    teammate: { primary: design-director, fallback: designer }
+    skills: [art-direction, ui-taste]
+    after: ["02"]
+    inputs: [docs/app/02-flows.md]
+    artifact: docs/app/03-direction.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Choose the visual direction of the app, with its type, colour, space, shape and motion, for the screens of 02-flows.md.
+    rule: >-
+      Compare 2 or more directions that differ in more than colour, choose 1, and say why it fits the user and the job.
+      Follow a brand that the request or the repository gives.
+      Do not wait for a pick: the operator approves the direction at the gate of phase 07.
+      Give each text and control colour a contrast that meets WCAG 2.2 AA, and give the ratio. Say what changes with prefers-reduced-motion.
+      Use a font or an image only when its licence permits it, and name the licence. Load none from another host while the app runs.
+      Keep the steps, the names and the text of 02-flows.md. Write no code.
+    done_when: The file has the directions with the choice and its reason, exact values for type, colour, space, shape and motion, the contrast ratios, and the look of the main flow at 390, 768 and 1440 px.
+  - id: "04"
+    title: Architecture, contracts and rollback
+    category: web
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [system-design, api-contracts, threat-model]
+    after: ["02"]
+    inputs: [docs/app/02-flows.md]
+    artifact: docs/app/04-architecture.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Compare 2 or more designs, choose 1, and give its parts, contracts, threats, commands, speed budget and rollback.
+    rule: >-
+      Write no code. Tie each choice to a criterion of 02-flows.md. Prefer what the repository and the host already have, and give the reason for each package.
+      Send a QUESTION to the orchestrator before you choose an outside service, a paid one or a program that the host does not have.
+      Follow the commands, addresses and variables that the request and the repository give.
+      Give each contract its request, response, input limits, errors and behaviour on a repeated request.
+      Say who can reach the app and what each person can do there. When login is no, say what stops a stranger, or that nothing does. When login is yes, say how a password and a session are kept and ended.
+      When store is yes, choose the store and the place of its data, and leave the schema to phase 05. When store is no, say what a reload and a restart lose, and how an operator sees an error of the app, because phase 12 is off.
+      When realtime is yes, give the messages, their order, the behaviour after a lost connection and the rule for 2 changes at the same time.
+      Give the folder tree and 3 commands: start, check, and browser tests. The check runs all other tests and starts no browser, because some builders work in a sandbox that cannot start one. Put browser tests into the check only when the request asks for that.
+      When the repository has no check yet, name it sh scripts/check.sh, because the later tickets run that command and phase 07 writes the file.
+      Give the main flow a speed budget with numbers: the bytes and the requests of the first load, and the time to a usable page with its network and processor.
+      Give the steps that take a bad version back, for the code and for the data.
+    done_when: The file has the options, the choice with its reason, each contract with its errors, each threat with its control, the folder tree, the 3 commands, the speed budget and the rollback steps.
+  - id: "05"
+    title: Data model
+    category: backend
+    teammate: { primary: database-dojo, fallback: opus }
+    skills: [schema-design-relational, data-migrations]
+    after: ["04"]
+    when: store = yes
+    inputs: [docs/app/02-flows.md, docs/app/04-architecture.md]
+    artifact: docs/app/05-data-model.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Give the schema, the query and the index of each read and write of the flows, and the first migration.
+    rule: >-
+      Write no code. Use the store that 04-architecture.md chose. When it is not relational, load the skill schema-design-nosql with horch skills read and use it in place of schema-design-relational.
+      Put each rule that the store can enforce into the schema. Keep each field that a contract of 04-architecture.md returns or needs, for example a key that makes a repeated request safe.
+      When a contract and the data do not fit, send a QUESTION to the orchestrator.
+      Say what happens when 2 people change the same row, and how a later version changes the schema with old data in it.
+    done_when: Each read and write of the flows has its query and index, each field has its type, limit and rule, and the first migration has its command, its check and its way back.
+  - id: "06"
+    title: Tickets, first end-to-end slice first
+    category: web
+    teammate: { primary: ticket-writer, fallback: staff-engineer }
+    skills: [create-plan, pre-flight]
+    after: ["03", "04", "05"]
+    inputs: [docs/app/02-flows.md, docs/app/03-direction.md, docs/app/04-architecture.md, docs/app/05-data-model.md]
+    artifact: docs/app/tickets/
+    edits: artifact
+    checks: [artifacts, tickets]
+    goal: Write MAP.md and 1 ticket for each slice of the app.
+    rule: >-
+      Delete each file of earlier work from docs/app/tickets/ first.
+      The first ticket is the main flow, from the page to the data and back. Each other ticket waits for it, works from end to end and can land alone.
+      2 tickets that can run together own no common file. A ticket owns its test files too.
+      Phase 07 runs before the build. It writes the folder tree, the start command, the check command, the tokens and the component kit, so write no ticket for them.
+      Give each ticket the check command of 04-architecture.md, and never the check "none".
+      Take the primary and the fallback of each ticket from frontend-developer, backend-developer, motion-engineer, design-system-engineer, sonnet-feature and codex-sol, because horch refuses each other name.
+      A builder sees only its own ticket. So write in each ticket the numbers and the full text of its criteria, the exact names and text of its screens, the paths of the flows, the direction, the architecture, the data model when it exists and docs/app/07-kit.md, the skills tdd, code-standard and web-platform-guides, and these 5 rules:
+      start with a failing test for each criterion;
+      use the tokens and the components of the kit, and add a new one to the kit and not to the page;
+      check each input on the server, use it only as data in a query, a path, a command or a page, and test it with an injection attempt and a value over its limit;
+      cover the keyboard, the labels, and the empty, loading and error state of each page;
+      send a QUESTION before you change a contract or a criterion.
+      A test that needs a browser goes to the browser tests of 04-architecture.md and not to the check.
+      When login is yes, each ticket that reads or changes data tests that another person and a signed-out person cannot do it. When realtime is yes, 1 ticket tests 2 open pages and a lost connection.
+      When store is no, phase 12 is off, so 1 ticket builds the error log that 04-architecture.md describes.
+      Compare the 4 documents first, because the direction and the architecture were written at the same time. When they do not fit together, send a QUESTION to the orchestrator before you write the tickets.
+      Leave the user docs to the last phases.
+    done_when: The map check passes, each criterion of 02-flows.md is in 1 or more tickets, and each ticket has the text that the rule asks for.
+  - id: "07"
+    title: Tokens and component kit
+    category: design
+    teammate: { primary: design-system-engineer, fallback: frontend-developer }
+    skills: [design-system, ui-taste]
+    after: ["03", "04"]
+    inputs: [docs/app/02-flows.md, docs/app/03-direction.md, docs/app/04-architecture.md]
+    artifact: docs/app/07-kit.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    gate: { ask: "Approve the direction in docs/app/03-direction.md and the architecture in docs/app/04-architecture.md?" }
+    goal: Build the skeleton of the app, the design tokens and each component that the screens of 02-flows.md share.
+    rule: >-
+      This is the first phase that writes code. When the repository has no app, first write the folder tree, the start command and the check command of 04-architecture.md. When the check of this ticket is sh scripts/check.sh and that file does not exist, write it.
+      The check runs every test that it finds, so that a later ticket adds a test and does not change the script. It fails when a test fails and when it finds no test. Add 1 or more tests of the kit.
+      The start command serves 1 page that says that the app has no content yet. Build no flow and no endpoint of the app, because the tickets do that.
+      Add packages, build output, local data, test traces and ai_docs/ to .gitignore when they are absent, because horch refuses to finish a ticket with an untracked file.
+      Give each value of the direction 1 token, and use only tokens in a component.
+      Give each component its default, hover, focus, disabled, loading and error state where the state can occur, a focus that a person can see, and keyboard use. Build no component that no screen needs.
+      Look at each component in a browser at 390 and 1440 px.
+      When the direction and the architecture do not fit together, send a QUESTION to the orchestrator.
+    done_when: The start command and the check command work in a fresh clone, and the file lists each token, each component with its path, its states and 1 example of its use, and the 3 commands.
+  - id: "08"
+    title: Build the slices
+    category: web
+    teammate: { primary: frontend-developer, fallback: opus }
+    skills: [tdd, code-standard, web-platform-guides]
+    after: ["06", "07"]
+    inputs: [docs/app/tickets/, docs/app/07-kit.md]
+    edits: map
+    fan_out:
+      map: docs/app/tickets/MAP.md
+      team: [frontend-developer, backend-developer, motion-engineer, design-system-engineer, sonnet-feature, codex-sol]
+    gate: { ask: "Approve the tickets in docs/app/tickets/?" }
+    review: full
+    checks: [repo]
+    goal: Build each ticket of the map.
+    rule: Start each ticket with a failing test. Use the kit of docs/app/07-kit.md. Change a contract or a criterion only with the approval of the operator.
+    done_when: Each ticket of the map is done, and the check of the repository passes.
+  - id: "09"
+    title: Security review
+    category: web
+    teammate: { primary: opus-hardening, fallback: codex-reviewer }
+    skills: [security-review, threat-model]
+    after: ["08"]
+    inputs: [landed/08, docs/app/02-flows.md, docs/app/04-architecture.md, docs/app/05-data-model.md, docs/app/07-kit.md]
+    artifact: docs/app/09-security.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["08"], max_rounds: 3 }
+    goal: Try to break each threat control of the architecture, each input and each package of the app.
+    rule: >-
+      Change no code and commit no script. Attack only a local copy with made data.
+      Start the file with the full hash of the commit that you reviewed, because phase 13 looks at each later change.
+      Cover injection, script in stored text, requests from another site, the headers of each response, files that the server must not give, and the size and the rate of requests.
+      When login is yes, also attack the password, the session and the data of another person. When login is no, check that the app is open only to the people that 04-architecture.md names. When realtime is yes, attack the open connection too.
+      Try to refute each finding before you list it. A risk that 04-architecture.md accepts by name is a note and not an open finding.
+      Give each attack with its exact input or command and its result, so that another session can run it again. Never write the value of a secret, because horch pushes this file.
+    done_when: "Each threat and each input has 1 or more attacks with a result. Each open finding is 1 line that starts with `- [ ]` and has a path, the attack, its effect, a severity and what closes it. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
+  - id: "10"
+    title: WCAG 2.2 AA pass
+    category: web
+    teammate: { primary: frontend-developer, fallback: opus }
+    skills: [web-accessibility-audit, web-platform-guides]
+    after: ["08"]
+    inputs: [landed/08, docs/app/02-flows.md, docs/app/03-direction.md, docs/app/07-kit.md]
+    artifact: docs/app/10-a11y.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    goal: Check each screen and each state against WCAG 2.2 AA, and fix each fault that you find.
+    rule: >-
+      Use the running app with a keyboard only, at 200 % text size, at 320 px width, with prefers-reduced-motion, and with the accessibility tree of the browser. A scan by a program is not enough.
+      Fix a fault in the component of the kit when more than 1 page has it. Add a test for each fault that a test can catch.
+      Keep the accessible names and the text of 02-flows.md. Send a QUESTION when a criterion of WCAG needs another name.
+      Change nothing that no fault needs.
+    done_when: Each screen has a result for each of the 5 ways of use, and each fault has its WCAG criterion, its file, its fix and its proof, or the reason why it stays open.
+  - id: "11"
+    title: Speed budget on the main flow
+    category: web
+    teammate: { primary: frontend-developer, fallback: opus }
+    skills: [book-high-perf-browser, web-platform-guides]
+    after: ["10"]
+    inputs: [landed/08, docs/app/02-flows.md, docs/app/04-architecture.md, docs/app/10-a11y.md]
+    artifact: docs/app/11-speed.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    goal: Measure the main flow against the speed budget of 04-architecture.md, and change the app until it meets the budget.
+    rule: >-
+      Measure before you change anything, 5 times, and use the median. Change 1 thing at a time, and keep a change only when a new measurement shows a gain.
+      When the first measurement meets the budget, change no product code.
+      Use the app as its start command serves it. When store is yes, use a store with as much made data as 1 year of use gives.
+      Give the command, the data, the network, the processor limit and the load of the host with each number.
+      The bytes and the number of requests can go into the check of the repository. A test that measures time cannot, because a busy host makes it fail.
+      Keep each result of 10-a11y.md. Do not change the budget. When the app cannot meet it, send a QUESTION with the numbers.
+    done_when: Each number of the budget has its value before and after, with the command that measures it, and each change has the gain that it gave.
+  - id: "12"
+    title: Logs, metrics and alerts
+    category: backend
+    teammate: { primary: backend-developer, fallback: opus }
+    skills: [service-observability, book-release-it]
+    after: ["11"]
+    when: store = yes
+    inputs: [landed/08, docs/app/04-architecture.md, docs/app/05-data-model.md, docs/app/11-speed.md]
+    artifact: docs/app/12-observability.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    goal: Make each failure of the server and of the store visible in logs and metrics, and keep the app safe when the store is slow, full or absent.
+    rule: >-
+      Give each wait a limit, and show the person the error state of 02-flows.md.
+      Add a health check that reads the store. Stop with no lost write when the process gets the signal to end.
+      Write no secret, no personal data and no text that a person typed to a log.
+      Match the size of the work to the app: add no outside service and no package that 04-architecture.md does not name. When no alert system exists, give each alert as a rule in the file that a person can set up.
+      Keep a public metric page out of the app, unless the architecture asks for it.
+    done_when: A test proves the behaviour with a slow and an absent store and at the end of the process, and the file lists each log event, metric, limit, the health check, and each alert with its threshold and its first action.
+  - id: "13"
+    title: Random-walk and end-to-end tests
+    category: web
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [ui-prop-tester, check, property-testing]
+    after: ["09", "11", "12"]
+    inputs:
+      - landed/08
+      - docs/app/02-flows.md
+      - docs/app/04-architecture.md
+      - docs/app/07-kit.md
+      - docs/app/09-security.md
+      - docs/app/10-a11y.md
+      - docs/app/11-speed.md
+      - docs/app/12-observability.md
+    artifact: docs/app/13-tests.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo, verdict]
+    loop: { fix: ["08"], max_rounds: 3 }
+    goal: Prove each criterion of 02-flows.md in a real browser, and look for an order of actions that breaks the app.
+    rule: >-
+      Add or change tests only. Start the app with its start command, a free port and an empty data folder. Stop it by its process id.
+      Start the file with the full hash of the commit that you tested.
+      Prove each criterion as a user meets it. Do not count a unit test of a builder as proof.
+      When store is yes, restart the app and look for the data. When login is yes, try each flow signed out and as another person. When realtime is yes, use 2 browsers and cut the connection of 1.
+      Walk the app at random with ui-prop-tester, for 3 seeds or more and 2 minutes for each seed, with rules that come from the criteria, for example that the page and the store show the same list. Shrink each failure and give its seed and its steps.
+      When the launcher of ui-prop-tester exits 3, send a QUESTION with the install command that it prints. Do not report a walk that did not run.
+      Put the end-to-end tests into the browser tests of 04-architecture.md. Keep the random walk and each test with a time limit out of the check of the repository.
+      Commit only tests that pass, because the check must pass, and put the text of a test that fails in the report.
+      Phases 10 to 12 and each fix changed the code after a report was written. Use git log to find these files. Do the attacks of 09-security.md and the checks of 10-a11y.md, 11-speed.md and 12-observability.md again for them, when the report is in step 1 of this ticket.
+      A criterion with no command output is not proved. In a later round, run each check again and do not copy an old result.
+    done_when: "Each criterion has a command and its output, and each walk has its command, its seed and its result. Each criterion that fails, each rule that a walk breaks and each finding that came back is 1 line that starts with `- [ ]` and has the command, the wrong result and what closes it. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
+  - id: "14"
+    title: Finish-gate design review
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [finish-gate-review, ui-taste]
+    after: ["13"]
+    inputs: [landed/08, docs/app/02-flows.md, docs/app/03-direction.md, docs/app/07-kit.md, docs/app/13-tests.md]
+    artifact: docs/app/14-finish.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["08"], max_rounds: 3 }
+    goal: Use the finished app as a first-time user, and say if it is ready to be a release candidate.
+    rule: >-
+      Change no code. Start the app with its start command and made data only.
+      Walk each flow of 02-flows.md at 390, 768 and 1440 px, and look at each empty, loading and error state.
+      Compare the pages with 03-direction.md and not with your own taste. Judge the scope of 02-flows.md: something that is out of scope, for example an advertisement or an email, is a note. It is not an open line and does not lower the score.
+      Write each reason for a HOLD as 1 open line that a change of the app can close. When no change of the app can close it, send a QUESTION before you write the verdict.
+      When the code changed after the commit that 13-tests.md names, except its tests and records, run the check of the repository, the browser tests and the commands of 13-tests.md for the changed files again. Each failure is an open line, because no later phase looks at the code.
+      Save the screenshots in the folder 14-finish/ beside the request file, and not in the repository.
+    done_when: "Each flow has a result for each width and each state, and the file has the score, the cut list and the ranked fixes. Each open finding is 1 line that starts with `- [ ]` and has the page, the width, the fault, its screenshot and what closes it. The last line is `Verdict: PASS` when no line is open, else `Verdict: HOLD`."
+
+final_review: "14"
+deliverables: [docs/app/14-finish.md]
+final:
+  - docs
+  - release-check
+  - demo
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: green-web-app
+  request: >-
+    Build a shared shopping list as a web app, for the people of 1 household. The scope is settled.
+    There is 1 list with 3 actions: add an item, tick an item and remove an item.
+    The list is in SQLite and stays after a restart. Nobody logs in.
+    Each person who opens or reloads the page sees the same list.
+    README.md has the names to use and the check command.
+  answers: { product_known: yes, login: no, store: yes, realtime: no }
+  demo: none
