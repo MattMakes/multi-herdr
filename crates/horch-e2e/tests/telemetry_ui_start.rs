@@ -176,7 +176,7 @@ fn fake_browser(h: &mut Harness) -> PathBuf {
 }
 
 #[test]
-fn telemetry_open_runs_the_browser_with_the_exact_url_and_prints_it() {
+fn telemetry_open_gives_only_the_browser_the_key_and_prints_the_exact_url() {
     let mut h = world("tst-open");
     let argv = fake_browser(&mut h);
     let (_collector, info) = served(&h);
@@ -184,11 +184,16 @@ fn telemetry_open_runs_the_browser_with_the_exact_url_and_prints_it() {
     assert!(out.status.success(), "{}", text(&out));
     let url = url_of(&info);
     assert_eq!(stdout(&out), format!("{url}\n"));
-    harness::wait_for("the browser argv file", || {
+    let seen = harness::wait_for("the browser argv file", || {
         let seen = std::fs::read_to_string(&argv).ok()?;
         (!seen.is_empty()).then_some(seen)
     });
-    assert_eq!(std::fs::read_to_string(&argv).unwrap(), format!("{url}\n"));
+    let key = seen.trim_end().strip_prefix(&format!("{url}#key="));
+    assert!(key.is_some_and(is_page_key), "{seen}");
+}
+
+fn is_page_key(key: &str) -> bool {
+    key.len() == 96 && key.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn listeners_on(port: u64) -> Vec<String> {
