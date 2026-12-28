@@ -6,13 +6,16 @@ import re
 import secrets
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from ledger import append_text
 
-SLOTS = ("slot-1", "slot-2")
+SLOTS = ("slot-1", "slot-2", "slot-3", "slot-4")
+FIRST_PORT = 41001
+LOAD_LIMIT = 60
 ENGINES = {"xcode", "godot", "blender", "unreal"}
 ORCHESTRATOR_TEAMMATES = ("orchestrator.md", "game-design-juicer.md")
 ORCHESTRATOR_MODEL = "opus"
@@ -181,11 +184,19 @@ def holder(lock: Path) -> dict:
     return held if alive else {}
 
 
-def free_slot(folder: Path) -> Path:
+def refuse_shared_record(held: list, record: str) -> None:
+    writers = [found["id"] for found in held if found.get("record") == record]
+    if writers:
+        raise Busy(f"{writers[0]} already runs and writes {record}; 2 fires never write 1 result file")
+
+
+def free_slot(folder: Path, record: str) -> Path:
     held = {name: holder(folder / name) for name in SLOTS}
+    taken = [found for found in held.values() if found]
+    refuse_shared_record(taken, record)
     free = [folder / name for name, found in held.items() if not found]
     if not free:
-        raise Busy(f"both slots are in use: {', '.join(found['id'] for found in held.values())}")
+        raise Busy(f"all {len(SLOTS)} slots are in use: {', '.join(found['id'] for found in taken)}")
     return free[0]
 
 
@@ -196,30 +207,45 @@ def engine_lock(folder: Path) -> Path:
     return folder / "engine"
 
 
-def claim_locks(folder: Path, workflow: str, needs_engine: bool) -> list:
-    taken = [free_slot(folder)] + ([engine_lock(folder)] if needs_engine else [])
+def claim_locks(folder: Path, workflow: str, record: str, needs_engine: bool) -> list:
+    taken = [free_slot(folder, record)] + ([engine_lock(folder)] if needs_engine else [])
     for lock in taken:
-        lock.write_text(json.dumps({"pid": os.getpid(), "id": workflow}))
+        lock.write_text(json.dumps({"pid": os.getpid(), "id": workflow, "record": record}))
     return taken
 
 
-def guarded_claim(folder: Path, workflow: str, needs_engine: bool) -> list:
+def guarded_claim(folder: Path, workflow: str, record: str, needs_engine: bool) -> list:
     folder.mkdir(parents=True, exist_ok=True)
     guard = (folder / ".guard").open("w")
     fcntl.flock(guard, fcntl.LOCK_EX)
     with contextlib.closing(guard):
-        return claim_locks(folder, workflow, needs_engine)
+        return claim_locks(folder, workflow, record, needs_engine)
 
 
 @contextlib.contextmanager
-def slot(places: Places, workflow: str, toolchain: list):
+def slot(places: Places, workflow: str, record: str, toolchain: list):
     folder = places.scratch / "live-workflow-slots"
     needs_engine = bool(ENGINES & set(toolchain))
     cleanup = contextlib.ExitStack()
-    for lock in guarded_claim(folder, workflow, needs_engine):
+    taken = guarded_claim(folder, workflow, record, needs_engine)
+    for lock in taken:
         cleanup.callback(lock.unlink, missing_ok=True)
     with cleanup:
-        yield
+        yield FIRST_PORT + SLOTS.index(taken[0].name)
+
+
+def load_average(places: Places) -> float:
+    given = places.stubbed and os.environ.get("LIVE_WORKFLOW_LOAD")
+    return float(Path(given).read_text()) if given else os.getloadavg()[0]
+
+
+def wait_for_load(places: Places, workflow: str, pause: float) -> None:
+    load = load_average(places)
+    if load > LOAD_LIMIT:
+        said = f"the 1-minute load average is {load:.0f}, above {LOAD_LIMIT}; the fire starts when it is not"
+        print(f"WAIT {workflow}: {said}", flush=True)
+    while load_average(places) > LOAD_LIMIT:
+        time.sleep(pause)
 
 
 def seed_failure(seeded: subprocess.CompletedProcess) -> Exception:

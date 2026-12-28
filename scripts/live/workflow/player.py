@@ -166,8 +166,7 @@ class Player:
         self.log_prompts(self.prompts.close_all())
         if ending == NOT_STARTED:
             self.log(NOT_STARTED, screen=self.host.screen(self.host.pane))
-            return NOT_STARTED
-        return SETTLED if ending == SETTLED else self.unsettled_outcome(ending)
+        return ending if ending in (SETTLED, NOT_STARTED) else self.unsettled_outcome(ending)
 
     def unsettled_outcome(self, ending: str) -> str:
         question = {UNANSWERED: self.memory.awaited, IDLE: self.last_question()}.get(ending, "")
@@ -178,9 +177,9 @@ class Player:
         return self.words_for(ending, question)
 
     def words_for(self, ending: str, question: str) -> str:
-        if ending == IDLE:
-            return f"no progress for {self.script.pace.idle:.0f} s, last question: {question or 'none'}"
-        return UNANSWERED if ending == UNANSWERED else "time limit"
+        idle = f"no progress for {self.script.pace.idle:.0f} s, last question: {question or 'none'}"
+        other = UNANSWERED if ending == UNANSWERED else "time limit"
+        return idle if ending == IDLE else other
 
     def last_question(self) -> str:
         held = [task["held_reason"] for task in self.ledger.held_gates()]
@@ -190,9 +189,12 @@ class Player:
         self.memory.launched = time.monotonic()
         deadline = self.memory.launched + limit_secs
         if self.until(deadline, self.start_step) and not self.memory.ending:
-            self.say("request", self.script.spec["request"])
-            self.until(deadline, self.step)
+            self.request_and_follow(deadline)
         return self.outcome_of(self.memory.ending)
+
+    def request_and_follow(self, deadline: float) -> None:
+        self.say("request", self.script.spec["request"])
+        self.until(deadline, self.step)
 
     def start_step(self) -> bool:
         ready = self.is_ready()
@@ -295,17 +297,24 @@ class Player:
         if turn:
             self.listen(message)
 
-    def listen(self, message: str) -> None:
-        lines = message.splitlines()
+    def answer_inputs(self, message: str) -> list:
         interviewing = not self.ledger.tasks()
+        lines = message.splitlines()
         named = [line for line in lines if interviewing and names_input(line, self.script.spec)]
         if named:
             self.reply("answers", answers_text(self.script.spec["answers"]), message)
-        asked = questions_in(message)
+        return named
+
+    def take_questions(self, asked: list) -> None:
         sign_in = [question for question in asked if CODEX_SIGN_IN.search(question)]
         if sign_in:
             self.reply("codex", SWITCH_REVIEWS, sign_in[-1])
         self.memory.asked = asked[-1] if asked else self.memory.asked
+
+    def listen(self, message: str) -> None:
+        named = self.answer_inputs(message)
+        self.take_questions(questions_in(message))
+        lines = message.splitlines()
         others = [line for line in lines if line not in named and not CODEX_SIGN_IN.search(line)]
         self.log_unnamed("\n".join(others))
 

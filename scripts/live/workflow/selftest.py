@@ -17,6 +17,7 @@ from pathlib import Path
 
 import host
 from evidence import Facts, rule_operator, rule_outputs, rule_phases, rule_workflow, run_rows, written_named
+from evidence import fire_of, tables_of, written_rules
 from host import environments, wait_until
 from ledger import Ledger, Transcript, jsonl
 from player import ACCEPT_DEMO, Pace, Player, Script
@@ -101,6 +102,13 @@ NOT_STARTED_EXIT = 6
 IDLE_LIMIT = "120"
 SHORT_IDLE_LIMIT = "20"
 NEVER_CLOSED_SECS = 600
+FOUR = (WORKFLOW, "wf-stub-2", "wf-stub-3", "wf-stub-4")
+HOLDERS = ("wf-first", "wf-second", "wf-third", "wf-fourth")
+BUSY_EXIT = 4
+HELD_EXIT = 5
+LOW_LOAD = "1"
+HIGH_LOAD = "75"
+LIMIT_LOAD = "60"
 failures = []
 
 
@@ -122,7 +130,11 @@ def make_fixture(root: Path, name: str, extra: str = "") -> None:
     oracle = root / f"{name}.oracle"
     write(oracle / "seed.sh", SEED + extra, 0o755)
     write(oracle / "verify.sh", VERIFY, 0o755)
-    operator = oracle / "operator" / WORKFLOW
+    for workflow in FOUR:
+        supply_operator(oracle / "operator" / workflow)
+
+
+def supply_operator(operator: Path) -> None:
     write(operator / "replies.txt", "02=yes, build it\n")
     write(operator / "files/02/docs/stub/interviews/one.md", "interview\n")
 
@@ -181,6 +193,7 @@ def live_variables(base: Path, folder: Path) -> dict:
         "LIVE_WORKFLOW_PROMPT_LIMIT": PROMPT_LIMIT,
         "LIVE_WORKFLOW_WAIT_LIMIT": WAIT_LIMIT_SECS,
         "LIVE_WORKFLOW_IDLE_LIMIT": IDLE_LIMIT,
+        "LIVE_WORKFLOW_LOAD": str(folder / "load"),
         "HORCH_QUOTA_FILE": str(folder / "quota.json"),
     }
 
@@ -226,6 +239,7 @@ def fast_quota() -> dict:
 def write_inputs(folder: Path, fixture: str, demo: str, foreign: int) -> None:
     write(folder / "h/.gitconfig", GITCONFIG)
     write(folder / "quota.json", json.dumps(roomy_quota()))
+    write(folder / "load", LOW_LOAD)
     write(folder / "spec.json", json.dumps(spec(fixture, demo)))
     write(folder / "plan.json", json.dumps(stub_plan(demo, foreign)))
 
@@ -245,6 +259,7 @@ class Case:
         given = {**home_variables(self.folder), **live_variables(base, self.folder)}
         self.env = {**os.environ, **given, **fake_variables(self.folder)}
         self.evidence = self.folder / "evidence/trial.md"
+        self.workflow = WORKFLOW
         self.base = None
         self.output = ""
 
@@ -632,8 +647,9 @@ def answers_to(folder: Path, message: str) -> list:
 
 
 def check_codex_wordings(folder: Path) -> None:
-    for number, question in enumerate(CODEX_QUESTIONS):
-        sent = answers_to(folder / f"codex-{number}", f"The reviews cannot start.\n{question}")
+    asked = [f"The reviews cannot start.\n{question}" for question in CODEX_QUESTIONS]
+    replies = [answers_to(folder / f"codex-{number}", message) for number, message in enumerate(asked)]
+    for number, sent in enumerate(replies):
         check(f"the player knows Codex sign-in wording {number + 1}", sent == [SWITCH_REVIEWS], str(sent))
     others = [answers_to(folder / f"other-{n}", question) for n, question in enumerate(OTHER_QUESTIONS)]
     check("the player does not answer another question about Codex or Claude", not any(others), str(others))
@@ -664,13 +680,149 @@ def check_remote(case: Case) -> None:
     check("a fixture with a remote is refused", ok, f"exit {code}: {case.output}")
 
 
-def check_third_run(case: Case) -> None:
-    slots = case.folder / "scratch/live-workflow-slots"
-    for name, held in (("slot-1", "wf-first"), ("slot-2", "wf-second")):
-        write(slots / name, json.dumps({"pid": os.getpid(), "id": held}))
+def hold_slot(case: Case, number: int, workflow: str, record: str) -> None:
+    held = {"pid": os.getpid(), "id": workflow, "record": record}
+    write(case.folder / f"scratch/live-workflow-slots/slot-{number}", json.dumps(held))
+
+
+def check_fifth_run(case: Case) -> None:
+    for number, held in enumerate(HOLDERS, 1):
+        hold_slot(case, number, held, f"{held}.md")
     code = case.fire()
-    ok = code == 4 and "wf-first" in case.output and "wf-second" in case.output
-    check("a third run is refused", ok, f"exit {code}: {case.output}")
+    ok = code == BUSY_EXIT and all(held in case.output for held in HOLDERS)
+    check("a fifth fire is refused and names the 4 holders", ok, f"exit {code}: {case.output}")
+
+
+def check_shared_record(case: Case) -> None:
+    hold_slot(case, 1, "wf-first", "trial.md")
+    code = case.fire()
+    ok = code == BUSY_EXIT and "wf-first" in case.output and "trial.md" in case.output
+    check("a second fire that writes the same result file is refused", ok, f"exit {code}: {case.output}")
+
+
+def renamed(case: Case, workflow: str) -> Case:
+    for name, key in (("spec.json", "id"), ("plan.json", "workflow")):
+        found = json.loads((case.folder / name).read_text())
+        write(case.folder / name, json.dumps({**found, key: workflow}))
+    case.workflow = workflow
+    case.evidence = Path(case.env["LIVE_WORKFLOW_EVIDENCE"]) / f"{workflow}.md"
+    return case
+
+
+def set_load(path: Path, load: str) -> None:
+    written = path.with_suffix(".new")
+    write(written, load)
+    written.replace(path)
+
+
+def sharing_case(base: Path, shared: Path, workflow: str) -> Case:
+    case = Case(base, f"u-{workflow}", "none")
+    home = shared / f"h-{workflow}"
+    write(home / ".gitconfig", GITCONFIG)
+    case.env["HOME"] = str(home)
+    case.env["CLAUDE_CONFIG_DIR"] = str(home / ".claude")
+    case.env["LIVE_WORKFLOW_SCRATCH"] = str(shared / "scratch")
+    case.env["LIVE_WORKFLOW_EVIDENCE"] = str(shared / "evidence")
+    case.env["LIVE_WORKFLOW_LOAD"] = str(shared / "load")
+    return renamed(case, workflow)
+
+
+def start_own(case: Case) -> subprocess.Popen:
+    return case.start(case.workflow, "--limit", FIRE_LIMIT)
+
+
+def started_orchestrators(shared: Path) -> list:
+    return list(shared.glob("scratch/live-workflow-*/*/logs/horch.log"))
+
+
+def check_waiting_for_load(shared: Path, fires: list) -> None:
+    lines = [process.stdout.readline() for process in fires]
+    said = [line for line in lines if line.startswith("WAIT ") and f"{HIGH_LOAD}, above {LIMIT_LOAD}" in line]
+    check("4 fires hold a slot and say that they wait for the load", len(said) == len(FOUR), str(lines))
+    time.sleep(2)
+    running = [process.poll() is None for process in fires]
+    idle = all(running) and not started_orchestrators(shared)
+    check("no fire starts while the load is above 60", idle, f"{running} {started_orchestrators(shared)}")
+
+
+def check_fifth_beside_four(base: Path, shared: Path) -> None:
+    case = sharing_case(base, shared, "wf-stub-5")
+    done = finished(start_own(case))
+    named = done.returncode == BUSY_EXIT and all(f"{workflow}," in f"{done.stdout.strip()}," for workflow in FOUR)
+    check("a fifth fire beside 4 running ones is refused and names them", named, done.stdout)
+
+
+def ports_of(case: Case) -> set:
+    home = f" HOME={case.env['HOME']} "
+    found = (re.search(r" PORT=(\d+) ", env) for env in environments().values() if home in env)
+    return {port[1] for port in found if port}
+
+
+def seen_ports(cases: list, fires: list) -> list:
+    seen = [set() for _ in cases]
+
+    def all_seen() -> bool:
+        for ports, case in zip(seen, cases):
+            ports.update(ports_of(case))
+        return all(seen) or all(process.poll() is not None for process in fires)
+
+    wait_until(all_seen, HANG_SECS, 1)
+    return seen
+
+
+def check_own_ports(seen: list) -> None:
+    single = all(len(ports) == 1 for ports in seen)
+    distinct = len(set().union(*seen)) == len(FOUR)
+    check("4 fires at once each have their own PORT", single and distinct, str(seen))
+
+
+def fire_of_record(case: Case) -> dict:
+    text = case.evidence.read_text() if case.evidence.is_file() else ""
+    return fire_of(tables_of(text))
+
+
+def check_own_records(cases: list, ended: list) -> None:
+    written = [tables_of(case.record()) for case in cases]
+    faults = [written_rules(tables) for tables in written]
+    check("4 fires at once each pass the 6 rules", not any(faults), f"{faults} {[done.stdout for done in ended]}")
+    fires = [fire_of_record(case) for case in cases]
+    states = {fire.get("state") for fire in fires}
+    sessions = {fire.get("session") for fire in fires}
+    own = len(states - {None}) == len(FOUR) and len(sessions - {None}) == len(FOUR)
+    check("4 fires at once share no state folder and no session", own, f"{states} {sessions}")
+
+
+def check_own_files(shared: Path) -> None:
+    files = sorted(path.name for path in shared.glob("evidence/*"))
+    check("4 fires write 1 result file for each workflow", files == sorted(f"{w}.md" for w in FOUR), str(files))
+    held = list(shared.glob("scratch/live-workflow-slots/slot-*"))
+    check("4 finished fires leave no slot lock", not held, str(held))
+
+
+def check_four_at_once(base: Path) -> None:
+    shared = base / "u"
+    set_load(shared / "load", HIGH_LOAD)
+    cases = [sharing_case(base, shared, workflow) for workflow in FOUR]
+    fires = [start_own(case) for case in cases]
+    check_waiting_for_load(shared, fires)
+    check_fifth_beside_four(base, shared)
+    set_load(shared / "load", LIMIT_LOAD)
+    seen = seen_ports(cases, fires)
+    ended = [finished(process) for process in fires]
+    check_own_ports(seen)
+    check_own_records(cases, ended)
+    check_own_files(shared)
+
+
+def check_quota_after_wait(case: Case) -> None:
+    set_load(case.folder / "load", HIGH_LOAD)
+    process = case.start(WORKFLOW, "--trial", "--limit", QUOTA_LIMIT)
+    line = process.stdout.readline()
+    write(case.folder / "quota.json", json.dumps(fast_quota()))
+    set_load(case.folder / "load", LOW_LOAD)
+    done = finished(process)
+    held = done.returncode == HELD_EXIT and "held by quota" in done.stdout and not case.log("stub.log")
+    check("a fire that waited reads the quota again before it starts", held, f"{line}{done.stdout[-1500:]}")
 
 
 def idle_process(state: str) -> subprocess.Popen:
@@ -787,7 +939,9 @@ def make_fixtures(base: Path) -> None:
 def check_refusals(base: Path) -> None:
     check_marks_are_environment_only(base)
     check_remote(Case(base, "d", "yes", fixture="remote"))
-    check_third_run(Case(base, "e", "yes"))
+    check_fifth_run(Case(base, "e", "yes"))
+    check_shared_record(Case(base, "v", "none"))
+    check_quota_after_wait(Case(base, "w", "none"))
     check_signal_in_cleanup(Case(base, "g", "none"))
 
 
@@ -1117,6 +1271,7 @@ def run_cases(base: Path) -> None:
     make_fixtures(base)
     check_refusals(base)
     check_no_long_waits(base)
+    check_four_at_once(base)
     foreign = idle_process(str(base / "other-fleet"))
     try:
         check_fires(base, foreign)

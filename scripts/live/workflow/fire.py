@@ -112,7 +112,6 @@ def prepare(job: Job) -> Stage:
     env = runfolder.pane_environment(job.places, run)
     spec = spec_for(job, run, env)
     require_programs(spec["toolchain"])
-    require_claude_pool(Stage(run, env, spec))
     return Stage(run, env, spec)
 
 
@@ -161,14 +160,16 @@ def codex_is_available(stage: Stage) -> bool:
     return not pools.get("codex", {}).get("error")
 
 
+def places_of(run: runfolder.RunFolder) -> dict:
+    return {"base": str(run.base), "state": str(run.state), "session": run.session}
+
+
 def facts_of_run(job: Job, stage: Stage) -> dict:
     return {
         "codex": codex_is_available(stage),
         "commit": commit_of(job.places.root),
         **versions_of(stage),
-        "base": str(stage.run.base),
-        "state": str(stage.run.state),
-        "session": stage.run.session,
+        **places_of(stage.run),
         "spec": stage.spec,
         "trial": job.args.trial,
         "prompt_limit": pace_of(job.places).prompt,
@@ -251,9 +252,9 @@ def not_started_section(stage: Stage) -> str:
 
 
 def section_of(job: Job, stage: Stage, fire: dict) -> str:
-    if fire["outcome"] == NOT_STARTED:
-        return not_started_section(stage)
-    return section(Facts(fire), job.places.oracle(stage.spec["fixture"]) / "verify.sh")
+    verify = job.places.oracle(stage.spec["fixture"]) / "verify.sh"
+    not_started = fire["outcome"] == NOT_STARTED
+    return not_started_section(stage) if not_started else section(Facts(fire), verify)
 
 
 def with_codex_note(text: str, fire: dict) -> str:
@@ -279,8 +280,11 @@ def fired(job: Job, stage: Stage) -> int:
 
 def fire_workflow(job: Job) -> int:
     stage = prepare(job)
-    held = runfolder.slot(job.places, job.args.workflow, stage.spec["toolchain"])
-    with held:
+    held = runfolder.slot(job.places, job.args.workflow, evidence_file(job).name, stage.spec["toolchain"])
+    with held as port:
+        stage.env["PORT"] = str(port)
+        runfolder.wait_for_load(job.places, job.args.workflow, pace_of(job.places).poll)
+        require_claude_pool(stage)
         return fired(job, stage)
 
 
