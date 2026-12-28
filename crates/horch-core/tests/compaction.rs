@@ -936,6 +936,28 @@ fn ctx_13_marker_seen_while_waiting_to_resend_stops_the_resend() {
     }
 }
 
+#[test]
+fn a_native_compaction_in_the_first_wait_is_no_proof_of_the_line_of_horch() {
+    let mut f = Fake::new(&statuses(&[("working", 5), ("idle", 1)]), None);
+    f.marker_at = Some(Duration::from_secs(6));
+    let err = run(&f, &plan(1)).unwrap_err();
+    assert_eq!(err.step, Step::WaitMarker);
+    assert_eq!(err.reason, "no compaction marker after 1 sends");
+    assert_eq!(*f.sends.borrow(), ["/compact keep X"]);
+}
+
+#[test]
+fn a_line_sent_again_after_a_long_busy_turn_gets_the_full_marker_wait() {
+    let mut f = Fake::new(
+        &statuses(&[("idle", 2), ("working", 350), ("idle", 1)]),
+        None,
+    );
+    f.marker_at = Some(Duration::from_secs(750));
+    run(&f, &plan(2)).unwrap();
+    assert_eq!(compact_sends(&f), 2);
+    assert_counted_complete(&f, "compacted");
+}
+
 fn restores(f: &Fake) -> usize {
     f.trace
         .borrow()

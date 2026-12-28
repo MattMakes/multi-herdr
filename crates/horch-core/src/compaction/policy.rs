@@ -268,13 +268,15 @@ pub fn native_compaction_answers_ask(
     reading: &Reading,
     threshold: u64,
 ) -> bool {
-    let marked = reading
+    open_ask(history).is_some_and(|ask| compacted_since(ask, reading, threshold))
+}
+
+pub fn compacted_since(from: DateTime<Utc>, reading: &Reading, threshold: u64) -> bool {
+    let compacted = reading
         .last_compaction
         .as_ref()
-        .and_then(|m| crate::clock::parse(&m.at));
-    let compacted = open_ask(history)
-        .zip(marked)
-        .is_some_and(|(ask, mark)| mark >= ask);
+        .and_then(|m| crate::clock::parse(&m.at))
+        .is_some_and(|mark| mark >= from);
     compacted && reading.tokens.is_none_or(|tokens| tokens < threshold)
 }
 

@@ -1113,12 +1113,11 @@ impl JobPorts for Ports<'_> {
     }
 
     fn native_compaction(&self) -> Option<CompactionMark> {
-        if self.forced {
-            return None;
-        }
         let record = self.env.src.ledger.get(&self.record.record_id).ok()?;
         let reading = self.reading().ok()?;
-        policy::native_compaction_answers_ask(&record.history, &reading, self.threshold)
+        let asked = policy::open_ask(&record.history).filter(|_| !self.forced);
+        let from = asked.or_else(|| horch_core::clock::parse(&self.job.borrow().started_at))?;
+        policy::compacted_since(from, &reading, self.threshold)
             .then_some(reading.last_compaction)
             .flatten()
     }
@@ -1480,6 +1479,24 @@ mod tests {
             mode::current_mode(&f.w.ledger.get("r-1").unwrap().history),
             PaneMode::Plan
         );
+    }
+
+    #[test]
+    fn a_native_compaction_since_the_job_start_answers_a_job_with_no_open_ask() {
+        let f = Fleet::new();
+        f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
+        let env = f.env();
+        let record = f.w.ledger.get("r-1").unwrap();
+        let answered = |started_at: &str, forced: bool| {
+            let mut ports = ports_on(&env, &record, f.w.tmp.path());
+            ports.forced = forced;
+            ports.job.borrow_mut().started_at = started_at.into();
+            ports.native_compaction().is_some()
+        };
+        for forced in [false, true] {
+            assert!(answered("2026-09-20T10:04:00Z", forced), "{forced}");
+            assert!(!answered("2026-09-20T10:05:01Z", forced), "{forced}");
+        }
     }
 
     fn herdr_fails_with(bin: &Path, stderr: &str) {

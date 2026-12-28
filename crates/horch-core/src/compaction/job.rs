@@ -178,13 +178,17 @@ fn steps(
         .map_err(|e| failed(Step::Start, format!("no reading of the session: {e}")))?;
     let pre = first.tokens;
     *pre_out = pre;
-    let start = first.last_compaction.as_ref().map_or(0, |m| m.offset + 1);
+    let after_newest_marker = |r: &Reading| r.last_compaction.as_ref().map_or(0, |m| m.offset + 1);
 
     let idle = wait_idle(ports, plan, Step::WaitIdle, plan.idle_timeout);
     let by_harness = ports.native_compaction();
     let native = by_harness.is_some();
     let mark = by_harness.map_or_else(
-        || idle.and_then(|()| send_until_marker(ports, plan, start)),
+        || {
+            idle?;
+            let before_send = ports.reading().unwrap_or(first);
+            send_until_marker(ports, plan, after_newest_marker(&before_send))
+        },
         Ok,
     )?;
     ports.log(Step::WaitMarker, &format!("marker at byte {}", mark.offset));
@@ -205,7 +209,6 @@ fn failed(step: Step, reason: String) -> JobFailure {
 struct Sent {
     before: Option<String>,
     start: u64,
-    first: Duration,
     at: Duration,
     n: u8,
     max: u8,
@@ -224,7 +227,6 @@ fn send_until_marker(
     start: u64,
 ) -> Result<CompactionMark, JobFailure> {
     let max = plan.max_sends.max(1);
-    let mut first = None;
     let mut n = 0u8;
     loop {
         n += 1;
@@ -234,12 +236,10 @@ fn send_until_marker(
             .send(&plan.compact_line)
             .map_err(|e| failed(Step::Send, format!("{e:#}")))?;
         let at = ports.elapsed();
-        let first = *first.get_or_insert(at);
         ports.log(Step::WaitMarker, &format!("send {n} of {max}"));
         let sent = Sent {
             before,
             start,
-            first,
             at,
             n,
             max,
@@ -294,11 +294,11 @@ fn poll_marker(ports: &dyn JobPorts, plan: &JobPlan, sent: &Sent) -> Poll {
 }
 
 fn poll_clock(ports: &dyn JobPorts, plan: &JobPlan, sent: &Sent) -> Poll {
-    let now = ports.elapsed();
-    if now.saturating_sub(sent.first) >= plan.marker_timeout {
+    let waited = ports.elapsed().saturating_sub(sent.at);
+    if waited >= plan.marker_timeout {
         let reason = format!("no compaction marker after {} sends", sent.n);
         Poll::Failed(failed(Step::WaitMarker, reason))
-    } else if sent.n < sent.max && now.saturating_sub(sent.at) >= plan.resend_after {
+    } else if sent.n < sent.max && waited >= plan.resend_after {
         Poll::Resend
     } else {
         Poll::Wait
