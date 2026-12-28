@@ -197,3 +197,53 @@ fn a_session_is_looked_for_only_with_the_brief_of_the_spawn() {
     let err = discover_now(&ctx, &mailbox, "opus-1", "r1").unwrap_err();
     assert!(err.to_string().contains("is not the one"), "{err:#}");
 }
+
+#[test]
+fn a_session_is_not_taken_while_the_ledger_cannot_say_whose_it_is() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let ctx = RuntimeContext::from_env(
+        &crate::runtime::MapEnv::new(tmp.path())
+            .with("HOME", &tmp.path().to_string_lossy())
+            .with("HORCH_STATE_DIR", &state.to_string_lossy())
+            .with("HORCH_HERDR_BIN", "/nonexistent/herdr"),
+    )
+    .unwrap();
+    let sessions = tmp.path().join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let session = sessions.join("2026-12-28T00-00-00-000Z_s1.jsonl");
+    std::fs::write(&session, "{}\n").unwrap();
+    let session = session.to_string_lossy().into_owned();
+    let ledger = ExecutionStore::open_in(&ctx).unwrap();
+    for id in ["r1", "r2"] {
+        ledger
+            .start(crate::execution::legacy::Record {
+                record_id: id.into(),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+    let herdr = PaneHost::of(&ctx);
+    let search = Search {
+        ctx: &ctx,
+        agent: HarnessKind::Prime,
+        herdr: &herdr,
+        pane: "",
+        ledger: &ledger,
+        workdir: Path::new("/w"),
+        since: SystemTime::UNIX_EPOCH,
+        sessions_dir: Some(&sessions),
+    };
+    let found = |record_id: &str| discover_once(&search, record_id);
+    assert_eq!(found("r1").unwrap(), Some(session.clone()));
+
+    ledger.set_session("r2", &session).unwrap();
+    assert_eq!(found("r1").unwrap(), None);
+
+    let newer = crate::taskledger::schema::VERSION + 1;
+    rusqlite::Connection::open(ledger.db())
+        .unwrap()
+        .pragma_update(None, "user_version", newer)
+        .unwrap();
+    assert!(found("r1").is_err());
+}

@@ -48,7 +48,7 @@ struct Search<'a> {
     sessions_dir: Option<&'a Path>,
 }
 
-fn discover_once(search: &Search<'_>, record_id: &str) -> Option<String> {
+fn discover_once(search: &Search<'_>, record_id: &str) -> Result<Option<String>> {
     let Search {
         ctx,
         agent,
@@ -59,29 +59,34 @@ fn discover_once(search: &Search<'_>, record_id: &str) -> Option<String> {
         since,
         sessions_dir,
     } = *search;
-    (herdr.backend() != crate::runtime::Backend::Hc && !pane.is_empty())
+    let reported = (herdr.backend() != crate::runtime::Backend::Hc && !pane.is_empty())
         .then(|| herdr.pane_get(pane).ok())
         .flatten()
-        .and_then(|p| p.agent_session_id())
-        .or_else(|| {
-            if agent == HarnessKind::Codex {
-                codex::find_launch_rollouts(
-                    &crate::usage::Locations::from_context(ctx).codex_sessions,
-                    &workdir.to_string_lossy(),
-                    since,
-                    record_id,
-                )
-                .into_iter()
-                .map(|c| c.session_id)
-                .collect::<Vec<_>>()
-            } else {
-                agent
-                    .adapter()
-                    .discover_sessions(ctx, workdir, since, sessions_dir)
-            }
-            .into_iter()
-            .find(|id| !ledger.has_session(id).unwrap_or(false))
-        })
+        .and_then(|p| p.agent_session_id());
+    if reported.is_some() {
+        return Ok(reported);
+    }
+    let candidates = if agent == HarnessKind::Codex {
+        codex::find_launch_rollouts(
+            &crate::usage::Locations::from_context(ctx).codex_sessions,
+            &workdir.to_string_lossy(),
+            since,
+            record_id,
+        )
+        .into_iter()
+        .map(|c| c.session_id)
+        .collect::<Vec<_>>()
+    } else {
+        agent
+            .adapter()
+            .discover_sessions(ctx, workdir, since, sessions_dir)
+    };
+    for id in candidates {
+        if !ledger.has_session(&id)? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }
 
 pub fn discover_now(
@@ -134,7 +139,7 @@ fn discover_into_ledger(
             sessions_dir: sessions_dir.as_deref(),
         },
         record_id,
-    ) {
+    )? {
         ledger.set_session(record_id, &session_id)?;
         let _ = std::fs::remove_file(&marker);
     }
@@ -267,6 +272,7 @@ pub(super) fn start_discovery(
     let ctx = ctx.clone();
 
     std::thread::spawn(move || {
+        let mut unread = None;
         for delay in POLL_SCHEDULE {
             std::thread::sleep(delay);
             if flag.load(Ordering::Relaxed) {
@@ -286,6 +292,10 @@ pub(super) fn start_discovery(
                 },
                 &record_id,
             );
+            let found = found.unwrap_or_else(|e| {
+                unread = Some(e);
+                None
+            });
             if let Some(session_id) = found {
                 if let Err(e) = ledger.set_session(&record_id, &session_id) {
                     eprintln!("horch worker[{role}]: recording session id failed: {e:#}");
@@ -295,6 +305,9 @@ pub(super) fn start_discovery(
                 return;
             }
         }
+        let cause = unread
+            .map(|e| format!(". horch could not read the sessions of other workers: {e:#}"))
+            .unwrap_or_default();
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -303,7 +316,7 @@ pub(super) fn start_discovery(
             let _ = writeln!(
                 file,
                 "horch worker[{role}]: could not capture the {agent} session id \
-                 (resume disabled for this session)"
+                 (resume disabled for this session){cause}"
             );
         }
     });

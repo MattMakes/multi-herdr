@@ -76,6 +76,10 @@ const JUDGE_LABEL: &str = "judge:";
 
 pub const ABANDONED_AFTER: chrono::Duration = chrono::Duration::minutes(5);
 
+pub(crate) fn is_abandoned(r: &LedgerRecordV1, now: DateTime<Utc>) -> bool {
+    r.state == Some(ExecutionStatus::Planned) && r.pane_id.is_none() && spawner_gone(r, now)
+}
+
 fn spawner_gone(r: &LedgerRecordV1, now: DateTime<Utc>) -> bool {
     match (r.spawner_pid, r.spawner_started) {
         (Some(pid), Some(started)) => {
@@ -566,6 +570,73 @@ pub fn read_all_projects(
         .map(|db| or_reported(read_workers(db, None)))
         .unwrap_or_default();
     merge_projects(state_root, read_all_ledgers(state_root), &rows, &workers)
+}
+
+pub(crate) struct WholeRecords {
+    pub(crate) projects: Vec<ProjectRecords>,
+    pub(crate) stored: HashSet<String>,
+    pub(crate) only_in_old_files: HashSet<String>,
+}
+
+impl WholeRecords {
+    pub(crate) fn read(
+        state_root: &Path,
+        db: &Path,
+        task_ledger: Option<&Path>,
+    ) -> Result<WholeRecords> {
+        let old_files = whole_old_files(state_root)?;
+        let rows = read_ledger(db, whole_session_rows)
+            .with_context(|| format!("reading the session records in {}", db.display()))?;
+        let workers = task_ledger
+            .map(|db| read_workers(db, None))
+            .transpose()?
+            .unwrap_or_default();
+        let stored: HashSet<String> = rows.iter().map(|r| r.record.record_id.clone()).collect();
+        let only_in_old_files = old_files
+            .iter()
+            .flat_map(|(_, records)| records)
+            .map(|r| r.record_id.clone())
+            .filter(|id| !stored.contains(id))
+            .collect();
+        Ok(WholeRecords {
+            projects: merge_projects(state_root, old_files, &rows, &workers),
+            stored,
+            only_in_old_files,
+        })
+    }
+}
+
+fn whole_old_files(state_root: &Path) -> Result<Vec<(PathBuf, Vec<LedgerRecordV1>)>> {
+    let mut files = Vec::new();
+    for path in ledger_paths(state_root) {
+        match read_ledger_file(&path) {
+            Some(records) => files.push((path, records)),
+            None if is_named_after_a_project(&path) => {
+                bail!("the old session file {} is not readable", path.display())
+            }
+            None => {}
+        }
+    }
+    Ok(files)
+}
+
+fn is_named_after_a_project(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with('-'))
+}
+
+fn whole_session_rows(conn: &rusqlite::Connection) -> Result<Vec<Arc<SessionRow>>> {
+    let mut stmt = conn.prepare(SESSION_ROWS)?;
+    let mut rows = stmt.query([None::<&str>])?;
+    let mut whole = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id: String = row.get("record_id")?;
+        let parsed = SessionRow::parse(RawRow::from_row(row)?)
+            .with_context(|| format!("record {id} is not readable"))?;
+        whole.push(Arc::new(parsed));
+    }
+    Ok(whole)
 }
 
 #[derive(Default)]
@@ -1321,10 +1392,8 @@ impl ExecutionStore {
     }
 
     pub fn recover_abandoned(&self, now: DateTime<Utc>) -> Result<Vec<LedgerRecordV1>> {
-        let abandoned = |r: &LedgerRecordV1| {
-            r.state == Some(ExecutionStatus::Planned) && r.pane_id.is_none() && spawner_gone(r, now)
-        };
-        if !self.read_file()?.iter().any(abandoned) {
+        let abandoned = |r: &LedgerRecordV1| is_abandoned(r, now);
+        if !self.read_stored()?.iter().any(abandoned) {
             return Ok(Vec::new());
         }
         let at = crate::clock::stamp(now);
@@ -2746,6 +2815,26 @@ mod trf_45_tests {
             .map(|r| r.execution_status())
             .collect();
         (ids, states)
+    }
+
+    #[test]
+    fn recovery_takes_no_write_lock_for_a_record_that_only_an_old_file_has() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = ExecutionStore::for_project(tmp.path(), "/repo");
+        store.update(|_| Ok(())).unwrap();
+        let old = planned("p-old", None, crate::clock::now() - ABANDONED_AFTER * 12);
+        let json = ExecutionStore::render_json(&[old]).unwrap();
+        std::fs::write(store.path(), json).unwrap();
+        let writer = rusqlite::Connection::open(store.db()).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let store = ExecutionStore {
+            ledger_wait: Some(std::time::Duration::from_millis(50)),
+            ..store
+        };
+
+        let closed = store.recover_abandoned(crate::clock::now()).unwrap();
+
+        assert!(closed.is_empty(), "{closed:?}");
     }
 
     #[test]

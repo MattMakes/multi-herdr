@@ -29,7 +29,7 @@ fn judge(call: &Call<'_>, deadline: Instant) -> Result<Ended> {
     if fork == base {
         return Ok(Ended::Passed(None));
     }
-    let landed = Landed::compare(&branch, &base, &fork)?;
+    let landed = Landed::compare(&branch, &base, recorded_base, &fork)?;
     Ok(landed.verdict(&base, &fork))
 }
 
@@ -41,17 +41,22 @@ struct Landed {
 }
 
 impl Landed {
-    fn compare(branch: &Branch, base: &str, fork: &str) -> Result<Landed> {
-        let mine: HashMap<String, Change> = branch
-            .changes(fork, "HEAD")?
-            .into_iter()
-            .map(|change| (change.path.clone(), change))
-            .collect();
+    fn compare(branch: &Branch, base: &str, recorded_base: &str, fork: &str) -> Result<Landed> {
+        let mine = by_path(branch.changes(fork, "HEAD")?);
+        let since_the_start = by_path(branch.changes(recorded_base, fork)?);
         let mut found = Landed::default();
         for landed in branch.changes(base, fork)? {
             let Some(mine) = mine.get(&landed.path) else {
                 continue;
             };
+            let Some(since_the_start) = since_the_start.get(&landed.path) else {
+                continue;
+            };
+            if since_the_start.before != landed.before
+                && matches!(fate(branch, since_the_start, mine)?, Fate::Kept)
+            {
+                continue;
+            }
             if mine.after == landed.before {
                 found.undone.push(landed);
                 continue;
@@ -96,6 +101,13 @@ impl Landed {
             listed(self.unclear.iter().map(show))
         )))
     }
+}
+
+fn by_path(changes: Vec<Change>) -> HashMap<String, Change> {
+    changes
+        .into_iter()
+        .map(|change| (change.path.clone(), change))
+        .collect()
 }
 
 fn fate(branch: &Branch, landed: &Change, mine: &Change) -> Result<Fate> {

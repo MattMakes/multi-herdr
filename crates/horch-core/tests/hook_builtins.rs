@@ -441,6 +441,7 @@ fn keep_landed_work_passes_an_edit_of_the_landed_lines() {
         world.git(&["reset", "--quiet", "--hard", RUN_BRANCH]);
         world.commit(&[("hot.txt", &hot(&[("l2\n", mine)]))], "mine");
         assert_eq!(world.keep_landed_work().block, None, "{mine}");
+        assert_eq!(world.outcome(), HookOutcome::Pass, "{mine}");
     }
 }
 
@@ -497,6 +498,42 @@ fn keep_landed_work_passes_after_a_rebase_of_the_run_branch() {
     world.passes(&world.keep_landed_work());
     world.git(&["rebase", "--quiet", RUN_BRANCH]);
     world.passes(&world.keep_landed_work());
+}
+
+fn started_from_landed_work_before_a_rebase_of_the_run_branch(on_main: &str) -> World {
+    let mut world = World::with_base(&[("hot.txt", TEN_LINES)]);
+    world.land(&[("hot.txt", &hot(&[("l2\n", "l2\nlanded\n")]))]);
+    world.git(&["reset", "--quiet", "--hard", RUN_BRANCH]);
+    world.base = world.head();
+    world.git(&["switch", "--quiet", "main"]);
+    world.commit(&[(on_main, &hot(&[("l9\n", "main\n")]))], "main goes on");
+    world.git(&["rebase", "--quiet", "main", RUN_BRANCH]);
+    world.git(&["switch", "--quiet", "task"]);
+    world.git(&["reset", "--quiet", "--hard", RUN_BRANCH]);
+    world
+}
+
+#[test]
+fn keep_landed_work_lets_a_task_remove_work_that_landed_before_it_started() {
+    for on_main in ["main.txt", "hot.txt"] {
+        let world = started_from_landed_work_before_a_rebase_of_the_run_branch(on_main);
+        let now = std::fs::read_to_string(world.repo().join("hot.txt")).unwrap();
+        assert!(now.contains("landed\n"), "{now}");
+        world.commit(&[("hot.txt", &now.replace("landed\n", ""))], "my work");
+        world.passes(&world.keep_landed_work());
+    }
+}
+
+#[test]
+fn keep_landed_work_blocks_a_loss_of_work_that_landed_after_a_rebase_of_the_run_branch() {
+    let world = started_from_landed_work_before_a_rebase_of_the_run_branch("main.txt");
+    let before = std::fs::read_to_string(world.repo().join("hot.txt")).unwrap();
+    world.land(&[("hot.txt", &before.replace("l5\n", "l5\nlater\n"))]);
+    world.commit(&[("hot.txt", &before.replace("landed\n", ""))], "my work");
+    squash_onto_the_run_branch(&world);
+    let verdict = world.keep_landed_work();
+    let reason = reason(&verdict);
+    assert!(reason.contains("-- 'hot.txt'"), "{reason}");
 }
 
 #[test]

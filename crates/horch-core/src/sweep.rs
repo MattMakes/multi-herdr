@@ -1,10 +1,12 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use anyhow::Context;
+
 use crate::execution::legacy::{LedgerRecordV1, STATUS_WORKING};
-use crate::execution::store::ExecutionStore;
-use crate::messaging::mail::Mail;
+use crate::execution::store::{is_abandoned, ExecutionStore, WholeRecords};
+use crate::messaging::mail::{Mail, Message};
 use crate::runtime::{Backend, RuntimeContext};
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::host::{Hosts, PaneHost};
@@ -87,6 +89,7 @@ struct End {
 pub struct Plan {
     items: Vec<Item>,
     ends: Vec<End>,
+    unread: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -114,7 +117,10 @@ impl Plan {
     }
 
     pub fn apply_hosts(self, clients: &[(Backend, &dyn WorkspaceClient)]) -> Applied {
-        let mut applied = Applied::default();
+        let mut applied = Applied {
+            errors: self.unread,
+            ..Applied::default()
+        };
         let mut ended = BTreeSet::new();
         for end in &self.ends {
             let Some((_, client)) = clients.iter().find(|(b, _)| *b == end.backend) else {
@@ -188,24 +194,25 @@ struct Scanner<'a> {
 
 struct Records {
     rows: Vec<(ExecutionStore, LedgerRecordV1)>,
-    stored: BTreeSet<String>,
+    stored: HashSet<String>,
+    only_in_old_files: HashSet<String>,
+    ended_in_old_files: BTreeSet<String>,
 }
 
 impl Records {
-    fn read(state_root: &Path) -> Records {
+    fn read(state_root: &Path) -> anyhow::Result<Records> {
         let (db, task_ledger) = crate::execution::store::session_files(state_root);
         Self::read_in(state_root, &db, task_ledger.as_deref())
     }
 
-    fn read_in(state_root: &Path, db: &Path, task_ledger: Option<&Path>) -> Records {
-        use crate::execution::store::read_all_projects;
-        let stored = read_all_projects(state_root, db, None)
-            .into_iter()
-            .flat_map(|p| p.records)
-            .map(|r| r.record_id)
-            .collect();
+    fn read_in(
+        state_root: &Path,
+        db: &Path,
+        task_ledger: Option<&Path>,
+    ) -> anyhow::Result<Records> {
+        let whole = WholeRecords::read(state_root, db, task_ledger)?;
         let mut rows = Vec::new();
-        for p in read_all_projects(state_root, db, task_ledger) {
+        for p in whole.projects {
             let Some(stem) = p.path.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
@@ -216,7 +223,16 @@ impl Records {
             }
             rows.extend(p.records.into_iter().map(|r| (store.clone(), r)));
         }
-        Records { rows, stored }
+        Ok(Records {
+            rows,
+            stored: whole.stored,
+            only_in_old_files: whole.only_in_old_files,
+            ended_in_old_files: BTreeSet::new(),
+        })
+    }
+
+    fn has_ended(&self, r: &LedgerRecordV1) -> bool {
+        r.execution_status().is_terminal() || self.ended_in_old_files.contains(&r.record_id)
     }
 }
 
@@ -229,36 +245,61 @@ impl Scanner<'_> {
         if !self.hosts.hosts.iter().any(|h| h.listed.is_some()) {
             return;
         }
-        let records = Records::read(self.scope.state_root);
-        let mut ws_backends: BTreeMap<String, Backend> = BTreeMap::new();
+        let ws_backends = match Records::read(self.scope.state_root) {
+            Ok(records) => Some(self.recorded(records)),
+            Err(e) => {
+                self.plan.unread.push(format!(
+                    "the sweep cannot read the session records, so it removes nothing that \
+                     depends on them: {e:#}"
+                ));
+                None
+            }
+        };
+        match PendingMail::read(self.scope.state_root) {
+            Ok(pending) => {
+                self.spool(&pending, ws_backends.as_ref());
+                self.workspaces(&pending, ws_backends.as_ref());
+                self.plan.unread.extend(pending.unread);
+            }
+            Err(e) => self.plan.unread.push(format!(
+                "the sweep cannot read the mail, so it removes no message, mail or registry: {e:#}"
+            )),
+        }
+        self.sockets();
+        self.temp_files(self.scope.state_root, 0);
+    }
+
+    fn recorded(&mut self, mut records: Records) -> BTreeMap<String, Backend> {
+        records.ended_in_old_files = self.ends(&records);
+        let ending: BTreeSet<String> = self.plan.ends.iter().map(|e| e.record_id.clone()).collect();
+        self.bundles(&records, &ending);
+        self.codex_homes(&records, &ending);
+        self.handoffs(&records, &ending);
+        let mut ws_backends = BTreeMap::new();
         for (_, r) in &records.rows {
             if let Some(ws) = r.workspace_id.as_deref() {
                 ws_backends.insert(ws.to_string(), r.backend);
                 ws_backends.insert(crate::messaging::file_safe(ws), r.backend);
             }
         }
-        self.ends(&records);
-        let ending: BTreeSet<String> = self.plan.ends.iter().map(|e| e.record_id.clone()).collect();
-        self.bundles(&records, &ending);
-        self.codex_homes(&records, &ending);
-        self.handoffs(&records, &ending);
-        let pending = PendingMail::read(self.scope.state_root);
-        self.spool(&pending, &ws_backends);
-        self.sockets();
-        self.workspaces(&pending, &ws_backends);
-        self.temp_files(self.scope.state_root, 0);
+        ws_backends
     }
 
-    fn ends(&mut self, records: &Records) {
+    fn ends(&mut self, records: &Records) -> BTreeSet<String> {
+        let now = self.now.into();
+        let mut ended_in_old_files = BTreeSet::new();
         let mut panes: BTreeMap<(Backend, String), Option<BTreeSet<String>>> = BTreeMap::new();
         for (store, r) in &records.rows {
             if self.late() {
-                return;
+                break;
             }
-            if r.status != STATUS_WORKING
-                || r.is_orchestrator()
-                || !records.stored.contains(&r.record_id)
-            {
+            let is_old = records.only_in_old_files.contains(&r.record_id);
+            if is_old && is_abandoned(r, now) {
+                ended_in_old_files.insert(r.record_id.clone());
+                continue;
+            }
+            let can_end = !r.is_orchestrator() && records.stored.contains(&r.record_id);
+            if r.status != STATUS_WORKING || !(is_old || can_end) {
                 continue;
             }
             let (Some(pane), Some(ws)) = (r.pane_id.as_deref(), r.workspace_id.as_deref()) else {
@@ -276,7 +317,9 @@ impl Scanner<'_> {
                     .or_insert_with(|| pane_ids_on(view.client, ws))
                     .as_ref()
                     .is_some_and(|ids| !ids.contains(pane));
-            if closed {
+            if closed && is_old {
+                ended_in_old_files.insert(r.record_id.clone());
+            } else if closed {
                 self.plan.ends.push(End {
                     store: store.clone(),
                     record_id: r.record_id.clone(),
@@ -284,12 +327,13 @@ impl Scanner<'_> {
                 });
             }
         }
+        ended_in_old_files
     }
 
     fn bundles(&mut self, records: &Records, ending: &BTreeSet<String>) {
         let mut terminal: BTreeMap<&str, bool> = BTreeMap::new();
         for (_, r) in &records.rows {
-            terminal.insert(&r.record_id, r.execution_status().is_terminal());
+            terminal.insert(&r.record_id, records.has_ended(r));
         }
         for entry in entries(&self.scope.state_root.join("skill-bundles")) {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -312,7 +356,7 @@ impl Scanner<'_> {
             let unfinished = owners
                 .entry(crate::harness::codex::home_slug(&r.role))
                 .or_default();
-            if !r.execution_status().is_terminal() {
+            if !records.has_ended(r) {
                 unfinished.push(r.record_id.clone());
             }
         }
@@ -351,7 +395,7 @@ impl Scanner<'_> {
             let unfinished = owners
                 .entry(crate::compaction::policy::handoff_dir(root, ws))
                 .or_default();
-            if !r.execution_status().is_terminal() {
+            if !records.has_ended(r) {
                 unfinished.push(r.record_id.clone());
             }
         }
@@ -374,7 +418,7 @@ impl Scanner<'_> {
         }
     }
 
-    fn spool(&mut self, pending: &PendingMail, ws_backends: &BTreeMap<String, Backend>) {
+    fn spool(&mut self, pending: &PendingMail, ws_backends: Option<&BTreeMap<String, Backend>>) {
         for dir in entries(&self.scope.state_root.join("messages")) {
             let files = entries(&dir.path());
             if files.is_empty()
@@ -405,7 +449,11 @@ impl Scanner<'_> {
         }
     }
 
-    fn workspaces(&mut self, pending: &PendingMail, ws_backends: &BTreeMap<String, Backend>) {
+    fn workspaces(
+        &mut self,
+        pending: &PendingMail,
+        ws_backends: Option<&BTreeMap<String, Backend>>,
+    ) {
         for root in std::iter::once(self.scope.state_root).chain(self.scope.temp_root) {
             for entry in entries(root) {
                 let name = entry.file_name().to_string_lossy().into_owned();
@@ -428,8 +476,11 @@ impl Scanner<'_> {
         &self,
         ws: &str,
         pending: &PendingMail,
-        ws_backends: &BTreeMap<String, Backend>,
+        ws_backends: Option<&BTreeMap<String, Backend>>,
     ) -> bool {
+        let Some(ws_backends) = ws_backends else {
+            return false;
+        };
         let safe = crate::messaging::file_safe(ws);
         if pending.holds(&safe) {
             return false;
@@ -512,31 +563,52 @@ impl Scanner<'_> {
 struct PendingMail {
     workspaces: BTreeSet<String>,
     texts: Vec<String>,
+    unread: Vec<String>,
 }
 
 impl PendingMail {
-    fn read(state_root: &Path) -> PendingMail {
+    fn read(state_root: &Path) -> anyhow::Result<PendingMail> {
         let mut out = PendingMail {
             workspaces: BTreeSet::new(),
             texts: Vec::new(),
+            unread: Vec::new(),
         };
-        for entry in entries(&state_root.join("mail")) {
+        let root = state_root.join("mail");
+        let dirs = match std::fs::read_dir(&root) {
+            Ok(dirs) => dirs.collect::<std::io::Result<Vec<_>>>(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+            Err(e) => Err(e),
+        };
+        for entry in dirs.with_context(|| format!("reading {}", root.display()))? {
             let ws = entry.file_name().to_string_lossy().into_owned();
             let mail = Mail::under(state_root, &ws);
-            let roles = mail.roles().unwrap_or_default();
+            let roles = mail.roles().unwrap_or_else(|e| {
+                out.hold_unread(&ws, &e);
+                Vec::new()
+            });
             let boxes = std::iter::once(mail).chain(roles.into_iter().map(|(_, m)| m));
             for mail in boxes {
-                let Ok(messages) = mail.pending() else {
-                    out.workspaces.insert(ws.clone());
-                    continue;
-                };
-                if !messages.is_empty() {
-                    out.workspaces.insert(ws.clone());
+                match mail.pending() {
+                    Ok(messages) => out.hold(&ws, messages),
+                    Err(e) => out.hold_unread(&ws, &e),
                 }
-                out.texts.extend(messages.into_iter().map(|m| m.text));
             }
         }
-        out
+        Ok(out)
+    }
+
+    fn hold(&mut self, ws: &str, messages: Vec<Message>) {
+        if !messages.is_empty() {
+            self.workspaces.insert(ws.to_string());
+        }
+        self.texts.extend(messages.into_iter().map(|m| m.text));
+    }
+
+    fn hold_unread(&mut self, ws: &str, e: &anyhow::Error) {
+        self.workspaces.insert(ws.to_string());
+        self.unread.push(format!(
+            "the sweep cannot read the mail of {ws}, so it removes no message: {e:#}"
+        ));
     }
 
     fn holds(&self, safe_ws: &str) -> bool {
@@ -545,7 +617,7 @@ impl PendingMail {
 
     fn names(&self, path: &Path) -> bool {
         let path = path.to_string_lossy();
-        self.texts.iter().any(|t| t.contains(path.as_ref()))
+        !self.unread.is_empty() || self.texts.iter().any(|t| t.contains(path.as_ref()))
     }
 }
 
@@ -695,6 +767,9 @@ pub fn plan_all(ctx: &RuntimeContext, budget: Duration) -> (Plan, usize, Vec<Bac
         hosts: views,
     };
     let plan = scan_hosts(scope_of(ctx), &sweep_hosts, SystemTime::now(), deadline);
+    for unread in &plan.unread {
+        eprintln!("horch: state sweep: {unread}");
+    }
     (plan, answered, unreachable)
 }
 

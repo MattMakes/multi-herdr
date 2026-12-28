@@ -841,7 +841,7 @@ fn handoff_plan(w: &World, ledger: Option<PathBuf>) -> Plan {
         task_ledger: ledger,
     };
     let (db, _) = crate::execution::store::session_files(&state);
-    let records = Records::read_in(&state, &db, None);
+    let records = Records::read_in(&state, &db, None).unwrap();
     scan.handoffs(&records, &BTreeSet::new());
     scan.plan
 }
@@ -882,4 +882,207 @@ fn fu_a19_an_incomplete_worker_keeps_its_handoff_folder() {
 
     assert!(handoff_paths(&handoff_plan(&w, Some(ledger))).is_empty());
     assert!(handoff_paths(&handoff_plan(&w, None)).is_empty());
+}
+
+fn ledger_of_a_newer_schema(ledger: &Path) {
+    let conn = rusqlite::Connection::open(ledger).unwrap();
+    let newer = crate::taskledger::schema::VERSION + 1;
+    conn.pragma_update(None, "user_version", newer).unwrap();
+}
+
+fn damaged_ledger(ledger: &Path) {
+    for suffix in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", ledger.display()));
+    }
+    std::fs::write(ledger, "this is not a database\n".repeat(400)).unwrap();
+}
+
+fn ledger_with_an_unreadable_record(ledger: &Path) {
+    let conn = rusqlite::Connection::open(ledger).unwrap();
+    let changed = conn
+        .execute(
+            "UPDATE session_records SET record_json = '{\"record_id\":7}' WHERE record_id = 'live-1'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+}
+
+fn old_session_file(w: &World, project: &str, records: &[Record]) -> PathBuf {
+    let path = ExecutionStore::for_project(w.state(), project)
+        .path()
+        .to_path_buf();
+    std::fs::write(&path, ExecutionStore::render_json(records).unwrap()).unwrap();
+    path
+}
+
+fn old_record(id: &str, role: &str, ws: &str, pane: &str) -> Record {
+    Record {
+        record_id: id.to_string(),
+        role: role.to_string(),
+        agent: "codex".to_string(),
+        status: STATUS_WORKING.to_string(),
+        workspace_id: Some(ws.to_string()),
+        pane_id: Some(pane.to_string()),
+        ..Record::default()
+    }
+}
+
+#[cfg(unix)]
+struct OwnedState {
+    live_home: PathBuf,
+    old_bundle: PathBuf,
+    registry: PathBuf,
+    mail: PathBuf,
+    empty_spool: PathBuf,
+    old_spool_file: PathBuf,
+}
+
+#[cfg(unix)]
+impl OwnedState {
+    fn of_a_live_pane_with_an_older_ended_record(w: &World) -> OwnedState {
+        w.record("live-1", "codex-1", "w1", "p1");
+        let ended = Record {
+            status: crate::execution::legacy::STATUS_DONE.to_string(),
+            ..old_record("ended-1", "codex-1", "w1", "p0")
+        };
+        old_session_file(w, "/old", &[ended]);
+        let target = touch(&w.tmp.path().join("real-codex").join("config.toml"));
+        let registry = w.state().join("herdr-orchestration-w9");
+        touch(&registry.join("opus-1.id"));
+        let mail = Mail::under(&w.state(), "w9");
+        mail.ensure_dir().unwrap();
+        let empty_spool = crate::messaging::message::spool_dir(&w.state(), "w9");
+        std::fs::create_dir_all(&empty_spool).unwrap();
+        let spool = crate::messaging::message::spool_dir(&w.state(), "w1");
+        let old_spool_file = touch(&spool.join("old.md"));
+        set_age(&old_spool_file, 8 * DAY);
+        OwnedState {
+            live_home: codex_home(&w.state(), "codex-1", &target),
+            old_bundle: touch(&w.state().join("skill-bundles/ended-1/x")),
+            registry,
+            mail: mail.dir().to_path_buf(),
+            empty_spool,
+            old_spool_file,
+        }
+    }
+
+    fn assert_only_the_spool_file_went(&self, cause: &str) {
+        assert!(self.live_home.exists(), "{cause}: the home of a live pane");
+        assert!(self.old_bundle.exists(), "{cause}: a skill bundle");
+        assert!(self.registry.exists(), "{cause}: a registry");
+        assert!(self.mail.exists(), "{cause}: a mail dir");
+        assert!(self.empty_spool.exists(), "{cause}: an empty spool dir");
+        assert!(!self.old_spool_file.exists(), "{cause}: an old spool file");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sweep_that_cannot_read_the_records_removes_nothing_that_depends_on_them() {
+    type Break = fn(&Path);
+    let causes: [(&str, Break); 3] = [
+        ("newer schema", ledger_of_a_newer_schema),
+        ("damaged ledger", damaged_ledger),
+        ("unreadable record", ledger_with_an_unreadable_record),
+    ];
+    for (cause, break_ledger) in causes {
+        let w = World::new();
+        let state = OwnedState::of_a_live_pane_with_an_older_ended_record(&w);
+        break_ledger(w.ledger().db());
+
+        let applied = w.sweep(2 * SETTLE);
+
+        state.assert_only_the_spool_file_went(cause);
+        let [error] = applied.errors.as_slice() else {
+            panic!("{cause}: {applied:?}");
+        };
+        assert!(error.contains("cannot read the session records"), "{error}");
+        assert!(error.contains("removes nothing"), "{error}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_damaged_old_session_file_counts_as_records_that_cannot_be_read() {
+    let w = World::new();
+    let state = OwnedState::of_a_live_pane_with_an_older_ended_record(&w);
+    w.finish("live-1");
+    let live = old_record("live-2", "codex-1", "w1", "p1");
+    let file = old_session_file(&w, "/other", &[live]);
+    let half = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, &half[..half.len() / 2]).unwrap();
+    std::fs::write(w.state().join("self-check.json"), "{}").unwrap();
+
+    let applied = w.sweep(2 * SETTLE);
+
+    state.assert_only_the_spool_file_went("damaged old file");
+    let said = applied.errors.join("\n");
+    assert!(said.contains(&*file.to_string_lossy()), "{said}");
+    assert!(!said.contains("self-check"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ended_old_record_does_not_hold_the_state_of_its_role_and_workspace() {
+    let w = World::new();
+    w.record("open-1", "codex-2", "w1", "p1");
+    let planned = |id: &str, role: &str, spawned: &str| Record {
+        state: Some(ExecutionStatus::Planned),
+        updated_at: spawned.to_string(),
+        pane_id: None,
+        ..old_record(id, role, "w1", "")
+    };
+    old_session_file(
+        &w,
+        "/old",
+        &[
+            old_record("closed-1", "codex-1", "w7", "p9"),
+            old_record("live-1", "codex-3", "w1", "p1"),
+            planned("abandoned-1", "codex-4", "2026-01-01T00:00:00Z"),
+            planned(
+                "starting-1",
+                "codex-5",
+                &crate::clock::stamp((SystemTime::now() + 2 * SETTLE).into()),
+            ),
+        ],
+    );
+    let target = touch(&w.tmp.path().join("real-codex").join("config.toml"));
+    let home = |role: &str| codex_home(&w.state(), role, &target);
+    let gone = [home("codex-1"), home("codex-4")];
+    let kept = [home("codex-2"), home("codex-3"), home("codex-5")];
+    let bundle = touch(&w.state().join("skill-bundles/closed-1/x"));
+
+    assert_eq!(w.sweep(2 * SETTLE).removed.get(&Kind::Record), None);
+
+    assert!(gone.iter().all(|home| !home.exists()), "{gone:?}");
+    assert!(kept.iter().all(|home| home.exists()), "{kept:?}");
+    assert!(!bundle.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn mail_that_cannot_be_listed_counts_as_pending() {
+    use std::os::unix::fs::PermissionsExt;
+    let set_mode = |dir: &Path, mode| {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for closed in ["mail/w9/roles", "mail"] {
+        let w = World::new();
+        let named = touch(&crate::messaging::message::spool_dir(&w.state(), "w9").join("old.md"));
+        set_age(&named, 8 * DAY);
+        let registry = touch(&w.state().join("herdr-orchestration-w9/x"));
+        Mail::to_role(&w.state(), "w9", "opus-1")
+            .enqueue("horch", &format!("see {}", named.display()))
+            .unwrap();
+        let closed = w.state().join(closed);
+        set_mode(&closed, 0o000);
+
+        let applied = w.sweep(2 * SETTLE);
+
+        set_mode(&closed, 0o700);
+        assert!(registry.exists(), "{}", closed.display());
+        assert!(named.exists(), "{}", closed.display());
+        assert!(!applied.errors.is_empty(), "{}", closed.display());
+    }
 }
