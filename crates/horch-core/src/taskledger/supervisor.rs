@@ -13,11 +13,11 @@ use super::store::Store;
 use super::tasks;
 use super::util::{self, About};
 use super::workers;
+use crate::runtime::RuntimeContext;
 
-pub fn started(db: &Path, worker_id: &str, role: &str) -> Result<()> {
+pub fn started(store: &mut Store, worker_id: &str, role: &str) -> Result<()> {
     let pid = std::process::id();
-    let mut s = Store::open(db)?;
-    s.immediate(|tx| {
+    store.immediate(|tx| {
         workers::supervisor_started(tx, worker_id, pid, crate::procid::start_time(pid))?;
         tx.execute(
             "UPDATE workers SET role = COALESCE(role, ?2) WHERE worker_id = ?1",
@@ -28,12 +28,21 @@ pub fn started(db: &Path, worker_id: &str, role: &str) -> Result<()> {
 }
 
 pub fn agent_started(db: &Path, worker_id: &str, pid: u32) -> Result<()> {
-    record_agent_start(db, worker_id, pid, crate::procid::start_time(pid))
+    record_agent_start(
+        Store::open(db)?,
+        worker_id,
+        pid,
+        crate::procid::start_time(pid),
+    )
 }
 
-fn record_agent_start(db: &Path, worker_id: &str, pid: u32, started: Option<u64>) -> Result<()> {
-    let mut s = Store::open(db)?;
-    s.immediate(|tx| workers::agent_started(tx, worker_id, pid, started))
+fn record_agent_start(
+    mut store: Store,
+    worker_id: &str,
+    pid: u32,
+    started: Option<u64>,
+) -> Result<()> {
+    store.immediate(|tx| workers::agent_started(tx, worker_id, pid, started))
 }
 
 pub type SessionLookup = Box<dyn Fn() -> (Option<String>, Option<String>) + Send>;
@@ -53,12 +62,12 @@ pub struct Checkins {
 }
 
 impl Checkins {
-    pub(crate) fn agent_started(&self, pid: u32) -> Result<()> {
+    pub(crate) fn agent_started(&self, ctx: &RuntimeContext, pid: u32) -> Result<()> {
         let started = crate::procid::start_time(pid);
         if let Some(started) = started {
             let _ = self.target.child.set((pid, started));
         }
-        record_agent_start(&self.target.db, &self.target.worker_id, pid, started)
+        record_agent_start(super::open(ctx)?, &self.target.worker_id, pid, started)
     }
 
     pub fn stop(mut self) {

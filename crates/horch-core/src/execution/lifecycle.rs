@@ -37,6 +37,8 @@ pub use startup::{
     StartupKey, WorkerStart, EVENT_EXITED, EVENT_STARTUP_FAILED,
 };
 
+const LEDGER_WAIT: Duration = Duration::from_secs(5 * 60);
+
 fn warn_err(result: Result<()>, what: impl std::fmt::Display) {
     if let Err(e) = result {
         eprintln!("{what}: {e:#}");
@@ -135,7 +137,7 @@ fn run_agent(
             warn_worker(
                 &brief.role,
                 "the task ledger did not record the agent PID",
-                checkins.agent_started(pid),
+                checkins.agent_started(ctx, pid),
             );
         }
     };
@@ -422,6 +424,7 @@ impl WorkerSteps for PaneWorker<'_> {
             self.ctx.paths.set_state_dir(state_dir);
         }
         self.ctx.herdr.backend = brief.backend;
+        self.ctx.settings.ledger_wait.get_or_insert(LEDGER_WAIT);
         self.ctx.apply_overrides(&brief.overrides());
         if !project.is_dir() {
             bail!("project dir '{}' is missing", brief.project_dir);
@@ -445,11 +448,10 @@ impl WorkerSteps for PaneWorker<'_> {
     }
 
     fn set_running(&mut self, brief: &Brief) -> Result<()> {
-        if let Some((db, id)) = &self.ledger {
-            crate::taskledger::Store::open(db).and_then(|store| {
-                crate::taskledger::workers::set_record(store.conn(), id, &brief.record_id)
-            })?;
-            if let Err(e) = crate::taskledger::supervisor::started(db, id, &brief.role) {
+        if let Some((_, id)) = &self.ledger {
+            let mut store = crate::taskledger::open(self.ctx)?;
+            crate::taskledger::workers::set_record(store.conn(), id, &brief.record_id)?;
+            if let Err(e) = crate::taskledger::supervisor::started(&mut store, id, &brief.role) {
                 eprintln!(
                     "horch worker[{}]: the task ledger did not record the start: {e:#}",
                     brief.role
@@ -1701,6 +1703,59 @@ mod tests {
                 .unwrap()
         }
 
+        fn session_r1() -> crate::execution::legacy::Record {
+            crate::execution::legacy::Record {
+                record_id: "r1".into(),
+                agent: "claude".into(),
+                tier: "sonnet".into(),
+                model: "sonnet".into(),
+                role: "sonnet-1".into(),
+                task: "t".into(),
+                ..Default::default()
+            }
+        }
+
+        fn start_while_the_ledger_is_locked(
+            wait: Option<Duration>,
+            held: Duration,
+        ) -> (Result<()>, String) {
+            let pane = WorkerPane::new();
+            let db = pane.path("ledger.sqlite3");
+            let id = ledger_worker(&db, "spawning");
+            let mut brief = pane.brief();
+            brief.ledger_db = Some(db.to_string_lossy().into_owned());
+            brief.worker_id = Some(id.clone());
+            let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+            let mut ctx = pane.ctx();
+            ctx.settings.ledger_wait = wait;
+            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
+            worker.enter_context(&brief).unwrap();
+            worker.store().unwrap().start(session_r1()).unwrap();
+            let holder = crate::taskledger::Store::open(&db).unwrap();
+            holder.conn().execute_batch("BEGIN IMMEDIATE").unwrap();
+            let started = std::thread::scope(|scope| {
+                scope.spawn(move || {
+                    std::thread::sleep(held);
+                    drop(holder);
+                });
+                worker.set_running(&brief)
+            });
+            let ledger = crate::taskledger::Store::open(&db).unwrap();
+            let row = crate::taskledger::workers::get(ledger.conn(), &id).unwrap();
+            (started, row.status)
+        }
+
+        #[test]
+        fn a_worker_waits_for_a_locked_ledger_as_long_as_its_context_allows() {
+            let (short, long) = (Duration::from_millis(50), Duration::from_secs(60));
+            let (refused, status) = start_while_the_ledger_is_locked(Some(short), short * 20);
+            assert!(refused.is_err());
+            assert_eq!(status, "spawning");
+            let (started, status) = start_while_the_ledger_is_locked(Some(long), short * 10);
+            started.unwrap();
+            assert_eq!(status, "starting");
+        }
+
         struct LedgerExit {
             told: Vec<String>,
             message_events: i64,
@@ -1712,15 +1767,7 @@ mod tests {
             let state = pane.path("brief-state");
             let project = pane.project.to_string_lossy().into_owned();
             crate::execution::store::ExecutionStore::for_project(&state, &project)
-                .start(crate::execution::legacy::Record {
-                    record_id: "r1".into(),
-                    agent: "claude".into(),
-                    tier: "sonnet".into(),
-                    model: "sonnet".into(),
-                    role: "sonnet-1".into(),
-                    task: "t".into(),
-                    ..Default::default()
-                })
+                .start(session_r1())
                 .unwrap();
             let db = pane.path("ledger.sqlite3");
             let id = ledger_worker(&db, status);
