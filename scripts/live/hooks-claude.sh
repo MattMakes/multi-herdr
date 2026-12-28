@@ -99,7 +99,9 @@ plant_clean() { echo '{"permissions":{"deny":["Bash(rm *)"]}}' >"$2/settings.jso
 plant_late() {
   plant_clean "$1" "$2"
   echo "{$(hooks_json "$1" project)}" >"$1/late.json"
-  echo '[["Bash",{"command":"sleep 4"}]]' >"$1/calls.json"
+  local wait_for_hook="[ -e '$1/marks/project-PreToolUse' ] || sleep 4"
+  python3 -I -c 'import json, sys; print(json.dumps([["Bash", {"command": sys.argv[1]}]] * 8))' \
+    "$wait_for_hook" >"$1/calls.json"
 }
 
 plant_told() {
