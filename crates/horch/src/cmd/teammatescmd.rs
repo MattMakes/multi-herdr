@@ -13,6 +13,7 @@ use horch_core::taskledger::map::ticket_facts;
 use horch_core::taskledger::model::{SearchKind, SearchSource};
 use horch_core::taskledger::searches::{offered_teammates, Caller, NewSearch};
 use horch_core::usage;
+use horch_core::workspace::paneshell::shell_word;
 use serde::Serialize;
 
 use super::skillscmd::{self, GraphSources};
@@ -318,7 +319,10 @@ pub fn new(ctx: &RuntimeContext, name: &str, dir: Option<&str>) -> Result<()> {
     std::fs::write(&path, body).with_context(|| format!("writing {}", path.display()))?;
     output::println(&path.display().to_string());
     eprintln!("Edit brief_description first - it is the only field the orchestrator reads.");
-    eprintln!("Then check that search finds it: horch skills graph check --teammate {name}");
+    eprintln!(
+        "Then check that search finds it: horch skills graph check --teammate {}",
+        shell_word(name)
+    );
     Ok(())
 }
 

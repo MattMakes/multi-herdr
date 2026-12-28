@@ -10,6 +10,7 @@ use horch_core::taskledger::store::Store;
 use horch_core::taskledger::triage::{self, Measure};
 use horch_core::taskledger::wakes::Cause;
 use horch_core::vcs::landing::{ClaimState, Landing, Skipped, Unregistered};
+use horch_core::workspace::paneshell::shell_word;
 
 use super::messaging;
 
@@ -71,7 +72,7 @@ pub fn new(ctx: &RuntimeContext, name: &str) -> Result<()> {
     println!("path: {}", claim.path.display());
     println!("branch: {}", claim.branch);
     println!("base: {}", claim.base);
-    println!("next: cd {}", claim.path.display());
+    println!("next: cd {}", shell_word(&claim.path.to_string_lossy()));
     Ok(())
 }
 

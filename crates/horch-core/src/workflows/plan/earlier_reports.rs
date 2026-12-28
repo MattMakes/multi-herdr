@@ -7,6 +7,7 @@ use super::{Plan, PlanOptions};
 use crate::taskledger::git::Git;
 use crate::workflows::schema::Workflow;
 use crate::workflows::text::{dedup, normalize};
+use crate::workspace::paneshell::shell_word;
 
 const FOLDER: &str = "earlier-runs";
 
@@ -192,20 +193,22 @@ impl EarlierReports {
             }
             let to = format!("{root}/{rest}");
             let folder = to.rsplit_once('/').map_or("", |(folder, _)| folder);
-            folders.push(format!("mkdir -p {folder}"));
+            folders.push(format!("mkdir -p -- {}", shell_word(folder)));
+            let paths = format!("{} {}", shell_word(from), shell_word(&to));
             if report.is_in_index {
-                moves.push(format!("git mv {from} {to}"));
+                moves.push(format!("git mv -- {paths}"));
                 committed.push(root);
             } else {
-                moves.push(format!("mv {from} {to}"));
+                moves.push(format!("mv -- {paths}"));
             }
         }
         let mut commands = dedup(folders);
         commands.extend(moves);
         if !committed.is_empty() {
+            let committed: Vec<String> = dedup(committed).iter().map(|p| shell_word(p)).collect();
             commands.push(format!(
                 "git commit -m \"Move the reports of an earlier run\" -- {}",
-                dedup(committed).join(" ")
+                committed.join(" ")
             ));
         }
         commands
@@ -227,5 +230,40 @@ impl EarlierReports {
             Some((top, rest)) => (format!("{top}/{name}"), rest),
             None => (name, path),
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn report(path: &str, is_in_git: bool) -> Report {
+        Report {
+            path: path.into(),
+            phase: "01".into(),
+            is_on_disk: true,
+            is_in_index: is_in_git,
+            is_in_head: is_in_git,
+        }
+    }
+
+    #[test]
+    fn the_move_commands_quote_the_value() {
+        let repo = tempfile::tempdir().unwrap();
+        let reports = EarlierReports {
+            workflow: "wf".into(),
+            of_planned: vec![report("-d/$(a) `b`.md", true), report("d/c'd\ne.md", false)],
+            of_switched_off: Vec::new(),
+        };
+        assert_eq!(
+            reports.move_commands(repo.path()),
+            [
+                "mkdir -p -- -d/earlier-runs/wf-1",
+                "mkdir -p -- d/earlier-runs/wf-1",
+                "git mv -- '-d/$(a) `b`.md' '-d/earlier-runs/wf-1/$(a) `b`.md'",
+                "mv -- 'd/c'\\''d\ne.md' 'd/earlier-runs/wf-1/c'\\''d\ne.md'",
+                "git commit -m \"Move the reports of an earlier run\" -- '-d/$(a) `b`.md' -d/earlier-runs/wf-1",
+            ]
+        );
     }
 }

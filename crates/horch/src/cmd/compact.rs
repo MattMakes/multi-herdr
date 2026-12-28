@@ -31,6 +31,7 @@ use horch_core::telemetry::context::{read_current, CompactionMark, Reading};
 use horch_core::telemetry::readers::Unreadable;
 use horch_core::usage::Locations;
 use horch_core::workspace::client::WorkspaceClient;
+use horch_core::workspace::paneshell::shell_word;
 use horch_core::workspace::PaneHost;
 use rusqlite::Transaction;
 
@@ -124,17 +125,24 @@ impl Env<'_> {
         prompts::context_message(self.src.roster, key, &vars.iter().copied().collect())
     }
 
-    fn failed_line(&self, role: &str, step: &str, reason: &str, log: &Path) -> Result<String> {
+    fn failed_start_line(&self, role: &str, reason: &str, log: &Path) -> String {
+        let role = shell_word(role);
         let log = log.display().to_string();
         self.message(
             "failed",
             &[
-                ("role", role),
-                ("step", step),
+                ("role", &role),
+                ("step", Step::Start.as_str()),
                 ("reason", reason),
                 ("log", &log),
             ],
         )
+        .unwrap_or_else(|_| {
+            format!(
+                "[horch] BLOCKED: Compaction of {role} failed at step start: {reason}. Log: {log}. \
+                 Run horch compact {role} --request, or use horch ledger handoff."
+            )
+        })
     }
 }
 
@@ -600,7 +608,7 @@ fn back_in_plan_mode(env: &Env, t: &Target, reason: String) -> String {
 }
 
 fn plan_mode_by_hand(role: &str) -> String {
-    format!("run horch mode {role} plan")
+    format!("run horch mode {} plan", shell_word(role))
 }
 
 fn plan_pane_in_write_mode(src: &Sources, record: &Record) -> Option<Record> {
@@ -760,15 +768,7 @@ fn start_failed(
         .ledger
         .append(&record.record_id, EVENT_FAILED, &text);
     note_failed_start(env, record, reason);
-    let line = env
-        .failed_line(role, Step::Start.as_str(), reason, log)
-        .unwrap_or_else(|_| {
-            format!(
-                "[horch] BLOCKED: Compaction of {role} failed at step start: {reason}. Log: {}. \
-                 Run horch compact {role} --request, or use horch ledger handoff.",
-                log.display()
-            )
-        });
+    let line = env.failed_start_line(role, reason, log);
     Outcome {
         code: 1,
         out: vec![line],
@@ -1043,15 +1043,7 @@ fn refuse_child(
         );
         note_failed_start(env, r, reason);
     }
-    let line = env
-        .failed_line(role, Step::Start.as_str(), reason, log)
-        .unwrap_or_else(|_| {
-            format!(
-                "[horch] BLOCKED: Compaction of {role} failed at step start: {reason}. Log: {}. \
-                 Run horch compact {role} --request, or use horch ledger handoff.",
-                log.display()
-            )
-        });
+    let line = env.failed_start_line(role, reason, log);
     append_log(log, Step::Start, &line);
     if worker_is_gone(env, role) {
         append_log(log, Step::Start, "not sent: the worker is gone");
@@ -1690,6 +1682,22 @@ mod tests {
             assert!(Instant::now() < until, "calls: {:?}", called());
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_printed_commands_quote_the_role() {
+        let (role, word) = ("a $(b) `c` d'e", "'a $(b) `c` d'\\''e'");
+        assert_eq!(
+            plan_mode_by_hand(role),
+            format!("run horch mode {word} plan")
+        );
+        let f = Fleet::new();
+        let line = f
+            .env()
+            .failed_start_line(role, "no pane", Path::new("/log"));
+        let command = format!("Run horch compact {word} --request, or");
+        assert!(line.contains(&command), "{line}");
     }
 
     #[cfg(unix)]

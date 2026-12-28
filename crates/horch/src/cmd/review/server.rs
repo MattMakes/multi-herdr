@@ -288,7 +288,7 @@ fn ask(ctx: &Ctx, body: &[u8]) -> Result<Value, Reply> {
     let item = ctx.store.ask(&step, &text, now()).map_err(internal)?;
     let (slug, target) = (&ctx.doc.slug, ctx.doc.target);
     let line = format!(
-        "[{}] NOTE: Review page question {id} ({slug}/{target}, step: {step}): {text} -- Answer on the page with: horch review answer {id} \"<answer>\" --slug {slug} --target {target}",
+        "[{}] NOTE: Review page question {id} ({slug}/{target}, step: {step}): {text} -- Answer on the page (write a ' in the answer as '\\'') with: horch review answer {id} '<answer>' --slug {slug} --target {target}",
         super::OPERATOR,
         id = item.id,
     );
@@ -815,7 +815,7 @@ mod tests {
         assert_eq!(got["item"]["id"], "q1");
         assert_eq!(got["item"]["answer"], Value::Null);
         assert_eq!(f.mail(), [
-            "[operator] NOTE: Review page question q1 (retry/spec, step: s1): Why this? -- Answer on the page with: horch review answer q1 \"<answer>\" --slug retry --target spec"
+            "[operator] NOTE: Review page question q1 (retry/spec, step: s1): Why this? -- Answer on the page (write a ' in the answer as '\\'') with: horch review answer q1 '<answer>' --slug retry --target spec"
         ]);
         let second = f
             .post("/api/ask", &json!({ "step": "s2", "text": "And?" }))

@@ -19,10 +19,10 @@ use horch_core::workflows::schema::{
 };
 use horch_core::workflows::toolchain;
 use horch_core::workflows::validate::{self, Surroundings};
+use horch_core::workspace::paneshell::shell_word;
 use serde::Serialize;
 use serde_json::json;
 
-use super::spawn::shell_quote;
 use crate::output;
 
 #[derive(clap::Subcommand)]
@@ -145,14 +145,6 @@ impl PlanArgs {
         words.extend(given.map(|(flag, _)| flag.to_string()));
         let words: Vec<String> = words.iter().map(|w| shell_word(w)).collect();
         words.join(" ")
-    }
-}
-
-fn shell_word(text: &str) -> String {
-    let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_./=,:".contains(c);
-    match !text.is_empty() && text.chars().all(is_plain) {
-        true => text.to_string(),
-        false => shell_quote(text),
     }
 }
 
@@ -985,10 +977,11 @@ fn report_written(
         output::println(&format!("Removed from the earlier plan: {removed}"));
     }
     output::println(&format!("Request: {}", request.display()));
-    let shown = map_path.display();
     output::println(&format!(
-        "Wrote {shown} and {} tickets ({gates} gates). Run next: horch ledger add-map --dry-run {shown}",
-        files.tickets.len()
+        "Wrote {} and {} tickets ({gates} gates). Run next: horch ledger add-map --dry-run {}",
+        map_path.display(),
+        files.tickets.len(),
+        shell_word(&map_path.to_string_lossy())
     ));
     Ok(())
 }

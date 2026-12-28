@@ -13,6 +13,7 @@ use crate::digest::sha256_bytes;
 use crate::fsx::{self, DirLock, PRIVATE_FILE};
 use crate::taskledger::git::Git;
 use crate::vcs::outside_root;
+use crate::workspace::paneshell::shell_word;
 
 const LOCK_STALE_AFTER: Duration = Duration::from_secs(60 * 60);
 const LOCK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -212,7 +213,7 @@ impl Landing {
         self.write_unlocked(repo, &claims).with_context(|| {
             format!(
                 "the worktree and branch were kept, but the claim registry was not written; inspect with: git -C {} worktree list",
-                repo.top.display()
+                path_word(&repo.top)
             )
         })?;
         Ok(claim)
@@ -248,10 +249,12 @@ impl Landing {
         )
         .with_context(|| {
             format!(
-                "creating worktree {}. Git kept the base {base} unchanged; retry with: git -C {} worktree add -b {branch} {} {base}",
+                "creating worktree {}. Git kept the base {base} unchanged; retry with: git -C {} worktree add -b {} {} {}",
                 path.display(),
-                repo.top.display(),
-                path.display()
+                path_word(&repo.top),
+                shell_word(branch),
+                path_word(path),
+                shell_word(base)
             )
         })?;
         Ok(())
@@ -295,11 +298,12 @@ impl Landing {
             .into_iter()
             .filter_map(|(step, args)| {
                 let error = self.run(&repo.top, &args).err()?;
+                let words: Vec<String> = args.iter().map(|arg| shell_word(arg)).collect();
                 Some(format!(
                     "cleanup step {step} failed: {}. Run: git -C {} {}",
                     one_line(&error),
-                    repo.top.display(),
-                    args.join(" ")
+                    path_word(&repo.top),
+                    words.join(" ")
                 ))
             })
             .collect::<Vec<_>>();
@@ -920,19 +924,18 @@ fn select_open(claims: &[Claim], role: &str, name: Option<&str>) -> Result<usize
     ))
 }
 
+fn path_word(path: &Path) -> String {
+    shell_word(&path.to_string_lossy())
+}
+
 fn hand_land_hint(claim: &Claim, repo: &Repo) -> String {
     format!(
-        "Kept branch {} and worktree when they still exist. Continue by hand:\ngit -C {} status\ngit -C {} rebase {}\ngit -C {} merge --ff-only {}\ngit -C {} worktree remove {}\ngit -C {} branch -d {}",
-        claim.branch,
-        claim.path.display(),
-        claim.path.display(),
-        claim.base,
-        repo.top.display(),
-        claim.branch,
-        repo.top.display(),
-        claim.path.display(),
-        repo.top.display(),
-        claim.branch
+        "Kept branch {name} and worktree when they still exist. Continue by hand:\ngit -C {path} status\ngit -C {path} rebase {base}\ngit -C {top} merge --ff-only {branch}\ngit -C {top} worktree remove {path}\ngit -C {top} branch -d {branch}",
+        name = claim.branch,
+        path = path_word(&claim.path),
+        base = shell_word(&claim.base),
+        top = path_word(&repo.top),
+        branch = shell_word(&claim.branch),
     )
 }
 
@@ -2127,6 +2130,57 @@ mod tests {
             )
         );
         assert!(fixture.landing.claims(&fixture.repo).unwrap().is_empty());
+    }
+
+    fn claim_with_a_quote_in_each_name(top: &Path) -> (Repo, Claim) {
+        let repo = Repo {
+            top: top.to_path_buf(),
+            key: "key".into(),
+        };
+        let base = "$(b)`c`".to_string();
+        let claim = Claim::open(top, "d'e\nf", "one", None, base, "0".into());
+        (repo, claim)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_to_land_by_hand_quote_the_value() {
+        let (repo, claim) = claim_with_a_quote_in_each_name(Path::new("/a b"));
+        let hint = hand_land_hint(&claim, &repo);
+        let (path, branch) = ("'/a b/.worktrees/d'\\''e\nf-one'", "'wt/d'\\''e\nf-one'");
+        let commands = format!(
+            "git -C {path} status\ngit -C {path} rebase '$(b)`c`'\ngit -C '/a b' merge --ff-only {branch}\ngit -C '/a b' worktree remove {path}\ngit -C '/a b' branch -d {branch}"
+        );
+        assert!(hint.ends_with(&commands), "{hint}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_after_a_failed_step_quote_the_value() {
+        let fixture = Fixture::new();
+        let top = fixture.repo.join("a b");
+        let (repo, claim) = claim_with_a_quote_in_each_name(&top);
+        let top = top.display();
+        let path = format!("'{top}/.worktrees/d'\\''e\nf-one'");
+
+        let note = fixture.landing.clean_up(&repo, &claim, true).unwrap();
+        for command in [
+            "branch --set-upstream-to '$(b)`c`' 'wt/d'\\''e\nf-one'".to_string(),
+            format!("worktree remove {path}"),
+            "branch -d 'wt/d'\\''e\nf-one'".to_string(),
+        ] {
+            let line = format!("Run: git -C '{top}' {command}");
+            assert!(note.contains(&line), "{line}\n{note}");
+        }
+
+        let error = fixture.landing.add_worktree(&repo, &claim).unwrap_err();
+        let retry = format!("git -C '{top}' worktree add -b 'wt/d'\\''e\nf-one' {path} '$(b)`c`'");
+        assert!(error.to_string().ends_with(&retry), "{error}");
+
+        fs::write(&fixture.state, "a file\n").unwrap();
+        let error = fixture.landing.register(&repo, Vec::new(), claim);
+        let inspect = format!("git -C '{top}' worktree list");
+        assert!(error.unwrap_err().to_string().ends_with(&inspect));
     }
 
     #[test]
