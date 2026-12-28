@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 
-const FREE_BEFORE_A_PASS: Duration = Duration::from_secs(5);
+const FREE_FOR_EACH_PROCESS_AHEAD: Duration = Duration::from_secs(5);
 const LIMIT: Duration = Duration::from_secs(120);
 const LIMIT_REACHED: i32 = 124;
 
@@ -272,10 +272,11 @@ fn assert_order_of_the_line(order: &str, released: u64, waiters: u32) {
     for run in order.lines() {
         let (number, at) = run.split_once(' ').expect("a number and a time");
         let (number, at): (u32, u64) = (number.parse().unwrap(), at.parse().unwrap());
-        let passed_an_earlier_one = waiting.first() != Some(&number);
+        let ahead = waiting.range(..number).count() as u64;
+        let needed = ahead * FREE_FOR_EACH_PROCESS_AHEAD.as_secs();
         assert!(
-            !passed_an_earlier_one || at >= free_since + FREE_BEFORE_A_PASS.as_secs(),
-            "command {number} passed an earlier one {} s after the lock was free:\n{order}",
+            needed == 0 || at >= free_since + needed,
+            "command {number} passed {ahead} earlier ones {} s after the lock was free:\n{order}",
             at.saturating_sub(free_since)
         );
         assert!(waiting.remove(&number), "command {number} ran 2 times");
