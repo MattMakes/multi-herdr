@@ -4,12 +4,13 @@ use std::fmt;
 use serde::Serialize;
 
 use super::answers::{resolve, AnswerError, Answers, Resolved};
-use super::checks::{self, CheckError};
+use super::checks::{self, CheckError, VERDICT};
 use super::flow::{holds, Cycle, Flow};
 use super::schema::{
     Edits, FanOut, FinalStep, FinalSteps, Gate, Phase, Review, ReviewLoop, Workflow, REPO_CHECK,
 };
 use super::text::{dedup, named_phases, names_path, normalize, slug};
+use super::toolchain;
 use super::when::WhenError;
 
 mod earlier_reports;
@@ -188,7 +189,7 @@ pub fn plan(
     let (tickets, dropped_gates) = planner.tickets(&states)?;
     Ok(Plan {
         id: workflow.id.clone(),
-        toolchain: toolchain(workflow, &tail, &planner.active),
+        toolchain: needed_tools(workflow, &tail, &planner.active),
         answers,
         defaulted,
         tickets,
@@ -211,6 +212,7 @@ fn known_ids(workflow: &Workflow, flag: &'static str, ids: &[String]) -> Result<
 struct TailTicket {
     step: String,
     toolchain: Vec<String>,
+    reads_reviews: bool,
     phase: Phase,
 }
 
@@ -243,6 +245,7 @@ impl Tail {
                     tail.tickets.push(TailTicket {
                         step: step.step.clone(),
                         toolchain: ticket.toolchain.clone(),
+                        reads_reviews: ticket.reads_reviews,
                         phase,
                     });
                 }
@@ -260,9 +263,12 @@ impl Tail {
         Ok(tail)
     }
 
+    fn ticket(&self, id: &str) -> Option<&TailTicket> {
+        self.tickets.iter().find(|t| t.phase.id == id)
+    }
+
     fn step_of(&self, id: &str) -> Option<String> {
-        let ticket = self.tickets.iter().find(|t| t.phase.id == id)?;
-        Some(ticket.step.clone())
+        self.ticket(id).map(|t| t.step.clone())
     }
 }
 
@@ -282,13 +288,21 @@ fn highest_id(phases: &[Phase]) -> u32 {
         .unwrap_or(0)
 }
 
-fn toolchain(workflow: &Workflow, tail: &Tail, active: &BTreeSet<&str>) -> Vec<String> {
+fn needed_tools(workflow: &Workflow, tail: &Tail, active: &BTreeSet<&str>) -> Vec<String> {
+    let of_phases = workflow
+        .phases
+        .iter()
+        .filter(|p| active.contains(p.id.as_str()))
+        .filter_map(toolchain::of_phase);
     let of_steps = tail
         .tickets
         .iter()
         .filter(|t| active.contains(t.phase.id.as_str()))
         .flat_map(|t| &t.toolchain);
-    dedup(workflow.toolchain.iter().chain(of_steps).cloned().collect())
+    let mut tools = workflow.toolchain.clone();
+    tools.extend(of_phases);
+    tools.extend(of_steps.cloned());
+    dedup(tools)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -411,7 +425,7 @@ impl Planner<'_> {
             primary: phase.teammate.primary.clone(),
             fallback: phase.teammate.fallback.clone(),
             skills: phase.skills.clone(),
-            inputs: self.flow.inputs(phase, &self.active),
+            inputs: self.inputs(phase),
             artifacts: phase.artifact.clone(),
             edits: phase.edits,
             fan_out: phase.fan_out.clone(),
@@ -429,6 +443,23 @@ impl Planner<'_> {
             own,
             wave: 0,
         })
+    }
+
+    fn inputs(&self, phase: &Phase) -> Vec<String> {
+        let mut inputs = self.flow.inputs(phase, &self.active);
+        if self.tail.ticket(&phase.id).is_some_and(|t| t.reads_reviews) {
+            inputs.extend(self.review_reports());
+        }
+        inputs
+    }
+
+    fn review_reports(&self) -> impl Iterator<Item = String> + '_ {
+        self.workflow
+            .phases
+            .iter()
+            .filter(|p| self.active.contains(p.id.as_str()))
+            .filter(|p| p.checks.iter().any(|check| check == VERDICT))
+            .flat_map(|p| p.artifact.iter().cloned())
     }
 
     fn check(&self, phase: &Phase) -> Result<Option<String>, PlanError> {

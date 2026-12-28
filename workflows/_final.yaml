@@ -14,12 +14,13 @@ release-check:
   title: Check the release and its rollback
   teammate: { primary: staff-engineer, fallback: opus }
   skills: [pre-flight, book-release-it]
+  reads_reviews: true
   artifact: docs/release-check.md
   edits: artifact
   checks: [artifacts]
   goal: Give the version, the migration order, the rollback steps and the open risks of this change.
-  rule: Change no code. Deploy, upload and publish nothing.
-  done_when: The file has the version, the migration order, the rollback steps and each open risk.
+  rule: "Change no code. Deploy, upload and publish nothing. Each line that starts with `- [ ]` in a review report of step 1 is an open risk, also when the operator said yes to continue."
+  done_when: "The file has the version, the migration order, the rollback steps and each open risk, with each open `- [ ]` line of the review reports and the path of its report."
 
 demo:
   title: Record a demo video of the changes

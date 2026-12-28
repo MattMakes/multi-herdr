@@ -37,6 +37,13 @@ so `yes` and `no` stay text.
 - The probe of each tool is in code (`workflows/toolchain.rs`), not in the
   YAML. A workflow names tools from a closed list and runs no command of its
   own at check time.
+- A phase that uses the skill `ui-prop-tester` needs the program
+  `ui-prop-tester`, and the YAML does not name it. The probe looks in the same
+  places as the launcher script of the skill. `plan` asks for the program only
+  when such a phase is active, and `check --tools` for each such phase.
+- The optional key `reads_reviews` of a step in `_final.yaml` gives its ticket
+  the reports of the active phases that have the check `verdict`. A phase of a
+  workflow cannot have the key.
 - `not_fired: true` hides a workflow that never ran for real from
   `horch workflow list`. `show`, `check` and `plan` read it.
 - `--dir <path>` reads another folder in the place of `workflows/`, so an

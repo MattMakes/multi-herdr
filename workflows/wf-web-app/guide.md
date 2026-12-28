@@ -39,15 +39,9 @@ The workflow does not merge, deploy or publish the app, and it buys nothing.
 
 **Check command.** The build needs 1 command that runs the tests. For an empty folder, pass `--check "sh scripts/check.sh"`, and phase 07 writes that file. For a repository that has a check, pass its command. It must pass now.
 
-**Toolchain.** The host needs `node` and Chrome for the browser tools, and `ffmpeg` and `python3` for the demo step. To see which program is absent, run `horch workflow check wf-web-app --tools`. Your app also needs the tools of its own language and store.
+**Toolchain.** The host needs `node` and Chrome for the browser tools, `ui-prop-tester` for phase 13, and `ffmpeg` and `python3` for the demo step. To see which program is absent, run `horch workflow check wf-web-app --tools`. Your app also needs the tools of its own language and store.
 
-Phase 13 needs `ui-prop-tester` too, and `--tools` does not look for it. Try it now, because without it the run stops near its end:
-
-```
-"$(horch skills path ui-prop-tester --script scripts/ui-prop-tester)" --version
-```
-
-When it prints an error, it also prints the command that installs the program. Run that command in a checkout of multi-herdr.
+Install `ui-prop-tester` before you start when it is absent, because without it the run stops near its end. The message gives the install command. Run that command in a checkout of multi-herdr.
 
 **Access.** No phase needs a production secret, a paid service or data of real people. A worker asks you before it chooses an outside service.
 

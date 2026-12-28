@@ -7,7 +7,7 @@ use crate::taskledger::tasks::{self, NewTask, Task};
 use crate::taskledger::Store;
 use crate::workflows::answers::parse_pairs;
 use crate::workflows::schema::{Question, QuestionType};
-use crate::workflows::testkit::{example, final_steps};
+use crate::workflows::testkit::{example, final_steps, EXAMPLE_YAML};
 
 fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|i| i.to_string()).collect()
@@ -59,7 +59,10 @@ fn the_defaults_plan_the_standard_change_and_are_named() {
     assert_eq!(ticket(&plan, "05").blocked_by, ["02"]);
     assert_eq!(ticket(&plan, "10").blocked_by, ["06", "02", "08", "09"]);
     assert_eq!(ticket(&plan, "10").wave, 6);
-    assert_eq!(plan.toolchain, ["node", "chrome", "ffmpeg", "python3"]);
+    assert_eq!(
+        plan.toolchain,
+        ["node", "ui-prop-tester", "chrome", "ffmpeg", "python3"]
+    );
 }
 
 #[test]
@@ -79,7 +82,36 @@ fn a_small_change_drops_the_gate_of_the_phase_that_is_off_and_names_it() {
             dropped("13", Some("demo"), DEMO)
         ]
     );
+    assert_eq!(plan.toolchain, ["node", "ui-prop-tester"]);
+}
+
+#[test]
+fn a_phase_that_is_not_in_the_plan_needs_no_program_for_its_skill() {
+    let plan = planned(&PlanOptions {
+        skip: strings(&["10"]),
+        ..options(&[])
+    });
     assert_eq!(plan.toolchain, ["node"]);
+}
+
+#[test]
+fn the_release_check_reads_the_reviews_of_the_plan() {
+    let reports = |answers: &[&str]| {
+        let plan = planned(&options(answers));
+        let is_release_check = |t: &&PlannedPhase| t.step.as_deref() == Some("release-check");
+        let release_check = plan.tickets.iter().find(is_release_check).unwrap();
+        let text = rendered(release_check);
+        let read = text.lines().find(|l| l.starts_with("1. Read")).unwrap();
+        read.split_once("word for word), ").unwrap().1.to_string()
+    };
+    assert_eq!(
+        reports(&["size=large", "web_ui=yes"]),
+        "`docs/feature/08-security.md`, `docs/feature/09-ui-review.md`, `docs/feature/10-acceptance.md`."
+    );
+    assert_eq!(
+        reports(&["size=large", "web_ui=no", "trust_boundary=no"]),
+        "`docs/feature/10-acceptance.md`."
+    );
 }
 
 #[test]
@@ -243,6 +275,15 @@ fn a_plan_that_cannot_be_made_is_a_typed_error() {
         error(&unknown_step, &options(&[])),
         PlanError::UnknownStep { step }
     );
+}
+
+#[test]
+fn a_phase_of_a_workflow_cannot_ask_for_the_review_reports() {
+    let phase = "    edits: artifact\n";
+    let asks = EXAMPLE_YAML.replacen(phase, &format!("{phase}    reads_reviews: true\n"), 1);
+    let error = serde_yaml::from_str::<Workflow>(&asks).unwrap_err();
+    let says = error.to_string();
+    assert!(says.contains("unknown field `reads_reviews`"), "{says}");
 }
 
 fn asking() -> Workflow {

@@ -484,11 +484,19 @@ fn absent_tools(workflows: &WorkflowCatalog, id: &str) -> Vec<String> {
     };
     let of_steps = step_tools(&workflow, &steps);
     let of_steps = of_steps.iter().flat_map(|(_, tools)| tools.iter());
-    let names: BTreeSet<&String> = workflow.toolchain.iter().chain(of_steps).collect();
-    let names: Vec<String> = names.into_iter().cloned().collect();
+    let of_phases = workflow.phases.iter().filter_map(toolchain::of_phase);
+    let yaml_tools = workflow.toolchain.iter().chain(of_steps).cloned();
+    let names: BTreeSet<String> = yaml_tools.chain(of_phases).collect();
+    let names: Vec<String> = names.into_iter().collect();
     toolchain::absent(&names)
         .iter()
-        .map(|name| format!("{}: toolchain: '{name}' is not on this host", spec_path(id)))
+        .map(|name| {
+            let hint = toolchain::install_hint(name);
+            format!(
+                "{}: toolchain: '{name}' is not on this host{hint}",
+                spec_path(id)
+            )
+        })
         .collect()
 }
 
@@ -557,7 +565,8 @@ impl Planning<'_> {
             eprintln!("warning: {warning}");
         }
         for tool in toolchain::absent(&planned.toolchain) {
-            eprintln!("warning: '{tool}' of the toolchain is not on this host");
+            let hint = toolchain::install_hint(tool);
+            eprintln!("warning: '{tool}' of the toolchain is not on this host{hint}");
         }
         match (self.out(), request) {
             (Some(out), Some(request)) => {

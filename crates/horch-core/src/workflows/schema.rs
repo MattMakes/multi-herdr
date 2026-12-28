@@ -273,6 +273,7 @@ pub enum FinalStep {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FinalTicket {
     pub toolchain: Vec<String>,
+    pub reads_reviews: bool,
     pub phase: Phase,
 }
 
@@ -295,6 +296,8 @@ struct FinalStepForm {
     skills: Vec<String>,
     #[serde(default)]
     toolchain: Vec<String>,
+    #[serde(default)]
+    reads_reviews: bool,
     #[serde(default, deserialize_with = "one_or_many")]
     artifact: Vec<String>,
     #[serde(default)]
@@ -324,6 +327,7 @@ impl TryFrom<FinalStepForm> for FinalStep {
         let missing = |key: &str| format!("the step '{}' has no {key}", form.title);
         Ok(FinalStep::Ticket(Box::new(FinalTicket {
             toolchain: form.toolchain,
+            reads_reviews: form.reads_reviews,
             phase: Phase {
                 id: String::new(),
                 category: String::new(),

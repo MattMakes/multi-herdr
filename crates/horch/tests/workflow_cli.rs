@@ -507,6 +507,51 @@ fn check_tools_fails_on_a_tool_that_this_host_does_not_have() {
     );
 }
 
+const INSTALL_HINT: &str = "Install it with: cargo install --path crates/ui-prop-tester   (run it in a multi-herdr checkout)";
+
+fn workflow_that_walks_the_page_in_phase_03() -> String {
+    let phase_03 = "skills: [check]\n    after: [\"02\"]";
+    let walks = "skills: [check, ui-prop-tester]\n    after: [\"02\"]";
+    changed(WORKFLOW, phase_03, walks)
+}
+
+#[test]
+fn check_tools_gives_the_install_command_of_a_program_that_a_skill_needs() {
+    let w = World::with_workflow(&workflow_that_walks_the_page_in_phase_03());
+    let mut check = w.workflow_command(&["check", "--tools"]);
+    let out = check.env("PATH", host_with_node_only(&w)).output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert_eq!(
+        text(&out),
+        format!(
+            "workflows/wf-fixture/workflow.yaml: toolchain: 'ui-prop-tester' is not on this host. {INSTALL_HINT}\n\
+             1 workflows, 1 problems.\n"
+        )
+    );
+}
+
+#[test]
+fn plan_warns_about_the_program_of_a_skill_only_when_its_phase_is_active() {
+    let w = World::with_workflow(&workflow_that_walks_the_page_in_phase_03());
+    let repo = w.proj();
+    let bin = host_with_node_only(&w);
+    let warnings = |answer: &str| {
+        let args = plan_args(&["--repo", repo.to_str().unwrap(), "--answer", answer]);
+        let out = w
+            .workflow_command(&args)
+            .env("PATH", &bin)
+            .output()
+            .unwrap();
+        succeeded(&out);
+        stderr(&out)
+    };
+    assert_eq!(
+        warnings("notes=yes"),
+        format!("warning: 'ui-prop-tester' of the toolchain is not on this host. {INSTALL_HINT}\n")
+    );
+    assert_eq!(warnings("notes=no"), "");
+}
+
 fn planted(from: &str, to: &str) -> String {
     World::with_workflow(&changed(WORKFLOW, from, to)).finds(&["check"])
 }
