@@ -107,6 +107,23 @@ impl World {
         self.response(20, TOKENS_AFTER);
     }
 
+    fn turn_ends(&self) {
+        self.transcribe(serde_json::json!({
+            "type": "system", "subtype": "turn_duration", "timestamp": ago(0)
+        }));
+    }
+
+    fn harness_runs_the_compact_line(&self) {
+        self.transcribe(serde_json::json!({
+            "type": "system", "subtype": "compact_boundary", "timestamp": ago(0),
+            "compactMetadata": {"trigger": "manual", "preTokens": 466_800, "postTokens": 12_000}
+        }));
+        self.transcribe(serde_json::json!({
+            "type": "user", "timestamp": ago(0),
+            "message": {"content": "<local-command-stdout>Compacted</local-command-stdout>"}
+        }));
+    }
+
     fn handoff(&self) -> PathBuf {
         handoff_path(&self.path("state"), WORKSPACE, ROLE)
     }
@@ -178,6 +195,14 @@ impl World {
     fn wait_for_the_job(&self) {
         let until = Instant::now() + JOB_WAIT;
         while self.job_is_running() {
+            assert!(Instant::now() < until, "{}", self.job_log());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn wait_for_typed_lines(&self, count: usize) {
+        let until = Instant::now() + JOB_WAIT;
+        while self.typed_to_worker().len() < count {
             assert!(Instant::now() < until, "{}", self.job_log());
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -287,4 +312,25 @@ fn a_handoff_note_after_a_native_compaction_gets_the_resume_line() {
     w.horch(Some(RECORD), &["note", &note]);
     w.wait_for_the_job();
     w.assert_only_the_resume_line_was_typed();
+}
+
+#[test]
+fn a_worker_with_a_background_command_is_compacted_after_its_turn() {
+    let w = World::with_an_asked_worker_over_its_threshold();
+    w.pane_is("working");
+    w.worker_writes_its_handoff();
+    w.worker_sends_ready();
+    w.turn_ends();
+    w.wait_for_typed_lines(1);
+    w.harness_runs_the_compact_line();
+    w.wait_for_typed_lines(2);
+    w.response(0, TOKENS_AFTER);
+    w.wait_for_the_job();
+    let typed = w.typed_to_worker();
+    assert!(typed[0].starts_with("/compact Keep"), "{typed:?}");
+    assert!(
+        typed[1].starts_with("NOTE: Compaction is complete."),
+        "{typed:?}"
+    );
+    assert_eq!(typed.len(), 2, "{}", w.job_log());
 }
