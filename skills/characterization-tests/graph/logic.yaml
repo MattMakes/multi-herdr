@@ -1,6 +1,6 @@
 schema_version: 1
 skill: characterization-tests
-source_digest: "sha256:b1b9f6ffda7380eced64e4b46dec30256cc5081ba2da910cc486a28638d0fa92"
+source_digest: "sha256:c9acf93f347ad0f7a9a8f76b5aee78ce83c2ea1c540e16dbdf47c2c4fb6c7e91"
 kind: procedure
 category: general
 intent: >-
