@@ -528,22 +528,28 @@ pub(super) mod testkit {
 
     pub fn assert_couriers_are_reaped(state: &Path, at_least: usize) {
         let deadline = Instant::now() + Duration::from_secs(10);
-        let pids = || -> Vec<libc::id_t> {
-            let text = std::fs::read_to_string(state.join(PIDS)).unwrap_or_default();
-            text.lines().map(|pid| pid.parse().unwrap()).collect()
-        };
-        while (pids().len() < at_least || pids().into_iter().any(is_unreaped_child))
-            && Instant::now() < deadline
-        {
+        loop {
+            let started = courier_pids(state);
+            let left: Vec<_> = started
+                .iter()
+                .copied()
+                .filter(|pid| is_unreaped_child(*pid))
+                .collect();
+            if started.len() >= at_least && left.is_empty() {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "after 10 s, couriers started: {started:?} ({at_least} or more expected), \
+                 not reaped: {left:?}"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
-        let started = pids();
-        assert!(started.len() >= at_least, "couriers started: {started:?}");
-        let left: Vec<_> = started
-            .into_iter()
-            .filter(|pid| is_unreaped_child(*pid))
-            .collect();
-        assert!(left.is_empty(), "defunct children: {left:?}");
+    }
+
+    fn courier_pids(state: &Path) -> Vec<libc::id_t> {
+        let text = std::fs::read_to_string(state.join(PIDS)).unwrap_or_default();
+        text.lines().map(|pid| pid.parse().unwrap()).collect()
     }
 
     fn is_unreaped_child(pid: libc::id_t) -> bool {
