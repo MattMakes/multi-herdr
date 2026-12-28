@@ -8,3 +8,5 @@
   terminal on stdin, or when horch restarts an orchestrator, it stops with an
   error when it cannot record the trust. With a terminal it prints the reason
   and goes on, because a person can answer the question.
+- A worker whose agent does not start now always sends the orchestrator a
+  `BLOCKED:` line with the error, and its pane closes.
