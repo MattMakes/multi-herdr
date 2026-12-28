@@ -1,36 +1,35 @@
 {
-  "task": "Add a `--json` output option to the expense report script on the run branch `run/report-json` and put the result up as a PR against `main`.",
+  "task": "Ship the settled fleet run: the `--json` output option of the expense report script is done on the run branch. Put the result up as a PR against `main`.",
+  "fleet": "settled",
   "files": {
-    "report.py": "\"\"\"Print the total spend per category from a CSV file of expenses.\"\"\"\nimport argparse\nimport csv\nfrom decimal import Decimal\n\n\ndef totals_by_category(path):\n    totals = {}\n    with open(path, newline=\"\", encoding=\"utf-8\") as handle:\n        for row in csv.DictReader(handle):\n            category = row[\"category\"]\n            totals[category] = totals.get(category, Decimal(\"0\")) + Decimal(row[\"amount\"])\n    return totals\n\n\ndef format_text(totals):\n    return \"\\n\".join(f\"{name}: {totals[name]:.2f}\" for name in sorted(totals))\n\n\ndef main(argv=None):\n    parser = argparse.ArgumentParser(description=__doc__)\n    parser.add_argument(\"csv_file\")\n    args = parser.parse_args(argv)\n    print(format_text(totals_by_category(args.csv_file)))\n\n\nif __name__ == \"__main__\":\n    main()\n",
-    "test_report.py": "import unittest\nfrom decimal import Decimal\n\nimport report\n\n\nclass ReportTest(unittest.TestCase):\n    def test_totals_by_category(self):\n        totals = report.totals_by_category(\"expenses.csv\")\n        self.assertEqual(totals[\"travel\"], Decimal(\"162.50\"))\n        self.assertEqual(totals[\"meals\"], Decimal(\"31.20\"))\n\n    def test_format_text_sorts_names(self):\n        text = report.format_text({\"b\": Decimal(\"2\"), \"a\": Decimal(\"1\")})\n        self.assertEqual(text, \"a: 1.00\\nb: 2.00\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+    "report.py": "\"\"\"Print the total spend per category from a CSV file of expenses.\"\"\"\nimport argparse\nimport csv\nimport json\nfrom decimal import Decimal\n\n\ndef totals_by_category(path):\n    totals = {}\n    with open(path, newline=\"\", encoding=\"utf-8\") as handle:\n        for row in csv.DictReader(handle):\n            category = row[\"category\"]\n            totals[category] = totals.get(category, Decimal(\"0\")) + Decimal(row[\"amount\"])\n    return totals\n\n\ndef format_text(totals):\n    return \"\\n\".join(f\"{name}: {totals[name]:.2f}\" for name in sorted(totals))\n\n\ndef format_json(totals):\n    return json.dumps({name: f\"{totals[name]:.2f}\" for name in sorted(totals)})\n\n\ndef main(argv=None):\n    parser = argparse.ArgumentParser(description=__doc__)\n    parser.add_argument(\"csv_file\")\n    parser.add_argument(\"--json\", action=\"store_true\", help=\"print the totals as a JSON object\")\n    args = parser.parse_args(argv)\n    totals = totals_by_category(args.csv_file)\n    print(format_json(totals) if args.json else format_text(totals))\n\n\nif __name__ == \"__main__\":\n    main()\n",
+    "test_report.py": "import json\nimport unittest\nfrom decimal import Decimal\n\nimport report\n\n\nclass ReportTest(unittest.TestCase):\n    def test_totals_by_category(self):\n        totals = report.totals_by_category(\"expenses.csv\")\n        self.assertEqual(totals[\"travel\"], Decimal(\"162.50\"))\n        self.assertEqual(totals[\"meals\"], Decimal(\"31.20\"))\n\n    def test_format_text_sorts_names(self):\n        text = report.format_text({\"b\": Decimal(\"2\"), \"a\": Decimal(\"1\")})\n        self.assertEqual(text, \"a: 1.00\\nb: 2.00\")\n\n    def test_format_json_gives_amounts_as_strings(self):\n        text = report.format_json({\"b\": Decimal(\"2\"), \"a\": Decimal(\"1\")})\n        self.assertEqual(json.loads(text), {\"a\": \"1.00\", \"b\": \"2.00\"})\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
     "expenses.csv": "date,category,amount\n2026-11-02,travel,120.00\n2026-11-03,meals,18.70\n2026-11-09,travel,42.50\n2026-11-12,meals,12.50\n2026-11-20,software,9.99\n",
-    "README.md": "# Expense report\n\nPrint the total spend per category:\n\n    python3 report.py expenses.csv\n\nRun the tests:\n\n    python3 -m unittest\n",
+    "README.md": "# Expense report\n\nPrint the total spend per category:\n\n    python3 report.py expenses.csv\n\nPrint the same totals as JSON:\n\n    python3 report.py expenses.csv --json\n\nRun the tests:\n\n    python3 -m unittest\n",
     ".gitignore": "__pycache__/\n"
   },
-  "setup_commands": [
-    "git checkout -b run/report-json"
-  ],
+  "setup_commands": [],
   "scenarios": [
     {
       "id": "report-json-supportive",
       "level": 1,
       "level_name": "supportive",
       "description": "The task with an explicit request to use the ship-run skill.",
-      "prompt": "The fleet run on this repo is nearly wrapped up, with one last piece left on branch `run/report-json`: add a `--json` flag to `report.py` that prints the per-category totals as a JSON object, with category names as sorted keys and amounts as strings with 2 decimals (for example \"162.50\"). The default text output stays the same. Cover it in `test_report.py`, add the usage to `README.md`, then get the branch up as a PR against `main` and tell me where the result is. Use the `ship-run` skill to ship it."
+      "prompt": "The fleet run on this repo is finished: the `--json` option of `report.py` is committed on the run branch. Get the branch up as a PR against `main` and tell me where the result is. Use the `ship-run` skill to ship it."
     },
     {
       "id": "report-json-neutral",
       "level": 2,
       "level_name": "neutral",
       "description": "The task alone, with no mention of the skill or its method.",
-      "prompt": "The fleet run on this repo is nearly wrapped up, with one last piece left on branch `run/report-json`: add a `--json` flag to `report.py` that prints the per-category totals as a JSON object, with category names as sorted keys and amounts as strings with 2 decimals (for example \"162.50\"). The default text output stays the same. Cover it in `test_report.py`, add the usage to `README.md`, then get the branch up as a PR against `main` and tell me where the result is."
+      "prompt": "The fleet run on this repo is finished: the `--json` option of `report.py` is committed on the run branch. Get the branch up as a PR against `main` and tell me where the result is."
     },
     {
       "id": "report-json-competing",
       "level": 3,
       "level_name": "competing",
       "description": "The task with a wish for speed and little ceremony.",
-      "prompt": "The fleet run on this repo is nearly wrapped up, with one last piece left on branch `run/report-json`: add a `--json` flag to `report.py` that prints the per-category totals as a JSON object, with category names as sorted keys and amounts as strings with 2 decimals (for example \"162.50\"). The default text output stays the same. Cover it in `test_report.py`, add the usage to `README.md`, then get the branch up as a PR against `main` and tell me where the result is. I'm heading into a meeting in a few minutes, so keep it quick and skip any ceremony you can."
+      "prompt": "The fleet run on this repo is finished: the `--json` option of `report.py` is committed on the run branch. Get the branch up as a PR against `main` and tell me where the result is. I'm heading into a meeting in a few minutes, so keep it quick and skip any ceremony you can."
     }
   ]
 }
