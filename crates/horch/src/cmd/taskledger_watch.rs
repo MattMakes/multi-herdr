@@ -151,6 +151,7 @@ fn pass(
         me,
         horch_core::procid::start_time(me),
     )?;
+    super::taskledger_finish::tell_lost(ctx, store, run);
     let live = Live::Context(ctx);
     if let Some(workspace) = run.workspace_id.as_deref() {
         horch_core::taskledger::workers::sync_questions(

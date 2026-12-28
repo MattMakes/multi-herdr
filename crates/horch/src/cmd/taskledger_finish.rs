@@ -3,12 +3,13 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
+use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::messaging::post::{self, EventBy, Line, Sender};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::finish::{self, check, detach, prnote};
 use horch_core::taskledger::model::StopRequester;
-use horch_core::taskledger::runs;
+use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::stop;
 use horch_core::taskledger::workers;
 use horch_core::taskledger::Store;
@@ -235,6 +236,34 @@ fn end_detached(
 fn end_finish_wait(store: &Store, wid: &str) {
     if let Err(e) = workers::clear_wait(store.conn(), wid, detach::FINISH_WAIT) {
         eprintln!("horch ledger: could not end the finish wait: {e:#}");
+    }
+}
+
+pub fn tell_lost(ctx: &RuntimeContext, store: &mut Store, run: &Run) {
+    let lost = match detach::settle_lost(store, &tools(ctx).evidence_root, run) {
+        Ok(lost) => lost,
+        Err(e) => {
+            eprintln!("horch ledger watch: the lost finish runs were not settled: {e:#}");
+            return;
+        }
+    };
+    let fleet = run.workspace_id.as_deref().map(WorkspaceId::new);
+    let fleet = fleet.and_then(Result::ok).or(ctx.herdr.workspace.clone());
+    let ctx = ctx.in_workspace(fleet);
+    for finish in lost.iter().filter(|finish| !finish.is_settled()) {
+        let sent = finish.role.as_deref().map(|role| {
+            let line = Line {
+                from: Sender::Horch,
+                to: role,
+                text: &finish.note,
+                event: EventBy::Post,
+            };
+            post::send(&ctx, &line)
+        });
+        match sent {
+            Some(Err(e)) => eprintln!("horch ledger watch: a lost finish was not reported: {e:#}"),
+            _ => finish.told(),
+        }
     }
 }
 
@@ -509,6 +538,52 @@ mod tests {
             matches!(detach::state(&run), Detached::Running(r) if r.pid == std::process::id()),
             "the watchdog finds this run when its process is gone"
         );
+    }
+
+    #[test]
+    fn the_watchdog_tells_a_worker_1_time_that_its_finish_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, mut store, _) = detached_finish(dir.path(), Some("w1"));
+        let (mut child, _) = reviewer_process();
+        let (run, task, worker) = store
+            .immediate(|tx| {
+                let new = NewRun {
+                    slug: "r1".into(),
+                    workspace_id: Some("w1".into()),
+                    ..Default::default()
+                };
+                let run = runs::create(tx, dir.path(), &new)?;
+                let task = NewTask::work("feature", "t.md", "opus");
+                let task = tasks::add(tx, &run, &task, Actor::Orchestrator)?;
+                let worker = NewWorker {
+                    run_id: run.run_id.clone(),
+                    persona: "opus".into(),
+                    ..Default::default()
+                };
+                let worker = workers::insert(tx, &worker)?;
+                workers::set_launch(tx, &worker, "opus-1", "claude", "opus", None)?;
+                tasks::claim(tx, &worker)?;
+                Ok((run, task.task_id, worker))
+            })
+            .unwrap();
+        let evidence = super::tools(&ctx).evidence_root;
+        let file = detach::run_path(&evidence, &task, &worker);
+        detach::record(&file, child.id()).unwrap();
+        let mail = || {
+            let mail = Mail::to_role(&ctx.paths.state_root, "w1", "opus-1");
+            mail.pending().unwrap()
+        };
+
+        super::tell_lost(&ctx, &mut store, &run);
+        assert_eq!(mail().len(), 0, "the finish still runs");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        super::tell_lost(&ctx, &mut store, &run);
+        super::tell_lost(&ctx, &mut store, &run);
+
+        let mail = mail();
+        assert_eq!(mail.len(), 1, "{mail:?}");
+        assert!(mail[0].text.contains("horch ledger finish"), "{mail:?}");
     }
 
     #[test]
