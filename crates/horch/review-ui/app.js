@@ -181,11 +181,15 @@ function refreshThread(changed) {
 
 const answerNotice = update => (update.answeredStep ? `The orchestrator answered your question on "${update.answeredStep}".` : '');
 
-function announce(update) {
-  const answer = answerNotice(update);
-  if (answer) toast(answer);
-  if (update.stale) toastAgain(STALE_TEXT);
-}
+const staleNotice = update => (update.stale ? STALE_TEXT : '');
+
+const noticesOf = update => [[toast, answerNotice(update)], [toastAgain, staleNotice(update)]];
+
+const hasText = ([, text]) => !!text;
+
+const showNotice = ([show, text]) => show(text);
+
+const announce = update => noticesOf(update).filter(hasText).forEach(showNotice);
 
 const unlessSent = (text, typed) => (text === typed ? '' : text);
 
@@ -473,7 +477,7 @@ function takeKey() {
 
 const warnReadOnly = () => toast(READ_ONLY_TEXT);
 
-const unlockWith = key => (key ? api.unlock(key).catch(warnReadOnly) : warnReadOnly());
+const unlock = key => api.unlock(key).catch(warnReadOnly);
 
 async function load() {
   const state = await api.state();
@@ -495,15 +499,15 @@ function loadAgain() {
 }
 
 async function start() {
-  await unlockWith(takeKey());
+  const key = takeKey();
+  await (key ? unlock(key) : warnReadOnly());
   await load();
   setInterval(poll, POLL_MS);
 }
 
-function onHashChange() {
-  const key = takeKey();
-  if (key) unlockWith(key);
-}
+const unlockAgain = key => (key ? unlock(key) : undefined);
+
+const onHashChange = () => unlockAgain(takeKey());
 
 function loadFailed(error) {
   $('#main').innerHTML = `<h2>The document did not load</h2><p class="err">${esc(error.message)}</p>`;

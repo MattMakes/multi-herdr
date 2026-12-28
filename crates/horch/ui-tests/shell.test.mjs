@@ -146,18 +146,21 @@ test('a filter set on the Overview replaces its history entry and adds none', as
   assert.deepEqual(entries, ['?filter=teammate%3Aopus']);
 });
 
-function keyFetch(calls, status) {
-  return async (path, init) => {
-    calls.push([path, init.body]);
-    return path === '/api/unlock' ? new Response('{"token":"t1"}', { status }) : shellFetch(path);
-  };
+const keyReply = (path, status) => path === '/api/unlock' ? new Response('{"token":"t1"}', { status }) : shellFetch(path);
+
+async function recordKeyFetch(calls, status, path, init) {
+  calls.push([path, init.body]);
+  return keyReply(path, status);
 }
+
+const keyFetch = (calls, status) => recordKeyFetch.bind(null, calls, status);
+const firstArgument = call => call.arguments[0];
 
 async function startWithKey(t, status) {
   const calls = [];
   const toasts = t.mock.method(Dialogs.prototype, 'toast', ignore);
   const shell = await startShellAt(t, RUNS_DIVE, { hash: '#key=k1', fetch: keyFetch(calls, status) });
-  return { ...shell, calls, toasts: () => toasts.mock.calls.map(call => call.arguments[0]) };
+  return { ...shell, calls, toasts: () => toasts.mock.calls.map(firstArgument) };
 }
 
 test('the page takes the key out of the address and trades it for the token before it loads', async t => {
@@ -856,7 +859,7 @@ test('a key gives the token that the next POST sends', async () => {
   const api = createApi({ fetch: fake.fetch });
   await api.unlock('k1');
   assert.deepEqual(await api.refresh(), { ok: true });
-  assert.deepEqual(fake.calls.map(call => call.url), ['/api/unlock', '/api/refresh']);
+  assert.deepEqual(fake.calls.map(callUrl), ['/api/unlock', '/api/refresh']);
   assert.equal(fake.calls[0].init.body, '{"key":"k1"}');
   assert.equal(tokenOf(fake.calls[1]), 'fresh');
 });

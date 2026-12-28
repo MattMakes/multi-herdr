@@ -688,13 +688,18 @@ function showServer(node, url) {
   node.setAttribute('aria-label', `Collector at ${url}`);
 }
 
-async function start(doc, win) {
-  const key = takeKey(win);
+function openShell(doc, win) {
   const app = createApp(doc, win);
   applyTheme(doc, readTheme(win));
   showServer($(doc, '#server-url'), metaContent(doc, 'horch-url') || win.location.origin);
   listen(app);
   watchCharts(app);
+  return app;
+}
+
+async function start(doc, win) {
+  const key = takeKey(win);
+  const app = openShell(doc, win);
   await unlockWith(app, key);
   app.snapshot = await app.api.snapshot().catch(orElse(null));
   renderChrome(app);

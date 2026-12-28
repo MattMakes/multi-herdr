@@ -759,6 +759,8 @@ const askBoxIn = html => {
 
 const nothing = () => undefined;
 
+const isAgain = child => child.dataset.again !== undefined;
+
 class PageNode {
   textContent = '';
   className = '';
@@ -775,7 +777,7 @@ class PageNode {
     this.buttons = [];
   }
   append(...children) {
-    this.buttons = children.filter(child => child.dataset.again !== undefined);
+    this.buttons = children.filter(isAgain);
   }
 }
 
@@ -868,6 +870,7 @@ const okResponse = body => ({ ok: true, json: () => Promise.resolve(body) });
 const READS = { '/api/unlock': { token: 'tok' }, '/api/state': PAGE_STATE, '/api/thread': { thread: [], blob: 'b1' }, '/api/draft': { ok: true } };
 
 const isDraftPost = ([path]) => path === '/api/draft';
+const isCallTo = path => ([called]) => called === path;
 const isSubmitPost = ([path]) => path === '/api/submit';
 const sentBody = ([, body]) => JSON.parse(body);
 const closestTo = element => ({ closest: () => element });
@@ -943,7 +946,7 @@ class PageDriver {
     return (this.document.querySelector('#live').child?.buttons ?? []).map(textOf);
   }
   callsTo(path) {
-    return this.server.calls.filter(([called]) => called === path).length;
+    return this.server.calls.filter(isCallTo(path)).length;
   }
   async reply(path, body) {
     this.server.answer(path, body);
