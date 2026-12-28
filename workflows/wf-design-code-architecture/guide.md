@@ -82,11 +82,11 @@ The order puts first what later decisions need:
 
 ## Questions and gates
 
-The run asks 9 questions before it starts. 8 of them need your own words, and you can point to the brief in an answer. `many_teams` has the default `no`. Answer `yes` when 2 or more teams own the application.
+The run asks 9 questions before it starts. 8 of them need your own words, and you can point to the brief in an answer. `many_teams` has the default `no`. Answer `yes` when 2 or more teams own the application, and name them in `owning_teams`. The 2 answers must agree.
 
 There are 2 gates, and the run waits for you at each one:
 
-- **Before the first phase:** is the demand checked? When it is not, say in your answer that you authorize the work as a risk, and give the name to record. The first file then has that line, and the decision log repeats the risk.
+- **Before the first phase:** is the demand checked? When it is not, say in your answer that you authorize the work as a risk, and give the name to record. The first file then has that line, and the decision log repeats the risk. A yes with no more text means what your answer `demand_evidence` says. When you do not want the work without evidence, say no: nothing starts, and `wf-create-app` tests the idea first.
 - **Before the last phase:** do you approve `docs/arch/09-v1-cut.md`? Read its 3 sections: Cut, Deferred and Decision log. Look first at each requirement that release 1 does not meet in full. Each row of the log names the file with the detail.
 
 The files to read at the second gate are on the run branch, not in your project folder. `horch ledger status` prints the name of the branch, for example `fleet/booking-design`. Make a copy of that branch next to your project folder:
@@ -102,8 +102,9 @@ Remove the copy after the gate with `git worktree remove ../booking-design-gate`
 - **`plan` stops because a question has no answer:** add `--answer <question>=<text>` for each question that the message names.
 - **`plan` stops because an output exists already:** a file such as `docs/ARCHITECTURE.md` is there from earlier work. The message prints the commands that move it away. To keep the file and let the run change its own sections, pass `--keep-report <path>`. The check of that phase can then pass with the old text, so read the file at the second gate.
 - **The first phase asks what the application is:** neither the request nor the brief names the application and its first feature. Answer the question. The run does not invent one.
+- **The first phase says that `owning_teams` and `many_teams` disagree:** when `many_teams` is wrong, tell the orchestrator to cancel the tasks of this map, to plan again with the right answer into a new folder, and to queue the new map in the same run. The first gate asks again.
 - **You want changes at the second gate:** do not approve. Tell the orchestrator what must change and in which file. It queues a task for that file and for each later file that used it. The gate stays closed until these tasks land.
-- **The last phase asks about a contradiction or a requirement that nothing meets:** let the orchestrator queue the repair, or accept the fault as a risk. An accepted risk is in `docs/arch/10-approval.md` with your approval. There is no automatic fix, because a repair can change a decision that you approved.
+- **The last phase asks about a contradiction or a requirement that nothing meets:** let the orchestrator queue the repair, or accept the fault as a risk. An accepted risk is in `docs/arch/10-approval.md` with your approval. There is no automatic fix, because a repair can change a decision that you approved. After a repair, the phase names the changed files and asks for a new yes.
 - **The domain needs more depth than 1 context map:** stop at the second gate and plan `wf-ddd-design` in its place.
 
 ## Next workflow

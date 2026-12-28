@@ -27,7 +27,7 @@ questions:
     ask: What is the app for, and which feature sets it apart from others?
     type: text
     required: true
-    informs: ["01", "02"]
+    informs: ["01", "02", "09"]
   - id: stack
     ask: Which language, framework, data mapping layer and database are preferred?
     type: text
@@ -47,12 +47,12 @@ questions:
     ask: Which store holds the source of truth, and is a search or reporting copy needed?
     type: text
     required: true
-    informs: ["05"]
+    informs: ["04", "05"]
   - id: owning_teams
     ask: Which teams will own the app?
     type: text
     required: true
-    informs: ["02", "03", "06"]
+    informs: ["01", "02", "03", "06"]
   - id: demand_evidence
     ask: "What evidence shows that people want the app: checked, or not checked?"
     type: text
@@ -67,12 +67,13 @@ questions:
     ask: Do 2 or more teams own the application?
     type: yes_no
     default: no
+    informs: ["01"]
 
 checks:
   demand_recorded: |-
-    grep -q '^Demand: ' docs/arch/01-boundaries.md
+    grep -q '^Brief: .' docs/arch/01-boundaries.md && grep -Eqx 'Demand: (checked|not checked, work authorized by .+ as a risk)' docs/arch/01-boundaries.md
   approved: |-
-    grep -q '^Approved: yes$' docs/arch/10-approval.md
+    grep -q '^Approved: yes$' docs/arch/10-approval.md && tail -n 1 docs/arch/10-approval.md | grep -qx 'Verdict: accept'
 
 phases:
   - id: "01"
@@ -89,9 +90,11 @@ phases:
     rule: >-
       Find the brief first: the file that the request names, or the README.md of the repository. Write its path as 1 line, `Brief: <path>`, or `Brief: the request` when no file has it.
       When neither names the app and its first feature, or when the app is built already, write nothing and send a QUESTION.
+      Do the same when the answers owning_teams and many_teams disagree, because phase 03 runs only with `many_teams=yes`.
       Read the operator's answer to the gate with horch ledger show and the id of this task.
       Record the demand as 1 line that starts at the margin, `Demand: checked` or `Demand: not checked, work authorized by <name> as a risk`. Without a name in the answer, write "the operator".
-      Never write "checked" when the operator only authorized the work.
+      Never write "checked" when the operator only authorized the work. A yes with no more text means what the answer demand_evidence says; when the two disagree, ask.
+      When the demand is checked, write its evidence on the next line.
       Recommend 1 modular deployable; add a full interface only where change is likely.
     done_when: >-
       `docs/arch/01-boundaries.md` has the brief line, the demand line, and the sections Layers, Allowed direction and Deployable shape.
@@ -129,6 +132,7 @@ phases:
     rule: >-
       Use only the teams that the answer owning_teams or the brief names. Mark each context with shared or unclear ownership as a risk.
       A team line is no reason for a separate service.
+      This ticket permits you to write `docs/OPERATIONS.md` when it exists already. Then change only the sections of this phase.
     done_when: "`docs/OPERATIONS.md` holds the team table: team, contexts owned and the contact point for cross-team changes. It also has the steps to change a context line."
   - id: "04"
     title: Size least system and threat model
@@ -144,7 +148,7 @@ phases:
     rule: >-
       Read the brief that `docs/arch/01-boundaries.md` names, and give each of its requirements 1 row with the part of the system that meets it. Keep the requirement ids of the brief, or number the requirements R-1, R-2 when it has none.
       Show the calculation of each load figure, and mark each number that no source gives as an assumption. State what the storage figures leave out.
-      Postpone each scaling tool and write the trigger number that reopens it. When the load of year 1 is far below each limit, say that 1 indexed database is enough.
+      Postpone each scaling tool and write the trigger number that reopens it. Do not postpone a search or reporting copy that the answer source_of_truth asks for. When the load of year 1 is far below each limit, say that 1 indexed database is enough.
       This ticket permits you to write `docs/ARCHITECTURE.md` when it exists already. Then change only the sections of this phase.
     done_when: >-
       `docs/ARCHITECTURE.md` has the sections Requirements, Load, Bottleneck, Scaling and Threats.
@@ -162,6 +166,7 @@ phases:
     goal: Choose a data model and an engine for each workload, record the real default isolation level, and fix each read-then-write race.
     rule: >-
       Read the brief that `docs/arch/01-boundaries.md` names. Recommend 1 store unless a workload clearly needs another; never assume serializable isolation.
+      When schema-design-relational finds that a relational store does not fit, do not stop there. Read schema-design-nosql or schema-design-graph with horch skills read, and write the file for that store.
       A race on a row that may not exist yet gets a unique constraint, a lock on an existing shared row, or a serializable transaction with retry.
       Use the words of the glossary for tables and columns. Write no migration and no code.
     done_when: >-
@@ -241,6 +246,7 @@ phases:
     goal: Fit release 1 to its time budget, decide remove, simplify or defer for each speculative item, and collect the choices of all phases in 1 decision log.
     rule: >-
       Read the brief that `docs/arch/01-boundaries.md` names. The cut removes no decision that is costly to undo.
+      Keep the feature that sets the app apart (the answer purpose). When the time budget cannot carry it, say so in the first row of Cut.
       Name each requirement of the brief that release 1 does not meet in full, because the operator must see it before the approval.
       Give each contradiction of phase 08 its decision. Carry the demand risk of phase 01 into the log.
       Change no earlier file. When the cut makes an earlier file wrong, name the file and the section in the log.
@@ -273,6 +279,7 @@ phases:
       Write `Approved: yes` only when the operator approved the finished phase 09 text. When the answer asks for changes, write no approval, and send a QUESTION with the list of changes and the file of each one.
       Before you write the approval, look for a requirement of the brief with no part that meets it and no row in Cut or Deferred, and for 2 files that contradict each other where the decision log does not settle it.
       For such a fault, send a QUESTION with the files and your recommendation, and wait. The operator repairs it first or accepts it as a risk. Never accept it for the operator.
+      A repair changes text that the operator approved. Rebase on the run branch when it lands, read each changed file again, name these files to the operator, and get a new yes before you write the approval.
       Change no other file.
     done_when: >-
       `docs/arch/10-approval.md` has the line `Approved: yes`, the date, each approved file with the id of its last commit, and each risk that the operator accepted.
