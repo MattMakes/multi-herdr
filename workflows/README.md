@@ -28,7 +28,7 @@ A second run writes the same files as the first one, and the check `artifacts` p
 - The message names each file and prints the commands that move the old reports to `<top folder>/earlier-runs/<workflow id>-<n>/`. Run them, then plan again.
 - To continue a workflow, leave each complete phase out with `--skip <id>`. Its outputs are then no error.
 - To keep an old file on purpose, such as a `docs/ARCHITECTURE.md` that a phase updates, pass `--keep-report <path>` for each file. The Check of that phase can then pass with the old text.
-- `--force` replaces the map only. It does not accept an old report.
+- `--force` replaces the map and the tickets of an earlier plan. It does not accept an old report, and it replaces no file that a person wrote or changed. The last line of each planned file holds the digest that proves this.
 - An old report of a phase that an answer switches off gives a warning.
 - A plan without `--out`, or with `--dry-run`, prints the same message as a warning.
 - The rule applies only when horch writes the plan. A review loop or a fix writes its report again in the same run.

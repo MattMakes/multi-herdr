@@ -25,13 +25,18 @@ so `yes` and `no` stay text.
 - A phase that its `when` switches off takes its gate with it, and `plan`
   prints the dropped question: the gate asks about an output that nobody
   writes. `--skip` moves the gate to the next phases, because the operator
-  skips work and not the approval.
+  skips work and not the approval. When no ticket follows, `MAP.md` asks the
+  question before the closing steps.
+- A review whose fix phases are all skipped has no `Loop`, so horch queues no
+  fix. `plan` then adds a question for the operator after the review, in the
+  same places as a gate that `--skip` moves.
 - A gate that `--skip` moves loses its default answer, so that no approval of
   skipped work passes by a time limit.
 - An input of a phase that is off is replaced by the inputs of that phase. The
   readers after it then get the newest output that exists.
 - `MAP.md` has a line `Answers: <key>=<value>, ...`. `plan --next` reads it, so
-  the operator does not repeat the answers.
+  the operator does not repeat the answers. The lines `Included:` and
+  `Skipped:` do the same for `--include` and `--skip`.
 - `plan --next` finds the tasks of a phase by the ticket field `Phase` and not
   by the title, so it shows the newest round of a review loop.
 - The probe of each tool is in code (`workflows/toolchain.rs`), not in the
