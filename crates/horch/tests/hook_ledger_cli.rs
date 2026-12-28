@@ -17,6 +17,7 @@ const RECORD: &str = "rec-1";
 const WORKSPACE: &str = "w1";
 
 pub(super) struct World {
+    _no_courier: std::fs::File,
     _tmp: tempfile::TempDir,
     root: PathBuf,
     pub(super) worker: String,
@@ -48,7 +49,10 @@ impl World {
     pub(super) fn with_run() -> World {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
+        let mail = Mail::under(&root.join("state"), WORKSPACE);
+        mail.ensure_dir().unwrap();
         let world = World {
+            _no_courier: mail.lock_courier().unwrap().unwrap(),
             _tmp: tmp,
             root,
             worker: String::new(),

@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::telemetry::cursor::file_identity;
+
 pub const PRIVATE_FILE: u32 = 0o600;
 pub(crate) const PRIVATE_DIR: u32 = 0o700;
 
@@ -641,9 +643,80 @@ fn clear_stale_breaker(breaker: &Path) {
     }
 }
 
+#[derive(Debug)]
+pub struct FileAtPath {
+    path: PathBuf,
+    identity: (u64, u64),
+}
+
+impl FileAtPath {
+    pub fn new(path: PathBuf, open_file: &std::fs::Metadata) -> Self {
+        Self {
+            path,
+            identity: file_identity(open_file),
+        }
+    }
+
+    pub fn is_deleted_or_replaced(&self) -> bool {
+        match std::fs::metadata(&self.path) {
+            Ok(now) => file_identity(&now) != self.identity,
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn open_file_in(dir: &Path) -> (PathBuf, std::fs::File, FileAtPath) {
+        let path = dir.join("state").join("open");
+        std::fs::create_dir(dir.join("state")).unwrap();
+        let file = std::fs::File::create(&path).unwrap();
+        let at_path = FileAtPath::new(path.clone(), &file.metadata().unwrap());
+        (path, file, at_path)
+    }
+
+    #[test]
+    fn a_written_file_is_still_the_file_at_its_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (path, _file, at_path) = open_file_in(tmp.path());
+        std::fs::write(&path, "more bytes").unwrap();
+        assert!(!at_path.is_deleted_or_replaced());
+    }
+
+    #[test]
+    fn a_file_whose_folder_is_deleted_is_gone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (path, _file, at_path) = open_file_in(tmp.path());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        assert!(at_path.is_deleted_or_replaced());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_at_the_path_is_another_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (path, _file, at_path) = open_file_in(tmp.path());
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, "").unwrap();
+        assert!(at_path.is_deleted_or_replaced());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_cannot_be_read_is_not_gone() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (path, _file, at_path) = open_file_in(tmp.path());
+        let folder = path.parent().unwrap();
+        let set_mode =
+            |mode| std::fs::set_permissions(folder, PermissionsExt::from_mode(mode)).unwrap();
+        set_mode(0o000);
+        let is_gone = at_path.is_deleted_or_replaced();
+        set_mode(0o700);
+        assert!(!is_gone);
+    }
 
     #[test]
     fn mea_09_create_immutable_refuses_overwrite() {

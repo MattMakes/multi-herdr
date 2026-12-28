@@ -108,8 +108,12 @@ impl Mail {
         private::ensure_dir(&self.dir)
     }
 
+    pub fn courier_lock_path(&self) -> PathBuf {
+        self.dir.join("courier.lock")
+    }
+
     pub fn lock_courier(&self) -> Result<Option<File>> {
-        let path = self.dir.join("courier.lock");
+        let path = self.courier_lock_path();
         let lock = OpenOptions::new()
             .read(true)
             .write(true)

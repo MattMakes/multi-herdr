@@ -38,6 +38,11 @@ delivered twice (#67, #177).
   pending. A message enqueued while this courier was deciding to exit found
   the lock held, so its own courier exited at once. Without the second look
   that mail would wait for the next courier.
+- Each round, before it reads or writes anything, the courier compares the
+  lock file it holds with the file at that path (`fsx::FileAtPath`, device and
+  inode). When the path is gone or holds another file, its state folder was
+  deleted or replaced, and the courier ends with exit 0. An error that is not
+  "not found" does not end it. The watchdog does the same with its ledger file.
 - `taskledger_watch::pass` shares 1 push budget across every wake of a
   watchdog pass (#67, #177). An orchestrator pane that is not ready cannot
   stall the pass. Undelivered wakes stay queued and the courier delivers

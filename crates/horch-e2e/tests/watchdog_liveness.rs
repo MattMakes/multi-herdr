@@ -262,7 +262,7 @@ fn locks(h: &Harness) -> std::path::PathBuf {
 struct Watchdog {
     pid: u32,
     started: u64,
-    ended: std::sync::mpsc::Receiver<()>,
+    ended: std::sync::mpsc::Receiver<std::process::ExitStatus>,
 }
 
 fn start_watchdog(h: &Harness, run_id: &str) -> Watchdog {
@@ -282,8 +282,7 @@ fn start_watchdog_of(h: &Harness, run_id: &str, bin: &std::path::Path) -> Watchd
     let pid = child.id();
     let (tx, ended) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = child.wait();
-        let _ = tx.send(());
+        let _ = tx.send(child.wait().unwrap());
     });
     let started = horch_e2e::harness::wait_for("the watchdog's identity", || {
         horch_core::procid::start_time(pid)
@@ -337,6 +336,49 @@ fn a_watchdog_of_another_build_is_stopped_by_pid_and_replaced() {
         "the new watchdog runs this build"
     );
     stop_watchdog(&h, &run_id);
+}
+
+fn watchdog_with_a_round_each_second(name: &str) -> (Harness, Watchdog, std::path::PathBuf) {
+    let (h, run_id) = watchdog_world(name);
+    let db = h.root.join("ledger.sqlite3");
+    let store = Store::open(&db).unwrap();
+    store
+        .conn()
+        .execute("UPDATE runs SET check_every_s = 10", [])
+        .unwrap();
+    drop(store);
+    let w = start_watchdog(&h, &run_id);
+    (h, w, db)
+}
+
+fn put_another_file_at(path: &std::path::Path, text: &str) {
+    let new = path.with_extension("new");
+    std::fs::write(&new, text).unwrap();
+    std::fs::rename(&new, path).unwrap();
+}
+
+#[test]
+fn a_watchdog_ends_with_exit_0_when_its_ledger_file_is_deleted() {
+    let (_h, w, db) = watchdog_with_a_round_each_second("wd937-ledger-deleted");
+    std::fs::remove_file(&db).unwrap();
+    let ended = w.ended.recv_timeout(DEADLINE).expect("the watchdog ends");
+    assert_eq!(ended.code(), Some(0));
+    assert!(!db.exists(), "the watchdog made its ledger again");
+}
+
+#[test]
+fn a_watchdog_ends_and_keeps_the_file_that_replaced_its_ledger() {
+    let (h, w, db) = watchdog_with_a_round_each_second("wd937-ledger-replaced");
+    let log = h.root.join("ledger.sqlite3-wal");
+    put_another_file_at(&log, "the log of another ledger");
+    put_another_file_at(&db, "another ledger");
+    let ended = w.ended.recv_timeout(DEADLINE).expect("the watchdog ends");
+    assert_eq!(ended.code(), Some(0));
+    assert_eq!(std::fs::read_to_string(&db).unwrap(), "another ledger");
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        "the log of another ledger"
+    );
 }
 
 #[test]

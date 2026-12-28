@@ -111,6 +111,53 @@ fn g62_courier_notifies_once_and_resumes_after_login() {
     assert!(h.run(&["inbox"]).status.success());
 }
 
+fn courier_with_unread_mail(name: &str) -> (Harness, Agent, std::path::PathBuf) {
+    use horch_e2e::harness::wait_for;
+    let h = world(name);
+    let mailbox = h.state.join("herdr-orchestration-w1");
+    std::fs::create_dir_all(&mailbox).unwrap();
+    std::fs::write(mailbox.join("orchestrator.id"), "w1:p1").unwrap();
+    let mail = Mail::under(&h.state, "w1");
+    mail.enqueue("worker-1", "NOTE: nobody reads this").unwrap();
+    let courier = Agent(
+        h.horch(&["mail", "courier", "--workspace", "w1"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("the first round of the courier", || {
+        (pane_lookups(&h) > 0).then_some(())
+    });
+    let lock = mail.dir().join("courier.lock");
+    (h, courier, lock)
+}
+
+fn assert_courier_ends_and_keeps_the_mail(h: &Harness, courier: &mut Agent) {
+    let ended =
+        horch_e2e::harness::wait_for("the courier to end", || courier.0.try_wait().unwrap());
+    assert_eq!(ended.code(), Some(0));
+    assert_eq!(Mail::under(&h.state, "w1").pending().unwrap().len(), 1);
+}
+
+#[test]
+fn a_courier_ends_with_exit_0_when_its_lock_file_is_deleted() {
+    let (h, mut courier, lock) = courier_with_unread_mail("courier937-lock-deleted");
+    std::fs::remove_file(&lock).unwrap();
+    assert_courier_ends_and_keeps_the_mail(&h, &mut courier);
+    assert!(!lock.exists(), "the courier made its lock file again");
+}
+
+#[test]
+fn a_courier_ends_with_exit_0_when_another_file_replaces_its_lock_file() {
+    let (h, mut courier, lock) = courier_with_unread_mail("courier937-lock-replaced");
+    let new = lock.with_extension("new");
+    std::fs::write(&new, "another lock").unwrap();
+    std::fs::rename(&new, &lock).unwrap();
+    assert_courier_ends_and_keeps_the_mail(&h, &mut courier);
+    assert_eq!(std::fs::read_to_string(&lock).unwrap(), "another lock");
+}
+
 #[test]
 fn g60_pinned_two_hour_old_mail_redelivers_and_inbox_stops_courier() {
     use horch_e2e::harness::wait_for;
