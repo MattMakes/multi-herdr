@@ -1,6 +1,6 @@
 schema_version: 1
 skill: grill
-source_digest: "sha256:c8c0948f995b77f9678439ec3da948e44469a6d283c031df428be54c2a99a834"
+source_digest: "sha256:c2af360609b6558d54e55a6ba937ebcda171f0976ba5ea9110a6f3f718f0e543"
 kind: procedure
 category: general
 intent: >-

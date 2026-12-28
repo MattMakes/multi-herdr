@@ -117,7 +117,9 @@ is not in a linked worktree:
 
 ```bash
 main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-target="$main/$file"
+main=$(git -C "$main" rev-parse --show-toplevel 2>/dev/null) ||
+  [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ] || main=$(pwd -P)
+target="${main:?git does not know the main checkout}/$file"
 cmp -s "$file" "$target" || {
   target="$main/ai_docs/plans/$slug/input-${file//\//-}"
   mkdir -p "${target%/*}" && cp "$file" "$target"
@@ -125,9 +127,14 @@ cmp -s "$file" "$target" || {
 ```
 
 It prints the path to write. No output means that the file does not exist: do
-not hand over a path. An `input-` file is a copy, made because the main checkout
-does not have the file with this content. Write `(copy of <path from the project
-root>)` after its path. The copy is not a second PRD: do not edit it.
+not hand over a path. The error `git does not know the main checkout` comes in a
+worktree of a bare repository or of a checkout made with `--separate-git-dir`:
+ask for the absolute path of a folder that is not in a linked worktree and not in
+a git directory, and copy the file there.
+
+An `input-` file is a copy, made because the main checkout does not have the file
+with this content. Write `(copy of <path from the project root>)` after its path.
+The copy is not a second PRD: do not edit it.
 
 A brief that links a PRD keeps the text of its template about a file that does
 not open. A ledger task that links a PRD or a brief has this line after the
