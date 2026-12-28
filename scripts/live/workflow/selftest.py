@@ -211,13 +211,16 @@ def typed_lines(case: Case) -> list:
     return [call["argv"][3] for call in calls if call.get("argv", [])[:2] == ["pane", "run"]]
 
 
-def check_settings(case: Case) -> None:
+def check_limits(case: Case) -> None:
     state = Path(json.loads((case.base / "fire.json").read_text())["state"])
     policy = json.loads((state / "policy.json").read_text())
     rows = ("| auto_spawn_max_load_factor of the fire | 4 |", "| auto_spawn_max_pace of the fire | 3 |")
     text = case.evidence.read_text()
     said = policy == {"auto_spawn_max_load_factor": 4, "auto_spawn_max_pace": 3} and all(row in text for row in rows)
     check("the fire sets its spawn limits in its own state root and says them", said, report_of(case))
+
+
+def check_typed_lines(case: Case) -> None:
     lines = typed_lines(case)
     short = max(map(len, lines), default=0) <= 900 and any(line.startswith(". '") for line in lines)
     check("a long launch command is typed as a short line that reads a file", short, str(list(map(len, lines))))
@@ -231,7 +234,8 @@ def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
     check_answers(case)
     check_gate(case)
     check_processes(case, foreign)
-    check_settings(case)
+    check_limits(case)
+    check_typed_lines(case)
 
 
 def verify_fails(case: Case, name: str, text: str, says: str) -> None:
