@@ -22,6 +22,7 @@ use horch_core::runtime::{machine, Backend, RuntimeContext};
 use horch_core::taskledger::auto_spawn::{
     self, AutoSpawnPass, Capacity, SpawnOutcome, SpawnRequest, Spawner, TaskRefusal,
 };
+use horch_core::taskledger::evidence;
 use horch_core::taskledger::finish::cleanup;
 use horch_core::taskledger::gates;
 use horch_core::taskledger::git::Git;
@@ -984,10 +985,7 @@ fn start_detached(
         .parent()
         .map(|p| p.join(format!("watchdog-{}.log", run.run_id)))
         .unwrap_or_else(|| PathBuf::from("watchdog.log"));
-    let log = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log_path)?;
+    let log = evidence::append_to_log(&log_path)?;
     let mut cmd = std::process::Command::new(exe);
     cmd.args(["ledger", "watch", "--run", &run.run_id])
         .current_dir(root)
@@ -1310,6 +1308,19 @@ mod reconcile_tests {
             notice: Some(notice),
             ..waiting_at("")
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_log_of_a_watchdog_is_never_written_through_a_link() {
+        let (dir, ctx, store, run) = world();
+        let other = dir.path().join("other.txt");
+        std::fs::write(&other, "kept").unwrap();
+        let log = dir.path().join(format!("watchdog-{}.log", run.run_id));
+        std::os::unix::fs::symlink(&other, &log).unwrap();
+        let echo = Path::new("/bin/echo");
+        start_detached(&ctx, &store, &run, dir.path(), echo).unwrap_err();
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "kept");
     }
 
     #[test]
