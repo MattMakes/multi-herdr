@@ -41,16 +41,19 @@ fn open_pr(
     base: Option<&str>,
 ) -> Result<Option<String>> {
     #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct OpenPr {
         url: String,
+        is_cross_repository: bool,
     }
     let mut args = vec!["pr", "list", "--head", head, "--state", "open"];
     args.extend(base.iter().flat_map(|base| ["--base", base]));
-    args.extend(["--json", "url"]);
+    args.extend(["--json", "url,isCrossRepository"]);
     let listed: Vec<OpenPr> = serde_json::from_str(&run(git, bin, dir, &args)?)
-        .context("reading gh pr list --json url")
+        .context("reading the open pull requests of gh pr list")
         .map_err(Fault::NotRun)?;
-    Ok(listed.into_iter().next().map(|pr| pr.url))
+    let own = listed.into_iter().find(|pr| !pr.is_cross_repository);
+    Ok(own.map(|pr| pr.url))
 }
 
 pub fn run(git: &Git, bin: &Path, dir: &Path, args: &[&str]) -> Result<String> {
@@ -164,12 +167,32 @@ mod tests {
         }
     }
 
-    const LISTS_1: &str = r#"echo '[{"url":"https://github.com/o/r/pull/7"}]'"#;
+    const LISTS_1: &str =
+        r#"echo '[{"url":"https://github.com/o/r/pull/7","isCrossRepository":false}]'"#;
+    const LISTS_THAT_OF_A_FORK: &str = r#"case "$*" in
+*--json*isCrossRepository*) echo '[{"url":"https://github.com/o/r/pull/9","isCrossRepository":true}]';;
+*) echo '[{"url":"https://github.com/o/r/pull/9"}]';;
+esac"#;
+    const LISTS_THAT_OF_A_FORK_FIRST: &str = r#"echo '[
+{"url":"https://github.com/o/r/pull/9","isCrossRepository":true},
+{"url":"https://github.com/o/r/pull/7","isCrossRepository":false}]'"#;
     const LISTS_NONE: &str = "echo '[]'";
 
     #[test]
     fn a_create_past_the_limit_that_worked_gives_the_pull_request() {
         let github = Github::new("exec sleep 20", LISTS_1);
+        assert_eq!(github.create().unwrap(), "https://github.com/o/r/pull/7");
+    }
+
+    #[test]
+    fn the_pull_request_of_a_fork_is_never_taken_for_a_refused_create() {
+        let e = Github::new("echo no access >&2; exit 1", LISTS_THAT_OF_A_FORK).create();
+        assert_eq!(e.unwrap_err().to_string(), "gh pr create failed: no access");
+    }
+
+    #[test]
+    fn the_own_pull_request_is_found_behind_that_of_a_fork() {
+        let github = Github::new("exit 1", LISTS_THAT_OF_A_FORK_FIRST);
         assert_eq!(github.create().unwrap(), "https://github.com/o/r/pull/7");
     }
 
