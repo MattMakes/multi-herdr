@@ -144,32 +144,14 @@ impl World {
     fn write_roster(&self) {
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates");
         let mine = self.path("home/.config/horch/teammates");
-        std::fs::create_dir_all(mine.join("_base")).unwrap();
-        let add_hooks = |from: &str, to: &str, name: (&str, &str), hooks: &str| {
-            let text = std::fs::read_to_string(shipped.join(from)).unwrap();
-            let kept = text.replacen(name.0, name.1, 1).replacen(
-                "\n---\n",
-                &format!("\nhooks:\n{hooks}---\n"),
-                1,
-            );
-            std::fs::write(mine.join(to), kept).unwrap();
-        };
-        add_hooks(
-            "_base/fleet-worker.md",
-            "_base/hooked.md",
-            ("name: fleet-worker", "name: hooked"),
-            "  pre_finish:\n    - {use: keep-landed-work}\n    - {use: rust-format}\n",
-        );
-        add_hooks(
-            "opus.md",
-            "tester.md",
-            ("name: opus", "name: tester\nbase: hooked"),
-            "  pre_finish:\n    - {use: rust-format, on_fail: warn}\n    \
-             - {id: tickets-parse, run: [./check.sh], timeout_s: 30}\n",
-        );
-        let tester = mine.join("tester.md");
-        let text = std::fs::read_to_string(&tester).unwrap();
-        std::fs::write(&tester, text.replacen("\nbase: fleet-worker\n", "\n", 1)).unwrap();
+        std::fs::create_dir_all(&mine).unwrap();
+        let hooks = "  pre_finish:\n    - {use: rust-format, on_fail: warn}\n    \
+             - {id: tickets-parse, run: [./check.sh], timeout_s: 30}\n";
+        let tester = std::fs::read_to_string(shipped.join("opus.md"))
+            .unwrap()
+            .replacen("name: opus", "name: tester", 1)
+            .replacen("\n---\n", &format!("\nhooks:\n{hooks}---\n"), 1);
+        std::fs::write(mine.join("tester.md"), tester).unwrap();
     }
 }
 
@@ -327,9 +309,11 @@ fn list_of_a_teammate_prints_the_merged_hooks_and_the_level_of_each() {
     let list = world.hook(&["list", "--teammate", "tester"]);
     assert_eq!(
         list.out,
-        "pre_finish  keep-landed-work  base  block  60 s  off\n\
+        "turn_end  turn-gate  base  block  5 s  on\n\
+         pre_finish  keep-landed-work  base  block  60 s  off\n\
          pre_finish  rust-format  teammate  warn  60 s  on\n\
-         pre_finish  tickets-parse  teammate  warn  30 s  off for T-9\n",
+         pre_finish  tickets-parse  teammate  warn  30 s  off for T-9\n\
+         post_check  check-ran-tests  base  warn  60 s  on\n",
         "{}",
         list.err
     );

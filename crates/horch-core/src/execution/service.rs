@@ -482,6 +482,8 @@ mod tests {
 
         const BASE: &str = "---\nname: gated\ndescription: d\nhooks:\n  \
              turn_end: [{use: turn-gate}]\n  pre_finish: [{use: rust-format}]\n---\n{persona}\n";
+        const LEDGER_ONLY_BASE: &str = "---\nname: ledger-only\ndescription: d\nhooks:\n  \
+             pre_finish: [{use: rust-format}]\n---\n{persona}\n";
         const OWN_HOOKS: &str = "hooks:\n  pre_tool: [{id: no-push, run: [/bin/true]}]\n  \
              post_check: [{use: check-ran-tests}]\n";
 
@@ -497,7 +499,9 @@ mod tests {
                 let project = folder(tmp.path(), "project");
                 let home = folder(tmp.path(), "home");
                 let mates = folder(&home, ".config/horch/teammates");
-                write(&folder(&mates, "_base").join("gated.md"), BASE);
+                let bases = folder(&mates, "_base");
+                write(&bases.join("gated.md"), BASE);
+                write(&bases.join("ledger-only.md"), LEDGER_ONLY_BASE);
                 for (agent, model) in [
                     ("claude", "opus"),
                     ("opencode", "opencode/big-pickle"),
@@ -510,7 +514,7 @@ mod tests {
                     &mates.join("quiet-mate.md"),
                     &teammate_file("opencode", "opencode/big-pickle", "")
                         .replace("opencode-mate", "quiet-mate")
-                        .replace("base: gated", "base: fleet-worker")
+                        .replace("base: gated", "base: ledger-only")
                         .replace(
                             "---\nYou",
                             "hooks: {pre_done: [{id: l, run: [/bin/true]}]}\n---\nYou",

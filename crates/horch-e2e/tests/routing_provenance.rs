@@ -178,7 +178,6 @@ mod hooks_unsupported {
         let text = format!(
             "---\nname: {name}\nbrief_description: d\nbase: fleet-worker\nagent: {agent}\n\
          phase: implementation\nmodel: {model}\nfallbacks: {fallbacks}\nhooks:\n  \
-         turn_end: [{{use: turn-gate}}]\n  \
          pre_finish: [{{id: leave-marker, run: [/usr/bin/touch, {}]}}]\n---\nYou build.\n",
             marker.display()
         );
@@ -247,6 +246,8 @@ mod hooks_unsupported {
             runs,
             [
                 ("turn-gate".to_string(), HookOutcome::Unsupported),
+                ("keep-landed-work".to_string(), HookOutcome::Pass),
+                ("rust-format".to_string(), HookOutcome::Pass),
                 ("leave-marker".to_string(), HookOutcome::Pass),
             ]
         );
