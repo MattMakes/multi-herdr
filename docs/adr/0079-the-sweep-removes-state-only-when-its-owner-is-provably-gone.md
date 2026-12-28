@@ -22,6 +22,14 @@ stays.
 - A herdr that does not answer leaves all state alone. `Sweeper::run`
   removes nothing unless at least 1 pane host answered its workspace
   list, because without an answer no owner can be proven gone.
+- A ledger, a session record or an old session file that horch cannot read
+  proves nothing. The sweep then keeps everything that depends on a record:
+  record ends, bundles, codex homes, handoffs, registries, mail and empty
+  spool folders. It prints the reason. Old spool files, sockets and temp
+  files still go, because their proof is not in a record. Mail that horch
+  cannot read counts as pending.
+- A record that only an old session file holds counts as ended when its pane
+  is closed or its launch was abandoned. The sweep does not write that end.
 - A skill bundle that no record names stays: its owner is unknown.
 - `SETTLE` is 1 hour. A workspace dir, a codex home or a temp file younger
   than that stays, because its owner may still be starting while the

@@ -386,10 +386,7 @@ fn target_for(env: &Env, role: &str, need_command: bool) -> Result<Target, Strin
                 env.workspace()
             )
         })?;
-    let pane = env
-        .mailbox
-        .pane_for(role)
-        .ok_or_else(|| format!("role {role} has no pane in workspace {}", env.workspace()))?;
+    let pane = mode::pane_of_record(env.mailbox, &record)?;
     let kind = record_kind(&record);
     let usable = if need_command {
         kind.capabilities().compaction.has_command()
@@ -1315,7 +1312,10 @@ mod tests {
 
     impl Fleet {
         fn new() -> Fleet {
-            let mut w = World::new();
+            Self::in_world(World::new())
+        }
+
+        fn in_world(mut w: World) -> Fleet {
             w.ctx.bins.harness.herdr = w.tmp.path().join("herdr");
             let mailbox = Mailbox::under(&w.ctx.paths.state_root, "w1");
             std::fs::create_dir_all(mailbox.dir()).unwrap();
@@ -2678,6 +2678,80 @@ mod tests {
         assert_eq!(o.err.len(), 1);
         assert!(o.err[0].starts_with("horch compact: refused: "), "{o:?}");
         assert!(f.typed(&orch).is_empty());
+    }
+
+    fn fleet_with_records_and_task_ledger(dir: &Path) -> Fleet {
+        let db = dir.join("ledger.sqlite3");
+        let w = World::with_env(&fixture_home(), |e| {
+            e.with("HORCH_LEDGER_DB", &db.to_string_lossy())
+        });
+        let mut f = Fleet::in_world(w);
+        f.mailbox = Mailbox::in_context(&f.w.ctx, "w1");
+        f
+    }
+
+    fn start_orchestrator_of(f: &Fleet, project: &str, id: &str) {
+        ExecutionStore::in_db(&f.w.ctx.paths.state_root, f.w.ledger.db(), project)
+            .start(Record {
+                record_id: id.into(),
+                role: "orchestrator".into(),
+                agent: "claude".into(),
+                kind: horch_core::execution::legacy::KIND_ORCHESTRATOR.into(),
+                workspace_id: Some("w1".into()),
+                ..Record::default()
+            })
+            .unwrap();
+    }
+
+    fn keep_orchestrator_row_live(f: &Fleet, record_id: &str) {
+        let new_run = taskledger::runs::NewRun {
+            slug: "a".into(),
+            ..Default::default()
+        };
+        let mut store = taskledger::Store::open(&f.w.ctx.paths.ledger_db).unwrap();
+        store
+            .immediate(|tx| {
+                let run = taskledger::runs::create(tx, &f.w.project(), &new_run)?;
+                let row = workers::NewWorker {
+                    run_id: run.run_id,
+                    persona: "orchestrator".into(),
+                    role: Some("orchestrator".into()),
+                    kind: Some(taskledger::model::WorkerKind::Orchestrator),
+                    workspace_id: Some("w1".into()),
+                    ..Default::default()
+                };
+                let id = workers::insert(tx, &row)?;
+                tx.execute(
+                    "UPDATE workers SET status = 'working', legacy_record_id = ?2, pane_id = 'p-old'
+                     WHERE worker_id = ?1",
+                    [id.as_str(), record_id],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn compact_refuses_a_pane_that_the_orchestrator_of_another_project_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = fleet_with_records_and_task_ledger(dir.path());
+        f.w.orchestrator("r-a", Some(OVER));
+        keep_orchestrator_row_live(&f, "r-a");
+        let own = f.pane("orchestrator");
+        assert_eq!(target(&f.env(), "orchestrator").ok().unwrap().pane, own);
+
+        start_orchestrator_of(&f, "/project-b", "r-b");
+        let pane_b = f.pane("orchestrator");
+        horch_core::execution::records::place_orchestrator(f.w.ledger.db(), "w1", &pane_b).unwrap();
+
+        let o = f.run("orchestrator", |a| a.force = true);
+        assert_eq!(
+            o,
+            Outcome::refused(format!(
+                "role orchestrator has pane {pane_b} in workspace w1, but that pane belongs to project /project-b; run the command in that project"
+            ))
+        );
+        assert!(f.typed(&pane_b).is_empty());
     }
 
     #[test]
