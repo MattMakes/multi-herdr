@@ -394,14 +394,126 @@ fn noise_snapshot(count: usize) -> String {
 }
 
 #[test]
-fn mut_34_a_confident_match_needs_a_place_in_the_top_10_for_the_full_text() {
+fn mut_34_a_confident_match_needs_a_place_in_the_top_5_for_the_title_and_the_goal() {
     let f = harbor_with_noise(12);
     let title = "Plan the harbor pilot docking route";
-    assert!(load_first(&f, &[], title, &noise_snapshot(11)).is_empty());
+    let ticket = |rivals: usize| goal_only(title, &noise_snapshot(rivals));
+    assert!(load_first(&f, &[], title, &ticket(5)).is_empty());
     assert_eq!(
-        load_first(&f, &[], title, &noise_snapshot(9)),
+        load_first(&f, &[], title, &ticket(4)),
         names(&["harbor-pilot"])
     );
+}
+
+#[test]
+fn a_ticket_without_a_goal_section_gets_the_skill_of_its_title() {
+    let f = harbor_with_noise(12);
+    let title = "Plan the harbor pilot docking route";
+    let ticket = format!(
+        "# 07: {title}\n\n{FIELD_BLOCK}\n\n## Evidence\n\n{}\n\n{STANDARD_SECTIONS}",
+        noise_snapshot(11)
+    );
+    assert_eq!(
+        load_first(&f, &[], title, &ticket),
+        names(&["harbor-pilot"])
+    );
+}
+
+#[test]
+fn a_one_off_task_with_only_a_title_gets_the_skill_of_its_title() {
+    let f = harbor_with_noise(12);
+    for (title, expected) in [
+        ("Plan the harbor pilot docking route", vec!["harbor-pilot"]),
+        ("Rename a variable", vec![]),
+    ] {
+        let ticket = format!("# {title}\n");
+        assert_eq!(load_first(&f, &[], title, &ticket), names(&expected));
+    }
+}
+
+fn goal_only(title: &str, goal: &str) -> String {
+    format!("# 07: {title}\n\n## Goal\n\n{goal}\n")
+}
+
+const FIELD_BLOCK: &str = "<!-- horch-ticket: 1 -->
+**Persona:** primary `opus`, fallback `sonnet` · **Parallel:** yes
+**Kind:** feature
+**Review:** full
+**Check:** `cargo test -p app && cargo clippy -- -D warnings`
+**Own:** `src/`, `tests/`
+**Worktree:** isolated";
+
+const STANDARD_SECTIONS: &str = "## Steps
+
+1. Read the code that the goal names, and write down how it works today.
+2. Write the failing test first. Then make the smallest change that passes it.
+3. Run the Check and read its full output.
+
+## Rules
+
+- Edit only the files of the Own line. Do not add a dependency.
+- Work in your own worktree and commit exact files there.
+- Send a QUESTION with a recommended option when a decision is not yours.
+
+## Done when
+
+- The Check passes and nothing is uncommitted in the worktree.
+- Run `horch ledger finish`. Then run `horch ledger done` with a summary of the files, the decisions and the review.
+";
+
+fn with_standard_text(title: &str, goal: &str) -> String {
+    format!("# 07: {title}\n\n{FIELD_BLOCK}\n\n## Goal\n\n{goal}\n\n{STANDARD_SECTIONS}")
+}
+
+const TICKETS_BY_SKILL: [(&str, &str, &str); 6] = [
+    (
+        "security-review",
+        "Review the unsafe block in the FFI layer",
+        "The raw pointer that the C library returns is read in 1 unsafe block. State its safety invariant and check aliasing.",
+    ),
+    (
+        "web-accessibility-audit",
+        "Check the settings page for keyboard and screen reader accessibility",
+        "A screen reader user must reach every control of the settings page by keyboard.",
+    ),
+    (
+        "service-observability",
+        "Add structured logs and trace spans to the payment service",
+        "An operator must follow 1 payment through the service with metrics, logs and traces.",
+    ),
+    (
+        "incident-runbooks",
+        "Write the postmortem action list for the login outage",
+        "The login outage lasted 40 minutes. Turn the incident timeline into actions with an owner.",
+    ),
+    (
+        "data-migrations",
+        "Plan the backfill migration of the accounts column",
+        "Add the nullable column, backfill it in batches, and switch reads with no downtime.",
+    ),
+    (
+        "threat-model",
+        "Write a threat model of the upload endpoint",
+        "List the trust boundaries, the attackers and the mitigations of the upload endpoint.",
+    ),
+];
+
+#[test]
+fn the_standard_text_of_a_ticket_does_not_change_the_named_skills() {
+    let named = |title: &str, ticket: &str| {
+        resolve_load_first_skills(&[], title, ticket, None, None, bundled_searcher()).unwrap()
+    };
+    let mut wrong = Vec::new();
+    for (skill, title, goal) in TICKETS_BY_SKILL {
+        let short = named(title, &goal_only(title, goal));
+        let full = named(title, &with_standard_text(title, goal));
+        if !short.iter().any(|id| id == skill) || full != short {
+            wrong.push(format!(
+                "{skill}: goal only {short:?}, with the standard text {full:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

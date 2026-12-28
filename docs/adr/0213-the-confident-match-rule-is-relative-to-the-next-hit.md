@@ -14,7 +14,9 @@ these hold:
   strongest text score of all hits below it;
 - its text score is at least `MIN_SHARE_OF_FIRST_HIT` (0.6) of the text score of
   the first hit;
-- it is in the top `FULL_TEXT_PLACES` (10) for the title plus the ticket text;
+- it is in the top `TITLE_AND_GOAL_PLACES` (5) for the title plus the goal of
+  the ticket (until 2026-12-28: the top `FULL_TEXT_PLACES` (10) for the title
+  plus the full ticket text);
 - the persona of the claim has a link to it, or 2 of its matched words are in
   its id, a trigger phrase or a topic trigger.
 
@@ -49,11 +51,42 @@ changes. On those titles the rule moved the precision from 24 of 40 (0.60) to
   from 20 of 29 to 20 of 27 and lost no right name. 0.7 gives 20 of 25, but it
   drops `security-review` from a title about a review of an FFI boundary.
 - **`MIN_MATCHED_WORDS` = 2.** 1 matched word is too often a chance hit.
-- **`FULL_TEXT_PLACES` = 10 and `LOAD_FIRST_MAX` = 3.** Kept from the old
-  rule. The full ticket text must agree with the title, and a worker loads at
-  most 3 skills before work.
+- **`TITLE_AND_GOAL_PLACES` = 5.** The title and the goal must agree with the
+  title alone. The next section has the reason for the number.
+- **`LOAD_FIRST_MAX` = 3.** A worker loads at most 3 skills before work.
 - **The persona-link condition.** A skill outside the persona's links needs
   stronger evidence, so a wrong skill does not cost the worker context.
+
+## Change of 2026-12-28: the title and the goal, and the top 5
+
+The old rule asked for a place in the top 10 for the full ticket text. Every
+ticket has a field block and sentences about the steps, the worktree and
+`horch ledger finish`. These words match skills too, and those skills took the
+10 places. 3 of 18 trial tickets lost a fitting skill when the standard text
+followed the goal: `security-review`, `web-accessibility-audit` and
+`service-observability`.
+
+The rule now reads what `ticket_query` keeps: the `# ` title and the text below
+`## Goal`. `docs/specs/ticket-format.md` fixes both, and the teammate search
+already reads them. A ticket with no `## Goal`, and a one-off task that is only
+a title, are judged by the title alone. A text with neither is read in full.
+
+The shorter text has fewer rivals, so 10 places let more weak matches through.
+The table has the 281 tickets of `docs/tickets/`, with their own personas. The
+old rule named 63 skills on them.
+
+| | top 10 | top 5 |
+|---|---|---|
+| names in all | 75 | 70 |
+| names added | 13 | 9 |
+| names lost | 1 | 2 |
+
+The 4 names that only the top 10 adds do not fit their tickets: `pre-flight` for
+a pane that starts its workers, `audio-review` for the build of an audio
+library, `threat-model` for the landing of 3 commits and `godot-audio-system`
+for the music of a video. The top 5 costs 1 more name, `ui-prop-tester` for a
+ticket that removes a terminal screen. A top 3 also removes `security-review`
+from the review of an FFI boundary.
 
 ## Consequences
 

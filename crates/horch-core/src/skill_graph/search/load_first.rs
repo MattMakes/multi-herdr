@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 
-use super::{tokenize, SearchError, SearchRequest, Searcher, SkillHit};
+use super::{ticket_query, tokenize, SearchError, SearchRequest, Searcher, SkillHit};
 use crate::roster::ProjectFacts;
 
 pub const LOAD_FIRST_MAX: usize = 3;
-const FULL_TEXT_PLACES: usize = 10;
+const TITLE_AND_GOAL_PLACES: usize = 5;
 const MIN_MATCHED_WORDS: usize = 2;
 const MIN_RATIO_OVER_LATER_HITS: f64 = 1.25;
 const MIN_SHARE_OF_FIRST_HIT: f64 = 0.6;
@@ -71,7 +71,8 @@ fn confident_matches(
             .map_err(LoadFirstError::SearchFailed)
     };
     let by_title = ask(title, searcher.graph().skills.len())?;
-    let by_both: BTreeSet<String> = ask(&format!("{title}\n{snapshot}"), FULL_TEXT_PLACES)?
+    let title_and_goal = format!("{title}\n{}", ticket_query(snapshot));
+    let by_both: BTreeSet<String> = ask(&title_and_goal, TITLE_AND_GOAL_PLACES)?
         .into_iter()
         .map(|h| h.id)
         .collect();
