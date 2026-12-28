@@ -379,9 +379,11 @@ pub fn forget_tree(conn: &rusqlite::Connection, evidence_root: &Path, task_id: &
 
 fn is_lost(conn: &rusqlite::Connection, review: &RoundReview) -> Result<bool> {
     let task = tasks::get(conn, &review.task_id)?;
-    let wrote_nothing = std::fs::read_to_string(&review.findings)
-        .map_or(true, |findings| findings.trim().is_empty());
-    Ok(task.status == "cancelled" || (task.status == "done" && wrote_nothing))
+    Ok(task.status == "cancelled" || (task.status == "done" && !has_readable_report(review)))
+}
+
+fn has_readable_report(review: &RoundReview) -> bool {
+    std::fs::read_to_string(&review.findings).is_ok_and(|text| report_fault(&text).is_none())
 }
 
 fn reviewer_persona(author_harness: Option<&str>) -> &'static str {
@@ -558,30 +560,148 @@ pub struct Finding {
     pub text: String,
 }
 
+pub fn parse_findings(reviewer: &str, text: &str) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for section in sections(text) {
+        let Heading::Severity(severity) = section.heading else {
+            continue;
+        };
+        for item in section.lines.iter().filter_map(|l| finding_item(l)) {
+            out.push((severity.to_string(), reviewer.to_string(), item.to_string()));
+        }
+    }
+    out
+}
+
+fn report_fault(text: &str) -> Option<String> {
+    let sections = sections(text);
+    ["Critical", "Important"]
+        .into_iter()
+        .find(|s| !sections.iter().any(|x| x.heading == Heading::Severity(s)))
+        .map(|s| format!("it has no heading `## {s}`"))
+        .or_else(|| sections.iter().find_map(Section::fault))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Heading<'a> {
+    Opening,
+    Severity(&'static str),
+    Answers,
+    Summary,
+    Other(&'a str),
+}
+
+struct Section<'a> {
+    heading: Heading<'a>,
+    lines: Vec<&'a str>,
+}
+
+fn sections(text: &str) -> Vec<Section<'_>> {
+    let mut out = vec![Section {
+        heading: Heading::Opening,
+        lines: Vec::new(),
+    }];
+    for line in text.lines().map(str::trim) {
+        let is_in_opening = out.len() == 1;
+        match heading_of(line) {
+            Some((1, Heading::Other(_))) if is_in_opening => {}
+            Some((_, heading)) => out.push(Section {
+                heading,
+                lines: Vec::new(),
+            }),
+            None if line.is_empty() || line.starts_with("```") => {}
+            None => out.last_mut().expect("an opening").lines.push(line),
+        }
+    }
+    out
+}
+
+fn heading_of(line: &str) -> Option<(usize, Heading<'_>)> {
+    let level = line.bytes().take_while(|b| *b == b'#').count();
+    if !(1..=6).contains(&level) {
+        return None;
+    }
+    let title = line[level..].strip_prefix(' ')?;
+    let words = title.trim_matches(|c: char| !c.is_alphanumeric());
+    let heading = if let Some(severity) = heading_severity(words) {
+        Heading::Severity(severity)
+    } else if words.eq_ignore_ascii_case("answers") {
+        Heading::Answers
+    } else if words.eq_ignore_ascii_case("summary") {
+        Heading::Summary
+    } else {
+        Heading::Other(title.trim())
+    };
+    Some((level, heading))
+}
+
 fn heading_severity(heading: &str) -> Option<&'static str> {
-    let h = heading.trim().to_lowercase();
+    let h = heading.to_lowercase();
     ["Critical", "Important", "Minor"]
         .into_iter()
         .find(|s| h.starts_with(&s.to_lowercase()))
 }
 
-fn finding_item(line: &str) -> Option<&str> {
-    line.strip_prefix("- ")
-        .map(str::trim)
-        .filter(|item| !item.is_empty() && !item.eq_ignore_ascii_case("none"))
-}
-
-pub fn parse_findings(reviewer: &str, text: &str) -> Vec<(String, String, String)> {
-    let mut out = Vec::new();
-    let mut sev: Option<&str> = None;
-    for l in text.lines().map(str::trim) {
-        if let Some(h) = l.strip_prefix("## ") {
-            sev = heading_severity(h);
-        } else if let (Some(s), Some(item)) = (sev, finding_item(l)) {
-            out.push((s.to_string(), reviewer.to_string(), item.to_string()));
+impl Section<'_> {
+    fn fault(&self) -> Option<String> {
+        match self.heading {
+            Heading::Severity("Minor") | Heading::Summary => None,
+            Heading::Severity(severity) => self.severity_fault(severity),
+            Heading::Opening => self
+                .lines
+                .iter()
+                .find(|l| list_item(l).is_some())
+                .map(|l| format!("`{l}` stands before the first heading")),
+            Heading::Answers => self
+                .lines
+                .iter()
+                .filter_map(|l| finding_item(l))
+                .find(|item| split_id(item).is_some() && answer_verdict("", item).is_none())
+                .map(|item| format!("`{item}` neither accepts nor rejects the answer")),
+            Heading::Other(title) => (!self.lines.is_empty())
+                .then(|| format!("it has text under the unknown heading `{title}`")),
         }
     }
-    out
+
+    fn severity_fault(&self, severity: &str) -> Option<String> {
+        if self.lines.is_empty() {
+            return Some(format!("`## {severity}` is empty, without `- none`"));
+        }
+        let mut is_in_finding = false;
+        for line in &self.lines {
+            if is_none(list_item(line).unwrap_or(line)) {
+                is_in_finding = false;
+            } else if finding_item(line).is_some() {
+                is_in_finding = true;
+            } else if !is_in_finding {
+                return Some(format!("`{line}` under `## {severity}` is not a list item"));
+            }
+        }
+        None
+    }
+}
+
+fn finding_item(line: &str) -> Option<&str> {
+    list_item(line).filter(|item| !item.is_empty() && !is_none(item))
+}
+
+fn list_item(line: &str) -> Option<&str> {
+    let numbered = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    let is_numbered = numbered.len() < line.len();
+    ["- ", "* ", "• "]
+        .into_iter()
+        .find_map(|mark| line.strip_prefix(mark))
+        .or_else(|| {
+            [". ", ") "]
+                .into_iter()
+                .filter(|_| is_numbered)
+                .find_map(|mark| numbered.strip_prefix(mark))
+        })
+        .map(str::trim)
+}
+
+fn is_none(item: &str) -> bool {
+    item.trim_end_matches('.').eq_ignore_ascii_case("none")
 }
 
 pub fn parse_answers(text: &str) -> Vec<(String, String)> {
@@ -732,6 +852,8 @@ fn ticket_text(
          Write your findings to {out} in exactly this form, 1 finding per `- ` line, \
          each with file:line, the issue and the fix. Write `- none` under a heading with no findings.\n\n\
          ```\n## Critical\n- <file>:<line> <issue>. Fix: <fix>\n## Important\n- none\n## Minor\n- none\n{answers_form}```\n\n\
+         This form replaces the output format of your reviewer prompt. Use no other heading, except `## Summary` at the end. \
+         horch refuses a report in another form.\n\n\
          Then run: horch ledger done \"<1 line: how many findings of each severity>\"\n\n\
          ## Your reviewer prompt\n\n{prompt}\n",
         short = cx.task.short(),
@@ -1051,7 +1173,13 @@ struct Graded {
     findings: Vec<Finding>,
     table: Vec<String>,
     missing: bool,
+    unreadable: Vec<Unreadable>,
     verdicts: Vec<AnswerVerdict>,
+}
+
+struct Unreadable {
+    reviewer: &'static str,
+    fault: String,
 }
 
 fn table_row(name: &str, text: &str) -> String {
@@ -1062,6 +1190,8 @@ fn table_row(name: &str, text: &str) -> String {
         "MISSING"
     } else if c > 0 {
         "FAIL"
+    } else if report_fault(text).is_some() {
+        "UNREADABLE"
     } else if i > 0 {
         "WARN"
     } else {
@@ -1078,16 +1208,12 @@ pub struct AnswerVerdict {
 }
 
 pub fn parse_verdicts(reviewer: &str, text: &str) -> Vec<AnswerVerdict> {
-    let mut out = Vec::new();
-    let mut in_answers = false;
-    for l in text.lines().map(str::trim) {
-        if let Some(h) = l.strip_prefix("## ") {
-            in_answers = h.trim().eq_ignore_ascii_case("answers");
-        } else if in_answers {
-            out.extend(finding_item(l).and_then(|item| answer_verdict(reviewer, item)));
-        }
-    }
-    out
+    sections(text)
+        .iter()
+        .filter(|section| section.heading == Heading::Answers)
+        .flat_map(|section| &section.lines)
+        .filter_map(|line| answer_verdict(reviewer, finding_item(line)?))
+        .collect()
 }
 
 fn answer_verdict(reviewer: &str, item: &str) -> Option<AnswerVerdict> {
@@ -1157,7 +1283,7 @@ impl State {
 }
 
 fn grade_reviews(state: &mut State) -> Graded {
-    let texts: Vec<(&str, String)> = state
+    let texts: Vec<(&'static str, String)> = state
         .reviews
         .iter()
         .map(|review| {
@@ -1182,6 +1308,16 @@ fn grade_reviews(state: &mut State) -> Graded {
         findings,
         table: texts.iter().map(|(n, text)| table_row(n, text)).collect(),
         missing: texts.iter().any(|(_, text)| text.trim().is_empty()),
+        unreadable: texts
+            .iter()
+            .filter(|(_, text)| !text.trim().is_empty())
+            .filter_map(|(reviewer, text)| {
+                Some(Unreadable {
+                    reviewer,
+                    fault: report_fault(text)?,
+                })
+            })
+            .collect(),
         verdicts: texts
             .iter()
             .flat_map(|(name, text)| parse_verdicts(name, text))
@@ -1252,6 +1388,7 @@ impl Rulings {
 struct Judgement<'a> {
     overall: &'static str,
     missing: bool,
+    unreadable: Vec<&'static str>,
     critical: Vec<&'a Finding>,
     open_important: Vec<&'a Finding>,
 }
@@ -1264,7 +1401,7 @@ fn judge<'a>(g: &'a Graded, r: &Rulings) -> Judgement<'a> {
             .collect()
     };
     let critical = blocking("Critical");
-    let overall = if !critical.is_empty() || g.missing {
+    let overall = if !critical.is_empty() || g.missing || !g.unreadable.is_empty() {
         "FAIL"
     } else if g
         .findings
@@ -1278,6 +1415,7 @@ fn judge<'a>(g: &'a Graded, r: &Rulings) -> Judgement<'a> {
     Judgement {
         overall,
         missing: g.missing,
+        unreadable: g.unreadable.iter().map(|u| u.reviewer).collect(),
         open_important: blocking("Important"),
         critical,
     }
@@ -1290,6 +1428,12 @@ fn render_report(cx: &Ctx<'_>, state: &State, g: &Graded, r: &Rulings, overall: 
         state.round,
         g.table.join("\n")
     );
+    if !g.unreadable.is_empty() {
+        report.push_str("\n## Reports that horch cannot read\n");
+    }
+    for Unreadable { reviewer, fault } in &g.unreadable {
+        report.push_str(&format!("- {reviewer}: {fault}\n"));
+    }
     for sev in ["Critical", "Important", "Minor"] {
         report.push_str(&format!("\n## {sev}\n"));
         for f in g.findings.iter().filter(|f| f.severity == sev) {
@@ -1362,6 +1506,12 @@ impl Judgement<'_> {
         if self.missing {
             Some(format!(
                 "a reviewer finished without a findings file; read {}. To review this tree again, run horch ledger finish --rereview",
+                bound.report.display()
+            ))
+        } else if !self.unreadable.is_empty() {
+            Some(format!(
+                "horch cannot read the findings of {}, so the review does not count; read {}. To review this tree again, run horch ledger finish --rereview",
+                self.unreadable.join(", "),
                 bound.report.display()
             ))
         } else if !self.critical.is_empty() {
@@ -1598,7 +1748,8 @@ fn judge_round(store: &Store, cx: &Ctx<'_>, state: &mut State, tree: &str) -> Re
         report: &evidence,
     };
     let blocking = judgement.blocking();
-    if bound.last && !judgement.missing && !blocking.is_empty() {
+    let is_reviewed = !judgement.missing && judgement.unreadable.is_empty();
+    if bound.last && is_reviewed && !blocking.is_empty() {
         ask_orchestrator(store.conn(), cx.task, &bound, &blocking, &round_report)?;
     }
     Ok(judgement.outcome(&bound))
@@ -1670,6 +1821,96 @@ mod tests {
                 ),
                 ("Minor".to_string(), "r".to_string(), "small".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn a_finding_counts_with_any_heading_level_and_any_list_mark() {
+        for text in [
+            "### Critical\n- a.rs:1 boom\n",
+            "# Critical\n- a.rs:1 boom\n",
+            "## **Critical**\n- a.rs:1 boom\n",
+            "## Critical\n* a.rs:1 boom\n",
+            "## Critical\n• a.rs:1 boom\n",
+            "## Critical\n1. a.rs:1 boom\n",
+            "## Critical\n12) a.rs:1 boom\n",
+        ] {
+            let found = parse_findings("r", text);
+            let boom = ("Critical".into(), "r".into(), "a.rs:1 boom".into());
+            assert_eq!(found, [boom], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_report_in_another_format_never_passes() {
+        for text in [
+            "All good.\n",
+            "```\n### BUG-001: boom\n\n**Severity**: Critical\n**File**: a.rs:1\n```\n",
+            "**Critical**\n- a.rs:1 boom\n",
+            "## Important\n- none\n## Minor\n- none\n",
+            "## Critical\n- none\n",
+            "## Critical\na.rs:1 boom\n## Important\n- none\n",
+            "## Critical\n- none\na.rs:1 boom\n## Important\n- none\n",
+            "## Critical\n| a.rs:1 | boom |\n## Important\n- none\n",
+            "## Critical\n### a.rs:1 boom\nIt fails.\n## Important\n- none\n",
+            "## Critical\n\n## Important\n- none\n",
+            "- a.rs:1 boom\n## Critical\n- none\n## Important\n- none\n",
+            "## High\n- a.rs:1 boom\n## Critical\n- none\n## Important\n- none\n",
+            "## Critical\n- none\n## Important\n- none\n## Answers\n- F1 is not good enough\n",
+        ] {
+            let mut w = sweep_world(ReviewMode::Light);
+            w.finish();
+            round_in(&w, &[text]);
+            let r = w.finish();
+            assert_eq!(verdict(&r), "FAIL", "{text}");
+            assert!(!r.complete, "{text}");
+            assert!(
+                note(&r).starts_with("horch cannot read the findings of bug-hunter"),
+                "{text}: {}",
+                note(&r)
+            );
+            let report = std::fs::read_to_string(round_folder(&w, 1).join("report.md")).unwrap();
+            assert!(report.contains("\n- bug-hunter: "), "{report}");
+        }
+    }
+
+    #[test]
+    fn a_report_in_the_form_passes_with_a_title_a_fence_or_a_summary() {
+        for text in [
+            CLEAN,
+            "## Critical\r\n- None.\r\n## Important\r\n- none\r\n",
+            "```\n## Critical\n- none\n## Important\nnone\n## Minor\n- none\n```\n",
+            "# Review of T-1\n\nI read a.rs.\n\n## Critical\n- none\n## Important\n- none\n## Minor\n- a.rs:3 name\n  Fix: rename it\n\nThat is all.\n",
+            "## Critical\n- none\n## Important\n- none\n## Minor\n- none\n## Summary\n\n- 0 findings\n",
+            "## Critical\n- none\n## Important\n- none\n## Answers\n- none\n- F1 accepted\n- F2 rejected: no\n",
+        ] {
+            let mut w = sweep_world(ReviewMode::Light);
+            w.finish();
+            round_in(&w, &[text]);
+            let r = w.finish();
+            assert!(r.complete, "{text}: {}", note(&r));
+        }
+    }
+
+    #[test]
+    fn a_report_that_horch_cannot_read_is_reviewed_again_and_asks_nobody() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        round_in(&w, &["All good.\n", BOOM]);
+        assert_eq!(verdict(&w.finish()), "FAIL");
+        assert_eq!(questions(&w), 0);
+        let report = std::fs::read_to_string(round_folder(&w, 1).join("report.md")).unwrap();
+        assert!(
+            report.contains("| bug-hunter | UNREADABLE | 0 | 0 | 0 |")
+                && report.contains("| clarity-checker | FAIL | 1 | 0 | 0 |"),
+            "{report}"
+        );
+        finish::rereview(&mut w.store, &w.tools, &w.worker).unwrap();
+        let r = w.finish();
+        assert!(
+            note(&r).starts_with("round 1: 2 reviewer tasks queued"),
+            "{}",
+            note(&r)
         );
     }
 
@@ -1914,6 +2155,8 @@ mod tests {
                  Write your findings to {dir}/bug-hunter-findings.md in exactly this form, 1 finding per `- ` line, \
                  each with file:line, the issue and the fix. Write `- none` under a heading with no findings.\n\n\
                  ```\n## Critical\n- <file>:<line> <issue>. Fix: <fix>\n## Important\n- none\n## Minor\n- none\n```\n\n\
+                 This form replaces the output format of your reviewer prompt. Use no other heading, except `## Summary` at the end. \
+                 horch refuses a report in another form.\n\n\
                  Then run: horch ledger done \"<1 line: how many findings of each severity>\"\n\n\
                  ## Your reviewer prompt\n\nPrompt of bug-hunter.\n",
                 dir = dir.display(),
@@ -1948,7 +2191,7 @@ mod tests {
         );
         assert!(ticket.contains(&earlier), "{ticket}");
         assert!(
-            ticket.contains("## Minor\n- none\n## Answers\n- none\n```\n\nThen run:"),
+            ticket.contains("## Minor\n- none\n## Answers\n- none\n```\n\nThis form replaces"),
             "{ticket}"
         );
     }
@@ -2419,7 +2662,9 @@ mod tests {
         commit(&w, "second.txt");
         w.finish();
         let rejects = |why: &str| {
-            format!("## Important\n- F1 a.rs:2 meh\n## Answers\n- F1 rejected: {why}\n")
+            format!(
+                "## Critical\n- none\n## Important\n- F1 a.rs:2 meh\n## Answers\n- F1 rejected: {why}\n"
+            )
         };
         round_in(&w, &[&rejects("no"), &rejects("never")]);
         let r = w.finish();
