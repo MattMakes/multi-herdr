@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::roster::Teammate;
 use crate::taskledger::git::Git;
 
 const SAFE_KEYS: [&str; 20] = [
@@ -31,6 +32,13 @@ const SAFE_KEYS: [&str; 20] = [
 
 const UNSAFE_FRONT_MATTER: [&str; 3] = ["hooks", "mcpServers", "<<"];
 
+const PERMISSIONS_THAT_ONLY_LIMIT: [&str; 2] = ["ask", "deny"];
+
+const FRONT_MATTER_THAT_PERMITS: [&str; 2] = ["allowedtools", "permissionmode"];
+
+const RULES_OF_A_SANDBOX: &str = "A teammate with a sandbox takes only the permissions \"deny\" \
+     and \"ask\" from a project. Put another permission in your own ~/.claude/settings.json";
+
 const INSTRUCTION_FILES: [&str; 4] = [
     "CLAUDE.md",
     ".claude/CLAUDE.md",
@@ -47,9 +55,14 @@ const LIST_FILES: [&str; 5] = [
 ];
 const SUBMODULE_MODE: &str = "160000 ";
 
-pub(super) fn unsafe_file(git: &Path, workdir: &Path) -> Option<String> {
+pub(super) fn unsafe_file(git: &Path, workdir: &Path, teammate: &Teammate) -> Option<String> {
     let git = Git::new(git);
-    check(&git, &Folders::of(&git, workdir)).err()
+    let check = Check {
+        folders: Folders::of(&git, workdir),
+        git,
+        has_sandbox: teammate.sandbox.is_some(),
+    };
+    check.run().err()
 }
 
 pub(super) fn instructions_to_read(git: &Path, workdir: &Path) -> Option<String> {
@@ -133,66 +146,108 @@ fn instruction_files_in(folder: &Path) -> Vec<PathBuf> {
 
 type Checked<T = ()> = Result<T, String>;
 
-fn check(git: &Git, folders: &Folders) -> Checked {
-    for folder in folders.all() {
-        for name in ["settings.json", "settings.local.json"] {
-            check_settings(&folder.join(".claude").join(name))?;
-        }
-        for kind in ["commands", "agents"] {
-            for file in markdown_files(&folder.join(".claude").join(kind))? {
-                check_front_matter(&file)?;
-            }
-        }
-        check_skills(folder)?;
-    }
-    if is_repository(&folders.root) {
-        for folder in folders_with_claude_files(git, &folders.root)? {
-            check_skills(&folder)?;
-        }
-    }
-    Ok(())
+struct Check {
+    git: Git,
+    folders: Folders,
+    has_sandbox: bool,
 }
 
-fn check_settings(file: &Path) -> Checked {
-    if std::fs::symlink_metadata(file).is_err() {
-        return Ok(());
+impl Check {
+    fn run(&self) -> Checked {
+        for folder in self.folders.all() {
+            for name in ["settings.json", "settings.local.json"] {
+                self.settings(&folder.join(".claude").join(name))?;
+            }
+            for kind in ["commands", "agents"] {
+                for file in markdown_files(&folder.join(".claude").join(kind))? {
+                    self.front_matter(&file)?;
+                }
+            }
+            self.skills(folder)?;
+        }
+        let root = &self.folders.root;
+        if is_repository(root) {
+            for folder in folders_with_claude_files(&self.git, root)? {
+                self.skills(&folder)?;
+            }
+        }
+        Ok(())
     }
-    let settings: serde_json::Map<String, Value> = serde_json::from_str(&read_text(file)?)
-        .map_err(|_| format!("{file:?} is not a JSON object"))?;
-    match settings
+
+    fn settings(&self, file: &Path) -> Checked {
+        if std::fs::symlink_metadata(file).is_err() {
+            return Ok(());
+        }
+        let settings: serde_json::Map<String, Value> = serde_json::from_str(&read_text(file)?)
+            .map_err(|_| format!("{file:?} is not a JSON object"))?;
+        if let Some(key) = settings
+            .keys()
+            .find(|key| !SAFE_KEYS.contains(&key.as_str()))
+        {
+            return Err(format!("{file:?} sets {}", shown(key)));
+        }
+        match settings.get("permissions").filter(|_| self.has_sandbox) {
+            Some(permissions) => check_permissions(file, permissions),
+            None => Ok(()),
+        }
+    }
+
+    fn skills(&self, folder: &Path) -> Checked {
+        for skill in entries(&folder.join(".claude/skills"))? {
+            if skill.join(".claude-plugin").exists() {
+                return Err(format!("{skill:?} is a plugin"));
+            }
+            for file in entries(&skill)? {
+                if has_name(&file, "SKILL.md") {
+                    self.front_matter(&file)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn front_matter(&self, file: &Path) -> Checked {
+        let text = read_text(file)?;
+        let keys = front_matter_keys(&text)
+            .ok_or_else(|| format!("{file:?} has front matter that horch cannot read"))?;
+        let sets = |key: &str| format!("{file:?} sets {} in its front matter", shown(key));
+        if let Some(key) = keys
+            .iter()
+            .find(|key| UNSAFE_FRONT_MATTER.contains(&key.as_str()))
+        {
+            return Err(sets(key));
+        }
+        match keys
+            .iter()
+            .find(|key| self.has_sandbox && permits_tools(key))
+        {
+            Some(key) => Err(format!("{}. {RULES_OF_A_SANDBOX}", sets(key))),
+            None => Ok(()),
+        }
+    }
+}
+
+fn check_permissions(file: &Path, permissions: &Value) -> Checked {
+    let Some(rules) = permissions.as_object() else {
+        return Err(format!(
+            "{file:?} has \"permissions\" that are not an object"
+        ));
+    };
+    match rules
         .keys()
-        .find(|key| !SAFE_KEYS.contains(&key.as_str()))
+        .find(|key| !PERMISSIONS_THAT_ONLY_LIMIT.contains(&key.as_str()))
     {
-        Some(key) => Err(format!("{file:?} sets {}", shown(key))),
+        Some(key) => Err(format!(
+            "{file:?} sets {} in \"permissions\". {RULES_OF_A_SANDBOX}",
+            shown(key)
+        )),
         None => Ok(()),
     }
 }
 
-fn check_skills(folder: &Path) -> Checked {
-    for skill in entries(&folder.join(".claude/skills"))? {
-        if skill.join(".claude-plugin").exists() {
-            return Err(format!("{skill:?} is a plugin"));
-        }
-        for file in entries(&skill)? {
-            if has_name(&file, "SKILL.md") {
-                check_front_matter(&file)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn check_front_matter(file: &Path) -> Checked {
-    let text = read_text(file)?;
-    let keys = front_matter_keys(&text)
-        .ok_or_else(|| format!("{file:?} has front matter that horch cannot read"))?;
-    match keys
-        .iter()
-        .find(|key| UNSAFE_FRONT_MATTER.contains(&key.as_str()))
-    {
-        Some(key) => Err(format!("{file:?} sets {} in its front matter", shown(key))),
-        None => Ok(()),
-    }
+fn permits_tools(key: &str) -> bool {
+    let letters: String = key.chars().filter(|c| !matches!(c, '-' | '_')).collect();
+    FRONT_MATTER_THAT_PERMITS.contains(&letters.to_lowercase().as_str())
 }
 
 fn front_matter_keys(text: &str) -> Option<Vec<String>> {
@@ -338,7 +393,6 @@ mod tests {
     use super::super::claude::Claude;
     use super::super::{Harness as _, PrepareRequest};
     use super::*;
-    use crate::roster::Teammate;
     use crate::runtime::RuntimeContext;
 
     struct Project {
@@ -417,7 +471,7 @@ mod tests {
     }
 
     fn why(project: &Project) -> Option<String> {
-        unsafe_file(Path::new("git"), &project.root())
+        unsafe_file(Path::new("git"), &project.root(), &Teammate::default())
     }
 
     const USER_SETTINGS_ONLY: [&str; 2] = ["--setting-sources", "user"];
@@ -465,6 +519,52 @@ mod tests {
         assert_eq!(Project::with(&[]).args(), NOTHING);
     }
 
+    fn sandboxed() -> Teammate {
+        Teammate {
+            sandbox: Some(serde_json::Map::new()),
+            ..Teammate::default()
+        }
+    }
+
+    #[test]
+    fn a_sandboxed_teammate_takes_only_deny_and_ask_rules_from_a_project() {
+        for (permissions, stays) in [
+            (r#"{"deny":["Bash(rm *)"],"ask":["Bash(ls *)"]}"#, true),
+            ("{}", true),
+            (r#"{"allow":["Bash(ls *)"]}"#, false),
+            (r#"{"deny":[],"additionalDirectories":["docs"]}"#, false),
+            (r#"{"defaultMode":"acceptEdits"}"#, false),
+            (r#"{"aKeyOfTheNextRelease":1}"#, false),
+            (r#"["allow"]"#, false),
+        ] {
+            let text = format!(r#"{{"permissions":{permissions}}}"#);
+            for file in [".claude/settings.json", ".claude/settings.local.json"] {
+                let project = Project::with(&[(file, &text)]);
+                let expected: &[&str] = if stays { &NOTHING } else { &USER_SETTINGS_ONLY };
+                let args = project.args_in(&project.root(), &sandboxed());
+                assert_eq!(args, expected, "{file} {text}");
+                assert_eq!(project.args(), NOTHING, "no sandbox: {file} {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_sandboxed_teammate_takes_no_tool_rule_from_the_front_matter_of_a_project() {
+        for (path, key) in [
+            (".claude/skills/s/SKILL.md", "allowed-tools: Read"),
+            ("sub/.claude/skills/s/SKILL.md", "allowed-tools: Read"),
+            (".claude/commands/c.md", "allowed_tools: [Read]"),
+            (".claude/commands/c.md", "Allowed-Tools: Read"),
+            (".claude/agents/a.md", "permissionMode: acceptEdits"),
+        ] {
+            let text = format!("---\nname: s\n{key}\n---\nWork.\n");
+            let project = Project::in_git(&[(path, &text)]);
+            let args = project.args_in(&project.root(), &sandboxed());
+            assert_eq!(args, USER_SETTINGS_ONLY, "{path} {key}");
+            assert_eq!(project.args(), NOTHING, "no sandbox: {path} {key}");
+        }
+    }
+
     #[test]
     fn a_settings_file_that_horch_cannot_read_drops_the_project_settings() {
         for text in ["{ not json", "", "[]", "\u{feff}{}"] {
@@ -488,6 +588,28 @@ mod tests {
             "{why}"
         );
         assert!(!why.contains("secret-value"), "{why}");
+    }
+
+    #[test]
+    fn the_reason_of_a_sandboxed_teammate_says_where_the_rule_belongs() {
+        let skill = "---\nallowed-tools: Read\n---\n";
+        for (path, text, named) in [
+            (
+                ".claude/settings.json",
+                r#"{"permissions":{"allow":["Read"]}}"#,
+                r#"settings.json" sets "allow" in "permissions"."#,
+            ),
+            (
+                ".claude/skills/s/SKILL.md",
+                skill,
+                r#"SKILL.md" sets "allowed-tools" in its front matter."#,
+            ),
+        ] {
+            let project = Project::with(&[(path, text)]);
+            let why = unsafe_file(Path::new("git"), &project.root(), &sandboxed()).unwrap();
+            assert!(why.contains(named), "{why}");
+            assert!(why.contains("your own ~/.claude/settings.json"), "{why}");
+        }
     }
 
     #[test]

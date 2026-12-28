@@ -43,7 +43,7 @@ impl Harness for Claude {
             ]);
         }
         let unvetted = loads_project_settings(req.teammate)
-            .then(|| unsafe_file(&ctx.bins.harness.git, req.workdir))
+            .then(|| unsafe_file(&ctx.bins.harness.git, req.workdir, req.teammate))
             .flatten();
         if let Some(why) = unvetted {
             eprintln!(
