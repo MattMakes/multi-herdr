@@ -14,6 +14,7 @@ use crate::taskledger::model::{Actor, EventKind, RunFileKind};
 use crate::taskledger::orchestrator_heartbeat::is_heartbeat;
 use crate::taskledger::util;
 use crate::taskledger::workers::{self, MessageEnds, MessageEvent, Subject};
+use crate::workspace::paneshell::shell_word;
 use crate::workspace::PaneHost;
 
 const HORCH: &str = "horch";
@@ -193,7 +194,10 @@ fn open_question(ctx: &RuntimeContext, workspace: &str, role: &str, key: &str) -
 
 fn check_answer_role(asker: &str, role: &str, short: &str) -> Result<()> {
     if asker != role {
-        bail!("question #{short} is from {asker}, not {role}; run: horch tell {asker} --answers {short} \"<answer>\"");
+        bail!(
+            "question #{short} is from {asker}, not {role}; run (write a ' in the answer as '\\''): horch tell {} --answers {short} '<answer>'",
+            shell_word(asker)
+        );
     }
     Ok(())
 }
@@ -732,6 +736,14 @@ fn ledger_role_ended(ctx: &RuntimeContext, workspace: &str, role: &str) -> bool 
 mod tests {
     use super::*;
     use crate::runtime::MapEnv;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_command_to_answer_another_role_quotes_the_role() {
+        let refused = check_answer_role("a $(b) `c` d'e", "opus-1", "12ab").unwrap_err();
+        let command = "horch tell 'a $(b) `c` d'\\''e' --answers 12ab '<answer>'";
+        assert!(refused.to_string().ends_with(command), "{refused}");
+    }
 
     fn run_with_orchestrator(dir: &Path) -> RuntimeContext {
         use crate::taskledger::runs::{self, NewRun};
