@@ -140,6 +140,75 @@ fn fu_c13_the_remove_technical_debt_plan_passes_add_map_dry_run() {
     assert_eq!(st["tasks"].as_array().unwrap().len(), 0, "{st}");
 }
 
+fn plan_to_a_folder(h: &Harness, plan_args: &[&str]) -> PathBuf {
+    let dir = h.root.join("plan");
+    let out_dir = dir.to_string_lossy();
+    let mut args = vec!["workflow", "plan"];
+    args.extend(plan_args);
+    args.extend(["--check", "true", "--request", "Split the parser."]);
+    args.extend(["--out", &out_dir]);
+    ok(h, &args);
+    dir
+}
+
+fn spec_source(file: &Path) -> String {
+    let planned = std::fs::read_to_string(file).unwrap();
+    let spec = planned.lines().find_map(|l| l.strip_prefix("Spec: `"));
+    let (source, _) = spec.unwrap().split_once('`').unwrap();
+    source.to_string()
+}
+
+fn text_behind(h: &Harness, source: &str) -> String {
+    match source.strip_prefix("horch ") {
+        Some(args) => ok(h, &args.split(' ').collect::<Vec<_>>()),
+        None => std::fs::read_to_string(h.project.join(source))
+            .unwrap_or_else(|e| panic!("the Spec line names {source}: {e}")),
+    }
+}
+
+fn assert_each_spec_line(h: &Harness, plan: &Path, source: &str, yaml: &str) {
+    let tickets = ticket_files(plan);
+    assert!(!tickets.is_empty());
+    for file in tickets.iter().map(String::as_str).chain(["MAP.md"]) {
+        let named = spec_source(&plan.join(file));
+        assert_eq!(text_behind(h, &named), yaml, "{file}");
+        assert_eq!(named, source, "{file}");
+    }
+}
+
+#[test]
+fn the_spec_line_of_a_built_in_workflow_leads_to_its_text_in_another_project() {
+    let h = world("wf-spec-built-in");
+    let id = "wf-refactor";
+    assert!(!h.project.join("workflows").exists());
+    let plan = plan_to_a_folder(&h, &[id]);
+    let catalog = WorkflowCatalog::bundled();
+    let command = format!("horch workflow show {id} --yaml");
+    assert_each_spec_line(&h, &plan, &command, catalog.yaml(id).unwrap());
+}
+
+#[test]
+fn the_spec_line_of_a_workflow_from_a_folder_leads_to_its_file() {
+    let h = world("wf-spec-dir");
+    let project = h.project.canonicalize().unwrap();
+    let file = format!("{}/workflow.yaml", LOOP_FLOW.id);
+    for (folder, is_in_the_project) in [
+        (h.project.join("team/flows"), true),
+        (h.root.join("flows"), false),
+    ] {
+        LOOP_FLOW.write_in(&folder);
+        let dir = folder.to_string_lossy();
+        let plan = plan_to_a_folder(&h, &[LOOP_FLOW.id, "--dir", &dir, "--force"]);
+        let absolute = folder.join(&file).canonicalize().unwrap();
+        let source = match is_in_the_project {
+            true => absolute.strip_prefix(&project).unwrap(),
+            false => &absolute,
+        };
+        let source = source.display().to_string();
+        assert_each_spec_line(&h, &plan, &source, &LOOP_FLOW.yaml());
+    }
+}
+
 fn bare_origin(h: &Harness) -> PathBuf {
     let bare = h.root.join("origin.git");
     git_in(
@@ -525,19 +594,23 @@ impl TestFlow {
 
     fn write(&self, h: &Harness) -> PathBuf {
         let dir = h.root.join("flows");
+        self.write_in(&dir);
+        dir
+    }
+
+    fn write_in(&self, dir: &Path) {
         let guide: String = GUIDE_SECTIONS
             .iter()
             .map(|section| format!("## {section}\n\nA test workflow.\n\n"))
             .collect();
         write_files(
-            &dir,
+            dir,
             &[
                 ("_final.yaml", &final_steps_with_a_short_demo_gate()),
                 (&format!("{}/workflow.yaml", self.id), &self.yaml()),
                 (&format!("{}/guide.md", self.id), &guide),
             ],
         );
-        dir
     }
 }
 

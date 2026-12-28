@@ -92,13 +92,15 @@ fn yes_and_no_stay_text() {
     );
 }
 
+const SOURCE: &str = "horch workflow show wf-new-feature --yaml";
+
 fn write(plan: &Plan, dir: &Path) -> std::path::PathBuf {
     for ticket in &plan.tickets {
-        let text = render_ticket(&plan.id, ticket, &dir.join("request.md"));
+        let text = render_ticket(&plan.id, SOURCE, ticket, &dir.join("request.md"));
         std::fs::write(dir.join(ticket.ticket_name()), text).unwrap();
     }
     let path = dir.join("MAP.md");
-    std::fs::write(&path, render_map(plan)).unwrap();
+    std::fs::write(&path, render_map(plan, SOURCE)).unwrap();
     path
 }
 
@@ -111,9 +113,9 @@ fn every_rendered_map_passes_the_map_check() {
         let path = write(&plan, dir.path());
         let (read, problems) = map::check(&path, dir.path(), &selector).unwrap();
         assert_eq!(problems, Vec::new(), "{:?}", plan.answers);
-        let spec = "workflows/wf-new-feature/workflow.yaml";
-        assert_eq!(read.spec_ref.as_deref(), Some(spec));
-        assert_eq!(read_line(&render_map(&plan)), Ok(plan.answers.clone()));
+        assert_eq!(read.spec_ref.as_deref(), Some(SOURCE));
+        let map_text = render_map(&plan, SOURCE);
+        assert_eq!(read_line(&map_text), Ok(plan.answers.clone()));
         let phases: Vec<Option<String>> = read.items.iter().map(|i| i.task.phase.clone()).collect();
         let wanted: Vec<Option<String>> = plan
             .tickets

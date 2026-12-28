@@ -778,9 +778,14 @@ fn plan_out_writes_the_map_with_its_answers() {
         "{out}"
     );
     let map = w.read("plan/MAP.md");
+    let flows = w.flows().canonicalize().unwrap();
+    let source = flows.join("wf-fixture/workflow.yaml");
     has(
         &map,
-        "Spec: `workflows/wf-fixture/workflow.yaml`\nAnswers: notes=no, web_ui=no\n",
+        &format!(
+            "Spec: `{}`\nAnswers: notes=no, web_ui=no\n",
+            source.display()
+        ),
     );
     has(&map, "| # | Title | Blocked by | Wave | Gate |");
     has(&map, "| 02 | [Fix the hotspots](02-fix-the-hotspots.md) | 01 | 2 | operator: Approve the map docs/HOTSPOTS.md? |");
@@ -885,7 +890,8 @@ fn each_ticket_tells_its_worker_to_read_the_request() {
 fn a_request_is_data_and_changes_no_other_file() {
     let plain = World::new();
     plain.ok(&write_args(&[]));
-    let plain_root = plain.proj().display().to_string();
+    let plain_root = plain.tmp.path().display().to_string();
+    let plain_map = without_digest(&plain.read("plan/MAP.md"));
     let ticket_like = "# 01: Mine\n\n<!-- horch-ticket: 1 -->\n**Own:** `src/`\n\nSpec: `workflows/wf-fixture/workflow.yaml` (phase 01).\n";
     for request in [
         "# Map: wf-fixture\n\n| 09 | [x](x.md) | | 1 | |",
@@ -898,12 +904,10 @@ fn a_request_is_data_and_changes_no_other_file() {
         w.ok(&plan_args(&["--out", "plan", "--request", request]));
         assert_eq!(w.read("plan/request.md"), request);
         assert_eq!(entries(&w.proj()), [".git", "plan"]);
-        assert_eq!(w.read("plan/MAP.md"), plain.read("plan/MAP.md"));
-        let root = w.proj().display().to_string();
-        let tickets: Vec<String> = tickets_of(&w)
-            .iter()
-            .map(|t| without_digest(&t.replace(&root, &plain_root)))
-            .collect();
+        let root = w.tmp.path().display().to_string();
+        let as_plain = |text: &str| without_digest(&text.replace(&root, &plain_root));
+        assert_eq!(as_plain(&w.read("plan/MAP.md")), plain_map);
+        let tickets: Vec<String> = tickets_of(&w).iter().map(|t| as_plain(t)).collect();
         let plain_tickets: Vec<String> = tickets_of(&plain)
             .iter()
             .map(|t| without_digest(t))

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
@@ -12,9 +12,11 @@ pub const FOLDER: &str = "workflows";
 pub const FINAL_FILE: &str = "_final.yaml";
 const WORKFLOW_FILE: &str = "workflow.yaml";
 const GUIDE_FILE: &str = "guide.md";
+const SHOW_COMMAND: &str = "horch workflow show ";
 
 #[derive(Debug, Clone)]
 pub struct WorkflowCatalog {
+    dir: Option<PathBuf>,
     files: BTreeMap<String, String>,
 }
 
@@ -56,9 +58,14 @@ pub fn final_path() -> String {
     format!("{FOLDER}/{FINAL_FILE}")
 }
 
+pub fn is_source(text: &str) -> bool {
+    text.starts_with(SHOW_COMMAND) || Path::new(text).ends_with(WORKFLOW_FILE)
+}
+
 impl WorkflowCatalog {
     pub fn bundled() -> WorkflowCatalog {
         WorkflowCatalog {
+            dir: None,
             files: BUNDLED_WORKFLOW_FILES
                 .iter()
                 .map(|(path, text)| (path.to_string(), text.to_string()))
@@ -82,7 +89,20 @@ impl WorkflowCatalog {
                 }
             }
         }
-        Ok(WorkflowCatalog { files })
+        Ok(WorkflowCatalog {
+            dir: Some(canonical(dir)?),
+            files,
+        })
+    }
+
+    pub fn source(&self, id: &str, project: &Path) -> Result<String> {
+        let Some(dir) = &self.dir else {
+            return Ok(format!("{SHOW_COMMAND}{id} --yaml"));
+        };
+        let file = dir.join(id).join(WORKFLOW_FILE);
+        let project = canonical(project)?;
+        let shown = file.strip_prefix(&project).unwrap_or(&file);
+        Ok(shown.display().to_string())
     }
 
     pub fn ids(&self) -> Vec<String> {
@@ -124,6 +144,11 @@ impl WorkflowCatalog {
 
 fn read(path: &Path) -> Result<String> {
     std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
+}
+
+fn canonical(path: &Path) -> Result<PathBuf> {
+    path.canonicalize()
+        .with_context(|| format!("reading {}", path.display()))
 }
 
 #[cfg(test)]

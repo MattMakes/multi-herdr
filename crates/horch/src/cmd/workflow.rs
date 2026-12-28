@@ -573,7 +573,8 @@ impl Planning<'_> {
                 if let Some(refusal) = refusal {
                     bail!(refusal);
                 }
-                let files = plan_files(&planned, &absolute(self.ctx, out)?, request);
+                let source = self.library.workflows.source(id, &self.repo)?;
+                let files = plan_files(&planned, &source, &absolute(self.ctx, out)?, request);
                 self.write(out, &files, &planned)
             }
             (Some(out), None) => Err(self.request_is_absent(out)),
@@ -752,15 +753,15 @@ impl Planning<'_> {
     }
 }
 
-fn plan_files(planned: &Plan, dir: &Path, request: String) -> Files {
+fn plan_files(planned: &Plan, source: &str, dir: &Path, request: String) -> Files {
     let name = request_file_name(dir, &request);
     let path = dir.join(&name);
     let ticket = |t: &plan::PlannedPhase| {
-        let text = plan::render_ticket(&planned.id, t, &path);
+        let text = plan::render_ticket(&planned.id, source, t, &path);
         (t.ticket_name(), text)
     };
     Files {
-        map: plan::render_map(planned),
+        map: plan::render_map(planned, source),
         request: RequestFile {
             name,
             text: request,

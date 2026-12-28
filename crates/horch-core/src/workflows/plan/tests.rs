@@ -33,8 +33,15 @@ fn ticket<'a>(plan: &'a Plan, id: &str) -> &'a PlannedPhase {
     plan.tickets.iter().find(|t| t.id == id).unwrap()
 }
 
+const SOURCE: &str = "horch workflow show wf-new-feature --yaml";
+
 fn rendered(ticket: &PlannedPhase) -> String {
-    render_ticket("wf-new-feature", ticket, Path::new("/plans/x/request.md"))
+    rendered_from(SOURCE, ticket)
+}
+
+fn rendered_from(source: &str, ticket: &PlannedPhase) -> String {
+    let request = Path::new("/plans/x/request.md");
+    render_ticket("wf-new-feature", source, ticket, request)
 }
 
 fn asks(plan: &Plan) -> Vec<(&str, &str)> {
@@ -340,7 +347,7 @@ fn a_ticket_that_a_question_informs_has_the_answer() {
     let options = options(&["source=a, b"]);
     let plan = plan(&asking(), &final_steps(), &options).unwrap();
     let text = rendered(ticket(&plan, "01"));
-    let lines = "Spec: `workflows/wf-new-feature/workflow.yaml` (phase 01).\nAnswers: source=\"a, b\"\n\n## Goal\n";
+    let lines = "Spec: `horch workflow show wf-new-feature --yaml` (phase 01).\nAnswers: source=\"a, b\"\n\n## Goal\n";
     assert!(text.contains(lines), "{text}");
     let other = rendered(ticket(&plan, "02"));
     assert!(!other.contains("Answers:"), "{other}");
@@ -472,8 +479,8 @@ fn a_review_ticket_has_its_loop_its_reviewers_and_the_landed_work() {
 
 #[test]
 fn the_map_has_the_answers_the_gate_forms_and_the_closing_steps() {
-    let map = render_map(&planned(&options(&["web_ui=yes"])));
-    let head = "# Map: wf-new-feature\n\nSpec: `workflows/wf-new-feature/workflow.yaml`\nAnswers: data_change=no, size=standard, trust_boundary=yes, web_ui=yes\n\n| # |";
+    let map = render_map(&planned(&options(&["web_ui=yes"])), SOURCE);
+    let head = "# Map: wf-new-feature\n\nSpec: `horch workflow show wf-new-feature --yaml`\nAnswers: data_change=no, size=standard, trust_boundary=yes, web_ui=yes\n\n| # |";
     assert!(map.starts_with(head), "{map}");
     for text in [
         &format!(
@@ -505,22 +512,31 @@ fn a_skipped_phase_that_a_gate_names_gives_a_warning() {
 #[test]
 fn only_the_files_of_a_plan_are_known_as_written_by_it() {
     let plan = planned(&options(&["web_ui=yes"]));
-    let tickets = plan.tickets.iter().map(rendered);
-    for text in tickets.chain([render_map(&plan)]) {
-        assert!(is_of_a_plan(&text) && is_unchanged_since_the_plan(&text));
-        for changed in [format!("{text}\n"), text.replacen("# ", "#  ", 1)] {
-            assert!(!is_unchanged_since_the_plan(&changed), "{changed}");
+    for source in [
+        SOURCE,
+        "workflows/wf-new-feature/workflow.yaml",
+        "/flows/wf-new-feature/workflow.yaml",
+    ] {
+        let tickets = plan.tickets.iter().map(|t| rendered_from(source, t));
+        for text in tickets.chain([render_map(&plan, source)]) {
+            assert!(is_of_a_plan(&text), "{text}");
+            assert!(is_unchanged_since_the_plan(&text), "{text}");
+            for changed in [format!("{text}\n"), text.replacen("# ", "#  ", 1)] {
+                assert!(!is_unchanged_since_the_plan(&changed), "{changed}");
+            }
+        }
+        for text in [
+            format!("# Notes\n\nSpec: `{source}`\n"),
+            format!("# Notes\n\nSpec: `{source}` (phase 01).\n"),
+        ] {
+            assert!(!is_of_a_plan(&text), "{text}");
+            assert!(!is_unchanged_since_the_plan(&text), "{text}");
         }
     }
-    let spec = "Spec: `workflows/wf-new-feature/workflow.yaml`";
-    for text in [
-        format!("# Notes\n\n{spec}\n"),
-        format!("# Notes\n\n{spec} (phase 01).\n"),
-        "# 01: Mine\n\n<!-- horch-ticket: 1 -->\n\nSpec: `docs/spec.md`.\n".to_string(),
-    ] {
-        assert!(!is_of_a_plan(&text), "{text}");
-        assert!(!is_unchanged_since_the_plan(&text), "{text}");
-    }
+    let of_a_person =
+        "# 01: Mine\n\n<!-- horch-ticket: 1 -->\n\nSpec: `docs/spec.md` (phase 01).\n";
+    assert!(!is_of_a_plan(of_a_person));
+    assert!(!is_unchanged_since_the_plan(of_a_person));
 }
 
 fn tasks_with(rows: &[(&str, &str, Option<&str>)]) -> Vec<Task> {

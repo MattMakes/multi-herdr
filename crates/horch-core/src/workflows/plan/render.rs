@@ -4,7 +4,7 @@ use std::path::Path;
 use super::{PhaseChoice, Plan, PlannedPhase};
 use crate::digest::sha256_bytes;
 use crate::workflows::answers;
-use crate::workflows::catalog::spec_path;
+use crate::workflows::catalog::is_source;
 use crate::workflows::checks;
 use crate::workflows::schema::{Edits, Gate};
 use crate::workflows::text::{is_in_ai_docs, ticked};
@@ -14,12 +14,11 @@ const SEAL: &str = "<!-- horch-plan: ";
 const INCLUDED: &str = "Included: ";
 const SKIPPED: &str = "Skipped: ";
 
-pub fn render_map(plan: &Plan) -> String {
+pub fn render_map(plan: &Plan, source: &str) -> String {
     let answers = answers::line(&plan.answers).map_or(String::new(), |line| format!("{line}\n"));
     let mut out = format!(
-        "# Map: {}\n\nSpec: `{}`\n{answers}{}\n| # | Title | Blocked by | Wave | Gate |\n|---|---|---|---|---|\n",
+        "# Map: {}\n\nSpec: `{source}`\n{answers}{}\n| # | Title | Blocked by | Wave | Gate |\n|---|---|---|---|---|\n",
         plan.id,
-        spec_path(&plan.id),
         choice_lines(&plan.choice)
     );
     for ticket in &plan.tickets {
@@ -97,19 +96,23 @@ fn closing(plan: &Plan) -> String {
     format!("\n## Steps of the orchestrator after the last ticket\n\n{steps}")
 }
 
-pub fn render_ticket(workflow: &str, ticket: &PlannedPhase, request: &Path) -> String {
+pub fn render_ticket(
+    workflow: &str,
+    source: &str,
+    ticket: &PlannedPhase,
+    request: &Path,
+) -> String {
     let place = match &ticket.step {
         Some(step) => format!("final step {step}"),
         None => format!("phase {}", ticket.id),
     };
     let answers = answers::line(&ticket.answers).map_or(String::new(), |l| format!("{l}\n"));
     sealed(format!(
-        "# {}: {}\n\n{TICKET_MARK}\n{}\n\nSpec: `{}` ({place}).\n{answers}\n\
+        "# {}: {}\n\n{TICKET_MARK}\n{}\n\nSpec: `{source}` ({place}).\n{answers}\n\
          ## Goal\n\n{}\n\n## Steps\n\n{}\n## Done when\n\n{}\n",
         ticket.id,
         ticket.title,
         fields(workflow, ticket).join("\n"),
-        spec_path(workflow),
         ticket.goal,
         steps(ticket, request),
         ticket.done_when,
@@ -268,8 +271,8 @@ pub fn is_unchanged_since_the_plan(text: &str) -> bool {
 
 pub fn is_of_a_plan(text: &str) -> bool {
     text.lines()
-        .filter_map(|line| line.strip_prefix("Spec: `workflows/"))
-        .filter_map(|rest| rest.split_once("/workflow.yaml`"))
+        .filter_map(|line| line.strip_prefix("Spec: `")?.split_once('`'))
+        .filter(|(source, _)| is_source(source))
         .any(|(_, after)| {
             let is_map = after.is_empty() && text.starts_with("# Map: ");
             let is_ticket = [" (phase ", " (final step "]
