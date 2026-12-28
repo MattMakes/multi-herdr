@@ -15,19 +15,36 @@ The relevance search finds nothing for words with a hyphen, so the tool sends `l
 
 | Query | Result |
 |---|---|
-| `heat in dense cities` | Works that are close in meaning. Settings: `year_from`, `year_to`, `max_records`, `open_access_only=true`. |
+| `heat in dense cities` | Works that are close in meaning. It takes each filter of the keyword search, but no `sort`. |
 | `W7000001`, or a DOI | 1 work with its abstract and the identifiers it cites |
-| `A7000010` or `S7000020` | 1 author or 1 venue |
+| `A7000010`, an ORCID, or `S7000020` | 1 author or 1 venue |
 | `openalex_search_works: max_records=8 urban heat open_access_only=true year_from=2018` | Keyword search |
+| `openalex_search_works: urban heat work_type=review sort=citations` | The same for 1 work type, most cited first |
+| `openalex_search_works: venue=1234-5678 year_from=2024 sort=date` | Filters without words |
 | `openalex_get_work: W7000001` | 1 work. A DOI works too, here and in the next 2 rows. |
 | `openalex_citations: W7000001` | Works that cite it |
 | `openalex_references: W7000001` | Works that it cites |
 | `openalex_search_authors: Mira Solberg` | Authors with this name |
-| `openalex_get_author: A7000010 works_sample=3` | Profile and most-cited works (10 without the setting) |
+| `openalex_get_author: A7000010 works_sample=3` | Profile and most-cited works (10 without the setting). An ORCID works too: `openalex_get_author: 0000-0001-6187-6610`. |
 | `openalex_venue_info: 1234-5678` | 1 venue by ISSN or `S` identifier. A name starts a venue search. |
 | `openalex_usage:` | Daily budget, use and rest in US dollars, and the time of the reset. It needs `OPENALEX_API_KEY`. |
 
 `max_records` and `works_sample` go up to 50. Without `max_records`, `--limit` applies.
+
+Filters of both searches for works:
+
+| Setting | Value |
+|---|---|
+| `year_from`, `year_to` | A year. Both years are included, and 1 of them is enough. |
+| `open_access_only` | `true` or `false` |
+| `work_type` | 1 OpenAlex type, such as `article`, `review`, `preprint`, `book-chapter`, `conference-paper` or `dataset`. A wrong value gives the full list. |
+| `venue` | An `S` identifier, its `openalex.org` address or an ISSN. An ISSN costs 1 more request. `openalex_venue_info: NAME` finds the identifier. |
+
+A search by meaning with a narrow filter can give few or 0 works although some exist. Use the keyword search then.
+
+`sort` in `openalex_search_works:` is `relevance` (the default with words), `citations` (the default without words) or `date` (newest first). `--sort pub_date` means `date`, and the flag wins over the setting. The result names the order in `sort`. OpenAlex holds some dates in the future, so set `year_to` when you want the latest published works.
+
+More than 1 work can have the same DOI. The tool then uses the work with the most citations, says so in `notes`, and lists the others.
 
 OpenAlex takes 1 search by meaning per second. Without a key, all requests of a network share a small daily budget.
 

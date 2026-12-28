@@ -97,6 +97,19 @@ class SecondIndex(unittest.TestCase):
         self.assertEqual((result["source"], result["returned"]), ("semanticscholar", 1))
         self.assertIn("HTTP 500", result["notes"][0])
 
+    def test_openalex_search_uses_the_sort_flag(self):
+        web = Web((OPENALEX, listed(work("W11"))))
+        result = run(web, "openalex", "openalex_search_works: tides", sort="pub_date")
+        self.assertIn("sort=publication_date%3Adesc", web.urls[0])
+        self.assertEqual((result["sort"], result["notes"]), ("date", []))
+        self.assertIn("ignores sort", run(web, "openalex", "tides", sort="pub_date")["notes"][0])
+
+    def test_filtered_openalex_topic_does_not_move_to_scholar(self):
+        for setting in ("work_type=review", "venue=S7000020", "open_access_only=true"):
+            web = Web((OPENALEX, 503))
+            fail(self, web, "openalex", "tidal energy " + setting, fallback="semanticscholar")
+            self.assertEqual(len(web.urls), 1)
+
     def test_refused_request_does_not_switch(self):
         web = Web((SCHOLAR, 400), (ARXIV, 400))
         fail(self, web, "semanticscholar", "x", fallback="openalex")
@@ -138,7 +151,7 @@ class SecondIndex(unittest.TestCase):
             self.assertIn(part, said)
 
     def test_id_t10_openalex_stands_in(self):
-        web = Web((ARXIV, 429), (SCHOLAR, 429), (OPENALEX, work("W11")))
+        web = Web((ARXIV, 429), (SCHOLAR, 429), (OPENALEX, listed(work("W11"))))
         result = run(web, "arxiv", "2105.04321", fallback="semanticscholar,openalex")
         self.assertEqual((result["source"], result["returned"]), ("openalex", 1))
         self.assertIn("arXiv was unavailable", result["notes"][0])
@@ -159,9 +172,9 @@ class SecondIndex(unittest.TestCase):
         self.assertEqual((result["source"], result["records"][0]["arxiv_id"]),
             ("arxiv", "2611.00987"))
         self.assertIn("This DOI is not in OpenAlex yet", result["notes"][0])
-        web = Web((OPENALEX, 404))
+        web = Web((OPENALEX, listed()))
         self.assertEqual(run(web, "openalex", doi)["source"], "openalex")
-        web = Web((OPENALEX, 404), (ARXIV, 503), (SCHOLAR, 503))
+        web = Web((OPENALEX, listed()), (ARXIV, 503), (SCHOLAR, 503))
         result = run(web, "openalex", doi, fallback="arxiv,semanticscholar")
         self.assertEqual((result["source"], result["returned"], len(web.urls)), ("openalex", 0, 3))
 
@@ -173,21 +186,21 @@ class SecondIndex(unittest.TestCase):
         self.assertEqual(result["not_found"], ["banana", ids[0]])
 
     def test_fallback_is_a_field_too(self):
-        web = Web((ARXIV, 503), (SCHOLAR, 429), (OPENALEX, work("W11")))
+        web = Web((ARXIV, 503), (SCHOLAR, 429), (OPENALEX, listed(work("W11"))))
         result = run(web, "arxiv", "2105.04321", fallback="semanticscholar, OpenAlex")
         self.assertEqual(result["fallback"], {"answered_by": "openalex", "failed": [
             {"source": "arxiv", "reason": "HTTP 503"},
             {"source": "semanticscholar", "reason": "HTTP 429"}]})
         result = run(Web((SCHOLAR, {"data": []})), "semanticscholar", "x", fallback="openalex")
         self.assertNotIn("fallback", result)
-        web = Web((OPENALEX, 404), (ARXIV, 503))
+        web = Web((OPENALEX, listed()), (ARXIV, 503))
         result = run(web, "openalex", "10.48550/arXiv.2611.00987", fallback="arxiv")
         self.assertEqual(result["fallback"], {"answered_by": None, "failed": [
             {"source": "openalex", "reason": "it has no record of this DOI"},
             {"source": "arxiv", "reason": "HTTP 503"}]})
 
     def test_only_named_indexes_are_asked(self):
-        web = Web((ARXIV, 503), (OPENALEX, work("W11")))
+        web = Web((ARXIV, 503), (OPENALEX, listed(work("W11"))))
         result = run(web, "arxiv", "2105.04321", fallback="openalex")
         self.assertEqual((result["source"], len(web.urls)), ("openalex", 2))
         web = Web((ARXIV, 503), (SCHOLAR, 503))
@@ -214,7 +227,7 @@ class SecondIndex(unittest.TestCase):
                 ("crossref", "x", "api.crossref.org"), ("pubmed", "x", "eutils"),
                 ("europepmc", "x", "www.ebi.ac.uk"), ("biorxiv", "x", "api.biorxiv.org")):
             self.assertNotIn("--fallback", fail(self, Web((host, 503)), source, query))
-        result = run(Web((OPENALEX, 404)), "openalex", "10.48550/arXiv.2611.00987")
+        result = run(Web((OPENALEX, listed())), "openalex", "10.48550/arXiv.2611.00987")
         self.assertIn("--fallback arxiv", result["notes"][-1])
 
     def test_unusable_fallback_is_refused(self):

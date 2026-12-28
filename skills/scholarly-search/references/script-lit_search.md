@@ -187,9 +187,9 @@ def preprint_elsewhere(call, wanted, result):
 def ask_openalex(call, text, sort):
 	command, argument, settings = openalex.read_request(text)
 	try:
-		result = openalex.run(call, text, call.limit)
+		result = openalex.run(call, text, call.limit, sort)
 	except lit.ServiceError as error:
-		only_topic = command is None and "open_access_only" not in settings
+		only_topic = command is None and not {"open_access_only", "work_type", "venue"} & set(settings)
 		if not may_switch(call, error, ("semanticscholar",) if only_topic else ()):
 			raise
 		return topic_at_scholar(call, error, argument, settings, sort)

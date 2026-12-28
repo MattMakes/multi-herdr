@@ -12,8 +12,8 @@ def work(ident, **more):
 def listed(*items, count=None):
     return {"meta": {"count": len(items) if count is None else count}, "results": list(items)}
 
-def run(web, text, limit=None):
-    return openalex.run(lit.Call(web.client(), "openalex", text), text, limit)
+def run(web, text, limit=None, sort=None):
+    return openalex.run(lit.Call(web.client(), "openalex", text), text, limit, sort)
 
 class OpenAlex(unittest.TestCase):
     def test_id_t14_restricted_search(self):
@@ -28,7 +28,7 @@ class OpenAlex(unittest.TestCase):
     def test_id_t15_lookups_agree(self):
         base = work("W7000001", referenced_works=[HOME + "W7000002", HOME + "W7000009"],
             abstract_inverted_index={"study": [2], "City": [0], "heat": [1]})
-        web = Web(("/works/", base), ("cites", listed(work("W7000003"))),
+        web = Web(("/works/", base), ("filter=doi", listed(base)), ("cites", listed(work("W7000003"))),
             ("ids.openalex", listed(work("W7000002"))))
         record = run(web, "openalex_get_work:W7000001")["records"][0]
         self.assertEqual(record["abstract"], "City heat study")
@@ -72,9 +72,13 @@ class OpenAlex(unittest.TestCase):
             ("coral reef acoustics", "publication_year:2020-"))
 
     def test_unknown_work(self):
-        for reply in (404, listed()):
-            result = run(Web(("/works/doi:10.5555%2Fx", reply)), "10.5555/x")
-            self.assertEqual((result["returned"], len(result["notes"])), (0, 1))
+        for query, web in (("W11", Web(("/works/W11", 404))),
+                ("10.5555/x", Web(("/works?", listed())))):
+            for command in ("openalex_get_work", "openalex_references"):
+                result = run(web, f"{command}: {query}")
+                self.assertEqual((result["returned"], len(result["notes"])), (0, 1))
+                self.assertIn(query, result["notes"][0])
+                self.assertIn("openalex_search_works", result["notes"][0])
 
     def test_refusals(self):
         for text, why in (("openalex_get_work:", "DOI"), ("openalex_venue_info", "ISSN"),
@@ -85,7 +89,20 @@ class OpenAlex(unittest.TestCase):
                 ("x" * 1501, "1500 characters"),
                 ("openalex_search_works: " + "x" * 1501, "1500 characters"),
                 ("heat open_access_only=yes", "true or false"),
-                ("heat year_from=2021,type:x", "4 digits")):
+                ("heat year_from=2021,type:x", "4 digits"),
+                ("openalex_search_works:", "search words or a filter"),
+                ("openalex_search_works: open_access_only=false", "search words or a filter"),
+                ("openalex_search_works: sort=date", "search words or a filter"),
+                ("year_from=2020", "openalex_search_works"),
+                ("openalex_search_works: year_from=2020 sort=relevance", "relevance needs"),
+                ("openalex_search_works: heat sort=oldest", "sort must be"),
+                ("heat sort=date", "openalex_search_works"),
+                ("openalex_search_works: heat work_type=banana", "work_type.*article"),
+                ('openalex_search_works: heat venue="Toy Journal"', "venue.*openalex_venue_info"),
+                ("heat venue=A7000010", "venue"),
+                ("openalex_citations: W11 work_type=review", "work_type"),
+                ("W11 venue=S7000020", "venue"),
+                ("openalex_search_authors: Mira sort=date", "sort")):
             web = Web()
             with self.assertRaisesRegex(lit.InputError, why):
                 run(web, text)
@@ -96,6 +113,143 @@ class OpenAlex(unittest.TestCase):
             web = Web(("/works/W11", work("W11", is_retracted=flag)))
             self.assertIs(run(web, "W11")["records"][0]["retracted"], flag)
             self.assertIn("is_retracted", sent(web.urls[0])["select"])
+
+    def test_search_filters_by_work_type_and_venue(self):
+        for command in ("openalex_search_works: ", ""):
+            for venue in ("s7000020", HOME + "S7000020"):
+                web = Web(("/works?", listed()))
+                run(web, f"{command}urban heat work_type=Review venue={venue} year_from=2020")
+                self.assertEqual(sent(web.urls[0])["filter"], "publication_year:2020-,"
+                    "type:review,primary_location.source.id:S7000020")
+
+    def test_venue_filter_takes_an_issn(self):
+        for command in ("openalex_search_works: ", ""):
+            for issn in ("1234-567x", "issn:1234-567X"):
+                web = Web(("/sources/issn:1234-567X", {"id": HOME + "S7000020"}),
+                    ("/works?", listed(work("W11"))))
+                result = run(web, f"{command}urban heat venue={issn}")
+                self.assertEqual(result["returned"], 1)
+                self.assertEqual(sent(web.urls[-1])["filter"],
+                    "primary_location.source.id:S7000020")
+
+    def test_venue_filter_with_an_unknown_issn_does_not_search_everywhere(self):
+        web = Web(("/sources/issn:1234-5678", 404))
+        with self.assertRaisesRegex(lit.InputError, "1234-5678.*openalex_venue_info"):
+            run(web, "openalex_search_works: urban heat venue=1234-5678")
+        self.assertEqual(len(web.urls), 1)
+
+    def test_search_order(self):
+        for setting, flag, order, name in (
+                ("", None, None, "relevance"), ("sort=relevance", None, None, "relevance"),
+                ("sort=citations", None, "cited_by_count:desc", "citations"),
+                ("sort=Date", None, "publication_date:desc", "date"),
+                ("", "pub_date", "publication_date:desc", "date"),
+                ("sort=citations", "relevance", None, "relevance")):
+            with self.subTest(setting=setting, flag=flag):
+                web = Web(("/works?", listed()))
+                result = run(web, "openalex_search_works: urban heat " + setting, sort=flag)
+                self.assertEqual((sent(web.urls[0]).get("sort"), result["sort"]), (order, name))
+
+    def test_search_with_filters_only(self):
+        web = Web(("/works?", listed(work("W11"))))
+        result = run(web, "openalex_search_works: venue=S7000020 year_from=2024")
+        first = sent(web.urls[0])
+        self.assertNotIn("search", first)
+        self.assertEqual((first["sort"], result["sort"], result["returned"]),
+            ("cited_by_count:desc", "citations", 1))
+        run(web, "openalex_search_works: work_type=review sort=date")
+        self.assertEqual(sent(web.urls[-1])["sort"], "publication_date:desc")
+
+    def test_doi_of_several_works(self):
+        chosen = work("W901", cited_by_count=75, referenced_works=[HOME + "W5"])
+        other = work("W900", cited_by_count=4, publication_year=2019, is_retracted=True)
+        web = Web(("filter=doi", listed(chosen, other)), ("cites", listed(work("W3"))),
+            ("ids.openalex", listed(work("W5"))))
+        for command, first in (("openalex_get_work", "W901"), ("openalex_citations", "W3"),
+                ("openalex_references", "W5")):
+            result = run(web, command + ": https://doi.org/10.5555/demo,42")
+            self.assertEqual(result["records"][0]["openalex_id"], first)
+            self.assertEqual(result["other_works_with_this_doi"], [{"openalex_id": "W900",
+                "title": "Toy W900", "year": 2019, "cited_by_count": 4, "retracted": True}])
+            self.assertIn("other_works_with_this_doi", result["untrusted"]["fields"])
+            self.assertRegex(result["notes"][0], "2 works.*W901.*75 citations")
+        request = sent(web.urls[0])
+        self.assertEqual((request["filter"], request["sort"], request["per_page"]),
+            ('doi:"10.5555/demo,42"', "cited_by_count:desc", "20"))
+
+    def test_doi_lookup_asks_for_retracted_works_too(self):
+        web = Web(("/works?", listed(work("W11", is_retracted=True))))
+        result = run(web, "10.5555/x")
+        self.assertIs(result["records"][0]["retracted"], True)
+        self.assertNotIn("other_works_with_this_doi", result)
+        self.assertEqual(result["notes"], [])
+        request = sent(web.urls[0])
+        self.assertEqual((request["include_pulled"], request["corpus"]), ("true", "all"))
+
+    def test_author_by_orcid(self):
+        author = {"id": HOME + "A7000010", "display_name": "Mira Solberg"}
+        for query in ("0000-0002-1825-009x", "https://orcid.org/0000-0002-1825-009X",
+                "openalex_get_author: orcid:0000-0002-1825-009X works_sample=1"):
+            web = Web(("/authors/orcid:0000-0002-1825-009X", author),
+                ("/works?", listed(work("W11"))))
+            result = run(web, query)
+            self.assertEqual(result["records"][0]["author_id"], "A7000010")
+            self.assertEqual(sent(web.urls[1])["filter"], "author.id:A7000010")
+
+    def test_unknown_profile_leads_to_the_search_by_name(self):
+        for query, command in (("A7000010", "openalex_search_authors"),
+                ("0000-0002-1825-0097", "openalex_search_authors"),
+                ("S7000020", "openalex_venue_info"),
+                ("openalex_venue_info: 1234-5678", "openalex_venue_info")):
+            result = run(Web(("https://", 404)), query)
+            self.assertEqual((result["returned"], len(result["notes"])), (0, 1))
+            self.assertIn(query.split()[-1], result["notes"][0])
+            self.assertIn(command + ": NAME", result["notes"][0])
+
+    def test_work_record_has_identifiers_and_licence(self):
+        for pmcid in ("7000001", "PMC7000001"):
+            web = Web(("/works/W11", work("W11", ids={
+                "pmid": "https://pubmed.ncbi.nlm.nih.gov/31000001",
+                "pmcid": "https://www.ncbi.nlm.nih.gov/pmc/articles/" + pmcid},
+                best_oa_location={"license": "cc-by"}, primary_location={"license": None})))
+            record = run(web, "W11")["records"][0]
+            self.assertEqual([record[name] for name in ("openalex_id", "pmid", "pmcid", "license")],
+                ["W11", "31000001", "PMC7000001", "cc-by"])
+            asked = sent(web.urls[0])["select"].split(",")
+            self.assertLessEqual({"ids", "best_oa_location"}, set(asked))
+        record = run(Web(("/works/W11", work("W11"))), "W11")["records"][0]
+        self.assertEqual([record[name] for name in ("pmid", "pmcid", "license")], [None] * 3)
+
+    def test_work_record_names_each_author(self):
+        people = [{"author": {"id": HOME + f"A{n}", "display_name": f"Toy {n}",
+            "orcid": f"https://orcid.org/0000-0000-0000-{n:04d}"},
+            "institutions": [{"display_name": "Toy Institute"}]} for n in range(10, 22)]
+        people[1] = {"author": {"id": None, "display_name": "Toy Group", "orcid": None}}
+        web = Web(("/works/W11", work("W11", authorships=people)),
+            ("/works?", listed(work("W11", authorships=people))))
+        record = run(web, "W11")["records"][0]
+        self.assertEqual((record["author_count"], len(record["author_details"])), (12, 12))
+        self.assertEqual(record["author_details"][:2], [
+            {"name": "Toy 10", "author_id": "A10", "orcid": "https://orcid.org/0000-0000-0000-0010",
+                "institutions": ["Toy Institute"]},
+            {"name": "Toy Group", "author_id": None, "orcid": None, "institutions": []}])
+        record = run(web, "openalex_search_works: toy")["records"][0]
+        self.assertEqual((record["author_count"], len(record["author_details"]),
+            len(record["authors"])), (12, 8, 8))
+
+    def test_author_count_is_unknown_when_openalex_cuts_the_list(self):
+        web = Web(("/works?", listed(work("W11", is_authors_truncated=True,
+            authorships=[{"author": {"display_name": "Toy 1"}}]))))
+        self.assertIsNone(run(web, "kelp")["records"][0]["author_count"])
+        self.assertIn("is_authors_truncated", sent(web.urls[0])["select"])
+
+    def test_abstract_is_shown_with_any_licence(self):
+        for licence in ("cc-by-nc", None):
+            web = Web(("/works", listed(work("W11", best_oa_location={"license": licence},
+                abstract_inverted_index={"grow": [1], "Kelp": [0]}))))
+            for query in ("kelp", "openalex_search_works: kelp", "10.5555/x"):
+                record = run(web, query)["records"][0]
+                self.assertEqual((record["abstract"], record["license"]), ("Kelp grow", licence))
 
     def usage(self, web, **env):
         text = "openalex_usage:"

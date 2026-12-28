@@ -1,6 +1,6 @@
 schema_version: 1
 skill: scholarly-search
-source_digest: "sha256:ea49d4e1404d3dfbed079b13c0487227655c63f321e3a76a3d1d0562ead170c9"
+source_digest: "sha256:66cc3908645131ebcd5ba282cece2407f1d4d1e378760f300fa7a2f42db0ad3a"
 kind: procedure
 category: general
 intent: >-

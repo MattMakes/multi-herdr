@@ -39,7 +39,7 @@ python3 WORK_DIR/lit_search.py --source pubmed --query 'lichen growth rate' --li
 
 - `--query`: words, an identifier, or a command. The next table has them all. Put the value in single quotes.
 - `--limit`: 1 to 20, and 5 when you leave it out.
-- `--sort`: `relevance` or `pub_date`. Only `pubmed` and `semanticscholar` use it.
+- `--sort`: `relevance` or `pub_date`. Only `pubmed`, `semanticscholar` and `openalex_search_works:` use it.
 - `--fallback`: see section 4.
 - `--format text`: the same result as readable lines. JSON is the default.
 
@@ -48,11 +48,12 @@ python3 WORK_DIR/lit_search.py --source pubmed --query 'lichen growth rate' --li
 | `semanticscholar` | `coral bleaching year_from=2020` | Papers, most cited first, abstracts cut at 600 characters |
 | `openalex` | `heat in dense cities` | Search by meaning, 1500 characters at most, `total` stops near 50 |
 | `openalex` | `openalex_search_works: urban heat year_from=2020` | Keyword search, 1500 characters at most, up to 50 with `max_records=` |
-| `openalex` | `openalex_get_work: W2741809807` | 1 work, with a `retracted` flag |
+| `openalex` | `openalex_search_works: venue=2167-8359 work_type=review sort=date` | Filters with or without words. `sort` is `relevance`, `citations` or `date`. |
+| `openalex` | `openalex_get_work: W2741809807` | 1 work by identifier or DOI, with `retracted`, `license`, PMID, PMCID and the ORCID of each author |
 | `openalex` | `openalex_citations: W2741809807` | Works that cite it, up to 50 with `max_records=` |
 | `openalex` | `openalex_references: W2741809807` | Works that it cites, up to 50 with `max_records=` |
 | `openalex` | `openalex_search_authors: Mira Solberg` | Authors with this name, up to 50 with `max_records=` |
-| `openalex` | `openalex_get_author: A7000010` | 1 profile and 10 top works, up to 50 with `works_sample=` |
+| `openalex` | `openalex_get_author: A7000010` | 1 profile by identifier or ORCID, and 10 top works, up to 50 with `works_sample=` |
 | `openalex` | `openalex_venue_info: 2167-8359` | 1 venue |
 | `openalex` | `openalex_usage:` | What is left of the daily budget of your key. Without a key it sends nothing. |
 | `arxiv` | `1706.03762v5, hep-th/9901001` | Up to 100 identifiers. `--limit` has no effect. |
@@ -91,7 +92,7 @@ A query is sent to the index that you name and, by default, to nobody else. When
 | `--source` | When | `--fallback` can name |
 |---|---|---|
 | `semanticscholar` | time-out, HTTP 429 after its retry, or HTTP 5xx | `openalex` |
-| `openalex`, plain topic only | the same failures | `semanticscholar` |
+| `openalex`, plain topic with no filter but years | the same failures | `semanticscholar` |
 | `openalex` with an arXiv DOI | it lacks the DOI | `arxiv`, and `semanticscholar` for the case that arXiv is down too |
 | `arxiv` with identifiers | arXiv is down or limited | `semanticscholar`, `openalex`, for 10 papers at most |
 | `arxiv` with topic words | always | `openalex` |
@@ -111,6 +112,7 @@ Use the flag only when your task allows the query to reach a second company or i
 - An absent value is unknown. Do not fill it in from memory.
 - Cite with `stable_id` and `link` of the record.
 - Name the index, and quote `total` next to `returned`.
+- When `other_works_with_this_doi` is there, report which work the result uses.
 - A Crossref record without `retracted`, or an OpenAlex record with `retracted: false`, only means that this index lists no retraction.
 - Article text is an extract with fixed length limits. Say so when you summarise from it.
 

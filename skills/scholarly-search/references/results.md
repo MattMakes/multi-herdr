@@ -30,10 +30,14 @@ A failure prints `error` with `type`, `message` and, for a service, `kind`, `sta
 | `copyright` | `summary` | Counts by place of the answer |
 | | `checked`, `answered_by` | In each record: the places that were asked, and the one that answered |
 | `references` | `referenced_ids`, `no_record` | Every cited work, and those that OpenAlex did not return |
+| `work-search` | `sort` | The order: `relevance`, `citations` or `date` |
+| `work`, `citations`, `references` | `other_works_with_this_doi` | Only when more than 1 OpenAlex work has the DOI, 20 at most: identifier, title, year, citations and retraction state of each work that was not used |
 | `usage` | `daily_remaining_usd`, `resets_at`, ... | What is left of the OpenAlex budget of your key |
 | `venue` | `name`, `issn`, ... | The profile, a second time beside `records` |
 
 A Crossref record can hold `notices_about_this_work` (someone corrected or retracted this paper), `notices_issued_by_this_work` (this record is itself such a notice), and `retracted: true`. The last one appears only for a retraction of the paper itself. An OpenAlex work always has `retracted`: true, false or null.
+
+An OpenAlex work also has `openalex_id`, `pmid`, `pmcid`, `license` and `author_details`: the name, OpenAlex identifier, ORCID and institutions of each author. A list shows the first 8 authors, and the lookup of 1 work the first 100. `author_count` is the full number, or null when OpenAlex cut the list at 100. `license` belongs to the open copy behind `open_access_link`, and null means that OpenAlex knows none. The abstract is there with any licence, so check `license` before you copy it into something that others will read.
 
 ## Status of an article
 
