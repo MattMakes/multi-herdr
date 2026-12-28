@@ -114,11 +114,11 @@ checks:
     END { for (n in cited) if (n + 0 < 1000 &&!(n in entry)) { print "[" n "] has no entry in ## Sources"; bad = 1 }
     if (!entries) print "## Sources has no numbered entry and no line None"; exit bad || !entries }' "$f"
   plan_sections: >-
-    d=ai_docs/research/{slug}; g="$(git rev-parse --git-common-dir)/../$d"; grep -qs '^## Question' $d/plan.md "$g/plan.md" && grep -qs '^## Permitted services' $d/plan.md "$g/plan.md"
+    d=ai_docs/research/{slug}; g="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$d";grep -qs '^## Question' $d/plan.md "$g/plan.md" && grep -qs '^## Permitted services' $d/plan.md "$g/plan.md"
   cited_sources: >-
-    d=ai_docs/research/{slug}; g="$(git rev-parse --git-common-dir)/../$d"; grep -qs '^## Sources' $d/cited.md "$g/cited.md"
+    d=ai_docs/research/{slug}; g="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$d";grep -qs '^## Sources' $d/cited.md "$g/cited.md"
   report_sections: >-
-    d=ai_docs/research/{slug}; g="$(git rev-parse --git-common-dir)/../$d"; grep -qs '^## Sources' $d/report.md "$g/report.md" && grep -qs '^## Sources used' $d/provenance.md "$g/provenance.md" && grep -qs '^## Sources rejected' $d/provenance.md "$g/provenance.md" && grep -qs '^## Checks' $d/provenance.md "$g/provenance.md"
+    d=ai_docs/research/{slug}; g="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$d";grep -qs '^## Sources' $d/report.md "$g/report.md" && grep -qs '^## Sources used' $d/provenance.md "$g/provenance.md" && grep -qs '^## Sources rejected' $d/provenance.md "$g/provenance.md" && grep -qs '^## Checks' $d/provenance.md "$g/provenance.md"
 
 phases:
   - id: "01"
