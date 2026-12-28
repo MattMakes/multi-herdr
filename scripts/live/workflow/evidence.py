@@ -156,6 +156,7 @@ def setting_rows(facts: Facts) -> list:
     policy = json.loads(facts.run.policy.read_text())
     return [
         ("auto_spawn_max_load_factor of the fire", policy["auto_spawn_max_load_factor"]),
+        ("auto_spawn_max_pace of the fire", policy["auto_spawn_max_pace"]),
         ("launch lines typed from a file, to stay below 1024 bytes", len(list(facts.run.typed.iterdir()))),
     ]
 

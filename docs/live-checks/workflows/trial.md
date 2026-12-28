@@ -21,6 +21,10 @@ script, on 2026-12-27.
   `pool_pace: claude at limit 1.5x: pace 1.5x`. If its section says
   `Verdict: fail` with the outcome `time limit`, the cause is this hold. The
   script of trial 4 had no `held by quota` result.
+- Trial 4, from 04:30:14Z: the operator allowed the quota, so I set
+  `auto_spawn_max_pace` 3 in the `policy.json` of its private state folder. It
+  ran with the limit 1.5 before that time. The section of trial 4 names only
+  the load factor, because its script did not know the pace row yet.
 
 ### The 1024 byte line limit of a new pane
 

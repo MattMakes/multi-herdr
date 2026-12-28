@@ -214,9 +214,10 @@ def typed_lines(case: Case) -> list:
 def check_settings(case: Case) -> None:
     state = Path(json.loads((case.base / "fire.json").read_text())["state"])
     policy = json.loads((state / "policy.json").read_text())
-    row = "| auto_spawn_max_load_factor of the fire | 4 |"
-    said = policy == {"auto_spawn_max_load_factor": 4} and row in case.evidence.read_text()
-    check("the fire sets load factor 4 in its own state root and says it", said, report_of(case))
+    rows = ("| auto_spawn_max_load_factor of the fire | 4 |", "| auto_spawn_max_pace of the fire | 3 |")
+    text = case.evidence.read_text()
+    said = policy == {"auto_spawn_max_load_factor": 4, "auto_spawn_max_pace": 3} and all(row in text for row in rows)
+    check("the fire sets its spawn limits in its own state root and says them", said, report_of(case))
     lines = typed_lines(case)
     short = max(map(len, lines), default=0) <= 900 and any(line.startswith(". '") for line in lines)
     check("a long launch command is typed as a short line that reads a file", short, str(list(map(len, lines))))

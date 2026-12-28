@@ -92,9 +92,11 @@ scripts/live/workflow.sh --self-test
   of the main checkout and its state under `~/.local/state/hwf/`. Keep both
   until the result is accepted. `horch` also records trust for the scratch
   project in `~/.claude.json`.
-- A fire writes `auto_spawn_max_load_factor` 4 into the `policy.json` of its
-  own state folder, never into the real one, so that it also spawns workers on
-  a busy machine. The evidence names the factor.
+- A fire writes `auto_spawn_max_load_factor` 4 and `auto_spawn_max_pace` 3
+  into the `policy.json` of its own state folder, never into the real one, so
+  that it also spawns workers on a busy machine and above the usual usage pace.
+  The operator allowed the pace on 2026-12-27. It spends the weekly quota
+  faster. The evidence names both values.
 - macOS cuts a line at 1024 bytes when the shell of a new pane does not read
   yet. A fire therefore types a longer launch command as `. <file>`.
 

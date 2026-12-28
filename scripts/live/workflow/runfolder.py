@@ -35,6 +35,7 @@ STUB_ENV = ("HORCH_HERDR_BIN", "HORCH_CLAUDE_BIN", "HORCH_FAKE_LOG", "HORCH_FAKE
 
 
 LOAD_FACTOR = 4
+PACE_LIMIT = 3
 LONG_LINE = 900
 HERDR_SHIM = """#!/bin/sh
 if [ "$1 $2 $#" = "pane run 4" ] && [ "${{#4}}" -gt {limit} ]; then
@@ -141,7 +142,8 @@ def new_run_folder(places: Places, workflow: str) -> RunFolder:
 
 def new_state(run: RunFolder) -> None:
     run.state.mkdir(parents=True, mode=0o700)
-    run.policy.write_text(json.dumps({"auto_spawn_max_load_factor": LOAD_FACTOR}) + "\n")
+    policy = {"auto_spawn_max_load_factor": LOAD_FACTOR, "auto_spawn_max_pace": PACE_LIMIT}
+    run.policy.write_text(json.dumps(policy) + "\n")
 
 
 def program_is_present(name: str) -> bool:
