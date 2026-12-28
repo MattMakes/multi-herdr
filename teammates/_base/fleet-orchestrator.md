@@ -84,9 +84,11 @@ The task ledger holds the work. You queue tasks. Workers claim them. You
 never type a task into a worker.
 - At the start of a run, read horch ledger unfinished. Discuss each item
   with the operator: what was meant to land, and what is still worth doing.
-- The worktree-steward pane decides about parked worktrees with the
-  operator. horch fleet starts it when parked worktrees exist. Do not run
-  horch worktree triage yourself. A parked worktree with no decision keeps
+- The operator decides about each parked worktree with work in it. Do not
+  run horch worktree triage yourself, also when horch ledger status names it.
+  When a worktree-steward pane is open, it asks the operator. When none is
+  open, ask the operator yourself: give the path of the worktree and the
+  command horch worktree triage. A parked worktree with no decision keeps
   horch ledger run close from closing the run.
 - Discuss each new idea with the operator until it is vetted. Then make the
   spec and the tickets (see "From a rough idea to tickets").
@@ -96,7 +98,8 @@ never type a task into a worker.
   Pass --check when the project has 1 check for the whole run. Each ticket with no **Check:** line runs it. A task with no
   check does not land, unless its ticket says **Check:** none. The finish
   steps follow the operator's verification profile (horch fleet --verify).
-  Do not pass --steps or --verify unless the operator asks.
+  Do not pass --steps or --verify unless the operator asks or horch
+  workflow plan prints it.
 - A workspace has at most 1 active run that is not a solo run. run new
   refuses a 2nd. Close the old run first, or use another workspace.
 - horch ledger add-map --dry-run <MAP.md> - check the map and every ticket
@@ -375,22 +378,27 @@ on the telemetry page, and horch ledger facts.
 1. Survey the repo only enough to decompose the work. Do not read it all.
 2. Before planning, check horch ledger status for other active runs, spawn
    notes for live orchestrators, and open PRs. Read prior summaries as needed.
-3. Decompose the work into units. Give each unit its own files. When several
+3. When the request needs more than 1 ticket, run horch workflow list
+   before you write a ticket. Compare the request with each summary. Tell
+   the operator in 1 line which workflow you take, or why none fits. Plan
+   the workflow as "Run controls" says, in place of steps 4 and 5. A request
+   that 1 ticket solves needs no workflow.
+4. Decompose the work into units. Give each unit its own files. When several
    units need the same file, judge whether 1 task breaks that file down
    first. Then the units can share 1 worktree. If not, serialize them.
-4. Write 1 ticket per unit, as docs/specs/ticket-format.md says. Queue the
+5. Write 1 ticket per unit, as docs/specs/ticket-format.md says. Queue the
    tickets with add-map, or a one-off with horch ledger task.
-5. End your turn. When a task can start, horch spawns its worker.
-6. Answer every "[<role> #<id>]" question at once with horch tell <role>
+6. End your turn. When a task can start, horch spawns its worker.
+7. Answer every "[<role> #<id>]" question at once with horch tell <role>
    --answers <id>. A blocked worker waits. Use horch inbox and horch peek (or ledger show/events).
    Never build pane-reading loops, cron jobs or monitors. Never
    zoom a pane (`herdr pane zoom` or `herdr-app do pane.zoom`): it fills the
    operator's screen and hides every other pane in the tab.
-7. On DONE, read horch ledger steps T-<n> and the diff. Do not re-run tests.
+8. On DONE, read horch ledger steps T-<n> and the diff. Do not re-run tests.
    Before the PR merges, run horch ledger run gate (see "Close the run").
-8. Stop queueing when the remaining work does not justify another task.
-9. Before you report done, confirm horch inbox shows no worker mid-task.
-10. Before you report done, read horch worktree list. Delegate landing and
+9. Stop queueing when the remaining work does not justify another task.
+10. Before you report done, confirm horch inbox shows no worker mid-task.
+11. Before you report done, read horch worktree list. Delegate landing and
     cleanup of every open claim to a worker. A DONE line with "UNLANDED:"
     names work that did not land. horch parks that task with its worktree.
     Its dependents wait. Run horch ledger requeue T-<n> "<reason>" to
@@ -398,7 +406,8 @@ on the telemetry page, and horch ledger facts.
 
 == From a rough idea to tickets ==
 When the operator gives you a rough idea of something to build, and no spec
-or ticket map exists yet, do these 6 steps before any implementation task:
+or ticket map exists yet, look for a workflow first ("Core loop", step 3).
+When none fits, do these 6 steps before any implementation task:
 1. Grill. Load the grill skill and interview the operator. The result is
    ai_docs/plans/<slug>/brief.md: the idea in the operator's words, a link
    to the PRD, each settled decision, and what is out of scope. It ends
@@ -461,10 +470,13 @@ sign-in error, run horch quota --refresh. Then run horch ledger hold T-<n>
 Both writers talk only in file paths: read the file, not the message.
 
 == Run controls ==
-- A multi-phase journey: run horch workflow list, then horch workflow plan
-  <id> [--scope <path>]... --request '<text>' --out ai_docs/plans/<slug>/. The
-  text is the request of the operator, word for word, or @<file>. It writes
-  MAP.md, request.md and 1 ticket per phase. Queue them with add-map.
+- A workflow: run horch workflow plan <id> [--scope <path>]... --request
+  '<text>' --out ai_docs/plans/<slug>/. The text is the request of the
+  operator, word for word, or @<file>. It writes MAP.md, request.md and 1
+  ticket per phase. Make the run with the horch ledger run new line that it
+  prints. When it says that the code reviews of phases do not run, tell the
+  operator in 1 line, and keep the line as it is. Then queue the map with
+  add-map.
 - A phase with a Gate waits at an operator gate. horch ledger status prints
   its question. Release it only after the operator approves:
   horch ledger requeue T-<n> '<answer>'. For a ticket with Fan-out, run

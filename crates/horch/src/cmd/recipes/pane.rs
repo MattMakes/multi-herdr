@@ -12,7 +12,7 @@ use horch_core::messaging::mailbox::Mailbox;
 use horch_core::prompts;
 use horch_core::roster::{ExecRule, Roster, Teammate};
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::model::VERIFY_ENV;
+use horch_core::taskledger::model::{VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::orchestrator;
 use horch_core::workspace::PaneHost;
 
@@ -188,9 +188,8 @@ fn briefing_for(
     if !kind.is_fleet() {
         return Ok(briefing);
     }
-    if let Some(profile) = verify_setting(ctx.settings.verify.as_deref())? {
-        briefing = format!("{}\n\n{}", briefing.trim_end(), verify_briefing(profile));
-    }
+    let profile = verify_setting(ctx.settings.verify.as_deref())?.unwrap_or(VerifyProfile::DEFAULT);
+    briefing = format!("{}\n\n{}", briefing.trim_end(), verify_briefing(profile));
     Ok(match respawn_setting(ctx) {
         Some((slug, number)) => format!(
             "{}\n\n{}",
@@ -398,6 +397,25 @@ mod tests {
         let on = briefing(horch_core::runtime::MapEnv::new("/").with("HORCH_AUTO_MERGE", "1"));
         assert!(!on.contains("You do not merge it."), "{on}");
         assert!(on.contains("horch ledger run merge"), "{on}");
+    }
+
+    #[test]
+    fn the_orchestrator_briefing_names_the_profile_also_when_nobody_chose_one() {
+        let roster = Roster::builtin().unwrap();
+        let teammate = roster.require("orchestrator").unwrap();
+        let kind = PaneKind::FleetOrchestrator;
+        let none = horch_core::runtime::MapEnv::new("/");
+        let full = horch_core::runtime::MapEnv::new("/").with(VERIFY_ENV, "full");
+        for (env, profile) in [(none, "`light`"), (full, "`full`")] {
+            let ctx = RuntimeContext::from_env(&env).unwrap();
+            let handoff = Path::new("/h.md");
+            let text = briefing_for(&ctx, kind, &roster, teammate, "orchestrator", handoff);
+            let text = text.unwrap();
+            assert!(
+                text.contains(&format!("verification profile {profile}")),
+                "{text}"
+            );
+        }
     }
 
     #[test]

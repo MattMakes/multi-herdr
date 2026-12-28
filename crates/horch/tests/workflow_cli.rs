@@ -770,11 +770,60 @@ fn plan_needs_an_answer_to_a_required_question_and_next_does_not() {
 }
 
 #[test]
+fn plan_out_keeps_the_profile_that_the_operator_chose() {
+    let w = World::new();
+    let with = |profile: &str| {
+        let mut command = w.workflow_command(&write_args(&["--force"]));
+        succeeded(&command.env("HORCH_VERIFY", profile).output().unwrap())
+    };
+    for profile in ["light", "minimal"] {
+        let kept = format!(
+            "\nFor a new run: horch ledger run new <slug>\n\
+             HORCH_VERIFY is {profile}, so the code reviews of these phases do not run: 02\n"
+        );
+        let out = with(profile);
+        assert!(out.ends_with(&kept), "{out}");
+    }
+    let full = with("full");
+    assert!(
+        full.ends_with("\nFor a new run: horch ledger run new <slug>\n"),
+        "{full}"
+    );
+}
+
+#[test]
+fn plan_out_writes_nothing_with_an_unknown_profile() {
+    let w = World::new();
+    let mut command = w.workflow_command(&write_args(&[]));
+    let out = command.env("HORCH_VERIFY", "strict").output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    has(
+        &stderr(&out),
+        "HORCH_VERIFY='strict' is not a verification profile",
+    );
+    assert!(!w.proj().join("plan").exists());
+}
+
+#[test]
+fn plan_out_names_no_profile_when_no_phase_asks_for_a_review() {
+    let w = World::with_workflow(&changed(WORKFLOW, "review: light", "review: none"));
+    let out = w.ok(&write_args(&[]));
+    assert!(
+        out.ends_with("\nFor a new run: horch ledger run new <slug>\n"),
+        "{out}"
+    );
+}
+
+#[test]
 fn plan_out_writes_the_map_with_its_answers() {
     let w = World::new();
     let out = w.ok(&write_args(&[]));
     assert!(
-        out.ends_with("Wrote plan/MAP.md and 3 tickets (1 gates). Run next: horch ledger add-map --dry-run plan/MAP.md\n"),
+        out.ends_with(
+            "Wrote plan/MAP.md and 3 tickets (1 gates). Run next: horch ledger add-map --dry-run plan/MAP.md\n\
+             For a new run: horch ledger run new <slug> --verify full\n\
+             --verify full gives a code review to the phases that ask for one: 02\n"
+        ),
         "{out}"
     );
     let map = w.read("plan/MAP.md");

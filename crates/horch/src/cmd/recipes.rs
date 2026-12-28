@@ -255,7 +255,9 @@ fn pane_command_for(
         env.push(("HORCH_LEDGER_DB", ledger));
     }
     if let Some(options) = options {
-        env.push((VERIFY_ENV, options.verify().as_str()));
+        if let Some(profile) = options.verify {
+            env.push((VERIFY_ENV, profile.as_str()));
+        }
         if let Some(method) = options.auto_merge {
             env.push((AUTO_MERGE_ENV, "1"));
             env.push((MERGE_METHOD_ENV, method.as_str()));
@@ -295,7 +297,8 @@ fn verify_briefing(profile: VerifyProfile) -> String {
         "== Verification ==\n\
          The operator started this fleet with verification profile `{profile}`: \
          {summary}. `horch ledger run new` takes the run's finish steps from it \
-         ({steps}); do not pass --steps or --verify unless the operator asks. \
+         ({steps}); do not pass --steps or --verify unless the operator asks or \
+         `horch workflow plan` prints it. \
          A task is finished when `horch ledger finish` passed every step of its \
          run. An existing run keeps the steps it was created with.",
         summary = profile.summary(),
@@ -1162,6 +1165,8 @@ mod tests {
         assert!(with.contains(&set), "{with}");
         let without = pane_command(&ctx, "orchestrator", kind, None).unwrap();
         assert!(!without.contains("HORCH_VERIFY"), "{without}");
+        let not_chosen = orchestrator_command(None);
+        assert!(!not_chosen.contains("HORCH_VERIFY"), "{not_chosen}");
     }
 
     fn fleet_auto_merge(argv: &[&str]) -> Result<Option<MergeMethod>, clap::Error> {
@@ -1278,6 +1283,13 @@ mod tests {
         let text = verify_briefing(VerifyProfile::Light);
         assert!(text.starts_with("== Verification ==\n"), "{text}");
         assert!(text.contains("profile `light`"), "{text}");
+        assert!(
+            text.contains(
+                "do not pass --steps or --verify unless the operator asks or \
+                 `horch workflow plan` prints it."
+            ),
+            "{text}"
+        );
         assert!(
             text.contains("(check, comment-sweep, complexity-sweep, land, pr, cleanup)"),
             "{text}"

@@ -53,7 +53,7 @@ orchestrator only queues work, and workers claim it:
 | write the spec and the tickets | spec-writer, ticket-writer | `docs/specs/<slug>.md`, `docs/tickets/<slug>/` (format: `docs/specs/ticket-format.md`) |
 | check the tickets | orchestrator | `horch ledger add-map --dry-run <MAP.md>` |
 | create the run and its run branch | orchestrator | `horch ledger run new <slug> [--check "<cmd>"] [--no-push]` |
-| plan a workflow's tickets | orchestrator | `horch workflow list`, `horch workflow plan <id> --scope <s> --request "<text>" --out <dir>` |
+| plan a workflow's tickets | orchestrator | `horch workflow list`, `horch workflow plan <id> --scope <s> --request "<text>" --out <dir>` (also prints the `horch ledger run new` line for the map) |
 | queue the tickets | orchestrator | `horch ledger add-map <MAP.md>` or `horch ledger add --file <ticket> --primary <persona>` |
 | queue a one-off | orchestrator | `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"\|none]` |
 | spawn exactly the workers needed | the watchdog; the orchestrator when automatic spawning is paused or refuses | `horch ledger auto-spawn status`, `horch ledger plan-workers`, then `horch spawn <persona>` |
@@ -161,7 +161,10 @@ applies the decisions; the `worktree-steward` teammate adds judgement.
 
 `horch fleet` runs the triage at start. When it finds 1 or more parked
 worktrees, it spawns `worktree-steward` in a worker tab.
-With none, no steward starts. The orchestrator does not run the triage.
+With none, no steward starts. The orchestrator does not run the triage. When
+a worktree with work in it is parked later and no steward runs, the
+orchestrator gives the operator its path and the command
+`horch worktree triage`.
 
 Each row of `horch worktree triage` has an ID (`W1`, `W2`, ... in name order)
 and: the task, findings and origin; the branch, path and base; the created,

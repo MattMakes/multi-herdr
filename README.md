@@ -1338,7 +1338,9 @@ horch workflow plan wf-create-app --next          # the state of each phase of t
 
 `--out` writes `MAP.md`, `request.md` and 1 ticket for each phase. `--request`
 is what you ask for, word for word, as text or as `@<file>`, and each ticket
-names it. Then queue the map with `horch ledger add-map`. A phase with a
+names it. It also prints the `horch ledger run new` line for the map: with
+`--verify full` when a phase asks for a code review and you chose no profile.
+Then queue the map with `horch ledger add-map`. A phase with a
 `Gate` question waits for you until the orchestrator runs
 `horch ledger requeue` with your answer.
 

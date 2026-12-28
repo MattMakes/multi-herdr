@@ -8,14 +8,14 @@ use horch_core::roster::Roster;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::git::Git;
-use horch_core::taskledger::model::RunStatus;
+use horch_core::taskledger::model::{RunStatus, StepName, VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::tasks::{self, Task};
 use horch_core::taskledger::{map, runs, Store};
 use horch_core::workflows::answers::{self, Answers};
 use horch_core::workflows::catalog::{spec_path, WorkflowCatalog};
 use horch_core::workflows::plan::{self, PhaseProgress, Plan, PlanOptions};
 use horch_core::workflows::schema::{
-    FinalStep, FinalSteps, Gate, Phase, Question, Web, Workflow, REPO_CHECK,
+    FinalStep, FinalSteps, Gate, Phase, Question, Review, Web, Workflow, REPO_CHECK,
 };
 use horch_core::workflows::toolchain;
 use horch_core::workflows::validate::{self, Surroundings};
@@ -685,6 +685,7 @@ impl Planning<'_> {
     fn write(&self, out: &Path, files: &Files, planned: &Plan) -> Result<()> {
         let dir = absolute(self.ctx, out)?;
         let map_path = out.join("MAP.md");
+        let chosen = super::recipes::verify_setting(self.ctx.settings.verify.as_deref())?;
         if dir.join("MAP.md").exists() && !self.args.force {
             bail!("{} exists: pass --force to replace it", map_path.display());
         }
@@ -705,7 +706,11 @@ impl Planning<'_> {
                 out.join(name).display()
             );
         }
-        report_written(out, files, planned, &old.unchanged, self.args.json)
+        report_written(out, files, planned, &old.unchanged, self.args.json)?;
+        if !self.args.json {
+            output::print(&new_run_text(planned, chosen));
+        }
+        Ok(())
     }
 
     fn write_and_check(&self, staged: &Path, files: &Files) -> Result<()> {
@@ -941,6 +946,25 @@ fn hooks_that_no_claim_runs(workflow: &Workflow) -> Option<String> {
     (hooks_of(workflow) != run_by_a_claim).then(|| {
         format!("the hooks of {id} in --dir do not run: a claim reads only the hooks of the built-in workflows")
     })
+}
+
+fn new_run_text(planned: &Plan, chosen: Option<VerifyProfile>) -> String {
+    let reviewed = planned.tickets.iter().filter(|t| t.review != Review::None);
+    let reviewed: Vec<&str> = reviewed.map(|t| t.id.as_str()).collect();
+    let reviewed = reviewed.join(", ");
+    let command = "For a new run: horch ledger run new <slug>";
+    match chosen {
+        _ if reviewed.is_empty() => format!("{command}\n"),
+        None => format!(
+            "{command} --verify full\n\
+             --verify full gives a code review to the phases that ask for one: {reviewed}\n"
+        ),
+        Some(profile) if profile.steps().contains(&StepName::CodeSweep) => format!("{command}\n"),
+        Some(profile) => format!(
+            "{command}\n\
+             {VERIFY_ENV} is {profile}, so the code reviews of these phases do not run: {reviewed}\n"
+        ),
+    }
 }
 
 fn report_written(

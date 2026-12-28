@@ -134,6 +134,21 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
 - Request in a workflow plan (orchestrator briefing): ticket 01 of a
   `wf-refactor` plan said "the area of the request" and nothing named the
   area. `horch workflow plan --out` now refuses without `--request`.
+- A workflow before own tickets (orchestrator briefing): in the first live run
+  of `wf-rust-feature` (2026-12-28), the orchestrator wrote 2 tickets and did
+  not run `horch workflow list`, because the briefing named it only for "a
+  multi-phase journey". In another run it looked, and decided well that a
+  1-line bug needs no workflow, so a request for 1 ticket is an exception.
+- Parked worktree with no steward (orchestrator briefing): in the same run,
+  the briefing named a steward that did not run and forbade the triage, and
+  `horch ledger status` said to use the triage. The run could not settle. Now
+  the orchestrator gives the operator the path and the command.
+- Profile of a workflow run (orchestrator briefing): in the same run, phase 03
+  asked for a full review and got none, because the default profile `light`
+  has no `code-sweep` step and the briefing forbade `--verify`.
+  `horch workflow plan --out` now prints the line that makes the run. A
+  profile that the operator chose stays, and the output names the phases that
+  then get no review.
 - Answer of a gate, word for word (orchestrator briefing): an operator can
   approve only a part, such as "only F1 and F3". The claim did not show that
   answer, so a worker could do more than the operator approved. `add-map --into`
