@@ -10,3 +10,5 @@
   links a ticket outside that branch. The dry run gives the same refusal.
 - `horch ledger add-map --into` and `horch ledger refresh` refuse a file of the
   run branch that is a symbolic link to a file outside the branch.
+- A worker whose landing waits for the fix of a debugger gets a note when the
+  orchestrator cancels that fix.

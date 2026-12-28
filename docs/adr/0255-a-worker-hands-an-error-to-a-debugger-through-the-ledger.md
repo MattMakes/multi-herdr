@@ -37,5 +37,7 @@ tells the worker to send a `QUESTION`.
   record, not from an environment variable that the worker can change.
 - When the fix is done, the reporter gets 1 `NOTE` with the commit if its
   worker still runs. So does each other worker whose landing the fix blocked.
+  When the orchestrator cancels the fix, the same workers get 1 `NOTE` that no
+  fix comes, because a worker that waits for the fix ended its turn.
 - `debugger` runs at effort `high`: the cause is unknown, and a wrong fix sends
   the same error back.

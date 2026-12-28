@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
 
+use horch_core::messaging::mail::Mail;
 use horch_core::taskledger::Store;
 
 const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
@@ -148,6 +149,24 @@ impl World {
         self.run(worker, &args)
     }
 
+    fn live_in_a_pane(&self, worker: &str, role: &str) {
+        let mailbox = self.path("state").join("herdr-orchestration-w1");
+        std::fs::create_dir_all(&mailbox).unwrap();
+        std::fs::write(mailbox.join(format!("{role}.id")), "w1:p2").unwrap();
+        self.store()
+            .conn()
+            .execute(
+                "UPDATE workers SET role = ?2 WHERE worker_id = ?1",
+                [worker, role],
+            )
+            .unwrap();
+    }
+
+    fn mail_of(&self, role: &str) -> Vec<String> {
+        let pending = Mail::to_role(&self.path("state"), "w1", role).pending();
+        pending.unwrap().into_iter().map(|m| m.text).collect()
+    }
+
     fn debug_tasks(&self) -> i64 {
         self.count("SELECT count(*) FROM tasks WHERE primary_persona = 'debugger'")
     }
@@ -247,4 +266,24 @@ fn debug_takes_no_check() {
     assert_ne!(ran.code, 0);
     assert!(ran.err.contains("--check"), "{}", ran.err);
     assert_eq!(w.debug_tasks(), 0);
+}
+
+#[test]
+fn a_reporter_whose_landing_waits_is_told_that_its_fix_was_cancelled() {
+    let w = World::with_check();
+    let worker = w.hire("rust-developer");
+    w.live_in_a_pane(&worker, "rust-developer-1");
+    let ran = w.debug(&worker, &["--blocks-me"]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let out = w.ok("", &["ledger", "cancel", "T-2", "not a fault"]);
+    assert!(!out.contains("Waiting for T-2"), "{out}");
+    let mail = w.mail_of("rust-developer-1");
+    assert_eq!(mail.len(), 1, "{mail:?}");
+    for part in ["NOTE: T-2 was cancelled", "horch ledger finish"] {
+        assert!(mail[0].contains(part), "{part}: {mail:?}");
+    }
+    assert_eq!(
+        w.count("SELECT count(*) FROM outbox WHERE key LIKE '%cancelled%'"),
+        0
+    );
 }

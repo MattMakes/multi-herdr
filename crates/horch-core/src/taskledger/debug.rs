@@ -247,11 +247,22 @@ pub(crate) fn open_blockers<'t>(
 
 pub fn fix_notes(conn: &Connection, task_id: &str) -> Result<Vec<FixNote>> {
     let fix = tasks::get(conn, task_id)?;
-    if !fix.is_error_report() || fix.status()? != TaskStatus::Done {
+    if !fix.is_error_report() {
         return Ok(Vec::new());
     }
-    let run = runs::get(conn, &fix.run_id)?;
-    let landed = landed_text(conn, &run, &fix)?;
+    let ended = match fix.status()? {
+        TaskStatus::Done => {
+            let run = runs::get(conn, &fix.run_id)?;
+            let landed = landed_text(conn, &run, &fix)?;
+            format!("{} is done: {}. {landed}", fix.short(), fix.title)
+        }
+        TaskStatus::Cancelled => format!(
+            "{} was cancelled: {}. No fix comes, and no landing waits for it.",
+            fix.short(),
+            fix.title
+        ),
+        _ => return Ok(Vec::new()),
+    };
     let all = tasks::of_run(conn, &fix.run_id)?;
     let mut waiting = Vec::new();
     for task in &all {
@@ -275,11 +286,7 @@ pub fn fix_notes(conn: &Connection, task_id: &str) -> Result<Vec<FixNote>> {
             } else {
                 "Continue your task."
             };
-            let text = format!(
-                "NOTE: {} is done: {}. {landed} {next}",
-                fix.short(),
-                fix.title
-            );
+            let text = format!("NOTE: {ended} {next}");
             notes.push(FixNote { role, text });
         }
     }

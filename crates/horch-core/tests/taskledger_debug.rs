@@ -403,6 +403,24 @@ fn a_finished_fix_names_the_live_reporter_and_a_parked_one_names_nobody() {
 }
 
 #[test]
+fn a_cancelled_fix_tells_the_live_reporter_that_no_fix_comes() {
+    for (blocks_me, next) in [(true, "Run horch ledger finish"), (false, "Continue")] {
+        let mut w = World::new();
+        let (worker, _) = w.reporter("opus", |_| {});
+        let fix = w
+            .report_with(&worker, "parser panics", &[], blocks_me)
+            .unwrap()
+            .task;
+        w.set_status(&fix, "cancelled");
+        let notes = debug::fix_notes(w.store.conn(), &fix.task_id).unwrap();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        let cancelled = format!("NOTE: {} was cancelled", fix.short());
+        assert!(notes[0].text.starts_with(&cancelled), "{notes:?}");
+        assert!(notes[0].text.contains(next), "{notes:?}");
+    }
+}
+
+#[test]
 fn the_note_names_the_commit_that_landed() {
     let mut w = World::new();
     let (worker, _) = w.reporter("opus", |_| {});

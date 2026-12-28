@@ -172,6 +172,7 @@ pub(super) fn cancel_cmd(
     let r = run_to_change(ctx, store, run)?;
     let herdr = HerdrPanes::new(ctx);
     let t = cancel_and_stop(store, &r, task, reason, &Stopper::real(&herdr))?;
+    taskledger_wake::fix_done(ctx, store, &t.task_id);
     wake_dependents(ctx, store, &r, &t)
 }
 

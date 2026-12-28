@@ -1271,8 +1271,10 @@ Automatic spawning (5.8) starts the debugger. The rules are in
 - The orchestrator gets 1 `NOTE` when the task is queued (outbox event
   `startable`, subject `debug:<task_id>`).
 - When the fix is done, the live worker of the reporter and each live worker
-  whose landing it blocked get 1 `NOTE` with the commit. A fix that is parked
-  unlanded sends none.
+  whose landing it blocked get 1 `NOTE` with the commit. When the fix is
+  cancelled, the same workers get 1 `NOTE` that no fix comes, and the
+  orchestrator gets no `NOTE` that they wait: their landing is free. A fix that
+  is parked unlanded sends none.
 
 ## 6. The CLI
 

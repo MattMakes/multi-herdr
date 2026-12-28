@@ -60,5 +60,14 @@ only for T-n.
   commits.
 - To change a queued ticket that came from the run branch, land the change on
   the run branch and then run `horch ledger refresh`.
+- A map of the run branch can link only tickets of that branch. A ticket link that
+  leaves the branch, such as an absolute path into the project folder, is
+  refused: that file did not land.
+- An absolute `Spec` path is accepted. Inside the project horch reads the file of
+  the run branch when the branch has it. Any other file is recorded with its path
+  and its digest, and horch keeps no copy of its text.
+- A landed file that is a symbolic link to a file outside the run branch is
+  refused before horch reads it, also by `horch ledger refresh`. Its text would
+  otherwise go into the ledger evidence.
 - An `Own` path that is absolute is not compared with the folders of the run
   branch. Write paths relative to the project.
