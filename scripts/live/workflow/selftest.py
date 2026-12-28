@@ -14,6 +14,7 @@ from pathlib import Path
 
 from host import environments, wait_until
 from ledger import jsonl
+from runfolder import Places, git
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/live/workflow.sh"
@@ -27,6 +28,7 @@ PROMPT_LIMIT = "30"
 LONG_PROMPT_SECS = 35
 TERMINAL_LINE_BYTES = 1024
 GITCONFIG = "[user]\n\tname = stub\n\temail = stub@example.invalid\n[commit]\n\tgpgsign = false\n"
+SEEDER = ("-c", "user.name=seed", "-c", "user.email=seed@example.invalid", "-c", "commit.gpgsign=false")
 SEED = """#!/bin/sh
 set -eu
 git -C "$2" init -q -b main
@@ -455,7 +457,54 @@ def check_fires(base: Path, foreign: subprocess.Popen) -> None:
         check_verify(full, base / "fixtures")
 
 
+def scratch_repository(path: Path) -> Path:
+    path.mkdir(parents=True)
+    git(path, "init", "-q", "-b", "main")
+    git(path, *SEEDER, "commit", "-q", "--allow-empty", "-m", "seed")
+    return path
+
+
+def linked_worktree(checkout: Path, path: Path) -> Path:
+    git(checkout, "worktree", "add", "-q", "--detach", str(path))
+    return path
+
+
+def submodule_in(outer: Path, source: Path) -> Path:
+    git(outer, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(source), "app")
+    return outer / "app"
+
+
+def clone_of(source: Path, target: Path, *flags: str) -> Path:
+    git(source, "clone", "-q", *flags, str(source), str(target))
+    return target
+
+
+def checkouts(top: Path) -> list:
+    plain = scratch_repository(top / "plain")
+    app = submodule_in(scratch_repository(top / "outer"), plain)
+    separate = clone_of(plain, top / "separate", f"--separate-git-dir={top / 'store.git'}")
+    bare = clone_of(plain, top / "bare.git", "--bare")
+    fleet = linked_worktree(separate, separate / ".worktrees/fleet")
+    outside = linked_worktree(separate, top / "outside")
+    return [
+        ("a linked worktree", linked_worktree(plain, top / "linked"), plain),
+        ("a submodule", app, app),
+        ("a linked worktree of a submodule", linked_worktree(app, top / "linked-app"), app),
+        ("a checkout with a separate git folder", separate, separate),
+        ("a fleet worktree of a separate git folder", fleet, separate),
+        ("an outside worktree of a separate git folder", outside, outside),
+        ("a linked worktree of a bare repository", linked_worktree(bare, top / "linked-bare"), bare),
+    ]
+
+
+def check_places(base: Path) -> None:
+    for name, root, main in checkouts(base.resolve() / "places"):
+        found = Places.of(root).scratch
+        check(f"the scratch folder of {name} is below {main.name}", found == main / ".worktrees/_scratch", str(found))
+
+
 def run_cases(base: Path) -> None:
+    check_places(base)
     make_fixtures(base)
     check_refusals(base)
     foreign = idle_process(str(base / "other-fleet"))

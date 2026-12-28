@@ -54,6 +54,31 @@ def git(repo: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
+def repository_path(folder: Path, which: str) -> "Path | None":
+    command = ["git", "-C", str(folder), "rev-parse", "--path-format=absolute", which]
+    done = subprocess.run(command, capture_output=True, text=True)
+    found = done.stdout.strip()
+    return Path(found) if done.returncode == 0 and found else None
+
+
+def main_root(root: Path) -> Path:
+    common = repository_path(root, "--git-common-dir")
+    if common.name == ".git":
+        return common.parent
+    return main_root_away_from_its_git_dir(common, root)
+
+
+def main_root_away_from_its_git_dir(common: Path, root: Path) -> Path:
+    submodule = repository_path(common, "--show-toplevel")
+    if submodule:
+        return submodule
+    if git(common, "rev-parse", "--is-bare-repository") == "true":
+        return common
+    holders = (folder.parent for folder in (root, *root.parents) if folder.name == ".worktrees")
+    fleet_holder = next((found for found in holders if repository_path(found, "--git-dir") == common), root)
+    return repository_path(fleet_holder, "--show-toplevel")
+
+
 @dataclass(frozen=True)
 class Places:
     root: Path
@@ -65,7 +90,7 @@ class Places:
 
     @staticmethod
     def of(root: Path) -> "Places":
-        main = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent
+        main = main_root(root)
         given = os.environ.get
         return Places(
             root=root,
