@@ -48,7 +48,7 @@ The second command writes `MAP.md` and the tickets, and starts no work. Then tel
 
 **Access.** The web tools of the host. The workers query only the services that the plan lists. A paid service always needs its own yes, with the expected cost.
 
-**Cost.** Unknown: no full run was measured. A narrow question has 7 sessions, and each optional phase adds 1.
+**Cost.** Unknown: no full run was measured. A narrow question has 7 sessions, and each optional phase adds 1. A fix round after phase 11 adds 2.
 
 ## The phases
 
@@ -56,7 +56,7 @@ The second command writes `MAP.md` and the tickets, and starts no work. Then tel
 2. **Gather (02 to 06).** These phases run at the same time. Each researcher answers other subquestions and writes each finding at once, so a stopped worker loses no evidence. The comparison with code, the reproduction and the experiment loop run only when you ask for them.
 3. **Write (07).** 1 writer joins the evidence. The writer adds no source.
 4. **Verify (08, 09).** Another teammate opens the source of each claim. A third one reviews the cited draft as a critical reader does. Nobody checks their own text.
-5. **Fix and deliver (10, 11).** The writer answers each finding. The verifier confirms the fixes, and then writes the report and its record.
+5. **Fix and deliver (10, 11).** The writer answers each finding. The verifier confirms the fixes, and then writes the report and its record. The verifier can ask for changes, and horch then adds a fix and a new check.
 
 ## Questions and gates
 
@@ -82,7 +82,7 @@ Your yes covers what the plan names, and nothing else. When a worker needs anoth
 - **An optional phase fails.** Tell the orchestrator to cancel it and to run `horch ledger unblock` for phase 07. The record lists the phase under `Not done`.
 - **The evidence does not answer the question.** The run goes on to a report with the result `partial` or `blocked`. Nobody fills the hole.
 - **The review ends with `Verdict: changes`.** This is normal. Phase 10 answers each finding, and phase 11 checks the answers.
-- **Phase 11 finds an open Critical finding.** It does not deliver the claim. The claim goes back to `research-writer`, or it is removed.
+- **Phase 11 asks for changes.** The report is not ready. horch adds a fix for `research-writer` and a new check. It stops after 3 checks, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` at the end of `provenance.md` first. A yes starts 1 more fix and 1 more check.
 - **You want an HTML or PDF copy.** Ask for 1 more ticket for `research-writer` with the skill `document-preview`.
 
 ## Next workflow

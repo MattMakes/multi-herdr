@@ -134,4 +134,4 @@ the expected cost.
 | A researcher stops or is blocked | Start a new worker on the same ticket. It continues from the evidence file |
 | An optional phase fails | Go on without it. The provenance record lists it under `Not done` |
 | The evidence does not answer the question | Go on to a report with the result `partial` or `blocked`. Do not fill the hole |
-| Phase 11 finds an open Critical finding | Return the claim to `research-writer`, or remove it. Do not deliver it |
+| Phase 11 ends with `Verdict: changes` | Do not deliver the report. horch queues a fix for `research-writer` and a new check. After 3 checks, or when a round closes no finding, it asks "Continue?". Send that question to the operator |

@@ -344,21 +344,30 @@ phases:
       - ai_docs/research/{slug}/reproduction.md
       - ai_docs/research/{slug}/experiment.md
     artifact:
-      - ai_docs/research/{slug}/report.md
       - ai_docs/research/{slug}/provenance.md
+      - ai_docs/research/{slug}/report.md
     edits: artifact
-    checks: [artifacts, report_sections]
+    checks: [artifacts, report_sections, verdict]
+    loop: { fix: ["10"], max_rounds: 3 }
     goal: Confirm the fixes, then write the report and the record of how it was made.
     rule: >-
       Read ai_docs/research/{slug}/plan.md first, then each ai_docs/research/{slug}/evidence-<n>.md and the other inputs of this ticket.
       Compare each row of fixes.md with the text of revised.md. Check again each claim and citation that changed from cited.md.
-      Deliver no open Critical finding. When one is open, remove the claim, or send a BLOCKED: to the orchestrator with the finding.
+      Do not fix the text yourself, except to remove a claim that the conclusion does not need.
+      End ai_docs/research/{slug}/provenance.md with the section "## Open findings". Write 1 line there that starts with "- [ ]" for each fault that a change of revised.md or fixes.md closes:
+      a Critical finding that is still open, an Important finding that is neither fixed nor in the open questions, a row of fixes.md that revised.md does not show, or a changed claim that its source does not support.
+      The fix worker gets only these lines, so each line names the path of the file, the place, the fault and the correction. Write no such line in another place of the 2 files.
+      With an open line, the result in ai_docs/research/{slug}/provenance.md is "blocked", and horch queues a fix and a new check. The next round writes the 2 files again.
+      A blocked check is no finding. List it under "## Checks".
+      Before horch ledger finish, copy ai_docs/research/{slug}/provenance.md to a temporary folder outside the worktree, because finish can remove the worktree.
+      After finish, run horch ledger done "<summary>" --output <absolute path of the copy>. horch reads the verdict from that file and refuses the command without it.
       Count the sources from the evidence files and claims.md, not from memory. List failed and blocked checks too.
       For a health subject, confirm the notice, the reporting list and the order of the last sections in the health rules of literature-survey: horch skills read literature-survey references/health.md.
     done_when: >-
       ai_docs/research/{slug}/report.md holds the checked text, ai_docs/research/{slug}/provenance.md lists the sources used, the sources rejected and the checks that ran, and every file that the plan promised exists.
+      The last line of ai_docs/research/{slug}/provenance.md is "Verdict: accept" with no open line, or "Verdict: changes" with 1 or more.
 
-final_review: "09"
+final_review: "11"
 deliverables:
   - ai_docs/research/{slug}/report.md
   - ai_docs/research/{slug}/provenance.md
@@ -368,16 +377,18 @@ deliverables:
 final: []
 
 fire:
-  fixture: tiny-csv
+  fixture: tiny-research
   request: >-
-    We write a CSV parser and disagree about quoted fields. Which rules does RFC 4180 set for line breaks,
-    for a field that contains a comma or a line break, and for a double quote inside a field?
-    And where do Python's csv module and the W3C tabular data notes accept something else?
-    Give me a short report that I can check, with a source for each statement.
+    Our sign-up form stores an e-mail address, and we do not know how long an address can be.
+    One of us read 320 characters, another one read 256, and a third one read 254.
+    What do the RFC documents and their errata say about the limit of the local part, of the domain, of the path in SMTP and of the whole address, and why do the numbers differ?
+    Name the research folder email-length. Give me a report of 1 page that I can check, with a source for each statement.
+    Use the sections Overview, Limits, Findings, Conflicts and gaps, Open questions and Sources, in this order.
+    Limits is 1 table with the columns Part, Limit in octets and Source, and with the rows Local part, Domain, Path and Whole address.
   answers:
-    slug: csv-quoting
-    decision: which quoting rules our parser accepts
-    limits: RFC 4180, the Python documentation and W3C pages only
+    slug: email-length
+    decision: which length our sign-up form and our database column accept
+    limits: RFC documents and their errata on rfc-editor.org only
     private: yes
     services: the web tools of the host, with no paid service
     material: none
@@ -386,4 +397,4 @@ fire:
     reproduce: no
     improve: no
     place: a local container
-    reader: the team that writes the parser, in 1 page of Markdown
+    reader: the team that owns the sign-up form, as 1 page of Markdown with the sections and the table of the request

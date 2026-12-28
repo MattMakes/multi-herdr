@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-research
-source_digest: "sha256:505a234be1852ee4cd719e3c00c82356c9b057d191df3aeb892eed0db2997eed"
+source_digest: "sha256:a82ee4dfb05f15d87939880f484003bc4b1fa6fdbcb1008c2c065410c5b1b7d4"
 kind: workflow
 category: general
 intent: >-
@@ -208,7 +208,7 @@ scenes:
       - id: check-and-deliver
         when: "the findings are fixed"
         do: "Run phase 11: confirm each fix, then write report.md and provenance.md."
-        check: "report.md has no open Critical finding, and provenance.md lists the sources used, the sources rejected and the checks"
+        check: "report.md has no open Critical finding, and provenance.md lists the sources used, the sources rejected and the checks, and ends with Verdict: accept"
         needs: [fix-findings]
         source: {file: SKILL.md, section: Phases}
       - id: report-paths
