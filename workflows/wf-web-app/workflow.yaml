@@ -33,7 +33,7 @@ questions:
     ask: Does a person need an account or a password to use the app?
     type: yes_no
     default: no
-    informs: ["01", "02", "04", "06", "09", "13"]
+    informs: ["01", "02", "04", "05", "06", "09", "13"]
   - id: store
     ask: Does the app keep data on a server that must survive a restart?
     type: yes_no
@@ -67,6 +67,7 @@ phases:
       Give each criterion 1 observable result.
       Ask the operator, with your recommended answer, for each fact about the users that no source gives. Do not invent a user, a number or a quote.
       When the scope does not agree with login, store or realtime in this ticket, send the right answer as a QUESTION, because an answer switches phases on or off.
+      When login is yes and store is no, ask which other service keeps the accounts. When this app keeps them, store must be yes, or no phase designs their data.
       Do not finish before the replies.
     done_when: The file has the user, the job, the numbered criteria and the scope, no open question can change a criterion, and each statement of a PRD or a brief is in the file or is out of scope with a reason.
   - id: "02"
@@ -86,6 +87,7 @@ phases:
       With product_known = yes, a file docs/app/01-product.md is from other work. Do not use it.
       When a file that the request names does not open, or when no source says who uses the app or what this person does with it, send a QUESTION to the orchestrator.
       Compare the criteria with login, store and realtime in this ticket. When 1 answer is wrong, send the right answer as a QUESTION and do not finish before the reply, because an answer switches phases on or off.
+      When login is yes and store is no, ask in the same way which other service keeps the accounts. When this app keeps them, store must be yes, or no phase designs their data.
       Use each name that the request and the repository give, for example a label, a path or a variable.
       Give each control its exact accessible name, and each screen its empty, loading, error and full state, its longest text and what happens after a refused input.
       Mark the 1 flow that people use most as the main flow. Prefer an undo to a question that asks for a confirmation, unless the request says something else.
@@ -150,6 +152,7 @@ phases:
     rule: >-
       Write no code. Use the store that 04-architecture.md chose. When it is not relational, load the skill schema-design-nosql with horch skills read and use it in place of schema-design-relational.
       Put each rule that the store can enforce into the schema. Keep each field that a contract of 04-architecture.md returns or needs, for example a key that makes a repeated request safe.
+      When login is yes, give the accounts, the sessions and the owner of each row, and keep no password as text.
       When a contract and the data do not fit, send a QUESTION to the orchestrator.
       Say what happens when 2 people change the same row, and how a later version changes the schema with old data in it.
     done_when: Each read and write of the flows has its query and index, each field has its type, limit and rule, and the first migration has its command, its check and its way back.
@@ -172,7 +175,7 @@ phases:
       Give each ticket the check command of 04-architecture.md, and never the check "none".
       Take the primary and the fallback of each ticket from frontend-developer, backend-developer, motion-engineer, design-system-engineer, sonnet-feature and codex-sol, because horch refuses each other name.
       A builder sees only its own ticket. So write in each ticket the numbers and the full text of its criteria, the exact names and text of its screens, the paths of the flows, the direction, the architecture, the data model when it exists and docs/app/07-kit.md, the skills tdd, code-standard and web-platform-guides, and these 5 rules:
-      start with a failing test for each criterion;
+      start with a failing test for each criterion, and give each test a free port and its own data folder, because other tickets run the check on this host at the same time;
       use the tokens and the components of the kit, and add a new one to the kit and not to the page;
       check each input on the server, use it only as data in a query, a path, a command or a page, and test it with an injection attempt and a value over its limit;
       cover the keyboard, the labels, and the empty, loading and error state of each page;
@@ -180,7 +183,7 @@ phases:
       A test that needs a browser goes to the browser tests of 04-architecture.md and not to the check.
       When login is yes, each ticket that reads or changes data tests that another person and a signed-out person cannot do it. When realtime is yes, 1 ticket tests 2 open pages and a lost connection.
       When store is no, phase 12 is off, so 1 ticket builds the error log that 04-architecture.md describes.
-      Compare the 4 documents first, because the direction and the architecture were written at the same time. When they do not fit together, send a QUESTION to the orchestrator before you write the tickets.
+      Compare the documents of step 1 first, because the direction and the architecture were written at the same time. When they do not fit together, send a QUESTION to the orchestrator before you write the tickets.
       Leave the user docs to the last phases.
     done_when: The map check passes, each criterion of 02-flows.md is in 1 or more tickets, and each ticket has the text that the rule asks for.
   - id: "07"
@@ -199,6 +202,7 @@ phases:
     rule: >-
       This is the first phase that writes code. When the repository has no app, first write the folder tree, the start command and the check command of 04-architecture.md. When the check of this ticket is sh scripts/check.sh and that file does not exist, write it.
       The check runs every test that it finds, so that a later ticket adds a test and does not change the script. It fails when a test fails and when it finds no test. Add 1 or more tests of the kit.
+      2 worktrees run the check on this host at the same time, so it uses no fixed port and no data folder outside its worktree.
       The start command serves 1 page that says that the app has no content yet. Build no flow and no endpoint of the app, because the tickets do that.
       Add packages, build output, local data, test traces and ai_docs/ to .gitignore when they are absent, because horch refuses to finish a ticket with an untracked file.
       Give each value of the direction 1 token, and use only tokens in a component.
@@ -236,11 +240,12 @@ phases:
     loop: { fix: ["08", "07"], max_rounds: 3 }
     goal: Try to break each threat control of the architecture, each input and each package of the app.
     rule: >-
-      Change no code and commit no script. Attack only a local copy with made data.
-      Start the file with the full hash of the commit that you reviewed, because phase 13 looks at each later change.
+      Change no code and commit no script. Attack only a clean clone of 1 commit in a temporary folder, with made data, because phase 10 can change the worktree at the same time.
+      Start the file with the full hash of that commit, because phase 13 looks at each later change.
       Cover injection, script in stored text, requests from another site, the headers of each response, files that the server must not give, and the size and the rate of requests.
       When login is yes, also attack the password, the session and the data of another person. When login is no, check that the app is open only to the people that 04-architecture.md names. When realtime is yes, attack the open connection too.
       Try to refute each finding before you list it. A risk that 04-architecture.md accepts by name is a note and not an open finding.
+      When no change of the app can close a finding, or when the change breaks a criterion or a contract, send a QUESTION before you write the verdict, because a fix round cannot decide that.
       Give each attack with its exact input or command and its result, so that another session can run it again. Never write the value of a secret, because horch pushes this file.
     done_when: "Each threat and each input has 1 or more attacks with a result. Each open finding is 1 line that starts with `- [ ]` and has a path, the attack, its effect, a severity and what closes it. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
   - id: "10"
@@ -259,8 +264,9 @@ phases:
       Use the running app with a keyboard only, at 200 % text size, at 320 px width, with prefers-reduced-motion, and with the accessibility tree of the browser. A scan by a program is not enough.
       Fix a fault in the component of the kit when more than 1 page has it. Add a test for each fault that a test can catch.
       Keep the accessible names and the text of 02-flows.md. Send a QUESTION when a criterion of WCAG needs another name.
-      Change nothing that no fault needs.
-    done_when: Each screen has a result for each of the 5 ways of use, and each fault has its WCAG criterion, its file, its fix and its proof, or the reason why it stays open.
+      A test that needs a browser goes to the browser tests of 07-kit.md and not to the check.
+      Change nothing that no fault needs. When you cannot fix a fault, send a QUESTION with its WCAG criterion, because no later phase looks for it.
+    done_when: Each screen has a result for each of the 5 ways of use, and each fault has its WCAG criterion, its file, its fix and its proof, or the reply of the operator that accepts it.
   - id: "11"
     title: Speed budget on the main flow
     category: web
@@ -295,7 +301,7 @@ phases:
     checks: [artifacts, repo]
     goal: Make each failure of the server and of the store visible in logs and metrics, and keep the app safe when the store is slow, full or absent.
     rule: >-
-      Give each wait a limit, and show the person the error state of 02-flows.md.
+      Give each wait a limit, and show the person the error state of 02-flows.md. A test sets a short limit and waits for the result, not for a number of seconds, because a busy host makes such a test fail.
       Add a health check that reads the store. Stop with no lost write when the process gets the signal to end.
       Write no secret, no personal data and no text that a person typed to a log.
       Match the size of the work to the app: add no outside service and no package that 04-architecture.md does not name. When no alert system exists, give each alert as a rule in the file that a person can set up.
@@ -332,6 +338,7 @@ phases:
       Put the end-to-end tests into the browser tests of 04-architecture.md. Keep the random walk and each test with a time limit out of the check of the repository.
       Commit only tests that pass, because the check must pass, and put the text of a test that fails in the report.
       Phases 10 to 12 and each fix changed the code after a report was written. Use git log to find these files. Do the attacks of 09-security.md and the checks of 10-a11y.md, 11-speed.md and 12-observability.md again for them, when the report is in step 1 of this ticket.
+      When no change of the app can close a finding, or when the change breaks a criterion or a contract, send a QUESTION before you write the verdict, because a fix round cannot decide that.
       A criterion with no command output is not proved. In a later round, run each check again and do not copy an old result.
     done_when: "Each criterion has a command and its output, and each walk has its command, its seed and its result. Each criterion that fails, each rule that a walk breaks and each finding that came back is 1 line that starts with `- [ ]` and has the command, the wrong result and what closes it. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
   - id: "14"
@@ -350,7 +357,7 @@ phases:
       Change no code. Start the app with its start command and made data only.
       Walk each flow of 02-flows.md at 390, 768 and 1440 px, and look at each empty, loading and error state.
       Compare the pages with 03-direction.md and not with your own taste. Judge the scope of 02-flows.md: something that is out of scope, for example an advertisement or an email, is a note. It is not an open line and does not lower the score.
-      Write each reason for a HOLD as 1 open line that a change of the app can close. When no change of the app can close it, send a QUESTION before you write the verdict.
+      Write each reason for a HOLD as 1 open line that a change of the app can close. When no change of the app can close it, or when the change breaks a criterion of 02-flows.md, send a QUESTION before you write the verdict.
       When the code changed after the commit that 13-tests.md names, except its tests and records, run the check of the repository, the browser tests and the commands of 13-tests.md for the changed files again. Each failure is an open line, because no later phase looks at the code.
       Save the screenshots in the folder 14-finish/ beside the request file, and not in the repository.
     done_when: "Each flow has a result for each width and each state, and the file has the score, the cut list and the ranked fixes. Each open finding is 1 line that starts with `- [ ]` and has the page, the width, the fault, its screenshot and what closes it. The last line is `Verdict: PASS` when no line is open, else `Verdict: HOLD`."
