@@ -18,7 +18,7 @@ each request, and on Linux the sandbox of Codex refuses every Unix socket.
   it is named and for the path that its links lead to.
 - With `HORCH_STATE_DIR` set, the session records are in the state root.
   `read_only_session_records` closes them for the pane, its check and its
-  sweep.
+  sweep. It also closes each old `<project>.json` session file that is there.
 - `horch ledger pr-note` and `horch context` have an allow rule, because a
   worker briefing names them and they need the ledger.
 - `horch ledger complexity` has no allow rule: it starts tools on the code of

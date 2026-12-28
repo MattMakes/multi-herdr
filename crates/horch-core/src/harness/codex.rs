@@ -1046,11 +1046,11 @@ fn ledger_files(ledger: &Path) -> Vec<PathBuf> {
 
 fn read_only_session_records(state_root: &Path) -> Vec<PathBuf> {
     let records = state_root.join(STATE_DB);
+    let mut closed = crate::execution::store::ledger_paths(state_root);
     if records.exists() {
-        ledger_files(&records)
-    } else {
-        Vec::new()
+        closed.extend(ledger_files(&records));
     }
+    closed
 }
 
 fn resolve_from(cwd: Option<&Path>, path: &Path) -> Option<PathBuf> {
@@ -3132,6 +3132,10 @@ cat"#
             let entry = format!("\"{}{suffix}\"=\"read\"", records.display());
             assert!(profile().contains(&entry), "{entry}");
         }
+        let old_records = state.path().join("-work-alpha.json");
+        std::fs::write(&old_records, "[]").unwrap();
+        let entry = format!("\"{}\"=\"read\"", old_records.display());
+        assert!(profile().contains(&entry), "{entry}");
     }
 
     #[test]
