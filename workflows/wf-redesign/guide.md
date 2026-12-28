@@ -38,7 +38,7 @@ The workflow does not merge, deploy or publish anything.
 
 **Text.** The words stay as they are. When you want other words on a page, write the old and the new words in the request.
 
-**Repository.** The project is a git repository with 1 or more commits. When `docs/redesign/` has the records of an earlier redesign, delete the folder and commit that before you start. The git history keeps the records.
+**Repository.** The project is a git repository with 1 or more commits. When the repository has the records of an earlier run, for example in `docs/redesign/`, `plan` writes nothing and prints the commands that move them to `docs/earlier-runs/`. Run these commands, then run `plan` again.
 
 **Check command.** horch finds the check of a Rust, Godot or Swift repository. For another repository, pass the command that runs all its tests with `--check`. It must pass now.
 
@@ -50,11 +50,11 @@ horch workflow check wf-redesign --tools
 
 Your product also needs its own tools.
 
-**Access.** No phase needs a production secret or live data. The workers use a local copy with made data. When a page needs a login, name a test account in the request.
+**Access.** No phase needs a production secret or live data. The workers use a local copy with made data. When a page needs a login, name a test account in the request and say where its password is, for example in which environment variable. Do not write the password in the request.
 
 **Privacy.** When the repository has a remote, horch pushes the run branch each time a phase lands, also before your approval. When nobody must see the new look yet, tell the orchestrator to start the run with `--no-push`. Such a run opens no pull request.
 
-**Cost.** The estimate for a product with 1 page, with new motion and no council, is 21 sessions and 72 USD at list price. The council adds 3 sessions. One more round after the last review adds about 16 USD, because the fix gets a full code review. More pages cost more. The estimate comes from the price of earlier sessions, not from a run of this workflow.
+**Cost.** The estimate for a product with 1 page, with new motion and no council, is 21 sessions and 72 USD at list price. The council adds 3 sessions, and so does the marketing page. One more round after the last review adds about 16 USD, because the fix gets a full code review. More pages cost more. The estimate comes from the price of earlier sessions, not from a run of this workflow.
 
 **Start.** Look at the plan first. This command writes nothing:
 
@@ -97,16 +97,16 @@ At the first gate, look at the images in the folder `07-prototypes/` of the plan
 git show fleet/my-redesign:docs/redesign/06-direction.md
 ```
 
-Read 2 sections with care. "Text changes" lists each word that changes. "Operator choices" lists each new dependency and each font with its licence. You can approve with a condition, for example "yes, but without the new font". The builder gets your exact words.
+Read 2 sections with care. "Text changes" lists each word that changes. "Operator choices" lists each new dependency and each font with its licence. You can approve with a condition, for example "yes, but without the new font". The orchestrator writes your words into the ledger, and the builder reads them there. `docs/redesign/08-system.md` starts with them, and the last review judges each condition.
 
 ## When it goes wrong
 
 - **`plan` says that the repository has no stack check.** Pass `--check`, as in "Before you start".
-- **The first worker asks about an answer.** It compares `motion` and `marketing_page` with the product. When 1 is wrong, tell the orchestrator the right answer. It cancels the tasks of the old plan that are not done, plans the workflow again into a new folder, and queues the new map.
+- **The first worker asks about an answer.** It compares `motion` and `marketing_page` with the product. When 1 is wrong, tell the orchestrator the right answer. It cancels the tasks of the old plan that are not done, plans the workflow again into a new folder, and queues the new map. A finished phase runs again and writes its report again. Do not use `--skip` for it, because the later tickets then do not name its report.
 - **You do not like the direction.** Do not approve it. Say what is wrong and what you like, with a reference when you have 1. The orchestrator queues a new direction and new prototypes, and asks you again. The tests and the audit stay valid.
 - **The prototypes are HTML files and not images.** The worker had no tool that makes images. Open the files in a browser. They show the same direction.
 - **An image and the direction differ.** The direction wins. `docs/redesign/07-prototypes.md` lists each difference.
-- **A pin test fails during the build.** The restyle changed something that must stay. The builder corrects the page, and not the test. A test gets a new expected value only for a line of "Text changes".
+- **A pin test fails during the build.** The restyle changed something that must stay. The builder corrects the page, and not the test. A test gets a new expected value only for a line of "Text changes", or for a name that a screen reader needs. `docs/redesign/12-a11y-speed.md` lists the second kind under "Pin changes".
 - **A worker finds a fault in a function.** It lists the fault and does not correct it. Correct it in its own run with `wf-bug-fix`, after the redesign has landed.
 - **The last review asks for changes.** horch queues a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` in `docs/redesign/13-review.md` first. A yes accepts them: the run goes on, and horch queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.
 - **You want the old look back after the merge.** Revert the pull request. A redesign changes no stored data. `docs/release-check.md` has the steps.
