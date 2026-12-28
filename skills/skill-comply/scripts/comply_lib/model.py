@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 
 from comply_lib import sandbox
 from comply_lib.containment import settings_text
+from comply_lib.options import tool_names
 from comply_lib.process import Agent
 from comply_lib.session_file import closed_to_the_subject, take_loaded_files
 from comply_lib.text import ComplyError, append_text, catching, head_tail, json_object, read_text, redact, require
@@ -153,13 +154,9 @@ def subject_command(program, box, options, keeps_session=False):
     isolation = (ONLY_GIVEN_SERVERS, "--disallowedTools", *closed_to_the_subject()) if keeps_session else ISOLATION
     return [
         program, "-p", "--model", options.model, "--max-turns", str(options.max_turns), "--add-dir", str(box.work), str(box.temp),
-        "--setting-sources", "project", *isolation, "--tools", tool_names(options.allowed_tools),
+        "--setting-sources", "project", *isolation, "--tools", ",".join(tool_names(options.allowed_tools)),
         "--allowedTools", options.allowed_tools, "--settings", settings_text(box), "--output-format", "stream-json", "--verbose",
     ]
-
-
-def tool_names(allowed):
-    return ",".join(dict.fromkeys(name.split("(")[0].strip() for name in allowed.split(",")))
 
 
 def without_path(done, path):

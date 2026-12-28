@@ -20,7 +20,7 @@ from itertools import count
 from pathlib import Path
 
 from comply_lib import grade, prompts, record, report
-from comply_lib.containment import SUMMARY as CONTAINMENT, check_protection, permitted_home_paths
+from comply_lib.containment import SUMMARY as CONTAINMENT, check_domains, check_protection, permitted_home_paths
 from comply_lib.model import TOKEN_KEYS, Claude, Usage
 from comply_lib.options import BASE_TOOLS, parse_options
 from comply_lib.sandbox import STUBS, WAIT_SECONDS, build_sandbox, fixture_entries
@@ -168,6 +168,7 @@ class Evaluation:
         return 0
 
     def measure(self, arguments):
+        check_domains(self.spec.domains)
         self.folder = self.run_folder()
         self.repeats = max(self.options.repeats, saved_repeats(self.folder))
         self.usage.keep_in(self.folder)
@@ -214,7 +215,7 @@ class Evaluation:
     def start_run(self, scenario, place):
         place.mkdir()
         building = catching(ComplyError)
-        box = building(build_sandbox)(self.scenarios, self.target, self.options.fixtures)
+        box = building(build_sandbox)(self.scenarios, self.target, self.options.fixtures, self.spec.domains)
         if box is None:
             return save_run(place, run_facts("failed", str(building.error)), [], "")
         cleanup = nullcontext() if self.options.keep_sandbox else removing(box)
@@ -289,6 +290,7 @@ class Evaluation:
             "Generation model": options.gen_model,
             **self.conditions(),
             "Permitted home paths": home_paths_text(),
+            "Open domains": ", ".join(self.spec.domains) or "none",
             **usage_facts(self.usage),
             "Run folder": f"`{redact(str(self.folder))}`",
         }

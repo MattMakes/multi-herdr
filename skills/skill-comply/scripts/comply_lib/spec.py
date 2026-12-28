@@ -1,6 +1,7 @@
 import hashlib
 import json
 import math
+import re
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 
@@ -8,6 +9,7 @@ from comply_lib.text import ComplyError, explaining, parse_json, read_text, requ
 
 MODES = ("sequence", "rubric")
 ORDER_LIMITS = ("after_step", "before_step")
+DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]")
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,7 @@ class Spec:
     steps: tuple
     threshold: float
     target_digest: str | None = None
+    domains: tuple = ()
 
 
 def load_spec(path):
@@ -50,6 +53,8 @@ def spec_data(spec):
     data = {"id": spec.id, "name": spec.name, "source_rule": spec.source_rule, "version": spec.version, "mode": spec.mode}
     if spec.target_digest:
         data["target_digest"] = spec.target_digest
+    if spec.domains:
+        data["domains"] = list(spec.domains)
     data["steps"] = [step_data(step) for step in spec.steps]
     data["scoring"] = {"threshold_promote_to_hook": spec.threshold}
     return data
@@ -72,7 +77,7 @@ def build_spec(data):
     digest = data.get("target_digest")
     require(digest is None or isinstance(digest, str), "target_digest must be text")
     names = {key: text_field(data, key) for key in ("id", "name", "source_rule")}
-    return Spec(**names, version=version_field(data), mode=data["mode"], steps=steps, threshold=threshold_field(data), target_digest=digest)
+    return Spec(**names, version=version_field(data), mode=data["mode"], steps=steps, threshold=threshold_field(data), target_digest=digest, domains=domains_field(data))
 
 
 def build_steps(data):
@@ -123,6 +128,14 @@ def version_field(data):
     version = data.get("version")
     require(isinstance(version, (str, int, float)) and not isinstance(version, bool), "version must be text or a number")
     return version
+
+
+def domains_field(data):
+    domains = data.get("domains", [])
+    require(isinstance(domains, list), "domains must be a list")
+    for domain in domains:
+        require(isinstance(domain, str) and DOMAIN.fullmatch(domain), f"domains: {domain!r} must be 1 exact public host name, such as docs.example.com")
+    return tuple(domains)
 
 
 def threshold_field(data):

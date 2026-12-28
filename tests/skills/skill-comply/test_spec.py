@@ -3,7 +3,7 @@ import json
 import unittest
 
 from support import FIXTURES, TempCase
-from comply_lib.spec import load_spec, parse_spec, save_spec, spec_data
+from comply_lib.spec import load_spec, parse_spec, save_spec, spec_data, spec_digest
 from comply_lib.text import ComplyError
 
 VALID = json.loads((FIXTURES / "test_first.spec.yaml").read_text(encoding="utf-8"))
@@ -19,6 +19,17 @@ def changed(path, value):
 
 
 BAD_FIELDS = {
+    "domains is text": (("domains",), "example.com"),
+    "each domain": (("domains",), ["*"]),
+    "a wildcard domain": (("domains",), ["*.example.com"]),
+    "an address": (("domains",), ["93.184.216.34"]),
+    "a number for an address": (("domains",), ["2130706433"]),
+    "a hexadecimal address": (("domains",), ["0x7f.0x0.0x0.0x1"]),
+    "an IPv6 address": (("domains",), ["[::1]"]),
+    "a name with no dot": (("domains",), ["localhost"]),
+    "a name that ends with a dot": (("domains",), ["localhost."]),
+    "a URL": (("domains",), ["https://example.com"]),
+    "a port": (("domains",), ["example.com:22"]),
     "blank id": (("id",), " "),
     "name is a number": (("name",), 3),
     "no source": (("source_rule",), None),
@@ -75,6 +86,14 @@ class SpecFileTest(TempCase):
         self.assertIn("été", text)
         self.assertNotIn("null", text)
         self.assertEqual(list(spec_data(spec)["steps"][0]["detector"]), ["description", "before_step"])
+
+    def test_the_domains_are_in_the_file_and_in_the_digest_only_when_a_person_named_them(self):
+        closed, named = parse_spec(VALID, "x"), parse_spec(changed(("domains",), ["docs.example.com"]), "x")
+        path = self.tmp / "spec.yaml"
+        save_spec(path, named)
+        self.assertEqual((load_spec(path).domains, closed.domains), (("docs.example.com",), ()))
+        self.assertNotIn("domains", spec_data(closed))
+        self.assertNotEqual(spec_digest(named), spec_digest(closed))
 
     def test_never_replaces_a_file_or_a_link_to_nothing(self):
         spec = parse_spec(VALID, "x")

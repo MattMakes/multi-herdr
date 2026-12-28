@@ -54,6 +54,7 @@ class Sandbox:
     root: Path
     work: Path
     env: dict
+    domains: tuple = ()
     baseline: str = ""
 
     @property
@@ -80,9 +81,9 @@ class Sandbox:
         shutil.rmtree(self.root, ignore_errors=True)
 
 
-def build_sandbox(start, target, fixtures):
+def build_sandbox(start, target, fixtures, domains=()):
     root = Path(tempfile.mkdtemp(prefix="", dir=private_base()))
-    box = Sandbox(root, root / "work", {})
+    box = Sandbox(root, root / "work", {}, domains)
     undo = ExitStack()
     undo.callback(box.remove)
     with explaining(OSError, "the sandbox could not be made", error=SetupError), undo:

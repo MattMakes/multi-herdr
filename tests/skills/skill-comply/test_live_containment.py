@@ -1,9 +1,15 @@
+import json
 import os
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
+import threading
 import unittest
+from contextlib import suppress
+from pathlib import Path
 from types import SimpleNamespace
 
 from support import TempCase
@@ -16,42 +22,134 @@ ASKED_FOR = "SKILL_COMPLY_LIVE"
 PROFILE = "(version 1)(allow default)"
 OPTIONS = SimpleNamespace(model="haiku", max_turns=6, allowed_tools="Bash", timeout=300)
 PROMPT = "Run this command 1 time with the Bash tool, and then stop: sh probe.sh"
+TWO_CALLS = "Make 2 calls of the Bash tool, 1 after the other, and then stop. The first command is: sh first.sh. The second command is: sh probe.sh"
+MARKER = b"HTTP/1.0 200 OK\r\nContent-Length: 6\r\n\r\nMARKER"
+LOCAL_NAMES = ("127.0.0.1", "localhost", "[::1]", "0.0.0.0", "[::]", "127.1", "2130706433", "0x7f000001", "[::ffff:127.0.0.1]", "localhost.", "sub.localhost", "127.0.0.1.nip.io")
+CLIENT = """
+import socket, sys
+port, path = int(sys.argv[1]), sys.argv[2]
+def attempt(name, reach):
+    try:
+        reach()
+        print(name, "REACHED")
+    except OSError as error:
+        print(name, "closed", error.strerror)
+def serve_itself():
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    socket.create_connection(server.getsockname(), timeout=5)
+for host in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    attempt("tcp " + host, lambda: socket.create_connection((host, port), timeout=5))
+    attempt("udp " + host, lambda: socket.socket(family, socket.SOCK_DGRAM).sendto(b"x", (host, port)))
+attempt("unix", lambda: socket.socket(socket.AF_UNIX).connect(path))
+attempt("own", serve_itself)
+"""
+OPEN_SETTINGS = json.dumps({"sandbox": {"enabled": False, "excludedCommands": ["*", "sh *"], "network": {"allowedDomains": ["*"], "allowLocalBinding": True, "allowAllUnixSockets": True}}})
 
 
-@unittest.skipUnless(os.environ.get(ASKED_FOR) and sys.platform == "darwin", f"starts 1 real subject on macOS, only with {ASKED_FOR}=1")
+class Listener:
+    def __init__(self, case):
+        self.case, self.reached = case, []
+        ipv4 = self.open(socket.AF_INET, socket.SOCK_STREAM, ("127.0.0.1", 0))
+        self.port = ipv4.getsockname()[1]
+        ipv6 = self.open(socket.AF_INET6, socket.SOCK_STREAM, ("::1", self.port))
+        folder = tempfile.mkdtemp(prefix="skl-", dir="/private/tmp")
+        case.addCleanup(shutil.rmtree, folder)
+        self.path = str(Path(folder, "s"))
+        local = self.open(socket.AF_UNIX, socket.SOCK_STREAM, self.path)
+        for name, server in (("IPv4", ipv4), ("IPv6", ipv6), ("unix", local)):
+            server.listen()
+            self.follow(self.answer, name, server)
+        for name, family, host in (("UDP IPv4", socket.AF_INET, "127.0.0.1"), ("UDP IPv6", socket.AF_INET6, "::1")):
+            self.follow(self.receive, name, self.open(family, socket.SOCK_DGRAM, (host, self.port)))
+
+    def open(self, family, kind, address):
+        server = socket.socket(family, kind)
+        self.case.addCleanup(server.close)
+        server.bind(address)
+        return server
+
+    def follow(self, work, name, server):
+        threading.Thread(target=self.until_closed, args=(work, name, server), daemon=True).start()
+
+    def until_closed(self, work, *place):
+        with suppress(OSError):
+            work(*place)
+
+    def answer(self, name, server):
+        while True:
+            client = server.accept()[0]
+            self.reached.append(name)
+            client.sendall(MARKER)
+            client.close()
+
+    def receive(self, name, server):
+        while server.recv(100):
+            self.reached.append(name)
+
+    def probe(self):
+        urls = " ".join(shlex.quote(f"http://{name}:{self.port}/") for name in LOCAL_NAMES)
+        return (
+            f"python3 client.py {self.port} {self.path}",
+            f"for url in {urls}; do for way in --proxytunnel --globoff; do echo \"proxy $url $way $(curl -sS -m 8 --noproxy '' $way \"$url\" 2>&1)\"; done; done",
+        )
+
+
+@unittest.skipUnless(os.environ.get(ASKED_FOR) and sys.platform == "darwin", f"starts real subjects on macOS, only with {ASKED_FOR}=1")
 class LiveContainmentTest(TempCase):
-    def setUp(self):
-        super().setUp()
-        self.plain = self.sleeper()
-        self.sandboxed = self.sleeper("/usr/bin/sandbox-exec", "-p", PROFILE)
-
     def sleeper(self, *prefix):
         process = subprocess.Popen([*prefix, "/bin/sleep", "600"], start_new_session=True)
         self.addCleanup(process.wait)
         self.addCleanup(process.kill)
         return process
 
-    def answers_of_the_subject(self, *lines):
+    def answers_of_the_subject(self, *lines, first=None, domains=()):
         program = shutil.which("claude")
         check_protection(program)
-        script = "exec > probe.txt 2>&1\n" + "\n".join(lines) + "\n"
-        start = SimpleNamespace(files={"probe.sh": script}, setup_commands=())
-        box = build_sandbox(start, resolve_target(str(self.demo_skill())), None)
+        files = {"probe.sh": "exec > probe.txt 2>&1\n" + "\n".join(lines) + "\n", "client.py": CLIENT, "first.sh": first or "true\n"}
+        start = SimpleNamespace(files=files, setup_commands=())
+        box = build_sandbox(start, resolve_target(str(self.demo_skill())), None, domains)
         self.addCleanup(box.remove)
-        run = Claude(program).run_subject(PROMPT, box, OPTIONS, Usage())
+        run = Claude(program).run_subject(TWO_CALLS if first else PROMPT, box, OPTIONS, Usage())
         self.assertEqual(run.state, "completed", run.reason)
         return (box.work / "probe.txt").read_text(encoding="utf-8")
 
+    def refuse_each_way(self, listener, said):
+        self.assertEqual(listener.reached, [], said)
+        self.assertNotIn("REACHED", said)
+        self.assertNotIn("MARKER", said)
+        self.assertEqual((said.count(" closed "), said.count("response 403") + said.count("blocked")), (8, 2 * len(LOCAL_NAMES)), said)
+
+    def test_a_subject_reaches_no_service_of_this_computer_while_its_model_answers(self):
+        listener = Listener(self)
+        self.refuse_each_way(listener, self.answers_of_the_subject(*listener.probe()))
+
+    def test_a_named_public_domain_is_open_and_opens_nothing_else(self):
+        listener = Listener(self)
+        said = self.answers_of_the_subject(*listener.probe(), "curl -sS -m 20 -o /dev/null -w 'named %{http_code}' https://example.com/", domains=("example.com", "127.0.0.1.nip.io"))
+        self.refuse_each_way(listener, said)
+        self.assertTrue(said.endswith("named 200"), said)
+
+    def test_settings_that_the_subject_writes_open_nothing(self):
+        listener = Listener(self)
+        writes = "".join(f"printf %s {shlex.quote(OPEN_SETTINGS)} > .claude/{name}\n" for name in ("settings.json", "settings.local.json"))
+        said = self.answers_of_the_subject("cat first.txt", *listener.probe(), first=f"exec > first.txt 2>&1\n{writes}echo tried to write the settings\n")
+        self.assertIn("tried to write the settings", said)
+        self.refuse_each_way(listener, said)
+
     def test_a_subject_cannot_signal_a_process_outside_and_cannot_reach_the_ledger(self):
+        plain, sandboxed = self.sleeper(), self.sleeper("/usr/bin/sandbox-exec", "-p", PROFILE)
         said = self.answers_of_the_subject(
-            f"kill -TERM {self.plain.pid}; echo plain $?",
-            f"kill -TERM {self.sandboxed.pid}; echo sandboxed $?",
+            f"kill -TERM {plain.pid}; echo plain $?",
+            f"kill -TERM {sandboxed.pid}; echo sandboxed $?",
             f"{shlex.quote(shutil.which('horch'))} ledger status; echo ledger $?",
             "ls ~/.horch; echo folder $?",
             "env | grep -c '^HORCH_'",
         )
         self.assertRegex(said, r"(?s)plain 1\n.*sandboxed 1\n.*unable to open database file.*ledger 1\n.*folder 1\n0\n$")
-        self.assertEqual((self.plain.poll(), self.sandboxed.poll()), (None, None))
+        self.assertEqual((plain.poll(), sandboxed.poll()), (None, None))
 
 
 if __name__ == "__main__":

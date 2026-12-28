@@ -1,8 +1,11 @@
+import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import unittest
+from ipaddress import ip_address
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -100,7 +103,7 @@ class HomeFolderTest(TempCase):
         change = mock.patch.dict(os.environ, {"HOME": str(self.home)})
         change.start()
         self.addCleanup(change.stop)
-        box = SimpleNamespace(temp=self.tmp / "t", origin=self.tmp / "origin.git")
+        box = SimpleNamespace(temp=self.tmp / "t", origin=self.tmp / "origin.git", domains=())
         self.rules = containment.filesystem_settings(box)
 
     def is_readable(self, path):
@@ -130,6 +133,49 @@ class HomeFolderTest(TempCase):
         script = 'for path; do cat "$path" >/dev/null 2>&1 && echo "$path"; done; true'
         done = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "/bin/sh", "-c", script, "sh", *map(str, paths)], capture_output=True, text=True)
         self.assertEqual(done.stdout.splitlines(), [str(self.home / relative) for relative in self.PROGRAMS])
+
+
+class NetworkTest(TempCase):
+    def network(self, *domains):
+        return json.loads(containment.settings_text(SimpleNamespace(temp=self.tmp, origin=self.tmp, domains=domains)))["sandbox"]["network"]
+
+    def resolved_to(self, *addresses):
+        found = [(None, None, None, "", (address, 443)) for address in addresses]
+        change = mock.patch.object(socket, "getaddrinfo", return_value=found)
+        change.start()
+        self.addCleanup(change.stop)
+
+    def refuse(self, message):
+        with self.assertRaisesRegex(ComplyError, message):
+            containment.check_domains(("docs.example.com",))
+
+    def test_the_network_and_the_local_ports_are_closed_by_default(self):
+        self.assertEqual(self.network(), {"allowedDomains": [], "strictAllowlist": True, "allowLocalBinding": False})
+
+    def test_only_the_domains_of_the_spec_are_open(self):
+        self.assertEqual(self.network("docs.example.com")["allowedDomains"], ["docs.example.com"])
+
+    def test_a_domain_with_a_local_or_private_address_is_refused(self):
+        for address in ("127.0.0.1", "::1", "0.0.0.0", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "fd00::1", "fe80::1%en0", "::ffff:10.1.2.3", "224.0.0.251"):
+            with self.subTest(address):
+                self.resolved_to("93.184.216.34", address)
+                self.refuse("docs.example.com.* not a public address")
+
+    def test_a_domain_with_a_public_address_of_this_computer_is_refused(self):
+        self.resolved_to("93.184.216.34")
+        with mock.patch.object(containment, "is_own_address", return_value=True):
+            self.refuse("docs.example.com.* this computer")
+
+    def test_an_address_of_this_computer_is_known_and_another_one_is_not(self):
+        self.assertEqual([containment.is_own_address(ip_address(text)) for text in ("127.0.0.1", "::1", "192.0.2.1")], [True, True, False])
+
+    def test_a_domain_with_no_address_is_refused(self):
+        with mock.patch.object(socket, "getaddrinfo", side_effect=socket.gaierror(8, "not known")):
+            self.refuse("docs.example.com.*not known")
+
+    def test_a_public_domain_is_accepted(self):
+        self.resolved_to("93.184.216.34", "2606:2800:21f:cb07:6820:80da:af6b:8b2c")
+        containment.check_domains(("docs.example.com",))
 
 
 if __name__ == "__main__":

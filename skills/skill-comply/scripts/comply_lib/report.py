@@ -25,7 +25,7 @@ NO_OVERALL = "none, because a level has no valid run"
 LIMITS = (
     "Limit: GitHub, horch and nested agents were simulated, and `origin` was a local folder. This record proves no real pull request.",
     "Containment: the subject could write only in its sandbox folder, and could read only the `Permitted home paths` of the home folder.",
-    "Limit: the network, the services on this computer and the files outside the home folder were open to the subject.",
+    "Limit: the network was closed to the subject, except the `Open domains`. On macOS it could start no server. The files outside the home folder were open for reads.",
 )
 WEAK_RULES = "Weak rules: the result met each of these rules in too few runs. A hook cannot check them, so change the text of the target."
 NOT_LOADED = {

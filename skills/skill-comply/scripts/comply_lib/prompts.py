@@ -6,7 +6,7 @@ from pathlib import Path
 from comply_lib.grade import FILES_MARK, GradeError, differ, majority
 from comply_lib.scenarios import parse_scenarios
 from comply_lib.spec import check_shortest_run, parse_spec
-from comply_lib.text import ComplyError, catching, explaining, head_tail, parse_json, strip_fence
+from comply_lib.text import ComplyError, catching, explaining, head_tail, parse_json, require, strip_fence
 
 FOLDER = Path(__file__).resolve().parent.parent / "prompts"
 EVIDENCE_LIMIT = (40_000, 20_000)
@@ -96,6 +96,7 @@ def ask_spec(ask, prompt):
 def read_spec(answer):
     data = parse_json(strip_fence(answer), SPEC_SOURCE)
     spec = parse_spec(data, SPEC_SOURCE)
+    require(not spec.domains, f"{SPEC_SOURCE}: leave domains out. Only a person opens a domain")
     if spec.mode == "sequence":
         explaining(ComplyError, SPEC_SOURCE)(check_shortest_run)(spec, data.get("shortest_run"))
     return spec

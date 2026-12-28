@@ -1,15 +1,17 @@
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
+from ipaddress import ip_address
 from pathlib import Path
 
 from comply_lib.sandbox import host_environment, private_base
-from comply_lib.text import explaining, require
+from comply_lib.text import catching, explaining, require
 
-SUMMARY = "Claude Code sandbox for Bash, its read and write blocks for the file tools, and a closed home folder"
+SUMMARY = "Claude Code sandbox for Bash, its read and write blocks for the file tools, a closed home folder, and a closed network"
 OLDEST_CLAUDE = (2, 1, 346)
 TEMP_PATH_LIMIT = 31
 PROOF_SECONDS = 20
@@ -46,7 +48,7 @@ def sandbox_settings(box):
         "autoAllowBashIfSandboxed": True,
         "allowNewRepositories": True,
         "filesystem": filesystem_settings(box),
-        "network": {"allowedDomains": ["*"], "allowLocalBinding": True},
+        "network": {"allowedDomains": list(box.domains), "strictAllowlist": True, "allowLocalBinding": False},
     }
 
 
@@ -73,6 +75,31 @@ def check_protection(program):
     private_folder = tempfile.TemporaryDirectory(prefix="", dir=private_base())
     with private_folder as folder:
         check_folder(Path(folder))
+
+
+def check_domains(domains):
+    for domain in domains:
+        check_domain(domain)
+
+
+def check_domain(domain):
+    resolve = explaining(OSError, f"the domain {domain} of the spec has no address", no_subject)(socket.getaddrinfo)
+    for address in {row[4][0] for row in resolve(domain, 443, type=socket.SOCK_STREAM)}:
+        check_address(ip_address(address), domain)
+
+
+def check_address(address, domain):
+    real = getattr(address, "ipv4_mapped", None) or address
+    require(real.is_global and not real.is_multicast, f"the domain {domain} of the spec leads to {real}, which is not a public address. No subject started")
+    require(not is_own_address(real), f"the domain {domain} of the spec leads to {real}, which is an address of this computer. No subject started")
+
+
+def is_own_address(address):
+    family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
+    binding = catching(OSError)
+    with socket.socket(family, socket.SOCK_DGRAM) as place:
+        binding(place.bind)((str(address), 0))
+    return binding.error is None
 
 
 def check_version(program):

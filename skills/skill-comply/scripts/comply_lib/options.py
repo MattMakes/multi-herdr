@@ -5,6 +5,7 @@ from pathlib import Path
 from comply_lib.text import require
 
 BASE_TOOLS = "Read,Write,Edit,Bash,Glob,Grep"
+OUTSIDE_THE_SANDBOX = {"WebFetch"}
 MODELS = ("haiku", "sonnet", "opus", "claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6")
 
 
@@ -40,7 +41,12 @@ def model_name(text):
 
 def tool_list(text):
     require(text.replace(",", "").strip(), "name 1 or more tools", argparse.ArgumentTypeError)
+    require(not OUTSIDE_THE_SANDBOX & set(tool_names(text)), "WebFetch is not in the sandbox. Name the public domains in the spec, and let the subject use curl", argparse.ArgumentTypeError)
     return text
+
+
+def tool_names(allowed):
+    return list(dict.fromkeys(name.split("(")[0].strip() for name in allowed.split(",")))
 
 
 ARGUMENTS = {
