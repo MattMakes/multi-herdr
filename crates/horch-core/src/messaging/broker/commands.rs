@@ -162,7 +162,7 @@ fn check_files(
     Ok(())
 }
 
-type Run = dyn Fn(&[String]) -> Result<Output> + Send + Sync;
+type Run = dyn Fn(&[String], &Stop) -> Result<Output> + Send + Sync;
 
 pub struct Commands {
     pub files: PathBuf,
@@ -185,7 +185,7 @@ fn file_name(at: usize, sent: &SentFile) -> String {
 }
 
 impl Commands {
-    pub(super) fn run(&self, args: &[String], files: &[SentFile]) -> Result<Reply> {
+    pub(super) fn run(&self, args: &[String], files: &[SentFile], stop: &Stop) -> Result<Reply> {
         let command = command_of(args).context("no command")?;
         if command.words == SPAWN && !self.may_spawn {
             bail!("the teammate of this pane has no spawn_only list, so it starts no worker");
@@ -200,7 +200,7 @@ impl Commands {
                 args.push(path);
             }
         }
-        let out = (self.run)(&args)?;
+        let out = (self.run)(&args, stop)?;
         drop(written);
         Ok(Reply {
             code: Some(out.status.code().unwrap_or(1)),
@@ -250,8 +250,8 @@ impl Executor for PaneExecutor {
         self.ledger.run(identity, request, stop)
     }
 
-    fn horch(&self, args: &[String], files: &[SentFile]) -> Result<Reply> {
-        self.commands.run(args, files)
+    fn horch(&self, args: &[String], files: &[SentFile], stop: &Stop) -> Result<Reply> {
+        self.commands.run(args, files, stop)
     }
 
     fn before_the_worker_starts(&self, identity: &Identity) -> Result<()> {

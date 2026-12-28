@@ -845,9 +845,8 @@ fn overlay_horch_paths(
         changed |= overlay_bundle_paths(bundle, settings)?;
     }
     if teammate.horch_access == HorchAccess::Full {
-        if let Some((common, worktrees)) = repository_write_paths(env.workdir.as_deref()) {
-            changed |= deny_writes(&common, settings)?;
-            changed |= deny_writes(&worktrees, settings)?;
+        for path in repository_write_paths(env.workdir.as_deref())? {
+            changed |= deny_writes(&path, settings)?;
         }
         changed |= overlay_broker_root(env, settings)?;
         changed |= overlay_roster_dirs(env, settings)?;
@@ -945,20 +944,56 @@ fn deny_other_roots(
     Ok(changed)
 }
 
-fn repository_write_paths(workdir: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
-    let workdir = workdir?;
-    let output = horch_marketplace::git::GitRunner::new("git")
-        .output(
-            workdir,
-            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )
-        .ok()
-        .filter(|output| output.status == 0)?;
-    let common = PathBuf::from(output.stdout_text());
-    let root = Git::new("git")
-        .main_root(workdir)
-        .filter(|root| *root != common)?;
-    Some((common, root.join(".worktrees")))
+const GIT_ENTRIES: [&str; 11] = [
+    "HEAD",
+    "config",
+    "config.worktree",
+    "hooks",
+    "info",
+    "logs",
+    "modules",
+    "objects",
+    "packed-refs",
+    "refs",
+    "worktrees",
+];
+
+fn repository_write_paths(workdir: Option<&Path>) -> Result<Vec<PathBuf>> {
+    let Some(workdir) = workdir else {
+        return Ok(Vec::new());
+    };
+    let Some(common) = common_git_folder(workdir)? else {
+        return Ok(Vec::new());
+    };
+    let root = Git::new("git").main_root(workdir);
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if real(workdir).starts_with(real(&common)) {
+        return Ok(GIT_ENTRIES.map(|name| common.join(name)).to_vec());
+    }
+    let worktrees = root
+        .filter(|root| *root != real(&common))
+        .map(|root| root.join(".worktrees"));
+    Ok([common].into_iter().chain(worktrees).collect())
+}
+
+fn common_git_folder(workdir: &Path) -> Result<Option<PathBuf>> {
+    let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    let why = match horch_marketplace::git::GitRunner::new("git").output(workdir, &args) {
+        Ok(found) if found.status == 0 => return Ok(Some(PathBuf::from(found.stdout_text()))),
+        Ok(failed) => String::from_utf8_lossy(&failed.stderr).into_owned(),
+        Err(e) => e.to_string(),
+    };
+    let is_closed_already = workdir.join(".git").is_dir();
+    let holds_git = |dir: &Path| dir.join(".git").symlink_metadata().is_ok();
+    if is_closed_already || !workdir.ancestors().any(holds_git) {
+        return Ok(None);
+    }
+    bail!(
+        "git does not name the git folder of {}, so horch cannot close it to a sandboxed pane, \
+         and the pane does not start. Repair the repository, then start the pane again: {}",
+        workdir.display(),
+        why.trim()
+    )
 }
 
 fn overlay_roster_dirs(
@@ -1657,7 +1692,7 @@ mod tests {
         (repo, linked)
     }
 
-    fn assert_closed_below(top: &Path, workdir: &Path, expected: [PathBuf; 2]) {
+    fn assert_closed_below(top: &Path, workdir: &Path, expected: &[PathBuf]) {
         let [env, _] = sandbox_envs(top);
         if !host_can_sandbox(&env) {
             return;
@@ -1665,7 +1700,8 @@ mod tests {
         let settings = broker_settings(&env, &sandboxed(json!({})), workdir, None);
         let mut closed = sorted(&settings["sandbox"]["filesystem"]["denyWrite"]);
         closed.retain(|path| Path::new(path).starts_with(top));
-        assert_eq!(closed, expected.map(|path| path.display().to_string()));
+        let expected: Vec<String> = expected.iter().map(|p| p.display().to_string()).collect();
+        assert_eq!(closed, expected);
         assert_eq!(settings["sandbox"]["filesystem"]["allowWrite"], Value::Null);
     }
 
@@ -1684,7 +1720,7 @@ mod tests {
             &["-c", allow, "submodule", "add", "-q", from, "app"],
         );
         let expected = [".git/modules/app", "app/.worktrees"].map(|path| outer.join(path));
-        assert_closed_below(&top, &outer.join("app"), expected);
+        assert_closed_below(&top, &outer.join("app"), &expected);
     }
 
     #[test]
@@ -1695,7 +1731,68 @@ mod tests {
         let store = format!("--separate-git-dir={}", top.join("store.git").display());
         git(&top, &["clone", "-q", &store, "repo", "checkout"]);
         let expected = ["checkout/.worktrees", "store.git"].map(|path| top.join(path));
-        assert_closed_below(&top, &top.join("checkout"), expected);
+        assert_closed_below(&top, &top.join("checkout"), &expected);
+    }
+
+    fn bare_with_worktree(top: &Path, worktree: &Path) -> PathBuf {
+        repo_with_linked_worktree(top);
+        git(top, &["clone", "-q", "--bare", "repo", "bare.git"]);
+        let bare = top.join("bare.git");
+        let place = worktree.to_str().unwrap();
+        git(&bare, &["worktree", "add", "-q", "--detach", place]);
+        bare
+    }
+
+    #[test]
+    fn a_sandboxed_launch_in_a_worktree_of_a_bare_repository_closes_the_repository() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let beside = top.join("beside");
+        let bare = bare_with_worktree(&top, &beside);
+        assert_closed_below(&top, &beside, &[bare]);
+    }
+
+    #[test]
+    fn a_worktree_inside_a_bare_repository_stays_open_and_the_git_entries_are_closed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let inside = top.join("bare.git/work");
+        let bare = bare_with_worktree(&top, &inside);
+        let entries = [
+            "HEAD",
+            "config",
+            "config.worktree",
+            "hooks",
+            "info",
+            "logs",
+            "modules",
+            "objects",
+            "packed-refs",
+            "refs",
+            "worktrees",
+        ];
+        assert_closed_below(&top, &inside, &entries.map(|name| bare.join(name)));
+    }
+
+    #[test]
+    fn a_sandboxed_launch_stops_when_git_cannot_name_the_folder_of_the_repository() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let [env, _] = sandbox_envs(&top);
+        if !host_can_sandbox(&env) {
+            return;
+        }
+        let below = top.join("project/src");
+        std::fs::create_dir_all(&below).unwrap();
+        std::fs::write(top.join("project/.git"), "gitdir: /no/such/folder\n").unwrap();
+        let env = LaunchEnv {
+            workdir: Some(below),
+            ..env
+        };
+        let t = sandboxed(json!({}));
+        let made = super::super::launch::command_in(&env, &t, Session::Fresh("id"), "go", None);
+        let why = format!("{:#}", made.err().unwrap());
+        assert!(why.contains("git does not name the git folder"), "{why}");
     }
 
     const BROKER_ROOT: &str = "/state/horch-broker";

@@ -187,7 +187,7 @@ pub trait Executor: Send + Sync {
     fn claim(&self, identity: &Identity) -> Result<Claim>;
     fn run(&self, identity: &Identity, request: &Request, stop: &Stop) -> Result<Reply>;
 
-    fn horch(&self, _args: &[String], _files: &[SentFile]) -> Result<Reply> {
+    fn horch(&self, _args: &[String], _files: &[SentFile], _stop: &Stop) -> Result<Reply> {
         bail!("this broker runs no horch command")
     }
 
@@ -328,7 +328,7 @@ fn answer(line: &[u8], identity: &Identity, exec: &dyn Executor, stop: &Stop) ->
     let request = request.map_err(|e| anyhow!("not a broker request ({e})"))?;
     if let Request::Horch { args, files } = &request {
         commands::check(args, files)?;
-        return exec.horch(args, files);
+        return exec.horch(args, files, stop);
     }
     let claim = exec.claim(identity)?;
     require_owner(identity, &claim)?;
@@ -635,7 +635,7 @@ impl Executor for LedgerExecutor {
             Request::WorktreeRemove {} => held.remove(&git),
             Request::CleanCopyNew { of } => held.copy_new(&git, *of),
             Request::CleanCopyRemove {} => held.copy_remove(&git),
-            Request::Horch { args, files } => self.horch(args, files),
+            Request::Horch { args, files } => self.horch(args, files, stop),
         }
     }
 }

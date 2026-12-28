@@ -241,6 +241,96 @@ fn a_command_of_the_pane_runs_in_the_parent_with_the_environment_of_the_brief() 
 }
 
 #[cfg(unix)]
+#[test]
+fn a_new_pane_removes_the_old_files_of_a_pane_that_ended() {
+    let tmp = tempfile::Builder::new()
+        .tempdir_in("/tmp")
+        .or_else(|_| tempfile::tempdir())
+        .unwrap();
+    let (ctx, brief, teammate, _) = broker_pane(tmp.path());
+    let socket = broker_socket(&ctx, &brief, &teammate).unwrap();
+    let folder = socket.parent().unwrap();
+    crate::fsx::ensure_private_dir(folder).unwrap();
+    let old = std::time::SystemTime::now() - 2 * LEFT_FILES_AGE;
+    for name in ["ended", "live", "new"] {
+        let files = folder.join(format!("{name}.files"));
+        std::fs::create_dir(&files).unwrap();
+        std::fs::write(files.join("file-1.md"), "text").unwrap();
+        if name != "new" {
+            let opened = std::fs::File::open(&files).unwrap();
+            opened.set_modified(old).unwrap();
+        }
+    }
+    let _live = std::os::unix::net::UnixListener::bind(folder.join("live.sock")).unwrap();
+
+    let _pane = start_broker(&ctx, &brief, &teammate, None, &[]).unwrap();
+
+    let is_there = |name: &str| folder.join(format!("{name}.files")).exists();
+    assert_eq!(["ended", "live", "new"].map(is_there), [false, true, true]);
+}
+
+#[cfg(unix)]
+fn shell(script: &str) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", script]);
+    command
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_past_its_limit_ends_with_its_children_and_says_what_to_do() {
+    let tmp = tempfile::tempdir().unwrap();
+    let late = tmp.path().join("late");
+    let script = format!("(sleep 1; echo x > '{}') & wait", late.display());
+    let limit = Duration::from_millis(300);
+    let started = Instant::now();
+
+    let why = output_within(shell(&script), "tell x", limit, &Stop::default(), STOP_WAIT);
+
+    let why = why.unwrap_err().to_string();
+    assert!(started.elapsed() < Duration::from_secs(1), "{why}");
+    assert!(why.contains("horch tell x ran past its limit"), "{why}");
+    assert!(why.contains("horch ledger status"), "{why}");
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(!late.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_end_of_the_pane_waits_for_a_command_and_never_cuts_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let stop = Stop::new(true.into());
+    let (soon, later) = (tmp.path().join("soon"), tmp.path().join("later"));
+    let write =
+        |after: &str, path: &Path| shell(&format!("sleep {after}; echo x > '{}'", path.display()));
+
+    let ended = output_within(write("0.3", &soon), "a", COMMAND_LIMIT, &stop, STOP_WAIT);
+    assert!(ended.unwrap().status.success());
+    assert!(soon.exists());
+
+    let wait = Duration::from_millis(100);
+    let left = output_within(write("1", &later), "b", COMMAND_LIMIT, &stop, wait);
+    let why = left.unwrap_err().to_string();
+    assert!(why.contains("goes on without its parent"), "{why}");
+    assert!(!later.exists());
+    let until = Instant::now() + Duration::from_secs(10);
+    while !later.exists() && Instant::now() < until {
+        std::thread::sleep(POLL);
+    }
+    assert!(later.exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn a_finish_gets_the_time_of_the_longest_check_of_a_task() {
+    let words = |args: &[&str]| -> Vec<String> { args.iter().map(|a| a.to_string()).collect() };
+    let finish = limit_of(&words(&["ledger", "finish", "--rereview"]));
+    assert!(finish > 3 * MAX_CHECK_TIMEOUT);
+    assert_eq!(limit_of(&words(&["ledger", "done", "x"])), COMMAND_LIMIT);
+    assert_eq!(limit_of(&words(&["inbox"])), COMMAND_LIMIT);
+}
+
+#[cfg(unix)]
 fn ask_broker(socket: &Path, line: &str) -> broker::Reply {
     use std::io::{BufRead, BufReader, Write};
     let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();

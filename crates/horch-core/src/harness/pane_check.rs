@@ -3,6 +3,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, ensure, Context, Result};
 
@@ -10,7 +11,11 @@ use super::codex::{pane_check_args, sandbox_args};
 use super::pane_sandbox::{self, CheckRules, PaneSandbox};
 use crate::fsx;
 use crate::messaging::broker;
-use crate::runtime::process::scrub_child_env;
+use crate::runtime::process::{self, scrub_child_env};
+
+const VERSION_LIMIT: Duration = Duration::from_secs(60);
+
+const VERSION_POLL: Duration = Duration::from_millis(10);
 
 const RUN_AT: &str = "cd \"$1\" && shift && exec \"$@\"";
 
@@ -166,15 +171,31 @@ impl PaneCheck {
             .stderr(Stdio::null())
             .env("CODEX_HOME", self.scratch.folder("codex")?);
         scrub_child_env(&mut version);
-        if !version.status().is_ok_and(|status| status.success()) {
+        if !ends_well(version, VERSION_LIMIT) {
             bail!(
-                "the check of this pane runs only in the sandbox of codex, and {} does not start. \
-                 Tell the orchestrator that this host needs codex",
-                self.codex.display()
+                "the check of this pane runs only in the sandbox of codex, and {} does not start \
+                 or gives no version in {} s. Tell the orchestrator that this host needs codex",
+                self.codex.display(),
+                VERSION_LIMIT.as_secs()
             );
         }
         Ok(())
     }
+}
+
+fn ends_well(mut command: Command, limit: Duration) -> bool {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let Ok(mut child) = command.spawn() else {
+        return false;
+    };
+    let ended = process::wait_until(&mut child, Instant::now() + limit, VERSION_POLL);
+    if let Ok(Some(status)) = ended {
+        return status.success();
+    }
+    process::kill_group(&mut child);
+    let _ = child.wait();
+    false
 }
 
 #[cfg(all(test, unix))]

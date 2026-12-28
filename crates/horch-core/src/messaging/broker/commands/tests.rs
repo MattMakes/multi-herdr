@@ -166,7 +166,7 @@ fn reads_the_files_of(args: &[String]) -> Vec<String> {
 fn commands(folder: &Path) -> (Seen, Commands) {
     let seen = Seen::default();
     let log = seen.clone();
-    let run = move |args: &[String]| {
+    let run = move |args: &[String], _stop: &Stop| {
         let texts = reads_the_files_of(args);
         log.lock().unwrap().push((args.to_vec(), texts));
         Ok(std::process::Command::new("true").output()?)
@@ -186,7 +186,7 @@ fn only_the_pane_of_a_teammate_with_a_spawn_only_list_spawns() {
     let spawn = words(&["spawn", "intake-writer", "--exact", "Read the brief."]);
     check(&spawn, &[]).unwrap();
 
-    let refused = commands.run(&spawn, &[]).unwrap_err();
+    let refused = commands.run(&spawn, &[], &Stop::default()).unwrap_err();
     assert!(
         refused.to_string().contains("no spawn_only list"),
         "{refused}"
@@ -194,7 +194,7 @@ fn only_the_pane_of_a_teammate_with_a_spawn_only_list_spawns() {
     assert!(seen.lock().unwrap().is_empty());
 
     commands.may_spawn = true;
-    commands.run(&spawn, &[]).unwrap();
+    commands.run(&spawn, &[], &Stop::default()).unwrap();
     assert_eq!(*seen.lock().unwrap(), [(spawn, Vec::new())]);
 }
 
@@ -205,9 +205,11 @@ fn the_parent_writes_the_text_to_a_private_file_with_its_own_name() {
     let files = [sent("../../report.md", "one"), sent("/x/y.sh", "two")];
 
     let done = words(&["ledger", "done", "all done"]);
-    let reply = commands.run(&done, &files).unwrap();
+    let reply = commands.run(&done, &files, &Stop::default()).unwrap();
     let handoff = words(&["ledger", "handoff"]);
-    commands.run(&handoff, &files[..1]).unwrap();
+    commands
+        .run(&handoff, &files[..1], &Stop::default())
+        .unwrap();
 
     assert_eq!((reply.ok, reply.code), (true, Some(0)));
     let folder = tmp.path().join("r1.files").to_string_lossy().into_owned();
@@ -268,7 +270,9 @@ fn a_file_folder_that_is_a_link_is_refused_and_runs_nothing() {
     std::os::unix::fs::symlink(&target, &commands.files).unwrap();
 
     let handoff = words(&["ledger", "handoff"]);
-    let refused = commands.run(&handoff, &[sent("a.md", "x")]).unwrap_err();
+    let refused = commands
+        .run(&handoff, &[sent("a.md", "x")], &Stop::default())
+        .unwrap_err();
 
     assert!(refused.to_string().contains("is a link"), "{refused}");
     assert!(seen.lock().unwrap().is_empty());

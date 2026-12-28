@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::{CheckCommand, PaneCheck};
+use super::{ends_well, CheckCommand, PaneCheck};
 use crate::harness::pane_sandbox::{record, PaneSandbox};
 use crate::messaging::broker;
 use crate::test_support::write_warmed;
@@ -221,4 +222,27 @@ fn both_kinds_of_check_get_only_the_core_variables_of_horch() {
         let core = "shell_environment_policy.inherit=\"core\"";
         assert!(command.get_args().any(|arg| arg == core), "{command:?}");
     }
+}
+
+#[test]
+fn a_program_that_gives_no_version_ends_at_its_limit() {
+    let started = Instant::now();
+    let mut slow = Command::new("/bin/sh");
+    slow.args(["-c", "sleep 20 & wait"]);
+    assert!(!ends_well(slow, Duration::from_millis(200)));
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(ends_well(Command::new("true"), Duration::from_secs(60)));
+    assert!(!ends_well(Command::new("false"), Duration::from_secs(60)));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_codex_check_gets_its_folder_as_it_is_recorded() {
+    let pane = pane();
+    let recorded = pane.top.join("recorded");
+    std::os::unix::fs::symlink(pane.top.join("work"), &recorded).unwrap();
+    let command = CheckCommand::in_codex(&pane.codex, &pane.top.join("horch"), &recorded).unwrap();
+    let args: Vec<_> = command.get_args().collect();
+    let at = args.iter().position(|arg| *arg == "-C").unwrap();
+    assert_eq!(args[at + 1], recorded.as_os_str());
 }
