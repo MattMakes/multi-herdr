@@ -56,6 +56,9 @@ Its agent runs on, and each `horch` command that it types uses the new binary.
   the orchestrator, also when another worker spawned it.
 - A sandboxed Claude worker cannot commit until its pane is replaced. Its files
   stay in the worktree.
+- A sandboxed Claude pane that the old horch started keeps the old sandbox
+  grants until it ends. A new pane writes the ledger only through its parent
+  ([ADR 0275](adr/0275-a-sandboxed-claude-pane-writes-the-ledger-through-its-parent.md)).
 
 ## Go back from schema 16
 

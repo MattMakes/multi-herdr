@@ -396,10 +396,13 @@ settings:
 #   for a path in that list still wins. Claude Code always denies sandboxed
 #   writes under ~/.claude/{skills,hooks,plugins,agents,commands,...},
 #   whatever allowWrite says (ticket 43). With horch_access:
-#   full (below), horch also adds its own state root and task ledger folder to filesystem.allowRead and
-#   allowWrite, and the state root and $HERDR_SOCKET_PATH to
-#   network.allowUnixSockets, from the roots it resolves at launch, so `horch tell`,
-#   `horch done`, `horch ledger` and `horch spawn` work in the pane. For
+#   full (below), horch also adds its own state root and task ledger folder to
+#   filesystem.allowRead, and 1 Unix socket of this pane to
+#   network.allowUnixSockets, from the roots it resolves at launch. The pane
+#   does not write the ledger, the mail or a session record: `horch tell`,
+#   `horch done`, `horch ledger` and `horch spawn` go through that socket, and
+#   the unsandboxed `horch worker` parent runs them (ADR 0275). .git and
+#   .worktrees of the project are closed to writes. For
 #   `horch spawn`, horch opens $HORCH_TEAMMATES_DIR and
 #   ~/.config/horch/teammates, when they exist, to read only: allowRead, a
 #   working directory, denyWrite and an Edit(//<path>/**) deny. Do not
@@ -410,7 +413,9 @@ settings:
 sandbox:
 
 # horch_access -> what a sandboxed pane may reach of horch itself.
-#   full (default) = the paths above: every horch command works in the pane.
+#   full (default) = the paths above: each horch command of the worker
+#                    briefing works in the pane, and `horch spawn --exact`
+#                    when spawn_only names a teammate.
 #   report         = none of those paths. horch opens 1 Unix socket for this
 #                    pane only (<state root>/report/<record id>.sock), which
 #                    the unsandboxed `horch worker` parent serves, and sets
@@ -425,7 +430,8 @@ sandbox:
 horch_access: full
 
 # spawn_only -> the teammates a pane of this teammate may `horch spawn`.
-#   Omit or []    = no limit.
+#   Omit or []    = no limit, except in a pane with sandbox: it spawns
+#                   nothing.
 #   ["intake-*"]  = name globs (`*` any run, `?` 1 character). `horch spawn`
 #                   reads the caller's teammate from the brief of the worker
 #                   on the caller's pane, not from HORCH_ROLE, and refuses a

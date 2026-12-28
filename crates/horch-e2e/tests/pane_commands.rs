@@ -16,6 +16,14 @@ use crate::taskledger::support::{add_remote_and_gh, git_in};
 const BOXED: &str = "---\nname: boxed\nbrief_description: Test-only boxed.\noffered: false\n\
      base: fleet-worker\nagent: claude\nmodel: opus\nsandbox: {}\n---\nTest-only teammate.\n";
 
+const CONTROLLER: &str = "---\nname: ctl\nbrief_description: Test-only ctl.\noffered: false\n\
+     base: fleet-worker\nagent: claude\nmodel: opus\nsandbox: {}\nspawn_only: [\"part\"]\n---\n\
+     Test-only teammate.\n";
+
+const PART: &str = "---\nname: part\nbrief_description: Test-only part.\noffered: false\n\
+     base: report-worker\nagent: none\nmodel: none\nhorch_access: report\nsandbox: {}\n---\n\
+     Test-only role.\n";
+
 fn text(o: &Output) -> String {
     format!(
         "status: {}\nstdout: {}\nstderr: {}",
@@ -31,7 +39,7 @@ fn ok(h: &Harness, args: &[&str]) -> String {
     String::from_utf8(o.stdout).unwrap()
 }
 
-fn world(name: &str) -> Harness {
+pub(crate) fn world(name: &str) -> Harness {
     world_with(name, &["--check", "true"])
 }
 
@@ -42,12 +50,16 @@ fn world_with(name: &str, run_options: &[&str]) -> Harness {
 }
 
 fn queue_the_feature(h: &Harness, run_options: &[&str]) {
+    queue_the_feature_for(h, "boxed", run_options);
+}
+
+fn queue_the_feature_for(h: &Harness, teammate: &str, run_options: &[&str]) {
     let ticket = h.root.join("ticket.md");
     std::fs::write(&ticket, "# Feature\n").unwrap();
     let ticket = ticket.to_string_lossy().into_owned();
     let run = [&["ledger", "run", "new", "boxed-run"], run_options].concat();
     ok(h, &run);
-    let add = ["ledger", "add", "--file", &ticket, "--primary", "boxed"];
+    let add = ["ledger", "add", "--file", &ticket, "--primary", teammate];
     ok(h, &add);
 }
 
@@ -63,7 +75,9 @@ fn fleet(name: &str) -> Harness {
     h.set("HORCH_WORKSPACE_ID", "w1");
     let teammates = h.root.join("teammates");
     std::fs::create_dir_all(&teammates).unwrap();
-    std::fs::write(teammates.join("boxed.md"), BOXED).unwrap();
+    for (name, teammate) in [("boxed", BOXED), ("ctl", CONTROLLER), ("part", PART)] {
+        std::fs::write(teammates.join(format!("{name}.md")), teammate).unwrap();
+    }
     let debugger = repo_root().join("teammates/debugger.md");
     std::fs::copy(debugger, teammates.join("debugger.md")).unwrap();
     h.set("HORCH_TEAMMATES_DIR", teammates.to_string_lossy());
@@ -82,7 +96,11 @@ const PANE: &str = "export HORCH_LEDGER_DB=/nonexistent/ledger.sqlite3\n\
      export HORCH_WORKER_ID=another-worker\n\
      export HORCH_ROLE=orchestrator\n";
 
-fn commands_in_a_pane(h: &Harness, commands: &[&str]) -> Vec<(String, String)> {
+pub(crate) fn commands_in_a_pane(h: &Harness, commands: &[&str]) -> Vec<(String, String)> {
+    commands_in_a_pane_of(h, "boxed", commands)
+}
+
+fn commands_in_a_pane_of(h: &Harness, teammate: &str, commands: &[&str]) -> Vec<(String, String)> {
     let out = h.root.join("out");
     std::fs::create_dir_all(&out).unwrap();
     let steps = commands.iter().enumerate().map(|(at, command)| {
@@ -99,14 +117,14 @@ fn commands_in_a_pane(h: &Harness, commands: &[&str]) -> Vec<(String, String)> {
     h.write_bin("claude", script.as_bytes());
     let spawn = [
         "spawn",
-        "boxed",
+        teammate,
         "--exact",
         "--from-pane",
         "w1:p1",
         "--no-tile",
     ];
     let pane = ok(h, &spawn);
-    let mut launch = h.spawned_worker("boxed-1");
+    let mut launch = h.spawned_worker(&format!("{teammate}-1"));
     launch.env("HERDR_PANE_ID", pane.lines().last().unwrap().trim());
     let o = launch.output().unwrap();
     let read = |name: String| std::fs::read_to_string(out.join(name));
@@ -118,7 +136,7 @@ fn commands_in_a_pane(h: &Harness, commands: &[&str]) -> Vec<(String, String)> {
     results.collect()
 }
 
-fn events(h: &Harness) -> Vec<(String, String)> {
+pub(crate) fn events(h: &Harness) -> Vec<(String, String)> {
     let store = Store::open(&h.root.join("ledger/ledger.sqlite3")).unwrap();
     let sql = "SELECT kind, text FROM events ORDER BY event_id";
     let mut found = store.conn().prepare(sql).unwrap();
@@ -126,7 +144,7 @@ fn events(h: &Harness) -> Vec<(String, String)> {
     rows.collect::<Result<_, _>>().unwrap()
 }
 
-fn recorded(events: &[(String, String)], kind: &str, part: &str) -> bool {
+pub(crate) fn recorded(events: &[(String, String)], kind: &str, part: &str) -> bool {
     events.iter().any(|(k, m)| k == kind && m.contains(part))
 }
 
@@ -222,6 +240,80 @@ fn a_pane_that_cannot_open_the_ledger_hands_its_task_off() {
     assert_eq!(copy, "# Next\nread a.rs\n");
 }
 
+const SEND_A_BRIEF: &str = "horch spawn part --exact 'Read and follow /x/brief.md exactly.'";
+
+#[test]
+fn a_controller_spawns_the_roles_of_its_list_through_its_parent() {
+    let h = fleet("pane-ctl");
+    queue_the_feature_for(&h, "ctl", &["--check", "true"]);
+
+    let another = "horch spawn boxed --exact";
+    let results = commands_in_a_pane_of(&h, "ctl", &[SEND_A_BRIEF, another]);
+
+    assert_eq!(results[0].0, "0", "{}", results[0].1);
+    let brief = h.state.join("herdr-orchestration-w1/part-1.brief.json");
+    let brief: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(brief).unwrap()).unwrap();
+    assert_eq!(brief["controller"], "ctl-1", "{brief}");
+    assert_eq!(brief["task"], "Read and follow /x/brief.md exactly.");
+    assert_ne!(results[1].0, "0", "{}", results[1].1);
+    assert!(
+        results[1].1.contains("may spawn only [part]"),
+        "{}",
+        results[1].1
+    );
+}
+
+#[test]
+fn a_pane_of_a_teammate_without_a_spawn_only_list_spawns_nothing() {
+    let h = world("pane-nosp");
+
+    let results = commands_in_a_pane(&h, &[SEND_A_BRIEF, "horch spawn part --exact"]);
+
+    for (code, out) in &results {
+        assert_ne!(code, "0", "{out}");
+        assert!(out.contains("no spawn_only list"), "{out}");
+    }
+    let brief = h.state.join("herdr-orchestration-w1/part-1.brief.json");
+    assert!(!brief.exists());
+}
+
+#[test]
+fn a_pane_outside_every_run_sends_mail_and_ends_but_has_no_ledger_task() {
+    let h = fleet("pane-norun");
+    let prompt = "{ for word; do printf '%s\\n' \"$word\"; done; }";
+
+    let results = commands_in_a_pane(
+        &h,
+        &[
+            prompt,
+            "horch note 'a plain note'",
+            "horch tell orchestrator '[boxed-1] NOTE: hello'",
+            "horch inbox",
+            "horch ledger progress 'milestone one'",
+            "horch ledger commit -m 'Add it' -- a.txt",
+            "horch done 'all is said'",
+        ],
+    );
+
+    for at in [0, 1, 2, 3, 6] {
+        assert_eq!(results[at].0, "0", "{at}: {}", results[at].1);
+    }
+    assert!(
+        results[0].1.contains("This pane has no ledger task"),
+        "{}",
+        results[0].1
+    );
+    for at in [4, 5] {
+        assert_ne!(results[at].0, "0", "{at}: {}", results[at].1);
+    }
+    assert!(
+        results[5].1.contains("no task in the ledger"),
+        "{}",
+        results[5].1
+    );
+}
+
 fn own_git(h: &Harness, marker: &Path) -> String {
     let own = h.root.join("own");
     std::fs::create_dir(&own).unwrap();
@@ -295,7 +387,7 @@ fn finish_mail(state: &Path) -> String {
     })
 }
 
-fn until(file: &Path) -> String {
+pub(crate) fn until(file: &Path) -> String {
     format!(
         "n=0; until test -f '{}'; do test $n -lt 600 || exit 1; n=$((n+1)); /bin/sleep 0.1; done",
         file.display()

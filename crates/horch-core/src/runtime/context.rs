@@ -304,7 +304,6 @@ pub struct Inherited {
     pub local_app_data: Option<PathBuf>,
     pub hostname: Option<String>,
     pub herdr_session: Option<String>,
-    pub herdr_socket_path: Option<PathBuf>,
     pub hc_terminal_socket: Option<PathBuf>,
     pub herdr_app_home: Option<PathBuf>,
     pub herdr_config_path: Option<PathBuf>,
@@ -349,7 +348,6 @@ impl Inherited {
             local_app_data: nonempty_path(env, "LOCALAPPDATA"),
             hostname: nonempty("HOSTNAME").or_else(|| nonempty("COMPUTERNAME")),
             herdr_session: nonempty("HERDR_SESSION"),
-            herdr_socket_path: nonempty_path(env, "HERDR_SOCKET_PATH"),
             hc_terminal_socket: nonempty_path(env, "HC_TERMINAL_SOCKET"),
             herdr_app_home: nonempty_path(env, "HERDR_APP_HOME"),
             herdr_config_path: nonempty_path(env, "HERDR_CONFIG_PATH"),
@@ -550,7 +548,6 @@ mod tests {
             .with("LOCALAPPDATA", "/lad")
             .with("HOSTNAME", "box")
             .with("HERDR_SESSION", "s")
-            .with("HERDR_SOCKET_PATH", "/herdr.sock")
             .with("HORCH_ROLE", "sonnet-1")
             .with("HORCH_TEAMMATE", "sonnet")
             .with("HORCH_AGENT", "claude")
@@ -644,7 +641,6 @@ mod tests {
         assert_eq!(i.local_app_data, Some(PathBuf::from("/lad")));
         assert_eq!(i.hostname.as_deref(), Some("box"));
         assert_eq!(i.herdr_session.as_deref(), Some("s"));
-        assert_eq!(i.herdr_socket_path, Some(PathBuf::from("/herdr.sock")));
     }
 
     #[test]

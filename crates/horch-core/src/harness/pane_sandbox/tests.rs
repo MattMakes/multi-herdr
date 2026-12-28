@@ -41,7 +41,6 @@ fn launched(name: &str) -> Pane {
         home: Some(home.clone()),
         state_root: Some(at("state/horch")),
         ledger_dir: Some(at("ledger")),
-        host_sockets: vec![at("herdr.sock")],
         broker_socket: Some(at("state/horch-broker/r1.sock")),
         workdir: Some(at("proj")),
         ..LaunchEnv::for_test()

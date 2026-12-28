@@ -40,7 +40,12 @@ fn rules(decision: ExecDecision) -> Vec<Vec<String>> {
 fn the_parent_runs_the_commands_that_a_codex_pane_may_run() {
     let mut mine: Vec<Vec<String>> = COMMANDS.iter().map(|c| words(c.words)).collect();
     mine.push(words(&["ledger", "worktree"]));
-    mine.retain(|c| *c != words(&["inbox"]) && *c != words(&["ledger", "events"]));
+    let not_in_codex = [
+        words(SPAWN),
+        words(&["inbox"]),
+        words(&["ledger", "events"]),
+    ];
+    mine.retain(|c| !not_in_codex.contains(c));
     mine.sort();
 
     assert_eq!(mine, rules(ExecDecision::Allow));
@@ -66,7 +71,6 @@ fn a_command_outside_the_list_is_refused() {
         &["ledger", "complexity"],
         &["Ledger", "claim"],
         &["skills", "install", "x"],
-        &["spawn", "opus"],
         &["worker"],
         &["quota", "clear"],
         &["--backend", "hc", "ledger", "claim"],
@@ -80,6 +84,9 @@ fn an_option_outside_the_list_of_its_command_is_refused() {
     for (args, option) in [
         (&["ledger", "claim", "--backend", "hc"][..], "--backend"),
         (&["ledger", "claim", "--backend=hc"], "--backend"),
+        (&["spawn", "--resume", "s-1"], "--resume"),
+        (&["spawn", "opus", "--force"], "--force"),
+        (&["spawn", "opus", "--from-pane=p1"], "--from-pane"),
         (
             &["ledger", "done", "x", "--output", "/etc/hosts"],
             "--output",
@@ -166,9 +173,29 @@ fn commands(folder: &Path) -> (Seen, Commands) {
     };
     let commands = Commands {
         files: folder.join("r1.files"),
+        may_spawn: false,
         run: Box::new(run),
     };
     (seen, commands)
+}
+
+#[test]
+fn only_the_pane_of_a_teammate_with_a_spawn_only_list_spawns() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (seen, mut commands) = commands(tmp.path());
+    let spawn = words(&["spawn", "intake-writer", "--exact", "Read the brief."]);
+    check(&spawn, &[]).unwrap();
+
+    let refused = commands.run(&spawn, &[]).unwrap_err();
+    assert!(
+        refused.to_string().contains("no spawn_only list"),
+        "{refused}"
+    );
+    assert!(seen.lock().unwrap().is_empty());
+
+    commands.may_spawn = true;
+    commands.run(&spawn, &[]).unwrap();
+    assert_eq!(*seen.lock().unwrap(), [(spawn, Vec::new())]);
 }
 
 #[test]

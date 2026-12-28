@@ -415,6 +415,22 @@ fn a_briefing_without_the_compaction_part_gets_the_broker_block_at_its_end() {
 }
 
 #[test]
+fn a_pane_without_a_ledger_task_is_told_that_git_is_read_only_and_to_commit_nothing() {
+    let got = prompts::with_read_only_git_block("Do the task.\n");
+
+    let block = "\
+== Git in this pane ==
+This pane has a sandbox, and .git is read-only in it. Each git command that
+writes fails: add, commit, rebase, merge, switch, branch, stash, worktree.
+git status, git diff and git log work. This pane has no ledger task, so horch
+makes no worktree and no commit for it. The rules here replace the text above
+about git writes and worktrees.
+- Leave the changed files in place. Name them in the summary of horch done.
+";
+    assert_eq!(got, format!("Do the task.\n\n{block}"));
+}
+
+#[test]
 fn the_operator_and_the_retro_read_the_same_run_board() {
     let skill = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/retro/SKILL.md"),

@@ -551,9 +551,12 @@ fn add_broker_rules(
     teammate: &Teammate,
     prompt: String,
 ) -> String {
-    match broker_socket(ctx, brief, teammate) {
+    if broker_socket(ctx, brief, teammate).is_none() {
+        return prompt;
+    }
+    match brief.worker_id {
         Some(_) => crate::prompts::with_broker_block(&prompt),
-        None => prompt,
+        None => crate::prompts::with_read_only_git_block(&prompt),
     }
 }
 
@@ -840,7 +843,9 @@ mod tests {
             ..Teammate::default()
         };
         let rules = |brief: &Brief, t: &Teammate| add_broker_rules(&ctx, brief, t, "p".into());
-        assert_eq!(rules(&brief, &t), "p");
+        let no_task = rules(&brief, &t);
+        assert!(no_task.contains("This pane has no ledger task"));
+        assert!(!no_task.contains("horch ledger commit"));
 
         brief.worker_id = Some("w1".into());
         assert!(rules(&brief, &t).contains("horch ledger commit -m"));

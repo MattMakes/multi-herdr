@@ -43,7 +43,10 @@ const fn plain(words: &'static [&'static str], options: &'static [&'static str])
     }
 }
 
+const SPAWN: &[&str] = &["spawn"];
+
 const COMMANDS: &[PaneCommand] = &[
+    plain(SPAWN, &["--exact"]),
     plain(&["tell"], &["--answers"]),
     plain(&["note"], &["--fact"]),
     plain(&["inbox"], &["--roles", "--peek"]),
@@ -163,6 +166,7 @@ type Run = dyn Fn(&[String]) -> Result<Output> + Send + Sync;
 
 pub struct Commands {
     pub files: PathBuf,
+    pub may_spawn: bool,
     pub run: Box<Run>,
 }
 
@@ -183,6 +187,9 @@ fn file_name(at: usize, sent: &SentFile) -> String {
 impl Commands {
     pub(super) fn run(&self, args: &[String], files: &[SentFile]) -> Result<Reply> {
         let command = command_of(args).context("no command")?;
+        if command.words == SPAWN && !self.may_spawn {
+            bail!("the teammate of this pane has no spawn_only list, so it starts no worker");
+        }
         let written = Written(self.files.clone());
         let mut args = args.to_vec();
         for (at, sent) in files.iter().enumerate() {
@@ -230,6 +237,9 @@ pub struct PaneExecutor {
 
 impl Executor for PaneExecutor {
     fn claim(&self, identity: &Identity) -> Result<Claim> {
+        if identity.worker_id.is_empty() {
+            bail!("this pane has no task in the ledger, so horch makes no worktree and no commit for it");
+        }
         self.ledger.claim(identity)
     }
 
@@ -245,6 +255,9 @@ impl Executor for PaneExecutor {
     }
 
     fn before_the_worker_starts(&self, identity: &Identity) -> Result<()> {
+        if identity.worker_id.is_empty() {
+            return Ok(());
+        }
         self.ledger.before_the_worker_starts(identity)
     }
 }

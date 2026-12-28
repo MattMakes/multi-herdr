@@ -45,7 +45,7 @@ impl Mailbox {
         }
     }
 
-    fn dir_in(root: &Path, workspace_id: &str) -> PathBuf {
+    pub(crate) fn dir_in(root: &Path, workspace_id: &str) -> PathBuf {
         root.join(format!("herdr-orchestration-{workspace_id}"))
     }
 

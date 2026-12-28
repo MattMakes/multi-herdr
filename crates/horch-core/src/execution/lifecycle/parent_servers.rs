@@ -73,8 +73,7 @@ pub(super) fn broker_socket(
     brief: &Brief,
     teammate: &Teammate,
 ) -> Option<PathBuf> {
-    let worker_id = brief.worker_id.as_deref();
-    broker::socket_for(&ctx.paths.state_root, teammate, worker_id, &brief.record_id)
+    broker::socket_for(&ctx.paths.state_root, teammate, &brief.record_id)
 }
 
 #[cfg(unix)]
@@ -99,6 +98,7 @@ impl Drop for OutsideRoot {
 fn pane_commands(
     ctx: &RuntimeContext,
     socket: &Path,
+    teammate: &Teammate,
     env: &[(String, String)],
 ) -> broker::Commands {
     let (horch, env) = (ctx.bins.horch_exe.clone(), env.to_vec());
@@ -113,6 +113,7 @@ fn pane_commands(
     };
     broker::Commands {
         files: socket.with_extension("files"),
+        may_spawn: !teammate.spawn_only.is_empty(),
         run: Box::new(run),
     }
 }
@@ -125,20 +126,18 @@ pub(super) fn start_broker(
     group: Option<&Path>,
     env: &[(String, String)],
 ) -> Result<Option<(report::Server, Vec<OutsideRoot>)>> {
-    let worker_id = brief.worker_id.as_deref();
-    let socket = broker_socket(ctx, brief, teammate);
-    let (Some(socket), Some(worker_id)) = (socket, worker_id) else {
+    let Some(socket) = broker_socket(ctx, brief, teammate) else {
         return Ok(None);
     };
     let ledger = broker::LedgerExecutor::of_pane(ctx, &socket, group.map(Path::to_path_buf))?;
     let roots = ledger.worktrees.iter().flat_map(PaneRoots::folders);
     let opened = roots.map(OutsideRoot::open).collect::<Result<Vec<_>>>()?;
     let exec = broker::PaneExecutor {
-        commands: pane_commands(ctx, &socket, env),
+        commands: pane_commands(ctx, &socket, teammate, env),
         ledger,
     };
     let identity = broker::Identity {
-        worker_id: worker_id.to_string(),
+        worker_id: brief.worker_id.clone().unwrap_or_default(),
     };
     let server = broker::serve(socket, identity, Box::new(exec))?;
     Ok(Some((server, opened)))

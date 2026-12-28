@@ -710,7 +710,8 @@ fn t20_the_roles_launch_with_only_the_report_socket() {
     let mut env = launch_env(home.path());
     let state_root = env.state_root.clone().unwrap();
     let ledger_dir = env.ledger_dir.clone().unwrap();
-    let herdr = env.host_sockets[0].clone();
+    let broker = home.path().join("horch-broker").join("r1.sock");
+    env.broker_socket = Some(broker.clone());
     let socket = state_root.join("report").join("r1.sock");
     env.report_socket = Some(socket.clone());
     let r = Roster::builtin().unwrap();
@@ -731,23 +732,24 @@ fn t20_the_roles_launch_with_only_the_report_socket() {
             }
         }
         let text = s.to_string();
-        assert!(!text.contains(&*herdr.to_string_lossy()), "{name}: {text}");
+        for path in ["herdr.sock", "horch-broker"] {
+            assert!(!text.contains(path), "{name}: {path} {text}");
+        }
     }
     for (name, _) in CONTROLLERS {
         let controller = r.require(name).unwrap();
         assert_eq!(controller.horch_access, HorchAccess::Full, "{name}");
         let s = &launched_settings(&env, controller)["sandbox"];
-        let sockets = strings(&s["network"]["allowUnixSockets"]);
-        for path in [&state_root, &herdr] {
-            assert!(
-                sockets.contains(&path.to_string_lossy().into_owned()),
-                "{name}"
-            );
-        }
-        assert!(
-            !sockets.contains(&socket.to_string_lossy().into_owned()),
+        assert_eq!(
+            s["network"]["allowUnixSockets"],
+            json!([broker.to_string_lossy()]),
             "{name}"
         );
+        let writes = strings(&s["filesystem"]["allowWrite"]);
+        for path in [&state_root, &ledger_dir] {
+            let path = path.to_string_lossy().into_owned();
+            assert!(!writes.contains(&path), "{name}: {path}");
+        }
     }
 }
 
@@ -883,7 +885,7 @@ fn t28_a_full_sandboxed_teammate_writes_no_skills_bundle() {
             let i = args.iter().position(|a| a == "--settings").unwrap();
             let settings: Value = serde_json::from_str(&args[i + 1]).unwrap();
             let fs = &settings["sandbox"]["filesystem"];
-            assert!(strings(&fs["allowWrite"]).contains(&root), "{name}");
+            assert!(!strings(&fs["allowWrite"]).contains(&root), "{name}");
             assert!(strings(&fs["denyWrite"]).contains(&bundles), "{name}");
             let deny = strings(&settings["permissions"]["deny"]);
             for tool in ["Edit", "Write"] {

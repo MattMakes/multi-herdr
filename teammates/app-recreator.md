@@ -39,11 +39,13 @@ disallowed_tools:
   - "Bash(horch tell intake-writer*)"
   - "Bash(horch tell intake-reviewer*)"
 # Holds every Bash command of the controller, whatever text it reads.
-# horch adds its own state root, ledger folder and sockets at launch; do not
-# list them here. The base is fixed in fleet mode. Only the app-recreate base
-# is writable: an export outside it is a command for the operator (spec
-# section 10). No excludedCommands: horch refuses them (ADR 0022), so an
-# observation run is also a command for the operator (see the persona).
+# horch adds its own state root and ledger folder, to read only, and 1 socket
+# of this pane at launch; do not list them here. The parent of the pane runs
+# its horch commands (ADR 0275). The base is fixed in fleet mode. Only the
+# app-recreate base is writable: an export outside it is a command for the
+# operator (spec section 10). No excludedCommands: horch refuses them (ADR
+# 0022), so an observation run is also a command for the operator (see the
+# persona).
 # The operator root holds the GATE 1 decision, so it stays closed to writes.
 sandbox:
   filesystem:

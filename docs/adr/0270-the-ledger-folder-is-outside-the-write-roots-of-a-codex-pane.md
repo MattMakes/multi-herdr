@@ -47,5 +47,6 @@ each request, and on Linux the sandbox of Codex refuses every Unix socket.
   file of the ledger. They replace a link at the place of the log, and refuse a
   linked folder below `evidence/`. The `evidence/` folder itself can be a link
   of the operator.
-- A sandboxed Claude pane with `horch_access: full` still writes the ledger
-  folder. `docs/security/sandboxed-pane-horch-access.md` names the teammates.
+- The ledger folder is closed to a sandboxed Claude pane too. Its way out is the
+  parent of the pane
+  ([ADR 0275](0275-a-sandboxed-claude-pane-writes-the-ledger-through-its-parent.md)).

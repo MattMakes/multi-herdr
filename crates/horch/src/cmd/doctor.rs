@@ -30,9 +30,6 @@ pub fn doctor(ctx: &RuntimeContext, clean: bool) -> Result<()> {
                     "warning: the Herdr app window is closed: a new fleet cannot start, a running one continues"
                 );
             }
-            println!(
-                "note: on hc, a sandboxed agent can reach the herdr-core socket, which can run programs outside the sandbox"
-            );
         }
     }
     let mut roster = super::load_roster_unwarned(ctx, None)?;

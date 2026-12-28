@@ -21,6 +21,7 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{harness_support, SkillCatalog, SkillResolution, SkillsOverlay};
 use horch_core::taskledger::model::{Actor, EventKind};
 use horch_core::taskledger::util::{event as ledger_event, About};
+use horch_core::taskledger::workers::Worker;
 use horch_core::telemetry::invocations::{
     self, Invocation, InvocationMode, InvocationOutcome, InvokedBy,
 };
@@ -633,22 +634,28 @@ struct Caller {
     teammate: Teammate,
     teammates_dir: Option<String>,
     worker_id: Option<String>,
-    agent: Option<Agent>,
+    agent: Option<Recorded>,
+    parent: Option<Recorded>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Agent {
+struct Recorded {
     pid: u32,
     started: Option<u64>,
 }
 
-fn recorded_agent(ctx: &RuntimeContext, worker_id: &str) -> Option<Agent> {
+impl Recorded {
+    fn of(pid: Option<i64>, started: Option<i64>) -> Option<Self> {
+        Some(Recorded {
+            pid: u32::try_from(pid?).ok()?,
+            started: started.and_then(|s| u64::try_from(s).ok()),
+        })
+    }
+}
+
+fn recorded_worker(ctx: &RuntimeContext, worker_id: &str) -> Option<Worker> {
     let store = horch_core::taskledger::open(ctx).ok()?;
-    let w = horch_core::taskledger::workers::find(store.conn(), worker_id).ok()??;
-    Some(Agent {
-        pid: u32::try_from(w.agent_pid?).ok()?,
-        started: w.agent_started.and_then(|s| u64::try_from(s).ok()),
-    })
+    horch_core::taskledger::workers::find(store.conn(), worker_id).ok()?
 }
 
 struct Procs<'a> {
@@ -671,8 +678,8 @@ impl Procs<'static> {
 
 const MAX_TREE_DEPTH: usize = 64;
 
-fn runs_in(agent: Option<Agent>, procs: &Procs) -> bool {
-    let Some(Agent {
+fn runs_in(agent: Option<Recorded>, procs: &Procs) -> bool {
+    let Some(Recorded {
         pid: agent,
         started: Some(started),
     }) = agent
@@ -693,6 +700,17 @@ fn runs_in(agent: Option<Agent>, procs: &Procs) -> bool {
         }
     }
     false
+}
+
+fn is_child_of(parent: Option<Recorded>, procs: &Procs) -> bool {
+    let Some(Recorded {
+        pid,
+        started: Some(started),
+    }) = parent
+    else {
+        return false;
+    };
+    (procs.parent)(procs.me) == Some(pid) && (procs.same)(pid, started)
 }
 
 struct Seat {
@@ -766,16 +784,20 @@ fn caller(ctx: &RuntimeContext, seat: &Seat) -> Result<Option<Caller>> {
         Some(teammate) => teammate,
         None => roster_entry(ctx, &role, &brief.teammate, brief.teammates_dir.as_deref())?,
     };
-    let agent = brief
+    let worker = brief
         .worker_id
         .as_deref()
-        .and_then(|w| recorded_agent(ctx, w));
+        .and_then(|w| recorded_worker(ctx, w));
+    let served = worker.as_ref().filter(|_| ctx.broker_parent.is_some());
     Ok(Some(Caller {
         role,
         teammate,
         teammates_dir: brief.teammates_dir,
         worker_id: brief.worker_id,
-        agent,
+        agent: worker
+            .as_ref()
+            .and_then(|w| Recorded::of(w.agent_pid, w.agent_started)),
+        parent: served.and_then(|w| Recorded::of(w.supervisor_pid, w.supervisor_started)),
     }))
 }
 
@@ -847,7 +869,8 @@ fn spawn_only_check(
             "horch spawn refused: {who} may spawn only [{only}], and '{name}' matches none"
         )));
     }
-    if has_task_text(args) && !runs_in(c.agent, procs) {
+    let runs_for_the_pane = || runs_in(c.agent, procs) || is_child_of(c.parent, procs);
+    if has_task_text(args) && !runs_for_the_pane() {
         let refusal = refuse_task_text(args.teammate.as_deref(), &args.task);
         if c.worker_id.is_some() {
             bail!(SpawnRefused::task_text(refusal));
@@ -1359,15 +1382,43 @@ mod tests {
             teammates_dir: Some("/repo/teammates".into()),
             worker_id: None,
             agent: None,
+            parent: None,
         }
     }
 
-    const AGENT: Agent = Agent {
+    const AGENT: Recorded = Recorded {
         pid: 40,
         started: Some(7),
     };
 
-    fn tree_check(me: u32, agent: Option<Agent>) -> bool {
+    #[test]
+    fn a_brief_is_sent_for_a_pane_only_by_the_child_of_its_recorded_parent() {
+        let mut a = args(Some("intake-writer"), None);
+        a.task = "Read and follow /x/brief.md exactly.".into();
+        let mut caller = importer_in_run();
+        caller.agent = None;
+        let sends = |caller: &Caller, me: u32| {
+            let procs = Procs {
+                me,
+                parent: &|pid| (pid > 40).then(|| pid - 1),
+                same: &|pid, started| (pid, started) == (40, 7),
+                same_fallback: &|_, _| false,
+            };
+            spawn_only_check(Some(caller), &a, Some("/repo/teammates"), &procs).is_ok()
+        };
+        assert!(!sends(&caller, 41), "no recorded parent");
+
+        caller.parent = Some(AGENT);
+        assert!(sends(&caller, 41), "the child of the parent");
+        assert!(!sends(&caller, 42), "a grandchild");
+        assert!(!sends(&caller, 40), "the parent itself");
+        for started in [Some(8), None] {
+            caller.parent = Some(Recorded { pid: 40, started });
+            assert!(!sends(&caller, 41), "{started:?}");
+        }
+    }
+
+    fn tree_check(me: u32, agent: Option<Recorded>) -> bool {
         let parent = |pid: u32| match pid {
             40 | 90 => Some(1),
             41 => Some(40),
@@ -2072,12 +2123,12 @@ mod tests {
         assert!(tree_check(40, Some(AGENT)), "the agent itself");
         assert!(!tree_check(91, Some(AGENT)), "another process tree");
         assert!(!tree_check(99, Some(AGENT)), "an unreadable parent");
-        let reused = Agent {
+        let reused = Recorded {
             pid: 40,
             started: Some(8),
         };
         assert!(!tree_check(42, Some(reused)), "the pid names a new process");
-        let unknown = Agent {
+        let unknown = Recorded {
             pid: 40,
             started: None,
         };
@@ -2128,7 +2179,7 @@ mod tests {
             }
         }
         let passed = runs_in(
-            Some(Agent {
+            Some(Recorded {
                 pid: agent,
                 started: Some(started),
             }),
@@ -2214,7 +2265,7 @@ mod tests {
         let parent = horch_core::procid::parent(me).expect("this process has a parent");
         assert_ne!(parent, me);
         let started = horch_core::procid::start_time(parent);
-        let agent = Agent {
+        let agent = Recorded {
             pid: parent,
             started,
         };
@@ -2223,7 +2274,7 @@ mod tests {
             .arg("5")
             .spawn()
             .unwrap();
-        let other = Agent {
+        let other = Recorded {
             pid: child.id(),
             started: horch_core::procid::start_time(child.id()),
         };
@@ -3110,6 +3161,7 @@ esac
             teammates_dir: None,
             worker_id: None,
             agent: None,
+            parent: None,
         };
         let seated = seat(&ctx).unwrap().is_some();
         let mut attempt = Attempt::start(&ctx, &args(Some("opus")), seated, Instant::now());

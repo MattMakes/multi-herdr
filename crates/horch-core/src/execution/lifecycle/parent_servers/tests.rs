@@ -114,7 +114,7 @@ fn a_report_pane_reads_only_the_spooled_messages_of_its_role() {
 
 #[cfg(unix)]
 #[test]
-fn the_parent_serves_the_broker_only_for_a_sandboxed_full_ledger_worker() {
+fn the_parent_serves_the_broker_only_for_a_sandboxed_full_worker() {
     let tmp = tempfile::Builder::new()
         .tempdir_in("/tmp")
         .or_else(|_| tempfile::tempdir())
@@ -129,10 +129,13 @@ fn the_parent_serves_the_broker_only_for_a_sandboxed_full_ledger_worker() {
         sandbox: Some(serde_json::Map::new()),
         ..Teammate::default()
     };
-    assert!(start_broker(&ctx, &brief, &t, None, &[]).unwrap().is_none());
-
     let root = broker::worktree_root(&socket).unwrap();
-    assert!(!root.exists());
+    let pane = start_broker(&ctx, &brief, &t, None, &[]).unwrap().unwrap();
+    let commit = r#"{"verb": "commit", "message": "m", "paths": ["a"]}"#;
+    let reply = ask_broker(&socket, commit);
+    assert!(reply.error.unwrap().contains("has no task in the ledger"));
+    assert!(!ctx.paths.ledger_db.exists(), "no ledger is made");
+    drop(pane);
 
     brief.worker_id = Some("w1".into());
     let pane = start_broker(&ctx, &brief, &t, None, &[]).unwrap().unwrap();

@@ -459,6 +459,25 @@ mod tests {
     }
 
     #[test]
+    fn hcb_11_agy_on_hc_keeps_its_sandbox_and_gets_no_host_socket() {
+        let mut t = teammate();
+        t.permission_mode = Some(PermissionMode::Auto);
+        let map = crate::runtime::MapEnv::new("/tmp")
+            .with("HOME", "/home/me")
+            .with("HORCH_BACKEND", "hc")
+            .with("HC_TERMINAL_SOCKET", "/host/hc-core.sock")
+            .with("HERDR_APP_HOME", "/host/app");
+        let ctx = crate::runtime::RuntimeContext::from_env(&map).unwrap();
+        let env = LaunchEnv::from_context(&ctx);
+        assert_eq!(env.backend, crate::runtime::Backend::Hc);
+
+        let args = argv(&command_in(&env, &t, Session::Unmanaged, "p", None).unwrap());
+
+        assert!(args.iter().any(|a| a == "--sandbox"), "{args:?}");
+        assert!(!args.iter().any(|a| a.contains("/host/")), "{args:?}");
+    }
+
+    #[test]
     fn resume_names_the_conversation_and_args_precede_the_prompt() {
         let mut t = teammate();
         t.args = vec!["--add-dir".into(), "/x".into()];

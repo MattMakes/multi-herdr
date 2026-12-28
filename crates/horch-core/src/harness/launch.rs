@@ -1,5 +1,5 @@
 mod discovery;
-mod host_reads;
+mod hc_status;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ use super::{Capabilities, CommandSpec, HarnessKind, PrepareRequest, WindowInputs
 
 pub use discovery::discover_now;
 use discovery::{start_discovery, start_typed_prompt, Discovery};
-pub use host_reads::{host_cli_reads, refusal_on_hc, HostCliReads, HC_STATUS_HARNESSES};
+pub use hc_status::{refusal_on_hc, HC_STATUS_HARNESSES};
 
 #[derive(Debug, Clone)]
 pub struct LaunchEnv {
@@ -44,8 +44,6 @@ pub struct LaunchEnv {
     pub state_root: Option<PathBuf>,
     pub ledger_dir: Option<PathBuf>,
     pub backend: crate::runtime::Backend,
-    pub host_sockets: Vec<PathBuf>,
-    pub host_cli_reads: HostCliReads,
     pub report_socket: Option<PathBuf>,
     pub broker_socket: Option<PathBuf>,
     pub group_worktrees: Option<PathBuf>,
@@ -61,29 +59,6 @@ pub struct LaunchEnv {
 
 impl LaunchEnv {
     pub fn from_context(ctx: &RuntimeContext) -> LaunchEnv {
-        let host_sockets = match ctx.herdr.backend {
-            crate::runtime::Backend::Herdr => {
-                ctx.inherited.herdr_socket_path.iter().cloned().collect()
-            }
-            crate::runtime::Backend::Hc => {
-                let core_socket = ctx.inherited.hc_terminal_socket.clone().unwrap_or_else(|| {
-                    ctx.paths
-                        .default_state_root
-                        .parent()
-                        .unwrap_or(ctx.paths.home.as_path())
-                        .join("herdr-core")
-                        .join("default")
-                        .join("default.sock")
-                });
-                let app_socket = ctx
-                    .inherited
-                    .herdr_app_home
-                    .clone()
-                    .unwrap_or_else(|| ctx.paths.home.join(".config").join("herdr-app"))
-                    .join("herdr-app.sock");
-                vec![core_socket, app_socket]
-            }
-        };
         LaunchEnv {
             bins: ctx.bins.harness.clone(),
             horch_exe: ctx.bins.horch_exe.clone(),
@@ -101,13 +76,6 @@ impl LaunchEnv {
             state_root: Some(ctx.paths.state_root.clone()),
             ledger_dir: ctx.paths.ledger_db.parent().map(Path::to_path_buf),
             backend: ctx.herdr.backend,
-            host_sockets,
-            host_cli_reads: host_cli_reads(
-                ctx.herdr.backend,
-                &ctx.bins.harness,
-                ctx.inherited.path.as_deref(),
-                ctx.inherited.pathext.as_deref(),
-            ),
             report_socket: None,
             broker_socket: None,
             group_worktrees: None,
@@ -138,8 +106,6 @@ impl LaunchEnv {
             state_root: None,
             ledger_dir: None,
             backend: crate::runtime::Backend::Herdr,
-            host_sockets: Vec::new(),
-            host_cli_reads: HostCliReads::default(),
             report_socket: None,
             broker_socket: None,
             group_worktrees: None,
@@ -704,12 +670,7 @@ pub(crate) fn sandbox_opens_a_socket(teammate: &Teammate) -> bool {
 
 fn broker_socket(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Option<PathBuf> {
     let target = req.record.as_ref()?;
-    crate::messaging::broker::socket_for(
-        &ctx.paths.state_root,
-        req.teammate,
-        worker_id(req),
-        target.record_id,
-    )
+    crate::messaging::broker::socket_for(&ctx.paths.state_root, req.teammate, target.record_id)
 }
 
 fn record_window(ctx: &RuntimeContext, req: &LaunchRequest<'_>, decision: &WindowDecision) {
@@ -1033,7 +994,7 @@ mod tests {
             broker_env(&claude, Some("w1")).as_deref(),
             Some(std::ffi::OsStr::new("/s/horch-broker/r1.sock"))
         );
-        assert_eq!(broker_env(&claude, None), None);
+        assert_eq!(broker_env(&claude, None), broker_env(&claude, Some("w1")));
         let open = Teammate {
             sandbox: None,
             ..claude

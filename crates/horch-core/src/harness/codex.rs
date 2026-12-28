@@ -2504,6 +2504,16 @@ mod tests {
         teammate: &Teammate,
         exec_rules: &[ExecRule],
     ) -> (RuntimeContext, Prepared) {
+        prepare_with_env(tmp, teammate, exec_rules, &[])
+    }
+
+    #[cfg(unix)]
+    fn prepare_with_env(
+        tmp: &Path,
+        teammate: &Teammate,
+        exec_rules: &[ExecRule],
+        extra: &[(&str, &str)],
+    ) -> (RuntimeContext, Prepared) {
         let home = tmp.join("home");
         std::fs::create_dir_all(home.join(".codex")).unwrap();
         let codex = codex_without_hooks(tmp);
@@ -2511,6 +2521,9 @@ mod tests {
             .with("HOME", &home.to_string_lossy())
             .with("HORCH_STATE_DIR", &tmp.join("state").to_string_lossy())
             .with("HORCH_CODEX_BIN", &codex.to_string_lossy());
+        let env = extra
+            .iter()
+            .fold(env, |env, (key, value)| env.with(key, value));
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let prepared = Codex
             .prepare(
@@ -3853,6 +3866,34 @@ cat"#
                 "missing {expected} in {vars:?}"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_11_the_codex_sandbox_on_hc_opens_neither_the_core_nor_the_app_socket() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hc = [
+            ("HORCH_BACKEND", "hc"),
+            ("HC_TERMINAL_SOCKET", "/host/hc-core.sock"),
+            ("HERDR_APP_HOME", "/host/app"),
+        ];
+        let teammate = Teammate {
+            permission_mode: Some(crate::roster::PermissionMode::Auto),
+            ..Default::default()
+        };
+        let (ctx, prepared) = prepare_with_env(tmp.path(), &teammate, &[], &hc);
+        assert_eq!(ctx.herdr.backend, crate::runtime::Backend::Hc);
+        let args = &prepared.extra_args;
+        let open: Vec<_> = args.iter().filter(|a| a.contains("unix_sockets")).collect();
+        let own = ctx.paths.state_root.join("tmp");
+        assert_eq!(
+            open,
+            [&format!(
+                "permissions.fleet_write.network.unix_sockets={{\"{}\"=\"allow\"}}",
+                own.display()
+            )]
+        );
+        assert!(!args.iter().any(|a| a.contains("/host/")), "{args:?}");
     }
 
     #[test]

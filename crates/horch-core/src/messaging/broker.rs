@@ -67,15 +67,9 @@ pub fn worktree_root(socket: &Path) -> Option<PathBuf> {
     outside_root::of_record(&folder.with_file_name(state), socket.file_stem()?.to_str()?)
 }
 
-pub fn socket_for(
-    state_root: &Path,
-    teammate: &Teammate,
-    worker_id: Option<&str>,
-    record_id: &str,
-) -> Option<PathBuf> {
-    let ledger_worker = worker_id.is_some_and(|id| !id.is_empty());
+pub fn socket_for(state_root: &Path, teammate: &Teammate, record_id: &str) -> Option<PathBuf> {
     let full = teammate.horch_access == HorchAccess::Full;
-    (cfg!(unix) && ledger_worker && full && launch::sandbox_opens_a_socket(teammate))
+    (cfg!(unix) && full && launch::sandbox_opens_a_socket(teammate))
         .then(|| socket_path(state_root, record_id))
         .flatten()
 }
@@ -3094,25 +3088,23 @@ mod tests {
         }
     }
 
-    fn gets_a_broker(teammate: &Teammate, worker_id: Option<&str>) -> bool {
-        socket_for(Path::new("/s/horch"), teammate, worker_id, "r1").is_some()
+    fn gets_a_broker(teammate: &Teammate) -> bool {
+        socket_for(Path::new("/s/horch"), teammate, "r1").is_some()
     }
 
     #[test]
-    fn a_broker_needs_a_ledger_worker_a_sandbox_and_full_access() {
+    fn a_broker_needs_a_sandbox_and_full_access() {
         let claude = sandboxed_claude();
         assert_eq!(
-            socket_for(Path::new("/s/horch"), &claude, Some("w1"), "r1"),
+            socket_for(Path::new("/s/horch"), &claude, "r1"),
             Some(PathBuf::from("/s/horch-broker/r1.sock"))
         );
-        assert!(!gets_a_broker(&claude, None));
-        assert!(!gets_a_broker(&claude, Some("")));
         let mut report = sandboxed_claude();
         report.horch_access = HorchAccess::Report;
-        assert!(!gets_a_broker(&report, Some("w1")));
+        assert!(!gets_a_broker(&report));
         let mut open = sandboxed_claude();
         open.sandbox = None;
-        assert!(!gets_a_broker(&open, Some("w1")));
+        assert!(!gets_a_broker(&open));
     }
 
     #[test]
@@ -3125,15 +3117,15 @@ mod tests {
             ..Teammate::default()
         };
         let auto = agy(Some(PermissionMode::Auto), &[]);
-        assert!(!gets_a_broker(&auto, Some("w1")));
-        assert!(!gets_a_broker(&agy(None, &["--sandbox"]), Some("w1")));
-        assert!(!gets_a_broker(&agy(None, &[]), Some("w1")));
+        assert!(!gets_a_broker(&auto));
+        assert!(!gets_a_broker(&agy(None, &["--sandbox"])));
+        assert!(!gets_a_broker(&agy(None, &[])));
         let codex = Teammate {
             agent: HarnessKind::Codex,
             args: vec!["--sandbox".into(), "workspace-write".into()],
             ..Teammate::default()
         };
-        assert!(!gets_a_broker(&codex, Some("w1")));
+        assert!(!gets_a_broker(&codex));
     }
 
     fn mode(path: &Path) -> u32 {

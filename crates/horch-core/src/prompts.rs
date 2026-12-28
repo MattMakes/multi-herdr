@@ -147,14 +147,28 @@ about git writes and worktrees.
   Make no commit while the rebase is stopped. After it is complete, run
   horch ledger finish again."#;
 
-const BEFORE_BROKER_BLOCK: &str = "\n== Context compaction ==\n";
+const READ_ONLY_GIT_BLOCK: &str = r#"== Git in this pane ==
+This pane has a sandbox, and .git is read-only in it. Each git command that
+writes fails: add, commit, rebase, merge, switch, branch, stash, worktree.
+git status, git diff and git log work. This pane has no ledger task, so horch
+makes no worktree and no commit for it. The rules here replace the text above
+about git writes and worktrees.
+- Leave the changed files in place. Name them in the summary of horch done."#;
+
+const BEFORE_GIT_BLOCK: &str = "\n== Context compaction ==\n";
 
 pub fn with_broker_block(prompt: &str) -> String {
-    match prompt.split_once(BEFORE_BROKER_BLOCK) {
-        Some((head, tail)) => {
-            format!("{head}\n{BROKER_BLOCK}\n{BEFORE_BROKER_BLOCK}{tail}")
-        }
-        None => format!("{}\n\n{BROKER_BLOCK}\n", prompt.trim_end()),
+    with_git_block(prompt, BROKER_BLOCK)
+}
+
+pub fn with_read_only_git_block(prompt: &str) -> String {
+    with_git_block(prompt, READ_ONLY_GIT_BLOCK)
+}
+
+fn with_git_block(prompt: &str, block: &str) -> String {
+    match prompt.split_once(BEFORE_GIT_BLOCK) {
+        Some((head, tail)) => format!("{head}\n{block}\n{BEFORE_GIT_BLOCK}{tail}"),
+        None => format!("{}\n\n{block}\n", prompt.trim_end()),
     }
 }
 

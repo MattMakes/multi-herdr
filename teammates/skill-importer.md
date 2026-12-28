@@ -29,8 +29,10 @@ disallowed_tools:
   - NotebookEdit
   - "Read(~/.local/state/skill-intake/contaminated/*/quarantine/**)"
 # Holds every Bash command of the controller, whatever text it reads.
-# horch adds its own state root, ledger folder and sockets at launch; do not
-# list them here. The base is fixed in fleet mode (spec section 9.3).
+# horch adds its own state root and ledger folder, to read only, and 1 socket
+# of this pane at launch; do not list them here. The parent of the pane runs
+# its horch commands (ADR 0275). The base is fixed in fleet mode (spec
+# section 9.3).
 sandbox:
   filesystem:
     allowRead:
