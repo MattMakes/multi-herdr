@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ledger import append_text
 
-SLOTS = tuple(f"slot-{number}" for number in range(1, 11))
+SLOTS = tuple(f"slot-{number}" for number in range(1, 21))
 FIRST_PORT = 41001
 LOAD_LIMIT = 60
 ENGINES = {"xcode", "godot", "blender", "unreal"}

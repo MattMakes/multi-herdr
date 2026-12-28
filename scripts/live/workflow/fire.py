@@ -2,10 +2,10 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
-import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,6 +22,11 @@ ROOT = Path(__file__).resolve().parents[3]
 NEEDED = ("claude", "git", "herdr", "ruby")
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 NO_PUSH_WORKFLOWS = ("wf-security-audit",)
+SCREEN_QUESTIONS = {
+    "folder trust": r"(?i)trust (this folder|the files)|one you trust",
+    "development channels": r"(?i)development channels",
+    "sign in": r"(?i)\b(sign|log) ?in\b",
+}
 DEFAULT_LIMIT_MINUTES = 240
 EXIT_SKIP = 3
 EXIT_BUSY = 4
@@ -244,11 +249,15 @@ def announce(job: Job, stage: Stage, fire: dict, text: str) -> int:
     return code
 
 
+def question_on(screen: str) -> str:
+    return next((name for name, pattern in SCREEN_QUESTIONS.items() if re.search(pattern, screen)), "none known")
+
+
 def not_started_section(stage: Stage) -> str:
     screens = [entry["screen"] for entry in operator_log(stage.run) if entry["kind"] == NOT_STARTED]
-    shown = textwrap.indent(screens[-1].strip("\n"), "    ", lambda line: True)
-    parts = [f"## {runfolder.now()}", "### Screen of the orchestrator", shown, f"Verdict: {NOT_STARTED}"]
-    return "\n\n".join(parts) + "\n"
+    raw = f"Raw log with the screen: {stage.run.base / 'operator.jsonl'}"
+    matched = f"Matched question: {question_on(screens[-1])}"
+    return "\n\n".join([f"## {runfolder.now()}", raw, matched, f"Verdict: {NOT_STARTED}"]) + "\n"
 
 
 def section_of(job: Job, stage: Stage, fire: dict) -> str:

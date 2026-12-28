@@ -8,7 +8,7 @@ from pathlib import Path
 
 from host import Host, environments, session_argument
 from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl
-from prompts import PROMPT_LIMIT_SECS, Prompts
+from prompts import PROMPT_LIMIT_SECS, Prompts, unnamed_question
 from rules import names_input, names_question, questions_in
 from runfolder import RunFolder, now
 
@@ -261,18 +261,33 @@ class Player:
             return True
         return bool(branch) and is_on_branch(self.run.project, branch, path)
 
-    def give_reply(self, task: dict, question: str, named: list) -> None:
+    def give_reply(self, task: dict, question: str, named: list, heard: str) -> None:
         phase = phase_of(task)
         self.memory.once("gate", task["task_id"], task["held_reason"])
         reply = reply_for(self.script.operator, phase)
-        self.say("gate", reply, task=task["name"], phase=phase, question=question, files=named)
+        others = any(unnamed_question(asked, [question]) for asked in questions_in(heard))
+        text = f"Answer to the gate of {task['name']} ({question}): {reply}" if others else reply
+        self.say("gate", text, task=task["name"], phase=phase, question=question, files=named)
+
+    def answering_turn(self, task: dict):
+        asked = f"QUESTION: {task['name']} waits at an operator gate:"
+        since = self.ledger.asked_at(asked)
+        turn = self.idle()
+        return turn if turn and since and self.host.transcript().turn_answers(asked, since) else None
 
     def answer_gate(self, task: dict) -> None:
         self.copy_supplied(phase_of(task))
         question = task["held_reason"].removeprefix(GATE_PREFIX)
         named = named_files(self.script.spec, question)
-        if all(self.exists(path) for path in named) and self.idle():
-            self.give_reply(task, question, named)
+        turn = all(self.exists(path) for path in named) and self.answering_turn(task)
+        if turn:
+            self.hear_orchestrator()
+            self.give_reply(task, question, named, turn[1])
+
+    def sole_gate_asked(self):
+        held = self.ledger.held_gates()
+        sole = len(held) == 1 and self.fresh_gates(held) and self.answering_turn(held[0])
+        return held[0] if sole else None
 
     def new_turn(self):
         turn = self.idle()
@@ -281,8 +296,10 @@ class Player:
     def log_unnamed(self, message: str) -> None:
         held = [task["held_reason"] or "" for task in self.ledger.tasks()]
         unnamed = [asked for asked in questions_in(message) if not names_question(asked, self.script.spec, held)]
-        self.write_log({"kind": "unnamed-question", "text": asked} for asked in unnamed)
-        self.memory.awaited = unnamed[-1] if unnamed else self.memory.awaited
+        gate = self.sole_gate_asked() if unnamed else None
+        of_gate = {"kind": "gate-question", "task": gate["name"], "phase": phase_of(gate)} if gate else {}
+        self.write_log({**(of_gate or {"kind": "unnamed-question"}), "text": asked} for asked in unnamed)
+        self.memory.awaited = unnamed[-1] if unnamed and not gate else self.memory.awaited
 
     def reply(self, kind: str, text: str, question: str) -> None:
         within_limit = self.memory.replies < MAX_REPLIES

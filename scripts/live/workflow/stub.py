@@ -18,6 +18,8 @@ PROMPT_WAIT_SECS = 180
 WORK_SECS = 3
 QUESTION = "Which size do you want?"
 WAITING = "The workers run. I wait for them."
+GATE_ASKED = "waits at an operator gate:"
+GATE_REWORDED = "Are you content with that, so that I can go on?"
 DIALOG = "Loading development channels\nChannels: server:horch\n\u276f 1. I am using this for local development"
 IDENTITY = ["-c", "user.name=stub", "-c", "user.email=stub@example.invalid", "-c", "commit.gpgsign=false"]
 MAP_HEAD = ["# Map", "", "| # | Title | Blocked by | Wave | Gate |", "|---|---|---|---|---|"]
@@ -149,7 +151,7 @@ class Orchestrator:
         calls = [entry.get("argv", []) for entry in self.fake_calls() if entry.get("fake") == "herdr"]
         lines = [argv[3] for argv in calls if argv[:3] == sent]
         fresh, self.typed = lines[self.typed :], len(lines)
-        return [line for line in fresh if not line.startswith("[")]
+        return [line for line in fresh if not line.startswith("[") or GATE_ASKED in line]
 
     def queue(self, text: str) -> None:
         report(f"answers: {text}")
@@ -180,12 +182,17 @@ class Orchestrator:
         waits = self.plan.get("waits_for_answer") and self.heard == 2
         return self.heard > 1 and not waits
 
-    def hear(self, text: str) -> None:
-        self.session.user(text)
+    def answer_to(self, text: str) -> str:
+        if GATE_ASKED in text:
+            return GATE_REWORDED
         self.heard += 1
         if self.heard > 1:
             self.act(text)
-        self.session.reply(self.closing_line())
+        return self.closing_line()
+
+    def hear(self, text: str) -> None:
+        self.session.user(text)
+        self.session.reply(self.answer_to(text))
 
     def write_late_file(self, ledger: Ledger) -> None:
         late = project() / self.plan["late"]

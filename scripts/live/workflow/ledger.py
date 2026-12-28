@@ -1,6 +1,7 @@
 import contextlib
 import json
 import sqlite3
+from datetime import datetime, timedelta
 from pathlib import Path
 
 FINISHED = ("done", "cancelled")
@@ -64,6 +65,10 @@ class Ledger:
         skipped = self.blocked_tasks() | set(self.default_gates())
         return [task for task in self.tasks() if is_held(task) and task["task_id"] not in skipped]
 
+    def asked_at(self, asked: str) -> str:
+        events = self.rows("SELECT at, text FROM events WHERE kind = 'question' AND actor = 'horch' ORDER BY event_id")
+        return next((event["at"] for event in reversed(events) if asked in event["text"]), "")
+
     def worker_in(self, pane: str) -> dict:
         by_pane = {worker["pane_id"]: worker for worker in self.workers()}
         return by_pane.get(pane, {})
@@ -105,6 +110,24 @@ def is_message(entry: dict) -> bool:
     return entry.get("type") in ("user", "assistant") and not hidden
 
 
+def ends_turn(entry: dict) -> bool:
+    return is_message(entry) and entry["type"] == "assistant" and entry["message"].get("stop_reason") in ENDED
+
+
+def moment(stamp: str) -> datetime:
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
+def began_after(turn: list, since: str) -> bool:
+    stamps = [entry.get("timestamp") for entry in turn if entry.get("type") in ("user", "assistant")]
+    first = stamps[0] if stamps else None
+    return bool(first) and moment(first) > moment(since) + timedelta(seconds=1)
+
+
+def received(entry: dict, asked: str) -> bool:
+    return entry.get("type") in ("user", "attachment") and asked in json.dumps(entry)
+
+
 def texts_of(entries: list, identity: str) -> str:
     own = [e["message"] for e in entries if e["type"] == "assistant" and e["message"].get("id") == identity]
     blocks = [block for message in own for block in message.get("content", [])]
@@ -135,6 +158,17 @@ class Transcript:
         if last.get("type") != "assistant" or message.get("stop_reason") not in ENDED:
             return None
         return message.get("id"), texts_of(messages, message.get("id"))
+
+    def last_turn(self) -> list:
+        entries = [entry for entry in jsonl(self.path()) if not entry.get("isSidechain")]
+        ends = [(index, entry["message"].get("id")) for index, entry in enumerate(entries) if ends_turn(entry)]
+        last, identity = ends[-1] if ends else (-1, None)
+        start = max((index + 1 for index, other in ends if other != identity), default=0)
+        return entries[start : last + 1]
+
+    def turn_answers(self, asked: str, since: str) -> bool:
+        turn = self.last_turn()
+        return began_after(turn, since) or any(received(entry, asked) for entry in turn)
 
     def blocks(self) -> list:
         contents = [entry.get("message", {}).get("content") for entry in self.messages()]

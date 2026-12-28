@@ -14,7 +14,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
+import fire
 import host
 from evidence import Facts, rule_operator, rule_outputs, rule_phases, rule_workflow, run_rows, written_named
 from evidence import fire_of, tables_of, written_rules
@@ -102,8 +104,8 @@ NOT_STARTED_EXIT = 6
 IDLE_LIMIT = "120"
 SHORT_IDLE_LIMIT = "20"
 NEVER_CLOSED_SECS = 600
-SLOT_COUNT = 10
-TEN = (WORKFLOW, *(f"wf-stub-{number}" for number in range(2, SLOT_COUNT + 1)))
+SLOT_COUNT = 20
+FULL = (WORKFLOW, *(f"wf-stub-{number}" for number in range(2, SLOT_COUNT + 1)))
 HOLDERS = tuple(f"wf-holder-{number:02d}" for number in range(1, SLOT_COUNT + 1))
 OLD_HOLDERS = HOLDERS[:6]
 BUSY_EXIT = 4
@@ -132,7 +134,7 @@ def make_fixture(root: Path, name: str, extra: str = "") -> None:
     oracle = root / f"{name}.oracle"
     write(oracle / "seed.sh", SEED + extra, 0o755)
     write(oracle / "verify.sh", VERIFY, 0o755)
-    for workflow in TEN:
+    for workflow in FULL:
         supply_operator(oracle / "operator" / workflow)
 
 
@@ -325,7 +327,8 @@ def check_answers(case: Case) -> None:
 def check_gate(case: Case) -> None:
     log = case.log("stub.log")
     reply = re.search(r"gate answer: (.*) files: (\{.*\})", log)
-    check("a gate with no default gets the line of replies.txt", bool(reply) and reply[1] == "yes, build it", log)
+    named = bool(reply) and reply[1].startswith("Answer to the gate of T-") and reply[1].endswith(": yes, build it")
+    check("a gate with no default gets the line of replies.txt", named, log)
     present = json.loads(reply[2]) if reply else {}
     check("the gate is answered only after its file exists", present.get("docs/stub/late.md") is True, log)
     check("a supplied file in a sub-folder is copied first", present.get("docs/stub/interviews/one.md") is True, log)
@@ -582,11 +585,31 @@ def typed_keys(case: Case) -> list:
     return [call["argv"] for call in calls if call.get("argv", [])[:2] == ["pane", "send-keys"]]
 
 
+def check_screen_stays_in_raw_log(case: Case, name: str) -> None:
+    record = case.record()
+    copied = [line for line in TRUST_SCREEN.splitlines() if line.strip() and line.strip() in record]
+    check(f"{name}: the record holds no line of the screen", not copied, str(copied))
+    named = f"Raw log with the screen: {case.base / 'operator.jsonl'}" in record
+    matched = "Matched question: folder trust" in record
+    check(f"{name}: the record names the raw log and the question", named and matched, report_of(case))
+    kept = any(TRUST_QUESTION in entry.get("screen", "") for entry in case.operator())
+    check(f"{name}: the raw log holds the screen", kept, report_of(case))
+
+
+def check_unknown_screen(folder: Path) -> None:
+    account = "Welcome back someone@example.invalid\nClaude Max"
+    write(folder / "operator.jsonl", json.dumps({"kind": "not started", "screen": account}) + "\n")
+    stage = SimpleNamespace(run=RunFolder(base=folder, state=folder / "state", session="unit"))
+    text = fire.not_started_section(stage)
+    ok = "example.invalid" not in text and "Claude Max" not in text and "Matched question: none known" in text
+    check("an unknown screen leaves no text in the record", ok, text)
+
+
 def check_not_started(case: Case, name: str) -> None:
     code = case.fire(limit=UNSTARTED_LIMIT)
     ended = code == NOT_STARTED_EXIT and case.record().rstrip().endswith("Verdict: not started")
     check(f"{name}: the fire ends as not started", ended, f"exit {code} {report_of(case)}")
-    check(f"{name}: the record holds the screen", TRUST_QUESTION in case.record(), report_of(case))
+    check_screen_stays_in_raw_log(case, name)
     answered = typed_keys(case) + typed_texts(case)
     check(f"{name}: the script answers nothing", not answered, str(answered))
     done = case.script("--verify", WORKFLOW, "--trial")
@@ -681,9 +704,116 @@ def check_blocked_pane(folder: Path) -> None:
     check("the player answers when the pane is free again", pane.sent == [ACCEPT_DEMO], str(pane.sent))
 
 
+GATE_SCHEMA = """
+CREATE TABLE runs (run_branch TEXT, started_at TEXT);
+CREATE TABLE tasks (task_id TEXT, seq INTEGER, status TEXT, held_reason TEXT, phase TEXT);
+CREATE TABLE task_deps (task_id TEXT, blocked_by TEXT);
+CREATE TABLE task_gates (task_id TEXT, ready_at TEXT, answer TEXT);
+CREATE TABLE events (event_id INTEGER PRIMARY KEY, at TEXT, actor TEXT, kind TEXT, text TEXT);
+"""
+HELD_QUESTION = "Confirm the claims?"
+QUESTION_LINE = f"[horch] QUESTION: T-2 waits at an operator gate: {HELD_QUESTION}. Its blockers are done."
+REWORDED = "Do you agree with this list, so that I can start the page?"
+QUESTION_AT = 10
+
+
+def said(second: int, role: str, text: str, **entry) -> dict:
+    content = [{"type": "text", "text": text}] if role == "assistant" else text
+    ending = {"stop_reason": "end_turn"} if role == "assistant" else {}
+    message = {"id": f"m{second}", "role": role, "content": content, **ending}
+    return {"type": role, "timestamp": f"2026-01-01T00:00:{second:02}.000Z", "message": message, **entry}
+
+
+def queued_mid_turn(second: int, text: str) -> dict:
+    attachment = {"type": "queued_command", "prompt": text}
+    return {"type": "attachment", "timestamp": f"2026-01-01T00:00:{second:02}.000Z", "attachment": attachment}
+
+
+EARLIER_TURN = [said(1, "user", "Make the page."), said(2, "assistant", "I start.")]
+ANSWERING_TURN = [said(20, "user", QUESTION_LINE, isMeta=True), said(21, "assistant", REWORDED)]
+RUNNING_TURN = [said(5, "user", "go on"), queued_mid_turn(12, QUESTION_LINE), said(15, "assistant", REWORDED)]
+DEAF_TURN = [said(5, "user", "go on"), said(15, "assistant", "I still wait.")]
+EARLY_QUESTION = [said(1, "user", "Make the page."), said(2, "assistant", REWORDED)]
+ASKS_THE_GATE = ANSWERING_TURN[:1] + [said(21, "assistant", f"The page waits. {HELD_QUESTION}")]
+ASKS_MORE = ANSWERING_TURN[:1] + [said(21, "assistant", f"{HELD_QUESTION}\nWhich colour do you want?")]
+NAMED_REPLY = f"Answer to the gate of T-2 ({HELD_QUESTION}): yes"
+GATE_CASES = (
+    ("a gate held before its QUESTION reaches the orchestrator is not answered", EARLIER_TURN, []),
+    ("a gate is answered after a turn that started after its question event", EARLIER_TURN + ANSWERING_TURN, [NAMED_REPLY]),
+    ("a gate is answered after a running turn that got the QUESTION", EARLIER_TURN + RUNNING_TURN, [NAMED_REPLY]),
+    ("a turn that asks the gate gets the bare reply", EARLIER_TURN + ASKS_THE_GATE, ["yes"]),
+    ("a turn that also asks another question gets a reply that names the gate", EARLIER_TURN + ASKS_MORE, [NAMED_REPLY]),
+    ("a turn that began before the QUESTION and did not get it answers no gate", EARLIER_TURN + DEAF_TURN, []),
+    ("a gate with no question event is not answered", EARLIER_TURN + ANSWERING_TURN, [], False),
+)
+
+
+class GatePane(Pane):
+    def __init__(self, config: Path):
+        super().__init__("idle")
+        self.config = config
+
+    def transcript(self):
+        return Transcript(self.config, "s")
+
+
+def held_ledger(path: Path, held: int, asked: bool) -> None:
+    path.parent.mkdir(parents=True)
+    ledger = sqlite3.connect(path)
+    ledger.executescript(GATE_SCHEMA)
+    tasks = [(f"t{seq}", seq, "queued", f"gate: {HELD_QUESTION}", f"{WORKFLOW}/0{seq}") for seq in range(2, 2 + held)]
+    ledger.executemany("INSERT INTO tasks VALUES (?, ?, ?, ?, ?)", tasks)
+    if asked:
+        row = (at(QUESTION_AT), "horch", "question", QUESTION_LINE)
+        ledger.execute("INSERT INTO events (at, actor, kind, text) VALUES (?, ?, ?, ?)", row)
+    ledger.commit()
+    ledger.close()
+
+
+def gate_player(folder: Path, entries: list, held: int = 1, asked: bool = True) -> Player:
+    held_ledger(folder / "ledger/ledger.sqlite3", held, asked)
+    write(folder / "config/projects/p/s.jsonl", "".join(f"{json.dumps(entry)}\n" for entry in entries))
+    run = RunFolder(base=folder, state=folder / "state", session="unit")
+    script = Script({"demo": "yes", "answers": {}, "asks": {}, "phases": []}, folder, "", Pace())
+    return Player(GatePane(folder / "config"), run, script)
+
+
+def check_gate_reply(folder: Path, case: str, entries: list, wanted: list, asked: bool = True) -> None:
+    player = gate_player(folder, entries, asked=asked)
+    player.answer_waiting()
+    check(case, player.host.sent == wanted, str(player.host.sent))
+
+
+def check_gate_replies(folder: Path) -> None:
+    for number, case in enumerate(GATE_CASES):
+        check_gate_reply(folder / f"reply-{number}", *case)
+
+
+def questions_logged(folder: Path, entries: list, held: int) -> tuple:
+    player = gate_player(folder, entries, held)
+    player.hear_orchestrator()
+    log = jsonl(folder / "operator.jsonl")
+    logged = [(row["kind"], row.get("task"), row["text"]) for row in log if "question" in row["kind"]]
+    return logged, player.memory.awaited
+
+
+def check_gate_questions(folder: Path) -> None:
+    found = questions_logged(folder / "held", EARLIER_TURN + ANSWERING_TURN, 1)
+    wanted = ([("gate-question", "T-2", REWORDED)], "")
+    check("a reworded question after the QUESTION belongs to the 1 held gate", found == wanted, str(found))
+    unnamed = ([("unnamed-question", None, REWORDED)], REWORDED)
+    found = questions_logged(folder / "two", EARLIER_TURN + ANSWERING_TURN, 2)
+    check("a reworded question beside 2 held gates is unnamed", found == unnamed, str(found))
+    found = questions_logged(folder / "early", EARLY_QUESTION, 1)
+    check("a question before the QUESTION is unnamed", found == unnamed, str(found))
+
+
 def check_no_long_waits(base: Path) -> None:
     check_codex_wordings(base / "unit")
     check_blocked_pane(base / "unit")
+    check_gate_replies(base / "gates")
+    check_gate_questions(base / "gate-questions")
+    check_unknown_screen(base / "screen")
     silent = functools.partial(check_not_started, silent_start_case(base), "a start with no transcript")
     blocked = functools.partial(check_not_started, blocked_start_case(base), "a start in a blocked pane")
     both_at_once(silent, blocked)
@@ -701,12 +831,13 @@ def hold_slot(scratch: Path, number: int, workflow: str, record: str) -> None:
     write(scratch / f"live-workflow-slots/slot-{number}", json.dumps(held))
 
 
-def check_eleventh_run(case: Case) -> None:
+def check_run_past_held_slots(case: Case) -> None:
     for number, held in enumerate(HOLDERS, 1):
         hold_slot(case.folder / "scratch", number, held, f"{held}.md")
     code = case.fire()
-    named = "all 10 slots" in case.output and all(held in case.output for held in HOLDERS)
-    check("an eleventh fire is refused and names the 10 holders", code == BUSY_EXIT and named, f"exit {code}: {case.output}")
+    named = f"all {SLOT_COUNT} slots" in case.output and all(held in case.output for held in HOLDERS)
+    refused = f"a fire past {SLOT_COUNT} held slots is refused and names the holders"
+    check(refused, code == BUSY_EXIT and named, f"exit {code}: {case.output}")
 
 
 def ports_beside(places: Places, count: int) -> list:
@@ -773,18 +904,18 @@ def started_orchestrators(shared: Path) -> list:
 def check_waiting_for_load(shared: Path, fires: list) -> None:
     lines = [process.stdout.readline() for process in fires]
     said = [line for line in lines if line.startswith("WAIT ") and f"{HIGH_LOAD}, above {LIMIT_LOAD}" in line]
-    check("10 fires hold a slot and say that they wait for the load", len(said) == len(TEN), str(lines))
+    check(f"{SLOT_COUNT} fires hold a slot and say that they wait for the load", len(said) == len(FULL), str(lines))
     time.sleep(2)
     running = [process.poll() is None for process in fires]
     idle = all(running) and not started_orchestrators(shared)
     check("no fire starts while the load is above 60", idle, f"{running} {started_orchestrators(shared)}")
 
 
-def check_eleventh_beside_ten(base: Path, shared: Path) -> None:
-    case = sharing_case(base, shared, "wf-stub-11")
+def check_run_past_running_fires(base: Path, shared: Path) -> None:
+    case = sharing_case(base, shared, f"wf-stub-{SLOT_COUNT + 1}")
     done = finished(start_own(case))
-    named = done.returncode == BUSY_EXIT and all(f"{workflow}," in f"{done.stdout.strip()}," for workflow in TEN)
-    check("an eleventh fire beside 10 running ones is refused and names them", named, done.stdout)
+    named = done.returncode == BUSY_EXIT and all(f"{workflow}," in f"{done.stdout.strip()}," for workflow in FULL)
+    check(f"a fire past {SLOT_COUNT} running ones is refused and names them", named, done.stdout)
 
 
 def ports_of(case: Case) -> set:
@@ -808,8 +939,8 @@ def seen_ports(cases: list, fires: list) -> list:
 
 def check_own_ports(seen: list) -> None:
     single = all(len(ports) == 1 for ports in seen)
-    distinct = len(set().union(*seen)) == len(TEN)
-    check("10 fires at once each have their own PORT", single and distinct, str(seen))
+    distinct = len(set().union(*seen)) == len(FULL)
+    check(f"{SLOT_COUNT} fires at once each have their own PORT", single and distinct, str(seen))
 
 
 def fire_of_record(case: Case) -> dict:
@@ -820,24 +951,24 @@ def fire_of_record(case: Case) -> dict:
 def check_own_records(cases: list, ended: list) -> None:
     written = [tables_of(case.record()) for case in cases]
     faults = [written_rules(tables) for tables in written]
-    check("10 fires at once each pass the 6 rules", not any(faults), f"{faults} {[done.stdout for done in ended]}")
+    check(f"{SLOT_COUNT} fires at once each pass the 6 rules", not any(faults), f"{faults} {[done.stdout for done in ended]}")
     fires = [fire_of_record(case) for case in cases]
     states = {fire.get("state") for fire in fires}
     sessions = {fire.get("session") for fire in fires}
-    own = len(states - {None}) == len(TEN) and len(sessions - {None}) == len(TEN)
-    check("10 fires at once share no state folder and no session", own, f"{states} {sessions}")
+    own = len(states - {None}) == len(FULL) and len(sessions - {None}) == len(FULL)
+    check(f"{SLOT_COUNT} fires at once share no state folder and no session", own, f"{states} {sessions}")
 
 
 def check_own_files(shared: Path) -> None:
     files = sorted(path.name for path in shared.glob("evidence/*"))
-    check("10 fires write 1 result file for each workflow", files == sorted(f"{w}.md" for w in TEN), str(files))
+    check(f"{SLOT_COUNT} fires write 1 result file for each workflow", files == sorted(f"{w}.md" for w in FULL), str(files))
     held = list(shared.glob("scratch/live-workflow-slots/slot-*"))
-    check("10 finished fires leave no slot lock", not held, str(held))
+    check(f"{SLOT_COUNT} finished fires leave no slot lock", not held, str(held))
 
 
 def check_while_load_is_high(base: Path, shared: Path, fires: list) -> None:
     check_waiting_for_load(shared, fires)
-    check_eleventh_beside_ten(base, shared)
+    check_run_past_running_fires(base, shared)
 
 
 def check_after_load_falls(shared: Path, cases: list, fires: list) -> None:
@@ -849,10 +980,10 @@ def check_after_load_falls(shared: Path, cases: list, fires: list) -> None:
     check_own_files(shared)
 
 
-def check_ten_at_once(base: Path) -> None:
+def check_every_slot_at_once(base: Path) -> None:
     shared = base / "u"
     set_load(shared / "load", HIGH_LOAD)
-    cases = [sharing_case(base, shared, workflow) for workflow in TEN]
+    cases = [sharing_case(base, shared, workflow) for workflow in FULL]
     fires = [start_own(case) for case in cases]
     check_while_load_is_high(base, shared, fires)
     check_after_load_falls(shared, cases, fires)
@@ -983,7 +1114,7 @@ def make_fixtures(base: Path) -> None:
 def check_refusals(base: Path) -> None:
     check_marks_are_environment_only(base)
     check_remote(Case(base, "d", "yes", fixture="remote"))
-    check_eleventh_run(Case(base, "e", "yes"))
+    check_run_past_held_slots(Case(base, "e", "yes"))
     check_old_holders(base / "old-holders")
     check_shared_record(Case(base, "v", "none"))
     check_quota_after_wait(Case(base, "w", "none"))
@@ -1329,7 +1460,7 @@ def check_in_two_lanes(base: Path) -> Case:
 
 def run_cases(base: Path) -> None:
     make_fixtures(base)
-    check_ten_at_once(base)
+    check_every_slot_at_once(base)
     full = check_in_two_lanes(base)
     if full.base:
         check_verify(full, base / "fixtures")
