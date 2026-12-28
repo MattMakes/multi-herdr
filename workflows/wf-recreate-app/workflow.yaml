@@ -1,0 +1,182 @@
+version: 1
+id: wf-recreate-app
+title: Recreate an outside application
+category: general
+intent: Rebuild an outside application clean-room, from its behaviour and not from its text.
+triggers:
+  - recreate this application
+  - rebuild this app without copying its code
+  - make a clean-room copy of this program
+  - write our own version of this app in another language
+not_for:
+  - { case: no application exists yet to rebuild, use: wf-web-app }
+  - { case: the application is yours and only its structure must change, use: wf-refactor }
+  - { case: the application is yours and only its look must change, use: wf-redesign }
+  - { case: the outside source is a skill for an agent, use: wf-import-skill }
+toolchain: [python3, node, chrome]
+web: { when: web_ui = yes }
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
+
+questions:
+  - id: has_source
+    ask: Do you have the source of the application, as a folder, an archive or a git address?
+    type: yes_no
+    default: yes
+    informs: ["01"]
+  - id: web_ui
+    ask: Does the application have pages that people use in a browser?
+    type: yes_no
+    default: no
+    informs: ["01", "02", "04", "05"]
+
+phases:
+  - id: "01"
+    title: Quarantine, capability list, rebuild and export
+    category: general
+    teammate: { primary: app-recreator, fallback: opus }
+    skills: [app-recreate, skill-intake]
+    inputs: []
+    artifact: docs/recreate/01-capabilities.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo]
+    gate: { ask: "Do you have the right to recreate this application?" }
+    goal: Rebuild the capabilities that the operator chooses with the clean-room pipeline of app-recreate, bring the export into this repository, and record each behaviour for the later phases.
+    rule: >-
+      First read the answer of the operator in the line "requeued" of horch ledger show for your task, because this ticket does not hold it. It can name the scope, the language and the product folder.
+      Follow the skill app-recreate from acquire to export. Do not open, run or copy a file of the outside source outside its tool.
+      With has_source = yes, acquire the source that the request names. When that source is this repository, write its last commit to an archive in a temporary folder with git archive, and acquire that archive.
+      With has_source = no, acquire the web address that the request names with --web. When the request names no source and no address, send a QUESTION.
+      Send each step that the skill marks for the operator as a BLOCKED line with its full command: the GATE 1 decision, each verify, each observe-run and the export.
+      Before you end a turn to wait for a role or for the operator, run horch ledger progress "waiting: <what>".
+      The export needs a git repository of its own, so propose a new folder beside this repository, and never a folder in this repository, as the destination of the GATE 1 decision.
+      After the export, copy its commit into the product folder of this repository with git archive and tar. The product folder is the one that the operator or the request names, else rebuild/.
+      Change the old files of this repository only when the request asks for it.
+      When the check of this ticket is sh scripts/check.sh and that file does not exist, write it: it runs the test commands of the contract in the product folder, and it fails when a test fails and when it finds no test.
+      When a finish step asks for a change of the copied code, change the copy, keep its behaviour and run its tests again.
+      When your sandbox stops the check of the repository, for example because a test opens a port, send a BLOCKED line that asks the orchestrator to run the finish of this task outside the sandbox,
+      with the path of your worktree and the command HORCH_WORKER_ID=<the value of that variable in your pane> horch ledger finish --wait.
+      Each later phase and each reader of the branch sees the artifact. So take each behaviour from the handed-off specs and the exported capabilities.json only,
+      and take only the licence class, the decision, the outcome and the unknowns from the other records of the task. Name each capability by its clean id and a title in your own words. Put no text, code or inner path of the outside source into the file.
+    done_when: >-
+      The file names the source with its version and licence class, the place of the source and each folder that no later phase opens, the files in it that the request permits each worker to read, the product folder, the commands that start and test the product, and the dependency policy.
+      It gives each capability its id, its decision and its outcome, and each behaviour of a capability with the decision build a numbered line B1, B2 and so on with the exact input and the exact result, errors included.
+      With web_ui = yes it also gives each page its address, its controls with their names, and its empty, error and full state.
+      It lists each asset that the operator must supply and each unknown. The exported files are in the product folder, and the check of the repository passes.
+  - id: "02"
+    title: Parity test for each capability
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [characterization-tests, check]
+    after: ["01"]
+    inputs: [docs/recreate/01-capabilities.md]
+    artifact: docs/recreate/02-parity.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo]
+    goal: Prove with 1 or more tests for each numbered behaviour of 01-capabilities.md that the rebuild does the same as the outside application.
+    rule: >-
+      Do not open, run or copy the files that 01-capabilities.md closes, also when they are in this repository.
+      Add or change tests only. Test the product from outside, as its user or its client does, through the start command of 01-capabilities.md, with a free port and a data folder of its own.
+      Take each expected value from 01-capabilities.md or from the request, and never from the output of the rebuild: a test that records what the rebuild does cannot find a gap. This rule wins over the record loop of characterization-tests.
+      Include each error, the empty state, the limits, the order of a list and what stays after a restart, where the behaviour has them.
+      With web_ui = yes, test each page in a browser with its controls and its states.
+      Make the check of this ticket run the parity tests. Keep a test that needs a browser out of that check, and give its command in the report.
+      Commit only tests that pass, because the check must pass, and put the text of a test that fails in the report.
+      Break the product on purpose for 1 behaviour of each capability, see its test fail, and take the fault out again.
+      When a line of 01-capabilities.md is not exact enough for a test, send a QUESTION and do not guess. The operator can describe the behaviour, and no worker looks it up in the source.
+    done_when: >-
+      The file gives each behaviour its test, the command and the result same, different or not tested with the reason,
+      each difference has a number P1, P2 and so on with the input, the expected result, the found result and the text of its test, and each capability has its deliberate break with the test that failed.
+  - id: "03"
+    title: Architecture and code review of the export
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [architecture-review, code-review]
+    after: ["02"]
+    inputs: [docs/recreate/01-capabilities.md, docs/recreate/02-parity.md]
+    artifact: docs/recreate/03-review.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Say what must change in the product folder before a team can own and maintain this code.
+    rule: >-
+      Change no code. Do not open, run or copy the files that 01-capabilities.md closes, also when they are in this repository.
+      Several workers wrote the units apart from each other, so look first for a rule that is there 2 times, units that disagree about a shared contract, and files that nothing uses.
+      Then judge the boundaries, the errors, the resources that stay open, the start and the stop of the program, and each dependency against the policy of 01-capabilities.md.
+      Judge the parity tests too: name each test that cannot fail when its behaviour is wrong.
+      Do not repeat a difference of 02-parity.md. Leave the security and the accessibility to phase 05.
+      A change that breaks a behaviour of 01-capabilities.md is not a finding. Send a QUESTION when you think that the behaviour itself is wrong.
+      Give each finding a number R1, R2 and so on, and rate it Critical, Important or Minor.
+    done_when: Each finding has a path, a line, the failure that it permits, a severity and the change that closes it, and the file names each part of the product folder that you read.
+  - id: "04"
+    title: Close the gaps of parity and review
+    category: general
+    teammate: { primary: opus, fallback: backend-developer }
+    skills: [tdd, code-standard]
+    after: ["03"]
+    inputs: [docs/recreate/01-capabilities.md, docs/recreate/02-parity.md, docs/recreate/03-review.md]
+    artifact: docs/recreate/04-gaps.md
+    edits: scope
+    review: full
+    checks: [artifacts, repo]
+    goal: Close each difference of 02-parity.md, each Critical and Important finding of 03-review.md, and each capability with the decision build that phase 01 did not finish.
+    rule: >-
+      Do not open, run or copy the files that 01-capabilities.md closes, also when they are in this repository. Work from the numbered behaviours only.
+      Change the product folder, its tests and the check only. Keep each start command, address, variable and field name.
+      For each gap, first add the failing test, with the text of 02-parity.md when it has one, then change the code. Close the differences first and the review findings after them.
+      Never change an expected value and never remove a parity test to make the check pass. When 01-capabilities.md is wrong or not exact enough, send a QUESTION: the operator decides what the application does.
+      Add no dependency that the policy of 01-capabilities.md does not permit.
+      With web_ui = yes, run the browser tests of 02-parity.md after the last change.
+      You can leave a Minor finding open with its reason. Leave any other one open only with the reply of the operator.
+    done_when: >-
+      The file has 1 row for each P number, each R number and each capability that phase 01 did not finish, with the test, its output before and after the change, and the changed files, or the reason why it stays open.
+      All parity tests pass.
+  - id: "05"
+    title: Security, accessibility, and the parity tests again after the fixes
+    category: general
+    teammate: { primary: opus-hardening, fallback: codex-reviewer }
+    skills: [security-review, web-accessibility-audit, check]
+    after: ["04"]
+    inputs: [docs/recreate/01-capabilities.md, docs/recreate/02-parity.md, docs/recreate/03-review.md, docs/recreate/04-gaps.md]
+    artifact: docs/recreate/05-security.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["04", "01", "02"], max_rounds: 3 }
+    goal: Say if the finished product does what 01-capabilities.md records, is safe to run, and is usable by each person.
+    rule: >-
+      Change no code and commit no script. Do not open, run or copy the files that 01-capabilities.md closes, also when they are in this repository.
+      Start the file with the full hash of the commit that you judge. Work on a clean clone of it in a temporary folder, with made data, and stop each process by its process id.
+      Run the check of the repository and each command of 02-parity.md again, because phase 04 and each fix changed the code after that report. Compare the expected values of the tests with 01-capabilities.md, so that no fix changed one.
+      Confirm that each row of 04-gaps.md is closed or has a reason that its rule permits.
+      Then attack each input of the product: injection, a path outside its folder, script in stored text, a value over its limit, a request from another site, and the files and errors that it shows. Check each dependency and look for a secret in the product folder.
+      A behaviour of the outside application can be unsafe. When its fix changes a numbered behaviour, send a QUESTION before you write the verdict, because a fix round cannot decide that.
+      With web_ui = yes, check each page and each state against WCAG 2.2 AA in a browser: keyboard only, 200 % text size, 320 px width, prefers-reduced-motion and the accessibility tree. Read the code of the pages too. With web_ui = no, write that the accessibility check does not apply.
+      Try to refute each finding before you list it. An asset that the operator must supply is a note and not an open finding.
+      The fix task sees only the open lines. So each one gives the path, the input, the wrong result, the right result with its behaviour number, what closes it, and the words "do not open the outside source, add a failing test first, change no expected value".
+      Give each check and each attack its full command or script, so that another session can run it again. In a later round, run each one again and do not copy an old result.
+      Never write the value of a secret, because horch can push this file.
+    done_when: "Each numbered behaviour has its command and its result on this commit, each input has 1 or more attacks with a result, and with web_ui = yes each page has a result for each of the 5 ways of use. Each open finding is 1 line that starts with `- [ ]`. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
+
+final_review: "05"
+deliverables: [docs/recreate/05-security.md]
+final:
+  - docs
+  - release-check
+  - { step: demo, when: web_ui = yes }
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: tiny-notes
+  request: >-
+    I own tiny-notes, the notes application in this repository, and I want our own new version of it in Python 3.11
+    with the standard library only. Recreate it clean-room, from what it does and not from its code: all of its API and its page.
+    The source is the last commit of this repository. Put the new program in the folder rebuild/. It starts with sh rebuild/scripts/start.sh.
+    README.md is the public description of the application, so each worker can read it. It has the variables, the API and the check command.
+    Leave the old application as it is.
+  answers: { has_source: yes, web_ui: yes }
+  demo: none
