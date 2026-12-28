@@ -184,15 +184,22 @@ fn the_warning_of_a_run_with_no_workspace_quotes_the_run() {
 }
 
 #[test]
-fn the_line_of_a_workflow_plan_quotes_the_path() {
+fn the_lines_of_a_workflow_plan_paste_with_a_path_and_a_run_that_need_quotes() {
     let w = World::new();
     let plan = ["workflow", "plan", "wf-bug-fix", "--check", "true"];
     let request = ["--request", "Fix the slow parts.", "--out", NAME];
     let printed = w.horch(&[&plan[..], &request].concat());
     let map = format!("{NAME}/MAP.md");
+    let mut lines = after(&printed, "Run next: ").lines();
     w.assert_pasted(
-        after(&printed, "Run next: "),
+        lines.next().unwrap(),
         &["ledger", "add-map", "--dry-run", &map],
+    );
+    let new_run = after(lines.next().unwrap(), "For a new run: ");
+    assert!(new_run.contains("<slug>"), "{printed}");
+    w.assert_pasted(
+        &new_run.replace("<slug>", r"'a$(b)`c`d'\''e'"),
+        &["ledger", "run", "new", REF, "--verify", "full"],
     );
 }
 
