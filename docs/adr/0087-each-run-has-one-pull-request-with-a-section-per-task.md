@@ -33,6 +33,8 @@ generates none of it.
   body, so it stays inside the `<details>` block that `ship-run` makes.
 - The note refuses an HTML comment, because a marker in a note would let it
   replace the section of another task.
+- When the text of the run pull request is longer than 250,000 bytes, horch
+  shortens the oldest task sections first.
 - The note is a file in the task's evidence folder and not a ledger column,
   so a replacement worker reads the same note.
 
