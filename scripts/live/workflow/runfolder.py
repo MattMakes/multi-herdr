@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ledger import append_text
+
 SLOTS = ("slot-1", "slot-2")
 ENGINES = {"xcode", "godot", "blender", "unreal"}
 ORCHESTRATOR_TEAMMATES = ("orchestrator.md", "game-design-juicer.md")
@@ -27,7 +29,7 @@ PROBES = {
     "blender": "command -v blender || test -d /Applications/Blender.app",
     "unreal": "command -v UnrealEditor || ls -d '/Users/Shared/Epic Games'/UE_*",
 }
-KEPT_ENV = ("HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "CARGO_HOME", "RUSTUP_HOME")
+KEPT_ENV = ("HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR", "CARGO_HOME", "RUSTUP_HOME")
 STUB_ENV = ("HORCH_HERDR_BIN", "HORCH_CLAUDE_BIN", "HORCH_FAKE_LOG", "HORCH_FAKE_SCENARIO", "CLAUDE_CONFIG_DIR", "STUB_PLAN")
 
 
@@ -118,9 +120,9 @@ def program_is_present(name: str) -> bool:
 
 
 def require_programs(names: list) -> None:
-    for name in names:
-        if not program_is_present(name):
-            raise Skip(name)
+    absent = next((name for name in names if not program_is_present(name)), None)
+    if absent:
+        raise Skip(absent)
 
 
 def is_alive(pid: int) -> bool:
@@ -129,43 +131,50 @@ def is_alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        pass
     return True
 
 
 def holder(lock: Path) -> dict:
     with contextlib.suppress(OSError, ValueError):
         held = json.loads(lock.read_text())
-        if is_alive(held["pid"]):
-            return held
+        return held if is_alive(held["pid"]) else {}
     return {}
 
 
-def take(lock: Path, workflow: str) -> None:
-    lock.write_text(json.dumps({"pid": os.getpid(), "id": workflow}))
+def free_slot(folder: Path) -> Path:
+    held = {name: holder(folder / name) for name in SLOTS}
+    free = [folder / name for name, found in held.items() if not found]
+    if not free:
+        raise Busy(f"both slots are in use: {', '.join(found['id'] for found in held.values())}")
+    return free[0]
+
+
+def engine_lock(folder: Path) -> Path:
+    held = holder(folder / "engine")
+    if held:
+        raise Busy(f"the engine lock is in use: {held['id']}")
+    return folder / "engine"
 
 
 def claim_locks(folder: Path, workflow: str, needs_engine: bool) -> list:
-    held = {name: holder(folder / name) for name in SLOTS}
-    free = [name for name, found in held.items() if not found]
-    if not free:
-        raise Busy(f"both slots are in use: {', '.join(found['id'] for found in held.values())}")
-    engine = holder(folder / "engine")
-    if needs_engine and engine:
-        raise Busy(f"the engine lock is in use: {engine['id']}")
-    taken = [folder / free[0]] + ([folder / "engine"] if needs_engine else [])
+    taken = [free_slot(folder)] + ([engine_lock(folder)] if needs_engine else [])
     for lock in taken:
-        take(lock, workflow)
+        lock.write_text(json.dumps({"pid": os.getpid(), "id": workflow}))
     return taken
+
+
+def guarded_locks(folder: Path, workflow: str, needs_engine: bool) -> list:
+    folder.mkdir(parents=True, exist_ok=True)
+    guard = (folder / ".guard").open("w")
+    with contextlib.closing(guard):
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        return claim_locks(folder, workflow, needs_engine)
 
 
 @contextlib.contextmanager
 def slot(places: Places, workflow: str, toolchain: list):
-    folder = places.scratch / "live-workflow-slots"
-    folder.mkdir(parents=True, exist_ok=True)
-    with open(folder / ".guard", "w") as guard:
-        fcntl.flock(guard, fcntl.LOCK_EX)
-        taken = claim_locks(folder, workflow, bool(ENGINES & set(toolchain)))
+    taken = guarded_locks(places.scratch / "live-workflow-slots", workflow, bool(ENGINES & set(toolchain)))
     try:
         yield
     finally:
@@ -173,21 +182,25 @@ def slot(places: Places, workflow: str, toolchain: list):
             lock.unlink(missing_ok=True)
 
 
-def seed_project(places: Places, run: RunFolder, workflow: str, fixture: str) -> None:
-    shutil.copytree(places.fixtures / fixture, run.project, ignore=shutil.ignore_patterns("target"))
-    seeded = subprocess.run(
-        ["bash", str(places.oracle(fixture) / "seed.sh"), workflow, str(run.project)],
-        capture_output=True,
-        text=True,
-    )
+def run_seed(seed: Path, workflow: str, project: Path) -> None:
+    seeded = subprocess.run(["bash", str(seed), workflow, str(project)], capture_output=True, text=True)
     if seeded.returncode == 3:
         raise Skip(seeded.stdout.strip().removeprefix("SKIP "))
     if seeded.returncode != 0:
         raise Refused(f"seed.sh exits {seeded.returncode}: {seeded.stderr.strip()}")
-    if not (run.project / ".git").is_dir():
+
+
+def require_local_repository(project: Path) -> None:
+    if not (project / ".git").is_dir():
         raise Refused("seed.sh made no git repository")
-    if git(run.project, "remote"):
+    if git(project, "remote"):
         raise Refused("the fixture has a remote, and a fire never pushes")
+
+
+def seed_project(places: Places, run: RunFolder, workflow: str, fixture: str) -> None:
+    shutil.copytree(places.fixtures / fixture, run.project, ignore=shutil.ignore_patterns("target"))
+    run_seed(places.oracle(fixture) / "seed.sh", workflow, run.project)
+    require_local_repository(run.project)
 
 
 def write_claude_settings(places: Places, run: RunFolder) -> None:
@@ -197,19 +210,21 @@ def write_claude_settings(places: Places, run: RunFolder) -> None:
     target = run.project / ".claude/settings.local.json"
     target.parent.mkdir(exist_ok=True)
     target.write_text(json.dumps(settings, indent=1) + "\n")
-    with open(run.project / ".git/info/exclude", "a") as exclude:
-        exclude.write("\n.claude/settings.local.json\n")
+    append_text(run.project / ".git/info/exclude", "\n.claude/settings.local.json\n")
+
+
+def set_model(path: Path) -> None:
+    text, count = re.subn(r"(?m)^model: \S+$", f"model: {ORCHESTRATOR_MODEL}", path.read_text(), count=1)
+    if count != 1:
+        raise Refused(f"teammates/{path.name} has no model line")
+    path.write_text(text)
 
 
 def copy_roster(places: Places, run: RunFolder) -> None:
     roster = run.base / "teammates"
     shutil.copytree(places.root / "teammates", roster)
     for name in ORCHESTRATOR_TEAMMATES:
-        path = roster / name
-        text, count = re.subn(r"(?m)^model: \S+$", f"model: {ORCHESTRATOR_MODEL}", path.read_text(), count=1)
-        if count != 1:
-            raise Refused(f"teammates/{name} has no model line")
-        path.write_text(text)
+        set_model(roster / name)
 
 
 def copy_horch(places: Places, run: RunFolder) -> None:
@@ -225,21 +240,26 @@ def build_ui_prop_tester(places: Places) -> Path:
     return places.root / "target/debug/ui-prop-tester"
 
 
-def pane_environment(places: Places, run: RunFolder) -> dict:
-    env = {key: os.environ[key] for key in KEPT_ENV if key in os.environ}
-    if places.stubbed:
-        env.update({key: os.environ[key] for key in STUB_ENV if key in os.environ})
+def fire_variables(run: RunFolder) -> dict:
+    return {
+        "TERM": "xterm-256color",
+        "HORCH_BACKEND": "herdr",
+        "HERDR_SESSION": run.session,
+        "HORCH_STATE_DIR": str(run.state),
+        "HORCH_LEDGER_DB": str(run.ledger),
+        "HORCH_PROJECT_DIR": str(run.project),
+        "HORCH_TEAMMATES_DIR": str(run.base / "teammates"),
+        "HORCH_NO_UPDATE": "1",
+        "HORCH_NO_SELF_CHECK": "1",
+    }
+
+
+def path_for(run: RunFolder) -> str:
     inherited = [entry for entry in os.environ["PATH"].split(os.pathsep) if "/.claude/" not in entry]
-    env.update(
-        PATH=os.pathsep.join([str(run.horch.parent), *inherited]),
-        TERM="xterm-256color",
-        HORCH_BACKEND="herdr",
-        HERDR_SESSION=run.session,
-        HORCH_STATE_DIR=str(run.state),
-        HORCH_LEDGER_DB=str(run.ledger),
-        HORCH_PROJECT_DIR=str(run.project),
-        HORCH_TEAMMATES_DIR=str(run.base / "teammates"),
-        HORCH_NO_UPDATE="1",
-        HORCH_NO_SELF_CHECK="1",
-    )
-    return env
+    return os.pathsep.join([str(run.horch.parent), *inherited])
+
+
+def pane_environment(places: Places, run: RunFolder) -> dict:
+    kept = KEPT_ENV + (STUB_ENV if places.stubbed else ())
+    env = {key: os.environ[key] for key in kept if key in os.environ}
+    return {**env, "PATH": path_for(run), **fire_variables(run)}

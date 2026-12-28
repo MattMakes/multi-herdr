@@ -2,12 +2,12 @@ import json
 import subprocess
 
 UI_PROP_TESTER = "ui-prop-tester"
+PLANNED_KEYS = ("primary", "fallback", "skills", "artifacts", "gate", "step")
 
 
 def word(value) -> str:
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    return str(value)
+    text = {True: "yes", False: "no"}.get(value) if isinstance(value, bool) else value
+    return str(text)
 
 
 def read_yaml(text: str) -> dict:
@@ -31,8 +31,8 @@ def declared(horch, env: dict, workflow: str) -> dict:
 
 def planned(horch, env: dict, workflow: str, answers: dict, repo) -> dict:
     flags = [flag for key, value in answers.items() for flag in ("--answer", f"{key}={value}")]
-    args = ["workflow", "plan", workflow, "--repo", str(repo), "--check", "true", "--json"]
-    return json.loads(horch_output(horch, env, *args, *flags))
+    fixed = ["workflow", "plan", workflow, "--repo", str(repo), "--check", "true", "--json"]
+    return json.loads(horch_output(horch, env, *fixed, *flags))
 
 
 def phase_row(phase: dict, active: dict) -> dict:
@@ -44,33 +44,25 @@ def phase_row(phase: dict, active: dict) -> dict:
         "title": phase.get("title", ""),
         "active": bool(found),
         "reason": "active" if found else skipped,
-        **{key: (found or {}).get(key) for key in ("primary", "fallback", "skills", "artifacts", "gate", "step")},
+        **{key: (found or {}).get(key) for key in PLANNED_KEYS},
     }
 
 
-def step_rows(active: dict, listed: set) -> list:
-    return [
-        phase_row({"id": key, "title": found.get("title", "")}, active)
-        for key, found in active.items()
-        if key not in listed
-    ]
+def phase_rows(listed: list, planned_phases: list) -> list:
+    active = {phase["id"]: phase for phase in planned_phases}
+    known = {phase["id"] for phase in listed}
+    added = [{"id": key, "title": found.get("title", "")} for key, found in active.items() if key not in known]
+    return [phase_row(phase, active) for phase in listed + added]
 
 
 def demo_of(fire: dict, phases: list) -> str:
     has_demo = any((phase["gate"] or {}).get("default") for phase in phases)
-    if not has_demo:
-        return "-"
-    return word(fire.get("demo", "none"))
+    return word(fire.get("demo", "none")) if has_demo else "-"
 
 
-def load(horch, env: dict, workflow: str, repo) -> dict:
-    found = declared(horch, env, workflow)
+def spec_of(workflow: str, found: dict, answers: dict, plan: dict) -> dict:
     fire = found["fire"]
-    answers = {key: word(value) for key, value in fire.get("answers", {}).items()}
-    plan = planned(horch, env, workflow, answers, repo)
-    active = {phase["id"]: phase for phase in plan["phases"]}
-    listed = {phase["id"] for phase in found["phases"]}
-    phases = [phase_row(phase, active) for phase in found["phases"]] + step_rows(active, listed)
+    phases = phase_rows(found["phases"], plan["phases"])
     return {
         "id": workflow,
         "fixture": fire["fixture"],
@@ -82,6 +74,12 @@ def load(horch, env: dict, workflow: str, repo) -> dict:
         "final_review": found.get("final_review", ""),
         "deliverables": found.get("deliverables", []),
     }
+
+
+def load(horch, env: dict, workflow: str, repo) -> dict:
+    found = declared(horch, env, workflow)
+    answers = {key: word(value) for key, value in found["fire"].get("answers", {}).items()}
+    return spec_of(workflow, found, answers, planned(horch, env, workflow, answers, repo))
 
 
 def fixture_of(horch, env: dict, workflow: str) -> str:

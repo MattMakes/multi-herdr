@@ -7,8 +7,8 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from ledger import Ledger, jsonl
-from player import operator_log
+from ledger import Ledger, append_text, jsonl
+from player import operator_log, phase_of
 from runfolder import RunFolder, now, program_is_present
 from workflow_spec import uses_skill, UI_PROP_TESTER
 
@@ -31,6 +31,8 @@ PASSING = ("pass", "not applicable")
 CHANGED_CHECK = ("check changed by horch ledger set-check", " waived: ")
 VIDEOS = (".mp4", ".webm", ".mov")
 HOOK_EVENTS = ("pre_finish", "post_check")
+HOOK_KEYS = ("event", "hook", "level", "task", "outcome")
+GATE_KEYS = ("answer", "answered_by", "answered_at", "deadline_at")
 MIN_DEMO_SECS = 3.0
 
 
@@ -53,11 +55,22 @@ def passed(ok: bool) -> str:
     return "pass" if ok else "fail"
 
 
+def judged(faults: list, otherwise: str) -> tuple:
+    return passed(not faults), "; ".join(faults) or otherwise
+
+
+def moment(stamp: str) -> datetime:
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
 def minutes(worker: dict) -> float:
     if not worker["claimed_at"] or not worker["ended_at"]:
         return 0.0
-    start, end = (datetime.fromisoformat(worker[key].replace("Z", "+00:00")) for key in ("claimed_at", "ended_at"))
-    return (end - start).total_seconds() / 60
+    return (moment(worker["ended_at"]) - moment(worker["claimed_at"])).total_seconds() / 60
+
+
+def files_under(local: Path) -> list:
+    return sorted(local.rglob("*")) if local.is_dir() else [local]
 
 
 class Facts:
@@ -72,40 +85,45 @@ class Facts:
         self.workers = self.ledger.workers()
         self.events = self.ledger.rows("SELECT * FROM events ORDER BY event_id")
 
-    def phase_of(self, task: dict) -> str:
-        return (task["phase"] or "").rpartition("/")[2]
-
     def tasks_of(self, phase: str) -> list:
         return [task for task in self.tasks if task["phase"] == f"{self.spec['id']}/{phase}"]
 
     def workers_of(self, task: dict) -> list:
         return [worker for worker in self.workers if worker["task_id"] == task["task_id"]]
 
+    def phase_of_task(self, task_id: str) -> str:
+        return next((phase_of(task) for task in self.tasks if task["task_id"] == task_id), "-")
+
     def active_phases(self) -> list:
         return [phase for phase in self.spec["phases"] if phase["active"]]
 
-    def git(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["git", "-C", str(self.run.project), *args], capture_output=True)
+    def git(self, *args: str) -> str:
+        done = subprocess.run(["git", "-C", str(self.run.project), *args], capture_output=True)
+        return done.stdout if done.returncode == 0 else None
 
     def files_at(self, path: str) -> list:
         listed = self.git("ls-tree", "-r", "--name-only", self.branch, "--", path) if self.branch else None
-        if listed and listed.returncode == 0 and listed.stdout.strip():
-            return listed.stdout.decode().splitlines()
-        local = self.run.project / path
-        found = sorted(local.rglob("*")) if local.is_dir() else [local]
+        if listed:
+            return listed.decode().splitlines()
+        found = files_under(self.run.project / path)
         return [str(file.relative_to(self.run.project)) for file in found if file.is_file()]
 
     def read(self, path: str) -> bytes:
         shown = self.git("show", f"{self.branch}:{path}") if self.branch else None
-        if shown and shown.returncode == 0:
-            return shown.stdout
+        if shown is not None:
+            return shown
         local = self.run.project / path
         return local.read_bytes() if local.is_file() else b""
 
-    def artifacts(self) -> list:
+    def text(self, path: str) -> str:
+        return self.read(path).decode(errors="replace")
+
+    def delivering_phases(self) -> list:
         refused = self.spec["demo"] == "no"
-        phases = [phase for phase in self.active_phases() if not (refused and phase.get("step") == "demo")]
-        listed = [path for phase in phases for path in phase.get("artifacts") or []]
+        return [phase for phase in self.active_phases() if not (refused and phase.get("step") == "demo")]
+
+    def artifacts(self) -> list:
+        listed = [path for phase in self.delivering_phases() for path in phase.get("artifacts") or []]
         return sorted(set(listed + self.spec["deliverables"]))
 
     def costs(self) -> dict:
@@ -117,10 +135,10 @@ class Facts:
         return found
 
 
-def run_rows(facts: Facts) -> list:
+def fixed_rows(facts: Facts) -> list:
     fire = facts.fire
     answers = ", ".join(f"{key}={value}" for key, value in facts.spec["answers"].items())
-    rows = [
+    return [
         ("commit of the branch", fire["commit"]),
         ("horch --version", fire["horch_version"]),
         ("harness versions", fire["harness"]),
@@ -129,55 +147,61 @@ def run_rows(facts: Facts) -> list:
         ("answers", answers or "none"),
         ("folder of the raw logs", facts.run.base),
         ("path of the scratch ledger", facts.run.ledger),
-        ("end of the run", fire["outcome"]),
-        ("cost USD, all sessions", f"{sum(facts.costs().values()):.2f}"),
     ]
-    rows += [("replaced file", entry["path"]) for entry in facts.operator if entry.get("replaced")]
-    return rows + tester_rows(facts)
+
+
+def run_rows(facts: Facts) -> list:
+    spent = f"{sum(facts.costs().values()):.2f}"
+    ended = [("end of the run", facts.fire["outcome"]), ("cost USD, all sessions", spent)]
+    replaced = [("replaced file", entry["path"]) for entry in facts.operator if entry.get("replaced")]
+    return fixed_rows(facts) + ended + replaced + tester_rows(facts)
+
+
+def checked_workers(facts: Facts) -> list:
+    return [entry for entry in facts.operator if entry["kind"] == "env"]
 
 
 def tester_rows(facts: Facts) -> list:
     if not uses_skill(facts.spec, UI_PROP_TESTER):
         return []
-    seen = [entry for entry in facts.operator if entry["kind"] == "env"]
     rows = [("UI_PROP_TESTER_BIN of the fire", facts.fire.get("tester"))]
-    return rows + [(f"UI_PROP_TESTER_BIN of worker {entry['worker']}", entry["value"]) for entry in seen]
+    return rows + [(f"UI_PROP_TESTER_BIN of worker {e['worker']}", e["value"]) for e in checked_workers(facts)]
 
 
 def plan_rows(facts: Facts) -> list:
     return [(phase["id"], phase["title"], phase["reason"]) for phase in facts.spec["phases"]]
 
 
+def teammates_of(workers: list) -> list:
+    return sorted({worker["persona"] for worker in workers if worker["persona"]})
+
+
+def task_row(facts: Facts, task: dict, costs: dict) -> tuple:
+    workers = facts.workers_of(task)
+    teammates = ", ".join(teammates_of(workers)) or task["primary_persona"]
+    spent = sum(costs.get(worker["legacy_record_id"], 0) for worker in workers)
+    worked = f"{sum(map(minutes, workers)):.1f}"
+    return (task["name"], phase_of(task), teammates, task["attempts"], worked, f"{spent:.2f}", task["status"])
+
+
 def task_rows(facts: Facts) -> list:
     costs = facts.costs()
-    rows = []
-    for task in facts.tasks:
-        workers = facts.workers_of(task)
-        teammates = sorted({worker["persona"] for worker in workers if worker["persona"]})
-        spent = sum(costs.get(worker["legacy_record_id"], 0) for worker in workers)
-        rows.append(
-            (
-                task["name"],
-                facts.phase_of(task),
-                ", ".join(teammates) or task["primary_persona"],
-                task["attempts"],
-                f"{sum(map(minutes, workers)):.1f}",
-                f"{spent:.2f}",
-                task["status"],
-            )
-        )
-    return rows
+    return [task_row(facts, task, costs) for task in facts.tasks]
+
+
+def exit_code(step: dict) -> str:
+    return (step["verdict"] or "-").removeprefix("exit ")
+
+
+def checks_of(task: dict, steps: list) -> list:
+    command = task["land_check"] or "none"
+    codes = [exit_code(step) for step in steps if step["task_id"] == task["task_id"]]
+    return [(task["name"], command, code) for code in codes or ["-"]]
 
 
 def check_rows(facts: Facts) -> list:
     steps = facts.ledger.rows("SELECT * FROM task_steps WHERE name IN ('check', 'recheck') ORDER BY task_id, seq")
-    rows = []
-    for task in facts.tasks:
-        found = [step for step in steps if step["task_id"] == task["task_id"]]
-        command = task["land_check"] or "none"
-        rows += [(task["name"], command, (step["verdict"] or "-").removeprefix("exit ")) for step in found]
-        rows += [] if found else [(task["name"], command, "-")]
-    return rows
+    return [row for task in facts.tasks for row in checks_of(task, steps)]
 
 
 def last_line(text: str) -> str:
@@ -185,17 +209,19 @@ def last_line(text: str) -> str:
     return lines[-1] if lines else ""
 
 
+def verdicts_of(facts: Facts, phase: dict, loops: dict) -> list:
+    rounds = max((loops.get(task["task_id"], 1) for task in facts.tasks_of(phase["id"])), default=1)
+    texts = [facts.text(path) for path in phase.get("artifacts") or []]
+    return [
+        (phase["id"], rounds, last_line(text).removeprefix("Verdict: "), text.count("- [ ] "))
+        for text in texts
+        if last_line(text).startswith("Verdict: ")
+    ]
+
+
 def verdict_rows(facts: Facts) -> list:
     loops = {row["review_task_id"]: row["round"] for row in facts.ledger.rows("SELECT * FROM task_loops")}
-    rows = []
-    for phase in facts.active_phases():
-        rounds = [loops.get(task["task_id"], 1) for task in facts.tasks_of(phase["id"])]
-        for path in phase.get("artifacts") or []:
-            text = facts.read(path).decode(errors="replace")
-            if last_line(text).startswith("Verdict: "):
-                verdict = last_line(text).removeprefix("Verdict: ")
-                rows.append((phase["id"], max(rounds, default=1), verdict, text.count("- [ ] ")))
-    return rows
+    return [row for phase in facts.active_phases() for row in verdicts_of(facts, phase, loops)]
 
 
 def ask_of(facts: Facts, phase: str) -> str:
@@ -203,21 +229,25 @@ def ask_of(facts: Facts, phase: str) -> str:
     return gates[0].get("ask", "-") if gates else "-"
 
 
-def gate_rows(facts: Facts) -> list:
+def default_gate_rows(facts: Facts) -> list:
     defaults = facts.ledger.default_gates()
-    rows = []
-    for task in facts.tasks:
-        phase = facts.phase_of(task)
-        gate = defaults.get(task["task_id"])
-        if gate:
-            answered = [gate[key] for key in ("answer", "answered_by", "answered_at", "deadline_at")]
-            rows.append((phase, ask_of(facts, phase), *answered))
-    for event in facts.events:
-        if event["kind"] == "requeued" and "by the operator" in event["text"]:
-            phase = next((facts.phase_of(t) for t in facts.tasks if t["task_id"] == event["task_id"]), "-")
-            answer = event["text"].partition("by the operator")[2].lstrip(": ")
-            rows.append((phase, ask_of(facts, phase), answer, "operator", event["at"], "-"))
-    return rows
+    found = [(phase_of(task), defaults[task["task_id"]]) for task in facts.tasks if task["task_id"] in defaults]
+    return [(phase, ask_of(facts, phase), *(gate[key] for key in GATE_KEYS)) for phase, gate in found]
+
+
+def released_row(facts: Facts, event: dict) -> tuple:
+    phase = facts.phase_of_task(event["task_id"])
+    answer = event["text"].partition("by the operator")[2].lstrip(": ")
+    return (phase, ask_of(facts, phase), answer, "operator", event["at"], "-")
+
+
+def is_release(event: dict) -> bool:
+    return event["kind"] == "requeued" and "by the operator" in event["text"]
+
+
+def gate_rows(facts: Facts) -> list:
+    released = [released_row(facts, event) for event in facts.events if is_release(event)]
+    return default_gate_rows(facts) + released
 
 
 def hook_runs(facts: Facts) -> list:
@@ -225,36 +255,47 @@ def hook_runs(facts: Facts) -> list:
 
 
 def hook_rows(facts: Facts) -> list:
-    keys = ("event", "hook", "level", "task", "outcome")
-    return [tuple(row.get(key) for key in keys) for row in hook_runs(facts)]
+    return [tuple(row.get(key) for key in HOOK_KEYS) for row in hook_runs(facts)]
+
+
+def output_row(facts: Facts, path: str) -> tuple:
+    body = facts.read(path)
+    return (path, len(body), hashlib.sha256(body).hexdigest())
 
 
 def output_rows(facts: Facts) -> list:
-    rows = []
-    for artifact in facts.artifacts():
-        for path in facts.files_at(artifact):
-            body = facts.read(path)
-            rows.append((path, len(body), hashlib.sha256(body).hexdigest()))
-    return rows
+    return [output_row(facts, path) for artifact in facts.artifacts() for path in facts.files_at(artifact)]
+
+
+def clone_of(facts: Facts, copy: Path) -> None:
+    clone = ["git", "clone", "--quiet", "--no-hardlinks", "--branch", facts.branch]
+    subprocess.run([*clone, str(facts.run.project), str(copy)], check=True)
+    subprocess.run(["git", "-C", str(copy), "remote", "remove", "origin"], check=True)
+
+
+def verified_clone(facts: Facts, verify: Path) -> subprocess.CompletedProcess:
+    with tempfile.TemporaryDirectory(prefix="oracle-", dir=facts.run.base) as folder:
+        copy = Path(folder) / "project"
+        clone_of(facts, copy)
+        command = ["bash", str(verify), facts.spec["id"], str(copy)]
+        return subprocess.run(command, capture_output=True, text=True)
 
 
 def run_oracle(facts: Facts, verify: Path) -> tuple:
     if not facts.branch:
         return False, ["no run branch"]
-    with tempfile.TemporaryDirectory(prefix="oracle-", dir=facts.run.base) as folder:
-        copy = Path(folder) / "project"
-        clone = ["git", "clone", "--quiet", "--no-hardlinks", "--branch", facts.branch]
-        subprocess.run([*clone, str(facts.run.project), str(copy)], check=True)
-        subprocess.run(["git", "-C", str(copy), "remote", "remove", "origin"], check=True)
-        done = subprocess.run(["bash", str(verify), facts.spec["id"], str(copy)], capture_output=True, text=True)
+    done = verified_clone(facts, verify)
     lines = [line for line in done.stdout.splitlines() if line.startswith("ORACLE ")]
     return done.returncode == 0, lines or [f"no ORACLE line, verify.sh exits {done.returncode}"]
 
 
+def is_video(path: Path) -> bool:
+    return path.suffix in VIDEOS and path.is_file() and "node_modules" not in path.parts
+
+
 def videos(facts: Facts) -> list:
     folders = (facts.run.project, facts.run.state.with_name(f"{facts.run.state.name}-worktrees"))
-    found = [path for folder in folders for path in sorted(folder.rglob("*")) if path.suffix in VIDEOS]
-    return [path for path in found if path.is_file() and "node_modules" not in path.parts]
+    return [path for folder in folders for path in sorted(folder.rglob("*")) if is_video(path)]
 
 
 def duration(video: Path) -> float:
@@ -288,45 +329,62 @@ def rule_workflow(facts: Facts) -> tuple:
     return passed(ok and not named), f"task phases: {', '.join(phases) or 'none'}"
 
 
+def state_fault(facts: Facts, phase: dict, task: dict) -> list:
+    refused = phase.get("step") == "demo" and facts.spec["demo"] == "no" and is_refused_demo(task)
+    if task["status"] == "done" or refused:
+        return []
+    return [f"phase {phase['id']}: {task['name']} is {task['status']}"]
+
+
+def teammate_fault(facts: Facts, phase: dict, task: dict) -> list:
+    if not phase.get("primary"):
+        return []
+    planned = {phase.get("primary"), phase.get("fallback")}
+    other = [name for name in teammates_of(facts.workers_of(task)) if name not in planned]
+    return [f"phase {phase['id']}: {task['name']} ran as {', '.join(other)}"] if other else []
+
+
 def phase_faults(facts: Facts, phase: dict) -> list:
     tasks = facts.tasks_of(phase["id"])
     if not tasks:
         return [f"phase {phase['id']} has no task"] if phase.get("primary") else []
-    refused = phase.get("step") == "demo" and facts.spec["demo"] == "no"
-    faults = []
-    for task in tasks:
-        if task["status"] != "done" and not (refused and is_refused_demo(task)):
-            faults.append(f"phase {phase['id']}: {task['name']} is {task['status']}")
-        planned = {phase.get("primary"), phase.get("fallback")}
-        other = sorted({w["persona"] for w in facts.workers_of(task) if w["persona"]} - planned)
-        if phase.get("primary") and other:
-            faults.append(f"phase {phase['id']}: {task['name']} ran as {', '.join(other)}")
-    return faults
+    checks = (state_fault, teammate_fault)
+    return [fault for task in tasks for check in checks for fault in check(facts, phase, task)]
+
+
+def is_changed_check(event: dict) -> bool:
+    return any(mark in event["text"] for mark in CHANGED_CHECK)
 
 
 def rule_phases(facts: Facts) -> tuple:
     faults = [fault for phase in facts.active_phases() for fault in phase_faults(facts, phase)]
-    faults += [event["text"] for event in facts.events if any(mark in event["text"] for mark in CHANGED_CHECK)]
-    return passed(not faults), "; ".join(faults) or "each active phase is done"
+    faults += [event["text"] for event in facts.events if is_changed_check(event)]
+    return judged(faults, "each active phase is done")
+
+
+def wanted_verdict(facts: Facts) -> str:
+    return "no-go" if facts.spec["id"] == "wf-release-readiness" else "accept"
+
+
+def review_faults(facts: Facts) -> list:
+    final = [phase for phase in facts.active_phases() if phase["id"] == facts.spec["final_review"]]
+    paths = [(phase.get("artifacts") or [""])[0] for phase in final]
+    found = [(path, last_line(facts.text(path))) for path in paths]
+    wanted = f"Verdict: {wanted_verdict(facts)}"
+    return [f"{path} ends in '{line}'" for path, line in found if line != wanted]
 
 
 def rule_outputs(facts: Facts) -> tuple:
-    absent = [path for path in facts.artifacts() if not facts.files_at(path)]
-    faults = [f"absent: {path}" for path in absent]
-    wanted = "no-go" if facts.spec["id"] == "wf-release-readiness" else "accept"
-    for phase in facts.active_phases():
-        if phase["id"] == facts.spec["final_review"]:
-            path = (phase.get("artifacts") or [""])[0]
-            found = last_line(facts.read(path).decode(errors="replace"))
-            faults += [] if found == f"Verdict: {wanted}" else [f"{path} ends in '{found}'"]
-    return passed(not faults), "; ".join(faults) or f"each output exists, the final review says {wanted}"
+    absent = [f"absent: {path}" for path in facts.artifacts() if not facts.files_at(path)]
+    faults = absent + review_faults(facts)
+    return judged(faults, f"each output exists, the final review says {wanted_verdict(facts)}")
 
 
 def rule_operator(facts: Facts) -> tuple:
     found = [entry["kind"] for entry in facts.operator if entry["kind"] in ("blocked", "stuck")]
     lost = [entry["kind"] for entry in facts.operator if entry.get("delivered") is False]
     faults = [f"a pane was {kind}" for kind in found] + [f"the {kind} text was not delivered" for kind in lost]
-    return passed(not faults), "; ".join(faults) or "only the request, answers and gates"
+    return judged(faults, "only the request, answers and gates")
 
 
 def has_default_answer(facts: Facts, task: dict) -> bool:
@@ -335,17 +393,23 @@ def has_default_answer(facts: Facts, task: dict) -> bool:
     return answered and (gate.get("answered_at") or "") >= (gate.get("deadline_at") or "~")
 
 
+def rule_no_demo(facts: Facts) -> tuple:
+    ok = is_refused_demo(demo_task(facts)) and not videos(facts)
+    return passed(ok), "the demo task is cancelled with operator: no and no video exists"
+
+
+def rule_video(facts: Facts) -> tuple:
+    choice = facts.spec["demo"]
+    long = [path for path in videos(facts) if duration(path) > MIN_DEMO_SECS]
+    ok = bool(long) and (choice == "yes" or has_default_answer(facts, demo_task(facts)))
+    return passed(ok), f"demo {choice}, {len(long)} videos longer than {MIN_DEMO_SECS:.0f} s"
+
+
 def rule_demo(facts: Facts) -> tuple:
     choice = facts.spec["demo"]
     if choice == "-":
         return "not applicable", "no demo step"
-    long = [path for path in videos(facts) if duration(path) > MIN_DEMO_SECS]
-    task = demo_task(facts)
-    if choice == "no":
-        ok = is_refused_demo(task) and not videos(facts)
-        return passed(ok), "the demo task is cancelled with operator: no and no video exists"
-    ok = bool(long) and (choice == "yes" or has_default_answer(facts, task))
-    return passed(ok), f"demo {choice}, {len(long)} videos longer than {MIN_DEMO_SECS:.0f} s"
+    return rule_no_demo(facts) if choice == "no" else rule_video(facts)
 
 
 def rules(facts: Facts, oracle_passed: bool) -> list:
@@ -369,13 +433,13 @@ def absent_hooks(facts: Facts) -> list:
 def unseen_tester(facts: Facts) -> list:
     if not uses_skill(facts.spec, UI_PROP_TESTER):
         return []
-    seen = [entry for entry in facts.operator if entry["kind"] == "env"]
+    seen = checked_workers(facts)
     wrong = [f"worker {e['worker']} saw no UI_PROP_TESTER_BIN" for e in seen if e["value"] != facts.fire.get("tester")]
     return wrong or ([] if seen else ["no worker was checked for UI_PROP_TESTER_BIN"])
 
 
-def faults(facts: Facts, judged: list) -> list:
-    failed = [f"rule {name}: {detail}" for name, result, detail in judged if result not in PASSING]
+def faults(facts: Facts, ruled: list) -> list:
+    failed = [f"rule {name}: {detail}" for name, result, detail in ruled if result not in PASSING]
     return failed + absent_hooks(facts) + unseen_tester(facts)
 
 
@@ -395,24 +459,31 @@ def names_for(facts: Facts) -> list:
     return [name for name in COLUMNS if name != "Demo" or facts.spec["demo"] != "-"]
 
 
-def section(facts: Facts, verify: Path) -> str:
+def judged_tables(facts: Facts, verify: Path) -> tuple:
     oracle_passed, lines = run_oracle(facts, verify)
-    judged = rules(facts, oracle_passed)
-    found = faults(facts, judged)
-    built = {name: build(facts) for name, build in BUILDERS.items()}
-    built.update({"Oracle": [(line,) for line in lines], "Pass rules": judged})
+    ruled = rules(facts, oracle_passed)
+    found = faults(facts, ruled)
+    built = {"Oracle": [(line,) for line in lines], "Pass rules": ruled}
     built["Faults found"] = [(fault,) for fault in found] or [("none",)]
-    if facts.spec["demo"] != "-":
-        built["Demo"] = demo_rows(facts)
-    parts = [f"## {now()}"]
-    parts += [f"### {number}. {name}\n\n{table(name, built[name])}" for number, name in enumerate(names_for(facts), 1)]
-    parts.append(f"Verdict: {passed(not found)}")
-    return "\n\n".join(parts) + "\n"
+    return built, found
 
 
-def collect_logs(facts_base: Path, state: Path) -> None:
+def rows_for(facts: Facts, name: str, built: dict) -> list:
+    if name in built:
+        return built[name]
+    return demo_rows(facts) if name == "Demo" else BUILDERS[name](facts)
+
+
+def section(facts: Facts, verify: Path) -> str:
+    built, found = judged_tables(facts, verify)
+    numbered = enumerate(names_for(facts), 1)
+    parts = [f"### {number}. {name}\n\n{table(name, rows_for(facts, name, built))}" for number, name in numbered]
+    return "\n\n".join([f"## {now()}", *parts, f"Verdict: {passed(not found)}"]) + "\n"
+
+
+def collect_logs(base: Path, state: Path) -> None:
     for path in (state / "telemetry").glob("hook-runs-*.jsonl"):
-        shutil.copy2(path, facts_base / "logs" / path.name)
+        shutil.copy2(path, base / "logs" / path.name)
 
 
 def save_cost(run: RunFolder, env: dict, since: str) -> None:
@@ -425,8 +496,7 @@ def save_cost(run: RunFolder, env: dict, since: str) -> None:
 def append(target: Path, workflow: str, text: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     head = "" if target.exists() else f"# Fires of {workflow}\n"
-    with open(target, "a") as out:
-        out.write(f"{head}\n{text}")
+    append_text(target, f"{head}\n{text}")
 
 
 def newest_section(target: Path) -> str:
@@ -435,13 +505,13 @@ def newest_section(target: Path) -> str:
     return found[-1] if len(found) > 1 else ""
 
 
+def table_lines(body: str) -> str:
+    return "\n".join(line for line in body.splitlines() if line.startswith("|"))
+
+
 def tables_of(text: str) -> dict:
-    blocks = re.split(r"(?m)^### \d+\. ", text)[1:]
-    found = {}
-    for block in blocks:
-        name, _, body = block.partition("\n")
-        found[name.strip()] = "\n".join(line for line in body.splitlines() if line.startswith("|"))
-    return found
+    blocks = (block.partition("\n") for block in re.split(r"(?m)^### \d+\. ", text)[1:])
+    return {name.strip(): table_lines(body) for name, _, body in blocks}
 
 
 def cells(row: str) -> list:
@@ -449,12 +519,10 @@ def cells(row: str) -> list:
 
 
 def fire_of(written: dict) -> dict:
-    for row in written.get("Run", "").splitlines():
-        parts = cells(row)
-        if parts[:1] == ["folder of the raw logs"]:
-            saved = Path(parts[1]) / "fire.json"
-            return json.loads(saved.read_text()) if saved.is_file() else {}
-    return {}
+    rows = [cells(row) for row in written.get("Run", "").splitlines()]
+    folder = next((parts[1] for parts in rows if parts[:1] == ["folder of the raw logs"]), "")
+    saved = Path(folder) / "fire.json"
+    return json.loads(saved.read_text()) if folder and saved.is_file() else {}
 
 
 def changed_tables(facts: Facts, written: dict) -> list:
@@ -478,15 +546,18 @@ def new_read(facts: Facts, written: dict, verify: Path) -> list:
     return found + faults(facts, rules(facts, oracle_passed))
 
 
+def missing_parts(facts: Facts, written: dict, text: str) -> list:
+    found = [f"the table {name} is absent" for name in names_for(facts) if name not in written]
+    last = last_line(text)
+    return found + ([] if last == "Verdict: pass" else [f"the last line is '{last}'"])
+
+
 def verify_section(target: Path, verify_of, trial: bool) -> list:
     text = newest_section(target)
-    if not text:
-        return [f"{target} has no dated section"]
     written = tables_of(text)
     fire = fire_of(written)
     if not fire:
-        return ["the section names no run folder with a fire.json"]
+        return [f"the newest section of {target} names no run folder with a fire.json"]
     facts = Facts({**fire, "trial": trial})
-    found = [f"the table {name} is absent" for name in names_for(facts) if name not in written]
-    found += [] if last_line(text) == "Verdict: pass" else [f"the last line is '{last_line(text)}'"]
-    return found + new_read(facts, written, verify_of(facts.spec["fixture"]))
+    verify = verify_of(facts.spec["fixture"])
+    return missing_parts(facts, written, text) + new_read(facts, written, verify)

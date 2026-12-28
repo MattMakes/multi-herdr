@@ -6,6 +6,19 @@ from pathlib import Path
 FINISHED = ("done", "cancelled")
 LIVE_WORKERS = ("spawning", "starting", "claiming", "working")
 GATE_PREFIX = "gate: "
+ENDED = ("end_turn", "stop_sequence")
+
+
+def append_text(path: Path, text: str) -> None:
+    previous = path.read_text() if path.is_file() else ""
+    path.write_text(previous + text)
+
+
+def query(db: Path, sql: str) -> list:
+    with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)) as conn:
+        conn.row_factory = sqlite3.Row
+        tables = conn.execute("SELECT count(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0]
+        return [dict(row) for row in conn.execute(sql)] if tables else []
 
 
 class Ledger:
@@ -13,13 +26,7 @@ class Ledger:
         self.db = db
 
     def rows(self, sql: str) -> list:
-        if not self.db.exists():
-            return []
-        with contextlib.closing(sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=30)) as conn:
-            conn.row_factory = sqlite3.Row
-            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'workers'").fetchone():
-                return []
-            return [dict(row) for row in conn.execute(sql)]
+        return query(self.db, sql) if self.db.exists() else []
 
     def run(self) -> dict:
         runs = self.rows("SELECT * FROM runs ORDER BY started_at")
@@ -31,45 +38,52 @@ class Ledger:
     def workers(self) -> list:
         return self.rows("SELECT * FROM workers ORDER BY spawned_at, rowid")
 
-    def orchestrator(self) -> dict:
-        found = [worker for worker in self.workers() if worker["kind"] == "orchestrator"]
-        return found[-1] if found else {}
-
     def default_gates(self) -> dict:
         return {gate["task_id"]: gate for gate in self.rows("SELECT * FROM task_gates")}
 
     def open_default_gates(self) -> list:
-        return [
-            gate for gate in self.default_gates().values() if gate["ready_at"] and not gate["answer"]
-        ]
+        return [gate for gate in self.default_gates().values() if gate["ready_at"] and not gate["answer"]]
+
+    def blocked_tasks(self) -> set:
+        done = {task["task_id"] for task in self.tasks() if task["status"] == "done"}
+        edges = self.rows("SELECT task_id, blocked_by FROM task_deps")
+        return {edge["task_id"] for edge in edges if edge["blocked_by"] not in done}
 
     def held_gates(self) -> list:
-        done = {task["task_id"] for task in self.tasks() if task["status"] == "done"}
-        blockers = self.rows("SELECT task_id, blocked_by FROM task_deps")
-        waiting = {edge["task_id"] for edge in blockers if edge["blocked_by"] not in done}
-        defaults = self.default_gates()
-        return [
-            task
-            for task in self.tasks()
-            if task["status"] == "queued"
-            and (task["held_reason"] or "").startswith(GATE_PREFIX)
-            and task["task_id"] not in waiting
-            and task["task_id"] not in defaults
-        ]
+        skipped = self.blocked_tasks() | set(self.default_gates())
+        return [task for task in self.tasks() if is_held(task) and task["task_id"] not in skipped]
 
     def is_finished(self) -> bool:
         tasks = self.tasks()
         return bool(tasks) and all(task["status"] in FINISHED for task in tasks)
 
 
+def is_held(task: dict) -> bool:
+    return task["status"] == "queued" and (task["held_reason"] or "").startswith(GATE_PREFIX)
+
+
+def parsed(line: str) -> list:
+    with contextlib.suppress(json.JSONDecodeError):
+        return [json.loads(line)]
+    return []
+
+
 def jsonl(path: Path) -> list:
     if not path or not path.is_file():
         return []
-    found = []
-    for line in path.read_text(errors="replace").splitlines():
-        with contextlib.suppress(json.JSONDecodeError):
-            found.append(json.loads(line))
-    return found
+    lines = path.read_text(errors="replace").splitlines()
+    return [entry for line in lines for entry in parsed(line)]
+
+
+def is_message(entry: dict) -> bool:
+    hidden = entry.get("isSidechain") or entry.get("isMeta")
+    return entry.get("type") in ("user", "assistant") and not hidden
+
+
+def texts_of(entries: list, identity: str) -> str:
+    own = [e["message"] for e in entries if e["type"] == "assistant" and e["message"].get("id") == identity]
+    blocks = [block for message in own for block in message.get("content", [])]
+    return "\n".join(block.get("text", "") for block in blocks if block.get("type") == "text")
 
 
 class Transcript:
@@ -82,29 +96,15 @@ class Transcript:
         return found[0] if found else None
 
     def messages(self) -> list:
-        return [
-            entry
-            for entry in jsonl(self.path())
-            if entry.get("type") in ("user", "assistant")
-            and not entry.get("isSidechain")
-            and not entry.get("isMeta")
-        ]
+        return [entry for entry in jsonl(self.path()) if is_message(entry)]
 
     def ended_turn(self):
         messages = self.messages()
-        if not messages or messages[-1]["type"] != "assistant":
+        last = messages[-1] if messages else {}
+        message = last.get("message", {})
+        if last.get("type") != "assistant" or message.get("stop_reason") not in ENDED:
             return None
-        last = messages[-1]["message"]
-        if last.get("stop_reason") not in ("end_turn", "stop_sequence"):
-            return None
-        parts = [
-            block.get("text", "")
-            for entry in messages
-            if entry["type"] == "assistant" and entry["message"].get("id") == last.get("id")
-            for block in entry["message"].get("content", [])
-            if block.get("type") == "text"
-        ]
-        return last.get("id"), "\n".join(parts)
+        return message.get("id"), texts_of(messages, message.get("id"))
 
     def user_count(self) -> int:
         return sum(1 for entry in self.messages() if entry["type"] == "user")

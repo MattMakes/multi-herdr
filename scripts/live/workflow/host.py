@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from ledger import LIVE_WORKERS, Ledger, Transcript
+from ledger import LIVE_WORKERS, Ledger, Transcript, append_text
 from runfolder import Refused, RunFolder
 
 WAIT_SECS = 60
@@ -46,6 +46,24 @@ def environments() -> dict:
     }
 
 
+def session_records(db: Path) -> list:
+    with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)) as conn:
+        return [json.loads(row[0]) for row in conn.execute("SELECT record_json FROM session_records")]
+
+
+def ended(process: subprocess.Popen) -> None:
+    process.terminate()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(WAIT_SECS)
+    process.kill()
+    process.wait()
+
+
+def signal_process(pid: int, sent: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, sent)
+
+
 class Host:
     def __init__(self, run: RunFolder, env: dict):
         self.run = run
@@ -75,35 +93,39 @@ class Host:
         done = subprocess.run(
             [str(self.run.horch), *args], env=self.env, cwd=self.run.project, capture_output=True, text=True
         )
-        with open(self.run.logs / "horch.log", "a") as log:
-            log.write(f"$ horch {shlex.join(args)}\n{done.stdout}{done.stderr}[exit {done.returncode}]\n")
+        text = f"$ horch {shlex.join(args)}\n{done.stdout}{done.stderr}[exit {done.returncode}]\n"
+        append_text(self.run.logs / "horch.log", text)
         return done
 
-    def start_server(self) -> None:
-        with open(self.run.logs / "herdr-server.log", "a") as log:
-            self.server = subprocess.Popen(
-                [self.bin, "server"],
-                env=self.env,
-                cwd=self.run.base,
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=log,
-                start_new_session=True,
+    def spawn_server(self) -> subprocess.Popen:
+        log = (self.run.logs / "herdr-server.log").open("a")
+        output = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log}
+        with contextlib.closing(log):
+            return subprocess.Popen(
+                [self.bin, "server"], env=self.env, cwd=self.run.base, start_new_session=True, **output
             )
+
+    def start_server(self) -> None:
+        self.server = self.spawn_server()
         if not wait_until(lambda: self.answers("workspace", "list"), WAIT_SECS):
             raise Refused(f"the herdr server of {self.run.session} did not answer in {WAIT_SECS} s")
 
-    def probe(self, tester) -> list:
+    def probe_command(self, report: Path) -> str:
+        path = shlex.quote(f"{self.run.horch.parent}:")
+        return f'env PATH={path}"$PATH" zsh -c {shlex.quote(PROBE_SCRIPT)} > {shlex.quote(str(report))}'
+
+    def report_of_probe(self) -> list:
         report = self.run.logs / "probe.txt"
         made = self.result("workspace", "create", "--label", "probe", "--cwd", str(self.run.project), "--no-focus")
-        path = f"{self.run.horch.parent}:"
-        command = f'env PATH={shlex.quote(path)}"$PATH" zsh -c {shlex.quote(PROBE_SCRIPT)} > {shlex.quote(str(report))}'
-        self.herdr("pane", "run", made["root_pane"]["pane_id"], command)
+        self.herdr("pane", "run", made["root_pane"]["pane_id"], self.probe_command(report))
         finished = wait_until(lambda: report.is_file() and report.read_text().endswith("end\n"), WAIT_SECS)
         self.herdr("workspace", "close", made["workspace"]["workspace_id"])
         if not finished:
             raise Refused(f"the probe pane wrote no report: {report}")
-        seen = report.read_text().splitlines()[:-1]
+        return report.read_text().splitlines()[:-1]
+
+    def probe(self, tester) -> list:
+        seen = self.report_of_probe()
         self.check_probe(seen, tester)
         return seen
 
@@ -116,8 +138,7 @@ class Host:
 
     def orchestrator_record(self) -> dict:
         db = self.run.state / "ledger.sqlite3"
-        with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)) as conn:
-            rows = [json.loads(row[0]) for row in conn.execute("SELECT record_json FROM session_records")]
+        rows = session_records(db)
         found = [row for row in rows if row.get("role") == "orchestrator" and row.get("session_id")]
         if not found:
             raise Refused(f"horch fleet recorded no orchestrator session in {db}")
@@ -133,30 +154,34 @@ class Host:
         self.pane = self.result("pane", "list", "--workspace", self.workspace)["panes"][0]["pane_id"]
 
     def transcript(self) -> Transcript:
-        default = Path(self.env["HOME"]) / ".claude"
-        return Transcript(Path(self.env.get("CLAUDE_CONFIG_DIR") or default), self.session)
+        config = self.env.get("CLAUDE_CONFIG_DIR") or Path(self.env["HOME"]) / ".claude"
+        return Transcript(Path(config), self.session)
 
     def screen(self, pane: str) -> str:
+        shown = ""
         with contextlib.suppress(Refused, subprocess.TimeoutExpired):
-            return self.herdr("pane", "read", pane, "--source", "visible")
-        return ""
+            shown = self.herdr("pane", "read", pane, "--source", "visible")
+        return shown
+
+    def press_enter(self) -> None:
+        self.herdr("pane", "send-keys", self.pane, "enter")
 
     def accept_channel_dialog(self) -> bool:
         shown = self.screen(self.pane)
-        if not all(part in shown for part in CHANNEL_DIALOG):
-            return False
-        self.herdr("pane", "send-keys", self.pane, "enter")
-        return True
+        asked = all(part in shown for part in CHANNEL_DIALOG)
+        if asked:
+            self.press_enter()
+        return asked
+
+    def entered(self, transcript: Transcript, before: int) -> bool:
+        self.press_enter()
+        return wait_until(lambda: transcript.user_count() > before, SEND_WAIT_SECS)
 
     def send(self, text: str) -> bool:
         transcript = self.transcript()
         before = transcript.user_count()
         self.herdr("pane", "send-text", self.pane, text)
-        for _ in range(SEND_TRIES):
-            self.herdr("pane", "send-keys", self.pane, "enter")
-            if wait_until(lambda: transcript.user_count() > before, SEND_WAIT_SECS):
-                return True
-        return False
+        return any(self.entered(transcript, before) for _ in range(SEND_TRIES))
 
     def marked_pids(self) -> list:
         mark = f" HORCH_STATE_DIR={self.run.state} "
@@ -164,26 +189,20 @@ class Host:
 
     def stop_workers(self, ledger: Ledger) -> None:
         self.horch("fleet", "stop")
-        for worker in ledger.workers():
-            if worker["kind"] == "worker" and worker["status"] in LIVE_WORKERS:
-                self.horch("ledger", "stop", worker["worker_id"], "--run", worker["run_id"], "--reason", "the fire ended")
+        live = [w for w in ledger.workers() if w["kind"] == "worker" and w["status"] in LIVE_WORKERS]
+        for worker in live:
+            self.horch("ledger", "stop", worker["worker_id"], "--run", worker["run_id"], "--reason", "the fire ended")
 
     def stop_server(self) -> None:
         self.answers("session", "stop", self.run.session)
         if self.server:
-            self.server.terminate()
-            try:
-                self.server.wait(WAIT_SECS)
-            except subprocess.TimeoutExpired:
-                self.server.kill()
-                self.server.wait()
+            ended(self.server)
         self.answers("session", "delete", self.run.session)
 
     def signal_marked(self, sent: int) -> list:
         found = self.marked_pids()
         for pid in found:
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.kill(pid, sent)
+            signal_process(pid, sent)
         return found
 
     def stop(self, ledger: Ledger) -> list:

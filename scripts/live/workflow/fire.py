@@ -4,13 +4,14 @@ import os
 import signal
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import runfolder
 from evidence import Facts, append, collect_logs, save_cost, section, verify_section
 from host import Host
 from ledger import Ledger
-from player import Pace, Player
+from player import Pace, Player, Script
 from workflow_spec import UI_PROP_TESTER, fixture_of, load, uses_skill
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -19,6 +20,25 @@ NO_PUSH_WORKFLOWS = ("wf-security-audit",)
 DEFAULT_LIMIT_MINUTES = 240
 EXIT_SKIP = 3
 EXIT_BUSY = 4
+USAGE = "usage: scripts/live/workflow.sh <workflow id> [--trial] [--limit <minutes>] | --verify <id> | --self-test"
+STOPS = {
+    runfolder.Skip: ("SKIP", EXIT_SKIP),
+    runfolder.Busy: ("BUSY", EXIT_BUSY),
+    runfolder.Refused: ("REFUSED", 1),
+}
+
+
+@dataclass(frozen=True)
+class Job:
+    places: runfolder.Places
+    args: argparse.Namespace
+
+
+@dataclass(frozen=True)
+class Stage:
+    run: runfolder.RunFolder
+    env: dict
+    spec: dict
 
 
 def arguments() -> argparse.Namespace:
@@ -31,8 +51,8 @@ def arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def evidence_file(places: runfolder.Places, args) -> Path:
-    return places.evidence / ("trial.md" if args.trial else f"{args.workflow}.md")
+def evidence_file(job: Job) -> Path:
+    return job.places.evidence / ("trial.md" if job.args.trial else f"{job.args.workflow}.md")
 
 
 def stub_spec() -> dict:
@@ -40,25 +60,32 @@ def stub_spec() -> dict:
     return json.loads(Path(given).read_text()) if given else {}
 
 
-def fixture_name(places: runfolder.Places, run: runfolder.RunFolder, workflow: str) -> str:
-    if places.stubbed:
+def fixture_name(job: Job, run: runfolder.RunFolder) -> str:
+    if job.places.stubbed:
         return stub_spec()["fixture"]
-    return fixture_of(run.horch, runfolder.pane_environment(places, run), workflow)
+    return fixture_of(run.horch, runfolder.pane_environment(job.places, run), job.args.workflow)
 
 
-def prepare(places: runfolder.Places, workflow: str) -> tuple:
-    if not places.stubbed:
-        runfolder.require_programs(list(NEEDED))
-    run = runfolder.new_run_folder(places, workflow)
-    runfolder.copy_horch(places, run)
-    runfolder.copy_roster(places, run)
-    fixture = fixture_name(places, run, workflow)
-    runfolder.seed_project(places, run, workflow, fixture)
-    runfolder.write_claude_settings(places, run)
-    env = runfolder.pane_environment(places, run)
-    spec = stub_spec() if places.stubbed else load(run.horch, env, workflow, run.project)
+def seeded_folder(job: Job) -> runfolder.RunFolder:
+    run = runfolder.new_run_folder(job.places, job.args.workflow)
+    runfolder.copy_horch(job.places, run)
+    runfolder.copy_roster(job.places, run)
+    runfolder.seed_project(job.places, run, job.args.workflow, fixture_name(job, run))
+    runfolder.write_claude_settings(job.places, run)
+    return run
+
+
+def spec_for(job: Job, run: runfolder.RunFolder, env: dict) -> dict:
+    return stub_spec() if job.places.stubbed else load(run.horch, env, job.args.workflow, run.project)
+
+
+def prepare(job: Job) -> Stage:
+    runfolder.require_programs([] if job.places.stubbed else list(NEEDED))
+    run = seeded_folder(job)
+    env = runfolder.pane_environment(job.places, run)
+    spec = spec_for(job, run, env)
     runfolder.require_programs(spec["toolchain"])
-    return run, env, spec
+    return Stage(run, env, spec)
 
 
 def pace_of(places: runfolder.Places) -> Pace:
@@ -73,18 +100,22 @@ def version_of(command: list, env: dict) -> str:
     return done.stdout.strip()
 
 
-def facts_of_run(places: runfolder.Places, run: runfolder.RunFolder, env: dict, spec: dict, args) -> dict:
-    claude = env.get("HORCH_CLAUDE_BIN") or "claude"
-    dirty = "-dirty" if runfolder.git(places.root, "status", "--porcelain", "--untracked-files=no") else ""
+def commit_of(root: Path) -> str:
+    dirty = "-dirty" if runfolder.git(root, "status", "--porcelain", "--untracked-files=no") else ""
+    return runfolder.git(root, "rev-parse", "HEAD") + dirty
+
+
+def facts_of_run(job: Job, stage: Stage) -> dict:
+    claude = stage.env.get("HORCH_CLAUDE_BIN") or "claude"
     return {
-        "commit": runfolder.git(places.root, "rev-parse", "HEAD") + dirty,
-        "horch_version": version_of([str(run.horch), "--version"], env),
-        "harness": f"claude {version_of([claude, '--version'], env)}",
-        "base": str(run.base),
-        "state": str(run.state),
-        "session": run.session,
-        "spec": spec,
-        "trial": args.trial,
+        "commit": commit_of(job.places.root),
+        "horch_version": version_of([str(stage.run.horch), "--version"], stage.env),
+        "harness": f"claude {version_of([claude, '--version'], stage.env)}",
+        "base": str(stage.run.base),
+        "state": str(stage.run.state),
+        "session": stage.run.session,
+        "spec": stage.spec,
+        "trial": job.args.trial,
         "started": runfolder.now(),
     }
 
@@ -97,55 +128,65 @@ def make_run_without_push(host: Host, workflow: str) -> None:
         raise runfolder.Refused(f"horch ledger run new --no-push exits {done.returncode}: {done.stderr.strip()}")
 
 
-def play(places: runfolder.Places, run: runfolder.RunFolder, env: dict, fire: dict, args) -> None:
-    spec = fire["spec"]
-    tester = runfolder.build_ui_prop_tester(places) if uses_skill(spec, UI_PROP_TESTER) else None
-    if tester:
-        env["UI_PROP_TESTER_BIN"] = str(tester)
-    fire["tester"] = str(tester) if tester else ""
-    host = Host(run, env)
+def tester_for(job: Job, stage: Stage) -> str:
+    if not uses_skill(stage.spec, UI_PROP_TESTER):
+        return ""
+    tester = str(runfolder.build_ui_prop_tester(job.places))
+    stage.env["UI_PROP_TESTER_BIN"] = tester
+    return tester
+
+
+def start_orchestrator(host: Host, tester: str, workflow: str) -> str:
+    host.start_server()
+    host.probe(tester)
+    host.start_fleet()
+    if workflow in NO_PUSH_WORKFLOWS:
+        make_run_without_push(host, workflow)
+    return host.orchestrator_record().get("model")
+
+
+def script_for(job: Job, stage: Stage, tester: str) -> Script:
+    operator = job.places.oracle(stage.spec["fixture"]) / "operator" / stage.spec["id"]
+    return Script(stage.spec, operator, tester, pace_of(job.places))
+
+
+def play(job: Job, stage: Stage, fire: dict) -> None:
+    fire["tester"] = tester_for(job, stage)
+    host = Host(stage.run, stage.env)
     try:
-        host.start_server()
-        host.probe(tester)
-        host.start_fleet()
-        fire["model"] = host.orchestrator_record().get("model")
-        if spec["id"] in NO_PUSH_WORKFLOWS:
-            make_run_without_push(host, spec["id"])
-        operator = places.oracle(spec["fixture"]) / "operator" / spec["id"]
-        player = Player(host, run, spec, operator, fire["tester"], pace_of(places))
-        fire["outcome"] = player.play(args.limit * 60)
+        fire["model"] = start_orchestrator(host, fire["tester"], stage.spec["id"])
+        player = Player(host, stage.run, script_for(job, stage, fire["tester"]))
+        fire["outcome"] = player.play(job.args.limit * 60)
     finally:
-        fire["stopped_pids"] = host.stop(Ledger(run.ledger))
+        fire["stopped_pids"] = host.stop(Ledger(stage.run.ledger))
 
 
-def record(places: runfolder.Places, run: runfolder.RunFolder, env: dict, fire: dict, args) -> bool:
-    collect_logs(run.base, run.state)
-    save_cost(run, env, fire["started"])
-    (run.base / "fire.json").write_text(json.dumps(fire, indent=1) + "\n")
-    verify = places.oracle(fire["spec"]["fixture"]) / "verify.sh"
-    text = section(Facts(fire), verify)
-    target = evidence_file(places, args)
-    append(target, args.workflow, text)
+def record(job: Job, stage: Stage, fire: dict) -> int:
+    collect_logs(stage.run.base, stage.run.state)
+    save_cost(stage.run, stage.env, fire["started"])
+    (stage.run.base / "fire.json").write_text(json.dumps(fire, indent=1) + "\n")
+    text = section(Facts(fire), job.places.oracle(stage.spec["fixture"]) / "verify.sh")
+    append(evidence_file(job), job.args.workflow, text)
     passed = text.rstrip().endswith("Verdict: pass")
-    print(f"{'PASS' if passed else 'FAIL'} {args.workflow}: {target}; raw logs in {run.base}")
-    return passed
+    word = "PASS" if passed else "FAIL"
+    print(f"{word} {job.args.workflow}: {evidence_file(job)}; raw logs in {stage.run.base}")
+    return 0 if passed else 1
 
 
-def fire_workflow(places: runfolder.Places, args) -> int:
-    run, env, spec = prepare(places, args.workflow)
-    with runfolder.slot(places, args.workflow, spec["toolchain"]):
-        fire = facts_of_run(places, run, env, spec, args)
-        play(places, run, env, fire, args)
-        return 0 if record(places, run, env, fire, args) else 1
+def fire_workflow(job: Job) -> int:
+    stage = prepare(job)
+    with runfolder.slot(job.places, job.args.workflow, stage.spec["toolchain"]):
+        fire = facts_of_run(job, stage)
+        play(job, stage, fire)
+        return record(job, stage, fire)
 
 
-def verify_workflow(places: runfolder.Places, args) -> int:
-    target = evidence_file(places, args)
-    found = verify_section(target, lambda fixture: places.oracle(fixture) / "verify.sh", args.trial)
-    for fault in found:
-        print(f"FAIL {args.workflow}: {fault}")
-    if not found:
-        print(f"PASS {args.workflow}: the newest section of {target} is true")
+def verify_workflow(job: Job) -> int:
+    target = evidence_file(job)
+    oracle = job.places.oracle
+    found = verify_section(target, lambda fixture: oracle(fixture) / "verify.sh", job.args.trial)
+    lines = [f"FAIL {job.args.workflow}: {fault}" for fault in found]
+    print("\n".join(lines or [f"PASS {job.args.workflow}: the newest section of {target} is true"]))
     return 1 if found else 0
 
 
@@ -158,27 +199,29 @@ def interrupt(*_) -> None:
     raise KeyboardInterrupt
 
 
+def run_job(args: argparse.Namespace) -> int:
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
+    job = Job(runfolder.Places.of(ROOT), args)
+    action = verify_workflow if args.verify else fire_workflow
+    try:
+        return action(job)
+    except tuple(STOPS) as why:
+        word, code = STOPS[type(why)]
+        print(f"{word} {why}")
+        return code
+
+
+def usage() -> int:
+    print(USAGE)
+    return 2
+
+
 def main() -> int:
     args = arguments()
     if args.self_test:
         return self_test()
-    if not args.workflow:
-        print("usage: scripts/live/workflow.sh <workflow id> [--trial] [--limit <minutes>] | --verify <id> | --self-test")
-        return 2
-    signal.signal(signal.SIGTERM, interrupt)
-    signal.signal(signal.SIGHUP, interrupt)
-    places = runfolder.Places.of(ROOT)
-    try:
-        return verify_workflow(places, args) if args.verify else fire_workflow(places, args)
-    except runfolder.Skip as absent:
-        print(f"SKIP {absent}")
-        return EXIT_SKIP
-    except runfolder.Busy as busy:
-        print(f"BUSY {busy}")
-        return EXIT_BUSY
-    except runfolder.Refused as why:
-        print(f"REFUSED {why}")
-        return 1
+    return run_job(args) if args.workflow else usage()
 
 
 if __name__ == "__main__":
