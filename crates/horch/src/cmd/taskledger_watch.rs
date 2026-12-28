@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +25,7 @@ use horch_core::taskledger::gates;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::orchestrator;
+use horch_core::taskledger::presence::Lock;
 use horch_core::taskledger::run_state::Observed;
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::stop;
@@ -477,9 +479,7 @@ fn orchestrator_at(
     probe: &dyn orchestrator::Probe,
     launch: &dyn Fn(&orchestrator::Respawn) -> Result<()>,
 ) {
-    let checked = match store
-        .immediate(|tx| orchestrator::check(tx, &run.run_id, now, probe, &ctx.paths.state_root))
-    {
+    let checked = match check_orchestrator(store, run, now, probe, &ctx.paths.state_root) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("horch ledger watch: the orchestrator check failed: {e:#}");
@@ -507,6 +507,54 @@ fn orchestrator_at(
         _ => {}
     }
     taskledger_wake::drain_run(ctx, store, run, checked.wake_id.as_deref());
+}
+
+fn check_orchestrator(
+    store: &mut Store,
+    run: &Run,
+    now: &str,
+    probe: &dyn orchestrator::Probe,
+    state_root: &Path,
+) -> Result<orchestrator::Checked> {
+    let mut known = KnownWorkspace {
+        probe,
+        answer: None,
+        unanswered: RefCell::new(None),
+    };
+    let checked =
+        store.immediate(|tx| orchestrator::check(tx, &run.run_id, now, &known, state_root))?;
+    let Some(workspace) = known.unanswered.take() else {
+        return Ok(checked);
+    };
+    let is_open = probe.workspace_open(&workspace);
+    known.answer = Some((workspace, is_open));
+    store.immediate(|tx| orchestrator::check(tx, &run.run_id, now, &known, state_root))
+}
+
+struct KnownWorkspace<'a> {
+    probe: &'a dyn orchestrator::Probe,
+    answer: Option<(String, Option<bool>)>,
+    unanswered: RefCell<Option<String>>,
+}
+
+impl orchestrator::Probe for KnownWorkspace<'_> {
+    fn lock(&self, workspace: &str) -> Lock {
+        self.probe.lock(workspace)
+    }
+
+    fn alive(&self, pid: u32, started: Option<u64>) -> bool {
+        self.probe.alive(pid, started)
+    }
+
+    fn workspace_open(&self, workspace: &str) -> Option<bool> {
+        match &self.answer {
+            Some((asked, is_open)) if asked == workspace => *is_open,
+            _ => {
+                self.unanswered.replace(Some(workspace.to_string()));
+                None
+            }
+        }
+    }
 }
 
 fn inherit_harness(store: &Store, r: &orchestrator::Respawn) -> Result<usize> {
@@ -1695,13 +1743,11 @@ mod trf_51_tests {
 
 #[cfg(test)]
 mod orchestrator_tests {
-    use std::cell::{Cell, RefCell};
-    use std::path::Path;
+    use std::cell::Cell;
 
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::WorkerKind;
     use horch_core::taskledger::orchestrator::{Holder, Probe, Respawn};
-    use horch_core::taskledger::presence::Lock;
     use horch_core::taskledger::runs::NewRun;
     use horch_core::taskledger::workers::{self, NewWorker};
 
@@ -1810,6 +1856,63 @@ mod orchestrator_tests {
             .orchestrator_worker_id
             .unwrap();
         workers::get(store.conn(), &id).unwrap()
+    }
+
+    fn herdr_that_waits_for(go: &Path, asked: &Path) -> PaneHost {
+        let bin = go.with_file_name("herdr");
+        let script = format!(
+            "#!/bin/sh\n\
+             [ \"$1\" = warm ] && exit 0\n\
+             : > '{}'\n\
+             n=0; while [ ! -e '{}' ] && [ $n -lt 6000 ]; do sleep 0.01; n=$((n+1)); done\n\
+             echo '{{\"result\":{{\"workspaces\":[{{\"workspace_id\":\"w1\"}}]}}}}'\n",
+            asked.display(),
+            go.display()
+        );
+        let warm = crate::test_support::write_warmed(&bin, &script, &["warm"]);
+        assert!(warm.status.success());
+        PaneHost::herdr_bin(bin)
+    }
+
+    fn write_once_it_exists(asked: &Path, ledger: &Path) -> Result<()> {
+        let end = std::time::Instant::now() + Duration::from_secs(60);
+        while !asked.exists() {
+            ensure!(std::time::Instant::now() < end, "horch never asked Herdr");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut other = Store::open(ledger)?;
+        other.wait_for_lock(Duration::from_secs(1))?;
+        other.immediate(|_| Ok(()))
+    }
+
+    #[test]
+    fn another_writer_does_not_wait_while_a_slow_herdr_lists_its_workspaces() {
+        let (dir, ctx, mut store, run) = world();
+        let (asked, go) = (dir.path().join("asked"), dir.path().join("go"));
+        let herdr = herdr_that_waits_for(&go, &asked);
+        let open = |ws: &str| Some(!lists_no_workspace(&herdr, ws));
+        let probe = orchestrator::Os {
+            lock_dir: dir.path(),
+            herdr_open: &open,
+        };
+        let launched = Cell::new(0);
+        let launch = |_: &Respawn| {
+            launched.set(launched.get() + 1);
+            Ok(())
+        };
+        let ledger = store.path().to_path_buf();
+        let now = at(&horch_core::clock::now(), 0);
+        let written = std::thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                let written = write_once_it_exists(&asked, &ledger);
+                std::fs::write(&go, "").unwrap();
+                written
+            });
+            orchestrator_at(&ctx, &mut store, &run, &now, &probe, &launch);
+            writer.join().unwrap()
+        });
+        written.unwrap();
+        assert_eq!(launched.get(), 1, "the answer of Herdr still counts");
     }
 
     #[test]
