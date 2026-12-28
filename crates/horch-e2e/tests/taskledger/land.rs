@@ -569,23 +569,15 @@ fn two_finishes_that_wait_for_a_third_run_their_steps_1_at_a_time() {
     let task = json_of(&h, &["ledger", "show", "T-1", "--json"])["task"]["task_id"].clone();
     let run = detach::run_path(&h.root.join("evidence"), task.as_str().unwrap(), &w);
     let mut third = std::process::Command::new("/bin/sleep")
-        .arg("3")
+        .arg("60")
         .spawn()
         .unwrap();
     detach::record(&run, third.id()).unwrap();
-    let ends = std::thread::spawn(move || third.wait().unwrap());
 
-    let waiting = [(); 2].map(|()| {
-        h.horch(&["ledger", "finish", "--json"])
-            .env("HORCH_WORKER_ID", &w)
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap()
-    });
+    let waiting = ["one", "two"].map(|name| finish_that_waits(&h, &w, name));
+    end_while_the_ledger_is_locked(&h, &mut third);
     let ended = waiting.map(|finish| finish.wait_with_output().unwrap());
 
-    ends.join().unwrap();
     assert!(!overlap.exists(), "2 checks ran at the same time");
     for o in &ended {
         assert_eq!(o.status.code(), Some(0), "{}", text(o));
@@ -594,6 +586,33 @@ fn two_finishes_that_wait_for_a_third_run_their_steps_1_at_a_time() {
         assert_eq!(report["complete"], true, "{report}");
     }
     assert!(!run.exists(), "the last finish removes the run file");
+}
+
+fn finish_that_waits(h: &Harness, worker: &str, name: &str) -> std::process::Child {
+    let said = h.root.join(name);
+    let finish = h
+        .horch(&["ledger", "finish", "--json"])
+        .env("HORCH_WORKER_ID", worker)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::fs::File::create(&said).unwrap())
+        .spawn()
+        .unwrap();
+    wait_for("the finish to wait for the third", || {
+        let said = std::fs::read_to_string(&said).unwrap();
+        said.contains("waits until it ends").then_some(())
+    });
+    finish
+}
+
+fn end_while_the_ledger_is_locked(h: &Harness, finish: &mut std::process::Child) {
+    let mut store = horch_core::taskledger::Store::open(&h.root.join("ledger.sqlite3")).unwrap();
+    let ended = store.immediate(|_| {
+        finish.kill()?;
+        finish.wait()?;
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        Ok(())
+    });
+    ended.unwrap();
 }
 
 #[test]
