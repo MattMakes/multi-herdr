@@ -339,6 +339,8 @@ fn filtered_copy(
     to: &Path,
     pinned: impl Fn(&str) -> Option<String>,
 ) -> Result<()> {
+    horch_marketplace::fsx::refuse_copy_into_itself(&plugin.root, to, "HORCH_STATE_DIR")
+        .map_err(|e| anyhow::anyhow!("plugin '{}': {e}", plugin.name))?;
     write_filtered_manifest(plugin, to)?;
     copy_top_level(plugin, to)?;
     skill_dirs(&plugin.root)?
@@ -668,6 +670,19 @@ mod tests {
             format!("{err:#}").contains("only.pyc' is Python bytecode with no .py source"),
             "{err:#}"
         );
+    }
+
+    #[test]
+    fn a_filtered_copy_refuses_a_target_inside_the_plugin_and_writes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = plugin_with_files(tmp.path(), &["hooks/h.py"]);
+        let to = src.join("state/plugins/code");
+        let err = filtered_copy(&resolved(&src), &wanted(&["review"]), &to, |_| None)
+            .unwrap_err()
+            .to_string();
+        assert!(err.starts_with("plugin 'code': "), "{err}");
+        assert!(err.contains("HORCH_STATE_DIR"), "{err}");
+        assert!(!src.join("state").exists());
     }
 
     #[test]
