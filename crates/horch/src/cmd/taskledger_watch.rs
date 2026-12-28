@@ -9,6 +9,7 @@ use anyhow::{bail, ensure, Context, Result};
 use horch_core::browser::guard::Guard;
 use horch_core::browser::OsRuntime;
 use horch_core::exeid::exe_identity;
+use horch_core::fsx::FileAtPath;
 use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::review::store::active_reviews;
@@ -776,7 +777,14 @@ fn watch_loop(ctx: &RuntimeContext, store: &mut Store, run: &Run) -> Result<Exit
     exit_between_passes();
     let mut seen = None;
     let mut guard = Guard::default();
+    let path = store.path().to_path_buf();
+    let opened = std::fs::metadata(&path)
+        .with_context(|| format!("reading the task ledger {}", path.display()))?;
+    let ledger = FileAtPath::new(path, &opened);
     loop {
+        if ledger.is_deleted_or_replaced() {
+            return Ok(ExitCode::SUCCESS);
+        }
         let run_now = runs::get(store.conn(), &run.run_id)?;
         if run_now.status != "active" || TERM.load(Ordering::SeqCst) {
             return Ok(ExitCode::SUCCESS);

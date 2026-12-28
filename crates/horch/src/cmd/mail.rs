@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
+use horch_core::fsx::FileAtPath;
 use horch_core::ids::WorkspaceId;
 use horch_core::messaging::channel;
 use horch_core::messaging::delivery;
@@ -94,7 +95,11 @@ impl<'a> Courier<'a> {
     }
 
     fn run(&mut self) -> Result<()> {
+        let lock_file = FileAtPath::new(self.mail.courier_lock_path(), &self.lock.metadata()?);
         loop {
+            if lock_file.is_deleted_or_replaced() {
+                return Ok(());
+            }
             match self.pass()? {
                 Step::Stop => return Ok(()),
                 Step::Retry => {}
