@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as state from '../ui/state.js';
+import { createRunsView } from '../ui/views/runs.js';
 import checkin from '../ui/views/runs/checkin.js';
 import strip from '../ui/views/runs/strip.js';
 import { assertCleanRender, fixture } from './runs-real-shape.test.mjs';
@@ -290,7 +292,30 @@ test('Card 4 offers Jump only for a reachable pane and Copy for every task', () 
   assert.match(markup, /data-copy="horch ledger show T-6"/);
 });
 
-const sharing = (id, group, count) => worker(id, { worktree_group: group, group_worker_count: count });
+const answerWith = value => () => Promise.resolve(value);
+const noStorage = () => ({ getItem: () => null, setItem: () => undefined });
+const liveBoardContext = agents => ({
+  api: { runsList: answerWith(fixture('runs.json')), runBoard: answerWith(fixture('board-active.json')), agents },
+  storage: noStorage(), state: state.decode('?view=runs'), navigateToRun: () => undefined, setRuns: () => undefined
+});
+
+async function liveMarkup(agents) {
+  const view = createRunsView();
+  const ctx = liveBoardContext(agents);
+  return view.render(await view.load(ctx), ctx);
+}
+
+test('a failed request for the live panes says not known, never that a worker has no pane', async () => {
+  const markup = await liveMarkup(() => Promise.reject(new Error('the collector did not answer')));
+  assert.match(markup, /data-tip="The request for the live panes failed" tabindex="0">not known</);
+  assert.doesNotMatch(markup, /No live pane/);
+});
+
+test('an answered request with no pane for a worker still says it has no live pane', async () => {
+  assert.match(await liveMarkup(answerWith({ rows: [] })), /No live pane for this worker/);
+});
+
+const sharing = (id, group, count) =>worker(id, { worktree_group: group, group_worker_count: count });
 const rowsOf = markup => sectionFrom(markup, 'checkin-card-4').split('<tr').slice(2);
 const sectionFrom = (markup, id) => markup.slice(markup.indexOf(`id="${id}"`));
 const groupBadges = row => [...row.matchAll(/<span class="rb-pill"[^>]*>([^<]*)<\/span>/g)].map(([, text]) => text);

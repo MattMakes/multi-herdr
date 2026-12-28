@@ -36,10 +36,11 @@ function resolve(runs, list, storage) {
 const boardParams = state => ({ scope: state.scope, as_of: state.as_of });
 const settle = promise => promise.then(data => ({ data }), error => ({ error }));
 const noAgents = () => ({ rows: [] });
-const agentsFor = (ctx, list, state, signal) => isActive(findRun(list, state.run)) ? ctx.api.agents(signal).catch(noAgents) : Promise.resolve(noAgents());
+const unknownAgents = () => ({ rows: null });
+const agentsFor = (ctx, list, state, signal) => isActive(findRun(list, state.run)) ? ctx.api.agents(signal).catch(unknownAgents) : Promise.resolve(noAgents());
 
 const NO_BOARD = { board: null, boardError: '', agents: [] };
-const boardResult = ([board, agents]) => ({ board: board.data ?? null, boardError: board.error?.message ?? '', agents: agents.rows ?? [] });
+const boardResult = ([board, agents]) => ({ board: board.data ?? null, boardError: board.error?.message ?? '', agents: agents.rows });
 const loadedBoard = (ctx, list, state, signal) =>
   Promise.all([settle(ctx.api.runBoard(state.run, boardParams(state), signal)), agentsFor(ctx, list, state, signal)]).then(boardResult);
 const boardOf = (ctx, list, state, signal) => state.run ? loadedBoard(ctx, list, state, signal) : Promise.resolve(NO_BOARD);
