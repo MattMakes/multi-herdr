@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from host import Host, environments
+from host import Host, environments, session_argument
 from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl
 from prompts import PROMPT_LIMIT_SECS, Prompts, unnamed_question
 from runfolder import RunFolder, now
@@ -261,9 +261,13 @@ class Player:
         listed = ("pane", "list", "--workspace", self.host.workspace)
         return self.host.result(*listed).get("panes", []) if self.host.answers(*listed) else []
 
+    def worker_session(self, pane: str) -> str:
+        worker = self.ledger.worker_in(pane)
+        return worker.get("session_id") or session_argument(worker.get("agent_pid"))
+
     def pending_in(self, pane: str) -> str:
-        session = self.host.session if pane == self.host.pane else self.ledger.worker_in(pane).get("session_id")
-        return self.host.transcript_of(session or "").pending_command()
+        session = self.host.session if pane == self.host.pane else self.worker_session(pane)
+        return self.host.transcript_of(session).pending_command()
 
     def owner_of(self, pane: str) -> dict:
         worker = self.ledger.worker_in(pane)

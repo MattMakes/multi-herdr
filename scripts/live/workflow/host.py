@@ -2,6 +2,7 @@ import contextlib
 import functools
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -49,6 +50,11 @@ def environments() -> dict:
         for pid, shown in arguments.items()
         if pid != os.getpid() and both.get(pid, "").startswith(shown)
     }
+
+
+def session_argument(pid: int) -> str:
+    found = re.search(r" --session-id (\S+)", listed_processes("-axww").get(pid, ""))
+    return found.group(1) if found else ""
 
 
 def session_records(db: Path) -> list:
