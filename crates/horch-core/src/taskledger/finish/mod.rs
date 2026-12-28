@@ -842,8 +842,11 @@ impl<'a> Attempt<'a> {
             )?;
             Ok(())
         })?;
-        let outcome = run_step(store, &cx, name)
-            .unwrap_or_else(|e| Outcome::fail("error", None, &format!("{e:#}")));
+        let outcome = match self.gone_worktree(store.conn())? {
+            Some(gone) if judges_the_work_folder(name) => folder_is_gone(&gone, name),
+            _ => run_step(store, &cx, name)
+                .unwrap_or_else(|e| Outcome::fail("error", None, &format!("{e:#}"))),
+        };
         record(store, &self.task, &self.w, seq, name, &outcome)?;
         Ok(outcome)
     }
@@ -997,6 +1000,20 @@ pub(crate) fn reset_checks(conn: &Connection, task: &Task) -> Result<()> {
         ],
     )?;
     Ok(())
+}
+
+fn judges_the_work_folder(name: StepName) -> bool {
+    !matches!(name, StepName::Land | StepName::Pr | StepName::Cleanup)
+}
+
+fn folder_is_gone(gone: &WorktreeRow, name: StepName) -> Outcome {
+    let why = format!(
+        "the worktree folder {} is gone, so the {} step has no work to judge. Put the folder \
+         back, or end with horch ledger done --unlanded \"<reason>\" \"<summary>\"",
+        gone.path,
+        name.as_str()
+    );
+    Outcome::fail("worktree gone", None, &why)
 }
 
 fn run_step(store: &mut Store, cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {

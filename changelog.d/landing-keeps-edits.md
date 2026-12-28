@@ -8,3 +8,5 @@
 - `horch ledger done --output` and the cleanup of a worktree no longer overwrite
   an archived file of the task that has the same name and another text. The new
   copy gets a number, for example `report-2.md`.
+- A finish step no longer judges the main checkout when the worktree folder of
+  the task is gone. The step fails and names the folder.

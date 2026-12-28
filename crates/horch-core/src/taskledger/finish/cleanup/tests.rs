@@ -403,7 +403,8 @@ fn a_finish_refuses_a_task_that_never_landed_and_whose_worktree_is_gone() {
     let r = w.finish();
 
     assert!(!r.complete, "{r:?}");
-    assert_eq!(r.stopped_at.as_deref(), Some("land"), "{r:?}");
+    assert_eq!(r.stopped_at.as_deref(), Some("check"), "{r:?}");
+    assert!(r.message.contains("is gone"), "{r:?}");
     assert!(w.tools.git.branch_exists(&w.root, &branch));
 }
 
