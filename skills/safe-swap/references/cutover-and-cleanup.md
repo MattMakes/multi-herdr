@@ -58,6 +58,13 @@ Check: each of the 8 searches is in the output artifact with its result, "none" 
 
 In Rust, also check `#[cfg(...)]` branches the current build does not compile, and macro bodies: the compiler does not check a name inside a branch that is off. Build with each feature combination the project uses. In TypeScript, also check `.js` files, `any` paths and string keys of objects. The type checker does not see them.
 
+When the task is to remove dead code, 2 cases need no decision from somebody else:
+
+- **Only tests call it.** A test is no user. Delete the item and each test that tests nothing else. The done rule allows this test diff: list it. Keep the item only when the project documents it as a test seam, or it is in the public interface of a library.
+- **A suppression hides it** (`allow(dead_code)`, an ignore entry of a linter). Delete the suppression. This applies the lint policy and does not change it. Then delete each item that the tool reports, or give it its real condition when only some builds use it (a platform, a feature). An item with a user that the tool cannot see keeps a suppression on that item only, with the reason.
+
+If you still doubt that an item is dead, keep it and name it in the output artifact with the reason.
+
 ## Progress measures
 
 Use these when a large class or a long method improves over several tasks. Record the numbers in the output artifact at the start and at the end of each task. Count with a script or a tool, not by eye.

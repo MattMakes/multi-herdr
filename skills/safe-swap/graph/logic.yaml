@@ -1,6 +1,6 @@
 schema_version: 1
 skill: safe-swap
-source_digest: "sha256:4465d2640b432228545e82f79ca094faa3695384e7cf6edd1a030f7673343835"
+source_digest: "sha256:fb671ff0e35098b3eb98bee12d91ec3aae6ecd5827c5039696478712f5527cff"
 kind: procedure
 category: general
 intent: >-
