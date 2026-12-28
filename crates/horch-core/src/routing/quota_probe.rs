@@ -202,19 +202,43 @@ pub(crate) fn probe_agy_models(bin: &Path, timeout: StdDuration) -> AgyModels {
         cmd.env_remove(key);
     }
     match run_with_deadline(cmd, timeout) {
-        Ok(Some((status, out, _))) if status.success() => {
-            parse_agy_models(&out).map_or(AgyModels::NoList, AgyModels::Listed)
-        }
-        Ok(Some((_, _, said))) if said.contains("sign in") => {
-            AgyModels::NoProofOfLogin("agy has no login: sign in with `agy`".into())
-        }
+        Ok(Some((status, out, err))) => match parse_agy_models(&out) {
+            Ok(models) if status.success() => AgyModels::Listed(models),
+            _ if names_a_login(&out) || names_a_login(&err) => {
+                AgyModels::NoProofOfLogin("agy has no login: sign in with `agy`".into())
+            }
+            _ => AgyModels::NoList,
+        },
         Ok(None) => AgyModels::NoProofOfLogin(format!(
             "{} models timed out after {}s, so horch does not know if agy has a login",
             bin.display(),
             timeout.as_secs()
         )),
-        _ => AgyModels::NoList,
+        Err(_) => AgyModels::NoList,
     }
+}
+
+fn names_a_login(said: &str) -> bool {
+    let said = said.to_lowercase();
+    let words: Vec<&str> = said
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let in_1_word = |word: &&str| {
+        [
+            "login",
+            "signin",
+            "oauth",
+            "credential",
+            "authenticat",
+            "unauth",
+        ]
+        .iter()
+        .any(|start| word.starts_with(start))
+    };
+    let in_2_words =
+        |pair: &[&str]| matches!(pair, ["sign" | "signed" | "log" | "logged", "in" | "out"]);
+    words.iter().any(in_1_word) || words.windows(2).any(in_2_words)
 }
 
 fn record_google(
@@ -372,7 +396,7 @@ fn failure(name: &str, status: std::process::ExitStatus, err: &str, out: &str) -
     }
 }
 
-fn first_error_line(text: &str) -> Option<String> {
+pub(crate) fn first_error_line(text: &str) -> Option<String> {
     let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty());
     let line = lines()
         .find(|l| {
@@ -1103,6 +1127,43 @@ echo '{"id":2,"result":{"rateLimits":{"primary":{"windowDurationMins":300,"usedP
         let error = google.error.unwrap();
         assert!(error.contains("sign in with `agy`"), "{error}");
         assert_eq!(google.models, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_signed_out_agy_is_found_in_other_words_and_on_each_stream() {
+        let tmp = tempfile::tempdir().unwrap();
+        for said in [
+            "echo 'Error: Sign-in required.' >&2; exit 1",
+            "echo 'You are not signed in' >&2; exit 1",
+            "echo 'Please log in first' >&2; exit 1",
+            "echo 'error: not logged in' >&2; exit 1",
+            "echo 'Run agy login' >&2; exit 1",
+            "echo 'request is UNAUTHENTICATED' >&2; exit 1",
+            "echo 'Authentication required' >&2; exit 1",
+            "echo 'no credentials found' >&2; exit 1",
+            "echo 'Error: Please sign in to view available models.'; exit 1",
+            "echo 'Please sign in to view available models.'; exit 0",
+        ] {
+            let (agy, _) = agy_that_opens_a_page(tmp.path(), said);
+            let found = probe_agy_models(&agy, UNTIL_THE_FAKE_ANSWERS);
+            assert!(matches!(found, AgyModels::NoProofOfLogin(_)), "{said}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failure_that_names_no_login_is_only_a_missing_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        for said in [
+            "echo 'error: could not fetch models' >&2; exit 1",
+            "echo 'error: bad catalog index, blog in use' >&2; exit 1",
+            "echo 'Fetching available models...'; exit 0",
+        ] {
+            let (agy, _) = agy_that_opens_a_page(tmp.path(), said);
+            let found = probe_agy_models(&agy, UNTIL_THE_FAKE_ANSWERS);
+            assert_eq!(found, AgyModels::NoList, "{said}");
+        }
     }
 
     #[cfg(unix)]

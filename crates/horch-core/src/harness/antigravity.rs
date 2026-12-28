@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::io::Read as _;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -14,7 +14,7 @@ use super::{
     CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared, Session, Workdir,
 };
 use crate::hooks::adapter::antigravity::named_hook;
-use crate::routing::quota_probe::{probe_agy_models, AgyModels};
+use crate::routing::quota_probe::{first_error_line, probe_agy_models, AgyModels};
 use crate::runtime::{process, RuntimeContext};
 
 pub const ANTIGRAVITY_FORBIDDEN_ENV: [&str; 3] =
@@ -228,6 +228,7 @@ fn is_operator_file(home: &Path, file: &Path) -> bool {
 
 const HOOK_LIST_ARGS: [&str; 4] = ["--output-format", "json", "-p", "/hooks"];
 const HOOK_LIST_LIMIT: Duration = Duration::from_secs(20);
+const STDERR_LIMIT: Duration = Duration::from_secs(1);
 
 #[derive(Deserialize)]
 struct HookReply {
@@ -273,23 +274,36 @@ fn output_within(mut cmd: Command, limit: Duration) -> Result<String> {
     let deadline = Instant::now() + limit;
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     let mut child = process::spawn_detached(&mut cmd).context("it did not start")?;
-    let mut stdout = child.stdout.take().context("it has no output")?;
-    let (send, receive) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = send.send(stdout.read_to_string(&mut text).map(|_| text));
-    });
-    let text = receive.recv_timeout(limit);
+    let stdout = read_on_thread(child.stdout.take().context("it has no output")?);
+    let stderr = read_on_thread(child.stderr.take().context("it has no error output")?);
+    let output = stdout.recv_timeout(limit);
     let status = process::wait_until(&mut child, deadline, Duration::from_millis(20))?;
-    let (Ok(text), Some(status)) = (text, status) else {
+    let (Ok(output), Some(status)) = (output, status) else {
         process::kill_group(&mut child);
         let _ = child.wait();
         bail!("it timed out after {} s", limit.as_secs());
     };
-    ensure!(status.success(), "it ended with {status}");
-    text.context("its output is not text")
+    if !status.success() {
+        let errors = stderr.recv_timeout(STDERR_LIMIT).unwrap_or_default();
+        let said = first_error_line(&String::from_utf8_lossy(&errors))
+            .or_else(|| first_error_line(&String::from_utf8_lossy(&output)))
+            .map(|line| format!(": {line:?}"))
+            .unwrap_or_default();
+        bail!("it ended with {status}{said}");
+    }
+    String::from_utf8(output).context("its output is not text")
+}
+
+fn read_on_thread(mut stream: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stream.read_to_end(&mut bytes);
+        let _ = send.send(bytes);
+    });
+    receive
 }
 
 const CUSTOMIZATION_FOLDERS: [&str; 4] = [".agents", ".agent", "_agents", "_agent"];
@@ -997,6 +1011,34 @@ mod tests {
                     "{script}: {said}"
                 );
             }
+        }
+
+        #[test]
+        fn a_failed_listing_says_what_agy_said() {
+            let w = World::new();
+            for (script, said) in [
+                ("echo 'Error: no quota' >&2; exit 1", "Error: no quota"),
+                ("echo start >&2; echo 'error: x\"y' >&2; exit 3", r#"x\"y"#),
+                ("echo 'Error: on stdout'; exit 1", "Error: on stdout"),
+                (r"printf 'Error: \033]0;t\007' >&2; exit 1", "Error: "),
+                ("printf 'Error: \\377' >&2; exit 1", "Error: "),
+            ] {
+                w.agy_answers(script);
+                let refusal = w.refusal();
+                assert!(
+                    refusal.contains(said) && !refusal.contains(char::is_control),
+                    "{script}: {refusal:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_child_of_a_failed_listing_that_keeps_stderr_open_does_not_hold_the_launch() {
+            let w = World::new();
+            w.agy_answers("sleep 60 >/dev/null & exit 1");
+            let started = std::time::Instant::now();
+            assert!(w.refusal().contains("exit status: 1"));
+            assert!(started.elapsed() < Duration::from_secs(30));
         }
 
         #[test]

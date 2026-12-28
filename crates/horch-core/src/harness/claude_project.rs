@@ -38,8 +38,14 @@ const INSTRUCTION_FILES: [&str; 4] = [
     "AGENTS.md",
 ];
 
-const PATHS_IN_CLAUDE_FOLDERS: [&str; 2] =
-    [":(icase,glob)**/.claude", ":(icase,glob)**/.claude/**"];
+const LIST_FILES: [&str; 5] = [
+    "-c",
+    "core.fsmonitor=false",
+    "--work-tree=.",
+    "ls-files",
+    "-z",
+];
+const SUBMODULE_MODE: &str = "160000 ";
 
 pub(super) fn unsafe_file(git: &Path, workdir: &Path) -> Option<String> {
     let git = Git::new(git);
@@ -217,34 +223,65 @@ fn front_matter_keys(text: &str) -> Option<Vec<String>> {
     }
 }
 
-fn folders_with_claude_files(git: &Git, repository: &Path) -> Checked<BTreeSet<PathBuf>> {
+fn folders_with_claude_files(git: &Git, root: &Path) -> Checked<BTreeSet<PathBuf>> {
     let mut folders = BTreeSet::new();
-    for listed in [
-        ["--cached", "--recurse-submodules"],
-        ["--others", "--exclude-standard"],
-    ] {
-        let args = [
-            &["ls-files", "-z"],
-            &listed[..],
-            &["--"],
-            &PATHS_IN_CLAUDE_FOLDERS,
-        ]
-        .concat();
-        let files = git
-            .run(repository, &args)
-            .ok()
-            .filter(|files| !files.contains(char::REPLACEMENT_CHARACTER))
-            .ok_or_else(|| format!("horch cannot list the files of {repository:?}"))?;
-        for file in files.split('\0') {
-            folders.extend(
-                Path::new(file)
-                    .ancestors()
-                    .filter(|part| has_name(part, ".claude"))
-                    .filter_map(|claude| Some(repository.join(claude.parent()?))),
-            );
+    let mut repositories = vec![root.to_path_buf()];
+    while let Some(repository) = repositories.pop() {
+        if !is_repository(&repository) {
+            continue;
+        }
+        for listed in listed_paths(git, &repository)? {
+            let path = Path::new(&listed.path);
+            for claude in path.ancestors().filter(|part| has_name(part, ".claude")) {
+                let folder = claude.parent().unwrap_or(Path::new(""));
+                folders.insert(place_in(&repository, folder)?);
+            }
+            if listed.is_repository {
+                repositories.push(place_in(&repository, path)?);
+            }
         }
     }
     Ok(folders)
+}
+
+fn place_in(repository: &Path, listed: &Path) -> Checked<PathBuf> {
+    if listed
+        .to_string_lossy()
+        .contains(char::REPLACEMENT_CHARACTER)
+    {
+        return Err(cannot_list(repository));
+    }
+    Ok(repository.join(listed))
+}
+
+struct Listed {
+    path: String,
+    is_repository: bool,
+}
+
+fn listed_paths(git: &Git, repository: &Path) -> Checked<Vec<Listed>> {
+    let list = |kind: [&str; 2]| {
+        git.run(repository, &[&LIST_FILES[..], &kind].concat())
+            .map_err(|_| cannot_list(repository))
+    };
+    let tracked = list(["--cached", "--stage"])?;
+    let tracked = tracked.split('\0').filter_map(|entry| {
+        let (mode, path) = entry.split_once('\t')?;
+        Some(Listed {
+            path: path.to_owned(),
+            is_repository: mode.starts_with(SUBMODULE_MODE),
+        })
+    });
+    let others = list(["--others", "--exclude-standard"])?;
+    let others = others.split('\0').map(|path| Listed {
+        path: path.to_owned(),
+        is_repository: path.ends_with('/'),
+    });
+    Ok(tracked.chain(others).collect())
+}
+
+fn cannot_list(repository: &Path) -> String {
+    format!("horch cannot list the files of {repository:?}")
 }
 
 fn markdown_files(folder: &Path) -> Checked<Vec<PathBuf>> {
@@ -581,11 +618,13 @@ mod tests {
         assert_eq!(args, USER_SETTINGS_ONLY, "from a sibling folder");
     }
 
-    #[test]
-    fn a_skill_of_a_submodule_counts() {
-        let module = Project::in_git(&[(".claude/skills/s/SKILL.md", HOOKED)]);
+    fn with_submodule(files: &[(&str, &str)]) -> Project {
+        let module = Project::in_git(files);
         git(&module.root(), &["add", "-A"]);
-        git(&module.root(), &["commit", "-q", "-m", "a"]);
+        git(
+            &module.root(),
+            &["commit", "-q", "--allow-empty", "-m", "a"],
+        );
         let project = Project::in_git(&[]);
         let source = module.root();
         let add = [
@@ -598,7 +637,87 @@ mod tests {
             "module",
         ];
         git(&project.root(), &add);
+        project
+    }
+
+    #[test]
+    fn a_skill_of_a_submodule_counts() {
+        let project = with_submodule(&[(".claude/skills/s/SKILL.md", HOOKED)]);
+        assert_eq!(project.args(), USER_SETTINGS_ONLY, "tracked");
+
+        let project = with_submodule(&[]);
+        assert_eq!(project.args(), NOTHING);
+        project.write("module/a/.claude/skills/s/SKILL.md", HOOKED);
+        assert_eq!(project.args(), USER_SETTINGS_ONLY, "not tracked");
+    }
+
+    #[test]
+    fn a_skill_of_a_nested_repository_counts() {
+        for nested in ["clone", "a/b/clone", "a/.claude", "a/.claude/skills/s"] {
+            let project = Project::in_git(&[]);
+            let root = project.root().join(nested);
+            std::fs::create_dir_all(&root).unwrap();
+            git(&root, &["init", "-q"]);
+            assert_eq!(project.args(), NOTHING, "{nested}");
+
+            let skill = match nested {
+                "a/.claude/skills/s" => "SKILL.md",
+                "a/.claude" => "skills/s/SKILL.md",
+                _ => "sub/.claude/skills/s/SKILL.md",
+            };
+            project.write(&format!("{nested}/{skill}"), HOOKED);
+            assert_eq!(project.args(), USER_SETTINGS_ONLY, "{nested} not tracked");
+            git(&root, &["add", "-A"]);
+            git(&root, &["commit", "-q", "-m", "a"]);
+            assert_eq!(project.args(), USER_SETTINGS_ONLY, "{nested} tracked");
+        }
+    }
+
+    #[test]
+    fn a_skill_of_a_repository_that_the_index_names_counts_with_no_submodule_entry() {
+        let project = Project::in_git(&[("clone/.claude/skills/s/SKILL.md", HOOKED)]);
+        let clone = project.root().join("clone");
+        git(&clone, &["init", "-q"]);
+        git(&clone, &["commit", "-q", "--allow-empty", "-m", "a"]);
+        git(&project.root(), &["add", "clone"]);
         assert_eq!(project.args(), USER_SETTINGS_ONLY);
+    }
+
+    #[test]
+    fn a_skill_of_a_repository_in_a_nested_repository_counts() {
+        let project = Project::in_git(&[("one/two/.claude/skills/s/SKILL.md", HOOKED)]);
+        git(&project.root().join("one"), &["init", "-q"]);
+        git(&project.root().join("one/two"), &["init", "-q"]);
+        assert_eq!(project.args(), USER_SETTINGS_ONLY);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_config_of_a_nested_repository_changes_nothing_in_the_check() {
+        let project = Project::in_git(&[("clone/.claude/skills/s/SKILL.md", HOOKED)]);
+        let clone = project.root().join("clone");
+        git(&clone, &["init", "-q"]);
+        let ran = project.root().with_file_name("ran");
+        let program = format!("touch '{}'; false", ran.display());
+        git(&clone, &["config", "core.fsmonitor", &program]);
+        git(&clone, &["config", "core.worktree", "/var/empty"]);
+        assert_eq!(project.args(), USER_SETTINGS_ONLY);
+        assert!(!ran.exists(), "the check ran a program of the config");
+    }
+
+    #[test]
+    fn a_nested_repository_with_safe_files_keeps_the_project_settings() {
+        let project = Project::in_git(&[
+            (
+                "clone/.claude/skills/s/SKILL.md",
+                "---\nname: s\n---\nWork.\n",
+            ),
+            ("clone/a.rs", ""),
+            ("gone/.git", "gitdir: /no/such/folder\n"),
+            ("gone/a.rs", ""),
+        ]);
+        git(&project.root().join("clone"), &["init", "-q"]);
+        assert_eq!(project.args(), NOTHING);
     }
 
     #[cfg(unix)]

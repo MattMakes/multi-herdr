@@ -681,7 +681,7 @@ for (const [name, event] of JSON.parse(process.argv[3])) {
 console.log(JSON.stringify({ out, told }));
 "#;
 
-    fn drive_extension(commands: Value, events: Value) -> Option<Value> {
+    fn drive_extension(commands: Value, events: Value) -> Value {
         let tmp = tempfile::tempdir().unwrap();
         let extension = tmp.path().join("horch-hooks.mts");
         std::fs::write(&extension, HOOKS_EXTENSION.text).unwrap();
@@ -692,14 +692,11 @@ console.log(JSON.stringify({ out, told }));
             .args([&driver, &extension])
             .arg(events.to_string())
             .env(HOOKS_ENV, commands.to_string())
-            .output();
-        let Ok(ran) = ran else {
-            eprintln!("SKIP: node is not on PATH");
-            return None;
-        };
+            .output()
+            .expect("this test needs node on PATH");
         let errors = String::from_utf8_lossy(&ran.stderr);
         assert!(ran.status.success(), "{errors}");
-        Some(serde_json::from_slice(&ran.stdout).unwrap())
+        serde_json::from_slice(&ran.stdout).unwrap()
     }
 
     #[test]
@@ -707,9 +704,7 @@ console.log(JSON.stringify({ out, told }));
         let refuse = r#"grep -q 'Active":false' && echo '{"continue":true,"entries":["no"]}'"#;
         let stop = json!(["agent_before_settle", {"entries": ["old"], "continue": false}]);
         let events = json!([stop, stop, ["input", {}], stop]);
-        let Some(ran) = drive_extension(json!({"turn_end": refuse}), events) else {
-            return;
-        };
+        let ran = drive_extension(json!({"turn_end": refuse}), events);
         let refused = json!({"continue": true, "entries": ["old", "no"]});
         let passed = json!({"continue": false, "entries": ["old"]});
         assert_eq!(ran["out"], json!([refused, passed, null, refused]));
@@ -720,9 +715,7 @@ console.log(JSON.stringify({ out, told }));
         let echo = r#"printf '{"block":true,"reason":%s}' "$(sed 's/"/\\"/g; s/.*/"&"/')""#;
         let input = json!({"path": "src/a.rs", "content": "SECRET"});
         let events = json!([["tool_call", {"toolName": "write", "input": input}]]);
-        let Some(ran) = drive_extension(json!({"pre_tool": echo}), events) else {
-            return;
-        };
+        let ran = drive_extension(json!({"pre_tool": echo}), events);
         let sent = r#"{"toolName":"write","input":{"path":"/work/src/a.rs"}}"#;
         assert_eq!(ran["out"], json!([{"block": true, "reason": sent}]));
     }
@@ -731,9 +724,7 @@ console.log(JSON.stringify({ out, told }));
     fn a_runner_that_fails_or_answers_no_json_lets_the_tool_run() {
         let events = json!([["tool_call", {"toolName": "bash", "input": {"command": "ls"}}]]);
         for broken in ["exit 3", "echo no json", "kill -9 $$"] {
-            let Some(ran) = drive_extension(json!({"pre_tool": broken}), events.clone()) else {
-                return;
-            };
+            let ran = drive_extension(json!({"pre_tool": broken}), events.clone());
             assert_eq!(ran, json!({"out": [null], "told": []}), "{broken}");
         }
     }
@@ -744,9 +735,7 @@ console.log(JSON.stringify({ out, told }));
         let event = json!({"toolName": "bash", "input": {"command": "ls"}});
         let events = json!([["tool_call", event], ["tool_result", event]]);
         let commands = json!({"pre_tool": tell, "post_tool": tell});
-        let Some(ran) = drive_extension(commands, events) else {
-            return;
-        };
+        let ran = drive_extension(commands, events);
         let expected = json!({"out": [null, null], "told": ["a note", "a note"]});
         assert_eq!(ran, expected);
     }

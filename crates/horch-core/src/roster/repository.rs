@@ -7,7 +7,9 @@ use super::hooks::{merge, HookMap};
 use super::parser::{md_files, parse_base, parse_teammate};
 use super::teammate::{CONTEXT_MESSAGES_BASE, CONTEXT_WINDOWS_BASE, HARNESS_DEFAULTS_BASE};
 use super::validation::run_origin_problem;
-use super::{offered_in, with_project_skills, Base, ExecRule, ProjectFacts, Teammate};
+use super::{
+    offered_in, with_project_skills, Base, ExecRule, HarnessDefault, ProjectFacts, Teammate,
+};
 use crate::compaction::window;
 use crate::harness::HarnessKind;
 
@@ -29,6 +31,7 @@ pub struct Roster {
     pub(crate) defaults_set_in_file: BTreeSet<String>,
     model_aliases: BTreeMap<String, String>,
     shipped_mcp_servers: Vec<(String, serde_json::Value)>,
+    shipped_args: Vec<(HarnessKind, Vec<String>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -131,6 +134,35 @@ fn admit_mcp_servers(
     Ok(())
 }
 
+fn admit_args<'a>(
+    sets: impl IntoIterator<Item = (HarnessKind, &'a Vec<String>)>,
+    origin: FileOrigin,
+    shipped: &[(HarnessKind, Vec<String>)],
+) -> Result<()> {
+    if origin != FileOrigin::Project {
+        return Ok(());
+    }
+    for (harness, args) in sets {
+        let is_shipped = shipped.iter().any(|(h, a)| *h == harness && a == args);
+        if !args.is_empty() && !is_shipped {
+            bail!(
+                "args {args:?} are not the args of a built-in {harness} teammate; move the file to ~/.config/horch/teammates, where a file can set any args"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn args_of_teammate(t: &Teammate) -> impl Iterator<Item = (HarnessKind, &Vec<String>)> {
+    std::iter::once((t.agent, &t.args)).chain(args_of_defaults(&t.harness_defaults))
+}
+
+fn args_of_defaults(
+    defaults: &[HarnessDefault],
+) -> impl Iterator<Item = (HarnessKind, &Vec<String>)> {
+    defaults.iter().map(|d| (d.harness, &d.args))
+}
+
 fn read_parsed<T>(path: &Path, parse: impl FnOnce(&str) -> Result<T>) -> Result<T, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("reading: {e}"))?;
     parse(&text).map_err(|e| format!("{e:#}"))
@@ -146,6 +178,8 @@ impl Roster {
                     Ok(b)
                 })
                 .with_context(|| format!("compiled-in base '{name}'"))?;
+            r.shipped_args
+                .extend(args_of_defaults(&base.defaults).map(|(h, args)| (h, args.clone())));
             r.bases.insert(name.to_string(), base);
         }
         for (name, text) in BUILTIN_TEAMMATES {
@@ -158,6 +192,7 @@ impl Roster {
             let servers = t.mcp_servers.iter().flatten();
             r.shipped_mcp_servers
                 .extend(servers.map(|(name, server)| (name.clone(), server.clone())));
+            r.shipped_args.push((t.agent, t.args.clone()));
             r.insert_parsed(name.to_string(), t);
         }
         for (name, text) in BUILTIN_SYSTEM_PROMPTS {
@@ -247,6 +282,7 @@ impl Roster {
             let parsed = read_parsed(&path, |text| {
                 let mut base = parse_base(&stem, text)?;
                 admit_hooks(&mut base.hooks, origin, path.parent())?;
+                admit_args(args_of_defaults(&base.defaults), origin, &self.shipped_args)?;
                 Ok(base)
             });
             match parsed {
@@ -273,6 +309,7 @@ impl Roster {
                 let mut teammate = parse_teammate(&stem, text)?;
                 admit_hooks(&mut teammate.hooks, origin, path.parent())?;
                 admit_mcp_servers(&teammate, origin, &self.shipped_mcp_servers)?;
+                admit_args(args_of_teammate(&teammate), origin, &self.shipped_args)?;
                 Ok(teammate)
             });
             match parsed {
@@ -624,10 +661,10 @@ mod tests {
         );
     }
 
-    fn with_server(home: &Path, dir: &Path, keys: &str) -> Roster {
+    fn with_server(home: &Path, dir: &Path, keys: &str, agent: &str) -> Roster {
         std::fs::create_dir_all(dir).unwrap();
         let text = format!(
-            "---\nname: probe\nbrief_description: Probe\ncategories: [general]\nagent: claude\nmodel: sonnet\n{keys}\n---\nbody\n"
+            "---\nname: probe\nbrief_description: Probe\ncategories: [general]\nagent: {agent}\nmodel: sonnet\n{keys}\n---\nbody\n"
         );
         std::fs::write(dir.join("probe.md"), text).unwrap();
         let mut r = Roster::builtin().unwrap();
@@ -655,17 +692,105 @@ mod tests {
             (format!("mcp_servers: {{own: {server}}}"), false),
             ("mcp_config_files: [mcp.json]".to_string(), false),
         ] {
-            let r = with_server(tmp.path(), &tmp.path().join("project"), &keys);
+            let r = with_server(tmp.path(), &tmp.path().join("project"), &keys, "claude");
             assert_eq!(r.get("probe").is_some(), loads, "{keys}");
             assert_eq!(r.load_warnings().is_empty(), loads, "{keys}");
         }
+    }
+
+    fn with_args(home: &Path, dir: &Path, agent: &str, args: &str) -> Roster {
+        with_server(home, dir, &format!("args: {args}"), agent)
+    }
+
+    #[test]
+    fn a_project_file_sets_only_args_that_a_builtin_teammate_of_its_agent_has() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shipped = r#"["-c", "features.multi_agent=false"]"#;
+        for (agent, args, loads) in [
+            ("claude", "[]", true),
+            ("codex", shipped, true),
+            ("claude", shipped, false),
+            ("claude", r#"["--verbose"]"#, false),
+            ("codex", r#"["-c", "features.multi_agent=true"]"#, false),
+            ("codex", r#"["-c"]"#, false),
+            ("pi", r#"["--verbose"]"#, false),
+        ] {
+            let r = with_args(tmp.path(), &tmp.path().join("project"), agent, args);
+            assert_eq!(r.get("probe").is_some(), loads, "{agent} {args}");
+            let warnings = r.load_warnings();
+            assert_eq!(warnings.is_empty(), loads, "{agent} {args}: {warnings:?}");
+        }
+    }
+
+    #[test]
+    fn the_warning_for_other_args_names_the_file_the_args_and_the_way_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("project");
+        let r = with_args(tmp.path(), &project, "claude", r#"["--verbose"]"#);
+        let warning = r.load_warnings().join("\n");
+        let file = project.join("probe.md").display().to_string();
+        for part in [
+            file.as_str(),
+            r#"["--verbose"]"#,
+            "move the file to ~/.config/horch/teammates",
+        ] {
+            assert!(warning.contains(part), "{warning}");
+        }
+        assert!(r.check().contains(&warning), "{:?}", r.check());
+    }
+
+    #[test]
+    fn a_file_of_the_operator_sets_any_args() {
+        let tmp = tempfile::tempdir().unwrap();
+        let r = with_args(
+            tmp.path(),
+            &user_dir(tmp.path()),
+            "claude",
+            r#"["--verbose"]"#,
+        );
+        assert_eq!(r.require("probe").unwrap().args, ["--verbose"]);
+    }
+
+    #[test]
+    fn the_harness_defaults_of_a_project_set_only_args_that_horch_ships() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (project, user) = (tmp.path().join("project"), user_dir(tmp.path()));
+        for (dir, args, loads) in [
+            (&project, r#"["-c", "tui.auto_recap=false"]"#, true),
+            (&project, r#"["-c", "tui.auto_recap=true"]"#, false),
+            (&user, r#"["-c", "tui.auto_recap=true"]"#, true),
+        ] {
+            let text = format!(
+                "---\nname: {HARNESS_DEFAULTS_BASE}\ndefaults:\n  - {{harness: codex, args: {args}}}\n---\n"
+            );
+            write_base(dir, HARNESS_DEFAULTS_BASE, &text);
+            let mut r = Roster::builtin().unwrap();
+            r.home = Some(tmp.path().to_path_buf());
+            r.overlay(dir).unwrap();
+            assert_eq!(r.load_warnings().is_empty(), loads, "{args}");
+            let sets = r.require("codex-sol").unwrap().harness_defaults.iter();
+            let changed = sets
+                .flat_map(|d| &d.args)
+                .any(|a| a == "tui.auto_recap=true");
+            assert_eq!(changed, dir == &user, "{args}");
+        }
+    }
+
+    #[test]
+    fn the_shipped_roster_loads_from_a_project_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates");
+        let mut r = Roster::builtin().unwrap();
+        r.home = Some(tmp.path().to_path_buf());
+        r.overlay(&shipped).unwrap();
+        assert!(r.load_warnings().is_empty(), "{:?}", r.load_warnings());
     }
 
     #[test]
     fn a_file_of_the_operator_names_any_mcp_server() {
         let tmp = tempfile::tempdir().unwrap();
         let keys = "mcp_servers: {own: {command: other}}\nmcp_config_files: [mcp.json]";
-        let r = with_server(tmp.path(), &user_dir(tmp.path()), keys);
+        let r = with_server(tmp.path(), &user_dir(tmp.path()), keys, "claude");
         assert!(r.get("probe").is_some(), "{:?}", r.load_warnings());
     }
 
