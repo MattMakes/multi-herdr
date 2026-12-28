@@ -1,0 +1,245 @@
+import contextlib
+import fcntl
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+SLOTS = ("slot-1", "slot-2")
+ENGINES = {"xcode", "godot", "blender", "unreal"}
+ORCHESTRATOR_TEAMMATES = ("orchestrator.md", "game-design-juicer.md")
+ORCHESTRATOR_MODEL = "opus"
+CHROME = (
+    "test -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' || command -v google-chrome "
+    "|| command -v chromium || command -v chromium-browser"
+)
+PROBES = {
+    "chrome": CHROME,
+    "ffmpeg": "command -v ffmpeg && command -v ffprobe",
+    "cargo-mutants": "cargo mutants --version",
+    "xcode": "xcodebuild -version",
+    "godot": "command -v godot || test -d /Applications/Godot.app || test -d /Applications/Godot_mono.app",
+    "blender": "command -v blender || test -d /Applications/Blender.app",
+    "unreal": "command -v UnrealEditor || ls -d '/Users/Shared/Epic Games'/UE_*",
+}
+KEPT_ENV = ("HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "CARGO_HOME", "RUSTUP_HOME")
+STUB_ENV = ("HORCH_HERDR_BIN", "HORCH_CLAUDE_BIN", "HORCH_FAKE_LOG", "HORCH_FAKE_SCENARIO", "CLAUDE_CONFIG_DIR", "STUB_PLAN")
+
+
+class Skip(Exception):
+    pass
+
+
+class Busy(Exception):
+    pass
+
+
+class Refused(Exception):
+    pass
+
+
+def git(repo: Path, *args: str) -> str:
+    done = subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+    return done.stdout.strip()
+
+
+@dataclass(frozen=True)
+class Places:
+    root: Path
+    main: Path
+    fixtures: Path
+    scratch: Path
+    evidence: Path
+    stubbed: bool
+
+    @staticmethod
+    def of(root: Path) -> "Places":
+        main = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent
+        given = os.environ.get
+        return Places(
+            root=root,
+            main=main,
+            fixtures=Path(given("LIVE_WORKFLOW_FIXTURES") or root / "scripts/live/workflows"),
+            scratch=Path(given("LIVE_WORKFLOW_SCRATCH") or main / ".worktrees/_scratch"),
+            evidence=Path(given("LIVE_WORKFLOW_EVIDENCE") or root / "docs/live-checks/workflows"),
+            stubbed=bool(given("LIVE_WORKFLOW_SPEC")),
+        )
+
+    def oracle(self, fixture: str) -> Path:
+        return self.fixtures / f"{fixture}.oracle"
+
+
+@dataclass(frozen=True)
+class RunFolder:
+    base: Path
+    state: Path
+    session: str
+
+    @property
+    def project(self) -> Path:
+        return self.base / "project"
+
+    @property
+    def logs(self) -> Path:
+        return self.base / "logs"
+
+    @property
+    def ledger(self) -> Path:
+        return self.base / "ledger/ledger.sqlite3"
+
+    @property
+    def horch(self) -> Path:
+        return self.base / "bin/horch"
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def new_run_folder(places: Places, workflow: str) -> RunFolder:
+    tag = secrets.token_hex(3)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    base = places.scratch / f"live-workflow-{workflow}" / f"{stamp}-{tag}"
+    run = RunFolder(base=base, state=Path.home() / ".local/state/hwf" / tag, session=f"hwf{tag}")
+    for folder in (run.logs, run.ledger.parent, run.horch.parent):
+        folder.mkdir(parents=True)
+    run.state.mkdir(parents=True, mode=0o700)
+    return run
+
+
+def program_is_present(name: str) -> bool:
+    probe = PROBES.get(name, f"command -v {name}")
+    return subprocess.run(["sh", "-c", probe], capture_output=True).returncode == 0
+
+
+def require_programs(names: list) -> None:
+    for name in names:
+        if not program_is_present(name):
+            raise Skip(name)
+
+
+def is_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def holder(lock: Path) -> dict:
+    with contextlib.suppress(OSError, ValueError):
+        held = json.loads(lock.read_text())
+        if is_alive(held["pid"]):
+            return held
+    return {}
+
+
+def take(lock: Path, workflow: str) -> None:
+    lock.write_text(json.dumps({"pid": os.getpid(), "id": workflow}))
+
+
+def claim_locks(folder: Path, workflow: str, needs_engine: bool) -> list:
+    held = {name: holder(folder / name) for name in SLOTS}
+    free = [name for name, found in held.items() if not found]
+    if not free:
+        raise Busy(f"both slots are in use: {', '.join(found['id'] for found in held.values())}")
+    engine = holder(folder / "engine")
+    if needs_engine and engine:
+        raise Busy(f"the engine lock is in use: {engine['id']}")
+    taken = [folder / free[0]] + ([folder / "engine"] if needs_engine else [])
+    for lock in taken:
+        take(lock, workflow)
+    return taken
+
+
+@contextlib.contextmanager
+def slot(places: Places, workflow: str, toolchain: list):
+    folder = places.scratch / "live-workflow-slots"
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / ".guard", "w") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        taken = claim_locks(folder, workflow, bool(ENGINES & set(toolchain)))
+    try:
+        yield
+    finally:
+        for lock in taken:
+            lock.unlink(missing_ok=True)
+
+
+def seed_project(places: Places, run: RunFolder, workflow: str, fixture: str) -> None:
+    shutil.copytree(places.fixtures / fixture, run.project, ignore=shutil.ignore_patterns("target"))
+    seeded = subprocess.run(
+        ["bash", str(places.oracle(fixture) / "seed.sh"), workflow, str(run.project)],
+        capture_output=True,
+        text=True,
+    )
+    if seeded.returncode == 3:
+        raise Skip(seeded.stdout.strip().removeprefix("SKIP "))
+    if seeded.returncode != 0:
+        raise Refused(f"seed.sh exits {seeded.returncode}: {seeded.stderr.strip()}")
+    if not (run.project / ".git").is_dir():
+        raise Refused("seed.sh made no git repository")
+    if git(run.project, "remote"):
+        raise Refused("the fixture has a remote, and a fire never pushes")
+
+
+def write_claude_settings(places: Places, run: RunFolder) -> None:
+    parents = {places.main, places.root}
+    excluded = [str(parent / name) for parent in parents for name in ("AGENTS.md", "CLAUDE.md", ".claude/**")]
+    settings = {"claudeMdExcludes": sorted(excluded), "permissions": {"deny": ["AskUserQuestion"]}}
+    target = run.project / ".claude/settings.local.json"
+    target.parent.mkdir(exist_ok=True)
+    target.write_text(json.dumps(settings, indent=1) + "\n")
+    with open(run.project / ".git/info/exclude", "a") as exclude:
+        exclude.write("\n.claude/settings.local.json\n")
+
+
+def copy_roster(places: Places, run: RunFolder) -> None:
+    roster = run.base / "teammates"
+    shutil.copytree(places.root / "teammates", roster)
+    for name in ORCHESTRATOR_TEAMMATES:
+        path = roster / name
+        text, count = re.subn(r"(?m)^model: \S+$", f"model: {ORCHESTRATOR_MODEL}", path.read_text(), count=1)
+        if count != 1:
+            raise Refused(f"teammates/{name} has no model line")
+        path.write_text(text)
+
+
+def copy_horch(places: Places, run: RunFolder) -> None:
+    built = places.root / "target/debug/horch"
+    if not built.is_file():
+        raise Refused(f"{built} is missing; run cargo build --workspace --bins")
+    shutil.copy2(built, run.horch)
+
+
+def build_ui_prop_tester(places: Places) -> Path:
+    command = ["cargo", "build", "--quiet", "-p", "ui-prop-tester"]
+    subprocess.run(command, cwd=places.root, check=True)
+    return places.root / "target/debug/ui-prop-tester"
+
+
+def pane_environment(places: Places, run: RunFolder) -> dict:
+    env = {key: os.environ[key] for key in KEPT_ENV if key in os.environ}
+    if places.stubbed:
+        env.update({key: os.environ[key] for key in STUB_ENV if key in os.environ})
+    inherited = [entry for entry in os.environ["PATH"].split(os.pathsep) if "/.claude/" not in entry]
+    env.update(
+        PATH=os.pathsep.join([str(run.horch.parent), *inherited]),
+        TERM="xterm-256color",
+        HORCH_BACKEND="herdr",
+        HERDR_SESSION=run.session,
+        HORCH_STATE_DIR=str(run.state),
+        HORCH_LEDGER_DB=str(run.ledger),
+        HORCH_PROJECT_DIR=str(run.project),
+        HORCH_TEAMMATES_DIR=str(run.base / "teammates"),
+        HORCH_NO_UPDATE="1",
+        HORCH_NO_SELF_CHECK="1",
+    )
+    return env
