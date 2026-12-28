@@ -1006,7 +1006,7 @@ fn read_only_ledger(paths: &Paths, workdir: &Path) -> Vec<PathBuf> {
     let as_named_and_resolved = |path: &Path| [as_named(cwd, path), resolve_from(cwd, path)];
     let write_roots: Vec<PathBuf> = [&paths.state_root, workdir]
         .into_iter()
-        .flat_map(|root| as_named_and_resolved(root))
+        .flat_map(as_named_and_resolved)
         .flatten()
         .collect();
     as_named_and_resolved(&paths.ledger_db)

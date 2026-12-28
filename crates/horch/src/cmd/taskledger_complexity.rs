@@ -13,10 +13,10 @@ use crate::output;
 
 const NO_TASK_BASE: &str = "main";
 
-pub fn complexity_cmd(ctx: &RuntimeContext, store: &Store, as_json: bool) -> Result<ExitCode> {
+pub fn complexity_cmd(ctx: &RuntimeContext, as_json: bool) -> Result<ExitCode> {
     let tools = tools(ctx);
-    let claimed = match claimed_worker(ctx, store)? {
-        Some(wid) => complexity::claimed_scope(store.conn(), &tools, &wid)?,
+    let claimed = match claimed_scope(ctx, &tools)? {
+        Some(claimed) => claimed,
         None => {
             let dir = toplevel(&tools)?;
             eprintln!(
@@ -43,12 +43,16 @@ pub fn complexity_cmd(ctx: &RuntimeContext, store: &Store, as_json: bool) -> Res
     report(&judged, as_json)
 }
 
-fn claimed_worker(ctx: &RuntimeContext, store: &Store) -> Result<Option<String>> {
+fn claimed_scope(ctx: &RuntimeContext, tools: &Tools) -> Result<Option<ClaimedScope>> {
     let Some(wid) = worker_id_opt(ctx) else {
         return Ok(None);
     };
-    let w = workers::get(store.conn(), &wid)?;
-    Ok(w.task_id.map(|_| wid))
+    Store::read_closed(&ctx.paths.ledger_db, |store| {
+        if workers::get(store.conn(), &wid)?.task_id.is_none() {
+            return Ok(None);
+        }
+        complexity::claimed_scope(store.conn(), tools, &wid).map(Some)
+    })
 }
 
 fn toplevel(tools: &Tools) -> Result<PathBuf> {

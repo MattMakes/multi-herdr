@@ -584,7 +584,6 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Debug(_)
             | C::Finish { .. }
             | C::PrNote { .. }
-            | C::Complexity { .. }
             | C::Steps { .. }
             | C::Done { .. }
             | C::Handoff { .. }
@@ -614,6 +613,9 @@ pub fn run(ctx: &RuntimeContext, command: LedgerCommand) -> Result<ExitCode> {
     }
     if let LedgerCommand::Facts(args) = &command {
         return super::taskledger_facts::facts_cmd(ctx, args);
+    }
+    if let LedgerCommand::Complexity { json: as_json } = command {
+        return super::taskledger_complexity::complexity_cmd(ctx, as_json);
     }
     if let LedgerCommand::AddMap(args) = &command {
         if let Some(checked) = answer_dry_run(ctx, args)? {
@@ -848,9 +850,6 @@ fn worker_side_cmd(
             file.as_deref(),
             no_section.as_deref(),
         );
-    }
-    if let LedgerCommand::Complexity { json: as_json } = command {
-        return super::taskledger_complexity::complexity_cmd(ctx, &store, as_json);
     }
     if let LedgerCommand::Steps {
         task,
