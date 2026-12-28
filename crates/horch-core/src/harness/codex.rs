@@ -528,7 +528,7 @@ fn launch_sandbox_args(
     let state_root = ctx.paths.state_root.to_string_lossy().into_owned();
     let profile_form = write_profile_form(req.teammate) || plan_profile_form(req.teammate);
     match sandbox {
-        _ if profile_form => profile_form_args(ctx, req.role, prepared)?,
+        _ if profile_form => profile_form_args(ctx, req.role, req.workdir, prepared)?,
         None | Some(WORKSPACE_WRITE) => {
             prepared.extra_args = vec!["--add-dir".into(), state_root];
             prepared
@@ -547,7 +547,12 @@ fn launch_sandbox_args(
     Ok(())
 }
 
-fn profile_form_args(ctx: &RuntimeContext, role: &str, prepared: &mut Prepared) -> Result<()> {
+fn profile_form_args(
+    ctx: &RuntimeContext,
+    role: &str,
+    workdir: &Path,
+    prepared: &mut Prepared,
+) -> Result<()> {
     let tmpdir = pane_tmpdir(&ctx.paths.state_root, role);
     std::fs::create_dir_all(&tmpdir).with_context(|| format!("creating {}", tmpdir.display()))?;
     let (roots, skipped) = horch_write_roots(&ctx.paths);
@@ -557,7 +562,7 @@ fn profile_form_args(ctx: &RuntimeContext, role: &str, prepared: &mut Prepared) 
     for dir in read_only_state_dirs(&ctx.paths.state_root) {
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    prepared.extra_args = fleet_write_profile_args(&ctx.paths.state_root, &roots);
+    prepared.extra_args = fleet_write_profile_args(&ctx.paths.state_root, workdir, &roots);
     let value = serde_json::to_string(&tmpdir.to_string_lossy()).context("encoding TMPDIR")?;
     prepared.extra_args.push("-c".into());
     prepared
@@ -1083,10 +1088,20 @@ fn read_only_state_dirs(state_root: &Path) -> impl Iterator<Item = PathBuf> + '_
         .map(|name| state_root.join(name))
 }
 
-fn fleet_write_profile_args(state_root: &Path, roots: &[String]) -> Vec<String> {
+fn read_only_git_config(checkout: &Path) -> impl Iterator<Item = PathBuf> {
+    let git = checkout.join(".git");
+    let is_checkout = git.join("config").is_file();
+    ["config", "config.worktree"]
+        .into_iter()
+        .filter(move |_| is_checkout)
+        .map(move |name| git.join(name))
+}
+
+fn fleet_write_profile_args(state_root: &Path, workdir: &Path, roots: &[String]) -> Vec<String> {
     let p = FLEET_WRITE_PROFILE;
     let read_only = read_only_state_dirs(state_root)
-        .map(|dir| format!(",{}=\"read\"", toml_string(&dir.to_string_lossy())))
+        .chain(read_only_git_config(workdir))
+        .map(|path| format!(",{}=\"read\"", toml_string(&path.to_string_lossy())))
         .collect::<String>();
     let tmp_root = pane_tmp_root(state_root).to_string_lossy().into_owned();
     let roots = roots
@@ -1100,7 +1115,7 @@ fn fleet_write_profile_args(state_root: &Path, roots: &[String]) -> Vec<String> 
         format!("permissions.{p}.extends=\":workspace\""),
         format!(
             "permissions.{p}.filesystem={{\":project_roots\"={{\".\"=\"write\",\".git\"=\"write\",\
-             \".codex\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"}},\
+             \".agents\"=\"write\",\".aws\"=\"write\"}},\
              \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"{read_only}}}"
         ),
         format!("permissions.{p}.workspace_roots={{{roots}}}"),
@@ -1134,7 +1149,7 @@ fn config_args(pairs: impl IntoIterator<Item = String>) -> impl Iterator<Item = 
 pub fn sandbox_args(state_root: &Path, dir: &Path) -> Vec<String> {
     let mut args = vec!["sandbox".to_string()];
     let state = state_root.to_string_lossy().into_owned();
-    args.extend(fleet_write_profile_args(state_root, &[state]));
+    args.extend(fleet_write_profile_args(state_root, dir, &[state]));
     args.extend([
         "-P".into(),
         FLEET_WRITE_PROFILE.into(),
@@ -2876,7 +2891,7 @@ cat"#
                     "permissions.fleet_write.extends=\":workspace\"".to_string(),
                     format!(
                         "permissions.fleet_write.filesystem={{\":project_roots\"={{\".\"=\"write\",\
-                         \".git\"=\"write\",\".codex\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"}},\
+                         \".git\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"}},\
                          \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\",{}}}",
                         read_only_entries(&state)
                     ),
@@ -2983,6 +2998,36 @@ cat"#
         );
     }
 
+    #[test]
+    fn a_write_pane_reads_and_never_writes_the_git_config_of_its_checkout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let profile = |folder: &Path| {
+            let args = sandbox_args(Path::new("/s/horch"), folder);
+            let mut found = args.into_iter();
+            found
+                .find(|a| a.starts_with("permissions.fleet_write.filesystem="))
+                .unwrap()
+        };
+        let (checkout, worktree) = (tmp.path().join("checkout"), tmp.path().join("worktree"));
+        std::fs::create_dir_all(checkout.join(".git")).unwrap();
+        std::fs::write(checkout.join(".git/config"), "").unwrap();
+        std::fs::create_dir(&worktree).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: /elsewhere\n").unwrap();
+
+        let protected = profile(&checkout);
+        for name in ["config", "config.worktree"] {
+            let file = toml_string(&checkout.join(".git").join(name).to_string_lossy());
+            assert!(
+                protected.contains(&format!("{file}=\"read\"")),
+                "{protected}"
+            );
+        }
+        for folder in [&worktree, tmp.path()] {
+            let open = profile(folder);
+            assert!(!open.contains(".git/config"), "{open}");
+        }
+    }
+
     #[cfg(unix)]
     fn ledger_workspace_roots(cwd: &Path, state: &Path, ledger: &Path) -> String {
         let env = crate::runtime::MapEnv::new(cwd).with("HOME", cwd.join("home").to_str().unwrap());
@@ -2990,7 +3035,7 @@ cat"#
         ctx.paths.state_root = state.to_path_buf();
         ctx.paths.ledger_db = ledger.to_path_buf();
         let mut prepared = Prepared::default();
-        profile_form_args(&ctx, "codex-1", &mut prepared).unwrap();
+        profile_form_args(&ctx, "codex-1", cwd, &mut prepared).unwrap();
         prepared
             .extra_args
             .windows(2)
