@@ -758,6 +758,25 @@ mod actions {
     }
 
     #[test]
+    fn a_wait_with_no_action_sees_a_later_page_change() {
+        let site = Fixture::start(|request| {
+            match request.path.as_str() {
+            "/" => page(
+                "<button id=later onclick=\"setTimeout(() => { document.title = 'later'; }, 2000)\">later</button>",
+            ),
+            _ => Reply::not_found(),
+        }
+        });
+        let Some(mut session) = Session::open(config(&site.url("/"))) else {
+            return;
+        };
+        session.click_id("later");
+        let waited = session.wait_for_title("later");
+        assert_eq!(waited["last_action"], json!(null));
+        session.shutdown();
+    }
+
+    #[test]
     fn drag_moves_the_pointer_in_steps_with_the_button_held() {
         let site = Fixture::start(|request| {
             match request.path.as_str() {

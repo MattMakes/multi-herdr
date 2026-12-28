@@ -1,5 +1,6 @@
 use std::fmt;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -73,6 +74,8 @@ pub trait Driver {
     fn start(&mut self) -> Result<Observation, DriverError>;
 
     fn apply(&mut self, action: &Action) -> Result<Observation, DriverError>;
+
+    fn observe_after(&mut self, pause: Duration) -> Result<Observation, DriverError>;
 
     fn extracts_remotely(&self) -> bool {
         false

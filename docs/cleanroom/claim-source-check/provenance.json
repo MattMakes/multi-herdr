@@ -1,0 +1,31 @@
+{
+  "task_id": "20261227-163440-8dfa08",
+  "fetched_at": "2026-12-27T16:34:40+00:00",
+  "source": {
+    "kind": "local",
+    "name": "1B-verify",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "ba53675c13138b40e277385593e564fc6c084f6238e38d452d4d15db820e8dbe",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "claim-source-check",
+      "renamed_from": null,
+      "sha256": "e3382be31e94bcbb313cf1c0b488f08f281d66426bbb2697624e7eeabe64f097"
+    },
+    {
+      "name": "paper-code-check",
+      "renamed_from": null,
+      "sha256": "77843d652e6765725c37d57718a5f354133b81b6f0d04db8a3ed5f6d58130c7d"
+    }
+  ],
+  "gate2": "pass"
+}

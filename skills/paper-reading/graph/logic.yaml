@@ -1,0 +1,115 @@
+schema_version: 1
+skill: paper-reading
+source_digest: "sha256:35fa82d0fdd72608cf9672f90e31610c513322edc14ff51ed00cf000a203d050"
+kind: procedure
+category: general
+intent: >-
+  Find arXiv papers with a small Python tool, read 1 in full or by section,
+  answer a question with evidence from its text, get the AI-written report of
+  alphaXiv, browse its public GitHub code and keep 1 note per paper in the
+  research folder. It needs no account. It covers papers with no
+  web version, absent sections, long texts and a damaged notes file.
+triggers:
+  - phrase: "read this arXiv paper"
+    when: "a task names an arXiv identifier or link"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what does the paper say about its limitations"
+    when: "a question must be answered from the text of 1 paper"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "save or delete a paper note"
+    when: "a short local note on a paper is requested"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "look at the GitHub code of a paper"
+    when: "the repository of the paper must be browsed"
+    depth: 1
+    source: {file: SKILL.md, section: Look at the code}
+  - phrase: "alphaXiv report of a paper"
+    when: "an AI-written overview helps to find the parts to read"
+    depth: 1
+    source: {file: SKILL.md, section: The report of alphaXiv}
+  - phrase: "only the abstract is available on arXiv"
+    when: "arXiv has no web version of the full text"
+    depth: 1
+    source: {file: SKILL.md, section: Read a paper}
+skill_links:
+  - type: similar_to
+    target: scholarly-search
+    reason: "scholarly-search asks 8 indexes for records; paper-reading reads the text of an arXiv paper."
+  - type: composes_with
+    target: paper-code-check
+    reason: "paper-code-check compares the code with the paper; paper-reading opens both."
+  - type: composes_with
+    target: plain-explanation
+    reason: "plain-explanation needs the text of the paper that it explains."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Extract the tool."
+    entry_conditions: ["a task about arXiv papers"]
+    exit_conditions: ["paper.py is in the scratch folder"]
+    steps:
+      - id: extract-tool
+        when: "the session has no copy of the tool"
+        do: "Extract paper.py with the given command and run it from the project root."
+        check: "paper.py exists in the scratch folder"
+        source: {file: SKILL.md, section: Set up}
+  - id: find
+    type: ACQUIRE
+    goal: "Find the paper and read the parts that are needed."
+    entry_conditions: ["the tool is extracted"]
+    exit_conditions: ["the needed text is read, or its absence is known"]
+    steps:
+      - id: search-papers
+        when: "no paper is named"
+        do: "Search with 2 to 4 distinctive words, with 3 or more vocabularies for a wide topic, 1 arXiv command at a time."
+        check: "duplicates are removed by id, and the wordings are listed"
+        needs: [extract-tool]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Find papers}
+      - id: read-paper
+        when: "the paper is known"
+        do: "Read the abstract first, then the parts or the full text that the question needs."
+        check: "full_text_read is true, or the answer says that only the abstract was read"
+        needs: [extract-tool]
+        source: {file: SKILL.md, section: Read a paper}
+      - id: get-report
+        when: "the plan or the orchestrator permits alphaXiv"
+        do: "Get the AI-written report to find the parts to read."
+        check: "the report is not cited as the paper"
+        needs: [extract-tool]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: The report of alphaXiv}
+      - id: browse-code
+        when: "the question concerns the code of the paper"
+        do: "Open the repository overview, then single folders and files. Read only."
+        check: "nothing of the repository was run or installed"
+        needs: [extract-tool]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Look at the code}
+  - id: answer
+    type: FINALIZE
+    goal: "Answer with the section behind each claim."
+    entry_conditions: ["the needed text is read"]
+    exit_conditions: ["the answer names its sections and its gaps"]
+    steps:
+      - id: answer-question
+        when: "the needed text is read"
+        do: "Answer in your own words, name the section behind each claim, and say when the text leaves the question open."
+        check: "no claim rests on a part that was not read"
+        needs: [read-paper]
+        source: {file: SKILL.md, section: Answer a question about a paper}
+      - id: save-note
+        when: "the requester asked for a note"
+        do: "Save 1 note in your own words in the folder of the research question and tell the requester where the notes file is."
+        check: "the notes command lists the note, and the project root has no new file"
+        needs: [read-paper]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Notes}
+findings: []

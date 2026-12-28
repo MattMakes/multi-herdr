@@ -51,6 +51,13 @@ class LocateTests(Base):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(leaks.read_text(), "")
 
+    def test_a_schema_fault_is_in_the_file_that_the_retry_analyst_reads(self):
+        spec = copy.deepcopy(GOOD_SPEC)
+        spec["replace_or_remove"][0]["finding"] = "AUD-01#1"
+        lines = self.lines(spec)
+        self.assertEqual(len(lines), 1, lines)
+        self.assertTrue(lines[0].startswith("schema: $.replace_or_remove[0].finding: "), lines)
+
     def test_stdout_and_stderr_show_only_the_count(self):
         spec = copy.deepcopy(GOOD_SPEC)
         spec["behaviors"][1]["then"] = f"{PLANTED}; it keeps a ZephyrCacheStore"

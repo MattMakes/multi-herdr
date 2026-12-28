@@ -1,0 +1,41 @@
+{
+  "task_id": "20261227-163439-ea3342",
+  "fetched_at": "2026-12-27T16:34:39+00:00",
+  "source": {
+    "kind": "local",
+    "name": "1E-experiment",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "77684b09fd3781680fd89ea34b157039c6b21882917551923853029a1f8e92ba",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "experiment-reproduction",
+      "renamed_from": null,
+      "sha256": "87f0fa50fce84eafde18b05b5619ea37b7698771f4ae5836adffb70b1334ad92"
+    },
+    {
+      "name": "isolated-experiment-runs",
+      "renamed_from": null,
+      "sha256": "dcedc222529c61e4e3f834471a5b63d1e6848fec925769b1ca4b0072df8259b3"
+    },
+    {
+      "name": "metric-search-loop",
+      "renamed_from": null,
+      "sha256": "cfc858cd615baa572ea04644f40af6fefbfdedcc2d52a44cdfc0d5552a0768e3"
+    },
+    {
+      "name": "training-recipe-finder",
+      "renamed_from": null,
+      "sha256": "83076f8f6bb08679eb1a07e87d7fae40d2feb7eef60539224c1e687b07b72574"
+    }
+  ],
+  "gate2": "pass"
+}

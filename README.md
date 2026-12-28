@@ -535,6 +535,7 @@ registry to update.
 | `game-design-juicer`   | Claude | Fable (Opus fallback) | high | Studies a game or design doc; proposes balanced juice |
 | `game-design-incremental-specialist` | Claude | Opus | high | Incremental and idle game math: designs, proves and rebalances progression; says "not ready" when the proof fails |
 | `addictive-game-design-reviewer` | Claude | Opus | high | Reviews a built incremental game's source; ranks what to rebalance, redo, add or remove |
+| `evidence-researcher` `research-writer` `citation-verifier` `research-reviewer` `experiment-runner` | Claude | Sonnet | medium | Research questions with the workflow `wf-research`: evidence, draft, claim check, peer review, experiments |
 | `sonnet` `opus` `codex-sol` | | | medium | Generic fallbacks |
 | `codex-terra` `codex-luna` | Codex | Terra / Luna | low | Cheap generics: grunt work, mechanical runs |
 | `opencode-ultra` `opencode-pickle` `opencode-lightning` | OpenCode | free tier | - | Free workers, for public/OSS work |
@@ -1313,7 +1314,7 @@ contributor handbook, including the gate rules: never run the gate under
   product or marketing book as steps and checks. A teammate offers them only
   in `available_skills`, and they lose every conflict with `code-standard`,
   our own skills and the project's rules.
-- Workflow skills (`wf-*`, 10 of them): a multi-phase project, such as
+- Workflow skills (`wf-*`, 11 of them): a multi-phase project, such as
   `wf-create-app` or `wf-release-readiness`, planned as a fleet run.
 
 **Workflows.** A workflow skill ships `references/workflow.md` with intake

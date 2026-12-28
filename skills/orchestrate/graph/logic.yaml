@@ -1,6 +1,6 @@
 schema_version: 1
 skill: orchestrate
-source_digest: "sha256:1baa3fd674e11da0f1e3afb3b07f4d3b4f0a6348c45ca045786ceca22f8bdc5d"
+source_digest: "sha256:4a626cfce3f8d9a7439e7ad9993e7fa394dd722c452f418cb5cd8d9c8a727b0b"
 kind: workflow
 category: fleet
 intent: >-
@@ -189,7 +189,7 @@ scenes:
         source: {file: SKILL.md, section: 1. Decompose}
       - id: write-tickets
         when: "the units are named"
-        do: "Write 1 ticket per unit under ai_docs/plans/<slug>/tickets/ with the field block and the sections GOAL, CONTEXT, PRIOR WORK, STEPS, CONSTRAINTS, DONE WHEN and REPORT; put long text in the ticket; write end your turn, never wait."
+        do: "Write 1 ticket per unit under docs/tickets/<slug>/ with the field block and the sections GOAL, CONTEXT, PRIOR WORK, STEPS, CONSTRAINTS, DONE WHEN and REPORT; put long text in the ticket; write end your turn, never wait."
         check: "each ticket has all 7 sections and is not summarized into a title"
         needs: [decompose-units]
         source: {file: SKILL.md, section: 2. Write the ticket}

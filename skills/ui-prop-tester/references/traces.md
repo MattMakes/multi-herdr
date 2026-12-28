@@ -3,7 +3,8 @@
 Every run writes 1 trace file (to `--output-path`, or to a file in the temporary folder that the summary
 names): the target, the seed, the specification text, and for
 each state its timestamp, the action that led to it, the cell values, the violations, and a screenshot
-(browser) or screen (terminal). The file is self-contained.
+(browser) or screen (terminal). The file is self-contained. A state after the last action, taken while a
+`.within` deadline is open, has no action: `trace` shows it as `(waited, no action)`.
 
 Output rules, all commands: the folder of `--output-path` must exist; an existing file is refused without
 `--output-path-overwrite`.

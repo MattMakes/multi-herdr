@@ -44,6 +44,20 @@ fn the_default_output_has_a_header_and_one_block_per_state() {
 }
 
 #[test]
+fn a_later_state_with_no_action_is_not_shown_as_the_initial_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut trace = browser_trace();
+    trace.states[3].action = None;
+    let path = write_trace(directory.path(), "run.trace", &trace);
+    let result = run_cli(&["trace", path_text(&path), "--state", "3"]);
+    assert!(
+        result.out.contains("  action  (waited, no action)"),
+        "{}",
+        result.out
+    );
+}
+
+#[test]
 fn a_terminal_trace_names_its_command_and_defaults() {
     let directory = tempfile::tempdir().unwrap();
     let path = write_trace(directory.path(), "tty.trace", &terminal_trace());

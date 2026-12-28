@@ -27,12 +27,17 @@ code of the first stage that stops.
 Units: `intake cr index` makes 1 unit per skill and 1 more unit per script
 over 300 lines. 1 analyst works on 1 unit.
 
-Leak retry: when `cr scan` fails a draft, the controller runs
+Draft check: `cr scan` also fails a draft of `D/drafts` that `cr handoff` would
+refuse on its form: not JSON, or a `behavior-spec` schema fault. The result then
+has `fault`, and stderr shows `FAULT`. A fault is not a leak.
+
+Retry: when `cr scan` fails a draft, the controller runs
 `intake cr scan --task T --locate <draft>` before it starts the analyst
 again. It writes `C/leaks/<draft stem>.txt`, 1 line for each field that
 shares a run of 8 or more tokens with `C/quarantine/src` (the full run) or a
-source identifier. A clean draft gives an empty file. stdout and stderr show
-only the count (`located`). The decision and the exit code do not change.
+source identifier, and 1 line for the fault. A clean draft gives an empty file.
+stdout and stderr show the count (`located`) and no line of the file, apart from
+the fault. The decision and the exit code do not change.
 Then `intake spawn analyst --task T --unit U --retry <draft>` (plain:
 `intake brief`) writes a brief that names that file. Only an analyst brief
 takes `--retry`. At most 3 analyst rounds per spec.
@@ -102,7 +107,7 @@ different things in different commands (for example 14).
 | `run` | front half done, GATE 1 pass | the code of the stage that stopped: 2, 3, 6, 4 or 14 |
 | `candidates` | ok | - |
 | `cr init`, `cr index`, `cr handoff` | ok | 1 a draft rejected (`handoff`); 2 bad input, or GATE 1 is not pass |
-| `cr scan` | every file clean | 1 a leak; 2 a path in `C` or outside `D` and `K` |
+| `cr scan` | every file clean | 1 a leak or a faulty draft; 2 a path in `C` or outside `D` and `K` |
 | `cr verify` | the command passed (a literal `$TMPDIR` in argv becomes the run's temp folder) | its own exit code; 2 GATE 1 is not pass, or an argv into `C` or `D`; 13 no usable sandbox, nothing ran (`unverified`) |
 | `cr status`, `cr validate` | ok | 1 a handoff integrity failure or an invalid artifact |
 | `cr role set` | ok | 10 refused in fleet mode |

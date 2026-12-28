@@ -499,6 +499,38 @@ fallbacks are in "The DDD team" of
 
 `visual-prototyper` names the clean-room skill `slide-deck` under `skills`, so it loads at launch. The skill was imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
 
+### The research workflow
+
+`wf-research` joins the 5 research teammates in 1 run. `horch workflow plan wf-research` writes its tickets, and the orchestrator holds its only approval stop: the plan, with its services and the place, time and cost of each experiment. `research-ground-rules` holds the rules that all research skills share, so each of the 5 teammates loads it at launch. The next 5 sections name the other skills of each one.
+
+### Clean-room intake: evidence-investigation
+
+`evidence-researcher` carries the clean-room skills `evidence-investigation`, `literature-survey`, `long-text-digest`, `plain-explanation`, `research-ground-rules` and `source-matrix`. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
+### Clean-room intake: claim-source-check
+
+`citation-verifier` carries the clean-room skills `claim-source-check` and `paper-code-check`. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
+### Clean-room intake: document-preview
+
+`research-writer` carries the clean-room skills `document-preview`, `research-manuscript`, `research-records` and `session-lookup`. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
+### Clean-room intake: research-critique
+
+`research-reviewer` carries the clean-room skill `research-critique`. The skill was imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
+### Clean-room intake: experiment-reproduction
+
+`experiment-runner` carries the clean-room skills `experiment-reproduction`, `isolated-experiment-runs`, `metric-search-loop` and `training-recipe-finder`. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
+### Clean-room intake: document-reading
+
+`researcher` names the clean-room skills `document-reading`, `model-hub-lookup`, `paper-reading`, `scholarly-search` and `web-evidence-search` under `available_skills`, so a worker loads them on demand. The skills were imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
+### Clean-room intake: research-quality-evals
+
+`research-reviewer` names the clean-room skill `research-quality-evals` under `available_skills`, so a worker loads it on demand. The skill was imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
 ## `horch agent-list`: which harnesses can this machine run
 
 ```bash

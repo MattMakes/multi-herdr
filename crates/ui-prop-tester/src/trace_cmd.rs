@@ -257,11 +257,7 @@ fn write_state_block(text: &mut String, state: &TraceState) {
         }
     }
     let _ = writeln!(text, "{title}");
-    let action = match &state.action {
-        Some(action) => describe_action(action),
-        None => "(initial state)".into(),
-    };
-    let _ = writeln!(text, "  action  {action}");
+    let _ = writeln!(text, "  action  {}", describe_origin(state));
     match &state.cells {
         Value::Object(cells) if !cells.is_empty() => {
             let width = cells.keys().map(|name| name.width()).max().unwrap_or(0);
@@ -278,6 +274,14 @@ fn write_state_block(text: &mut String, state: &TraceState) {
     }
     for violation in &state.violations {
         write_violation(text, violation);
+    }
+}
+
+fn describe_origin(state: &TraceState) -> String {
+    match &state.action {
+        Some(action) => describe_action(action),
+        None if state.index == 0 => "(initial state)".into(),
+        None => "(waited, no action)".into(),
     }
 }
 
@@ -472,14 +476,12 @@ fn print_screens(
             text.push('\n');
         }
         first = false;
-        let action = match &state.action {
-            Some(action) => describe_action(action),
-            None => "(initial state)".into(),
-        };
         let _ = writeln!(
             text,
-            "state {}  +{} ms  {action}",
-            state.index, state.timestamp_ms
+            "state {}  +{} ms  {}",
+            state.index,
+            state.timestamp_ms,
+            describe_origin(state)
         );
         render_screen(&mut text, &state.state, color);
         for violation in &state.violations {

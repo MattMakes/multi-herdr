@@ -667,6 +667,11 @@
       "verbatim": false
     },
     {
+      "name": "claim-source-check",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "code-analysis",
       "copied_files": [
         "SKILL.md"
@@ -961,7 +966,22 @@
       "verbatim": false
     },
     {
+      "name": "document-preview",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "document-reading",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "drift-audit",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "evidence-investigation",
       "copied_files": [],
       "verbatim": false
     },
@@ -970,6 +990,11 @@
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "experiment-reproduction",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -1947,6 +1972,11 @@
       "verbatim": false
     },
     {
+      "name": "isolated-experiment-runs",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "landing-page",
       "copied_files": [
         "SKILL.md"
@@ -1954,7 +1984,27 @@
       "verbatim": false
     },
     {
+      "name": "literature-survey",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "long-text-digest",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "make-videos",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "metric-search-loop",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "model-hub-lookup",
       "copied_files": [],
       "verbatim": false
     },
@@ -2002,6 +2052,16 @@
       "verbatim": false
     },
     {
+      "name": "paper-code-check",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "paper-reading",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "patch-around-audit",
       "copied_files": [],
       "verbatim": false
@@ -2018,6 +2078,11 @@
     },
     {
       "name": "pixel-vfx-library",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "plain-explanation",
       "copied_files": [],
       "verbatim": false
     },
@@ -2043,6 +2108,31 @@
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "research-critique",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "research-ground-rules",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "research-manuscript",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "research-quality-evals",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "research-records",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -2106,6 +2196,11 @@
       "verbatim": false
     },
     {
+      "name": "scholarly-search",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "seams-and-dependency-breaking",
       "copied_files": [],
       "verbatim": false
@@ -2119,6 +2214,11 @@
     },
     {
       "name": "service-observability",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "session-lookup",
       "copied_files": [],
       "verbatim": false
     },
@@ -2180,6 +2280,11 @@
       "copied_files": [],
       "verbatim": false,
       "budget_exempt": "workflow scripts: the mixer, master, QA, rights audit, music edit and variant tools with self-tests"
+    },
+    {
+      "name": "source-matrix",
+      "copied_files": [],
+      "verbatim": false
     },
     {
       "name": "swift-code-audit",
@@ -2378,6 +2483,11 @@
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "training-recipe-finder",
+      "copied_files": [],
       "verbatim": false
     },
     {
@@ -2825,6 +2935,11 @@
       "verbatim": false
     },
     {
+      "name": "web-evidence-search",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "web-platform-guides",
       "copied_files": [],
       "verbatim": false,
@@ -2872,6 +2987,11 @@
     },
     {
       "name": "wf-remove-technical-debt",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "wf-research",
       "copied_files": [],
       "verbatim": false
     },

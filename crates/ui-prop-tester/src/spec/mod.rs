@@ -234,6 +234,15 @@ impl SpecRuntime {
         parse_violations(&text)
     }
 
+    pub fn end_walk(&mut self) -> Result<(), String> {
+        self.call("endWalk", &[]).map(|_| ())
+    }
+
+    pub fn awaits_deadline(&mut self, timestamp_ms: u64) -> Result<bool, String> {
+        self.call("awaitsDeadline", &[JsValue::from(timestamp_ms as f64)])
+            .map(|value| value.to_boolean())
+    }
+
     pub fn finish(&mut self, index: u64, timestamp_ms: u64) -> Result<Vec<Violation>, String> {
         let text = self.call_text(
             "finish",

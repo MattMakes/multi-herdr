@@ -1,0 +1,96 @@
+schema_version: 1
+skill: research-records
+source_digest: "sha256:86c88cf5b98cf289914f8ec813c4a3b708df23b3a9377e4069b40b5c42da568a"
+kind: procedure
+category: general
+intent: >-
+  Keep the records of a research folder. Write 1 dated Markdown note about the
+  current session: the work done, the results and decisions with reasons, open
+  points, next steps and files. Create or update plan.md without an overwrite,
+  and list the research files newest first. A note holds no secrets and never
+  replaces an earlier one.
+triggers:
+  - phrase: "write up what was done in this research session"
+    when: "the work of the current session must be recorded"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "add a research diary entry"
+    when: "a dated note of progress is requested"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which research files exist, newest first"
+    when: "someone looks for earlier research in ai_docs/research/"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "update the research plan without an overwrite"
+    when: "plan.md must be created or changed"
+    depth: 1
+    source: {file: SKILL.md, section: Create or update the plan}
+  - phrase: "headings of a session note"
+    when: "the note is about to be written"
+    depth: 1
+    source: {file: references/note-layout.md}
+skill_links:
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the folder, the slug and the layout of plan.md."
+  - type: similar_to
+    target: handoff
+    reason: "handoff briefs the next worker on an unfinished task and is read once; research-records keeps a dated note in the project for any later reader."
+scenes:
+  - id: look
+    type: PREPARE
+    goal: "Know which research files exist."
+    entry_conditions: ["a record is requested"]
+    exit_conditions: ["the research folder of the record is known"]
+    steps:
+      - id: list-files
+        when: "a plan is created, or someone asks which research files exist"
+        do: "Run the list program from its page on ai_docs/research or on 1 research folder."
+        check: "exit code 2 is reported as an unreadable folder, never as no files"
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: List the research files}
+      - id: keep-plan
+        when: "plan.md must be created or changed"
+        do: "Create plan.md from the layout when it is missing, else read it and edit it in place. Mark a task that cannot go on as blocked, and add each new reviewer concern."
+        check: "no plan was replaced, and earlier decisions are still in it"
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Create or update the plan}
+  - id: collect
+    type: ACQUIRE
+    goal: "Collect the facts of the session."
+    entry_conditions: ["a session with work to record"]
+    exit_conditions: ["the facts are known or marked unknown"]
+    steps:
+      - id: collect-facts
+        when: "the note is requested"
+        do: "Take the facts from the conversation and the files it made or used. Call an outcome that was not seen unknown."
+        check: "each listed file exists"
+        source: {file: SKILL.md, section: Write a session note}
+  - id: write
+    type: ACT
+    goal: "Write the note."
+    entry_conditions: ["the facts are collected"]
+    exit_conditions: ["the note is saved under a free name"]
+    steps:
+      - id: write-note
+        when: "the facts are collected"
+        do: "Fill in the 5 sections of the layout, put the full URL beside each outside claim, leave out secrets, and save under sessions/ of the research folder with a dated free name."
+        check: "each unfinished task has a next step, and no earlier note was replaced"
+        needs: [collect-facts]
+        source: {file: references/note-layout.md}
+  - id: confirm
+    type: VERIFY
+    goal: "Check the saved note."
+    entry_conditions: ["the note is saved"]
+    exit_conditions: ["the path is reported"]
+    steps:
+      - id: read-back
+        when: "the note is saved"
+        do: "Read the file back against the 4 questions of the layout and report its path. After a failed write, report the error and put the text in the reply."
+        check: "the file holds the note, or the reply does"
+        needs: [write-note]
+        source: {file: references/note-layout.md, section: Check before you save}
+findings: []

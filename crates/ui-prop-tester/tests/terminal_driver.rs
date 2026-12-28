@@ -148,6 +148,15 @@ fn malformed_utf8_shows_the_replacement_character() {
 }
 
 #[test]
+fn a_wait_with_no_action_sees_later_output() {
+    let mut session = Session::shell("read go; sleep 1; echo later; read hold");
+    session.write("go\n");
+    let waited = session.wait_for_line("later");
+    assert_eq!(waited.state["last_action"], json!(null));
+    session.shutdown();
+}
+
+#[test]
 fn scrollback_keeps_lines_and_the_viewport_jumps() {
     let mut session = Session::shell("i=1; while [ $i -le 30 ]; do echo line$i; i=$((i+1)); done");
     session.until_ended();
