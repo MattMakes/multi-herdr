@@ -151,7 +151,7 @@ mod tests {
     }
 
     struct Rig {
-        _tmp: tempfile::TempDir,
+        tmp: tempfile::TempDir,
         state: PathBuf,
         home: PathBuf,
         log: PathBuf,
@@ -191,7 +191,7 @@ mod tests {
             local_timeout: StdDuration::from_secs(600),
         };
         Rig {
-            _tmp: tmp,
+            tmp,
             state,
             home,
             log,
@@ -212,7 +212,8 @@ mod tests {
             };
             let env = crate::runtime::MapEnv::new("/")
                 .with("HOME", &home.to_string_lossy())
-                .with("HORCH_STATE_DIR", &self.state.to_string_lossy());
+                .with("HORCH_STATE_DIR", &self.state.to_string_lossy())
+                .with("TMPDIR", &self.tmp.path().to_string_lossy());
             let ctx = crate::runtime::RuntimeContext::from_env(&env).unwrap();
             let mut c = Collector::open_in(&ctx, loc, probing, at(0)).unwrap();
             c.bins = self.bins.clone();
@@ -431,6 +432,7 @@ mod tests {
         let r = rig(FUTURE);
         let mut c = r.collector(Probing::Scheduled);
         c.tick(at(0)).unwrap();
+        assert_eq!(r.probes(), 1, "the first tick measured");
         let before = QuotaFile::load(&r.state, None).unwrap().pools["claude"]
             .observed_at
             .clone();
