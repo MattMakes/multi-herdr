@@ -17,3 +17,7 @@
   the Mac sleeps in between.
 - A compaction that starts after its worker is gone ends at once and sends no
   `BLOCKED` to the orchestrator.
+- A ticket with `Kind: report` can say `**Worktree:** none`. It gets no
+  worktree, and its check runs in the main checkout. Before, horch read `none`
+  as the name of a worktree group. `horch ledger add-map` refuses `none` on
+  other tickets.

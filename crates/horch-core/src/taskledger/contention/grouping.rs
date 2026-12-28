@@ -13,6 +13,8 @@ pub enum WorktreeOverride {
     Group(String),
     Isolated,
     Shared,
+    #[serde(rename = "none")]
+    NoWorktree,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

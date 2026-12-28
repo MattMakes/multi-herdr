@@ -261,6 +261,7 @@ pub fn create(
         intent::repair_run(store, git, &run_id)?;
     }
     if !scratch {
+        refuse_declared_none(store.conn(), worker_id)?;
         if let Some(task) = grouped_task(store.conn(), worker_id)? {
             let shared = create_or_join_group(store, git, worker_id, &task, from, roots)?;
             if let Some(shared) = shared {
@@ -466,6 +467,20 @@ fn insert_named_row(
         "INSERT INTO worktree_modes (worktree_id, run_id, name, scratch) VALUES (?1, ?2, ?3, ?4)",
         params![row.worktree_id, run_id, name, scratch],
     )?;
+    Ok(())
+}
+
+fn refuse_declared_none(conn: &Connection, worker_id: &str) -> Result<()> {
+    let Some(task_id) = workers::get(conn, worker_id)?.task_id else {
+        return Ok(());
+    };
+    let task = tasks::get(conn, &task_id)?;
+    if task.declares_no_worktree() && finish::worktree_of(conn, &task_id)?.is_none() {
+        bail!(
+            "{} has Worktree: none, so it commits nothing. Write the report in the main checkout",
+            task.short()
+        );
+    }
     Ok(())
 }
 

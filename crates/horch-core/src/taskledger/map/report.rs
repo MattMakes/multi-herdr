@@ -562,7 +562,9 @@ fn tasks_without_worktree(items: &[MapItem]) -> Vec<TaskWithoutWorktree> {
     items
         .iter()
         .filter_map(|item| {
-            let reason = if is_report(item) {
+            let reason = if item.worktree_override == Some(WorktreeOverride::NoWorktree) {
+                "Worktree: none"
+            } else if is_report(item) {
                 "Kind: report"
             } else if is_fan_out(item) {
                 "Fan-out"

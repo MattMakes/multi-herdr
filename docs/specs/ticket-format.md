@@ -27,7 +27,7 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 **Skills:** `<skill-id>`           (optional, 1 to 3 ids)
 **Own:** `<path>`, `<dir/>` (<reason>)   (omit only for report tickets)
 **Breaks down:** `<path>`          (optional)
-**Worktree:** <group-name>|isolated|shared   (optional)
+**Worktree:** <group-name>|isolated|shared|none   (optional, none only with Kind: report)
 **Do not touch:** `<path>`         (optional)
 **Phase:** `<workflow id>/<phase id>`        (optional, for example `wf-new-feature/06`)
 **Reviewers:** `<teammate>`, `<teammate>`    (optional)
@@ -89,6 +89,8 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
     `Own` paths of 2 members overlap, or when the members differ in wave or blockers.
   - `isolated` gives the ticket its own worktree.
   - `shared` uses the main checkout, 1 task at a time, for large assets.
+  - `none` gives a ticket with `Kind: report` no worktree. Its `Check` runs in the main checkout,
+    and that checkout can have uncommitted changes. `add-map` refuses `none` on any other ticket.
   - Without the line, `add-map` groups the tickets that can share a worktree (section 3.2).
 - `Do not touch`: optional paths the worker must not edit.
 - `Phase`, `Reviewers`, `Fan-out`, `Team` and `Loop` belong to a workflow. A ticket has at most 1

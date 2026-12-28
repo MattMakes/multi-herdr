@@ -627,6 +627,9 @@ fn render_workplace(c: &Claimed, out: &mut String) {
                 ));
             }
         }
+        (None, true) if t.declares_no_worktree() => out.push_str(
+            "This task has no worktree. Write the report in the main checkout and commit nothing.\n",
+        ),
         (None, true) if t.allows_no_worktree() => out.push_str(&format!(
             "A worktree is optional. Make one with horch ledger worktree new {} only when you commit files.\n",
             work_name(&t.title)
@@ -812,7 +815,7 @@ mod tests {
     use horch_core::execution::{ExecutionPlan, SpawnRequest};
     use horch_core::roster::Roster;
     use horch_core::skills::{harness_support, Bundle, SkillCatalog, SkillResolution};
-    use horch_core::taskledger::model::{Actor, WorktreeMode};
+    use horch_core::taskledger::model::{Actor, WorkKind, WorktreeMode};
     use horch_core::taskledger::runs::{self, NewRun};
     use horch_core::taskledger::tasks::{self, Claimed, NewTask};
     use horch_core::taskledger::workers::{self, NewWorker};
@@ -835,6 +838,23 @@ mod tests {
             .find("PRIOR WORK: read /w/ai_docs/handoffs/opus-1-whats-next.md first\n")
             .expect("the PRIOR WORK line");
         assert!(prior < out.find("Ticket snapshot").unwrap(), "{out}");
+    }
+
+    #[test]
+    fn a_claim_of_a_report_with_worktree_none_asks_for_no_worktree() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = project(dir.path(), true);
+        let (_ctx, _store, c) = claimed(dir.path(), &root, None, |t| {
+            t.work_kind = Some(WorkKind::Report);
+            t.land_check = Some("true".into());
+            t.ticket_snapshot = Some(
+                "# 01: R\n\n<!-- horch-ticket: 1 -->\n**Kind:** report\n**Worktree:** none\n"
+                    .into(),
+            );
+        });
+        let out = render_claim(&c, &ClaimDelivery::ticket_skills_only(&c));
+        assert!(out.contains("This task has no worktree."), "{out}");
+        assert!(!out.contains("worktree new"), "{out}");
     }
 
     #[test]

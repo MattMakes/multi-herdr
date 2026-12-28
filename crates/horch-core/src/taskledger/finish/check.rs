@@ -289,7 +289,9 @@ pub(super) fn require_clean(git: &Git, dir: &Path, shared: bool) -> Result<()> {
 }
 
 pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
-    if let Some(o) = cx.without_worktree() {
+    let runs_in_the_main_checkout =
+        cx.worktree.is_none() && cx.task.declares_no_worktree() && name == StepName::Check;
+    if let Some(o) = cx.without_worktree().filter(|_| !runs_in_the_main_checkout) {
         return Ok(o);
     }
     let cmd = match checked_command(cx) {
@@ -299,7 +301,9 @@ pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
     if cx.tools.broker.is_some() {
         require_no_rebase(&cx.tools.git, &cx.dir)?;
     }
-    require_clean(&cx.tools.git, &cx.dir, !cx.task.uses_worktree())?;
+    if !runs_in_the_main_checkout {
+        require_clean(&cx.tools.git, &cx.dir, !cx.task.uses_worktree())?;
+    }
     let log = cx
         .evidence_dir
         .join(format!("{}-{}.log", cx.seq, name.as_str()));

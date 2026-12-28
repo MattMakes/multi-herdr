@@ -11,6 +11,8 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, Row, Transaction};
 use serde::Serialize;
 
+use super::contention::grouping::WorktreeOverride;
+use super::map;
 use super::model::{
     Actor, EventKind, FileMode, HeldReason, Origin, ProgressSource, ReviewMode, SkillStepReport,
     SkillStepStatus, TaskKind, TaskStatus, WorkKind, WorktreeMode, MAX_TASK_SKILLS,
@@ -127,6 +129,13 @@ impl Task {
         self.is_no_change_one_off()
             || self.is_solo_brief_without_check()
             || (self.check_none && self.work_kind.as_deref() == Some(WorkKind::Report.as_str()))
+            || self.declares_no_worktree()
+    }
+
+    pub fn declares_no_worktree(&self) -> bool {
+        let ticket = self.ticket_snapshot.as_deref().unwrap_or_default();
+        self.work_kind.as_deref() == Some(WorkKind::Report.as_str())
+            && map::ticket_facts(ticket).worktree_override == Some(WorktreeOverride::NoWorktree)
     }
 
     fn is_solo_brief_without_check(&self) -> bool {

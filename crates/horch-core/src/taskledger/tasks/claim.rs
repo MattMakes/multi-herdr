@@ -70,7 +70,9 @@ pub fn claim(conn: &Connection, worker_id: &str) -> Result<ClaimOutcome> {
 
 pub fn reserve_for_worktree(conn: &Connection, worker_id: &str) -> Result<Option<Task>> {
     let w = workers::get(conn, worker_id)?;
-    reserve(conn, &w, |t| t.uses_worktree() && !t.is_grouped_worktree())
+    reserve(conn, &w, |t| {
+        t.uses_worktree() && !t.is_grouped_worktree() && !t.declares_no_worktree()
+    })
 }
 
 pub fn reserve_for_group(conn: &Connection, worker_id: &str) -> Result<Option<Task>> {
