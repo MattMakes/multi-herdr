@@ -4,7 +4,6 @@ import random
 import shutil
 import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -188,16 +187,8 @@ def rust_feature(project: Project) -> dict:
 ORACLES = {"wf-rust-feature": rust_feature, "wf-trust-the-tests": trust_the_tests}
 
 
-def examine(workflow: str, directory: str) -> dict:
-    work = tempfile.TemporaryDirectory(prefix="tiny-csv-oracle-")
-    root = Path(work.name)
-    project = Project(Path(directory), root)
-    with work:
-        return ORACLES[workflow](project)
-
-
-def main(workflow: str, directory: str) -> int:
-    found = examine(workflow, directory)
+def main(workflow: str, directory: str, work: str) -> int:
+    found = ORACLES[workflow](Project(Path(directory), Path(work)))
     lines = [f"ORACLE {name}: fail {fault}" if fault else f"ORACLE {name}: pass" for name, fault in found.items()]
     print("\n".join(lines))
     return 1 if any(found.values()) else 0
