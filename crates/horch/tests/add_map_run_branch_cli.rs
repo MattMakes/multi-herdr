@@ -438,3 +438,49 @@ fn into_records_the_plan_files_of_the_run_branch_with_a_kept_copy() {
         assert_eq!(std::fs::read_to_string(copy).unwrap(), text);
     }
 }
+
+const PLAN_MAP: &str = "ai_docs/plans/r1/MAP.md";
+
+const PLAN_TICKET: &str = "ai_docs/plans/r1/a.md";
+
+fn newest_spec(w: &World) -> (PathBuf, Option<PathBuf>) {
+    let ledger = w.ok(&["ledger", "path"]);
+    let db = rusqlite::Connection::open(ledger.trim()).unwrap();
+    let newest = "SELECT original_path, evidence_path FROM run_files
+        WHERE kind = 'spec' ORDER BY rowid DESC LIMIT 1";
+    let row = db.query_row(newest, [], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+    });
+    let (original, kept) = row.unwrap();
+    (original.into(), kept.map(PathBuf::from))
+}
+
+fn plan_with_spec(w: &World, spec: &Path) {
+    let map = one_part().replace("# Map\n", &format!("# Map\n\nSpec: {}\n", spec.display()));
+    w.land(&[(PLAN_MAP, &map), (PLAN_TICKET, &part("Do A."))]);
+}
+
+#[test]
+fn into_records_an_absolute_spec_outside_the_project() {
+    let w = World::with_fan_out();
+    let spec = w.tmp.path().canonicalize().unwrap().join("spec.md");
+    std::fs::write(&spec, "the spec\n").unwrap();
+    plan_with_spec(&w, &spec);
+    w.ok(&["ledger", "add-map", PLAN_MAP, "--into", "T-1"]);
+    assert_eq!(w.tasks(), [done("Build"), queued("A")]);
+    assert_eq!(newest_spec(&w), (spec, None));
+}
+
+#[test]
+fn into_reads_an_absolute_spec_of_the_project_from_the_run_branch() {
+    let w = World::with_fan_out();
+    let spec = w.project().join("docs/spec.md");
+    w.land(&[("docs/spec.md", "the landed spec\n")]);
+    plan_with_spec(&w, &spec);
+    w.write("docs/spec.md", "a stale spec\n");
+    w.ok(&["ledger", "add-map", PLAN_MAP, "--into", "T-1"]);
+    let (original, kept) = newest_spec(&w);
+    assert_eq!(original, spec);
+    let kept = std::fs::read_to_string(kept.unwrap()).unwrap();
+    assert_eq!(kept, "the landed spec\n");
+}

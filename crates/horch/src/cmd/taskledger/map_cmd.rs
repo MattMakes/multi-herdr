@@ -91,7 +91,7 @@ fn add_map_dry_run(ctx: &RuntimeContext, args: &AddMapArgs) -> Result<ExitCode> 
         map::check_with_history(&source.path, &source.root, &selector, &history)?;
     if let (Some((store, run)), true) = (&expansion, problems.is_empty()) {
         let map = map::read_with_history(&source.path, &source.root, &selector, &history)?;
-        problems = expansion_problems(store, run, args, map)?;
+        problems = expansion_problems(store, run, args, &source, map)?;
     }
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
     warn_outside_category(&parsed.items);
@@ -148,12 +148,15 @@ fn expansion_problems(
     store: &Store,
     run: &Run,
     args: &AddMapArgs,
+    source: &MapSource,
     mut map: map::Map,
 ) -> Result<Vec<map::Problem>> {
     isolate_review_loops(&mut map.items);
+    let plan = plan_files(source, map.spec_ref.as_deref(), run);
     let never_committed = Transaction::new_unchecked(store.conn(), TransactionBehavior::Immediate)
         .context("taking the task ledger's write lock")?;
-    let Err(refusal) = queue_items(&never_committed, run, args, new_tasks(map)) else {
+    let queued = plan.and_then(|_| queue_items(&never_committed, run, args, new_tasks(map)));
+    let Err(refusal) = queued else {
         return Ok(Vec::new());
     };
     let refusal = format!("{refusal:#}").replace("Nothing was queued.", "");
@@ -347,7 +350,7 @@ pub(super) fn add_map(
     let items = new_tasks(parsed);
     let (added, expanded) = store.immediate(|tx| {
         let (added, expanded) = queue_items(tx, &run, args, items)?;
-        record_plan_files(tx, &run, &plan, &source)?;
+        record_plan_files(tx, &run, &plan)?;
         for task in &added {
             record_ticket(tx, &run, task, source.copy.as_ref())?;
         }
@@ -578,19 +581,28 @@ impl MapSource {
         })
     }
 
-    fn check_out_plan(&self, spec_ref: Option<&str>, run: &Run) -> Result<()> {
+    fn spec_file(&self, spec_ref: &str, run: &Run) -> String {
+        let spec = spec_ref.split('#').next().unwrap_or(spec_ref);
+        let landed = self.copy.as_ref().and_then(|copy| {
+            let name = slash_path(Path::new(spec).strip_prefix(&run.project_root).ok()?);
+            copy.has(&name).then(|| copy.root.join(name))
+        });
+        landed.map_or_else(|| spec.to_string(), |path| path.display().to_string())
+    }
+
+    fn check_out_plan(&self, spec: Option<&str>, run: &Run) -> Result<()> {
         let Some(copy) = &self.copy else {
             return Ok(());
         };
         let map = self.path.strip_prefix(&self.root)?;
         let plan = plan_folder(&self.root, &self.path, run);
         let plan = slash_path(plan.strip_prefix(&self.root)?);
-        let spec = spec_ref.and_then(|spec| spec.split('#').next());
         let beside_map = spec.map(|spec| slash_path(&map.with_file_name(spec)));
-        let mut wanted: Vec<String> = beside_map
-            .into_iter()
-            .chain(spec.map(|spec| slash_path(Path::new(spec))))
-            .collect();
+        let in_root = spec.map(|spec| {
+            let spec = Path::new(spec);
+            slash_path(spec.strip_prefix(&self.root).unwrap_or(spec))
+        });
+        let mut wanted: Vec<String> = beside_map.into_iter().chain(in_root).collect();
         let beside = |name: &String| Path::new(name).parent() == Some(Path::new(&plan));
         wanted.extend(copy.files_in(&plan).filter(beside));
         copy.check_out(&wanted)
@@ -696,8 +708,20 @@ impl RunBranchCopy {
     }
 
     fn read(&self, name: &str) -> Result<String> {
-        std::fs::read_to_string(self.root.join(name))
+        let path = self.root.join(name);
+        std::fs::read_to_string(path)
             .with_context(|| format!("reading {name} from {}", self.place()))
+    }
+
+    fn real_name(&self, file: &Path) -> Result<String> {
+        let name = slash_path(file.strip_prefix(&self.root)?);
+        let real = file
+            .canonicalize()
+            .with_context(|| format!("reading {name} from {}", self.place()))?;
+        match real.strip_prefix(&self.root) {
+            Ok(real) => Ok(slash_path(real)),
+            Err(_) => bail!("{name} is a link to a file outside {}", self.place()),
+        }
     }
 
     fn check_out_map(&self, map: &str) -> Result<()> {
@@ -800,26 +824,33 @@ fn slash_path(path: &Path) -> String {
 struct PlanFile {
     kind: RunFileKind,
     path: PathBuf,
+    landed: Option<String>,
     sha256: String,
 }
 
 impl PlanFile {
-    fn read(kind: RunFileKind, path: &Path) -> Result<PlanFile> {
+    fn read(kind: RunFileKind, path: &Path, copy: Option<&RunBranchCopy>) -> Result<PlanFile> {
+        let landed = copy
+            .filter(|copy| path.starts_with(&copy.root))
+            .map(|copy| copy.real_name(path))
+            .transpose()?;
         let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
         Ok(PlanFile {
             kind,
             path: path.canonicalize()?,
+            landed,
             sha256: digest::sha256_bytes(&bytes).hex(),
         })
     }
 }
 
 fn plan_files(source: &MapSource, spec_ref: Option<&str>, run: &Run) -> Result<Vec<PlanFile>> {
-    source.check_out_plan(spec_ref, run)?;
+    let spec = spec_ref.map(|spec| source.spec_file(spec, run));
+    source.check_out_plan(spec.as_deref(), run)?;
     let root = &source.root;
     let map = source.path.canonicalize()?;
     let plan = plan_folder(root, &map, run);
-    let spec = spec_ref.and_then(|spec| local_spec(root, &map, spec));
+    let spec = spec.and_then(|spec| local_spec(root, &map, &spec));
     let named = [
         (RunFileKind::Map, Some(map)),
         (RunFileKind::Spec, spec),
@@ -831,7 +862,7 @@ fn plan_files(source: &MapSource, spec_ref: Option<&str>, run: &Run) -> Result<V
         .into_iter()
         .filter_map(|(kind, path)| Some((kind, path.filter(|p| p.is_file())?)))
         .chain(notes.into_iter().map(|p| (RunFileKind::ReviewNotes, p)))
-        .map(|(kind, path)| PlanFile::read(kind, &path))
+        .map(|(kind, path)| PlanFile::read(kind, &path, source.copy.as_ref()))
         .collect()
 }
 
@@ -843,11 +874,10 @@ fn plan_folder(root: &Path, map: &Path, run: &Run) -> PathBuf {
         .map_or_else(|| plans.join(&run.slug), Path::to_path_buf)
 }
 
-fn local_spec(root: &Path, map: &Path, spec_ref: &str) -> Option<PathBuf> {
-    let file = spec_ref.split('#').next()?;
+fn local_spec(root: &Path, map: &Path, spec: &str) -> Option<PathBuf> {
     [map.parent()?, root]
         .into_iter()
-        .map(|dir| dir.join(file))
+        .map(|dir| dir.join(spec))
         .find(|path| path.is_file())
 }
 
@@ -871,23 +901,16 @@ fn review_notes(plan: &Path) -> Result<Vec<PathBuf>> {
     Ok(notes)
 }
 
-fn record_plan_files(
-    conn: &Connection,
-    run: &Run,
-    files: &[PlanFile],
-    source: &MapSource,
-) -> Result<()> {
+fn record_plan_files(conn: &Connection, run: &Run, files: &[PlanFile]) -> Result<()> {
     for file in files {
-        let landed = match &source.copy {
-            Some(copy) => Some(slash_path(file.path.strip_prefix(&copy.root)?)),
-            None => None,
-        };
-        let original = landed.as_ref().map_or_else(
+        let original = file.landed.as_ref().map_or_else(
             || file.path.clone(),
             |name| Path::new(&run.project_root).join(name),
         );
-        let kept = landed
-            .map(|name| keep(conn, &run.run_id, &name, &std::fs::read(&file.path)?))
+        let kept = file
+            .landed
+            .as_ref()
+            .map(|name| keep(conn, &run.run_id, name, &std::fs::read(&file.path)?))
             .transpose()?;
         evidence::record_run_file(
             conn,

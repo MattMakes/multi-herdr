@@ -5,3 +5,4 @@
   names a secret, such as `--token abc` or `--api-key=abc`.
 - The telemetry reads a project folder again when it could not read it before.
   Its sessions no longer stay at `no transcript found`.
+- `horch ledger add-map <MAP.md> --into T-n` accepts an absolute `Spec:` path.
