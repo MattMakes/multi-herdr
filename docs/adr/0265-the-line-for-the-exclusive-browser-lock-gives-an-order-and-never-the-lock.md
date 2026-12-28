@@ -51,5 +51,7 @@ for 20 minutes, so it has no limit by default.
 - The lock folder has a record of its holder: the worker, the command and the
   time. A waiting process prints it at the start and then each minute. The value
   of each `NAME=value` in the command is cut before the record is written, so no
-  environment is stored or printed. An older `horch` writes no record, and the
+  environment is stored or printed. The value of an option with a name such as
+  `--token`, `--api-key` or `--password` is cut too, after `=` and after a space.
+  A secret in any other argument is still shown. An older `horch` writes no record, and the
   line then has only the pid.

@@ -11,6 +11,15 @@ use crate::runtime::RuntimeContext;
 const RECORD: &str = "holder";
 const SHOWN_CHARS: usize = 80;
 const CUT: &str = "...";
+const SECRET_WORDS: [&str; 7] = [
+    "token",
+    "secret",
+    "passw",
+    "key",
+    "auth",
+    "credential",
+    "cookie",
+];
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Holder {
@@ -56,10 +65,18 @@ impl Holder {
 }
 
 pub fn shown_command(argv: &[OsString]) -> String {
-    let arguments: Vec<String> = argv
-        .iter()
-        .map(|argument| without_assigned_value(&argument.to_string_lossy()))
-        .collect();
+    let mut arguments = Vec::new();
+    let mut is_after_secret_option = false;
+    for argument in argv {
+        let argument = argument.to_string_lossy();
+        let is_secret = is_after_secret_option && !argument.starts_with("--");
+        is_after_secret_option = !is_secret && ends_in_secret_option(&argument);
+        arguments.push(if is_secret {
+            CUT.to_string()
+        } else {
+            without_hidden_value(&argument)
+        });
+    }
     let one_line = arguments
         .join(" ")
         .split(|c: char| c.is_whitespace() || c.is_control())
@@ -69,14 +86,24 @@ pub fn shown_command(argv: &[OsString]) -> String {
     shortened(one_line)
 }
 
-fn without_assigned_value(argument: &str) -> String {
-    let assigned = argument
-        .match_indices('=')
-        .find(|(at, _)| ends_in_variable_name(&argument[..*at]));
-    match assigned {
-        Some((at, _)) => format!("{}={CUT}", &argument[..at]),
+fn without_hidden_value(argument: &str) -> String {
+    let before_value = argument.char_indices().find(|&(at, c)| {
+        let name = &argument[..at];
+        (c == '=' && ends_in_variable_name(name))
+            || ((c == '=' || c.is_whitespace()) && ends_in_secret_option(name))
+    });
+    match before_value {
+        Some((at, separator)) => format!("{}{separator}{CUT}", &argument[..at]),
         None => argument.to_string(),
     }
+}
+
+fn ends_in_secret_option(text: &str) -> bool {
+    let word = text.rsplit(char::is_whitespace).next().unwrap_or(text);
+    let name = word.to_ascii_lowercase();
+    name.starts_with('-')
+        && !name.contains('=')
+        && SECRET_WORDS.iter().any(|secret| name.contains(secret))
 }
 
 fn ends_in_variable_name(text: &str) -> bool {
@@ -126,6 +153,31 @@ mod tests {
                 "chrome --screenshot=a.png --window-size=1,2",
             ),
             (&["test", "=", "x"], "test = x"),
+        ];
+        for (argv, expected) in cases {
+            assert_eq!(shown(argv), expected);
+        }
+    }
+
+    #[test]
+    fn a_shown_command_has_no_value_of_an_option_that_names_a_secret() {
+        let cases: [(&[&str], &str); 7] = [
+            (&["node", "--token=abc", "a.js"], "node --token=... a.js"),
+            (&["node", "--token", "abc", "a.js"], "node --token ... a.js"),
+            (
+                &["node", "--API-Key", "a b", "--db-password=x"],
+                "node --API-Key ... --db-password=...",
+            ),
+            (&["tool", "-secret", "abc"], "tool -secret ..."),
+            (
+                &["sh", "-c", "node a.js --port 1 --token abc"],
+                "sh -c node a.js --port 1 --token ...",
+            ),
+            (
+                &["chrome", "--use-mock-keychain", "--token", "abc"],
+                "chrome --use-mock-keychain --token ...",
+            ),
+            (&["node", "a.js", "--token"], "node a.js --token"),
         ];
         for (argv, expected) in cases {
             assert_eq!(shown(argv), expected);
