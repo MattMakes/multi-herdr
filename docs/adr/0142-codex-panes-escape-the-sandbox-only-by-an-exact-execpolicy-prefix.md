@@ -1,12 +1,13 @@
 # Codex panes escape the sandbox only by an exact execpolicy prefix
 
 A Codex pane runs every command in Codex's sandbox unless an execpolicy
-`allow` rule matches it. The sandbox has no network, so herdr's socket and
-the channel relay are unreachable from it. A rule lifts the sandbox only for
-a command that matches the rule's prefix on its own, as the whole exec call
-(#181). A `horch spawn` at the
-end of a script with a heredoc, or with inline variables, still runs
-sandboxed. Codex sets `CODEX_SANDBOX` in every command it runs sandboxed.
+`allow` rule matches it. A write pane has the network, but only through the
+network proxy of Codex, so herdr's socket and the channel relay are
+unreachable from the sandbox. A rule lifts the sandbox only for a command
+that matches the rule's prefix on its own, as the whole exec call (#181). A
+`horch spawn` at the end of a script with a heredoc, or with inline
+variables, still runs sandboxed. Codex sets `CODEX_SANDBOX` in every command
+it runs sandboxed.
 `main::codex_sandbox_hint` turns a herdr failure under `CODEX_SANDBOX` into
 a hint that ends with the exact plain command to run alone. Without it a
 Codex orchestrator reported the fleet BLOCKED, and a worker that set the
@@ -14,6 +15,25 @@ fleet variables inline lost its report (W2 C1).
 
 ## Consequences
 
+- `proxied_network` in `crates/horch-core/src/harness/codex.rs` gives the
+  network settings of a pane, of its check, of its sweep and of its `run`
+  hooks. `network.enabled=true` alone also opens every Unix socket of the
+  host. With `features.network_proxy`, Codex closes them and gives each
+  command the proxy variables. Every domain is allowed, and a server on
+  localhost works.
+- A program must use the proxy variables. `cargo`, `gh`, `git`, `npm`,
+  `node`, `curl` and Python do. A program that resolves names itself, or
+  that opens a direct connection to another host, gets no network.
+- On macOS a program can still make and use a Unix socket below
+  `<state root>/tmp`, which holds the `TMPDIR` of each Codex pane. That
+  folder is a workspace root of its own, because Codex does not let a
+  command move or replace a root. `channels` and `report`, the folders of
+  the state root with the sockets of horch, are in `READ_ONLY_STATE_DIRS`.
+- On Linux Codex refuses every Unix socket when the proxy is on, also one
+  below `TMPDIR`. A test that opens its own socket fails there.
+- A teammate whose own args choose `workspace-write` gets the same proxy and
+  no Unix socket. A teammate that chooses `danger-full-access`, or a
+  permissions profile of the operator, keeps the network of that choice.
 - When several execpolicy `prefix_rule`s match a command, codex takes the
   strictest decision, so a `forbidden` rule in `ExecRule`
   (`crates/horch-core/src/roster/teammate.rs`) beats any `allow` rule,

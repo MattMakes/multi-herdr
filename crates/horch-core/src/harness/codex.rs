@@ -531,14 +531,16 @@ fn launch_sandbox_args(
         _ if profile_form => profile_form_args(ctx, req.role, prepared)?,
         None | Some(WORKSPACE_WRITE) => {
             prepared.extra_args = vec!["--add-dir".into(), state_root];
+            prepared
+                .extra_args
+                .extend(config_args(proxied_network("features.network_proxy")));
         }
         Some(READ_ONLY)
             if !HarnessDefault::config_keys(&req.teammate.args).contains(&WRITABLE_ROOTS_KEY) =>
         {
-            prepared.extra_args = vec![
-                "-c".into(),
-                format!("{WRITABLE_ROOTS_KEY}=[{}]", toml_string(&state_root)),
-            ];
+            let roots = format!("{WRITABLE_ROOTS_KEY}=[{}]", toml_string(&state_root));
+            let network = proxied_network("features.network_proxy");
+            prepared.extra_args = config_args([roots].into_iter().chain(network)).collect();
         }
         _ => {}
     }
@@ -1061,7 +1063,7 @@ fn resolve_missing_path(path: &Path, links_left: usize) -> Option<PathBuf> {
     }
 }
 
-const READ_ONLY_STATE_DIRS: [&str; 7] = [
+const READ_ONLY_STATE_DIRS: [&str; 9] = [
     "skill-bundles",
     "pi",
     "prime",
@@ -1069,6 +1071,8 @@ const READ_ONLY_STATE_DIRS: [&str; 7] = [
     "codex",
     "broker-hooks",
     "browser-bin",
+    "channels",
+    "report",
 ];
 
 fn read_only_state_dirs(state_root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
@@ -1082,12 +1086,15 @@ fn fleet_write_profile_args(state_root: &Path, roots: &[String]) -> Vec<String> 
     let read_only = read_only_state_dirs(state_root)
         .map(|dir| format!(",{}=\"read\"", toml_string(&dir.to_string_lossy())))
         .collect::<String>();
+    let tmp_root = pane_tmp_root(state_root).to_string_lossy().into_owned();
     let roots = roots
         .iter()
+        .chain([&tmp_root])
         .map(|r| format!("{}=true", toml_string(r)))
         .collect::<Vec<_>>()
         .join(",");
-    [
+    let network = format!("permissions.{p}.network");
+    let profile = [
         format!("permissions.{p}.extends=\":workspace\""),
         format!(
             "permissions.{p}.filesystem={{\":project_roots\"={{\".\"=\"write\",\".git\"=\"write\",\
@@ -1095,11 +1102,31 @@ fn fleet_write_profile_args(state_root: &Path, roots: &[String]) -> Vec<String> 
              \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"{read_only}}}"
         ),
         format!("permissions.{p}.workspace_roots={{{roots}}}"),
-        format!("permissions.{p}.network.enabled=true"),
-    ]
-    .into_iter()
-    .flat_map(|pair| ["-c".to_string(), pair])
+        format!("{network}.enabled=true"),
+    ];
+    let sockets = format!(
+        "{network}.unix_sockets={{{}=\"allow\"}}",
+        toml_string(&tmp_root)
+    );
+    config_args(
+        profile
+            .into_iter()
+            .chain(proxied_network(&network))
+            .chain([sockets]),
+    )
     .collect()
+}
+
+fn proxied_network(table: &str) -> [String; 3] {
+    [
+        "features.network_proxy.enabled=true".into(),
+        format!("{table}.domains={{\"*\"=\"allow\"}}"),
+        format!("{table}.allow_local_binding=true"),
+    ]
+}
+
+fn config_args(pairs: impl IntoIterator<Item = String>) -> impl Iterator<Item = String> {
+    pairs.into_iter().flat_map(|pair| ["-c".to_string(), pair])
 }
 
 pub fn sandbox_args(state_root: &Path, dir: &Path) -> Vec<String> {
@@ -1127,7 +1154,11 @@ pub(crate) fn pane_tmpdir(state_root: &Path, role: &str) -> PathBuf {
             }
         })
         .collect();
-    state_root.join("tmp").join(safe)
+    pane_tmp_root(state_root).join(safe)
+}
+
+fn pane_tmp_root(state_root: &Path) -> PathBuf {
+    state_root.join("tmp")
 }
 
 fn write_profile_form(teammate: &Teammate) -> bool {
@@ -2611,7 +2642,7 @@ mod tests {
         let pairs: Vec<&str> = prepared
             .extra_args
             .windows(2)
-            .filter(|w| w[0] == "-c")
+            .filter(|w| w[0] == "-c" && w[1].starts_with("shell_environment_policy."))
             .map(|w| w[1].as_str())
             .collect();
         assert_eq!(
@@ -2633,9 +2664,15 @@ mod tests {
         assert_eq!(ctx.paths.state_root, tmp.path().join("state"));
         assert_eq!(
             prepared.extra_args,
-            vec![
-                "--add-dir".to_string(),
-                tmp.path().join("state").to_string_lossy().into_owned()
+            [
+                "--add-dir",
+                tmp.path().join("state").to_str().unwrap(),
+                "-c",
+                "features.network_proxy.enabled=true",
+                "-c",
+                "features.network_proxy.domains={\"*\"=\"allow\"}",
+                "-c",
+                "features.network_proxy.allow_local_binding=true",
             ]
         );
     }
@@ -2749,6 +2786,8 @@ mod tests {
             "codex",
             "broker-hooks",
             "browser-bin",
+            "channels",
+            "report",
         ]
         .map(|name| format!("\"{state}/{name}\"=\"read\""))
         .join(",")
@@ -2763,7 +2802,14 @@ mod tests {
             ..Default::default()
         };
         let (ctx, _prepared) = prepare_in(tmp.path(), &teammate);
-        for name in ["skill-bundles", "broker-hooks", "pi", "claude"] {
+        for name in [
+            "skill-bundles",
+            "broker-hooks",
+            "pi",
+            "claude",
+            "channels",
+            "report",
+        ] {
             assert!(ctx.paths.state_root.join(name).is_dir(), "{name}");
         }
     }
@@ -2796,9 +2842,15 @@ mod tests {
                         read_only_entries(&state)
                     ),
                     format!(
-                        "permissions.fleet_write.workspace_roots={{\"{state}\"=true,\"{ledger}\"=true}}"
+                        "permissions.fleet_write.workspace_roots={{\"{state}\"=true,\"{ledger}\"=true,\"{state}/tmp\"=true}}"
                     ),
                     "permissions.fleet_write.network.enabled=true".to_string(),
+                    "features.network_proxy.enabled=true".to_string(),
+                    "permissions.fleet_write.network.domains={\"*\"=\"allow\"}".to_string(),
+                    "permissions.fleet_write.network.allow_local_binding=true".to_string(),
+                    format!(
+                        "permissions.fleet_write.network.unix_sockets={{\"{state}/tmp\"=\"allow\"}}"
+                    ),
                     format!("shell_environment_policy.set.TMPDIR=\"{state}/tmp/codex-1\""),
                 ],
                 "permission_mode {mode:?}"
@@ -2809,9 +2861,10 @@ mod tests {
                 permission_mode: mode,
                 ..Default::default()
             };
+            let (_, pairs) = config_pairs(&teammate);
             assert!(
-                config_pairs(&teammate).1.is_empty(),
-                "permission_mode {mode:?}"
+                !pairs.iter().any(|pair| pair.starts_with("permissions.")),
+                "permission_mode {mode:?}: {pairs:?}"
             );
         }
     }
@@ -2863,9 +2916,23 @@ mod tests {
     }
 
     #[test]
+    fn the_land_step_sandbox_opens_only_the_sockets_of_the_pane_temp_folders() {
+        let state = Path::new("/s/horch");
+        let tmp = pane_tmpdir(state, "codex-1");
+        let open = tmp.parent().unwrap().display();
+        let sockets =
+            format!("permissions.fleet_write.network.unix_sockets={{\"{open}\"=\"allow\"}}");
+        let args = sandbox_args(state, Path::new("/w"));
+        for pair in ["features.network_proxy.enabled=true", &sockets] {
+            assert!(args.iter().any(|a| a == pair), "{pair} not in {args:?}");
+        }
+    }
+
+    #[test]
     fn the_land_step_sandbox_keeps_the_state_root_only() {
         let args = sandbox_args(Path::new("/s/horch"), Path::new("/w"));
-        let roots = "permissions.fleet_write.workspace_roots={\"/s/horch\"=true}";
+        let roots =
+            "permissions.fleet_write.workspace_roots={\"/s/horch\"=true,\"/s/horch/tmp\"=true}";
         assert!(args.iter().any(|a| a == roots), "{args:?}");
         let filesystem = args
             .iter()
@@ -2891,7 +2958,7 @@ mod tests {
             .filter(|pair| pair[0] == "-c")
             .find_map(|pair| pair[1].strip_prefix("permissions.fleet_write.workspace_roots="))
             .unwrap()
-            .to_owned()
+            .replace(&format!(",\"{}/tmp\"=true", state.display()), "")
     }
 
     #[cfg(unix)]
@@ -3053,9 +3120,12 @@ mod tests {
         let (state, got) = config_pairs(&legacy);
         assert_eq!(
             got,
-            vec![format!(
-                "sandbox_workspace_write.writable_roots=[\"{state}\"]"
-            )]
+            [
+                format!("sandbox_workspace_write.writable_roots=[\"{state}\"]"),
+                "features.network_proxy.enabled=true".to_string(),
+                "features.network_proxy.domains={\"*\"=\"allow\"}".to_string(),
+                "features.network_proxy.allow_local_binding=true".to_string(),
+            ]
         );
         let own = Teammate {
             args: vec![

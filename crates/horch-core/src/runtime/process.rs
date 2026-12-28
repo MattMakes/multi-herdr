@@ -212,6 +212,11 @@ fn scrub_pane_identity(cmd: &mut Command, inherited: &dyn super::context::EnvSou
             cmd.env_remove(key);
         }
     }
+    for key in codex_proxy_env(inherited) {
+        if !is_taken(key) {
+            cmd.env_remove(key);
+        }
+    }
     if is_taken("TMPDIR") {
         return;
     }
@@ -227,6 +232,57 @@ fn scrub_pane_identity(cmd: &mut Command, inherited: &dyn super::context::EnvSou
     if pane_tmp {
         cmd.env_remove("TMPDIR");
     }
+}
+
+const CODEX_PROXY_ENV: &[&str] = &[
+    "CODEX_NETWORK_PROXY_ACTIVE",
+    "CODEX_NETWORK_ALLOW_LOCAL_BINDING",
+    "CODEX_NETWORK_PROXY_ATTRIBUTION",
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "FTP_PROXY",
+    "ftp_proxy",
+    "WS_PROXY",
+    "ws_proxy",
+    "WSS_PROXY",
+    "wss_proxy",
+    "NO_PROXY",
+    "no_proxy",
+    "NPM_CONFIG_HTTP_PROXY",
+    "npm_config_http_proxy",
+    "NPM_CONFIG_HTTPS_PROXY",
+    "npm_config_https_proxy",
+    "NPM_CONFIG_PROXY",
+    "npm_config_proxy",
+    "NPM_CONFIG_NOPROXY",
+    "npm_config_noproxy",
+    "YARN_HTTP_PROXY",
+    "YARN_HTTPS_PROXY",
+    "BUNDLE_HTTP_PROXY",
+    "BUNDLE_HTTPS_PROXY",
+    "BUNDLE_NO_PROXY",
+    "DOCKER_HTTP_PROXY",
+    "DOCKER_HTTPS_PROXY",
+    "PIP_PROXY",
+    "NODE_USE_ENV_PROXY",
+    "ELECTRON_GET_USE_PROXY",
+];
+
+fn codex_proxy_env(inherited: &dyn super::context::EnvSource) -> Vec<&'static str> {
+    let outside_the_sandbox = inherited.var_os("CODEX_SANDBOX").is_none();
+    if inherited.var_os("CODEX_NETWORK_PROXY_ACTIVE").is_none() || !outside_the_sandbox {
+        return Vec::new();
+    }
+    let ssh_uses_the_proxy = inherited.var_os("GIT_SSH_COMMAND").is_some_and(|ssh| {
+        ssh.to_string_lossy()
+            .contains("CODEX_PROXY_GIT_SSH_COMMAND")
+    });
+    let ssh = ssh_uses_the_proxy.then_some("GIT_SSH_COMMAND");
+    CODEX_PROXY_ENV.iter().copied().chain(ssh).collect()
 }
 
 fn detach(cmd: &mut Command) {
@@ -566,6 +622,60 @@ mod tests {
         cmd.env("TMPDIR", "/state/tmp/prime");
         scrub_pane_identity(&mut cmd, &inherited);
         assert!(envs_of(&cmd).contains(&("TMPDIR".into(), Some("/state/tmp/prime".into()))));
+    }
+
+    const CODEX_GIT_SSH: &str =
+        "CODEX_PROXY_GIT_SSH_COMMAND=1 ssh -o ProxyCommand='nc -X 5 -x 127.0.0.1:2 %h %p'";
+
+    fn detached_from_codex(extra: &[(&str, &str)]) -> Vec<(String, Option<String>)> {
+        let mut inherited = MapEnv::new("/cwd")
+            .with("HOME", "/home/a")
+            .with("CODEX_NETWORK_PROXY_ACTIVE", "1")
+            .with("HTTPS_PROXY", "http://127.0.0.1:1")
+            .with("GIT_SSH_COMMAND", CODEX_GIT_SSH);
+        for (key, value) in extra {
+            inherited = inherited.with(key, value);
+        }
+        let mut cmd = Command::new("true");
+        scrub_pane_identity(&mut cmd, &inherited);
+        envs_of(&cmd)
+    }
+
+    #[test]
+    fn a_detached_child_drops_the_proxy_that_ends_with_its_codex_pane() {
+        let envs = detached_from_codex(&[]);
+        for key in [
+            "HTTPS_PROXY",
+            "https_proxy",
+            "ALL_PROXY",
+            "npm_config_proxy",
+            "CODEX_NETWORK_PROXY_ACTIVE",
+            "GIT_SSH_COMMAND",
+        ] {
+            assert!(envs.contains(&(key.into(), None)), "{key} stays: {envs:?}");
+        }
+    }
+
+    #[test]
+    fn a_detached_child_inside_the_codex_sandbox_keeps_the_proxy() {
+        let envs = detached_from_codex(&[("CODEX_SANDBOX", "seatbelt")]);
+        assert!(!envs.iter().any(|(k, _)| k == "HTTPS_PROXY"), "{envs:?}");
+    }
+
+    #[test]
+    fn a_detached_child_keeps_the_ssh_command_and_the_proxy_of_the_operator() {
+        let envs = detached_from_codex(&[("GIT_SSH_COMMAND", "ssh -i /k")]);
+        assert!(
+            !envs.iter().any(|(k, _)| k == "GIT_SSH_COMMAND"),
+            "{envs:?}"
+        );
+
+        let inherited = MapEnv::new("/cwd")
+            .with("HOME", "/home/a")
+            .with("HTTPS_PROXY", "http://proxy.example:3128");
+        let mut cmd = Command::new("true");
+        scrub_pane_identity(&mut cmd, &inherited);
+        assert!(!envs_of(&cmd).iter().any(|(k, _)| k == "HTTPS_PROXY"));
     }
 
     fn path_list(dirs: &[&Path]) -> OsString {

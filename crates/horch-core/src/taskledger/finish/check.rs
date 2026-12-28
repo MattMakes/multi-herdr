@@ -243,9 +243,10 @@ pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(C
         Checked::Passed => return Ok(None),
         Checked::Failed if sandboxed => format!(
             "`{cmd}` failed in the codex sandbox, which lets it write only {} and \
-             the horch state dir; read {}",
+             the horch state dir; read {}{}",
             dir.display(),
-            log.display()
+            log.display(),
+            refused_socket_note(cfg!(target_os = "linux"), &std::fs::read(log)?)
         ),
         Checked::Failed => format!("`{cmd}` failed; read {}", log.display()),
         Checked::TimedOut(t) => format!(
@@ -255,6 +256,19 @@ pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(C
         ),
     };
     Ok(Some((checked, why)))
+}
+
+fn refused_socket_note(on_linux: bool, log: &[u8]) -> &'static str {
+    let log = String::from_utf8_lossy(log);
+    let refused = ["Operation not permitted", "EPERM"]
+        .iter()
+        .any(|error| log.contains(error));
+    if on_linux && refused {
+        ". The log has `Operation not permitted`: on Linux the codex sandbox refuses every \
+         Unix socket, also one below TMPDIR"
+    } else {
+        ""
+    }
 }
 
 pub(super) fn require_clean(git: &Git, dir: &Path, shared: bool) -> Result<()> {

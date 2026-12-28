@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
+use super::refused_socket_note;
 use crate::taskledger::finish::land::tests::{git, land_note, World, RUN_BRANCH};
 use crate::taskledger::finish::{self, CodexSandbox};
 
@@ -49,6 +50,16 @@ fn a_codex_workers_check_gets_the_pane_tmpdir_and_codex_does_not() {
         pane_tmp.to_string_lossy(),
         "codex itself must not get the pane TMPDIR"
     );
+}
+
+#[test]
+fn a_check_that_linux_codex_stops_at_a_unix_socket_names_that_cause() {
+    let refused = b"\xff listen: Operation not permitted (os error 1)\n";
+    let note = refused_socket_note(true, refused);
+    assert!(note.contains("refuses every Unix socket"), "{note}");
+    assert!(refused_socket_note(true, b"Error: listen EPERM\n").contains("Unix socket"));
+    assert_eq!(refused_socket_note(true, b"assertion failed\n"), "");
+    assert_eq!(refused_socket_note(false, refused), "");
 }
 
 #[test]
