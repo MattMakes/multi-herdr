@@ -1,6 +1,7 @@
 use super::{field_block, field_name, plain, version_of, MapItem, TicketFacts, TICKET_VERSION};
-use crate::roster::Roster;
+use crate::roster::{Roster, Teammate};
 use crate::taskledger::tasks::{GateAnswer, GateSpec};
+use crate::workflows::validate::task::tool_refusal;
 
 pub(super) const NAMES: [&str; 5] = ["Phase", "Reviewers", "Fan-out", "Team", "Loop"];
 
@@ -73,7 +74,28 @@ pub(super) fn teammate_problems(text: &str, roster: &Roster) -> Vec<(usize, Stri
             (field.line, problem)
         }));
     }
+    problems.extend(silent_reviewer(text, roster));
     problems
+}
+
+pub fn silent_reviewer(text: &str, roster: &Roster) -> Option<(usize, String)> {
+    let fields = fields_of(text);
+    let field = fields.iter().find(|field| field.name == "Reviewers")?;
+    let names = parse_teammates(field).unwrap_or_default();
+    names.iter().find_map(|name| {
+        let why = no_way_to_deliver(roster.get(name)?)?;
+        let problem = format!(
+            "Reviewers names '{name}', which cannot deliver its findings: it runs in a sandbox, \
+             where a review comes from a file, and it cannot use Write: {why}. Name another \
+             reviewer, or give '{name}' the tool Write"
+        );
+        Some((field.line, problem))
+    })
+}
+
+fn no_way_to_deliver(teammate: &Teammate) -> Option<&'static str> {
+    teammate.sandbox.as_ref()?;
+    tool_refusal(teammate, "Write")
 }
 
 pub(super) fn gate_question(cell: &str) -> Result<Option<GateSpec>, String> {

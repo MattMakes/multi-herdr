@@ -6,6 +6,25 @@ const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
 const MAP: &str = "# Map\n\n| # | Title | Blocked by | Wave |\n|---|---|---|---|\n\
     | 01 | [A](a.md) | | 1 |\n| 02 | [B](b.md) | 01 | 2 |\n";
 
+const ADD_A: &[&str] = &[
+    "ledger",
+    "add",
+    "--file",
+    "tickets/a.md",
+    "--primary",
+    "rust-developer",
+];
+
+const TASK_A: &[&str] = &[
+    "ledger",
+    "task",
+    "Fix a",
+    "--persona",
+    "rust-developer",
+    "--file",
+    "tickets/a.md",
+];
+
 struct Out {
     ok: bool,
     out: String,
@@ -66,19 +85,19 @@ impl World {
         std::fs::write(self.tickets().join("MAP.md"), MAP).unwrap();
     }
 
+    fn name_the_boxed_reviewer(&self) {
+        let path = self.tickets().join("a.md");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let named = "\n**Reviewers:** `boxed-reviewer`\n\n## Goal";
+        std::fs::write(&path, text.replacen("\n\n## Goal", named, 1)).unwrap();
+    }
+
     fn tickets(&self) -> PathBuf {
         self.project().join("tickets")
     }
 
     fn add(&self) -> Out {
-        self.ok(&[
-            "ledger",
-            "add",
-            "--file",
-            "tickets/a.md",
-            "--primary",
-            "rust-developer",
-        ])
+        self.ok(ADD_A)
     }
 
     fn ok(&self, args: &[&str]) -> Out {
@@ -118,6 +137,58 @@ impl World {
             .execute("UPDATE tasks SET status = ?1", [status])
             .unwrap();
     }
+}
+
+fn assert_names_the_boxed_reviewer(o: &Out) {
+    assert!(!o.ok, "{}{}", o.out, o.err);
+    let said = format!("{}{}", o.out, o.err);
+    for part in ["a.md:9: Reviewers names 'boxed-reviewer'", "cannot deliver"] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+}
+
+fn world_with_a_boxed_reviewer() -> World {
+    let w = World::with_run("full");
+    let teammates = w.tmp.path().join("home/.config/horch/teammates");
+    std::fs::create_dir_all(&teammates).unwrap();
+    std::fs::write(
+        teammates.join("boxed-reviewer.md"),
+        "---\nname: boxed-reviewer\nbrief_description: Reviews in a sandbox.\n\
+         base: fleet-worker\nagent: claude\nphase: validation\nmodel: opus\n\
+         disallowed_tools: [Agent, Edit, Write]\nsandbox: {}\n---\nYou review.\n",
+    )
+    .unwrap();
+    w.map("", "");
+    w
+}
+
+#[test]
+fn add_refuses_a_reviewer_that_cannot_deliver_its_findings() {
+    let w = world_with_a_boxed_reviewer();
+    w.name_the_boxed_reviewer();
+    assert_names_the_boxed_reviewer(&w.run(ADD_A));
+    assert_names_the_boxed_reviewer(&w.run(TASK_A));
+    assert!(!w.run(&["ledger", "show", "T-1"]).ok, "nothing is queued");
+}
+
+#[test]
+fn add_map_refuses_a_reviewer_that_cannot_deliver_its_findings() {
+    let w = world_with_a_boxed_reviewer();
+    w.name_the_boxed_reviewer();
+    assert_names_the_boxed_reviewer(&w.run(&["ledger", "add-map", "--dry-run", "tickets/MAP.md"]));
+    assert_names_the_boxed_reviewer(&w.run(&["ledger", "add-map", "tickets/MAP.md"]));
+}
+
+#[test]
+fn refresh_refuses_a_reviewer_that_cannot_deliver_and_keeps_the_queued_ticket() {
+    let w = world_with_a_boxed_reviewer();
+    w.add();
+    w.name_the_boxed_reviewer();
+
+    assert_names_the_boxed_reviewer(&w.run(&["ledger", "refresh", "T-1"]));
+
+    let queued = w.ok(&["ledger", "show", "T-1", "--json"]).out;
+    assert!(!queued.contains("boxed-reviewer"), "{queued}");
 }
 
 const LIGHT: &str = "**Review:** light\n";
@@ -190,15 +261,7 @@ fn a_dry_run_of_an_expansion_names_a_ticket_whose_review_the_fan_out_ticket_rais
 fn a_one_off_task_in_a_solo_run_gets_the_warning() {
     let w = World::new();
     w.ticket("a", FULL);
-    let queued = w.ok(&[
-        "ledger",
-        "task",
-        "Fix a",
-        "--persona",
-        "rust-developer",
-        "--file",
-        "tickets/a.md",
-    ]);
+    let queued = w.ok(TASK_A);
     assert!(queued.only_warning().contains("T-1"), "{}", queued.err);
 }
 

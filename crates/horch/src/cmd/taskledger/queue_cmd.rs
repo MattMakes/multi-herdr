@@ -4,12 +4,13 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use clap::Args;
+use horch_core::roster::Roster;
 use horch_core::runtime::{ProcessEnv, RuntimeContext};
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
-use horch_core::taskledger::map;
+use horch_core::taskledger::map::{self, workflow_fields::silent_reviewer};
 use horch_core::taskledger::model::{
     Actor, RunFileKind, SearchFollowVia, SearchKind, SearchSource, TaskKind, WorkerKind,
     WorktreeMode,
@@ -31,7 +32,7 @@ use super::{
 };
 use crate::cmd::taskledger_claim::{self, run_to_change};
 use crate::cmd::taskledger_spawn::follow_teammate_offer;
-use crate::cmd::{sessionscmd, taskledger_wake};
+use crate::cmd::{load_roster_unwarned, sessionscmd, taskledger_wake};
 use crate::output;
 
 #[derive(Args)]
@@ -351,6 +352,7 @@ pub(super) fn refresh_cmd(
     orchestrator_only(ctx, store, "refresh")?;
     let r = run_to_change(ctx, store, run)?;
     let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let roster = load_roster_unwarned(ctx, None)?;
     let queued = tasks::resolve(store.conn(), &r.run_id, task)?;
     let landed = match queued.reads_run_branch(store.conn())? {
         true => Some(LandedTicket::read(ctx, &r, &queued)?),
@@ -362,6 +364,11 @@ pub(super) fn refresh_cmd(
             Some(landed) => t.refresh_with(tx, &catalog, &landed.text, landed.copy.root())?,
             None => tasks::refresh(tx, &t, &catalog)?,
         };
+        refuse_silent_reviewer(
+            t.task_file.as_deref(),
+            t.ticket_snapshot.as_deref(),
+            &roster,
+        )?;
         record_ticket(tx, &r, &t, landed.as_ref().map(|landed| &landed.copy))?;
         Ok(t)
     })?;
@@ -571,6 +578,16 @@ fn refuse_bad_skills(ctx: &RuntimeContext, new: &NewTask) -> Result<()> {
     }
 }
 
+fn refuse_silent_reviewer(file: Option<&str>, text: Option<&str>, roster: &Roster) -> Result<()> {
+    let (Some(file), Some(text)) = (file, text) else {
+        return Ok(());
+    };
+    match silent_reviewer(text, roster) {
+        Some((line, problem)) => bail!("{file}:{line}: {problem}"),
+        None => Ok(()),
+    }
+}
+
 fn resolve_check(
     flag: Option<String>,
     ticket_none: bool,
@@ -592,6 +609,12 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
     let check_timeout = a.check_timeout;
     let new = new_task(&root, file, text, a);
     refuse_bad_skills(ctx, &new)?;
+    let roster = load_roster_unwarned(ctx, None)?;
+    refuse_silent_reviewer(
+        Some(&new.task_file),
+        new.ticket_snapshot.as_deref(),
+        &roster,
+    )?;
     let t = add_with_ticket(store, &run, &new)?;
     follow_queued_persona(ctx, store, &t);
     if let Some(secs) = check_timeout {
@@ -649,6 +672,12 @@ pub(super) fn queue_one_off_in(
     };
     let new = one_off_task(ctx, &root, a)?;
     refuse_bad_skills(ctx, &new)?;
+    let roster = load_roster_unwarned(ctx, None)?;
+    refuse_silent_reviewer(
+        Some(&new.task_file),
+        new.ticket_snapshot.as_deref(),
+        &roster,
+    )?;
     refuse_superseding_without_a_run(store, &root, &workspace, &new)?;
     let run = solo_run(ctx, store, &root, &workspace, &new.title)?;
     let selector = selector(ctx, &root)?;

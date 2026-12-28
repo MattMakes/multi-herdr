@@ -82,7 +82,7 @@ fn teammate_problems(spot: &Spot, key: &str, teammate: &Teammate, tools: &[&str]
     found
 }
 
-fn tool_refusal(t: &Teammate, tool: &str) -> Option<&'static str> {
+pub(crate) fn tool_refusal(t: &Teammate, tool: &str) -> Option<&'static str> {
     if t.permission_mode == Some(PermissionMode::Plan) {
         return Some("its permission_mode is plan");
     }

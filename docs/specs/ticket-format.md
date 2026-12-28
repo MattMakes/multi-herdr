@@ -98,7 +98,9 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
   `add-map` stores `Phase` in `tasks.phase`. The other 4 values stay in the stored ticket text.
   - `Phase`: the workflow id (`wf-`, then `a-z`, `0-9` and `-`), a `/` and the 2 digits of the
     phase.
-  - `Reviewers`: the teammates that review the code first. Each one is in the roster.
+  - `Reviewers`: the teammates that review the code first. Each one is in the roster. `add-map`,
+    `add`, `task` and `refresh` refuse a teammate that runs in a `sandbox` and cannot use `Write`:
+    it has no way to deliver its findings.
   - `Fan-out`: the map whose tickets replace this ticket. `horch ledger requeue` refuses such a
     ticket and names `horch ledger add-map <map> --into T-<n>`.
   - `Team`: the teammates that the tickets of the `Fan-out` map can name. Each one is in the roster.

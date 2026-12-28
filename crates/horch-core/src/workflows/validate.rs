@@ -11,7 +11,7 @@ mod document;
 mod every_answer;
 mod hooks;
 mod links;
-mod task;
+pub(crate) mod task;
 #[cfg(test)]
 mod tests;
 
