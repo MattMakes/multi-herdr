@@ -26,6 +26,12 @@ The next `worktree new`, `scratch` or `drop` in the run repairs a dead intent:
   drop does not continue by itself, because its checks are old: a commit can be
   new since then.
 
+A claim needs no intent, because its git commands change nothing: it reads the
+checked-out branch before the transaction and compares it inside. After the
+commit it writes the start commit of a shared task to a file. A claim that
+dies in between is run again by the worker, and the repeated claim writes the
+file.
+
 ## Consequences
 
 - A repair never forces git. A repair that fails changes no row, prints why and

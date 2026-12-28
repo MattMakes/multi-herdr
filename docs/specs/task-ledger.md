@@ -53,7 +53,9 @@ One SQLite file for every project on the machine:
   A claim or a checkin holds the lock for milliseconds, so 30 s gives room
   for many workers at once on a slow disk. Every write that reads
   first (claim, reap, land) uses `BEGIN IMMEDIATE`, so 2 workers can never
-  claim the same task.
+  claim the same task. `horch spawn` waits 5 min and the steps of
+  `horch ledger finish` 10 min (`Settings::ledger_wait`), because they lose
+  a started worker or the result of a long check when they give up.
 - The file must be on a local disk. SQLite locking is not safe on a
   network share.
 - `PRAGMA user_version` holds the schema version. horch migrates forward
@@ -766,9 +768,13 @@ durable mail, and ends its wait and run file. A `finish` while the run is
 alive prints the same line and starts nothing. When the recorded process
 is gone (`procid` compares the PID and its start time) and left no
 result, `finish` prints `the detached finish (PID <n>) ended without a
-result; finish runs again` and starts a new run. Outside the worker's
-pane, and with `--wait` or `--json`, the steps run in the foreground;
-without a flag, 1 line on stderr says why.
+result; finish runs again` and starts a new run. A watchdog pass finds the
+same dead run first when the worker waits: it sets each `running` step
+whose verdict is not `waiting` to `failed`, ends the wait, tells the
+worker 1 time to run `finish` again, and removes the run file. Outside the
+worker's pane, and with `--wait` or `--json`, the steps run in the
+foreground; without a flag, 1 line on stderr says why. A foreground run has
+no run file, so the watchdog does not see it die.
 
 1. **check** - runs the task's `land_check` in the worktree, else the run's
    `default_check`. Passes on exit 0. Evidence: the check log. A task with
