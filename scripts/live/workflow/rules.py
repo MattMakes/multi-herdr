@@ -44,6 +44,10 @@ def is_worker_ask(event: dict, moment: str) -> bool:
     return asks and bool(event["mail_id"]) and event["at"] <= moment
 
 
+def answered_before(events: list, moment: str) -> set:
+    return {event["mail_id"] for event in events if event["kind"] == "answered" and event["at"] < moment}
+
+
 @dataclass(frozen=True)
 class Board:
     tasks: list
@@ -65,7 +69,7 @@ class Board:
         return held or bool(self.open_worker_asks(asked))
 
     def open_worker_asks(self, asked: str) -> list:
-        answered = {e["mail_id"] for e in self.events if e["kind"] == "answered" and e["at"] < asked}
+        answered = answered_before(self.events, asked)
         over = {task["task_id"] for task in self.tasks if ended_by(task, asked)}
         asks = [event for event in self.events if is_worker_ask(event, asked)]
         return [event for event in asks if event["mail_id"] not in answered and event["task_id"] not in over]

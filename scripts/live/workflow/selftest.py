@@ -383,6 +383,10 @@ def check_faults(case: Case) -> None:
     slow = "a prompt of T-2 was not closed by itself in 30 s" in text
     check("a prompt that stays open longer than the limit is a fault", failed and slow, shown)
     check("more than 3 prompts in 1 phase are a fault", failed and "4 prompts in phase 01, more than 3" in text, shown)
+    check_extra_question(case, text, shown)
+
+
+def check_extra_question(case: Case, text: str, shown: str) -> None:
     listed = "| unnamed question 1 |" in text and "a question that the workflow does not name" not in text
     check("an unnamed question with work going on is listed and is no fault", listed, shown)
     check("a message with a named question records only the unnamed one", unnamed_of(case) == [EXTRA_QUESTION], shown)
@@ -497,10 +501,14 @@ def check_fires(base: Path, foreign: subprocess.Popen) -> None:
     both_at_once(functools.partial(check_full_fire, full, foreign), functools.partial(check_demo_no, refused_demo))
     silent_demo = Case(base, "c", "none")
     both_at_once(functools.partial(check_demo_none, silent_demo), functools.partial(check_quota, quota_case(base)))
-    faulty, waiting = faulty_case(base), waiting_case(base)
-    both_at_once(functools.partial(check_faults, faulty), functools.partial(check_waiting, waiting))
+    check_faulty_fires(base)
     if full.base:
         check_verify(full, base / "fixtures")
+
+
+def check_faulty_fires(base: Path) -> None:
+    faulty = functools.partial(check_faults, faulty_case(base))
+    both_at_once(faulty, functools.partial(check_waiting, waiting_case(base)))
 
 
 def scratch_repository(path: Path) -> Path:
@@ -583,13 +591,19 @@ def judged_spec() -> dict:
     return {**fixed, "phases": phases, "deliverables": wanted}
 
 
+def insert_rows(ledger: sqlite3.Connection, table: str, rows: list) -> None:
+    marks = ", ".join("?" * len(rows[0]))
+    ledger.executemany(f"INSERT INTO {table} ({JUDGED_COLUMNS[table]}) VALUES ({marks})", rows)
+
+
 def ledger_of(path: Path, tables: dict) -> None:
     path.parent.mkdir(parents=True)
-    with contextlib.closing(sqlite3.connect(path)) as ledger, ledger:
-        ledger.executescript(JUDGED_SCHEMA)
-        for table, rows in tables.items():
-            marks = ", ".join("?" * len(rows[0]))
-            ledger.executemany(f"INSERT INTO {table} ({JUDGED_COLUMNS[table]}) VALUES ({marks})", rows)
+    ledger = sqlite3.connect(path)
+    ledger.executescript(JUDGED_SCHEMA)
+    for table, rows in tables.items():
+        insert_rows(ledger, table, rows)
+    ledger.commit()
+    ledger.close()
 
 
 def judged_run(folder: Path, **tables) -> Facts:
@@ -621,29 +635,33 @@ def check_declared_artifact() -> None:
     check("the spec holds the declared artifacts of a skipped phase", found == wanted, str(found))
 
 
-def question_cases() -> tuple:
-    gate = ("t1", "held", "workflow_gate", "gate: Approve docs/stub/late.md?", at(40))
-    held = ("t1", "held", "operator_hold", "operator: which name?", at(40))
-    early = [("worker", "question", "m1", at(10)), ("orchestrator", "answered", "m1", at(20))]
-    late = [("worker", "question", "m1", at(20)), ("orchestrator", "answered", "m1", at(40))]
-    working = {"tasks": [done_at(50)], "task_waits": [gate], "events": early}
-    stopped = {"tasks": [("t1", "queued", at(0), None)]}
-    return (
-        ("a question after the end of the run is no fault", "pass", {"tasks": [done_at(10)]}),
-        ("an unanswered question with work going on is no fault", "pass", working),
-        ("a question that stopped the run is a fault", "fail", stopped),
-        ("a question while a task waits for the operator is a fault", "fail", {**working, "task_waits": [held]}),
-        ("a question while a worker waits for an answer is a fault", "fail", {**working, "events": late}),
-    )
+GATE_HOLD = ("t1", "held", "workflow_gate", "gate: Approve docs/stub/late.md?", at(40))
+OPERATOR_HOLD = ("t1", "held", "operator_hold", "operator: which name?", at(40))
+EARLY_ASK = [("worker", "question", "m1", at(10)), ("orchestrator", "answered", "m1", at(20))]
+OPEN_ASK = [("worker", "question", "m1", at(20)), ("orchestrator", "answered", "m1", at(40))]
+WORKING = {"tasks": [done_at(50)], "task_waits": [GATE_HOLD], "events": EARLY_ASK}
+QUESTION_CASES = (
+    ("a question after the end of the run is no fault", "pass", {"tasks": [done_at(10)]}),
+    ("an unanswered question with work going on is no fault", "pass", WORKING),
+    ("a question that stopped the run is a fault", "fail", {"tasks": [("t1", "queued", at(0), None)]}),
+    ("a question while a task waits for the operator is a fault", "fail", {**WORKING, "task_waits": [OPERATOR_HOLD]}),
+    ("a question while a worker waits for an answer is a fault", "fail", {**WORKING, "events": OPEN_ASK}),
+)
+
+
+def check_rule_question(folder: Path, case: str, expected: str, tables: dict) -> None:
+    facts = judged_run(folder, **tables)
+    found = rule_operator(facts)
+    rows = run_rows(facts)
+    listed = any(EXTRA_QUESTION in str(value) for _, value in rows)
+    check(case, found[0] == expected and listed, f"{found}; rows {rows}")
 
 
 def check_rule_questions(base: Path) -> None:
-    for number, (case, expected, tables) in enumerate(question_cases()):
-        facts = judged_run(base / f"question-{number}", **tables)
-        result, detail = rule_operator(facts)
-        rows = run_rows(facts)
-        listed = any(EXTRA_QUESTION in str(value) for _, value in rows)
-        check(case, result == expected and listed, f"{result}: {detail}; rows {rows}")
+    numbered = enumerate(QUESTION_CASES)
+    named = "question"
+    for number, question in numbered:
+        check_rule_question(base / f"{named}-{number}", *question)
 
 
 def check_rules(base: Path) -> None:

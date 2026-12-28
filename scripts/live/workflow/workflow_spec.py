@@ -62,7 +62,6 @@ def phase_row(phase: dict, active: dict) -> dict:
         "title": phase.get("title", ""),
         "active": bool(found),
         "reason": "active" if found else skipped,
-        "declared": declared_paths(phase.get("artifact")),
         **{key: (found or {}).get(key) for key in PLANNED_KEYS},
     }
 
@@ -74,7 +73,8 @@ def unlisted(listed: list, active: dict) -> list:
 
 def phase_rows(listed: list, planned_phases: list) -> list:
     active = {phase["id"]: phase for phase in planned_phases}
-    return [phase_row(phase, active) for phase in listed + unlisted(listed, active)]
+    every = listed + unlisted(listed, active)
+    return [{**phase_row(phase, active), "declared": declared_paths(phase.get("artifact"))} for phase in every]
 
 
 def demo_of(fire: dict, phases: list) -> str:

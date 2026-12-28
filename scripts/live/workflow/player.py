@@ -163,7 +163,8 @@ class Player:
         return [task for task in held if ("gate", task["task_id"], task["held_reason"]) not in self.memory.done]
 
     def answer_waiting(self) -> None:
-        fresh = self.fresh_gates(self.ledger.held_gates())
+        held = self.ledger.held_gates()
+        fresh = self.fresh_gates(held)
         if fresh:
             self.answer_gate(fresh[0])
 
@@ -215,19 +216,19 @@ class Player:
         unnamed = [asked for asked in questions_in(message) if not names_question(asked, self.script.spec, held)]
         self.write_log({"kind": "unnamed-question", "text": asked} for asked in unnamed)
 
-    def reply(self, question: str) -> None:
-        self.memory.replies += 1
-        self.say("answers", answers_text(self.script.spec["answers"]), question=question)
-
     def interview(self, message: str) -> None:
-        if self.memory.replies < MAX_REPLIES:
-            self.reply(message)
+        within_limit = self.memory.replies < MAX_REPLIES
+        self.memory.replies += 1
+        answers = answers_text(self.script.spec["answers"])
+        if within_limit:
+            self.say("answers", answers, question=message)
 
     def hear_orchestrator(self) -> None:
         turn = self.new_turn()
+        identity, message = turn or (self.memory.seen_turn, "")
+        self.memory.seen_turn = identity
+        listen = self.log_unnamed if self.ledger.tasks() else self.interview
         if turn:
-            self.memory.seen_turn, message = turn
-            listen = self.log_unnamed if self.ledger.tasks() else self.interview
             listen(message)
 
     def unchecked_workers(self) -> list:

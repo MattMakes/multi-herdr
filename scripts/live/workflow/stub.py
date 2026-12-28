@@ -223,7 +223,8 @@ class Orchestrator:
         fresh = self.messages()
         for text in fresh:
             self.hear(text)
-        if self.works():
+        working = self.works()
+        if working:
             self.progress()
         time.sleep(0.3)
 
