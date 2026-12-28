@@ -26,18 +26,19 @@ All reports are in `docs/release/`:
 - `03-rollout.md`: the rollout steps, the signals to watch, and the rollback steps with the data that they cannot restore.
 - `04-docs-check.md`: each corrected document, and the result of each documented command.
 
-The run also corrects the user docs, the changelog and the migration guide. When the repository has a remote, you get a pull request with these documents and the reports. The pull request is not the release.
+The run also corrects the user docs, the changelog and the migration guide. When the repository has a remote, you get a pull request with these documents and the reports. The pull request is not the release, and it opens after a no-go too. Do not merge it after a no-go when a merge publishes a release in your repository.
 
 The workflow does not merge, tag, publish or deploy. These steps are yours.
 
 ## Before you start
 
-- **Branch.** The run judges the branch that it starts from. Check out a branch at the candidate, or name one with `horch ledger run new <slug> --base <branch>`. Do not add other work to it during the run.
-- **Promised changes.** Give the list of what the release must contain: a spec, a list of issues or a release note. Without it, the audit has nothing to compare the candidate with.
-- **Check command.** The repository needs 1 command that runs its tests. horch finds it for a Cargo, Godot or Swift package. For another repository, pass `--check "<your test command>"`.
+- **Branch.** The run judges the branch that it starts from. Check out a branch at the candidate, or name one with `--base` when the run is made. When the candidate is a tag, make a branch from it, for example `git switch -c release/1.1 v1.1.0`, and push that branch: the pull request goes into it, and a pull request cannot go into a tag. Do not add other work to the branch during the run.
+- **Promised changes.** Give the list of what the release must contain: a spec, a list of issues or a release note. Without it, the audit has nothing to compare the candidate with, and phase 01 stops with a question. Phase 04 never changes this list.
+- **Check command.** The repository needs 1 command that runs its tests. horch finds it for a Cargo, Godot or Swift package. For another repository, pass `--check "<your test command>"` to the plan. The run needs the same command, because the run gate stops without it.
 - **Toolchain.** The workflow adds no program. The host needs the tools that build and test the candidate.
 - **Access.** No production password is necessary. The run reads the code, and does not deploy it.
-- **Privacy.** When the repository has a remote, horch pushes the reports each time a phase lands, and not only at the end. The security report can name an open hole. When other people can read the remote, tell the orchestrator to make the run with `horch ledger run new <slug> --no-push`. You then get no pull request.
+- **Privacy.** When the repository has a remote, horch pushes the reports each time a phase lands, and not only at the end. The security report can name an open hole. When people outside your team can read the remote, tell the orchestrator to make the run with `--no-push`. You then get no pull request, and the doc edits stay on the run branch until you merge it. In a run with a remote, phase 02 asks who can read it before it commits an open finding. When outsiders can, the report has only the id and the severity, and the orchestrator gives you the path of the details.
+- **Automatic merge.** When you started the fleet with `horch fleet --auto-merge`, horch can merge the pull request after a no-go, because the verdict is not a condition of the merge. Start the fleet without that flag for this workflow.
 - **Cost.** The estimate for a small release is 8 agent sessions and 31 USD at list price. It comes from the price of earlier sessions, not from a run of this workflow.
 
 Give the orchestrator your request, and it asks you the questions and does the next steps for you. To do them yourself, write the request to a file, for example `request.txt`, and look at the plan first. This command writes nothing:
@@ -54,7 +55,14 @@ horch workflow plan wf-release-readiness \
   --check "node --test" --dry-run
 ```
 
-To write `MAP.md`, `request.md` and the tickets, replace `--dry-run` with `--request @request.txt --out ai_docs/plans/my-release/`. The command starts nothing. Then tell the orchestrator to queue `ai_docs/plans/my-release/MAP.md`.
+To write `MAP.md`, `request.md` and the tickets, replace `--dry-run` with `--request @request.txt --out ai_docs/plans/my-release/`. The command starts nothing. Then make the run and queue the map:
+
+```
+horch ledger run new my-release --base release/1.1 --check "node --test"
+horch ledger add-map ai_docs/plans/my-release/MAP.md
+```
+
+Add `--no-push` to the first command to keep the run on this host. Then tell the orchestrator to start the run.
 
 ## The phases
 
@@ -66,11 +74,13 @@ After the verdict, the run gate runs the check command 1 more time, and the pull
 
 ## Questions and gates
 
-The run has 7 questions, and each one needs an answer: the release and its refs, the promised changes, the test command, the changed trust boundaries, the data and config changes, the rollout, and the place of the documents. Write "none" or "not known" when that is true. The security review compares the 2 refs itself, so it can find a boundary that you forgot.
+The run has 7 questions, and each one needs an answer: the release and its refs, the promised changes, the test command, the changed trust boundaries, the data and config changes, the rollout, and the place of the documents. Write "none" or "not known" when that is true. The refs and the list of promised changes must exist. The security review compares the 2 refs itself, so it can find a boundary that you forgot.
 
-No phase waits at a gate before it starts. You decide 1 time, inside phase 05, and only when the verdict is go. The orchestrator sends you the commit and the rollout plan. Look at these points before you approve:
+No phase waits at a gate before it starts. A phase asks you when it cannot continue without you: phase 01 when the branch is not the candidate, phase 02 when a finding is open and the run has a remote, and phase 05 when only `major` findings without an owner and a date stand against a go.
 
-- Does each `major` finding have an owner and a date that you accept?
+You decide on the release 1 time, inside phase 05, and only when the verdict is go. The orchestrator sends you the commit, the open findings and the rollout plan. Answer `approve <SHA>`, or `reject <SHA>` with your reason. The phase waits for your answer. Look at these points before you approve:
+
+- Does each `major` finding have the owner and the date that you gave?
 - Can you do the rollback, and can you lose the data that it cannot restore?
 - Do you know the signals to watch, and who watches them?
 
@@ -79,8 +89,10 @@ Your approval is for that commit. A later commit that changes a file outside `do
 ## When it goes wrong
 
 - **The verdict is no-go.** This is a correct result, and not a failed run. Each reason is a line that starts with `- [ ]` in `docs/release/05-verdict.md`. Correct them in a new run, for example with `wf-bug-fix` or `wf-new-feature`, and then ask for a new verdict.
-- **A promised change is missing.** Build it, or take the promise back. When you take it back, tell the orchestrator, and correct the list of promised changes.
-- **The check command fails on the candidate.** The verdict is no-go, and phase 04 cannot land, because its check is red. When you know this before the start, add `--skip 04` to the plan. When phase 01 finds it, tell the orchestrator to cancel the task of phase 04 and to release phase 05 with `horch ledger unblock <task of phase 05> --from <task of phase 04>`. The run gate is then red too, so no pull request opens. The reports stay on the run branch.
+- **A promised change is missing.** Build it, or take the promise back. To take it back, tell the orchestrator before phase 05 ends, and phase 05 writes your words into the verdict. Correct the list of promised changes after the run, because a change of the branch during the run makes a new candidate.
+- **The check command fails on the candidate.** The verdict is no-go, and phase 04 cannot land, because its check is red. When you know this before the start, add `--skip 04` to the plan. When phase 01 finds it, tell the orchestrator to cancel the task of phase 04 and to release phase 05 with `horch ledger unblock <task of phase 05> --from <task of phase 04>`. Do not skip 04 for another reason: a verdict without the report of a phase is always no-go. The run gate is then red too, so no pull request opens. Do not let the orchestrator repair the candidate in this run. Read the verdict, then close the run with `horch ledger run close --abandon "no-go"`. The reports stay on the run branch.
+- **The run gate is red after a go.** The check passed in phase 05 and fails now. Do not ship. Find out if a test is not stable, then ask for a new verdict.
+- **The check of phase 05 fails on the candidate ref.** A file outside `docs/release/` differs between the commit in the verdict and the run branch. The usual cause is a verdict for the tag, which does not have the doc edits of phase 04. The phase judges the newer commit again, and you approve that one.
 - **A migration cannot run backward.** The rollback plan names the data that it cannot restore. Decide on that before you approve.
 - **The candidate changes during the run.** The reviews are then about old code. Tell the orchestrator to stop the run, and start a new one from the new candidate.
 - **`plan` says that the repository has no stack check.** Pass `--check`, as in "Before you start".
