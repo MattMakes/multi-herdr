@@ -1,6 +1,6 @@
 schema_version: 1
 skill: observability
-source_digest: "sha256:4a4bcbee00596b4e01ecfaf21a21c104c84fe42f3056288dc687bda5e78eab65"
+source_digest: "sha256:192a964f98e2c3d725cf714b065e5c80778a8aed7051e120586d715ea445cd97"
 kind: reference
 category: apple
 intent: >-
@@ -123,8 +123,8 @@ skill_links:
   - type: composes_with
     target: ios-simulator-run
     class: informational
-    when: ["logs are captured from a booted simulator"]
-    reason: "ios-simulator-run launches the simulator that the scripted log capture streams from."
+    when: ["logs are captured from a simulator"]
+    reason: "ios-simulator-run makes the simulator whose UDID the scripted log capture streams from."
   - type: similar_to
     target: swiftui-performance-audit
     class: informational
