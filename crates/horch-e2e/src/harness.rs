@@ -586,7 +586,12 @@ const REAP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[cfg(unix)]
 fn reap(root: &Path, log: &Path) -> std::io::Result<Reaped> {
-    reap_with(root, log, crate::process::commands_with_environment)
+    reap_with(
+        root,
+        log,
+        crate::process::commands_with_environment,
+        crate::process::signal_groups,
+    )
 }
 
 #[cfg(unix)]
@@ -594,6 +599,7 @@ fn reap_with(
     root: &Path,
     log: &Path,
     mut scan: impl FnMut() -> std::collections::HashMap<u32, String>,
+    mut signal_group: impl FnMut(&[u32], &str),
 ) -> std::io::Result<Reaped> {
     use crate::process::{signal_groups, try_processes, Process};
     let states = fake_states(root, log);
@@ -644,7 +650,12 @@ fn reap_with(
     if groups.is_empty() && !scan_failed.get() {
         return Ok(reaped(Vec::new()));
     }
-    signal_groups(&groups, "TERM");
+    let mut signalled: Vec<(u32, u32)> = all
+        .iter()
+        .filter(|p| groups.contains(&p.pgid))
+        .map(|p| (p.pid, p.pgid))
+        .collect();
+    signal_groups_and_members(&mut signal_group, &groups, &signalled, "TERM");
     let mut left = |signalled: &[u32]| -> std::io::Result<Vec<Process>> {
         let environments = scan();
         Ok(listed(try_processes, REAP_GRACE)?
@@ -656,31 +667,44 @@ fn reap_with(
     };
     let until = std::time::Instant::now() + REAP_GRACE;
     let first: Vec<u32> = all.iter().map(|p| p.pid).collect();
-    let mut signalled: Vec<(u32, u32)> = all
-        .iter()
-        .filter(|p| groups.contains(&p.pgid))
-        .map(|p| (p.pid, p.pgid))
-        .collect();
     loop {
         let left = left(&groups)?;
         if left.is_empty() {
             return Ok(reaped(Vec::new()));
         }
-        let late: Vec<&Process> = left
+        let late: Vec<(u32, u32)> = left
             .iter()
-            .filter(|p| !signalled.contains(&(p.pid, p.pgid)))
+            .map(|p| (p.pid, p.pgid))
+            .filter(|p| !signalled.contains(p))
             .collect();
-        let late_groups = others_groups(late.iter().map(|p| p.pgid), own_group);
-        signal_groups(&late_groups, "TERM");
-        signalled.extend(late.iter().map(|p| (p.pid, p.pgid)));
+        let late_groups = others_groups(late.iter().map(|(_, pgid)| *pgid), own_group);
+        signal_groups_and_members(&mut signal_group, &late_groups, &late, "TERM");
+        signalled.extend(late);
         groups.extend(late_groups);
         if std::time::Instant::now() >= until {
             let kill = others_groups(left.iter().map(|p| p.pgid), own_group);
-            signal_groups(&kill, "KILL");
+            let members: Vec<(u32, u32)> = left.iter().map(|p| (p.pid, p.pgid)).collect();
+            signal_groups_and_members(&mut signal_group, &kill, &members, "KILL");
             return Ok(reaped(leak_lines(left, &first)));
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+}
+
+#[cfg(unix)]
+fn signal_groups_and_members(
+    signal_group: &mut impl FnMut(&[u32], &str),
+    groups: &[u32],
+    seen: &[(u32, u32)],
+    signal: &str,
+) {
+    signal_group(groups, signal);
+    let members: Vec<u32> = seen
+        .iter()
+        .filter(|(_, pgid)| groups.contains(pgid))
+        .map(|(pid, _)| *pid)
+        .collect();
+    crate::process::signal_processes(&members, signal);
 }
 
 #[cfg(not(unix))]
@@ -995,7 +1019,7 @@ mod tests {
         choose_harness_root, exe, listed, process_list_or_sandbox, reap_with, stop_stale_harnesses,
         unique, unique_token, Harness, OWNER_FILE,
     };
-    use crate::process::commands_with_environment;
+    use crate::process::{commands_with_environment, signal_groups};
 
     struct Hanging {
         pid: u32,
@@ -1009,12 +1033,17 @@ mod tests {
             .env("HORCH_FAKE_SCENARIO", "hang_split")
             .env("HORCH_E2E_MARK", format!("{}/", root.display()));
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        let mut child = cmd.spawn().unwrap();
-        Hanging {
-            pid: child.id(),
-            ended_by: std::thread::spawn(move || {
-                std::os::unix::process::ExitStatusExt::signal(&child.wait().unwrap())
-            }),
+        Hanging::of(cmd.spawn().unwrap())
+    }
+
+    impl Hanging {
+        fn of(mut child: std::process::Child) -> Hanging {
+            Hanging {
+                pid: child.id(),
+                ended_by: std::thread::spawn(move || {
+                    std::os::unix::process::ExitStatusExt::signal(&child.wait().unwrap())
+                }),
+            }
         }
     }
 
@@ -1030,15 +1059,15 @@ mod tests {
         let foreign = named_only_by_environment(Path::new("/nonexistent/other-root"));
         let mut scans = 0;
 
-        let reaped = reap_with(&h.root, &h.log, || {
+        let scan = || {
             let mut found = commands_with_environment();
             scans += 1;
             if scans == 1 {
                 found.remove(&missed.pid);
             }
             found
-        })
-        .unwrap();
+        };
+        let reaped = reap_with(&h.root, &h.log, scan, signal_groups).unwrap();
         let foreign_ran_on = !foreign.ended_by.is_finished();
         if foreign_ran_on {
             // SAFETY: plain syscall; the process is a child of this test that still runs.
@@ -1059,15 +1088,15 @@ mod tests {
         let missed = named_only_by_environment(&h.root);
         let mut scans = 0;
 
-        let reaped = reap_with(&h.root, &h.log, || {
+        let scan = || {
             scans += 1;
             if scans == 1 {
                 Default::default()
             } else {
                 commands_with_environment()
             }
-        })
-        .unwrap();
+        };
+        let reaped = reap_with(&h.root, &h.log, scan, signal_groups).unwrap();
 
         assert!(
             reaped.message().contains("the environment scan failed"),
@@ -1075,6 +1104,62 @@ mod tests {
             reaped.message()
         );
         assert_eq!(missed.ended_by.join().unwrap(), Some(libc::SIGTERM));
+    }
+
+    fn a_group_signal_that_misses(groups: &[u32], signal: &str) {
+        if signal == "KILL" {
+            signal_groups(groups, signal);
+        }
+    }
+
+    #[test]
+    fn a_process_that_the_group_signal_misses_gets_sigterm_by_its_pid() {
+        let h = Harness::new("reap-starting");
+        let starting = named_only_by_environment(&h.root);
+
+        let reaped = reap_with(
+            &h.root,
+            &h.log,
+            commands_with_environment,
+            a_group_signal_that_misses,
+        )
+        .unwrap();
+
+        assert_eq!(reaped.message(), "");
+        assert_eq!(starting.ended_by.join().unwrap(), Some(libc::SIGTERM));
+    }
+
+    fn ignores_sigterm(h: &Harness) -> (Hanging, std::process::ChildStdin) {
+        let script = h.write_bin("stubborn", b"trap '' TERM\n: > \"$1\"\nread line\n");
+        let ready = h.root.join("stubborn-ready");
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.arg(&script)
+            .arg(&ready)
+            .env_clear()
+            .stdin(std::process::Stdio::piped());
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        let mut child = cmd.spawn().unwrap();
+        let stdin = child.stdin.take().unwrap();
+        super::wait_for("the process to ignore SIGTERM", || {
+            ready.exists().then_some(())
+        });
+        (Hanging::of(child), stdin)
+    }
+
+    #[test]
+    fn a_process_that_ignores_sigterm_is_still_reported_as_a_leak() {
+        let h = Harness::new("reap-leak");
+        let (stubborn, _stdin) = ignores_sigterm(&h);
+
+        let reaped = reap_with(&h.root, &h.log, commands_with_environment, signal_groups).unwrap();
+
+        assert_eq!(reaped.leaked.len(), 1, "{}", reaped.message());
+        assert!(
+            reaped.leaked[0].contains("stubborn"),
+            "{}",
+            reaped.message()
+        );
+        assert_eq!(stubborn.ended_by.join().unwrap(), Some(libc::SIGKILL));
     }
 
     #[test]
