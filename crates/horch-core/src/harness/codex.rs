@@ -1092,7 +1092,7 @@ fn resolve_missing_path(path: &Path, links_left: usize) -> Option<PathBuf> {
     }
 }
 
-const READ_ONLY_STATE_DIRS: [&str; 9] = [
+const READ_ONLY_STATE_DIRS: [&str; 12] = [
     "skill-bundles",
     "pi",
     "prime",
@@ -1102,6 +1102,9 @@ const READ_ONLY_STATE_DIRS: [&str; 9] = [
     "browser-bin",
     "channels",
     "report",
+    "mail",
+    "messages",
+    "telemetry",
 ];
 
 pub(super) fn read_only_state_dirs(state_root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
@@ -3058,6 +3061,9 @@ cat"#
             "browser-bin",
             "channels",
             "report",
+            "mail",
+            "messages",
+            "telemetry",
         ]
         .map(|name| format!("\"{state}/{name}\"=\"read\""))
         .join(",")
@@ -3109,6 +3115,9 @@ cat"#
             "claude",
             "channels",
             "report",
+            "mail",
+            "messages",
+            "telemetry",
         ] {
             assert!(ctx.paths.state_root.join(name).is_dir(), "{name}");
         }
