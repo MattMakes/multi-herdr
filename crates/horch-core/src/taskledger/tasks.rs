@@ -1,4 +1,5 @@
 mod board;
+mod cancel;
 mod change;
 mod claim;
 mod expand;
@@ -26,6 +27,7 @@ use crate::skill_graph::Category;
 
 pub(crate) use board::waits_on;
 pub use board::{startable, waits, Wait};
+pub use cancel::{remove_empty_worktrees, CancelledWorktree, EmptyWorktreeRemoval};
 pub use change::{
     attempt_ends, cancel, fallback, hold, refresh, repeat_by_operator, requeue,
     requeue_by_operator, set_check, Requeue,

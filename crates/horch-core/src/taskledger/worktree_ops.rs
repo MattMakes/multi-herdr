@@ -3,7 +3,7 @@ use super::{
     finish::{self, WorktreeRow},
     git::Git,
     group,
-    model::{Actor, EventKind, WorktreeMode, WorktreeStatus},
+    model::{Actor, EventKind, TaskStatus, WorktreeMode, WorktreeStatus},
     runs::{self, Run},
     sql_words::{self, word},
     store::Store,
@@ -733,6 +733,9 @@ pub fn find(store: &Store, run_id: &str, name: &str) -> Result<WorktreeRow> {
         })
         .map(|r| r.0)
         .collect();
+    if ids.is_empty() {
+        refuse_parked(store.conn(), run_id, name)?;
+    }
     if ids.len() != 1 {
         bail!(
             "expected one registered worktree named {name}, found {}",
@@ -742,7 +745,32 @@ pub fn find(store: &Store, run_id: &str, name: &str) -> Result<WorktreeRow> {
     finish::worktree(store.conn(), &ids[0])
 }
 
-fn verified_head(git: &Git, root: &Path, wt: &WorktreeRow) -> Result<String> {
+fn refuse_parked(conn: &Connection, run_id: &str, name: &str) -> Result<()> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT w.path, t.seq FROM worktrees w JOIN tasks t ON t.task_id = w.task_id
+         WHERE t.run_id = ?1 AND t.status = {cancelled} AND w.status = {abandoned}",
+        cancelled = word(TaskStatus::Cancelled),
+        abandoned = word(WorktreeStatus::Abandoned)
+    ))?;
+    let parked = stmt
+        .query_map([run_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let is_named = |path: &Path| path.file_name().is_some_and(|folder| folder == name);
+    let named = parked
+        .iter()
+        .find(|(path, _)| is_named(Path::new(path)) && taken(Path::new(path)));
+    if let Some((path, seq)) = named {
+        bail!(
+            "{path} is abandoned since T-{seq} was cancelled, and a drop takes only an open worktree; nothing removed. \
+             The operator decides about it: run horch worktree triage, then horch worktree triage apply <reply file>"
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn verified_head(git: &Git, root: &Path, wt: &WorktreeRow) -> Result<String> {
     let path = Path::new(&wt.path);
     let recorded = git.rev(root, &wt.branch)?;
     if !path.exists() {
@@ -800,6 +828,38 @@ pub fn drop_worktree(
     };
     intent::record_drop(store.conn(), &wt.worktree_id, &why)?;
     finish::worktree(store.conn(), &wt.worktree_id)
+}
+
+pub(crate) fn remove_empty(
+    store: &mut Store,
+    git: &Git,
+    task: &Task,
+    wt: &WorktreeRow,
+    start: &str,
+) -> Result<()> {
+    let leftover = match remove_from_git(git, wt, start, false) {
+        Ok(leftover) => leftover.map_or_else(String::new, |why| format!(" {why}.")),
+        Err(failed) => {
+            let undone = intent::undo_drop(store.conn(), git, wt, wt.reason.as_deref());
+            return Err(with_undo_errors(failed, [undone.err()]));
+        }
+    };
+    let short = task.short();
+    let text = format!(
+        "Removed the empty worktree {} and its branch {} at {start}, because {short} was cancelled. \
+         It was safe: the ledger recorded the worktree for {short}, its branch had no commit after its start, \
+         it had no changed, untracked or ignored file, its worker was dead and no process worked in it.{leftover}",
+        wt.path, wt.branch
+    );
+    store.immediate(|tx| {
+        intent::record_drop(tx, &wt.worktree_id, "empty when its task was cancelled")?;
+        let about = About {
+            run: Some(&task.run_id),
+            task: Some(&task.task_id),
+            worker: wt.worker_id.as_deref(),
+        };
+        util::event(tx, &about, Actor::Horch, EventKind::Cleaned, &text)
+    })
 }
 
 pub fn remove_gate_folder(store: &mut Store, git: &Git, run: &Run) -> Result<()> {

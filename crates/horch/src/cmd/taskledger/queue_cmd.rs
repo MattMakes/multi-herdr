@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use clap::Args;
-use horch_core::runtime::RuntimeContext;
+use horch_core::runtime::{ProcessEnv, RuntimeContext};
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
@@ -16,7 +17,7 @@ use horch_core::taskledger::model::{
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch, TeammateFollowUp};
 use horch_core::taskledger::stop;
-use horch_core::taskledger::tasks::{self, NewTask, ONE_OFF_TICKET};
+use horch_core::taskledger::tasks::{self, EmptyWorktreeRemoval, NewTask, ONE_OFF_TICKET};
 use horch_core::taskledger::workers;
 use horch_core::taskledger::{self, Store};
 use horch_core::workspace::paneshell::shell_word;
@@ -172,7 +173,9 @@ pub(super) fn cancel_cmd(
 ) -> Result<ExitCode> {
     let r = run_to_change(ctx, store, run)?;
     let herdr = HerdrPanes::new(ctx);
-    let t = cancel_and_stop(store, &r, task, reason, &Stopper::real(&herdr))?;
+    let stopper = Stopper::real(&herdr);
+    let t = cancel_and_stop(store, &r, task, reason, &stopper)?;
+    remove_empty_worktrees(ctx, store, &t, stopper.opts.grace)?;
     taskledger_wake::fix_done(ctx, store, &t.task_id);
     wake_dependents(ctx, store, &r, &t)
 }
@@ -190,6 +193,34 @@ fn cancel_and_stop(
     let holders: Vec<String> = holder.into_iter().collect();
     stop_holders(store, &holders, &format!("task cancelled: {reason}"), s)?;
     Ok(t)
+}
+
+fn remove_empty_worktrees(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    task: &tasks::Task,
+    wait: Duration,
+) -> Result<()> {
+    let removal = EmptyWorktreeRemoval {
+        git: &ctx.bins.harness.git,
+        hooks: &ctx.paths.state_root.join("cancel-hooks"),
+        env: &ProcessEnv,
+        user_rules: &ctx.paths.config_root.join("rules"),
+        wait,
+    };
+    for wt in tasks::remove_empty_worktrees(store, task, &removal)? {
+        output::println(&match wt.kept {
+            None => format!(
+                "Removed the empty worktree {} and its branch {}.",
+                wt.path, wt.branch
+            ),
+            Some(why) => format!(
+                "The worktree {} stays: {why}. The operator decides about it: horch worktree triage.",
+                wt.path
+            ),
+        });
+    }
+    Ok(())
 }
 
 fn cancel_task(store: &mut Store, run: &Run, task: &str, reason: &str) -> Result<tasks::Task> {

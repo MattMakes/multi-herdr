@@ -1,5 +1,6 @@
 #![cfg(unix)]
 
+mod cancel;
 mod code_sweep;
 mod complexity;
 mod debug;

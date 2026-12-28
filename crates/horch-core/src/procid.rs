@@ -64,6 +64,21 @@ pub fn parent(pid: u32) -> Option<u32> {
     raw(pid).and_then(imp::parent)
 }
 
+pub fn working_in(folder: &std::path::Path) -> std::io::Result<Vec<u32>> {
+    let folder = folder.canonicalize()?;
+    let mut working = working_folders()?;
+    working.retain(|(_, path)| path.starts_with(&folder));
+    Ok(working.into_iter().map(|(pid, _)| pid).collect())
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+use imp::working_folders;
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
+fn working_folders() -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 #[cfg(unix)]
 pub fn is_same_group(pgid: u32, started: u64) -> bool {
     let Some(group) = raw(pgid) else {
@@ -165,6 +180,78 @@ mod imp {
         (n == size).then_some(info)
     }
 
+    const PROC_UID_ONLY: u32 = 4;
+    const PID_SIZE: usize = std::mem::size_of::<libc::pid_t>();
+    const ROOM_FOR_NEW_PROCESSES: usize = 64;
+
+    pub(super) fn working_folders() -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
+        let mut found = Vec::new();
+        for pid in own_pids()? {
+            let Ok(id) = u32::try_from(pid) else { continue };
+            match working_folder(pid) {
+                Ok(folder) => found.push((id, folder)),
+                Err(e) if e.raw_os_error() == Some(libc::ESRCH) => {}
+                Err(e) => {
+                    return Err(std::io::Error::new(
+                        e.kind(),
+                        format!("the working folder of the process {pid}: {e}"),
+                    ))
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    fn own_pids() -> std::io::Result<Vec<libc::pid_t>> {
+        // SAFETY: `geteuid` has no preconditions.
+        let user = unsafe { libc::geteuid() };
+        // SAFETY: a null buffer of size 0 asks only for the needed size.
+        let needed = unsafe { libc::proc_listpids(PROC_UID_ONLY, user, std::ptr::null_mut(), 0) };
+        let needed = usize::try_from(needed).unwrap_or(0) / PID_SIZE;
+        let mut pids = vec![0; needed + ROOM_FOR_NEW_PROCESSES];
+        let size = libc::c_int::try_from(pids.len() * PID_SIZE).map_err(std::io::Error::other)?;
+        // SAFETY: `pids` has `size` writable bytes.
+        let used =
+            unsafe { libc::proc_listpids(PROC_UID_ONLY, user, pids.as_mut_ptr().cast(), size) };
+        if used <= 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if used == size {
+            return Err(std::io::Error::other("the list of processes is cut off"));
+        }
+        pids.retain(|pid| *pid > 0);
+        Ok(pids)
+    }
+
+    fn working_folder(pid: libc::pid_t) -> std::io::Result<std::path::PathBuf> {
+        use std::os::unix::ffi::OsStrExt;
+        // SAFETY: `proc_vnodepathinfo` is plain data, and an all-zero value is valid.
+        let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
+        // SAFETY: the buffer is a zeroed `proc_vnodepathinfo` of `size` bytes.
+        let n = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDVNODEPATHINFO,
+                0,
+                (&mut info as *mut libc::proc_vnodepathinfo).cast(),
+                size,
+            )
+        };
+        if n != size {
+            return Err(std::io::Error::last_os_error());
+        }
+        let path: Vec<u8> = info
+            .pvi_cdir
+            .vip_path
+            .as_flattened()
+            .iter()
+            .map(|byte| *byte as u8)
+            .take_while(|byte| *byte != 0)
+            .collect();
+        Ok(std::ffi::OsStr::from_bytes(&path).into())
+    }
+
     const KINFO_PROC_SIZE: usize = 648;
     const KINFO_PROC_PPID: usize = 560;
 
@@ -226,6 +313,20 @@ mod imp {
     pub(super) fn parent(pid: i32) -> Option<u32> {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         stat_field(&stat, 4)
+    }
+
+    pub(super) fn working_folders() -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir("/proc")? {
+            let entry = entry?;
+            let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
+                continue;
+            };
+            if let Ok(folder) = std::fs::read_link(entry.path().join("cwd")) {
+                found.push((pid, folder));
+            }
+        }
+        Ok(found)
     }
 
     pub(super) fn parse_stat(stat: &str) -> Option<u64> {
@@ -431,6 +532,25 @@ mod tests {
         assert_eq!(start_time(0), None);
         assert_eq!(start_time(u32::MAX), None, "would be -1: every process");
         assert!(!alive(0, None));
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_process_works_in_its_folder_and_in_the_folders_above_it_only() {
+        let top = tempfile::tempdir().unwrap();
+        let (here, beside) = (top.path().join("a/b"), top.path().join("a/beside"));
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::create_dir_all(&beside).unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .current_dir(&here)
+            .spawn()
+            .unwrap();
+        let found = [&here, &top.path().join("a"), &beside].map(|f| working_in(f).unwrap());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(found, [vec![child.id()], vec![child.id()], vec![]]);
+        assert_eq!(working_in(&here).unwrap(), Vec::<u32>::new());
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
