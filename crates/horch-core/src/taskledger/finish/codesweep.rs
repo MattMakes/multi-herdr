@@ -300,6 +300,8 @@ struct State {
     last_id: u32,
     #[serde(default)]
     redo: bool,
+    #[serde(default)]
+    rereviews: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     open_critical: Vec<Finding>,
     #[serde(default)]
@@ -329,6 +331,7 @@ fn max_reviewers(mode: ReviewMode) -> usize {
 }
 
 const MAX_REQUEUES: u32 = 2;
+const MAX_REREVIEWS: u32 = 2;
 
 fn state_path(evidence_root: &Path, task_id: &str) -> PathBuf {
     super::task_dir(evidence_root, task_id).join("code-sweep-state.json")
@@ -366,19 +369,47 @@ pub fn forget_tree(conn: &rusqlite::Connection, evidence_root: &Path, task_id: &
     let Some(mut state) = load_state(evidence_root, task_id) else {
         bail!("the task has no code-sweep round yet: run horch ledger finish");
     };
-    let mut lost = false;
-    for review in &state.reviews {
-        lost |= is_lost(conn, review)?;
+    if state.redo {
+        return Ok(());
     }
-    if !lost {
+    let mut lost = Vec::new();
+    for review in &state.reviews {
+        if is_lost(conn, review)? {
+            lost.push(review.findings.as_str());
+        }
+    }
+    if lost.is_empty() {
         bail!(
             "every review of round {} is in or still runs, so the round stands. Fix its findings and commit, or ask the orchestrator to waive one",
             state.round
         );
     }
+    if state.rereviews >= MAX_REREVIEWS {
+        ask_for_lost_reviews(conn, &tasks::get(conn, task_id)?, state.round, &lost)?;
+        bail!(
+            "round {} was reviewed again {MAX_REREVIEWS} times, which is the limit, and a review is still lost. horch asked the orchestrator",
+            state.round
+        );
+    }
     state.tree.clear();
     state.redo = true;
+    state.rereviews += 1;
     save_state(evidence_root, task_id, &state)
+}
+
+fn ask_for_lost_reviews(
+    conn: &rusqlite::Connection,
+    task: &Task,
+    round: u32,
+    lost: &[&str],
+) -> Result<()> {
+    let text = format!(
+        "QUESTION: {short} code-sweep round {round} was reviewed again {MAX_REREVIEWS} times, which is the limit, and these findings files are still missing or unreadable: {files}. \
+         Let a reviewer write each file in the form that its review ticket states. Then tell the author to run horch ledger finish",
+        short = task.short(),
+        files = lost.join(", "),
+    );
+    queue_question(conn, task, &format!("round-{round}:rereviews"), &text)
 }
 
 fn is_lost(conn: &rusqlite::Connection, review: &RoundReview) -> Result<bool> {
@@ -1131,6 +1162,7 @@ fn queue_round(
         since_tree,
         ids: before.ids,
         last_id: before.last_id,
+        rereviews: if before.redo { before.rereviews } else { 0 },
         open_critical,
         base_commit: base_commit(cx, base),
         ..State::default()
@@ -1731,6 +1763,10 @@ fn ask_orchestrator(
         answers = bound.answers.display(),
         report = report.display(),
     );
+    queue_question(conn, task, &format!("round-{round}:{list}"), &text)
+}
+
+fn queue_question(conn: &rusqlite::Connection, task: &Task, key: &str, text: &str) -> Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO outbox (id, run_id, event, key, text, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -1738,7 +1774,7 @@ fn ask_orchestrator(
             util::new_id(),
             task.run_id,
             OutboxEvent::Question.as_str(),
-            format!("{}:code-sweep:round-{round}:{list}", task.task_id),
+            format!("{}:code-sweep:{key}", task.task_id),
             text,
             util::now(),
         ],
@@ -2554,6 +2590,47 @@ mod tests {
     }
 
     #[test]
+    fn a_round_is_reviewed_again_2_times_and_then_the_orchestrator_is_asked() {
+        let mut w = sweep_world(ReviewMode::Light);
+        let rereview = |w: &mut World| finish::rereview(&mut w.store, &w.tools, &w.worker);
+        w.finish();
+        for _ in 0..2 {
+            round_in(&w, &["", CLEAN]);
+            assert_eq!(verdict(&w.finish()), "FAIL");
+            rereview(&mut w).unwrap();
+            rereview(&mut w).unwrap();
+            assert!(note(&w.finish()).starts_with("round 1: 2 reviewer tasks queued"));
+        }
+        round_in(&w, &["", CLEAN]);
+        w.finish();
+        for _ in 0..2 {
+            assert_eq!(
+                rereview(&mut w).unwrap_err().to_string(),
+                "round 1 was reviewed again 2 times, which is the limit, and a review is still lost. horch asked the orchestrator"
+            );
+        }
+        assert_eq!(questions(&w), 1);
+        let findings = round_folder(&w, 1).join("bug-hunter-findings.md");
+        let text: String = w
+            .store
+            .conn()
+            .query_row(
+                "SELECT text FROM outbox WHERE event = 'question'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            text.starts_with("QUESTION: T-1 code-sweep round 1 ")
+                && text.contains(&findings.display().to_string())
+                && !text.contains("clarity-checker"),
+            "{text}"
+        );
+        std::fs::write(&findings, CLEAN).unwrap();
+        assert!(w.finish().complete);
+    }
+
+    #[test]
     fn a_new_tree_cancels_the_open_reviews_and_names_only_their_workers_to_stop() {
         let mut w = sweep_world(ReviewMode::Light);
         w.finish();
@@ -2835,6 +2912,7 @@ mod tests {
                 "ids": {},
                 "last_id": 0,
                 "redo": false,
+                "rereviews": 0,
                 "base_commit": git(&w.wt, &["rev-parse", RUN_BRANCH]),
             })
         );
