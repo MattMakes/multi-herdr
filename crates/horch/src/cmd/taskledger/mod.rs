@@ -960,22 +960,48 @@ impl HerdrPanes {
     pub fn new(ctx: &RuntimeContext) -> HerdrPanes {
         HerdrPanes(ctx.clone())
     }
+
+    fn host(&self, backend: horch_core::runtime::Backend) -> horch_core::workspace::PaneHost {
+        let host = horch_core::workspace::PaneHost::for_backend(&self.0, backend);
+        within_the_answer_limit(&self.0, host)
+    }
+}
+
+const PANE_ANSWERS_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
+
+pub fn within_the_answer_limit(
+    ctx: &RuntimeContext,
+    host: horch_core::workspace::PaneHost,
+) -> horch_core::workspace::PaneHost {
+    let limit = ctx.settings.faults.indexed("pane-answer-ms");
+    host.with_timeout(
+        limit
+            .and_then(|ms| ms.parse().ok())
+            .map_or(PANE_ANSWERS_WITHIN, std::time::Duration::from_millis),
+    )
+}
+
+pub fn is_timeout(e: &anyhow::Error) -> bool {
+    e.chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .any(|io| io.kind() == std::io::ErrorKind::TimedOut)
 }
 
 impl stop::Panes for HerdrPanes {
     fn exists(&self, pane: &str) -> bool {
-        horch_core::workspace::PaneHost::of(&self.0).pane_exists(pane)
+        self.exists_on(self.0.herdr.backend, pane)
     }
     fn close(&self, pane: &str) -> Result<()> {
-        let host = horch_core::workspace::PaneHost::of(&self.0);
-        horch_core::workspace::arrange::close_worker_pane(&self.0, &host, pane)
+        self.close_on(self.0.herdr.backend, pane)
     }
     fn exists_on(&self, backend: horch_core::runtime::Backend, pane: &str) -> bool {
-        horch_core::workspace::PaneHost::for_backend(&self.0, backend).pane_exists(pane)
+        match self.host(backend).pane_get(pane) {
+            Ok(_) => true,
+            Err(e) => is_timeout(&e),
+        }
     }
     fn close_on(&self, backend: horch_core::runtime::Backend, pane: &str) -> Result<()> {
-        let host = horch_core::workspace::PaneHost::for_backend(&self.0, backend);
-        horch_core::workspace::arrange::close_worker_pane(&self.0, &host, pane)
+        horch_core::workspace::arrange::close_worker_pane(&self.0, &self.host(backend), pane)
     }
 }
 

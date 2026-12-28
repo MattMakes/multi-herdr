@@ -36,6 +36,7 @@ pub struct Observation {
     pub transcript_bytes: Option<i64>,
     pub transcript_mtime: Option<String>,
     pub screen: Option<String>,
+    pub no_answer: bool,
 }
 
 pub trait Observer {
@@ -90,12 +91,16 @@ pub struct Checked {
 #[serde(rename_all = "snake_case")]
 pub enum Notice {
     UsageLimit { since: String },
+    NoAnswer { since: String },
 }
 
 pub const USAGE_LIMIT_HOLD_S: i64 = 6 * 3600;
 
+const NO_ANSWER: &str = "the pane host did not answer in time";
+
 enum Hold {
     UsageLimit { since: String },
+    NoAnswer { since: String },
     NudgeAnswer,
 }
 
@@ -103,6 +108,7 @@ impl Hold {
     fn judged(&self) -> Judged {
         let note = match self {
             Hold::UsageLimit { .. } => "the pane shows a usage limit",
+            Hold::NoAnswer { .. } => NO_ANSWER,
             Hold::NudgeAnswer => "the worker only answered the idle nudge",
         };
         (Verdict::NoProgress, note.to_string(), None)
@@ -111,13 +117,16 @@ impl Hold {
     fn round(&self, w: &Worker) -> i64 {
         match self {
             Hold::UsageLimit { .. } => 0,
-            Hold::NudgeAnswer => w.stall_rounds,
+            Hold::NoAnswer { .. } | Hold::NudgeAnswer => w.stall_rounds,
         }
     }
 
     fn notice(&self) -> Option<Notice> {
         match self {
             Hold::UsageLimit { since } => Some(Notice::UsageLimit {
+                since: since.clone(),
+            }),
+            Hold::NoAnswer { since } => Some(Notice::NoAnswer {
                 since: since.clone(),
             }),
             Hold::NudgeAnswer => None,
@@ -366,6 +375,10 @@ fn hold(
     since: &str,
     now: &str,
 ) -> Result<Option<Hold>> {
+    if o.no_answer {
+        let since = no_answer_since(conn, &w.worker_id)?.unwrap_or_else(|| now.to_string());
+        return Ok(Some(Hold::NoAnswer { since }));
+    }
     if let Some(since) = usage_limit_since(w, o, now) {
         return Ok(Some(Hold::UsageLimit {
             since: since.to_string(),
@@ -375,6 +388,15 @@ fn hold(
         && idle_nudge::is_idle(o)
         && idle_nudge::nudged_since(conn, &w.worker_id, since)?;
     Ok(answered.then_some(Hold::NudgeAnswer))
+}
+
+fn no_answer_since(conn: &Connection, worker_id: &str) -> Result<Option<String>> {
+    Ok(conn.query_row(
+        "SELECT min(at) FROM checks WHERE worker_id = ?1 AND note = ?2 AND check_id >
+            (SELECT COALESCE(max(check_id), 0) FROM checks WHERE worker_id = ?1 AND note <> ?2)",
+        params![worker_id, NO_ANSWER],
+        |r| r.get(0),
+    )?)
 }
 
 fn usage_limit_since<'a>(w: &'a Worker, o: &Observation, now: &str) -> Option<&'a str> {
@@ -469,6 +491,14 @@ pub fn notice_wake(c: &Checked) -> Option<Wake> {
                  When the limit resets, tell it to continue: horch tell {who} \"[orchestrator] NOTE: Continue your task.\" \
                  To give its task to another worker now: horch ledger reap {who} \"usage limit\".",
                 USAGE_LIMIT_HOLD_S / 3600
+            ),
+        ),
+        Notice::NoAnswer { since } => (
+            "no-answer",
+            since,
+            format!(
+                "[horch] NOTE: The pane host does not answer for {who} on {task} (pane {pane}) since {since}. \
+                 The watchdog does not reap {who} while its process runs. Look at the pane host."
             ),
         ),
     };

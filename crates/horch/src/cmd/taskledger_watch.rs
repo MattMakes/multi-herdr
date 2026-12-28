@@ -37,7 +37,7 @@ use horch_core::taskledger::{self, Store};
 use horch_core::telemetry::invocations::InvokedBy;
 use horch_core::workspace::PaneHost;
 
-use super::taskledger::{stop_grace, HerdrPanes};
+use super::taskledger::{is_timeout, stop_grace, within_the_answer_limit, HerdrPanes};
 use super::taskledger_spawn::{spawn_outcome, ReviewSpawn, CLAIM_TARGET_ENV};
 use super::taskledger_wake;
 use crate::output;
@@ -68,6 +68,14 @@ fn sleep_unless_term(d: Duration) {
     }
 }
 
+fn backend_host(ctx: &RuntimeContext, backend: Backend) -> PaneHost {
+    within_the_answer_limit(ctx, PaneHost::for_backend(ctx, backend))
+}
+
+fn workspace_host(ctx: &RuntimeContext, workspace: &str) -> PaneHost {
+    within_the_answer_limit(ctx, PaneHost::for_workspace(ctx, workspace))
+}
+
 enum Live<'a> {
     Context(&'a RuntimeContext),
     #[cfg(test)]
@@ -77,7 +85,7 @@ enum Live<'a> {
 impl Live<'_> {
     fn host_for(&self, backend: horch_core::runtime::Backend) -> PaneHost {
         match self {
-            Live::Context(ctx) => PaneHost::for_backend(ctx, backend),
+            Live::Context(ctx) => backend_host(ctx, backend),
             #[cfg(test)]
             Live::Fixed(host) => host.clone(),
         }
@@ -88,11 +96,15 @@ impl Observer for Live<'_> {
     fn observe(&self, w: &Worker) -> Observation {
         let agent_alive = agent_alive(w);
         let herdr = self.host_for(w.backend);
-        let pane = w.pane_id.as_deref().and_then(|p| herdr.pane_get(p).ok());
+        let pane = w.pane_id.as_deref().map(|p| herdr.pane_get(p));
+        let mut no_answer = matches!(&pane, Some(Err(e)) if is_timeout(e));
         let screen = w
             .pane_id
             .as_deref()
-            .and_then(|p| herdr.pane_read(p, "visible").ok());
+            .filter(|_| !no_answer)
+            .map(|p| herdr.pane_read(p, "visible"));
+        no_answer |= matches!(&screen, Some(Err(e)) if is_timeout(e));
+        let pane = pane.and_then(Result::ok);
         let (transcript_bytes, transcript_mtime) = transcript_facts(w);
         Observation {
             agent_alive,
@@ -100,7 +112,8 @@ impl Observer for Live<'_> {
             herdr_seq: pane.as_ref().and_then(|p| p.state_change_seq),
             transcript_bytes,
             transcript_mtime,
-            screen,
+            screen: screen.and_then(Result::ok),
+            no_answer,
         }
     }
 }
@@ -199,10 +212,10 @@ fn pass(
         })
         .map(|o| o.backend);
     let herdr = match orch_backend {
-        Some(b) => PaneHost::for_backend(ctx, b),
+        Some(b) => backend_host(ctx, b),
         None => match run.workspace_id.as_deref() {
-            Some(ws) => PaneHost::for_workspace(ctx, ws),
-            None => PaneHost::of(ctx),
+            Some(ws) => workspace_host(ctx, ws),
+            None => backend_host(ctx, ctx.herdr.backend),
         },
     };
     let open = |ws: &str| {
@@ -349,9 +362,10 @@ impl Spawner for CliSpawn<'_> {
 }
 
 fn failed_launch(ctx: &RuntimeContext, run: &Run, reason: String) -> SpawnOutcome {
-    let is_gone = run.workspace_id.as_deref().is_some_and(|workspace| {
-        lists_no_workspace(&PaneHost::for_workspace(ctx, workspace), workspace)
-    });
+    let is_gone = run
+        .workspace_id
+        .as_deref()
+        .is_some_and(|workspace| lists_no_workspace(&workspace_host(ctx, workspace), workspace));
     if is_gone {
         SpawnOutcome::WorkspaceGone { reason }
     } else {
@@ -422,7 +436,7 @@ fn spawn_command(
     command.args(["spawn", request.persona, "--run", &run.slug]);
     let caller = ctx.herdr.workspace.as_ref().map(WorkspaceId::as_str);
     if let Some(workspace) = run.workspace_id.as_deref().or(caller) {
-        let herdr = PaneHost::for_workspace(ctx, workspace);
+        let herdr = workspace_host(ctx, workspace);
         command
             .env("HORCH_WORKSPACE_ID", workspace)
             .env("HORCH_BACKEND", herdr.backend().as_str());
@@ -451,7 +465,7 @@ fn reconcile_at(
     match watchdog::unclaimed_spawns(store.conn(), run, now) {
         Ok(late) => {
             for u in &late {
-                let herdr = PaneHost::for_backend(ctx, u.worker.backend);
+                let herdr = backend_host(ctx, u.worker.backend);
                 let status = u
                     .worker
                     .pane_id
@@ -1501,6 +1515,52 @@ mod reconcile_tests {
         act_on(&ctx, &mut store, &run, &checked);
         assert_eq!(status_of(&store, &worker), "working");
         assert_eq!(rows(&store, &run, "reaped"), [""; 0]);
+    }
+
+    fn stalled_herdr(dir: &Path) -> RuntimeContext {
+        let bin = dir.join("herdr");
+        let script = "#!/bin/sh\n[ \"$1\" = warm ] || exec sleep 3\n";
+        assert!(crate::test_support::write_warmed(&bin, script, &["warm"])
+            .status
+            .success());
+        RuntimeContext::from_env(
+            &MapEnv::new("/")
+                .with("HORCH_STATE_DIR", dir.join("state").to_str().unwrap())
+                .with(
+                    "HORCH_LEDGER_DB",
+                    dir.join("ledger.sqlite3").to_str().unwrap(),
+                )
+                .with("HORCH_HERDR_BIN", bin.to_str().unwrap())
+                .with("HORCH_FAULT", "pane-answer-ms:200"),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_pane_host_that_does_not_answer_is_no_stall_and_is_told_once() {
+        let (dir, _ctx, mut store, run) = world();
+        let ctx = stalled_herdr(dir.path());
+        let (_agent, worker) = working_worker(&mut store, &run);
+        store
+            .conn()
+            .execute("UPDATE workers SET pane_id = 'p1'", [])
+            .unwrap();
+        let one_round = Run {
+            stall_rounds: 1,
+            ..run.clone()
+        };
+        let asked = std::time::Instant::now();
+        for _ in 0..3 {
+            let live = Live::Context(&ctx);
+            let checked = watchdog::check_run(&mut store, &one_round, &live, true).unwrap();
+            assert_eq!(checked[0].verdict, "no_progress", "{checked:?}");
+            act_on(&ctx, &mut store, &one_round, &checked[0]);
+        }
+        assert!(asked.elapsed() < Duration::from_secs(9), "3 calls of 3 s");
+        assert_eq!(status_of(&store, &worker), "working");
+        let told = rows(&store, &run, "held");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("does not answer"), "{told:?}");
     }
 
     #[test]
