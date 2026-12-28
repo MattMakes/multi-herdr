@@ -280,7 +280,7 @@ def sources_of(files: dict[str, str], blanked: dict[str, str]) -> dict[str, Sour
 class Uses:
     def __init__(self, sources: dict[str, Source], items: list[Item], mentions: dict[str, list[Mention]]):
         self.sources = sources
-        self.aliases = found_in(sources, ALIAS)
+        self.aliases = found_in(sources, ALIAS) - {"Self"}
         self.globbed = found_in(sources, GLOB)
         self.modules_of = modules_by_name(items)
         self.tested: set[int] = set()
@@ -310,9 +310,8 @@ class Uses:
         return not m.in_header and (m.in_macro_or_attribute or self.fits_by_shape(item, m))
 
     def fits_by_shape(self, item: Item, m: Mention) -> bool:
-        if m.in_string_or_comment:
-            return fits_format_string(item, m)
-        return self.fits_free_item(item, m) if item.owner is None else self.fits_member(item, m)
+        fits_code = self.fits_free_item if item.owner is None else self.fits_member
+        return fits_format_string(item, m) if m.in_string_or_comment else fits_code(item, m)
 
     def fits_member(self, item: Item, m: Mention) -> bool:
         return self.fits_type(item, m) if m.qualified else fits_receiver(item, m)
@@ -375,13 +374,16 @@ class Bodies:
         return [Mention(self.source, name, at, bool(test[at]), self.holding(at)) for name, at in found]
 
 
+def by_name(mentions: list[Mention]) -> dict[str, list[Mention]]:
+    out: dict[str, list[Mention]] = defaultdict(list)
+    for mention in mentions:
+        out[mention.name].append(mention)
+    return out
+
+
 def mentions_of(sources: dict[str, Source], items: list[Item], tests: dict[str, bytearray]) -> dict[str, list[Mention]]:
     """Locate the items, then collect every mention of their names, with the item whose body holds it."""
     for item in items:
         locate(item, sources[item.path])
     names = {i.name for i in items}
-    out: dict[str, list[Mention]] = defaultdict(list)
-    found = [m for path, s in sources.items() for m in Bodies(s, items).mentions(names, tests[path])]
-    for mention in found:
-        out[mention.name].append(mention)
-    return out
+    return by_name([m for path, s in sources.items() for m in Bodies(s, items).mentions(names, tests[path])])

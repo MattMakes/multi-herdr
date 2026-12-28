@@ -429,11 +429,9 @@ def read_keep(path: Path) -> list[dict]:
     return json.loads(path.read_text()) if path.is_file() else []
 
 
-def print_failures(open_findings: list[Finding], problems: list[str]) -> None:
-    for failure in [*map(show, open_findings), *problems]:
-        print(f"FAIL dead-lint: {failure}")
-    if open_findings:
-        print(ADVICE)
+def failure_lines(open_findings: list[Finding], problems: list[str]) -> list[str]:
+    lines = [f"FAIL dead-lint: {failure}" for failure in [*map(show, open_findings), *problems]]
+    return [*lines, ADVICE] if open_findings else lines
 
 
 def cmd_check(args) -> int:
@@ -442,7 +440,8 @@ def cmd_check(args) -> int:
     found = all_findings(read_tracked(Path(args.root)), keep)
     open_findings, problems = judge(found, keep)
     print(f"dead-lint: {len(found)} findings, {len(found) - len(open_findings)} kept in {keep_path.name}")
-    print_failures(open_findings, problems)
+    for line in failure_lines(open_findings, problems):
+        print(line)
     return 1 if open_findings or problems else 0
 
 
