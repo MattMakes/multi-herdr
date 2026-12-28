@@ -870,8 +870,10 @@ test('a POST from a page with no token sends nothing and names the command', asy
   assert.deepEqual(fake.calls, []);
 });
 
+const forbidden = () => response(403, '{"error":"forbidden"}');
+
 test('a POST with the token of an old collector names the command', async () => {
-  const fake = fakeFetch(() => response(403, '{"error":"forbidden"}'));
+  const fake = fakeFetch(forbidden);
   await assert.rejects(createApi({ fetch: fake.fetch, token: 'old' }).refresh(), ONLY_READS);
   assert.equal(fake.calls.length, 1);
 });
