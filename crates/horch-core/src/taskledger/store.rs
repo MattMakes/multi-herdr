@@ -4,7 +4,7 @@ use std::ffi::{OsStr, OsString};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
@@ -12,6 +12,8 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, Transactio
 use super::schema;
 
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
+
+const LOCK_RETRY: Duration = Duration::from_millis(20);
 
 pub(crate) const LOG_LIMIT: u64 = 16 * 1024 * 1024;
 
@@ -190,12 +192,42 @@ impl Store {
         Store::open_current(path, Store::connect_read_only)
     }
 
+    pub(crate) fn open_current_until(path: &Path, deadline: Instant) -> Result<Store> {
+        let store = Store::connect_read_only(path)?;
+        let version = store.schema_version_until(deadline)?;
+        refuse_newer(path, version)?;
+        anyhow::ensure!(
+            version == schema::VERSION,
+            "the task ledger {} is schema version {version} and this horch needs schema version \
+             {}: run `horch ledger status`, which upgrades the ledger",
+            path.display(),
+            schema::VERSION
+        );
+        store.wait_for_lock(deadline.saturating_duration_since(Instant::now()))?;
+        Ok(store)
+    }
+
+    fn schema_version_until(&self, deadline: Instant) -> Result<i64> {
+        self.wait_for_lock(Duration::ZERO)?;
+        loop {
+            let version = self.schema_version();
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || !version.as_ref().is_err_and(is_locked) {
+                return version;
+            }
+            std::thread::sleep(LOCK_RETRY.min(left));
+        }
+    }
+
+    fn schema_version(&self) -> Result<i64> {
+        self.conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .with_context(|| format!("reading the schema version of {}", self.path.display()))
+    }
+
     fn open_current(path: &Path, connect: fn(&Path) -> Result<Store>) -> Result<Store> {
         let store = connect(path)?;
-        let version: i64 = store
-            .conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .with_context(|| format!("reading the schema version of {}", path.display()))?;
+        let version = store.schema_version()?;
         if version == schema::VERSION {
             return Ok(store);
         }
@@ -339,21 +371,35 @@ fn settled(ledger: &Path) -> Result<Option<(SystemTime, u64)>> {
 
 pub fn refused_write(e: &anyhow::Error) -> bool {
     use rusqlite::ErrorCode::{CannotOpen, PermissionDenied, ReadOnly};
+    sqlite_codes(e).any(|code| matches!(code, CannotOpen | PermissionDenied | ReadOnly))
+}
+
+fn is_locked(e: &anyhow::Error) -> bool {
+    sqlite_codes(e).any(|code| code == rusqlite::ErrorCode::DatabaseBusy)
+}
+
+fn sqlite_codes(e: &anyhow::Error) -> impl Iterator<Item = rusqlite::ErrorCode> + '_ {
     e.chain()
         .filter_map(|cause| cause.downcast_ref::<rusqlite::Error>()?.sqlite_error_code())
-        .any(|code| matches!(code, CannotOpen | PermissionDenied | ReadOnly))
 }
 
 static REFUSED_UPGRADES: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
+fn refuse_newer(path: &Path, version: i64) -> Result<()> {
+    anyhow::ensure!(
+        version <= schema::VERSION,
+        "the task ledger {} is schema version {version} and this horch reads only up to \
+         schema version {}: run `horch self-update`, then try again",
+        path.display(),
+        schema::VERSION
+    );
+    Ok(())
+}
+
 fn upgrade_for_readers(path: &Path, from: i64) -> Result<()> {
+    refuse_newer(path, from)?;
     let ledger = path.display();
     let known = schema::VERSION;
-    anyhow::ensure!(
-        from < known,
-        "the task ledger {ledger} is schema version {from} and this horch reads only up to \
-         schema version {known}: run `horch self-update`, then try again"
-    );
     guard(path, from)?;
     let mut refused = REFUSED_UPGRADES
         .lock()
@@ -377,6 +423,14 @@ fn upgrade(path: &Path) -> Result<()> {
 
 pub fn optional<T>(r: rusqlite::Result<T>) -> Result<Option<T>> {
     Ok(r.optional()?)
+}
+
+#[cfg(test)]
+pub(crate) fn lock_out_readers(ledger: &Path) -> Connection {
+    let conn = Connection::open(ledger).unwrap();
+    conn.execute_batch("PRAGMA locking_mode = EXCLUSIVE; CREATE TABLE held (x);")
+        .unwrap();
+    conn
 }
 
 #[cfg(test)]
@@ -701,6 +755,39 @@ mod tests {
         assert!(schema::backups_in(dir.path()).is_empty());
         drop(Store::open(&path).unwrap());
         Store::open_read_only(&path).unwrap();
+    }
+
+    #[test]
+    fn an_open_with_a_deadline_reads_after_a_lock_that_ends_in_time() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        add_project(&path, "p");
+        let lock = lock_out_readers(&path);
+        assert!(Store::open_current_until(&path, Instant::now()).is_err());
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                drop(lock);
+            });
+            let deadline = Instant::now() + Duration::from_secs(60);
+            let store = Store::open_current_until(&path, deadline).unwrap();
+            assert_eq!(projects(&store).unwrap(), 1);
+        });
+    }
+
+    #[test]
+    fn an_open_with_a_deadline_leaves_an_older_ledger_as_it_is() {
+        let dir = temp();
+        let path = schema_13_ledger(&dir);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let refused = Store::open_current_until(&path, deadline).err().unwrap();
+        assert!(
+            refused.to_string().contains("horch ledger status"),
+            "{refused:#}"
+        );
+        let unchanged = Store::connect_read_only(&path).unwrap();
+        assert_eq!(unchanged.schema_version().unwrap(), 13);
+        assert!(schema::backups_in(dir.path()).is_empty());
     }
 
     #[test]

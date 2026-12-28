@@ -24,8 +24,7 @@ fn judge(call: &Call<'_>, deadline: Instant) -> Result<Ended> {
     let Some(worker_id) = &spec.worker_id else {
         return Ok(Ended::Passed(None));
     };
-    let store = Store::open_read_only(&spec.ledger)?;
-    store.wait_for_lock(deadline.saturating_duration_since(Instant::now()))?;
+    let store = Store::open_current_until(&spec.ledger, deadline)?;
     let Some(worker) = workers::find(store.conn(), worker_id)? else {
         return Ok(Ended::Passed(None));
     };
@@ -129,11 +128,12 @@ mod tests {
     use super::*;
     use crate::harness::HarnessKind;
     use crate::hooks::spec::{LaunchLevels, RunLimit, Session, Spec};
-    use crate::hooks::{run_event, HookInput, Host, Verdict};
+    use crate::hooks::{run_event, HookInput, Host, Verdict, NATIVE_EVENT_LIMIT};
     use crate::messaging::mail::Message;
     use crate::roster::hooks::HookEvent;
     use crate::taskledger::model::ProgressSource;
     use crate::taskledger::runs::{self, NewRun};
+    use crate::taskledger::store::lock_out_readers;
     use crate::taskledger::tasks::NewTask;
     use crate::taskledger::workers::NewWorker;
     use crate::telemetry::hook_runs::{read_all, HookOutcome};
@@ -265,6 +265,16 @@ mod tests {
         }
 
         fn stop_as(&self, worker_id: Option<&str>, already_refused_stop: bool) -> Verdict {
+            let gate = json!({"use": "turn-gate"});
+            self.stop_with(gate, worker_id, already_refused_stop)
+        }
+
+        fn stop_with(
+            &self,
+            gate: serde_json::Value,
+            worker_id: Option<&str>,
+            already_refused_stop: bool,
+        ) -> Verdict {
             let root = self.dir.path();
             let host = Host {
                 data_root: root.join("data"),
@@ -276,7 +286,7 @@ mod tests {
                 git: "git".into(),
                 rustfmt: "rustfmt".into(),
             };
-            let base = json!({"turn_end": [{"use": "turn-gate"}]});
+            let base = json!({ "turn_end": [gate] });
             let session = Session {
                 spec: Spec {
                     version: 1,
@@ -419,6 +429,22 @@ mod tests {
         let verdict = world.stop();
         assert_eq!(verdict.block, None);
         assert!(verdict.messages[0].starts_with("hook turn-gate: did not run: "));
+        assert_eq!(world.last_outcome(), HookOutcome::Error);
+    }
+
+    #[test]
+    fn a_ledger_that_stays_locked_allows_the_end_at_the_limit_and_records_an_error() {
+        let mut world = World::new();
+        let ledger = world.dir.path().join("ledger.sqlite3");
+        world.store = Store::open(&world.dir.path().join("another.sqlite3")).unwrap();
+        let _lock = lock_out_readers(&ledger);
+        let gate = json!({"use": "turn-gate", "timeout_s": 1});
+        let started = Instant::now();
+        let verdict = world.stop_with(gate, Some(&world.worker_id), false);
+        let waited = started.elapsed();
+        assert!(waited < NATIVE_EVENT_LIMIT, "{waited:?}");
+        assert_eq!(verdict.block, None);
+        assert!(verdict.messages[0].contains("database is locked"));
         assert_eq!(world.last_outcome(), HookOutcome::Error);
     }
 
