@@ -559,6 +559,7 @@ mod tests {
             pane_id: Some("p-4".into()),
             nudge: false,
             permission: None,
+            notice: None,
         }
     }
 

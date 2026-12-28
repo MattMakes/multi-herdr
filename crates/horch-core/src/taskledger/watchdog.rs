@@ -83,7 +83,16 @@ pub struct Checked {
     pub pane_id: Option<String>,
     pub nudge: bool,
     pub permission: Option<String>,
+    pub notice: Option<Notice>,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Notice {
+    UsageLimit { since: String },
+}
+
+pub const USAGE_LIMIT_HOLD_S: i64 = 6 * 3600;
 
 const HERDR_ONLY: &str = "herdr shows working";
 
@@ -198,6 +207,7 @@ struct Look<'a> {
     elapsed: i64,
     timer_s: Option<i64>,
     timer_delta: Option<i64>,
+    limit_since: Option<&'a str>,
 }
 
 fn check_worker(
@@ -287,17 +297,34 @@ fn check_interval(
         elapsed,
         timer_s,
         timer_delta: s.timer_delta,
+        limit_since: usage_limit_since(w, &o, now),
     };
     let Some((verdict, note, source)) = decide(store.conn(), &look, s)? else {
         return Ok(None);
     };
-    let (verdict, note, round) = stall_round(store.conn(), verdict, note, w, run)?;
+    let notice = look
+        .limit_since
+        .filter(|_| verdict == Verdict::NoProgress)
+        .map(|since| Notice::UsageLimit {
+            since: since.to_string(),
+        });
+    let (verdict, note, round) = match notice {
+        Some(_) => (verdict, note, 0),
+        None => stall_round(store.conn(), verdict, note, w, run)?,
+    };
     let task = task_short(store.conn(), w);
     let nudge = record_check(store, &look, verdict, &note, source, round)?;
     let mut c = checked(w, p, task, verdict, note, round);
     c.nudge = nudge;
     c.permission = o.screen.as_deref().and_then(permission_prompt);
+    c.notice = notice;
     Ok(Some(c))
+}
+
+fn usage_limit_since<'a>(w: &'a Worker, o: &Observation, now: &str) -> Option<&'a str> {
+    let since = w.last_progress_at.as_deref().or(w.claimed_at.as_deref())?;
+    let held_s = util::seconds_between(since, now)?;
+    (held_s < USAGE_LIMIT_HOLD_S && idle_nudge::usage_limited(o.screen.as_deref())).then_some(since)
 }
 
 fn checked(
@@ -320,6 +347,7 @@ fn checked(
         pane_id: w.pane_id.clone(),
         nudge: false,
         permission: None,
+        notice: None,
     }
 }
 
@@ -370,6 +398,26 @@ pub fn permission_wake(c: &Checked) -> Option<Wake> {
     );
     let subject = format!("permission:{}", c.worker_id);
     Some(Wake::new(OutboxEvent::Question, subject, text).on_board(command.to_string()))
+}
+
+pub fn notice_wake(c: &Checked) -> Option<Wake> {
+    let who = c.role.as_deref().unwrap_or(&c.worker_id);
+    let task = c.task.as_deref().unwrap_or("its task");
+    let pane = c.pane_id.as_deref().unwrap_or("(none)");
+    let (kind, board, text) = match c.notice.as_ref()? {
+        Notice::UsageLimit { since } => (
+            "usage-limit",
+            since,
+            format!(
+                "[horch] NOTE: {who} on {task} is at a usage limit in pane {pane}. The watchdog keeps it for {} h after its last progress ({since}). \
+                 When the limit resets, tell it to continue: horch tell {who} \"[orchestrator] NOTE: Continue your task.\" \
+                 To give its task to another worker now: horch ledger reap {who} \"usage limit\".",
+                USAGE_LIMIT_HOLD_S / 3600
+            ),
+        ),
+    };
+    let subject = format!("{kind}:{}", c.worker_id);
+    Some(Wake::new(OutboxEvent::Held, subject, text).on_board(board.clone()))
 }
 
 fn since(w: &Worker, p: Option<&Prev>, now: &str) -> String {
@@ -450,6 +498,11 @@ type Judged = (Verdict, String, Option<ProgressSource>);
 fn judge(conn: &Connection, look: &Look, s: &Signals) -> Result<Judged> {
     match proof(look, s) {
         Some(judged) => Ok(judged),
+        None if look.limit_since.is_some() => Ok((
+            Verdict::NoProgress,
+            "the pane shows a usage limit".to_string(),
+            None,
+        )),
         None => stalled(conn, look, s),
     }
 }
@@ -2143,6 +2196,40 @@ Would you like to run the following command?
         let sent = checks_after(&mut s, &run, steps);
         assert_eq!(sent, [false, false]);
         assert!(nudge_events(&s, &w).is_empty());
+    }
+
+    const AT_A_LIMIT: &str = "⎿  You've hit your limit · resets 3pm (Europe/Berlin)\n› \n";
+
+    fn verdicts_every_10_min(
+        s: &mut Store,
+        run: &Run,
+        w: &str,
+        looks: &[Observation],
+    ) -> Vec<String> {
+        looks
+            .iter()
+            .map(|o| one_check(s, run, w, o.clone()).verdict)
+            .collect()
+    }
+
+    #[test]
+    fn a_worker_at_a_usage_limit_is_reaped_only_6_hours_after_its_last_progress() {
+        let (_d, mut s, run, w) = setup();
+        let looks = vec![pane("idle", 1, AT_A_LIMIT); 39];
+        let verdicts = verdicts_every_10_min(&mut s, &run, &w, &looks);
+        let dead = verdicts.iter().position(|v| v == "dead");
+        assert_eq!(dead, Some(37), "36 checks are 6 h: {verdicts:?}");
+    }
+
+    #[test]
+    fn a_worker_at_a_usage_limit_that_was_healthy_all_day_is_not_near_its_reap() {
+        let (_d, mut s, run, w) = setup();
+        let looks = vec![idle(1), idle(1), pane("idle", 1, AT_A_LIMIT), idle(1)];
+        let rounds: Vec<i64> = looks
+            .into_iter()
+            .map(|o| one_check(&mut s, &run, &w, o).round)
+            .collect();
+        assert_eq!(rounds, [1, 2, 0, 1]);
     }
 
     #[test]

@@ -572,7 +572,10 @@ fn act_on(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Chec
     if c.nudge {
         taskledger_wake::nudge_idle(ctx, run, who);
     }
-    if let Some(wake) = watchdog::permission_wake(c) {
+    for wake in [watchdog::permission_wake(c), watchdog::notice_wake(c)]
+        .into_iter()
+        .flatten()
+    {
         taskledger_wake::wake_as(ctx, store, run, |_| Ok(Some(wake)));
     }
     match c.verdict.as_str() {
@@ -1197,7 +1200,36 @@ mod reconcile_tests {
             pane_id: Some("p-4".into()),
             nudge: false,
             permission: Some(command.into()),
+            notice: None,
         }
+    }
+
+    fn with_notice(notice: watchdog::Notice) -> watchdog::Checked {
+        watchdog::Checked {
+            permission: None,
+            notice: Some(notice),
+            ..waiting_at("")
+        }
+    }
+
+    #[test]
+    fn a_usage_limit_wakes_the_orchestrator_once_for_each_time_without_progress() {
+        let (_dir, ctx, mut store, run) = world();
+        let limit_since = |since: &str| {
+            with_notice(watchdog::Notice::UsageLimit {
+                since: since.into(),
+            })
+        };
+        for _ in 0..3 {
+            act_on(&ctx, &mut store, &run, &limit_since("2026-01-01T10:00:00Z"));
+        }
+        let r = rows(&store, &run, "held");
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert!(r[0].contains("rust-developer-3 on T-11 is at a usage limit in pane p-4"));
+        assert!(r[0].contains("for 6 h after its last progress"), "{r:?}");
+
+        act_on(&ctx, &mut store, &run, &limit_since("2026-01-01T16:00:00Z"));
+        assert_eq!(rows(&store, &run, "held").len(), 2);
     }
 
     #[test]

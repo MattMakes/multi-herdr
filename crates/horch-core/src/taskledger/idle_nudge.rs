@@ -60,7 +60,7 @@ fn held_back(idle: &Idle) -> bool {
         || usage_limited(idle.o.screen.as_deref())
 }
 
-fn usage_limited(screen: Option<&str>) -> bool {
+pub(super) fn usage_limited(screen: Option<&str>) -> bool {
     let Some(screen) = screen else {
         return false;
     };
