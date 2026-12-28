@@ -277,7 +277,7 @@ fn tel_02_fleet_records_the_orchestrators_plugin_skills() {
         )
         .unwrap();
     }
-    let teammates = h.root.join("teammates");
+    let teammates = h.home.join(".config/horch/teammates");
     copy_tree(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates"),
         &teammates,

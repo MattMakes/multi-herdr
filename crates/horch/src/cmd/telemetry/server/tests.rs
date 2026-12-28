@@ -66,10 +66,6 @@ fn serve_in(tmp: tempfile::TempDir, idle: Duration) -> Fixture {
     let env = MapEnv::new("/")
         .with("HOME", &tmp.path().join("home").to_string_lossy())
         .with("HORCH_STATE_DIR", &state.to_string_lossy())
-        .with(
-            "HORCH_TEAMMATES_DIR",
-            &tmp.path().join("teammates").to_string_lossy(),
-        )
         .with("HORCH_TELEMETRY_PORT", "0");
     let ctx = RuntimeContext::from_env(&env).unwrap();
     let loc = locations(tmp.path().join("home"));
@@ -700,7 +696,7 @@ fn an_unknown_teammate_or_skill_gives_404_and_an_empty_name_gives_400() {
 
 fn serve_with_gaps() -> Fixture {
     let tmp = tempfile::tempdir().unwrap();
-    let teammates = tmp.path().join("teammates");
+    let teammates = tmp.path().join("home/.config/horch/teammates");
     let operator = tmp.path().join("operator-skills");
     std::fs::create_dir_all(&teammates).unwrap();
     std::fs::create_dir_all(operator.join("plain")).unwrap();

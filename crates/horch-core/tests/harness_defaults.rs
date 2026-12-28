@@ -148,7 +148,7 @@ fn hdf_01_entries_attach_by_harness_and_base() {
             ),
         ],
     );
-    let roster = load(dir.path());
+    let roster = load_as_operator_folder(dir.path());
     let all = &roster.base("harness-defaults").unwrap().defaults;
     assert_eq!(all.len(), 4);
     let no_base: Vec<HarnessDefault> = all.iter().filter(|d| d.base.is_none()).cloned().collect();
@@ -531,7 +531,7 @@ fn hdf_03_repeat_of_a_default_fails_the_check() {
             ),
         ],
     );
-    let roster = load(dir.path());
+    let roster = load_as_operator_folder(dir.path());
     let found = problems_with(&roster, "repeats");
     let mine: Vec<&String> = found.iter().filter(|p| p.starts_with("t-")).collect();
     assert_eq!(mine.len(), 2, "{found:?}");
@@ -590,10 +590,10 @@ defaults:
 
 #[test]
 fn own_args_outside_the_operator_folder_fail_the_check_and_leave_the_builtin_defaults() {
-    let own = DEFAULTS.replace("tui.auto_recap=false", "tui.auto_recap=true");
+    let own = "---\nname: harness-defaults\ndefaults:\n  - {harness: codex, args: [\"-c\", \"tui.auto_recap=true\"]}\n---\n";
     let args = "args: [\"-c\", \"a=b\"]\n";
     let dir = roster_dir(
-        &own,
+        own,
         &[("t-args", teammate_file("t-args", "codex", None, args))],
     );
     let roster = load(dir.path());

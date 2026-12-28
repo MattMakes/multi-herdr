@@ -350,6 +350,8 @@ allow_subagents: false
 #   Measured on this machine: ddd ~3.2k tokens always-on, herdr ~485,
 #   code ~450. Loading a 20-skill plugin to use two of its skills is the
 #   exact bloat this field exists to avoid.
+#   A file for opencode, pi or prime outside ~/.config/horch/teammates must
+#   say false (see "escape hatches").
 #
 # mcp_servers -> see below. Empty means zero MCP servers.
 #
@@ -454,6 +456,9 @@ mcp_config_files: []
 # ─── escape hatches ──────────────────────────────────────────────────────────
 # Everything the named fields above do not cover, so a new agent-CLI flag is
 # not a schema change. Appended verbatim, after the derived args.
+# A file outside ~/.config/horch/teammates sets args, env, settings,
+# plugin_dirs, inherit_plugins and operator_skills only to an empty value or
+# to the value of a built-in teammate with the same agent.
 #   claude e.g. ["--permission-mode", "acceptEdits"]
 #   codex  e.g. ["-s", "workspace-write"] or ["-p", "some-codex-profile"]
 #          (-p <name> layers $CODEX_HOME/<name>.config.toml over config.toml;

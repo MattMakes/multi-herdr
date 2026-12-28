@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use serde_json::{json, Value};
 
 use super::hooks::{merge, HookMap};
 use super::parser::{md_files, parse_base, parse_teammate};
@@ -31,7 +32,7 @@ pub struct Roster {
     pub(crate) defaults_set_in_file: BTreeSet<String>,
     model_aliases: BTreeMap<String, String>,
     shipped_mcp_servers: Vec<(String, serde_json::Value)>,
-    shipped_args: Vec<(HarnessKind, Vec<String>)>,
+    shipped_fields: Vec<LaunchField>,
 }
 
 #[derive(Debug, Clone)]
@@ -134,33 +135,104 @@ fn admit_mcp_servers(
     Ok(())
 }
 
-fn admit_args<'a>(
-    sets: impl IntoIterator<Item = (HarnessKind, &'a Vec<String>)>,
+#[derive(Debug, Clone, PartialEq)]
+struct LaunchField {
+    harness: HarnessKind,
+    name: &'static str,
+    value: Value,
+}
+
+impl LaunchField {
+    fn is_empty(&self) -> bool {
+        match &self.value {
+            Value::Null | Value::Bool(false) => true,
+            Value::String(text) => text.is_empty(),
+            Value::Array(items) => items.is_empty(),
+            Value::Object(keys) => keys.is_empty(),
+            _ => false,
+        }
+    }
+
+    fn refusal(&self) -> String {
+        let LaunchField {
+            harness,
+            name,
+            value,
+        } = self;
+        let (shown, or_empty) = match value {
+            Value::Bool(on) => (format!(": {on}"), format!("set {name}: false, or ")),
+            _ => match serde_json::from_value::<Vec<String>>(value.clone()) {
+                Ok(items) => (format!(" {items:?}"), String::new()),
+                Err(_) => Default::default(),
+            },
+        };
+        format!(
+            "{name}{shown} is not a value that horch ships for {harness}; {or_empty}move the file to ~/.config/horch/teammates, where a file can set any {name}"
+        )
+    }
+}
+
+fn admit_launch_fields(
+    fields: impl IntoIterator<Item = LaunchField>,
     origin: FileOrigin,
-    shipped: &[(HarnessKind, Vec<String>)],
+    shipped: &[LaunchField],
 ) -> Result<()> {
     if origin != FileOrigin::Project {
         return Ok(());
     }
-    for (harness, args) in sets {
-        let is_shipped = shipped.iter().any(|(h, a)| *h == harness && a == args);
-        if !args.is_empty() && !is_shipped {
-            bail!(
-                "args {args:?} are not the args of a built-in {harness} teammate; move the file to ~/.config/horch/teammates, where a file can set any args"
-            );
-        }
+    let own = |field: &LaunchField| !field.is_empty() && !shipped.contains(field);
+    match fields.into_iter().find(own) {
+        Some(field) => bail!(field.refusal()),
+        None => Ok(()),
     }
-    Ok(())
 }
 
-fn args_of_teammate(t: &Teammate) -> impl Iterator<Item = (HarnessKind, &Vec<String>)> {
-    std::iter::once((t.agent, &t.args)).chain(args_of_defaults(&t.harness_defaults))
+fn fields_of_teammate(t: &Teammate) -> Vec<LaunchField> {
+    let own = [
+        ("args", json!(t.args)),
+        ("env", json!(t.env)),
+        ("settings", json!(t.settings)),
+        ("plugin_dirs", json!(t.plugin_dirs)),
+        ("inherit_plugins", json!(t.inherit_plugins)),
+        ("operator_skills", json!(t.operator_skills)),
+    ];
+    launch_fields(t.agent, own)
+        .chain(fields_of_defaults(&t.harness_defaults))
+        .collect()
 }
 
-fn args_of_defaults(
-    defaults: &[HarnessDefault],
-) -> impl Iterator<Item = (HarnessKind, &Vec<String>)> {
-    defaults.iter().map(|d| (d.harness, &d.args))
+fn fields_of_base(base: &Base) -> Vec<LaunchField> {
+    let rules = match base.rules.as_slice() {
+        [] => Value::Null,
+        rules => json!({ base.name.as_str(): rules }),
+    };
+    launch_fields(HarnessKind::Codex, [("rules", rules)])
+        .chain(fields_of_defaults(&base.defaults))
+        .collect()
+}
+
+fn fields_of_defaults(defaults: &[HarnessDefault]) -> impl Iterator<Item = LaunchField> + '_ {
+    defaults.iter().flat_map(|d| {
+        let own = [
+            ("args", json!(d.args)),
+            ("env", json!(d.env)),
+            ("settings", json!(d.settings)),
+            ("config", json!(d.config)),
+            ("agent_settings", json!(d.agent_settings)),
+        ];
+        launch_fields(d.harness, own)
+    })
+}
+
+fn launch_fields<const N: usize>(
+    harness: HarnessKind,
+    fields: [(&'static str, Value); N],
+) -> impl Iterator<Item = LaunchField> {
+    fields.into_iter().map(move |(name, value)| LaunchField {
+        harness,
+        name,
+        value,
+    })
 }
 
 fn read_parsed<T>(path: &Path, parse: impl FnOnce(&str) -> Result<T>) -> Result<T, String> {
@@ -178,8 +250,7 @@ impl Roster {
                     Ok(b)
                 })
                 .with_context(|| format!("compiled-in base '{name}'"))?;
-            r.shipped_args
-                .extend(args_of_defaults(&base.defaults).map(|(h, args)| (h, args.clone())));
+            r.shipped_fields.extend(fields_of_base(&base));
             r.bases.insert(name.to_string(), base);
         }
         for (name, text) in BUILTIN_TEAMMATES {
@@ -192,7 +263,7 @@ impl Roster {
             let servers = t.mcp_servers.iter().flatten();
             r.shipped_mcp_servers
                 .extend(servers.map(|(name, server)| (name.clone(), server.clone())));
-            r.shipped_args.push((t.agent, t.args.clone()));
+            r.shipped_fields.extend(fields_of_teammate(&t));
             r.insert_parsed(name.to_string(), t);
         }
         for (name, text) in BUILTIN_SYSTEM_PROMPTS {
@@ -282,7 +353,7 @@ impl Roster {
             let parsed = read_parsed(&path, |text| {
                 let mut base = parse_base(&stem, text)?;
                 admit_hooks(&mut base.hooks, origin, path.parent())?;
-                admit_args(args_of_defaults(&base.defaults), origin, &self.shipped_args)?;
+                admit_launch_fields(fields_of_base(&base), origin, &self.shipped_fields)?;
                 Ok(base)
             });
             match parsed {
@@ -309,7 +380,7 @@ impl Roster {
                 let mut teammate = parse_teammate(&stem, text)?;
                 admit_hooks(&mut teammate.hooks, origin, path.parent())?;
                 admit_mcp_servers(&teammate, origin, &self.shipped_mcp_servers)?;
-                admit_args(args_of_teammate(&teammate), origin, &self.shipped_args)?;
+                admit_launch_fields(fields_of_teammate(&teammate), origin, &self.shipped_fields)?;
                 Ok(teammate)
             });
             match parsed {
@@ -773,6 +844,134 @@ mod tests {
                 .flat_map(|d| &d.args)
                 .any(|a| a == "tui.auto_recap=true");
             assert_eq!(changed, dir == &user, "{args}");
+        }
+    }
+
+    const OWN_LAUNCH_FIELDS: [(&str, &str); 6] = [
+        ("env", "env: {OWN: hidden-value}"),
+        ("settings", "settings: '{\"own\": \"hidden-value\"}'"),
+        ("plugin_dirs", "plugin_dirs: [own]"),
+        (
+            "operator_skills",
+            "operator_skills: {dir: /own, names: [own]}",
+        ),
+        ("args", "args: [own]"),
+        ("inherit_plugins", "inherit_plugins: true"),
+    ];
+
+    #[test]
+    fn a_project_file_sets_only_launch_fields_that_horch_ships() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("project");
+        for (agent, keys, loads) in [
+            ("claude", "env: {}\nsettings: ''\nplugin_dirs: []", true),
+            ("claude", "operator_skills: null", true),
+            ("claude", "env: {BLENDER_PATH: '{path_of:blender}'}", true),
+            ("claude", "env: {BLENDER_PATH: own}", false),
+            ("claude", "inherit_plugins: true", true),
+            ("claude", "inherit_plugins: false", true),
+            ("pi", "inherit_plugins: false", true),
+            ("pi", "", false),
+            ("opencode", "inherit_plugins: true", false),
+        ] {
+            let r = with_server(tmp.path(), &project, keys, agent);
+            let warnings = r.load_warnings();
+            assert_eq!(warnings.is_empty(), loads, "{agent} {keys}: {warnings:?}");
+            assert_eq!(r.get("probe").is_some(), loads, "{agent} {keys}");
+        }
+    }
+
+    #[test]
+    fn the_warning_for_a_launch_field_names_the_file_the_field_and_the_way_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("project");
+        let file = project.join("probe.md").display().to_string();
+        for (field, keys) in OWN_LAUNCH_FIELDS {
+            let off = "inherit_plugins: false\n";
+            let keys = match field {
+                "inherit_plugins" => keys.to_string(),
+                _ => format!("{off}{keys}"),
+            };
+            let r = with_server(tmp.path(), &project, &keys, "pi");
+            let warning = r.load_warnings().join("\n");
+            for part in [
+                file.as_str(),
+                field,
+                "move the file to ~/.config/horch/teammates",
+            ] {
+                assert!(warning.contains(part), "{field}: {warning}");
+            }
+            assert!(!warning.contains("hidden-value"), "{field}: {warning}");
+            assert!(r.get("probe").is_none(), "{field}");
+        }
+    }
+
+    #[test]
+    fn a_file_of_the_operator_sets_any_launch_field() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (field, keys) in OWN_LAUNCH_FIELDS {
+            let r = with_server(tmp.path(), &user_dir(tmp.path()), keys, "pi");
+            assert!(r.get("probe").is_some(), "{field}: {:?}", r.load_warnings());
+        }
+    }
+
+    fn with_base(home: &Path, dir: &Path, stem: &str, keys: &str) -> Roster {
+        write_base(dir, stem, &format!("---\nname: {stem}\n{keys}\n---\n"));
+        let mut r = Roster::builtin().unwrap();
+        r.home = Some(home.to_path_buf());
+        r.overlay(dir).unwrap();
+        r
+    }
+
+    #[test]
+    fn a_base_of_a_project_sets_only_launch_fields_that_horch_ships() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (project, user) = (tmp.path().join("project"), user_dir(tmp.path()));
+        for (field, entry, is_shipped) in [
+            ("env", r#"harness: prime, env: {RLM_MAX_DEPTH: "1"}"#, true),
+            ("env", "harness: prime, env: {OWN: hidden-value}", false),
+            ("env", r#"harness: codex, env: {RLM_MAX_DEPTH: "1"}"#, false),
+            (
+                "settings",
+                "harness: claude, settings: {own: hidden-value}",
+                false,
+            ),
+            (
+                "config",
+                "harness: opencode, config: {own: hidden-value}",
+                false,
+            ),
+            (
+                "agent_settings",
+                "harness: prime, agent_settings: {own: hidden-value}",
+                false,
+            ),
+        ] {
+            let keys = format!("defaults:\n  - {{{entry}}}");
+            let by_operator = with_base(tmp.path(), &user, HARNESS_DEFAULTS_BASE, &keys);
+            assert_eq!(by_operator.load_warnings(), [""; 0], "{entry}");
+            let r = with_base(tmp.path(), &project, HARNESS_DEFAULTS_BASE, &keys);
+            let warning = r.load_warnings().join("\n");
+            assert_eq!(warning.is_empty(), is_shipped, "{entry}: {warning}");
+            assert_eq!(warning.contains(field), !is_shipped, "{entry}: {warning}");
+            assert!(!warning.contains("hidden-value"), "{warning}");
+        }
+    }
+
+    #[test]
+    fn a_project_keeps_the_exec_rules_that_horch_ships() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (project, user) = (tmp.path().join("project"), user_dir(tmp.path()));
+        let shipped = Roster::builtin().unwrap();
+        let of_orchestrator = shipped.orchestrator_exec_rules();
+        let own = r#"rules: [{pattern: '"own"', justification: own}]"#.to_string();
+        let other = format!("rules: {}", serde_json::to_string(of_orchestrator).unwrap());
+        for keys in [own, other] {
+            let r = with_base(tmp.path(), &project, "codex-execpolicy", &keys);
+            assert_eq!(r.exec_rules(), shipped.exec_rules(), "{keys}");
+            assert!(r.load_warnings().join("\n").contains("rules"), "{keys}");
+            let r = with_base(tmp.path(), &user, "codex-execpolicy", &keys);
+            assert_ne!(r.exec_rules(), shipped.exec_rules(), "{keys}");
         }
     }
 

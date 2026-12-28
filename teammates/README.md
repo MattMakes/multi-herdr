@@ -808,7 +808,9 @@ only repeats a default.
 To turn a switch off for 1 teammate, set the opposite value in its file
 (`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "true"`, `-c tui.auto_recap=true`).
 To change it for all teammates, edit `_base/harness-defaults.md`, or overlay
-it in `~/.config/horch/teammates/_base/harness-defaults.md`. The launch
+it in `~/.config/horch/teammates/_base/harness-defaults.md`. A file in
+another folder sets each entry only to an empty value or to the value that
+horch ships ([ADR 0273](../docs/adr/0273-a-record-about-a-pane-is-checked-before-horch-uses-it.md)). The launch
 oracles in `crates/horch-core/tests/oracles/launch/` freeze the Codex args
 and the OpenCode config: bless them after the change.
 

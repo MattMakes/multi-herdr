@@ -34,4 +34,5 @@ hold content for a later pane are read-only in a Codex write pane.
   `mcp_config_files`. Its `args`, also those of a harness default, are empty
   or the same list that horch ships for that harness. horch does not load a
   file that breaks this rule, and the warning names it. ADR 0258 has the same
-  rule for `run` hooks.
+  rule for `run` hooks, and ADR 0273 has it for the other fields that can start
+  a program or load code.

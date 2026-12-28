@@ -305,7 +305,11 @@ fn check_refuses_compact_window_on_a_harness_without_a_lever() {
     let dir = roster_dir(&[
         (
             "oc.md",
-            teammate_file("oc", "opencode", "compact_window: 200000\n"),
+            teammate_file(
+                "oc",
+                "opencode",
+                "compact_window: 200000\ninherit_plugins: false\n",
+            ),
         ),
         (
             "ag.md",
@@ -688,7 +692,7 @@ fn check_refuses_every_window_key_in_env_and_a_settings_file() {
             ),
         ),
     ]);
-    let roster = load(dir.path());
+    let roster = load_as_operator_folder(dir.path());
     assert_eq!(
         problems_with(&roster, &["set the compaction window"]),
         vec![
@@ -749,7 +753,7 @@ fn check_accepts_inline_settings_json() {
             teammate_file("nofile", "claude", "settings: /no/such/settings.json\n"),
         ),
     ]);
-    let problems = load(dir.path()).check();
+    let problems = load_as_operator_folder(dir.path()).check();
     assert!(naming(&problems, &["good:"]).is_empty(), "{problems:?}");
     assert_eq!(
         naming(&problems, &["nostatus:"]),

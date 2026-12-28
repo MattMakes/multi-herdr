@@ -18,8 +18,9 @@ writer outside the sandbox for each `horch spawn` that runs in a sandboxed pane.
   The message says how to start the worker again. A worker that already runs is
   not affected, because it reads its brief for the launch only at its start.
 - `Mailbox::write_brief` returns the digest, and `Mailbox::read_spawned_brief`
-  is the only reader for a launch. `Mailbox::read_brief` is for the readers
-  that start no program from the brief.
+  is the only reader for a launch. The other readers use
+  `Mailbox::recorded_brief`, which compares the brief with the digest in the
+  session record (ADR 0273).
 - A script or a test that starts `horch worker` itself gives the digest of the
   brief file. The end-to-end tests run the command that `horch spawn` typed
   (`Harness::spawned_worker`).
