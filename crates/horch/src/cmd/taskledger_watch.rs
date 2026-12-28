@@ -1049,7 +1049,7 @@ mod tests {
             &["warm"],
         );
         assert!(warm.status.success());
-        PaneHost::herdr_bin(bin)
+        crate::test_support::herdr_at(&bin)
     }
 
     #[test]
@@ -1417,7 +1417,7 @@ mod reconcile_tests {
             &["warm"],
         );
         assert!(warm.status.success());
-        let herdr = PaneHost::herdr_bin(bin);
+        let herdr = crate::test_support::herdr_at(&bin);
         let mailbox = Mailbox::under(&ctx.paths.state_root, "w9");
         std::fs::create_dir_all(mailbox.dir()).unwrap();
         let orchestrator = mailbox.dir().join("orchestrator.id");
@@ -1437,7 +1437,7 @@ mod reconcile_tests {
             assert!(crate::test_support::write_warmed(&bin, &script, &["warm"])
                 .status
                 .success());
-            PaneHost::herdr_bin(bin)
+            crate::test_support::herdr_at(&bin)
         };
         let lists_w9 = herdr_that(
             "lists",
@@ -1562,7 +1562,7 @@ mod reconcile_tests {
                 [worker, "2026-01-01T00:00:00Z"],
             )
             .unwrap();
-        let no_panes = PaneHost::herdr_bin("/no/herdr");
+        let no_panes = crate::test_support::herdr_at(Path::new("/no/herdr"));
         let checked = watchdog::check_run(store, &one_round, &Live::Fixed(no_panes), false)
             .unwrap()
             .remove(0);
@@ -2220,7 +2220,7 @@ mod orchestrator_tests {
         );
         let warm = crate::test_support::write_warmed(&bin, &script, &["warm"]);
         assert!(warm.status.success());
-        PaneHost::herdr_bin(bin)
+        crate::test_support::herdr_at(&bin)
     }
 
     fn write_once_it_exists(asked: &Path, ledger: &Path) -> Result<()> {
