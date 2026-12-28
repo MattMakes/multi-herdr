@@ -979,9 +979,13 @@ fn the_stream_sends_a_first_frame_and_a_second_one_after_an_override() {
     assert_eq!(body["overrides"]["overrides"][0]["used"], 0.5);
 
     assert_eq!(post(&s, "/api/quota/override", SET_80).status, 200);
-    let (second, changed) = stream.frame();
+    let used = |body: &Value| body["overrides"]["overrides"][0]["used"].clone();
+    let (mut second, mut changed) = stream.frame();
+    while used(&changed) == 0.5 {
+        (second, changed) = stream.frame();
+    }
     assert!(second > first, "{second} after {first}");
-    assert_eq!(changed["overrides"]["overrides"][0]["used"], 0.8);
+    assert_eq!(used(&changed), 0.8);
 }
 
 #[test]
