@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-research
-source_digest: "sha256:b7a8bff12fe67fe29b81adfb5d524744e25e9b6c52182fd331279d9c60501bd8"
+source_digest: "sha256:505a234be1852ee4cd719e3c00c82356c9b057d191df3aeb892eed0db2997eed"
 kind: workflow
 category: general
 intent: >-
@@ -9,7 +9,7 @@ intent: >-
   draft, claim and citation check, peer review, fixes and delivery. The
   comparison of a paper with its code, the reproduction of a result and the
   experiment loop are optional phases. The orchestrator answers the intake
-  questions, saves them with the request, plans 1 ticket per phase, and holds the only approval stop:
+  questions, plans 1 ticket per phase with the request, and holds the only approval stop:
   the plan, with its services and the place, time and cost of each experiment.
 triggers:
   - phrase: "research question that needs a cited report"
@@ -39,7 +39,7 @@ triggers:
   - phrase: "reproduce a paper result as a phase of a research run"
     when: "the answer depends on a published result that must be tested"
     depth: 2
-    source: {file: references/workflow.md, section: "05: Reproduce a published result"}
+    source: {file: SKILL.md, section: Phases}
 skill_links:
   - type: composes_with
     target: research-ground-rules
@@ -106,37 +106,37 @@ scenes:
     type: PREPARE
     goal: "Know the question, its limits and the folder."
     entry_conditions: ["an operator asks a research question"]
-    exit_conditions: ["request.md holds the request and each intake answer"]
+    exit_conditions: ["the request file holds the request, and each intake question has an answer"]
     steps:
       - id: answer-intake
         when: "the workflow starts"
-        do: "Answer each question of ## Intake from the request, send the others to the operator, choose the slug, and create the run, local only for private research."
+        do: "Answer each question of horch workflow show wf-research from the request, send the others to the operator, choose the slug, and create the run, local only for private research."
         check: "each intake question has an answer or an open question, the slug is free, and the run exists"
         source: {file: SKILL.md, section: [When to use, How the orchestrator runs it]}
       - id: write-request
         when: "each intake question has an answer"
-        do: "Write request.md in the research folder of the main checkout: the request word for word, without patient details or keys, then each intake question with its answer."
-        check: "request.md exists before phase 01 starts"
+        do: "Write the request of the operator to a file, word for word, without patient details or keys."
+        check: "the file holds the question, and no patient detail or key"
         needs: [answer-intake]
         source: {file: SKILL.md, section: How the orchestrator runs it}
   - id: plan
     type: REASON
     goal: "Turn the phase table into tickets and get an approved plan."
-    entry_conditions: ["request.md exists"]
+    entry_conditions: ["the request file exists"]
     exit_conditions: ["the operator approved plan.md"]
     steps:
       - id: plan-phases
-        when: "request.md exists"
-        do: "Run horch workflow plan wf-research with --dry-run and then with --out, include the optional phases that the question needs, and replace {slug} in every file."
-        check: "1 ticket exists per planned phase, and no file holds {slug}"
+        when: "the request file exists"
+        do: "Run horch workflow plan wf-research with 1 --answer per question and --dry-run, then with --request and --out, and queue the map."
+        check: "1 ticket exists per planned phase, and each path holds the slug"
         needs: [write-request]
         source: {file: SKILL.md, section: How the orchestrator runs it}
       - id: write-plan
         when: "the tickets exist"
-        do: "Run phase 01, which reads request.md, then add or drop researchers and optional phases as its plan says."
+        do: "Run phase 01, which reads the request, then add researchers or plan again as its plan says."
         check: "plan.md holds the question, the permitted services, the outline and the number of researchers"
         needs: [plan-phases]
-        source: {file: references/workflow.md, section: "01: Scope the research question and write the plan"}
+        source: {file: SKILL.md, section: Phases}
       - id: approve-plan
         when: "plan.md is written"
         do: "Ask the operator to approve the plan, its services, its number of researchers and each experiment, and record the answer in plan.md."
@@ -162,7 +162,7 @@ scenes:
         optional: true
         report_skip_reason: true
         needs: [approve-plan]
-        source: {file: references/workflow.md, section: ["04: Compare the paper with its code", "05: Reproduce a published result", "06: Run the experiment loop"]}
+        source: {file: SKILL.md, section: Phases}
   - id: write
     type: ACT
     goal: "Write 1 draft from the evidence."
@@ -174,7 +174,7 @@ scenes:
         do: "Run phase 07: join the evidence into 1 draft that follows the outline of the plan."
         check: "draft.md answers each subquestion or states that the evidence does not settle it"
         needs: [gather-evidence]
-        source: {file: references/workflow.md, section: "07: Synthesize the evidence and write the draft"}
+        source: {file: SKILL.md, section: Phases}
   - id: verify
     type: VERIFY
     goal: "Check the draft with other teammates than its writer."
@@ -186,19 +186,19 @@ scenes:
         do: "Run phase 08: open the source of each claim, and write the cited draft and the claim results."
         check: "cited.md has a source list, and claims.md has 1 row for each claim and link"
         needs: [write-draft]
-        source: {file: references/workflow.md, section: "08: Verify each claim and citation"}
+        source: {file: SKILL.md, section: Phases}
       - id: peer-review
         when: "cited.md exists"
         do: "Run phase 09: grade each finding as Critical, Important or Minor with a location and a repair."
         check: "review.md lists each finding with its level, and the blocked checks"
         needs: [verify-claims]
-        source: {file: references/workflow.md, section: "09: Peer review of the cited draft"}
+        source: {file: SKILL.md, section: Phases}
       - id: fix-findings
         when: "review.md exists"
         do: "Run phase 10: answer each finding in a new version of the draft."
         check: "fixes.md has 1 row for each finding"
         needs: [peer-review]
-        source: {file: references/workflow.md, section: "10: Fix the findings"}
+        source: {file: SKILL.md, section: Phases}
   - id: deliver
     type: FINALIZE
     goal: "Deliver the report and the record of how it was made."
@@ -210,7 +210,7 @@ scenes:
         do: "Run phase 11: confirm each fix, then write report.md and provenance.md."
         check: "report.md has no open Critical finding, and provenance.md lists the sources used, the sources rejected and the checks"
         needs: [fix-findings]
-        source: {file: references/workflow.md, section: "11: Check the fixes and deliver the report with its provenance record"}
+        source: {file: SKILL.md, section: Phases}
       - id: report-paths
         when: "both files exist"
         do: "Give the operator both paths, the result and each open finding."

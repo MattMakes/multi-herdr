@@ -11,7 +11,7 @@ use horch_core::workflows::schema::{
     FinalStep, FinalSteps, Phase, QuestionType, Workflow, DEMO_STEP,
 };
 
-const IDS: [&str; 30] = [
+const IDS: [&str; 31] = [
     "wf-apple-app",
     "wf-architecture-optimization",
     "wf-backend-service",
@@ -36,6 +36,7 @@ const IDS: [&str; 30] = [
     "wf-refactor",
     "wf-release-readiness",
     "wf-remove-technical-debt",
+    "wf-research",
     "wf-rust-feature",
     "wf-security-audit",
     "wf-trust-the-tests",
@@ -290,7 +291,7 @@ fn demo_faults(workflow: &Workflow) -> Option<String> {
 }
 
 #[test]
-fn the_catalog_has_the_30_workflow_ids() {
+fn the_catalog_has_the_31_workflow_ids() {
     assert_eq!(WorkflowCatalog::bundled().ids(), IDS);
 }
 

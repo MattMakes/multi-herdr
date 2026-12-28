@@ -1331,12 +1331,12 @@ contributor handbook, including the gate rules: never run the gate under
 - Workflow skills (`wf-*`, 11 of them): a multi-phase project, such as
   `wf-create-app` or `wf-release-readiness`, planned as a fleet run.
 
-**Workflows.** A workflow skill ships `references/workflow.md` with intake
-questions, a table of phases and a brief for each phase:
+**Workflows.** A workflow is a folder `workflows/wf-<name>/` with the intake
+questions and the phases in `workflow.yaml` and a guide for you in `guide.md`:
 
 ```sh
 horch workflow list
-horch workflow plan wf-create-app                 # print the intake and the phases
+horch workflow show wf-create-app                 # print the guide, the questions and the phases
 horch workflow plan wf-create-app --request @request.txt --out ai_docs/plans/my-app --include 09
 horch workflow plan wf-create-app --next          # the state of each phase of the active run
 ```

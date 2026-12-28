@@ -150,7 +150,6 @@ out where to write with `git check-ignore -q ai_docs/research/x`:
 
 | File | Content |
 |---|---|
-| `request.md` | Request of the operator and the intake answers. Only the orchestrator writes it, in the main checkout |
 | `plan.md` | Question, outline, permitted services, tasks, checks, decisions |
 | `evidence-<n>.md` | Sources and findings of researcher n |
 | `catalogue.md` | Publications of a person or a group |

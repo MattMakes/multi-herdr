@@ -12,6 +12,7 @@ Use another workflow in these cases:
 - The requirements are settled, and you want the web app: `wf-web-app`.
 - The product exists, and you already know which capability to add: `wf-new-feature`.
 - People use your app but find it awkward: `wf-improve-app`.
+- You want a cited report on a question, and no decision about a product: `wf-research`.
 
 ## What you get
 

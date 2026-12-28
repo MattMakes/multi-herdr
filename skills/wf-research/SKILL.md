@@ -9,11 +9,11 @@ This workflow turns a research question into a report that a reader can audit.
 The operator approves the plan before anyone gathers evidence. A different
 teammate checks the draft than the one who wrote it.
 
-The phase table, the intake questions and the phase briefs are in
-[references/workflow.md](references/workflow.md). This file says when to use
-the workflow and how the orchestrator runs it. The rules that every phase
-shares, such as the severity levels, the research folder and the permitted
-services, are in the skill `research-ground-rules`.
+`horch workflow show wf-research` prints the guide, the intake questions and
+the phases. This file says when to use the workflow and how the orchestrator
+runs it. The rules that every phase shares, such as the severity levels, the
+research folder and the permitted services, are in the skill
+`research-ground-rules`.
 
 ## When to use
 
@@ -37,8 +37,7 @@ Each file is in `ai_docs/research/<slug>/`.
 
 | Id | Phase | Teammate | Output |
 |---|---|---|---|
-| - | Write down the request, before phase 01 | the orchestrator | `request.md` |
-| 01 | Scope the question of `request.md` and write the plan | `evidence-researcher` | `plan.md` |
+| 01 | Scope the question of the request and write the plan | `evidence-researcher` | `plan.md` |
 | 02 | Gather evidence, part 1 | `evidence-researcher` | `evidence-1.md` |
 | 03 | Gather evidence, part 2 (broad question) | `evidence-researcher` | `evidence-2.md` |
 | 04 | Compare the paper with its code (optional) | `citation-verifier` | `paper-code.md` and its working file |
@@ -54,34 +53,38 @@ Phases 02 to 06 run at the same time, after the operator approves the plan.
 
 ## How the orchestrator runs it
 
-1. Answer each question of `## Intake` in `references/workflow.md` from the
-   request. Send a question that the request does not answer to the operator.
-   Choose the slug: 1 to 5 lowercase words with hyphens. If
-   `ai_docs/research/<slug>/` exists, add `-2`, then `-3`.
+1. Answer each question under `## Questions` of
+   `horch workflow show wf-research` from the request. Send a question that the
+   request does not answer to the operator. Choose the slug: 1 to 5 lowercase
+   words with hyphens. If `ai_docs/research/<slug>/` exists, add `-2`, then
+   `-3`. The plan needs an answer to `slug` and to `decision`.
 2. Create the run. If git tracks `ai_docs/research/` (the command
    `git check-ignore -q ai_docs/research/x` exits 1), the files are pushed with
    the run branch. For private research, use
    `horch ledger run new <slug> --no-push`.
-3. Write `ai_docs/research/<slug>/request.md` in the main checkout: the request
-   of the operator, word for word, then each intake question with its answer.
-   Use the layout in `references/templates.md` of `research-ground-rules`. No
-   ticket holds the question, so phase 01 reads it here, and its Check fails
-   without the file. Leave out details that identify a patient, and any key or
-   password. Write `[removed]` in their place. Do not commit the file.
-4. Plan the phases. Run `horch workflow plan wf-research --dry-run`, then again
-   with `--out <dir>`. Add the optional phases that the question needs, for
-   example `--include 03,04`. Without that command, write 1 ticket for each row
-   of `## Phases`, with the brief of its phase.
-5. Replace the placeholder `{slug}` in every file of `<dir>`:
-   `perl -pi -e 's/\{slug\}/<slug>/g' <dir>/*.md`. A check that still holds
-   `{slug}` fails.
-6. Run phase 01. Its plan says how many researchers the question needs.
+3. Write the request of the operator, word for word, to a file. Leave out
+   details that identify a patient, and any key or password. Write `[removed]`
+   in their place.
+4. Plan the phases. Run `horch workflow plan wf-research --answer slug=<slug>
+   --answer '<question>=<text>' --dry-run`, with 1 `--answer` for each question
+   whose default does not fit. `breadth=broad`, `paper_code=yes`,
+   `reproduce=yes` and `improve=yes` add the phases 03 to 06. Then replace
+   `--dry-run` with `--request @<file> --out <dir>`. It writes `MAP.md`,
+   `request.md` and 1 ticket per phase, with the slug in each path. Each ticket
+   holds the persona, the skills, the check and the brief of its phase.
+5. Queue the map, and run phase 01. Its plan says how many researchers the
+   question needs.
    - 1 researcher: phase 02 only.
    - 2 researchers: phases 02 and 03.
-   - 3 or more, at most 6 and at most 4 at a time: copy the ticket of phase 03
-     for each one, with the next free ticket id and evidence number. Add a row
-     to `MAP.md`, and add the id to `Blocked by` of phase 07.
-   - Add or drop phases 04 to 06 as the plan says.
+   - 3 or more, at most 6 and at most 4 at a time: after the yes of the
+     operator, hold the task of phase 07 with `horch ledger hold`. Copy the
+     ticket of phase 03 for each one, with the next free evidence number, and
+     queue it with `horch ledger add --file <ticket> --primary
+     evidence-researcher --fallback opus`. Requeue phase 07 when all copies are
+     done.
+6. When the plan names other phases than the map, cancel the tasks that wait.
+   Plan again into a new folder with the right answers, the same slug and
+   `--skip 01`, and queue the new map.
 7. Ask the operator the plan gate. Send the path of `plan.md`, a summary, the
    permitted services, the number of researchers, and each experiment with its
    place, time and cost. Record the answer under `## Decisions` of `plan.md`,
@@ -109,7 +112,7 @@ the expected cost.
 ## Rules for every phase
 
 - Load `research-ground-rules` first, and read `plan.md`. Phase 01 reads
-  `request.md` instead. Do only the part of the plan that your ticket names.
+  the request file that its ticket names instead. Do only the part of the plan that your ticket names.
 - Write each finding to your evidence file as soon as you have its source, and
   before you open the next source. A stopped worker then loses no evidence.
 - Query only the services that `plan.md` permits. Pass them to a search command
@@ -127,7 +130,7 @@ the expected cost.
 
 | Fault | Response |
 |---|---|
-| `request.md` is absent | Write it, then start phase 01 again. Do not put the question only in a message |
+| The request file holds no question | Plan again into a new folder with the full request, and queue the new map |
 | A researcher stops or is blocked | Start a new worker on the same ticket. It continues from the evidence file |
 | An optional phase fails | Go on without it. The provenance record lists it under `Not done` |
 | The evidence does not answer the question | Go on to a report with the result `partial` or `blocked`. Do not fill the hole |

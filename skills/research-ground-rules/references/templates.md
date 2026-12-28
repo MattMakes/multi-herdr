@@ -3,22 +3,6 @@
 Replace each `<...>`. If a section has nothing to say, keep its heading and
 write "None", with the reason. Every path is in `ai_docs/research/<slug>/`.
 
-## Request: `request.md`
-
-The orchestrator writes it before the plan. No worker changes it.
-
-```markdown
-# Request: <slug>
-
-Date: <YYYY-MM-DD, or "unknown">
-
-## Request
-<The words of the operator, unchanged. "[removed]" for a patient detail or a key>
-
-## Intake answers
-1. <Intake question>: <answer, or "no limit given">
-```
-
 ## Plan: `plan.md`
 
 ```markdown

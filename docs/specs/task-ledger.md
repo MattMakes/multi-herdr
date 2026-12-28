@@ -1002,12 +1002,11 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
    `**Category:**`, else the majority category of its `**Skills:**`, else
    `general` with a `WARN:` and a hint. A persona outside the category gets
    `(outside category <c>)` and a notice line.
-5. A multi-phase journey comes from a workflow skill ([ADR 0227](../adr/0227-workflows-are-marked-by-references-workflow-md.md)).
-   `horch workflow list` lists every skill that ships
-   `references/workflow.md`. `horch workflow plan <id>` prints its intake
-   questions and phases; with `--out <dir>` it writes `MAP.md` and 1 ticket
-   per phase, which `add-map` queues as usual. A workflow in `workflows/`
-   needs `--request <text>` or `--request @<file>` with `--out`: the plan
+5. A multi-phase journey comes from a workflow in `workflows/` ([ADR 0259](../adr/0259-workflows-live-as-yaml-and-guides-in-workflows.md)).
+   `horch workflow list` lists them. `horch workflow plan <id>` prints the
+   questions and the phases; with `--out <dir>` it writes `MAP.md` and 1
+   ticket per phase, which `add-map` queues as usual. `--out`
+   needs `--request <text>` or `--request @<file>`: the plan
    folder gets the text as `request.md`, and each ticket names that file with
    its absolute path. Another request in the same folder gets
    `request-<n>.md`, and no request file is replaced. `--scope`, `--check`,

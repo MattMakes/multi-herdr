@@ -14,6 +14,7 @@ not_for:
   - { case: the requirements are settled and only the web app is absent, use: wf-web-app }
   - { case: the product exists and you already know which capability to add, use: wf-new-feature }
   - { case: people use the app but find it awkward, use: wf-improve-app }
+  - { case: the question needs a cited report and no decision about a product, use: wf-research }
 toolchain: []
 web: false
 hooks:

@@ -698,6 +698,39 @@ const REPORT_GUIDE: &str = "# Research a topic
 ";
 
 #[test]
+fn the_research_workflow_plan_writes_report_tickets_that_pass_the_dry_run() {
+    let w = World::in_git();
+    w.ok(&[
+        "workflow",
+        "plan",
+        "wf-research",
+        "--answer",
+        "slug=tree-cooling",
+        "--answer",
+        "decision=Which trees we plant.",
+        "--include",
+        "03,04,05,06",
+        "--request",
+        "Which trees cool a street?",
+        "--out",
+        "plan",
+    ]);
+    let ticket = std::fs::read_to_string(w.project().join("plan/02-gather-evidence-part-1.md"));
+    let ticket = ticket.unwrap();
+    assert_has(
+        &ticket,
+        &[
+            "**Kind:** report",
+            "ai_docs/research/tree-cooling/evidence-1.md",
+        ],
+    );
+    assert!(!ticket.contains("**Own:**"), "{ticket}");
+    assert!(!ticket.contains("{slug}"), "{ticket}");
+    let out = w.ok(&["ledger", "add-map", "--dry-run", "plan/MAP.md"]);
+    assert_has(&out, &["Parallelism report:"]);
+}
+
+#[test]
 fn a_workflow_plan_with_outputs_in_ai_docs_passes_the_dry_run() {
     let w = World::in_git();
     let workflows = w.project().join("workflows");

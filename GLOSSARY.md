@@ -551,8 +551,8 @@ and `code-standard`, our own skills and the project's rules win over it.
 _Avoid_: book summary, reading skill
 
 **Workflow**:
-A `wf-*` skill that ships `references/workflow.md`: an intake, a table of
-phases and 1 brief for each phase. `horch workflow plan` turns it into
+A folder `workflows/wf-<name>/`: `workflow.yaml` with the questions, the
+phases and the final steps, and `guide.md` for people. `horch workflow plan` turns it into
 `MAP.md` and 1 ticket for each phase.
 _Avoid_: playbook, pipeline, recipe
 
