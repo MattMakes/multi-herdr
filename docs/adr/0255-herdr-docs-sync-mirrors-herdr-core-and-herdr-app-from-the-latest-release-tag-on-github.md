@@ -21,8 +21,10 @@ must read what the installed binary does.
   GitHub marks `truncated` stops the run: the prune step needs a complete
   list ([ADR 0163](0163-herdr-docs-sync-lists-pages-from-the-sitemap-and-prunes-only-from-a-complete-run.md)).
 - `repo::is_doc` picks `README.md`, `CHANGELOG.md`, the `.md` files of
-  `docs/` and `schema/`, and each `SKILL.md`. It skips every `AGENTS.md`: in
-  this repository a file of that name is a binding contract for its folder.
+  `docs/` and `schema/`, and each `SKILL.md`. It skips every agent
+  instruction file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and their variants,
+  in any letter case): a harness reads a file of that name as orders, and
+  the text comes from another project.
   It skips the OpenRPC documents: `hc schema` prints the one that matches
   the installed binary.
 - A repository file is written unchanged, under its own path, so its
@@ -31,7 +33,8 @@ must read what the installed binary does.
 - `herdr-docs/README.md` is written by the tool and names the tag of each
   repository. It is the answer to "which version does the mirror describe".
 - The prune walks every folder under `herdr-docs/` and compares whole
-  relative paths. The first run after this change removed the pages that the
+  relative paths. It reads the type of an entry without following a
+  symbolic link, so a link in the folder cannot lead it to a file outside. The first run after this change removed the pages that the
   old layout kept at the top level.
 - The requests carry no token. GitHub allows 60 API requests an hour
   without a login, and a run makes 4.

@@ -83,11 +83,19 @@ fn version(tag: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(version)
 }
 
+const INSTRUCTION_FILES: [&str; 5] = [
+    "agents.md",
+    "agents.override.md",
+    "claude.md",
+    "claude.local.md",
+    "gemini.md",
+];
+
 fn is_doc(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     path.ends_with(".md")
         && path.split('/').all(is_plain_slug)
-        && name != "AGENTS.md"
+        && !INSTRUCTION_FILES.contains(&name.to_ascii_lowercase().as_str())
         && (matches!(path, "README.md" | "CHANGELOG.md")
             || path.starts_with("docs/")
             || path.starts_with("schema/")
@@ -179,14 +187,27 @@ mod tests {
     }
 
     #[test]
-    fn doc_pages_never_mirrors_an_agents_file() {
+    fn doc_pages_never_mirrors_an_agent_instruction_file() {
         let pages = CORE
             .doc_pages(
                 "v1.0.0",
-                &tree(&["AGENTS.md", "docs/AGENTS.md", "docs/agents.md", "docs/a.md"]),
+                &tree(&[
+                    "AGENTS.md",
+                    "docs/AGENTS.md",
+                    "docs/agents.md",
+                    "docs/CLAUDE.md",
+                    "docs/Claude.local.md",
+                    "docs/GEMINI.md",
+                    "docs/AGENTS.override.md",
+                    "docs/agents-guide.md",
+                    "docs/a.md",
+                ]),
             )
             .unwrap();
-        assert_eq!(names(&pages), vec!["core/docs/a.md", "core/docs/agents.md"]);
+        assert_eq!(
+            names(&pages),
+            vec!["core/docs/a.md", "core/docs/agents-guide.md"]
+        );
     }
 
     #[test]

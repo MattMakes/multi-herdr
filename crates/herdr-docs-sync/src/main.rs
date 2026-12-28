@@ -280,10 +280,14 @@ fn markdown_files(dir: &Path, found: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    for path in entries.filter_map(|e| e.ok()).map(|e| e.path()) {
-        if path.is_dir() {
+    for entry in entries.filter_map(|e| e.ok()) {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if kind.is_dir() {
             markdown_files(&path, found);
-        } else if path.extension().is_some_and(|e| e == "md") {
+        } else if kind.is_file() && path.extension().is_some_and(|e| e == "md") {
             found.push(path);
         }
     }
@@ -388,6 +392,24 @@ mod tests {
                 "tui/gone.md"
             ]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stale_files_never_follows_a_link_out_of_the_folder() {
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("notes.md"), "keep").unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), tmp.path().join("linked")).unwrap();
+        std::os::unix::fs::symlink(
+            outside.path().join("notes.md"),
+            tmp.path().join("linked.md"),
+        )
+        .unwrap();
+        std::fs::write(tmp.path().join("old.md"), "stale").unwrap();
+
+        let stale = stale_files(tmp.path(), &[]).unwrap();
+        assert_eq!(stale, vec![tmp.path().join("old.md")]);
     }
 
     #[test]
