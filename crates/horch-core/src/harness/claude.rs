@@ -1470,6 +1470,18 @@ mod tests {
         .is_none()
     }
 
+    const CLOSED_STATE_DIRS: [&str; 9] = [
+        "/state/horch/skill-bundles",
+        "/state/horch/pi",
+        "/state/horch/prime",
+        "/state/horch/claude",
+        "/state/horch/codex",
+        "/state/horch/broker-hooks",
+        "/state/horch/browser-bin",
+        "/state/horch/channels",
+        "/state/horch/report",
+    ];
+
     fn sandbox_envs(tmp: &Path) -> [LaunchEnv; 2] {
         [true, false].map(|tools| LaunchEnv {
             path: Some(sandbox_tools_path(&tmp.join(tools.to_string()), tools)),
@@ -1522,7 +1534,7 @@ mod tests {
                     "filesystem": {
                         "allowRead": ["~/.config/horch/asc", "/state/horch", "/home/op/.horch"],
                         "allowWrite": ["/state/horch", "/home/op/.horch"],
-                        "denyWrite": ["/state/horch/skill-bundles"]
+                        "denyWrite": CLOSED_STATE_DIRS
                     }
                 })
             );
@@ -1814,7 +1826,7 @@ mod tests {
         let (before, after) = (files(plain, "allowWrite"), files(with, "allowWrite"));
         assert_list(&before, &after, &shared, &[own]);
         let (before, after) = (files(plain, "denyWrite"), files(with, "denyWrite"));
-        assert_eq!(before, json!(["/state/horch/skill-bundles"]));
+        assert_eq!(before, json!(CLOSED_STATE_DIRS));
         assert_list(&before, &after, &[], &closed);
         let key = "additionalDirectories";
         let (before, after) = (perms(plain, key), perms(with, key));
@@ -2251,6 +2263,83 @@ mod tests {
         }
     }
 
+    fn prepare_in(tmp: &Path, teammate: &Teammate) -> Result<Prepared> {
+        let env = crate::runtime::MapEnv::new(tmp)
+            .with("HOME", &tmp.join("home").to_string_lossy())
+            .with("HORCH_STATE_DIR", &tmp.join("state").to_string_lossy());
+        let request = PrepareRequest {
+            role: "boxed-1",
+            exec_rules: &[],
+            skills: None,
+            compact_window: None,
+            teammate,
+            model: "sonnet",
+            workdir: tmp,
+            shell_env: &[],
+            hook_spec: None,
+        };
+        Claude.prepare(&RuntimeContext::from_env(&env).unwrap(), &request)
+    }
+
+    #[test]
+    fn the_closed_state_folders_exist_before_a_full_sandboxed_pane_starts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folders = CLOSED_STATE_DIRS.map(|dir| {
+            let name = dir.strip_prefix("/state/horch/").unwrap();
+            tmp.path().join("state").join(name)
+        });
+        let full = sandboxed(json!({}));
+        let mut report = full.clone();
+        report.horch_access = HorchAccess::Report;
+
+        prepare_in(tmp.path(), &report).unwrap();
+        assert!(folders.iter().all(|dir| !dir.exists()), "a report pane");
+        prepare_in(tmp.path(), &full).unwrap();
+        assert!(folders.iter().all(|dir| dir.is_dir()), "missing before");
+        std::fs::write(folders[0].join("kept"), "kept").unwrap();
+        prepare_in(tmp.path(), &full).unwrap();
+        assert!(folders[0].join("kept").is_file(), "there before");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_state_folder_that_is_a_link_starts_no_sandboxed_pane() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, elsewhere) = (tmp.path().join("state"), tmp.path().join("elsewhere"));
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let link = state.join("broker-hooks");
+        std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+
+        let refused = prepare_in(tmp.path(), &sandboxed(json!({})));
+
+        let text = format!("{:#}", refused.err().expect("the launch is refused"));
+        assert!(text.contains(&link.display().to_string()), "{text}");
+        assert!(text.contains("is a link"), "{text}");
+    }
+
+    #[test]
+    fn a_full_sandboxed_launch_writes_no_state_folder_that_horch_loads_from() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [env, _] = sandbox_envs(tmp.path());
+        if !host_can_sandbox(&env) {
+            return;
+        }
+        let t = sandboxed(json!({}));
+        let built =
+            super::super::launch::command_in(&env, &t, Session::Fresh("id"), "go", None).unwrap();
+        let settings = settings_arg(&built);
+        let has = |list: &Value, entry: &str| list.as_array().unwrap().contains(&json!(entry));
+        for dir in CLOSED_STATE_DIRS {
+            let denied = &settings["sandbox"]["filesystem"]["denyWrite"];
+            assert!(has(denied, dir), "{dir}: {denied}");
+            for tool in ["Edit", "Write"] {
+                let rules = &settings["permissions"]["deny"];
+                assert!(has(rules, &format!("{tool}(/{dir}/**)")), "{dir}: {rules}");
+            }
+        }
+    }
+
     #[test]
     fn a_full_sandboxed_launch_reads_but_does_not_write_its_roster() {
         let tmp = tempfile::tempdir().unwrap();
@@ -2351,12 +2440,15 @@ mod tests {
         let settings = settings_arg(&built);
         assert_eq!(
             settings["sandbox"]["filesystem"]["denyWrite"],
-            json!(["/state/horch/skill-bundles"])
+            json!(CLOSED_STATE_DIRS)
         );
         assert!(settings["permissions"]
             .get("additionalDirectories")
             .is_none());
-        assert_eq!(settings["permissions"]["deny"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            settings["permissions"]["deny"].as_array().unwrap().len(),
+            2 * CLOSED_STATE_DIRS.len()
+        );
 
         let plain = Teammate {
             name: "plain".into(),

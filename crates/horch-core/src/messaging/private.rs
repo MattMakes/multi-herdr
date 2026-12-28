@@ -242,6 +242,26 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn ensure_dir_refuses_a_link_and_leaves_its_target_as_it_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for (name, target) in [("link", real.clone()), ("broken", tmp.path().join("none"))] {
+            let link = tmp.path().join(name);
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            let err = format!("{:#}", ensure_dir(&link).unwrap_err());
+            assert!(err.contains(&link.display().to_string()), "{err}");
+            assert!(err.contains("is a link"), "{name}: {err}");
+        }
+        let mode = std::fs::metadata(&real).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+        assert!(!tmp.path().join("none").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn ensure_dir_creates_0700_and_tightens_an_own_0755_or_0775_dir() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
