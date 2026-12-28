@@ -77,8 +77,8 @@ Answer 4 questions before the run starts:
 
 - `size`: say `small` when the change is in 1 file area and adds no interface. Say `large` when it adds a component, a store or a contract that other code depends on. Otherwise keep `standard`.
 - `web_ui`: say `yes` when a page in a browser changes. The page review and the demo step then run.
-- `data_change`: say `yes` when data that is already stored must change its format or its place. Say `no` when the change only adds an optional field or a new table.
-- `trust_boundary`: say `yes` when the change adds an entry point for outside input, a permission, a secret or a call to an outside service. When you are not sure, keep the default `yes`.
+- `data_change`: say `yes` when the change needs a migration, for example a new table or column, or a new format of data that is already stored. Say `no` when old data stays valid with no migration.
+- `trust_boundary`: say `yes` when the change adds an entry point for outside input, a permission, a secret or a call to an outside service. Say `no` for a new field or filter of an entry point that exists, but only when the checks of that entry point also cover it, because a filter can carry an injection. When you are not sure, keep the default `yes`. With `no`, there is no security review. The code review and the last proof then check each new input.
 
 The run stops at these gates:
 
