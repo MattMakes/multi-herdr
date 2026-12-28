@@ -47,9 +47,9 @@ Keep these sections in this order. Use placeholders for facts you do not have.
 - <A system or process condition that made the incident possible or worse.>
 
 ## Follow-up actions
-| Ref | What to do | Owner | Priority | Due date | Progress |
-|---|---|---|---|---|---|
-| FA-1 | <action> | <owner> | P1 | <YYYY-MM-DD> | Open |
+| Ref | What to do | Owner | Priority | Due date | Progress | Proof |
+|---|---|---|---|---|---|---|
+| FA-1 | <action> | <owner> | P1 | <YYYY-MM-DD> | Open | <check that shows it is in place>; no repeat by <YYYY-MM-DD> |
 
 ## What we learned
 - <item>
@@ -70,7 +70,7 @@ timeline runs from the first alert to recovery, with each change logged. The
 root cause chain runs from the config expiry to cache misses to overloaded
 search nodes. A contributing factor is the lack of an alert on config expiry.
 Action items cover an expiry alert, a check in the deploy pipeline and a
-runbook update, each with an owner and a due date.
+runbook update, each with an owner, a due date and a proof.
 
 ## Review process
 
@@ -105,4 +105,8 @@ Action items:
 
 - Log every item in the issue tracker of the team. Give it an owner, a
   priority level and a deadline.
+- Close an item only when its check passed and the failure did not return by
+  the date in its proof. Pick a date after the triggering condition has
+  occurred again. If the failure returns later, open the same item again and
+  find out why the action did not hold.
 - Review all open items once a month until they are closed.

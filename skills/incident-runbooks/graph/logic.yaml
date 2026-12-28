@@ -1,6 +1,6 @@
 schema_version: 1
 skill: incident-runbooks
-source_digest: "sha256:f357eddce177f2a286004021813d0084b369b7ce8ff2cd3000a24ae370784a75"
+source_digest: "sha256:58e38a57ec8eafa3b5e0d700bea4b6d6c7c9200097d93a0e85ae5c542939817e"
 kind: workflow
 category: backend
 intent: >-
@@ -35,6 +35,18 @@ triggers:
     when: "a team needs the steps to promote a replica"
     depth: 1
     source: {file: references/runbook-failover.md}
+  - phrase: "TLS certificate check"
+    when: "a team wants to know early which hosts will soon refuse secure connections"
+    depth: 1
+    source: {file: references/script-cert-expiry.md}
+  - phrase: "service health check script"
+    when: "a team needs a script that reports if a service is healthy"
+    depth: 1
+    source: {file: references/script-health-check.md}
+  - phrase: "full disk on a server"
+    when: "a runbook needs the steps that list what fills up a server"
+    depth: 1
+    source: {file: references/runbook-examples.md, section: "Disk space: inventory only"}
   - phrase: "incident compliance gap list"
     when: "a team asks which incident process items it is missing"
     depth: 2
